@@ -3152,6 +3152,92 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  t.diagnostic('Inferno resolved Fire immunity, the first eligible defeat, and a distinct connected target under one cast receipt. A later paid Fire Bolt dealt ordinary damage.');
 });
 
+test('EQ121 paid Cataclysm keeps one Kindled Focus across the first eligible hit and the two-connection area',async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const row=index.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const cards=JSON.parse(row.slice(header.length,-1))[hero];
+ const cataclysm={...cards.find(card=>card.id==='H011-020'),uid:'paid-cataclysm'};
+ const bolt={...cards.find(card=>card.id==='H011-001'),uid:'after-cataclysm-fire-bolt'};
+ const make=(name,hp=20,patch={})=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp,max:hp,
+  conditions:[],enemyState1074:{},...patch});
+ const {a,b,canonical,restored,file}=await starterAttackRoom('EMBER-WAND-CATACLYSM',g=>{
+  const body=S.body(g,hero);
+  Object.assign(body,{hand:[cataclysm,bolt],actions:5,hp:7,overloadRound:g.round});
+  g.roomAuthority3300.actions[hero]=5;
+  assert.equal(g.equipped[hero].Weapon,'EQ121');
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.tiles['0,0'].enemies=[make('Prevented',20,{armor:6,conditions:[{name:'Barrier',remaining:2},'Protected']}),make('First',8)];
+  g.tiles['1,0'].enemies=[make('One connection')];
+  g.tiles['2,0'].enemies=[make('Two connections')];g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:true},enemies:[make('Out of range')]};
+ },hero);
+ const pay=async card=>{
+  const ack=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+  assert.equal(ack.type,'TURN_COMMAND_ACK',ack.data.reason);
+ };
+ const discard=async card=>{
+  const at=a.send('REQUEST_RESOURCE_STATE',{});
+  const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+  const resources=copy(snapshot.resources),zone=resources.cards[hero];
+  const held=zone.hand.findIndex(value=>value.uid===card.uid);
+  assert.notEqual(held,-1);
+  zone.discard.push(zone.hand.splice(held,1)[0]);
+  const ack=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+  assert.equal(ack.type,'RESOURCE_COMMAND_ACK',ack.data.reason);
+ };
+ const health=g=>Object.fromEntries(W.all(g).map(({en})=>[en.name,en.hp]));
+ await pay(cataclysm);
+ const opening=await canonical(),shadow=copy(opening),receipts=[];
+ const packets=W.all(shadow).slice(0,4).map(({key,en})=>{
+  const enemyId=en.roomEnemyId3301,hitBefore=en.hp,beforeState=copy(en.enemyState1074);
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,ranged:key!=='0,0',melee:key==='0,0',
+   eventId:'cataclysm-hit-'+(++eventSerial),damageType:'Lightning',equipmentCard1061:cataclysm.id,
+   kindledFocus1061:{cardUid:cataclysm.uid,castId:'one-cataclysm'}};
+  const incoming=9-en.armor,result=W.damageEnemy(shadow,en,incoming,attack);
+  receipts.push(W.kindledFocusReceipt(shadow,hero)?.cardUid);
+  return {event:{enemyId,attack,incoming,beforeState,afterDamage:result.damage},
+   changes:result.damage?[{enemyId,hpDelta:en.hp-hitBefore,...(en.hp<=0?{remove:true}:{})}]:[]};
+ });
+ assert.deepEqual(packets.map(({event})=>event.afterDamage),[0,8,9,9]);
+ assert.deepEqual(receipts,[undefined,cataclysm.uid,cataclysm.uid,cataclysm.uid]);
+ const send=()=>a.rpc('COMBAT_COMMAND','',{id:'CATACLYSM-ONE-CAST',
+  changes:packets.flatMap(packet=>packet.changes),enemyEvents1074:packets.map(packet=>packet.event)});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await send()).data.reason,/Kindled Focus could not be saved/);
+  const unchanged=await canonical(b);
+  assert.deepEqual(health(unchanged),health(opening));
+  assert.equal(W.kindledFocusReady(unchanged,hero),true);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await send();
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ assert.equal((await send()).data.duplicate,true);
+ const recoil=()=>a.rpc('HERO_COMMAND','',{id:'CATACLYSM-OVERLOAD-HEALTH',changes:[{hero,hpDelta:-1}]});
+ const harm=await recoil();
+ assert.equal(harm.type,'HERO_COMMAND_ACK',harm.data.reason);
+ assert.equal((await recoil()).data.duplicate,true);
+ await discard(cataclysm);
+ const after=await canonical(b),receipt=W.kindledFocusReceipt(after,hero);
+ assert.equal(S.body(after,hero).hp,6);
+ assert.equal(S.body(after,hero).actions,2);
+ assert.deepEqual(health(after),{Prevented:20,'One connection':11,'Two connections':11,'Out of range':20});
+ assert.deepEqual(receipt,{cardUid:cataclysm.uid,castId:'CATACLYSM-ONE-CAST:one-cataclysm',round:1});
+ await pay(bolt);
+ const later=await canonical(),target=later.tiles['2,0'].enemies[0];
+ const shot=damagePacket(later,5,{attackerId:hero,attackerKind:'hero',ranged:true,melee:false,damageType:'Fire',
+  equipmentCard1061:bolt.id,equipmentCardUid1061:bolt.uid},target.roomEnemyId3301);
+ const next=await a.rpc('COMBAT_COMMAND','',{id:'FIRE-BOLT-AFTER-CATACLYSM',changes:shot.changes,enemyEvents1074:[shot.event]});
+ assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+ await discard(bolt);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(game),{Prevented:20,'One connection':11,'Two connections':6,'Out of range':20});
+  assert.equal(S.body(game,hero).hp,6);assert.equal(S.body(game,hero).actions,1);
+  assert.deepEqual(S.body(game,hero).discard.map(card=>card.uid),[cataclysm.uid,bolt.uid]);
+  assert.deepEqual(W.kindledFocusReceipt(game,hero),receipt);
+ }
+});
+
 for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive selected hits ${arcane?'gain':'do not gain'} the Arcane start-only Burning`,async()=>{
  const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
  const fileSource=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
