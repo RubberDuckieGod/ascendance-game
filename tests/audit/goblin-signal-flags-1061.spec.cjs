@@ -1007,6 +1007,10 @@ for(const online of [false,true])for(const fixed of [null,2]){
    expect(linked).toMatchObject({card:'EN030',severity:(fixed??linked.base+linked.world)+1,
     ...(fixed?{base:null,mode:'fixed'}:{}),actions:3});
    await page.locator('#resolveEnc').click();
+   if(linked.severity>=3&&linked.severity<=4){
+    const respite=page.getByRole('dialog',{name:'Quiet Road',exact:true});
+    await respite.getByRole('button',{name:'Continue without Rest',exact:true}).click();
+   }
    await page.waitForFunction(()=>!pEnc&&ascSearchPreparedAmbush1061.blocked(g));
    const retreat=page.locator('#campaignRetreatTop');
    const confirmation=page.getByRole('dialog',{name:'Retreat from Q003?',exact:true});

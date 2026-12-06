@@ -289,6 +289,22 @@ const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFr
 const channelSelectedEnemies=new WeakMap();
 const pendingFletching=new Set(),pendingGoblinbaneOil=new Set(),goblinbaneSources=new WeakMap();
 const recklessAssaultOffered=new WeakSet();
+const basicRecklessAssaultFrames1061=new WeakMap();
+function basicRecklessAssaultPlan1061(hero,selected,redirectWeaponTarget){
+ const game=G();
+ if(!W.recklessAssaultReady(game,hero)||activeGrant||immediateWorker)return null;
+ const enemy=redirectWeaponTarget?redirect(selected,{isAttack:true},false):selected;
+ if(!enemy||S.isConcealed(enemy)||!handles(enemy))return null;
+ const target=W.find(game,enemy,false);
+ if(!target||boundObjectiveRoom()&&(!online()||!mpJoinReady||!enemy.roomEnemyId3301||
+    target.key!==W.key(S.position(game,hero))))return null;
+ return {enemy,key:target.key,id:enemy.roomEnemyId3301||target.uid,health:S.body(game,hero).hp,
+  copyId:window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId};
+}
+function stageBasicRecklessAssault1061(selection){
+ if(heroAttack?.attackerId===selection.hero&&heroAttack.owlbearBasic1061&&selection.game===G())
+  basicRecklessAssaultFrames1061.set(heroAttack,selection);
+}
 function chooseRecklessAssault(game,en,event){
  const frame=heroAttack,hero=event.attackerId;
  if(!frame?.isAttack||frame.attackerId!==hero||event.attackerKind!=='hero'||!event.isAttack||
@@ -301,8 +317,17 @@ function chooseRecklessAssault(game,en,event){
   }
   if((event.grant&&!W.recklessAssaultOwnGrant(hero,event.grant))||
      immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero)return false;
+  if(frame.owlbearBasic1061&&(event.ranged||W.find(game,en,false)?.key!==W.key(S.position(game,hero))))return false;
  }
  recklessAssaultOffered.add(frame);
+ const selected=basicRecklessAssaultFrames1061.get(frame);
+ if(selected){
+  basicRecklessAssaultFrames1061.delete(frame);
+  const target=W.find(game,en,false);
+  return selected.use&&selected.game===game&&selected.hero===hero&&selected.enemy===en&&
+   selected.key===target?.key&&selected.id===(en.roomEnemyId3301||target?.uid)&&selected.health===S.body(game,hero).hp&&
+   selected.copyId===window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ }
  return confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?");
 }
 function noteOwlbearFletching(h,en,card){
@@ -5970,5 +5995,6 @@ window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
+Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

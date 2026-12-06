@@ -1317,6 +1317,7 @@ const legacyHandAttacks1061={
 };
 let legacyHandChoicePending1061=false;
 let legacyAttackFollowUp1061=null;
+let commandingViewInspectionGame1061=null;
 function legacyAttackFollowUpHeld1061(hero){
  return !!legacyAttackFollowUp1061&&legacyAttackFollowUp1061.hero===hero&&legacyAttackFollowUp1061.game===g;
 }
@@ -1798,6 +1799,7 @@ function takeSelectedBasicAttackTarget(hero,options){
  selectedBasicAttackTarget=null;
  const target=options.find(option=>option.en===selection.enemy);
  if(target&&selection.dragonStrike)window.ascEnemyRuntime1074.stageBasicDragonStrike1061(selection.dragonStrike);
+ if(target&&selection.recklessAssault)window.ascEnemyRuntime1074.stageBasicRecklessAssault1061(selection.recklessAssault);
  return target??null;
 }
 function basicAttackTargetOptions(hero){
@@ -1899,22 +1901,28 @@ async function withBasicAttackTarget(hero,resolve){
  const mechanics=window.ascMechanics33621;
  if(mechanics?.needsWorldheartStance(hero)&&
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
- const options=basicAttackTargetOptions(hero),dragonsteel=window.ascEnemyWorld1074?.dragonsteelLongsword(g,hero);
- if(options.length<=1&&!dragonsteel)return resolveBasicAttackFollowUp1061(hero,resolve);
+ const options=basicAttackTargetOptions(hero),world=window.ascEnemyWorld1074;
+ const rider=world?.dragonsteelLongsword(g,hero)?'dragonStrike':world?.recklessAssaultReady(g,hero)?'recklessAssault':null;
+ if(options.length<=1&&!rider)return resolveBasicAttackFollowUp1061(hero,resolve);
  const target=options.length<=1?options[0]:await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
- const choice=dragonsteel?await chooseBasicDragonStrike1061(hero,target.en):undefined;
+ const choice=rider?await chooseBasicWeaponRider1061(hero,target.en,rider):undefined;
  if(choice===null)return false;
- selectedBasicAttackTarget={game:g,hero,enemy:target.en,dragonStrike:choice};
+ selectedBasicAttackTarget={game:g,hero,enemy:target.en,...(choice?{[rider]:choice}:{})};
  try{return resolveBasicAttackFollowUp1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
 }
-async function chooseBasicDragonStrike1061(hero,enemy){
+async function chooseBasicWeaponRider1061(hero,enemy,rider){
  const runtime=window.ascEnemyRuntime1074,world=window.ascEnemyWorld1074,status=window.ascStatusRules33627;
  const game=g,scope=world.scope(game),activation=status.activationToken(game,hero),mode=mpMode,room=mpRoom;
- const hosted=mode==='remote'&&!!room,turn=hosted?window.ascRoomTurn33618?.state():null;
+ const hosted=mode==='remote'&&!!room,turnSequence=hosted?window.ascRoomTurn33618?.state()?.activationSeq:null;
  const heroOrigin=world.key(heroPos(hero)),actions=heroActionCount(hero);
  const attackOnly=Number(status.body(game,hero)?.attackOnlyActions||0);
- const getPlan=()=>runtime.basicDragonStrikePlan1061(hero,enemy,window.heroCardBasicTargetOptions33611?.(hero)===undefined);
+ const reckless=rider==='recklessAssault';
+ const getPlan=()=>{
+  const redirectWeaponTarget=window.heroCardBasicTargetOptions33611?.(hero)===undefined;
+  return reckless?runtime.basicRecklessAssaultPlan1061(hero,enemy,redirectWeaponTarget):
+   runtime.basicDragonStrikePlan1061(hero,enemy,redirectWeaponTarget);
+ };
  const plan=getPlan();
  if(!plan)return undefined;
  const controller=new AbortController();
@@ -1926,21 +1934,23 @@ async function chooseBasicDragonStrike1061(hero,enemy){
      status.activationToken(game,hero)!==activation||world.key(heroPos(hero))!==heroOrigin||
      !basicAttackTargetOptions(hero).some(target=>target.en===enemy)||
      hosted&&(!mpJoinReady||!mpConnected()||currentTurn?.turnHero!==hero||
-       currentTurn?.activationSeq!==turn?.activationSeq||!window.ascRoomTurn33618.canTakeNormalAction(hero)))return false;
+       currentTurn?.activationSeq!==turnSequence||!window.ascRoomTurn33618.canTakeNormalAction(hero)))return false;
   const live=getPlan();
   return live?.enemy===plan.enemy&&live.encounter===plan.encounter&&live.key===plan.key&&
-   live.id===plan.id&&live.copyId===plan.copyId;
+   live.id===plan.id&&live.copyId===plan.copyId&&live.health===plan.health;
  };
  if(!isCurrent()||document.getElementById('attack')?.disabled)return null;
  const pending={controller,isCurrent};
  pendingAttackTargetChoice=pending;
  try{
-  const choice=await window.ascGameChoice.choose({title:'Dragonsteel Longsword — Dragon Strike',
-   message:`Attack ${plan.enemy.name} with +3 Attack and ignore all Armor once per Encounter?`,
-   options:[{id:'strike',label:'Use Dragon Strike'},{id:'normal',label:'Keep normal Attack'}],
+  const title=reckless?'Berserker’s Greataxe — Reckless Assault':'Dragonsteel Longsword — Dragon Strike';
+  const message=reckless?`Suffer 1 damage to add 2 Damage to your Attack on ${plan.enemy.name}?`:
+   `Attack ${plan.enemy.name} with +3 Attack and ignore all Armor once per Encounter?`;
+  const choice=await window.ascGameChoice.choose({title,message,
+   options:[{id:'use',label:reckless?'Use Reckless Assault':'Use Dragon Strike'},{id:'normal',label:'Keep normal Attack'}],
    cancelLabel:'Cancel Attack',signal:controller.signal});
   if(choice===null||!isCurrent()||document.getElementById('attack')?.disabled)return null;
-  return {...plan,game,hero,use:choice==='strike'};
+  return {...plan,game,hero,use:choice==='use'};
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
 function chooseWeaponTarget(hero,label='Choose target'){
@@ -3057,7 +3067,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||commandingViewInspectionGame1061&&commandingViewInspectionGame1061===g||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -4395,21 +4405,27 @@ function chooseConnectedEnemyForReveal(x,y,label){
 async function inspectQuestPoolTile(siteKey){
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
  const picker=window.ascGameChoice;
- if(!picker)return;
+ const game=g;
+ if(!picker||commandingViewInspectionGame1061===game)return;
  const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.round,g?.phase,g?.tiles?.[siteKey]?.id]);
  const opening=scope();
- const id=await picker.choose({title:'Commanding View',message:'Choose one unrevealed Location to inspect.',
-  options:g.pool.map(tile=>({id:tile.id,label:tile.name,description:tile.id})),cancelLabel:'Cancel'});
- if(id===null||scope()!==opening)return;
- const tile=g.pool?.find(tile=>tile.id===id);
- if(!tile)return;
- await picker.choose({title:`${tile.id} — ${tile.name}`,
-  message:[`Terrain: ${tile.terrain}`,`Traits: ${(tile.traits||[]).join(', ')||'—'}`,
-   `Special Rules: ${tile.special||'None.'}`,`Reveal Effect: ${tile.reveal||'None.'}`].join('\n'),
-  options:[{id:'close',label:'Close'}],cancelLabel:null});
- if(scope()!==opening||!g.pool?.some(candidate=>candidate.id===id))return;
- log(`Commanding View: inspected ${tile.id} ${tile.name}; it remains unrevealed in the Quest Location Pool.`);
- mpScheduleState();
+ commandingViewInspectionGame1061=game;
+ try{
+  const id=await picker.choose({title:'Commanding View',message:'Choose one unrevealed Location to inspect.',
+   options:g.pool.map(tile=>({id:tile.id,label:tile.name,description:tile.id})),cancelLabel:'Cancel'});
+  if(id===null||scope()!==opening)return;
+  const tile=g.pool?.find(tile=>tile.id===id);
+  if(!tile)return;
+  await picker.choose({title:`${tile.id} — ${tile.name}`,
+   message:[`Terrain: ${tile.terrain}`,`Traits: ${(tile.traits||[]).join(', ')||'—'}`,
+    `Special Rules: ${tile.special||'None.'}`,`Reveal Effect: ${tile.reveal||'None.'}`].join('\n'),
+   options:[{id:'close',label:'Close'}],cancelLabel:null});
+  if(scope()!==opening||!g.pool?.some(candidate=>candidate.id===id))return;
+  log(`Commanding View: inspected ${tile.id} ${tile.name}; it remains unrevealed in the Quest Location Pool.`);
+  mpScheduleState();
+ }finally{
+  if(commandingViewInspectionGame1061===game){commandingViewInspectionGame1061=null;if(g===game)render();}
+ }
 }
 function drawRevealConsumable3232(hero){
  ensureLootState();

@@ -59,7 +59,7 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
  `Q003 Commanding View: ${mode} ${inspect?'reads a named unrevealed Location':'cancels the optional inspection'}`,
  async({browser},info)=>{
  const server=await isolatedServer();let room;const native=[];
- const state=()=>({actions:heroActionCount('Rowan'),pool:g.pool.map(tile=>tile.id),
+ const state=()=>({actions:heroActionCount('Rowan'),round:g.round,phase:g.phase,pool:g.pool.map(tile=>tile.id),
   revealed:Object.values(g.tiles).map(tile=>tile.id).sort(),inspections:g.adventureLog.filter(line=>line.includes('Commanding View: inspected'))});
  try{
   room=await setup(browser,server,mode,'commandingView');
@@ -67,6 +67,7 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
   for(const page of room.pages){
    page.removeAllListeners('dialog');page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
   }
+  if(!peer)await owner.evaluate(()=>{runtimeHeroState('Rowan').actions=1;render()});
   const before=await owner.evaluate(state);
   expect(before.pool).toEqual(['L017','L003','L001','L049']);
   await owner.locator('#explore').click();await owner.waitForFunction(()=>pLoc?.id==='L017');
@@ -76,6 +77,10 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
   await expect(picker.getByRole('button',{name:'Forest Path',exact:true})).toBeVisible();
   await expect(picker.getByRole('button',{name:'Ancient Portal',exact:true})).toBeVisible();
   if(peer)await expect(peer.getByRole('dialog',{name:'Commanding View',exact:true})).toHaveCount(0);
+  const atPicker=await owner.evaluate(state);
+  const placedPool=peer?(await canonical(owner)).pool.map(tile=>tile.id):atPicker.pool;
+  expect([...placedPool].sort()).toEqual(before.pool.slice(1).sort());
+  await expect.poll(()=>owner.evaluate(state)).toMatchObject({pool:placedPool});
   if(inspect){
    await picker.getByRole('button',{name:'Woodland Clearing',exact:true}).click();
    const details=owner.getByRole('dialog',{name:'L003 — Woodland Clearing',exact:true});
@@ -85,17 +90,29 @@ for(const [mode,inspect] of [['offline solo',false],['online two clients',true]]
    await expect(peer.getByRole('dialog',{name:'L003 — Woodland Clearing',exact:true})).toHaveCount(0);
    await details.getByRole('button',{name:'Close',exact:true}).click();
   }else await picker.getByRole('button',{name:'Cancel',exact:true}).click();
-  const expected={actions:before.actions-1,pool:before.pool.slice(1),revealed:[...before.revealed,'L017'].sort(),
+  const expected={actions:before.actions-1,round:before.round,phase:'Hero Phase',pool:placedPool,revealed:[...before.revealed,'L017'].sort(),
    inspections:inspect?['Commanding View: inspected L003 Woodland Clearing; it remains unrevealed in the Quest Location Pool.']:[]};
   await expect.poll(()=>owner.evaluate(state)).toEqual(expected);
+  const inspected=await owner.evaluate(state);
+  const trail=owner.getByRole('dialog',{name:'Trailblazer',exact:true});
+  await expect(trail.getByRole('button',{name:'Skip inspection',exact:true})).toBeVisible();
   if(peer){
    await expect.poll(()=>peer.evaluate(state)).toMatchObject({pool:expected.pool,revealed:expected.revealed});
    const saved=await canonical(owner);
    expect(saved.pool.map(tile=>tile.id)).toEqual(expected.pool);
-  }
+   await expect(peer.getByRole('dialog',{name:'Trailblazer',exact:true})).toHaveCount(0);
+   await trail.getByRole('button',{name:'Inspect top Location',exact:true}).click();
+   await expect(trail).toContainText(`Top Location: ${placedPool[0]}`);
+   await trail.getByRole('button',{name:'Place on bottom',exact:true}).click();
+   const reordered=[...placedPool.slice(1),placedPool[0]];
+   await expect.poll(()=>owner.evaluate(state)).toMatchObject({actions:expected.actions,pool:reordered});
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject({pool:reordered});
+   expect((await canonical(owner)).pool.map(tile=>tile.id)).toEqual(reordered);
+  }else await trail.getByRole('button',{name:'Skip inspection',exact:true}).click();
+  await expect(trail).toBeHidden();
   expect(native).toEqual([]);expect(room.errors).toEqual([]);
   await info.attach('commanding-view-reveal-choice',{contentType:'application/json',
-   body:JSON.stringify({before,after:await owner.evaluate(state)})});
+   body:JSON.stringify({before,atPicker,inspected,after:await owner.evaluate(state)})});
  }finally{if(room)await room.close();await server.close()}
 });
 async function open(page,url,errors){
