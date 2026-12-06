@@ -23,7 +23,7 @@ test.afterAll(async()=>{
  fs.rmSync(dir,{recursive:true,force:true});
 });
 
-function arena({room=false,bow=false,etch=false}={}){
+function arena({room=false,bow=false,etch=false,trophy=false}={}){
  init('Q013',room?['Lyra','Aldric']:['Lyra']);lobbyClose();
  g.campaign.instanceId32537='night-sovereign-native';g.activeHero=g.turnHero='Lyra';g.round=2;g.phase='Hero Phase';
  g.xp.Lyra=13500;refreshHeroLevels();
@@ -31,7 +31,7 @@ function arena({room=false,bow=false,etch=false}={}){
  g.hero.x=1;g.hero.y=0;
  const origin=g.tiles['0,0'],weapon=bow?'EQ045':'EQ038';
  origin.id='L001';origin.name='Melee Location';origin.edges={E:true};origin.visited=true;origin.enc=false;origin.revealed=true;
- const enemy=(name,hp)=>({...encounterEnemy320('E001'),name,hp,maxHp:hp,armor:1,activatedRound:2});
+ const enemy=(name,hp,id='E001')=>({...encounterEnemy320(id),name,hp,maxHp:hp,armor:1,activatedRound:2});
  origin.enemies=[enemy('First guard',30),enemy('Second guard',30),enemy('Third guard',30)];
  g.tiles['1,0']={...structuredClone(origin),id:'L003',name:'Ranged Location',edges:{W:true},enemies:[enemy('Visible lookout',30),{...enemy('Concealed lookout',30),conditions:['Hidden']}]};
  g.equipped.Lyra={Weapon:weapon,Offhand:bow?null:'EQ044',Armor:null,Shield:null,Accessory:[]};
@@ -50,6 +50,18 @@ function arena({room=false,bow=false,etch=false}={}){
   ascEquipmentInstances1061.storeEquipped(g,'Lyra','Weapon',0,{id:weapon,kind:'equipment',instanceId:'night-sovereign-native-weapon',key:`equipment:${weapon}`,qty:1});
  }
  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!==weapon&&id!=='EQ044');
+ if(trophy){
+  const stock=g.equipmentDecks.Uncommon;
+  if(stock.filter(id=>id==='EQ101').length!==1)throw Error('Expected one physical Goblin Fang Talisman.');
+  stock.splice(stock.indexOf('EQ101'),1);
+  addInventoryItem('Lyra','EQ101','equipment',1);
+  const talisman=g.inventory.Lyra.find(item=>item.id==='EQ101');
+  equipInventoryItem('Lyra',talisman.key,talisman.instanceId);
+  if(!ascEnemyWorld1074.goblinFangTalisman(g,'Lyra'))throw Error('The Goblin Fang Talisman did not equip.');
+  origin.enemies=[enemy('Goblin-named Wolf',1,'E020'),enemy('Goblin Raider',1),enemy('Goblin Spearman',1,'E003')];
+  g.tiles['1,0'].enemies=[];
+  g.gold=40;
+ }
  render();
  if(!room)return;
  g.adventureStarted32723=true;
@@ -68,7 +80,8 @@ async function join(page,code,hero){
 const control=page=>page.locator('#heroAbilities3360 [data-lv3360="16"]');
 const read=page=>page.evaluate(()=>{
  const hitList=Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).map(enemy=>[enemy.name,enemy.hp]));
- return {used:ascNightSovereign1061.used(g),actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),hitList,receipt:g.nightSovereign1061||null};
+ return {used:ascNightSovereign1061.used(g),actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
+  hitList,receipt:g.nightSovereign1061||null,gold:g.gold,trophies:Object.values(g.trophyHunter1061?.defeats||{})};
 });
 function prompts(page,answers){
  const seen=[];
@@ -125,4 +138,33 @@ for(const etch of [false,true])test(etch?'Night Sovereign native room adds the R
   await expect.poll(()=>read(owner)).toMatchObject({used:true,actions:2,hitList:hp});
   await expect(control(owner)).toBeDisabled();
  }finally{await Promise.all([ownerContext.close(),peerContext.close()])}
+});
+
+
+test('Night Sovereign native room pays Trophy Hunter once for two Goblin defeats after a Wolf',async({browser})=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([open(owner),open(peer)]);
+  const state=await owner.evaluate(arena,{room:true,trophy:true}),code='TROPHYSOVEREIGN'+Date.now();
+  const file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(owner,code,'Lyra');await join(peer,code,'Aldric');
+  const before=await read(peer);
+  expect(before).toMatchObject({gold:40,trophies:[],hitList:{'Goblin-named Wolf':1,'Goblin Raider':1,'Goblin Spearman':1}});
+  const seen=prompts(owner,['1','1','1']);
+  await expect(control(owner)).toBeEnabled();await control(owner).click();
+  await expect.poll(()=>read(peer)).toMatchObject({used:true,actions:2,gold:45,trophies:[{hero:'Lyra'}]});
+  const after=await read(peer);
+  expect(after.hitList).toEqual({});
+  expect(after.receipt.attacks).toHaveLength(3);
+  expect(after.trophies).toEqual([{hero:'Lyra',enemyId:after.receipt.attacks[1].enemyId}]);
+  expect(seen).toHaveLength(3);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(persisted.gold).toBe(45);
+  expect(Object.values(persisted.trophyHunter1061.defeats)).toEqual(after.trophies);
+  await owner.reload({waitUntil:'domcontentloaded'});await join(owner,code,'Lyra');
+  await expect.poll(()=>read(owner)).toMatchObject({gold:45,trophies:after.trophies,hitList:{}});
+  await expect(control(owner)).toBeDisabled();
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
 });

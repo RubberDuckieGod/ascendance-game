@@ -638,6 +638,71 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  }
 });
 
+test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same Attack',async()=>{
+ const hero='Lucien',card={id:'H015-004',uid:'physical-tempo-flashing-blades',name:'Flashing Blades',category:'Attack',
+  cost:2,speed:'Action',traits:'Martial; Finesse',range:'Your Location'};
+ const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-GROUP',(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=[card];
+  g.heroRuntimeStates[hero].actions=4;
+  g.roomAuthority3300.actions[hero]=4;
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'tempo-second-target'}];
+  g.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'tempo-distant-target'}];
+ });
+ await move('0,0','1,0');
+ const opening=await canonical();
+ assert.deepEqual(opening.equipped[hero].Accessory,['EQ143']);
+ assert.deepEqual(opening.heroRuntimeStates[hero].hand,[card]);
+ const targets=opening.tiles['1,0'].enemies,remote=opening.tiles['2,0'].enemies[0];
+ const cast={cardUid:card.uid};
+ const events=(targets,cardUid=card.uid)=>targets.map((enemy,index)=>({
+  enemyId:enemy.roomEnemyId3301,beforeState:enemy.enemyState1074,incoming:5,afterDamage:6,
+  attack:{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:false,melee:true,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:'flashing-tempo-'+index,
+   duelistTempoAttack1061:{cardUid,minimum:0,withoutBonus:5}},
+ }));
+ const settle=(client,hits=events(targets),options={})=>client.rpc('COMBAT_COMMAND','',{
+  weaponAttack33621:{duelistTempoAttack1061:cast},enemyEvents1074:hits,
+  changes:hits.map(hit=>({enemyId:hit.enemyId,hpDelta:-hit.afterDamage})),...options,
+ });
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(b)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'duelist-tempo-card:'+card.uid,combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ assert.equal((await settle(a,events(targets,'wrong-physical-copy'))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([targets[0],targets[0]]))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([targets[0],remote]))).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a,events([...targets,remote]))).type,'COMBAT_COMMAND_REJECTED');
+ const id='tempo-flashing-settlement';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await settle(a,events(targets),{id});
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Flashing Blades could not be saved/);
+  const unchanged=await canonical();
+  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35]);
+  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,[card]);
+  assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const resolved=await settle(a,events(targets),{id});
+ assert.equal(resolved.type,'COMBAT_COMMAND_ACK',resolved.data.reason);
+ assert.equal((await settle(a,events(targets),{id})).type,'COMBAT_COMMAND_ACK');
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ const after=await canonical();
+ assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29]);
+ assert.deepEqual(after.heroRuntimeStates[hero].hand,[]);
+ assert.deepEqual(after.heroRuntimeStates[hero].discard,[card]);
+ assert.equal(after.heroRuntimeStates[hero].actions,1);
+ const receipt={round:1,eventId:'flashing-tempo-0'};
+ assert.deepEqual(starterUsed(after,hero,'EQ143'),receipt);
+ await attack('1,0',5);
+ const rejoined=await restored();
+ assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29]);
+ assert.equal(rejoined.heroRuntimeStates[hero].actions,0);
+ assert.deepEqual(rejoined.heroRuntimeStates[hero].discard,[card]);
+ assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
+});
+
 test('EQ134 Lost Merchant sells the physical copy later used for Opening Cut against an unattended Enemy',async()=>{
  const id='EQ134',price=40;
  const {a,hero,canonical,restored,attack,move}=await starterAttackRoom('DAGGERS',(g,enemy)=>{
@@ -1124,6 +1189,71 @@ function damagePacket(g,amount,options={},enemyId){
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
+test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the saved Enemy phase',async()=>{
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:1,armor:0,attack:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero='Aldric';g.gold=40;g.equipped.Aldric={Weapon:'EQ004',Accessory:['EQ101']};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=copy((await a.canonical()).data),game=state.game,enemy=one(game);
+ const read=async client=>(await client.canonical()).data.game;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const hit={hitId:enemy.enemyState1074.activationToken+'/1',melee:true,heroHpBefore:game.hp,heroHpAfter:game.hp,
+  enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),
+  heroConditions:game.conditions,enemyConditions:enemy.conditions};
+ const request={id:'TROPHY-HUNTER-STEEL-RIPOSTE',targetId:'Aldric',sourceUid:enemy.roomEnemyId3301,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,steelLongswordRiposte1061:hit};
+ const reply=client=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',request),m=>m.data?.id===request.id);
+ assert.equal((await reply(b)).type,'ENEMY_CHOICE_REJECTED1074');
+ const approved=await reply(a);
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const receipt=approved.data.riposte;
+ assert.equal(receipt.hpBefore,1);
+ assert.equal(receipt.hpAfter,0);
+ assert.deepEqual((await reply(a)).data.riposte,receipt);
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state:{...state,game:{...game,round:job.round+1,phase:'Hero Phase'}}}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/exactly the approved Steel Longsword Riposte/);
+ const resolved=W.steelLongswordRiposte(game,'Aldric',enemy,hit);
+ assert.deepEqual(resolved.receipt,receipt);
+ assert.equal(resolved.defeated,true);
+ assert.equal(game.gold,40);
+ assert.equal(game.trophyHunter1061,undefined);
+ const kills=game.heroKills3259??={};kills.Aldric=Number(kills.Aldric||0)+1;
+ game.tiles['0,0'].enemies=[];
+ game.trophyHunter1061={scope:'worker-claimed-gold',defeats:{claimed:{hero:'Lyra',enemyId:'unrelated'}}};
+ const saveFile=path.join(dir,name+'.json'),blocked=saveFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failure=await commit();
+  assert.equal(failure.type,'ROUND_RESOLVE_REJECTED',failure.data.reason);
+  assert.match(failure.data.reason,/Steel Longsword Riposte could not be saved/);
+  const unchanged=JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game;
+  assert.equal(unchanged.gold,40);
+  assert.equal(unchanged.trophyHunter1061,undefined);
+  assert.equal(one(unchanged).hp,1);
+ }finally{fs.rmdirSync(blocked)}
+ const complete=await commit();
+ assert.equal(complete.type,'ROUND_RESOLVE_ACK',complete.data.reason);
+ const saved=JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game;
+ assert.equal(saved.gold,45);
+ assert.equal(one(saved),undefined);
+ assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:receipt.enemyId}]);
+ assert.equal((await commit()).type,'ROUND_RESOLVE_REJECTED');
+ assert.equal((await read(b)).gold,45);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const owner=await connect(name,'Aldric');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual((await read(owner)).trophyHunter1061,saved.trophyHunter1061);
+});
+
 test('Trophy Hunter saves the authenticated owner’s first printed Goblin award with rollback, replay and rejoin',async()=>{
  const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
   g.gold=40;
@@ -1494,6 +1624,53 @@ test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack
  const resumed=(await owner.canonical()).data.game;
  assert.equal(one(resumed).hp,one(after).hp);
  assert.deepEqual(resumed.nightSovereign1061,after.nightSovereign1061);
+});
+
+test('Trophy Hunter pays once for Night Sovereign’s two room Goblin defeats and rolls back with the Attack',async()=>{
+ const Night=require('../public/night-sovereign-1061.js');
+ const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.xp.Lyra=13500;g.levels.Lyra=16;g.equipped.Lyra.Accessory=['EQ101'];g.gold=40;
+  for(const enemyId of ['E001','E003']){
+   g.tiles['0,0'].enemies.push({...copy(C.get(enemyId)),enemyId,enemyUid1074:'night-'+enemyId,
+    hp:1,conditions:[],enemyState1074:{}});
+  }
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),targets=before.tiles['0,0'].enemies;
+ const command={id:'TROPHY-HUNTER-NIGHT-SOVEREIGN',weapon:Night.weapon(before),targetIds:targets.map(enemy=>enemy.roomEnemyId3301)};
+ const attack=client=>client.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command);
+ assert.equal((await attack(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const roomFile=path.join(dir,name+'.json'),blocked=roomFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failed=await attack(a);
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  const rejected=await read(b);
+  assert.equal(rejected.gold,40);
+  assert.equal(rejected.trophyHunter1061,undefined);
+  assert.equal(rejected.nightSovereign1061,undefined);
+  assert.deepEqual(rejected.tiles['0,0'].enemies.map(enemy=>enemy.hp),[1,1,1]);
+ }finally{fs.rmdirSync(blocked)}
+ const completed=await attack(a);
+ assert.equal(completed.type,'MECHANICS_COMMAND_ACK',completed.data.reason);
+ assert.deepEqual(completed.data.result.enemyDamage.map(hit=>hit.hpAfter),[0,0,0]);
+ assert.equal((await attack(a)).data.duplicate,true);
+ const after=await read(b);
+ assert.equal(after.gold,45);
+ assert.deepEqual(Object.values(after.trophyHunter1061.defeats),[{hero:'Lyra',enemyId:targets[1].roomEnemyId3301}]);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const resumed=await read(owner),saved=JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game;
+ for(const state of [resumed,saved]){
+  assert.equal(state.gold,45);
+  assert.deepEqual(state.trophyHunter1061,after.trophyHunter1061);
+  assert.deepEqual(state.nightSovereign1061,after.nightSovereign1061);
+ }
 });
 
 test('EQ114 Night Sovereign rejects two targets before any cost or use when one Attack remains in the room',async()=>{
@@ -8306,17 +8483,20 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
 });
 
-test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
+for(const lethal of [false,true])test(lethal?'Trophy Hunter settles the lethal Steel Longsword Riposte in the Goblin King’s immediate job':
+ 'Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
  const kept={id:'H002-001',name:'Quick Slash',uid:'immediate-unused-lyra-card',cost:1,speed:'Action'};
  const {a,b,name}=await room('E032',{enemy:{hp:16,max:28},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.equipped.Lyra.Weapon='EQ004';
+  if(lethal)g.equipped.Lyra.Accessory=['EQ101'];
+  g.gold=40;
   g.lyra.conditions=[{name:'Barrier',remaining:2}];g.lyraHand=[kept];
   g.tiles['0,0'].enemies.push({...copy(C.byId.E001),enemyId:'E001',enemyUid1074:'wrong-immediate-enemy',
    hp:6,max:6,conditions:[],enemyState1074:{}});
  }});
  const field=W.steelLongswordRiposteField;
- const trigger=await hit(a,3);
+ const trigger=await hit(a,lethal?15:3);
  assert.equal(trigger.ack.type,'COMBAT_COMMAND_ACK',trigger.ack.data.reason);
  const at=a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
  const job=(await a.wait(at,m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
@@ -8342,6 +8522,12 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  W.state(initial).pending=W.state(initial).pending.filter(e=>!(e.type==='immediateActivation'&&(e.targetUid||e.sourceUid)===job.enemyId));
  W.activationEnd(initial,king);
  king.hp=receipt.hpAfter;
+ if(lethal){
+  assert.equal(receipt.hpBefore,1);
+  assert.equal(king.hp,0);
+  initial.tiles['0,0'].enemies=initial.tiles['0,0'].enemies.filter(enemy=>enemy!==king);
+  initial.heroKills3259={Lyra:1};
+ }
  initial.lyra.conditions=original.heroConditions;
  const finish={token:job.token,beforeDigest:job.beforeDigest,sourceHash1074:C.source.sha256,state};
  const missingAt=a.send('ENEMY_ACTIVATION_RESULT1074',finish);
@@ -8354,8 +8540,16 @@ test('Steel Longsword Riposte binds to the Goblin King’s exact immediate job a
  assert.deepEqual(committed[field],receipt);
  assert.deepEqual(committed.lyraHand,[kept]);
  assert.equal(committed.lyra.actions,job.state.game.lyra.actions);
- assert.equal(one(committed).hp,receipt.hpAfter);
- assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game[field],receipt);
+ const onDisk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(onDisk[field],receipt);
+ assert.equal(committed.gold,lethal?45:40);
+ if(lethal){
+  assert.equal(W.find(committed,receipt.enemyId,false),null);
+  assert.deepEqual(Object.values(onDisk.trophyHunter1061.defeats),[{hero:'Lyra',enemyId:receipt.enemyId}]);
+  const replayed=await a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',finish),m=>m.type==='ENEMY_ACTIVATION_ACK1074');
+  assert.equal(replayed.data.duplicate,true);
+  assert.equal((await b.canonical()).data.game.gold,45);
+ }else assert.equal(one(committed).hp,receipt.hpAfter);
 
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');

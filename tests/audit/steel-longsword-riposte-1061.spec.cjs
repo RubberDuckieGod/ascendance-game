@@ -47,8 +47,8 @@ async function open(page){
   };
  });
 }
-async function seed(page,{room=false,etched=false,rangedOnly=false}={}){
- return page.evaluate(({room,etched,rangedOnly})=>{
+async function seed(page,{room=false,etched=false,rangedOnly=false,trophy=false}={}){
+ return page.evaluate(({room,etched,rangedOnly,trophy})=>{
   const roster=room?['Aldric','Lyra']:['Aldric'];
   init('Q003',roster);lobbyClose();
   lobbySetMultiplayerControls('local','LOCAL-RIPOSTE','Aldric');
@@ -84,6 +84,16 @@ async function seed(page,{room=false,etched=false,rangedOnly=false}={}){
   const armor=g.equipmentDecks.Epic;
   armor.splice(armor.indexOf('EQ093'),1);addInventoryItem('Aldric','EQ093','equipment',1);
   equipInventoryItem('Aldric','equipment:EQ093');
+  if(trophy){
+   const stock=g.equipmentDecks.Uncommon;
+   if(stock.filter(id=>id==='EQ101').length!==1)throw Error('Expected one physical Goblin Fang Talisman.');
+   stock.splice(stock.indexOf('EQ101'),1);
+   addInventoryItem('Aldric','EQ101','equipment',1);
+   const talisman=g.inventory.Aldric.find(item=>item.id==='EQ101');
+   equipInventoryItem('Aldric',talisman.key,talisman.instanceId);
+   if(!ascEnemyWorld1074.goblinFangTalisman(g,'Aldric'))throw Error('The Goblin Fang Talisman did not equip.');
+   g.gold=40;
+  }
   g.conditions=['Protected',{name:'Barrier',remaining:2}];
   const enemy=(id,label,hp)=>({...encounterEnemy320(id),enemyUid1074:label,name:label,hp,max:hp,attack:0});
   origin.enemies=rangedOnly?[enemy('E002','ranged-attacker',18)]:
@@ -98,14 +108,15 @@ async function seed(page,{room=false,etched=false,rangedOnly=false}={}){
   render();
   if(!room)return;
   const state=serializableGameState();state.adventureStarted32723=true;return state;
- },{room,etched,rangedOnly});
+ },{room,etched,rangedOnly,trophy});
 }
 function view(){
  const enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
  return {round:g.round,phase:g.phase,heroHp:g.hp,receipt:g.steelLongswordRiposte1061??null,
   enemies:Object.fromEntries(enemies.map(enemy=>[enemy.enemyUid1074,enemy.hp])),
   equipped:g.equipped.Aldric.Weapon,instance:g.equippedInstances1061?.Aldric?.Weapon?.instanceId,
-  kills:g.heroKills3259?.Aldric??0,logs:g.adventureLog,packet:window.riposteDiagnostics};
+  kills:g.heroKills3259?.Aldric??0,gold:g.gold,trophies:Object.values(g.trophyHunter1061?.defeats||{}),
+  logs:g.adventureLog,packet:window.riposteDiagnostics};
 }
 async function pass(page){
  const button=page.locator('#pass32521');
@@ -182,6 +193,44 @@ test('Two owners share the exact etched Steel Longsword Riposte after the Enemy 
   for(const [label,page] of [['owner',owner],['peer',peer]]){
    const diagnostics=await page.evaluate(view).catch(()=>null);
    await info.attach(label+' Riposte diagnostics',{contentType:'application/json',body:JSON.stringify(diagnostics)});
+  }
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('Approved Steel Longsword Riposte pays Trophy Hunter through the live room Enemy phase and rejoin',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await Promise.all([open(owner),open(peer)]);
+  const state=await seed(owner,{room:true,trophy:true}),room='RIPOSTETROPHY'+Date.now();
+  const file=path.join(server.dir,room+'.json');
+  await fs.writeFile(file,JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+  expect(await peer.evaluate(view)).toMatchObject({round:2,gold:40,trophies:[],enemies:{'original-attacker':1,'other-attacker':18}});
+  await pass(owner);
+  await peer.evaluate(()=>{if(ascRoomTurn33618.state()?.turnHero!=='Lyra')ascRoomTurn33618.claim()});
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  await pass(peer);
+  await declineDefenses(owner,2);
+  await expect.poll(()=>peer.evaluate(view),{timeout:22000}).toMatchObject({round:3,gold:45,kills:1,trophies:[{hero:'Aldric'}],
+   receipt:{round:2,hero:'Aldric',hpBefore:1,hpAfter:0},enemies:{'other-attacker':18}});
+  const committed=await peer.evaluate(view),proof=committed.receipt;
+  expect(committed.enemies).not.toHaveProperty('original-attacker');
+  expect(committed.trophies).toEqual([{hero:'Aldric',enemyId:proof.enemyId}]);
+  const approved=(await owner.evaluate(view)).packet.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.riposte?.enemyId===proof.enemyId);
+  expect(approved?.data.riposte).toEqual(proof);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  expect(saved.gold).toBe(45);
+  expect(Object.values(saved.trophyHunter1061.defeats)).toEqual(committed.trophies);
+  await owner.reload({waitUntil:'domcontentloaded'});
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+  await join(owner,room,'Aldric');
+  await expect.poll(()=>owner.evaluate(view)).toMatchObject({gold:45,trophies:committed.trophies,receipt:proof});
+ }catch(error){
+  for(const [label,page] of [['owner',owner],['peer',peer]]){
+   const diagnostic=await page.evaluate(view).catch(()=>null);
+   await info.attach(label+' Trophy Hunter Riposte diagnostics',{contentType:'application/json',body:JSON.stringify(diagnostic)});
   }
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}

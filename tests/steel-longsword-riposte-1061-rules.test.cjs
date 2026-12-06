@@ -58,6 +58,18 @@ test('Steel Longsword Riposte is a zero-cost melee Attack on the original blocke
  assert.ok(W.steelLongswordRiposte(reload,'Aldric',reload.tiles['0,0'].enemies[1],hit));
 });
 
+test('Trophy Hunter pays on the ordinary solo Steel Longsword Riposte’s lethal Goblin hit',()=>{
+ const {g,enemy,hit}=fixture({hitHp:1});
+ g.gold=40;
+ g.equipped.Aldric.Accessory=['EQ101'];
+ const result=W.steelLongswordRiposte(g,'Aldric',enemy,hit);
+ assert.equal(result.defeated,true);
+ assert.equal(g.gold,45);
+ assert.deepEqual(Object.values(g.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:enemy.roomEnemyId3301}]);
+ assert.equal(W.steelLongswordRiposte(g,'Aldric',enemy,hit),null);
+ assert.equal(g.gold,45);
+});
+
 test('Steel Longsword Riposte replays the actual equipped CR183 Sword copy in the Weapon slot',()=>{
  const baseline=fixture(),mounted=fixture({etched:true});
  const raw=Replay.verify(baseline.g,'Aldric',baseline.hit);
