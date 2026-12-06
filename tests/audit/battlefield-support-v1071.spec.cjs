@@ -724,42 +724,49 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-013 wa
  const hand=actor.locator('#runtimeHeroHand');
  const walk=hand.getByRole('button',{name:'Spirit Walk · 1',exact:true});
  const snare=hand.getByRole('button',{name:'Spirit Snare · 1',exact:true});
- const prompts=[];let selection=null;
+ const prompts=[];
+ const walkChoice=actor.getByRole('dialog',{name:/^Spirit Walk: choose a connected revealed Location/});
+ const snareChoice=actor.getByRole('dialog',{name:'Spirit Snare: choose an Enemy',exact:true});
  try{
   actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   const choice=selection&&message.split('\n').slice(1).find(line=>line.includes(selection))?.match(/^\d+/)?.[0];
-   return choice?dialog.accept(choice):dialog.dismiss();
+   prompts.push(dialog.message());
+   return dialog.dismiss();
   });
   const before=await readState(actor),[first,second,snareUid]=before.hand,[top,...deck]=before.deck;
   expect(before).toMatchObject({actions:3,at:[0,0],hand:[expect.stringMatching('H016-013'),
    expect.stringMatching('H016-013'),expect.stringMatching('H016-018')],totemSites:{'1,0':1}});
   expect(first).not.toBe(second);expect(top).toMatch(/^H016-010/);
   await walk.nth(1).click();
-  await expect.poll(()=>prompts.length).toBe(1);
-  expect(prompts[0]).toContain('Support middle');expect(prompts[0]).not.toContain('Support end');
+  await expect(walkChoice.getByRole('button',{name:'Support middle',exact:true})).toBeVisible();
+  await expect(walkChoice.getByRole('button',{name:'Support end',exact:true})).toHaveCount(0);
+  await walkChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   await check(before);
-  selection='Support middle';await walk.nth(1).click();
+  await walk.nth(1).click();
+  await walkChoice.getByRole('button',{name:'Support middle',exact:true}).click();
   const withTotem={...before,actions:2,at:[1,0],hand:[first,snareUid,top],deck,discard:[...before.discard,second]};
   await check(withTotem);
-  selection='Support end';await walk.click();
+  await walk.click();
+  await walkChoice.getByRole('button',{name:'Support end',exact:true}).click();
   const noTotem={...withTotem,actions:1,at:[2,0],hand:[snareUid,top],discard:[...withTotem.discard,first]};
   await check(noTotem);
-  selection=null;await snare.click();
-  await expect.poll(()=>prompts.length).toBe(4);
-  const targets=prompts[3];
-  expect(targets).toContain('Closer Spearman');expect(targets).toContain('Snared Spearman');
-  expect(targets).not.toContain('Hidden Spearman');expect(targets).not.toContain('Far Spearman');
+  await snare.click();
+  await expect(snareChoice.getByRole('button',{name:/^Closer Spearman at /})).toBeVisible();
+  await expect(snareChoice.getByRole('button',{name:/^Snared Spearman at /})).toBeVisible();
+  await expect(snareChoice.getByRole('button',{name:/^(Hidden|Far) Spearman at /})).toHaveCount(0);
+  await snareChoice.getByRole('button',{name:'Cancel',exact:true}).click();
   const denied=ally?await actor.evaluate(cardUid=>ascMechanics33621.command('PLAY_HEAL_SUMMON',{
    cardId:'H016-018',cardUid,enemyId:g.tiles['5,0'].enemies[0].roomEnemyId3301,
   },'Asha'),snareUid):null;
   if(ally)expect(denied).toMatchObject({error:'Choose one visible Enemy within two legal connections.'});
   await check(noTotem);
-  selection='Snared Spearman';await snare.click();
+  const selection='Snared Spearman';
+  await snare.click();
+  await snareChoice.getByRole('button',{name:/^Snared Spearman at /}).click();
   await expect.poll(()=>actor.evaluate(()=>g.tiles['4,0'].enemies[0].statusDurations33628?.Rooted?.sources)).toMatchObject([
    {source:'H016-018',round:3,duration:'Until the end of its next activation.'},
   ]);
   const rooted=(await readState(actor)).enemies.find(enemy=>enemy.name===selection).rooted;
+  expect(prompts).toEqual([]);
   const paid={...noTotem,actions:0,hand:[top],discard:[...noTotem.discard,snareUid],
    enemies:noTotem.enemies.map(enemy=>enemy.name===selection?{...enemy,conditions:['Rooted'],rooted}:enemy)};
   await check(paid);

@@ -4841,7 +4841,7 @@ for(const multi of [false,true])for(const accept of [false,true])test(
  const [owner]=room.pages,dialogs=[];
  const observe=dialog=>{
   dialogs.push(dialog.message());
-  return accept?dialog.accept():dialog.dismiss();
+  return dialog.dismiss();
  };
  owner.removeAllListeners('dialog');
  owner.on('dialog',observe);
@@ -4856,10 +4856,12 @@ for(const multi of [false,true])for(const accept of [false,true])test(
   await owner.locator('#search').click();
   await owner.waitForFunction(()=>pSearch?.card?.id==='SD046');
   await owner.locator('#resolveSearch').click();
+  await owner.getByRole('dialog',{name:'Stand Firm',exact:true})
+   .getByRole('button',{name:accept?'Play Stand Firm':'Keep the card',exact:true}).click();
   const settled={...before,actions:before.actions-1,rooted:accept?[]:['Seraphine'],searches:1,
    hand:accept?before.hand.slice(1):before.hand,discard:accept?before.hand.slice(0,1):[],searchDiscard:['SD046']};
   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
-  expect(dialogs).toEqual(['Stand Firm: ignore Rooted?']);
+  expect(dialogs).toEqual([]);
   if(multi&&accept){
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Seraphine===true);
    await reload(room,0,{claimTurn:false});
@@ -4883,7 +4885,7 @@ for(const multi of [false,true])for(const clear of [true,false])test(
  async({browser},info)=>{
  const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],searchCard:'SD053',searchLocation:'L012',encounterCard:'EN001'},multi);
  const [owner]=room.pages,dialogs=[];
- const answer=dialog=>{dialogs.push(dialog.message());return clear?dialog.accept():dialog.dismiss()};
+ const answer=dialog=>{dialogs.push(dialog.message());return dialog.dismiss()};
  owner.removeAllListeners('dialog');owner.on('dialog',answer);
  const snapshot=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Aldric'),position:heroPos('Aldric'),
   rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),searches:g.tiles['0,0'].searchCount,
@@ -4894,9 +4896,11 @@ for(const multi of [false,true])for(const clear of [true,false])test(
   expect(before).toMatchObject({round:3,actions:3,rooted:[],searches:0,webSource:false,searchDiscard:[],encounters:['EN001']});
   await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD053');
   await owner.locator('#resolveSearch').click();
+  await owner.getByRole('dialog',{name:'Webbed Passage',exact:true})
+   .getByRole('button',{name:clear?'Cut free (1 Action)':'Stay Rooted',exact:true}).click();
   const settled={...before,actions:clear?1:2,rooted:clear?[]:['Aldric'],searches:1,webSource:!clear,searchDiscard:['SD053']};
   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
-  expect(dialogs).toEqual([expect.stringMatching(/^Webbed Passage: spend 1 Action to cut free/)]);
+  expect(dialogs).toEqual([]);
   await reload(room);await expect.poll(()=>snapshot(owner)).toEqual(settled);
   let afterPass=null;
   if(!clear){
