@@ -113,13 +113,23 @@ test('Blight Patch WE014: actual healing loses one Health only once per Location
   const st=runtimeHeroState('Rowan'),before=st.hp;healHeroBy('Rowan',2,'Patch first heal');const first=st.hp;
   searchHeal('Rowan',2,'Patch second heal');const second=st.hp,round=g.round;g.round++;
   st.hp-=2;const nextBefore=st.hp;healHeroBy('Rowan',2,'Patch next Round');const nextAfter=st.hp;
-  // The Chalice modifies the real Rest healing pipeline before the Patch removes
-  // one point from the resulting recovery. It is not a separate heal attempt.
+  // A descriptive label is not an authorized Rest and must not activate LT141.
   g.round++;addInventoryItem('Lyra','LT141','loot',1);const lyraBefore=g.lyra.hp;healHeroBy('Lyra',2,'Rest with Chalice');
-  return {before,first,second,round,nextBefore,nextAfter,buffedRest:g.lyra.hp-lyraBefore,meter:g.tiles['0,0'].blightHealingSuppressedRound33624,patches:g.tiles['0,0'].blightPatches33624};
+  return {before,first,second,round,nextBefore,nextAfter,labelHeal:g.lyra.hp-lyraBefore,meter:g.tiles['0,0'].blightHealingSuppressedRound33624,patches:g.tiles['0,0'].blightPatches33624};
  });
- expect(actual.first-actual.before).toBe(1);expect(actual.second-actual.first).toBe(2);expect(actual.nextAfter-actual.nextBefore).toBe(1);expect(actual.buffedRest).toBe(2);expect(actual.meter).toBe(String(actual.round+2));expect(actual.patches).toBe(1);
- await info.attach('blight-patch-healing-measurement',{body:JSON.stringify({expected:{first:1,second:2,nextRoundFirst:1},actual}),contentType:'application/json'});
+ expect(actual.first-actual.before).toBe(1);expect(actual.second-actual.first).toBe(2);expect(actual.nextAfter-actual.nextBefore).toBe(1);expect(actual.labelHeal).toBe(1);expect(actual.meter).toBe(String(actual.round+2));expect(actual.patches).toBe(1);
+ // Exercise the actual paid Rest control, with Lyra as the co-located carrier.
+ // Base recovery 3 + Chalice 1 - Blight 1 = 3, for exactly two Actions.
+ const restBefore=await page.evaluate(()=>{
+  g.round++;const st=runtimeHeroState('Rowan');st.hp=heroMaxHp('Rowan')-4;render();
+  return {hp:st.hp,actions:heroActionCount('Rowan'),round:g.round,bonus:ascHealingSummonsRules33627.chaliceRestBonus(g,'Rowan'),rations:g.inventory.Rowan.some(row=>row.id==='LT012'&&row.qty>0),patches:g.tiles['0,0'].blightPatches33624};
+ });
+ expect(restBefore.bonus).toBe(1);expect(restBefore.actions).toBeGreaterThanOrEqual(2);expect(restBefore.rations).toBe(false);expect(restBefore.patches).toBe(1);
+ await page.locator('#mechanicsActions33621').getByRole('button',{name:'Rest · 2 Actions',exact:true}).click();
+ const expectedRest={hp:restBefore.hp+3,actions:restBefore.actions-2,meter:String(restBefore.round),patches:1};
+ const measureRest=()=>page.evaluate(()=>({hp:runtimeHeroState('Rowan').hp,actions:heroActionCount('Rowan'),meter:g.tiles['0,0'].blightHealingSuppressedRound33624,patches:g.tiles['0,0'].blightPatches33624}));
+ await expect.poll(measureRest).toEqual(expectedRest);
+ await info.attach('blight-patch-healing-measurement',{body:JSON.stringify({expected:{first:1,second:2,nextRoundFirst:1,labelHeal:1,rest:expectedRest},actual,restBefore,restAfter:await measureRest()}),contentType:'application/json'});
 });
 
 test('Blight Patch WE014: healing at maximum Health does not spend the Location suppression',async({page},info)=>{
