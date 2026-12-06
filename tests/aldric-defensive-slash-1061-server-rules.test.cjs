@@ -321,6 +321,57 @@ test('Room Hit and Run keeps the final-Action movement choice for the paid card 
  refused(await move(resumed,'fresh-second-move','2,0'),'MECHANICS_COMMAND');
 });
 
+for(const [id,name,claim,regains] of [
+ ['H002-005','Shadow Ambush','shadowAmbushCard1061',false],
+ ['H002-020','Death from the Shadows','deathFromShadowsCard1061',true],
+])for(const scenario of ['Hidden only','Protected','lethal'])test(`Room ${name} settles its exact Stealth Attack and ${scenario} branch`,{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lyra-stealth-strike-')),room='STEALTH-STRIKE';
+ const file=path.join(dir,room+'.json'),players=[],uid='one-physical-stealth-card';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),lethal=scenario==='lethal',protectedHit=scenario==='Protected',hiddenOnly=scenario==='Hidden only';
+ setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';setup.roomAuthority3300.started={Aldric:false,Lyra:true};
+ setup.roomAuthority3300.startSeqByHero={Lyra:1};setup.roomAuthority3300.actions.Lyra=2;
+ Object.assign(setup.lyra,{actions:2,stealth:!hiddenOnly&&regains,conditions:hiddenOnly?['Hidden']:regains?[]:['Stealth']});
+ setup.lyraHand=[{id,name,uid,speed:'Action',category:regains?'Signature':'Attack',cost:2}];
+ setup.lyraDeck=[{id:'H002-001',name:'Quick Strike',uid:'expected-top-card'}];
+ const enemy=setup.tiles['0,0'].enemies[0];
+ Object.assign(enemy,{hp:lethal?1:5,armor:99,conditions:protectedHit?['Protected']:[],activatedRound:1});
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Lyra'),peer=await connect(port,room,'Aldric');players.push(owner,peer);
+ const initial=await owner.game(),target=initial.tiles['0,0'].enemies[0],remote=initial.tiles['1,0'].enemies[0];
+ const read=g=>({actions:g.lyra.actions,stealth:!!g.lyra.stealth||S.has(g.lyra,'Stealth'),hidden:S.has(g.lyra,'Hidden'),
+  held:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+  hp:g.tiles['0,0'].enemies[0]?.hp||0,choice:g.healingPassiveChoices33627?.Lyra?.[0]?.id||null});
+ const start=read(initial);
+ const play=(socket,key,actual=target,cardUid=uid)=>socket.rpc('COMBAT_COMMAND',null,{id:key,sourceHash1074:W.C.source.sha256,
+  changes:[],enemyEvents1074:[{enemyId:actual.roomEnemyId3301,incoming:1,afterDamage:protectedHit?0:1,beforeState:actual.enemyState1074||{},
+   attack:{eventId:key,attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:id,
+    [claim]:{cardUid,selectedEnemyId:actual.roomEnemyId3301}}}]});
+ refused(await play(peer,'foreign-owner'),'COMBAT_COMMAND');
+ refused(await play(owner,'missing-copy',target,'unknown-copy'),'COMBAT_COMMAND');
+ refused(await play(owner,'remote-target',remote),'COMBAT_COMMAND');
+ if(hiddenOnly){
+  refused(await play(owner,'hidden-is-not-stealth'),'COMBAT_COMMAND');
+  assert.deepEqual(read(await peer.game()),start);return;
+ }
+ accepted(await play(owner,'paid-stealth-attack'),'COMBAT_COMMAND');
+ const after=read(await peer.game());
+ assert.deepEqual(after,{actions:0,stealth:lethal&&regains,hidden:false,held:lethal?['expected-top-card']:[],
+  discard:[uid],hp:lethal?0:5,choice:lethal?after.choice:null});
+ assert.equal(!!after.choice,lethal);
+ if(!lethal)return;
+ const peerLeft=once(owner.ws,'close');owner.ws.terminate();await peerLeft;
+ const resumed=await connect(port,room,'Lyra',owner.token);players.push(resumed);
+ assert.deepEqual(read(await resumed.game()),after);
+ const movement=accepted(await resumed.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:after.choice,tileKey:'1,0'}),'MECHANICS_COMMAND');
+ assert.equal(movement.cost,0);
+ const final=await peer.game();assert.equal(final.lyra.x,1);assert.equal(final.lyra.actions,0);assert.equal(read(final).stealth,regains);
+ assert.deepEqual(read(final).discard,[uid]);assert.equal(read(final).choice,null);
+ refused(await resumed.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:after.choice,tileKey:'1,0'}),'MECHANICS_COMMAND');
+});
+
 for(const [hero,id,name,prefix,mode] of [
  ['Aldric','H001-015','Tactical Advance','hero','armor'],
  ['Lyra','H002-015','Shadowstep','lyra','stealth'],

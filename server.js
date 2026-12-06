@@ -1225,8 +1225,10 @@ const paidLocalStrikes1061={
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
  'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
+ 'H002-005':{hero:'Lyra',name:'Shadow Ambush',claim:'shadowAmbushCard1061',cost:2},
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
  'H002-016':{hero:'Lyra',name:'Hit and Run',claim:'hitAndRunCard1061'},
+ 'H002-020':{hero:'Lyra',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2},
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
@@ -1236,17 +1238,18 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
+ const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
  const location=card?.connected?'a connected revealed Location':'your Location';
  const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in ${location}.`};
  if(rows.length!==1||card?.hero!==hero||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
-    g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=1)||
+    g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=cost)||
     firstVisit1061.blocking(g,hero)||r.explorePending3305?.[hero]||resourceRollPending1058(g)||
     typeof uid!=='string'||!uid||uid.length>200||attack.attackerId!==hero||
     localStrikeClaims1061.some(key=>key!==card.claim&&attack[key]!==undefined)||
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
- if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===1))return refuse;
+ if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
  const lyra=hero==='Lyra',chosen=lyra?map.get(claim.selectedEnemyId):target;
  if(!target||!chosen||!card.connected&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
@@ -1256,15 +1259,16 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(lyra){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
-  if(expected!==target.enemy||expected===chosen.enemy&&(card.connected?attack.ranged!==true:attack.ranged)||
-     statusRules33627.actionError(statusRules33627.body(g,hero))||
+  const unit=statusRules33627.body(g,hero);
+  if(expected!==target.enemy||expected===chosen.enemy&&(card.connected?attack.ranged!==true:attack.ranged)||statusRules33627.actionError(unit)||
+     followUp?.requiresStealth&&!unit?.stealth&&!statusRules33627.has(unit,'Stealth')||
      events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061).length!==1)return refuse;
  }else if(attack.ranged)return refuse;
  const status=cardId==='H001-004'?'Stunned':cardId==='H002-003'?'Exposed':null;
  if(status&&Array.isArray(command.changes)&&command.changes.some(row=>
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
- return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,
+ return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
 function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
@@ -9618,9 +9622,9 @@ wss.on('connection',ws=>{
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&typeof cmd.cardId==='string'&&
     !!healingSummons33627.CARDS[cmd.cardId]?.benefit;
-   const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0]?.type;
-   const hitAndRunMove=moveChoice==='hitAndRunMove';
-   const chooseMoveBenefit=moveChoice==='moveCardBenefit'||hitAndRunMove;
+   const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
+   const lyraStrikeMove=healingSummons33627.isLyraStrikeMove1061(moveChoice);
+   const chooseMoveBenefit=moveChoice?.type==='moveCardBenefit'||lyraStrikeMove;
    const finishFinale1061=continueFinale1061&&cmd.tileKey===null;
    const rallyingPresence=cmd.op==='RALLYING_PRESENCE';
    const nightSovereign=cmd.op==='NIGHT_SOVEREIGN_1061';
@@ -10315,7 +10319,7 @@ wss.on('connection',ws=>{
      // These reducers mutate only the detached trial; malformed choices may not
      // crash the room process or commit a partly resolved card.
      result=withEnemyRules1074(trial,()=>resolveCardEffect33627(trial,hero,cmd,id));
-     if((startFinale1061||continueFinale1061||playMoveCard||hitAndRunMove)&&!result.error)for(const move of result.enemyEntries1074||[]){
+     if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove)&&!result.error)for(const move of result.enemyEntries1074||[]){
       const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);
       partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);
       C1058.entry(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);
@@ -11065,8 +11069,8 @@ wss.on('connection',ws=>{
    if(lucienStorm1061.pending(g,hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Storm of Blades before starting another Attack.',combat:combatPublic3301(r)}});return}
    if(maulOfTheMountain1061.pending(g,hero).length){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Earthbreaker choice before starting another Attack.',combat:combatPublic3301(r)}});return;}
    if(noWitnesses1061.pending(g,hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish No Witnesses before starting another Attack.',combat:combatPublic3301(r)}});return}
-   if(healingSummons33627.passiveChoices(g,hero).some(choice=>choice.type==='hitAndRunMove')){
-    send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose whether to move after Hit and Run before starting another Attack.',combat:combatPublic3301(r)}});return;
+   if(healingSummons33627.passiveChoices(g,hero).some(healingSummons33627.isLyraStrikeMove1061)){
+    send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the current Attack’s optional Move before starting another Attack.',combat:combatPublic3301(r)}});return;
    }
    if(kaelBeyond1061.pending(g,hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Beyond Motion before starting another Attack.',combat:combatPublic3301(r)}});return}
    if(garrukFury1061.pending(g,hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Finish Relentless Fury before starting another Attack.',combat:combatPublic3301(r)}});return}
@@ -11225,11 +11229,11 @@ wss.on('connection',ws=>{
    const oldEnemyMap1074=enemyMap3301(g),enemyBaseline1074={beforeHp:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,Number(q.enemy.hp||0)])),beforeTiles:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,q.tileKey]))},heroBefore1074=Object.fromEntries(party3300(g).map(h=>[h,heroSnapshot3303(g,h)]));
    const combatInput=localStrike||drivingAttack?clone3301(g):g;
    if(localStrike){
-    setHeroActions3300(combatInput,hero,Number(t.actions[hero])-1);
-    recordEnemyActionSpend1074(combatInput,hero,1,{combatPending33621:true});
+    setHeroActions3300(combatInput,hero,Number(t.actions[hero])-localStrike.cost);
+    recordEnemyActionSpend1074(combatInput,hero,localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
-    if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-1);
-    if(['H002-006','H002-016'].includes(localStrike.cardId))statusRules33627.breakConcealment(unit);
+    if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
+    if(localStrike.followUp||localStrike.cardId==='H002-006')statusRules33627.breakConcealment(unit);
     combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});
@@ -11281,13 +11285,13 @@ wss.on('connection',ws=>{
      if(defeated&&localStrike.wasExposed&&settled.shadowSignal&&!settled.shadowSignalDefeatDrawUsed){
       settled.shadowSignalDefeatDrawUsed=true;drawHeroStartCards33621(settled,hero,1);
      }
-     if(defeated&&localStrike.cardId==='H002-001')drawHeroStartCards33621(settled,hero,1);
-     if(localStrike.cardId==='H002-016')healingSummons33627.offerHitAndRun1061(settled,localStrike.eventId,defeated,
+     if(defeated&&['H002-001','H002-005','H002-020'].includes(localStrike.cardId))drawHeroStartCards33621(settled,hero,1);
+     if(localStrike.followUp)healingSummons33627.offerLyraStrikeMove1061(settled,localStrike.cardId,localStrike.eventId,defeated,
       {actor:hero,random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
-    if(enemy&&localStrike.cardId==='H002-006'&&localStrike.wasExposed){
+    if(enemy&&localStrike.wasExposed&&['H002-006','H002-020'].includes(localStrike.cardId)){
      statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
     }
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
@@ -11370,7 +11374,7 @@ wss.on('connection',ws=>{
     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
    }
    if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed||enemyProof1074.corpseExplosion){
-    if(localStrike?.cardId==='H002-016'&&healingSummons33627.hasPending(g,hero))t.pendingByHero[hero]=true;
+    if(localStrike?.followUp&&healingSummons33627.hasPending(g,hero))t.pendingByHero[hero]=true;
     if(enemyProof1074.timeStopSpent)t.pendingByHero[hero]=divineChoice||bloomChoice||rowanChoice||!!r.explorePending3305?.[hero];
     result.changed=true;t.actions[hero]=getHeroActions3300(g,hero);t.seq++;applyTurnAuthorityToGame3300(r);
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
@@ -12539,7 +12543,7 @@ wss.on('connection',ws=>{
    const game=gameFromRoom3300(r),settlingStorm=lucienStorm1061.pending(game,ws.role)||kaelBeyond1061.pending(game,ws.role),settlingRampage=garrukRampage1061.current(game,ws.role),settlingTitan=garrukTitan1061.pending(game,ws.role)||garrukFury1061.pending(game,ws.role),settlingTimeStop=runicTimeStopOffer1061(game,ws.role);
    const settlingCoordination=ws.role==='Aldric'&&aldricGrantPending1061(game);
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
-    healingSummons33627.passiveChoices(game,ws.role).some(choice=>['livingArrowBloom','hitAndRunMove'].includes(choice.type));
+    healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
    if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);

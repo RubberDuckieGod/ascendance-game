@@ -8,26 +8,37 @@ test('Hit and Run grants new Stealth on defeat and resolves one optional legal M
  g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
  g.tiles['0,0'].enemies=[{id:'E001',hp:4}];
  g.tiles['0,0'].edges.N=true;g.tiles['0,-1']={name:'Sealed',edges:{S:true},sealed:true,enemies:[]};
- assert.equal(R.offerHitAndRun1061(g,'surviving-target',false),null);
+ assert.equal(R.offerLyraStrikeMove1061(g,'H002-016','surviving-target',false),null);
  assert.equal(g.lyra.stealth,undefined);
- const receipt=R.offerHitAndRun1061(g,'different-target-defeated',true);
- assert.equal(g.lyra.stealth,true);assert.deepEqual(R.hitAndRunMoves1061(g).map(row=>row.key),['1,0']);
+ const receipt=R.offerLyraStrikeMove1061(g,'H002-016','different-target-defeated',true);
+ assert.equal(g.lyra.stealth,true);assert.deepEqual(R.lyraStrikeMoves1061(g).map(row=>row.key),['1,0']);
  const reloaded=structuredClone(g);
  assert.match(R.resolveChoice(reloaded,'Aldric',{choiceId:receipt.id,tileKey:'1,0'}).error,/current healing passive/);
  assert.match(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'0,-1'}).error,/legal connected/);
  assert.equal(reloaded.lyra.x,0);
  const difficult=structuredClone(reloaded);difficult.tiles['0,0'].traits=['Difficult Terrain'];
- assert.deepEqual(R.hitAndRunMoves1061(difficult),[]);
+ assert.deepEqual(R.lyraStrikeMoves1061(difficult),[]);
  difficult.lyra.actions=1;
  const paid=R.resolveChoice(difficult,'Lyra',{choiceId:receipt.id,tileKey:'1,0'});
  assert.equal(paid.cost,1);assert.equal(difficult.lyra.actions,0);assert.equal(difficult.lyra.x,1);
  const rooted=structuredClone(reloaded);rooted.lyra.conditions.push('Rooted');
- assert.deepEqual(R.hitAndRunMoves1061(rooted),[]);
+ assert.deepEqual(R.lyraStrikeMoves1061(rooted),[]);
  assert.equal(R.resolveChoice(rooted,'Lyra',{choiceId:receipt.id,tileKey:null}).declined,true);
  assert.equal(rooted.lyra.x,0);assert.equal(rooted.lyra.stealth,true);
  assert.equal(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'1,0'}).cost,0);
  assert.equal(reloaded.lyra.x,1);assert.equal(reloaded.lyra.actions,0);assert.equal(reloaded.lyra.stealth,true);
  assert.match(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'1,0'}).error,/current healing passive/);
+});
+test('Shadow Ambush and Death from the Shadows only offer their Move after a defeat and only Death regains Stealth',()=>{
+ for(const id of ['H002-005','H002-020']){
+  const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
+  assert.equal(R.offerLyraStrikeMove1061(g,id,'nonlethal',false),null);
+  assert.equal(g.lyra.stealth,undefined);
+  const offer=R.offerLyraStrikeMove1061(g,id,'lethal',true);
+  assert.ok(R.isLyraStrikeMove1061(offer));assert.equal(R.lyraStrikeFollowUp1061(id).requiresStealth,true);
+  assert.equal(!!g.lyra.stealth,id==='H002-020');
+  assert.equal(R.resolveChoice(g,'Lyra',{choiceId:offer.id,tileKey:null}).declined,true);
+ }
 });
 const shepherd=healHero=>({cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',tileKey:'1,0',healHero});
 function wolf(){const g=game();g.partyHeroes=['Thorne','Aldric'];g.heroRuntimeStates.Thorne={x:0,y:0,hp:8,maxHp:10,actions:3,hand:[{id:'H007-006',uid:'wolf',name:'Spirit Wolf',cost:2}],discard:[]};g.tiles['0,0'].enemies=[{id:'E001',roomEnemyId3301:'enemy-1',hp:6,armor:9}];return g}

@@ -171,18 +171,21 @@ function throwingKnifeState(){
   targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,exposed:S.has(enemy,'Exposed')}]))};
 }
 
-function hitAndRunFixture({online,lethal}){
- const id='H002-016',actions=online&&lethal?1:2;
+function hitAndRunFixture({online,lethal,id='H002-016'}){
+ const hitAndRun=id==='H002-016',death=id==='H002-020',actions=hitAndRun?(online&&lethal?1:2):(online?2:3);
  init('Q003',online?['Lyra','Aldric']:['Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
  Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
  g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
  const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id);g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
- if(g.lyraHand.length!==1)throw Error('Expected one physical Hit and Run.');
+ if(g.lyraHand.length!==1)throw Error('Expected one physical Lyra card.');
  const origin=g.tiles['0,0'];
  const enemy=(name,hp,conditions=[])=>Object.assign(encounterEnemy320('E001'),{name,hp,max:hp,armor:99,conditions,activatedRound:2});
+ const chosen=hitAndRun?enemy('Chosen Raider',lethal?1:5,lethal?[]:['Protected']):
+  Object.assign(enemy('Chosen Raider',lyraAttackValue()+(death?6:3),death?['Exposed']:[]),{armor:0});
+ const local=hitAndRun||death?[chosen,enemy('Other local Raider',5)]:[chosen];
  Object.assign(origin,{id:'L001',edges:{N:1,E:1},enc:false,visited:true,
-  enemies:[enemy('Chosen Raider',lethal?1:5,lethal?[]:['Protected']),enemy('Other local Raider',5)]});
+  enemies:local});
  g.tiles={'0,0':origin,
   '1,0':{...structuredClone(origin),id:'L001',name:'Legal Path',edges:{W:1,E:1},enemies:[]},
   '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Remote Raider',5)]},
@@ -196,8 +199,8 @@ function hitAndRunFixture({online,lethal}){
 function hitAndRunState(){
  const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0);
  return {actions:g.lyra.actions,x:g.lyra.x,stealth:S.has(g.lyra,'Stealth'),hidden:S.has(g.lyra,'Hidden'),
-  hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),
-  choice:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(row=>row.type==='hitAndRunMove')?.id??null,
+  hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),top:g.lyraDeck[0]?.uid,
+  choice:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(ascHealingSummonsRules33627.isLyraStrikeMove1061)?.id??null,
   targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,protected:S.has(enemy,'Protected')}]))};
 }
 for(const [online,mode] of [[false,'move'],[true,'move'],[false,'decline'],[true,'survive']])test(`Native Hit and Run ${online?'room':'solo'} ${mode} resolves the paid Attack before movement`,async({browser},info)=>{
@@ -269,6 +272,58 @@ for(const [online,mode] of [[false,'move'],[true,'move'],[false,'decline'],[true
   }))));
   await info.attach('hit-and-run-transport',{body:JSON.stringify({disk,actors,frames:frames.slice(-60)}),contentType:'application/json'});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const [id,name] of [['H002-005','Shadow Ambush'],['H002-020','Death from the Shadows']])
+for(const online of [false,true])test(`Native ${name} ${online?'room':'solo'} pays two Actions, takes its defeat draw and resolves only its own extra Move`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const death=id==='H002-020',accept=online||death,room='LYRA-STEALTH-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[],attacks=[];
+ page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  const message=JSON.parse(payload);
+  if(message.type==='COMBAT_COMMAND')attacks.push(...(message.data.enemyEvents1074||[]));
+ }));
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const text=dialog.message();prompts.push(text);
+   if(text.startsWith(name+': choose Enemy')||accept&&text.startsWith(name+': choose a connected revealed Location'))return dialog.accept('1');
+   return dialog.dismiss();
+  });
+  const seed=await page.evaluate(hitAndRunFixture,{online,lethal:true,id});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const chosen=actor=>actor.getByRole('button',{name:`Resolve ${name}`,exact:true});
+  const read=(actor=page)=>actor.evaluate(hitAndRunState),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({stealth:true,hidden:true,choice:null,discard:[],x:0});
+  expect(before.top).toBeTruthy();
+  await page.locator('#lyraHand').getByRole('button',{name:new RegExp('^'+name)}).click();
+  const targets={...before.targets};delete targets['Chosen Raider'];
+  const settled={actions:before.actions-2,x:0,stealth:death,hidden:false,hand:[before.top],discard:[uid],targets,choice:expect.any(String)};
+  await check(settled);expect((await read()).targets).toEqual(targets);
+  if(peer){
+   await check(settled,peer);await expect(chosen(peer)).toHaveCount(0);
+   expect(attacks.filter(event=>event.attack?.equipmentCard1061===id).map(event=>event.incoming)).toEqual([before.targets['Chosen Raider'].hp]);
+  }else{
+   const exact=await page.evaluate(({name,hp})=>g.adventureLog.some(line=>line.includes(`${name}: Lyra Attack ${hp} −`)),{name,hp:before.targets['Chosen Raider'].hp});
+   expect(exact).toBe(true);
+  }
+  const receipt=(await read()).choice;
+  if(peer){await page.reload({waitUntil:'domcontentloaded'});await connect(page,room,'Lyra')}
+  else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra strike waiting')));
+  await check({...settled,choice:receipt});await expect(chosen(page)).toBeEnabled();
+  await chosen(page).click();
+  expect(prompts.at(-1)).toContain('Legal Path');expect(prompts.at(-1)).not.toMatch(/Far Path|Sealed Path/);
+  const end={...settled,x:accept?1:0,choice:null};await check(end);
+  if(peer){await check(end,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');await check(end,peer)}
+  else{await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra strike resolved')));await check(end)}
+  await info.attach('lyra-stealth-strike-receipt',{body:JSON.stringify({before,receipt,final:await read(),prompts}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'solo'} strikes one exposed Enemy on an open connection and preserves the paid copy`,async({browser},info)=>{
