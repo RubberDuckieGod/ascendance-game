@@ -3148,7 +3148,10 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
   game.campaign.professionMastery3280={Enchanting:4};
   game.gold=50;game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;
   game.levels={Vaelis:echo?16:parallel?14:9,Aldric:1};game.xp={Vaelis:echo?13500:parallel?10400:4400,Aldric:0};
-  const spell=(id,name,cost=2)=>({id,uid:'progression-'+id,name,rules:'Make a basic Attack.',category:'Attack',speed:'Action',cost,range:'Your Location',traits:'Arcane; Spell'});
+  const targetTile=cardId=>cardId==='H004-006'?'1,0':'0,0';
+  const targetHealth=g=>Object.fromEntries(['0,0','1,0'].map(key=>[key,g.tiles[key].enemies[0].hp]));
+  const spell=(id,name,cost=2)=>({id,uid:'progression-'+id,name,rules:'Make a basic Attack.',category:'Attack',speed:'Action',cost,
+   range:id==='H004-006'?'Connected Location':'Your Location',traits:'Arcane; Spell'});
   const cards=[spell('H004-004','Arcane Surge'),parallel?spell('H004-001','Arcane Bolt',1):spell('H004-003','Frost Nova'),spell('H004-006','Meteor Shard')];
   game.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:3,conditions:[],hand:cards,deck:[],discard:[]}};
   game.inventory={Vaelis:[item('LT069',2),item('LT064',1)],Aldric:[]};game.equipped={Vaelis:{Weapon:'EQ063',Accessory:[]},Aldric:{Accessory:[]}};
@@ -3158,7 +3161,8 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
   const craft=legacy.craft(game,hero,'CR183',{targetReference:target.reference,commandId:'room-progression-etching'});
   assert.equal(craft.error,undefined);
   game.campaign.downtime=false;delete game.campaign.lastQuestOutcome;game.campaign.questStatus={Q025:'Available'};
-  game.tiles['0,0'].enemies=[{id:'E029',hp:30,max:30,armor:0,conditions:[]}];
+  game.tiles['1,0'].revealed=true;
+  for(const key of ['0,0','1,0'])game.tiles[key].enemies=[{id:'E029',hp:30,max:30,armor:0,conditions:[]}];
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const owner=await connect(port,hero),peer=await connect(port,'Aldric');players.push(owner,peer);
@@ -3167,8 +3171,9 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
   assert.equal((await exchange('TURN_COMMAND',{id:'start-progression-turn',op:'CLAIM_TURN'})).type,'TURN_COMMAND_ACK');
   const current=async()=> (await owner.state()).data.game;
   const strike=async(id,card,proof,echoClaim)=>{
-   const g=await current(),enemy=g.tiles['0,0'].enemies[0],enemyId=enemy.roomEnemyId3301;
-   const attack={attackerId:hero,isAttack:true,melee:true,eventId:id+'-hit',equipmentCard1061:card.id,
+   const g=await current(),tileKey=targetTile(card.id),enemy=g.tiles[tileKey].enemies[0],enemyId=enemy.roomEnemyId3301;
+   const attack={attackerId:hero,isAttack:true,melee:tileKey==='0,0',eventId:id+'-hit',equipmentCard1061:card.id,
+    ...(card.id==='H004-006'?{equipmentCardUid1061:card.uid}:{}),
     etchedWeapon1061:{weaponId:'EQ063',instanceId:craft.attachment.targetId,slot:'Weapon',cardId:card.id,cardUid:card.uid,...proof},
     ...(echoClaim?{runicEchoUid1061:card.uid}:{})};
    return exchange('COMBAT_COMMAND',{id,...(echoClaim?{weaponAttack33621:{runicRealityEcho1061:echoClaim}}:{}),changes:[{enemyId,hpDelta:-4}],sourceHash1074:W.C.source.sha256,enemyEvents1074:[
@@ -3180,6 +3185,7 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
   assert.equal((await strike('unearned-progression',cards[1],{progressionCast:claim(cards[1],1)})).type,'COMBAT_COMMAND_REJECTED');
   if(parallel)assert.equal((await strike('unearned-parallel',cards[1],{parallelCast:parallelClaim})).type,'COMBAT_COMMAND_REJECTED');
   let remaining=3;
+  const health={'0,0':30,'1,0':30};
   if(echo){
    assert.equal((await strike('unearned-echo',cards[0],{},{cardId:cards[0].id,cardUid:cards[0].uid,sourceUid:cards[0].uid})).type,'COMBAT_COMMAND_REJECTED');
    const command={id:'use-master-reality',op:'RUNIC_MASTER_REALITY_1061'};
@@ -3205,9 +3211,10 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
    if(parallel&&index===1)proof.parallelCast=parallelClaim;
    const hit=await strike('progression-cast-'+index,card,proof);
    assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   health[targetTile(card.id)]-=4;
    const g=await current();
    assert.equal(g.heroRuntimeStates.Vaelis.actions,remaining);
-   assert.equal(g.tiles['0,0'].enemies[0].hp,30-(echo?8*index+4:4*(index+1)));
+   assert.deepEqual(targetHealth(g),health);
    if(echo){
     const grant=Object.values(g.runicMasterReality1061.echoes).find(row=>row.sourceUid===card.uid);
     const copy=g.heroRuntimeStates.Vaelis.hand.find(row=>row.uid===grant.uid);
@@ -3217,9 +3224,10 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
     assert.equal((await strike('forged-echo-'+index,copy,{},{...echoClaim,sourceUid:'fake-copy'})).type,'COMBAT_COMMAND_REJECTED');
     const spent=await strike('echo-'+index,copy,{},echoClaim);
     assert.equal(spent.type,'COMBAT_COMMAND_ACK',spent.data.reason);
+    health[targetTile(card.id)]-=4;
     const next=await current();
     assert.equal(next.heroRuntimeStates.Vaelis.actions,remaining);
-    assert.equal(next.tiles['0,0'].enemies[0].hp,30-8*(index+1));
+    assert.deepEqual(targetHealth(next),health);
     assert.equal(next.runicMasterReality1061.echoes[copy.uid].used,true);
     assert.equal(Object.values(next.runicMasterReality1061.echoes).length,index+1);
     for(const zone of ['hand','deck','discard'])assert.equal(next.heroRuntimeStates.Vaelis[zone].some(row=>row.uid===copy.uid),false);
@@ -3232,7 +3240,7 @@ for(const mode of ['progression','parallel','echo'])test(mode==='echo'?'Runic Va
    assert.equal((await strike('no-repeat-parallel',cards[1],{parallelCast:parallelClaim})).type,'COMBAT_COMMAND_REJECTED');
   }
   assert.equal((await strike('duplicate-progression',cards[2],{progressionCast:claim(cards[2],2)})).type,'COMBAT_COMMAND_REJECTED');
-  assert.equal((await peer.state()).data.game.tiles['0,0'].enemies[0].hp,echo?6:18);
+  assert.deepEqual(targetHealth((await peer.state()).data.game),health);
  }finally{
   for(const player of players)player.socket.terminate();
   await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
