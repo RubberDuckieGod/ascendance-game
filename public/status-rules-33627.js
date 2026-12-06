@@ -113,7 +113,7 @@ function rallyInspiration(unit){
 }
 const printedAttackStatuses=Object.freeze({
  'H004-006':'Burning','H005-003':'Rooted','H008-001':'Shaken','H008-003':'Weakened',
- 'H009-002':'Stunned','H013-002':'Weakened','H016-003':'Rooted'
+ 'H009-002':'Stunned','H010-003':'Shocked','H013-002':'Weakened','H016-003':'Rooted'
 });
 function printedAttackStatus(cardId){return Object.hasOwn(printedAttackStatuses,cardId)?printedAttackStatuses[cardId]:null}
 function recordPrintedAttackStatus(unit,cardId,{round,wasPresent}){
@@ -121,7 +121,7 @@ function recordPrintedAttackStatus(unit,cardId,{round,wasPresent}){
  if(cardId==='H004-006'&&has(unit,status))
   return recordApplication(unit,status,{source:cardId,round,duration:'At the start of its next activation, it suffers 1 damage, then remove Burning.'});
  return status&&recordTemporaryApplication(unit,status,{source:cardId,round,wasPresent,
-  duration:'Until the end of its next activation.'});
+  duration:cardId==='H010-003'?definitions.byName[status].Duration:'Until the end of its next activation.'});
 }
 function ensureDurations(unit,options={}){
  for(const c of conditions(unit)){const n=name(c);if(!unit.statusDurations33628?.[n])recordApplication(unit,n,options)}

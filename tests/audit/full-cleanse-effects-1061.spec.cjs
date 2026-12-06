@@ -284,6 +284,17 @@ for (const [id, condition] of [['LT004', 'Bleeding'], ['LT013', 'Bleeding'], ['L
     expect(await read(actor)).toEqual(before);
     expect(await read(peer)).toEqual(before);
     await picker.getByRole('button',{name:condition,exact:true}).click();
+   }else if(id==='LT030'){
+    await actor.locator('#inventoryBtn').click();
+    await actor.locator('#invTabInventory').click();
+    const item=actor.locator('#materialsList .invCard').filter({hasText:'Phoenix Ash'});
+    await item.getByRole('button',{name:'Use',exact:true}).click();
+    const picker=actor.getByRole('dialog',{name:'Phoenix Ash',exact:true});
+    await expect(picker.getByRole('button',{name:/^Lyra\b/})).toBeVisible();
+    await expect(peer.getByRole('dialog',{name:'Phoenix Ash',exact:true})).toHaveCount(0);
+    expect(await read(actor)).toEqual(before);
+    expect(await read(peer)).toEqual(before);
+    await picker.getByRole('button',{name:/^Lyra\b/}).click();
    }else await actor.evaluate(id => useConsumable('Aldric', 'loot:' + id), id);
    const after = {...before, actions: 0, quantity: before.quantity - 1, affected: false,
     actorHp: before.actorHp + Number(id === 'LT013'),

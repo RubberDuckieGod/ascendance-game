@@ -3537,6 +3537,71 @@ test('EQ070 arcs a paid Lightning Basic Attack to one other Enemy in its Locatio
  assert.deepEqual(hitPoints((await b.canonical()).data.game),[14,19,19,20]);
 });
 
+for(const blocked of [false,true])test(`H010-003 binds the paid Shock Cartridge to ${blocked?'a fully prevented hit':'the Bodyguard and its Round expiry'}`,async()=>{
+ const hero='Mira',card={id:'H010-003',uid:'printed-shock-cartridge',name:'Shock Cartridge',speed:'Action',
+  cost:1,category:'Attack',traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};
+ const {a,b}=await room(blocked?'E031':'E010',{owner:hero,enemy:{hp:4,max:4},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g,{partyHeroes:[hero,'Aldric'],activeHero:hero});
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].enemies=[enemy];
+  if(!blocked)g.tiles['2,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',enemyUid1074:'shock-guard',hp:16,conditions:[]});
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:1},
+   enemies:[{...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'shock-far',hp:12,conditions:[]}]};
+ }});
+ const state=async(client=a)=>(await client.canonical()).data.game;
+ const initial=await state(),at=(game,key,index=0)=>game.tiles[key].enemies[index];
+ const body=game=>game.heroRuntimeStates[hero];
+ const selected=at(initial,'2,0'),receiver=blocked?selected:at(initial,'2,0',1);
+ const reference=(key,en)=>({tileKey:key,index:0,id:en.roomEnemyId3301});
+ const play=(client,target)=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,target});
+ assert.equal((await play(b,reference('2,0',selected))).type,'MECHANICS_COMMAND_REJECTED');
+ const distant=await play(a,reference('3,0',at(initial,'3,0')));
+ assert.match(distant.data.reason,/eligible living Enemy within the printed connected range/);
+ assert.equal(body(await state()).actions,body(initial).actions);
+ const paid=await play(a,reference('2,0',selected));
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const afterPay=await state();
+ assert.equal(body(afterPay).actions,body(initial).actions-1);
+ assert.deepEqual(body(afterPay).discard.map(row=>row.uid),[card.uid]);
+ const receipt=body(afterPay).miraAttack1069;
+ assert.equal(receipt.card.uid,card.uid);
+ const attack=(id,recipient,shockedId)=>a.rpc('COMBAT_COMMAND','',{
+  id,weaponAttack33621:{grandInventionId:receipt.id},
+  changes:[...(blocked?[]:[{enemyId:recipient,hpDelta:-2}]),...(shockedId?[{enemyId:shockedId,addConditions:['Shocked']}]:[])],
+  enemyEvents1074:[{enemyId:recipient,incoming:2,afterDamage:blocked?0:2,beforeState:{},attack:{
+   eventId:id,attackerId:hero,attackerKind:'hero',isAttack:true,equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   ranged:false,weaponAttack:false,damageType:'Lightning',
+  }}],
+ });
+ const premature=await attack('SHOCK-FORGED-CONDITION',receiver.roomEnemyId3301,selected.roomEnemyId3301);
+ assert.equal(premature.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(premature.data.reason,/actually takes its Attack/);
+ if(!blocked){
+  const missedGuard=await attack('SHOCK-WRONG-RECEIVER',selected.roomEnemyId3301,null);
+  assert.equal(missedGuard.type,'COMBAT_COMMAND_REJECTED');
+ }
+ const applied=await attack('SHOCK-CARTRIDGE-ACTUAL',receiver.roomEnemyId3301,null);
+ assert.equal(applied.type,'COMBAT_COMMAND_ACK',applied.data.reason);
+ const saved=await state(b),hit=at(saved,'2,0',blocked?0:1);
+ assert.equal(at(saved,'2,0').hp,4);
+ assert.equal(hit.hp,receiver.hp-(blocked?0:2));
+ assert.equal(S.has(hit,'Shocked'),!blocked);
+ assert.deepEqual(body(saved).discard.map(row=>row.uid),[card.uid]);
+ assert.equal(body(saved).actions,body(initial).actions-1);
+ if(!blocked){
+  assert.equal(hit.statusDurations33628.Shocked.sources[0].source,card.id);
+  assert.equal(hit.statusDurations33628.Shocked.sources[0].duration,'Until triggered or end of round.');
+  S.expire(hit,'end',{round:saved.round,token:'enemy-activation'});
+  assert.equal(S.has(hit,'Shocked'),true);
+  S.expireRound(saved,saved.round);
+  assert.equal(S.has(hit,'Shocked'),false);
+ }
+});
+
 test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the separate damage',async()=>{
  const owned={id:'H010-003',uid:'native-sparks-shock-cartridge',name:'Shock Cartridge',category:'Attack',
   speed:'Action',cost:1,traits:'Engineering; Artificer',keywords:'Lightning; Shocked'};

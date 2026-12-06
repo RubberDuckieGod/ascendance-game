@@ -1283,7 +1283,7 @@ function miraAttackPlan(g,h,receipt,ref){
  const spec=MIRA_ATTACKS[receipt.card.id],q=miraTarget(g,ref);if(!spec||!q)return null;
  const id=receipt.card.id,S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
  const terrain=spec.ranged?lighting().denseWoodsPenalty(g,h,g.tiles[key(position(g,h))],q.t):0;
- return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,onHit:id==='H010-003'?'Shocked':id==='H010-005'?'Burning':null};
+ return {q,bonus:spec.bonus+terrain+Number(id==='H010-001'&&S.conditions(q.en).length>0),ignore:spec.ignore||0,onHit:id==='H010-005'?'Burning':null};
 }
 function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-012')return playRally(g,h,args,context);

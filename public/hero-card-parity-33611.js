@@ -202,7 +202,18 @@ function manualCard(h,c){
    if(!used.size)return true;finishManual(h,c);return true;
  }
  if(id==='H011-020'){
-   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;ownEffectDamage(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
+   const game=G(),once=`${game.campaign?.currentQuest||'quest'}:${id}`;
+   const used=((game.asc329??={}).used??={});
+   if(used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}
+   const overload=globalThis.ascTakeHandCataclysmOverload?.(h,c)??confirm(
+    'Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');
+   const bonus=3+(overload?2:0);
+   for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])
+    attack(h,c,{en,t:z.t,dist:z.d},bonus,0);
+   if(overload){s.overloadRound=game.round;ownEffectDamage(h,1,'Cataclysm — Arcane Overload')}
+   used[once]=true;
+   finishManual(h,c);
+   return true;
  }
  if(id==='H013-006'){
    const declared=globalThis.ascTakeHandLocationAttack?.(h,c);

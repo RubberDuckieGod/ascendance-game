@@ -9603,6 +9603,8 @@ if(typeof addHeroCondition==='function'){
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
   takeHandAttackSelection(hero,card)?.[0]:null;
  window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackSelection(hero,card):null;
+ window.ascTakeHandCataclysmOverload=(hero,card)=>card.id==='H011-020'?
+  takeHandAttackPlan(hero,card)?.overloadAttack:undefined;
  function arcaneMissileSecondTargets(hero,options,first){
   const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
   if(!origin)return [];
@@ -9709,8 +9711,35 @@ if(typeof addHeroCondition==='function'){
   if(legal.includes(undefined))return false;
   return playAgainstHandTargets(hero,card,legal,null,overloadAttack);
  }
+ async function chooseHandCataclysm(hero,card){
+  const chooser=window.ascGameChoice,world=window.ascEnemyWorld1074,status=window.ascStatusRules33627;
+  if(hero!=='Malachar'||pendingHandAttack||!chooser?.choose||!handAttackAvailable(hero,card))return false;
+  const game=g,body=st(hero),scope=world.scope(game),turn=status.activationToken(game,hero);
+  const mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room,actions=body.actions;
+  const attackOnly=Number(body.attackOnlyActions||0),origin=world.key(heroPos(hero));
+  const activation=hosted?window.ascRoomTurn33618?.state()?.activationSeq:null;
+  const once=`${game.campaign?.currentQuest||'quest'}:${card.id}`;
+  if(game.asc329?.used?.[once]){log(`${card.name}: limit 1 per Quest already used.`);return false}
+  const isCurrent=()=>g===game&&st(hero)===body&&mpMode===mode&&mpRoom===room&&world.scope(g)===scope&&
+   status.activationToken(g,hero)===turn&&world.key(heroPos(hero))===origin&&body.actions===actions&&
+   Number(body.attackOnlyActions||0)===attackOnly&&!g.asc329?.used?.[once]&&!g.passedHeroes32521?.[hero]&&
+   !status.actionError(body)&&handAttackAvailable(hero,card)&&
+   (!hosted||mpJoinReady&&window.ascRoomTurn33618?.state()?.activationSeq===activation);
+  if(!isCurrent())return false;
+  const controller=new AbortController(),pending={controller,isCurrent};
+  pendingHandAttack=pending;
+  try{
+   const answer=await chooser.choose({title:'Cataclysm: Arcane Overload',
+    message:'Each Attack gains +2 Attack. Malachar suffers 1 damage after Cataclysm resolves. You may Overload even if Arcane Overload was already used this Round.',
+    options:[{id:'overload',label:'Overload Cataclysm'},{id:'normal',label:'Cast without Overload'}],
+    cancelLabel:'Keep Card',signal:controller.signal});
+   if((answer!=='overload'&&answer!=='normal')||!isCurrent())return false;
+   return playAgainstHandTargets(hero,card,null,null,answer==='overload');
+  }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
+ }
  window.ascPlayTargetedHandAttack=async function(card){
   const h=controlledHero(),mechanics=window.ascMechanics33621;
+  if(card.id==='H011-020'&&card.speed==='Action')return chooseHandCataclysm(h,card);
   if(card.speed==='Action'&&card.category==='Attack'&&mechanics?.needsWorldheartStance(h)){
    if(pendingHandAttack||!handAttackAvailable(h,card)||!await mechanics.prepareWorldheartAttack(h))return false;
    card=st(h).hand.find(held=>held.id===card.id&&held.uid===card.uid);

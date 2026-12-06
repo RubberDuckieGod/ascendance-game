@@ -119,25 +119,32 @@ const singleCleanses33612={LT004:'Bleeding',LT005:'Poisoned',LT006:'Burning',LT0
 let cleanseChoicePending33612=false;
 async function useCleanse33612(h,key,card,spend,cancel){
  if(cleanseChoicePending33612)return cancel('Finish the current item choice first.');
+ const phoenix=card.id==='LT030';
  const removable=card.id==='LT014'?['Poisoned','Burning']:[singleCleanses33612[card.id]];
  const conditions=hero=>removable.filter(condition=>globalThis.heroHasCondition?.(hero,condition));
- const targets=()=>hereHeroes(h,true).filter(hero=>conditions(hero).length);
+ const targets=()=>hereHeroes(h,true).filter(hero=>phoenix||conditions(hero).length);
  const available=targets();
- if(!available.length)return cancel(card.id==='LT014'?'No Poisoned/Burning Hero at this Location.':
+ if(!available.length)return cancel(phoenix?'No Hero is available at this Location.':card.id==='LT014'?'No Poisoned/Burning Hero at this Location.':
   `No Hero at this Location has ${removable[0]}.`);
- const game=G(),round=game.round,phase=game.phase,encounter=encKey(),actor=globalThis.controlledHero?.(),origin=pos(h);
+ const game=G(),round=game.round,phase=game.phase,encounter=encKey(),actor=globalThis.controlledHero?.();
+ const world=globalThis.ascEnemyWorld1074,scope=world?.scope(game),{x,y}=pos(h);
  const roomKey=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'?mpRoom:null;
  const room=roomKey(),socket=room?mpSocket:null,turn=room?globalThis.ascRoomTurn33618?.state():null;
+ const turnOwner=turn?.turnHero,turnActivation=turn?.activationSeq;
+ const inventoryRow=()=>globalThis.heroInventory?.(h)?.find(item=>item.key===key);
+ const original=inventoryRow();
  const current=()=>{
-  if(G()!==game||game.round!==round||game.phase!==phase||encKey()!==encounter||roomKey()!==room||
+  const latestGame=G();
+  if(!latestGame||(!room&&latestGame!==game)||world?.scope(latestGame)!==scope||latestGame.round!==round||
+     latestGame.phase!==phase||encKey()!==encounter||roomKey()!==room||
      globalThis.controlledHero?.()!==actor||!globalThis.mpCanControl?.(h)||globalThis.heroDefeated?.(h))return false;
-  const at=pos(h),held=globalThis.heroInventory?.(h)?.find(item=>item.key===key);
+  const at=pos(h),held=inventoryRow();
   const quantity=Number(held?.qty);
-  if(at.x!==origin.x||at.y!==origin.y||held?.kind!=='loot'||held.id!==card.id||!Number.isInteger(quantity)||quantity<1)return false;
+  if(at.x!==x||at.y!==y||(!room&&held!==original)||held?.kind!=='loot'||held.id!==card.id||!Number.isInteger(quantity)||quantity<1)return false;
   if(!room)return true;
   const latest=globalThis.ascRoomTurn33618?.state();
-  return mpSocket===socket&&mpJoinReady&&mpConnected()&&latest?.turnHero===turn?.turnHero&&
-   latest?.activationSeq===turn?.activationSeq;
+  return mpSocket===socket&&mpJoinReady&&mpConnected()&&latest?.turnHero===turnOwner&&
+   latest?.activationSeq===turnActivation;
  };
  let target=available[0],controller,monitor;
  const choose=async(message,options)=>{
@@ -152,9 +159,20 @@ async function useCleanse33612(h,key,card,spend,cancel){
  cleanseChoicePending33612=true;
  try{
   if(available.length>1)target=await choose('Choose a Hero at this Location.',available.map(hero=>({
-   id:hero,label:globalThis.heroDisplayName?.(hero)||hero,description:conditions(hero).join(', '),
+   id:hero,label:globalThis.heroDisplayName?.(hero)||hero,
+   description:phoenix?`${heroHp(hero)}/${heroMax(hero)} Health`:conditions(hero).join(', '),
   })));
   if(!target||!current()||!targets().includes(target))return cancel();
+  if(phoenix){
+   if(!spend()||!removeLootRow(h,key))return;
+   const state=G(),fate=state.campaign?.heroFates?.[target];
+   clearNegative(target);
+   heal(target,3,card.name);
+   if(heroHp(target)>0&&fate?.status==='Downed')fate.status='Survived';
+   (state.lootDiscard??=[]).push(card.id);
+   finishItem(h,key,card,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`,true);
+   return;
+  }
   const eligible=conditions(target);
   let condition=eligible[0];
   if(eligible.length>1){
@@ -209,24 +227,12 @@ function installConsumables(){
   if(immediateConsumables33612.has(id)&&!spend())return;
   // Resolve every choice before spending, including an available free use.
   if(['LT001','LT002','LT003'].includes(id)){let n=id==='LT001'?2:id==='LT002'?4:6,target=selectHero(h,`${c.name}: choose injured/downed Hero`,x=>heroHp(x)<heroMax(x));if(!target)return cancel('No injured Hero at this Location.');if(!spend())return;let gain=heal(target,n,c.name);if(heroHp(target)>0&&G().campaign?.heroFates?.[target]?.status==='Downed')G().campaign.heroFates[target].status='Survived';finishItem(h,key,c,`${globalThis.heroDisplayName?.(target)||target} recovers ${gain} Health.`);return}
-  if(singleCleanses33612[id]||id==='LT014')return useCleanse33612(h,key,c,spend,cancel);
+  if(singleCleanses33612[id]||id==='LT014'||id==='LT030')return useCleanse33612(h,key,c,spend,cancel);
   if(id==='LT009'){globalThis.addHeroCondition?.(h,'Inspired');es(h).focusTonicThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Gains Inspired through the end of the next turn.');return}
   if(id==='LT013'){globalThis.removeHeroCondition?.(h,'Bleeding');heal(h,1,c.name);finishItem(h,key,c,'Recovers 1 Health and removes Bleeding.');return}
   if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
   if(['LT016','LT017','LT018','LT019','LT020'].includes(id))return useTargetedConsumable33612(h,key,c,spend,cancel);
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
-  if(id==='LT030'){
-   const target=selectHero(h,'Phoenix Ash: choose one Hero');
-   if(!target)return cancel();
-   if(!spend()||!removeLootRow(h,key))return;
-   const state=G(),fate=state.campaign?.heroFates?.[target];
-   clearNegative(target);
-   heal(target,3,c.name);
-   if(heroHp(target)>0&&fate?.status==='Downed')fate.status='Survived';
-   (state.lootDiscard??=[]).push(id);
-   finishItem(h,key,c,`All negative Conditions removed from ${globalThis.heroDisplayName?.(target)||target}; recover up to 3 Health.`,true);
-   return;
-  }
   cancel(`${c.name}'s effect is not recognized by 3.36.12.`);
  };
 }
