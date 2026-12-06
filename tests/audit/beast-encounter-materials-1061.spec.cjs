@@ -290,6 +290,37 @@ test('EN009 pays two source-matched Loot cards at the actual Forest Path First V
  await info.attach('goblin-camp-physical-loot',{body:JSON.stringify(result),contentType:'application/json'});
 });
 
+test('EN009 Saboteur attacks at the printed bonus only during its first activation',async({page},info)=>{
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
+ await page.evaluate(stageBeastEncounter,{id:'EN009',severity:7,loot:['LT017','LT001'],carried:[]});
+ await page.evaluate(()=>{
+  g.equipmentDecks={Rare:['EQ005']};g.heroHand=[];g.hp=g.maxHp=20;render();
+ });
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN009');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(()=>g.tiles['1,0'].enemies.map(e=>[e.workbookId,e.encounterFirstAttack1070]))).toEqual([['E011',1]]);
+ const state=()=>page.evaluate(()=>{
+  const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).find(entry=>entry.workbookId==='E011');
+  return {round:g.round,bonus:enemy?.encounterFirstAttack1070??0,
+   attacks:g.adventureLog.filter(line=>typeof line==='string'&&/ENEMY ATTACK — Goblin Saboteur.*Enemy Attack/.test(line)),
+   loot:g.inventory.Aldric.map(row=>row.id)};
+ });
+ expect((await state()).loot).toEqual(['LT001','EQ005']);
+ for(const round of [1,2]){
+  await expect(page.locator('#pass32521')).toBeEnabled();
+  await page.locator('#pass32521').click();
+  const decline=page.locator('#declineReaction');
+  await expect.poll(async()=>await decline.isVisible()||(await state()).round===round+1).toBe(true);
+  if(await decline.isVisible())await decline.click();
+  await expect.poll(async()=>{const current=await state();return [current.round,current.bonus,current.attacks.length]}).toEqual([round+1,0,round]);
+  const current=await state();
+  expect(current.attacks[0]).toMatch(new RegExp('Enemy Attack '+(round===1?4:3)+' ·'));
+  await info.attach(`goblin-camp-saboteur-activation-${round}`,{body:JSON.stringify(current),contentType:'application/json'});
+ }
+});
+
 test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle and crafts Venomfang',async({page})=>{
  await openEncounter(page,'EN012',5,['LT084','LT084','LT087'],[['LT064',1],['EQ038',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E022','E022']);
