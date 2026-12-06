@@ -669,12 +669,15 @@ for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}
         const roster=game.partyHeroes;
         return {outcome:game.campaign.lastQuestOutcome??null,downtime:game.campaign.downtime,
           history:(game.campaign.history||[]).filter(row=>row.outcome==='Failed').map(row=>({quest:row.quest,day:row.day})),
-          pendingDefeat:game.goblinTrapQuestDefeat1061??null,
-          party:roster
+          pendingDefeat:game.goblinTrapQuestDefeat1061??null,party:roster,
+          campaignEnded:!!game.campaign.campaignEnded,defeat:!!game.campaign.goblinUprisingDefeat1061,
+          falls:(game.campaign.effects||[]).includes('Stonebrook Falls')
         };
       };
+      const campaignDefeat=scenario.event==='WE004';
       const expected={outcome:{quest:scenario.quest,day:before.day,outcome:'Failed'},downtime:true,
-        history:[{quest:scenario.quest,day:before.day}],pendingDefeat:null};
+        history:[{quest:scenario.quest,day:before.day}],pendingDefeat:null,
+        campaignEnded:campaignDefeat,defeat:campaignDefeat,falls:false};
       for(const client of [page,peer].filter(Boolean)){
         await expect.poll(async()=>view(await client.evaluate(()=>g)),{timeout:10000}).toMatchObject(expected);
         expect(await client.evaluate(()=>!!pEnc)).toBe(false);

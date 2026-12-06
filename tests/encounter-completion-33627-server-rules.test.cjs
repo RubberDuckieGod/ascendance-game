@@ -695,6 +695,37 @@ for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}
    assert.equal(restarted.hp,0);
    assert.deepEqual(restarted.goblinTrapQuestDefeat1061,after.game.goblinTrapQuestDefeat1061);
    assert.deepEqual(restarted.encDeck.map(card=>card.id),['EN030']);
+   if(scenario.quest==='Q010'){
+    const rules=require('../public/quest-transition-rules-33626.js');
+    const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    const proposed=structuredClone(state);
+    const legacy=proposed.game.campaign;
+    legacy.lastQuestOutcome={quest:'Q010',outcome:'Failed',day:1};
+    legacy.history=[{event:'WE004',...legacy.lastQuestOutcome}];legacy.downtime=true;
+    const submit=(snapshot)=>{
+     const at=actor.send('ROUND_RESOLVE_RESULT',{token:retry.data.token,phaseTxnId:retry.data.phaseTxnId,
+      beforeDigest:retry.data.beforeDigest,fromRound:1,state:snapshot});
+     return actor.wait(at,message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+    };
+    const rejected=await submit(proposed);
+    assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED');
+    assert.match(rejected.data.reason,/room confirms Goblin Uprising Defeat/);
+    assert.equal(rules.finishGoblinUprisingDefeat(state.game),true);
+    const settled=await submit(state);
+    assert.equal(settled.type,'ROUND_RESOLVE_ACK',settled.data.reason);
+    const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+    assert.equal(saved.campaign.campaignEnded,true);
+    assert.deepEqual(saved.campaign.lastQuestOutcome,{quest:'Q010',outcome:'Failed',day:1,goblinUprisingDefeat1061:true});
+    assert.equal(saved.campaign.day,1);
+    assert.equal(saved.campaign.history.length,1);
+    assert.equal(saved.campaign.questStatus.Q010,'Failed');
+    assert.equal(saved.campaign.effects?.includes('Stonebrook Falls')??false,false);
+    assert.deepEqual(saved.encDeck.map(card=>card.id),['EN030']);
+    assert.equal(saved.goblinTrapQuestDefeat1061,undefined);
+    assert.equal((await submit(state)).type,'ROUND_RESOLVE_REJECTED');
+    t.diagnostic(JSON.stringify({campaign:saved.campaign.lastQuestOutcome,campaignEnded:saved.campaign.campaignEnded,
+     travel:saved.encDeck.map(card=>card.id),rewardStock:saved.lootDeck}));
+   }
   }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
  });
 }

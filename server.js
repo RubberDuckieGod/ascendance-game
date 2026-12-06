@@ -6852,6 +6852,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  if(!freshAttempt){locationQuest33627.preserveQ059Gates(current,next);locationQuest33627.preserveQ071Gate(current,next)}
  questRewards33622.preserveMountainHeart(current,next,{phaseResult});
  questRewards33622.preserveHollowBloom(current,next,{phaseResult});
+ questTransition33626.preserveGoblinUprisingDefeat(current,next,{phaseResult});
  questRewards33622.preserveDrownedTide(current,next,{phaseResult});
  questRewards33622.preserveFallenSun(current,next,{phaseResult});
  masterworksDowntimeCapability1061.preserve(current,next);
@@ -7097,7 +7098,8 @@ function commitCompatibilityPatch3322(r,rn,ws,base,proposed){
  if((String(proposed.game.campaign?.currentQuest||'')!==String(gameFromRoom3300(r)?.campaign?.currentQuest||'')||String(proposed.game.campaign?.activeEvent||'')!==String(gameFromRoom3300(r)?.campaign?.activeEvent||''))&&!questRewards33622.completion(gameFromRoom3300(r),proposed.game,{actor:ws.role,turnHero:r.turnAuthority3300?.turnHero}).quest)return {ok:false,reason:'Starting another Quest requires an atomic Quest transition; World Event advancement requires its own atomic campaign transaction. Refresh this client.'};
  const beforeParty=party3300(gameFromRoom3300(r)).slice().sort().join('|'),incomingParty=party3300(proposed.game).slice().sort().join('|');
  if(beforeParty&&incomingParty&&beforeParty!==incomingParty)return {ok:false,reason:'Compatibility patches cannot change the party roster.'};
- const finaleOutcomeError=questTransition33626.validateDrownedTideOutcome(gameFromRoom3300(r),proposed.game)||
+ const finaleOutcomeError=questTransition33626.validateGoblinUprisingDefeat(gameFromRoom3300(r),proposed.game)||
+  questTransition33626.validateDrownedTideOutcome(gameFromRoom3300(r),proposed.game)||
   questTransition33626.validateFallenSunOutcome(gameFromRoom3300(r),proposed.game);
  if(finaleOutcomeError)return {ok:false,reason:finaleOutcomeError};
  masterwork1066.preserve(gameFromRoom3300(r),proposed.game);
@@ -8933,7 +8935,8 @@ wss.on('connection',ws=>{
     (job.elaraDefensePlays1061?.size?'Elara’s Reaction':null)||(job.braceActionsSpent?'Brace':null));
    const finaleDefeat=verifiedFinalePhaseDefeat1061(prior,next,job,{immediate:true});
    const q024Error=enemyWorld1074.q024ValidatePhase(prior,next,finaleDefeat)||enemyWorld1074.q072ValidatePhase(prior,next,finaleDefeat)||
-    questTransition33626.validateFallenSunOutcome(prior,next,{phaseResult:true,allowPendingDefeat:true});
+    questTransition33626.validateFallenSunOutcome(prior,next,{phaseResult:true,allowPendingDefeat:true})||
+    questTransition33626.validateGoblinUprisingDefeat(prior,next,{phaseResult:true,allowPendingDefeat:true});
    if(q024Error){reject(q024Error);return}
    const q004ChiefDefeat=q004ChiefPhaseDefeat1061(prior,job,{immediate:true});
    const chiefLoss=q004Journal1061.chiefPhaseError(prior,next,q004ChiefDefeat);
@@ -11839,7 +11842,8 @@ wss.on('connection',ws=>{
    const huntError=!failedQuestReset3302&&owlbearHunt1061.phaseError(priorGame,resolvedGame);
    if(huntError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:huntError,turn:turnPublic3300(r)}});return}
    const strongboxBefore1061=q002Strongbox1061.capture(priorGame);
-   const finaleOutcomeError=questTransition33626.validateDrownedTideOutcome(priorGame,resolvedGame,{phaseResult:true})||
+   const finaleOutcomeError=questTransition33626.validateGoblinUprisingDefeat(priorGame,resolvedGame,{phaseResult:true})||
+    questTransition33626.validateDrownedTideOutcome(priorGame,resolvedGame,{phaseResult:true})||
     questTransition33626.validateFallenSunOutcome(priorGame,resolvedGame,{phaseResult:true});
    if(finaleOutcomeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:finaleOutcomeError,turn:turnPublic3300(r)}});return}
    const spiritWolf=!failedQuestReset3302&&enemyWorld1074.spiritWolfPhase(priorGame,resolvedGame);
@@ -11883,7 +11887,7 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.phaseShiftPlays1061?.size?'Phase Shift':phaseReactions?.temporalStasisPlays1061?.size?'Temporal Stasis':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
-   const phaseSaveBaseline=trapDefeat||phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
+   const phaseSaveBaseline=trapDefeat||resolvedGame.campaign?.goblinUprisingDefeat1061||phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);

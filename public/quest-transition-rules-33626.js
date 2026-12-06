@@ -29,7 +29,7 @@ function ironhavenChapterExit(g){
 function chapterExit(g){
  if(ironhavenChapterExit(g))return 'Q037';
  const c=g?.campaign;
- return c?.currentQuest==='Q012'&&c.activeEvent==='WE004'&&
+ return c?.currentQuest==='Q012'&&c.activeEvent==='WE004'&&c[goblinUprisingDefeatField]!==true&&
   (c.campaignEnded===true||c.downtime===true&&c.questStatus?.Q012==='Completed')?'Q025':null;
 }
 function chapterContinuation(g,quest=chapterExit(g)){
@@ -601,6 +601,62 @@ function defeatedFinaleParty(game){
  const heroes=party(game);
  return heroes.length>0&&heroes.every(hero=>body(game,hero)?.hp===0);
 }
+const goblinUprisingDefeatField='goblinUprisingDefeat1061';
+const stonebrookFalls='Stonebrook Falls';
+function activeGoblinUprising(g){
+ const c=g?.campaign,quest=c?.currentQuest;
+ return c?.activeEvent==='WE004'&&['Q010','Q011','Q012'].includes(quest)&&
+  !c.campaignEnded&&!c.downtime&&(c.questStatus?.[quest]??'Available')==='Available';
+}
+function finishGoblinUprisingDefeat(g,{now=()=>new Date().toISOString()}={}){
+ if(!activeGoblinUprising(g)||!defeatedFinaleParty(g))return false;
+ const c=g.campaign,heroes=party(g),quest=c.currentQuest,day=c.day;
+ const outcome={quest,outcome:'Failed',day,[goblinUprisingDefeatField]:true};
+ c.lastQuestOutcome=outcome;
+ (c.history??=[]).push({event:'WE004',...outcome,at:now(),heroes32548:[...heroes],
+  kills32548:Object.fromEntries(heroes.map(hero=>[hero,Number(g.heroKills3259?.[hero]||0)]))});
+ for(const hero of heroes){body(g,hero).actions=0;statusRules()?.markHeroDefeated(g,hero)}
+ (c.questStatus??={})[quest]='Failed';
+ if(c.genericQuest?.id===quest)c.genericQuest.resolved=true;
+ c.campaignEnded=true;c.downtime=true;c[goblinUprisingDefeatField]=true;
+ if(quest==='Q012'&&!(c.effects??=[]).includes(stonebrookFalls))c.effects.push(stonebrookFalls);
+ c.afterQuestExplore32920={active:false,quest,startedRound:Number(g.round||1),legacy:false};
+ (c.afterQuestExploreDismissed32920??={})[quest]=true;
+ (g.adventureLog??=[]).unshift(quest==='Q012'?'Goblin Uprising ends in Defeat. Stonebrook Falls.':'Goblin Uprising ends in Defeat.');
+ g.phase='Hero Phase';
+ return true;
+}
+function validateGoblinUprisingDefeat(before,after,{phaseResult=false,allowPendingDefeat=false}={}){
+ if(!activeGoblinUprising(before))return null;
+ const a=before.campaign,b=after?.campaign,quest=a.currentQuest,last=b?.lastQuestOutcome;
+ const reported=b?.[goblinUprisingDefeatField]||last?.[goblinUprisingDefeatField];
+ const wiped=defeatedFinaleParty(after);
+ if(!reported&&(!wiped||allowPendingDefeat&&!b?.campaignEnded))return null;
+ const reason='The room confirms Goblin Uprising Defeat only after every party Hero is defeated in WE004.';
+ if(!phaseResult||!wiped)return reason;
+ const expected={quest,outcome:'Failed',day:a.day,[goblinUprisingDefeatField]:true};
+ const history=b?.history,entry=history?.at(-1),fallCount=campaign=>(campaign.effects||[]).filter(effect=>effect===stonebrookFalls).length;
+ const priorFall=fallCount(a);
+ if(b?.currentQuest===quest&&b.activeEvent==='WE004'&&b.instanceId32537===a.instanceId32537&&b.day===a.day&&
+    after.round===before.round&&b.campaignEnded===true&&b.downtime===true&&b[goblinUprisingDefeatField]===true&&
+    b.questStatus?.[quest]==='Failed'&&(!a.genericQuest||b.genericQuest?.id===quest&&b.genericQuest.resolved===true)&&
+    equal(last,expected)&&equal(history?.slice(0,-1),a.history||[])&&entry?.event==='WE004'&&
+    Object.entries(expected).every(([key,value])=>entry[key]===value)&&
+    fallCount(b)===(quest==='Q012'?Math.max(1,priorFall):priorFall))return null;
+ return reason;
+}
+function preserveGoblinUprisingDefeat(before,after,{phaseResult=false}={}){
+ const prior=before?.campaign,next=after?.campaign;
+ if(!next)return;
+ if(prior?.[goblinUprisingDefeatField]===true&&prior.instanceId32537===next.instanceId32537){
+  for(const key of [goblinUprisingDefeatField,'campaignEnded','currentQuest','activeEvent','downtime','day','history','lastQuestOutcome','afterQuestExplore32920','afterQuestExploreDismissed32920'])
+   next[key]=copy(prior[key]);
+  const quest=prior.currentQuest;
+  (next.questStatus??={})[quest]='Failed';
+  if(prior.genericQuest)next.genericQuest=copy(prior.genericQuest);
+  if(quest==='Q012'&&!(next.effects??=[]).includes(stonebrookFalls))next.effects.push(stonebrookFalls);
+ }else if(!phaseResult)delete next[goblinUprisingDefeatField];
+}
 function finaleDefeatRecap(c,rule,transformed){
  return {[rule.recapTrack]:Number(c[rule.track]??2),savedSites:copy(c[rule.sites]||[]),
   factionReputation:copy(c.factionReputation3342||{}),[rule.recapFate]:transformed?'Defeated':null,[rule.recapChoice]:null};
@@ -1061,5 +1117,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

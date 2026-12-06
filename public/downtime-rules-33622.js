@@ -262,7 +262,7 @@
   if(/^Defeat at least 3 Goblins$/i.test(u))return Number(c.goblinDefeatCount||0)>=3?null:u;
   m=u.match(/^Defeat (?:a |an |the )(.+)$/i);if(m)return (c.defeatedEnemyNames||[]).some(name=>String(name).toLowerCase().includes(m[1].toLowerCase()))?null:u;
   if(/^Complete all Main Quests$/i.test(u))return ['Q001','Q002','Q004','Q005','Q007','Q008','Q010','Q011','Q012'].every(id=>c.questStatus?.[id]==='Completed')?null:u;
-  if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.campaignEnded||c.questStatus?.Q012==='Completed'?null:u;
+  if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.goblinUprisingDefeat1061!==true&&(c.campaignEnded||c.questStatus?.Q012==='Completed')?null:u;
   return `${u} (not tracked)`;
  }
  function facilityError(g,row,hero){
