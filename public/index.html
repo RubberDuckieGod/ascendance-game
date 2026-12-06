@@ -14144,14 +14144,19 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const draw={id:`${mpRole}-${Date.now()}-${Math.random()}`,hero,room:mpRoom};encounterDraw33026=draw;
    const firstVisitTile=g.tiles?.[roomOrigin.firstVisitTileKey],features=window.ascFirstVisit1061;
    const cacheEntry=source==='First Visit'&&(features?.cacheName(firstVisitTile)||features?.afterEncounterRewardName?.(firstVisitTile));
+   const encounterTerrain=window.ascMerchantTerrainRules33627;
+   const nextFirstVisitCard=source==='First Visit'&&encounterTerrain&&
+    g.encDeck[encounterTerrain.eligibleEncounterIndex(g.encDeck,firstVisitTile)];
+   const arrowsEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?nextFirstVisitCard.id==='EN040':
+    g.encDiscard.some(card=>card.id==='EN040'&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
    const submit=()=>sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
      if(encounterDraw33026!==draw)return;encounterDraw33026=null;
-     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if(cacheEntry&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
+     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if((cacheEntry||arrowsEntry)&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
-   if(cacheEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
+   if(cacheEntry||arrowsEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
      // The Move transaction must emit its Hero ledger update before the room validates entry.
      queueMicrotask(()=>{
        if(encounterDraw33026!==draw)return;

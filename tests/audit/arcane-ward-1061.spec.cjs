@@ -405,6 +405,13 @@ for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcan
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
+  if(peer)vaelis.on('websocket',socket=>socket.on('framesent',frame=>{
+   let packet;try{packet=JSON.parse(frame.payload)}catch{return}
+   if(packet.type==='HERO_COMMAND'&&packet.data.changes?.some(change=>change.hero==='Vaelis'&&change.to?.x===1&&change.to.y===0))
+    wire.push({route:'entry'});
+   if(packet.type==='EXPLORATION_COMMAND'&&packet.data.op==='ENCOUNTER_DRAW'&&packet.data.source==='First Visit')
+    wire.push({route:'draw'});
+  }));
   await Promise.all([vaelis,peer].filter(Boolean).map(page=>open(page,wire)));
   const state=await vaelis.evaluate(seedArrows,online),room=`ARROWSWARD${Date.now()}`;
   if(peer){
@@ -425,6 +432,7 @@ for(const online of [false,true])test(`Arrows of the Dead arrivals trigger Arcan
   expect(new Set(settled.archerIds).size).toBe(3);
   expect(settled.lastLog.some(line=>line.includes('suffers 2 damage (1/3)'))).toBe(true);
   if(peer){
+   expect(wire.filter(packet=>packet.route).map(packet=>packet.route)).toEqual(['entry','draw']);
    await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
    await expect.poll(()=>vaelis.evaluate(arrowsView)).toMatchObject({x:1,visited:true,ward:settled.ward,
     enemies:settled.enemies,archerIds:settled.archerIds,discard:['EN040']});
