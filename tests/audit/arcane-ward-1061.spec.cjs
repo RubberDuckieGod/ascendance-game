@@ -463,8 +463,6 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
    decisions.push({label,prompt:dialog.message()});return dialog.accept(option.trim().split('.')[0]);
   });
   if(!solo){await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(actor,room,'Lyra')}
-  // The actual Enemy Attack still rolls; fixing the die at 6 keeps the Armor comparison above minimum damage.
-  await owner.evaluate(()=>{Math.random=()=>0.99});
   const before=await actor.evaluate(evasiveProofView,cardUids);
   expect(before).toMatchObject({phase:'Hero Phase',round:1,position:[2,0],held:cardUids,discarded:[],health:20,partyMove:null});
   await pass(owner);
@@ -492,7 +490,7 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
   const declared=after.logs.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)).filter(Boolean);
   const hits=after.logs.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).filter(Boolean);
   expect(declared).toHaveLength(destinations.length);
-  expect(declared.every(entry=>Number(entry[1])===6)).toBe(true);
+  expect(declared.every(entry=>Number(entry[1])>=1&&Number(entry[1])<=6)).toBe(true);
   expect(decisions.map(choice=>choice.label)).toEqual(labels);
   if(ended||twoEvasive)expect(after.logs).toContain("Crypt Archer's Attack against Lyra ends before damage.");
   const resolvedAttacks=declared.slice(Number(ended||twoEvasive));
@@ -500,7 +498,9 @@ for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${so
   for(const [index,hit] of hits.entries()){
    expect(hit.slice(1,3)).toEqual(resolvedAttacks[index].slice(1,3));
    expect(Number(hit[3])).toBe(Number(resolvedAttacks[index][3])+Number(armor)*2);
-   expect(Number(hit[4])).toBe(Number(resolvedAttacks[index][4])-Number(armor)*2);
+   const [die,attack,effectiveArmor,actualDamage]=hit.slice(1).map(Number);
+   expect(actualDamage).toBe(Math.max(1,die+attack-effectiveArmor));
+   expect(actualDamage).toBe(Number(resolvedAttacks[index][4])-Number(armor)*2);
   }
   expect(after.health).toBe(before.health-hits.reduce((loss,hit)=>loss+Number(hit[4]),0));
   if(solo)await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Native Evasive Maneuver')));
