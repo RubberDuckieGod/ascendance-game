@@ -6233,6 +6233,94 @@ for(const [wearer,card,name,deck,attacks] of [
  }finally{await room.close()}
 });
 
+const printedLucienCards=[
+ {id:'H015-001',name:'Quick Thrust',cost:1,category:'Attack',range:'Your Location',target:'One Enemy',copies:2,bonus:2,
+  rules:"Make an Attack with +2 Attack against one Enemy in Lucien's Location."},
+ {id:'H015-007',name:'Precision Lunge',cost:2,category:'Attack',range:'Your Location',target:'One Enemy',copies:1,bonus:4,
+  rules:"Make an Attack with +4 Attack against one Enemy in Lucien's Location."},
+ {id:'H015-017',name:'Second Wind',cost:1,category:'Support',range:'Self',target:'Self',copies:1,
+  rules:'Lucien recovers 2 Health.'},
+];
+
+for(const multi of [false,true])for(const printed of printedLucienCards){
+ test(`${multi?'Room':'Solo'}: ${printed.id} ${printed.name} applies its printed effect and spends the chosen physical card`,async({browser},info)=>{
+  test.setTimeout(55000);
+  const {id,name,cost,category,range,target,copies,bonus,rules}=printed;
+  const isAttack=category==='Attack';
+  const enemies=isAttack?[
+   {id:'E002',patch:{name:'Unselected local target',hp:20,max:20,armor:1}},
+   {id:'E001',patch:{name:'Selected local target',hp:20,max:20,armor:1}},
+   {id:'E020',key:'1,0',patch:{name:'Connected offsite target',hp:20,max:20,armor:1}},
+  ]:[];
+  const room=await setup(browser,{party:['Lucien','Aldric'],actor:'Lucien',turnActions:{Lucien:3,Aldric:3},
+   heroes:{Lucien:{hp:7,maxHp:9},Aldric:{hp:6}},cards:{Lucien:Array(copies).fill(id)},
+   deckCards:{Lucien:['H015-011','H015-012']},enemies},multi);
+  const [actor,peer]=room.pages,prompts=[];
+  function lucienState(game=g){
+   const body=game.heroRuntimeStates.Lucien;
+   return {hp:body.hp,maxHp:body.maxHp,allyHealth:game.hp,actions:body.actions,pos:[body.x,body.y],
+    hand:body.hand.map(card=>card.uid),deck:body.deck.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemies:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))) };
+  }
+  try{
+   const before=await actor.evaluate(lucienState),chosenUid=before.hand[copies-1];
+   expect(before).toMatchObject({hp:7,maxHp:9,actions:3,pos:[0,0],discard:[]});
+   expect(before.hand).toHaveLength(copies);
+   expect(new Set(before.hand).size).toBe(copies);
+   const card=await actor.evaluate(uid=>{
+    const {id,name,cost,category,speed,range,target,rules}=runtimeHeroState('Lucien').hand.find(row=>row.uid===uid);
+    return {id,name,cost,category,speed,range,target,rules};
+   },chosenUid);
+   expect(card).toEqual({id,name,cost,category,speed:'Action',range,target,rules});
+
+   const cards=actor.locator('#runtimeHeroHand').getByRole('button',{name:`${name} · ${cost}`,exact:true});
+   await expect(cards).toHaveCount(copies);
+   const button=cards.nth(copies-1);
+   await expect(button).toBeEnabled();
+   let chosenTarget=null;
+   actor.removeAllListeners('dialog');
+   actor.on('dialog',dialog=>{
+    const message=dialog.message();
+    prompts.push(message);
+    const choice=chosenTarget&&message.split(/\n|\\n/).find(line=>line.includes(chosenTarget));
+    return dialog.type()==='prompt'&&choice?dialog.accept(choice.match(/^\s*(\d+)\./)[1]):dialog.dismiss();
+   });
+   const expected={...before,actions:3-cost,hand:before.hand.filter(uid=>uid!==chosenUid),discard:[chosenUid]};
+   if(isAttack){
+    await button.click();
+    await expect.poll(()=>prompts.length).toBe(1);
+    expect(prompts[0]).toContain('Unselected local target');
+    expect(prompts[0]).toContain('Selected local target');
+    expect(prompts[0]).not.toContain('Connected offsite target');
+    for(const page of room.pages)expect(await page.evaluate(lucienState)).toEqual(before);
+    expect(await actor.evaluate(()=>enemyAudit1074.commands)).toEqual([]);
+    chosenTarget='Selected local target';
+    const base=await actor.evaluate(()=>heroAttackValueFor('Lucien'));
+    expect(base).toBe(4);
+    expected.enemies={...before.enemies,[chosenTarget]:before.enemies[chosenTarget]-(base+bonus-1)};
+   }else expected.hp=9;
+   await button.click();
+   for(const page of room.pages)await expect.poll(()=>page.evaluate(lucienState)).toEqual(expected);
+   expect(prompts).toHaveLength(isAttack?2:0);
+   if(peer){
+    if(isAttack){
+     const commands=await actor.evaluate(()=>enemyAudit1074.commands.map(item=>item.message));
+     const command=commands.find(row=>row.type==='COMBAT_COMMAND'&&row.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===id));
+     expect(command).toBeTruthy();
+     expect(command.data.enemyEvents1074).toMatchObject([{afterDamage:before.enemies[chosenTarget]-expected.enemies[chosenTarget],attack:{attackerId:'Lucien',equipmentCard1061:id,isAttack:true}}]);
+     await actor.waitForFunction(commandId=>enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===commandId),command.data.id);
+    }
+    const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+    expect(lucienState(disk)).toEqual(expected);
+    expect(lucienState(await canonical(peer))).toEqual(expected);
+   }
+   await reload(room);
+   for(const page of room.pages)expect(await page.evaluate(lucienState)).toEqual(expected);
+   await info.attach('printed-lucien-effect',{body:JSON.stringify({card,chosenUid,before,expected,prompts},null,2),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 const printedDrawCards={
  overcharge:{hero:'Malachar',id:'H011-019',name:'Overcharged Casting',control:'H011-005',
   deck:['H011-001','H011-002','H011-003','H011-004'],
@@ -6240,6 +6328,12 @@ const printedDrawCards={
  insight:{hero:'Veyra',id:'H013-016',name:'Cruel Insight',control:'H013-005',
   deck:['H013-001','H013-002','H013-003','H013-004'],
   rules:"Draw 2 cards, then discard 1 card. If an Enemy in Veyra's Location is afflicted, do not discard."},
+ feed:{hero:'Garruk',id:'H012-012',name:'Feed the Rage',control:'H012-005',category:'Support',
+  deck:['H012-001','H012-003','H012-004','H012-006'],draw:2,damage:1,
+  rules:'Suffer 1 damage. Draw 2 cards, then discard 1 card.'},
+ bargain:{hero:'Veyra',id:'H013-012',name:'Dark Bargain',control:'H013-005',category:'Support',
+  deck:['H013-001','H013-002','H013-003','H013-004'],draw:3,damage:1,
+  rules:'Suffer 1 damage. Draw 3 cards, then discard 1 card.'},
 };
 const printedDrawCases=[
  {card:printedDrawCards.overcharge,clause:'accepts the extra draw after discarding',chooseDamage:true,dropIndex:1},
@@ -6248,12 +6342,16 @@ const printedDrawCases=[
   enemies:[{id:'E001',patch:{conditions:[{name:'SE008'}]}}]},
  {card:printedDrawCards.insight,clause:'pays the discard for distant harmful and co-located neutral statuses',dropIndex:1,
   enemies:[{id:'E001',patch:{conditions:[{name:'SE036'}]}},{id:'E020',key:'1,0',patch:{conditions:[{name:'SE008'}]}}]},
+ ...[printedDrawCards.feed,printedDrawCards.bargain].flatMap(card=>[
+  {card,clause:'suffers one damage and lets the owner discard the last drawn copy',dropIndex:card.draw-1},
+  {card,clause:'suffers one damage and still discards when the mandatory picker is canceled',cancel:true},
+ ]),
 ];
 
 for(const multi of [false,true])for(const trial of printedDrawCases){
  test(`${multi?'Room':'Solo'}: printed draw and discard for ${trial.card.name} ${trial.clause}`,async({browser},info)=>{
   test.setTimeout(55000);
-  const {hero,id,name,control,deck,rules}=trial.card;
+  const {hero,id,name,control,deck,rules,category='Utility',draw=2,damage=0}=trial.card;
   const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1,Aldric:3},
    heroes:{[hero]:{hp:5},Aldric:{key:'-2,0'}},cards:{[hero]:[id,control]},deckCards:{[hero]:deck},enemies:trial.enemies},multi);
   const [actor,peer]=room.pages;
@@ -6271,7 +6369,7 @@ for(const multi of [false,true])for(const trial of printedDrawCases){
     const {id:cardId,name,cost,category,speed,range,target,rules}=runtimeHeroState(hero).hand.find(card=>card.id===id);
     return {cardId,name,cost,category,speed,range,target,rules};
    },{hero,id});
-   expect(printed).toEqual({cardId:id,name,cost:1,category:'Utility',speed:'Action',range:'Self',target:'Self',rules});
+   expect(printed).toEqual({cardId:id,name,cost:1,category,speed:'Action',range:'Self',target:'Self',rules});
    const conditions=await actor.evaluate(h=>{
     const S=ascStatusRules33627,p=heroPos(h);
     return Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({
@@ -6297,18 +6395,17 @@ for(const multi of [false,true])for(const trial of printedDrawCases){
    const play=actor.locator('#runtimeHeroHand button').filter({hasText:name});
    await expect(play).toBeEnabled();
    await play.click();
-   const count=trial.chooseDamage?3:2,drawn=before.deck.slice(0,count);
+   const count=draw+Number(trial.chooseDamage===true),drawn=before.deck.slice(0,count);
    const discarded=trial.waive?null:trial.cancel?kept:drawn[trial.dropIndex];
-   const expected={hp:5-Number(trial.chooseDamage===true),actions:0,
+   const expected={hp:5-damage-Number(trial.chooseDamage===true),actions:0,
     hand:[kept,...drawn].filter(card=>card.uid!==discarded?.uid),deck:before.deck.slice(count),
     discard:discarded?[discarded,played]:[played]};
    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
    const discardPrompts=prompts.filter(p=>p.type==='prompt');
    expect(discardPrompts).toHaveLength(trial.waive?0:1);
    for(const {message} of discardPrompts){
-    expect(message).toContain(names[0]);
-    expect(message).toContain(names[1]);
-    expect(message).not.toContain(names[2]);
+    for(const option of names.slice(0,draw))expect(message).toContain(option);
+    for(const option of names.slice(draw))expect(message).not.toContain(option);
     expect(message).not.toContain(name);
    }
    const confirmPrompts=prompts.filter(p=>p.type==='confirm');

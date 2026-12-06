@@ -5194,13 +5194,15 @@ async function extraEnemyEntryReactionWindow(en,p,route){
 }
 function chooseHeroHere(h,includeSelf=true,label='Choose Hero'){return choosePartyHero(heroesAt(h,includeSelf),label)}
 function moveExtraByCard(h,c,maxSteps=1,ignoreEngage=false){let st=runtimeHeroState(h);for(let step=0;step<maxSteps;step++){let ns=neighbors(st.x,st.y);if(!ns.length)break;let raw=prompt(`${c.name}: choose Location${step?' (0 = stop)':''}\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')+(step?'\n0. Stop':''));if(step&&parseInt(raw,10)===0)break;let n=ns[parseInt(raw,10)-1];if(!n)break;enterHeroLocation(h,n.x,n.y,c.name)} }
-function discardOneHeroRuntime(h,resolvingCard=null){
+function discardOneHeroRuntime(h,resolvingCard=null,showInLog=false){
  const hand=runtimeHeroState(h).hand;
  const choices=resolvingCard?hand.filter(card=>card!==resolvingCard&&(!resolvingCard.uid||card.uid!==resolvingCard.uid)):hand;
  if(!choices.length)return;
  const raw=prompt('Choose a card to discard\n'+choices.map((card,i)=>`${i+1}. ${card.name}`).join('\n'));
  const chosen=choices[parseInt(raw,10)-1]||(resolvingCard?choices[0]:null);
- if(chosen)discardExtraCard(h,chosen);
+ if(!chosen)return;
+ discardExtraCard(h,chosen);
+ if(showInLog)log(`${heroDisplayName(h)} discards ${chosen.name}.`);
 }
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
@@ -8811,7 +8813,6 @@ if(typeof addHeroCondition==='function'){
   return first?[first,...targets.filter(target=>target!==first)]:null;
  }
  function finish(h,c,cost){let x=st(h);x.actions=Math.max(0,x.actions-cost);discardExtraCard(h,c);log(`${c.name} resolves and enters ${heroDisplayName(h)}'s discard pile.`);render();mpScheduleState();return true}
- function discardOne(h){let x=st(h);if(!x.hand.length)return;let z=prompt('Choose a card to discard\\n'+x.hand.map((c,i)=>`${i+1}. ${c.name}`).join('\\n'));let c=x.hand[parseInt(z,10)-1];if(c){x.hand=x.hand.filter(q=>q!==c);x.discard.push(c);log(`${heroDisplayName(h)} discards ${c.name}.`)}}
  function resolveAction(h,c){let x=st(h),id=c.id,r,qs,q,t,b=0,ignore=0;
    if(h==='Mordren'&&id==='H014-004'){
      if(!x.hand.some(held=>held.id===id&&held.uid===c.uid))return false;
@@ -8915,8 +8916,8 @@ if(typeof addHeroCondition==='function'){
       drawCardsForHero(h,1);
      }
      return true;
-    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,2);discardOne(h);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
-    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,3);discardOne(h);return true;case'H013-013':return moveOne(h,true,c.name);
+    case'H012-011':x.turnAttackBonus=1;return true;case'H012-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,2);discardOneHeroRuntime(h,c,true);return true;case'H012-015':if(!moveOne(h,false,c.name,true))return false;if(livingEnemies(tileAtHero(h)).length)x.nextAttackBonus=(x.nextAttackBonus||0)+1;return true;case'H012-016':for(const n of['Stunned','Rooted','Weakened']){let a=conds(h),i=a.findIndex(z=>(typeof z==='string'?z:z.name)===n);if(i>=0){a.splice(i,1);log(`Break Free removes ${n}.`);return true}}log('Break Free: no listed Status to remove.');return false;case'H012-017':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.challengeTarget=q.en;x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H012-020':if(usedOnce(c))return false;x.avatarUntilRound=g.round+1;x.turnAttackBonus=3;return true;
+    case'H013-009':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Weakened');return true;case'H013-010':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');return true;case'H013-011':q=chooseEnemy(h,2,'Spread the Misery: afflicted source');if(!q||!hasHarmful(q.en))return false;let q2=chooseEnemy(h,2,'Spread the Misery: second Enemy',q.t,q.en);if(!q2)return false;let n=(q.en.conditions||[]).find(globalThis.ascStatusRules33627.isHarmful);if(n)addEnemyStatus(q2.en,globalThis.ascStatusRules33627.name(n));return !!n;case'H013-012':ownEffectDamage(h,1,c.name);drawCardsForHero(h,3);discardOneHeroRuntime(h,c,true);return true;case'H013-013':return moveOne(h,true,c.name);
     case'H013-016':
      drawCardsForHero(h,2);
      if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOneHeroRuntime(h,c);
