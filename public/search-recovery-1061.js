@@ -1,4 +1,4 @@
-/* Workbook Search Deck recovery and Inspired effects. */
+/* Workbook Search Deck recovery and beneficial effects. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(
@@ -22,6 +22,7 @@ const cards={
  SD035:{elig:['Forest','Meadow','Marsh'],recovery:1},
  SD036:{elig:['Forest','Road','Campsite'],recovery:1},
  SD039:{elig:['Ruins','Shrine','Crypt']},
+ SD040:{elig:['Forest','Ruins','Battlefield']},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
  SD087:{elig:['Road','Settlement','Plains'],recovery:1},
@@ -52,6 +53,7 @@ function choices(game,hero,id,tileKey){
  if(id==='SD100')return ['hope'];
  if(id==='SD087')return ['refugees'];
  if(id==='SD024')return ['draw'];
+ if(id==='SD040')return ['cover'];
  if(id==='SD031')return ['draw','recover','decline'];
  if(id==='SD039'||id==='SD088')return [hero];
  const S=statuses();
@@ -89,6 +91,15 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
   const removed=choice!=='no-treatment'&&S.remove(unit,choice)?choice:null;
   if(removed==='Restrained'||removed==='Grappled')enemyWorld()?.reconcileTethers(game);
   return {...result,recipient:hero,removed};
+ }
+ if(id==='SD040'){
+  if(!eligible(id,game.tiles?.[tileKey]))return {error:'Resolve Hidden Cover at its eligible Search Location.'};
+  const healing=healingSummons();
+  if(S.has(unit,'Guarded'))return {...result,drawn:healing.draw(game,hero,1,{random})};
+  healing.grant(game,hero,'Guarded',{random});
+  const guarded=S.has(unit,'Guarded');
+  if(guarded)S.recordApplication(unit,'Guarded',{source:id,round:game.round});
+  return {...result,guarded};
  }
  if(id==='SD039'||id==='SD084'||id==='SD088'){
   const loot=id==='SD088'?{loot:drawLoot()}:{};

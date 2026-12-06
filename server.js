@@ -9905,7 +9905,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
-  recoverySearch&&['SD016','SD020','SD035','SD036','SD039'].includes(searchId)))
+  recoverySearch&&['SD016','SD020','SD035','SD036','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);

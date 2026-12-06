@@ -146,9 +146,11 @@ const regionalEncounterTerrain={
  EN061:['forest','grove','fungal'],
  EN072:['forest','grove','river'],
  EN076:['coast','sea','storm'],
+ EN083:['coast','storm'],
  EN086:['wreck','coast'],
  EN091:['desert','road'],
  EN098:['glass','desert'],
+ EN102:['solar','desert'],
  EN104:['solar','desert'],
 };
 const regionalTerrainEncounter=id=>Object.hasOwn(regionalEncounterTerrain,id);

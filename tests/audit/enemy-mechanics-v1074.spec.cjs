@@ -186,7 +186,10 @@ function fixture(options={}){
   if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
   g.encDeck=[encounter];g.encDiscard=[];
  }
- if(options.searchCard)g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
+ if(options.searchCard){
+  g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
+  if(options.searchCardUid)g.searchDeck[0].uid=options.searchCardUid;
+ }
  if(options.activeEncounterToken){
   g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
   (g.mechanics33621??={}).encounterSerial=0;
@@ -5756,6 +5759,43 @@ for(const multi of [false,true])for(const clear of [true,false])test(
  }finally{owner.off('dialog',answer);await room.close();}
 });
 
+for(const multi of [false,true])for(const guarded of [false,true])test(
+ `SD040 ${multi?'room':'solo'} Hidden Cover ${guarded?'draws exactly one Hero card on the final Action':'grants Guarded only to the searching Hero'}`,async({browser},info)=>{
+ const uid='hidden-cover-search-copy';
+ const room=await setup(browser,{party:['Rowan','Aldric'],searchCard:'SD040',searchCardUid:uid,
+  searchLocation:guarded?'L005':'L001',turnActions:{Rowan:guarded?1:3},heroes:{Rowan:{conditions:guarded?['Guarded']:[]}},
+  cards:{Rowan:['H005-001']},deckCards:{Rowan:['H005-009','H005-010']}},multi);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
+ }
+ const read=(game=g)=>{
+  const rowan=game.heroRuntimeStates.Rowan;
+  const hasGuard=conditions=>(conditions||[]).some(status=>(typeof status==='string'?status:status.name)==='Guarded');
+  return {actions:rowan.actions,guarded:hasGuard(rowan.conditions),allyGuarded:hasGuard(game.conditions),
+   hand:rowan.hand.map(card=>card.uid),deck:rowan.deck.map(card=>card.uid),searches:game.tiles['0,0'].searchCount,
+   stock:game.searchDeck.map(card=>card.uid),discard:(game.partySearchDiscard1058||[]).map(card=>card.uid)};
+ };
+ try{
+  const before=await owner.evaluate(read);
+  expect(before).toMatchObject({actions:guarded?1:3,guarded,allyGuarded:false,searches:0,stock:[uid],discard:[]});
+  expect(before.hand).toHaveLength(1);expect(before.deck).toHaveLength(2);
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  expect(await owner.evaluate(read)).toEqual({...before,actions:before.actions-1,stock:[]});
+  await owner.locator('#resolveSearch').click();
+  const settled={...before,actions:before.actions-1,guarded:true,searches:1,stock:[],discard:[uid],
+   ...(guarded?{hand:[...before.hand,before.deck[0]],deck:before.deck.slice(1)}:{})};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(read)).toEqual(settled);
+  if(multi)expect(read(await canonical(owner))).toEqual(settled);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>owner.evaluate(read)).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('hidden-cover-owned-search',{body:JSON.stringify({before,settled}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
  const scenario={id:'SD052',site:'L012',status:'Slowed'};
  const room=await setup(browser,{party:['Aldric','Lyra','Rowan'],threeClients:true,searchCard:scenario.id,searchLocation:scenario.site,
@@ -6378,6 +6418,59 @@ test('EQ019 room pays Malachar’s Static Reprisal for two direct Lightning dama
   await reload(room,1);
   expect((await canonical(owner)).tiles['-1,0'].enemies[0]).toMatchObject({hp:18,conditions:['Bleeding']});
  }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ115 normal Attacks use the equipped Sunhammer’s first positive damage and Consecrated bonus`,async({browser},info)=>{
+ const first='Sunhammer first foe',guard='Sunhammer guarded foe';
+ const room=await setup(browser,{party:['Elara','Lyra'],actor:'Elara',turnActions:{Elara:3,Lyra:3},
+  heroes:{Lyra:{key:'3,0'}},equipped:{Elara:{Weapon:'EQ115'}},cards:{Elara:['H003-004']},
+  deckCards:{Elara:['H003-001','H003-002','H003-003']},enemies:[
+   {id:'E001',key:'1,0',patch:{name:first,hp:40,max:40,armor:1,move:0}},
+   {id:'E001',key:'0,0',patch:{name:guard,hp:40,max:40,armor:2,move:0,conditions:['Guarded'],
+    statusDurations33628:{Guarded:{source:'sunhammer-guard-control',duration:'Until removed.'}}}},
+  ]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(({first,guard})=>{
+  const foes=Object.values(g.tiles).flatMap(tile=>tile.enemies);
+  const unguarded=foes.find(enemy=>enemy.name===first),guarded=foes.find(enemy=>enemy.name===guard);
+  const actor=runtimeHeroState('Elara');
+  return {round:g.round,actions:actor.actions,weapon:g.equipped.Elara.Weapon,
+   ground:ascHealingSummonsRules33627.consecrated(g,'0,0'),hp:unguarded.hp,guardHp:guarded.hp,
+   ordinary:Math.max(1,heroAttackValueFor('Elara')-effArmor(guarded)),guarded:hasCond(guarded,'Guarded'),
+   hand:actor.hand.find(card=>card.id==='H003-004')?.uid??null,
+   discard:actor.discard.filter(card=>card.id==='H003-004').map(card=>card.uid),
+   receipt:g.enemyRules1074?.receipts?.radiantImpact1061?.Elara??null};
+ },{first,guard});
+ const assertState=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,weapon:'EQ115',ground:false,hp:40,guardHp:40,guarded:true,discard:[],receipt:null});
+  expect(before.hand).toBeTruthy();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Consecrated Blow · 1',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Consecrated Blow: choose an Enemy',exact:true}).getByRole('button',{name:first,exact:true}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,ground:true,guardHp:40,guarded:true,hand:null,
+   discard:[before.hand],receipt:{round:before.round,eventId:expect.any(String)}});
+  const firstHit=await read(owner);
+  expect(firstHit.hp).toBeLessThan(before.hp);
+  await assertState({hp:firstHit.hp,receipt:firstHit.receipt,discard:[before.hand]});
+  await owner.locator('#attack').click();
+  await assertState({actions:1,ground:true,guardHp:before.guardHp-firstHit.ordinary-1,guarded:true,receipt:firstHit.receipt});
+  if(peer)await reload(room,1,{claimTurn:false});
+  else await reload(room);
+  await assertState({ground:true,guarded:true,receipt:firstHit.receipt,discard:[before.hand]});
+  await finishRound(room);
+  await claim(room,'Elara');
+  const next=await read(owner);
+  expect(next).toMatchObject({round:before.round+1,actions:3,ground:false,guarded:true});
+  await owner.locator('#attack').click();
+  await assertState({actions:2,ground:false,guardHp:next.guardHp-next.ordinary,guarded:false,
+   receipt:{round:next.round,eventId:expect.any(String)}});
+  const after=await read(owner);
+  expect(after.receipt.eventId).not.toBe(firstHit.receipt.eventId);
+  await info.attach('sunhammer-first-hit-and-authored-ground',{body:JSON.stringify({before,firstHit,next,after},null,2),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 test('EQ115 room pays Malachar’s Static Reprisal from Elara’s Consecrated Location and saves Radiant Impact',async({browser},info)=>{

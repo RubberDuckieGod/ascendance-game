@@ -92,11 +92,12 @@ async function connectHeat(page,code,hero){
  },{code,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-async function savedHeat(page){
+async function savedGame(page){
  const from=await page.evaluate(()=>{const from=wardenPackets.length;mpSend('REQUEST_STATE',{});return from});
  await page.waitForFunction(from=>wardenPackets.slice(from).some(m=>m.type==='ROOM_STATE'),from);
- return heatState(await page.evaluate(from=>wardenPackets.slice(from).find(m=>m.type==='ROOM_STATE').data.game,from));
+ return page.evaluate(from=>wardenPackets.slice(from).find(m=>m.type==='ROOM_STATE').data.game,from);
 }
+async function savedHeat(page){return heatState(await savedGame(page))}
 
 gameTest('EN091 Heat Mirage at Severity 4 applies Trailwise to a normal solo Hazard without placing Mirage',async({page,server})=>{
  await open(page,server);
@@ -321,5 +322,142 @@ for(const [quest,site,item,follow] of [
    await open(host,server);await connectHeat(host,code,'Aldric');
    expect(await canonicalRouteAid(host)).toMatchObject(expected);
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
+function prepareRegionalBoon({quest,site,otherSite,id,severity,restored,flag,kind,online}){
+ const heroes=['Aldric','Lyra','Rowan'];
+ init(quest,heroes);
+ const card=ENCS.find(row=>row.id===id);
+ const tiles=[site,otherSite].map(location=>LOCS.find(row=>row.id===location));
+ if(!card||tiles.some(tile=>!tile))throw Error('Expected the authored Encounter and Locations.');
+ const [start,other]=tiles.map(tile=>({...structuredClone(tile),enemies:[],revealed:true,revealResolved:true}));
+ Object.assign(start,{visited:false,enc:true,edges:{E:true}});
+ Object.assign(other,{visited:true,edges:{W:true}});
+ g.tiles={'0,0':start,'1,0':other};
+ g.pool=g.pool.filter(tile=>![site,otherSite].includes(tile.id));
+ g.encDeck=[{...structuredClone(card),fixedSeverity:severity}];
+ g.encDiscard=[];
+ g.activeEncounter320=null;
+ g.campaign.instanceId32537='native-regional-boon-'+id;
+ g.campaign[flag]=restored;
+ g.round=3;
+ g.activeHero='Aldric';
+ for(const hero of heroes){
+  const unit=ascStatusRules33627.body(g,hero);
+  unit.conditions=[];
+  delete unit.statusDurations33628;
+  const position=hero==='Aldric'?g.hero:unit;
+  Object.assign(position,{x:0,y:0});
+ }
+ start['c56'+kind]=true;
+ for(const marker of ['first-marker','second-marker']){
+  if(!ascEnemyWorld1074.apply(g,{type:'piece',kind,id:marker,key:'1,0',sourceId:'regional-marker-fixture'}))
+   throw Error('Expected two tracked markers on the adjacent Location.');
+ }
+ if(!online)lobbySetMultiplayerControls('local','REGIONAL-BOON','Aldric');
+ lobbyClose();
+ g.adventureStarted32723=true;
+ render();
+ const saved=serializableGameState();
+ saved.adventureStarted32723=true;
+ return saved;
+}
+
+function regionalBoonView({id,kind},game=g){
+ return {
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=hero==='Aldric'?game:hero==='Lyra'?game.lyra:game.heroRuntimeStates[hero];
+   const conditions=(unit.conditions||[]).map(value=>typeof value==='string'?value:value.name);
+   return [hero,conditions.filter(name=>['Guarded','Inspired'].includes(name)).sort()];
+  })),
+  markerAtOrigin:!!game.tiles['0,0']['c56'+kind],
+  markerAtAdjacent:!!game.tiles['1,0']['c56'+kind],
+  physicalMarkers:game.enemyRules1074.pieces.filter(row=>row.kind===kind).map(row=>row.id).sort(),
+  action:game.actions,
+  deckCopies:game.encDeck.filter(card=>card.id===id).length,
+  discardCopies:game.encDiscard.filter(card=>card.id===id).length,
+ };
+}
+
+const regionalBoons=[
+ {id:'EN083',name:'Beacon Flash',quest:'Q057',site:'L186',otherSite:'L189',otherName:'Leviathan Chainworks',
+  invalidSite:'L180',kind:'Gale',flag:'c5BeaconRestored'},
+ {id:'EN102',name:'First Dawn Ray',quest:'Q068',site:'L221',otherSite:'L226',otherName:'Eclipse Stair',
+  invalidSite:'L225',kind:'Mirage',flag:'c6DawnBeaconRestored'},
+];
+const boonCases=[
+ {severity:1,online:false,restored:true,choices:['Lyra'],statuses:{Lyra:['Guarded']}},
+ {severity:3,online:true,restored:false,choices:['Rowan'],statuses:{Rowan:['Inspired']}},
+ {severity:5,online:false,restored:false,choices:['Lyra','Rowan','Inspired','Guarded'],statuses:{Lyra:['Inspired'],Rowan:['Guarded']}},
+ {severity:7,online:true,restored:true,choices:['Inspired','Guarded','Inspired'],
+  statuses:{Aldric:['Inspired'],Lyra:['Guarded'],Rowan:['Inspired']}},
+];
+for(const boon of regionalBoons)for(const scenario of boonCases){
+ gameTest(`${boon.id} ${boon.name} Severity ${scenario.severity} resolves its printed boon in ${scenario.online?'a room':'solo'}`,async({browser,server},info)=>{
+  const heroes=['Aldric','Lyra','Rowan'],native=[];
+  const contexts=await Promise.all((scenario.online?heroes:['Aldric']).map(()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,...peers]=pages;
+  const code=`REGIONAL-BOON-${boon.id}-${Date.now()}`, parameters={id:boon.id,kind:boon.kind};
+  const view=page=>page.evaluate(({fn,parameters})=>(0,eval)('('+fn+')')(parameters),{fn:regionalBoonView.toString(),parameters});
+  try{
+   await Promise.all(pages.map(async page=>{
+    page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+    await open(page,server);
+   }));
+   const state=await actor.evaluate(prepareRegionalBoon,{...boon,...scenario});
+   if(scenario.online){
+    fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+    for(const [index,page] of pages.entries())await connectHeat(page,code,heroes[index]);
+    await expect.poll(async()=>{
+     await actor.evaluate(()=>{const turn=ascRoomTurn33618.state();if(turn&&!turn.turnHero&&!turn.passed.Aldric)ascRoomTurn33618.claim()});
+     return actor.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+    }).toBe('Aldric');
+   }
+   const initial=await view(actor);
+   expect(initial).toMatchObject({deckCopies:1,discardCopies:0,markerAtOrigin:true,markerAtAdjacent:true,
+    physicalMarkers:['first-marker','second-marker'],heroes:{Aldric:[],Lyra:[],Rowan:[]}});
+   await actor.evaluate(()=>startEncounter('First Visit',{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'}));
+   await actor.waitForFunction(({id,severity})=>pEnc?.card?.id===id&&pEnc.severity===severity,{id:boon.id,severity:scenario.severity});
+   await actor.locator('#resolveEnc').click();
+   const choice=actor.getByRole('dialog',{name:boon.name,exact:true});
+   await expect(choice).toBeVisible();
+   for(const peer of peers)await expect(peer.getByRole('dialog',{name:boon.name,exact:true})).toHaveCount(0);
+   // Cancellation must leave the same physical draw available for a new decision.
+   await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await view(actor)).toMatchObject({heroes:initial.heroes,discardCopies:0,action:initial.action,physicalMarkers:initial.physicalMarkers});
+   expect(await actor.evaluate(()=>pEnc?.card?.id)).toBe(boon.id);
+   await actor.locator('#resolveEnc').click();
+   for(const label of scenario.choices)await choice.getByRole('button',{name:label,exact:true}).click();
+   if(scenario.restored)await choice.getByRole('button',{name:`${boon.otherName} — ${boon.kind}`,exact:true}).click();
+   const expected={...initial,deckCopies:0,discardCopies:1,heroes:{...initial.heroes,...scenario.statuses},
+    physicalMarkers:scenario.restored?['second-marker']:initial.physicalMarkers};
+   for(const page of pages)await expect.poll(()=>view(page)).toEqual(expected);
+   if(scenario.online)expect(regionalBoonView(parameters,await savedGame(actor))).toEqual(expected);
+   if(scenario.online&&scenario.severity===7){
+    await actor.evaluate(()=>mpSocket.close());
+    await actor.waitForFunction(()=>!mpConnected());
+    await open(actor,server);
+    await connectHeat(actor,code,'Aldric');
+    expect(regionalBoonView(parameters,await savedGame(actor))).toEqual(expected);
+   }
+   expect(native).toEqual([]);
+   await info.attach('regional-encounter-exact-state',{body:JSON.stringify({boon,scenario,initial,expected}),contentType:'application/json'});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
+for(const boon of regionalBoons){
+ gameTest(`${boon.id} ${boon.name} stays in the deck at an ineligible Location`,async({page,server},info)=>{
+  await open(page,server);
+  await page.evaluate(prepareRegionalBoon,{...boon,site:boon.invalidSite,severity:5,restored:false,online:false});
+  const outcome=await page.evaluate(()=>{
+   const start=g.tiles['0,0'];
+   startEncounter('First Visit',{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'});
+   return {location:start.id,pending:pEnc?.card?.id??null,deck:g.encDeck.map(card=>card.id),discard:g.encDiscard.map(card=>card.id)};
+  });
+  expect(outcome).toEqual({location:boon.invalidSite,pending:null,deck:[boon.id],discard:[]});
+  await expect(page.locator('#encPanel')).toBeHidden();
+  await info.attach('regional-encounter-ineligible-location',{body:JSON.stringify(outcome),contentType:'application/json'});
  });
 }
