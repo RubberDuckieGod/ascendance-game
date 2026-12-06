@@ -682,6 +682,9 @@ for(const severity of [1,2,3,5])test('EN009 solo: printed severity '+severity+' 
  page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.accept());
  const actual=await page.evaluate(async severity=>{
   init('Q003',['Aldric']);lobbySetMultiplayerControls('local','EN009-SOLO','Aldric');lobbyClose();
+  const path=LOCS.find(tile=>tile.id==='L001');
+  g.tiles['0,0']={...path,revealed:true,visited:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!==path.id);
   g.gold=100;g.encDeck=[{...ENCS.find(c=>c.id==='EN009'),fixedSeverity:severity}];g.encDiscard=[];render();const before=g.gold;
   startEncounter('EN009 severity verification',{x:0,y:0,hero:'Aldric',fixedSeverity:severity});
   const actualSeverity=Number(pEnc?.severity??pEnc?.roll);await resolveEnc();await resolveEnc();
