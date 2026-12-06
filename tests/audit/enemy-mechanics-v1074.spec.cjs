@@ -1498,18 +1498,19 @@ test('Solo: H001-008 pays for the strike before a surviving Shield Bash target m
    discarded:g.heroDiscard.filter(card=>['H001-008','H001-001'].includes(card.id)).map(card=>({id:card.id,uid:card.uid})),
   };
  });
+ const dialogs=[];
  owner.removeAllListeners('dialog');
- owner.on('dialog',dialog=>{
-  if(dialog.type()==='confirm')return /Move Solo departing Enemy/.test(dialog.message())?dialog.accept():dialog.dismiss();
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const line=dialog.message().split('\n').find(option=>option.includes('Enemy rules road 1'));
-  return dialog.accept(line?.match(/^\s*(\d+)/)?.[1]||'1');
- });
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
  try{
   const opening=await read();
   expect(opening).toMatchObject({actions:4,health:25,tile:'0,0',pending:null,discarded:[]});
   await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
   await owner.locator('#hand').getByRole('button',{name:/^Shield Bash/}).click();
+  const push=owner.getByRole('dialog',{name:'Shield Bash: Choose a Location to push the Enemy',exact:true});
+  await expect(push).toBeVisible();
+  expect(await read()).toMatchObject({actions:2,health:23,tile:'0,0',pending:null});
+  await push.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  expect(dialogs).toEqual([]);
   const choice=owner.getByRole('group',{name:'Hold the Line departure'});
   await expect(choice).toBeVisible();
   const waiting=await read();
@@ -1523,6 +1524,37 @@ test('Solo: H001-008 pays for the strike before a surviving Shield Bash target m
   await expect.poll(read).toEqual(settled);
   await reload(room);await expect.poll(read).toEqual(settled);
   await info.attach('solo-hold-line-departure-proof',{body:JSON.stringify({opening,waiting,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: last-Action Longsword Strike offers its free Move after the defeat`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:1,Lyra:3},
+  cards:{Aldric:['H001-002']},equipped:{Aldric:{Weapon:'EQ003'}},
+  enemies:[{id:'E001',key:'0,0',patch:{name:'Longsword target',hp:1,max:1}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  round:g.round,actions:g.actions,position:key(g.hero.x,g.hero.y),
+  alive:!!ascEnemyWorld1074.find(g,'fixture-E001-0',false),
+  hand:g.heroHand.filter(card=>card.id==='H001-002').map(card=>card.uid),
+  discard:g.heroDiscard.filter(card=>card.id==='H001-002').map(card=>card.uid),
+ }));
+ try{
+  const before=await read(owner),[held]=before.hand;
+  const attack=owner.locator('#hand').getByRole('button',{name:/^Longsword Strike/});
+  await attack.click();
+  const move=owner.getByRole('dialog',{name:'Longsword Strike: Choose a Location to move to',exact:true});
+  await expect(move).toContainText('may take a free Move');
+  const afterAttack=await read(owner);
+  expect(afterAttack).toMatchObject({actions:0,position:'0,0',alive:false,hand:[held],discard:[]});
+  if(peer){
+   await expect.poll(()=>peer.evaluate(()=>ascRoomTurn33618.state()?.pendingByHero.Aldric)).toBe(true);
+   expect((await read(owner)).actions).toBe(0);
+  }
+  await move.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  const settled={round:before.round,actions:0,position:'1,0',alive:false,hand:[],discard:[held]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await reload(room,0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('longsword-strike-free-move',{body:JSON.stringify({before,afterAttack,settled}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

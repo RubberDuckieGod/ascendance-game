@@ -1416,9 +1416,10 @@ async function playLegacyHandButton1061(hero,card,play){
   const held=hand.find(c=>c.id===card.id&&c.uid===card.uid);
   if(!held||!targets.every(Boolean)){log(`${card.name}: the card or target is no longer available.`);return}
   const choice={mode:twinMode,targets,destinationKey};
-  if(!shieldCharge)return play(held,choice);
+  if(hero!=='Aldric'||!['H001-001','H001-002','H001-006'].includes(held.id))return play(held,choice);
   const game=g;
-  legacyAttackFollowUp1061={hero,game,controller:new AbortController(),isCurrent:()=>g===game&&
+  legacyAttackFollowUp1061={hero,game,actionsBefore:heroActionCount(hero),deferredPayment:!shieldCharge,
+   controller:new AbortController(),isCurrent:()=>g===game&&
    g.phase==='Hero Phase'&&g.round===round&&mpMode===mode&&mpRoom===room&&controlledHero()===role&&
    window.ascPartyResources1058.scope(g)===scope&&window.ascStatusRules33627?.activationToken(g,hero)===activation&&
    !(mode==='remote'&&room&&(!mpConnected()||!mpJoinReady||!window.ascRoomTurn33618?.canTakeNormalAction(hero)))};
@@ -1426,9 +1427,10 @@ async function playLegacyHandButton1061(hero,card,play){
   finally{
    try{
     if(g===game){
+     const reason=shieldCharge?'shield-charge-complete':`${held.name} choice complete`;
      legacyAttackFollowUp1061.releasing=true;
-     window.ascCombat33621?.flush('shield-charge-complete');
-     window.ascHeroLedger33621?.flush('shield-charge-complete');
+     window.ascCombat33621?.flush(reason);
+     window.ascHeroLedger33621?.flush(reason);
     }
    }finally{
     legacyAttackFollowUp1061=null;
@@ -1448,7 +1450,7 @@ function chooseEnemyForCard(card,handCard,choice){
    if(raw===null)return;
    let n=parseInt(raw,10)-1;if(!es[n])return;en=es[n];
  }
- playCard(card,en,handCard);
+ return playCard(card,en,handCard,choice);
 }
 
 
@@ -1646,20 +1648,21 @@ function settleShieldChargePush1061(card,enemy,source,destinationKey){
  else if(ascEnemyRuntime1074.forceEnemy(enemy,destinationKey,'Aldric',null,card.uid))
   log(`${card.name}: ${enemy.name} moved to ${g.tiles[destinationKey].name}.`);
 }
-async function chooseShieldChargePush1061(card,enemy,source,destinations){
+async function chooseLegacyFollowUpLocation1061(title,message,destinations,cancelLabel){
  const followUp=legacyAttackFollowUp1061;
- if(!followUp?.isCurrent())return;
- let destination;
+ if(!followUp?.isCurrent())return null;
  followUp.waiting=true;
  try{
-  destination=await window.ascGameChoice.choose({
-   title:'Shield Charge: Choose a Location to push the Enemy',
-   message:`${enemy.name} survived the Attack. Aldric stays in his current Location.`,
-   options:destinations.map(id=>({id,label:g.tiles[id].name})),cancelLabel:'Leave Enemy Here',
-   signal:followUp.controller.signal,
+  const destination=await window.ascGameChoice.choose({
+   title,message,options:destinations.map(id=>({id,label:g.tiles[id].name})),cancelLabel,signal:followUp.controller.signal,
   });
+  return followUp.isCurrent()?destination:null;
  }finally{followUp.waiting=false}
- if(destination===null||!followUp.isCurrent())return;
+}
+async function chooseShieldChargePush1061(card,enemy,source,destinations){
+ const destination=await chooseLegacyFollowUpLocation1061('Shield Charge: Choose a Location to push the Enemy',
+  `${enemy.name} survived the Attack. Aldric stays in his current Location.`,destinations,'Leave Enemy Here');
+ if(destination===null)return;
  const current=findE(enemy);
  if(enemy.hp<=0||!current||current.x!==source.x||current.y!==source.y||
     !shieldChargePushDestinations1061(current).includes(destination))return;
@@ -4692,30 +4695,45 @@ function chooseAldricAttackMove(destinations,label){
  const answer=prompt(label+'\n'+destinations.map((edge,i)=>`${i+1}. ${g.tiles[edge.key].name}`).join('\n'));
  return destinations[Number(answer)-1];
 }
-function optionalShieldBashPush(enemy){
+function optionalShieldBashPush(enemy,buttonChoice){
  const from=ascEnemyWorld1074.find(g,enemy)?.key;
  if(!from)return;
  const destinations=aldricAttackMoveDestinations(from);
- if(!destinations.length||!confirm(`Move ${enemy.name} to a connected Location?`))return;
- const destination=chooseAldricAttackMove(destinations,'Shield Bash: choose Location (Cancel to keep Enemy here)');
- if(destination&&ascEnemyRuntime1074.forceEnemy(enemy,destination.key,'Aldric')){
-  log(`Shield Bash moves ${enemy.name} to ${g.tiles[destination.key].name}.`);
-  render();
- }
+ if(!destinations.length)return;
+ const push=destinationKey=>{
+  if(destinationKey&&enemy.hp>0&&ascEnemyWorld1074.find(g,enemy)?.key===from&&
+     aldricAttackMoveDestinations(from).some(edge=>edge.key===destinationKey)&&
+     ascEnemyRuntime1074.forceEnemy(enemy,destinationKey,'Aldric')){
+   log(`Shield Bash moves ${enemy.name} to ${g.tiles[destinationKey].name}.`);
+   render();
+  }
+ };
+ if(buttonChoice)return chooseLegacyFollowUpLocation1061('Shield Bash: Choose a Location to push the Enemy',
+  `${enemy.name} survived the Attack.`,destinations.map(edge=>edge.key),'Leave Enemy Here').then(push);
+ if(confirm(`Move ${enemy.name} to a connected Location?`))
+  push(chooseAldricAttackMove(destinations,'Shield Bash: choose Location (Cancel to keep Enemy here)')?.key);
 }
-function optionalHeroMove(label){
- if(window.heroMayMoveFree33621?.('Aldric')===false||ascStatusRules33627.movementError(g))return;
- const destinations=aldricAttackMoveDestinations(key(g.hero.x,g.hero.y)).filter(edge=>{
+function aldricFreeAttackMoveDestinations(from){
+ if(window.heroMayMoveFree33621?.('Aldric')===false||ascStatusRules33627.movementError(g))return [];
+ return aldricAttackMoveDestinations(from).filter(edge=>{
   const cost=ascEnemyWorld1074.moveCost(g,'Aldric',edge.key,{free:true});
   return cost.allowed&&cost.cost<=g.actions;
  });
- if(!destinations.length||!confirm('Move Aldric to a connected Location?'))return;
- const destination=chooseAldricAttackMove(destinations,`${label}: choose Location (Cancel to stay)`);
- if(destination){
-  const [x,y]=destination.key.split(',').map(Number);
+}
+function optionalHeroMove(label,buttonChoice){
+ const from=key(g.hero.x,g.hero.y),destinations=aldricFreeAttackMoveDestinations(from);
+ if(!destinations.length)return;
+ const move=destinationKey=>{
+  if(!destinationKey||key(g.hero.x,g.hero.y)!==from||
+     !aldricFreeAttackMoveDestinations(from).some(edge=>edge.key===destinationKey))return;
+  const [x,y]=destinationKey.split(',').map(Number);
   enterHeroLocation('Aldric',x,y,label,{freeMoveAction:true});
   render();
- }
+ };
+ if(buttonChoice)return chooseLegacyFollowUpLocation1061(`${label}: Choose a Location to move to`,
+  'Aldric defeated the Enemy and may take a free Move.',destinations.map(edge=>edge.key),'Stay Here').then(move);
+ if(confirm('Move Aldric to a connected Location?'))
+  move(chooseAldricAttackMove(destinations,`${label}: choose Location (Cancel to stay)`)?.key);
 }
 function playCard(card,e,handCard){let cost=handCard?handCard.cost:1;if(g.phase!=='Hero Phase'||g.actions<cost||!livingEnemies(cur()).includes(e))return;g.actions-=cost;g.difficultPrepared=false;const dragonsteel=globalThis.equipmentDragonsteelAttack1061?.('Aldric',e);let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),attackValue=(dragonsteel?.bonus||0)+aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0);const armor=Math.max(0,effArmor(e)-(dragonsteel?.ignore||0));let dmg=Math.max(1,attackValue-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);log(`CARD ${card}: Attack ${attackValue} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);if(exposed)consumeExposed(e);let dead=e.hp<=0;shadowSignalDefeatDraw('Aldric',exposed,dead);if(dead){g.kills++;cur().enemies=cur().enemies.filter(x=>x!==e);if(selected===e){selected=null;$('#enemyPanel').classList.add('hidden')}log(`${e.name} defeated. Kill Count: ${g.kills}.`);q001AfterEnemyDefeat()}render();if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');if(handCard){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`);render()}}
 function resolveHeroAttack(e){
@@ -7732,7 +7750,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
 
  // Replace the real legacy Aldric attack-card resolver. This path is used by Longsword Strike,
  // Shield Bash, Defensive Slash and Pommel Strike and historically updated only g.kills.
- playCard=function(card,e,handCard){
+ playCard=function(card,e,handCard,choice){
    const driving=handCard?.id==='H001-005';
    if(driving&&!window.ascEnemyRuntime1074?.drivingAttackReady1061(e,handCard.uid))return;
    const cost=driving?0:handCard?handCard.cost:1;
@@ -7755,11 +7773,18 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
      log(`${e.name} defeated by Aldric with ${card}.`);q001AfterEnemyDefeat();if(typeof checkQ003Objective==='function')checkQ003Objective();
    }
    render();
-   if(card==='Shield Bash'&&!dead&&dmg>0)optionalShieldBashPush(e);
-   if(card==='Longsword Strike'&&dead)optionalHeroMove('Longsword Strike');
-   if(handCard&&!roomStrike&&!driving){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
-   if(roomStrike)window.ascCombat33621?.flush('aldric-attack-card');
-   render();mpScheduleState();
+   const game=g;
+   const finish=()=>{
+    if(g!==game)return;
+    if(handCard&&!roomStrike&&!driving){discardHeroCard(handCard);log(`${card} resolves and enters Aldric's discard pile.`)}
+    if(roomStrike)window.ascCombat33621?.flush('aldric-attack-card');
+    render();mpScheduleState();
+   };
+   let optional;
+   if(card==='Shield Bash'&&!dead&&dmg>0)optional=optionalShieldBashPush(e,choice);
+   if(card==='Longsword Strike'&&dead)optional=optionalHeroMove('Longsword Strike',choice);
+   if(optional)return optional.then(finish);
+   finish();
  };
 
  // Final Shield Escort path: derive allies directly from synchronized H001-H010 positions.
@@ -11223,7 +11248,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      if(g&&Number(g.round||0)===Number(roomTurn3300.round||0)){
        g.passedHeroes32521=g.passedHeroes32521||{};
-       for(const [h,a] of Object.entries(roomTurn3300.actions||{}))setLocalActions3300(h,a);
+       for(const [h,a] of Object.entries(roomTurn3300.actions||{})){
+        const choice=legacyAttackFollowUp1061;
+        if(legacyAttackFollowUpHeld1061(h)&&choice.deferredPayment&&Number(a)===choice.actionsBefore)continue;
+        setLocalActions3300(h,a);
+       }
        for(const h of (typeof partyHeroes==='function'?partyHeroes():[])){if(roomTurn3300.passed?.[h])g.passedHeroes32521[h]=true;else delete g.passedHeroes32521[h]}
        g.roomAuthority3300=JSON.parse(JSON.stringify({...roomTurn3300,version:V}));
      }
@@ -11253,7 +11282,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(sig!==lastStatus3300){lastStatus3300=sig;sendCmd3300('STATUS',{pending,reason});roomTurn3300.pendingByHero[h]=pending}
    const guard33621=window.ascActionGuard33621;
    const actionFollowUp=legacyAttackFollowUpHeld1061(h);
-   if((!pending||actionFollowUp)&&guard33621?.depth?.()>0&&!completedSpend)return; // A wrapped Action is still resolving.
+   if(!completedSpend&&((!pending||actionFollowUp)&&guard33621?.depth?.()>0||
+      actionFollowUp&&legacyAttackFollowUp1061.deferredPayment&&!legacyAttackFollowUp1061.releasing))return;
    const auth=Number(roomTurn3300.actions?.[h]??localActions3300(h)),local=localActions3300(h),delta=local-auth;
    if(delta){
      const reactionAllowed=delta<0&&pending&&!actionFollowUp;
