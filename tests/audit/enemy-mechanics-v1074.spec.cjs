@@ -10177,6 +10177,34 @@ for(const multi of [false,true])for(const [enemy,ability,label] of [
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 
+for(const multi of [false,true])for(const use of [true,false])test(
+ `H006-018 ${multi?'hosted':'solo'} Spider Webs ${use?'accepts Stand Firm':'applies Rooted on decline'}`,
+ async({browser},info)=>{
+ const hero='Seraphine',room=await setup(browser,{quest:'Q004',party:[hero,'Aldric'],cards:{[hero]:['H006-018','H006-018']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']}},encounterCard:'EN012',encounterFixedSeverity:5},multi);
+ const [owner]=room.pages,dialogs=[];
+ const answer=dialog=>{dialogs.push(dialog.message());return dialog.accept(use?'1':'2')};
+ owner.removeAllListeners('dialog');owner.on('dialog',answer);
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Seraphine'),rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),
+  hand:g.seraphineHand.filter(card=>card.id==='H006-018').map(card=>card.uid),discard:g.seraphineDiscard.map(card=>card.uid),
+  enemies:g.tiles['0,0'].enemies.map(enemy=>ascEnemyWorld1074.enemyId(enemy)),encounters:g.encDiscard.map(card=>card.id),
+  webSources:ascEncounterEffects1070.spiderWebs(g,'Seraphine').length,loot:g.lootDeck}));
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,rooted:[],discard:[],enemies:[],encounters:[],webSources:0});
+  expect(before.hand).toHaveLength(2);
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Seraphine'}));
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN012'&&pEnc.severity===5);
+  await owner.locator('#resolveEnc').click();
+  const settled={...before,rooted:use?[]:[hero],hand:use?before.hand.slice(1):before.hand,discard:use?before.hand.slice(0,1):[],
+   enemies:['E022','E022'],encounters:['EN012'],webSources:use?0:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(dialogs).toEqual([expect.stringMatching(/Spider Webs would Root Seraphine/)]);
+  await reload(room);await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('spider-webs-stand-firm-and-unchanged-combat',{contentType:'application/json',body:JSON.stringify({before,settled,dialogs})});
+ }finally{owner.off('dialog',answer);await room.close()}
+});
+
 for(const multi of [false,true])test(
  `SD005 ${multi?'hosted':'solo'} Weathered Map resolves Blanketing Fog on actual E010 Crushing Blow entry`,async({browser},info)=>{
  const quest='Q005',target='Lyra';
