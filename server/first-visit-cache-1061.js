@@ -88,7 +88,8 @@ function chooseReward(g,hero,cmd,options){
  record.stage='resolved';
  record.reward=reward;
  const log=g.adventureLog??=[];
- log.unshift(choice.log(reward));
+ const message=choice.log(reward);
+ if(message)log.unshift(message);
  log.length=Math.min(1000,log.length);
  return {resolved:true,reward,patchChanged:true,...(reward.search?{search:reward.search}:{}),
   ...(reward.enemyChanged&&{enemyChanged1074:true})};

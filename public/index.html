@@ -5095,7 +5095,8 @@ async function startFreeLocationSearch(searchHero,x,y,options={}){
    $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=c.name;$('#elig').textContent=c.elig.join(' / ');$('#searchEffect').textContent=c.text;$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
    log(`${source}: valid Search card ${c.name}. Resolve it; no Action was spent${consumeSearch?'.':' and the Location Search limit will not be consumed.'}`);render();setTimeout(()=>$('#searchDraw').scrollIntoView({behavior:'smooth',block:'center'}),50);return
   }
-  skipSearch.push(c);log(`${c.name} not eligible; temporarily set aside.`);await new Promise(r=>setTimeout(r,120))
+  skipSearch.push(c);log(`${c.name} not eligible; temporarily set aside.`);
+  if(source!==window.ascFirstVisit1061?.rockyPassSearchSource)await new Promise(r=>setTimeout(r,120));
  }
  g.searchDeck=shuffle(skipSearch);skipSearch=[];pSearch=null;$('#searchDraw').classList.add('hidden');log(`${source}: no eligible Search card; Search Deck restored.`);render()
 }
@@ -5107,7 +5108,7 @@ async function search(){if(window.ascFirstVisit1061?.ritualSearchBlocked(activeT
  while(g.searchDeck.length){let c=g.searchDeck.shift();if(valid(c,searchTile)){pSearch={card:c,hero:searchHero,x:sp.x,y:sp.y};$('#searchDraw').classList.remove('hidden');$('#searchName').textContent=c.name;$('#elig').textContent=c.elig.join(' / ');$('#searchEffect').textContent=c.text;$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';log(`Valid Search card: ${c.name}. Resolve it before taking another Action.`);render();mpScheduleState();setTimeout(()=>$('#searchDraw').scrollIntoView({behavior:'smooth',block:'center'}),50);return}skipSearch.push(c);log(`${c.name} not eligible; temporarily set aside.`)}g.searchDeck=shuffle(skipSearch);skipSearch=[];pSearch=null;$('#searchDraw').classList.add('hidden');if(searchHero==='Lyra')g.lyra.actions++;else if(searchHero==='Seraphine')g.seraphine.actions++;else if(typeof isRuntimeHero==='function'&&isRuntimeHero(searchHero)){let st=runtimeHeroState(searchHero);if(st)st.actions=Math.min(3,Number(st.actions||0)+1)}else g.actions++;log('No eligible Search card; Action refunded and Search state cleared.');render();mpScheduleState()}
 function cancelSearch(){
  if(!pSearch)return;
- if(pSearch.source==='Weathered Headstone'){log('Resolve the Search chosen at the Weathered Headstone.');return false;}
+ if(pSearch.source==='Weathered Headstone'||pSearch.source===window.ascFirstVisit1061?.rockyPassSearchSource){log(`Resolve the Search from ${pSearch.source}.`);return false;}
  g.searchDeck.push(...skipSearch,pSearch);shuffle(g.searchDeck);
  let wasFree=!!pSearch.free,searchHero=pSearch.hero;
  skipSearch=[];pSearch=null;

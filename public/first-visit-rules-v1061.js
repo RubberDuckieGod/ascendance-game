@@ -826,7 +826,20 @@ function offeringRewardLog(reward){
  if(reward.blessed)return `${ancientOfferingName} — ${reward.blessed.hero} gained Blessed until the end of their next turn.`;
  return workshopRewardLog(reward);
 }
+const rockyPassSearchSource='Rocky Pass — Loose Stones';
+function rockyPassReward(tile,option){
+ if(tile?.id!=='L009'||option!=='search')return {error:'Resolve the free Loose Stones Search from Rocky Pass.'};
+ return {name:rockyPassSearchSource,choice:option,search:{source:rockyPassSearchSource}};
+}
+function rockyPassFallback(g,reward){
+ delete reward.search;
+ reward.gold=10;
+ g.gold=Number(g.gold||0)+10;
+ return `${rockyPassSearchSource}: no eligible Search card. The party gains 10 Gold.`;
+}
 const afterEncounterRewards={
+ L009:{action:'loose-stones-search',name:rockyPassSearchSource,label:'Loose Stones',automatic:true,
+  award:(_game,tile,_hero,option)=>rockyPassReward(tile,option),log:()=>null},
  L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',
   options:offeringOptions,award:offeringReward,log:offeringRewardLog,recipients:offeringRecipients,
   targetChoices:['hero-card','blessed'],targetLabel:'Hero for the Offering'},
@@ -1214,5 +1227,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

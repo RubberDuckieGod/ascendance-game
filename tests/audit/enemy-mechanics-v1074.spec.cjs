@@ -72,6 +72,14 @@ function fixture(options={}){
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
   g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
  }
+ if(options.rockyPassSearch1061){
+  const tile=structuredClone(LOCS.find(row=>row.id==='L009'));
+  g.tiles['1,0']={...tile,edges:{W:1,E:1},visited:false,revealed:true,revealResolved:true,enemies:[],searchCount:1};
+  g.searchDeck=['SD018',...(options.rockyPassSearch1061==='eligible'?['SD002']:[])].map(id=>({
+   ...structuredClone(SEARCH.find(card=>card.id===id)),uid:`rocky-pass-native-${id}`,
+  }));
+  g.partySearchDiscard1058=[];
+ }
  g.round=options.round??3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
  if(options.poolCards)g.pool=options.poolCards.map(id=>{
   const tile=LOCS.find(row=>row.id===id);if(!tile)throw Error('Missing authored Location '+id);
@@ -329,6 +337,44 @@ async function canonical(page){
  await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
+
+for(const multi of [false,true])for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?'automatically opens its physical free Search':'awards 10 Gold when no Search is eligible'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
+  rockyPassSearch1061:eligible?'eligible':'none',encounterCard:'EN030',encounterFixedSeverity:1,
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({gold:g.gold,actions:heroActionCount('Garruk'),position:heroPos('Garruk'),
+  uses:g.tiles['1,0'].searchCount,deck:g.searchDeck.map(card=>card.uid),
+  discards:(g.partySearchDiscard1058||[]).map(card=>card.uid),
+  reward:(g.firstVisitCaches1061?.entries||g.firstVisitCacheSolo1061?.entries)?.L009?.reward??null,
+ }));
+ try{
+  const before=await read(owner);
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN030'&&pEnc.source==='First Visit');
+  await owner.locator('#resolveEnc').click();
+  const pending={source:'Rocky Pass — Loose Stones',free:true,consumeSearch:false,uid:'rocky-pass-native-SD002'};
+  const currentSearch=page=>page.evaluate(()=>pSearch&&({source:pSearch.source,free:pSearch.free,
+   consumeSearch:pSearch.consumeSearch,uid:pSearch.card.uid}));
+  if(eligible){
+   await expect.poll(()=>currentSearch(owner)).toEqual(pending);
+   await expect(owner.locator('#cancelSearch')).toBeHidden();
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>currentSearch(owner)).toEqual(pending);
+   expect(await read(owner)).toMatchObject({gold:before.gold,actions:before.actions-1,uses:1,deck:[]});
+   await owner.locator('#resolveSearch').click();
+  }else{
+   await expect.poll(()=>read(owner)).toMatchObject({gold:before.gold+10,actions:before.actions-1,uses:1});
+   expect(await currentSearch(owner)).toBeNull();
+   await reload(room,0,{claimTurn:false});
+  }
+  const result={gold:before.gold+(eligible?15:10),actions:before.actions-1,position:{x:1,y:0},uses:1,
+   deck:['rocky-pass-native-SD018'],discards:eligible?['rocky-pass-native-SD002']:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  if(peer)expect((await canonical(peer)).firstVisitCaches1061.entries.L009.stage).toBe('resolved');
+  await info.attach('l009-first-visit-search',{body:JSON.stringify({before,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close();}
+});
 
 for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy and reduces only its same-Round movement in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',

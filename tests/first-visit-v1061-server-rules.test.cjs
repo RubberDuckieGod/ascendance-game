@@ -18,6 +18,7 @@ async function cacheRoom(t,id,encounters,stock,carried=[],equipmentDecks,configu
  const g=game(false);
  g.hero={x:0,y:0};Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
  const tiles={L005:{name:'Ancient Ruins',terrain:'Ruins',encounterLevel:1},
+  L009:{name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky'],encounterLevel:2,searchCount:1,searchLimit:1},
   L010:{name:'Goblin Encampment',terrain:'Forest',type:'Camp',traits:['Outdoor','Goblin Camp'],encounterLevel:3},
   L011:{name:'Forgotten Shrine',terrain:'Ruins',type:'Sacred Ruins',traits:['Outdoor','Sacred Site'],encounterLevel:1},
   L014:{name:'Overgrown Cemetery',terrain:'Graveyard',type:'Cemetery',traits:['Outdoor','Cemetery'],encounterLevel:2,searchCount:1,searchLimit:1},
@@ -139,6 +140,85 @@ test('Loot the Camp grants two matched physical Loot cards and 50 Gold once afte
  await room.restart();
  const peer=await room.join('Aldric'),reloaded=(await peer.canonical()).data.game;
  for(const field of ['inventory','lootDeck','gold','goldLedger1067','firstVisitCaches1061'])assert.deepEqual(reloaded[field],after[field],field);
+});
+
+for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?'reserves one physical free Search after combat':'pays 10 Gold when the physical Search deck has no eligible card'}`,{timeout:25000},async t=>{
+ const Rules=require('../public/first-visit-rules-v1061.js');
+ const road=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
+ const alcove={id:'SD018',uid:'L009-CAVE-ONLY',name:'Hidden Alcove',elig:['Cave','Ruins','Crypt'],text:'Draw 1 Loot card.'};
+ const coin={id:'SD002',uid:'L009-EXACT-COIN-PURSE',name:'Forgotten Coin Purse',elig:['Any'],text:'Gain 15 Gold.'};
+ const r=await cacheRoom(t,'L009',[eligible?cacheCombat:{...road,fixedSeverity:1}],[],[],null,g=>{
+  g.searchDeck=eligible?[alcove,coin]:[alcove];
+ });
+ const afterEntry=await r.enter(),serial=afterEntry.encounterSerial33621;
+ const args={id:'L009-FREE-SEARCH',feature:'L009',action:'loose-stones-search',option:'search',encounterSerial33621:serial};
+ const earn=(client,extra={})=>client.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...args,...extra});
+ const explore=(client,op,extra={})=>client.rpc('EXPLORATION_COMMAND',op,extra);
+ const rewardState=()=>r.read().game.firstVisitCaches1061.entries.L009;
+ assert.equal((await earn(r.rowan)).type,'MECHANICS_COMMAND_REJECTED');
+ const encounter=await explore(r.rowan,'ENCOUNTER_RESOLVE',{encounterSerial33621:serial,
+  ...(eligible?{spawnedEnemies:[cacheSpawn('rocky-pass-linked-raider')]}:{})});
+ assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
+ if(eligible){
+  assert.equal(rewardState().stage,'waiting');
+  assert.equal((await earn(r.rowan)).type,'MECHANICS_COMMAND_REJECTED');
+  const target=rewardState().enemyIds[0];
+  assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+  const defeated=await r.rowan.rpc('COMBAT_COMMAND',null,{id:'L009-LINKED-COMBAT',changes:[{enemyId:target,hpDelta:-2,remove:true}]});
+  assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
+ }
+ assert.equal(rewardState().stage,'ready');
+ if(eligible){
+  assert.equal(r.read().game.heroRuntimeStates.Rowan.actions,0);
+  assert.equal(r.read().game.roomAuthority3300.turnHero,'Rowan');
+ }
+ const encounterGold=eligible?15:0;
+ assert.equal(r.read().game.gold,encounterGold);
+ assert.equal((await earn(r.aldric,{hero:'Rowan'})).type,'MECHANICS_COMMAND_REJECTED');
+ const direct=await explore(r.rowan,'SEARCH_DRAW',{source:Rules.rockyPassSearchSource,free:true,consumeSearch:false,tileKey:'1,0',eligibleCardIds:['SD002']});
+ assert.equal(direct.type,'EXPLORATION_COMMAND_REJECTED');
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await earn(r.rowan)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.equal(rewardState().stage,'ready');
+ await r.restart();
+ const owner=await r.join('Rowan'),peer=await r.join('Aldric'),before=(await peer.canonical()).data.game;
+ const result=await earn(owner);
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ const settled=(await peer.canonical()).data.game;
+ assert.equal(rewardState().stage,'resolved');
+ assert.equal(settled.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.equal(settled.tiles['1,0'].searchCount,1);
+ if(eligible){
+  assert.deepEqual(result.data.result.pending.card,coin);
+  assert.deepEqual(result.data.result.pending.skipped,[alcove]);
+  assert.equal(result.data.result.pending.free,true);
+  assert.equal(result.data.result.pending.consumeSearch,false);
+  assert.equal(settled.gold,encounterGold);
+  assert.equal((await explore(owner,'SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+ }else{
+  assert.equal(result.data.result.pending,undefined);
+  assert.deepEqual(settled.searchDeck,[alcove]);
+  assert.equal(settled.gold,10);
+  assert.equal(settled.goldLedger1067.entries.filter(entry=>entry.cardId==='L009'&&entry.source==='First Visit reward').length,1);
+ }
+ await r.restart();
+ const returned=await r.join('Rowan');
+ const resumed=(await returned.canonical()).data;
+ assert.equal((await earn(returned)).data.duplicate,true);
+ assert.equal((await earn(returned,{id:'L009-SECOND-REWARD'})).type,'MECHANICS_COMMAND_REJECTED');
+ if(eligible){
+  assert.equal(resumed.explorationAuthority3305.pendingByHero.Rowan.card.uid,coin.uid);
+  const search=await explore(returned,'SEARCH_RESOLVE',{});
+  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+  const game=r.read().game;
+  assert.equal(game.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+  assert.equal(game.gold,encounterGold+15);
+  assert.equal(game.tiles['1,0'].searchCount,1);
+  assert.deepEqual(game.searchDeck,[alcove]);
+  assert.equal(game.partySearchDiscard1058.filter(card=>card.uid===coin.uid).length,1);
+ }else assert.equal(resumed.game.gold,10);
 });
 
 for(const option of ['coin','search'])test(`Weathered Headstone ${option} waits for Disturbed Graves and the actual returned First Visit`,{timeout:20000},async t=>{

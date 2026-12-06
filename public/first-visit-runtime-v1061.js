@@ -85,7 +85,7 @@ function settleLocalCaches(gg){
   delete row.enemyTokens;
   if(rewardName){
    row.stage='ready';
-   msg(`${rewardName}: the First Visit Encounter is clear. ${row.hero} can choose one reward here.`);
+   if(!R.afterEncounterReward(tile.id).automatic)msg(`${rewardName}: the First Visit Encounter is clear. ${row.hero} can choose one reward here.`);
    R.finish(gg,row.tileKey);changed=true;continue;
   }
   row.stage='resolved';
@@ -108,10 +108,11 @@ function rewardNames(reward){
  return names;
 }
 async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
- const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
- const row=rewardAt(gg,k,feature),choice=R.afterEncounterReward(feature);
+ const pos=globalThis.ascStatusRules33627?.position(gg,h),choice=R.afterEncounterReward(feature);
+ const k=choice?.automatic?cacheEntries(gg)[feature]?.tileKey:pos&&`${pos.x},${pos.y}`;
+ const tile=gg.tiles?.[k],row=rewardAt(gg,k,feature);
  if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
-    gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!R.clear(tile)||
+    gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!choice.automatic&&!R.clear(tile)||
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
  const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
  if(reward.error)return reward;
@@ -119,12 +120,18 @@ async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target
   if(!gg.searchDeck.length&&gg.partySearchDiscard1058?.length){
    gg.searchDeck=shuffle(gg.partySearchDiscard1058);gg.partySearchDiscard1058=[];
   }
-  await window.startFreeLocationSearch(h,pos.x,pos.y,{...reward.search,consumeSearch:false});
-  if(pSearch?.source!==reward.search.source)return {error:'No eligible Search card is available here.'};
+  const [x,y]=k.split(',').map(Number);
+  await window.startFreeLocationSearch(h,x,y,{...reward.search,consumeSearch:false});
+  if(gg!==game())return {error:'The First Visit changed.'};
+  if(pSearch?.source!==reward.search.source){
+   if(!choice.automatic)return {error:'No eligible Search card is available here.'};
+   msg(R.rockyPassFallback(gg,reward));
+  }
  }
  row.reward=reward;
  row.stage='resolved';
- msg(choice.log(reward));
+ const message=choice.log(reward);
+ if(message)msg(message);
  window.render?.();window.mpScheduleState?.();
  return feature==='L035'?{workshop:reward}:{reward};
 }
@@ -166,7 +173,7 @@ async function claimReward(feature,choice,record,option,box,target){
  }finally{busy=false;schedule()}
 }
 function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
- const choice=R.afterEncounterReward(tile.id);if(!choice)return null;
+ const choice=R.afterEncounterReward(tile.id);if(!choice||choice.automatic)return null;
  const box=make('section');box.id=choice.panel;box.dataset.firstVisitEncounterReward1061='';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
  box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
@@ -395,6 +402,14 @@ function tick(){
   R.reconcile(gg);
  }
  panel(gg);oakPanel(gg);owlbearPanel(gg);ritualCirclePanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
+ const rockyPass=(online()?gg.firstVisitCaches1061?.entries:cacheEntries(gg))?.L009;
+ if(rockyPass?.stage==='ready'&&rockyPass.hero===hero()&&gg.phase==='Hero Phase'&&
+    !gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&Number(globalThis.ascStatusRules33627?.body(gg,hero())?.hp)>0){
+  busy=true;
+  send({feature:'L009',action:'loose-stones-search',option:'search',encounterSerial33621:rockyPass.encounterSerial})
+   .then(result=>{if(result.error)msg(result.error);}).finally(()=>{busy=false;schedule();});
+  return;
+ }
  const available=options();
  const offer=available.find(row=>automaticOffer(gg,row));
  const manualOffer=['L035','L129'].includes(currentOffer?.id)&&available.find(x=>
@@ -452,7 +467,7 @@ function install(){
   if(gg&&!online()&&!R.sacredForgeDiscovered(gg))Object.keys(gg.tiles||{}).some(key=>R.rememberSacredForge(gg,key));
   const result=beforeRender.apply(this,arguments);
   const cancelSearch=document.getElementById('cancelSearch');
-  if(cancelSearch)cancelSearch.hidden=typeof pSearch!=='undefined'&&pSearch?.source==='Weathered Headstone';
+  if(cancelSearch)cancelSearch.hidden=typeof pSearch!=='undefined'&&['Weathered Headstone',R.rockyPassSearchSource].includes(pSearch?.source);
   schedule();return result
  };
  const receive=window.mpHandleMessage;

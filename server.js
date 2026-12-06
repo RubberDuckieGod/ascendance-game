@@ -1062,6 +1062,10 @@ function unresolvedAncientRuinsReveal3305(g,hero,tile){
  return tile?.id==='L005'&&tile.revealResolved===false&&tile.revealingHero33627===hero&&
   (tile.weatheredMapReveal1061||tile.revealedRound33627===Number(g.round||1));
 }
+function rockyPassRewardReady1061(g,hero){
+ const entry=firstVisitCache1061.entries(g).L009;
+ return !!entry&&entry.hero===hero&&entry.stage==='ready'&&!heroDefeated3300(g,hero);
+}
 function autoCompleteSpentHero3300(r,settledHero=null){
  if(aldricGrantPending1061(gameFromRoom3300(r)))return false;
  const t=ensureTurnAuthority3300(r),g=gameFromRoom3300(r);if(!t||!g||t.phase!=='Hero Phase'||t.resolving||!t.turnHero)return false;
@@ -1069,7 +1073,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  if(scoutCompass1061.candidate(g,h))return false;
  if(currentGarrukStatusOffer1061(r)?.extraTurnSource)return false;
  if(merchantTerrain33627.hasLostMerchantChoice(g,h))return false;
- if(locationQuest33627.revealChoiceSite(g,h)||pendingWeatheredMapReveal3305(g,h)||Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
+ if(rockyPassRewardReady1061(g,h)||locationQuest33627.revealChoiceSite(g,h)||pendingWeatheredMapReveal3305(g,h)||Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||lucienStorm1061.pending(g,h)||noWitnesses1061.pending(g,h)||kaelBeyond1061.pending(g,h)||garrukRampage1061.current(g,h)||drivingAssault1061.current(g,h)||garrukTitan1061.pending(g,h)||garrukFury1061.pending(g,h)||garrukMomentum1061.pending(g,h)||runicRealityPending1061(g,h)||roomPending[h]||h==='Lyra'&&g.caseAreaFollowUp1061||resourceRollPending1058(g)||firstVisit1061.blocking(g,h)||searchShortcut1061.canMove(g,h)||searchShortcut1061.pathfinderCanMove(g,h)||quickStrike1061.moves(g,h).length||firstForgeMasterCraft1061.moves(g,h).length||wandShadows1061.offer(g,h)||archmageEcho1061.offer(g,h)||worldTreeBow1061.pending(g,h))return false;
  if(h==='Kael'&&!kaelSequence1061.offer(g,h,{turnHero:h,room:true}).error)return false;
  const nightKey=`${h}:EQ044:${mechanics33621.encounter(g)}`;
@@ -9626,7 +9630,8 @@ function assignSearchChoiceToken3305(pending){
 }
 const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
 const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
-function drawSearch3305(r,hero,cmd){
+const firstVisitSearchSource3305=source=>source==='Weathered Headstone'||source===firstVisit1061.rockyPassSearchSource;
+function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
  if(mechanics33621.restriction(tile))return {error:'Unlock this Location before Searching.'};
@@ -9635,7 +9640,7 @@ function drawSearch3305(r,hero,cmd){
  if(consumeSearch&&searchCount>=searchLimit)return {error:`${tile.name||'This Location'} has already reached its Search limit (${searchCount}/${searchLimit}).`};
  const position=statusRules33627.position(g,hero);
  const revealed=tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
- const local=position&&tileKey===enemyWorld1074.key(position)&&revealed&&(cmd.free===true||!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0));
+ const local=rockyPass&&tile.id==='L009'&&revealed||position&&tileKey===enemyWorld1074.key(position)&&revealed&&(cmd.free===true||!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0));
  const pending={kind:'search',hero,round:Number(g.round||1),tileKey,free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};
  // Ancient Ruins can be Searched by the revealing Hero while they remain at the Explore origin.
  const ruinsRevealSearch=cmd.free===true&&consumeSearch&&pending.source==='Forgotten Remains'&&revealed&&
@@ -9678,7 +9683,8 @@ function drawSearch3305(r,hero,cmd){
  while((g.searchDeck||[]).length){
   const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
   const authoredTerrain=authoredSearchEncounterTerrain3305.get(id);
-  if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||(local||ruinsRevealSearch)&&searchGoldRewards1061.eligible(id,tile))&&
+  if((rockyPass?C1058.eligible(c,tile)||searchGoldRewards1061.handles(id)&&searchGoldRewards1061.eligible(id,tile):eligible.has(id))&&
+     (!searchGoldRewards1061.handles(id)||(local||ruinsRevealSearch)&&searchGoldRewards1061.eligible(id,tile))&&
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
@@ -9867,7 +9873,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  if(cancel&&travelingTinker1061.holds(p))return {error:'Finish choosing the Loot from Traveling Tinker.'};
  if(cancel&&hiddenCompartment1061.holds(p))return {error:'Finish choosing the Loot from Hidden Compartment.'};
  if(cancel&&woundedHunter1061.holds(p))return {error:'Finish the paid Wounded Hunter inspection.'};
- if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
+ if(cancel&&firstVisitSearchSource3305(p.source))return {error:`Resolve the Search from ${p.source}.`};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
  const debris=p.scatteredDebris1061,searchSite=debris?scatteredDebris1061.site(tile):tile;
  if(debris?.cards&&!cancel){
@@ -12441,14 +12447,19 @@ wss.on('connection',ws=>{
      if(pressure)result.hollowPressure=pressure;
      recordEnemyCardRecovery1074(trial,heroCardZones3310(g,'Aldric'),heroCardZones3310(trial,'Aldric'));r.latestState.game=trial;
      if(result.search){
-      const p=mechanics33621.pos(trial,hero),tileKey=`${p.x},${p.y}`;
-      const headstone=firstVisitReward1061?.action==='headstone';
-      const draw=drawSearch3305(r,hero,{free:true,source:headstone?result.search.source:'Lockpick Set',tileKey,
-       consumeSearch:!headstone,eligibleCardIds:headstone?firstVisit1061.headstoneSearchIds(trial,trial.tiles[tileKey],{includeDiscard:true}):cmd.eligibleCardIds});
-      if(draw.error||!draw.pending){r.latestState.game=g;result={error:draw.error||'No eligible Search card.'};}
+      const p=mechanics33621.pos(trial,hero),rockyPass=firstVisitReward1061?.action==='loose-stones-search';
+      const tileKey=rockyPass?firstVisitCache1061.entries(trial).L009.tileKey:`${p.x},${p.y}`;
+      const headstone=firstVisitReward1061?.action==='headstone',firstVisitSearch=headstone||rockyPass;
+      const draw=drawSearch3305(r,hero,{free:true,source:firstVisitSearch?result.search.source:'Lockpick Set',tileKey,
+       consumeSearch:!firstVisitSearch,eligibleCardIds:headstone?firstVisit1061.headstoneSearchIds(trial,trial.tiles[tileKey],{includeDiscard:true}):cmd.eligibleCardIds},{rockyPass});
+      if(rockyPass&&draw.noEligible){
+       (trial.adventureLog??=[]).unshift(firstVisit1061.rockyPassFallback(trial,result.reward));
+       delete result.search;
+       cacheRewardContext1061(r,[{hero,locationId:'L009',reward:result.reward}]);
+      }else if(draw.error||!draw.pending){r.latestState.game=g;result={error:draw.error||'No eligible Search card.'};}
       else{
        result.pending=draw.pending;
-       if(headstone||draw.pending.scatteredDebris1061){t.pendingByHero[hero]=true;syncExploreMeta3305(r);}
+       if(firstVisitSearch||draw.pending.scatteredDebris1061){t.pendingByHero[hero]=true;syncExploreMeta3305(r);}
       }
      }
      if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(momentumMove||swiftCraftMove)t.pendingByHero[hero]=
@@ -12910,6 +12921,7 @@ wss.on('connection',ws=>{
      changed=true;
      debugEvent('ROOM_ACTION_COMMAND_3300',{room:rn,hero,delta,before,after,id,round:t.round});
    }else if(op==='PASS'){
+     if(rockyPassRewardReady1061(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Rocky Pass First Visit Search before ending the turn.',turn:turnPublic3300(r)}});return}
      const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
      if(pendingReveal){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:`Resolve ${locationQuest33627.revealChoiceTitle(pendingReveal[1].id)} before ending the turn.`,turn:turnPublic3300(r)}});return}
      if(archmageEcho1061.offer(g,hero)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose or decline Spell Echo before ending the turn.',turn:turnPublic3300(r)}});return}
@@ -14107,7 +14119,7 @@ wss.on('connection',ws=>{
     const hopeAnswer=op===searchHope1061.answerOp;
     const actor=String(cmd.searchActor||''),asked=r.explorePending3305[actor];
     const name=hopeAnswer?'Hope Endures':asked?.card?.name||'Search recovery';
-    const active=asked?.source==='Weathered Headstone'||t?.turnHero===actor;
+    const active=firstVisitSearchSource3305(asked?.source)||t?.turnHero===actor;
     const outstanding=hopeAnswer?searchHope1061.outstanding(asked?.[searchHope1061.offerKey],g):searchRecovery1061.rationsOutstanding(g,asked);
     if(!ws.rejoinToken3321||asked?.hero!==actor||!active||asked.round!==round||!outstanding.includes(hero)){
      reject(`Only a participating Hero may answer their current ${name} choice.`);return;
@@ -14123,8 +14135,8 @@ wss.on('connection',ws=>{
     send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',data:{id,op,exploration:explorationPublic3305(r),turn:turnPublic3300(r)}});
     broadcastExploration3305(r,rn,{reason:hopeAnswer?'hope-endures-answer':'discarded-rations-answer',by:hero});return;
    }
-   const headstoneSearchResolution=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&pending.source==='Weathered Headstone';
-   if(!revealReceipt33627&&!fvEntry1063&&!tomeChoice&&!crossingFollowUp&&!crossingFollowUpOwned&&!headstoneSearchResolution&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
+   const firstVisitSearchResolution=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&firstVisitSearchSource3305(pending.source);
+   if(!revealReceipt33627&&!fvEntry1063&&!tomeChoice&&!crossingFollowUp&&!crossingFollowUpOwned&&!firstVisitSearchResolution&&t?.turnHero!==hero){reject(t?.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before Exploring, Searching, or resolving a Hero-phase exploration action.");return}
    const caseAreaFinish=op==='CASE_AREA_CONTINUE_1061'&&cmd.choice==='finish';
    if(!revealReceipt33627&&!caseAreaFinish&&!(undertowContinue&&undertow?.actor===hero)&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
    if(assessmentTransaction){
@@ -14207,7 +14219,7 @@ wss.on('connection',ws=>{
    const trailMarkerPlacement=op==='EXPLORE_PLACE'&&!!pending?.trailMarkerDirection1061;
    const weatheredMapPlacement=op==='EXPLORE_PLACE'&&!!pending?.weatheredMapDirection1061;
    const weatheredMapReveal=op==='REVEAL_RESOLVE'&&!!revealTile33627?.weatheredMapReveal1061;
-   const searchRewardTransaction=hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const searchRewardTransaction=firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
@@ -14313,7 +14325,7 @@ wss.on('connection',ws=>{
    else if(op==='EXPLORE_REORDER_POOL')result=reorderPool3305(r,cmd);
    else if(tomeChoice)result=explorationRelics1061.choose(g,hero,{id:cmd.offerId,choice:cmd.choice});
    else if(op==='EXPLORE_REORDER_ENCOUNTER')result=reorderEncounter3305(r,cmd);
-   else if(op==='SEARCH_DRAW')result=cmd.source==='Weathered Headstone'?{error:'Choose the Search from its Weathered Headstone reward.'}:drawSearch3305(r,hero,cmd);
+   else if(op==='SEARCH_DRAW')result=firstVisitSearchSource3305(cmd.source)?{error:'Resolve the Search from its original First Visit Encounter reward.'}:drawSearch3305(r,hero,cmd);
    else if(op==='LOST_HISTORY_DRAW1058'||op==='RESOURCE_SEARCH_REWARD1058'){if(r.explorePending3305?.[hero])result={error:'Resolve the current Exploration prompt first.'};else{result=op==='LOST_HISTORY_DRAW1058'?C1058.drawTwo(g,hero,String(cmd.tileKey||''),shuffle3305):C1058.directSearch(g,hero,cmd.rewardId,shuffle3305);if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}}
    else if(op==='LOST_HISTORY_CHOOSE1058'){result=C1058.chooseSearch(g,r.explorePending3305?.[hero],hero,Number(cmd.index));if(result.pending)r.explorePending3305[hero]=result.pending;if(!result.error)result.resourceChanged=true;}
    else if(op==='SEARCH_RESOLVE')result=finishSearch3305(r,hero,false,cmd);
@@ -14848,7 +14860,7 @@ wss.on('connection',ws=>{
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
-   if(turn33618?.turnHero===ws.role&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});
