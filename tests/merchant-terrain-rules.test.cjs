@@ -11,6 +11,18 @@ test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchan
  assert.equal(R.eligibleEncounterIndex(deck.slice(0,2),{terrain:'Hills'}),-1);
  assert.deepEqual(deck.map(card=>card.id),['EN023','EN011','EN017','EN030']);
 });
+test('Ironspine Encounters match their printed terrain independently and keep skipped cards in order',()=>{
+ const deck=['EN046','EN049','EN059','EN030'].map(id=>({id}));
+ for(const card of deck.slice(0,2)){
+  for(const terrain of ['Mountain','Mine'])assert.equal(R.eligibleEncounterIndex([card],{terrain}),0);
+  assert.equal(R.eligibleEncounterIndex([card],{terrain:'Ruins'}),-1);
+ }
+ for(const location of [{traits:['Forge']},{keywords:['Ruins']},{type:'Deep Road'}]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),2);
+ }
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest'}),3);
+ assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
+});
 function fixture(h='Aldric'){
  const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,equipmentDecks:{Common:['EQ097']},hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
  for(const hero of heroes)g.heroRuntimeStates[hero]={hp:10,actions:3,x:0,y:0};

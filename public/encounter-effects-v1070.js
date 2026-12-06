@@ -1052,7 +1052,14 @@ function resolve(current,p,choices={},env={}){
    case 'EN046':{const pressure=perkTrack('c3Instability'),effective=pressure>=3&&pressure<=5?Math.min(3,n+1):n;
     if(effective===0){if(!discard(actor,'scree','Suffer 1 damage'))damage(actor,1)}else here.forEach(h=>damage(h,effective===3?2:1));
     if(effective>=2||pressure>=6&&pressure<=7)addHazard(g,receipt,id,'cave-in',[k],actor);material(actor,null,ore);break;}
-   case 'EN049':if(perkTrack('c3Instability')>=6)damage(actor,1);if(n===0)material(actor,'Common',ore);else if(n===1){material(actor,null,ore);gold(10)}else materialOrGold(n===2?25:40,n===2?'Uncommon':'Rare',null,'ore-reward');break;
+   case 'EN049':{
+    let extracted=true;
+    if(n===0)extracted=Boolean(material(actor,'Common',ore));
+    else if(n===1){material(actor,null,ore);gold(10)}
+    else materialOrGold(n===2?25:40,n===2?'Uncommon':'Rare',null,'ore-reward');
+    if(extracted&&perkTrack('c3Instability')>=6)damage(actor,1);
+    break;
+   }
    case 'EN050':if(n===1){for(const h of all)if(!discard(h,'heartbeat-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2)spawn('E055',1,nearestForge());else if(n===3){all.forEach(h=>remove(h,'Inspired'));spawn('E055')}break;
    case 'EN052':{const keys=[];if(n<3)keys.push(k);else{const connected=H.neighbors(g,actor).filter(q=>!hazardsAt(g,q.key).some(t=>t.kind==='fracture'));for(let i=0;i<2&&connected.length;i++){const key=choose('fracture-location-'+i,'Choose connected Location for Fracture '+(i+1),connected.map(q=>opt(q.key,q.t.name||q.key)));keys.push(key);connected.splice(connected.findIndex(q=>q.key===key),1)}}
     if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);else log('No eligible connected Location remains for a Fracture.');

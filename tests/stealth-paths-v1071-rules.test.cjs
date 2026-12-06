@@ -34,14 +34,103 @@ test('progression direct Attacks snapshot concealment bonuses before revealing, 
  const g=game(),{c}=context(g),R=modulePaths(c,'level-progression-3360.js',['directAttack']);R.directAttack('Lyra',null,'No target');R.directAttack('Lyra',{en:{hp:0}},'Defeated target');assert.equal(S.isConcealed(g.lyra),true);
 });
 
-test('Q010 ballista and gate Attacks reveal and spend one Action, while an already destroyed objective does neither',()=>{
- // This inline function is executed, not checked for particular source text.
- const html=source('index.html'),begin=html.indexOf('function q010ObjectiveAttack3231('),end=html.indexOf('\nfunction q012BannerAction3231(',begin);assert.ok(begin>=0&&end>begin);
- for(const kind of ['ballista','gate','destroyed']){const g=game(),{c}=context(g),q={counters:{ballistas:kind==='ballista'?[8,8]:[0,0],gateHp:kind==='destroyed'?0:12,gateDefense:4},flags:{}};
-  Object.assign(c,{q3231:()=>q,Q010_STATS_3231:{ballistaDefense:2,ballistaHp:8,gateDefense:4,gateDefenseAfterBallistas:2,gateHp:12},spawnQuestEnemies:()=>{},enemyId322:en=>en.id});
-  vm.runInContext(html.slice(begin,end),c);c.q010ObjectiveAttack3231('Lyra',g.tiles['0,0']);
+test('Banner of Unity applies before Armor on a legacy progression Attack and spends the round only on resolution',()=>{
+ for(const first of ['shared','apart','stopped-by-Armor']){
+  const g=game(),{c,logs}=context(g);
+  c.ascEnemyWorld1074=W;
+  g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+  if(first==='apart')g.lyra.x=1;
+  const target={name:'Legacy target',hp:20,armor:first==='stopped-by-Armor'?99:0};
+  const tile=g.tiles[first==='apart'?'1,0':'0,0'];
+  tile.enemies=[target];
+  const attack=modulePaths(c,'level-progression-3360.js',['directAttack']).directAttack;
+  attack('Lyra',null,'Cancelled');
+  assert.equal(g.enemyRules1074?.receipts?.bannerAttacks1061?.Lyra,undefined);
+  attack('Lyra',{en:target,t:tile},'Legacy Attack');
+  assert.equal(target.hp,first==='shared'?13:first==='apart'?14:20);
+  assert.equal(g.enemyRules1074.receipts.bannerAttacks1061.Lyra,1);
+  assert.equal(logs.filter(line=>line.includes('BANNER OF UNITY')).length,Number(first!=='apart'));
+  g.lyra.x=0;target.armor=0;
+  const hp=target.hp;
+  attack('Lyra',{en:target,t:tile},'Second Attack');
+  assert.equal(target.hp,hp-4);
+  g.round=2;
+  attack('Lyra',{en:target,t:tile},'First Attack of next Round');
+  assert.equal(target.hp,hp-9);
+ }
+});
+
+test('A legacy progression strike sends exact Attack metadata and damage basis through the native Enemy resolver',()=>{
+ const g=game(),{c}=context(g),hits=[];
+ c.ascEnemyWorld1074=W;
+ c.ascStatusRules33627={...S,damage(enemy,amount,attack){
+  hits.push({enemy,amount,attack});return W.damageEnemy(g,enemy,amount,attack).damage;
+ }};
+ g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+ const enemy={...W.C.byId.E001,enemyId:'E001',hp:20,maxHp:20,armor:4,conditions:[]};
+ const tile=g.tiles['0,0'];tile.enemies=[enemy];
+ const attack=modulePaths(c,'level-progression-3360.js',['directAttack']).directAttack;
+ attack('Lyra',{en:enemy,t:tile},'Legacy round opener');
+ assert.equal(enemy.hp,17);
+ assert.equal(hits.length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(hits[0].attack)),{
+  attackerId:'Lyra',attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:false,
+  damageType:'Physical',equipmentRider1061:false,
+ });
+ assert.equal(hits[0].amount,3);
+ assert.equal(W.bannerAttackBonus(g,'Lyra'),0);
+});
+
+test('Q010 Ballista and Gate Attacks reveal and spend one Action, while a destroyed objective does neither',()=>{
+ for(const kind of ['ballista','gate','destroyed']){
+  const g=game(),q={id:'Q010',counters:{ballistas:kind==='ballista'?[8,8]:[0,8],gateHp:kind==='destroyed'?0:12,gateDefense:4},flags:{q010Setup:true}};
+  Object.assign(g.campaign,{currentQuest:'Q010',genericQuest:q});
+  g.tiles['0,0'].id='L020';g.lyra.nextAttackBonus=2;
+  const result=W.q010AttackFortress(g,'Lyra',{tileKey:'0,0',targetId:kind==='ballista'?'ballista-1':'gate'},{turnHero:'Lyra'});
   assert.equal(g.lyra.actions,kind==='destroyed'?3:2);assert.equal(S.isConcealed(g.lyra),kind==='destroyed');
-  if(kind==='ballista')assert.equal(q.counters.ballistas[0],4);if(kind==='gate')assert.equal(q.counters.gateHp,10);
+  if(kind==='destroyed'){assert.match(result.error,/standing/);assert.equal(g.lyra.nextAttackBonus,2);continue}
+  assert.equal(result.attack,6);assert.equal(g.lyra.nextAttackBonus,0);
+  if(kind==='ballista')assert.equal(q.counters.ballistas[0],4);
+  else assert.equal(q.counters.gateHp,10);
+ }
+});
+
+test('Q010 Banner of Unity consumes only resolved Attacks and tracks the first Attack whether or not the bearer shares the site',()=>{
+ const g=game(),q={id:'Q010',counters:{ballistas:[8,8],gateHp:12,gateDefense:4},flags:{q010Setup:true}};
+ Object.assign(g.campaign,{currentQuest:'Q010',genericQuest:q});
+ g.tiles['0,0'].id='L020';g.hero.x=1;g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+ const attack=(targetId,turnHero='Lyra')=>W.q010AttackFortress(g,'Lyra',{tileKey:'0,0',targetId},{turnHero});
+ assert.match(attack('ballista-2','Aldric').error,/active Hero/);
+ assert.match(attack('elsewhere').error,/standing/);
+ assert.equal(W.state(g).receipts.bannerAttacks1061,undefined);
+ assert.equal(attack('ballista-2').bannerBonus,0);
+ assert.equal(W.state(g).receipts.bannerAttacks1061.Lyra,1);
+ g.hero.x=0;
+ assert.equal(attack('ballista-2').bannerBonus,0);
+ g.round=2;
+ assert.equal(attack('ballista-2').bannerBonus,1);
+ assert.deepEqual(q.counters.ballistas,[8,1]);
+});
+
+test('Q010 returns only the first saved Ballista after the Enemy Phase when the Siege Engineer survives',()=>{
+ for(const engineerSurvives of [true,false]){
+  const before=game();
+  Object.assign(before.campaign,{currentQuest:'Q010',genericQuest:{id:'Q010',flags:{
+   q010Setup:true,gateReinforced:true,q010AttackScope1061:undefined},counters:{
+   ballistas:[0,0],gateHp:6,gateDefense:2,ballistaRepairUsed:true,ballistaRepairPending:0}}});
+  before.campaign.genericQuest.flags.q010AttackScope1061=W.scope(before);
+  before.tiles['0,0'].enemies=[{enemyId:'E016',hp:engineerSurvives?1:0}];
+  const after=structuredClone(before),q=after.campaign.genericQuest;
+  q.counters.ballistaRepairPending=-1;
+  q.counters.ballistas=[8,8];
+  q.counters.gateHp=12;
+  W.preserveQ010Fortress(before,after,{phaseResult:true});
+  assert.deepEqual(q.counters.ballistas,[0,0]);assert.equal(q.counters.ballistaRepairPending,0);
+  after.round++;
+  W.preserveQ010Fortress(before,after,{phaseResult:true});
+  assert.deepEqual(q.counters.ballistas,[engineerSurvives?8:0,0]);assert.equal(q.counters.ballistaRepairPending,-1);
+  assert.equal(q.counters.gateDefense,engineerSurvives?4:2);
+  assert.equal(q.counters.gateHp,6);assert.equal(q.flags.gateReinforced,true);
  }
 });
 

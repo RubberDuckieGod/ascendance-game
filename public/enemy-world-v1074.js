@@ -256,6 +256,105 @@ function q010BallistaShot(g,index){
  const sourceId=`Q010.FortressGate.Ballista.${index+1}`;
  return {...target,index,sourceId,sourceKey,hitId:`${phaseToken(g)}:${sourceId}`};
 }
+const q010FortressAttackOp='Q010_ATTACK_FORTRESS_1061';
+function q010FortressTargets(g){
+ const c=g?.campaign,q=c?.genericQuest;
+ if(c?.currentQuest!=='Q010'||c.downtime||c.campaignEnded||(c.questStatus?.Q010??'Available')!=='Available'||
+    q?.id!=='Q010'||q.resolved||!q.flags?.q010Setup)return [];
+ const {ballistas,gateHp,gateDefense}=q.counters||{};
+ if(!Array.isArray(ballistas)||ballistas.length!==2||
+    ballistas.some(hp=>!Number.isSafeInteger(hp)||hp<0||hp>8)||
+    !Number.isSafeInteger(gateHp)||gateHp<0||gateHp>12)return [];
+ const targets=ballistas.map((hp,index)=>({id:'ballista-'+(index+1),name:'Ballista '+(index+1),hp,armor:2,index}));
+ targets.push({id:'gate',name:'Fortress Gate',hp:gateHp,armor:ballistas.every(hp=>!hp)||gateDefense===2?2:4});
+ return targets.filter(target=>target.hp>0);
+}
+function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
+ const {turnHero=g?.activeHero,pending=false,commandId}=options,unit=body(g,hero);
+ if(g?.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||num(unit?.hp)<=0||g.passedHeroes32521?.[hero])
+  return {error:'Attack the Fortress defenses during your active Hero turn.'};
+ if(pending)return {error:'Resolve the current effect before attacking the Fortress defenses.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {error:blocked};
+ const site=revealedLocationKey(g,'L020');
+ if(!site||tileKey!==site||key(pos(g,hero))!==site)return {error:'Go to the revealed Goblin Fortress Gate to attack its defenses.'};
+ const target=q010FortressTargets(g).find(target=>target.id===targetId);
+ if(!target)return {error:'Choose a standing Fortress Gate or Ballista.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {error:'Attacking the Fortress defenses requires 1 general Action.'};
+
+ const gear=heroAttacks(),weaponId=g.equipped?.[hero]?.Weapon;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId};
+ if(gear.crossbowUnloaded(g,hero))return {error:gear.reloadError(g,hero)};
+ const arcaneBallista=gear.usesArcaneBallista(g,hero,attack);
+ if(arcaneBallista&&gear.arcaneBallistaExhausted(g,hero))return {error:gear.arcaneBallistaError};
+ const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+ if(bow?.pending(g,hero))return {error:'Choose a Living Arrow mode before taking an Action.'};
+ if(!recordWargHunterAttack(g,attack,commandId))return {error:wargHunterSlowReload};
+ const wasConcealed=S.isConcealed(unit);
+ const {attackValue,breakdown}=gear.resolve(g,hero,{key:site});
+ if(!Number.isFinite(attackValue))return {error:'The current Hero Attack value is unavailable.'};
+ gear.fireHeavyCrossbow(g,hero,attack);
+ if(arcaneBallista)gear.exhaustArcaneBallista(g,hero);
+ if(wasConcealed)log(options,`CONCEALMENT: ${hero} attacks and loses Hidden and Stealth.`);
+ const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
+ if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+ const attackAfterTotem=attackValue-Number(!!totem);
+ const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-target.armor)),afterHp=target.hp-damage;
+ const q=g.campaign.genericQuest,c=q.counters;
+ unit.actions--;
+ q.flags.q010AttackScope1061=scope(g);
+ if(target.index==null)c.gateHp=afterHp;
+ else c.ballistas[target.index]=afterHp;
+ log(options,`Q010: ${hero} attacks ${target.name}: ${attackAfterTotem} Attack against ${target.armor} Armor deals ${damage} damage (${afterHp} Health remains).`);
+ let enemyChanged1074=false;
+ const spawn=(enemyId,count)=>{
+  if(apply(g,{type:'spawn',enemyId,count,key:site,sourceId:'Q010'},options))enemyChanged1074=true;
+ };
+ if(target.index!=null&&afterHp===0){
+  spawn('E002',1);
+  if(!c.ballistaRepairUsed&&all(g).some(row=>enemyId(row.en)==='E016')){
+   c.ballistaRepairUsed=true;
+   c.ballistaRepairPending=target.index;
+   log(options,'Q010 FIELD REPAIRS: the Siege Engineer may restore the first destroyed Ballista after the next Enemy Phase.');
+  }
+  if(c.ballistas.every(hp=>!hp)){
+   c.gateDefense=2;
+   log(options,'Q010: both Ballistas are destroyed. Fortress Gate Armor drops to 2.');
+  }
+ }else if(target.id==='gate'){
+  if(afterHp<=6&&!q.flags.gateReinforced){
+   q.flags.gateReinforced=true;
+   spawn('E015',1);
+   spawn('E018',2);
+   log(options,'Q010 FORTRESS REINFORCEMENTS: the Goblin Champion and two Bodyguards spawn.');
+  }
+  if(afterHp===0)log(options,'Q010: the Fortress Gate is destroyed. Gate Reinforcements stop.');
+ }
+ return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor:target.armor,bannerBonus:breakdown.relic,
+  beforeHp:target.hp,afterHp,damage,enemyChanged1074};
+}
+function preserveQ010Fortress(before,next,{freshAttempt=false,phaseResult=false}={}){
+ if(next?.campaign?.currentQuest!=='Q010')return;
+ const prior=before?.campaign?.genericQuest,proposed=next.campaign.genericQuest;
+ if(freshAttempt||scope(before)!==scope(next)||prior?.flags?.q010AttackScope1061!==scope(before)){
+  if(proposed?.flags)delete proposed.flags.q010AttackScope1061;
+  return;
+ }
+ const after=proposed?.id==='Q010'?proposed:next.campaign.genericQuest=clone(prior);
+ const flags=after.flags??={};
+ flags.q010Setup=true;
+ flags.q010AttackScope1061=prior.flags.q010AttackScope1061;
+ flags.gateReinforced=prior.flags.gateReinforced;
+ const c=after.counters??={},saved=prior.counters,repair=saved.ballistaRepairPending;
+ const repairDue=phaseResult&&next.round>before.round&&[0,1].includes(repair);
+ const restores=repairDue&&all(next).some(row=>enemyId(row.en)==='E016');
+ c.gateHp=saved.gateHp;
+ c.ballistaRepairUsed=saved.ballistaRepairUsed;
+ c.ballistas=[...saved.ballistas];
+ c.gateDefense=saved.gateDefense;
+ c.ballistaRepairPending=repairDue?-1:repair;
+ if(restores){c.ballistas[repair]=8;c.gateDefense=4;}
+}
 function objectives(g){
  const c=g.campaign||{},id=c.currentQuest,rows=[],seen=new Set(),byLoc={};for(const [k,t] of Object.entries(g.tiles||{}))byLoc[t.id]=k;
  const add=(o,k,rawId)=>{if(!o||typeof o!=='object')return;const ident=String(rawId||o.id||o.loc||k);if(seen.has(ident))return;seen.add(ident);rows.push({...o,id:ident,key:k||byLoc[o.loc||o.locationId]||o.key||o.loc,kind:o.kind||o.name||objectiveKinds[id]||'Quest objective',active:o.active!==false&&!o.completed&&!o.destroyed&&(o.hp==null||num(o.hp)>0),remaining:o.hp==null?num(o.remaining,1):num(o.hp)})};
@@ -4663,5 +4762,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,secondaryLightningWeapon,secondaryLightningItem,markStaticFocus,secondaryLightningAbility,staticFocusUsed,lightningHeroCard,fireHeroCard,kindledFocusReady,kindledFocusReceipt,arcLightningTargets,arcLightningTargetId,resolveArcLightning,stormwovenArcLightning,chooseArcLightning,pendingArcLightning,preserveArcLightningChoices,arcLightningChoiceOp,arcLightningPhaseField,encounterPiercingPlan,encounterPiercingMath,effectiveEnemyArmor,encounterPiercingArmor,rememberEncounterPiercing,wargHunterSlowReload,wargHunterAttacksRemaining,wargHunterAttackBlocked,militiaSpearField,militiaSpearEntry,takeMilitiaSpearBrace,preserveMilitiaSpearBrace,fortressPlateArmor,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,spiritWolfHitsField,resolveSpiritWolfAttack,spiritWolfPhase,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,q010BallistaShot,openRevealedConnection,pommelStrike1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,preserveFlowingArmor,heroMoved,removeHeroStatus,moveCost,holdLineAllowsEnemyMove,deferHoldLineDeparture,pendingHoldLineDeparture,answerHoldLineDeparture,holdLineChoiceOp,moveUnit,enemyArmor,enemyAttackPenalty,enemyAttackDamageType1061,attackMods,recklessAssaultReady,recklessAssaultOwnGrant,damageEnemy,sunhammerWielder,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,rememberSteelDamage,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,bloodletterAxe,bloodFrenzy,vampiricLongsword,defenderSwordGrip,duelistRapierRiposteField,duelistRapierRiposteReady,duelistRapierRiposte,preserveDuelistRapierRiposte,preciseStrikeField,preciseStrikeTurn,preciseStrikeDamage,recordPreciseStrike,preciseStrikeMessage,starterAttackMessages,starterMeleeCard,starterAttackBonuses,starterSpellBonuses,starterCounterWeapon,starterCounterBonus,openChannelOverwatch,recordStarterAttackBonuses,skirmishShotRound,takeSkirmishShot,skirmishShotMessage,hexFocusRound,takeHexFocus,hexFocusMessage,roundAttackBonusDamage,channelSingleAttack,channelAttack,channelReactionAttack,takeChannelAttack,preservePreciseStrike,arcaneMissileOrigin,arcaneMissileTarget,dragonsteelField,dragonsteelLongsword,dragonsteelEncounter,recordDragonStrike,preserveDragonsteel,vampiricSwordCopy,vampiricLongswordFollowThrough,vampiricLongswordDefeatCredit,vampiricBraceField,rememberVampiricBrace,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q053AnchorEligibility,resolveQ053Anchor,q053Victory,q053ValidatePhase,q065Victory,q068Victory,covenantObjectiveEligibility,resolveCovenantObjective,covenantValidatePhase,q066WardAid,q066WardRemoved,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q045Victory,q051Victory,q063Victory,q051FinalBellTarget,q051FinalBellReceipt,q051PayFinalBell,isQ051FinalBellAttack,q051FinalBellPhaseError,finalObjectiveAttackSpec,isFinalObjectiveAttack,finalObjectiveAttackTarget,finalObjectiveAttackReceipt,payFinalObjectiveAttack,finalObjectiveAttackPhaseError,q072Boss,q072RecoverOpening,q072WardHealth,q072WardEligibility,q072DamageWard,q072VictoryEvidence,q072Preserve,q072ValidatePhase,q069Victory,q047PursuitReceipt,q047ValidatePhase,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q024DamageWard,q024SovereignTarget,q024BindSovereign,q024LegacySovereign,q024SovereignVictory,q024ClearSeed,q024Preserve,q024ValidatePhase,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,secondaryLightningWeapon,secondaryLightningItem,markStaticFocus,secondaryLightningAbility,staticFocusUsed,lightningHeroCard,fireHeroCard,kindledFocusReady,kindledFocusReceipt,arcLightningTargets,arcLightningTargetId,resolveArcLightning,stormwovenArcLightning,chooseArcLightning,pendingArcLightning,preserveArcLightningChoices,arcLightningChoiceOp,arcLightningPhaseField,encounterPiercingPlan,encounterPiercingMath,effectiveEnemyArmor,encounterPiercingArmor,rememberEncounterPiercing,wargHunterSlowReload,wargHunterAttacksRemaining,wargHunterAttackBlocked,militiaSpearField,militiaSpearEntry,takeMilitiaSpearBrace,preserveMilitiaSpearBrace,fortressPlateArmor,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,spiritWolfHitsField,resolveSpiritWolfAttack,spiritWolfPhase,preserveDragonfire,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,q010BallistaShot,q010FortressAttackOp,q010FortressTargets,q010AttackFortress,preserveQ010Fortress,openRevealedConnection,pommelStrike1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,preserveFlowingArmor,heroMoved,removeHeroStatus,moveCost,holdLineAllowsEnemyMove,deferHoldLineDeparture,pendingHoldLineDeparture,answerHoldLineDeparture,holdLineChoiceOp,moveUnit,enemyArmor,enemyAttackPenalty,enemyAttackDamageType1061,attackMods,recklessAssaultReady,recklessAssaultOwnGrant,damageEnemy,sunhammerWielder,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,rememberSteelDamage,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,bloodletterAxe,bloodFrenzy,vampiricLongsword,defenderSwordGrip,duelistRapierRiposteField,duelistRapierRiposteReady,duelistRapierRiposte,preserveDuelistRapierRiposte,preciseStrikeField,preciseStrikeTurn,preciseStrikeDamage,recordPreciseStrike,preciseStrikeMessage,starterAttackMessages,starterMeleeCard,starterAttackBonuses,starterSpellBonuses,starterCounterWeapon,starterCounterBonus,openChannelOverwatch,recordStarterAttackBonuses,skirmishShotRound,takeSkirmishShot,skirmishShotMessage,hexFocusRound,takeHexFocus,hexFocusMessage,roundAttackBonusDamage,channelSingleAttack,channelAttack,channelReactionAttack,takeChannelAttack,preservePreciseStrike,arcaneMissileOrigin,arcaneMissileTarget,dragonsteelField,dragonsteelLongsword,dragonsteelEncounter,recordDragonStrike,preserveDragonsteel,vampiricSwordCopy,vampiricLongswordFollowThrough,vampiricLongswordDefeatCredit,vampiricBraceField,rememberVampiricBrace,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q053AnchorEligibility,resolveQ053Anchor,q053Victory,q053ValidatePhase,q065Victory,q068Victory,covenantObjectiveEligibility,resolveCovenantObjective,covenantValidatePhase,q066WardAid,q066WardRemoved,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q045Victory,q051Victory,q063Victory,q051FinalBellTarget,q051FinalBellReceipt,q051PayFinalBell,isQ051FinalBellAttack,q051FinalBellPhaseError,finalObjectiveAttackSpec,isFinalObjectiveAttack,finalObjectiveAttackTarget,finalObjectiveAttackReceipt,payFinalObjectiveAttack,finalObjectiveAttackPhaseError,q072Boss,q072RecoverOpening,q072WardHealth,q072WardEligibility,q072DamageWard,q072VictoryEvidence,q072Preserve,q072ValidatePhase,q069Victory,q047PursuitReceipt,q047ValidatePhase,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q024DamageWard,q024SovereignTarget,q024BindSovereign,q024LegacySovereign,q024SovereignVictory,q024ClearSeed,q024Preserve,q024ValidatePhase,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

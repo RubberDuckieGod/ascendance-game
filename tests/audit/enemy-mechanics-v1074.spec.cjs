@@ -103,6 +103,12 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
   }
+  if(options.bannerOwner===hero){
+   const index=g.lootDeck.indexOf('LT142');
+   if(index<0)throw Error('Missing the stocked Banner of Unity.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT142','loot',1);
+  }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
@@ -6417,5 +6423,71 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
   await reload(room,multi?1:0);
   expect(await read(owner)).toEqual(saved);
   await info.attach('temporal-stasis-rot-cloud',{body:JSON.stringify({before,saved}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`LT142 ${multi?'Room':'Solo'} native Q010 chooses a Ballista or the Gate and pays an actual Banner Attack`,async({browser})=>{
+ const room=await setup(browser,{quest:'Q010',party:['Lyra','Aldric'],bannerOwner:'Aldric',
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true,revealResolved:true}},
+  questState:{genericQuest:{id:'Q010',resolved:false,revealed:{L020:true},flags:{q010Setup:true,gateReinforced:false},
+   counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
+ const [owner]=room.pages,panel=owner.locator('#questObjectiveStatus');
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Lyra'),round:g.round,banner:ascEnemyWorld1074.bannerAttackBonus(g,'Lyra'),
+  mark:g.enemyRules1074?.receipts?.bannerAttacks1061?.Lyra??null,
+  ballistas:g.campaign.genericQuest.counters.ballistas,
+  gateHp:g.campaign.genericQuest.counters.gateHp,
+  gateArmor:g.campaign.genericQuest.counters.gateDefense,
+ }));
+ try{
+  const before={actions:3,round:3,banner:1,mark:null,ballistas:[8,8],gateHp:12,gateArmor:4};
+  expect(await read(owner)).toEqual(before);
+  await panel.getByRole('button',{name:'Attack Ballista 2 · 1 Action',exact:true}).click();
+  const ballista={...before,actions:2,banner:0,mark:3,ballistas:[8,5]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(ballista);
+  await panel.getByRole('button',{name:'Attack Fortress Gate · 1 Action',exact:true}).click();
+  const gate={...ballista,actions:1,gateHp:11};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(gate);
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.enemyRules1074.receipts.bannerAttacks1061.Lyra).toBe(3);
+   expect(saved.campaign.genericQuest.counters).toMatchObject({ballistas:[8,5],gateHp:11,gateDefense:4});
+  }
+ }finally{await room.close();}
+});
+
+test('LT142 Room native progression applies the Banner to Kael’s Perfect Sequence',async({browser},info)=>{
+ const round=3;
+ const room=await setup(browser,{party:['Kael','Aldric'],bannerOwner:'Aldric',round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  kaelSequenceActions:['Attack','Move','Search'],
+  questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{actionTypes:['Attack','Move','Search']},buff:{}}}}},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L001'}},equipped:{Kael:{Weapon:'EQ054'}},
+  enemies:[{id:'E018',key:'2,0',patch:{hp:40,max:40}}]},true);
+ const [owner]=room.pages,sequence=owner.locator('#heroAbilities3360 [data-lv3360="15"]');
+ const read=page=>page.evaluate(()=>({hp:g.tiles['2,0'].enemies[0].hp,actions:heroActionCount('Kael'),
+  copy:ascEnemyHeroAttack1074.reloadableCrossbow(g,'Kael')?.copy,
+  unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Kael'),
+  used:ascEnemyWorld1074.state(g).receipts.bannerAttacks1061?.Kael??null}));
+ try{
+  const before=await read(owner);
+  const quote=await owner.evaluate(()=>{
+   const withBanner=ascEnemyHeroAttack1074.preview(g,'Kael',{key:'2,0'});
+   const without=structuredClone(g);without.inventory.Aldric=[];
+   const withoutBanner=ascEnemyHeroAttack1074.preview(without,'Kael',{key:'2,0'});
+   return {attack:withBanner.attackValue,bonus:withBanner.attackValue-withoutBanner.attackValue,relic:withBanner.breakdown.relic};
+  });
+  expect(quote).toMatchObject({bonus:1,relic:1});
+  expect(before.copy).toBe('EQ054:copy:native-kael-crossbow');
+  expect(before.unloaded).toBe(false);
+  await expect(sequence).toBeEnabled();
+  await sequence.evaluate(button=>button.click());
+  const expected={...before,hp:40-quote.attack,unloaded:true,used:3};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await expect(sequence).toBeDisabled();
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toEqual(expected);
+  await expect(sequence).toBeDisabled();
+  await info.attach('perfect-sequence-heavy-crossbow',{
+   body:JSON.stringify({before,expected},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
