@@ -56,7 +56,7 @@ function seed({room,weapon}){
  if(tiles.some(tile=>!tile))throw Error('Missing printed Valewatch Locations.');
  g.tiles=Object.fromEntries(tiles.map((tile,index)=>[`${index},0`,{...tile,
   edges:index===0?{E:true}:index===1?{W:true,E:true}:{W:true},enc:false,revealed:true,visited:true,revealResolved:true,enemies:[]}]));
- const stock=g.equipmentDecks[weapon==='EQ007'?'Epic':'Rare'],index=stock.indexOf(weapon);
+ const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
  if(index>=0){
   stock.splice(index,1);addInventoryItem('Vaelis',weapon,'equipment',1);
  }else if(!heroInventory('Vaelis').some(row=>row.id===weapon)){
@@ -72,7 +72,7 @@ function seed({room,weapon}){
   deck:actor.deck.filter(card=>card.id!=='H004-019'),discard:[]});
  const token='native-arcane-ward-crypt';
  g.activeEncounter320={id:'EN039',name:'Gravebound Patrol',token,origin:{x:2,y:0}};
- g.tiles['2,0'].enemies=[{...encounterEnemy320('E040'),enemyUid1074:'ward-crypt-enemy',hp:2,encounterToken:token}];
+ g.tiles['2,0'].enemies=[{...encounterEnemy320('E040'),enemyUid1074:'ward-crypt-enemy',hp:weapon==='EQ015'?8:2,encounterToken:token}];
  if(room){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Vaelis',
@@ -141,6 +141,51 @@ for(const online of [false,true])for(const vampiric of [false,true])test(`Arcane
  }catch(error){
   const views=await Promise.all([vaelis,peer].filter(Boolean).map(page=>page.evaluate(view).catch(()=>null)));
   await info.attach('Arcane Ward and Divine Resolve',{body:JSON.stringify({wire,views}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
+
+test('EQ015 native room Arcane Ward sunders the surviving Enemy that enters the paid Ward',async({browser},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,h=W.S.body(g,'Vaelis'),target=W.all(g).find(row=>row.en.enemyUid1074==='ward-crypt-enemy');
+  const enemy=target?.en;
+  return {round:g.round,actions:h.actions,weapon:g.equipped.Vaelis.Weapon,ward:ascArcaneWard1061.active(g),
+   discard:h.discard.filter(card=>card.id==='H004-019').map(card=>card.uid),stock:g.equipmentDecks.Uncommon.includes('EQ015'),
+   enemy:{id:enemy?.roomEnemyId3301,key:target?.key,hp:enemy?.hp,armor:enemy?.armor,effectiveArmor:enemy&&enemy.armor+W.enemyArmor(g,enemy)},
+   uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
+ });
+ try{
+  await Promise.all([open(vaelis,wire),open(peer,wire)]);
+  const state=await vaelis.evaluate(seed,{room:true,weapon:'EQ015'}),room='AXE-ARCANE-WARD-'+Date.now();
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(vaelis,room,'Vaelis');await join(peer,room,'Aldric');
+  const opening=await read(vaelis),original=opening.enemy.id;
+  expect(opening).toMatchObject({round:1,actions:3,weapon:'EQ015',stock:false,uses:[],
+   enemy:{key:'2,0',hp:8,armor:2,effectiveArmor:2}});
+  await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,ward:{owner:'Vaelis',triggers:0,locationKey:'1,0'}});
+  const armed=await read(peer);
+  expect(armed.discard).toHaveLength(1);
+  await pass(vaelis);
+  await peer.evaluate(()=>ascRoomTurn33618.claim());
+  await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  await pass(peer);
+  const expected={round:2,stock:false,ward:{id:armed.ward.id,triggers:1,roundTriggered:1},
+   enemy:{id:original,key:'1,0',hp:6,armor:2,effectiveArmor:1},uses:[{hero:'Vaelis',enemyId:original,applied:true}]};
+  for(const page of [vaelis,peer])await expect.poll(()=>read(page),{timeout:18000}).toMatchObject(expected);
+  const entry=wire.find(packet=>packet.data?.arcaneWardEntry1061)?.data.arcaneWardEntry1061;
+  expect(entry).toEqual({wardId:armed.ward.id,enemyId:original,beforeHp:8,tileKey:'1,0',route:['2,0','1,0']});
+  const result=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.wardEntry)?.data.wardEntry;
+  expect(result).toMatchObject({damage:2,afterHp:6,sunderingBlow:{hero:'Vaelis',enemyId:original,applied:true,
+   eventId:`arcane-ward:${armed.ward.id}:1:${original}`}});
+  await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
+  await expect.poll(()=>read(vaelis)).toMatchObject(expected);
+  await info.attach('steel-arcane-ward-native',{contentType:'application/json',body:JSON.stringify({opening,armed,entry,result,after:await read(vaelis)})});
+ }catch(error){
+  const views=await Promise.all([vaelis,peer].map(page=>read(page).catch(()=>null)));
+  await info.attach('steel-arcane-ward-debug',{contentType:'application/json',body:JSON.stringify({wire,views})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
