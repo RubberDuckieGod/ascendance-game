@@ -154,6 +154,10 @@ function fixture(options={}){
  if(options.savedBrood){
   const mother=g.tiles[options.savedBrood].enemies.find(enemy=>enemyId322(enemy)==='E023');
   ascEnemyWorld1074.activationStart(g,mother);
+  for(const [tileKey,attack] of Object.entries(options.broodAttack||{})){
+   const spider=g.tiles[tileKey].enemies.find(enemy=>ascKnightsLongsword1061.legacyEnemy(enemy));
+   spider.attack=attack;
+  }
  }
  if(options.encounterCard){
   const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
@@ -4964,16 +4968,21 @@ for(const multi of [false,true])for(const {hero,range,cards} of printedAttackCar
  });
 }
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion pays one Servant and hits only its Location`,async({browser},info)=>{
+for(const multi of [false,true])for(const scenario of ['ordinary','concealed','armor'])test(`${multi?'Room':'Solo'}: ${
+ scenario==='concealed'?'Corpse Explosion Area includes a Hidden Enemy at the paid Servant’s site':
+ scenario==='armor'?'Corpse Explosion hits the Armor minimum before Protected at the paid site':
+ 'Corpse Explosion pays one Servant and hits only its Location'}`,async({browser},info)=>{
+ const concealed=scenario==='concealed',armorFloor=scenario==='armor';
  const cardId='H014-007';
  const room=await setup(browser,{
   party:['Mordren','Aldric'],actor:'Mordren',turnActions:{Mordren:3},heroLevels:{Mordren:2},
   heroes:{Aldric:{key:'-2,0'}},cards:{Mordren:[cardId]},boneServants:['3,0','4,0'],
   tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Further Servant road',edges:{W:true}}},
   enemies:[
-   {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:1}},
-   {id:'E003',key:'3,0',patch:{hp:20,max:20,armor:2}},
-   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1}},
+   {id:'E001',key:'3,0',patch:{hp:20,max:20,armor:armorFloor?20:1}},
+   {id:concealed?'E039':'E003',key:'3,0',patch:{hp:20,max:20,armor:armorFloor?20:2,
+    conditions:concealed?['Hidden']:armorFloor?['Protected']:[]}},
+   {id:'E020',key:'2,0',patch:{hp:20,max:20,armor:1,conditions:concealed?['Hidden']:armorFloor?['Protected']:[]}},
    {id:'E025',key:'4,0',patch:{hp:20,max:20,armor:0}},
   ],
  },multi);
@@ -4986,6 +4995,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
    pieces:ascBattlefieldSupport1071.pieces(g).map(piece=>({id:piece.id,key:piece.locationKey,hp:piece.hp})),
    enemies:Object.fromEntries(['2,0','3,0','4,0'].map(key=>[key,g.tiles[key].enemies.map(enemy=>({
     id:enemy.roomEnemyId3301??enemy.enemyUid1074,hp:enemy.hp,armor:effArmor(enemy),
+    concealed:ascStatusRules33627.isConcealed(enemy),
+    protected:ascStatusRules33627.has(enemy,'Protected'),
    }))])),
   };
  });
@@ -4995,6 +5006,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
   const before=await read(actor),[spent,retained]=before.pieces;
   expect(before).toMatchObject({actions:3,position:{x:0,y:0},hand:[card.uid],discard:[],retired:[],
    pieces:[{key:'3,0',hp:2},{key:'4,0',hp:2}]});
+  expect(before.enemies['3,0'].map(enemy=>enemy.concealed)).toEqual([false,concealed]);
   await expect(cardButton).toBeEnabled();
   await cardButton.click();
   await expect(actor.locator('#log')).toContainText('Corpse Explosion: no Bone Servant within 2 connections.');
@@ -5006,7 +5018,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(positioned);
   const base=await actor.evaluate(()=>extraAttack('Mordren'));
   expect(base).toBe(2);
-  const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,hp:enemy.hp-(base+3-enemy.armor)}));
+  const targets=positioned.enemies['3,0'].map(enemy=>({...enemy,
+   hp:enemy.hp-(Math.max(1,base+3-enemy.armor)-Number(enemy.protected)),protected:false}));
   const after={...positioned,actions:0,hand:[],discard:[card.uid],retired:[spent.id],pieces:[retained],
    enemies:{...positioned.enemies,'3,0':targets}};
   await expect(cardButton).toBeEnabled();
@@ -5026,6 +5039,10 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Corpse Explosion p
     enemy:event.enemyId,hero:event.attack.attackerId,attack:event.attack.isAttack,damage:event.afterDamage,
    }));
    expect(hits).toEqual(targets.map(target=>({enemy:target.id,hero:'Mordren',attack:true,damage:20-target.hp})));
+   if(concealed)expect(commit.enemyEvents1074.find(event=>event.enemyId===targets[1].id)?.attack?.corpseExplosionArea1061).toBe(true);
+   if(armorFloor)expect(commit.enemyEvents1074.map(event=>({incoming:event.incoming,damage:event.afterDamage}))).toEqual([
+    {incoming:1,damage:1},{incoming:1,damage:0},
+   ]);
    const canonicalGame=await canonical(peer),body=canonicalGame.heroRuntimeStates.Mordren;
    expect(body).toMatchObject({actions:0,hand:[],discard:[{id:cardId,uid:card.uid}]});
    expect(canonicalGame.asc329.bone).toEqual({'4,0':1});
@@ -6479,6 +6496,65 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
  }
 });
 
+for(const multi of [false,true])test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fortress Ballista Attack`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q010',party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{key:'1,0',hp:12,maxHp:14},Lyra:{key:'3,0'}},tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate'}},
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'},genericQuest:{id:'Q010',flags:{q010Setup:true},
+   counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ let completion;
+ try{
+  const before=await owner.evaluate(()=>({round:g.round,hp:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,structures:g.campaign.genericQuest.counters.ballistas}));
+  expect(before).toMatchObject({hp:12,armor:3,actions:3,structures:[8,8]});
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  await worker.evaluate(({uid,multi})=>{
+   if(!multi)Math.random=()=>0.95;
+   enemyAudit1074.ballistaBrace=[];
+   const apply=window.damageHeroBy;
+   window.damageHeroBy=function(hero,damage,label){
+    if(hero==='Aldric'&&label.startsWith('Q010 Ballista'))enemyAudit1074.ballistaBrace.push({damage,label,
+     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),hp:g.hp,actions:g.actions});
+    return apply.apply(this,arguments);
+   };
+  },{uid:before.uid,multi});
+  completion=finishRound(room);completion.catch(()=>{});
+  const overlay=owner.locator('#reactionOverlay'),use=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(use).toBeVisible();
+  await expect(overlay.locator('#reactionText')).toContainText('Fortress Gate Ballista 1');
+  if(multi)await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await use.click();
+  await completion;
+  const hits=await worker.evaluate(()=>enemyAudit1074.ballistaBrace);
+  expect(hits).toHaveLength(2);
+  expect(hits[0]).toMatchObject({held:true,discarded:false,hp:12,actions:1});
+  expect(hits[1]).toMatchObject({held:false,discarded:true,hp:12-hits[0].damage,actions:1});
+  for(const [index,armor] of [6,3].entries()){
+   const die=Number(hits[index].label.match(new RegExp(`^Q010 Ballista ${index+1} \\(([1-6])\\+4 vs Armor ${armor}\\)$`))?.[1]);
+   expect(die).toBeGreaterThan(0);
+   expect(hits[index].damage).toBe(Math.max(1,die+4-armor));
+  }
+  if(!multi)expect(hits.map(hit=>hit.damage)).toEqual([4,7]);
+  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([]);
+  if(multi)expect(await owner.evaluate(()=>enemyAudit1074.packets.some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&
+   packet.data.ability==='H001-010.Counter'))).toBe(false);
+  const read=page=>page.evaluate(uid=>({hp:g.hp,armor:heroArmorValue('Aldric'),round:g.round,actions:g.actions,
+   held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.filter(card=>card.uid===uid).length,
+   structures:g.campaign.genericQuest.counters.ballistas}),before.uid);
+  const after=await read(owner);
+  expect(after).toMatchObject({hp:before.hp-hits[0].damage-hits[1].damage,armor:3,round:before.round+1,
+   actions:multi?0:3,held:false,discarded:1,structures:[8,8]});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('q010-ballista-brace',{contentType:'application/json',body:JSON.stringify({before,hits,after,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace resolves the paid defense and ready Ballista`,async({browser},info)=>{
  test.setTimeout(50000);
  const barrier={name:'Barrier',remaining:2},enemyId=multi?'E002':'E001',key=multi?'1,0':'0,0';
@@ -7073,6 +7149,61 @@ test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before count
   await reload(room,0);
   expect(await read()).toEqual(after);
   await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
+test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the saved result',async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',cards:{Aldric:['H001-010']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'-2,0'}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0',broodAttack:{'1,0':8}},true);
+ const [worker,owner]=room.pages;
+ let completion;
+ try{
+  const before=await owner.evaluate(()=>({round:g.round,health:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,
+   spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.roomEnemyId3301,hp:enemy.hp,typed:ascEnemyRuntime1074.handles(enemy)}))}));
+  expect(before).toMatchObject({health:12,armor:3,actions:3,spider:[{name:'Spiderling',typed:false,hp:2}]});
+  const [attacker]=before.spider;
+  const read=page=>page.evaluate(({uid,id})=>({round:g.round,health:g.hp,actions:g.actions,
+   held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.roomEnemyId3301===id)?.hp??0}),{uid:before.uid,id:attacker.id});
+  await worker.evaluate(()=>{
+   enemyAudit1074.spiderPackets=[];
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(value){
+    const message=JSON.parse(value);
+    if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data?.braceStage)enemyAudit1074.spiderPackets.push(message.data);
+    return send.apply(this,arguments);
+   };
+  });
+  completion=finishRound(room);completion.catch(()=>{});
+  const overlay=owner.locator('#reactionOverlay');
+  const play=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(play).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await play.click();
+  const counter=overlay.getByRole('button',{name:'Make basic Attack',exact:true});
+  await expect(counter).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const overlaid=await read(worker);
+  expect(overlaid).toMatchObject({round:before.round,actions:1,held:true,discardCount:0,attacker:2});
+  expect(before.health-overlaid.health).toBeGreaterThan(2);
+  expect(overlaid.health).toBeGreaterThan(0);
+  await counter.click();
+  await completion;
+  const after=await read(owner),sent=await worker.evaluate(()=>enemyAudit1074.spiderPackets);
+  expect(after).toMatchObject({round:before.round+1,health:overlaid.health,actions:0,held:false,discardCount:1});
+  expect(after.attacker).toBeLessThan(attacker.hp);
+  expect(sent.map(packet=>packet.braceStage)).toEqual(['play','counter','settle']);
+  expect(sent[0]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,legacyBrace1061:{heroKey:'0,0',enemyKey:'0,0',route:['1,0','0,0']}});
+  expect(sent[2]).toMatchObject({sourceUid:attacker.id,cardUid:before.uid,strike:{enemyId:attacker.id,enemyHpBefore:2,enemyHpAfter:after.attacker}});
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('spiderling-brace-hosted',{contentType:'application/json',body:JSON.stringify({before,overlaid,after,sent},null,2)});
  }finally{
   await completion?.catch(()=>{});
   await room.close();

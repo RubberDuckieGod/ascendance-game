@@ -5,7 +5,12 @@ const MIRA_ATTACKS={
  'H010-001':{name:'Precision Bolt',cost:1,range:3,bonus:0,ranged:true},'H010-002':{name:'Repeating Shot',cost:1,range:3,bonus:0,ranged:true},'H010-003':{name:'Shock Cartridge',cost:1,range:2,bonus:0},'H010-004':{name:'Scatter Shot',cost:2,range:0,bonus:0,area:true},
  'H010-005':{name:'Explosive Charge',cost:2,range:2,bonus:2},'H010-006':{name:'Armor Breaker',cost:2,range:3,bonus:1,ignore:2},'H010-007':{name:'Arc Cannon',cost:2,range:3,bonus:2},'H010-008':{name:'Overloaded Reactor',cost:3,range:0,bonus:3,area:true}
 };
+const MOVE_BENEFIT_CARDS={
+ 'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
+ 'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
+};
 const CARDS={
+ ...MOVE_BENEFIT_CARDS,
  ...Object.fromEntries(Object.entries(MIRA_ATTACKS).map(([id,d])=>[id,{hero:'Mira',name:d.name,cost:d.cost}])),
  'H010-015':{hero:'Mira',name:'Grapple Launcher',cost:1},
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
@@ -578,6 +583,7 @@ function livingArrowBloom(g,actor,tileKey,eventId,context={}){
 function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
+ if(q.type==='moveCardBenefit')return resolveMoveCardBenefit(g,actor,q,args,context,done);
  const r=runtime(g);if(q.type!=='discard'&&r.round[q.key]===g.round)return done({skipped:true});
  if(q.type==='discard'){
   const z=zones(g,q.hero),o=z.owner,hand=o[z.hand]||[],index=hand.findIndex(c=>String(c.uid||c.id||'')===String(args.discardUid||''));
@@ -912,6 +918,40 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
   return enemy.allowed&&available>=cost?[{...row,cost,sureFooting,hazards:hazards.tokens,...(enemy.arrows?{arrows:enemy.arrows}:{}),...(freeAbilityMove?{moveActions}:{})}]:[];
  });
 }
+function moveCardBenefitPlan(g,h,args){
+ const spec=MOVE_BENEFIT_CARDS[args.cardId],turn=g.roomAuthority3300,b=body(g,h),z=zones(g,h);
+ if(spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||hasPending(g,h))
+  return {error:`Play ${spec.name} during its owner’s turn without an unresolved action.`};
+ const index=typeof args.cardUid==='string'&&args.cardUid.length<=200?
+  (z.owner[z.hand]||[]).findIndex(card=>card.id===args.cardId&&card.uid===args.cardUid):-1;
+ if(index<0)return {error:`Choose the actual ${spec.name} card in your hand.`};
+ const cardCost=Math.max(0,spec.cost-Math.max(0,Number(b.nextCardDiscount)||0));
+ const move=perfectFinaleMoves(g,h,cardCost,{freeAbilityMove:true}).find(row=>row.key===args.tileKey);
+ return move?{spec,index,z,cardCost,move}:{error:'Choose a legal connected revealed Location and pay its full movement costs.'};
+}
+function playMoveCardBenefit(g,h,args,context){
+ const plan=moveCardBenefitPlan(g,h,args);if(plan.error)return plan;
+ const {spec,index,z,cardCost,move}=plan,b=body(g,h),card=z.owner[z.hand][index];
+ b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
+ const moved=perfectFinaleHop(g,h,null,move,args,{...context,actor:h},{ability:spec.name});
+ if(alive(g,h))queueChoice(g,h,{type:'moveCardBenefit',owner:h,tileKey:move.key,key:`${card.id}:${card.uid}`,label:spec.name,card});
+ else (z.owner[z.discard]??=[]).push(card);
+ return {...moved,cardId:card.id,cardUid:card.uid,cost:cardCost+move.cost,pendingChoices:passiveChoices(g,h).length>0};
+}
+function resolveMoveCardBenefit(g,h,q,args,context,done){
+ const spec=MOVE_BENEFIT_CARDS[q.card?.id],turn=g.roomAuthority3300;
+ if(!spec||spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||
+    (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||
+    g.healingEntries33627?.[h])return {error:'Finish moving before choosing this card’s benefit.'};
+ if(args.accept===false||!['draw',spec.benefit].includes(args.mode))return {error:`Choose one ${spec.name} benefit.`};
+ const result={cardId:q.card.id,cardUid:q.card.uid,benefit:args.mode};
+ if(args.mode==='draw')result.drawn=draw(g,h,1,context);
+ if(args.mode==='armor')enemyRules1074().S.recordTacticalAdvance1061(g,q.card.uid,q.id);
+ if(args.mode==='stealth')result.stealth=grant(g,h,'Stealth',context);
+ const z=zones(g,h);(z.owner[z.discard]??=[]).push(q.card);
+ return done(result);
+}
 function finaleEnemyId(g,en){return String(en.roomEnemyId3301||enemyRules1074().uid(g,en))}
 const perfectFinaleAttackFrame=id=>'perfect-finale:'+id;
 function perfectFinaleTargets(g,h){
@@ -1066,6 +1106,8 @@ function miraAttackPlan(g,h,receipt,ref){
 }
 function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
+ if(typeof args?.cardId==='string'&&Object.hasOwn(MOVE_BENEFIT_CARDS,args.cardId))
+  return playMoveCardBenefit(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
  const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);

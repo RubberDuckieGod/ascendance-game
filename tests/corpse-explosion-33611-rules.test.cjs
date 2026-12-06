@@ -6,6 +6,7 @@ const path=require('node:path');
 const test=require('node:test');
 const vm=require('node:vm');
 const battlefield=require('../public/battlefield-support-v1071.js');
+const world=require('../public/enemy-world-v1074.js');
 
 const source=path.join(__dirname,'../public/index.html');
 const html=fs.readFileSync(source,'utf8');
@@ -23,23 +24,30 @@ const sourcePath=[
 const connectivity={'0,0':['1,0'],'1,0':['0,0','2,0'],'2,0':['1,0','3,0'],'3,0':['2,0']};
 const tile=(name,total=1)=>({name,revealed:true,enemies:Array.from({length:total},(_,i)=>({id:name+'-enemy-'+i,hp:20}))});
 
-function prepare(bones,answers=[]){
+function prepare(bones,answers=[],connections=connectivity){
  const tiles={'0,0':tile('Mordren'),'1,0':tile('One away'),'2,0':tile('Two away',2),'3,0':tile('Three away'),'0,1':tile('Closed edge')};
  const card={id:'H014-007',uid:'corpse-physical-copy',cost:2};
+ for(const [key,value] of Object.entries(tiles)){
+  const [x,y]=key.split(',').map(Number);
+  value.edges=Object.fromEntries((connections[key]||[]).map(next=>{
+   const [nx,ny]=next.split(',').map(Number);
+   return [nx>x?'E':nx<x?'W':ny>y?'S':'N',true];
+  }));
+ }
  const body={x:0,y:0,hp:8,actions:3,hand:[card],discard:[]};
  const g={partyHeroes:['Mordren'],activeHero:'Mordren',phase:'Hero Phase',round:1,campaign:{currentQuest:'Q009'},
   heroRuntimeStates:{Mordren:body},tiles,asc329:{bone:{...bones}}};
  battlefield.reconcile(g);
  const attacks=[],prompts=[];
  const context=vm.createContext({
-  g,window:{ascBattlefieldSupport1071:battlefield},S:()=>g.asc329,
+  g,window:{ascBattlefieldSupport1071:battlefield},ascEnemyWorld1074:world,S:()=>g.asc329,
   heroPos:()=>({x:body.x,y:body.y}),livingEnemies:location=>location.enemies.filter(e=>e.hp>0),
   graphDistance:(ax,ay,bx,by)=>{
    const origin=ax+','+ay,target=bx+','+by,visited=new Set([origin]),queue=[[origin,0]];
    while(queue.length){
     const [key,distance]=queue.shift();
     if(key===target)return distance;
-    for(const next of connectivity[key]||[])if(!visited.has(next)){visited.add(next);queue.push([next,distance+1])}
+    for(const next of connections[key]||[])if(!visited.has(next)){visited.add(next);queue.push([next,distance+1])}
    }
    return Infinity;
   },
@@ -70,8 +78,9 @@ for(const [key,label] of [['3,0','distant'],['0,1','disconnected']]){
 }
 
 test('Corpse Explosion offers only revealed local or two-connection Servants and cancel preserves them',()=>{
- const f=prepare({'0,0':1,'1,0':1,'2,0':1,'3,0':1});
- f.g.tiles['1,0'].faceDown=true;
+ const connections={...connectivity,'0,0':['1,0','0,1'],'0,1':['0,0']};
+ const f=prepare({'0,0':1,'0,1':1,'2,0':1,'3,0':1},[],connections);
+ f.g.tiles['0,1'].faceDown=true;
  const original=structuredClone(f.g);
  assert.equal(f.play(),false);
  assert.match(f.prompts[0],/Mordren/);
@@ -100,4 +109,15 @@ test('Corpse Explosion can sacrifice one legal Servant at a clear site without a
  assert.equal(f.play(),true);
  assert.deepEqual(f.attacks,[]);
  assert.deepEqual(Object.keys(f.g.asc329.bone),['3,0']);
+});
+
+test('Corpse Explosion cannot reach a revealed Servant through a blocked or unrevealed intermediary',()=>{
+ for(const change of [tile=>{tile.edges.E={blocked:true}},tile=>{tile.faceDown=true}]){
+  const f=prepare({'2,0':1});
+  change(f.g.tiles['1,0']);
+  const original=structuredClone(f.g);
+  assert.equal(f.play(),false);
+  assert.deepEqual(f.g,original);
+  assert.deepEqual(f.attacks,[]);
+ }
 });
