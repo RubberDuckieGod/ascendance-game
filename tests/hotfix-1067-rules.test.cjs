@@ -61,7 +61,29 @@ test('Grand Invention: existing Turret remains at original Location and final-Ac
 function miraCard(id,enemies=[{id:'E001',roomEnemyId3301:'a',hp:20,conditions:[]}]){const g=rocketGame(),m=g.heroRuntimeStates.Mira;m.actions=3;m.hand=[{id,uid:'card',name:H.CARDS[id].name,category:'Attack',cost:H.CARDS[id].cost}];g.tiles['0,0'].enemies=enemies;return g}
 test('Precision Bolt counts beneficial as well as harmful status; range and selected UID validated',()=>{for(const condition of ['Guarded','Shocked',null]){const g=miraCard('H010-001');if(condition)g.tiles['0,0'].enemies[0].conditions=[condition];const target=H.miraTargets(g,'Mira','H010-001')[0];assert.equal(H.playCard(g,'Mira',{cardId:'H010-001',cardUid:'card',target},{commandId:'a'}).error,undefined);const receipt=H.grandReceipt(g,'Mira');assert.equal(H.miraAttackPlan(g,'Mira',receipt,target).bonus,condition?1:0);assert.equal(H.completeGrand(g,'Mira','a'),true);assert.equal(H.completeGrand(g,'Mira','a'),false)}});
 test('Arc Cannon validates a distinct secondary in primary Location and records exactly one Attack',()=>{const g=miraCard('H010-007',[{id:'E001',roomEnemyId3301:'a',hp:20},{id:'E002',roomEnemyId3301:'b',hp:20}]);const [target,secondary]=H.miraTargets(g,'Mira','H010-007');const before=JSON.stringify(g);assert.ok(H.playCard(g,'Mira',{cardId:'H010-007',cardUid:'card',target,secondary:target}).error);assert.equal(JSON.stringify(g),before);assert.equal(H.playCard(g,'Mira',{cardId:'H010-007',cardUid:'card',target,secondary},{commandId:'arc'}).error,undefined);const p=H.grandReceipt(g,'Mira');assert.equal(p.targets.length,1);assert.equal(p.secondary.id,'b');assert.equal(H.miraAttackPlan(g,'Mira',p,target).bonus,2);});
-test('Overloaded Reactor checks Burning before Attack and grants a post-Armor damage rider only for already Burning targets',()=>{const g=miraCard('H010-008',[{id:'E001',roomEnemyId3301:'a',hp:20,conditions:['Burning']},{id:'E002',roomEnemyId3301:'b',hp:20,conditions:[]}]);H.playCard(g,'Mira',{cardId:'H010-008',cardUid:'card'},{commandId:'over'});const p=H.grandReceipt(g,'Mira');assert.deepEqual(p.targets.map(q=>{const a=H.miraAttackPlan(g,'Mira',p,q);return [a.bonus,a.post,a.onHit]}),[[3,1,null],[3,0,null]]);assert.ok(H.hasPending(g,'Mira'));assert.equal(g.heroRuntimeStates.Mira.actions,0)});
+test('Overloaded Reactor applies its Burning bonus within the Attack before defenses',()=>{
+ const W=require('../public/enemy-world-v1074.js'),targets=[
+  {id:'E001',roomEnemyId3301:'burning',hp:20,conditions:['Burning','Protected']},
+  {id:'E002',roomEnemyId3301:'clean',hp:20,conditions:[]},
+  {id:'E031',roomEnemyId3301:'ethereal',hp:20,conditions:['Burning','Guarded']},
+ ];
+ const game=miraCard('H010-008',targets);
+ H.playCard(game,'Mira',{cardId:'H010-008',cardUid:'card'},{commandId:'reactor'});
+ const receipt=H.grandReceipt(game,'Mira');
+ assert.deepEqual(receipt.targets.map(ref=>{const {bonus,onHit}=H.miraAttackPlan(game,'Mira',receipt,ref);return [bonus,onHit];}),
+  [[3,null],[3,null],[3,null]]);
+ const frame={attackerId:'Mira',attackerKind:'hero',isAttack:true,equipmentCard1061:'H010-008'};
+ assert.deepEqual(targets.map((enemy,i)=>W.damageEnemy(game,enemy,0,{...frame,eventId:`reactor-${i}`}).damage),[1,1,0]);
+ assert.deepEqual(targets.map(enemy=>enemy.conditions),[['Burning'],[],['Burning','Guarded']]);
+ assert.equal(game.heroRuntimeStates.Mira.actions,0);
+ assert.ok(H.hasPending(game,'Mira'));
+ game.equipped={Mira:{Weapon:'EQ115'}};
+ game.tiles['0,0'].consecratedAuthority33627={active:true,owner:'Elara',cardId:'H003-004'};
+ targets[0].conditions.push('Guarded');
+ assert.equal(W.damageEnemy(game,targets[0],2,{...frame,eventId:'reactor-sunhammer'}).damage,4);
+ assert.deepEqual(targets[0].conditions,['Burning']);
+ assert.equal(game.enemyRules1074.receipts.radiantImpact1061.Mira.eventId,'reactor-sunhammer');
+});
 test('Repeating Shot: chosen card is discarded and replacement drawn once when the Attack receipt settles',()=>{const g=miraCard('H010-002'),m=g.heroRuntimeStates.Mira;m.hand.push({uid:'cycle',id:'H010-004'});m.deck=[{uid:'draw',id:'H010-005'}];const target=H.miraTargets(g,'Mira','H010-002')[0];H.playCard(g,'Mira',{cardId:'H010-002',cardUid:'card',target,discardUid:'cycle'},{commandId:'cycle-once'});assert.equal(m.hand[0].uid,'cycle');assert.ok(H.completeGrand(g,'Mira','cycle-once'));assert.deepEqual(m.hand.map(c=>c.uid),['draw']);assert.deepEqual(m.discard.map(c=>c.uid),['card','cycle']);assert.equal(H.completeGrand(g,'Mira','cycle-once'),false)});
 test('Grapple Launcher: ignores Engagement but not Rooted, no teleport or extra action',()=>{const g=miraCard('H010-015'),m=g.heroRuntimeStates.Mira;const args={cardId:'H010-015',cardUid:'card',tileKey:'1,0'};m.conditions=['Rooted'];assert.ok(H.playCard(g,'Mira',args).error);m.conditions=[];assert.ok(H.playCard(g,'Mira',{...args,tileKey:'2,0'}).error);assert.equal(H.playCard(g,'Mira',args).error,undefined);assert.equal(m.x,1);assert.equal(m.actions,2);assert.equal(m.discard.length,1)});
 

@@ -196,9 +196,8 @@ function resolveGrand(){
   if(receipt.attack1069){
    const plans=receipt.targets.map(ref=>R.miraAttackPlan(g,h,receipt,ref)).filter(Boolean);
    const second=receipt.secondary?R.miraTarget(g,receipt.secondary):null;
-   for(const plan of plans){const {q,bonus,ignore,post,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
+   for(const plan of plans){const {q,bonus,ignore,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
     if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
-    if(q.en.hp>0&&post)miraDirectDamage(h,q,post,receipt.card.name);
    }
    if(ballista&&!gear.arcaneBallistaExhausted(g,h)){grandInFlight=null;return {error:'The paid Arcane Ballista Attack has not resolved.'}}
    if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon',receipt,ballista);

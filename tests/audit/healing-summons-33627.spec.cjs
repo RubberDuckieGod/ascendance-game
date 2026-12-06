@@ -314,7 +314,7 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
   if(id==='H010-002')expect(cycleIndex).toBeGreaterThanOrEqual(0);
   const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();if(d.message().startsWith('Repeating Shot: choose card to discard'))return d.accept(String(cycleIndex+1));return d.accept('1')});
   const result=await play(actor);expect(result?.error).toBeFalsy();
-  const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[49,50-base-3]:[50,50];
+  const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[48,50-base-3]:[50,50];
   for(const p of pages){
    await expect.poll(async()=>{const v=await miraResult(p);return {pending:v.pending,actions:v.actions,discard:v.discard,x:v.x,hp:[v.primaryHp,v.secondaryHp],adjacent:v.adjacentHp}}).toEqual({pending:false,actions:before.actions-before.cost,discard:1,x:id==='H010-015'?1:0,hp:expected,adjacent:50});
    const v=await miraResult(p);
@@ -326,6 +326,41 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
   }
   expect(otherPrompts).toEqual([]);
  }finally{await room?.close()}
+});
+test('H010-008 room applies its one Burning Attack bonus before prevention with a stocked Sunhammer',async({browser})=>{
+ const configure=()=>{
+  const make=(id,armor,conditions)=>({...encounterEnemy320(id),hp:20,max:20,maxHp:20,armor,conditions});
+  g.tiles['0,0'].enemies=[make('E031',0,['Burning','Guarded']),make('E002',99,['Burning','Protected','Guarded']),
+   make('E001',99,['Guarded'])];
+  g.tiles['1,0'].enemies=[make('E003',0,['Burning'])];
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ115');
+  if(index<0)throw Error('Expected one stocked Sunhammer.');
+  stock.splice(index,1);g.equipped.Mira.Weapon='EQ115';
+ };
+ const room=await nativeRoom(browser,'Mira','H010-008',configure),[actor,peer]=room.pages;
+ try{
+  await actor.evaluate(()=>{
+   window.reactorEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')reactorEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Overloaded Reactor/}).click();
+  await expect.poll(()=>peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]))).toEqual([
+   [20,['Burning','Guarded']],[19,['Burning']],[19,['Guarded']],
+  ]);
+  const events=await actor.evaluate(()=>reactorEvents);
+  expect(events.map(event=>event.afterDamage)).toEqual([0,1,1]);
+  for(const event of events)expect(event.attack).toMatchObject({equipmentCard1061:'H010-008',isAttack:true,
+   overloadedReactor1061:{cardUid:'healing-summon-card',selectedEnemyId:event.enemyId}});
+  const saved=await summonRoomSave(peer);
+  expect(saved.tiles['1,0'].enemies[0].hp).toBe(20);
+  expect(saved.heroRuntimeStates.Mira.discard.filter(card=>card.uid==='healing-summon-card')).toHaveLength(1);
+  expect(saved.enemyRules1074.receipts.radiantImpact1061.Mira).toEqual({round:saved.round,eventId:events[1].attack.eventId});
+ }finally{await room.close()}
 });
 test('Rocket Boots single-player: two connected moves on final Action and one discard',async({page})=>{
  await solo(page,'Mira','H010-016');await page.evaluate(()=>{const t=structuredClone(g.tiles['1,0']);t.name='Rocket Boots End';g.tiles['2,0']=t;runtimeHeroState('Mira').actions=1;render()});

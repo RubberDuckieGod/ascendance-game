@@ -1875,6 +1875,37 @@ function verifySunhammerArcCannon1061(g,cmd,hero,events,changes){
  const targets=new Set(hitEvents.map(event=>event.enemyId));
  return changes.some(change=>(change?.remove||Number(change?.hpDelta)<0)&&!targets.has(change.enemyId))?fail:null;
 }
+const overloadedReactorError1061='Overloaded Reactor needs Mira’s exact paid card and one Attack for each eligible Enemy in her Location.';
+function planOverloadedReactor1061(g,cmd,hero,events,changes){
+ const receipt=healingSummons33627.grandReceipt(g,hero);
+ if(!receipt?.attack1069||receipt.card?.id!=='H010-008')
+  return events.some(event=>event?.attack?.overloadedReactor1061!==undefined||event?.attack?.equipmentCard1061==='H010-008')?
+   {error:overloadedReactorError1061}:null;
+ const cardUid=receipt.card.uid;
+ if(!cardUid||cmd.weaponAttack33621?.grandInventionId!==receipt.id||receipt.round!==g.round||
+    receipt.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
+    !heroCardZones3310(g,hero).discard.some(card=>card.id===receipt.card.id&&card.uid===cardUid))return {error:overloadedReactorError1061};
+ const hits=events.filter(event=>!event?.kind||event.kind==='damage');
+ if(hits.length!==events.length)return {error:overloadedReactorError1061};
+ for(const hit of hits){
+  const attack=hit?.attack;
+  const claim=attack?.overloadedReactor1061;
+  if(!claim||claim.receiptId!==receipt.id||claim.cardUid!==cardUid||attack.equipmentCard1061!==receipt.card.id||
+     attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.ranged||attack.grant||attack.equipmentRider1061)
+   return {error:overloadedReactorError1061};
+ }
+ const damaged=new Set(hits.map(hit=>hit?.enemyId));
+ if(changes.some(change=>(change?.remove||Number(change?.hpDelta)<0)&&!damaged.has(change.enemyId)))return {error:overloadedReactorError1061};
+ return {tileKey:receipt.tileKey,remaining:receipt.targets.map(target=>target.id)};
+}
+function nextOverloadedReactorTarget1061(g,plan){
+ while(plan.remaining.length){
+  const selected=enemyWorld1074.find(g,plan.remaining[0],false);
+  if(selected?.key===plan.tileKey&&!statusRules33627.isConcealed(selected.en))return selected;
+  plan.remaining.shift();
+ }
+ return null;
+}
 function arcLightningAttackSource1061(g,attack,tileKey){
  const hero=attack.attackerId,id=attack.equipmentCard1061;
  if(statusRules33627.wearWeapon(g,hero,'EQ018'))return g.phase==='Hero Phase'&&attack.attackerKind==='hero';
@@ -1929,6 +1960,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  if(missile?.error)return missile;
  const arcCannonError=verifySunhammerArcCannon1061(g,cmd,hero,events,changes);
  if(arcCannonError)return {error:arcCannonError};
+ const overloadedReactor=planOverloadedReactor1061(g,cmd,hero,events,changes);
+ if(overloadedReactor?.error)return overloadedReactor;
  let arcaneMissile1061;
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
  for(const ev of events){
@@ -2005,7 +2038,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   return {error:'Time Stop requires one Attack with the exact additional card.'};
  if(runicTimeStopOffer1061(g,hero)&&!timeStopCard)return {error:'Choose or decline the additional Time Stop card first.'};
  const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061;
- if(!events.length&&!whetstoneClaim&&!mastersHuntClaim)return {changed:false,changes};
+ if(!events.length&&!whetstoneClaim&&!mastersHuntClaim){
+  if(overloadedReactor&&nextOverloadedReactorTarget1061(g,overloadedReactor))return {error:overloadedReactorError1061};
+  return {changed:false,changes};
+ }
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const lavaAttacks=[];
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
@@ -2114,6 +2150,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999)return {error:'Invalid Enemy damage receipt amount.'};
+  if(overloadedReactor){
+   const selected=nextOverloadedReactorTarget1061(trial,overloadedReactor);
+   const redirect=selected&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(trial,selected.en),{isAttack:true}).redirectUid;
+   const target=redirect?enemyWorld1074.find(trial,redirect,false):selected;
+   if(attack.overloadedReactor1061.selectedEnemyId!==selected?.en.roomEnemyId3301||target?.en!==q.enemy)
+    return {error:overloadedReactorError1061};
+   overloadedReactor.remaining.shift();
+  }
   if(ev===missile?.primary){
    const origin=enemyWorld1074.key(statusRules33627.position(trial,hero));
    if(!enemyWorld1074.arcaneMissileTarget(trial,origin,q.enemy))
@@ -2522,6 +2566,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }:afterHeroDamage;
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
+    ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
     ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:{}),
     damageType:ballista?'Force':String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
     encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
@@ -2730,8 +2775,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
  if(concussiveZeal.size)return {error:'Zeal needs a Concussive Strike that actually applied Staggered.'};
  if(deepWoundsZeal.size)return {error:'Zeal needs a Deep Wounds hit that actually applied Bleeding.'};
+ if(overloadedReactor&&nextOverloadedReactorTarget1061(trial,overloadedReactor))return {error:overloadedReactorError1061};
  const predicted=enemyMap3301(trial);
- if(events.some(event=>event?.attack?.miraArcCannon1061)&&changes.some(change=>
+ if(overloadedReactor&&changes.some(change=>Array.isArray(change?.addConditions)&&
+    change.addConditions.some(status=>statusRules33627.name(status)==='Burning')&&
+    !statusRules33627.has(predicted.get(change.enemyId)?.enemy,'Burning')))
+  return {error:'Overloaded Reactor’s damage bonus requires an existing Burning condition.'};
+ const reactorSunhammer=overloadedReactor&&enemyWorld1074.sunhammerWielder(g,{attackerId:hero});
+ if((reactorSunhammer||events.some(event=>event?.attack?.miraArcCannon1061))&&changes.some(change=>
     Array.isArray(change?.removeConditions)&&change.removeConditions.some(status=>statusRules33627.name(status)==='Guarded')&&
     statusRules33627.has(predicted.get(change.enemyId)?.enemy,'Guarded')))
   return {error:'Radiant Impact only removes Guarded on the first Enemy Mira damages this Round.'};
@@ -10274,7 +10325,8 @@ wss.on('connection',ws=>{
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
-   const perfectFormBaseline=aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const reactorCombat=grand?.attack1069&&grand.card?.id==='H010-008';
+   const perfectFormBaseline=reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -10513,6 +10565,7 @@ wss.on('connection',ws=>{
      if(channelCombat){rejectPerfectForm('Channel could not be saved. Try the same Attack.');return}
      if(holdLineCombat){rejectPerfectForm('Hold the Line departure could not be saved. Try the same move.');return}
      if(shieldChargeCombat){rejectPerfectForm('Shield Charge could not be saved. Try the same card.');return}
+     if(reactorCombat){rejectPerfectForm('Overloaded Reactor could not be saved. Retry the same Attack.');return}
      if(sunhammerCombat){rejectPerfectForm('Sunhammer damage could not be saved. Retry the same action.');return}
      if(enemyProof1074.arcLightningChanged1061){
       const weapons=cmd.enemyEvents1074.map(event=>enemyWorld1074.secondaryLightningWeapon(g,event?.attack?.attackerId));
