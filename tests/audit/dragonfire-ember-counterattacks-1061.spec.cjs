@@ -246,6 +246,21 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
   const before=await localView(page,hero,cardUid);
   const ember=Number(!starter&&!ballista);
   expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember,spends:0});
+  const readTurn=()=>page.evaluate(()=>({hero:g.activeHero,actions:ascStatusRules33627.body(g,'Lucien').actions}));
+  const beforeTurn=ballista?await readTurn():null;
+  if(ballista)await page.evaluate(cardUid=>{
+   const world=ascEnemyWorld1074,original=world.damageEnemy;
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=original.apply(this,arguments);
+    if(attack?.arcaneBallista1061?.cardUid===cardUid){
+     const unit=ascStatusRules33627.body(game,'Lucien');
+     window.paidBallistaRiposteShot={round:game.round,actions:unit.actions,
+      discarded:unit.discard.some(card=>card.uid===cardUid),damage:result.damage,damageType:attack.damageType,
+      exhausted:{...game.arcaneBallistaExhausted1061}};
+    }
+    return result;
+   };
+  },cardUid);
   await pass(page);
   if(maul){
    const overlay=page.locator('#reactionOverlay');
@@ -273,13 +288,17 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
    expect(await page.evaluate(hero=>({tile:g.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='native-counter-attacker')?.hp,
     weapon:g.equippedInstances1061[hero].Weapon}),hero)).toMatchObject({tile:after.enemyHp,weapon:{id:'EQ023',attachment:{id:'CR183'}}});
   }
+  const shot=ballista?await page.evaluate(()=>paidBallistaRiposteShot):null;
   if(ballista){
+   expect(beforeTurn).toEqual({hero:'Lucien',actions:3});
    expect(before).toMatchObject({enemyHp:40,barrier:{name:'Barrier',remaining:2},exhausted:null});
-   expect(after).toMatchObject({enemyHp:30,barrier:before.barrier,exhausted:{[before.ballista]:true}});
+   expect(shot).toEqual({round:1,actions:beforeTurn.actions-1,discarded:true,damage:10,damageType:'Force',exhausted:{[before.ballista]:true}});
+   expect(await readTurn()).toEqual({hero:'Lucien',actions:3});
+   expect(after).toMatchObject({round:2,enemyHp:30,barrier:before.barrier,exhausted:null});
    await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
    await expect.poll(()=>localView(page,hero,cardUid)).toEqual(after);
   }
-  return after;
+  return ballista?{...after,shot}:after;
  }finally{await context.close()}
 }
 
