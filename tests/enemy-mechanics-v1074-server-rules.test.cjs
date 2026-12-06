@@ -928,36 +928,49 @@ for(const [hero,card] of [
  ['Rowan',{id:'H005-002',uid:'quick-shot-ballista',name:'Quick Shot',traits:'Martial; Bow; Ranger'}],
  ['Rowan',{id:'H005-003',uid:'pinning-arrow-ballista',name:'Pinning Arrow',traits:'Martial; Bow; Ranger'}],
  ['Rowan',{id:'H005-005',uid:'armor-piercer-ballista',name:'Armor Piercer',traits:'Martial; Bow; Ranger'}],
+ ['Rowan',{id:'H005-006',uid:'ricochet-arrow-ballista',name:'Ricochet Arrow',cost:2,traits:'Martial; Bow; Ranger'}],
  ['Mira',{id:'H010-001',uid:'precision-bolt-ballista',name:'Precision Bolt',traits:'Engineering; Artificer'}],
  ['Mira',{id:'H010-002',uid:'repeating-shot-ballista',name:'Repeating Shot',traits:'Engineering; Artificer'}],
 ])test(`Arcane Ballista uses ${hero}’s paid physical ${card.name} at its printed third connection`,async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js');
- Object.assign(card,{category:'Attack',cost:1,speed:'Action',range:'Within 3 Connections',keywords:'Ranged'});
+ Object.assign(card,{category:'Attack',cost:card.cost??1,speed:'Action',range:'Within 3 Connections',keywords:'Ranged'});
+ const ricochet=card.id==='H005-006';
  const {a,b}=await room('E004',{owner:hero,peer:'Aldric',enemy:{hp:40,max:40,armor:8,conditions:['Barrier']},setup(g,enemy){
   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
   g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
   g.inventory[hero]=[];g.equipped[hero]={Weapon:'EQ058',Accessory:[]};
   g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=1;
   g.tiles['3,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{W:1},visited:true,revealResolved:true,enemies:[enemy]};
+  if(ricochet)g.tiles['2,0'].enemies.push({...copy(enemy),enemyUid1074:'ricochet-neighbor'});
  }});
  const read=async()=>(await b.canonical()).data.game;
- const before=await read(),target=one(before);
+ const before=await read(),target=before.tiles['3,0'].enemies[0];
  assert.equal(A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',basic:true}),null);
  assert.deepEqual(A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',card}),{copy:'EQ058',cardUid:card.uid});
  const attacked=(id,proof)=>a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId:target.roomEnemyId3301,hpDelta:-6}],
   enemyEvents1074:[{enemyId:target.roomEnemyId3301,beforeState:target.enemyState1074||{},incoming:6,afterDamage:6,
    attack:{eventId:id+'-effect',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
     weaponId:'EQ058',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,arcaneBallista1061:proof}}]});
- assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'arcane-ballista-attack-payment'})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,combatPending33621:true,reason:'arcane-ballista-attack-payment'})).type,'TURN_COMMAND_ACK');
  const forged=await attacked('FORGED-CARD-BALLISTA',{copy:'EQ058',cardUid:'another-copy'});
  assert.equal(forged.type,'COMBAT_COMMAND_REJECTED');assert.match(forged.data.reason,/exact equipped Arcane Ballista/);
- assert.equal(one(await read()).hp,40);
+ assert.equal((await read()).tiles['3,0'].enemies[0].hp,40);
  const accepted=await attacked('OWNED-CARD-BALLISTA',{copy:'EQ058',cardUid:card.uid});
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- const after=await read();assert.equal(one(after).hp,34);
- assert.deepEqual(one(after).conditions,card.id==='H005-003'?['Barrier','Rooted']:['Barrier']);
+ const after=await read();assert.equal(after.tiles['3,0'].enemies[0].hp,34);
+ assert.deepEqual(after.tiles['3,0'].enemies[0].conditions,card.id==='H005-003'?['Barrier','Rooted']:['Barrier']);
  assert.equal(A.arcaneBallistaExhausted(after,hero),true);
- assert.equal(after.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-1);
+ assert.equal(after.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-card.cost);
+ if(ricochet){
+  const second=after.tiles['2,0'].enemies[0];
+  const shot=await a.rpc('COMBAT_COMMAND','',{id:'RICOCHET-EXHAUSTED-CONTINUATION',changes:[],enemyEvents1074:[{
+   enemyId:second.roomEnemyId3301,beforeState:second.enemyState1074||{},incoming:6,afterDamage:6,
+   attack:{eventId:'ricochet-second-shot',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,
+    damageType:'Force',weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{copy:'EQ058'}},
+  }]});
+  assert.equal(shot.type,'COMBAT_COMMAND_REJECTED');assert.match(shot.data.reason,/Exhausted/);
+  assert.equal((await read()).tiles['2,0'].enemies[0].hp,40);
+ }
 });
 
 for(const [cardId,title,price] of [['H010-001','Precision Bolt',1],['H010-002','Repeating Shot',1],['H010-007','Arc Cannon',2]]){

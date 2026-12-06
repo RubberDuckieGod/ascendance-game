@@ -1652,6 +1652,53 @@ test('Room Arcane Ballista applies the paid Hunter’s Shot at its third connect
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ058 Ricochet Arrow fires only its one legal Ballista shot`,async({browser})=>{
+ const room=await setup(browser,{party:multi?['Rowan','Aldric']:['Rowan'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:'EQ058'}},
+  cards:{Rowan:['H005-006']},tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L004'},'3,0':{id:'L005'}},
+  enemies:[{id:'E004',key:'3,0',patch:{name:'Ricochet primary',hp:40,max:40,armor:8,conditions:[{name:'Barrier',remaining:2}]}},
+   {id:'E002',key:'3,0',patch:{name:'Ricochet possible second Enemy',hp:40,max:40,armor:8}},
+   {id:'E003',key:'3,0',patch:{name:'Ricochet untargeted Enemy',hp:40,max:40,armor:8}}]},multi);
+ const [owner,peer=owner]=room.pages,prompts=[];
+ owner.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message())});
+ const read=page=>page.evaluate(()=>({hp:g.tiles['3,0'].enemies.map(enemy=>enemy.hp),conditions:g.tiles['3,0'].enemies[0].conditions,
+  actions:heroActionCount('Rowan'),exhausted:g.arcaneBallistaExhausted1061,
+  discarded:runtimeHeroState('Rowan').discard.filter(card=>card.id==='H005-006').length}));
+ try{
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Ricochet Arrow/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({conditions:[{name:'Barrier',remaining:2}],actions:1,exhausted:{EQ058:true},discarded:1});
+  const settled=await read(peer);
+  expect(settled.hp[0]).toBeLessThan(40);
+  expect(settled.hp.slice(1)).toEqual([40,40]);
+  expect(prompts).toEqual([expect.stringMatching(/choose one Enemy/i)]);
+  if(multi){
+   const events=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(row=>row.message.data?.enemyEvents1074||[]));
+   expect(events).toHaveLength(1);
+   expect(events[0].attack).toMatchObject({equipmentCard1061:'H005-006',damageType:'Force',weaponId:'EQ058',
+    arcaneBallista1061:{copy:'EQ058',cardUid:expect.any(String)}});
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(settled);
+ }finally{await room.close()}
+});
+
+test('Solo Ricochet Arrow with a ready Hunter’s Shortbow makes one primary Attack and one conditional Basic Attack',async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:'EQ126'}},cards:{Rowan:['H005-006']},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},
+  enemies:[{id:'E004',key:'1,0',patch:{hp:40,max:40,armor:0}},{id:'E002',key:'1,0',patch:{hp:40,max:40,armor:0}},
+   {id:'E003',key:'1,0',patch:{hp:40,max:40,armor:0}}]});
+ const [owner]=room.pages,prompts=[];
+ owner.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message())});
+ try{
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Ricochet Arrow/}).click();
+  const settled=await owner.evaluate(()=>({hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),actions:heroActionCount('Rowan')}));
+  expect(settled.actions).toBe(1);
+  expect(settled.hp[0]).toBeLessThan(40);
+  expect(settled.hp[1]).toBeLessThan(40);
+  expect(settled.hp[2]).toBe(40);
+  expect(prompts).toEqual([expect.stringMatching(/choose one Enemy/i),expect.stringMatching(/choose second Enemy/i)]);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect Sequence repeats a loaded Heavy Crossbow Basic Attack for free`,async({browser},info)=>{
  const round=3;
  const room=await setup(browser,{party:['Kael','Aldric'],round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},

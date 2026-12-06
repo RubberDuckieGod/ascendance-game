@@ -2738,7 +2738,8 @@ function wrapAttack(name,identify){
   const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack'||
    !printedId&&heroicChargeBasicActor===info.hero;
   const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
-  const ballista=!activeGrant&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
+  const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
+  const ballista=!activeGrant&&!(mastersHunt&&printedId==='H005-006')&&G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
    basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
    card:info.card?.uid?info.card:held.length===1?held[0]:null,
    tileKey:info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero)),
@@ -2776,7 +2777,6 @@ function wrapAttack(name,identify){
    frame.equipmentCard1061=ballista.cardUid?printedId:'BASIC';
    if(ballista.cardUid)frame.equipmentCardUid1061=ballista.cardUid;
   }
-  const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;
   const perfectForm=globalThis.ascHeroCardParity33611?.perfectFormAttackProof?.(info.hero,info.card);
   if(perfectForm)frame.perfectFormCard1061=perfectForm;

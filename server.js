@@ -2191,7 +2191,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const zones=basic?null:heroCardZones3310(trial,crossbowOwner),cards=zones&&[...zones.hand,...zones.discard];
    const paidMira=miraBallista?.primary===ev;
    const card=paidMira?miraBallista.card:cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
-   const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
+   const huntFollow=mastersHuntPlan&&attack.mastersHunt1061&&sourceCardId==='H005-006';
+   const plan=!huntFollow&&heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
    if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'){
     if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
     const payment=store.heroActionSpends?.[crossbowOwner];

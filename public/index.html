@@ -5100,7 +5100,13 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  // Explicit selection before Attack/cost mutations; obey the printed target cap.
  const chooseMany=(options,max)=>{const chosen=[],remaining=[...options];while(remaining.length&&chosen.length<max){let picked;if(remaining.length===1&&chosen.length===0)picked=remaining[0];else{const answer=prompt(c.name+': choose Enemy '+(chosen.length+1)+' of up to '+max+' (0 = Done)\n'+remaining.map((x,i)=>(i+1)+'. '+x.en.name).join('\n'));if(answer===null||answer==='0')break;picked=remaining[Number(answer)-1]}if(!picked)break;chosen.push(picked);remaining.splice(remaining.indexOf(picked),1)}return chosen};
  const cap=String(c.target||'').match(/Up to (\d+) Enemies/i);
- if(cap)rs=chooseMany(pool,Number(cap[1]));
+ if(c.id==='H005-006'){
+  const gear=window.ascEnemyHeroAttack1074;
+  const targets=gear?.arcaneBallistaCopy(g,h)?pool.filter(({t})=>gear.arcaneBallistaPlan(g,h,{card:c,tileKey:tileXY(t).join(',')})):pool;
+  q=extraChooseFrom(targets,c.name+': choose one Enemy');
+  if(!q){if(!targets.length)log(c.name+': no legal Enemy target.');return false}
+  rs=[q];
+ }else if(cap)rs=chooseMany(pool,Number(cap[1]));
  else if(/All Enemies/i.test(c.target||'')) rs=/Your Location/i.test(c.range||'')?local:pool;
  else if(/One Location/i.test(c.target||'')){let loc=chooseExtraLocation(h,c,true);if(!loc)return false;const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));rs=c.id==='H004-006'?chooseMany(victims,3):victims}
  else {q=chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
@@ -6906,7 +6912,9 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
 };
 const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
- if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Ricochet Arrow');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,first.en,attack);else attack()}}
+ if(id==='H005-006'&&damaged.length&&window.ascEnemyHeroAttack1074?.arcaneBallistaExhausted(g,h)){
+  log('Ricochet Arrow: the Arcane Ballista is Exhausted.');
+ }else if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Ricochet Arrow');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,first.en,attack);else attack()}}
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
