@@ -3049,6 +3049,62 @@ test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through
  assert.equal(W.kindledFocusReceipt((await b.canonical()).data.game,'Malachar').cardUid,owned.uid);
 });
 
+async function survivingCombustionRoom(label){
+ const hero='Malachar',card={id:'H011-009',uid:'combustion-at-the-boundary',name:'Combustion',cost:2,speed:'Action',
+  category:'Attack',traits:'Arcane; Fire; Spell; Evocation',keywords:'Fire'};
+ const enemy=(name)=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,armor:1,conditions:[],enemyState1074:{}});
+ const room=await starterAttackRoom('COMBUSTION-'+label,g=>{
+  S.body(g,hero).hand=[card];
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  const template=copy(g.tiles['1,0']);
+  for(let x=0;x<=4;x++)g.tiles[x+',0']={...copy(template),edges:{W:x>0,E:x<4},enemies:[]};
+  g.tiles['3,0'].enemies=[enemy('Surviving primary'),enemy('Same-site alternate')];
+  g.tiles['4,0'].enemies=[enemy('Fourth connection')];
+  g.tiles['0,0'].edges.S={open:false};
+  g.tiles['0,1']={...copy(template),edges:{N:{open:false}},enemies:[enemy('Closed connection')]};
+ },hero);
+ const pay=await room.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment'});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const opening=await room.canonical();
+ const play=(site,id='COMBUSTION-HIT')=>{
+  const packet=damagePacket(opening,6,{attackerId:hero,attackerKind:'hero',ranged:true,melee:false,
+   damageType:'Fire',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,
+   kindledFocus1061:{cardUid:card.uid,castId:'one-combustion'}},opening.tiles[site].enemies[0].roomEnemyId3301);
+  return room.a.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[packet.event]});
+ };
+ const view=g=>({
+  actions:S.body(g,hero).actions,hand:S.body(g,hero).hand.map(row=>row.uid),discard:S.body(g,hero).discard.map(row=>row.uid),
+  health:Object.fromEntries(W.all(g).map(({en})=>[en.name,en.hp])),receipt:W.kindledFocusReceipt(g,hero)?.cardUid??null,
+ });
+ return {...room,opening,play,view,card};
+}
+
+for(const [label,site] of [['FOURTH','4,0'],['CLOSED','0,1']])
+ test(`the paid Combustion room rejects an Enemy beyond its legal range at ${label}`,async()=>{
+  const {canonical,b,opening,view,play}=await survivingCombustionRoom(label);
+  const reply=await play(site);
+  assert.equal(reply.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(reply.data.reason,/Combustion/);
+  assert.deepEqual(view(await canonical(b)),view(opening));
+ });
+
+test('the paid Combustion room saves one hit and one physical discard when the third-connection primary survives',async()=>{
+ const {a,b,canonical,restored,file,opening,play,view,card}=await survivingCombustionRoom('SURVIVES');
+ const ack=await play('3,0');
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.equal((await play('3,0')).data.duplicate,true);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const snap=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data,resources=copy(snap.resources);
+ const zone=resources.cards.Malachar;
+ zone.discard.push(zone.hand.splice(zone.hand.findIndex(value=>value.uid===card.uid),1)[0]);
+ const discard=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snap.seq,resources});
+ assert.equal(discard.type,'RESOURCE_COMMAND_ACK',discard.data.reason);
+ const expected={...view(opening),hand:[],discard:[card.uid],receipt:card.uid,
+  health:{...view(opening).health,'Surviving primary':13}};
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
+  assert.deepEqual(view(game),expected);
+});
+
 test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal hit across connected Locations',async t=>{
  const hero='Malachar',header='const EXTRA_CARDS=';
  const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');

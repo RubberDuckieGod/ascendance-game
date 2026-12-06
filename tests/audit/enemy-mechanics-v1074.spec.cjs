@@ -1398,6 +1398,61 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Combustion pays once at three connections and skips the follow-up when its primary survives`,async({browser},info)=>{
+ const hero='Malachar',primary='Surviving primary',alternate='Same-site alternate',distant='Fourth connection',closed='Closed connection';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:3},
+  cards:{Malachar:['H011-009']},tiles:{
+   '0,0':{edges:{W:true,E:true,S:{open:false}}},
+   '0,1':{edges:{N:{open:false}},revealed:true},
+   '3,0':{edges:{W:true,E:true}},
+   '4,0':{edges:{W:true},revealed:true},
+  },enemies:[
+   {id:'E001',key:'3,0',patch:{name:primary,hp:20,max:20,armor:1}},
+   {id:'E001',key:'3,0',patch:{name:alternate,hp:20,max:20,armor:1}},
+   {id:'E001',key:'4,0',patch:{name:distant,hp:20,max:20,armor:1}},
+   {id:'E001',key:'0,1',patch:{name:closed,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Malachar'),world=ascEnemyWorld1074;
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   health:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),
+   receipt:world.kindledFocusReceipt(g,'Malachar')?.cardUid??null};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const message=dialog.message();prompts.push(message);
+  const line=message.split(/\r?\n|\\n/).find(row=>/^\d+\./.test(row)&&row.includes(primary));
+  return line?dialog.accept(line.match(/^\d+/)[0]):dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner),[card]=opening.hand;
+  expect(opening).toEqual({actions:3,hand:[card],discard:[],receipt:null,
+   health:{[primary]:20,[alternate]:20,[distant]:20,[closed]:20}});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Combustion/}).click();
+  const result={actions:1,hand:[],discard:[card],receipt:card,health:{...opening.health,[primary]:13}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(result);
+  expect(prompts).toHaveLength(1);
+  expect(prompts[0]).toContain(alternate);
+  expect(prompts[0]).not.toContain(distant);
+  expect(prompts[0]).not.toContain(closed);
+  const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'));
+  if(peer){
+   expect(commands).toHaveLength(1);
+   const hits=commands[0].message.data.enemyEvents1074;
+   expect(hits).toHaveLength(1);
+   expect(hits[0]).toMatchObject({incoming:6,afterDamage:7,attack:{equipmentCard1061:'H011-009'}});
+   const game=await canonical(peer);
+   expect(game.tiles['3,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[primary,13],[alternate,20]]);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(result);
+  await info.attach('combustion-surviving-primary-native',{body:JSON.stringify({opening,prompts,commands,result:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno keeps one Kindled Focus across an immune hit and a defeat`,async({browser},info)=>{
  const hero='Malachar',immune='Inferno-resistant Whelp',lethal='Inferno’s first Raider',adjacent='Connected Raider',distant='Distant Raider';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
@@ -6834,6 +6889,58 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
   expect(await owner.evaluate(()=>ascKnightsLongsword1061.uses(g))).toEqual(measured.uses);
   await info.attach('eq005-resonant-toll',{contentType:'application/json',body:JSON.stringify(measured,null,2)});
  }finally{await room.close()}
+});
+
+test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before countering',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric'],cards:{Aldric:['H001-010']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14,conditions:['Vulnerable','Cracked Armor']}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'});
+ const [page]=room.pages,dialogs=[];
+ let completion;
+ try{
+  const before=await page.evaluate(()=>({round:g.round,health:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,
+   spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.enemyUid1074,hp:enemy.hp,typed:ascEnemyRuntime1074.handles(enemy)}))}));
+  expect(before).toMatchObject({health:12,armor:1,actions:3,spider:[{name:'Spiderling',typed:false,hp:2}]});
+  const [attacker]=before.spider;
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
+  });
+  await page.evaluate(({uid,spiderId})=>{
+   Math.random=()=>0.95;
+   const confirmAttack=window.confirm;
+   window.confirm=function(message){
+    if(message.includes('Brace: the Attack dealt'))enemyAudit1074.spiderBrace={hp:g.hp,actions:g.actions,
+     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),
+     attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp};
+    return confirmAttack.call(this,message);
+   };
+  },{uid:before.uid,spiderId:attacker.id});
+  completion=finishRound(room);completion.catch(()=>{});
+  const reaction=page.locator('#reactionOverlay');
+  await expect(reaction.locator('#reactionText')).toContainText('Spiderling is attacking Aldric');
+  await reaction.getByRole('button',{name:'Use Brace — 2 Actions',exact:true}).click();
+  await completion;
+  const read=()=>page.evaluate(({uid,spiderId})=>({round:g.round,health:g.hp,
+   held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp??0}),{uid:before.uid,spiderId:attacker.id});
+  const after=await read(),counter=await page.evaluate(()=>enemyAudit1074.spiderBrace);
+  expect(counter).toEqual({hp:9,actions:1,held:true,discarded:false,attacker:2});
+  expect(after).toMatchObject({round:before.round+1,health:9,held:false,discardCount:1});
+  expect(after.attacker).toBeLessThan(attacker.hp);
+  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([
+   expect.stringContaining('Brace: the Attack dealt 3 damage. Make an immediate basic Attack against Spiderling?'),
+  ]);
+  await reload(room,0);
+  expect(await read()).toEqual(after);
+  await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an authored Spiderling’s legacy World-phase Attack`,async({browser},info)=>{

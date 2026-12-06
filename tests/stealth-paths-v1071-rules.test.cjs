@@ -196,6 +196,71 @@ for(const mode of ['accepted','declined','exactly two damage','invalid attacker'
  assert.deepEqual(g.heroDiscard,[card]);
 });
 
+for(const mode of ['accepted','exactly two damage','lethal','out of range','declined'])test(`Legacy Spiderling’s actual Attack resolves Brace with ${mode}`,async()=>{
+ const g=game(),card={id:'H001-010',uid:'legacy-spiderling-brace',name:'Brace',speed:'Reaction',cost:2};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,
+  hp:mode==='lethal'?3:12,conditions:['Vulnerable','Cracked Armor'],seraphine:{}});
+ g.tiles['0,0'].id='L001';g.tiles['1,0'].id='L003';g.campaign.currentQuest='Q003';
+ const mother={...W.C.byId.E023,enemyId:'E023',conditions:[]};
+ g.tiles['1,0'].enemies=[mother];
+ W.activationStart(g,mother);
+ const spider=g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E023_SPIDERLING');
+ assert.ok(spider?.summoned1074&&spider.noXp1074&&spider.noLoot1074);
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[spider];
+ const {c,logs}=context(g),elements=new Map(),attackWindows=[],hits=[],shots=[];
+ c.Math.random=()=>mode==='exactly two damage'?0.75:0.95;
+ const noop=()=>{};
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  ascStatus33627:{enemyStart:()=>({alive:true}),enemyEnd:noop},mpMode:'local',
+  questResolutionEpoch3283:0,expireTimedExposed:noop,enemyStartActivation322:noop,enemyEndActivation322:noop,
+  q002EnemyWagonRaid:()=>false,q001GoblinAttacksVillager:()=>false,q003EnemyRange:()=>0,q003EnemyMovePenalty:()=>0,
+  hasCond:S.has,isDifficult:()=>false,extraEnemyEntryReactionWindow:noop,lyraEnemyEntryReactionWindow:()=>false,
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),locationGrantsCover:()=>false,shieldWallRangedBonus:()=>0,
+  enemyArmorIgnore322:()=>0,enemyAttackValue322:enemy=>enemy.attack,aldricArmor:()=>S.armorValue(g,3),
+  heroCurrentHp:()=>g.hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
+  findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>callback(),
+  sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
+  parryEnemyDamage1061:(_hero,_source,amount)=>amount,
+  damageHero(target,amount){hits.push({target:target.id,amount,held:g.heroHand.includes(card)});g.hp=Math.max(0,g.hp-amount)},
+  markEnemyHeroDamage:noop,
+  enemyAfterDamage322(enemy){if(mode==='out of range'){
+   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  }},
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  enemiesInWeaponRange:()=>g.tiles['0,0'].enemies.map(en=>({en})),
+  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode!=='declined'},
+  aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
+  q002EndEnemyPhase:noop,checkQ001Objective:noop,q001EndWorldPhase:noop,checkQ003Objective:noop,q003EndWorldPhase:noop,
+  genericQuestEndWorldPhase:noop,partyAllDefeated:()=>g.hp===0,isPartyHero:id=>g.partyHeroes.includes(id),isRuntimeHero:()=>false,
+  drawHeroCards:noop,
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),windowStart=index.indexOf('async function reactionWindow('),windowEnd=index.indexOf('function allyProtectionWindow(',windowStart),
+  start=index.indexOf('async function endTurn()'),end=index.indexOf('// 3.14.3 — full Hero-card implementation audit',start);
+ vm.runInContext(index.slice(windowStart,windowEnd)+index.slice(start,end),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ c.ascEnemyRuntime1074={...c.ascEnemyRuntime1074,lavaVentRoundEnd:noop};
+ assert.equal(c.ascEnemyRuntime1074.handles(spider),false);
+ const resolution=c.endTurn();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction').textContent,'Use Brace — 2 Actions');
+ elements.get('#useReaction').onclick();
+ await resolution;
+ const dealt=mode==='exactly two damage'?2:3,offered=['accepted','declined'].includes(mode);
+ assert.match(logs.join('\n'),/Spiderling moves to Origin/);
+ assert.equal(attackWindows.length,Number(offered));
+ if(offered){
+  assert.match(attackWindows[0].message,/Brace: the Attack dealt 3 damage.*Spiderling/);
+  assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:9,actions:1,held:true}]);
+ }
+ assert.deepEqual(hits,[{target:'Aldric',amount:dealt,held:true}]);
+ assert.deepEqual(shots,mode==='accepted'?[spider]:[]);
+ assert.equal(spider.hp,mode==='accepted'?1:2);
+ assert.deepEqual(g.heroHand,[]);
+ assert.deepEqual(g.heroDiscard,[card]);
+});
+
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{
  for(const blocker of ['concealed','visible','bone']){
   const g=game(),en={enemyId:'E090',name:'Drowned Corsair',hp:8,move:1,range:0};

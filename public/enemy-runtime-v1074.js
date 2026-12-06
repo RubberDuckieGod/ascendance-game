@@ -2333,13 +2333,13 @@ function finishAldricDefense1061(pick){
  discardHeroCard(pick.card);
  log(`REACTION: Aldric discards ${pick.name} after it resolves.`);
 }
-async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage}){
+async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage,armorWithBonus=bonus=>armor+bonus}){
  const game=G();
  const reaction=await aldricDefense(en,die,damage,{armor,attack});
  try{
   if(G()!==game)return null;
-  const effectiveArmor=armor+num(reaction?.bonus),before=heroCurrentHp('Aldric');
-  applyDamage(reaction?Math.max(1,die+attack-effectiveArmor):damage);
+  const effectiveArmor=reaction?armorWithBonus(num(reaction.bonus)):armor,before=heroCurrentHp('Aldric');
+  applyDamage(reaction?Math.max(1,die+attack-effectiveArmor):damage,effectiveArmor);
   const after=heroCurrentHp('Aldric'),dealt=Math.max(0,before-after);
   if(reaction?.name==='Brace'&&dealt>2&&G()===game)await braceCounter(en,reaction,before,after);
   return {armor:effectiveArmor,damage:dealt};
@@ -2487,7 +2487,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
   const localMaul=maul?.weapon(game,'Aldric')&&!boundObjectiveRoom();
   const localVampiric=!boundObjectiveRoom()&&W.vampiricSwordCopy(game,'Aldric');
   if(confirm(`Brace: the Attack dealt ${heroHpBefore-heroHpAfter} damage. Make an immediate basic Attack against ${en.name}?`)){
-   if(ballista){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
+   if(ballista&&handles(en)){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
    try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric||channel||starter)braceStrike=null}
    log('Brace: Aldric immediately makes a basic Attack against the attacker.');
