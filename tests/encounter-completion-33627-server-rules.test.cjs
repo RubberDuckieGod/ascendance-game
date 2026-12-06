@@ -1069,6 +1069,187 @@ for(const scenario of [
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('SD100 paid Search recovers the whole living party before independently chosen eligible cleanses', {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-hope-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-HOPE',file=path.join(dir,room+'.json');
+ let child,actor,peer,third;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');third=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,third);
+  for(const c of [actor,peer,third])await c.wait(c.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD100',site:caveSearchSite},'Q003','WE001');
+  g.hp=8;g.conditions=['Scorched','Rooted','Weakened','Inspired'];
+  Object.assign(g.lyra,{hp:4,x:1,conditions:['Diseased','Poisoned','Rooted','Crippled']});
+  g.partyHeroes.push('Seraphine','Garruk');
+  g.seraphine={hp:6,maxHp:11,actions:0,x:1,y:0,conditions:['Cursed','Disarmed','Infected']};
+  g.heroRuntimeStates={Garruk:{hp:0,maxHp:12,x:0,y:0,actions:0,conditions:['Bleeding'],hand:[],deck:[],discard:[]}};
+  g.campaign.heroFates.Garruk={status:'Downed',quest:'Q003',day:1};
+  g.tiles['1,0']={...lookoutSearchSite,visited:true,revealed:true,enemies:[]};
+  for(const hero of g.partyHeroes){
+   const unit=statusRules.body(g,hero);
+   for(const condition of unit.conditions)statusRules.recordApplication(unit,condition,{round:1,source:'hope-test',duration:'Until the end of your next turn.'});
+  }
+  g.lootDeck=['LT002'];g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD100']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.pending.card.id,'SD100');
+  assert.equal(paid.data.turn.actions.Aldric,2);
+  const token=paid.data.result.pending.searchRecoveryToken1061,before=read();
+  const settle=id=>actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+   id,searchRecoveryToken1061:token,searchRecoveryChoice1061:'hope'});
+  const reply=(socket,choice,extra={})=>socket.rpc('EXPLORATION_COMMAND','SEARCH_HOPE_ANSWER_1061',{
+   searchActor:'Aldric',searchRecoveryToken1061:token,choice,...extra});
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await settle('offer-hope');
+   assert.equal(failure.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failure.data.reason,/could not be saved/i);
+   assert.deepEqual(read(),before);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const offer=await settle('offer-hope');
+  assert.equal(offer.type,'EXPLORATION_COMMAND_ACK',offer.data.reason);
+  assert.equal(offer.data.result.hopeEnduresOffered1061,true);
+  assert.deepEqual(offer.data.result.pending.hopeEndures1061,{options:{Aldric:['Rooted','Weakened'],Lyra:['Poisoned','Rooted'],Seraphine:[]},answers:{}});
+  assert.equal(read().game.hp,8);
+  assert.equal(read().game.lyra.hp,4);
+  assert.deepEqual(read().game.conditions,before.game.conditions);
+  for(const [socket,choice,extra] of [
+   [actor,'Scorched',{}],[actor,'Inspired',{}],[actor,'Rooted',{hero:'Lyra'}],
+   [peer,'Diseased',{}],[peer,'Crippled',{}],[peer,'Poisoned',{searchRecoveryToken1061:'old'}],
+   [third,'Cursed',{}],[third,'Disarmed',{}],[third,'Infected',{}],
+  ]){
+   assert.equal((await reply(socket,choice,extra)).type,'EXPLORATION_COMMAND_REJECTED');
+  }
+  assert.equal((await reply(actor,'Rooted')).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await settle('not-unanimous')).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const c of [actor,peer,third])c.close();await stop(child);await open();
+  const pending=(await peer.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
+  assert.deepEqual(pending.hopeEndures1061.answers,{Aldric:'Rooted'});
+  assert.equal(pending.searchRecoveryToken1061,token);
+  const answer=()=>reply(peer,'Poisoned',{id:'lyra-answer'});
+  const awaiting=read();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await answer();
+   assert.equal(failure.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failure.data.reason,/could not be saved/i);
+   assert.deepEqual(read(),awaiting);
+   assert.deepEqual((await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric.hopeEndures1061.answers,{Aldric:'Rooted'});
+  }finally{fs.rmdirSync(file+'.tmp')}
+  assert.equal((await answer()).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await answer()).data.duplicate,true);
+  const ready=read(),finish=()=>settle('apply-hope');
+  assert.deepEqual([ready.game.hp,ready.game.lyra.hp,ready.game.seraphine.hp],[8,4,6]);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await finish();
+   assert.equal(failure.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failure.data.reason,/could not be saved/i);
+   assert.deepEqual(read(),ready);
+   assert.deepEqual((await peer.canonical()).data.game.conditions,before.game.conditions);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const done=await finish();
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD100',choice:'hope',results:[
+   {hero:'Aldric',recovered:1,removed:'Rooted'},{hero:'Lyra',recovered:1,removed:'Poisoned'},{hero:'Seraphine',recovered:2,removed:null},
+  ]});
+  assert.equal((await finish()).data.duplicate,true);
+  const inspect=state=>{
+   const game=state.game;
+   assert.deepEqual([game.hp,game.lyra.hp,game.seraphine.hp,game.heroRuntimeStates.Garruk.hp],[9,5,8,0]);
+   assert.deepEqual(game.conditions,['Weakened','Inspired']);
+   assert.deepEqual(Object.keys(game.statusDurations33628).sort(),['Inspired','Weakened']);
+   assert.deepEqual(game.lyra.conditions,['Diseased','Rooted','Crippled']);
+   assert.deepEqual(Object.keys(game.lyra.statusDurations33628).sort(),['Crippled','Diseased','Rooted']);
+   assert.deepEqual(game.seraphine.conditions,['Cursed','Disarmed','Infected']);
+   assert.deepEqual(game.heroRuntimeStates.Garruk.conditions,['Bleeding']);
+   assert.deepEqual(game.lootDeck,before.game.lootDeck);assert.deepEqual(game.inventory,before.game.inventory);
+   assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  inspect(read());inspect((await peer.canonical()).data);
+  for(const c of [actor,peer,third])c.close();await stop(child);await open();inspect((await actor.canonical()).data);
+  t.diagnostic(JSON.stringify({cardId:'SD100',site:'L012',relativePositions:{Aldric:'0,0',Lyra:'1,0',Seraphine:'1,0'},
+   hpBeforeAfter:[[8,4,6,0],[9,5,8,0]],selected:{Aldric:'Rooted',Lyra:'Poisoned'},
+   consumedByRecovery:'Scorched',preserved:['Cursed','Infected','Diseased','Crippled','Inspired'],
+   paidActions:[3,2],searches:1,pendingRejoin:true,fullySettledRejoin:true,rollbackAndReplay:true}));
+ }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('SD100 at a Settlement settles immediate recovery and the single legal negative Condition for each Hero',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-hope-simple-')),port=await freePort(),g=fixture();
+ const room='SEARCH-HOPE-SIMPLE',file=path.join(dir,room+'.json');
+ let child,actor;
+ try{
+  configureTravelSearch(g,{id:'SD100',site:stonebrookSearchSite},'Q003','WE001');
+  g.hp=13;g.conditions=['Silenced','Inspired'];g.lyra.hp=5;
+  g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD100']});
+  const token=paid.data.result.pending.searchRecoveryToken1061;
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryToken1061:token,searchRecoveryChoice1061:'hope'});
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD100',choice:'hope',results:[
+   {hero:'Aldric',recovered:1,removed:'Silenced'},{hero:'Lyra',recovered:2,removed:null},
+  ]});
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  assert.equal(saved.game.hp,14);assert.equal(saved.game.lyra.hp,7);
+  assert.deepEqual(saved.game.conditions,['Inspired']);
+  assert.equal(saved.game.tiles['0,0'].searchCount,1);
+  assert.equal(saved.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  t.diagnostic(JSON.stringify({site:'L000',capped:1,fullRecovery:2,removed:'Silenced',retained:'Inspired',unnecessaryChoiceOmitted:true}));
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('SD100 keeps the Wound cap and releases a chosen Restrained source without moving its Hero',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-hope-special-')),port=await freePort(),g=fixture();
+ const room='SEARCH-HOPE-SPECIAL',file=path.join(dir,room+'.json');
+ const world=require('../public/enemy-world-v1074.js'),snake='hope-restrained-snake';
+ let child,actor;
+ try{
+  configureTravelSearch(g,{id:'SD100',site:fortressSearchSite},'Q010','WE004');
+  g.campaign.wound1062={state:'active',heroes:['Aldric','Lyra']};
+  g.hp=12;Object.assign(g.lyra,{hp:5,x:1});
+  g.tiles['1,0']={...caveSearchSite,visited:true,revealed:true,enemies:[
+   {id:'E027',type:'E027',enemyUid1074:snake,roomEnemyId3301:snake,name:'Giant Snake',hp:10,maxHp:10,conditions:[]},
+  ]};
+  assert.equal(world.apply(g,{type:'status',targetId:'Lyra',sourceUid:snake,sourceId:'E027',
+   status:'Restrained',duration:'untilRemoved',ability:'Constrict'}),true);
+  assert.equal(world.apply(g,{type:'tether',targetId:'Lyra',targetUid:snake,sourceUid:snake,sourceId:'E027',
+   status:'Restrained',duration:'untilRemoved',ability:'Constrict'}),true);
+  g.encDeck=[];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD100']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+   searchRecoveryToken1061:paid.data.result.pending.searchRecoveryToken1061,searchRecoveryChoice1061:'hope'});
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD100',choice:'hope',results:[
+   {hero:'Aldric',recovered:1,removed:null},{hero:'Lyra',recovered:2,removed:'Restrained'},
+  ]});
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.deepEqual(saved.campaign.wound1062,g.campaign.wound1062);
+  assert.deepEqual([saved.hp,saved.lyra.hp],[13,7]);
+  assert.equal(saved.lyra.x,1);assert.equal(statusRules.has(saved.lyra,'Restrained'),false);
+  assert.equal(saved.tiles['1,0'].enemies[0].enemyState1074.constrictTargetId,undefined);
+  assert.equal(saved.tiles['1,0'].enemies[0].hp,10);
+  assert.equal(saved.enemyRules1074.effects.some(effect=>effect.type==='tether'||effect.status==='Restrained'),false);
+  assert.equal(saved.actions,2);assert.equal(saved.tiles['0,0'].searchCount,1);
+  t.diagnostic(JSON.stringify({site:'L020',woundedMaximum:[13,7],woundTokensRetained:true,sourceStatus:'Restrained',
+   tetherReleased:true,recipientLocation:'1,0',sourceHealth:10,paidActions:[3,2],searches:1}));
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 const earlierTravelSearches=[...suppressedTravelSearches.filter(row=>row.control),
  {id:'SD064',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},
  {id:'SD065',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},

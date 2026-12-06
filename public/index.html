@@ -231,8 +231,8 @@ body.remoteOwned.remoteSeraphine #seraphineDeckPanel{display:block!important}
 .leftGameRail{min-width:0}
 #exploreDrawRail{margin-top:10px}
 #eventDrawRail{margin-top:10px}
-#eventDrawRail #searchDraw,#eventDrawRail #encPanel,#eventDrawRail #partyRationsOffer1061{width:100%;box-sizing:border-box;margin:0 0 10px 0}
-#eventDrawRail #searchDraw button,#eventDrawRail #encPanel button,#eventDrawRail #partyRationsOffer1061 button{width:100%;margin-top:5px}
+#eventDrawRail #searchDraw,#eventDrawRail #encPanel,#eventDrawRail #partyRationsOffer1061,#eventDrawRail #partyHopeOffer1061{width:100%;box-sizing:border-box;margin:0 0 10px 0}
+#eventDrawRail #searchDraw button,#eventDrawRail #encPanel button,#eventDrawRail #partyRationsOffer1061 button,#eventDrawRail #partyHopeOffer1061 button{width:100%;margin-top:5px}
 #exploreDrawRail #locDraw{width:100%;box-sizing:border-box;margin:0}
 #exploreDrawRail #locDraw button{width:100%;margin-top:5px}
 @media(min-width:1100px){
@@ -945,7 +945,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="muted" id="campaignNote" style="margin-top:7px">Quest objectives resolve automatically. Success, failure, or retreat consumes one Campaign Day.</div>
 </div>
 <div class="grid">
-<div class="leftGameRail"><div class="heroDeckRail" id="heroDeckRail"></div><div id="exploreDrawRail"></div><div id="eventDrawRail"><div class="panel modalish hidden" id="partyRationsOffer1061"></div></div></div>
+<div class="leftGameRail"><div class="heroDeckRail" id="heroDeckRail"></div><div id="exploreDrawRail"></div><div id="eventDrawRail"><div class="panel modalish hidden" id="partyRationsOffer1061"></div><div class="panel modalish hidden" id="partyHopeOffer1061"></div></div></div>
 <main>
 <div class="panel boardwrap"><div class="muted">QUEST MAP</div>
 <div class="board" id="board"></div></div>
@@ -957,7 +957,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel"><b id="heroSummaryName">Sir Aldric</b><div class="stats" style="margin-top:8px"><div>Health <b id="hp"></b></div><div>Armor <b id="armorStat"></b></div><div>Attack <b id="attackStat"></b></div><div>Range <b id="rangeStat"></b></div><div id="weaponStatRow">Weapon <b id="weaponStat">+2</b></div></div><div style="margin-top:8px">Actions <b id="acts"></b></div><div style="margin-top:6px"><span class="muted">STATUS:</span> <span id="heroSummaryStatuses"></span></div><div>Party Gold <b id="gold"></b></div><div>Kills <b id="kills"></b></div><div class="quickAccessBtns"><button id="inventoryBtn" onclick="openInventoryScreen('inventory')">Inventory</button><button onclick="openInventoryScreen('merchant')">Merchant</button><button onclick="openInventoryScreen('crafting')">Crafting</button><button onclick="openInventoryScreen('downtime')">Downtime</button></div></div>
 <div class="panel" id="locPanel"></div>
 <div class="panel modalish hidden" id="locDraw"><div class="muted">RANDOM LOCATION DRAW</div><h3 id="locName"></h3><div id="placeInfo"></div><div class="choices" id="placements"></div><button type="button" id="explorerCompass1061" hidden>Use Explorer’s Compass</button><div class="muted" id="locSkipped"></div></div>
-<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><div id="ownerRationsOffer1061" class="hidden" style="margin-top:9px"></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
+<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><div id="ownerRationsOffer1061" class="hidden" style="margin-top:9px"></div><div id="ownerHopeOffer1061" class="hidden" style="margin-top:9px"></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
 <div class="panel modalish hidden" id="encPanel"><div class="muted">TRAVEL ENCOUNTER</div><h3 id="encName"></h3><div>Severity: <b id="severity"></b></div><div class="panel" id="encEffect" style="margin-top:9px"></div><button class="primary" id="resolveEnc" style="width:100%">Resolve Encounter</button></div>
 <div class="panel modalish hidden" id="enemyPanel" role="dialog" aria-labelledby="enemyName" tabindex="-1"><button id="closeEnemy" aria-label="Close enemy details" style="float:right">×</button><div class="muted">ENEMY DETAILS</div><h3 id="enemyName"></h3><div class="stats" id="enemyStats"></div></div>
 <div class="panel"><div>Location Pool <b id="pool"></b></div><div>Search Deck <b id="searchCount"></b></div><div>Encounter Deck <b id="encCount"></b></div></div>
@@ -5403,7 +5403,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
- case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
+ case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
  }
  return trigger
@@ -5545,7 +5545,7 @@ function chooseSearchRecovery1061(state){
 `+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD088')return choices[0];
+ if(id==='SD015'||id==='SD024'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5566,6 +5566,11 @@ function describeSearchRecovery1061(state,reward){
  }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
+ if(reward.choice==='hope')for(const result of reward.results){
+  const recipient=heroDisplayName(result.hero);
+  log(`${name}: ${recipient} recovers ${result.recovered} Health.`);
+  if(result.removed)log(`${name}: ${recipient} removes ${result.removed}.`);
+ }
  if(reward.loot)describeSearchRecoveryLoot1061(actor,name,reward.loot);
  if(reward.inspired)log(`${name}: ${heroDisplayName(reward.recipient)} gains Inspired until the end of their next turn.`);
  if(reward.cabinLoot)describeSearchRecoveryLoot1061(actor,'Well-Stocked Cabin',reward.cabinLoot);
@@ -5575,6 +5580,18 @@ function describeSearchRecoveryLoot1061(hero,source,reward){
  if(!card){log(`${source}: no eligible Loot card remains.`);return}
  log(`${source}: ${hero} gains ${card.name}.`);
  showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
+}
+function chooseLocalHope1061(){
+ const hope=window.ascSearchHope1061,answers={};
+ for(const [hero,options] of Object.entries(hope.optionsAfterRecovery(g))){
+  if(options.length<2)continue;
+  const label=`Hope Endures: choose one Condition for ${heroDisplayName(hero)}`;
+  const menu=options.map((name,index)=>`${index+1}. Remove ${name}`).join('\n');
+  const choice=options[Number(prompt(label+'\n'+menu))-1];
+  if(!choice)return null;
+  answers[hero]=choice;
+ }
+ return answers;
 }
 resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
@@ -5590,11 +5607,17 @@ resolveSearch=function(packChoice){
   const choice=chooseSearchRecovery1061(state);
   if(!choice)return false;
   const recovery=window.ascSearchRecovery1061;
-  const answers=choice==='share'?Object.fromEntries(recovery.rationsRecipients(g,key(state.x,state.y)).map(hero=>
-   [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline'])):null;
-  const roll=count=>Math.floor(Math.random()*count);
-  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):
-   recovery.settle(g,state.hero,c.id,choice,{tileKey:key(state.x,state.y),drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
+  const roll=count=>Math.floor(Math.random()*count),tileKey=key(state.x,state.y);
+  let reward;
+  if(choice==='hope'){
+   const answers=chooseLocalHope1061();
+   if(!answers)return false;
+   reward=window.ascSearchHope1061.resolve(g,answers);
+  }else if(choice==='share'){
+   const answers=Object.fromEntries(recovery.rationsRecipients(g,tileKey).map(hero=>
+    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
+   reward=recovery.shareRations(g,tileKey,answers);
+  }else reward=recovery.settle(g,state.hero,c.id,choice,{tileKey,drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
   const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
   describeSearchRecovery1061(state,{...reward,cabinLoot});
@@ -11260,7 +11283,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
      window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
@@ -11554,6 +11577,40 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    panel.classList.toggle('hidden',!panel.childElementCount);
  }
+ let answeringHope1061=false;
+ function paintHopeOffer1061(){
+   const ownerPanel=$('#ownerHopeOffer1061'),partyPanel=$('#partyHopeOffer1061');
+   for(const panel of [ownerPanel,partyPanel]){panel.replaceChildren();panel.classList.add('hidden')}
+   if(!remote())return;
+   const hope=window.ascSearchHope1061,rules=window.ascSearchRecovery1061;
+   const pending=Object.values(roomPending).find(prompt=>prompt?.[hope.offerKey]&&
+    (prompt.hero===mpRole||hope.outstanding(prompt[hope.offerKey],g).includes(mpRole)));
+   if(!pending)return;
+   const offer=pending[hope.offerKey],outstanding=hope.outstanding(offer,g),owner=pending.hero===mpRole,panel=owner?ownerPanel:partyPanel;
+   if(outstanding.includes(mpRole)){
+    const label=document.createElement('p');label.textContent=`Hope Endures · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
+    for(const choice of offer.options[mpRole]){
+     const button=document.createElement('button');button.type='button';button.textContent=`Remove ${choice}`;
+     button.disabled=answeringHope1061;button.dataset.hopeAnswer1061=choice;
+     button.onclick=async()=>{
+      answeringHope1061=true;paintHopeOffer1061();
+      try{
+       const ack=await sendCommand(hope.answerOp,{searchActor:pending.hero,[rules.tokenKey]:pending[rules.tokenKey],choice},true);
+       if(ack?.rejected)log(ack.reason);
+       else if(ack?.exploration)apply(ack.exploration,'hope-endures-answer');
+      }finally{answeringHope1061=false;paintHopeOffer1061()}
+     };
+     panel.appendChild(button);
+    }
+   }
+   if(owner){
+    const other=outstanding.filter(hero=>hero!==mpRole),waiting=document.createElement('p');
+    if(other.length)waiting.textContent=`Waiting for ${other.map(heroDisplayName).join(', ')}.`;
+    else if(!outstanding.length)waiting.textContent='All affected Heroes have chosen. Resolve the Search.';
+    if(waiting.textContent)panel.appendChild(waiting);
+   }
+   panel.classList.toggle('hidden',!panel.childElementCount);
+ }
  let resolvingSearchRecovery1061=false;
  async function resolveRoomSearchRecovery1061(){
    const pending=ownPending(),rules=window.ascSearchRecovery1061;
@@ -11572,6 +11629,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
     if(applyManifestSearch1061(ack))return true;
     if(ack.result?.discardedRationsOffered1061)return apply(ack.exploration,'search-rations-offer');
+    if(ack.result?.hopeEnduresOffered1061)return apply(ack.exploration,'hope-endures-offer');
     const reward=ack.result?.searchRecovery1061;
     if(!reward)return false;
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12108,6 +12166,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="party-resource-sources-v1058.js"></script>
 <script src="party-resource-extras-v1058.js"></script>
 <script src="search-recovery-1061.js"></script>
+<script src="search-hope-1061.js"></script>
 <script src="party-resource-controls-v1058.js"></script>
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>

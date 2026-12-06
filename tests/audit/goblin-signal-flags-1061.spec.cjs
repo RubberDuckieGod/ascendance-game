@@ -2028,3 +2028,96 @@ for(const cure of [false,true])for(const online of [false,true]){
   }finally{if(peer)await peer.close()}
  });
 }
+
+for(const online of [false,true])signalTest('SD100 actual paid Search recovers the party and removes only each chosen eligible Condition in '+
+ (online?'two clients':'solo'),async({page,browser,server},info)=>{
+ const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ const view=(game=g)=>({
+  actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=game.heroRuntimeStates[hero];
+   return [hero,{hp:unit.hp,conditions:(unit.conditions||[]).map(ascStatusRules33627.name),x:unit.x}];
+  })),loot:game.lootDeck,
+ });
+ try{
+  await open(page,server.url,errors);
+  if(!online){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(dialog.type()==='alert')errors.push(message);
+    if(!message.startsWith('Hope Endures:'))return dialog.dismiss();
+    prompts.push(message);
+    const condition=message.includes('Garruk')?'Rooted':'Poisoned';
+    const option=message.split('\n').find(line=>line.includes('Remove '+condition))?.match(/^(\d+)\./)?.[1];
+    return option?dialog.accept(option):dialog.dismiss();
+   });
+  }
+  const initial=await seed(page,{search:'SD100',location:'L012',actions:2,searchLimit:1,online,party:['Garruk','Rowan','Elara']});
+  const staged=await page.evaluate(()=>{
+   const site=structuredClone(LOCS.find(loc=>loc.id==='L003'));
+   Object.assign(site,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+   g.tiles['1,0']=site;
+   const conditions={
+    Garruk:['Scorched','Rooted','Weakened','Inspired'],
+    Rowan:['Diseased','Poisoned','Rooted','Crippled'],
+    Elara:['Cursed','Disarmed','Infected'],
+   };
+   for(const hero of g.partyHeroes){
+    const unit=runtimeHeroState(hero);
+    Object.assign(unit,{x:hero==='Garruk'?0:1,y:0,hp:heroMaxHp(hero)-3,conditions:conditions[hero]});
+    for(const condition of unit.conditions)ascStatusRules33627.recordApplication(unit,condition,{
+     source:'hope-native-fixture',round:g.round,duration:'Until the end of your next turn.',
+    });
+   }
+   render();return structuredClone({heroes:g.heroRuntimeStates,site});
+  });
+  initial.game.heroRuntimeStates=staged.heroes;initial.game.tiles['1,0']=staged.site;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(view),during={...before,actions:1},expected=structuredClone(during);
+  expect(before).toMatchObject({actions:2,searches:0,heroes:{Garruk:{x:0},Rowan:{x:1},Elara:{x:1}}});
+  Object.assign(expected.heroes.Garruk,{hp:before.heroes.Garruk.hp+1,conditions:['Weakened','Inspired']});
+  Object.assign(expected.heroes.Rowan,{hp:before.heroes.Rowan.hp+1,conditions:['Diseased','Rooted','Crippled']});
+  expected.heroes.Elara.hp+=2;expected.searches=1;
+  await drawSearch(page,'SD100','Hope Endures');
+  await expect.poll(()=>page.evaluate(view)).toEqual(during);
+  await page.locator('#resolveSearch').click();
+  if(peer){
+   const ownerOffer=page.locator('#ownerHopeOffer1061');
+   await expect(ownerOffer).toContainText('Waiting for Rowan');
+   await expect(ownerOffer.getByRole('button',{name:'Remove Scorched'})).toHaveCount(0);
+   await ownerOffer.getByRole('button',{name:'Remove Rooted'}).click();
+   await expect(ownerOffer.getByRole('button',{name:'Remove Rooted'})).toHaveCount(0);
+   expect(await page.evaluate(view)).toEqual(during);
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   const panel=peer.locator('#partyHopeOffer1061');
+   await expect(panel).toContainText('Hope Endures');
+   await expect(panel.getByRole('button',{name:'Remove Diseased'})).toHaveCount(0);
+   await expect(panel.getByRole('button',{name:'Remove Crippled'})).toHaveCount(0);
+   await panel.getByRole('button',{name:'Remove Poisoned'}).click();
+   await expect(ownerOffer).toContainText('All affected Heroes have chosen.');
+   expect(await page.evaluate(view)).toEqual(during);
+   await page.locator('#resolveSearch').click();
+  }else{
+   expect(prompts).toHaveLength(2);
+   expect(prompts[0]).not.toContain('Scorched');
+   expect(prompts[1]).not.toContain('Diseased');
+  }
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
+  await expect.poll(()=>page.evaluate(view)).toEqual(expected);
+  if(peer){
+   await expect(peer.locator('#partyHopeOffer1061')).toBeHidden();
+   const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(view,state.game)).toEqual(expected);
+   expect((await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(errors).toEqual([]);
+  await info.attach('hope-endures-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,before,after:await page.evaluate(view),prompts,paidSearch:true})});
+ }finally{if(peerContext)await peerContext.close()}
+});
