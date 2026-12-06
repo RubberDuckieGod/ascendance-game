@@ -5336,6 +5336,27 @@ function renderRampage1061(){
   }finally{rampageBusy1061=false;rampagePrompted1061=null;render();mpScheduleState()}
  });
 }
+async function chooseGarrukFollowUp1061(game,hero,rules,offer,ability,label){
+ const round=game.round,phase=game.phase,scope=W.scope(game),room=mpRoom,hosted=online();
+ const activation=S.activationToken(game,hero);
+ const current=()=>G()===game&&game.round===round&&game.phase===phase&&W.scope(game)===scope&&
+  mpRoom===room&&online()===hosted&&(!boundObjectiveRoom()||hosted)&&
+  controlledHero()===hero&&S.activationToken(game,hero)===activation&&
+  (!hosted||mpJoinReady&&window.ascRoomTurn33618?.state()?.turnHero===hero)&&
+  !window.ascMaulOfTheMountain1061?.pending(game).length&&rules.pending(game,hero)?.id===offer.id;
+ if(!current())return null;
+ const targets=rules.targets(game);
+ if(!targets.length)return {offerId:offer.id,targetId:null};
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const targetId=await window.ascGameChoice.choose({title:ability,message:label,
+   options:targets.map(target=>({id:target.id,label:target.name,description:`${target.hp} Health`})),
+   cancelLabel:'Decline extra Attack',signal:controller.signal});
+  if(!current()||controller.signal.aborted)return null;
+  return {offerId:offer.id,targetId};
+ }finally{clearInterval(monitor);controller.abort()}
+}
 let furyPrompted1061=null;
 function renderRelentlessFury1061(){
  const rules=window.ascGarrukRelentlessFury1061,game=G(),h=controlledHero(),offer=rules?.pending(game,h);
@@ -5347,9 +5368,9 @@ function renderRelentlessFury1061(){
   if(game!==G()){furyPrompted1061=null;renderRelentlessFury1061();return}
   if(window.ascMaulOfTheMountain1061?.pending(game).length){furyPrompted1061=null;return}
   if(rules.pending(game,h)?.id!==offer.id)return;
-  const targets=rules.targets(game),lines=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
-  const raw=targets.length?prompt('Relentless Fury — choose a different Enemy here for the free Basic Attack.\n0. Decline\n'+lines.join('\n')):null;
-  const request={offerId:offer.id,targetId:targets[Number(raw)-1]?.id??null};
+  const request=await chooseGarrukFollowUp1061(game,h,rules,offer,'Relentless Fury',
+   'Choose a different Enemy here for the free Basic Attack.');
+  if(!request){if(furyPrompted1061===offer.id)furyPrompted1061=null;return}
   let result;
   if(online())result=await window.ascMechanics33621?.command('GARRUK_RELENTLESS_FURY_1061',request,h);
   else{
@@ -5377,9 +5398,9 @@ function renderTitanFollowUp1061(){
   if(game!==G()){titanPrompted1061=null;renderTitanFollowUp1061();return}
   if(window.ascMaulOfTheMountain1061?.pending(game).length){titanPrompted1061=null;return}
   if(titan.pending(game,'Garruk')?.id!==offer.id)return;
-  const targets=titan.targets(game),list=targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
-  const raw=targets.length?prompt('Titan Unbound — choose a different Enemy here for the extra Basic Attack.\n0. Decline\n'+list.join('\n')):null;
-  const request={offerId:offer.id,targetId:targets[Number(raw)-1]?.id??null};
+  const request=await chooseGarrukFollowUp1061(game,'Garruk',titan,offer,'Titan Unbound',
+   'Choose a different Enemy here for the extra Basic Attack.');
+  if(!request){if(titanPrompted1061===offer.id)titanPrompted1061=null;return}
   let result;
   if(online())result=await window.ascMechanics33621?.command('TITAN_UNBOUND_EXTRA_1061',request,'Garruk');
   else{

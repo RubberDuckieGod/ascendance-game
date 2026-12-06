@@ -99,33 +99,20 @@ function state(){
   }),ember:g.dragonfireEmber1061?.Garruk||null};
 }
 async function attack(page,followup,useCard){
- const options=[];
- let handled;
- const extra=new Promise(resolve=>{handled=resolve});
- const handler=async dialog=>{
-  const message=dialog.message(),isExtra=message.startsWith('Relentless Fury —');
-  options.push(message);
-  const name=isExtra?followup:'Primary Raider';
-  const choice=name===null?'0':message.split(/\r?\n|\\n/).find(line=>line.includes(name))?.match(/^\s*(\d+)\./)?.[1];
-  if(dialog.type()!=='prompt'){await dialog.dismiss();return;}
-  if(!choice){await dialog.dismiss();return;}
-  await dialog.accept(choice);
-  if(isExtra)handled(message);
- };
+ const prompts=[];
+ const handler=dialog=>{prompts.push(dialog.message());return dialog.dismiss()};
  page.on('dialog',handler);
  try{
   const button=useCard?page.locator('#runtimeHeroHand').getByRole('button',{name:/Savage Chop/}):page.locator('#attack');
   await expect(button).toBeEnabled();
   await button.click();
   const primary=page.getByRole('dialog',{name:useCard?'Savage Chop: choose an Enemy':'Choose attack target',exact:true});
-  if(useCard||await primary.isVisible())await primary.getByRole('button',{name:/^Primary Raider\b/}).click();
-  try{
-   await expect.poll(()=>options.some(message=>message.startsWith('Relentless Fury —')),{message:`Waiting for follow-up on ${followup||'decline'}`}).toBe(true);
-  }catch(error){error.message+='\nObserved dialogs: '+JSON.stringify(options);throw error}
-  const message=await extra;
-  expect(message).toContain('Extra Raider');
-  expect(message).not.toContain('Primary Raider');
-  expect(message).not.toContain('Adjacent Raider');
+  await primary.getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const extra=page.getByRole('dialog',{name:'Relentless Fury',exact:true});
+  await expect(extra.getByRole('button',{name:'Extra Raider',exact:true})).toBeVisible();
+  await expect(extra.getByRole('button',{name:/^(Primary|Adjacent) Raider$/})).toHaveCount(0);
+  await extra.getByRole('button',{name:followup??'Decline extra Attack',exact:true}).click();
+  expect(prompts).toEqual([]);
  }finally{page.off('dialog',handler)}
 }
 for(const [online,useCard] of [[false,false],[true,false],[true,true]])test(`Relentless Fury holds a real last-Action ${useCard?'Savage Chop':'Basic Attack'} defeat and makes one exact etched Basic in ${online?'two clients':'solo'}`,async({browser},info)=>{

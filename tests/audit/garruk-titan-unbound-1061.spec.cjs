@@ -70,29 +70,20 @@ function state(){
   hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
 }
 async function basic(page,followup){
- const options=[];
- let handled;
- const extra=new Promise(resolve=>{handled=resolve});
- const handler=async dialog=>{
-  const message=dialog.message(),isExtra=message.startsWith('Titan Unbound —');
-  options.push(message);
-  const name=isExtra?followup:'Primary Raider';
-  const choice=name===null?'0':message.split('\n').find(line=>line.includes(name))?.match(/^\s*(\d+)\./)?.[1];
-  if(dialog.type()!=='prompt'){await dialog.dismiss();return;}
-  if(!choice){await dialog.dismiss();return;}
-  await dialog.accept(choice);
-  if(isExtra)handled(message);
- };
+ const prompts=[];
+ const handler=dialog=>{prompts.push(dialog.message());return dialog.dismiss()};
  page.on('dialog',handler);
  try{
   const attack=page.locator('#attack');
   await expect(attack).toBeEnabled();
   await attack.click();
-  await expect.poll(()=>options.some(message=>message.startsWith('Titan Unbound —')),{message:`Waiting for follow-up on ${followup||'decline'}`}).toBe(true);
-  const message=await extra;
-  expect(message).toContain('Extra Raider');
-  expect(message).not.toContain('Primary Raider');
-  expect(message).not.toContain('Adjacent Raider');
+  await page.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const extra=page.getByRole('dialog',{name:'Titan Unbound',exact:true});
+  await expect(extra.getByRole('button',{name:'Extra Raider',exact:true})).toBeVisible();
+  await expect(extra.getByRole('button',{name:/^(Primary|Adjacent) Raider$/})).toHaveCount(0);
+  await extra.getByRole('button',{name:followup??'Decline extra Attack',exact:true}).click();
+  expect(prompts).toEqual([]);
  }finally{page.off('dialog',handler)}
 }
 for(const online of [false,true])test(`CR183 applies to both Titan Unbound’s paid Basic and same-copy free extra target in ${online?'two clients':'solo'}`,async({browser})=>{
