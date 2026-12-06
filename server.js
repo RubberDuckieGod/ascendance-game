@@ -13088,6 +13088,9 @@ wss.on('connection',ws=>{
    const crossingFollowUp=cmd.source==='Flooded Crossing Follow-up'&&op==='ENCOUNTER_DRAW';
    const crossingFollowUpOwned=pending?.source==='Flooded Crossing Follow-up'&&['ENCOUNTER_RESOLVE','ENCOUNTER_KEEP','ENCOUNTER_REROLL'].includes(op);
    const fvEntry1063=(g?.healingEntries33627?.[hero]?.firstVisit1063===true&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op))||(r.explorePending3305?.[hero]?.firstVisit1063===true&&['ENCOUNTER_RESOLVE','ENCOUNTER_KEEP','ENCOUNTER_REROLL'].includes(op));
+   const visitOrigin=cmd.origin||{};
+   const firstVisitEntryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit'?
+    String(visitOrigin.firstVisitTileKey||`${Math.trunc(Number(visitOrigin.x)||0)},${Math.trunc(Number(visitOrigin.y)||0)}`):'';
    const tomeChoice=op==='TOME_CHOOSE_1061';
    const undertowContinue=op==='UNDERTOW_CONTINUE_1070',undertow=encounterEffects1070.undertow(g);
    const revealTile33627=g?.tiles?.[String(cmd.tileKey||'')];
@@ -13239,7 +13242,15 @@ wss.on('connection',ws=>{
    if(!tomeChoice&&explorationRelics1061.offer(g,hero)&&(mapStart||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','EXPLORE_REORDER_POOL'].includes(op))){reject('Finish or skip the Tome of Forgotten Lore offer first.');return;}
    const costsAction33010=mapStart||scoutPick||op==='EXPLORE_DRAW'&&!scoutOffer||(op==='SEARCH_DRAW'&&cmd.free!==true);
    if(healingSummons33627.hasPending(g,hero)&&(mapStart||scoutPick||['EXPLORE_DRAW','EXPLORE_DIRECT_PLACE','SEARCH_DRAW'].includes(op))){reject('Resolve the card movement First Visit before another Exploration Action.');return}
-   if(healingSummons33627.passiveChoices(g,hero).length&&['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){reject('Resolve the card passive choices before this Location First Visit.');return}
+   if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
+    const entry=g.healingEntries33627?.[hero];
+    const continuingEntry=entry?.actor===hero&&entry.round===round&&entry.tileKey===firstVisitEntryKey&&
+     enemyWorld1074.key(statusRules33627.position(g,hero))===firstVisitEntryKey;
+    if(healingSummons33627.passiveChoices(g,hero).some(choice=>
+     !continuingEntry||choice.type!=='moveCardBenefit'||choice.tileKey!==firstVisitEntryKey)){
+     reject('Resolve the card passive choices before this Location First Visit.');return;
+    }
+   }
    if(costsAction33010&&Number(t?.actions?.[hero]||0)<1){reject('No Actions remain for this Hero.');return}
    const pendingBefore33010=clone3301(r.explorePending3305?.[hero]||null);
    const scoutTransaction=mapTransaction||scoutDraw||scoutCancel||scoutPending;
@@ -13494,8 +13505,8 @@ wss.on('connection',ws=>{
     }
    }
    if(['FIRST_VISIT','ENCOUNTER_DRAW'].includes(op)){
-    const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero],origin=cmd.origin||{},entryKey=op==='FIRST_VISIT'?String(cmd.tileKey||''):cmd.source==='First Visit'?String(origin.firstVisitTileKey||`${Math.trunc(Number(origin.x)||0)},${Math.trunc(Number(origin.y)||0)}`):'';
-    if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
+    const entryGame=gameFromRoom3300(r),entry=entryGame.healingEntries33627?.[hero];
+    if(entry&&entry.tileKey===firstVisitEntryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:firstVisitEntryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
     if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!(exploreCardKey3305(pendingBefore33010.card)==='SD022'&&result?.pending)&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!['inspect','place'].includes(result?.trailMarkerStage1061)&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&!['place','retry'].includes(result?.weatheredMapStage1061)&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
