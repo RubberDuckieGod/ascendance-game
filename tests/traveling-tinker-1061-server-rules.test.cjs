@@ -10,7 +10,7 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const WebSocket=require('ws');
 
-const tinker={id:'SD077',name:'Traveling Tinker',elig:['Road','Settlement','Forest'],
+const tinker={id:'SD077',uid:'exact-traveling-tinker-search',name:'Traveling Tinker',elig:['Road','Settlement','Forest'],
  text:'You may pay 15 Gold to draw 2 Loot cards and keep 1.'};
 const ineligible='LT071';
 const returnCopy={id:'LT002',qty:1,provenance:'forest-supply'};
@@ -123,6 +123,10 @@ function assertResources(board,{gold,stock,inventory,searchCount}){
  assert.deepEqual(board.inventory.Aldric,inventory);
  assert.deepEqual(board.inventory.Rowan,[]);
  assert.equal(board.tiles['0,0'].searchCount,searchCount);
+ if(searchCount){
+  assert.deepEqual(board.searchDeck,[]);
+  assert.deepEqual(board.partySearchDiscard1058,[tinker]);
+ }
 }
 
 test('SD077 holds two source-matched Loot copies through save rollback and rejoin, then the owner keeps one',async t=>{

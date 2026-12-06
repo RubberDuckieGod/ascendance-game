@@ -240,7 +240,8 @@ for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
  const players=peer?[owner,peer]:[owner],native=[];
  const room='TRAVELINGTINKER'+Date.now()+Math.floor(Math.random()*100000);
  const read=page=>page.evaluate(()=>({actions:heroActionCount('Rowan'),gold:g.gold,pending:pSearch?.card?.id??null,
-  stock:[...g.lootDeck],held:g.inventory.Rowan.map(row=>row.id).sort(),count:g.tiles['0,0'].searchCount}));
+  stock:[...g.lootDeck],held:g.inventory.Rowan.map(row=>row.id).sort(),count:g.tiles['0,0'].searchCount,
+  searchDeck:g.searchDeck.map(card=>card.uid),discard:(g.partySearchDiscard1058||[]).map(card=>card.uid)}));
  try{
   for(const page of players){
    page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
@@ -270,8 +271,8 @@ for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   }
   const before=await read(owner);
-  expect(before).toMatchObject({gold:25,pending:null,stock:['LT071','LT001','LT002'],held:[],count:0});
-  const reserved={...before,actions:before.actions-1,pending:'SD077'};
+  expect(before).toMatchObject({gold:25,pending:null,stock:['LT071','LT001','LT002'],held:[],count:0,searchDeck:['traveling-tinker-copy'],discard:[]});
+  const reserved={...before,actions:before.actions-1,pending:'SD077',searchDeck:[]};
   await owner.locator('#search').click();await expect.poll(()=>read(owner)).toEqual(reserved);
   await owner.locator('#resolveSearch').click();
   const picker=owner.getByRole('dialog',{name:'Traveling Tinker',exact:true});
@@ -279,7 +280,7 @@ for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
   if(peer)await expect(peer.getByRole('dialog',{name:'Traveling Tinker',exact:true})).toHaveCount(0);
   expect(await read(owner)).toEqual(reserved);
   await picker.getByRole('button',{name:purchase?'Pay 15 Gold':'Decline trade',exact:true}).click();
-  const after={...reserved,pending:null,count:1,gold:purchase?10:25};
+  const after={...reserved,pending:null,count:1,gold:purchase?10:25,discard:['traveling-tinker-copy']};
   if(purchase){
    const heldTrade={...reserved,gold:10,stock:['LT071']};
    await expect(picker.getByRole('button',{name:'Minor Healing Potion',exact:true})).toBeVisible();
@@ -306,7 +307,7 @@ for(const [multi,purchase] of [[false,true],[false,false],[true,true]])test(
    Object.assign(after,{stock:['LT071','LT001'],held:['LT002']});
   }
   await expect.poll(()=>read(owner)).toEqual(after);
-  if(peer)await expect.poll(()=>read(peer)).toMatchObject({gold:after.gold,stock:after.stock,held:after.held,count:1});
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject({gold:after.gold,stock:after.stock,held:after.held,count:1,searchDeck:[],discard:after.discard});
   expect(native).toEqual([]);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
 });

@@ -9,9 +9,11 @@ async function isolated(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618&&window.ascMerchantTerrain33627&&window.ascEncounterEffectsRuntime1070?.ready());await page.evaluate(()=>{window.effect33627Packets=[];const old=mpHandleMessage;mpHandleMessage=function(m){effect33627Packets.push(m);return old.apply(this,arguments)}})}
-async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false,adventureCaravanStock=false}={}){
- const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock})=>{
-  init(guardedTrade?'Q007':travelingTrade?'Q001':downtimeSettlementStock?'Q003':'Q002',guardedTrade?.solo||travelingTrade&&!travelingTrade.hosted?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
+async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,lostStockEvent=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false,adventureCaravanStock=false}={}){
+ const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock})=>{
+  const quest=guardedTrade?'Q007':travelingTrade?'Q001':downtimeSettlementStock?'Q003':lostStockEvent==='WE002'?'Q004':'Q002';
+  init(quest,guardedTrade?.solo||travelingTrade&&!travelingTrade.hosted?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
+  if(lostStockEvent)Object.assign(g.campaign,{activeEvent:lostStockEvent,questStatus:{[quest]:'Available'}});
   for(const t of Object.values(g.tiles))t.enemies=[];
   const base={name:'Audit Road',terrain:'Road',type:'Road',traits:settlement?['Settlement']:['Outdoor','Road'],can:['Road','Forest'],edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,reveal:'None.',ongoing:'None.',special:'None.',searchLimit:2,searchCount:0,enc:false};
   g.tiles={'0,0':{...structuredClone(base),id:'L001'},'1,0':{...structuredClone(base),id:'L002',name:'Audit Difficult Terrain',traits:['Outdoor','Difficult Terrain']},'2,0':{...structuredClone(base),id:'L003'}};
@@ -51,7 +53,11 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
   }
   if(merchant){g.encDeck=[structuredClone(ENCS.find(c=>c.id===encounterCard))];g.encDiscard=[]}
   if(guardedTrade)g.encDeck[0].fixedSeverity=guardedTrade.severity;
-  if(searchCard)g.searchDeck=[structuredClone(SEARCH.find(c=>c.id===searchCard))];
+  if(searchCard){
+   const copy=structuredClone(SEARCH.find(c=>c.id===searchCard));
+   if(searchCard==='SD080')copy.uid='lost-merchant-search-copy';
+   g.searchDeck=[copy];
+  }
   if(travelingTrade){
    const tileId=travelingTrade.severity===7?'L000':'L047';
    const site=tileId==='L000'?{...g.tiles['0,0'],id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],type:'Village'}:LOCS.find(tile=>tile.id===tileId);
@@ -71,7 +77,7 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:actions,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};return save;
- },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock});
+ },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -276,15 +282,18 @@ test('Terrain 33627: a multiplayer Charm use survives canonical state and reconn
 async function nativeMerchant33627(browser,options={}){const server=await isolated(),contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage())),room=`EXTRAMERCHANT33627${Date.now()}${Math.floor(Math.random()*1000)}`;try{for(const p of pages)await open(p,server);await fixture(pages[0],server,room,options);await join(pages[0],room,'Aldric');await join(pages[1],room,'Rowan');await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');return {pages,server,close:async()=>{await Promise.allSettled(contexts.map(c=>c.close()));await server.close()}}}catch(e){await Promise.allSettled(contexts.map(c=>c.close()));await server.close();throw e}}
 function lostMerchantState(game=g){
  return {gold:game.gold,inventory:game.inventory.Aldric,loot:game.lootDeck,equipment:game.equipmentDecks.Common,
+  searchDeck:game.searchDeck.map(card=>card.uid),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.uid),
   offer:game.activeMerchant,actions:game.actions,searches:game.tiles['0,0'].searchCount};
 }
 for(const row of [
  {mode:'room',id:'LT096',kind:'loot',price:8,actions:1},
  {mode:'room',id:'LT001',kind:'loot',price:10,actions:3},
  {mode:'solo',id:'EQ097',kind:'equipment',price:55,actions:3},
+ {mode:'solo',id:'EQ097',kind:'equipment',price:72,actions:3,event:'WE002'},
+ {mode:'room',id:'EQ097',kind:'equipment',price:72,actions:3,event:'WE002'},
  {mode:'room',decline:true,actions:1},
  {mode:'solo',empty:true,actions:2},
-])test(`SD080 Lost Merchant ${row.mode} ${row.id|| (row.decline?'decline':'stock exhaustion')}`,async({browser},info)=>{
+])test(`SD080 Lost Merchant ${row.mode} ${row.id|| (row.decline?'decline':'stock exhaustion')}${row.event?' during '+row.event:''}`,async({browser},info)=>{
  test.setTimeout(65000);
  const server=await isolated(),contexts=[],pages=[],room=`LOSTMERCHANT${Date.now()}`;
  const lostStock=row.empty?{loot:[],equipment:[]}:{loot:row.id==='LT001'?['LT001']:['LT096'],equipment:['EQ097']};
@@ -294,7 +303,7 @@ for(const row of [
    const page=await context.newPage();pages.push(page);await open(page,server);
   }
   const [actor,peer]=pages;
-  await fixture(actor,server,room,{merchant:false,searchCard:'SD080',actions:row.actions,lostStock});
+  await fixture(actor,server,room,{merchant:false,searchCard:'SD080',actions:row.actions,lostStock,lostStockEvent:row.event});
   if(peer){await join(actor,room,'Aldric');await join(peer,room,'Rowan')}
   await actor.locator('#search').click();await actor.waitForFunction(()=>pSearch?.card?.id==='SD080');
   await actor.locator('#resolveSearch').click();await actor.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
@@ -315,6 +324,7 @@ for(const row of [
   }
   const expected={gold:100-(row.price||0),inventory:row.id?[{key:`${row.kind}:${row.id}`,id:row.id,kind:row.kind,qty:1}]:[],
    loot:lostStock.loot.filter(id=>id!==row.id),equipment:lostStock.equipment.filter(id=>id!==row.id),
+   searchDeck:[],searchDiscard:['lost-merchant-search-copy'],
    actions:row.actions-1,searches:1,offer:expect.objectContaining({sourceCard:'SD080',closed:true})};
   for(const page of pages)await expect.poll(()=>page.evaluate(lostMerchantState)).toMatchObject(expected);
   if(peer){
