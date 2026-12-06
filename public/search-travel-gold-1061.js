@@ -1,4 +1,4 @@
-/* Saved links for Search Gold and the mandatory Supply Wagon Wreck follow-up. */
+/* Saved Search Encounter rewards and the mandatory Supply Wagon Wreck follow-up. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./encounter-effects-v1070.js'):root.ascEncounterEffects1070);
@@ -10,9 +10,12 @@ const cards={
  SD064:{name:'Predator Signs',gold:10,beast:true,terrain:['forest','cave','hills']},
  SD065:{name:'Goblin Campfire Smoke',gold:10,goblins:true,terrain:['forest','hills','road']},
  SD070:{name:'Ransacked Wagon',gold:15,terrain:['road','settlement']},
+ SD082:{name:'Goblin Deserter',loot:true,terrain:['forest','road','goblin camp']},
  SD090:{name:'Missing Patrol',gold:25,terrain:['forest','road','outpost']},
 };
 const enemyWorld=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+const searchLoot=()=>typeof module==='object'&&module.exports?require('./search-pack-cache-1061.js'):globalThis.ascSearchPackCache1061;
+const lootIndex=count=>typeof module==='object'&&module.exports?require('node:crypto').randomInt(count):Math.floor(Math.random()*count);
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object||{},key);
 const handles=id=>own(cards,id);
 function eligible(id,tile){
@@ -34,6 +37,7 @@ function unavailable(g){
 }
 function link(g,p,searchId){
  const id=serial(p);if(!handles(searchId)||!id||p.source!=='Search Card')return false;
+ if(cards[searchId].loot&&!eligible(searchId,g.tiles?.[`${p.origin?.x},${p.origin?.y}`]))return false;
  // The empty Wagon Wreck has no Goblin participant. Its separate Encounter still resolves.
  if(searchId==='SD065'&&p.card?.id==='EN027')return false;
  p[field]={scope:scope(g),searchId,serial:id};return true;
@@ -68,8 +72,16 @@ function award(g,row){
  if(row.heldCards?.length)(g.encDiscard??=[]).push(...row.heldCards);
  delete row.heldCards;
  if(row.wagonWreck)return {...row,enemyIds:row.enemyIds.slice()};
- g.gold=Number(g.gold||0)+row.amount;
- (g.adventureLog??=[]).unshift(`${cards[row.searchId].name}: +${row.amount} Gold after ${row.encounterName}.`);
+ const rule=cards[row.searchId];
+ if(rule.loot){
+  row.loot=searchLoot().drawLoot(g,row.hero,g.tiles?.[row.tileKey],lootIndex);
+  const item=encounterRules().LOOT[row.loot.itemId];
+  (g.adventureLog??=[]).unshift(item?`Goblin Deserter: ${row.hero} gains ${item.name} after ${row.encounterName}.`:
+   'Goblin Deserter: no eligible Loot remains.');
+ }else{
+  g.gold=Number(g.gold||0)+row.amount;
+  (g.adventureLog??=[]).unshift(`${rule.name}: +${row.amount} Gold after ${row.encounterName}.`);
+ }
  if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  return {...row,enemyIds:row.enemyIds.slice()};
 }
@@ -88,6 +100,7 @@ function bind(g,p,spawned=[],{standaloneWagon=false,tollPaid=0}={}){
  }
  const row=existing||{searchId:source.searchId,serial:source.serial,hero:p.hero||p.origin?.hero,
   encounterId:p.card.id,encounterName:p.card.name,amount:rule?.gold||0,enemyIds:[],defeatedIds:[],status:'combat',
+  ...(rule?.loot?{tileKey:`${p.origin.x},${p.origin.y}`} :{}),
   ...(source.wagonWreck?{wagonWreck:true}:{})};
  row.activeSerial=serial(p);
  row.awaitingCard=false;
@@ -119,7 +132,9 @@ function settle(g){
  return out;
 }
 function goldContext(awards){
- const row=awards?.find(award=>!award.wagonWreck);
+ const hoard=awards?.find(award=>award.loot?.dragonlordsHoard1061);
+ if(hoard)return {source:'Loot acquisition',hero:hoard.hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ const row=awards?.find(award=>award.amount>0);
  return row?{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName}:null;
 }
 function active(g){return Object.values(ledger(g)?.entries||{}).some(row=>row.status==='combat')}

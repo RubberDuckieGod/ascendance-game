@@ -75,3 +75,29 @@ test('SD090 cannot pay for escape, unrelated plays, duplicates or another quest 
  assert.deepEqual(R.bind(g,encounter),{});
  assert.equal(g.gold,30);
 });
+
+test('SD082 waits for its own Combat Enemies and consumes one eligible physical Loot copy',()=>{
+ const game=ready();
+ game.tiles['0,0']={id:'L001',terrain:'Forest',enemies:['first','last','unrelated'].map(target)};
+ game.lootDeck=[{id:'LT002',qty:2}];
+ game.inventory={Garruk:[],Lyra:[]};
+ const encounter={source:'Search Card',hero:'Garruk',origin:{x:0,y:0,hero:'Garruk'},encounterSerial33621:1,card:patrol};
+ assert.equal(R.link(game,encounter,'SD082'),true);
+ assert.equal(R.bind(game,encounter,['first','last'].map(spawn)).award,undefined);
+ assert.deepEqual(game.lootDeck,[{id:'LT002',qty:2}]);
+ defeat(game,'unrelated');
+ assert.deepEqual(R.settle(game),[]);
+ defeat(game,'first');
+ assert.deepEqual(R.settle(game),[]);
+ const rejoined=structuredClone(game);
+ defeat(rejoined,'last');
+ const outcome=G.settle(rejoined);
+ assert.equal(outcome.granted,0);
+ assert.equal(outcome.searchAwards[0].loot.itemId,'LT002');
+ assert.deepEqual(rejoined.lootDeck,[{id:'LT002',qty:1}]);
+ assert.deepEqual(rejoined.inventory.Garruk,[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
+ assert.deepEqual(rejoined.inventory.Lyra,[]);
+ assert.equal(rejoined.gold,30);
+ assert.deepEqual(R.settle(rejoined),[]);
+ assert.deepEqual(R.bind(rejoined,encounter),{duplicate:true});
+});

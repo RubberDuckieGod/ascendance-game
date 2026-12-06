@@ -4636,7 +4636,7 @@ function startEncounter(source,origin=null){
  $('#encPanel').classList.remove('hidden');$('#encName').textContent=card.name;
  $('#severity').textContent=(sr.mode==='fixed'?`${severity} (Fixed — no Severity Roll)`:`${severity} (d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''})`)+ambushSeverityLabel1061(ambush)+(villageScoutReduction?` · Village Scout −${villageScoutReduction} Severity`:'')+patrolScheduleSeverityLabel1061(patrolScheduleReduction);
  $('#encEffect').textContent=pEnc.text;
- if(sr.mode==='fixed')log(`ENCOUNTER (${source}): ${card.name} uses fixed Severity ${ctx.directSearchSeverityIncrease1061||villageScoutReduction||patrolScheduleReduction?severity:ctx.fixedSeverity??ctx.severity??card.fixedSeverity??card.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);
+ if(sr.mode==='fixed')log(`ENCOUNTER (${source}): ${card.name} uses fixed Severity ${ctx.directSearchSeverityIncrease1061||ctx.searchTravelGoldCard1061==='SD082'||villageScoutReduction||patrolScheduleReduction?severity:ctx.fixedSeverity??ctx.severity??card.fixedSeverity??card.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);
  else log(`ENCOUNTER (${source}): ${card.name} — Severity Roll d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''} = ${severity}.`);
  render()
 }
@@ -5005,26 +5005,42 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);
 }
+async function resolveSoloLyraDeclaredReaction1061(game,enemy,card){
+ const rules=window.ascEncounterEffects1070;
+ const options=rules.arrowsReactionChoices(game,'Lyra',card.uid,0,{includeUnvisited:true});
+ const source=findE(enemy);
+ if(!options.length||!source)return null;
+ const {round,phase}=game,{x,y,hp}=game.lyra,mode=mpMode,room=mpRoom;
+ const current=()=>g===game&&mpMode===mode&&mpRoom===room&&game.round===round&&game.phase===phase&&
+  game.lyra.x===x&&game.lyra.y===y&&game.lyra.hp===hp&&enemy.hp>0&&
+  game.tiles[key(source.x,source.y)]?.enemies?.includes(enemy)&&
+  game.lyraHand.some(held=>held.uid===card.uid&&held.id===card.id);
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const {optionId}=await chooseLyraReactionOption1061(card.name,options,controller.signal,
+   `${enemy.name} declares an Attack against Lyra.`);
+  if(controller.signal.aborted||!current())return null;
+  const option=options.find(row=>row.id===optionId);
+  return option?rules.applyArrowsReaction(game,'Lyra',card.uid,option,{log,includeUnvisited:true}):null;
+ }finally{clearInterval(monitor);controller.abort()}
+}
 async function lyraEvasiveManeuver1061(enemy,card,baseRange){
- const rules=window.ascEncounterEffects1070,room=mpMode==='remote'&&mpRoom;
- let answer,option;
+ const game=g,rules=window.ascEncounterEffects1070,room=mpMode==='remote'&&mpRoom;
+ let result;
  if(room){
-  answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
-  option=answer.evasiveOption;
- }else{
-  const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
-  if(!options.length)return null;
-  answer=lyraReactionDialog1061({options,prompt:`${enemy.name} declares an Attack against Lyra. Evasive Maneuver — choose one:`});
-  option=options.find(row=>row.id===answer.optionId);
- }
- if(!option)return null;
- const result=rules.applyArrowsEvasive(g,card.uid,option,{log,includeUnvisited:!room});
- if(!result)throw Error('Lyra’s approved Evasive Maneuver no longer matches the active Enemy Attack.');
- if(room){
+  const answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
+  if(!answer.evasiveOption||g!==game)return null;
+  result=rules.applyArrowsEvasive(game,card.uid,answer.evasiveOption,{log});
+  if(!result)throw Error('Lyra’s approved Evasive Maneuver no longer matches the active Enemy Attack.');
   const settled=await chooseLyraTiming1061({lyraStage:'settle-evasive',enemy,cardUid:card.uid,priorId:answer.id,evasiveResult:result});
   if(!settled.evasiveSettled)throw Error('The room did not confirm Lyra’s Evasive Maneuver.');
   lyraTimingReceipt1061(answer,card);
- }else if(result.to)triggerFirstVisitIfEligible(g.tiles[result.to],g.lyra.x,g.lyra.y,'Lyra');
+ }else{
+  result=await resolveSoloLyraDeclaredReaction1061(game,enemy,card);
+  if(!result||g!==game)return null;
+  if(result.to)triggerFirstVisitIfEligible(game.tiles[result.to],game.lyra.x,game.lyra.y,'Lyra');
+ }
  if(!result.to)return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
  return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange,{recheckTarget:true}),armorBonus:0,attackPenalty:0,smoke:false};
 }
@@ -5046,15 +5062,9 @@ async function lyraRoomSmokeBomb1061(enemy,card,baseRange){
  lyraTimingReceipt1061(answer,card);
  return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
 }
-function lyraSoloSmokeBomb1061(enemy,card,baseRange){
- const rules=window.ascEncounterEffects1070;
- const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
- if(!options.length)return null;
- const answer=lyraReactionDialog1061({options,prompt:`${enemy.name} declares an Attack against Lyra. Smoke Bomb — choose one:`});
- const option=options.find(row=>row.id===answer.optionId);
- if(!option)return null;
- const result=rules.applyArrowsReaction(g,'Lyra',card.uid,option,{log,includeUnvisited:true});
- if(!result)return null;
+async function lyraSoloSmokeBomb1061(enemy,card,baseRange){
+ const game=g,result=await resolveSoloLyraDeclaredReaction1061(game,enemy,card);
+ if(!result||g!==game)return null;
  if(result.to){
   const {x,y}=g.lyra;
   triggerFirstVisitIfEligible(g.tiles[result.to],x,y,'Lyra');
@@ -5064,11 +5074,19 @@ function lyraSoloSmokeBomb1061(enemy,card,baseRange){
 async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
+ const game=g,{round,phase}=game,mode=mpMode,roomId=mpRoom;
+ const current=()=>g===game&&game.round===round&&game.phase===phase&&mpMode===mode&&mpRoom===roomId;
  const evasive=lyraTimingCard1061('H002-007');
- if(evasive){const result=await lyraEvasiveManeuver1061(enemy,evasive,baseRange);if(result)return result}
- const room=mpMode==='remote'&&mpRoom,smokeCard=lyraTimingCard1061('H002-008');
+ if(evasive){
+  const result=await lyraEvasiveManeuver1061(enemy,evasive,baseRange);
+  if(!current())return null;
+  if(result)return result;
+ }
+ const smokeCard=lyraTimingCard1061('H002-008');
  if(smokeCard){
-  const result=room?await lyraRoomSmokeBomb1061(enemy,smokeCard,baseRange):lyraSoloSmokeBomb1061(enemy,smokeCard,baseRange);
+  const result=mode==='remote'&&roomId?await lyraRoomSmokeBomb1061(enemy,smokeCard,baseRange):
+   await lyraSoloSmokeBomb1061(enemy,smokeCard,baseRange);
+  if(!current())return null;
   if(result)return result;
  }
  let opts=[];
@@ -5271,6 +5289,7 @@ async function endTurn(){
    }
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange);
+    if(!lr||g!==dodgeGame)return;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
@@ -5927,7 +5946,14 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
  case'SD080':break; // The merchant runtime creates the stock-backed offer.
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
- case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
+ case'SD082':
+  if(localSearchChoices1061.get(state)?.goblinDeserterChoice1061==='gold'){
+   const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
+   g.gold+=25;
+   window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:c.name});
+   log('Goblin Deserter: +25 Gold.');
+  }else if(localSearchChoices1061.get(state)?.goblinDeserterChoice1061==='encounter')trigger={mod:-1};
+  break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(window.ascLocationQuestRules33627?.captiveRescueActive(g))searchActions(h,1);else drawSearchLootForHero(h,t);break;
@@ -6115,6 +6141,20 @@ async function chooseSearchRecovery1061(state){
  ],cancelLabel:'Decline benefit'}))??'decline';
 }
 const localSearchChoices1061=new WeakMap();
+async function chooseGoblinDeserter1061(tile,current){
+ if(!current())return null;
+ const terrain=window.ascMerchantTerrainRules33627;
+ const hasEncounter=[g.encDeck,g.encDiscard].some(deck=>terrain.eligibleEncounterIndex(deck,tile)>=0);
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort();},100);
+ try{
+  const choice=await window.ascGameChoice.choose({title:'Goblin Deserter',message:'Choose what to do with the deserter.',options:[
+   {id:'gold',label:'Let the deserter flee',description:'Gain 25 Gold.'},
+   {id:'encounter',label:'Draw a Travel Encounter',description:hasEncounter?
+    '−1 Severity, minimum 1. Gain 1 Loot after resolving it.':'No eligible Travel Encounter is available here.',disabled:!hasEncounter},
+  ],cancelLabel:'Cancel',signal:controller.signal});
+  return current()?choice:null;
+ }finally{clearInterval(monitor);}
+}
 const rootedSearch1061=id=>id==='SD046'||id==='SD053';
 function offersRootedSearchChoice1061(hero,id){
  const extras=window.ascPartyResourceExtras1058;
@@ -6149,6 +6189,10 @@ function describeForgottenArmory1061(hero,reward){
 async function prepareLocalSearchChoices1061(state,current){
  const id=state.card.id,hunter=window.ascSearchWoundedHunter1061,rules=window.ascSearchRecovery1061;
  if(!window.ascGameChoice)return null;
+ if(id==='SD082'){
+  const goblinDeserterChoice1061=await chooseGoblinDeserter1061(g.tiles[key(state.x,state.y)],current);
+  return goblinDeserterChoice1061?{goblinDeserterChoice1061}:null;
+ }
  if(rootedSearch1061(id))return chooseRootedSearch1061(state.hero,id,current);
  if(id===hunter?.cardId)return await resolveLocalWoundedHunter1061(state,hunter,current)?{hunterResolved:true}:null;
  const armory=window.ascForgottenArmory1061;
@@ -6304,6 +6348,7 @@ resolveSearch=function(packChoice){
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&!armory.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  const trailMarker=c.id==='SD006'&&!q002Manifest,weatheredMap=c.id==='SD005'&&!q002Manifest;
  const prepared=localSearchChoices1061.get(state);
+ if(!q002Manifest&&c.id==='SD082'&&!prepared?.goblinDeserterChoice1061)return false;
  const footpath=c.id==='SD022'&&!q002Manifest;
  const footpathTarget=prepared?.footpathTarget;
  const footpathMove=footpathTarget?window.ascSearchShortcut1061.footpathPlan(g,state.hero,footpathTarget):null;
@@ -6938,9 +6983,9 @@ const _encounterSeverityResolution3255=encounterSeverityResolution;
 encounterSeverityResolution=function(source,origin={},card=null){
  const result=_encounterSeverityResolution3255(source,origin,card);
  if(result.mode==='fixed'){
-  if(source==='Search Card'&&origin?.brokenBarricade){
+  if(source==='Search Card'&&(origin?.brokenBarricade||origin?.searchTravelGoldCard1061==='SD082')){
    result.severity=Math.max(1,result.severity-1);
-   result.label=`Fixed Severity ${result.severity} after Broken Barricade`;
+   result.label=`Fixed Severity ${result.severity} after ${origin.brokenBarricade?'Broken Barricade':'Goblin Deserter'}`;
   }else if(source==='Search Card'&&origin?.directSearchSeverityIncrease1061===1){
    result.severity++;
    result.label=`Fixed Severity ${result.severity} with the Search modifier`;
@@ -12418,7 +12463,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
      if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    }
-   if(p?.kind==='encounter'&&p.goblinSignalSearch1061&&cardKey(pSearch?.card)==='SD069'){
+   const searchId=cardKey(pSearch?.card);
+   if(p?.kind==='encounter'&&(p.goblinSignalSearch1061&&searchId==='SD069'||
+     p.searchTravelGold1061?.searchId==='SD082'&&pSearch?.roomAuthority3305&&searchId==='SD082')){
      pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden');
    }
    if(p?.kind==='explore'&&p.hiddenPrisonRoute1061&&cardKey(pSearch?.card)==='SD096'){
@@ -12715,7 +12762,31 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   return JSON.stringify([mpRoom,mpRole,g.campaign?.instanceId32537,g.campaign?.currentQuest,g.round,g.phase,
    pending.hero,pending.round,pending.tileKey,g.tiles?.[pending.tileKey]?.searchCount,cardKey(pending.card),pending.card?.uid,
    pending.searchRecoveryToken1061,pending.woundedHunter1061,pending.grottoInspection1061?.token,pending.trailMarkerOffer1061?.token,
-   pending.forgottenArmoryOffer1061?.token]);
+   pending.forgottenArmoryOffer1061?.token,pending.goblinDeserterToken1061]);
+ }
+ let resolvingGoblinDeserter1061=false;
+ async function resolveRoomGoblinDeserter1061(){
+  const pending=ownPending(),choiceKey=ownedSearchChoiceKey1061();
+  if(resolvingGoblinDeserter1061||!choiceKey||!pSearch?.roomAuthority3305||cardKey(pending?.card)!=='SD082')return false;
+  const tile=g.tiles?.[pending.tileKey],manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,tile);
+  if(!manifest&&!window.ascGameChoice)return false;
+  const current=()=>ownedSearchChoiceKey1061()===choiceKey;
+  resolvingGoblinDeserter1061=true;
+  try{
+   const choice=manifest?null:await chooseGoblinDeserter1061(tile,current);
+   if(!current()||!manifest&&!choice)return false;
+   const ack=await sendCommand('SEARCH_RESOLVE',choice?{
+    goblinDeserterChoice1061:choice,goblinDeserterToken1061:pending.goblinDeserterToken1061,
+   }:{},true);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false;}
+   if(applyManifestSearch1061(ack))return true;
+   const reward=ack.result?.goblinDeserter1061;
+   if(!reward)return false;
+   if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+   if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   if(reward.gold)log('Goblin Deserter: +25 Gold.');
+   return apply(ack.exploration,'goblin-deserter');
+  }finally{resolvingGoblinDeserter1061=false;}
  }
  let resolvingForgottenArmory1061=false;
  async function resolveRoomForgottenArmory1061(){
@@ -13026,6 +13097,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(window.ascSearchRecovery1061?.handles(cardKey(pSearch?.card))&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveRoomSearchRecovery1061();
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
+   if(cardKey(pSearch?.card)==='SD082'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomGoblinDeserter1061();
    if(cardKey(pSearch?.card)==='SD076'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWoundedHunter1061();
    if(cardKey(pSearch?.card)==='SD096'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomHiddenPrisonRoute1061();
    if(cardKey(pSearch?.card)==='SD006'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomTrailMarker1061();
@@ -13046,7 +13118,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD004','SD005','SD006','SD019','SD022','SD076','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!['SD004','SD005','SD006','SD019','SD022','SD076','SD082','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&!window.ascForgottenArmory1061.holds(search)&&

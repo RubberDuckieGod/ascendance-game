@@ -112,7 +112,9 @@ function payStandFirm(g,hero,uid){
 const standFirmEnemyStatuses={
  'E021.SavagePounce':'Knocked Down',
  'E022.WebShot':'Rooted',
+ 'E031.NaturesWrath':'Rooted',
  'E077.GraspingCrown':'Rooted',
+ 'E081.RootSnare':'Rooted',
 };
 function standFirmEnemyRider(g,effect,world){
  if(effect.targetId!=='Seraphine')return false;

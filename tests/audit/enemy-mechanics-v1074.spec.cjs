@@ -4358,16 +4358,21 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E027 cannot
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual damage suppresses later defensive Reactions until the Hero next activates`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},cards:{Lyra:['Evasive Maneuver']},enemies:[{id:'E011'},{id:'E001'}]},multi),prompts=[];
  try{
-  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message());return dialog.dismiss()})}
-  await finishRound(room);
-  const first=prompts.filter(message=>message.includes('Available Reactions'));
-  expect(first).toHaveLength(1);expect(first[0]).toContain('Goblin Saboteur');expect(first[0]).toContain('Evasive Maneuver');
+  const [lyra]=room.pages;
+  const declineEvasive=async()=>{
+   const choice=multi?lyra.locator('#reactionOverlay'):lyra.getByRole('dialog',{name:'Evasive Maneuver',exact:true});
+   await expect(choice).toContainText('Goblin Saboteur');
+   prompts.push(await choice.innerText());
+   const decline=multi?choice.locator('#declineReaction'):choice.getByRole('button',{name:'Decline Reaction',exact:true});
+   await decline.click();
+  };
+  await Promise.all([finishRound(room),declineEvasive()]);
   for(const page of room.pages){expect(await page.evaluate(()=>g.lyra.hp)).toBeLessThan(70);expect(await page.evaluate(()=>g.lyraHand.some(card=>card.name==='Evasive Maneuver'))).toBe(true)}
   // Declining the first offered reaction leaves the exact same card available;
   // the later Raider attack has no offer because Dirty Tricks is now active.
-  const at=prompts.length;await finishRound(room);
-  const next=prompts.slice(at).filter(message=>message.includes('Available Reactions'));
-  expect(next).toHaveLength(1);expect(next[0]).toContain('Goblin Saboteur');expect(next[0]).toContain('Evasive Maneuver');
+  await Promise.all([finishRound(room),declineEvasive()]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts.every(offer=>offer.includes('Evasive Maneuver'))).toBe(true);
   await info.attach('actual-reaction-offers',{body:JSON.stringify(prompts,null,2),contentType:'application/json'});
   await evidence(info,room,[{enemy:'E011',clauses:['a real defensive Reaction is offered before Dirty Tricks','actual Attack damage suppresses subsequent defensive Reaction offer','declined card remains in hand','start of next Hero activation expires suppression and permits next phase first reaction']}]);
  }finally{await room.close()}
@@ -10609,19 +10614,19 @@ for(const multi of [false,true])for(const use of [true,false])test(
 });
 
 for(const multi of [false,true])for(const use of [false,true])for(const [enemy,ability] of [
- ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],
+ ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],['E081','E081.RootSnare'],
 ])test(`H006-018 ${multi?'hosted':'solo'} ${enemy} ${use?'plays the physical Stand Firm':'declines and gains Rooted'}`,async({browser},info)=>{
- const hero='Seraphine',cardId='H006-018';
- const room=await setup(browser,{quest:enemy==='E077'?'Q042':'Q004',party:['Aldric',hero],
+ const hero='Seraphine',cardId='H006-018',sourceKey=enemy==='E081'?'1,0':'0,0';
+ const room=await setup(browser,{quest:enemy==='E077'?'Q042':enemy==='E081'?'Q043':'Q004',party:['Aldric',hero],
   turnActions:{Aldric:3,[hero]:0},heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},
   deckCards:{[hero]:['H006-001','H006-002','H006-003']},
   equipped:{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}},
   tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
-  enemies:[{id:enemy,key:'0,0'}]},multi);
+  enemies:[{id:enemy,key:sourceKey}]},multi);
  const [worker,owner=worker]=room.pages;
  const read=page=>page.evaluate(({hero,enemy,cardId,ability})=>{
   const W=ascEnemyWorld1074,source=W.all(g).find(row=>W.enemyId(row.en)===enemy);
-  return {round:g.round,hp:g.seraphine.hp,position:W.key(heroPos(hero)),rooted:heroHasCondition(hero,'Rooted'),
+  return {round:g.round,hp:g.seraphine.hp,position:W.key(heroPos(hero)),rooted:heroHasCondition(hero,'Rooted'),sourceKey:source?.key,
    hand:g.seraphineHand.filter(card=>card.id===cardId).map(card=>card.uid),discard:g.seraphineDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
    effects:W.heroEffects(g,hero).filter(row=>row.ability===ability).map(({status,duration,removalActionCost})=>({status,duration,removalActionCost:removalActionCost??null})),
    usedCrown:source?.en.enemyState1074?.receipts?.GraspingCrown??null};
@@ -10629,7 +10634,7 @@ for(const multi of [false,true])for(const use of [false,true])for(const [enemy,a
  let completion;
  try{
   const before=await read(owner);
-  expect(before).toMatchObject({position:'0,0',rooted:false,discard:[],effects:[],usedCrown:null});
+  expect(before).toMatchObject({position:'0,0',rooted:false,discard:[],effects:[],usedCrown:null,sourceKey});
   expect(before.hand).toHaveLength(2);
   if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
   completion=finishRound(room);completion.catch(()=>{});
@@ -10640,7 +10645,7 @@ for(const multi of [false,true])for(const use of [false,true])for(const [enemy,a
   const resolving=await read(worker);
   expect(resolving).toMatchObject({position:'0,0',rooted:false,hand:before.hand,discard:[],effects:[]});
   expect(await owner.evaluate(()=>g.seraphine.actions)).toBe(0);
-  if(enemy==='E022')expect(resolving.hp).toBe(before.hp);
+  if(enemy!=='E077')expect(resolving.hp).toBe(before.hp);
   else expect(resolving.hp).toBeLessThan(before.hp);
   await (use?play:owner.locator('#declineReaction')).click();
   await completion;
@@ -10655,6 +10660,56 @@ for(const multi of [false,true])for(const use of [false,true])for(const [enemy,a
   await reload(room,multi?1:0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toEqual(settled);
   await info.attach('stand-firm-after-active-rooted-source',{contentType:'application/json',body:JSON.stringify({before,resolving,settled,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+for(const multi of [false,true])for(const [terrain,use] of [['Forest',true],['Forest',false],['Meadow',false]])test(
+ `H006-018 ${multi?'hosted':'solo'} E031 Nature's Wrath ${terrain==='Forest'?use?'spends Stand Firm after both Nature hits':'applies both Rooted layers when declined':'deals both Nature hits without a Meadow Rooted offer'}`,
+ async({browser},info)=>{
+ const hero='Seraphine',ability='E031.NaturesWrath',cardId='H006-018',forest=terrain==='Forest';
+ const room=await setup(browser,{quest:'Q004',party:['Aldric',hero],turnActions:{Aldric:3,[hero]:0},cards:{[hero]:[cardId,cardId]},
+  deckCards:{[hero]:['H006-001','H006-002','H006-003']},equipped:{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}},
+  tiles:{'0,0':{id:forest?'L003':'L043',name:terrain,terrain,traits:[]}},enemies:[{id:'E031',key:'-1,0',patch:{move:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,ability,cardId})=>{
+  const W=ascEnemyWorld1074,targets=['Aldric',hero],source=W.all(g).find(row=>W.enemyId(row.en)==='E031');
+  const cards=zone=>zone.filter(card=>card.id===cardId).map(card=>card.uid);
+  return {round:g.round,sourceKey:source?.key,hp:targets.map(heroCurrentHp),rooted:targets.map(target=>heroHasCondition(target,'Rooted')),
+   durations:targets.map(target=>W.heroEffects(g,target).filter(row=>row.ability===ability).map(row=>row.duration)),
+   hand:cards(g.seraphineHand),discard:cards(g.seraphineDiscard)};
+ },{hero,ability,cardId});
+ let completion;
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({sourceKey:'-1,0',rooted:[false,false],durations:[[],[]],discard:[]});
+  expect(before.hand).toHaveLength(2);
+  const hp=before.hp.map(value=>value-3);
+  completion=finishRound(room);completion.catch(()=>{});
+  const play=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
+  let resolving;
+  if(forest){
+   await expect(play).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Rooted');
+   if(multi)await expect(worker.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true})).toBeHidden();
+   resolving=await read(worker);
+   expect(resolving).toMatchObject({hp,rooted:[false,false],durations:[[],[]],hand:before.hand,discard:[]});
+   expect(await owner.evaluate(()=>g.seraphine.actions)).toBe(0);
+   await (use?play:owner.locator('#declineReaction')).click();
+  }
+  await completion;
+  await expect(play).toBeHidden();
+  const rooted=[forest,forest&&!use];
+  const settled={...before,round:before.round+1,hp,rooted,durations:rooted.map(value=>value?['endNextHeroActivation']:[]),
+   hand:use?before.hand.slice(1):before.hand,discard:use?before.hand.slice(0,1):[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  const receipt=multi&&use?await worker.evaluate(ability=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+   packet.data?.standFirmEnemy1061?.ability===ability)?.data,ability):null;
+  if(multi&&use)expect(receipt).toMatchObject({answeredBy:hero,
+   standFirmEnemy1061:{cardUid:before.hand[0],ability,status:'Rooted',from:'0,0',hitId:expect.stringMatching(/\/natures-wrath$/)}});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('stand-firm-after-party-nature-damage',{contentType:'application/json',
+   body:JSON.stringify({terrain,before,resolving,settled,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
 });
 

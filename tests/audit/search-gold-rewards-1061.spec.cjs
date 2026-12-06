@@ -66,6 +66,72 @@ async function connect(page,room,hero,fresh){
   ascendancePartyLobby32759().players.some(player=>player.hero===hero),hero);
 }
 
+for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
+ `SD082 ${multi?'hosted':'solo'} Goblin Deserter cancels cleanly and ${choice==='gold'?'lets the deserter flee for 25 Gold':'draws a reduced Encounter before awarding one Loot'}`,
+ async({browser},info)=>{
+ const first=await browser.newContext(),second=multi?await browser.newContext():null;
+ const owner=await first.newPage(),peer=await second?.newPage(),players=peer?[owner,peer]:[owner],native=[];
+ const room='GOBLINDESERTER'+Date.now()+Math.floor(Math.random()*100000);
+ const read=page=>page.evaluate(()=>{
+  const tally=rows=>rows.reduce((qty,row)=>qty+(row==='LT002'?1:row.id==='LT002'?Number(row.qty||0):0),0);
+  return {gold:g.gold,search:pSearch?.card?.id??null,searchCount:g.tiles['0,0'].searchCount,
+   encounter:pEnc?.card?.id??null,severity:pEnc?.severity??null,loot:tally(g.lootDeck),held:tally(g.inventory.Rowan),
+   encounterDeck:g.encDeck.map(card=>card.id),encounterDiscard:g.encDiscard.map(card=>card.id)};
+ });
+ try{
+  for(const page of players){
+   page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
+   await page.goto('/');await page.waitForFunction(()=>window.ascGameChoice&&window.ascRoomTurn33618);
+  }
+  await owner.evaluate(multi=>{
+   function seed(){
+    Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
+     edges:{N:true},searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],special:'None',ongoing:'None'});
+    g.campaign.activeEvent='WE002';g.gold=25;g.lootDeck=['LT002','LT002'];g.inventory.Rowan=[];
+    const visits=window.ascFirstVisit1061.store(g);
+    visits.entries.L001={id:'L001',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
+    g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD082'))];
+    g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:2,a:'Recover 1 Health each',b:'One Hero may Rest'}];
+    g.encDiscard=[];
+   }
+   if(multi){const before=init;init=function(){const result=before.apply(this,arguments);seed();return result;};}
+   init('Q003',multi?['Rowan','Aldric']:['Rowan']);
+   if(!multi){lobbySetMultiplayerControls('local','','Rowan');seed();Object.assign(runtimeHeroState('Rowan'),{actions:1,x:0,y:0});}
+   lobbyClose();render();
+  },multi);
+  if(multi){
+   await connect(owner,room,'Rowan',true);await connect(peer,room,'Aldric',false);
+   for(const player of players)await player.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+   await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
+   await owner.evaluate(()=>partyStart32716());
+   for(const player of players)await player.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  }
+  await owner.locator('#search').click();
+  await expect.poll(async()=> (await read(owner)).search).toBe('SD082');
+  const before=await read(owner),dialog=owner.getByRole('dialog',{name:'Goblin Deserter',exact:true});
+  expect(before).toMatchObject({gold:25,searchCount:0,encounter:null,loot:2,held:0,encounterDeck:['EN030'],encounterDiscard:[]});
+  await owner.locator('#resolveSearch').click();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Goblin Deserter',exact:true})).toBeHidden();
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(dialog).toBeHidden();
+  expect(await read(owner)).toEqual(before);
+  await owner.locator('#resolveSearch').click();
+  await dialog.getByRole('button',{name:choice==='gold'?'Let the deserter flee':'Draw a Travel Encounter',exact:true}).click();
+  if(choice==='encounter'){
+   await expect.poll(()=>read(owner)).toMatchObject({gold:25,search:null,searchCount:1,encounter:'EN030',severity:1,loot:2,held:0});
+   await owner.locator('#resolveEnc').click();
+  }
+  const expected=choice==='gold'?{gold:50,search:null,searchCount:1,encounter:null,loot:2,held:0,encounterDeck:['EN030'],encounterDiscard:[]}:
+   {gold:25,search:null,searchCount:1,encounter:null,loot:1,held:1,encounterDeck:[],encounterDiscard:['EN030']};
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  if(peer)await expect.poll(()=>read(peer)).toMatchObject(expected);
+  expect(native).toEqual([]);
+  await info.attach('goblin-deserter-search-evidence',{contentType:'application/json',body:JSON.stringify({before,after:await read(owner)})});
+ }finally{await Promise.allSettled([first.close(),second?.close()]);}
+});
+
 test('two clients finish Sealed Coffer after moving twice, and rejoin with its Gold and both Loot cards',async({browser})=>{
  test.setTimeout(120000);
  const first=await browser.newContext(),second=await browser.newContext();

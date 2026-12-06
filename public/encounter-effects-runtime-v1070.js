@@ -44,7 +44,10 @@ function install(){
   }finally{clearInterval(monitor);controller.abort()}
  }
  function recordSearchGold(row,prior){
-  if(row&&!row.wagonWreck)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
+  const context=searchGold?.goldContext([row].filter(Boolean));
+  if(context)window.ascHotfix1067.ledger(g,prior,context);
+  const item=row?.loot?.itemId&&R.LOOT[row.loot.itemId];
+  if(item)showLootNotice(`${row.hero} gained ${item.name}`,`${item.category} · ${item.rarity}`);
  }
  const before=window.resolveEnc;window.resolveEnc=async function(){
   let pending=typeof pEnc==='undefined'?null:pEnc;
