@@ -219,6 +219,7 @@ routeTest('EQ142 native Oasis Echo restores an ally without spending the explori
     g.pool = [...g.pool.filter(tile => tile.id === 'L208'), ...g.pool.filter(tile => tile.id !== 'L208')];
     render();
   });
+  await declineFirstVisit(page, 'Close Your Eyes');
   await drawAndPlace(page, 'L208', 'Scorched Road', 90, '1,0');
   await enterAndResolve(page, '1,0', 'EN096', 'Oasis Echo');
   const actual = await page.evaluate(() => ({
