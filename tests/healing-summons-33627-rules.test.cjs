@@ -2,6 +2,44 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
+
+test('Hit and Run grants new Stealth on defeat and resolves one optional legal Move with normal taxes',()=>{
+ const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';
+ g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
+ g.tiles['0,0'].enemies=[{id:'E001',hp:4}];
+ g.tiles['0,0'].edges.N=true;g.tiles['0,-1']={name:'Sealed',edges:{S:true},sealed:true,enemies:[]};
+ assert.equal(R.offerLyraStrikeMove1061(g,'H002-016','surviving-target',false),null);
+ assert.equal(g.lyra.stealth,undefined);
+ const receipt=R.offerLyraStrikeMove1061(g,'H002-016','different-target-defeated',true);
+ assert.equal(g.lyra.stealth,true);assert.deepEqual(R.lyraStrikeMoves1061(g).map(row=>row.key),['1,0']);
+ const reloaded=structuredClone(g);
+ assert.match(R.resolveChoice(reloaded,'Aldric',{choiceId:receipt.id,tileKey:'1,0'}).error,/current healing passive/);
+ assert.match(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'0,-1'}).error,/legal connected/);
+ assert.equal(reloaded.lyra.x,0);
+ const difficult=structuredClone(reloaded);difficult.tiles['0,0'].traits=['Difficult Terrain'];
+ assert.deepEqual(R.lyraStrikeMoves1061(difficult),[]);
+ difficult.lyra.actions=1;
+ const paid=R.resolveChoice(difficult,'Lyra',{choiceId:receipt.id,tileKey:'1,0'});
+ assert.equal(paid.cost,1);assert.equal(difficult.lyra.actions,0);assert.equal(difficult.lyra.x,1);
+ const rooted=structuredClone(reloaded);rooted.lyra.conditions.push('Rooted');
+ assert.deepEqual(R.lyraStrikeMoves1061(rooted),[]);
+ assert.equal(R.resolveChoice(rooted,'Lyra',{choiceId:receipt.id,tileKey:null}).declined,true);
+ assert.equal(rooted.lyra.x,0);assert.equal(rooted.lyra.stealth,true);
+ assert.equal(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'1,0'}).cost,0);
+ assert.equal(reloaded.lyra.x,1);assert.equal(reloaded.lyra.actions,0);assert.equal(reloaded.lyra.stealth,true);
+ assert.match(R.resolveChoice(reloaded,'Lyra',{choiceId:receipt.id,tileKey:'1,0'}).error,/current healing passive/);
+});
+test('Shadow Ambush and Death from the Shadows only offer their Move after a defeat and only Death regains Stealth',()=>{
+ for(const id of ['H002-005','H002-020']){
+  const g=game();g.partyHeroes.push('Lyra');g.activeHero='Lyra';g.lyra={hp:8,x:0,y:0,actions:0,conditions:[]};
+  assert.equal(R.offerLyraStrikeMove1061(g,id,'nonlethal',false),null);
+  assert.equal(g.lyra.stealth,undefined);
+  const offer=R.offerLyraStrikeMove1061(g,id,'lethal',true);
+  assert.ok(R.isLyraStrikeMove1061(offer));assert.equal(R.lyraStrikeFollowUp1061(id).requiresStealth,true);
+  assert.equal(!!g.lyra.stealth,id==='H002-020');
+  assert.equal(R.resolveChoice(g,'Lyra',{choiceId:offer.id,tileKey:null}).declined,true);
+ }
+});
 const shepherd=healHero=>({cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',tileKey:'1,0',healHero});
 function wolf(){const g=game();g.partyHeroes=['Thorne','Aldric'];g.heroRuntimeStates.Thorne={x:0,y:0,hp:8,maxHp:10,actions:3,hand:[{id:'H007-006',uid:'wolf',name:'Spirit Wolf',cost:2}],discard:[]};g.tiles['0,0'].enemies=[{id:'E001',roomEnemyId3301:'enemy-1',hp:6,armor:9}];return g}
 const summon={cardId:'H007-006',cardUid:'wolf',enemyIndex:0,enemyId:'enemy-1'};
@@ -66,11 +104,44 @@ test('Shepherd: Pilgrim symbol adds the chosen healed ally’s next-damage Armor
  const g=game();g.equipped.Elara={Accessory:['EQ142']};R.playCard(g,'Elara',shepherd('Aldric'));
  assert.equal(g.equipmentLoot33612.steadfastPrayerRound,1);assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],1);
 });
+test('EQ142 Steadfast Prayer reduces only the healed ally’s first eligible damage after save',()=>{
+ const S=require('../public/status-rules-33627.js');
+ const initial=game();initial.equipped.Elara={Accessory:['EQ142']};
+ assert.equal(R.playCard(initial,'Elara',shepherd('Aldric')).heal,1);
+ const g=structuredClone(initial);
+ assert.equal(S.heroDamage(g,'Elara',1,{enemyRules1074:true}),1);
+ assert.equal(S.heroDamage(g,'Aldric',0,{isAttack:true}),0);
+ assert.equal(S.heroDamage(g,'Aldric',1,{armorSuppressed:true}),1);
+ assert.equal(S.heroDamage(g,'Aldric',1,{unavoidable:true}),1);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,1);
+ assert.equal(S.heroDamage(g,'Aldric',3,{isAttack:true,enemyRules1074:true}),2);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',2,{},'Elara'),2);
+ assert.equal(S.heroDamage(g,'Aldric',1),1);
+ assert.equal(g.hp,3);
+ g.round++;
+ assert.equal(R.heal(g,'Elara',1,{},'Elara'),1);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.directHeroDamage1061(g,'Aldric',1),0);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.directHeroDamage1061(g,'Aldric',1),1);
+});
+test('EQ142 Steadfast Prayer expires at the end of its Round',()=>{
+ const S=require('../public/status-rules-33627.js');
+ const g=game();g.equipped.Elara={Accessory:['EQ142']};
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ g.round++;
+ assert.equal(S.heroDamage(g,'Aldric',1),1);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.heroDamage(g,'Aldric',1),0);
+});
 test('Shepherd: Verdant first-heal Reputation bonus is consumed once in shared state',()=>{
  const g=game();g.campaign.currentQuest='Q037';g.campaign.factionReputation3342={eldergroveCircle:1};assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,2);assert.equal(g.campaign.repPerks3360.quest.Q037.elderFirstHeal,true);
 });
 test('Shepherd: Sunfall and active Encounter recovery penalties use their authored shared receipts',()=>{
- const g=game();g.campaign.currentQuest='Q067';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.equal(g.campaign.parity3360.round['sunHeal:1:Aldric'],true);
+ const g=game();g.campaign.currentQuest='Q067';g.campaign.activeEvent='WE023';g.campaign.c6Sunfall=6;g.tiles['1,0'].terrain='Desert';assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,0);assert.deepEqual(g.campaign.eclipseRecovery1061.heroes,['Aldric']);
  const encounter=game();encounter.activeEncounter320={token:'penalty',healPenalty:true};assert.equal(R.playCard(encounter,'Elara',shepherd('Aldric')).heal,0);assert.equal(encounter.campaign.parity3360.round['encHeal:penalty'],true);
 });
 test('Shepherd: Blight suppression records the destination’s first recovery without modifying the other Hero',()=>{
@@ -125,6 +196,23 @@ test('Wings of Mercy: moves while Engaged, heals only chosen destination ally an
 test('Wings of Mercy: cleanse removes one selected Condition per destination ally',()=>{
  const g=elaraCard('H003-017');g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
  const r=R.playCard(g,'Elara',{cardId:'H003-017',tileKey:'1,0',mode:'cleanse',cleanse:{Aldric:'Poisoned'}});assert.equal(r.error,undefined);assert.deepEqual(g.conditions,['Bleeding']);assert.equal(g.hp,5);
+});
+test('Wings of Mercy cannot skip a destination ally who has a removable Condition',()=>{
+ const g=elaraCard('H003-017');
+ g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
+ g.partyHeroes.push('Lyra');g.lyra={x:1,y:0,hp:6,conditions:['Burning','Rooted']};
+ const before=JSON.stringify(g),args={cardId:'H003-017',tileKey:'1,0',mode:'cleanse'};
+ assert.match(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned'}}).error,/each allied Hero/);
+ assert.equal(JSON.stringify(g),before);
+ assert.equal(R.playCard(g,'Elara',{...args,cleanse:{Aldric:'Poisoned',Lyra:'Burning'}}).error,undefined);
+ assert.deepEqual(g.conditions,['Bleeding']);
+ assert.deepEqual(g.lyra.conditions,['Rooted']);
+ assert.equal(g.heroRuntimeStates.Elara.actions,1);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Aldric',{token:'other-turn'}).expired,0);
+ assert.equal(R.consecrated(g,'1,0'),true);
+ assert.equal(R.expireOnHeroStart(g,'Elara',{token:'next-elara-turn'}).expired,1);
+ assert.equal(R.consecrated(g,'1,0'),false);
 });
 test('Support card: Divine Grace is a separate acting-Hero recipient choice for the printed 1 Health',()=>{
  const g=elaraCard('H003-013');delete g.heroRuntimeStates.Elara.supportInnateRound;
@@ -214,4 +302,278 @@ test('canonical encounter closure removes its Spirit Wolf before a stale snapsho
  assert.equal(C.closeDefeated(g,before,{actor:'Thorne',applied:[{enemyId:'enemy-1',removed:true,hpBefore:4,hpAfter:0}]}).closed,true);
  assert.equal(g.heroCreatedPieces3294.length,0);assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
  C.preserve(g,stale);R.preserveCanonical(g,stale);R.reconcile(stale);assert.equal(stale.heroCreatedPieces3294.length,0);
+});
+
+const veteranCard={id:'H001-018',uid:'veteran-physical',name:"Veteran's Resolve",cost:1,speed:'Action'};
+const discardedGrant={id:'H001-013',uid:'coord-physical',name:'Coordinated Strike',cost:2,speed:'Action'};
+const veteran={cardId:veteranCard.id,cardUid:veteranCard.uid};
+function veteranGame(){
+ return {...game(),activeHero:'Aldric',actions:3,difficultPrepared:true,heroHand:[{...veteranCard}],heroDiscard:[{...discardedGrant}],
+  conditions:[{id:'SE008'},'Bleeding'],inspired:true,stealth:true};
+}
+for(const condition of ['SE008','Inspired','Stealth'])test(`Veteran’s Resolve removes exactly the selected ${condition} and retires its duration`,()=>{
+ const g=veteranGame(),S=require('../public/status-rules-33627.js'),name=S.name(condition);
+ g.statusDurations33628={Vulnerable:{round:1},Bleeding:{round:1},Inspired:{round:1},Stealth:{round:1}};
+ assert.deepEqual(R.veteransResolveConditions(g),['Vulnerable','Bleeding','Inspired','Stealth']);
+ assert.deepEqual(R.playCard(g,'Aldric',{...veteran,condition}),{cardId:veteran.cardId,cost:1,removed:name});
+ assert.equal(g.actions,2);assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[discardedGrant,veteranCard]);
+ assert.equal(g.difficultPrepared,false);assert.equal(g.statusDurations33628[name],undefined);
+ assert.equal(S.has(g,'Bleeding'),true);assert.ok(g.statusDurations33628.Bleeding);
+ assert.equal(g.inspired,condition!=='Inspired');assert.equal(g.stealth,condition!=='Stealth');
+ assert.equal(S.has(g,'Vulnerable'),condition!=='SE008');
+});
+test('Veteran’s Resolve recovers one exact Hero Deck card at the 1-Action Leyline minimum without removing a Condition',()=>{
+ const g=veteranGame();g.nextCardDiscount=1;g.leylineDiscount32517=true;
+ const older={...discardedGrant,uid:'other-physical'};
+ g.heroDiscard.unshift(older);
+ assert.deepEqual(R.playCard(g,'Aldric',{...veteran,recoverUid:discardedGrant.uid}),{cardId:veteran.cardId,cost:1,recoveredUid:discardedGrant.uid});
+ assert.deepEqual(g.heroHand,[discardedGrant]);assert.deepEqual(g.heroDiscard,[older,veteranCard]);
+ assert.equal(g.actions,2);assert.equal(g.nextCardDiscount,0);assert.equal(g.leylineDiscount32517,false);
+ assert.deepEqual(g.conditions,[{id:'SE008'},'Bleeding']);assert.equal(g.inspired,true);assert.equal(g.stealth,true);
+});
+test('Veteran’s Resolve keeps the card and Actions on cancel, stale selection, special cure and illegal spend',()=>{
+ const g=veteranGame();g.conditions.push('Frozen','Cursed','Infected','Wound');
+ assert.deepEqual(R.veteransResolveConditions(g),['Inspired','Stealth']);
+ for(const args of [veteran,{...veteran,condition:'Frozen'},{...veteran,condition:'Cursed'},{...veteran,condition:'Bleeding'},
+  {...veteran,condition:'Hidden'},{...veteran,condition:'Wound'},{...veteran,recoverUid:'not-discarded'},
+  {...veteran,condition:'Stealth',recoverUid:discardedGrant.uid}]){
+  const before=structuredClone(g);assert.ok(R.playCard(g,'Aldric',args).error);assert.deepEqual(g,before);
+ }
+ g.attackOnlyActions=3;
+ const before=structuredClone(g);assert.match(R.playCard(g,'Aldric',{...veteran,condition:'Stealth'}).error,/general Action/);
+ assert.deepEqual(g,before);
+});
+
+const S=require('../public/status-rules-33627.js');
+const world=require('../public/enemy-world-v1074.js');
+for(const {hero,id,name,prefix,benefit} of [
+ {hero:'Aldric',id:'H001-015',name:'Tactical Advance',prefix:'hero',benefit:'armor'},
+ {hero:'Lyra',id:'H002-015',name:'Shadowstep',prefix:'lyra',benefit:'stealth'},
+]){
+ function setup(){
+  const g=game(),card={id,name,uid:`held-${id}`,cost:1};
+  Object.assign(g,{activeHero:hero,partyHeroes:['Aldric','Lyra'],actions:3,lyra:{x:0,y:0,hp:8,actions:3,conditions:[]},
+   [prefix+'Hand']:[card],[prefix+'Deck']:[{id:hero==='Aldric'?'H001-001':'H002-001',uid:'draw-this'}],[prefix+'Discard']:[]});
+  g.tiles['1,0'].visited=true;
+  return {g,card,args:{cardId:id,cardUid:card.uid,tileKey:'1,0'}};
+ }
+ for(const mode of [benefit,'draw'])test(`${name} ${mode}: moves first, pays the exact held copy once, and preserves the chosen effect`,()=>{
+  const {g,card,args}=setup();
+  const move=R.playCard(g,hero,args,{commandId:`move-${id}`});
+  assert.equal(move.error,undefined);
+  assert.equal(move.cost,1);assert.equal(R.position(g,hero).x,1);assert.equal(R.body(g,hero).actions,2);
+  assert.deepEqual(g[prefix+'Hand'],[]);assert.deepEqual(g[prefix+'Discard'],[]);
+  assert.equal(S.tacticalAdvanceArmor1061(g,'Aldric'),0);
+  assert.equal(S.has(g.lyra,'Stealth'),false);
+  const loaded=structuredClone(g),offer=R.passiveChoices(loaded,hero)[0];
+  assert.equal(R.hasPending(loaded,hero),true);
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,accept:false}).error);
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,mode:'both'}).error);
+  const resolution=R.resolveChoice(loaded,hero,{choiceId:offer.id,mode});
+  assert.equal(resolution.error,undefined);assert.equal(resolution.benefit,mode);
+  assert.deepEqual(loaded[prefix+'Discard'],[card]);assert.equal(R.body(loaded,hero).actions,2);
+  assert.deepEqual(loaded[prefix+'Hand'].map(row=>row.uid),mode==='draw'?['draw-this']:[]);
+  assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),mode==='armor'?1:0);
+  assert.equal(S.has(loaded.lyra,'Stealth'),mode==='stealth');
+  assert.ok(R.resolveChoice(loaded,hero,{choiceId:offer.id,mode}).error);
+  if(mode==='armor'){
+   assert.equal(S.recordDefensiveSlash1061(loaded,'slash','attack'),true);
+   S.heroStart(loaded,'Lyra',{token:'other-turn'});assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),1);
+   assert.equal(S.defensiveSlashArmor1061(loaded,'Aldric'),1);
+   S.heroStart(loaded,'Aldric',{token:'next-aldric-turn'});assert.equal(S.tacticalAdvanceArmor1061(loaded,'Aldric'),0);
+  }
+  if(mode==='stealth'){
+   assert.equal(S.canEnemyTarget(loaded,'Lyra'),false);
+   S.breakConcealment(loaded.lyra);assert.equal(S.has(loaded.lyra,'Stealth'),false);
+  }
+ });
+ test(`${name} refuses hidden destinations, Engagement, Rooted, wrong physical cards and unpaid Difficult Terrain`,()=>{
+  for(const configure of [
+   g=>{g.tiles['1,0'].revealed=false},g=>{g.tiles['1,0'].edges={}},
+   g=>{g.tiles['0,0'].enemies=[{id:'E001',hp:2}]},g=>{R.body(g,hero).conditions=['Rooted']},
+   g=>{g[prefix+'Hand']=[{id,uid:'different'}]},
+   g=>{g.tiles['0,0'].traits=['Difficult Terrain'];R.body(g,hero).actions=1},
+  ]){
+   const {g,args}=setup();configure(g);world.state(g);const initial=structuredClone(g);
+   assert.ok(R.playCard(g,hero,args).error);assert.deepEqual(g,initial);
+  }
+  const {g,args}=setup();g.tiles['0,0'].traits=['Difficult Terrain'];
+  assert.equal(R.playCard(g,hero,args).cost,2);
+  assert.equal(R.body(g,hero).actions,1);
+ });
+}
+
+function createOpeningGame(concealment=[]){
+ const g=game(),card={id:'H002-013',uid:'lyra-real-opening',name:'Create Opening',cost:1};
+ g.activeHero='Lyra';g.partyHeroes=['Aldric','Lyra'];
+ g.lyra={x:0,y:0,hp:8,actions:3,conditions:concealment};
+ g.lyraHand=[card];g.lyraDeck=[{id:'H002-001',uid:'draw-one'},{id:'H002-002',uid:'leave'}];g.lyraDiscard=[];
+ g.tiles['0,0'].enemies=[{id:'E001',roomEnemyId3301:'chosen',name:'Goblin Raider',hp:6,conditions:[]},
+  {id:'E002',roomEnemyId3301:'other',name:'Goblin Scout',hp:5,conditions:[]}];
+ g.tiles['1,0'].enemies=[{id:'E001',roomEnemyId3301:'remote',name:'Goblin Raider',hp:6,conditions:[]}];
+ return {g,card,args:{cardId:card.id,cardUid:card.uid,enemyId:'chosen'}};
+}
+for(const [name,conditions,legacy,drawn] of [
+ ['visible',[],false,0],['Hidden only',['Hidden'],false,0],['canonical Stealth',['Stealth'],false,1],['restored legacy Stealth',[],true,1],
+])test(`Create Opening chooses one local Enemy and draws exactly one card only with ${name}`,()=>{
+ const {g,card,args}=createOpeningGame(conditions);g.lyra.stealth=legacy;
+ const result=R.playCard(g,'Lyra',args);
+ assert.match(result.enemyId,/chosen/);assert.equal(result.cost,1);assert.equal(result.drawn,drawn);
+ const [chosen,other]=g.tiles['0,0'].enemies;
+ assert.equal(S.has(chosen,'Exposed'),true);assert.equal(S.has(other,'Exposed'),false);
+ assert.equal(S.has(g.tiles['1,0'].enemies[0],'Exposed'),false);
+ assert.equal(chosen.hp,6);assert.equal(g.lyra.actions,2);
+ assert.deepEqual(g.lyraDiscard,[card]);assert.deepEqual(g.lyraHand.map(row=>row.uid),drawn?['draw-one']:[]);
+ assert.deepEqual(g.lyra.conditions,conditions);assert.equal(g.lyra.stealth,legacy);
+ assert.equal(S.expire(chosen,'round',{round:3}).length,0);
+ assert.equal(S.has(chosen,'Exposed'),true);
+ assert.ok(R.playCard(g,'Lyra',args).error);assert.equal(g.lyra.actions,2);
+});
+
+test('Create Opening rejects remote, concealed, defeated and forged targets or payment before mutating',()=>{
+ for(const apply of [
+  (_,args)=>{args.enemyId='remote'},(_,args)=>{args.cardUid='fake-copy'},
+  g=>{g.tiles['0,0'].enemies[0].conditions=['Hidden']},g=>{g.tiles['0,0'].enemies[0].hp=0},
+  g=>{g.lyra.attackOnlyActions=3},g=>{g.activeHero='Aldric'},g=>{g.lyra.conditions=['Stunned']},
+ ]){
+  const {g,args}=createOpeningGame();apply(g,args);world.state(g);const before=structuredClone(g);
+  assert.ok(R.playCard(g,'Lyra',args).error);assert.deepEqual(g,before);
+ }
+});
+
+test('Create Opening resolves the Stealth draw when Ward prevents Exposed and cannot redraw its own unresolved copy',()=>{
+ const {g,args}=createOpeningGame(['Stealth']),enemy=g.tiles['0,0'].enemies[0];enemy.conditions=['Ward'];
+ assert.equal(R.playCard(g,'Lyra',args).drawn,1);assert.deepEqual(enemy.conditions,[]);
+ const empty=createOpeningGame(['Stealth']);empty.g.lyraDeck=[];
+ assert.equal(R.playCard(empty.g,'Lyra',empty.args).drawn,0);
+ assert.equal(empty.g.lyraDiscard[0].uid,empty.card.uid);
+});
+
+function rallyGame(){
+ const g=game(),card={id:'H001-012',uid:'physical-rally',name:'Rally',cost:1};
+ Object.assign(g,{activeHero:'Aldric',partyHeroes:['Aldric','Lyra','Elara','Rowan'],
+  actions:3,lyra:{x:0,y:0,hp:8,actions:0,conditions:['Stunned']},heroHand:[card],heroDiscard:[]});
+ g.heroRuntimeStates.Rowan={x:1,y:0,hp:10,actions:0,conditions:[]};
+ return {g,card,args:{cardId:card.id,cardUid:card.uid,targets:['Lyra','Elara']}};
+}
+
+test('Rally pays once to cleanse a Stunned recipient instead of inspiring her, and expires only its own Inspired at Aldric’s start',()=>{
+ const {g,card,args}=rallyGame(),elara=g.heroRuntimeStates.Elara;
+ S.recordApplication(g.lyra,'Stunned',{source:'prior-stun',round:1});
+ assert.deepEqual(R.rallyTargets(g),['Aldric','Lyra','Elara']);
+ const result=R.playCard(g,'Aldric',args);
+ assert.deepEqual(result.effects,[{hero:'Lyra',removed:'Stunned'},{hero:'Elara',inspired:true}]);
+ assert.equal(g.actions,2);assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[card]);
+ assert.equal(S.has(g.lyra,'Stunned'),false);assert.equal(S.has(g.lyra,'Inspired'),false);
+ assert.equal(g.lyra.statusDurations33628.Stunned,undefined);
+ assert.equal(S.has(elara,'Inspired'),true);assert.equal(S.has(g,'Inspired'),false);
+ assert.equal(S.has(g.heroRuntimeStates.Rowan,'Inspired'),false);
+ const loaded=JSON.parse(JSON.stringify(g));
+ S.heroStart(loaded,'Elara',{token:'recipient-start'});
+ assert.equal(S.has(loaded.heroRuntimeStates.Elara,'Inspired'),true);
+ S.heroStart(loaded,'Aldric',{token:'aldric-start'});
+ assert.equal(S.has(loaded.heroRuntimeStates.Elara,'Inspired'),false);
+ assert.ok(R.playCard(loaded,'Aldric',args).error);
+});
+
+test('Rally allows one Hero, preserves earlier independent Inspired and never inspires a Stunned target instead of cleansing',()=>{
+ const {g,args}=rallyGame(),elara=g.heroRuntimeStates.Elara;
+ elara.conditions=['Inspired'];elara.inspired=true;
+ S.recordApplication(elara,'Inspired',{source:'prior-inspiration',round:1});
+ assert.deepEqual(R.playCard(g,'Aldric',{...args,targets:['Elara']}).effects,[{hero:'Elara',inspired:true}]);
+ assert.equal(S.has(g.lyra,'Stunned'),true);
+ S.heroStart(g,'Aldric',{token:'first-start'});
+ assert.equal(S.has(elara,'Inspired'),true);assert.equal(elara.statusDurations33628.Inspired.sources[0].source,'prior-inspiration');
+ const next=rallyGame();next.g.lyra.conditions=['Stunned','Inspired'];next.g.lyra.inspired=true;
+ assert.deepEqual(R.playCard(next.g,'Aldric',{...next.args,targets:['Lyra','Aldric']}).effects,
+  [{hero:'Lyra',removed:'Stunned'},{hero:'Aldric',inspired:true}]);
+ assert.equal(S.has(next.g.lyra,'Inspired'),true);assert.equal(next.g.lyra.statusDurations33628?.Inspired,undefined);
+ assert.equal(S.has(next.g,'Inspired'),true);
+});
+
+test('Rally keeps the held copy, Actions and all recipients unchanged for invalid targets or an ineligible owner',()=>{
+ for(const update of [
+  (_,args)=>{args.targets=[]},(_,args)=>{args.targets=['Lyra','Lyra']},(_,args)=>{args.targets=['Aldric','Elara','Lyra']},
+  (_,args)=>{args.targets=['Lyra','Rowan']},(_,args)=>{args.cardUid='wrong-copy'},
+  g=>{g.lyra.hp=0},g=>{g.activeHero='Lyra'},g=>{g.attackOnlyActions=3},
+ ]){
+  const {g,args}=rallyGame();update(g,args);const snapshot=structuredClone(g);
+  assert.ok(R.playCard(g,'Aldric',args).error);assert.deepEqual(g,snapshot);
+ }
+});
+
+test('Rally keeps the legacy Attack flag backed by its live source at Round rollover until Aldric actually starts',()=>{
+ const {g,args}=rallyGame();
+ assert.equal(S.rallyInspiration(g),false);
+ assert.ok(R.playCard(g,'Aldric',{...args,targets:['Aldric']}).effects[0].inspired);
+ g.round++;g.activeHero='Lyra';
+ g.inspired=S.rallyInspiration(g);
+ assert.equal(g.inspired,true);
+ S.heroStart(g,'Lyra',{token:'round-two-lyra'});assert.equal(S.rallyInspiration(g),true);
+ S.heroStart(g,'Aldric',{token:'round-two-aldric'});
+ assert.equal(S.rallyInspiration(g),false);assert.equal(g.inspired,false);
+ g.conditions=['Inspired'];S.recordApplication(g,'Inspired',{source:'different-card'});
+ assert.equal(S.rallyInspiration(g),false);
+});
+
+function graveMarchGame(){
+ const g=game(),board=require('../public/battlefield-support-v1071.js');
+ const hero='Mordren',card={id:'H014-010',uid:'grave-march-copy-one',name:'Grave March',cost:1,speed:'Action',category:'Movement'};
+ const second={...card,uid:'grave-march-copy-two'};
+ Object.assign(g,{activeHero:hero,partyHeroes:[hero,'Aldric'],levels:{Mordren:4,Aldric:1},
+  heroRuntimeStates:{[hero]:{x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[],hand:[card,second],discard:[],deck:[]}}});
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[];g.tiles['1,0'].visited=true;
+ g.tiles['1,0'].edges.E=true;g.tiles['2,0']={...g.tiles['1,0'],edges:{W:true},enemies:[]};
+ for(const location of ['0,0','0,0','2,0'])assert.ok(board.place(g,location));
+ const [wounded,healthy,remote]=board.pieces(g);board.damage(g,wounded.id,1);
+ world.state(g);
+ return {g,board,hero,card,second,wounded,healthy,remote,
+  args:{cardId:card.id,cardUid:second.uid,tileKey:'1,0',pieceId:healthy.id}};
+}
+
+test('Grave March spends one chosen physical card and moves only the selected origin Servant with its Health',()=>{
+ const {g,board,hero,card,second,wounded,healthy,remote,args}=graveMarchGame();
+ const unit=R.body(g,hero),result=R.playCard(g,hero,args),chosen={id:healthy.id,from:'0,0',to:'1,0',hp:2};
+ assert.equal(result.error,undefined);assert.equal(result.cost,1);assert.deepEqual(result.servant,chosen);
+ assert.deepEqual(result.moved,[hero]);assert.equal(unit.x,1);assert.equal(unit.actions,2);
+ assert.deepEqual(unit.hand,[card]);assert.deepEqual(unit.discard,[second]);
+ assert.equal(result.pendingChoices,false);assert.equal(R.hasPending(g,hero),false);
+ assert.deepEqual(board.pieces(g).map(({id,locationKey,hp})=>[id,locationKey,hp]),
+  [[wounded.id,'0,0',1],[healthy.id,'1,0',2],[remote.id,'2,0',2]]);
+ const save=structuredClone(g),unitAfter=R.body(save,hero);
+ const back=R.playCard(save,hero,{...args,cardUid:card.uid,tileKey:'0,0',pieceId:null});
+ assert.equal(back.cost,1);assert.equal(back.servant,undefined);
+ assert.deepEqual(board.pieces(save),board.pieces(g));
+ assert.equal(unitAfter.x,0);assert.equal(unitAfter.actions,1);assert.deepEqual(unitAfter.discard,[second,card]);
+});
+
+test('Grave March preserves cards and Servants on illegal movement or a stale follower choice',()=>{
+ for(const change of [
+  ({args})=>{args.cardUid='wrong'},({args,remote})=>{args.pieceId=remote.id},({args})=>{args.tileKey='2,0'},
+  ({g})=>{g.tiles['1,0'].faceDown=true},({g})=>{g.tiles['1,0'].gateLocked=true},
+  ({g})=>{g.blockedConnections={'0,0>1,0':true}},({g})=>{g.tiles['0,0'].edges.E={fractured:true}},
+  ({g,hero})=>{R.body(g,hero).conditions=['Rooted']},({g,hero})=>{R.body(g,hero).attackOnlyActions=3},
+  ({g})=>{g.tiles['0,0'].enemies=[{id:'E001',hp:2}]},
+  ({g,hero})=>{g.tiles['0,0'].traits=['Difficult Terrain'];R.body(g,hero).actions=1},
+ ]){
+  const example=graveMarchGame();change(example);const {g,hero,args}=example;
+  const before=structuredClone(g);
+  assert.ok(R.playCard(g,hero,args).error,JSON.stringify(args));assert.deepEqual(g,before);
+ }
+});
+
+test('Grave March pays the ordinary terrain surcharge and retains a last-Action first entry after save',()=>{
+ const {g,board,hero,args,wounded}=graveMarchGame(),unit=R.body(g,hero);
+ g.tiles['0,0'].traits=['Difficult Terrain'];unit.actions=2;
+ g.tiles['1,0'].visited=false;g.tiles['1,0'].enc=true;g.encDeck=[{id:'EN011'}];
+ const result=R.playCard(g,hero,{...args,pieceId:wounded.id},{commandId:'last-action-march'});
+ assert.equal(result.cost,2);assert.equal(unit.actions,0);assert.equal(result.servant.hp,1);
+ assert.equal(board.pieces(g).find(piece=>piece.id===wounded.id).locationKey,'1,0');
+ const loaded=structuredClone(g);
+ assert.equal(R.hasPending(loaded,hero),true);
+ assert.deepEqual(loaded.healingEntries33627[hero],result.entryReceipt);
+ assert.match(R.completeEntry(loaded,hero,{tileKey:'1,0',entryId:result.entryReceipt.id}).error,/First Visit/);
+ loaded.tiles['1,0'].visited=true;
+ assert.equal(R.completeEntry(loaded,hero,{tileKey:'1,0',entryId:result.entryReceipt.id}).completed,true);
+ assert.equal(R.hasPending(loaded,hero),false);
 });

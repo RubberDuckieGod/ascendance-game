@@ -43,10 +43,12 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false,
+  bloodletter = false, stormcleaver = false, goblinbreaker = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista,
+    bloodletter, stormcleaver, goblinbreaker }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -63,6 +65,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       professionMastery3280: stormwoven || arcaneBallista ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
     });
     g.campaign.questStatus.Q025 = completed ? 'Completed' : 'Available';
+    if (goblinbreaker) g.campaign.defeatedEnemyNames = ['Goblin Captain'];
     if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
     const visits = ascFirstVisit1061.campaignState(g).used;
     visits.L088 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
@@ -71,6 +74,9 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     g.lootDiscard = [];
     // The fixture starts with materials already carried into Downtime.
     const materials = flamingSword ? [['LT039', 3], ['LT103', 1], ['LT065', 1], ['LT034', 2]]
+      : bloodletter ? [['LT039', 3], ['LT084', 1], ['LT085', 1], ['LT060', 1]]
+      : stormcleaver ? [['LT039', 4], ['LT062', 1], ['LT103', 1], ['LT090', 1]]
+      : goblinbreaker ? [['LT039', 3], ['LT078', 1], ['LT073', 2]]
       : arcaneBallista ? [['LT062', 2], ['LT069', 2]]
       : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
@@ -83,7 +89,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
-    if (!smelt && !flamingSword) {
+    if (!smelt && !flamingSword && !bloodletter && !stormcleaver && !goblinbreaker) {
       const copies = g.equipmentDecks.Uncommon;
       const base = stormwoven ? 'EQ087' : 'EQ054';
       const index = copies.indexOf(base);
@@ -93,8 +99,9 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
     if (!smelt) {
-      const result = flamingSword ? 'EQ006' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
-      const deck = g.equipmentDecks.Epic;
+      const result = flamingSword ? 'EQ006' : bloodletter ? 'EQ019' : stormcleaver ? 'EQ018' : arcaneBallista ? 'EQ058'
+        : stormwoven ? 'EQ090' : goblinbreaker ? 'EQ088' : 'EQ057';
+      const deck = g.equipmentDecks[goblinbreaker ? 'Rare' : 'Epic'];
       const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
       // Advanced starts draw one random Epic card. If it is the test result,
       // return that physical copy to its deck before opening the Forge.
@@ -106,7 +113,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
         deck.push(result);
       }
       const index = deck.indexOf(result);
-      if (index < 0) throw Error('Missing printed Epic Equipment: ' + result);
+      if (index < 0) throw Error('Missing printed Equipment: ' + result);
       if (!stock) deck.splice(index, 1);
     }
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
@@ -117,7 +124,8 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter,
+    stormcleaver, goblinbreaker });
 }
 
 async function openRecipe(page, id, name) {
@@ -180,6 +188,99 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
   await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
   await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
   expect(await inspectSword()).toEqual(unavailable);
+});
+
+craftTest('CR054 crafts one stocked Goblinbreaker Mail at High Forge from the exact carried materials', async ({ page, server }, info) => {
+  const inspect = () => page.evaluate(() => ({
+    gold: g.gold, actions: g.actions, materials: ['LT039', 'LT078', 'LT073'].map(id => countInventoryItem('Aldric', id)),
+    stock: g.equipmentDecks.Rare.filter(id => id === 'EQ088').length,
+    result: g.inventory.Aldric.filter(row => row.id === 'EQ088'),
+    discard: [...g.lootDiscard],
+  }));
+  await seed(page, server, { goblinbreaker: true });
+  const recipe = await openRecipe(page, 'CR054', 'Goblinbreaker Mail');
+  await expect(recipe.locator('.craftMeta')).toContainText('Tool: Master Forge');
+  for (const label of ['Steel Ingot x3', 'Captain Crest x1', 'Goblin Banner Scrap x2']) await expect(recipe).toContainText(label);
+  const before = await inspect();
+  expect(before).toMatchObject({ gold: 300, materials: [3, 1, 2], stock: 1, result: [], discard: [] });
+  await recipe.getByRole('button', { name: 'Craft', exact: true }).click();
+  const expected = { ...before, gold: 225, materials: [0, 0, 0], stock: 0,
+    result: [{ key: 'equipment:EQ088', kind: 'equipment', id: 'EQ088', qty: 1 }],
+    discard: ['LT039', 'LT039', 'LT039', 'LT078', 'LT073', 'LT073'] };
+  await expect.poll(inspect).toEqual(expected);
+  await page.evaluate(() => { const save = buildSaveFile('Goblinbreaker Mail from the Master Forge'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspect()).toEqual(expected);
+  await info.attach('goblinbreaker-physical-craft', { body: JSON.stringify({ before, after: await inspect() }), contentType: 'application/json' });
+});
+
+craftTest('CR037 spends one physical Owlbear Talon for the stocked Stormcleaver at High Forge', async ({ page, server }, info) => {
+  const materials = { LT039: 4, LT062: 1, LT103: 1, LT090: 1 };
+  const inspectStormcleaver = () => page.evaluate(ids => ({
+    gold: g.gold, actions: g.actions,
+    materials: Object.fromEntries(ids.map(id => [id, countInventoryItem('Aldric', id)])),
+    weapons: g.inventory.Aldric.filter(row => row.id === 'EQ018'),
+    deck: g.lootDeck, discard: g.lootDiscard,
+    resultStock: g.equipmentDecks.Epic.filter(id => id === 'EQ018').length,
+  }), Object.keys(materials));
+  await seed(page, server, { stormcleaver: true });
+  const recipe = await openRecipe(page, 'CR037', 'Stormcleaver');
+  await expect(recipe.locator('.craftMeta')).toContainText('Tier IV · Downtime · 160 Gold · Tool: Arcane Forge');
+  for (const label of ['Steel Ingot x4', 'Mana Crystal x1', 'Ruby Gemstone x1', 'Owlbear Talon x1']) {
+    await expect(recipe).toContainText(label);
+  }
+  const before = await inspectStormcleaver();
+  expect(before).toMatchObject({ gold: 300, actions: 3, materials, weapons: [], discard: [], resultStock: 1 });
+  await recipe.getByRole('button', { name: 'Craft', exact: true }).click();
+  const crafted = { gold: 145, actions: 3, materials: { LT039: 0, LT062: 0, LT103: 0, LT090: 0 },
+    weapons: [{ key: 'equipment:EQ018', kind: 'equipment', id: 'EQ018', qty: 1 }],
+    deck: before.deck, discard: ['LT039', 'LT039', 'LT039', 'LT039', 'LT062', 'LT103', 'LT090'], resultStock: 0 };
+  await expect.poll(inspectStormcleaver).toEqual(crafted);
+  await page.evaluate(() => { const save = buildSaveFile('Stormcleaver from the Arcane Forge'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspectStormcleaver()).toEqual(crafted);
+
+  await seed(page, server, { stormcleaver: true, stock: false });
+  const depleted = await openRecipe(page, 'CR037', 'Stormcleaver');
+  const unavailable = await inspectStormcleaver();
+  expect(unavailable).toMatchObject({ gold: 300, materials, resultStock: 0, weapons: [] });
+  await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
+  await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
+  expect(await inspectStormcleaver()).toEqual(unavailable);
+  await seed(page, server, { stormcleaver: true, completed: false });
+  const locked = await openRecipe(page, 'CR037', 'Stormcleaver');
+  const beforeUnlock = await inspectStormcleaver();
+  await expect(locked).toContainText('Requires Arcane Forge at a functioning High Forge after completing Q025.');
+  await expect(locked.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
+  expect(await inspectStormcleaver()).toEqual(beforeUnlock);
+  await info.attach('stormcleaver-finite-craft', { body: JSON.stringify({ before, crafted, unavailable, beforeUnlock }), contentType: 'application/json' });
+});
+
+craftTest('CR038 transfers the physical Epic Bloodletter Axe at the unlocked High Forge Arcane Forge', async ({ page, server }) => {
+  const ingredients = ['LT039', 'LT084', 'LT085', 'LT060'];
+  const inspectAxe = () => page.evaluate(ids => ({
+    gold: g.gold, actions: g.actions, stock: g.equipmentDecks.Epic.filter(id => id === 'EQ019').length,
+    axe: g.inventory.Aldric.filter(row => row.id === 'EQ019').reduce((sum, row) => sum + row.qty, 0),
+    materials: Object.fromEntries(ids.map(id => [id, countInventoryItem('Aldric', id)])), discard: g.lootDiscard,
+  }), ingredients);
+  await seed(page, server, { bloodletter: true });
+  const card = await openRecipe(page, 'CR038', 'Bloodletter Axe');
+  await expect(card.locator('.craftMeta')).toContainText('Tier IV · Downtime · 155 Gold · Tool: Arcane Forge');
+  for (const material of ['Steel Ingot x3', 'Venom Sac x1', 'Beast Heart x1', 'Nightshade x1']) {
+    await expect(card).toContainText(material);
+  }
+  expect(await inspectAxe()).toMatchObject({ gold: 300, actions: 3, stock: 1, axe: 0 });
+  await card.getByRole('button', { name: 'Craft', exact: true }).click();
+  const crafted = { gold: 150, actions: 3, axe: 1, stock: 0,
+    materials: { LT039: 0, LT084: 0, LT085: 0, LT060: 0 },
+    discard: ['LT039', 'LT039', 'LT039', 'LT084', 'LT085', 'LT060'] };
+  await expect.poll(inspectAxe).toEqual(crafted);
+  await page.evaluate(() => { const save = buildSaveFile('Bloodletter Axe'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspectAxe()).toEqual(crafted);
+
+  await seed(page, server, { bloodletter: true, stock: false });
+  const depleted = await openRecipe(page, 'CR038', 'Bloodletter Axe');
+  const before = await inspectAxe();
+  await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
+  expect(await inspectAxe()).toEqual(before);
 });
 
 craftTest('CR124 transfers the Arcane Ballista and spends its specific Heavy Crossbow and runic materials', async ({ page, server }) => {

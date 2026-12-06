@@ -33,11 +33,15 @@ function inspect(game=g){
 }
 
 function prepare({quest,prior}){
- closeInventory();init(quest,['Aldric']);
+ closeInventory();
+ // Keep the opening standalone Equipment draws reproducible and preserve both recipes' output cards.
+ const random=Math.random;
+ if(!prior)Math.random=()=>0.999;
+ try{init(quest,['Aldric'])}finally{Math.random=random}
  if(!prior){
   g.gold=325;g.lootDiscard=[];
-  if(g.lootDeck.filter(id=>id==='LT062').length!==2||g.lootDeck.filter(id=>id==='LT067').length!==1){
-   throw Error('The actual fresh Loot Deck must hold two Mana Crystals and one Aether Bloom.');
+  if(g.lootDeck.filter(id=>id==='LT062').length!==2||g.lootDeck.filter(id=>id==='LT067').length!==2){
+   throw Error('The actual fresh Loot Deck must hold two Mana Crystals and two Aether Blooms.');
   }
   // Keep both craft results available after any ordinary interim equipment rewards.
   for(const [rarity,id] of [['Epic','EQ074'],['Legendary','EQ120']]){
@@ -49,7 +53,8 @@ function prepare({quest,prior}){
   for(const field of ['gold','reputation','inventory','lootDeck','lootDiscard','equipmentDecks','partyQuestItems'])g[field]=structuredClone(prior[field]);
  }
  const c=g.campaign,previous=prior?.campaign;
- const day=quest==='Q025'?1:quest==='Q028'?2:3,event=quest==='Q025'?'WE009':quest==='Q036'?'WE012':'WE010';
+ const day=['Q025','Q026','Q028','Q030','Q036'].indexOf(quest)+1;
+ const bloom=['Q025','Q026'].includes(quest),event=bloom?'WE009':quest==='Q036'?'WE012':'WE010';
  const history=structuredClone(previous?.history||[]);
  if(quest==='Q036')history.push({quest:'Q035',event,day:day-1,outcome:'Completed'});
  Object.assign(c,{instanceId32537:'native-ironspine-two-mana',masterworksDowntime1061:true,masterworksDowntimeAuthority1061:'native-ironspine-two-mana',
@@ -59,17 +64,19 @@ function prepare({quest,prior}){
   questRewardReceipts33622:structuredClone(previous?.questRewardReceipts33622||{}),professionMastery3280:{Enchanting:10},factionReputation3342:{}});
  g.round=6;g.phase='Hero Phase';g.hp=12;g.activeHero='Aldric';g.actions=3;g.hero={x:0,y:0};
  if(quest!=='Q036'){
-  const location=quest==='Q025'?'L095':'L106',searchId=quest==='Q025'?'SD072':'SD001',wanted=quest==='Q025'?'LT067':'LT062';
+  const location=bloom?'L095':'L106',searchId=bloom?'SD072':'SD001',wanted=bloom?'LT067':'LT062';
   const physicalTile=g.pool.find(tile=>tile.id===location);
   const card=g.searchDeck.find(card=>card.id===searchId);
   if(!physicalTile||!card||!valid(card,physicalTile))throw Error(`Expected a legal ${searchId} at ordinary ${quest}/${location}.`);
   g.tiles={'0,0':{...physicalTile,revealed:true,revealResolved:true,visited:true,enemies:[],searchCount:0}};
   g.pool=g.pool.filter(tile=>tile.id!==location);g.searchDeck=[card];
   g.lootDeck=[...g.lootDeck.filter(id=>id===wanted),...g.lootDeck.filter(id=>id!==wanted)];
-  if(quest==='Q025'){
+  if(bloom){
    const ore=g.encDeck.find(card=>card.id==='EN049');
    if(!ore)throw Error('Expected Rich Ore Seam in the active Ironspine Encounter deck.');
    g.encDeck=[ore];g.encDiscard=[];c.c3Instability=2;
+  }
+  if(quest==='Q025'){
    c.c34Quest={id:quest,resolved:false,counters:{collapse:1},flags:{optional:{},revealed:{L095:true,L096:true}},
     objectives:{'L095#0':{loc:'L095',hp:1,max:1},'L096#1':{loc:'L096',hp:0,max:1},'L097#2':{loc:'L097',hp:1,max:1}}};
   }
@@ -145,39 +152,44 @@ async function craft(page,recipe,before){
 
 isolated('Earned Ironspine Mana and Bloom fund both exact High Forge recipes in separate native saves',async({page,serverURL})=>{
  test.setTimeout(175000);
- let rarePromptSeen=false;
+ let rareChoices=0;
  page.on('dialog',async dialog=>{
-  if(/Rich Ore Seam[\s\S]*Rare material/.test(dialog.message())){rarePromptSeen=true;await dialog.accept('1')}
+  if(/Rich Ore Seam[\s\S]*Rare material/.test(dialog.message())){rareChoices++;await dialog.accept('1')}
   else await dialog.dismiss();
  });
  await page.goto(serverURL,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascEnemyRuntime1074?.ready());
  await page.evaluate(prepare,{quest:'Q025'});
- await paySearch(page,'SD072',0.95,'EN049');
- const rolled=await page.evaluate(()=>({base:pEnc.baseRoll,printedModifier:pEnc.origin.searchSeverityMod,severity:pEnc.severity,source:pEnc.source}));
- expect(rolled).toMatchObject({base:6,printedModifier:2,source:'Search Card'});
- expect(rolled.severity).toBe(rolled.base+rolled.printedModifier);
- await activate(page.locator('#resolveEnc'));
- await expect.poll(()=>page.evaluate(inspect)).toMatchObject({location:'L095',actions:2,searches:1,
-  materials:{LT067:1,LT062:0},supply:{bloom:0,mana:2}});
- expect(rarePromptSeen).toBe(true);
+ const findBloom=async quantity=>{
+  await paySearch(page,'SD072',0.95,'EN049');
+  const rolled=await page.evaluate(()=>({base:pEnc.baseRoll,printedModifier:pEnc.origin.searchSeverityMod,severity:pEnc.severity,source:pEnc.source}));
+  expect(rolled).toMatchObject({base:6,printedModifier:2,source:'Search Card'});
+  expect(rolled.severity).toBe(rolled.base+rolled.printedModifier);
+  await activate(page.locator('#resolveEnc'));
+  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({location:'L095',actions:2,searches:1,
+   materials:{LT067:quantity,LT062:0},supply:{bloom:2-quantity,mana:2}});
+  expect(rareChoices).toBe(quantity);
+ };
+ await findBloom(1);
  await activate(page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true}));
  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({firstCollapse:'Completed',rewards:[{quest:'Q025',event:'WE009'}]});
+ await stage(page,'Q026');
+ await findBloom(2);
  for(const [index,quest] of ['Q028','Q030'].entries()){
   await stage(page,quest);await paySearch(page,'SD001',0);
   await expect.poll(()=>page.evaluate(inspect)).toMatchObject({quest,location:'L106',actions:2,searches:1,
-   materials:{LT062:index+1,LT067:1},supply:{mana:1-index,bloom:0}});
+   materials:{LT062:index+1,LT067:2},supply:{mana:1-index,bloom:0}});
  }
  await stage(page,'Q036');
  const decision=page.getByRole('group',{name:'Mountain Heart choice'}).getByRole('button',{name:'Harmonize the Mountain Heart',exact:true});
  await expect(decision).toHaveCount(0);await activate(page.locator('#attack'));await activate(decision);
  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({mountainHeart:'Completed',ended:true,location:'L124',
-  materials:{LT062:2,LT067:1,LT069:2,LT103:1,LT105:1,LT155:1,LT159:1,EQ074:0,EQ120:0},
+  materials:{LT062:2,LT067:2,LT069:2,LT103:1,LT105:1,LT155:1,LT159:1,EQ074:0,EQ120:0},
   supply:{mana:0,bloom:0,crystal:0,wand:1,staff:1},rewards:[{quest:'Q025',event:'WE009'},{quest:'Q036',event:'WE012',
    mountainHeartCrystal1061:{itemId:'LT159',status:'awarded',hero:'Aldric'}}]});
  const before=await page.evaluate(inspect),baseline=await page.evaluate(()=>buildSaveFile('Earned mountainside materials'));
  const wand={id:'CR091',name:'Wand of Time',forge:'Arcane Forge',result:'EQ074',price:165,
-  materials:['Aether Bloom x2','Mana Crystal x2','Runic Ink x2'],spent:['LT067','LT062','LT062','LT069','LT069'],substitution:{id:'LT067',qty:1}};
+  materials:['Aether Bloom x2','Mana Crystal x2','Runic Ink x2'],spent:['LT067','LT067','LT062','LT062','LT069','LT069'],substitution:null};
  const staff={id:'CR099',name:'Starfall Staff',forge:'Legendary Forge',result:'EQ120',price:275,
   materials:['Mana Crystal x2','Ruby Gemstone x1','Moonstone x1','Crystal of Creation x1'],spent:['LT062','LT062','LT103','LT105','LT159'],substitution:null};
  for(const recipe of [wand,staff]){

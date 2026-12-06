@@ -23,8 +23,8 @@ test.afterAll(async()=>{
  if(cp.exitCode===null&&cp.signalCode===null){const finished=once(cp,'exit');cp.kill('SIGTERM');await finished;}
  fs.rmSync(host.dir,{recursive:true,force:true});
 });
-async function open(page){
- page.on('dialog',dialog=>dialog.dismiss());
+async function open(page,answer=dialog=>dialog.dismiss()){
+ page.on('dialog',answer);
  await page.goto(host.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
 }
@@ -140,6 +140,230 @@ test('H001-003 commits the exact last Action in two clients and expires only on 
   await claim(actor,'Aldric',3);
   await check(actor,{slash:0,turn:'Aldric',round:3});
   await check(peer,{slash:0,turn:'Aldric',round:3});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function throwingKnifeFixture(online){
+ const id='H002-006';
+ init('Q003',online?['Lyra','Aldric']:['Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
+ Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
+ g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id);g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
+ if(g.lyraHand.length!==1)throw Error('Expected one physical Throwing Knife.');
+ const origin=g.tiles['0,0'];
+ const enemy=(name,conditions=[])=>Object.assign(encounterEnemy320('E001'),{name,hp:24,max:24,armor:0,conditions,activatedRound:2});
+ Object.assign(origin,{id:'L001',edges:{N:1,E:1},enc:false,visited:true,enemies:[enemy('Same Location')]});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Open Path',edges:{W:1,E:1},enemies:[enemy('Ordinary Raider'),enemy('Exposed Raider',['Exposed']),enemy('Hidden Raider',['Hidden'])]},
+  '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Far Raider')]},
+  '0,-1':{...structuredClone(origin),id:'L001',name:'Sealed Path',edges:{S:1},sealed:true,enemies:[enemy('Sealed Raider')]},
+ };
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
+  started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:3,Aldric:3}};
+ else lobbySetMultiplayerControls('local','THROWING-KNIFE-SOLO','Lyra');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function throwingKnifeState(){
+ const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+ return {base:lyraAttackValue(),actions:g.lyra.actions,concealed:S.isConcealed(g.lyra),
+  hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),
+  targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,exposed:S.has(enemy,'Exposed')}]))};
+}
+
+function hitAndRunFixture({online,lethal,id='H002-016'}){
+ const hitAndRun=id==='H002-016',death=id==='H002-020',actions=hitAndRun?(online&&lethal?1:2):(online?2:3);
+ init('Q003',online?['Lyra','Aldric']:['Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
+ Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
+ g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id);g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
+ if(g.lyraHand.length!==1)throw Error('Expected one physical Lyra card.');
+ const origin=g.tiles['0,0'];
+ const enemy=(name,hp,conditions=[])=>Object.assign(encounterEnemy320('E001'),{name,hp,max:hp,armor:99,conditions,activatedRound:2});
+ const chosen=hitAndRun?enemy('Chosen Raider',lethal?1:5,lethal?[]:['Protected']):
+  Object.assign(enemy('Chosen Raider',lyraAttackValue()+(death?6:3),death?['Exposed']:[]),{armor:0});
+ const local=hitAndRun||death?[chosen,enemy('Other local Raider',5)]:[chosen];
+ Object.assign(origin,{id:'L001',edges:{N:1,E:1},enc:false,visited:true,
+  enemies:local});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Legal Path',edges:{W:1,E:1},enemies:[]},
+  '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Remote Raider',5)]},
+  '0,-1':{...structuredClone(origin),id:'L001',name:'Sealed Path',edges:{S:1},sealed:true,enemies:[]},
+ };
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
+  started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:actions,Aldric:3}};
+ else lobbySetMultiplayerControls('local','HIT-AND-RUN-SOLO','Lyra');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function hitAndRunState(){
+ const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>enemy.hp>0);
+ return {actions:g.lyra.actions,x:g.lyra.x,stealth:S.has(g.lyra,'Stealth'),hidden:S.has(g.lyra,'Hidden'),
+  hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),top:g.lyraDeck[0]?.uid,
+  choice:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(ascHealingSummonsRules33627.isLyraStrikeMove1061)?.id??null,
+  targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,protected:S.has(enemy,'Protected')}]))};
+}
+for(const [online,mode] of [[false,'move'],[true,'move'],[false,'decline'],[true,'survive']])test(`Native Hit and Run ${online?'room':'solo'} ${mode} resolves the paid Attack before movement`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const lethal=mode!=='survive',room='HIT-AND-RUN-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[],frames=[];let chooseTarget=false;
+ const evidence=game=>({stealth:game?.lyra?.stealth,conditions:game?.lyra?.conditions,
+  actions:game?.lyra?.actions,choices:game?.healingPassiveChoices33627?.Lyra?.map(row=>row.type)});
+ for(const [browserPage,role] of [[page,'Lyra'],[peer,'Aldric']])if(browserPage)browserPage.on('websocket',socket=>{
+  for(const event of ['framesent','framereceived'])socket.on(event,({payload})=>{
+   let packet;try{packet=JSON.parse(payload)}catch{return}
+   if(!/^(?:HERO_STATE|HERO_COMMAND|COMBAT_COMMAND|STATE|ROOM_STATE|RESOURCE_STATE)/.test(packet.type))return;
+   const data=packet.data||{},actor=(data.heroState||data).heroes?.Lyra;
+   const snapshot=data.game&&evidence(data.game),attack=data.enemyEvents1074?.find(row=>row.attack?.hitAndRunCard1061);
+   const delta=packet.type==='HERO_COMMAND'&&data.changes?.filter(row=>row.hero==='Lyra');
+   if(snapshot||actor||delta||attack)frames.push({role,event,type:packet.type,reason:data.reason,revision:packet.revision,seq:data.seq,
+    snapshot,hero:actor&&{conditions:actor.conditions,stealth:actor.flags?.stealth},delta,
+    attack:attack&&{incoming:attack.incoming,afterDamage:attack.afterDamage,hitAndRun:!!attack.attack.hitAndRunCard1061}});
+  });
+ });
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(chooseTarget&&message.startsWith('Hit and Run: choose Enemy'))return dialog.accept('1');
+   if(mode==='move'&&message.startsWith('Hit and Run: choose a connected revealed Location'))return dialog.accept('1');
+   return dialog.dismiss();
+  });
+  const seed=await page.evaluate(hitAndRunFixture,{online,lethal});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const play=()=>page.locator('#lyraHand').getByRole('button',{name:/^Hit and Run/}).click();
+  const choice=actor=>actor.getByRole('button',{name:'Resolve Hit and Run',exact:true});
+  const read=(actor=page)=>actor.evaluate(hitAndRunState);
+  const check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({x:0,stealth:true,hidden:true,choice:null,hand:[expect.any(String)],discard:[]});
+  await play();expect(await read()).toEqual(before);expect(prompts.at(-1)).not.toContain('Remote Raider');
+  chooseTarget=true;await play();
+  const targets={...before.targets};
+  if(lethal)delete targets['Chosen Raider'];else targets['Chosen Raider']={hp:5,protected:false};
+  const paid={actions:before.actions-1,x:0,stealth:lethal,hidden:false,hand:[],discard:[uid],targets,
+   choice:lethal?expect.any(String):null};
+  await check(paid);expect((await read()).targets).toEqual(targets);
+  if(peer){await check(paid,peer);await expect(choice(peer)).toHaveCount(0)}
+  if(lethal){
+   const stage=(await read()).choice;
+   if(peer){await page.reload({waitUntil:'domcontentloaded'});await connect(page,room,'Lyra')}
+   else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Hit and Run waiting')));
+   await check({...paid,choice:stage});await expect(choice(page)).toBeEnabled();
+   await choice(page).click();
+   expect(prompts.at(-1)).toContain('Legal Path');expect(prompts.at(-1)).not.toMatch(/Far Path|Sealed Path/);
+  }else await expect(choice(page)).toHaveCount(0);
+  const final={...paid,choice:null,x:mode==='move'?1:0};
+  await check(final);
+  if(peer){
+   await check(final,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');await check(final,peer);
+   expect(frames.some(row=>row.delta&&row.delta.some(delta=>delta.removeConditions?.some(status=>['Hidden','Stealth'].includes(status))))).toBe(false);
+  }else{await page.evaluate(()=>applyLoadedSave(buildSaveFile('Hit and Run resolved')));await check(final)}
+  await info.attach('hit-and-run-receipt',{body:JSON.stringify({before,final:await read(),prompts}),contentType:'application/json'});
+ }catch(error){
+  let disk;try{disk=evidence(JSON.parse(fs.readFileSync(path.join(host.dir,room+'.json'),'utf8')).state.game)}catch{}
+  const actors=await Promise.allSettled([page,peer].filter(Boolean).map(browserPage=>browserPage.evaluate(()=>({
+   conditions:g.lyra.conditions,stealth:g.lyra.stealth,actions:g.lyra.actions,patches:window.ascendance3303?.().pendingDiff,
+  }))));
+  await info.attach('hit-and-run-transport',{body:JSON.stringify({disk,actors,frames:frames.slice(-60)}),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const [id,name] of [['H002-005','Shadow Ambush'],['H002-020','Death from the Shadows']])
+for(const online of [false,true])test(`Native ${name} ${online?'room':'solo'} pays two Actions, takes its defeat draw and resolves only its own extra Move`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const death=id==='H002-020',accept=online||death,room='LYRA-STEALTH-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[],attacks=[];
+ page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  const message=JSON.parse(payload);
+  if(message.type==='COMBAT_COMMAND')attacks.push(...(message.data.enemyEvents1074||[]));
+ }));
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const text=dialog.message();prompts.push(text);
+   if(text.startsWith(name+': choose Enemy')||accept&&text.startsWith(name+': choose a connected revealed Location'))return dialog.accept('1');
+   return dialog.dismiss();
+  });
+  const seed=await page.evaluate(hitAndRunFixture,{online,lethal:true,id});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const chosen=actor=>actor.getByRole('button',{name:`Resolve ${name}`,exact:true});
+  const read=(actor=page)=>actor.evaluate(hitAndRunState),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({stealth:true,hidden:true,choice:null,discard:[],x:0});
+  expect(before.top).toBeTruthy();
+  await page.locator('#lyraHand').getByRole('button',{name:new RegExp('^'+name)}).click();
+  const targets={...before.targets};delete targets['Chosen Raider'];
+  const settled={actions:before.actions-2,x:0,stealth:death,hidden:false,hand:[before.top],discard:[uid],targets,choice:expect.any(String)};
+  await check(settled);expect((await read()).targets).toEqual(targets);
+  if(peer){
+   await check(settled,peer);await expect(chosen(peer)).toHaveCount(0);
+   expect(attacks.filter(event=>event.attack?.equipmentCard1061===id).map(event=>event.incoming)).toEqual([before.targets['Chosen Raider'].hp]);
+  }else{
+   const exact=await page.evaluate(({name,hp})=>g.adventureLog.some(line=>line.includes(`${name}: Lyra Attack ${hp} −`)),{name,hp:before.targets['Chosen Raider'].hp});
+   expect(exact).toBe(true);
+  }
+  const receipt=(await read()).choice;
+  if(peer){await page.reload({waitUntil:'domcontentloaded'});await connect(page,room,'Lyra')}
+  else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra strike waiting')));
+  await check({...settled,choice:receipt});await expect(chosen(page)).toBeEnabled();
+  await chosen(page).click();
+  expect(prompts.at(-1)).toContain('Legal Path');expect(prompts.at(-1)).not.toMatch(/Far Path|Sealed Path/);
+  const end={...settled,x:accept?1:0,choice:null};await check(end);
+  if(peer){await check(end,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');await check(end,peer)}
+  else{await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra strike resolved')));await check(end)}
+  await info.attach('lyra-stealth-strike-receipt',{body:JSON.stringify({before,receipt,final:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'solo'} strikes one exposed Enemy on an open connection and preserves the paid copy`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='THROWING-KNIFE-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[];let selection=null;
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const key=selection&&message.match(new RegExp(`^(\\d+)\\. ${selection} —`,`m`));
+   return message.startsWith('Throwing Knife: choose Enemy')&&key?dialog.accept(key[1]):dialog.dismiss();
+  });
+  const seed=await page.evaluate(throwingKnifeFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const play=()=>page.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/}).click();
+  const read=(actor=page)=>actor.evaluate(throwingKnifeState);
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({actions:3,concealed:true,hand:[expect.any(String)],discard:[]});
+  await play();expect(await read()).toEqual(before);
+  expect(prompts.at(-1)).toMatch(/Ordinary Raider[\s\S]*Exposed Raider/);
+  expect(prompts.at(-1)).not.toMatch(/Same Location|Hidden Raider|Far Raider|Sealed Raider/);
+  selection='Exposed Raider';await play();
+  const expected={actions:2,concealed:false,hand:[],discard:[uid],
+   targets:{...before.targets,'Exposed Raider':{hp:24-before.base-2,exposed:false}}};
+  await expect.poll(()=>read()).toMatchObject(expected);
+  if(peer){
+   await expect.poll(()=>read(peer)).toMatchObject(expected);
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+   await expect.poll(()=>read(peer)).toMatchObject(expected);
+  }else{
+   await page.evaluate(()=>applyLoadedSave(buildSaveFile('Throwing Knife')));
+   await expect.poll(()=>read()).toMatchObject(expected);
+  }
+  await info.attach('throwing-knife-receipt',{body:JSON.stringify({before,final:await read(),prompts}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
@@ -268,5 +492,294 @@ test('H001-005 two room clients verify the last-Action Attack and its optional E
   await drivingPanel(actor).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
   for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[null,5],stage:'finished',turn:null});
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('finished');
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function moveCardFixture({online,hero,cardId}){
+ const peer=hero==='Aldric'?'Lyra':'Aldric';
+ init('Q003',online?[hero,peer]:[hero]);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero=hero;g.turnHero=hero;
+ g.actions=3;g.lyra.actions=3;g.lyra.stealth=false;g.lyra.conditions=[];
+ const deck=hero==='Aldric'?buildAldricDeck():buildLyraDeck(),prefix=hero==='Aldric'?'hero':'lyra';
+ g[prefix+'Hand']=deck.filter(card=>card.id===cardId).sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g[prefix+'Hand'].length!==2)throw Error('Expected two physical copies of '+cardId);
+ g[prefix+'Deck']=deck.filter(card=>card.id!==cardId).slice(0,2);g[prefix+'Discard']=[];
+ const origin=g.tiles['0,0'];Object.assign(origin,{name:'Stonebrook',edges:{N:1,E:1,S:1},enc:false,visited:true,enemies:[]});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Forest Path',edges:{W:1},revealed:true},
+  '0,1':{...structuredClone(origin),id:'L004',name:'Unrevealed Location',edges:{N:1},revealed:false},
+  '0,-1':{...structuredClone(origin),id:'L007',name:'Disconnected Location',edges:{},revealed:true}};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
+  started:{[hero]:true,[peer]:false},startSeqByHero:{[hero]:1,[peer]:0},passed:{[hero]:false,[peer]:false},actions:{[hero]:3,[peer]:3}};
+ else lobbySetMultiplayerControls('local','PAID-MOVE-CARD',hero);
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function moveCardView({hero,cardId}){
+ const R=ascHealingSummonsRules33627,S=ascStatusRules33627,prefix=hero==='Aldric'?'hero':'lyra';
+ const pending=R.passiveChoices(g,hero).find(choice=>choice.type==='moveCardBenefit');
+ return {position:S.position(g,hero).x,actions:R.body(g,hero).actions,round:g.round,
+  hand:g[prefix+'Hand'].filter(card=>card.id===cardId).map(card=>card.uid),
+  otherHeld:g[prefix+'Hand'].filter(card=>card.id!==cardId).map(card=>card.uid),
+  discard:g[prefix+'Discard'].filter(card=>card.id===cardId).map(card=>card.uid),
+  top:g[prefix+'Deck'][0]?.uid||null,choice:pending?{id:pending.id,card:pending.card.uid}:null,
+  armor:S.tacticalAdvanceArmor1061(g,'Aldric'),totalArmor:aldricArmor(),stealth:S.has(g.lyra,'Stealth'),
+  targetable:S.canEnemyTarget(g,hero),turn:ascRoomTurn33618.state()?.turnHero||null};
+}
+for(const [hero,cardId,name] of [['Aldric','H001-015','Tactical Advance'],['Lyra','H002-015','Shadowstep']])
+for(const online of [false,true])test(`Native move card ${name} ${online?'room':'solo'} settles two exact choices across reload`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='MOVE-'+randomUUID().slice(0,8).toUpperCase(),contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const params={online,hero,cardId},observer=hero==='Aldric'?'Lyra':'Aldric',prompts=[];
+ let destination=null,benefit=null;
+ const onDialog=dialog=>{
+  const prompt=dialog.message();prompts.push(prompt);
+  const answer=prompt.startsWith(`${name}: choose a connected`)?destination:prompt.startsWith(`${name} — choose one`)?benefit:null;
+  return answer===null?dialog.dismiss():dialog.accept(answer);
+ };
+ const read=(actor=page)=>actor.evaluate(moveCardView,params);
+ const check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+ const play=()=>page.locator(hero==='Aldric'?'#hand':'#lyraHand').getByRole('button',{name:new RegExp('^'+name)}).first().click();
+ const resolve=page.getByRole('button',{name:'Resolve '+name,exact:true});
+ try{
+  if(peer)await open(peer);
+  await open(page,onDialog);
+  await page.waitForFunction(()=>window.ascHealingSummons33627&&window.ascRoomTurn33618);
+  const seed=await page.evaluate(moveCardFixture,params);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,hero);await connect(peer,room,observer);
+  }
+  const start=await read(),[first,second]=start.hand;
+  expect(start).toMatchObject({position:0,actions:3,choice:null,armor:0,stealth:false,otherHeld:[],discard:[]});
+  await play();
+  expect(await read()).toEqual(start);
+  expect(prompts.at(-1)).toContain('Forest Path');
+  expect(prompts.at(-1)).not.toMatch(/Unrevealed Location|Disconnected Location/);
+  destination='1';await play();
+  await check({position:1,actions:2,hand:[second],choice:{card:first},armor:0,stealth:false,discard:[]});
+  const staged=await read();
+  await expect(resolve).toBeVisible();
+  if(peer){
+   await check({position:1,actions:2,choice:staged.choice},peer);
+   await expect(peer.getByRole('button',{name:'Resolve '+name,exact:true})).toHaveCount(0);
+   await page.reload({waitUntil:'domcontentloaded'});await connect(page,room,hero);
+   await expect.poll(()=>read()).toEqual({...staged,turn:null});
+   await expect(resolve).toBeDisabled();
+   await page.locator('#startTurn33618').click();
+  }else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Prepared movement card choice')));
+  await expect.poll(()=>read()).toEqual(staged);
+  benefit='1';await resolve.click();
+  const gained={position:1,actions:2,hand:[second],otherHeld:[],choice:null,discard:[first],
+   armor:hero==='Aldric'?1:0,totalArmor:start.totalArmor+(hero==='Aldric'?1:0),stealth:hero==='Lyra'};
+  await check(gained);
+  if(hero==='Lyra')await check({targetable:false});
+  benefit='2';await play();
+  const completed={...gained,position:0,actions:1,hand:[],discard:[first,second],otherHeld:[start.top]};
+  await check(completed);
+  if(peer)await check(completed,peer);
+  const result=await read();
+  if(hero==='Aldric'){
+   if(peer){await closeTurn(page);await claim(peer,'Lyra',2);await check({armor:1});await closeTurn(peer);await claim(page,'Aldric',3)}
+   else await page.locator('#pass32521').click();
+   await check({round:3,armor:0});
+  }
+  await info.attach('paid-move-card-receipt',{body:JSON.stringify({start,staged,result,prompts,afterTurn:await read()}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function rallyFixture(online){
+ init('Q003',['Aldric','Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.turnHero='Aldric';
+ g.actions=3;g.lyra.actions=3;g.lyra.conditions=['Stunned'];g.lyra.inspired=false;g.conditions=[];g.inspired=false;
+ ascStatusRules33627.recordApplication(g.lyra,'Stunned',{source:'Rally fixture',round:2});
+ g.hero.x=0;g.hero.y=0;g.lyra.x=0;g.lyra.y=0;
+ const deck=buildAldricDeck();
+ g.heroHand=deck.filter(card=>card.id==='H001-012').sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g.heroHand.length!==2)throw Error('Expected Rally’s two physical copies.');
+ g.heroDeck=deck.filter(card=>card.id!=='H001-012');g.heroDiscard=[];
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+  started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},actions:{Aldric:3,Lyra:3}};
+ else lobbySetMultiplayerControls('local','NATIVE-RALLY','Aldric');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function rallyState(){
+ const S=ascStatusRules33627;
+ return {round:g.round,actions:g.actions,stunned:S.has(g.lyra,'Stunned'),stunReceipt:!!g.lyra.statusDurations33628?.Stunned,
+  lyraInspired:S.has(g.lyra,'Inspired'),aldricInspired:S.has(g,'Inspired'),
+  aldricAttackBonus:heroAttackDisplay('Aldric')-aldricBaseAttackValue(),
+  hand:g.heroHand.filter(c=>c.id==='H001-012').map(c=>c.uid),discard:g.heroDiscard.filter(c=>c.id==='H001-012').map(c=>c.uid)};
+}
+for(const online of [false,true])test(`Native Rally ${online?'room':'solo'} pays for two then one chosen Hero and expires its own Inspired on Aldric’s next turn`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='NATIVE-RALLY-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[];let selection=[];
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const answer=message.startsWith('Rally:')?selection.shift():null;
+   return answer==null?dialog.dismiss():dialog.accept(answer);
+  });
+  await page.waitForFunction(()=>window.ascHealingSummons33627);
+  const seed=await page.evaluate(rallyFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Aldric');await connect(peer,room,'Lyra');
+  }
+  const play=()=>page.locator('#hand').getByRole('button',{name:/^Rally/}).first().click();
+  const read=(actor=page)=>actor.evaluate(rallyState),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[first,second]=before.hand;
+  expect(before).toMatchObject({actions:3,stunned:true,stunReceipt:true,lyraInspired:false,aldricInspired:false,discard:[]});
+  await play();expect(await read()).toEqual(before);
+  selection=['2','1'];await play();
+  const cleansed={...before,actions:2,stunned:false,stunReceipt:false,aldricInspired:true,aldricAttackBonus:1,hand:[second],discard:[first]};
+  await check(cleansed);
+  if(peer){await check(cleansed,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');await check(cleansed,peer)}
+  else {await page.evaluate(()=>applyLoadedSave(buildSaveFile('Rally cleansed')));await check(cleansed)}
+  selection=['2'];await play();
+  const applied={...cleansed,actions:1,lyraInspired:true,hand:[],discard:[first,second]};
+  await check(applied);
+  if(peer){
+   await check(applied,peer);await closeTurn(page);await claim(peer,'Lyra',2);
+   await check({lyraInspired:true,aldricInspired:true},peer);
+   await closeTurn(peer);await claim(peer,'Lyra',3);
+   await check({round:3,lyraInspired:true,aldricInspired:true,aldricAttackBonus:1},peer);
+   await closeTurn(peer);await claim(page,'Aldric',3);
+  }else await page.evaluate(()=>endTurn());
+  await check({round:3,stunned:false,lyraInspired:false,aldricInspired:false,aldricAttackBonus:0});
+  await info.attach('rally-receipt',{body:JSON.stringify({before,cleansed,applied,afterTurn:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function lyraBasicCardFixture({online,id}){
+ init('Q003',online?['Lyra','Aldric']:['Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
+ // Both Expose targets survive. Give Lyra enough Health to play two real enemy phases regardless of dice.
+ const heroHp=id==='H002-003'?60:8;
+ Object.assign(g.lyra,{hp:heroHp,maxHp:heroHp,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:false,conditions:[]});
+ g.actions=3;g.hero={x:0,y:0};
+ g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id).sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g.lyraHand.length!==2)throw Error('Expected the two physical Lyra cards.');
+ g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
+ const origin=g.tiles['0,0'];Object.assign(origin,{edges:{E:1},enc:false,visited:true});
+ const hp=id==='H002-001'?1:5;
+ const enemies=['Protected control','High Armor target','Unselected remote'].map((name,index)=>{
+  const enemy=encounterEnemy320('E001');
+  Object.assign(enemy,{name,hp,max:hp,armor:99,conditions:index===0?['Protected']:[],activatedRound:2});
+  // Earlier Stuns let the room cross a genuine phase without unrelated enemy Attack choices.
+  if(online&&id==='H002-003'){
+   enemy.conditions.push('Stunned');
+   ascStatusRules33627.recordTemporaryApplication(enemy,'Stunned',{source:'Fixture prior turn',duration:'Until the end of its next activation.',round:g.round});
+  }
+  return enemy;
+ });
+ origin.enemies=enemies.slice(0,2);
+ g.tiles={'0,0':origin,'1,0':{...structuredClone(origin),id:'L001',name:'Forest Path',edges:{W:1},enemies:enemies.slice(2)}};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
+  started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:3,Aldric:3}};
+ else lobbySetMultiplayerControls('local','LYRA-CARD-SOLO','Lyra');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function lyraBasicCardState(id){
+ const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+ return {round:g.round,phase:g.phase,hp:g.lyra.hp,turn:ascRoomTurn33618.state()?.turnHero??null,
+  actions:g.lyra.actions,hand:g.lyraHand.filter(c=>c.id===id).map(c=>c.uid),
+  otherHeld:g.lyraHand.filter(c=>c.id!==id).map(c=>c.uid),discard:g.lyraDiscard.filter(c=>c.id===id).map(c=>c.uid),
+  top:g.lyraDeck[0]?.uid||null,targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,protected:S.has(enemy,'Protected'),exposed:S.has(enemy,'Exposed')}]))};
+}
+for(const [id,name,online,autoEnd] of [
+ ['H002-001','Quick Strike',false,false],['H002-001','Quick Strike',true,false],
+ ['H002-003','Expose Weakness',false,false],['H002-003','Expose Weakness',true,false],
+ ['H002-003','Expose Weakness',true,true],
+])test(`Native Lyra Basic ${name} ${online?'room':'solo'} distinguishes the Armor minimum from genuine prevention${autoEnd?' and expires after the final Action':''}`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='LYRA-BASIC-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[],phaseEvents=[];let selection=null;
+ for(const [actor,hero] of [[page,'Lyra'],[peer,'Aldric']])if(actor){
+  actor.on('pageerror',error=>phaseEvents.push({hero,error:error.message}));
+  actor.on('websocket',socket=>{
+   for(const event of ['framereceived','framesent'])socket.on(event,({payload})=>{
+    let packet;try{packet=JSON.parse(payload)}catch{return}
+    if(!/^(?:ROUND_RESOLVE|TURN_COMMAND_REJECTED|PHASE_STATE)/.test(packet.type))return;
+    phaseEvents.push({hero,event,type:packet.type,reason:packet.data?.reason,error:packet.data?.error,
+     round:packet.data?.round??packet.data?.state?.game?.round,phase:packet.data?.phase??packet.data?.state?.game?.phase});
+   });
+  });
+ }
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(autoEnd&&message.startsWith('Choose target:')){
+    const target=message.match(/^(\d+)\. Protected control /m);
+    if(target)return dialog.accept(target[1]);
+   }
+   return selection!==null&&message.startsWith(name+':')?dialog.accept(selection):dialog.dismiss();
+  });
+  const seed=await page.evaluate(lyraBasicCardFixture,{online,id});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const play=()=>page.locator('#lyraHand').getByRole('button',{name:new RegExp('^'+name)}).first().click();
+  const read=(actor=page)=>actor.evaluate(lyraBasicCardState,id),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[first,second]=before.hand;
+  expect(before).toMatchObject({actions:3,otherHeld:[],discard:[]});
+  await play();expect(await read()).toEqual(before);
+  expect(prompts.at(-1)).toContain('High Armor target');expect(prompts.at(-1)).not.toContain('Unselected remote');
+  selection='1';await play();
+  const denied={...before,actions:2,hand:[second],discard:[first],targets:{...before.targets,
+   'Protected control':{...before.targets['Protected control'],protected:false}}};
+  await check(denied);if(peer)await check(denied,peer);
+  selection='2';await play();
+  const lasting={...denied.targets};
+  if(id==='H002-001')delete lasting['High Armor target'];
+  else lasting['High Armor target']={...lasting['High Armor target'],hp:4,exposed:true};
+  const outcome={actions:1,hand:[],discard:[first,second],otherHeld:id==='H002-001'?[before.top]:[],targets:lasting};
+  await check(outcome);if(peer)await check(outcome,peer);
+  expect((await read()).targets).toEqual(lasting);
+  if(peer){await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');await check(outcome,peer)}
+  else{await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra Basic Attack')));await check(outcome)}
+  if(id==='H002-003'){
+   if(peer){
+    await closeTurn(page);await check({targets:{'High Armor target':{exposed:true}}},peer);
+    await claim(peer,'Aldric',2);await closeTurn(peer);
+    await check({round:3,phase:'Hero Phase',targets:{'High Armor target':{exposed:true}}});
+    expect((await read()).hp).toBeGreaterThan(0);
+    await claim(page,'Lyra',3);
+    if(autoEnd){
+     await check({actions:3,turn:'Lyra'},peer);
+     for(let actions=2;actions>=0;actions--){
+      await page.locator('#attack').click();
+      await check({actions,turn:actions?'Lyra':null,targets:{
+       'Protected control':{hp:2+actions},'High Armor target':{hp:4,exposed:actions>0},
+      }},peer);
+     }
+    }else await closeTurn(page);
+    await check({round:3,turn:null,targets:{'High Armor target':{exposed:false}}},peer);
+    await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+    await check({round:3,targets:{'High Armor target':{exposed:false}}},peer);
+   }else{
+    await page.evaluate(()=>endTurn());await check({round:3,phase:'Hero Phase',targets:{'High Armor target':{exposed:true}}});
+    expect((await read()).hp).toBeGreaterThan(0);
+    await page.evaluate(()=>endTurn());await check({round:4,phase:'Hero Phase',targets:{'High Armor target':{exposed:false}}});
+    await page.evaluate(()=>applyLoadedSave(buildSaveFile('Expose Weakness expired')));
+    await check({round:4,targets:{'High Armor target':{exposed:false}}});
+   }
+  }
+  await info.attach('lyra-basic-receipt',{body:JSON.stringify({before,denied,outcome,final:await read(),prompts}),contentType:'application/json'});
+ }catch(error){
+  const states=await Promise.allSettled([page,peer].filter(Boolean).map(actor=>actor.evaluate(()=>({
+   phase:g.phase,round:g.round,lyraHp:g.lyra.hp,turn:ascRoomTurn33618.state(),recent:g.adventureLog?.slice(0,8),
+  }))));
+  await info.attach('lyra-basic-phase-failure',{body:JSON.stringify({states,phaseEvents,prompts}),contentType:'application/json'});
+  throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

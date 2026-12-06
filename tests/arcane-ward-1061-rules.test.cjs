@@ -74,6 +74,82 @@ test('Arcane Ward direct damage uses Enemy protection and credits an actual defe
  assert.equal(prevented.damage,0);assert.equal(prevented.credited,false);assert.equal(guarded.hp,2);
  assert.equal(Ward.active(protectedGame).triggers,1);
 });
+test('The paid Ward keeps one Sundering Blow across its prevented, surviving and lethal entries',()=>{
+ for(const [phase,hosted,context] of [
+  ['Hero Phase',true,{}],['World Phase',false,{}],['World Phase',true,{sunderingBlow:true}],
+ ]){
+  const g=scenario();
+  g.equipped.Vaelis.Weapon='EQ015';
+  assert.equal(place(g).cost,2);
+  g.phase=phase;
+  if(hosted)g.roomAuthority3300={};
+  const tile=g.tiles['3,0'],protectedEnemy=foe('E040',7),survivor=foe('E040',8),last=foe('E041',2);
+  protectedEnemy.conditions=[{name:'Barrier',remaining:2}];
+  tile.enemies.push(protectedEnemy,survivor,last);
+  const enter=enemy=>Ward.enter(g,enemy,'0,0','3,0',context);
+  const prevented=enter(protectedEnemy);
+  assert.equal(prevented.damage,0);assert.equal(prevented.sunderingBlow,undefined);
+  g.round=2;
+  const credited=enter(survivor);
+  assert.equal(credited.damage,2);assert.equal(credited.sunderingBlow.applied,true);
+  assert.equal(credited.sunderingBlow.enemyId,survivor.enemyUid1074);
+  assert.equal(World.enemyArmor(g,survivor),-1);
+  g.round=3;
+  const killed=enter(last);
+  assert.equal(killed.credited,true);assert.equal(killed.ward,null);assert.equal(killed.sunderingBlow,undefined);
+  assert.equal(Object.keys(g[World.steelBattleAxeField].uses).length,1);
+ }
+});
+test('A paid Ward gives a wielder Blood Hunger only for its exact credited defeat',()=>{
+ const g=scenario(),caster=g.heroRuntimeStates.Vaelis,target=g.tiles['3,0'];
+ g.equipped.Vaelis.Weapon='EQ007';
+ g.equippedInstances1061={Vaelis:{Weapon:{id:'EQ007',instanceId:'vaelis-physical-sword'}}};
+ assert.equal(place(g).cost,2);
+ const survivor=foe('E040',3);target.enemies.push(survivor);
+ g.phase='Enemy Phase';World.activationStart(g,survivor);
+ const wound=Ward.enter(g,survivor,'0,0','3,0');
+ assert.equal(wound.damage,2);assert.equal(wound.credited,false);
+ assert.equal(wound.vampiricDefeat1061,undefined);
+ assert.equal(caster.hp,4);assert.equal(World.state(g).receipts.lifeDrain1061,undefined);
+
+ g.round=2;World.activationStart(g,survivor);
+ const defeat=Ward.enter(g,survivor,'0,0','3,0');
+ const blood=World.state(g).effects.find(effect=>effect.sourceId==='EQ007');
+ assert.deepEqual(defeat.vampiricDefeat1061,{wardId:'ward-one',enemyId:survivor.enemyUid1074,hero:'Vaelis',weapon:'vaelis-physical-sword',blood});
+ assert.equal(blood.duration,'endNextHeroActivation');assert.equal(World.buffs(g,'Vaelis','attack'),1);
+ assert.equal(caster.hp,4);assert.equal(World.state(g).receipts.lifeDrain1061,undefined);
+ assert.equal(g.heroKills3259.Vaelis,1);assert.equal(survivor._killOwner32521,'Vaelis');
+ assert.equal(Ward.enter(g,survivor,'0,0','3,0'),null);assert.equal(g.heroKills3259.Vaelis,1);
+
+ const next=foe('E040',1);target.enemies.push(next);g.round=3;
+ assert.equal(Ward.enter(g,next,'0,0','3,0').credited,true);
+ assert.equal(Ward.active(g),null);assert.equal(World.buffs(g,'Vaelis','attack'),1);
+ assert.equal(World.state(g).effects.filter(effect=>effect.sourceId==='EQ007').length,1);
+ const restored=structuredClone(g);
+ World.heroEnd(restored,'Aldric',{token:'ally-turn'});
+ assert.equal(World.buffs(restored,'Vaelis','attack'),1);
+ World.heroEnd(restored,'Vaelis',{token:'following-vaelis-turn'});
+ assert.equal(World.buffs(restored,'Vaelis','attack'),0);
+});
+test('An Arcane Ward keeps its defeat credit without a qualifying equipped sword',()=>{
+ for(const mode of ['carried','disarmed','downed','prior-credit']){
+  const g=scenario(),caster=g.heroRuntimeStates.Vaelis;
+  place(g);
+  g.equipped.Vaelis.Weapon=mode==='carried'?'EQ024':'EQ007';
+  g.inventory={Vaelis:[{id:'EQ007',kind:'equipment',qty:1}]};
+  if(mode==='disarmed')caster.conditions=['Disarmed'];
+  if(mode==='downed')caster.hp=0;
+  const enemy=foe('E040',2);
+  if(mode==='prior-credit')enemy._killOwner32521='Aldric';
+  g.tiles['3,0'].enemies.push(enemy);
+  const hit=Ward.enter(g,enemy,'0,0','3,0');
+  assert.equal(hit.killed,true,mode);
+  assert.equal(hit.credited,mode!=='prior-credit',mode);
+  assert.equal(hit.vampiricDefeat1061,undefined,mode);
+  assert.equal(World.buffs(g,'Vaelis','attack'),0,mode);
+  assert.equal(World.state(g).receipts.lifeDrain1061,undefined,mode);
+ }
+});
 test('Ward discounts follow the one physical card, exact encounter and genuine free play',()=>{
  for(const [weapon,expected,stamp] of [['EQ061',1,'apprenticeStaffUsedEncounter32611'],['EQ074',0,'wandTimeEncounter32612']]){
   const g=scenario(),body=g.heroRuntimeStates.Vaelis;

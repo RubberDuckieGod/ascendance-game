@@ -4,7 +4,8 @@
 const copy=value=>value==null?value:JSON.parse(JSON.stringify(value));
 const mutations=new Set(['STATE','GAME_PATCH_3322','TURN_COMMAND','HERO_COMMAND','COMBAT_COMMAND','RESOURCE_COMMAND','EXPLORATION_COMMAND','MECHANICS_COMMAND','MECHANICS_COMMAND_33621','DOWNTIME_COMMAND','DOWNTIME_COMMAND_33622','ROUND_RESOLVE_RESULT','ROUND_RESOLVE_ERROR','LEAVE_PARTY','SET_AWAY','QUEST_TRANSITION_33626']);
 const snapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','HERO_STATE','COMBAT_STATE','RESOURCE_STATE','EXPLORATION_STATE','PHASE_STATE','TURN_STATE','DOWNTIME_STATE','TURN_COMMAND_ACK','TURN_COMMAND_REJECTED','HERO_COMMAND_ACK','HERO_COMMAND_REJECTED','COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED','RESOURCE_COMMAND_ACK','RESOURCE_COMMAND_REJECTED','EXPLORATION_COMMAND_ACK','EXPLORATION_COMMAND_REJECTED','MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED','DOWNTIME_COMMAND_ACK','DOWNTIME_COMMAND_REJECTED']);
-let installed=false,pending=null,uncertain=null,applying=false,retryTimer=null,queued=false,lastResult=null,wrappedAdvance=null,lastForced='';
+const downtimeSnapshots=new Set(['STATE','ROOM_STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME']);
+let installed=false,pending=null,uncertain=null,applying=false,retryTimer=null,queued=false,closingDowntime=null,lastResult=null,wrappedAdvance=null,lastForced='';
 // The lobby defaults to remote mode even for a never-connected solo game.
 // Keep a disconnected room guarded: onclose retains mpRoom, while an explicit
 // leave clears it and returns control to ordinary solo progression.
@@ -12,12 +13,21 @@ const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=
 const connected=()=>online()&&mpConnected()&&mpJoinReady;
 const host=()=>window.ascendancePartyLobby32759?.().players?.find(player=>player.hero===mpRole)?.isHost!==false;
 const epoch=()=>Number(g?.questTransitionAuthority33626?.epoch||0);
+function questIdentity(game){
+ const c=game?.campaign;
+ return [c?.instanceId32537,c?.activeEvent,c?.currentQuest,Number(game?.questTransitionAuthority33626?.epoch||0)].join('|');
+}
+function waitingForDowntime(){
+ if(closingDowntime&&(closingDowntime.room!==mpRoom||closingDowntime.quest!==questIdentity(g)))closingDowntime=null;
+ return closingDowntime;
+}
 function stopRetry(){clearTimeout(retryTimer);retryTimer=null}
 function rebase(){window.ascHeroLedger33621?.rebase?.();window.ascCombat33621?.rebase?.();window.ascResourceLedger33621?.rebase?.();window.ascActionGuard33621?.reset?.()}
 function pendingUI(){
  const box=document.getElementById('questTransition');if(!box)return;box.querySelector('[data-world-event-pending-33627]')?.remove();
- if(!pending&&!uncertain&&!queued)return;
- const line=document.createElement('div');line.dataset.worldEventPending33627='1';line.className='muted';line.textContent=uncertain?'The connection did not confirm the World Event. Refresh the room to load its saved campaign.':queued?'Saving the final Quest outcome before advancing the World Event…':'Advancing the World Event… waiting for the room to confirm the campaign.';
+ const awaitingDowntime=waitingForDowntime()?.advance;
+ if(!pending&&!uncertain&&!queued&&!awaitingDowntime)return;
+ const line=document.createElement('div');line.dataset.worldEventPending33627='1';line.className='muted';line.textContent=uncertain?'The connection did not confirm the World Event. Refresh the room to load its saved campaign.':awaitingDowntime?'Saving Downtime before advancing the World Event…':queued?'Saving the final Quest outcome before advancing the World Event…':'Advancing the World Event… waiting for the room to confirm the campaign.';
  if(uncertain){const button=document.createElement('button');button.textContent='Refresh room';button.onclick=()=>location.reload();line.append(' ',button)}
  box.prepend(line);for(const button of box.querySelectorAll('button'))if(/^(?:Begin Q\d{3}|Advance to WE\d{3})/.test(button.textContent||''))button.disabled=true;
 }
@@ -34,6 +44,8 @@ function request(){
  if(!host()){log('Only the party host may advance the World Event.');queued=false;window.render?.();return false}
  if(window.ascQuestTransition33626?.pending?.()||window.ascRoomPhaseWorker33625?.pending?.()){log('Wait for the current room transaction before advancing the World Event.');return false}
  const eligible=window.ascWorldEventRules33627.eligibility(g);if(eligible.error){log(eligible.error);queued=false;window.render?.();return false}
+ const saving=waitingForDowntime();
+ if(saving){saving.advance=true;lastResult=null;pendingUI();return true}
  const command={id:`${mpRoom}-${mpRole}-WORLD-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`,baseRevision:Number(mpRoomRevision||0),fromEvent:g.campaign.activeEvent,fromQuest:g.campaign.currentQuest,questEpoch33626:epoch()};
  queued=false;lastResult=null;pending={id:command.id,room:mpRoom,command,attempts:0,lastSent:0};sendPending();retryTimer=setTimeout(retry,250);window.render?.();return true;
 }
@@ -57,7 +69,18 @@ function installAdvance(){
 }
 function install(){
  if(installed)return;if(!window.ascWorldEventRules33627||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,25);return}
- installed=true;installAdvance();const renderBefore=window.render,sendBefore=window.mpSend,scheduleBefore=window.mpScheduleState,receiveBefore=window.mpHandleMessage,resolveBefore=window.resolveQuestAttempt;
+ installed=true;installAdvance();const renderBefore=window.render,sendBefore=window.mpSend,scheduleBefore=window.mpScheduleState,receiveBefore=window.mpHandleMessage,resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
+ window.proceedAfterQuest32920=function(){
+  const c=g?.campaign,aftermath=c?.afterQuestExplore32920;
+  const closing=connected()&&c?.downtime!==true&&aftermath?.active===true&&aftermath.quest===c.currentQuest&&c.questStatus?.[c.currentQuest]==='Completed';
+  const result=proceedBefore.apply(this,arguments);
+  if(closing&&g.campaign.downtime===true){
+   // Proceed renders before its compatibility write is acknowledged. Keep that
+   // write flowing while a rapid Advance waits for the authoritative Downtime.
+   closingDowntime={room:mpRoom,quest:questIdentity(g),revision:mpRoomRevision,advance:false};
+  }
+  return result;
+ };
  window.resolveQuestAttempt=function(){
   const result=resolveBefore.apply(this,arguments);
   // The older completion wrapper reopens free exploration if the Quest id did
@@ -85,7 +108,7 @@ function install(){
   if(['WORLD_EVENT_ADVANCE_ACK_33627','WORLD_EVENT_ADVANCE_REJECTED_33627','WORLD_EVENT_ADVANCE_STATE_33627'].includes(message.type)){
    const packet=message.data||{},mine=packet.id===(pending||uncertain)?.id,rejected=message.type==='WORLD_EVENT_ADVANCE_REJECTED_33627';
    if(message.type!=='WORLD_EVENT_ADVANCE_STATE_33627'&&!mine)return;
-   if(mine||!rejected){pending=null;uncertain=null;queued=false;stopRetry()}
+   if(mine||!rejected){pending=null;uncertain=null;queued=false;closingDowntime=null;stopRetry()}
    applyCanonical(message);lastResult={accepted:!rejected,id:packet.id,reason:packet.reason||null,event:g.campaign?.activeEvent,quest:g.campaign?.currentQuest};
    if(rejected){log('World Event not advanced: '+(packet.reason||'The room changed. Review the saved campaign.'));window.render?.()}return;
   }
@@ -94,9 +117,24 @@ function install(){
    if(/^RESOURCE_COMMAND_(?:ACK|REJECTED)$/.test(message.type))window.ascResourceLedger33621?.settlePhaseReply?.(message.data?.id);return;
   }
   if(uncertain&&message.type==='ROOM_STATE'){uncertain=null;queued=false;const result=receiveBefore.apply(this,arguments);rebase();window.render?.();return result}
-  const result=receiveBefore.apply(this,arguments);if(['STATE','ROOM_STATE','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(message.type))setTimeout(maybeForced,0);return result;
+  const saving=waitingForDowntime();
+  const revision=message.revision;
+  const savedGame=saving&&message.from==='SERVER'&&Number.isSafeInteger(revision)&&downtimeSnapshots.has(message.type)&&message.data?.game;
+  if(savedGame&&revision<mpRoomRevision)return;
+  const result=receiveBefore.apply(this,arguments);
+  if(savedGame&&revision===mpRoomRevision&&revision>=saving.revision){
+   const confirmed=questIdentity(savedGame)===saving.quest&&questIdentity(g)===saving.quest&&savedGame.campaign.downtime===true&&savedGame.campaign.afterQuestExplore32920?.active!==true;
+   if(confirmed||revision>saving.revision||message.type==='STATE_REJECTED'||message.type==='ROOM_STATE'){
+    closingDowntime=null;
+    if(confirmed&&saving.advance)request();
+    else if(saving.advance)window.render?.();
+   }
+  }
+  if(saving&&message.from==='SERVER'&&message.type==='GAME_PATCH_REJECTED_3322')window.mpSend('REQUEST_STATE',{});
+  if(['STATE','ROOM_STATE','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(message.type))setTimeout(maybeForced,0);
+  return result;
  };
- window.ascWorldEventChain33627={ready:()=>installed,pending:()=>pending?{id:pending.id,attempts:pending.attempts}:queued?{queued:true}:uncertain?{uncertain:true}:null,result:()=>copy(lastResult),advance:request};
+ window.ascWorldEventChain33627={ready:()=>installed,pending:()=>pending?{id:pending.id,attempts:pending.attempts}:queued||waitingForDowntime()?.advance?{queued:true}:uncertain?{uncertain:true}:null,result:()=>copy(lastResult),advance:request};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,0));else install();
 })();

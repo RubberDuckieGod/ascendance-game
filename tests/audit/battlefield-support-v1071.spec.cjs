@@ -12,7 +12,8 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
- const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:['Mordren','Aldric'];
+ const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:
+  kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
  g.tiles={'0,0':tile,'1,0':{...structuredClone(tile),id:'L004',name:'Support middle',edges:{W:true,E:true}},'2,0':{...structuredClone(tile),id:'L005',name:'Support end',edges:{W:true}}};
@@ -21,26 +22,354 @@ function fixture(kind){
  if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
  if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
+ if(kind==='raiseBoneServant'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.filter(card=>card.id==='H014-009');
+  if(physical.length!==2||physical[0].uid===physical[1].uid)throw Error('Missing distinct Raise Bone Servant copies');
+  mordren.hand=physical;mordren.deck=cards.filter(card=>card.id!=='H014-009');mordren.discard=[];
+  g.xp.Mordren=200;refreshHeroLevels();mordren.x=1;
+  if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('Missing initial physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+ }
+ if(kind==='deathsPatience'||kind==='deathsPatienceSpell'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-016');if(!physical)throw Error('Missing Death’s Patience');
+  const graveBolt=kind==='deathsPatienceSpell'?cards.find(card=>card.id==='H014-001'):null;
+  if(kind==='deathsPatienceSpell'&&!graveBolt)throw Error('Missing Grave Bolt');
+  mordren.hand=graveBolt?[physical,graveBolt]:[physical];
+  mordren.deck=cards.filter(card=>!mordren.hand.some(held=>held.uid===card.uid));mordren.discard=[];
+  g.xp.Mordren=200;refreshHeroLevels();g.equipped.Mordren.Weapon='EQ045';
+  g.tiles['0,0'].id='L017'; // Broken High Ground lets the Hunting Bow reach the 3-connection control.
+  g.tiles['2,0'].edges.E=true;
+  const foe=id=>({...encounterEnemy320(id),hp:1,max:1,armor:20});
+  g.tiles['2,0'].enemies=[foe('E001')];
+  if(graveBolt)g.tiles['2,0'].enemies[0].armor=0;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Beyond Death’s Patience',edges:{W:true},enemies:[foe('E003')]};
+  if(!ascBattlefieldSupport1071.place(g,'1,0'))throw Error('Missing initial physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+ }
+ if(kind==='deathsPatienceWard'||kind==='deathsPatienceSnare'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const card=cards.find(row=>row.id==='H014-016');if(!card)throw Error('Missing Death’s Patience');
+  mordren.hand=[card];mordren.deck=cards.filter(row=>row.uid!==card.uid);mordren.discard=[];
+  runtimeHeroState(party[1]).x=1;
+  ascStatus33627.syncSolo();
+  const result=ascMechanicsRules33621.action(g,'Mordren','PLAY_DEATHS_PATIENCE_1061',{cardUid:card.uid,turnHero:'Mordren'});
+  if(result.error)throw Error(result.error);
+  if(kind==='deathsPatienceWard'){
+   const vaelis=runtimeHeroState('Vaelis'),deck=[...vaelis.hand,...vaelis.deck,...vaelis.discard],ward=deck.find(row=>row.id==='H004-019');
+   if(!ward)throw Error('Missing Arcane Ward');
+   vaelis.hand=[ward];vaelis.deck=deck.filter(row=>row.uid!==ward.uid);vaelis.discard=[];
+   const result=ascArcaneWard1061.place(g,'Vaelis',{cardUid:ward.uid,tileKey:'2,0'},{turnHero:'Vaelis',commandId:'nested-patience-ward'});
+   if(result.error)throw Error(result.error);
+  }else if(!ascSnareRules33622.arm(g,'2,0','Rowan','nested-patience-snare').placed)throw Error('Missing Set Snare');
+  g.tiles['2,0'].edges.E=true;
+  const enemy={...encounterEnemy320('E013'),hp:1,max:1};
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Immediate entry road',edges:{W:true},enemies:[enemy]};
+  const uid=ascEnemyWorld1074.uid(g,enemy);
+  ascEnemyWorld1074.apply(g,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',targetUid:uid,sourceUid:uid,ability:'Wolf Rider Sweep'});
+ }
+ if(kind==='harvestEssence'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-015');if(!physical)throw Error('Missing Harvest Essence');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];
+  g.xp.Mordren=900;refreshHeroLevels();mordren.hp=4;
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Harvest remote site',edges:{W:true}};
+  for(const key of ['0,0','3,0','3,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Harvest Essence Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[1].id,1);
+ }
+ if(kind==='graspingDead'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const copies=cards.filter(card=>card.id==='H014-017');
+  if(copies.length!==2||copies[0].uid===copies[1].uid)throw Error('Missing exact Grasping Dead copies');
+  mordren.hand=copies;mordren.deck=cards.filter(card=>card.id!=='H014-017');mordren.discard=[];
+  const enemy=(name,conditions=[],move=0)=>({...encounterEnemy320('E003'),name,conditions,move,range:0,hp:12,max:12});
+  g.tiles['2,0'].enemies=[enemy('Graspable Spearman',[],2),enemy('Warded Spearman',['Ward']),enemy('Hidden Spearman',['Hidden'])];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Three connections away',edges:{W:true},enemies:[enemy('Far Spearman')]};
+ }
+ if(kind==='graveRecall'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];
+  g.levels.Mordren=4;
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),name:'Beyond Recall',edges:{W:true}};
+  for(const key of ['2,0','2,0','3,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Servant');
+  const [wounded]=ascBattlefieldSupport1071.pieces(g);
+  ascBattlefieldSupport1071.damage(g,wounded.id,1);
+ }
+ if(kind==='servantAssault'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-005');if(!physical)throw Error('Missing Servant Assault');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];mordren.conditions=['Hidden'];
+  g.levels.Mordren=4;g.hero.x=2;
+  for(const key of ['0,0','0,0','1,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+  const foe=(id,armor,conditions=[])=>({...encounterEnemy320(id),armor,hp:10,max:10,conditions});
+  g.tiles['0,0'].enemies=[foe('E001',20,['Protected']),foe('E003',0),foe('E039',0,['Hidden'])];
+  g.tiles['1,0'].enemies=[foe('E020',20,['Protected'])];
+ }
  if(kind==='inspector'){
   g.asc329.totem={'0,0':2};
   ascEnemyWorld1074.apply(g,{type:'piece',kind:'Fire',sourceId:'E014',ability:'E014.FireBomb',key:'0,0',duration:'encounter'});
   ascEnemyWorld1074.apply(g,{type:'piece',kind:'Snare',sourceId:'E012',ability:'E012.SetSnare',key:'0,0',duration:'encounter',hidden:true});
  }
  lobbyClose();render();const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
- save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:3,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
+ const ownerActions=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare'?heroActionCount(party[0]):3;
+ save.game.roomAuthority3300={version:'3.36.21',round:3,phase:'Hero Phase',turnHero:party[0],started:{[party[0]]:true,[party[1]]:false},actions:{[party[0]]:ownerActions,[party[1]]:0},startSeqByHero:{[party[0]]:1,[party[1]]:0},passed:{[party[0]]:false,[party[1]]:false},activationSeq:1,seq:4};
  save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};return {save,party};
 }
 async function setup(browser,kind,multi){
  const contexts=[],pages=[];for(let i=0;i<(multi?2:1);i++){const c=await browser.newContext();contexts.push(c);const page=await c.newPage();pages.push(page);await open(page)}
  const code='SUPPORT'+Date.now()+Math.floor(Math.random()*100000),{save,party}=await pages[0].evaluate(fixture,kind);
- if(multi){fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
- for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
- await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
+ const immediate=kind==='deathsPatienceWard'||kind==='deathsPatienceSnare';
+ if(multi){
+  fs.writeFileSync(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:save}));
+  if(immediate)await pages[0].evaluate(()=>{
+   const send=mpSend;
+   const gate=window.patienceEntryStart={request:null};
+   // The fixture starts with an immediate job already queued. Let both clients
+   // receive the armed room state before running the browser's actual worker.
+   mpSend=function(type,data){
+    if(type==='ENEMY_ACTIVATION_REQUEST1074'){gate.request=data;return}
+    return send.apply(this,arguments);
+   };
+   gate.run=()=>{mpSend=send;mpSend('ENEMY_ACTIVATION_REQUEST1074',gate.request)};
+  });
+  for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
+  await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
+  if(immediate){
+   for(const page of pages)await page.waitForFunction(()=>g.deathsPatience1061?.cardUid===runtimeHeroState('Mordren').discard.find(card=>card.id==='H014-016')?.uid&&
+    ascMechanicsRules33621.activeDeathPatience(g,g.roomAuthority3300?.turnHero));
+   await pages[0].waitForFunction(()=>!!window.patienceEntryStart.request);
+   await pages[0].evaluate(()=>window.patienceEntryStart.run());
+  }
  }else{await pages[0].evaluate(h=>{lobbySetMultiplayerControls('local','LOCALSUPPORT',h);g.activeHero=h;render()},party[0])}
- return {pages,party,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+ return {pages,party,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])for(const ward of [false,true])test(
+ `${multi?'Two clients':'Solo'}: Death’s Patience marks the lethal ${ward?'Arcane Ward':'Set Snare'} entry Location`,async({browser},info)=>{
+ const room=await setup(browser,ward?'deathsPatienceWard':'deathsPatienceSnare',multi),[actor]=room.pages;
+ const view=page=>page.evaluate(()=>({
+  round:g.round,pieces:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+  remaining:['2,0','3,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>enemy.hp)),
+  pending:ascEnemyWorld1074.state(g).pending.some(effect=>effect.sourceId==='EN023'),
+  active:ascMechanicsRules33621.activeDeathPatience(g),ward:ascArcaneWard1061.active(g)?.triggers??null,
+  snare:!!g.tiles['2,0'].snare32526,discard:runtimeHeroState('Mordren').discard.map(card=>card.id),
+ }));
+ try{
+  const expected={round:3,pieces:[{id:'HCP-BONE-1071-1',locationKey:'2,0',hp:2}],remaining:[],pending:false,
+   active:false,ward:ward?1:null,snare:false,discard:['H014-016']};
+  for(const page of room.pages)await expect.poll(()=>view(page),{timeout:12000}).toEqual(expected);
+  const marker=actor.locator('#board .tile[data-key="2,0"]').getByRole('button',{name:ward?'Inspect 2 battlefield effects at Support end':'Inspect 1 battlefield effect at Support end'});
+  await marker.click();
+  const inspector=actor.getByRole('dialog',{name:'Battlefield · Support end'});
+  await expect(inspector).toContainText('Bone Servant');
+  const native=await view(actor);
+  const receipt=multi?await actor.evaluate(()=>supportPackets.find(message=>message.type==='ENEMY_ACTIVATION_ACK1074')?.data):null;
+  if(multi)expect(receipt).toMatchObject({token:expect.any(String),enemyId:expect.any(String)});
+  await info.attach('deaths-patience-immediate-entry',{body:JSON.stringify({native,receipt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const spell of [false,true])test(
+ `${multi?'Two clients':'Solo'}: Death’s Patience ${spell?'observes a last-Action Grave Bolt defeat':'places a Servant at the first defeat within two connections'}`,async({browser},info)=>{
+ const room=await setup(browser,spell?'deathsPatienceSpell':'deathsPatience',multi),[actor,peer]=room.pages;
+ const beforeErrors=[];actor.on('pageerror',error=>beforeErrors.push(error.message));
+ const prompts=[];actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  const selected=dialog.message().split('\n').find(line=>line.includes('Beyond Death’s Patience'))?.match(/^\d+/)?.[0];
+  return selected&&dialog.type()==='prompt'?dialog.accept(selected):dialog.dismiss();
+ });
+ const readState=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren'),turn=mpMode==='remote'?ascRoomTurn33618.state()?.turnHero:undefined;
+  return {actions:hero.actions,hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),
+   active:ascMechanicsRules33621.activeDeathPatience(g,turn),foes:['2,0','3,0'].map(key=>g.tiles[key].enemies.map(enemy=>enemy.hp)),
+   pieces:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp,armor})=>({id,locationKey,hp,armor}))};
+ });
+ const attack=actor.locator('#attack');
+ try{
+  const before=await readState(actor),[paid,bolt]=before.hand;
+  expect(before).toMatchObject({actions:3,active:false,foes:[[1],[1]],pieces:[{locationKey:'1,0',hp:1,armor:0}]});
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:"Death's Patience · 1",exact:true}).click();
+  const armed={...before,actions:2,hand:spell?[bolt]:[],discard:[paid],active:true};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(armed);
+  await expect(attack).toBeEnabled();await attack.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('Beyond Death’s Patience');
+  const distant={...armed,actions:1,foes:[[1],[]]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(distant);
+  if(spell)await actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grave Bolt · 1',exact:true}).click();
+  else{await expect(attack).toBeEnabled();await attack.click()}
+  const after={...distant,actions:0,hand:[],discard:spell?[paid,bolt]:[paid],active:false,foes:[[],[]],pieces:[...distant.pieces,
+   {id:'HCP-BONE-1071-2',locationKey:'2,0',hp:2,armor:0}]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  const marker=actor.locator('#board .tile[data-key="2,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support end'});
+  await expect(marker).toBeVisible();
+  if(peer){
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await expect(marker).toBeVisible();
+  expect(beforeErrors).toEqual([]);
+  await info.attach('deaths-patience-paid-armed-outside-and-first-defeat',{body:JSON.stringify({before,armed,distant,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Raise Bone Servant pays one copy and marks only Mordren's site`,async({browser},info)=>{
+ const room=await setup(browser,'raiseBoneServant',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,location:[hero.x,hero.y],hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),
+   sequence:game.boneServantSequence1071,bySite:game.asc329.bone,pieces:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone')
+    .map(({id,locationKey,hp,armor})=>({id,locationKey,hp,armor}))};
+ };
+ const readState=page=>page.evaluate(viewGame);
+ const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Raise Bone Servant · 1',exact:true});
+ const marker=page=>page.locator('#board .tile[data-key="1,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support middle'});
+ try{
+  const before=await readState(actor),[keep,pay]=before.hand;
+  expect(before).toMatchObject({actions:3,location:[1,0],hand:[expect.any(String),expect.any(String)],
+   discard:[],pieces:[{locationKey:'0,0',hp:1,armor:0}],bySite:{'0,0':1}});
+  expect(await actor.evaluate(()=>g.levels.Mordren)).toBe(2);
+  await expect(buttons).toHaveCount(2);
+  for(const page of room.pages)await expect(marker(page)).toHaveCount(0);
+  await buttons.nth(1).click();
+  const sequence=before.sequence+1,pieceId=`HCP-BONE-1071-${sequence}`;
+  const after={...before,actions:2,hand:[keep],discard:[pay],sequence,bySite:{'0,0':1,'1,0':1},
+   pieces:[...before.pieces,{id:pieceId,locationKey:'1,0',hp:2,armor:0}]};
+  for(const page of room.pages){
+   await expect.poll(()=>readState(page)).toEqual(after);
+   await expect(marker(page)).toBeVisible();
+  }
+  await marker(actor).click();
+  const inspector=actor.getByRole('dialog',{name:'Battlefield · Support middle'});
+  await expect(inspector).toContainText('Bone Servant');
+  await expect(inspector).toContainText('2/2');
+  await inspector.getByRole('button',{name:'Close'}).click();
+  await buttons.click();
+  await expect.poll(()=>actor.evaluate(()=>g.adventureLog.some(row=>row.includes('Bone Servant maximum (2)')))).toBe(true);
+  for(const page of room.pages)expect(await readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-009')?.data.result);
+   expect(receipt).toEqual({cardId:'H014-009',cost:1,pieceId,locationKey:'1,0'});
+   expect(viewGame(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await expect(marker(actor)).toBeVisible();
+  await info.attach('raise-bone-servant-exact-card-and-site',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grave Recall moves exactly the chosen full-Health Servant`,async({browser},info)=>{
+ const room=await setup(browser,'graveRecall',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,position:{x:hero.x,y:hero.y},hand:hero.hand.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),bones:(game.heroCreatedPieces3294||[]).filter(piece=>piece.type==='bone')
+    .map(({id,locationKey,hp})=>({id,locationKey,hp})),bySite:game.asc329.bone};
+ };
+ const readState=page=>page.evaluate(viewGame);
+ const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grave Recall · 1',exact:true});
+ const prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  return select&&dialog.message().startsWith('Grave Recall')?dialog.accept('2'):dialog.dismiss();
+ });
+ try{
+  const before=await readState(actor),[wounded,chosen,distant]=before.bones,[knownCard]=before.hand;
+  expect(before).toMatchObject({actions:3,position:{x:0,y:0},bones:[{locationKey:'2,0',hp:1},{locationKey:'2,0',hp:2},
+   {locationKey:'3,0',hp:2}]});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('1. Support end (1 / 2 Health)');
+  expect(prompts[0]).toContain('2. Support end (2 / 2 Health)');
+  expect(prompts[0]).not.toContain('Beyond Recall');
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  select=true;
+  await button.click();
+  const after={...before,actions:2,hand:[],discard:[knownCard],
+   bones:[wounded,{...chosen,locationKey:'0,0'},distant],bySite:{'0,0':1,'2,0':1,'3,0':1}};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-014')?.data.result);
+   expect(receipt).toEqual({cardId:'H014-014',cost:1,pieceId:chosen.id,from:'2,0',to:'0,0'});
+   expect(viewGame(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('grave-recall-exact-piece',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Servant Assault chooses one Servant and applies direct damage through Armor`,async({browser},info)=>{
+ const room=await setup(browser,'servantAssault',multi),[actor,peer]=room.pages;
+ const readState=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren');
+  return {actions:hero.actions,concealed:ascStatusRules33627.isConcealed(hero),hand:hero.hand.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),bones:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+   targets:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>({key,id:enemyId322(enemy),hp:enemy.hp,
+    hidden:ascStatusRules33627.isConcealed(enemy),protected:ascStatusRules33627.has(enemy,'Protected')}))),
+  };
+ });
+ const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Servant Assault · 1',exact:true});
+ const prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  if(dialog.type()!=='prompt'||!select)return dialog.dismiss();
+  return dialog.accept(dialog.message().includes('choose a Bone Servant')?'2':'1');
+ });
+ try{
+  const before=await readState(actor),[,chosen]=before.bones,[knownCard]=before.hand;
+  expect(before).toMatchObject({actions:3,concealed:true,bones:[{locationKey:'0,0',hp:1},{locationKey:'0,0',hp:2},
+   {locationKey:'1,0',hp:2}],targets:[{id:'E001',hp:10,protected:true},{id:'E003',hp:10},
+   {id:'E039',hp:10,hidden:true},{id:'E020',hp:10,protected:true}]});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  select=true;
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(3);
+  expect(prompts[2]).toContain('Goblin Raider');
+  expect(prompts[2]).not.toContain('Sewer Stalker');
+  expect(prompts[2]).not.toContain('Wolf');
+  const after={...before,actions:2,hand:[],discard:[knownCard],targets:[
+   {...before.targets[0],hp:9,protected:false},...before.targets.slice(1),
+  ]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-005')?.data.result);
+   expect(receipt).toMatchObject({cardId:'H014-005',cost:1,pieceId:chosen.id,damage:1,hpBefore:10,hpAfter:9,killed:false});
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('servant-assault-exact-piece-and-damage',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding Stand gives exact allied Armor and does not double count',async({browser})=>{
  const r=await setup(browser,'stand',multi);try{const a=r.pages[0],before=await a.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric')}));
  const result=await a.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-011')));expect(result?.error).toBeFalsy();
@@ -130,5 +459,129 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Battlefield
    await expect(page.locator('#phoneMoreBody1074').getByRole('button',{name:'Inspect 2 battlefield effects at Support origin'})).toBeVisible();
    expect(await snapshot()).toEqual(before);
   }
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Harvest Essence pays the chosen remote Servant, draws two and recovers one`,async({browser},info)=>{
+ const room=await setup(browser,'harvestEssence',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,hp:hero.hp,hand:hero.hand.map(row=>row.uid),deck:hero.deck.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),retired:game.boneRetired1071||[],
+   bones:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone').map(({id,locationKey,hp})=>({id,locationKey,hp}))};
+ };
+ const read=page=>page.evaluate(viewGame),prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  const text=dialog.message();prompts.push(text);
+  if(!select||!text.startsWith('Harvest Essence'))return dialog.dismiss();
+  const choice=text.split('\n').find(line=>line.includes('Harvest remote site (2 / 2 Health)'))?.match(/^\d+/)?.[0];
+  return choice?dialog.accept(choice):dialog.dismiss();
+ });
+ try{
+  const before=await read(actor),[local,wounded,chosen]=before.bones,[card]=before.hand,[first,second,...rest]=before.deck;
+  expect(before).toMatchObject({hp:4,actions:3,hand:[expect.stringContaining('H014-015')],discard:[],
+   bones:[{locationKey:'0,0',hp:2},{locationKey:'3,0',hp:1},{locationKey:'3,0',hp:2}]});
+  const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Harvest Essence · 1',exact:true});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  select=true;await button.click();
+  const after={actions:2,hp:5,hand:[first,second],deck:rest,discard:[card],retired:[chosen.id],bones:[local,wounded]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(prompts[1]).toContain('3. Harvest remote site (2 / 2 Health)');
+  if(peer){
+   const reply=await actor.evaluate(()=>supportPackets.find(message=>
+    message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-015')?.data.result);
+   expect(reply).toEqual({cardId:'H014-015',locationKey:'3,0',pieceId:chosen.id,cost:1,drawn:2,healed:1});
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(viewGame(saved)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>read(actor)).toEqual(after);
+  await info.attach('harvest-essence-exact-sacrifice',{contentType:'application/json',body:JSON.stringify({before,after,prompts})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grasping Dead pays exact copies and expires only after the rooted Enemy’s activation`,async({browser},info)=>{
+ const room=await setup(browser,'graspingDead',multi),[actor,peer]=room.pages;
+ const view=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  const enemies=Object.entries(game.tiles).flatMap(([key,tile])=>tile.enemies.map(enemy=>({
+   key,name:enemy.name,hp:enemy.hp,conditions:enemy.conditions,rooted:enemy.statusDurations33628?.Rooted||null,
+  })));
+  return {actions:hero.actions,hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),enemies};
+ };
+ const read=page=>page.evaluate(view),prompts=[];
+ const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grasping Dead · 1',exact:true});
+ let target;
+ function dialogs(dialog){
+  const text=dialog.message();prompts.push(text);
+  if(!target||!text.startsWith('Grasping Dead'))return dialog.dismiss();
+  const index=text.split('\n').find(line=>line.includes(target))?.match(/^\d+/)?.[0];
+  return index?dialog.accept(index):dialog.dismiss();
+ }
+ try{
+  actor.removeAllListeners('dialog');actor.on('dialog',dialogs);
+  const before=await read(actor),[first,second]=before.hand;
+  expect(before.actions).toBe(3);await expect(buttons).toHaveCount(2);
+  await buttons.nth(1).click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('Graspable Spearman at Support end');
+  expect(prompts[0]).toContain('Warded Spearman at Support end');
+  expect(prompts[0]).not.toContain('Hidden Spearman');
+  expect(prompts[0]).not.toContain('Far Spearman');
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  target='Graspable Spearman';await buttons.nth(1).click();
+  const rooted=before.enemies.map(enemy=>enemy.name===target?{...enemy,conditions:['Rooted'],
+   rooted:expect.objectContaining({sources:[expect.objectContaining({source:'H014-017',duration:'Until the end of its next activation.'})]})}:enemy);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({actions:2,hand:[first],discard:[second],enemies:rooted});
+  target='Warded Spearman';await buttons.click();
+  const paid={actions:1,hand:[],discard:[second,first],
+   enemies:rooted.map(enemy=>enemy.name===target?{...enemy,conditions:[]}:enemy)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(peer){
+   const receipts=await actor.evaluate(()=>supportPackets.filter(message=>
+    message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.cardId==='H014-017').map(message=>message.data.result));
+   expect(receipts).toMatchObject([{cost:1,locationKey:'2,0',distance:2,applied:true},
+    {cost:1,locationKey:'2,0',distance:2,applied:false,protectionConsumed:'Ward'}]);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(view(saved)).toEqual(paid);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>read(actor)).toEqual(paid);
+  for(const page of room.pages)await page.evaluate(()=>{
+   window.graspingActivation=[];
+   for(const stage of ['enemyStart','enemyEnd']){
+    const apply=ascStatus33627[stage];
+    ascStatus33627[stage]=function(enemy){
+     if(enemy.name!=='Graspable Spearman')return apply.apply(this,arguments);
+     const position=()=>Object.entries(g.tiles).find(([,tile])=>tile.enemies.includes(enemy))?.[0];
+     const before={rooted:ascStatusRules33627.has(enemy,'Rooted'),site:position()};
+     const result=apply.apply(this,arguments);
+     graspingActivation.push({stage,before,after:{rooted:ascStatusRules33627.has(enemy,'Rooted'),site:position()}});
+     return result;
+    };
+   }
+  });
+  if(peer){await finish(actor,'Mordren');await finish(peer,'Aldric')}
+  else await actor.evaluate(()=>endTurn());
+  for(const page of room.pages)await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
+  const observed=(await Promise.all(room.pages.map(page=>page.evaluate(()=>graspingActivation)))).flat();
+  expect(observed).toEqual([
+   {stage:'enemyStart',before:{rooted:true,site:'2,0'},after:{rooted:true,site:'2,0'}},
+   {stage:'enemyEnd',before:{rooted:true,site:'2,0'},after:{rooted:false,site:'2,0'}},
+  ]);
+  for(const page of room.pages)expect((await read(page)).enemies.find(enemy=>enemy.name==='Graspable Spearman'))
+   .toMatchObject({rooted:null,key:'2,0'});
+  await info.attach('grasping-dead-exact-range-ward-and-expiry',{contentType:'application/json',
+   body:JSON.stringify({before,paid,observed,prompts},null,2)});
  }finally{await room.close()}
 });

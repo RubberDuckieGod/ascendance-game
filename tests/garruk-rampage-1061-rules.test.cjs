@@ -83,3 +83,24 @@ test('Rampage a surviving first Enemy grants no extra attack and mismatched atte
  assert.equal(R.receipt(next),null);
  assert.equal(next.garrukRampage1061,undefined);
 });
+
+test('EQ114 Rampage refuses a capped start and a lethal second Attack finishes without the bonus',()=>{
+ const {game,actor,primary,second}=setup();
+ game.equipped.Garruk.Weapon='EQ114';
+ W.damageEnemy(game,primary,0,{attackerId:'Garruk',isAttack:true,eventId:'previous'});
+ const capped=structuredClone(game);
+ W.damageEnemy(capped,W.find(capped,'primary').en,0,{attackerId:'Garruk',isAttack:true,eventId:'second'});
+ const before=structuredClone(capped);
+ assert.deepEqual(R.moves(capped,'Garruk',card.uid,options),[]);
+ assert.match(move(capped).error,/Slow Reload/);
+ assert.deepEqual(capped,before);
+ assert.equal(move(game).cost,2);
+ primary.hp=1;
+ const last=strike(game,'primary');
+ assert.equal(last.rampage.attacks[0].defeated,true);
+ assert.equal(last.rampage.stage,'finished');
+ assert.equal(R.current(game),null);
+ assert.deepEqual(R.targets(game,'Garruk'),[]);
+ assert.equal(second.hp,35);
+ assert.equal(actor.actions,1);
+});

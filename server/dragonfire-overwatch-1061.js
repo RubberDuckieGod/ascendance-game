@@ -1,10 +1,12 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const Healing=require('../public/healing-summons-rules-33627.js');
 const Fletching=require('../public/owlbear-fletching-1061.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
+const Channel=require('./arcane-channeling-1061.js');
 
 const hero='Rowan';
 const cardId='H005-017';
@@ -59,11 +61,19 @@ function routeKeys(game,enemy,route){
 
 function offer(game,{enemyId,cardUid,route}={}){
  const target=indexedEnemy(game,enemyId),unit=Status.body(game,hero);
+ const heavyCrossbow=HeroAttack.reloadableCrossbow(game,hero,'EQ054');
+ if(heavyCrossbow&&HeroAttack.crossbowUnloaded(game,hero))return {error:HeroAttack.reloadError(game,hero)};
+ const arcaneBallistaCopy=HeroAttack.arcaneBallistaCopy(game,hero);
+ if(arcaneBallistaCopy&&HeroAttack.arcaneBallistaExhausted(game,hero))return {error:HeroAttack.arcaneBallistaError};
  if(!target||!Healing.alive(game,hero)||Status.isConcealed(target.enemy)||
     game.campaign?.downtime||game.campaign?.campaignEnded||
-    Status.actionError(unit,{duringTurn:false})||!World.dragonfireAvailable(game,hero)){
-  return {error:'Overwatch requires a visible living Enemy and a living Rowan with an available Dragonfire Ember.'};
+    Status.actionError(unit,{duringTurn:false})){
+  return {error:'Overwatch requires a visible living Enemy and a living Rowan who can react.'};
  }
+ const channel=Status.wearWeapon(game,hero,'EQ116');
+ const robes=game.equipped?.[hero]?.Armor==='EQ136';
+ if(!heavyCrossbow&&!arcaneBallistaCopy&&!channel&&!robes&&!World.dragonfireAvailable(game,hero))
+  return {error:'This Overwatch requires qualifying Equipment or an available Dragonfire Ember.'};
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  if(!points(actions)||!points(attackOnly)||actions-attackOnly<1)return {error:'Overwatch requires one saved general Action.'};
  const held=(unit.hand||[]).filter(card=>card?.uid===cardUid);
@@ -73,27 +83,45 @@ function offer(game,{enemyId,cardUid,route}={}){
  const keys=routeKeys(game,target,route);
  if(!keys)return {error:'Overwatch requires the Enemy’s connected, revealed entry route.'};
  const tileKey=keys.at(-1),rowanKey=World.key(Status.position(game,hero));
- const weapon=Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true});
- if(!revealed(game.tiles[rowanKey])||!weapon)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
- return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId:weapon.weaponId,route:keys,enemyName:target.printed.name,
-  scope:World.phaseToken(game)};
+ const ballista=arcaneBallistaCopy&&HeroAttack.arcaneBallistaOverwatch(game,hero,{tileKey,card:held[0]});
+ const weaponId=arcaneBallistaCopy?(ballista?HeroAttack.arcaneBallistaId:null):Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true})?.weaponId;
+ if(!revealed(game.tiles[rowanKey])||!weaponId)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
+ return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId,route:keys,enemyName:target.printed.name,
+  scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
+  ...(ballista?{arcaneBallistaCopy:ballista.copy}:{}),...(channel?{channelOverwatch1061:true}:{}),
+  ...(robes?{robeOverwatch1061:true}:{})};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true}={}){
  if(!approved||approved.hero!==hero||approved.scope!==World.phaseToken(game))return {error:'This Overwatch offer has expired.'};
  const current=offer(game,approved);
  if(current.error)return current;
- if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId){
+ if(current.tileKey!==approved.tileKey||current.rowanKey!==approved.rowanKey||current.weaponId!==approved.weaponId||
+    current.heavyCrossbowCopy!==approved.heavyCrossbowCopy||current.arcaneBallistaCopy!==approved.arcaneBallistaCopy||
+    current.robeOverwatch1061!==approved.robeOverwatch1061){
   return {error:'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
- const ranged=current.rowanKey!==current.tileKey;
- if(enemyId!==current.enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==ranged||
-    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!=='physical'){
+ const arcaneBallistaCopy=current.arcaneBallistaCopy,ranged=current.rowanKey!==current.tileKey;
+ const damageType=arcaneBallistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
+ const trial=structuredClone(game),entrant=indexedEnemy(trial,current.enemyId);
+ if(entrant.key!==current.tileKey){
+  const origin=trial.tiles[entrant.key],destination=trial.tiles[current.tileKey];
+  origin.enemies=origin.enemies.filter(candidate=>candidate!==entrant.enemy);
+  (destination.enemies??=[]).push(entrant.enemy);
+ }
+ const redirect=arcaneBallistaCopy&&World.A.redirectTarget(World.context(trial,entrant.enemy),{isAttack:true}).redirectUid;
+ const enemy=redirect?World.find(trial,redirect,false)?.en:entrant.enemy;
+ if(!enemy||enemyId!==enemy.roomEnemyId3301||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==ranged||
+    !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
   return {error:'The receipt must identify Rowan’s Overwatch Attack against the original Enemy.'};
  }
- const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
- const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(target.printed.hp||0));
+ if(arcaneBallistaCopy&&(attack.weaponId!==current.weaponId||attack.weaponAttack!==true||attack.damageType!=='Force'||
+    !isDeepStrictEqual(attack.arcaneBallista1061,{copy:arcaneBallistaCopy,cardUid:current.cardUid}))){
+  return {error:'Arcane Ballista Overwatch needs the approved physical card and Force shot.'};
+ }
+ const printed=World.C.byId[World.enemyId(enemy)];
+ const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(printed?.hp||0));
  if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
     !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
     !record(beforeState)||!Array.isArray(heroConditions)){
@@ -102,28 +130,45 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply()}={}){
  trial.phase='World Phase';
  const unit=Status.body(trial,hero);
  unit.conditions=structuredClone(heroConditions);
- if(!Status.wearWeapon(trial,hero,current.weaponId)||Status.actionError(unit,{duringTurn:false}))return null;
+ if(!Status.wearWeapon(trial,hero,current.weaponId)||Status.actionError(unit,{duringTurn:false})){
+  if(current.heavyCrossbowCopy)return {error:'The approved Heavy Crossbow must still be usable when Overwatch resolves.'};
+  if(arcaneBallistaCopy)return {error:'The approved Arcane Ballista must still be usable when Overwatch resolves.'};
+  return null;
+ }
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
- if(target.key!==current.tileKey){
-  const origin=trial.tiles[target.key],destination=trial.tiles[current.tileKey];
-  origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
-  (destination.enemies??=[]).push(enemy);
- }
-
  const held=unit.hand.find(card=>card.id===cardId&&card.uid===current.cardUid);
  unit.hand=unit.hand.filter(card=>card!==held);
  (unit.discard??=[]).push(held);
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:current.tileKey,overwatchUid:current.cardUid});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
-  ranged,melee:!ranged,damageType:'Physical',eventId:attack.eventId,etchedWeapon1061};
- const result=withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,{dragonfireAttack:false}));
- if(result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
+  ranged,melee:!ranged,damageType,eventId:attack.eventId,etchedWeapon1061,
+  ...(current.heavyCrossbowCopy||arcaneBallistaCopy?{weaponId:current.weaponId}:{})};
+ const channel=Channel.settle(trial,hero,held,frame,attack.channelAttack1061,incoming);
+ if(channel.error)return channel;
+ const robe=World.openChannelOverwatch(trial,hero,held),quote=attack.openChannelOverwatch1061;
+ let extra=0,openChannelOverwatch1061;
+ if(robe||quote!==undefined){
+  const damage=robe&&quote&&World.roundAttackBonusDamage(channel.incoming,quote);
+  if(typeof damage!=='number'||!isDeepStrictEqual(quote,{round:Number(trial.round),cardUid:held.uid,
+   minimum:0,withoutBonus:quote.withoutBonus}))return {error:'Open Channel needs the exact Overwatch card and the unused Robes bonus.'};
+  extra=damage;
+  openChannelOverwatch1061={hero,scope:World.scope(trial),weapon:'EQ136',receipt:{round:Number(trial.round),eventId:frame.eventId}};
+ }
+ const result=withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+extra,frame,{dragonfireAttack:false}));
+ if(result.error||result.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Overwatch damage no longer matches the Enemy’s defenses.'};
  }
- const ember=withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
- return ember?{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
-  baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
+ const heavyCrossbowCopy=current.heavyCrossbowCopy;
+ if(heavyCrossbowCopy&&!HeroAttack.crossbowUnloaded(trial,hero))return {error:'Overwatch must unload the approved Heavy Crossbow.'};
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,attack.eventId));
+ if(arcaneBallistaCopy&&!HeroAttack.arcaneBallistaExhausted(trial,hero))return {error:'Overwatch must exhaust the approved Arcane Ballista.'};
+ if(!ember&&!heavyCrossbowCopy&&!arcaneBallistaCopy&&!current.channelOverwatch1061&&!current.robeOverwatch1061)return null;
+ return {targetId:enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),
+  ...(ember?{hero,receipt:trial[World.dragonfireField][hero],damage:ember.damage}:{}),
+  ...(channel.proof?{channelAttack1061:channel.proof}:{}),
+  ...(openChannelOverwatch1061?{openChannelOverwatch1061}:{}),
+  ...(heavyCrossbowCopy?{heavyCrossbowCopy}:{}),...(arcaneBallistaCopy?{arcaneBallistaCopy}:{})};
 }
 
 function enemyEntryRoute(game,enemyId,route){

@@ -1,6 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const R=require('../public/party-resources-v1058.js'),Room=require('../server/party-resource-room-v1058.js');
+const woundedHunter1061=require('../public/search-wounded-hunter-1061.js');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const g0=()=>({round:1,phase:'Hero Phase',partyHeroes:['Aldric','Lyra'],campaign:{currentQuest:'Q013',instanceId32537:'a'},partyLore1058:6,partyEvidence1058:2,partySupplies33615:4,hp:8,maxHp:12,lyra:{hp:6,maxHp:8},encDeck:[{id:'EN001'},{id:'EN002'}]});
 // Extract the actual message branch, not a reimplemented handler. Socket I/O,
@@ -11,8 +12,16 @@ test('actual patched WebSocket branch publishes canonical resources and explorat
  const turn={phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true},passed:{},activationSeq:1};
  const send=(peer,packet)=>messages.push({to:peer.role,packet:JSON.parse(JSON.stringify(packet))});
  const sandbox={r:room,rn:'unit-room',ws:peers[0],send,ensureTurnAuthority3300:()=>turn,ensureResourceStore3310:()=>{},ensureExploreStore3305:()=>{},ensureHeroStore3303:()=>{},partyResourceRoom1058:Room,heroDefeated3300:()=>false,statusRules33627:{has:()=>false,body:()=>({})},healingSummons33627:{hasPending:()=>false},questTransition33626:{maxHealth:()=>12},shuffleHeroCards33621:a=>a,crypto:require('node:crypto'),resourceRollEnv1058:()=>({roll:()=>4}),maybeRequestRoundResolution3300:()=>{},ROOM_RESOURCE_VERSION_3310:'resource',ROOM_HERO_VERSION_3303:'hero',bumpExplore3305:r=>r.exploreSeq3305++,saveRoomState:(n,s)=>saves.push(JSON.parse(JSON.stringify(s))),broadcastResources3310:(r,n)=>r.clients.forEach(p=>send(p,{type:'RESOURCE_STATE',data:{seq:r.resourceSeq3310,resources:R.snapshot(r.latestState.game)}})),broadcastExploration3305:(r,n)=>r.clients.forEach(p=>send(p,{type:'EXPLORATION_STATE',data:{seq:r.exploreSeq3305,encDeck:r.latestState.game.encDeck}})),broadcastHero3303:()=>{}};
- const dispatch=vm.runInNewContext(`(function(m){${s.slice(start,end)} })`,sandbox);
+ const guardStart=s.indexOf('function woundedHunterInspectionPending1061(r){');
+ const guardEnd=s.indexOf('function reorderEncounter3305(r,cmd){',guardStart);
+ assert.ok(guardStart>=0&&guardEnd>guardStart);
+ const dispatch=vm.runInNewContext(`${s.slice(guardStart,guardEnd)}\n(function(m){${s.slice(start,end)} })`,{...sandbox,woundedHunter1061});
  const cmd={hero:'Aldric',scope:R.scope(room.latestState.game),round:1,use:'READ_AHEAD'};
+ room.explorePending3305.Aldric={card:{id:'SD076'},woundedHunter1061:{token:'held-inspection'}};
+ dispatch({type:'PARTY_LORE_COMMAND',data:{...cmd,id:'held',op:'PEEK'}});
+ assert.match(messages.at(-1).packet.data.reason,/Finish the Wounded Hunter inspection/);
+ assert.equal(saves.length,0);
+ delete room.explorePending3305.Aldric;
  dispatch({type:'PARTY_LORE_COMMAND',data:{...cmd,id:'peek',op:'PEEK'}});const token=messages.at(-1).packet.data.token;assert.ok(token);
  dispatch({type:'PARTY_LORE_COMMAND',data:{...cmd,id:'commit',op:'COMMIT',token,order:[1,0]}});
  assert.equal(saves.length,1);assert.equal(saves[0].game.partyLore1058,5);assert.equal(room.resourceSeq3310,1);assert.equal(room.exploreSeq3305,1);

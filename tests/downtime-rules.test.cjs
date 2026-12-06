@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT075','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT090','LT092','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT149','LT153','LT154','LT155','LT159','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -142,6 +142,18 @@ test('CR102 needs two real Thick Beast Hides and uses the retained Crystal for o
  assert.deepEqual([g.gold,g.actions],[115,2]);
 });
 
+test('CR102 spends both physical Warg Hides at the Master Workbench and keeps the Crystal',()=>{
+ const g=ironhavenWorkbench([['LT086',2],['LT082',2],['LT068',1],['LT159',1]]);
+ const result=rules.craft(g,'Aldric','CR102');
+ assert.equal(result.error,undefined);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(g.inventory.Aldric.map(row=>[row.id,row.qty]),[['LT159',1],['EQ085',1]]);
+ assert.deepEqual(g.lootDiscard,['LT086','LT086','LT082','LT082','LT068']);
+ assert.deepEqual(g.equipmentDecks.Epic,[]);
+ assert.deepEqual([g.gold,g.actions],[115,2]);
+});
+
 test('Work grants exactly 25 shared Gold once per Hero and downtime token',()=>{
  const g=game();assert.equal(rules.act(g,'Rowan','Work').gold,25);assert.equal(g.gold,35);
  unchangedAfterError(g,()=>rules.act(g,'Rowan','Work'));
@@ -181,13 +193,14 @@ test('Gather eligibility and weighting match final authored recipe order at ever
   const expected=recipes.filter(recipe=>{
    const core=Object.entries(disciplines).find(([,values])=>values.includes(recipe.profession))?.[0]||'Artificing';
    return core===profession&&tiers.indexOf(recipe.tier)<=tiers.indexOf(tier);
-  }).flatMap(recipe=>recipe.materials.map(material=>material.id)).filter(id=>!directlySourcedLoot.includes(id));
+  }).flatMap(recipe=>recipe.materials.map(material=>material.id))
+   .filter(id=>!encounter.LOOT[id]?.quest&&!directlySourcedLoot.includes(id));
   assert.equal(rules.tier(g,profession),tier);assert.deepEqual(rules.gatherPool(g,profession),expected);
  }
 });
 
-test('legacy Gather cannot create the named campaign rewards or finite refinement output',()=>{
- for(const profession of ['Blacksmithing','Enchanting','Artificing']){
+test('legacy Gather cannot create source-bound materials outside their finite Loot stock',()=>{
+ for(const profession of rules.professions){
   const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=[...directlySourcedLoot];
   const pool=rules.gatherPool(g,profession);
   assert.ok(pool.length);assert.equal(directlySourcedLoot.some(id=>pool.includes(id)),false);
@@ -197,8 +210,24 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
  }
 });
 
-test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing physical records',()=>{
- const ids=['LT066','LT098'];
+test('Blacksmithing and Alchemy Gather preserve a carried Raider War Paint and its ordinary Loot stock',()=>{
+ const paint={key:'loot:LT075',kind:'loot',id:'LT075',qty:1};
+ for(const profession of ['Blacksmithing','Alchemy']){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:4};
+  g.inventory.Rowan=[structuredClone(paint)];
+  g.lootDeck=['LT075'];
+  assert.ok(!rules.gatherPool(g,profession).includes('LT075'));
+  const gathered=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
+  assert.equal(gathered.materialIds.length,2);
+  assert.ok(!gathered.materialIds.includes('LT075'));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>row.id==='LT075'),[paint]);
+  assert.deepEqual(g.lootDeck,['LT075']);
+ }
+});
+
+test('Gather preserves carried, stocked and discarded copies of finite Loot',()=>{
+ const ids=['LT066','LT090','LT098','LT119','LT120','LT126','LT130','LT134','LT149','LT153','LT154','LT159'];
  const holdings=ids.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
  for(const profession of rules.professions){
   const g=game();
@@ -206,6 +235,7 @@ test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing phy
   g.inventory.Rowan=structuredClone(holdings);
   g.lootDeck=[...ids];
   g.lootDiscard=[...ids];
+  g.partyQuestItems=['LT118','LT121'];
   assert.ok(rules.gatherPool(g,profession).every(id=>!ids.includes(id)));
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);
@@ -213,6 +243,7 @@ test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing phy
   assert.deepEqual(g.inventory.Rowan.filter(row=>ids.includes(row.id)),holdings);
   assert.deepEqual(g.lootDeck,ids);
   assert.deepEqual(g.lootDiscard,ids);
+  assert.deepEqual(g.partyQuestItems,['LT118','LT121']);
  }
 });
 
@@ -442,7 +473,7 @@ test('Wood and textile expansions add one new card each without returning held o
  const g=game(),materials=['LT043','LT049','LT051','LT052'];
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,dwarvenSteelStock1061:3,fineSilkStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[{key:'loot:LT043',kind:'loot',id:'LT043',qty:2}];
  g.lootDeck=['LT049','LT051','LT052'];
  g.lootDiscard=['LT049','LT051','LT052'];
@@ -709,7 +740,7 @@ test('Fine Silk migration adds two cards once, preserves an old spent card and n
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinToothStock1061:3,goblinBannerScrapStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.inventory.Rowan=[];
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT106'];
@@ -1032,9 +1063,24 @@ test('Ordinary Forge stock keeps legacy saves without a rarity deck and rejects 
  unchangedAfterError(broken,()=>rules.craft(broken,'Rowan','CR001'));
 });
 
+test('CR003 uses High Forge’s Blacksmithing discount at its operating Forge',()=>{
+ const g=crafter('CR003');
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:1}};
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,enemies:[]}};
+ g.equipmentDecks={Common:['EQ014']};
+ const result=rules.craft(g,'Rowan','CR003');
+ assert.equal(result.forgeDiscount,5);
+ assert.equal(result.goldSpent,7);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.deepEqual(g.inventory.Rowan,[{id:'EQ014',key:'equipment:EQ014',kind:'equipment',qty:1}]);
+});
+
 test('Ordinary Workbench stock preserves older missing-deck behavior and the authored starter loadout',()=>{
  for(const [id] of stockedWorkbenchRecipes){
   const g=crafter(id);
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:0}};
+  g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
   g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
   if(['CR043','CR046','CR049'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
   else assert.equal(rules.craft(g,'Rowan',id).error,undefined);
@@ -1651,6 +1697,13 @@ test('CR129 visits only a functioning, unlocked Arcane Forge and transfers its s
   const trial=structuredClone(g);change(trial);
   assert.match(quote(trial).error,error);unchangedAfterError(trial,()=>craft(trial));
  }
+ const fullyStocked=structuredClone(g);
+ fullyStocked.inventory.Rowan.find(item=>item.id==='LT045').qty=2;
+ const direct=craft(fullyStocked);
+ assert.equal(direct.materialSubstitution,null);
+ assert.equal(direct.goldSpent,155);
+ assert.deepEqual(fullyStocked.lootDiscard,['LT045','LT045','LT101','LT067']);
+ assert.deepEqual(fullyStocked.inventory.Rowan.map(item=>item.id),['LT159','EQ066']);
  const before=structuredClone(g),result=craft(g);
  assert.equal(result.goldSpent,155);assert.equal(result.consumeCrystal,false);
  assert.deepEqual(result.materialSubstitution,{id:'LT045',qty:1});
@@ -1663,7 +1716,7 @@ test('CR129 visits only a functioning, unlocked Arcane Forge and transfers its s
  unchangedAfterError(reload,()=>craft(reload));
 });
 
-test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy stock',()=>{
+test('Spirit Essence and Blessed Silver each preserve the original copy while adding their authorized stock increase',()=>{
  const item=(id,qty=1)=>({key:`loot:${id}`,kind:'loot',id,qty});
  function saved(){
   const g=game();
@@ -1672,12 +1725,12 @@ test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy
  }
  const g=saved();rules.migrateExpandedMaterialStock(g);
  assert.equal(g.campaign.spiritEssenceStock1061,2);
- assert.equal(g.campaign.blessedSilverStock1061,2);
- assert.deepEqual(g.lootDeck.filter(id=>['LT068','LT070'].includes(id)),['LT068','LT070']);
+ assert.equal(g.campaign.blessedSilverStock1061,3);
+ assert.deepEqual(g.lootDeck.filter(id=>['LT068','LT070'].includes(id)),['LT068','LT070','LT070']);
  assert.deepEqual(g.inventory.Rowan,[item('LT068')]);assert.deepEqual(g.lootDiscard,['LT070']);
  const savedAgain=JSON.parse(JSON.stringify(g));
  savedAgain.lootDeck=savedAgain.lootDeck.filter(id=>!['LT068','LT070'].includes(id));
- savedAgain.lootDiscard.push('LT068','LT070');
+ savedAgain.lootDiscard.push('LT068','LT070','LT070');
  const spent=structuredClone(savedAgain);rules.migrateExpandedMaterialStock(savedAgain);assert.deepEqual(savedAgain,spent);
  const overstock=saved();overstock.inventory.Rowan=[item('LT068',5)];
  overstock.campaign.partyStash1061={items:[{item:item('LT070',4)}]};
@@ -1687,6 +1740,68 @@ test('Spirit Essence and Blessed Silver add only one new copy to ordinary legacy
  assert.deepEqual(overstock.campaign.partyStash1061.items,[{item:item('LT070',4)}]);
  const fixed=saved();fixed.fixedLootDeck=true;
  const before=structuredClone(fixed);rules.migrateExpandedMaterialStock(fixed);assert.deepEqual(fixed,before);
+});
+
+test('The four direct recipe supplies migrate only their authorized increase and never refill fresh or exhausted stock',()=>{
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const printed=JSON.parse(html.match(/^const LOOT_CARDS=(\[.*?\]);$/m)[1]);
+ const materials=[
+  ['LT045','ancientBarkStock1061',1,2],['LT067','aetherBloomStock1061',1,2],
+  ['LT070','blessedSilverStock1061',2,3],['LT086','wargHideStock1061',1,2],
+ ];
+ const count=(state,id)=>state.lootDeck.filter(row=>row===id).length;
+ for(const [id,marker,previous,copies] of materials){
+  assert.equal(printed.find(row=>row.id===id).copies,copies);
+  assert.ok(rules.expandedStockMarkers.includes(marker));
+  const previousSave=()=>({
+   ...game(),lootDeck:['LT004'],
+   inventory:{Rowan:[],Lyra:[{key:'loot:'+id,id,kind:'loot',qty:1}]},
+   lootDiscard:Array(previous-1).fill(id),
+  });
+  for(const marked of [false,true]){
+   const g=previousSave();
+   if(marked)g.campaign[marker]=previous;
+   const carried=structuredClone(g.inventory),discard=structuredClone(g.lootDiscard);
+   rules.migrateExpandedMaterialStock(g);
+   assert.equal(count(g,id),1,id);
+   assert.equal(g.campaign[marker],copies,id);
+   assert.deepEqual(g.inventory,carried);
+   assert.deepEqual(g.lootDiscard,discard);
+   const restored=JSON.parse(JSON.stringify(g));
+   restored.lootDeck=restored.lootDeck.filter(row=>row!==id);
+   restored.lootDiscard.push(id);
+   const spent=structuredClone(restored);
+   rules.migrateExpandedMaterialStock(restored);
+   assert.deepEqual(restored,spent);
+  }
+  const fresh={...game(),lootDeck:Array(copies).fill(id)};
+  fresh.campaign[marker]=copies;
+  rules.migrateExpandedMaterialStock(fresh);
+  assert.equal(count(fresh,id),copies,id);
+  for(const mode of ['fixedLootDeck','sealedLootDeck','scriptedLootDeck']){
+   const protectedSave={...previousSave(),[mode]:true};
+   const before=structuredClone(protectedSave);
+   rules.migrateExpandedMaterialStock(protectedSave);
+   assert.deepEqual(protectedSave,before);
+  }
+ }
+});
+
+test('Stamina Draught requires both physical Aether Blooms when the party has no Crystal',()=>{
+ const g=crafter('CR071');
+ g.campaign.professionMastery3280={Alchemy:4};
+ g.lootDeck=['LT011'];
+ const bloom=g.inventory.Rowan.find(item=>item.id==='LT067');
+ bloom.qty=1;
+ assert.match(rules.craftState(g,'Rowan','CR071').error,/Missing Aether Bloom: 1\/2/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR071'));
+ bloom.qty=2;
+ assert.equal(rules.craftState(g,'Rowan','CR071').materialSubstitution,null);
+ const result=rules.craft(g,'Rowan','CR071');
+ assert.equal(result.goldSpent,35);
+ assert.deepEqual(g.lootDiscard,['LT067','LT067','LT058','LT062']);
+ assert.deepEqual(g.lootDeck,[]);
+ assert.deepEqual(g.inventory.Rowan,[{key:'loot:LT011',kind:'loot',id:'LT011',qty:1}]);
 });
 
 test('Ashen Wardblade takes the one Legendary card, both Rare pairs and the exact price',()=>{
@@ -1727,6 +1842,13 @@ test('Heaven’s Judgment needs all four physical Rare inputs beside one legal s
  assert.equal(quote().goldSpent,280);
  silver.qty=1;assert.match(quote().error,/Missing Blessed Silver: 1\/2/);
  silver.qty=2;spirit.qty=1;assert.match(quote().error,/Missing Spirit Essence: 1\/2/);
+ silver.qty=3;spirit.qty=2;
+ assert.equal(quote().materialSubstitution,null);
+ assert.equal(quote().consumeCrystal,false);
+ const paid=rules.craft(g,'Rowan','CR126',{craftSite:'L089'});
+ assert.equal(paid.goldSpent,280);
+ assert.equal(g.lootDiscard.filter(id=>id==='LT070').length,3);
+ assert.equal(g.inventory.Rowan.some(row=>row.id==='LT159'),true);
 });
 
 test('Downtime respects a closed crafting service until the campaign restores it',()=>{
@@ -1750,6 +1872,67 @@ test('Revealed-location unlocks create explicit party Quest Item results',()=>{
  const quest=crafter('CR168');quest.campaign.professionMastery3280={Alchemy:4};quest.tiles={'1,0':{id:'L019',name:'Goblin War Camp',revealed:true}};
  assert.equal(rules.craft(quest,'Rowan','CR168').error,undefined);assert.deepEqual(quest.partyQuestItems,['CRAFT:CR168:Sabotage Charges']);
 });
+
+for(const {recipeId,questItemId,siteId,siteName,cost} of [
+ {recipeId:'CR157',questItemId:'LT126',siteId:'L017',siteName:'Fallen Watchtower',cost:40},
+ {recipeId:'CR172',questItemId:'LT120',siteId:'L032',siteName:'Ancient Crypt',cost:50},
+]){
+ test(`${recipeId} restores one physical ${questItemId} in canonical or legacy custody`,()=>{
+  const g=crafter(recipeId),recipe=rules.recipe(recipeId);
+  const site={id:siteId,name:siteName,revealed:true};
+  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true},'1,0':site};
+  g.heroRuntimeStates={Rowan:{x:1,y:0,hp:10,actions:3}};
+  g.campaign.professionMastery3280={Enchanting:4};
+  g.campaign.questStatus={Q003:'Completed'};
+  g.partyQuestItems=['LT118','LT119'];
+  g.lootDeck=['LT031'];
+  g.lootDiscard=['LT034'];
+  const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+  const originalIndex=g.inventory.Rowan.findIndex(row=>row.id===questItemId);
+  const [original]=g.inventory.Rowan.splice(originalIndex,1);
+  g.inventory.Rowan.push(crystal);
+
+  assert.match(rules.craftState(g,'Rowan',recipeId).error,/^Missing .+: 0\/1\.$/);
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+
+  const legacy=structuredClone(g);
+  legacy.inventory.Rowan.push(original);
+  g.partyQuestItems.splice(1,0,questItemId);
+  g.heroRuntimeStates.Rowan.x=0;
+  unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+  g.heroRuntimeStates.Rowan.x=1;
+  if(recipeId==='CR157'){
+   g.campaign.questStatus.Q003='Failed';
+   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Q003 active or completed/);
+   unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+   g.campaign.questStatus.Q003='Completed';
+  }else{
+   site.revealed=false;
+   assert.match(rules.craftState(g,'Rowan',recipeId).error,/Travel to Ancient Crypt/);
+   unchangedAfterError(g,()=>rules.craft(g,'Rowan',recipeId));
+   site.revealed=true;
+  }
+
+  const otherMaterials=recipe.materials.filter(material=>material.id!==questItemId);
+  const spent=otherMaterials.flatMap(({id,qty})=>Array(qty).fill(id));
+  for(const [game,partyItems] of [[g,['LT118',questItemId,'LT119']],[legacy,['LT118','LT119',questItemId]]]){
+   const before=structuredClone(game),preview=rules.craftState(game,'Rowan',recipeId);
+   assert.equal(preview.goldSpent,cost);
+   assert.equal(preview.materialSubstitution,null);
+   assert.deepEqual(game,before);
+   const result=rules.craft(game,'Rowan',recipeId);
+   assert.equal(result.resultName,recipe.result);
+   assert.equal(result.goldSpent,cost);
+   assert.equal(game.gold,before.gold-cost);
+   assert.deepEqual(game.partyQuestItems,partyItems);
+   assert.deepEqual(game.inventory.Rowan,[crystal]);
+   assert.deepEqual(game.lootDiscard,['LT034',...spent]);
+   assert.deepEqual(game.lootDeck,before.lootDeck);
+   const reloaded=JSON.parse(JSON.stringify(game));
+   unchangedAfterError(reloaded,()=>rules.craft(reloaded,'Rowan',recipeId));
+  }
+ });
+}
 
 test('CR174 at Stonebrook consumes the exact party documents and records the Dossier',()=>{
  const g=crafter('CR174');
@@ -1902,7 +2085,7 @@ test('Goblin Tooth migration honors existing physical supply and seals the bound
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,
   hardwoodStock1061:3,leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,
-  goblinBannerScrapStock1061:3,fineSilkStock1061:3,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
+  goblinBannerScrapStock1061:3,fineSilkStock1061:3,ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2,dragonScaleFragmentStock1061:2,mythrilOreStock1061:2});
  g.lootDeck=['LT015'];
  g.lootDiscard=['LT072'];
  g.inventory.Rowan=[{key:'loot:LT072',kind:'loot',id:'LT072',qty:1}];
@@ -2015,7 +2198,7 @@ test('Existing standard Loot gains exactly two scoped Dragon Scale cards once wi
  g.campaign.arcaneResinStock1061=2;
  Object.assign(g.campaign,{ironOreStock1061:3,mythrilOreStock1061:2,refinedIronStock1061:4,steelIngotStock1061:6,obsidianStock1061:3,hardwoodStock1061:3,
   leatherHideStock1061:3,fineLeatherStock1061:3,linenClothStock1061:3,dwarvenSteelStock1061:3,goblinBannerScrapStock1061:3,goblinToothStock1061:3,fineSilkStock1061:3,
-  manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:2,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
+  ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2,manaCrystalStock1061:2,spiritEssenceStock1061:2,blessedSilverStock1061:3,thickBeastHideStock1061:2,venomSacStock1061:2,wargFangStock1061:2,owlbearFeatherStock1061:3,moonstoneStock1061:2});
  g.lootDeck=['LT060'];g.lootDiscard=[];
  const sealed=structuredClone(g);
  sealed.sealedLootDeck=true;
@@ -2164,10 +2347,61 @@ test('CR122 visits a functioning Legendary Forge and grants its one named Artifa
  assert.equal(g.gold,0);
  unchangedAfterError(g,()=>craft(g));
 
+ const fullyStocked=fresh();
+ fullyStocked.inventory.Rowan.find(item=>item.id==='LT045').qty=2;
+ assert.equal(craft(fullyStocked).materialSubstitution,null);
+ assert.deepEqual(fullyStocked.lootDiscard,['LT152','LT045','LT045','LT054','LT054']);
+ assert.deepEqual(fullyStocked.inventory.Rowan.map(item=>item.id),['LT155','LT159','EQ052']);
+
  const explicit=fresh();
  explicit.equipmentDecks['Legendary Artifact']=['EQ052','EQ012'];
  assert.equal(craft(explicit).error,undefined);
  assert.deepEqual(explicit.equipmentDecks['Legendary Artifact'],['EQ012']);
+});
+
+test('CR194 demands the unlocked Legendary Forge and pays exactly for the saved Reliquary record',()=>{
+ const g=legendaryCrafter('CR194'),site={craftSite:'L089'};
+ g.tiles['0,0']={id:'L147',name:'Hollow Grove Edge',revealed:true,enemies:[],facilities:['Legendary Forge']};
+ g.equipmentDecks={Legendary:['EQ120']};
+ g.partyQuestItems=[];
+ const crystal={key:'loot:LT159',kind:'loot',id:'LT159',qty:1};
+ const inputs=[['LT152',1],['LT045',2],['LT070',1]];
+ const recipe=rules.recipe('CR194');
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),inputs);
+ assert.deepEqual([recipe.tool,recipe.tier,recipe.actions,recipe.gold,recipe.resultId,recipe.unlock],
+  ['Legendary Forge','V',8,0,'Legendary Treasure','Own LT152']);
+ assert.match(rules.craftState(g,'Rowan','CR194').error,/functioning High Forge after completing Q036/);
+ unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR194'));
+ for(const [mutate,reason] of [
+  [game=>delete game.campaign.questStatus.Q036,/functioning High Forge/],
+  [game=>game.campaign.serviceAccess.L089=false,/functioning High Forge/],
+  [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
+  [game=>game.inventory.Rowan.shift(),/Own LT152/],
+  [game=>game.inventory.Rowan.find(item=>item.id==='LT045').qty=1,/Ancient Bark: 1\/2/],
+  [game=>game.inventory.Rowan.pop(),/Blessed Silver: 0\/1/],
+ ]){
+  const trial=structuredClone(g);
+  mutate(trial);
+  assert.match(rules.craftState(trial,'Rowan','CR194',null,'L089').error,reason);
+  unchangedAfterError(trial,()=>rules.craft(trial,'Rowan','CR194',site));
+ }
+ g.inventory.Rowan.push(crystal);
+ const before=structuredClone(g);
+ const at='2026-12-05T16:00:00.000Z';
+ const result=rules.craft(g,'Rowan','CR194',{...site,now:at});
+ assert.equal(result.error,undefined);
+ assert.equal(result.goldSpent,0);
+ assert.equal(result.materialSubstitution,null);
+ assert.equal(result.consumeCrystal,false);
+ assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),inputs);
+ assert.deepEqual(g.inventory.Rowan,[crystal]);
+ assert.deepEqual(g.lootDiscard,['LT152','LT045','LT045','LT070']);
+ assert.deepEqual(g.craftedSpecials,[{recipeId:'CR194',resultId:'Legendary Treasure',name:'World Tree Reliquary',owner:'Rowan',at}]);
+ for(const field of ['actions','heroRuntimeStates','gold','tiles','equipmentDecks','partyQuestItems','lootDeck']){
+  assert.deepEqual(g[field],before[field],field);
+ }
+ const reloaded=JSON.parse(JSON.stringify(g));
+ unchangedAfterError(reloaded,()=>rules.craft(reloaded,'Rowan','CR194',site));
 });
 
 

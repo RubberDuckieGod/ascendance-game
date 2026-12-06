@@ -16,7 +16,11 @@ const cases = [
   { id: 'LT108', name: 'Rare Wine', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
   { id: 'LT109', name: 'Ivory Carving', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 70 },
   { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30 },
+  { id: 'LT110', name: 'Artisan Tools', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 20 },
+  { id: 'LT112', name: 'Ancient Map Fragment', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 25 },
+  { id: 'LT113', name: 'Royal Seal', quest: 'Q011', location: 'L025', source: 'Treasure Vault', price: null },
   { id: 'LT114', name: 'Merchant Ledger', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
+  { id: 'LT115', name: 'Sealed Trade Contract', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 25 },
 ];
 
 let server;
@@ -257,12 +261,89 @@ async function search(page) {
   await page.locator('#resolveSearch').click();
   await page.waitForFunction(() => !pSearch);
 }
-async function sell(page, row) {
+
+function prepareDrownedShrine() {
+  init('Q051', ['Aldric']);
+  const cavern = g.pool.find(tile => tile.id === 'L175');
+  const shrine = g.pool.find(tile => tile.id === 'L177');
+  const cache = g.searchDeck.find(card => card.id === 'SD001');
+  const encounter = ascEncounterDeckRules33624.catalog(g).find(card => card.id === 'EN080');
+  if (g.tiles['0,0'].id !== 'L174' || !cavern || shrine?.required !== 'Bell Cavern' || !cache || !encounter) {
+    throw Error('Expected the authored Tidecave Mouth, Bell Cavern, Drowned Shrine, Hidden Cache and Ghost Signal.');
+  }
+  if (g.lootDeck.filter(id => id === 'LT111').length !== 1) throw Error('Expected the sole printed Dragon Incense.');
+  g.tiles['0,0'].visited = true;
+  g.tiles['0,-1'] = { ...cavern, revealed: true, revealResolved: true, visited: true, enemies: [] };
+  g.hero = { x: 0, y: -1 };
+  g.campaign.c56Quest.flags.revealed.L175 = true;
+  g.pool = [shrine, ...g.pool.filter(tile => !['L175', 'L177'].includes(tile.id))];
+  g.encDeck = [{ ...encounter, fixedSeverity: 1 }];
+  g.encDiscard = [];
+  g.forceNextEncounterSeverity320 = 1;
+  g.searchDeck = [cache];
+  g.lootDiscard.push(...g.lootDeck.filter(id => id !== 'LT111'));
+  g.lootDeck = ['LT111'];
+  Object.assign(g, { activeHero: 'Aldric', actions: 4, gold: 40 });
+  lobbySetMultiplayerControls('local', 'DROWNED-SHRINE-INCENSE', 'Aldric');
+  lobbyClose();
+  render();
+}
+
+function inspectDrownedShrine() {
+  const key = Object.keys(g.tiles).find(id => g.tiles[id].id === 'L177');
+  return {
+    tile: key,
+    currentLocation: g.tiles[`${g.hero.x},${g.hero.y}`].id,
+    round: g.round,
+    actions: g.actions,
+    searchCount: g.tiles[key]?.searchCount || 0,
+    held: g.inventory.Aldric.filter(row => row.id === 'LT111').reduce((count, row) => count + row.qty, 0),
+    stock: g.lootDeck.filter(id => id === 'LT111').length,
+  };
+}
+
+test('LT111 solo explores the Drowned Shrine from Bell Cavern and keeps the paid Dragon Incense through reload', async ({ page }) => {
+  page.on('dialog', dialog => dialog.dismiss());
+  await open(page);
+  await page.evaluate(prepareDrownedShrine);
+  const read = () => page.evaluate(inspectDrownedShrine);
+  const before = await read();
+  expect(before).toMatchObject({ currentLocation: 'L175', stock: 1, held: 0, actions: 4 });
+  const explore = page.locator('#explore');
+  await expect(explore).toBeEnabled();
+  await explore.evaluate(button => button.click());
+  await page.waitForFunction(() => pLoc?.id === 'L177');
+  await page.locator('#placements button').first().evaluate(button => button.click());
+  await page.waitForFunction(() => !pLoc && Object.values(g.tiles).some(tile => tile.id === 'L177' && tile.revealResolved));
+  const { tile } = await read();
+  await page.locator(`.tile[data-key="${tile}"] .tname`).click();
+  await page.waitForFunction(() => pEnc?.card?.id === 'EN080');
+  await page.locator('#resolveEnc').click();
+  const arrival = page.locator('#firstVisitDialog1061');
+  await expect(arrival).toContainText('Borrowed Breath');
+  await arrival.getByRole('button', { name: 'Decline this feature', exact: true }).click();
+  await search(page);
+  const earned = { tile, currentLocation: 'L177', round: before.round, actions: 1, searchCount: 1, held: 1, stock: 0 };
+  await expect.poll(read).toEqual(earned);
+  const save = await page.evaluate(() => buildSaveFile('Dragon Incense at Drowned Shrine'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => window.ascEnemyRuntime1074?.ready() && window.ascDowntime33622);
+  await page.evaluate(payload => { lobbyClose(); applyLoadedSave(payload); }, save);
+  await expect.poll(read).toEqual(earned);
+});
+
+async function checkMerchantSale(page, row, before) {
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabInventory').click();
   const item = page.locator('#inventoryList .invCard').filter({ hasText: row.name });
+  if (row.price === null) {
+    await expect(item).toBeVisible();
+    await expect(item.getByRole('button', { name: /^Sell\b/ })).toHaveCount(0);
+    return before;
+  }
   await item.getByRole('button', { name: `Sell ${row.price}`, exact: true }).click();
   await expect(item).toHaveCount(0);
+  return { ...before, gold: before.gold + row.price, held: 0 };
 }
 
 function hoardCatalog(game = g) {
@@ -459,6 +540,13 @@ test('CR196 uses the naturally found Merchant Ledger in the normal Stonebrook Cr
   await expect(craft).toBeDisabled();
   const saved = await page.evaluate(() => buildSaveFile('Cataloged Dragonlord Hoard'));
   expect(hoardCatalog(saved.state.game)).toEqual(after);
+  await open(page);
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, saved);
+  await expect.poll(() => page.evaluate(hoardCatalog)).toEqual(after);
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabInventory').click();
+  await page.locator('#campaignTrophyList1061').getByRole('button', { name: 'Cataloged Dragonlord Hoard', exact: true }).click();
+  await expect(page.locator('#craftingTreeDialog1061')).toContainText('Records the Cataloged Dragonlord Hoard in Campaign Trophies.');
 });
 
 function inspectDossier(game = g) {
@@ -805,7 +893,8 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
 });
 
 for (const row of cases) {
-  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale transfer its only copy in solo`, async ({ page }, info) => {
+  const soloSale = row.price === null ? 'sale protection preserve its only copy' : 'sale transfer its only copy';
+  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook ${soloSale} in solo`, async ({ page }, info) => {
     test.setTimeout(65000);
     page.on('dialog', dialog => dialog.dismiss());
     await open(page);
@@ -820,16 +909,16 @@ for (const row of cases) {
     await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, { ...savedTown, state: town });
     const beforeSale = await page.evaluate(inspect, row.id);
     expect(beforeSale).toEqual({ ...acquired, location: 'L000', used: 0 });
-    await sell(page, row);
-    const after = { ...beforeSale, gold: 40 + row.price, held: 0 };
+    const after = await checkMerchantSale(page, row, beforeSale);
     await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
-    const file = await page.evaluate(() => buildSaveFile('Sold one physical Trade Good'));
+    const file = await page.evaluate(() => buildSaveFile('Trade Good after a merchant visit'));
     await page.evaluate(save => { closeInventory(); applyLoadedSave(save); lobbyClose(); }, file);
     await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
     await info.attach('trade-ingredient-proof', { body: JSON.stringify({ row, before, acquired, after }), contentType: 'application/json' });
   });
 
-  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook sale preserve canonical stock in two clients`, async ({ browser }, info) => {
+  const roomSale = row.price === null ? 'sale protection' : 'sale';
+  test(`${row.id} ${row.source} paid Hidden Cache and Stonebrook ${roomSale} preserve canonical stock in two clients`, async ({ browser }, info) => {
     test.setTimeout(110000);
     const [owner, peer] = await Promise.all([browser.newPage(), browser.newPage()]);
     for (const page of [owner, peer]) page.setDefaultTimeout(15000);
@@ -869,13 +958,14 @@ for (const row of cases) {
       const beforeSale = await owner.evaluate(inspect, row.id);
       expect(beforeSale).toEqual({ ...acquired, location: 'L000', used: 0 });
       const cursor = messages.length;
-      stage = 'sell the exact item at Stonebrook';
-      await sell(owner, row);
-      const after = { ...beforeSale, gold: 40 + row.price, held: 0 };
+      stage = 'check ordinary sale of the exact item at Stonebrook';
+      const after = await checkMerchantSale(owner, row, beforeSale);
       for (const page of [owner, peer]) await expect.poll(() => page.evaluate(inspect, row.id)).toEqual(after);
-      await expect.poll(() => messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
+      if (row.price !== null) {
+        await expect.poll(() => messages.slice(cursor).some(message => message.type === 'RESOURCE_COMMAND_ACK')).toBe(true);
+      }
       expect(inspect(row.id, JSON.parse(readFileSync(town.file, 'utf8')).state.game)).toEqual(after);
-      stage = 'rejoin after the sale';
+      stage = 'rejoin after the merchant visit';
       await open(owner);
       await joinRoom(owner, town.room, 'Aldric');
       await expect.poll(() => owner.evaluate(inspect, row.id)).toEqual(after);

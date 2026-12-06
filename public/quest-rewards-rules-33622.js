@@ -27,9 +27,16 @@
  function receiptKey(g,last){const c=g.campaign;return [instance(g),c.activeEvent||'NONE',last.quest,last.day,'Completed'].join('|')}
  function receipts(g){return g?.campaign?.questRewardReceipts33622||{}}
  function matchingReceipt(g,id){return Object.values(receipts(g)).find(row=>row.quest===id&&row.instance===instance(g))||null}
+ const veiledCrownChoices=Object.freeze(['Destroy','Seal']);
  const mountainHeartChoices=Object.freeze(['Seal','Harmonize','Shatter']);
  const hollowBloomChoices=Object.freeze(['Purge','Seal','Reconcile']);
  const drownedTideChoices=Object.freeze(['Bind','Banish','Bargain']);
+ const fallenSunChoices=Object.freeze(['Restore','Shatter','Bear']);
+ const veiledCrown={quest:'Q024',event:'WE008',runtimeKey:'genericQuest',rewardKey:'c2Reward_Q024',proofField:'q024Sovereign',
+  readEvidence:g=>worldRules()?.q024SovereignVictory(g)?clone(g.campaign.genericQuest.flags.q024SovereignDefeat1061):null,
+  name:'Veiled Crown',objectives:'Crown Wards',bossName:'Veiled Sovereign',choices:veiledCrownChoices,
+  choiceKey:'veiledCrownChoice',choiceField:'c2CrownOutcome',victoryField:'c2CampaignIIVictory',unlockField:'c2WardensUnlocked',
+  rewardSource:'veiled-crown-choice',campaignNumber:'II',title:'Wardens of Valewatch',advanceDay:false};
  const mountainHeart={quest:'Q036',event:'WE012',location:'L124',firstBoss:'E067',finalBoss:'E068',
   name:'Mountain Heart',objectives:'Mountain Wards',bossName:'Heartforged King',choices:mountainHeartChoices,
   choiceKey:'mountainHeartChoice',choiceField:'c3MountainHeartChoice',defeatedFlag:'heartforgedDefeated',
@@ -46,6 +53,85 @@
   choiceKey:'drownedTideChoice',choiceField:'c5LeviathanOutcome',fateField:'c5SerikFate',
   victoryField:'c5CampaignVictory',unlockField:'c5StormwardensUnlocked',rewardSource:'drowned-tide-choice',
   campaignNumber:'V',title:'Stormwardens of Ashenport',worldStateField:'c5FinaleState'};
+ const fallenSun={quest:'Q072',event:'WE024',runtimeKey:'c56Quest',rewardKey:'c56Reward_Q072',proofField:'q072FallenSun',
+  readEvidence:g=>worldRules()?.q072VictoryEvidence(g),name:'Fallen Crown',objectives:'Solar Crown Wards',
+  bossName:'Fallen Sun',choices:fallenSunChoices,choiceKey:'fallenSunChoice',choiceField:'c6CrownOutcome',
+  fateField:'c6AurelianFate',victoryField:'c6CampaignVictory',unlockField:'c6DawnbearersUnlocked',
+  rewardSource:'fallen-sun-choice',campaignNumber:'VI',title:'Dawnbearers of Sunspire',worldStateField:'c6FinaleState'};
+ const fallenSunReady=g=>finaleReady(g,fallenSun);
+ const fallenSunChoiceReceipt=g=>finaleChoiceReceipt(g,fallenSun);
+ const veiledCrownReady=g=>finaleReady(g,veiledCrown);
+ const veiledCrownChoiceReceipt=g=>finaleChoiceReceipt(g,veiledCrown);
+ const dawnbearerSigil='LT190';
+ const isDawnbearerSigil=row=>(typeof row==='string'?row:row?.id)===dawnbearerSigil;
+ function dawnbearerRecord(g){
+  const record=g?.campaign?.q072Dawnbearer1061;
+  return record?.instance===instance(g)&&fallenSunChoices.includes(record?.choice)&&
+   ['fallen-sun-choice','prior-victory'].includes(record?.source)?record:null;
+ }
+ function recognizedDawnbearers(g){
+  const c=g?.campaign;
+  return c?.questStatus?.Q072==='Completed'&&c.campaignEnded===true&&c.c6CampaignVictory===true&&
+   dawnbearerRecord(g)?.choice===c.c6CrownOutcome&&c.c6DawnbearersUnlocked===true&&
+   (g.partyQuestItems||[]).some(isDawnbearerSigil);
+ }
+ function protectDawnbearerStock(g){
+  for(const name of ['lootDeck','lootDiscard'])if(Array.isArray(g[name]))g[name]=g[name].filter(row=>!isDawnbearerSigil(row));
+  for(const h of Object.keys(g.inventory||{}))if(Array.isArray(g.inventory[h]))g.inventory[h]=g.inventory[h].filter(row=>!isDawnbearerSigil(row));
+  if(Array.isArray(g.partyQuestItems))g.partyQuestItems=g.partyQuestItems.filter(row=>!isDawnbearerSigil(row));
+ }
+ function preserveDawnbearerResources(before,after){
+  protectDawnbearerStock(after);
+  if(recognizedDawnbearers(before))(after.partyQuestItems??=[]).push(dawnbearerSigil);
+ }
+ function restoreDawnbearers(g){
+  const c=g?.campaign;
+  if(!c)return false;
+  protectDawnbearerStock(g);
+  const receipt=matchingReceipt(g,'Q072'),known=dawnbearerRecord(g);
+  const choice=known?.choice??(receipt?.source===fallenSun.rewardSource?receipt.fallenSunChoice:c.c6CrownOutcome);
+  if(c.questStatus?.Q072!=='Completed'||!fallenSunChoices.includes(choice)||
+     !(known||receipt?.source===fallenSun.rewardSource||!c.q072LegacyChecked1061&&c.c6CampaignVictory===true&&
+       c.history?.some(row=>row.quest==='Q072'&&row.event==='WE024'&&row.outcome==='Completed')))return false;
+  c.c6DawnbearersUnlocked=true;c.c6CampaignVictory=true;c.campaignEnded=true;c.c6CrownOutcome=choice;
+  c.c6InitialSagaCompleted=true;c.q072LegacyChecked1061=true;
+  c.q072Dawnbearer1061={instance:instance(g),choice,source:known?.source??(receipt?.source===fallenSun.rewardSource?'fallen-sun-choice':'prior-victory')};
+  (g.partyQuestItems??=[]).push(dawnbearerSigil);
+  return true;
+ }
+ function preserveFallenSun(before,after,options){
+  const c=after?.campaign;
+  if(!c)return;
+  const prior=before?.campaign,same=prior&&instance(before)===instance(after);
+  const victory=same&&recognizedDawnbearers(before),currentFinale=same&&prior.currentQuest==='Q072'&&c.currentQuest==='Q072';
+  const preservedDefeat=currentFinale&&prior.lastQuestOutcome?.q072Defeat===true&&prior.campaignEnded===true;
+  const acceptedDefeat=currentFinale&&options?.phaseResult&&c.lastQuestOutcome?.q072Defeat===true&&
+   c.questStatus?.Q072==='Failed'&&c.campaignEnded===true&&!surviving(after).length;
+  const recap=acceptedDefeat?clone(c.c6FinaleState):null;
+  preserveFinale(before,after,fallenSun,options);
+  protectDawnbearerStock(after);
+  if(c.currentQuest==='Q072'||c.questStatus?.Q072==='Completed')c.q072LegacyChecked1061=true;
+  const victoryFields=['c6DawnbearersUnlocked','c6CampaignVictory','c6CrownOutcome','c6InitialSagaCompleted','q072Dawnbearer1061'];
+  for(const key of victoryFields)if(victory)c[key]=clone(prior[key]);else delete c[key];
+  for(const key of ['c6CampaignDefeat','c6BlackSunAscendant']){
+   if(preservedDefeat)c[key]=true;else if(!acceptedDefeat)delete c[key];
+  }
+  if(victory){
+   c.c6AurelianFate=prior.c6AurelianFate;c.c6FinaleState=clone(prior.c6FinaleState);
+   (after.partyQuestItems??=[]).push(dawnbearerSigil);
+  }else if(preservedDefeat){
+   for(const key of ['c6AurelianFate','c6FinaleState','campaignEnded','downtime','day','history','lastQuestOutcome'])c[key]=clone(prior[key]);
+   (c.questStatus??={}).Q072='Failed';
+   if(c.c56Quest?.id==='Q072')c.c56Quest.resolved=true;
+  }else if(recap){
+   c.c6FinaleState=recap;
+   if(recap.aurelianFate)c.c6AurelianFate=recap.aurelianFate;
+  }else{
+   delete c.c6FinaleState;delete c.c6AurelianFate;
+  }
+  if(currentFinale&&prior.campaignEnded===true)
+   for(const key of ['afterQuestExplore32920','afterQuestExploreDismissed32920'])c[key]=clone(prior[key]);
+ }
  function finaleReady(g,finale){
   const {quest,event,location,firstBoss,finalBoss,choiceField,victoryField,defeatedFlag,runtimeKey='c34Quest',rewardKey=`c34Reward_${quest}`,readEvidence}=finale;
   const c=g?.campaign,q=c?.[runtimeKey];
@@ -81,7 +167,7 @@
   const c=before?.campaign,nc=after?.campaign;
   if(!c||!nc)return;
   const {quest,choiceField,fateField,victoryField,unlockField,defeatedFlag,worldStateField,runtimeKey='c34Quest',rewardKey=`c34Reward_${quest}`}=finale;
-  const records=worldStateField?[choiceField,fateField,worldStateField]:[choiceField,fateField];
+  const records=[choiceField,fateField,worldStateField].filter(Boolean);
   for(const key of records){
    if(Object.hasOwn(c,key))nc[key]=clone(c[key]);else delete nc[key];
   }
@@ -97,6 +183,13 @@
   else if(nc.questStatus?.[quest]==='Completed'){
    if(c.questStatus?.[quest])nc.questStatus[quest]=c.questStatus[quest];else delete nc.questStatus[quest];
   }
+ }
+ function preserveVeiledCrown(before,after){
+  const c=after?.campaign;if(!c)return;
+  if(before?.campaign&&instance(before)===instance(after)){
+   preserveFinale(before,after,veiledCrown);
+   constrainCrownFragment(before,after);
+  }else delete c[veiledCrown.choiceField];
  }
  const preserveMountainHeart=(before,after,options)=>preserveFinale(before,after,mountainHeart,options);
  const preserveHollowBloom=(before,after,options)=>preserveFinale(before,after,hollowBloom,options);
@@ -123,8 +216,11 @@
  }
  function finishFinale(before,choice,finale,{id,actor,now=new Date().toISOString()}={}){
   const {quest,event,name,choices,choiceKey,choiceField,fateField,victoryField,unlockField,rewardSource,campaignNumber,title,
-   runtimeKey='c34Quest',rewardKey=`c34Reward_${quest}`,proofField,readEvidence}=finale;
-  if(!choices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor))return {error:`Choose ${choices[0]}, ${choices[1]}, or ${choices[2]} with a participating Hero.`};
+   runtimeKey='c34Quest',rewardKey=`c34Reward_${quest}`,proofField,readEvidence,advanceDay=true}=finale;
+  if(!choices.includes(choice)||typeof id!=='string'||!id||id.length>200||!party(before).includes(actor)){
+   const available=choices.length===2?choices.join(' or '):`${choices[0]}, ${choices[1]}, or ${choices[2]}`;
+   return {error:`Choose ${available} with a participating Hero.`};
+  }
   const prior=finaleChoiceReceipt(before,finale);
   if(prior){
    if(prior.choiceCommandId===id&&prior.choiceActor===actor&&prior[choiceKey]===choice)return {duplicate:true,receipt:prior};
@@ -144,14 +240,57 @@
 
   const receipt={...reward.receipt,source:rewardSource,[choiceKey]:choice,choiceCommandId:id,choiceActor:actor};
   c.questRewardReceipts33622[receipt.key]=receipt;
-  Object.assign(c,{questStatus,history,lastQuestOutcome:outcome,day:day+1,downtime:true,campaignEnded:true,
-   [choiceField]:choice,[fateField]:'Defeated',[victoryField]:true,[unlockField]:true,[rewardKey]:true});
+  Object.assign(c,{questStatus,history,lastQuestOutcome:outcome,day:day+Number(advanceDay),downtime:true,campaignEnded:true,
+   [choiceField]:choice,[victoryField]:true,[unlockField]:true,[rewardKey]:true});
+  if(fateField)c[fateField]='Defeated';
   c[runtimeKey].resolved=true;
   c.afterQuestExplore32920={...c.afterQuestExplore32920,active:false,quest};
   c.afterQuestExploreDismissed32920={...c.afterQuestExploreDismissed32920,[quest]:true};
   c.effects=[...new Set([...(c.effects||[]),`${name} outcome: ${choice}.`,`Campaign ${campaignNumber} Victory — ${title} unlocked.`])];
   (game.adventureLog??=[]).unshift(`${name} outcome: ${choice}. Campaign ${campaignNumber} completed.`);
   return {game,receipt:clone(receipt),duplicate:false};
+ }
+ const crownFragment='LT165';
+ const isCrownFragment=row=>(typeof row==='string'?row:row?.id)===crownFragment;
+ function constrainCrownFragment(before,after,{allowCarriedChanges=false}={}){
+  function retain(old,rows){
+   const prior=Array.isArray(old)?old:[],incoming=Array.isArray(rows)?rows:[];
+   if(!prior.some(isCrownFragment)&&!incoming.some(isCrownFragment))return rows;
+   const kept=incoming.filter(row=>!isCrownFragment(row));
+   for(const [index,row]of prior.entries())if(isCrownFragment(row))kept.splice(index,0,clone(row));
+   return kept;
+  }
+  for(const field of ['lootDeck','lootDiscard','partyQuestItems']){
+   const rows=retain(before[field],after[field]);if(rows!==undefined)after[field]=rows;
+  }
+  if(allowCarriedChanges){
+   const held=inventory=>Object.values(inventory||{}).flat().filter(isCrownFragment);
+   const total=rows=>rows.reduce((n,row)=>n+Number(row.qty??1),0);
+   const proposed=held(after.inventory);
+   if(proposed.every(row=>row.kind==='loot')&&total(proposed)===total(held(before.inventory)))return;
+  }
+  for(const hero of new Set([...Object.keys(before.inventory||{}),...Object.keys(after.inventory||{})])){
+   const rows=retain(before.inventory?.[hero],after.inventory?.[hero]);if(rows!==undefined)(after.inventory??={})[hero]=rows;
+  }
+ }
+ function finishVeiledCrown(before,choice,options){
+  const result=finishFinale(before,choice,veiledCrown,options),g=result.game;
+  if(!g||choice!=='Destroy')return result;
+  const receipt=g.campaign.questRewardReceipts33622[result.receipt.key];
+  const stash=(g.campaign.partyStash1061?.items||[]).map(entry=>entry?.item);
+  const outside=[g.lootDiscard,g.partyQuestItems,stash,...Object.values(g.inventory||{})]
+   .some(rows=>Array.isArray(rows)&&rows.some(isCrownFragment));
+  const stock=stockRules(),deck=stock.lootStock(g),copies=deck.filter(isCrownFragment);
+  let grant={item:crownFragment,status:outside?'already accounted for':'unavailable'};
+  if(!outside&&copies.length===1&&stock.lootCopyCount(copies[0],crownFragment)===1){
+   const living=surviving(g),hero=living.includes(options.actor)?options.actor:living[0];
+   g.lootDeck=stock.takeLootCopies(deck,crownFragment,1);
+   ((g.inventory??={})[hero]??=[]).push({key:'loot:'+crownFragment,kind:'loot',id:crownFragment,qty:1});
+   grant={item:crownFragment,status:'awarded',hero};
+   (g.adventureLog??=[]).unshift(hero+' recovers LT165 Veiled Crown Fragment.');
+  }
+  receipt.q024CrownFragment1061=grant;
+  return {...result,receipt:clone(receipt)};
  }
  function finishMountainHeart(before,choice,options){
   const result=finishFinale(before,choice,mountainHeart,options);
@@ -171,6 +310,17 @@
   const c=result.game?.campaign;
   if(c)c.c5FinaleState={finalDoomtide:c.c5Doomtide??2,savedSites:clone(c.c5SavedSites||[]),
    factionReputation:clone(c.factionReputation3342||{}),serikFate:c.c5SerikFate,leviathanOutcome:c.c5LeviathanOutcome};
+  return result;
+ }
+ function finishFallenSun(before,choice,options){
+  const result=finishFinale(before,choice,fallenSun,options);
+  const c=result.game?.campaign;
+  if(c){
+   c.q072LegacyChecked1061=true;c.c6InitialSagaCompleted=true;
+   c.c6FinaleState={finalSunfall:c.c6Sunfall??2,savedSites:clone(c.c6SavedSites||[]),
+    factionReputation:clone(c.factionReputation3342||{}),aurelianFate:c.c6AurelianFate,crownOutcome:c.c6CrownOutcome};
+   restoreDawnbearers(result.game);
+  }
   return result;
  }
  function breakwaterCompleted(before,after,options){
@@ -517,6 +667,72 @@
    else delete after.campaign[field];
   }
  }
+ const wardensSignet='LT166',wardensField='q024Wardens1061';
+ const wardensItem=row=>(typeof row==='string'?row:row?.id)===wardensSignet;
+ function wardensRecord(g){
+  const receipt=g?.campaign?.[wardensField];
+  return receipt?.quest==='Q024'&&receipt.event==='WE008'&&receipt.instance===instance(g)&&
+   ['sovereign-victory','prior-victory'].includes(receipt.source)&&Number.isSafeInteger(receipt.day)&&receipt.day>0?receipt:null;
+ }
+ function recognizedWardens(g){
+  return !!(g?.campaign?.questStatus?.Q024==='Completed'&&wardensRecord(g)&&
+   (Array.isArray(g.partyQuestItems)?g.partyQuestItems:[]).some(wardensItem));
+ }
+ function protectWardensStock(before,next){
+  const receipt=wardensRecord(before);
+  const retained=receipt&&(Array.isArray(before.partyQuestItems)?before.partyQuestItems:[]).find(wardensItem);
+  if(Array.isArray(next.partyQuestItems)||retained){
+   const incoming=Array.isArray(next.partyQuestItems)?next.partyQuestItems:[];
+   next.partyQuestItems=incoming.filter(item=>!wardensItem(item));
+   if(retained)next.partyQuestItems.push(clone(retained));
+  }
+  for(const key of ['lootDeck','lootDiscard'])if(Array.isArray(next[key]))next[key]=next[key].filter(item=>!wardensItem(item));
+  for(const hero of Object.keys(next.inventory||{}))if(Array.isArray(next.inventory[hero]))
+   next.inventory[hero]=next.inventory[hero].filter(item=>!wardensItem(item));
+ }
+ function applyWardensRecord(g,receipt){
+  const c=g.campaign;
+  c[wardensField]=clone(receipt);
+  c.q024WardensLegacyChecked1061=true;
+  c.c2WardensUnlocked=true;c.c2CampaignIIVictory=true;
+  const message='Campaign II Victory — Wardens of Valewatch unlocked.';
+  if(!(c.effects??=[]).includes(message))c.effects.push(message);
+  protectWardensStock(null,g);
+  (g.partyQuestItems??=[]).push(wardensSignet);
+ }
+ function settleWardens(g,day,{source='sovereign-victory'}={}){
+  const existing=wardensRecord(g);
+  if(existing){applyWardensRecord(g,existing);return clone(existing);}
+  if(!g?.campaign||!Number.isSafeInteger(day)||day<1)return null;
+  const receipt={quest:'Q024',event:'WE008',instance:instance(g),day,source};
+  applyWardensRecord(g,receipt);
+  return clone(receipt);
+ }
+ function restoreWardens(g){
+  if(!g?.campaign)return false;
+  const prior=wardensRecord(g),c=g.campaign;
+  if(prior&&c.questStatus?.Q024==='Completed'){applyWardensRecord(g,prior);return true;}
+  if(!c.q024WardensLegacyChecked1061&&c.questStatus?.Q024==='Completed'){
+   const historic=matchingReceipt(g,'Q024')??(Array.isArray(c.history)?c.history:[]).find(row=>row.quest==='Q024'&&
+    row.event==='WE008'&&row.outcome==='Completed'&&Number.isSafeInteger(row.day)&&row.day>0);
+   if(historic?.event==='WE008'&&settleWardens(g,historic.day,{source:'prior-victory'}))return true;
+  }
+  if(c.currentQuest==='Q024'||c.questStatus?.Q024==='Completed')c.q024WardensLegacyChecked1061=true;
+  protectWardensStock(null,g);
+  return false;
+ }
+ function preserveWardens(before,next){
+  if(!next?.campaign)return;
+  const c=next.campaign,previous=wardensRecord(before);
+  if(previous||c.currentQuest==='Q024'||c.questStatus?.Q024==='Completed')c.q024WardensLegacyChecked1061=true;
+  if(previous&&instance(before)===instance(next)){
+   applyWardensRecord(next,previous);
+  }else{
+   delete next.campaign[wardensField];
+   delete next.campaign.c2WardensUnlocked;delete next.campaign.c2CampaignIIVictory;
+   protectWardensStock(null,next);
+  }
+ }
  function completion(before,after,options={}){
   const c=before?.campaign,p=after?.campaign,last=p?.lastQuestOutcome;
   if(!c||!p||last?.outcome!=='Completed')return {ignored:true};
@@ -525,12 +741,22 @@
   if(c.questStatus?.[qid]==='Completed')return {ignored:true,legacyCompleted:true};
   if(!SPECS[qid])return {error:'Quest rewards are not authored for this Quest.'};
   if(qid!==String(c.currentQuest||''))return {error:'Quest completion does not match the current Quest.'};
+  if(qid==='Q003'&&before.roomAuthority3300&&!locationRules()?.beaconVictory(before))
+   return {error:'Light the Beacon and clear all enemies at Fallen Watchtower before claiming Q003 victory.'};
   if(qid==='Q004'&&!(options.phaseResult?q004Rules()?.chiefPhaseProof(before,after,options.q004ChiefDefeat):q004Rules()?.chiefVictory(before)))
    return {error:'Q004 requires the confirmed defeat of its Goblin War Chief.'};
+  if(qid==='Q013'&&before.roomAuthority3300&&!partyResourceSources()?.caravanAmbushVictory(before))
+   return {error:'Rescue both Survivors with 2 Evidence and defeat their Veiled Agent before claiming the Black Wax Seal.'};
   if(qid==='Q017'&&before.roomAuthority3300&&!partyResourceSources()?.questLedgerVictory(before))
    return {error:'Destroy the Supply Caches, gain the Quiet Crown Ledger, and return to Urban ground.'};
   if(qid==='Q015'&&before.roomAuthority3300&&!partyResourceSources()?.witnessVictory(before))
    return {error:'Escort the living Witness to the unlocked Watch Barracks and resolve the current Hunters roll.'};
+  if(qid==='Q024'){
+   const proof=veiledCrownReady(before)&&veiledCrown.readEvidence(before);
+   if(!proof)return {error:'Destroy all Crown Wards and defeat the actual Veiled Sovereign to earn the Warden’s Signet.'};
+   if(options.phaseResult||!veiledCrownChoices.includes(options.veiledCrownChoice)||JSON.stringify(last.q024Sovereign)!==JSON.stringify(proof))
+    return {error:'Destroy or Seal the Veiled Crown to record Q024 victory.'};
+  }
   if(qid==='Q036'&&(!mountainHeartChoices.includes(options.mountainHeartChoice)||!mountainHeartReady(before)))return {error:'Resolve the Mountain Heart choice before completing Q036.'};
   if(qid==='Q038'&&before.roomAuthority3300&&!worldRules()?.q038Ready(before))return {error:'Recover the Cure Ingredients before completing Q038.'};
   if(qid==='Q039'&&before.roomAuthority3300&&!worldRules()?.q039Victory(options.phaseResult?after:before))return {error:'Destroy all Root Veins and defeat the Blightheart Matron before claiming the Sample.'};
@@ -541,12 +767,26 @@
   if(qid==='Q063'&&before.roomAuthority3300&&!worldRules()?.q063Victory(before)&&
      !(options.phaseResult&&worldRules()?.q063Victory(after,{settled:true})))return {error:'Destroy all Solar Seals and defeat the Cinder Seer before claiming the Crownshard of Dawn.'};
   if(qid==='Q048'&&(!hollowBloomChoices.includes(options.hollowBloomChoice)||!hollowBloomReady(before)))return {error:'Resolve the Hollow Bloom choice before completing Q048.'};
+  if(qid==='Q072'){
+   const proof=fallenSunReady(before)&&fallenSun.readEvidence(before);
+   if(options.phaseResult||!fallenSunChoices.includes(options.fallenSunChoice)||!proof||
+      JSON.stringify(last.q072FallenSun)!==JSON.stringify(proof))
+    return {error:'Resolve the Fallen Crown choice after every Solar Crown Ward and the confirmed Fallen Sun defeat.'};
+  }
   if(qid==='Q060'){
    const proof=drownedTideReady(before)&&drownedTide.readEvidence(before);
    if(options.phaseResult||!drownedTideChoices.includes(options.drownedTideChoice)||!proof||
       JSON.stringify(last.q060Leviathan)!==JSON.stringify(proof))return {error:'Resolve the Leviathan Heart choice after the confirmed defeat of the Heart and destruction of every Deep Chain.'};
   }
   if(qid==='Q052'&&!breakwaterCompleted(before,after,options))return {error:'Q052 can complete only when the Enemy Phase confirms at least two revealed Breakwater Sections survived the six-round hold.'};
+  if(qid==='Q053'&&before.roomAuthority3300&&!worldRules()?.q053Victory(before))return {error:'Resolve every placed Memory Anchor before claiming the Ghost Fleet Pennant.'};
+  if(qid==='Q065'&&before.roomAuthority3300&&!worldRules()?.q065Victory(before))
+   return {error:'Commune at every placed Echo Shrine before claiming the Oasis Covenant Seal.'};
+  if(qid==='Q068'&&before.roomAuthority3300&&!worldRules()?.q068Victory(before))
+   return {error:'Restore every placed Dawn Prism before claiming the First Dawn Prism.'};
+  if(qid==='Q069'&&before.roomAuthority3300&&!worldRules()?.q069Victory(before)&&
+     !(options.phaseResult&&worldRules()?.q069Victory(after,{settled:true})))
+   return {error:'Destroy the Eclipse Anchors and defeat the Zenith Colossus before claiming the Black Sun Key.'};
   if(qid==='Q054'&&!cathedralCompleted(before,after,options))return {error:'Q054 requires the confirmed defeat of Sister Nerezza and destruction of every remaining Choir Bell.'};
   if(qid==='Q055'&&!maelstromCompleted(before,after,options))return {error:'Q055 requires a living Hero at Leviathan Chainworks, a timely Reveal and confirmed defeat of its defenders.'};
   if(stormCoastSettlement[qid]&&!stormCoastCompleted(before,after,qid,options))return {error:stormCoastSettlement[qid].error};
@@ -605,7 +845,8 @@
    const picked=choices[Math.floor(roll*choices.length)];deck=g.equipmentDecks[picked.rarity];id=picked.id;deck.splice(picked.index,1);rarity=picked.rarity;
   }else{
    if(!Array.isArray(deck)||!deck.length)return {owed:true,hero,rarity};
-   const index=exactRarity?deck.findIndex(card=>EQUIPMENT[card]?.rarity===rarity):0;
+   const printed=rarity==='Mythic'?'Mythic Artifact':rarity;
+   const index=exactRarity?deck.findIndex(card=>EQUIPMENT[card]?.rarity===printed):0;
    if(index<0)return {owed:true,hero,rarity};
    id=deck[index];if(!EQUIPMENT[id])return {error:'The canonical Equipment Deck contains an unknown card.'};deck.splice(index,1);
   }
@@ -628,9 +869,30 @@
     }
    }
   }
+  if(found.quest==='Q053'&&before.roomAuthority3300){
+   if(after.campaign.activeEvent===before.campaign.activeEvent){
+    after.campaign.c5Doomtide=Math.max(0,Math.min(8,Number(before.campaign.c5Doomtide??2)-1));
+   }
+   after.campaign.c5GhostFleetReleased=true;
+  }
+  if(found.quest==='Q065'&&before.roomAuthority3300){
+   if(after.campaign.activeEvent===before.campaign.activeEvent){
+    after.campaign.c6Sunfall=Math.max(0,Math.min(8,Number(before.campaign.c6Sunfall??2)-1));
+   }
+   after.campaign.c6OasisCovenant=true;
+  }
+  if(found.quest==='Q068'&&before.roomAuthority3300){
+   after.campaign.c6DawnBeaconRestored=true;
+   if(after.campaign.activeEvent===before.campaign.activeEvent){
+    const alreadyReduced=before.campaign.c56Quest?.flags?.dawnTrackApplied===true;
+    after.campaign.c6Sunfall=Math.max(0,Math.min(8,Number(before.campaign.c6Sunfall??2))-Number(!alreadyReduced));
+   }
+  }
   if(found.quest==='Q054')receipt.q054Cathedral=clone(found.last.q054Cathedral);
   if(found.quest==='Q055')receipt.q055Maelstrom=clone(found.last.q055Maelstrom);
+  if(found.quest==='Q024')receipt.q024Sovereign=clone(found.last.q024Sovereign);
   if(found.quest==='Q060')receipt.q060Leviathan=clone(found.last.q060Leviathan);
+  if(found.quest==='Q072')receipt.q072FallenSun=clone(found.last.q072FallenSun);
   const settlement=stormCoastSettlement[found.quest]||drownedTideSettlement[found.quest];
   if(settlement)receipt[settlement.proof]=clone(found.last[settlement.proof]);
   const heroInstances=stashRules()?.participatingInstances(before,alive);
@@ -639,6 +901,7 @@
    if(found.quest==='Q052')receipt.q052Breakwater=clone(found.last.q052Breakwater);
    if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(after,before);
    if(found.quest==='Q012'&&options.goblinBannerEvidence&&gainAncientBanner(after,'Q012-victory',receipt.day))receipt.questItems=[ancientBanner];
+   if(found.quest==='Q024'){receipt.q024Wardens1061=settleWardens(after,receipt.day);receipt.questItems=[wardensSignet];}
    if(['Q051','Q063'].includes(found.quest)){
     after.partyQuestItems=(after.partyQuestItems||[]).filter(item=>(typeof item==='string'?item:item?.id)!==row.item);
     after.partyQuestItems.push(row.item);receipt.questItems=[row.item];
@@ -651,7 +914,8 @@
    return {changed:true,adopted:true,receipt:clone(after.campaign.questRewardReceipts33622[found.key])};
   }
   trial.gold=Number(trial.gold||0)+gold;trial.xp??={};trial.levels??={};
-  for(const h of alive){trial.xp[h]=Number(trial.xp[h]||0)+row.xp;xpByHero[h]=row.xp;trial.levels[h]=XP_AT.filter(x=>x<=trial.xp[h]).length}
+  const xpHeroes=found.quest==='Q072'?party(before):alive;
+  for(const h of xpHeroes){trial.xp[h]=Number(trial.xp[h]||0)+row.xp;xpByHero[h]=row.xp;trial.levels[h]=XP_AT.filter(x=>x<=trial.xp[h]).length}
   let general=Number(rep.general||0);
   if(Number(trial.reputation||0)+general<6)general+=forgottenKingCrownBonus(before,after,found.quest,rep);
   trial.reputation=Number(trial.reputation||0)+general;c.factionReputation3342??={};
@@ -661,10 +925,11 @@
   let recipients=[];
   if(row.equip?.endsWith('Each'))recipients=(found.quest==='Q060'?alive:party(before)).map(h=>({hero:h,rarity:row.equip.slice(0,-4)}));
   else if(row.equip){const count=row.partyEquipment&&n>=3?2:1;recipients=Array.from({length:count},(_,i)=>({hero:alive[i%Math.max(1,alive.length)]||first,rarity:row.equip}))}
-  try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random,['Q048','Q060'].includes(found.quest));if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
+  try{for(const recipient of recipients){const result=draw(trial,recipient.hero,recipient.rarity,random,['Q048','Q060','Q072'].includes(found.quest));if(result.error)return result;if(result.owed)owed.push({...result,quest:found.quest,receipt:found.key,count:1});else awards.push(result)}}catch(_){return {error:'Equipment reward selection failed.'}}
   trial.partyQuestItems??=[];
   if(found.quest==='Q002')locationRules().finishQ002StrongboxVictory(trial,before);
   if(row.item&&!hasQuestItem(trial,row.item))trial.partyQuestItems.push(row.item);
+  const wardens=found.quest==='Q024'&&settleWardens(trial,receipt.day);
   const signet=found.quest==='Q005'&&q005Rules()?.signetVictory(before)&&settleWarChiefSignet(trial,receipt.day,{actor:options.actor});
   const provenGoblinVictory=found.quest==='Q012'&&goblinBannerVictoryReady(before);
   const banner=provenGoblinVictory&&gainAncientBanner(trial,'Q012-victory',receipt.day);
@@ -684,6 +949,10 @@
   c.questRewardReceipts33622={...receipts(before),[found.key]:final};
   for(const key of ['gold','xp','levels','reputation','inventory','equipmentDecks','partyQuestItems'])if(Object.prototype.hasOwnProperty.call(trial,key))before[key]=trial[key];
   if(found.quest==='Q002'&&Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
+  if(wardens){
+   applyWardensRecord(before,wardens);applyWardensRecord(after,wardens);
+   final.q024Wardens1061=wardens;
+  }
   if(signet){
    if(Array.isArray(trial.lootDeck))before.lootDeck=trial.lootDeck;
    before.campaign.q005WarChiefSignet1061=c.q005WarChiefSignet1061;
@@ -711,6 +980,8 @@
  function preserve(before,after){
   if(!before?.campaign||!after?.campaign)return after;
   after.campaign.questRewardReceipts33622=clone(before.campaign.questRewardReceipts33622||{});
+  preserveWardens(before,after);
+  preserveVeiledCrown(before,after);
   after.campaign.questRewardEquipmentOwed33622=clone(before.campaign.questRewardEquipmentOwed33622||[]);
   for(const field of ['c4FirstCureDistilled','c4MasterHerbalistSaved']){
    if(instance(before)===instance(after)&&before.campaign[field]===true)after.campaign[field]=true;
@@ -723,6 +994,10 @@
    else delete after.campaign.c5BreakwaterHolds;
    if(before.campaign.questStatus?.Q051==='Completed'||matchingReceipt(before,'Q051'))after.campaign.c5HarborBellsSilenced=true;
    else delete after.campaign.c5HarborBellsSilenced;
+   if(before.campaign.c5GhostFleetReleased===true||before.campaign.questStatus?.Q053==='Completed'||matchingReceipt(before,'Q053'))after.campaign.c5GhostFleetReleased=true;
+   else delete after.campaign.c5GhostFleetReleased;
+   if(before.campaign.c6OasisCovenant===true||before.campaign.questStatus?.Q065==='Completed'||matchingReceipt(before,'Q065'))after.campaign.c6OasisCovenant=true;
+   else delete after.campaign.c6OasisCovenant;
    if(before.campaign.c5DrownedChoirSilenced===true||matchingReceipt(before,'Q054')?.q054Cathedral)after.campaign.c5DrownedChoirSilenced=true;
    else delete after.campaign.c5DrownedChoirSilenced;
    if(before.campaign.c5MaelstromRouteCharted===true||matchingReceipt(before,'Q055')?.q055Maelstrom)after.campaign.c5MaelstromRouteCharted=true;
@@ -739,10 +1014,12 @@
  }
  function adoptPhaseResult(before,after,options={}){return awardTransition(before,after,{...options,phaseResult:true,resourcesAlreadyApplied:true})}
  return {version:'3.36.22',spec,questIds:Object.keys(SPECS),completion,awardTransition,forgottenKingCrownBonus,adoptPhaseResult,preserve,receipts,receiptKey,
-  settleWarChiefSignet,
+  settleWarChiefSignet,wardensSignet,recognizedWardens,settleWardens,restoreWardens,preserveWardens,protectWardensStock,
   goblinBannerVictoryReady,gainAncientBanner,historicalGoblinBanner,goblinTrophyIds,goblinTrophyVictory,settleGoblinTrophies,historicalGoblinTrophies,
   heroWrit,settleHeroWrit,historicalHeroWrit,
   mountainHeartChoices,mountainHeartReady,mountainHeartChoiceReceipt,preserveMountainHeart,finishMountainHeart,verifiedMountainHeartVictory,restoreMountainHeartEmber,restoreMountainHeartLoot,
   hollowBloomChoices,hollowBloomReady,hollowBloomChoiceReceipt,preserveHollowBloom,finishHollowBloom,
+  fallenSunChoices,fallenSunReady,fallenSunChoiceReceipt,finishFallenSun,recognizedDawnbearers,restoreDawnbearers,preserveDawnbearerResources,preserveFallenSun,
+  veiledCrownChoices,veiledCrownReady,veiledCrownChoiceReceipt,finishVeiledCrown,constrainCrownFragment,
   drownedTideChoices,drownedTideReady,drownedTideChoiceReceipt,preserveDrownedTide,finishDrownedTide,q055VictoryEvidence,equipmentCatalog:clone(EQUIPMENT)};
 });

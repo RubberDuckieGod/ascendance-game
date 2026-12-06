@@ -2,6 +2,8 @@
 // Room-owned receipts for unambiguous printed Gold rewards. Choices remain in
 // their authored resolver rather than silently converting an item into Gold.
 const R=require('../public/location-quest-rules-33627.js');
+const searchGold=require('../public/search-travel-gold-1061.js');
+const scoutPatrol=require('../public/scout-patrol-1061.js');
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
 const clone=v=>JSON.parse(JSON.stringify(v));
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',Number(g?.questTransitionAuthority33626?.epoch||0),g?.campaign?.questAttempt||0]);
@@ -34,15 +36,17 @@ function register(g,p,spawned){
  return {registered:true,amount:value,granted:settle(g).granted};
 }
 function settle(g){
- const a=authority(g);if(!a)return {granted:0};
+ const a=authority(g);
  const living=new Set(rows(g).filter(e=>Number(e.hp)>0).map(e=>String(e.roomEnemyId3301||'')));
  let granted=0;
- for(const e of Object.values(a.entries)){
+ for(const e of Object.values(a?.entries||{})){
   if(e.awarded||e.enemyIds.some(id=>living.has(id)))continue;
   e.awarded=true;e.awardedRound=Number(g.round||1);g.gold=Number(g.gold||0)+e.amount;granted+=e.amount;
+  if(e.cardId==='EN026')scoutPatrol.cancelPendingIncreases(g);
   (g.adventureLog??=[]).unshift('ENCOUNTER REWARD — '+e.name+': party gains '+e.amount+' Gold.');if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  }
- return {granted};
+ const searchAwards=searchGold.settle(g);
+ return searchAwards.length?{granted:granted+searchAwards.reduce((sum,row)=>sum+row.amount,0),searchAwards}:{granted};
 }
-function preserve(before,next,fresh=false){const a=authority(before);if(!fresh&&a&&scope(before)===scope(next))next.encounterGold1065=clone(a);else delete next.encounterGold1065}
+function preserve(before,next,fresh=false){searchGold.preserve(before,next,fresh);const a=authority(before);if(!fresh&&a&&scope(before)===scope(next))next.encounterGold1065=clone(a);else delete next.encounterGold1065}
 module.exports={amount,register,settle,preserve};

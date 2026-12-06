@@ -29,11 +29,12 @@
  }
  const held=(g,uid)=>typeof uid==='string'&&uid&&g.heroHand?.find(card=>card.id===cardId&&card.uid===uid&&card.speed==='Action'&&Number(card.cost)===cost);
  function moves(g,h,uid,context={}){
-  if(eligible(g,h,context)||current(g,h)||!held(g,uid)||attackRules().crossbowUnloaded(g,h))return [];
+  if(eligible(g,h,context)||current(g,h)||!held(g,uid)||world().wargHunterAttackBlocked(g,h)||attackRules().crossbowUnloaded(g,h))return [];
   return healing().perfectFinaleMoves(g,h,cost).filter(row=>world().openRevealedConnection(g,position(g),row.key)&&visible(g,row.key).length);
  }
  function move(g,h,request={},context={}){
   const error=eligible(g,h,context);if(error)return {error};
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const card=held(g,request.cardUid),selected=moves(g,h,request.cardUid,context).find(row=>row.key===request.tileKey);
   if(!card)return {error:'You must hold the submitted Driving Assault card.'};
   if(!selected||!context.commandId)return {error:'Driving Assault needs 2 Actions, any movement surcharges, and a connected Location with a visible Enemy.'};
@@ -62,7 +63,7 @@
  }
  function targets(g,h){
   const stage=current(g,h);
-  return stage?.stage==='attack'&&stage.tileKey===position(g)&&alive(g)?visible(g,stage.tileKey):[];
+  return stage?.stage==='attack'&&stage.tileKey===position(g)&&alive(g)&&!world().wargHunterAttackBlocked(g,h)?visible(g,stage.tileKey):[];
  }
  function attack(g,h,{id,enemyId},context={}){
   const stage=current(g,h);
@@ -107,7 +108,8 @@
   if(moved)context.log?.(`Driving Assault: ${target.en.name} moves to ${g.tiles[request.tileKey].name}.`);
   const hpAfter=Number(target.en.hp);
   return {drivingAssault:stage,enemyChanged1074:true,enemyDamage:moved?[{enemyId:stage.enemyId,hpBefore:beforeHp,
-   hpAfter,tileBefore:from,tileAfter:request.tileKey,removed:hpAfter===0}]:[]};
+   hpAfter,tileBefore:from,tileAfter:request.tileKey,removed:hpAfter===0}]:[],
+   ...(moved?{forcedEnemyEntry:{enemyId:stage.enemyId,from,to:request.tileKey}}:{})};
  }
  function preserve(before,after,{freshAttempt=false}={}){
   const stage=receipt(before);

@@ -185,10 +185,13 @@ test('Two phones hand off turns through Actions and show Enemy Phase while a sav
   await owner.locator('[data-phone-command="more"]').click();await owner.locator('#phoneMoreBody1074').getByRole('button',{name:'End Turn / Hold Actions',exact:true}).click();await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);for(const page of room.pages){await expect(page.locator('#phonePartyTurn1079 [data-party-turn-hero="Lyra"]')).toContainText('Done · 3 held');await expect(page.locator('#phonePartyTurn1079 [data-party-turn-hero="Mira"]')).toContainText('Ready')}
   await peer.locator('[data-phone-command="more"]').click();await peer.locator('#phoneMoreBody1074').getByRole('button',{name:'Start My Turn',exact:true}).click();await expect(peer.locator('#phoneTurn1074')).toContainText('Your turn · Mira');await expect(owner.locator('#phonePartyTurn1079 [data-party-turn-hero="Mira"]')).toContainText('Acting · 3 AP');
   await peer.locator('[data-phone-command="more"]').click();await peer.locator('#phoneMoreBody1074').getByRole('button',{name:'End Turn / Hold Actions',exact:true}).click();
-  await owner.waitForFunction(()=>typeof window.phoneReactionRelease1074==='function');for(const page of room.pages)await expect(page.locator('#phoneTurn1074')).toContainText('Resolving');await owner.evaluate(()=>phoneReactionRelease1074());
+  await owner.waitForFunction(()=>typeof window.phoneReactionRelease1074==='function');for(const page of room.pages)await expect(page.locator('#phoneTurn1074')).toContainText('Resolving');
+  await owner.evaluate(()=>{void phoneReactionRelease1074()});
+  await expect(owner.locator('#reactionOverlay')).toContainText('Smoke Bomb');
+  await expect(peer.locator('#reactionOverlay')).toBeHidden();
+  await owner.locator('#reactionOverlay #useReaction').click();
   for(const page of room.pages){await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');expect(await page.evaluate(()=>g.lyraDiscard.some(c=>c.name==='Smoke Bomb'))).toBe(true)}
-  expect(owner.phoneDialogs1074.some(d=>d.message.includes('Available Reactions')&&d.message.includes('Smoke Bomb'))).toBe(true);
- }finally{await room.pages[0].evaluate(()=>window.phoneReactionRelease1074?.()).catch(()=>{});await room.close()}
+ }finally{await room.pages[0].evaluate(()=>{void window.phoneReactionRelease1074?.()}).catch(()=>{});await room.close()}
 });
 
 test('Phone Actions resolve the current native Enemy interaction after a room-style rerender',async({browser})=>{

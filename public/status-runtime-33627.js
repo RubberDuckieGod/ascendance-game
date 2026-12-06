@@ -10,6 +10,10 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value||{},key);
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 function roomScope(gg){return {instance:String(gg?.campaign?.instanceId32537||'legacy'),quest:String(gg?.campaign?.currentQuest||''),epoch:Number(gg?.questTransitionAuthority33626?.epoch||0)}}
 function sameScope(a,b){return !!a&&!!b&&a.instance===b.instance&&a.quest===b.quest&&a.epoch===b.epoch}
+function hasExposeWeaknessSource(enemy){
+ const sources=enemy?.statusDurations33628?.Exposed?.sources;
+ return Array.isArray(sources)&&sources.some(entry=>entry?.source==='H002-003');
+}
 // Activation receipts and Encounter closure are server-owned metadata. Their
 // notifications must not replace unrelated callbacks that are still waiting for
 // the compatibility snapshot, including the actual Hero's kill credit.
@@ -20,7 +24,16 @@ function applyRoomMetadata(message){
  if(Number.isInteger(message.revision)&&message.revision<Number(mpRoomRevision||0))return true;
  if(window.ascPhaseSync33625?.suppress?.(message))return true;
  if(message.statusOnly33627===true){
-  globalThis.ascBattlefieldSupport1071?.copyStand(source,gg);
+  const battlefield=globalThis.ascBattlefieldSupport1071;
+  if(message.boneStatusOnly1071&&battlefield){
+   (gg.asc329??={}).bone=clone(source.asc329?.bone)||{};
+   gg.heroCreatedPieces3294=[...(gg.heroCreatedPieces3294||[]).filter(piece=>!battlefield.isBone(piece)),...clone(battlefield.pieces(source))];
+   gg.boneRetired1071=clone(source.boneRetired1071)||[];
+   gg.boneServantSequence1071=source.boneServantSequence1071;
+  }
+  battlefield?.copyStand(source,gg);
+  globalThis.ascEnemyWorld1074?.preserveFlowingArmor(source,gg);
+  globalThis.ascEnemyHeroAttack1074?.preserveArcaneBallista(source,gg);
   R.preserveSmoke?.(source,gg);
   R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
@@ -28,12 +41,24 @@ function applyRoomMetadata(message){
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
    const target=R.body(gg,h),from=R.body(source,h);if(!target||!from)continue;
+   const stasis=window.ascTemporalStasis1061?.field;
+   if(stasis&&(own(from,stasis)||own(target,stasis))){
+    if(own(from,stasis))target[stasis]=clone(from[stasis]);else delete target[stasis];
+    const position=R.position(source,h);
+    if(position)Object.assign(R.position(gg,h),{x:position.x,y:position.y});
+    target.hp=from.hp;
+   }
    for(const field of ['statusActivation33627','wildGrowthRegenerating33627','natureRenewalRound33627','statusDurations33628']){if(own(from,field))target[field]=clone(from[field]);else delete target[field]}
    if(own(source.campaign?.heroFates,h)){gg.campaign.heroFates??={};gg.campaign.heroFates[h]=clone(source.campaign.heroFates[h])}
    else if(gg.campaign?.heroFates)delete gg.campaign.heroFates[h];
   }
   for(const [key,from]of Object.entries(source.tiles||{})){
    const target=gg.tiles?.[key];if(!target||target.id!==from.id)continue;
+   for(const enemy of target.enemies||[]){
+    if(!enemy.roomEnemyId3301||!hasExposeWeaknessSource(enemy))continue;
+    const canonical=(from.enemies||[]).find(current=>current.roomEnemyId3301===enemy.roomEnemyId3301);
+    if(canonical&&!hasExposeWeaknessSource(canonical))R.expire(enemy,'source',{source:'H002-003'});
+   }
    if(from.consecratedAuthority33627&&typeof from.consecratedAuthority33627==='object')for(const field of ['consecratedAuthority33627','consecratedUntilRound','consecratedBy']){if(own(from,field))target[field]=clone(from[field]);else delete target[field]}
    if(own(from,'blightHealingSuppressedRound33624'))target.blightHealingSuppressedRound33624=clone(from.blightHealingSuppressedRound33624);
   }
@@ -53,11 +78,26 @@ function applyRoomMetadata(message){
 function scope(){const gg=G();return `${gg?.campaign?.instanceId32537||''}:${gg?.campaign?.currentQuest||''}:${gg?.campaign?.day||0}:${gg?.round||1}`}
 function logEvents(label,out){for(const event of out?.events||[]){if(event.kind==='damage')log(`${label} suffers ${event.amount} ${event.status} damage.`);else if(event.kind==='heal')log(`${label} recovers ${event.amount} Health from ${event.status}.`);else if(event.kind==='remove')log(`${event.status} ends on ${label}.`)}}
 function ledger(){const gg=G();if(!gg)return null;const value=gg.statusHeroes33627??={};if(value.scope!==scope()){value.scope=scope();value.started={};value.ended={};value.tokens={};value.serial={};delete value.selected}return value}
+function askBoneStatusChoice({victim,status,damage,options}){
+ const menu=options.map(({label},index)=>`${index+1}. ${label}`).join('\n');
+ const answer=prompt(`${heroDisplayName(victim)} would suffer ${damage} ${status} damage. Spend 1 saved Action and remove a Bone Servant?\n\n${menu}\nCancel to decline.`);
+ return options[Number(answer)-1]?.id??'decline';
+}
+function boneStatusChoice(game,victim){
+ return window.ascBattlefieldSupport1071?.boneStatusReaction(game,victim,({status,damage,choices})=>
+  askBoneStatusChoice({victim,status,damage,options:choices}));
+}
 function heroStart(h,{extra=false}={}){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!gg||!state||!b||online())return null;
  if(state.started[h]&&!extra)return null;
+ const stasis=window.ascTemporalStasis1061;
+ if(R.offBoard(b)&&h!==stasis?.hero)return null;
  const token=`${scope()}:${h}:${state.serial[h]=Number(state.serial[h]||0)+1}`;state.tokens[h]=token;state.started[h]=true;delete state.ended[h];
- if(h==='Aldric')globalThis.ascBattlefieldSupport1071?.expireStand(gg);
+ stasis?.returnAtStart(gg,h,token,{draw:target=>window.drawCardsForHero?.(target,1),log});
+ if(h==='Aldric'){
+  globalThis.ascBattlefieldSupport1071?.expireStand(gg);
+  globalThis.ascBattlefieldSupport1071?.expireHoldLine(gg);
+ }
  window.ascHealingSummonsRules33627?.expireOnHeroStart?.(gg,h,{token});
  let spent=0;
  const beforeStatusDefeat=h==='Garruk'?(status,loss,remaining)=>{
@@ -69,7 +109,10 @@ function heroStart(h,{extra=false}={}){
   b.actions=saved;
   return protectedFromDefeat;
  }:undefined;
- const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ // Before the new Action grant, Mordren can spend a retained Action to protect an ally.
+ const boneReaction=h!=='Mordren'?boneStatusChoice(gg,h):null;
+ const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,
+  beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
@@ -79,7 +122,11 @@ function heroEnd(h){
  state.ended[h]=true;
  const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
- const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,onDefeat:()=>handleHeroZero(h)});
+ const boneReaction=boneStatusChoice(gg,h);
+ const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,
+  beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
+ window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
+ window.ascMechanicsRules33621?.expireSacrificialPower?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
  logEvents(heroDisplayName(h),out);if(!out.alive)b.actions=0;return out;
 }
@@ -89,7 +136,7 @@ function syncSolo(){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
@@ -102,7 +149,13 @@ function enemyStart(en,p){
  const gg=G();en.statusEnemyToken33627=`${scope()}:enemy:${en.statusEnemySerial33627=Number(en.statusEnemySerial33627||0)+1}`;
  const hpBefore=Number(en.hp);
  const out=R.start(en,{token:en.statusEnemyToken33627,maxHp:en.max||en.maxHp});logEvents(en.name,out);if(out.alive&&!out.stunned&&R.has(en,'Knocked Down')&&R.remove(en,'Knocked Down')){out.removedStatus='Knocked Down';out.standing=true}
- if(!out.alive){window.ascQ004ScoutJournal1061?.recordChiefDefeat(gg,en,{hpBefore});const ref=findE(en)||p;if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);log(`${en.name} is Defeated by a start-of-activation status.`)}
+ if(!out.alive){
+  window.ascQ004ScoutJournal1061?.recordChiefDefeat(gg,en,{hpBefore});
+  const ref=findE(en)||p;
+  if(hpBefore>0&&ref&&!online())window.ascMechanicsRules33621?.resolveDeathPatience?.(gg,`${ref.x},${ref.y}`);
+  if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);
+  log(`${en.name} is Defeated by a start-of-activation status.`);
+ }
  return out;
 }
 function enemyEnd(en,p){
@@ -113,7 +166,15 @@ function enemyEnd(en,p){
  if(hasCond(en,'Slowed')&&en.slowedUntilActivation){removeCond(en,'Slowed');delete en.slowedUntilActivation}
  // Rooted persists unless its source explicitly limits it to this activation.
  if(R.has(en,'Rooted')&&en.rootedUntilActivation33627){removeCond(en,'Rooted');delete en.rootedUntilActivation33627}
- if(!out.alive){window.ascQ004ScoutJournal1061?.recordChiefDefeat(G(),en,{hpBefore});const ref=findE(en)||p;if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);log(`${en.name} is Defeated by an end-of-activation status.`)}
+ if(!out.alive){
+  window.ascQ004ScoutJournal1061?.recordChiefDefeat(G(),en,{hpBefore});
+  const ref=findE(en)||p;
+  if(hpBefore>0&&ref&&!online())window.ascMechanicsRules33621?.resolveDeathPatience?.(G(),`${ref.x},${ref.y}`);
+  if(hpBefore>0&&ref&&out.events.some(event=>event.status==='Burning'&&event.kind==='damage'))
+   window.ascEnemyRuntime1074?.recordImmediatePatienceDefeat?.(en,`${ref.x},${ref.y}`,hpBefore,'Burning');
+  if(ref?.t)ref.t.enemies=(ref.t.enemies||[]).filter(e=>e!==en);
+  log(`${en.name} is Defeated by an end-of-activation status.`);
+ }
  return out;
 }
 function deny(h,movement=false){const b=R.body(G(),h),error=movement?R.movementError(b):R.actionError(b,{duringTurn:online()?window.ascRoomTurn33618?.state?.()?.turnHero===h:G()?.phase==='Hero Phase'&&controlledHero()===h});if(error){log(error);return true}return false}
@@ -122,8 +183,28 @@ function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready()){setTimeout(install,20);return}installed=true;
  if(typeof STATUS_RULES!=='undefined')Object.assign(STATUS_RULES,R.TEXT);
  if(typeof WORKBOOK_DATABASE!=='undefined'){const row=WORKBOOK_DATABASE['Status Effects']?.find(row=>row.Name==='Bleeding');if(row)row.Effect='Suffer 1 damage at the start of your activation.'}
- const receive=window.mpHandleMessage,answeredOffers=new Map();
+ const receive=window.mpHandleMessage,answeredOffers=new Map(),boneAnswers=new Map();
  window.mpHandleMessage=function(message){
+  if(message?.from==='SERVER'&&message.room===mpRoom){
+   if(message.type==='BONE_END_STATUS_OFFER1071'&&controlledHero()==='Mordren'){
+    const offer=message.data;
+    if(!offer?.id||!Array.isArray(offer.options)||!offer.options.length)return;
+    queueMicrotask(()=>{
+     if(!boneAnswers.has(offer.id)){
+      boneAnswers.set(offer.id,askBoneStatusChoice(offer));
+      while(boneAnswers.size>16)boneAnswers.delete(boneAnswers.keys().next().value);
+     }
+     mpSend('BONE_END_STATUS_CHOICE1071',{id:offer.id,optionId:boneAnswers.get(offer.id)});
+    });
+    return;
+   }
+   if(message.type==='BONE_END_STATUS_RESUME1071'&&message.data?.command?.hero===controlledHero()){
+    mpSend('TURN_COMMAND',message.data.command);return;
+   }
+   if(message.type==='BONE_END_STATUS_CHOICE_REJECTED1071'){
+    log(message.data?.reason||'The Bone Servant Reaction was rejected.');return;
+   }
+  }
   if(message?.type==='GARRUK_STATUS_OFFER1061'&&message.from==='SERVER'&&message.room===mpRoom&&controlledHero()==='Garruk'){
    const {requestId,source,command,extraTurnSource}=message.data||{};
    if(!requestId||!command?.id)return;
@@ -144,21 +225,37 @@ function install(){
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);if(!online()){delete G().statusHeroes33627;syncSolo()}return out};
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
- const end0=window.endTurn;window.endTurn=async function(){const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);if(G()===gg&&Number(gg.round)>Number(round))R.expireRound(gg,round);syncSolo();return out};
- const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
+ const end0=window.endTurn;window.endTurn=async function(){
+  const gg=G(),round=gg?.round;beforeRoundEnd();const out=await end0.apply(this,arguments);
+  if(G()===gg&&Number(gg.round)>Number(round)){
+   R.expireRound(gg,round);
+   for(const hero of gg.partyHeroes||[]){const unit=R.body(gg,hero);if(R.offBoard(unit))unit.actions=0;}
+  }
+  syncSolo();return out;
+ };
+ const pass0=window.passHero32521;window.passHero32521=function(){if(!online()&&(window.ascTridentOfTheTides1061?.pending(G()).length||window.ascGarrukTitan1061?.pending(G(),controlledHero())||window.ascGarrukRampage1061?.current(G(),controlledHero())))return;if(!online())heroEnd(controlledHero());return pass0.apply(this,arguments)};
  for(const name of ['attack','explore','search','playExtraCard'])wrap(name,()=>controlledHero());
  for(const [name,h]of [['playHandCard','Aldric'],['playLyraCard','Lyra'],['playSeraphineCard','Seraphine'],['spendLyraReaction','Lyra'],['spendSeraphineReaction','Seraphine']])wrap(name,h);
  wrap('heroBasicAttackFor',h=>h);
  wrap('spendExtraReaction',h=>h);wrap('spendHeroActions',h=>h);
  for(const [name,h]of [['move','Aldric'],['moveLyra','Lyra'],['moveSeraphine','Seraphine'],['runtimeHeroMove',()=>controlledHero()]])wrap(name,h,true);
- const entry0=window.enterHeroLocation;if(typeof entry0==='function')window.enterHeroLocation=function(h,x,y,label='Move'){const forced=/push|pull|forced|knockback|enemy/i.test(String(label));if(!forced&&deny(h,true))return false;return entry0.apply(this,arguments)};
+ const entry0=window.enterHeroLocation;if(typeof entry0==='function')window.enterHeroLocation=function(h,x,y,label='Move'){const forced=/push|pull|forced|knockback|enemy/i.test(String(label));if(R.offBoard(R.body(G(),h))||!forced&&deny(h,true))return false;return entry0.apply(this,arguments)};
  const remove0=window.removeHeroCondition;if(typeof remove0==='function')window.removeHeroCondition=function(h,status){const out=remove0.apply(this,arguments);if(status==='Regenerating'&&!R.has(R.body(G(),h),'Regenerating'))delete R.body(G(),h).wildGrowthRegenerating33627;return out};
  const reaction0=window.runtimeHeroReactionWindow;if(typeof reaction0==='function')window.runtimeHeroReactionWindow=async function(en,target){if(deny(target?.id))return {};return reaction0.apply(this,arguments)};
  const gainHero=window.addHeroCondition;if(typeof gainHero==='function')window.addHeroCondition=function(h,status){
   status=R.name(status);const game=G(),pressure=!online()&&R.pendingHollowPressure(game,h,status)&&!R.beneficialStatuses(R.body(game,h)).includes(status),out=R.application(R.body(game,h),status,{game,hero:h,rollSanctified:!online()});if(!out.allowed){log(`${heroDisplayName(h)} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainHero.apply(this,args);if(R.has(R.body(game,h),status)){R.recordApplication(R.body(game,h),status,{round:game.round});if(!online()){R.eclipseCheck(game,h,status);if(pressure)R.hollowPressure(game,h,status,{log})}}return value;
  };
- const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status){
-  status=R.name(status);const out=R.application(en,status,{rollSanctified:!online()});if(!out.allowed){log(`${en.name} ignores ${R.name(status)} because of ${out.blockedBy}.`);render();return false}const args=[...arguments];args[1]=status;const value=gainEnemy.apply(this,args);if(R.has(en,status))R.recordApplication(en,status,{round:G().round});return value;
+ const gainEnemy=window.addCond;if(typeof gainEnemy==='function')window.addCond=function(en,status,cardId){
+  status=R.name(status);
+  const out=R.application(en,status,{rollSanctified:!online()});
+  if(!out.allowed){log(`${en.name} ignores ${status} because of ${out.blockedBy}.`);render();return false}
+  const wasPresent=R.has(en,status),result=gainEnemy.call(this,en,status);
+  if(R.has(en,status)){
+   const round=G().round;
+   if(R.printedAttackStatus(cardId)===status)R.recordPrintedAttackStatus(en,cardId,{round,wasPresent});
+   else R.recordApplication(en,status,{round});
+  }
+  return result;
  };
  const healBefore=window.healHeroBy;if(typeof healBefore==='function')window.healHeroBy=function(h,n,label){const unit=R.body(G(),h);return unit?R.withRecovery(unit,()=>healBefore.call(this,h,n,label)):0};
  const searchStateBefore=window.searchHeroState;if(typeof searchStateBefore==='function')window.searchHeroState=function(h){const out=searchStateBefore.apply(this,arguments);if(h==='Aldric'&&out)Object.defineProperty(out,'conditions',{configurable:true,enumerable:true,get:()=>G().conditions||(G().conditions=[]),set:value=>{G().conditions=value}});return out};

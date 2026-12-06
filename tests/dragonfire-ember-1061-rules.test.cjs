@@ -106,6 +106,27 @@ test('The accepted Brace counterattack produces a separately verified post-hit E
  assert.equal(brace.settle(g,chosen,strike,[],{allowDragonfire:false}).dragonfire,undefined);
 });
 
+test('EQ116 Channel verifies Aldric’s exact Brace and applies at the attacking Location',()=>{
+ const brace=require('../room-brace-reaction-1061.js'),g=state(),hero='Aldric',target=enemy('staff-brace');
+ g.tiles['1,0']={id:'L003',terrain:'Road',revealed:true,edges:{W:1},enemies:[target]};
+ Object.assign(g.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane'],edges:{E:1}});
+ g.equipped[hero].Weapon='EQ116';
+ const card={id:'H001-010',uid:'held-channel-brace'};g.heroHand=[card];
+ const played=brace.play(g,'staff-brace',card.uid);
+ const chosen=brace.counter(g,played,{heroHpBefore:10,heroHpAfter:7,heroKey:'0,0',enemyKey:'1,0'});
+ assert.equal(chosen.channelBrace1061,true);
+ const receipt={round:2,cardUid:card.uid,eventId:'authorized-staff-brace'};
+ const strike={enemyId:'staff-brace',enemyHpBefore:10,enemyHpAfter:6,incoming:2,afterDamage:4,beforeState:{},
+  heroConditions:[],enemyConditions:[],attack:{attackerId:hero,isAttack:true,weaponAttack:false,ranged:true,
+   damageType:'Physical',eventId:receipt.eventId,channelAttack1061:{round:2,cardUid:card.uid,minimum:1,withoutBonus:2}}};
+ const result=brace.settle(g,chosen,strike);
+ assert.equal(result.channelBraceAfterHp,6);
+ assert.deepEqual(result.channelAttack1061,{hero,scope:world.scope(g),receipt});
+ assert.match(brace.settle(g,chosen,{...strike,heroConditions:['Disarmed']}).error,/still be able to use/);
+ g.tiles['0,0'].edges.E=0;
+ assert.match(brace.settle(g,chosen,strike).error,/Weapon range/);
+});
+
 test('Trading the one Dragonfire Ember does not refresh the copy during the same Round',()=>{
  const g=state(),target=enemy('trade-test');
  g.partyHeroes.push('Lyra');

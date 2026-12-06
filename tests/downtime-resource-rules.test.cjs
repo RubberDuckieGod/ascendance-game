@@ -6,14 +6,46 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const equipment=id=>({key:'equipment:'+id,kind:'equipment',id,qty:1});
 const loot=(id,qty=1)=>({key:'loot:'+id,kind:'loot',id,qty});
 function setup(){
- const g={phase:'World Phase',gold:200,reputation:0,partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,lyra:{x:0,y:0,hp:8},campaign:{downtime:true,currentQuest:'Q001',day:2},tiles:{'0,0':{id:'L000',traits:['Settlement'],enemies:[]}},inventory:{Aldric:[],Lyra:[]},equipped:{Aldric:{Weapon:'EQ002',Shield:null,Offhand:null,Armor:null,Accessory:[]},Lyra:{Weapon:'EQ037',Offhand:'EQ037',Shield:null,Armor:'EQ082',Accessory:['EQ098']}}};
- const current={abilityCooldowns33621:{round:{},levelRound:{}},cards:{Aldric:{deck:[],hand:[],discard:[]},Lyra:{deck:[],hand:[],discard:[]}},inventory:clone(g.inventory),equipped:clone(g.equipped),gold:200,partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{},supplies:0,reputation:0,factionReputation:{},xp:{},levels:{},professions:null,crafting:null};
+ const g={phase:'World Phase',gold:200,reputation:0,equipmentDecks:{Common:['EQ029','EQ143'],Uncommon:['EQ004']},partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:12,lyra:{x:0,y:0,hp:8},campaign:{downtime:true,currentQuest:'Q001',day:2},tiles:{'0,0':{id:'L000',traits:['Settlement'],enemies:[]}},inventory:{Aldric:[],Lyra:[]},equipped:{Aldric:{Weapon:'EQ002',Shield:null,Offhand:null,Armor:null,Accessory:[]},Lyra:{Weapon:'EQ037',Offhand:'EQ037',Shield:null,Armor:'EQ082',Accessory:['EQ098']}}};
+ const current={abilityCooldowns33621:{round:{},levelRound:{}},cards:{Aldric:{deck:[],hand:[],discard:[]},Lyra:{deck:[],hand:[],discard:[]}},inventory:clone(g.inventory),equipped:clone(g.equipped),gold:200,partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:clone(g.equipmentDecks),supplies:0,reputation:0,factionReputation:{},xp:{},levels:{},professions:null,crafting:null};
  return {g,current,next:clone(current)};
 }
 test('a canonical downtime purchase accepts its authored 40 Gold cost without a combat turn',()=>{
- const {g,current,next}=setup();next.inventory.Aldric.push(equipment('EQ002'));next.gold=160;
+ const {g,current,next}=setup();next.inventory.Aldric.push(equipment('EQ029'));next.gold=160;
  assert.equal(R.validate(g,next,'Aldric',current),null);assert.equal(R.inspect(g,next,'Aldric',current).kind,'purchase');
+ assert.deepEqual(R.inspect(g,next,'Aldric',current).stock,{id:'EQ029',rarity:'Common',index:0});
  next.gold=175;assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
+});
+test('Stonebrook Downtime cannot price unstocked Equipment or sell above Common in WE001',()=>{
+ const {g,current,next}=setup();
+ g.campaign.activeEvent='WE001';
+ next.inventory.Aldric=[equipment('EQ004')];next.gold=75;
+ assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
+ next.inventory.Aldric=[equipment('EQ143')];next.gold=150;
+ assert.equal(R.inspect(g,next,'Aldric',current).stock.id,'EQ143');
+ g.equipmentDecks.Common=[];current.equipmentDecks=clone(g.equipmentDecks);next.equipmentDecks=clone(g.equipmentDecks);
+ assert.match(R.validate(g,next,'Aldric',current),/legal shop/);
+});
+test('Stonebrook stock excludes roster-owned Equipment without counting unused starter slots',()=>{
+ const {g}=setup(),id='EQ143',definition=R.equipmentDefinition(id);
+ g.equipped.Lucien={Weapon:'EQ133',Armor:'EQ138',Shield:null,Offhand:null,Accessory:[id]};
+ const quote=()=>R.buyPlan(g,'Aldric',definition,id);
+ assert.equal(quote().price,50);
+ g.partyHeroes.push('Lucien');
+ assert.equal(quote(),null);
+ g.partyHeroes.pop();
+ g.awayHeroes32534={Lucien:{away:true}};
+ assert.equal(quote(),null);
+ delete g.awayHeroes32534;
+ const marked={...equipment(id),instanceId:'Lucien-token',attachment:{id:'XR014'}};
+ g.equippedInstances1061={Lucien:{'Accessory:0':marked}};
+ assert.equal(quote(),null);
+ delete g.equippedInstances1061;
+ g.inventory.Lucien=[equipment(id)];
+ assert.equal(quote(),null);
+ delete g.inventory.Lucien;
+ g.campaign.partyStash1061={items:[{item:equipment(id)}]};
+ assert.equal(quote(),null);
 });
 test('positive Gold requires one owned sale at the authored merchant price',()=>{
  const {g,current,next}=setup();next.gold=225;assert.ok(R.validate(g,next,'Aldric',current));
@@ -42,7 +74,7 @@ test('carried material stacks lose precisely one item when sold',()=>{
 test('ordinary sale client and authority use the same rounded prices at each permitted Reputation',()=>{
  const C=require('../public/merchant-terrain-rules-33627.js');
  for(const reputation of [-5,-2,0,3,6,9]){
-  for(const [id,price] of [['LT096',5],['LT097',20],['LT107',15],['LT099',30],['LT109',70],['LT114',30]]){
+  for(const [id,price] of [['LT075',0],['LT077',5],['LT091',30],['LT092',25],['LT096',5],['LT097',20],['LT107',15],['LT099',30],['LT109',70],['LT114',30]]){
    const {g,current,next}=setup();g.reputation=reputation;current.inventory.Aldric=[loot(id)];next.gold+=price;
    assert.equal(C.salePrice(C.definition(id,'loot')),price);
    assert.deepEqual(R.inspect(g,next,'Aldric',current),{kind:'sale',item:'loot:'+id,price});
@@ -107,7 +139,7 @@ test('downtime availability, ownership and canonical resources are required',()=
  assert.equal(R.validate(g,next,'Aldric',current),null);
 });
 test('Friendly purchase discount is committed once and repeat purchase has its full price',()=>{
- const {g,current,next}=setup();g.reputation=1;current.reputation=1;next.reputation=1;next.inventory.Aldric=[equipment('EQ002')];next.gold=165;
+ const {g,current,next}=setup();g.reputation=1;current.reputation=1;next.reputation=1;next.inventory.Aldric=[equipment('EQ029')];next.gold=165;
  assert.equal(R.validate(g,next,'Aldric',current),null);R.commit(g,next,'Aldric',current);
  assert.equal(g.campaign.repPerks3360.downtime['NONE:2:Q001:0'].generalFriendlyBuy,true);
  assert.ok(R.validate(g,next,'Aldric',current));next.gold=160;assert.equal(R.validate(g,next,'Aldric',current),null);
@@ -117,7 +149,7 @@ test('regional faction hostility blocks optional purchases and sales',()=>{
  assert.ok(R.validate(g,next,'Aldric',current));next.inventory.Aldric=[];next.equipped.Aldric.Weapon=null;next.gold=220;assert.ok(R.validate(g,next,'Aldric',current));
 });
 test('regional merchant discounts and travel purchase privileges follow canonical state',()=>{
- const {g,current,next}=setup();g.campaign.currentQuest='Q050';g.campaign.factionReputation3342={freewake:1};current.factionReputation={freewake:1};next.factionReputation={freewake:1};next.inventory.Aldric=[equipment('EQ002')];next.gold=165;
+ const {g,current,next}=setup();g.campaign.currentQuest='Q050';g.campaign.factionReputation3342={freewake:1};current.factionReputation={freewake:1};next.factionReputation={freewake:1};next.inventory.Aldric=[equipment('EQ029')];next.gold=165;
  assert.equal(R.validate(g,next,'Aldric',current),null);R.commit(g,next,'Aldric',current);assert.equal(g.campaign.repPerks3360.downtime['NONE:2:Q050:0'].freewakeFriendlyBuy,true);
  g.tiles['0,0']={id:'L010',traits:[],enemies:[]};g.activeMerchant={locationKey:'0,0',rarities:['Common'],freeItem:true};next.gold=200;
  assert.equal(R.validate(g,next,'Aldric',current),null);R.commit(g,next,'Aldric',current);assert.equal(g.activeMerchant.freeUsed,true);assert.ok(R.validate(g,next,'Aldric',current));
@@ -126,7 +158,9 @@ test('validation remains pure even for rejected partial transitions',()=>{
  const {g,current,next}=setup();const before=clone(g);next.gold=225;next.inventory.Aldric=[equipment('EQ001')];assert.ok(R.validate(g,next,'Aldric',current));assert.deepEqual(g,before);
 });
 test('Node and browser share the canonical public module without a root duplicate',()=>{
- assert.equal(fs.existsSync(require('node:path').join(__dirname,'../downtime-resource-rules-33622.js')),false,'No duplicate root module');
+ assert.equal(fs.existsSync(path.join(__dirname,'../downtime-resource-rules-33622.js')),false,'No duplicate root module');
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ assert.match(html,/<script src="downtime-resource-rules-33622\.js"><\/script>/);
 });
 
 test('resource snapshots exclude inactive Hero cooldown records without changing their save',()=>{

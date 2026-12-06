@@ -10,7 +10,7 @@ const living=g=> (g.partyHeroes||[]).filter(h=>Number(h==='Aldric'?g.hp:pos(g,h)
 const key=p=>p?Number(p.x)+','+Number(p.y):'';
 const tileAt=(g,h)=>g.tiles?.[key(pos(g,h))];
 const id=e=>String(e?.workbookId||e?.enemyId||e?.type||'');
-const testimonyId='LT162';
+const caravanSealId='LT161',testimonyId='LT162';
 const questItemId=item=>typeof item==='string'?item:item?.id;
 const testimony=item=>questItemId(item)===testimonyId&&
  (typeof item==='string'||item.qty==null||Number(item.qty)>0);
@@ -38,6 +38,116 @@ const cacheGoal=g=>(g.partyHeroes||[]).length===1?2:3;
 const supplyMarker='quietCrownSupplyNetworkDestroyed1061';
 const supplyInstance=g=>String(g?.campaign?.instanceId32537||'legacy');
 const logSupply=(g,line)=>{const log=g.adventureLog??=[];log.unshift(line);log.length=Math.min(log.length,250);};
+
+const caravanActive=g=>quest(g)==='Q013'&&g.campaign.activeEvent==='WE005'&&active(g)&&q(g)&&!q(g).resolved;
+function revealCaravanCoachHouse(g,tileKey,makeEnemy){
+ const progress=q(g),tile=g?.tiles?.[tileKey];
+ if(!caravanActive(g)||!isRevealed(tile)||tile.id!=='L055'||progress.flags?.coachSetup) return false;
+ const size=(g.partyHeroes||[]).length;
+ const roster=[...Array(Math.min(size,3)).fill('E033'),...Array(size>=4?2:1).fill('E034')];
+ const defenders=roster.map(enemyId=>makeEnemy?.(enemyId));
+ if(defenders.some((enemy,i)=>id(enemy)!==roster[i]||!(Number(enemy.hp)>0)))return false;
+ (tile.enemies??=[]).push(...defenders);
+ (progress.flags??={}).coachSetup=true;
+ return true;
+}
+
+function rescueCaravanSurvivor(g,hero,{tileKey}={},options={}){
+ const progress=q(g),tile=g?.tiles?.[tileKey],heroBody=statusRules().body(g,hero);
+ if(!caravanActive(g)||g.phase!=='Hero Phase'||hero!==(options.turnHero??g.activeHero)||
+    !living(g).includes(hero)||key(pos(g,hero))!==tileKey||!isRevealed(tile)||tile.id!=='L055'||!progress.flags?.coachSetup)
+  return {error:'The living active Hero must be at the Abandoned Coach House.'};
+ if(options.pending) return {error:'Finish the current effect before rescuing a Survivor.'};
+ const blocked=statusRules().actionError(heroBody);
+ if(blocked) return {error:blocked};
+ if(!(Number(heroBody.actions||0)-Number(heroBody.attackOnlyActions||0)>=1))
+  return {error:'Rescuing a Survivor requires 1 general Action.'};
+ if(R.balances(g).evidence<2) return {error:'Collect 2 Evidence before freeing the Survivors.'};
+ const count=Number(progress.counters?.survivorsFreed||0);
+ if(!Number.isSafeInteger(count)||count<0||count>=2) return {error:'There are no remaining Survivors to free.'};
+ const flags=progress.flags;
+ let spawn=null;
+ if(count===1){
+  const arrival=Object.entries(g.tiles).find(([candidate,next])=>candidate!==tileKey&&isRevealed(next)&&openConnection(g,tileKey,candidate));
+  if(!arrival) return {error:'The Veiled Agent needs a legal connected Location to arrive.'};
+  const enemy=options.makeEnemy?.('E036');
+  if(id(enemy)!=='E036'||!(Number(enemy.hp)>0)) return {error:'The Veiled Agent is unavailable.'};
+  const source='Q013:'+R.scope(g);
+  enemy.caravanAmbush1061=source;
+  (arrival[1].enemies??=[]).push(enemy);
+  flags.caravanAmbush1061={source,origin:arrival[0],round:g.round,defeated:false};
+  spawn=arrival[0];
+ }
+ heroBody.actions--;
+ progress.counters.survivorsFreed=count+1;
+ (flags.survivorCarriers??=[]).push(hero);
+ logSupply(g,'Survivor freed '+(count+1)+'/2.');
+ if(spawn)logSupply(g,'The Veiled Agent ambushes the Heroes at '+g.tiles[spawn].name+'.');
+ return {changed:true,cost:1,rescued:count+1,enemyChanged1074:!!spawn,spawn};
+}
+
+function recoverLegacyCaravanAmbush(g){
+ const progress=q(g);
+ if(!caravanActive(g)||progress.counters?.survivorsFreed!==2||progress.flags?.caravanAmbush1061||
+    progress.flags?.survivorCarriers?.length!==2||!progress.flags.coachSetup)return false;
+ const agents=Object.entries(g.tiles||{}).flatMap(([tileKey,tile])=>isRevealed(tile)?
+  (tile.enemies||[]).filter(enemy=>id(enemy)==='E036'&&Number(enemy.hp)>0).map(enemy=>({tileKey,enemy})):[]);
+ if(agents.length!==1)return false;
+ const [{tileKey,enemy}]=agents,source='Q013:'+R.scope(g);
+ enemy.caravanAmbush1061=source;
+ progress.flags.caravanAmbush1061={source,origin:tileKey,round:g.round,defeated:false};
+ return true;
+}
+
+function caravanEndPhase(g,{log=true}={}){
+ const progress=q(g);
+ if(!caravanActive(g))return false;
+ const flags=progress.flags,counters=progress.counters,lost=flags.survivorLost??={};
+ for(const [i,hero] of (flags.survivorCarriers||[]).entries()){
+  const tile=tileAt(g,hero),heroBody=statusRules().body(g,hero);
+  if(lost[i]||!heroBody||Number(heroBody.hp)>0||!tile?.enemies?.some(enemy=>Number(enemy.hp)>0))continue;
+  lost[i]=true;
+  counters.survivorsLost=Number(counters.survivorsLost||0)+1;
+  if(log)logSupply(g,'A rescued Survivor is lost ('+counters.survivorsLost+'/2).');
+ }
+ return Number(counters.survivorsLost||0)>=2;
+}
+
+function recordCaravanAmbushDefeat(g,enemy,hpBefore){
+ const original=q(g)?.flags?.caravanAmbush1061;
+ if(!caravanActive(g)||!original||original.defeated||id(enemy)!=='E036'||enemy.caravanAmbush1061!==original.source||
+    !Number.isFinite(Number(hpBefore))||!(Number(hpBefore)>0)||Number(enemy.hp)!==0) return false;
+ original.defeated=true;
+ return true;
+}
+
+function caravanAmbushVictory(g){
+ const progress=q(g);
+ return !!(caravanActive(g)&&progress.counters?.survivorsFreed===2&&!progress.counters?.survivorsLost&&
+  R.balances(g).evidence>=2&&progress.flags?.caravanAmbush1061?.defeated===true);
+}
+
+function preserveCaravanSeal(before,next){
+ const previous=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
+ const proposed=Array.isArray(next?.partyQuestItems)?next.partyQuestItems:[];
+ const index=previous.findIndex(item=>questItemId(item)===caravanSealId);
+ if(index<0&&!proposed.some(item=>questItemId(item)===caravanSealId))return;
+ next.partyQuestItems=proposed.filter(item=>questItemId(item)!==caravanSealId);
+ if(index>=0)next.partyQuestItems.splice(Math.min(index,next.partyQuestItems.length),0,clone(previous[index]));
+}
+
+function preserveCaravanProgress(before,next,{phaseResult=false}={}){
+ const old=q(before),current=q(next);
+ if(quest(before)!=='Q013'||quest(next)!=='Q013'||R.scope(before)!==R.scope(next)||!old||!current)return;
+ const original=old.flags||{},flags=current.flags??={},counters=current.counters??={};
+ for(const field of ['coachSetup','survivorCarriers','survivorLost','caravanAmbush1061']){
+  if(own(original,field))flags[field]=clone(original[field]);
+  else delete flags[field];
+ }
+ counters.survivorsFreed=Number(old.counters?.survivorsFreed||0);
+ counters.survivorsLost=Number(old.counters?.survivorsLost||0);
+ if(phaseResult)caravanEndPhase(next,{log:false});
+}
 
 function questLedgerSearch(g,hero,tileKey) {
  if(!suppliesActive(g)||!living(g).includes(hero)||key(pos(g,hero))!==tileKey) return false;
@@ -293,5 +403,5 @@ function question(g,actor){const a=q(g),tile=tileAt(g,actor),suspect=a?.flags?.s
 const barracks={id:'L073',name:'Watch Barracks',terrain:'Urban',can:['Urban','Road'],traits:['Urban','Military'],type:'Military',edges:{N:1,E:0,S:1,W:1},required:null,special:'Secure Courtyard — If the Crown Watch is allied and the Quest permits it, Heroes here gain +1 Armor against the first Enemy Attack each Round.',reveal:'Resupply — Gain 1 Supply or recover 1 Health.',ongoing:'Secure Courtyard.',encounterLevel:2,searchLimit:1,enc:true,region:'Valewatch',keywords:['Guarded','Safe Room'],searchCount:0,visited:false,enemies:[]};
 function onRevealQuest(g,tile){if(!active(g))return 0;const a=q(g);if(!a)return 0;if(quest(g)==='Q015'&&tile.terrain==='Urban'&&tile.id!=='L069'){a.flags??={};const f=a.flags;f.urbanEntered=revealedWitnessDistricts(g);if(f.urbanEntered>=3&&!Object.values(g.tiles||{}).some(t=>t.id==='L073')&&!(g.pool||[]).some(t=>t.id==='L073'))(g.pool??=[]).unshift(clone(barracks));if(!f.firstHunters1058){f.firstHunters1058=true;return spawn(tile,'E033',2);}}if(quest(g)==='Q016'){const s=a.flags?.suspects?.[tile.id];if(s?.spawnPending1058){delete s.spawnPending1058;return spawn(tile,'E035')+((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!a.flags.enforcer1058?(a.flags.enforcer1058=true,spawn(tile,'E037')):0);}}return 0;}
 function preserve(prior,next){if(!prior||!next||R.scope(prior)!==R.scope(next))return; if(prior.partyResourceSources1058)next.partyResourceSources1058=clone(prior.partyResourceSources1058);else delete next.partyResourceSources1058;const p=q(prior),n=q(next);if(p&&n&&quest(prior)==='Q014'&&p.flags?.bossSpawned){n.flags??={};n.flags.bossSpawned=true;}if(p&&n&&quest(prior)==='Q016'){n.flags??={};n.counters??={};for(const k of ['suspects','testimonyIgnored','we006Evidence1058','suspicion3Spawned','suspicion5Resolved','enforcer1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);else delete n.flags[k];n.counters.suspicion=p.counters.suspicion;}if(p&&n&&['Q017','Q018'].includes(quest(prior))){n.flags??={};n.counters??={};for(const k of ['testimonyIgnored','we006Evidence1058','suspicion3Spawned'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);if(own(p.counters,'suspicion'))n.counters.suspicion=p.counters.suspicion;}if(p&&n&&quest(prior)==='Q015'){n.flags??={};for(const k of ['hunterSpawns1058','urbanEntered','witnessCarrier','firstHunters1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);}sync(next);}
-return {resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,search,reveal,encounterSpec,encounter,combat,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
+return {revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,search,reveal,encounterSpec,encounter,combat,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
 });

@@ -289,13 +289,268 @@ function boneCommandError(g,h,opts={}){
  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return 'Command Bone Servant requires 1 general Action.';
  return null;
 }
-function boneRange1059(g,h){
+function boneRange1059(g,h,open=()=>true){
  const p=pos(g,h),origin=p&&k(p.x,p.y),seen=new Map();if(!origin||!g.tiles?.[origin])return seen;
  seen.set(origin,0);const queue=[origin];
  for(let i=0;i<queue.length;i++){const from=queue[i],depth=seen.get(from);if(depth>=2)continue;
   const [x,y]=from.split(',').map(Number);
-  for(const n of neighbors(g,{x,y}))if(!seen.has(n.key)){seen.set(n.key,depth+1);queue.push(n.key)}
+  for(const n of neighbors(g,{x,y}))if(!seen.has(n.key)&&open(from,n.key)){seen.set(n.key,depth+1);queue.push(n.key)}
  }return seen;
+}
+function graveRecallOptions(g){
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const options=boneRange1059(g,'Mordren',(from,to)=>world.openRevealedConnection(g,from,to));
+ return battlefield1071().pieces(g).filter(piece=>Number(piece.hp)>0&&Number(options.get(piece.locationKey))>0&&
+  Number(g.asc329?.bone?.[piece.locationKey])>0);
+}
+function boneCardPayment(g,h,args,id,name){
+ const unit=body(g,h),position=pos(g,h);
+ if(h!=='Mordren'||!g?.partyHeroes?.includes(h)||!unit||Number(unit.hp)<=0||!position||g.phase!=='Hero Phase'||
+    g.campaign?.downtime||g.campaign?.campaignEnded||(args.turnHero??g.activeHero)!==h||g.passedHeroes32521?.[h]||args.pending)
+  return {error:`Play ${name} during Mordren’s active turn without another unresolved effect.`};
+ const blocked=boneStatuses1059().actionError(unit);if(blocked)return {error:blocked};
+ const matches=(unit.hand||[]).filter(card=>card.uid===args.cardUid);
+ const card=matches.length===1&&matches[0];
+ if(!args.cardUid||!card||card.id!==id||card.speed!=='Action'||Number(card.cost)!==1)
+  return {error:`Choose the ${name} card in Mordren’s hand.`};
+ if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<1)return {error:`${name} needs 1 general Action.`};
+ return {unit,card,locationKey:k(position.x,position.y)};
+}
+function finishBoneCard({unit,card},resolve){
+ unit.actions--;unit.difficultPrepared=false;
+ unit.hand.splice(unit.hand.indexOf(card),1);
+ const result=resolve?.();
+ (unit.discard??=[]).push(card);
+ return result;
+}
+function playRaiseBoneServant(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-009','Raise Bone Servant');
+ if(payment.error)return payment;
+ const {locationKey}=payment,location=g.tiles?.[locationKey],battlefield=battlefield1071();
+ if(!location||location.faceDown||location.unrevealed||location.revealed===false)
+  return {error:'Mordren must be in a revealed Location to place a Bone Servant.'};
+ const maximum=battlefield.maxBones(g),count=Object.hasOwn(g.asc329||{},'bone')?battlefield.total(g):
+  battlefield.pieces(g).filter(piece=>g.tiles[piece.locationKey]&&(piece.hp==null||Number(piece.hp)>0)).length;
+ if(count>=maximum)return {error:`Mordren is already at his Bone Servant maximum (${maximum}).`};
+ battlefield.reconcile(g);
+ const existingIds=new Set(battlefield.pieces(g).map(piece=>piece.id));
+ if(!battlefield.place(g,locationKey,maximum))return {error:'A Bone Servant could not be placed in Mordren’s Location.'};
+ const placed=battlefield.pieces(g).find(piece=>!existingIds.has(piece.id));
+ finishBoneCard(payment);
+ (g.adventureLog??=[]).unshift(`Raise Bone Servant: Mordren places one Bone Servant at ${location.name||locationKey}.`);
+ return {cardId:payment.card.id,cost:1,pieceId:placed.id,locationKey};
+}
+const deathPatienceField='deathsPatience1061';
+function deathPatienceActivation(g,turnHero){
+ if(!g)return null;
+ const unit=body(g,'Mordren');
+ if((turnHero===undefined?g.activeHero:turnHero)!=='Mordren'||!unit||!(Number(unit.hp)>0)||
+    g.phase!=='Hero Phase'||g.passedHeroes32521?.Mordren||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const status=unit.statusActivation33627;
+ const token=status?.start||boneStatuses1059().activationToken(g,'Mordren');
+ return status?.end===token?null:token;
+}
+function deathPatienceReceipt(g,turnHero){
+ const receipt=g?.[deathPatienceField],legacy=body(g||{},'Mordren');
+ if(!receipt&&legacy?.deathPatience!==true)return null;
+ const token=deathPatienceActivation(g,turnHero);
+ if(!token)return null;
+ const scope=boneCommandScope(g);
+ if(receipt)return receipt.token===token&&receipt.scope===scope?receipt:null;
+ const card=legacy.discard?.find(copy=>copy.id==='H014-016'&&copy.uid);
+ return card&&legacy.statusActivation33627?.start?{token,scope,cardUid:card.uid}:null;
+}
+const activeDeathPatience=(g,turnHero)=>!!deathPatienceReceipt(g,turnHero);
+function playDeathPatience(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-016','Death’s Patience');
+ if(payment.error)return payment;
+ const token=deathPatienceActivation(g,args.turnHero);
+ if(!token||activeDeathPatience(g,args.turnHero))return {error:'Death’s Patience can be prepared once during Mordren’s active turn.'};
+ finishBoneCard(payment);
+ g[deathPatienceField]={token,scope:boneCommandScope(g),cardUid:payment.card.uid};
+ delete payment.unit.deathPatience;
+ (g.adventureLog??=[]).unshift('Death’s Patience: Raise a Bone Servant where the first Enemy is defeated within 2 connections this turn, up to Mordren’s maximum.');
+ return {cardId:payment.card.id,cost:1};
+}
+function expireDeathPatience(g,hero){
+ if(hero!=='Mordren')return;
+ delete g[deathPatienceField];
+ const unit=body(g,hero);if(unit)delete unit.deathPatience;
+}
+function preserveDeathPatience(prior,next,{freshAttempt=false,turnHero}={}){
+ const receipt=!freshAttempt&&deathPatienceReceipt(prior,turnHero);
+ expireDeathPatience(next,'Mordren');
+ if(receipt&&deathPatienceActivation(next,turnHero)===receipt.token&&boneCommandScope(next)===receipt.scope)
+  next[deathPatienceField]={...receipt};
+}
+function resolveDeathPatience(g,locationKey,turnHero){
+ if(!activeDeathPatience(g,turnHero))return null;
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const within=boneRange1059(g,'Mordren',(from,to)=>world.openRevealedConnection(g,from,to));
+ if(!within.has(locationKey))return null;
+ expireDeathPatience(g,'Mordren');
+ const placed=battlefield1071().place(g,locationKey);
+ if(placed)(g.adventureLog??=[]).unshift(`Death’s Patience: Bone Servant placed at ${g.tiles[locationKey].name||locationKey}.`);
+ return {locationKey,placed};
+}
+function resolveDeathPatienceDefeats(g,hits,turnHero){
+ for(const hit of hits){
+  if(!(hit.hpBefore>0&&hit.hpAfter===0))continue;
+  const summoned=resolveDeathPatience(g,hit.tileAfter,turnHero);
+  if(summoned)return summoned;
+ }
+ return null;
+}
+function playGraveRecall(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-014','Grave Recall');
+ if(payment.error)return payment;
+ const servant=graveRecallOptions(g).find(piece=>piece.id===args.pieceId);
+ if(!servant)return {error:'Choose a Bone Servant within 2 legal connections to recall.'};
+ const from=servant.locationKey,to=payment.locationKey;
+ if(!battlefield1071().move(g,from,to,servant.id))return {error:'That Bone Servant is no longer available.'};
+ finishBoneCard(payment);
+ (g.adventureLog??=[]).unshift(`Grave Recall: Mordren recalls one Bone Servant to ${g.tiles[to].name||to}.`);
+ return {cardId:payment.card.id,cost:1,pieceId:servant.id,from,to};
+}
+function harvestEssenceOptions(g){
+ return battlefield1071().pieces(g).filter(piece=>{
+  const location=g.tiles?.[piece.locationKey];
+  return Number(piece.hp)>0&&Number(g.asc329?.bone?.[piece.locationKey])>0&&!g.boneRetired1071?.includes(piece.id)&&location&&
+   location.revealed!==false&&!location.unrevealed&&!location.faceDown;
+ });
+}
+const sacrificialPowerField='sacrificialPower1061';
+function sacrificialPowerReceipt(g,turnHero){
+ const stored=g?.[sacrificialPowerField],token=deathPatienceActivation(g,turnHero);
+ return token&&stored?.token===token&&stored.scope===boneCommandScope(g)?stored:null;
+}
+function sacrificialPower(g,h){
+ return h==='Mordren'?sacrificialPowerReceipt(g,g?.roomAuthority3300?.turnHero):null;
+}
+function expireSacrificialPower(g,h){if(g&&h==='Mordren')delete g[sacrificialPowerField]}
+function consumeSacrificialPower(g,h,cardUid){
+ const prepared=sacrificialPower(g,h);
+ if(!prepared||cardUid!==prepared.cardUid)return false;
+ expireSacrificialPower(g,h);
+ return true;
+}
+function sacrificialAttackDamage(g,actor,attack,amount,quote){
+ const prepared=sacrificialPower(g,actor),withoutBonus=quote?.withoutBonus,minimum=quote?.minimum;
+ if(!prepared||attack?.attackerId!==actor||attack.attackerKind!=='hero'||attack.isAttack!==true||
+    attack.equipmentRider1061||!Number.isSafeInteger(withoutBonus)||![0,1].includes(minimum)||
+    amount!==Math.max(minimum,withoutBonus))return null;
+ const value=withoutBonus+4;
+ return {cardUid:prepared.cardUid,withoutBonus,minimum,damage:Math.max(1,value)};
+}
+function preserveSacrificialPower(prior,next,{freshAttempt=false}={}){
+ const prepared=!freshAttempt&&sacrificialPowerReceipt(prior,'Mordren');
+ expireSacrificialPower(next,'Mordren');
+ if(prepared&&prepared.scope===boneCommandScope(next)&&
+    deathPatienceActivation(next,'Mordren')===prepared.token)
+  next[sacrificialPowerField]={...prepared};
+}
+function playSacrificialPower(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-011','Sacrificial Power');
+ if(payment.error)return payment;
+ const token=deathPatienceActivation(g,args.turnHero);
+ if(!token)return {error:'Sacrificial Power requires Mordren’s current turn.'};
+ const servants=harvestEssenceOptions(g).filter(piece=>piece.id===args.pieceId);
+ const chosen=servants.length===1&&servants[0];
+ if(!chosen||!battlefield1071().remove(g,chosen.locationKey,chosen.id))return {error:'Choose a living Bone Servant to remove for Sacrificial Power.'};
+ finishBoneCard(payment);
+ // Multiple copies of one named effect do not stack. A fresh paid copy
+ // prepares the same printed bonus on the next Attack.
+ g[sacrificialPowerField]={token,scope:boneCommandScope(g),cardUid:payment.card.uid};
+ (g.adventureLog??=[]).unshift('Sacrificial Power: Mordren’s next Attack this turn gains +4 Attack.');
+ return {cardId:payment.card.id,cost:1,pieceId:chosen.id,locationKey:chosen.locationKey,attackBonus:4};
+}
+function playHarvestEssence(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-015','Harvest Essence');
+ if(payment.error)return payment;
+ const servant=harvestEssenceOptions(g).find(piece=>piece.id===args.pieceId);
+ if(!servant)return {error:'Choose a living Bone Servant to remove for Harvest Essence.'};
+ const healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
+ const {locationKey,id}=servant;
+ if(!battlefield1071().remove(g,locationKey,id))return {error:'That Bone Servant is no longer available.'};
+ const context={actor:h,random:args.random};
+ const effect=finishBoneCard(payment,()=>({drawn:healing.draw(g,h,2,context),healed:healing.heal(g,h,1,context,h)}));
+ (g.adventureLog??=[]).unshift(`Harvest Essence — Mordren removes a Bone Servant at ${g.tiles[locationKey].name||locationKey}, draws ${effect.drawn} and recovers ${effect.healed} Health.`);
+ return {cardId:payment.card.id,cost:1,pieceId:id,locationKey,...effect};
+}
+function graspingDeadTargets(g){
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const unit=body(g,'Mordren'),origin=unit&&g.tiles?.[k(unit.x,unit.y)];
+ if(!origin||origin.revealed===false||origin.unrevealed||origin.faceDown)return [];
+ const range=boneRange1059(g,'Mordren',(from,to)=>world.openRevealedConnection(g,from,to));
+ return [...range].flatMap(([locationKey,distance])=>(g.tiles[locationKey].enemies||[])
+  .filter(enemy=>Number(enemy.hp)>0&&!world.S.isConcealed(enemy))
+  .map(enemy=>({enemy,locationKey,distance})));
+}
+const mordrenSingleSpells1061=Object.freeze({
+ 'H014-003':Object.freeze({name:'Deathly Touch',cost:1,range:0,attackBonus:3}),
+ 'H014-008':Object.freeze({name:'Life Drain',cost:2,range:2,attackBonus:2})
+});
+function mordrenSpell1061(id){return Object.hasOwn(mordrenSingleSpells1061,id)?mordrenSingleSpells1061[id]:null}
+function mordrenSpellTargets1061(g,id){
+ const rule=mordrenSpell1061(id);
+ return rule?graspingDeadTargets(g).filter(({distance})=>distance<=rule.range):[];
+}
+function playGraspingDead(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-017','Grasping Dead');
+ if(payment.error)return payment;
+ if(args.requireRoomId&&(typeof args.enemyId!=='string'||!args.enemyId))
+  return {error:'Choose a visible Enemy within 2 legal connections.'};
+ const targets=graspingDeadTargets(g).filter(({enemy})=>args.requireRoomId?
+  enemy.roomEnemyId3301===args.enemyId:enemy===args.localEnemy);
+ if(targets.length!==1)return {error:'Choose a visible Enemy within 2 legal connections.'};
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const {enemy,locationKey,distance}=targets[0];
+ const applied=finishBoneCard(payment,()=>world.applyRooted1061(g,enemy,payment.card.id,{
+  nextActivation:true,random:args.random,
+ }));
+ (g.adventureLog??=[]).unshift(applied.applied?
+  `Grasping Dead — ${enemy.name||'Enemy'} gains Rooted until the end of its next activation.`:
+  `Grasping Dead — ${enemy.name||'Enemy'} is protected from Rooted.`);
+ return {cardId:payment.card.id,cost:1,enemyId:enemy.roomEnemyId3301||null,locationKey,distance,
+  ...applied,enemyChanged1074:true};
+}
+function servantAssaultOptions(g){
+ const position=pos(g,'Mordren'),locationKey=position&&k(position.x,position.y);
+ const location=g.tiles?.[locationKey],statuses=boneStatuses1059();
+ if(!location||location.faceDown||location.unrevealed||location.revealed===false)return {servants:[],enemies:[]};
+ const servants=battlefield1071().pieces(g).filter(piece=>piece.locationKey===locationKey&&Number(piece.hp)>0&&
+  Number(g.asc329?.bone?.[locationKey])>0);
+ const enemies=(location.enemies||[]).filter(enemy=>Number(enemy.hp)>0&&!statuses.isConcealed(enemy));
+ return {servants,enemies};
+}
+function activeBoneDamage1059(g,base){
+ const army=Number(g.heroAbilityRuntime3362?.buffs?.['Mordren::Army of the Grave']||0);
+ return base+Number(army>0&&army>=Number(g.round)&&Number(g.levels?.Mordren||1)>=6);
+}
+function playServantAssault(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-005','Servant Assault');
+ if(payment.error)return payment;
+ const {servants,enemies}=servantAssaultOptions(g);
+ const chosen=servants.find(piece=>piece.id===args.pieceId);
+ if(!chosen)return {error:'Choose a living Bone Servant in Mordren’s Location.'};
+ if(args.requireRoomId&&(typeof args.enemyId!=='string'||!args.enemyId))
+  return {error:'Choose a visible Enemy in the selected Bone Servant’s Location.'};
+ const enemy=enemies.find(target=>args.requireRoomId?target.roomEnemyId3301===args.enemyId:
+  args.localEnemy===target||target.roomEnemyId3301&&target.roomEnemyId3301===args.enemyId);
+ if(!enemy)return {error:'Choose a visible Enemy in the selected Bone Servant’s Location.'};
+ const location=g.tiles[payment.locationKey],hpBefore=Number(enemy.hp),statuses=boneStatuses1059();
+ const damage=statuses.damage(enemy,activeBoneDamage1059(g,2),
+  {attackerKind:'summon',isAttack:false,weaponAttack:false,damageType:'Physical',eventId:args.commandId});
+ const killed=Number(enemy.hp)===0;
+ if(killed){
+  const raised=boneDefeat1059(g,enemy,payment.locationKey,args.turnHero??h);
+  location.enemies=location.enemies.filter(row=>row!==enemy);
+  if(raised)battlefield1071().reconcile(g);
+ }
+ finishBoneCard(payment);
+ (g.adventureLog??=[]).unshift(`Servant Assault: ${enemy.name||'Enemy'} suffers ${damage} damage.`);
+ return {cardId:payment.card.id,cost:1,pieceId:chosen.id,from:payment.locationKey,enemyId:enemy.roomEnemyId3301||null,
+  hpBefore,hpAfter:Number(enemy.hp),damage,killed,enemyChanged1074:true};
 }
 function boneCommandOptions(g,h,opts={}){
  const error=boneCommandError(g,h,opts);if(error)return {error,locations:[]};
@@ -309,7 +564,7 @@ function boneCommandOptions(g,h,opts={}){
  }return locations.length?{locations}:{error:'No Bone Servant within 2 connections has a legal Move or target.',locations:[]};
 }
 function boneMax1059(g){const L=Number(g.levels?.Mordren||1);return L>=11?6:L>=9?5:L>=7?4:L>=4?3:L>=2?2:1}
-function boneDefeat1059(g,en,from){
+function boneDefeat1059(g,en,from,turnHero){
  if(!en._killOwner32521){en._killOwner32521='Mordren';en._heroKillCredited32519='Mordren';g.heroKills3259??={};g.heroKills3259.Mordren=Number(g.heroKills3259.Mordren||0)+1;}
  const b=body(g,'Mordren'),round=Number(g.round),origin=k(b.x,b.y),map=g.asc329.bone;
  const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};root.round??={};
@@ -317,7 +572,7 @@ function boneDefeat1059(g,en,from){
  let raised=0;if(!en._mordrenDefeat3292){
   en._mordrenDefeat3292=true;
   if(from===origin&&Number(b.raiseRound)!==round&&root.round['Mordren::Raise Servant']!==round){b.raiseRound=round;root.round['Mordren::Raise Servant']=round;raised+=Number(place())}
-  if(b.deathPatience&&boneRange1059(g,'Mordren').has(from)){b.deathPatience=false;raised+=Number(place())}
+  raised+=Number(resolveDeathPatience(g,from,turnHero)?.placed||false);
  }return raised;
 }
 function commandBoneServant(g,h,args={}){
@@ -332,10 +587,9 @@ function commandBoneServant(g,h,args={}){
   return {cost:1,mode:'move',from:source.key,to:dest.key,fromName:source.name,toName:dest.name};
  }
  const t=g.tiles[source.key],en=t.enemies[target.index],before=Number(en.hp),status=boneStatuses1059();
- const army=Number(g.heroAbilityRuntime3362?.buffs?.['Mordren::Army of the Grave']||0);
- const amount=1+Number(army>0&&army>=Number(g.round)&&Number(g.levels?.Mordren||1)>=6);
+ const amount=activeBoneDamage1059(g,1);
  const damage=status.damage(en,amount),killed=Number(en.hp)===0;
- let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key);t.enemies=t.enemies.filter(x=>x!==en);if(raised)battlefield1071().reconcile(g)}
+ let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key,args.turnHero??h);t.enemies=t.enemies.filter(x=>x!==en);if(raised)battlefield1071().reconcile(g)}
  return {cost:1,mode:'damage',from:source.key,enemyId:target.id,enemyName:target.name,hpBefore:before,hpAfter:Number(en.hp),damage,killed,raised};
 }
 
@@ -603,7 +857,19 @@ function action(g,h,op,args={}){
  }
  if(op==='DAMAGE_CONSUMABLE_1089')return useDamageConsumable1089(g,h,args);
  if(op==='PLAY_UNYIELDING_STAND_1071')return battlefield1071().playStand(g,h,{...args,turnHero:h});
+ if(op==='PLAY_ALDRIC_HOLD_LINE_1061')return battlefield1071().playHoldLine(g,h,{...args,turnHero:h});
+ if(op==='ANSWER_ALDRIC_HOLD_LINE_1061'){
+  const enemies=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  return enemies.answerHoldLineDeparture(g,h,args,{log:message=>(g.adventureLog??=[]).unshift(message)});
+ }
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
+ if(op==='PLAY_RAISE_BONE_SERVANT_1071')return playRaiseBoneServant(g,h,args);
+ if(op==='PLAY_DEATHS_PATIENCE_1061')return playDeathPatience(g,h,args);
+ if(op==='PLAY_GRAVE_RECALL_1071')return playGraveRecall(g,h,args);
+ if(op==='PLAY_HARVEST_ESSENCE_1071')return playHarvestEssence(g,h,args);
+ if(op==='PLAY_SACRIFICIAL_POWER_1061')return playSacrificialPower(g,h,args);
+ if(op==='PLAY_GRASPING_DEAD_1061')return playGraspingDead(g,h,args);
+ if(op==='PLAY_SERVANT_ASSAULT_1071')return playServantAssault(g,h,args);
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
  const b=body(g,h),t=tile(g,h);if(!b||b.hp<=0)return {error:'A living Hero is required.'};if(g.phase!=='Hero Phase')return {error:'Use this action during Hero Phase.'};
  const pendingRules=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
@@ -675,13 +941,13 @@ function action(g,h,op,args={}){
   const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
   const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
-  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round}));
+  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=(h==='Aldric'?(g.conditions||[]):(b.conditions||[])).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(typeof c==='string'?c:c?.name));if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;if(rations)discardUsedLoot(g,inventory,item);return {heal,draw:Number(regrouped),cost,rations};
  }
- if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'){
+ if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'||op==='RELOAD_HEAVY_CROSSBOW_1061'){
   const attack=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
-  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero});
+  return attack.reloadCrossbow(g,h,{turnHero:args.turnHero,weaponId:op==='RELOAD_HEAVY_CROSSBOW_1061'?'EQ054':'EQ057'});
  }
  if(op==='RELOAD'){
   if(!equipped(g,h,'EQ055'))return {error:'Equip Repeating Crossbow first.'};if(b.actions<1)return {error:'Reload needs 1 Action.'};if((s.rapidUses||0)===0)return {error:'Magazine is already full.'};b.actions--;s.rapidUses=0;return {cost:1};
@@ -778,5 +1044,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

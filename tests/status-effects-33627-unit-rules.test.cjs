@@ -36,3 +36,22 @@ test('status defeats preserve the actual Downed-versus-Lost campaign distinction
  g.heroRuntimeStates.Rowan.hp=1;delete g.campaign.heroFates.Rowan;g.heroRuntimeStates.Garruk.x=1;
  rules.heroStart(g,'Rowan',{token:'alone'});assert.deepEqual(g.campaign.heroFates.Rowan,{status:'Lost',quest:'Q002',day:3});
 });
+
+test('canonical Hero damage options stay scoped through legacy callbacks and nested losses',()=>{
+ const lyra={hp:7},game={hp:8,lyra};
+ const marked={type:'damage',ability:'E048.RitualPulse'};
+ const result=rules.heroDamage(game,'Aldric',1,{preventDamage:false,enemyEffect1061:marked},amount=>{
+  assert.equal(rules.currentHeroDamageOptions(game).preventDamage,false);
+  assert.equal(rules.currentHeroDamageOptions(game).enemyEffect1061,marked);
+  assert.equal(rules.currentHeroDamageOptions(lyra),null);
+  rules.heroDamage(game,'Lyra',1,{damageSource1061:'nested'},nested=>{
+   assert.equal(rules.currentHeroDamageOptions(lyra).damageSource1061,'nested');
+   assert.equal(rules.currentHeroDamageOptions(game),null);
+   return rules.damage(lyra,nested);
+  });
+  assert.equal(rules.currentHeroDamageOptions(game).preventDamage,false);
+  return rules.damage(game,amount);
+ });
+ assert.equal(result,1);assert.equal(game.hp,7);assert.equal(lyra.hp,6);
+ assert.equal(rules.currentHeroDamageOptions(game),null);
+});

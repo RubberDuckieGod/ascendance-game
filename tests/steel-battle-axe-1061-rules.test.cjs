@@ -3,6 +3,8 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const W=require('../public/enemy-world-v1074.js');
+const Barrier=require('../public/arcane-barrier-1061.js');
+const Reflection=require('../public/spell-reflection-1061.js');
 
 const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,eventId:'steel-axe-hit'};
 const enemy=(uid,token='crypt',hp=12)=>({enemyId:'E040',name:'Gravebound Soldier',
@@ -84,4 +86,133 @@ test('Legacy saves retain already recorded Sundering Armor without a second redu
  assert.equal(loss(restored,oldTarget),0);
  assert.equal(hit(restored,newTarget).sunderingBlow,undefined);
  assert.equal(newTarget.armor,2);
+});
+
+test('Verified Shield Bash Sundering distinguishes prevented, surviving and lethal damage in the same Encounter',()=>{
+ const Shield=require('../server/spiked-shield-1061.js');
+ function option(hp,conditions=[],priorSteelDamage=[]){
+  const target=enemy('shield-attacker','crypt',hp);target.roomEnemyId3301='shield-attacker';target.conditions=conditions;
+  const g=game(target);g.roomAuthority3300={};g.equipped.Aldric.Shield='EQ080';
+  const turnId=`${W.phaseToken(g)}:${W.uid(g,target)}:1`;
+  const result=Shield.verify(g,'Aldric',{enemyId:target.roomEnemyId3301,activeEnemyId:target.roomEnemyId3301,turnId,
+   heroHpBefore:12,heroHpAfter:12,heroKey:'0,0',enemyKey:'0,0',enemyHpBefore:hp,enemyHpAfter:hp-Number(!conditions.length),
+   beforeState:{activationToken:turnId,activationSerial:1},heroConditions:[],enemyConditions:conditions},
+  {sunderingBlow:true,priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(target.hp,hp);
+  assert.equal(receipt(g),undefined);
+  return {g,target,result};
+ }
+ const blocked=option(4,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=option(4,[],[blocked.result]);
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(surviving.target.armor,2);
+ assert.equal(loss(surviving.g,surviving.target),-1);
+ assert.equal(option(4,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=option(1);
+ assert.equal(lethal.result.defeated,true);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(option(4,[],[lethal.result]).result.sunderingBlow,undefined);
+});
+
+test('Paid Arcane reactions share the first actual Sundering Blow in a connected Enemy phase',()=>{
+ const blocked=enemy('blocked','crypt',8),survivor=enemy('survivor','crypt',8),next=enemy('next','crypt',8);
+ for(const target of [blocked,survivor,next])target.roomEnemyId3301=target.enemyUid1074;
+ blocked.conditions=[{name:'Barrier',remaining:1}];
+ const g=game(blocked,survivor,next);
+ g.partyHeroes=['Aldric','Vaelis'];
+ g.equipped={Aldric:{},Vaelis:{Weapon:'EQ015'}};
+ g.roomAuthority3300={};
+ g.phase='World Phase';
+ g.tiles['0,0'].traits=['Arcane'];
+ const held=(rule,uid)=>({id:rule.cardId,uid,speed:'Reaction',cost:1});
+ const caster=g.heroRuntimeStates={Vaelis:{hp:9,x:0,y:0,actions:3,conditions:[],discard:[],
+  hand:[held(Barrier,'barrier-blocked'),held(Reflection,'reflection-first'),held(Barrier,'barrier-next')]}};
+ const playBarrier=(uid,target)=>{
+  const proof=Barrier.play(g,'Aldric',uid);
+  assert.equal(proof.arcane,true);
+  return Barrier.retaliate(g,target,{...proof,enemyId:target.roomEnemyId3301,hitId:uid});
+ };
+ assert.equal(playBarrier('barrier-blocked',blocked).damage,0);
+ assert.equal(receipt(g),undefined);
+ const reflection=Reflection.offer(g,['Aldric'],'reflection-first');
+ assert.equal(Reflection.play(g,reflection),true);
+ const hit=Reflection.retaliate(g,survivor);
+ assert.equal(hit.damage,2);
+ assert.equal(hit.sunderingBlow?.hero,'Vaelis');
+ assert.equal(hit.sunderingBlow.enemyId,'survivor');
+ assert.equal(hit.sunderingBlow.applied,true);
+ assert.equal(survivor.armor,2);
+ assert.equal(loss(g,survivor),-1);
+ assert.equal(playBarrier('barrier-next',next).sunderingBlow,undefined);
+ assert.equal(loss(g,next),0);
+ assert.equal(caster.Vaelis.actions,0);
+ assert.deepEqual(caster.Vaelis.discard.map(card=>card.uid),['barrier-blocked','reflection-first','barrier-next']);
+});
+
+test('Verified Stormwoven damage spends Sundering only on an actual first point of Lightning damage',()=>{
+ const {verifyReprisal}=require('../server/spiked-shield-1061.js');
+ function verify(hp,conditions=[],priorSteelDamage=[]){
+  const en=enemy('stormwoven-attacker','crypt',hp);
+  en.roomEnemyId3301=en.enemyUid1074;
+  en.conditions=conditions;
+  const g=game(en);
+  g.equipped.Aldric.Armor='EQ090';
+  g.roomAuthority3300={};
+  const result=verifyReprisal(g,'Aldric',{
+   enemyId:en.roomEnemyId3301,round:g.round,heroHpBefore:12,heroHpAfter:11,heroKey:'0,0',enemyKey:'0,0',
+   enemyHpBefore:hp,enemyHpAfter:hp-Number(!conditions.length),beforeState:{},heroConditions:[],enemyConditions:conditions,
+  },{sunderingBlow:true,priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(receipt(g),undefined);
+  return {g,en,result};
+ }
+ const blocked=verify(4,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=verify(4,[],[blocked.result]);
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(loss(surviving.g,surviving.en),-1);
+ assert.equal(verify(4,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=verify(1);
+ assert.equal(lethal.result.defeated,true);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(verify(4,[],[lethal.result]).result.sunderingBlow,undefined);
+});
+
+test('The approved Brace counter spends Sundering after a surviving, prevented or lethal Basic Attack',()=>{
+ const Brace=require('../room-brace-reaction-1061.js');
+ function settle(hp,conditions=[],priorSteelDamage=[]){
+  const en=enemy('brace-attacker','crypt',hp);
+  en.roomEnemyId3301=en.enemyUid1074;
+  en.conditions=conditions;
+  const g=game(en);
+  g.roomAuthority3300={};
+  g.heroHand=[{id:'H001-010',uid:'physical-brace',cost:2,speed:'Reaction'}];
+  g.actions=2;
+  const played=Brace.play(g,en.roomEnemyId3301,'physical-brace');
+  const counter=Brace.counter(g,played,{heroHpBefore:12,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0',heroConditions:[]});
+  assert.equal(counter.error,undefined);
+  const predicted=conditions.length?0:1;
+  const result=Brace.settle(g,counter,{
+   enemyId:en.roomEnemyId3301,sourceEnemyId:en.roomEnemyId3301,enemyHpBefore:hp,enemyHpAfter:hp-predicted,
+   incoming:1,afterDamage:predicted,beforeState:{},heroConditions:[],enemyConditions:conditions,attack,
+  },[],{priorSteelDamage});
+  assert.equal(result.error,undefined);
+  assert.equal(receipt(g),undefined);
+  return {g,en,result};
+ }
+ const blocked=settle(5,[{name:'Barrier',remaining:1}]);
+ assert.equal(blocked.result.sunderingBlow,undefined);
+ const surviving=settle(5);
+ assert.equal(surviving.result.sunderingBlow?.hero,'Aldric');
+ assert.equal(surviving.result.sunderingBlow.applied,true);
+ W.rememberSteelDamage(surviving.g,surviving.result);
+ assert.equal(loss(surviving.g,surviving.en),-1);
+ assert.equal(settle(5,[],[surviving.result]).result.sunderingBlow,undefined);
+ const lethal=settle(1);
+ assert.equal(lethal.result.sunderingBlow.applied,false);
+ assert.equal(settle(5,[],[lethal.result]).result.sunderingBlow,undefined);
 });

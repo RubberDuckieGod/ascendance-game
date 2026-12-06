@@ -20,6 +20,10 @@ function pos(h){try{return globalThis.heroPos?.(h)||{x:9999,y:9999}}catch(_){ret
 function setPos(h,x,y){let gg=G();if(!gg)return;if(h==='Aldric'){gg.hero=gg.hero||{};gg.hero.x=x;gg.hero.y=y}else{let s=st(h);if(s){s.x=x;s.y=y}}}
 function actions(h){try{return Number(globalThis.heroActionCount?.(h)??st(h)?.actions??0)}catch(_){return Number(st(h)?.actions||0)}}
 function display(h){try{return globalThis.heroDisplayName?.(h)||h}catch(_){return h}}
+function ownEffectDamage(hero,amount,label){
+ return globalThis.ascStatusRules33627.heroDamage(G(),hero,amount,{ownEffectHero1061:hero},
+  pending=>globalThis.damageHeroBy(hero,pending,label));
+}
 function hconds(h){let s=st(h);if(h==='Aldric')return (G().conditions||(G().conditions=[]));return s?(s.conditions||(s.conditions=[])):[]}
 function cname(v){return globalThis.ascStatusRules33627.name(v)}
 function clearAllConditions(h){let a=hconds(h);if(a)a.splice(0,a.length)}
@@ -98,7 +102,9 @@ function playMastersHunt(h,card){
  const g=G(),rule=globalThis.ascMastersHunt1061,unit=rule?.current(g),bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  if(!unit||h!==rule.hero||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
     globalThis.busy?.()||mastersHuntPending||bound&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h))return false;
- const choices=rule.targets(g).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
+ const gear=globalThis.ascEnemyHeroAttack1074;
+ if(gear?.arcaneBallistaExhausted(g,h)){logx(gear.arcaneBallistaError);return false}
+ const choices=rule.targets(g,card).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
  const target=choose(choices,`${card.name}: choose a Marked Enemy within 3 connections`);
  if(!target){if(!choices.length)logx(`${card.name}: no legal Marked Enemy.`);return false}
  const claim={originalUid:card.uid,selectedEnemyId:target.en.roomEnemyId3301||target.uid,followUid:null};
@@ -143,7 +149,13 @@ function playMastersHunt(h,card){
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
 function cardInHand(h,id){try{return globalThis.extraCardInHand?.(h,id)||st(h)?.hand?.find(c=>c.id===id)||null}catch(_){return null}}
-function spendReaction(h,id,msg){let c=cardInHand(h,id);if(!c||actions(h)<Number(c.cost||0)||globalThis.heroDefeated?.(h))return false;if(!confirm(`${msg}\n\nPlay ${c.name} for ${c.cost} Action${Number(c.cost)===1?'':'s'}?`))return false;try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}}
+function spendReaction(h,id,msg){
+ const c=cardInHand(h,id);
+ const cost=globalThis.apprenticeStaffReactionDiscount32611?.(h,c)?0:Number(c?.cost||0);
+ if(!c||actions(h)<cost||globalThis.heroDefeated?.(h))return false;
+ if(!confirm(`${msg}\n\nPlay ${c.name} for ${cost} Action${cost===1?'':'s'}?`))return false;
+ try{return !!globalThis.spendExtraReaction?.(h,c)}catch(_){return false}
+}
 function finishManual(h,c){let s=st(h);if(!s)return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}s.actions=Math.max(0,s.actions-cost);globalThis.discardExtraCard?.(h,c);logx(`${c.name} resolves and enters ${display(h)}'s discard pile.`);renderx();return true}
 function canManual(h,c){let s=st(h);if(!s||c?.speed!=='Action'||G()?.phase!=='Hero Phase'||globalThis.busy?.()||globalThis.heroDefeated?.(h))return false;let cost=Number(globalThis.extraCardActionCost32611?.(h,c,s)??c.cost??0);if(s.actions<cost){logx(`${c.name}: ${display(h)} needs ${cost} Actions.`);return false}return true}
 function directDamage(q,n,label,owner=null){if(!q?.en||q.en.hp<=0)return 0;let before=q.en.hp;q.en.hp=Math.max(0,q.en.hp-Number(n||0));let dealt=Math.max(0,before-q.en.hp);logx(`${label}: ${q.en.name} suffers ${dealt} damage.`);if(q.en.hp<=0){try{globalThis.recordKill32521?.(owner,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(e=>e!==q.en)}catch(_){};logx(`${q.en.name} is Defeated${owner?` by ${display(owner)}`:''}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}return dealt}
@@ -182,13 +194,10 @@ function manualCard(h,c){
    t=chooseLocation(h,3,c.name,true);if(!t)return true;let pool=enemyRefsIn(t.t),used=new Set();while(pool.length&&used.size<3){q=choose(pool.filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${used.size+1} of up to 3`,used.size>0);if(!q)break;used.add(q.en);attack(h,c,q,1,0)}if(!used.size)return true;finishManual(h,c);return true;
  }
  if(id==='H011-020'){
-   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;globalThis.damageHeroBy?.(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
+   G().asc329=G().asc329||{};G().asc329.used=G().asc329.used||{};let once=`${G().campaign?.currentQuest||'quest'}:${id}`;if(G().asc329.used[once]){logx(`${c.name}: limit 1 per Quest already used.`);return true}let overload=confirm('Cataclysm: Overload this card for +2 Attack to every Cataclysm Attack, then Malachar suffers 1 damage?\n\nThis is allowed even if Arcane Overload was already used this Round.');let bonus=3+(overload?2:0);for(const z of refsWithin(h,2,true))for(const en of [...(globalThis.livingEnemies?.(z.t)||[])])attack(h,c,{en,t:z.t,dist:z.d},bonus,0);if(overload){s.overloadRound=G().round;ownEffectDamage(h,1,'Cataclysm — Arcane Overload')}G().asc329.used[once]=true;finishManual(h,c);return true;
  }
  if(id==='H013-006'){
    t=chooseLocation(h,2,c.name,true);if(!t)return true;let used=new Set();for(let i=0;i<2;i++){q=choose(enemyRefsIn(t.t).filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${i+1} of up to 2`,i>0);if(!q)break;used.add(q.en);let r=attack(h,c,q,1,0);if(r.damage>0&&q.en.hp>0)globalThis.addCond?.(q.en,'Marked')}if(!used.size)return true;finishManual(h,c);return true;
- }
- if(id==='H014-005'){
-   let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)<=0){logx(`${c.name}: no Bone Servant in Mordren's Location.`);return true}q=chooseEnemyAt(G().tiles[k],c.name);if(!q)return true;directDamage(q,2,c.name,h);finishManual(h,c);return true;
  }
  if(id==='H014-006'){
    const servants=G().asc329?.bone||{};
@@ -212,8 +221,6 @@ function manualCard(h,c){
    for(const [k,n] of Object.entries(pieceMap('bone'))){if(Number(n)<=0)continue;let tt=G().tiles[k],q=chooseEnemyAt(tt,`${c.name}: Bone Servant at ${tt?.name||k} chooses an Enemy`);if(q)directDamage(q,3,c.name,h)}
    while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}finishManual(h,c);return true;
  }
- if(id==='H014-009'){if(!placePiece('bone',locationKey(pos(h).x,pos(h).y),boneMax(),c.name))return true;finishManual(h,c);return true}
- if(id==='H014-014'){let pc=choosePiece('bone',h,2,c.name);if(!pc){logx(`${c.name}: no Bone Servant within 2 connections.`);return true}if(!globalThis.ascBattlefieldSupport1071.move(G(),pc.k,locationKey(pos(h).x,pos(h).y)))return true;finishManual(h,c);return true}
  if(id==='H014-019'){let p=pos(h),ks=[locationKey(p.x,p.y),...neighborRefs(p.x,p.y).map(x=>x.k)],before=pieceTotal('bone');for(const k of ks){if(pieceTotal('bone')>=boneMax())break;placePiece('bone',k,boneMax(),c.name)}if(pieceTotal('bone')===before){logx(`${c.name}: no Bone Servant could be placed.`);return true}finishManual(h,c);return true}
  if(id==='H016-009'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H016-014'){let pc=choosePiece('totem',h,2,c.name);if(!pc){logx(`${c.name}: no Spirit Totem within 2 connections.`);return true}removePiece('totem',pc.k);pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]=Number(pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]||0)+1;finishManual(h,c);return true}
@@ -254,10 +261,10 @@ function install(){
   return{bonus,ignore};
  };
  globalThis.heroCardBasicAttackAfter33611=function(h,en,dead,q){let s=st(h);if(!s)return;
-  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;globalThis.damageHeroBy?.(h,1,'Volatile Magic')}
+  if(h==='Malachar'&&s.volatileAfter){s.volatileAfter=false;ownEffectDamage(h,1,'Volatile Magic')}
   if(h==='Lucien'&&s.openingDraw){if(s.movedTurn)globalThis.drawCardsForHero?.(h,1);s.openingDraw=false}
   if(h==='Kael'&&s.connectedAttackThisTurn)s.connectedAttackThisTurn=false;
-  globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'});
+  globalThis.ascHeroRuntime3362?.afterAttack?.(h,en,!!dead,{id:'BASIC',name:'Basic Attack'},q);
   if(h==='Lucien'&&s.duelTarget===en)moveOutAndBack(h,'Master Duelist');
  };
  // Action-cost flags that previously had writers but no readers.
@@ -277,7 +284,7 @@ function install(){
      cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
     },h);
    }
-   if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
+   if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-006','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }
@@ -309,13 +316,17 @@ function install(){
  }
  // Any-damage protection/lethal windows, including non-Attack hazards and self-damage.
  if(typeof globalThis.damageHeroBy==='function'){
-  const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect'){n=Math.max(0,Number(n||0));let hp=Number(globalThis.heroCurrentHp?.(h)||0),enemyAttack=String(label)==='ENEMY ATTACK',src=currentEnemySource();
+  const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions={}){n=Math.max(0,Number(n||0));let hp=Number(globalThis.heroCurrentHp?.(h)||0),enemyAttack=String(label)==='ENEMY ATTACK',src=currentEnemySource();
+   const status=globalThis.ascStatusRules33627,activeDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
+   const enemyEffect=damageOptions?.enemyEffect1061??activeDamage?.enemyEffect1061;
+   const preventableBoneDamage=damageOptions?.preventDamage!==false&&activeDamage?.preventDamage!==false&&
+    !enemyEffect?.boneProtectionResolved1071;
    if(h==='Garruk'&&!enemyAttack&&n>0&&spendReaction('Garruk','H012-013',`${label} would make Garruk suffer ${n} damage.`))n=Math.max(0,n-2);
    if(h==='Veyra'&&!enemyAttack&&n>0){let c=cardInHand('Veyra','H013-015');if(c&&actions('Veyra')>=Number(c.cost||0)&&confirm(`${label} would damage Veyra. Play Soul Shield?`)){globalThis.spendExtraReaction?.('Veyra',c);n=Math.max(0,n-(src&&isAfflicted(src)?3:2))}}
-   if(h==='Mordren'&&!enemyAttack&&n>0){let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)>0&&spendReaction(h,'H014-012',`${label} would damage Mordren. Remove a Bone Servant for Bone Shield?`)){removePiece('bone',k);n=Math.max(0,n-4)}}
-   if(n>0&&!enemyAttack){for(const ally of (globalThis.partyHeroes?.()||[])){if(ally==='Elara'&&dist(pos(ally),pos(h))<=1&&spendReaction(ally,'H003-008',`${label} would make ${display(h)} suffer damage.`)){let before=n;n=Math.max(0,n-2);if(before>0&&n===0)globalThis.addHeroCondition?.(h,'Inspired');break}if(ally==='Mira'&&sameLoc(ally,h)&&spendReaction(ally,'H010-017',`${label} would make ${display(h)} suffer damage.`)){n=Math.max(0,n-2);break}if(ally==='Asha'&&sameLoc(ally,h)&&spendReaction(ally,'H016-015',`${label} would make ${display(h)} suffer damage.`)){n=Math.max(0,n-2);break}if(ally==='Mordren'){let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)>0&&spendReaction(ally,'H014-013',`${label} would make ${display(h)} suffer damage where a Bone Servant is present.`)){removePiece('bone',k);n=Math.max(0,n-3);break}}}}
+   if(h==='Mordren'&&!enemyAttack&&n>0&&preventableBoneDamage){let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)>0&&spendReaction(h,'H014-012',`${label} would damage Mordren. Remove a Bone Servant for Bone Shield?`)){removePiece('bone',k);n=Math.max(0,n-4)}}
+   if(n>0&&!enemyAttack){for(const ally of (globalThis.partyHeroes?.()||[])){if(ally==='Elara'&&dist(pos(ally),pos(h))<=1&&spendReaction(ally,'H003-008',`${label} would make ${display(h)} suffer damage.`)){let before=n;n=Math.max(0,n-2);if(before>0&&n===0)globalThis.addHeroCondition?.(h,'Inspired');break}if(ally==='Mira'&&sameLoc(ally,h)&&spendReaction(ally,'H010-017',`${label} would make ${display(h)} suffer damage.`)){n=Math.max(0,n-2);break}if(ally==='Asha'&&sameLoc(ally,h)&&spendReaction(ally,'H016-015',`${label} would make ${display(h)} suffer damage.`)){n=Math.max(0,n-2);break}if(ally==='Mordren'&&preventableBoneDamage&&sameLoc(ally,h)){let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)>0&&spendReaction(ally,'H014-013',`${label} would make ${display(h)} suffer damage where a Bone Servant is present.`)){removePiece('bone',k);n=Math.max(0,n-3);break}}}}
    hp=Number(globalThis.heroCurrentHp?.(h)||0);
-   if(n>=hp&&hp>0){let saved=false;if(globalThis.isPartyHero?.('Elara')&&!globalThis.heroDefeated?.('Elara')&&dist(pos('Elara'),pos(h))<=1&&spendReaction('Elara','H003-010',`${display(h)} would be defeated by ${label}.`)){n=Math.max(0,hp-1);clearAllConditions(h);st(h).noHealEnemyTurn33611=true;saved=true;logx(`Intercession: ${display(h)} remains at 1 Health and all Conditions are removed.`)}if(!saved&&globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')&&dist(pos('Vaelis'),pos(h))<=1&&spendReaction('Vaelis','H004-011',`${display(h)} would be defeated by ${label}.`)){let oldp={...pos(h)},arc=globalThis.extraArcaneHere?.('Vaelis');n=Math.max(0,hp-1);st(h).temporalStasis33611={x:oldp.x,y:oldp.y,returnRound:Number(G().round||0)+1,draw:!!arc};setPos(h,9999,9999);saved=true;logx(`Temporal Stasis: ${display(h)} remains at 1 Health and is removed from the battlefield until the start of Vaelis's next turn.`)}if(!saved&&globalThis.isPartyHero?.('Elara')&&!globalThis.heroDefeated?.('Elara')&&spendReaction('Elara','H003-020',`${display(h)} would be defeated by ${label}.`)){n=Math.max(0,hp-1);clearAllConditions(h);let p=pos(h);globalThis.enterHeroLocation?.('Elara',p.x,p.y,'Divine Intervention');saved=true;logx(`Divine Intervention: ${display(h)} remains at 1 Health; Elara moves to that Hero's Location.`)}}
+   if(n>=hp&&hp>0){let saved=false;if(globalThis.isPartyHero?.('Elara')&&!globalThis.heroDefeated?.('Elara')&&dist(pos('Elara'),pos(h))<=1&&spendReaction('Elara','H003-010',`${display(h)} would be defeated by ${label}.`)){n=Math.max(0,hp-1);clearAllConditions(h);st(h).noHealEnemyTurn33611=true;saved=true;logx(`Intercession: ${display(h)} remains at 1 Health and all Conditions are removed.`)}if(!saved&&globalThis.isPartyHero?.('Elara')&&!globalThis.heroDefeated?.('Elara')&&spendReaction('Elara','H003-020',`${display(h)} would be defeated by ${label}.`)){n=Math.max(0,hp-1);clearAllConditions(h);let p=pos(h);globalThis.enterHeroLocation?.('Elara',p.x,p.y,'Divine Intervention');saved=true;logx(`Divine Intervention: ${display(h)} remains at 1 Health; Elara moves to that Hero's Location.`)}}
    if(h==='Garruk'&&Number(st(h)?.avatarCardUntilRound33611||0)>0&&Number(st(h).avatarCardUntilRound33611)>=Number(G()?.round||0)&&hp>0)n=Math.min(n,Math.max(0,hp-1));
    return old.call(this,h,n,label);
   };
@@ -331,17 +342,25 @@ function install(){
  function standing(hero,en){if(!en||en._standingOvation33611)return;en._standingOvation33611=true;if(globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')&&sameLoc(hero,'Cassian')&&spendReaction('Cassian','H008-018',`${display(hero)} Defeated ${en.name} in Cassian's Location.`)){globalThis.drawCardsForHero?.(hero,1);logx(`Standing Ovation: ${display(hero)} draws 1 card.`)}}
  if(typeof globalThis.recordKill32521==='function'){const old=globalThis.recordKill32521;globalThis.recordKill32521=function(h,en,label){let r=old.apply(this,arguments);standing(h,en);return r}}
  if(typeof globalThis.creditKill3259==='function'){const old=globalThis.creditKill3259;globalThis.creditKill3259=function(h,en,label){let r=old.apply(this,arguments);standing(h,en);return r}}
- // Healing lock from Intercession and Temporal Stasis return timing.
+ // Healing lock from Intercession.
  if(typeof globalThis.healHeroBy==='function'){
   const old=globalThis.healHeroBy;globalThis.healHeroBy=function(h,n,label='Effect'){let s=st(h);if(s?.noHealEnemyTurn33611&&G()?.phase==='World Phase'){logx(`Intercession: ${display(h)} cannot recover Health until the current Enemy turn ends.`);return 0}return old.apply(this,arguments)};
  }
  if(typeof globalThis.endTurn==='function'){
-  const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0),r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){let s=st(h);if(!s)continue;s.noHealEnemyTurn33611=false;s.manaBurnRestrictedActions33611=0;if(s.hiddenUntilTurn32526&&Number(s.hiddenUntilTurn32526)<=Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Hidden')}catch(_){};s.hiddenUntilTurn32526=0}let z=s.temporalStasis33611;if(z&&Number(z.returnRound)<=Number(G().round||0)){setPos(h,z.x,z.y);if(globalThis.heroCurrentHp?.(h)<=0){if(h==='Aldric')G().hp=1;else s.hp=1}else if(h==='Aldric')G().hp=1;else s.hp=1;if(z.draw)globalThis.drawCardsForHero?.(h,1);delete s.temporalStasis33611;logx(`Temporal Stasis: ${display(h)} returns with 1 Health${z.draw?' and draws 1 card':''}.`)}}}return r};
+  const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0),r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){let s=st(h);if(!s)continue;s.noHealEnemyTurn33611=false;s.manaBurnRestrictedActions33611=0;if(s.hiddenUntilTurn32526&&Number(s.hiddenUntilTurn32526)<=Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Hidden')}catch(_){};s.hiddenUntilTurn32526=0}}}return r};
  }
  // Non-Attack enemy ability hook used by scripted enemy effects. Existing attacks stay on runtimeHeroReactionWindow.
- globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability'){
+ globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability',{skipVaelis=false}={}){
   let canceled=false,src=source||currentEnemySource(),sp=src?globalThis.findE?.(src):null;
-  for(const h of targets){if(globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')&&dist(pos('Vaelis'),pos(h))<=1&&spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`)){canceled=true;if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp)directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');break}}
+  if(!skipVaelis&&globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')){
+   for(const h of targets){
+    if(dist(pos('Vaelis'),pos(h))>1||!spendReaction('Vaelis','H004-009',`${label} targets ${display(h)}.`))continue;
+    canceled=true;
+    if(targets.length===1&&globalThis.extraArcaneHere?.('Vaelis')&&src&&sp&&!globalThis.spellReflectionRetaliation1061?.(src))
+     directDamage({en:src,t:sp.t},2,'Spell Reflection','Vaelis');
+    break;
+   }
+  }
   if(!canceled&&src&&sp&&globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')){let cp=pos('Cassian');if(cp.x===sp.x&&cp.y===sp.y&&spendReaction('Cassian','H008-017',`${label} triggers from ${src.name} in Cassian's Location.`))canceled=true}
   if(canceled)logx(`${label}: canceled by a Hero reaction.`);return{canceled};
  };

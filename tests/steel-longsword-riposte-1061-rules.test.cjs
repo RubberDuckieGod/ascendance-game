@@ -58,6 +58,50 @@ test('Steel Longsword Riposte is a zero-cost melee Attack on the original blocke
  assert.ok(W.steelLongswordRiposte(reload,'Aldric',reload.tiles['0,0'].enemies[1],hit));
 });
 
+for(const duelist of [false,true])test(`LT147 ${duelist?'Riposte Master':'Steel Longsword Riposte'} settles one separate Ember hit on a surviving attacker`,()=>{
+ const {g,enemy,other,hit}=fixture();
+ const replay=duelist?W.duelistRapierRiposte:W.steelLongswordRiposte;
+ if(duelist){
+  g.equipped.Aldric.Weapon='EQ010';
+  g.actions=2;
+  Object.assign(hit,{attackResolved:true,heroActionsBefore:2,attackOnlyActions:0});
+ }
+ const baseline=Replay.verify(g,'Aldric',hit,{duelist});
+ assert.ok(baseline.receipt,baseline.error);
+ const copy={id:'LT147',kind:'loot',key:'loot:LT147',qty:1};
+ g.inventory.Aldric=[copy];
+ const approved=Replay.verify(g,'Aldric',hit,{duelist});
+ assert.equal(approved.receipt.damage,baseline.receipt.damage);
+ assert.equal(approved.receipt.hpAfter,baseline.receipt.hpAfter-1);
+ assert.equal(approved.receipt.dragonfire.eventId,hit.hitId);
+ assert.equal(approved.receipt.dragonfire.enemyUid,enemy.enemyUid1074);
+ assert.equal(enemy.hp,20,'approval does not mutate the live target');
+ const resolved=replay(g,'Aldric',enemy,hit);
+ assert.deepEqual(resolved.receipt,approved.receipt);
+ assert.equal(enemy.hp,approved.receipt.hpAfter);
+ assert.equal(other.hp,20);
+ assert.deepEqual(g[W.dragonfireField].Aldric,approved.receipt.dragonfire);
+ assert.equal(g.actions,duelist?1:0);
+ assert.equal(replay(g,'Aldric',enemy,hit),null);
+ const saved=structuredClone(g);
+ saved.inventory.Aldric=[];saved.inventory.Lyra=[copy];
+ assert.equal(W.dragonfireAvailable(saved,'Lyra'),false);
+ saved.round++;
+ assert.equal(W.dragonfireAvailable(saved,'Lyra'),true);
+});
+
+test('Trophy Hunter pays on the ordinary solo Steel Longsword Riposte’s lethal Goblin hit',()=>{
+ const {g,enemy,hit}=fixture({hitHp:1});
+ g.gold=40;
+ g.equipped.Aldric.Accessory=['EQ101'];
+ const result=W.steelLongswordRiposte(g,'Aldric',enemy,hit);
+ assert.equal(result.defeated,true);
+ assert.equal(g.gold,45);
+ assert.deepEqual(Object.values(g.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:enemy.roomEnemyId3301}]);
+ assert.equal(W.steelLongswordRiposte(g,'Aldric',enemy,hit),null);
+ assert.equal(g.gold,45);
+});
+
 test('Steel Longsword Riposte replays the actual equipped CR183 Sword copy in the Weapon slot',()=>{
  const baseline=fixture(),mounted=fixture({etched:true});
  const raw=Replay.verify(baseline.g,'Aldric',baseline.hit);
@@ -180,4 +224,73 @@ test('The command replay covers the printed move-or-attack lane and excludes ran
  assert.match(Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.enemy.roomEnemyId3301}).error,/actually grants this melee Attack/);
  royal.g.tiles['1,0'].edges={};
  assert.match(Replay.verify(royal.g,'Aldric',royal.proof,{immediateEnemyId:royal.commander.roomEnemyId3301}).error,/actually grants this melee Attack/);
+});
+
+
+test('Duelist’s Rapier Riposte Master spends one saved general Action and survives persistence in the same Round',()=>{
+ const {g,enemy,other,hit}=fixture();
+ const field=W.duelistRapierRiposteField;
+ g.equipped.Aldric.Weapon='EQ010';
+ Object.assign(g,{actions:3,attackOnlyActions:2});
+ Object.assign(hit,{heroHpAfter:11,attackResolved:true,heroActionsBefore:3,attackOnlyActions:2});
+ const proof=Replay.verify(g,'Aldric',hit,{duelist:true});
+ assert.ok(!proof.error,proof.error);
+ assert.equal(proof.receipt.enemyId,enemy.roomEnemyId3301);
+ assert.equal(proof.receipt.heroActionsBefore,3);
+ assert.equal(proof.receipt.heroActionsAfter,2);
+ assert.equal(proof.receipt.attackOnlyActions,2);
+ assert.equal(enemy.hp,20);
+ assert.equal(g.actions,3);
+ assert.match(Replay.verify(g,'Aldric',{...hit,enemyId:other.roomEnemyId3301},{duelist:true}).error,/original attacker/);
+ assert.match(Replay.verify(g,'Lyra',hit,{duelist:true}).error,/resolved melee/);
+ assert.match(Replay.verify(g,'Aldric',{...hit,attackResolved:false},{duelist:true}).error,/resolved melee/);
+ assert.match(Replay.verify(g,'Aldric',{...hit,heroActionsBefore:2},{duelist:true}).error,/saved general Action/);
+ const ranged=fixture({enemyId:'E002'});
+ ranged.g.equipped.Aldric.Weapon='EQ010';
+ ranged.g.actions=3;
+ assert.match(Replay.verify(ranged.g,'Aldric',{...ranged.hit,heroActionsBefore:3,attackOnlyActions:0,attackResolved:true},{duelist:true}).error,/melee turn/);
+ g.hp=11;
+ const resolved=W.duelistRapierRiposte(g,'Aldric',enemy,hit);
+ assert.deepEqual(resolved,{receipt:proof.receipt,defeated:proof.receipt.hpAfter===0});
+ assert.equal(g.actions,2);
+ assert.equal(g.attackOnlyActions,2);
+ assert.equal(other.hp,20);
+ g.actions=3;
+ assert.equal(W.duelistRapierRiposteReady(g,'Aldric',other),null);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(saved[field],g[field]);
+ assert.equal(W.duelistRapierRiposteReady(saved,'Aldric',saved.tiles['0,0'].enemies[1]),null);
+ saved.round++;
+ assert.ok(W.duelistRapierRiposteReady(saved,'Aldric',saved.tiles['0,0'].enemies[1]));
+});
+
+for(const weapon of ['EQ004','EQ010'])test(`EQ143 ${weapon} Riposte spends Tempo only in the moved wearer’s immediate Hero turn`,()=>{
+ const hero='Aldric',duelist=weapon==='EQ010';
+ const play=({move=false,forced=false,immediate=true,actor=hero,used=false}={})=>{
+  const {g,enemy,hit}=fixture({enemyId:'E074',join:true});
+  g.equipped[hero]={Weapon:weapon,Accessory:['EQ143']};
+  Object.assign(g,{phase:'Hero Phase',activeHero:hero,actions:2});
+  g.hero.x=1;
+  if(move)W.heroMoved(g,hero,'0,0',{forced});
+  const prior={round:g.round,eventId:'earlier-tempo'};
+  if(used)W.recordStarterAttackBonuses(g,hero,['EQ143'],prior.eventId);
+  Object.assign(g,{activeHero:actor,phase:immediate?'Hero Phase':'World Phase'});
+  delete hit.route;
+  Object.assign(hit,{enemyKey:'1,0',attackResolved:true,heroActionsBefore:2,attackOnlyActions:0});
+  const answer=Replay.verify(g,hero,hit,{duelist,immediateEnemyId:immediate?enemy.roomEnemyId3301:null});
+  assert.ok(answer.receipt,answer.error);
+  assert.equal(answer.receipt.heroActionsAfter,duelist?1:undefined);
+  assert.equal(answer.receipt.enemyId,enemy.roomEnemyId3301);
+  assert.equal(enemy.hp,20);
+  return {answer,scope:W.scope(g),round:g.round,eventId:hit.hitId};
+ };
+ const {answer:ordinary}=play();
+ const {answer,scope,round,eventId}=play({move:true});
+ assert.equal(answer.receipt.damage,ordinary.receipt.damage+1);
+ assert.deepEqual(answer.tempo,{scope,receipt:{round,eventId}});
+ for(const options of [{},{move:true,forced:true},{move:true,actor:'Lyra'},{move:true,immediate:false},{move:true,used:true}]){
+  const {answer}=play(options);
+  assert.equal(answer.receipt.damage,ordinary.receipt.damage,JSON.stringify(options));
+  assert.equal(answer.tempo,undefined);
+ }
 });

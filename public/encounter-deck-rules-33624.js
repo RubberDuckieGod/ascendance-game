@@ -48,5 +48,22 @@ function repair(g,options={}){
  g.encounterDeckRepair33624=clone(report);
  return {changed:true,campaign:scope,removed,replaced,report};
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair};
+const isBeastEncounter=card=>/\bBeast\b/i.test(String(card?.type||''));
+function beastTerritoryDrawIndex(deck,index,eligibleIndex){
+ if(index<0||isBeastEncounter(deck[index]))return index;
+ const [returned]=deck.splice(index,1);
+ deck.push(returned);
+ return eligibleIndex(deck);
+}
+function suppressesOrdinaryTravel(g,source){
+ return g?.campaign?.activeEvent==='WE004'&&['Travel','First Visit','Encounter'].includes(String(source||'Encounter'));
+}
+const suppressibleSearchTravelCards=new Set([
+ 'SD014','SD050','SD057','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD069','SD070','SD071','SD072','SD073','SD074','SD075','SD090',
+]);
+function suppressedSearchTravel(g,cardId){
+ if(g?.campaign?.activeEvent!=='WE004'||!suppressibleSearchTravelCards.has(cardId))return null;
+ return {cardId,gold:cardId==='SD057'?10:0};
+}
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel};
 });

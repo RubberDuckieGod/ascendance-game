@@ -1,13 +1,43 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
+ if(travelingMerchant){
+  g.gold=1200;
+  g.lootDeck=['LT001',{id:'LT001',qty:1,sealed:true},'LT003'];
+  g.equipmentDecks={Common:['EQ001','EQ097'],Uncommon:['EQ004'],Rare:['EQ005'],Epic:['EQ011']};
+  g.encDeck[0].fixedSeverity=travelingMerchant.severity;
+ }
+ if(communion){
+  const actor=g.heroRuntimeStates.Elara;
+  actor.hand=[{id:'H003-014',uid:'exact-communion',name:'Divine Communion',cost:2,category:'Support',speed:'Action'}];
+  actor.supportInnateRound=1;actor.conditions=['Poisoned'];
+  g.conditions=['Bleeding','Burning'];g.tiles['0,0'].consecratedUntilRound=2;
+ }
  if(passage){g.partyHeroes.push('Asha');g.heroRuntimeStates.Asha={hp:10,maxHp:10,actions:0,x:0,y:0,conditions:[],deck:[],hand:[],discard:[]};g.equipped.Asha={Accessory:[]};g.inventory.Asha=[];g.levels.Asha=5;g.asc329={totem:{'1,0':1}}}
  if(prayer){g.partyHeroes.push('Seraphine');g.seraphine={hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[],oathboundRound:0};g.seraphineDeck=[];g.seraphineHand=[];g.seraphineDiscard=[];g.equipped.Seraphine={Accessory:[]};g.inventory.Seraphine=[];g.levels.Seraphine=1}
+ if(symbolSearch){
+  const source=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+  const searches=JSON.parse(source.match(/^const SEARCH=(.+);$/m)[1]);
+  g.searchDeck=[searches.find(card=>card.id===symbolSearch)];
+  g.actions=3;
+  g.inventory.Elara=[{kind:'equipment',id:'EQ142',qty:1}];
+  g.campaign.currentQuest='Q003';
+  g.campaign.questStatus={Q003:'Available'};
+  const looseStones=symbolSearch==='SD047';
+  Object.assign(g.tiles['1,0'],looseStones?{id:'L009',name:'Rocky Pass',terrain:'Hills',traits:['Outdoor','Rocky','Difficult Terrain']}:
+   {id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins']});
+ }
  if(wings){g.partyHeroes=['Garruk','Elara'];g.heroRuntimeStates.Garruk={hp:5,maxHp:12,x:1,y:0,actions:0,conditions:[],deck:[{id:'H012-001',uid:'garruk-a',name:'Audit card'},{id:'H012-002',uid:'garruk-b',name:'Audit card'}],hand:[],discard:[]};g.equipped.Garruk={Accessory:[]};g.inventory.Garruk=[];g.levels.Garruk=1;g.xp.Garruk=0;g.heroRuntimeStates.Elara.hand=[{id:'H003-017',uid:'wings',name:'Wings of Mercy',cost:2,category:'Movement',speed:'Action'}];g.equipped.Elara={Accessory:[]};}
  if(en009){g.encDeck=[{id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',fixedSeverity:en009,a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011',reward:'As listed'}];}
+ if(movementCard){
+  const wings=movementCard==='H003-017';
+  g.heroRuntimeStates.Elara.hand=[{id:movementCard,uid:'exact-movement',name:wings?'Wings of Mercy':'Guided Path',cost:wings?2:1,category:'Movement',speed:'Action'}];
+  g.levels.Elara=1;g.equipped.Elara.Accessory=[];
+  if(wings){g.hero.x=1;g.conditions=['Bleeding','Poisoned'];}
+ }
  if(lostChild){g.encDeck=[{id:'EN019',name:'Lost Child',type:'Story',a:'Return child: +1 Reputation',b:'Search: spend 1 Action next quest to gain +1 Reputation and 10 Gold',c:'1 E020 threatens child; defeat it for +1 Reputation',d:'1 E021 + 1 E020; rescue for +2 Reputation',reward:'Reputation and Gold as listed'}];}
  if(rally){
   g.equipped.Elara.Accessory=['EQ109'];g.levels.Elara=1;
@@ -156,19 +186,57 @@ test('actual room: last Action card entry holds ownership and rejects Pass until
 
 test('actual room: stale compatibility fields cannot erase consumed healing innates or grant another Divine Grace',{timeout:20000},async()=>{
  const r=await room({prayer:true});try{
-  const first=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:'PRAYER-FIRST',cardId:'H003-013',cardUid:'prayer-1',selections:[{hero:'Elara',options:['heal']}],graceHero:'Aldric'});assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  const start=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{id:'PRAYER-FIRST',cardId:'H003-013',cardUid:'prayer-1',recipients:['Elara'],graceHero:'Aldric'});
+  assert.equal(start.type,'MECHANICS_COMMAND_ACK',start.data.reason);
+  const first=await r.a.rpc('MECHANICS_COMMAND','ANSWER_RESTORATION_1061',{draftId:'PRAYER-FIRST',options:['heal']});
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
   const current=await r.a.canonical(),g=current.data.game;assert.equal(g.hp,7);assert.equal(g.heroRuntimeStates.Elara.supportInnateRound,1);assert.equal(g.seraphine.oathboundRound,1);assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],1);assert.ok(g.conditions.includes('Inspired'));assert.equal(g.inspired,true);const rounds=clone(g.heroAbilityRuntime3362.round);assert.ok(Object.keys(rounds).some(k=>k.includes('Blessed Presence')));
   const stale=clone(current.data);stale.game.heroRuntimeStates.Elara.supportInnateRound=0;stale.game.seraphine.oathboundRound=0;stale.game.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round']=0;stale.game.heroAbilityRuntime3362.round={};const at=r.b.send('GAME_PATCH_3322',{baseRevision:current.revision,state:stale});await r.b.wait(at,m=>m.type==='STATE');
   const kept=(await r.a.canonical()).data.game;assert.equal(kept.hp,7);assert.equal(kept.heroRuntimeStates.Elara.supportInnateRound,1);assert.equal(kept.seraphine.oathboundRound,1);assert.equal(kept.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],1);for(const [key,stamp]of Object.entries(rounds))assert.equal(kept.heroAbilityRuntime3362.round[key],stamp,key);
-  const again=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H003-013',cardUid:'prayer-2',selections:[{hero:'Elara',options:['heal']}]});assert.equal(again.type,'MECHANICS_COMMAND_ACK',again.data.reason);const final=(await r.b.canonical()).data.game;assert.equal(final.hp,7,'the already consumed Grace must not heal the ally again');assert.equal(final.heroRuntimeStates.Elara.actions,1);assert.equal(final.heroRuntimeStates.Elara.discard.filter(c=>c.id==='H003-013').length,2);
+  const next=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{id:'PRAYER-NEXT',cardId:'H003-013',cardUid:'prayer-2',recipients:['Elara']});
+  assert.equal(next.type,'MECHANICS_COMMAND_ACK',next.data.reason);
+  const again=await r.a.rpc('MECHANICS_COMMAND','ANSWER_RESTORATION_1061',{draftId:'PRAYER-NEXT',options:['heal']});
+  assert.equal(again.type,'MECHANICS_COMMAND_ACK',again.data.reason);const final=(await r.b.canonical()).data.game;assert.equal(final.hp,7,'the already consumed Grace must not heal the ally again');assert.equal(final.heroRuntimeStates.Elara.actions,1);assert.equal(final.heroRuntimeStates.Elara.discard.filter(c=>c.id==='H003-013').length,2);
  }finally{await r.close()}
+});
+
+for(const searchId of ['SD051','SD047'])test(`EQ142 Steadfast Prayer saves the healed ally’s protection through ${searchId} and rejoin`,{timeout:20000},async()=>{
+ const r=await room({symbolSearch:searchId});let resumed;
+ try{
+  const note=game=>[game.hp,game.heroRuntimeStates.Elara.hp,game.equipmentLoot33612?.steadfastPrayerRound??null,
+   game.heroRuntimeStates.Elara.equipmentLoot33612?.['eq142:round']??null];
+  const paid=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',shepherd);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.heal,1);
+  assert.deepEqual(note((await r.b.canonical()).data.game),[6,5,1,1]);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await r.b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await r.b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const drawn=await r.b.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:[searchId]});
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  assert.equal(drawn.data.result.pending.card.id,searchId);
+  assert.equal(drawn.data.turn.actions.Aldric,0);
+  const settle=socket=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalSearchStats1061:true,id:'prayer-search-resolution'});
+  assert.equal((await settle(r.a)).type,'EXPLORATION_COMMAND_REJECTED');
+  const result=await settle(r.b);
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  const ignoresArmor=searchId==='SD047';
+  const expected=ignoresArmor?[5,5,1,1]:[6,4,null,1];
+  assert.deepEqual(note((await r.a.canonical()).data.game),expected);
+  assert.deepEqual(note(JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game),expected);
+  assert.equal((await settle(r.b)).data.duplicate,true);
+  const closed=once(r.b.ws,'close');r.b.close();await closed;
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Aldric');
+  await resumed.wait(resumed.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(note((await resumed.canonical()).data.game),expected);
+ }finally{resumed?.close();await r.close()}
 });
 
 test('actual room: a mid-activation Stunned Hero cannot bypass the shared card dispatcher or spend its card',{timeout:20000},async()=>{
  const r=await room({prayer:true});try{
   const stun=await r.a.rpc('HERO_COMMAND',null,{changes:[{hero:'Elara',addConditions:['Stunned']}]});assert.equal(stun.type,'HERO_COMMAND_ACK');
   const before=(await r.a.canonical()).data.game;const turn=await r.a.turn();if(!before.heroRuntimeStates.Elara.conditions.includes('Stunned')){assert.equal(turn.passed.Elara,true);assert.equal(turn.actions.Elara,0)}
-  const denied=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:'H003-013',cardUid:'prayer-1',selections:[{hero:'Elara',options:['heal']}],graceHero:'Aldric'});assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/Stunned|current Hero|turn/i);
+  const denied=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{cardId:'H003-013',cardUid:'prayer-1',recipients:['Elara'],graceHero:'Aldric'});assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/Stunned|current Hero|turn/i);
   const after=(await r.b.canonical()).data.game;assert.equal(after.hp,before.hp);assert.equal(after.heroRuntimeStates.Elara.hp,before.heroRuntimeStates.Elara.hp);assert.equal(after.heroRuntimeStates.Elara.actions,before.heroRuntimeStates.Elara.actions);assert.deepEqual(after.heroRuntimeStates.Elara.hand,before.heroRuntimeStates.Elara.hand);assert.deepEqual(after.heroRuntimeStates.Elara.discard,before.heroRuntimeStates.Elara.discard);
  }finally{await r.close()}
 });
@@ -289,3 +357,146 @@ test(`actual room: ${spell} verifies a grouped Enemy declaration and only Elara 
  }finally{for(const p of clients)p.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}
 });
 }
+
+
+for(const {cardId,name,cost,selection,invalid} of [
+ {cardId:'H003-015',name:'Guided Path',cost:1,selection:{mode:'heal'},invalid:{tileKey:'9,0'}},
+ {cardId:'H003-017',name:'Wings of Mercy',cost:2,selection:{mode:'cleanse',cleanse:{Aldric:'Poisoned'}},invalid:{cleanse:{}}},
+])test(`actual room: ${name} commits one owned card and refuses an invalid destination or incomplete cleanse`,{timeout:20000},async()=>{
+ const r=await room({movementCard:cardId});
+ const view=g=>({x:g.heroRuntimeStates.Elara.x,hp:g.heroRuntimeStates.Elara.hp,actions:g.heroRuntimeStates.Elara.actions,
+  hand:uids(g.heroRuntimeStates.Elara.hand),deck:uids(g.heroRuntimeStates.Elara.deck),discard:uids(g.heroRuntimeStates.Elara.discard),
+  allyPosition:g.hero.x,allyConditions:g.conditions,consecrated:g.tiles['1,0'].consecratedAuthority33627?.active===true});
+ try{
+  const before=view((await r.a.canonical()).data.game);
+  const args={cardId,cardUid:'exact-movement',tileKey:'1,0',...selection};
+  const denied=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,...invalid});
+  assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await r.b.canonical()).data.game),before);
+  const ack=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,id:'movement-audit-'+cardId});
+  assert.equal(ack.type,'MECHANICS_COMMAND_ACK',ack.data.reason);
+  const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  const expected={...before,x:1,actions:before.actions-cost,hand:before.hand.filter(uid=>uid!=='exact-movement'),
+   discard:[...before.discard,'exact-movement'],...(cost===1?{hp:before.hp+1}:{allyConditions:['Bleeding'],consecrated:true})};
+  for(const game of [(await r.a.canonical()).data.game,(await r.b.canonical()).data.game,saved])
+   assert.deepEqual(view(game),expected);
+ }finally{await r.close()}
+});
+
+
+test('actual room: Divine Communion holds both owners’ choices, blocks cross-Hero answers and saves one paid settlement',{timeout:20000},async()=>{
+ const r=await room({communion:true});
+ const draftId='EXACT-COMMUNION',cardId='H003-014',cardUid='exact-communion';
+ const answer=async(client,args)=>client.rpc('MECHANICS_COMMAND','ANSWER_RESTORATION_1061',{draftId,...args});
+ const check=game=>({hp:game.hp,conditions:game.conditions,mine:game.heroRuntimeStates.Elara.hp,
+  mineConditions:game.heroRuntimeStates.Elara.conditions,actions:game.heroRuntimeStates.Elara.actions,
+  hand:uids(game.heroRuntimeStates.Elara.hand),discard:uids(game.heroRuntimeStates.Elara.discard)});
+ try{
+  const initial=(await r.a.canonical()).data.game,before=check(initial);
+  const remotePlan=await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId,cardUid,
+   selections:[{hero:'Elara',options:['heal']},{hero:'Aldric',options:['heal']}]});
+  assert.equal(remotePlan.type,'MECHANICS_COMMAND_REJECTED');assert.match(remotePlan.data.reason,/recipient’s owner/);
+  const noPhysicalCard=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{cardId});
+  assert.equal(noPhysicalCard.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(check((await r.a.canonical()).data.game),before);
+  const opened=await r.a.rpc('MECHANICS_COMMAND','BEGIN_RESTORATION_1061',{id:draftId,cardId,cardUid});
+  assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);assert.equal(opened.data.result.awaiting,'Elara');
+  const premature=await answer(r.b,{options:['heal']});
+  assert.equal(premature.type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const first=await answer(r.a,{options:['heal','inspired']});
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);assert.equal(first.data.result.awaiting,'Aldric');
+  const impersonated=await answer(r.a,{options:['heal','inspired']});
+  assert.equal(impersonated.type,'MECHANICS_COMMAND_REJECTED');assert.match(impersonated.data.reason,/current recipient/);
+  const invalid=await answer(r.b,{options:['cleanse','inspired'],condition:'Rooted'});
+  assert.equal(invalid.type,'MECHANICS_COMMAND_REJECTED');
+  for(const game of [(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
+   assert.deepEqual(check(game),before);
+   assert.deepEqual(game.restorationChoice1061.selections,[{hero:'Elara',options:['heal','inspired']}]);
+  }
+  r.a.ws.terminate();
+  assert.equal((await r.b.turn()).turnHero,'Elara');
+  const last={id:'COMMUNION-FINAL',options:['cleanse','inspired'],condition:'Burning'};
+  const done=await answer(r.b,last);
+  assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);assert.equal(done.data.result.cost,2);
+  const expected={...before,conditions:['Bleeding','Inspired'],mine:before.mine+3,mineConditions:['Poisoned','Inspired'],
+   actions:before.actions-2,hand:before.hand.filter(uid=>uid!==cardUid),discard:[...before.discard,cardUid]};
+  assert.equal((await answer(r.b,last)).data.duplicate,true);
+  for(const game of [(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
+   assert.equal(game.restorationChoice1061,undefined);assert.deepEqual(check(game),expected);
+  }
+ }finally{await r.close()}
+});
+
+for(const severity of [4,6,7])test(`Traveling Merchant spends only its offered stock in a room at Severity ${severity}`,{timeout:20000},async()=>{
+ const r=await room({travelingMerchant:{severity}});
+ try{
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN029');
+  assert.equal(draw.data.result.pending.severity,severity);
+  const resolve=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+   encounterSerial33621:draw.data.result.pending.encounterSerial33621,
+  });
+  assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+  const state=async()=>(await r.b.canonical()).data.game;
+  const buy=async(socket,itemId,quotedPrice,kind='equipment')=>socket.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{
+   itemId,kind,quotedPrice,baseResourceSeq:(await state()).resourceAuthority3310.seq,
+  });
+  const opening=await state();
+  const grant=async(...args)=>{
+   const result=await buy(...args);
+   assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+   assert.equal(result.data.result.price,args[2]);
+  };
+  const reject=async(...args)=>assert.equal((await buy(...args)).type,'MECHANICS_COMMAND_REJECTED');
+  if(severity===4){
+   await reject(r.a,'EQ005',335);
+   await grant(r.a,'EQ004',125);
+   const final=await state();
+   assert.deepEqual(final.equipmentDecks.Uncommon,[]);
+   assert.deepEqual(final.equipmentDecks.Rare,['EQ005']);
+   assert.equal(final.gold,1075);
+  }
+  if(severity===6){
+   await reject(r.a,'LT003',0,'loot');
+   await reject(r.a,'EQ011',600);
+   await grant(r.a,'EQ005',335);
+   assert.equal((await state()).activeMerchant.freeUsed,false);
+   await grant(r.b,'LT001',0,'loot');
+   await reject(r.a,'LT001',0,'loot');
+   const final=await state();
+   assert.deepEqual(final.lootDeck,[{id:'LT001',qty:1,sealed:true},'LT003']);
+   assert.deepEqual(final.inventory.Aldric,[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}]);
+   assert.equal(final.gold,865);
+  }
+  if(severity===7){
+   await reject(r.a,'EQ012',0);
+   const blocker=path.join(r.dir,r.name+'.json.tmp');
+   fs.mkdirSync(blocker);
+   try{
+    const result=await buy(r.a,'EQ001',0);
+    assert.equal(result.type,'MECHANICS_COMMAND_REJECTED');
+    assert.match(result.data.reason,/could not be saved/);
+    const before=await state();
+    assert.equal(before.activeMerchant.discountUsed,false);
+    assert.deepEqual(before.equipmentDecks.Common,['EQ001','EQ097']);
+    assert.deepEqual(before.inventory.Elara,[]);
+   }finally{fs.rmdirSync(blocker)}
+   await grant(r.a,'EQ001',0);
+   await reject(r.b,'EQ097',40);
+   await grant(r.b,'EQ097',65);
+   await grant(r.a,'EQ011',600);
+   const final=await state();
+   assert.equal(final.activeMerchant.discountUsed,true);
+   assert.deepEqual(final.equipmentDecks.Common,[]);
+   assert.deepEqual(final.equipmentDecks.Epic,[]);
+   assert.equal(final.gold,535);
+  }
+  const final=await state();
+  assert.deepEqual(final.roomAuthority3300.actions,opening.roomAuthority3300.actions);
+  assert.deepEqual(final.encDiscard.map(card=>card.id),['EN029']);
+  const disk=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  for(const field of ['lootDeck','equipmentDecks','gold','inventory','activeMerchant'])assert.deepEqual(disk[field],final[field]);
+ }finally{await r.close()}
+});

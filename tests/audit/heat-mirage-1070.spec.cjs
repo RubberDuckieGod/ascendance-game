@@ -43,8 +43,14 @@ async function open(page,server){
 function prepareHeatMirage({online,severity,sunfall=2,wayglass=false}){
  init(wayglass?'Q063':'Q062',online?['Aldric','Lyra']:['Aldric']);
  lobbyClose();
- const start=g.tiles['0,0'],deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
- if(index<0||start.id!==(wayglass?'L214':'L206'))throw Error('Missing the authored opening tile or physical EQ085.');
+ const start=wayglass?g.tiles['0,0']:structuredClone(g.pool.find(tile=>tile.id==='L207'));
+ const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
+ if(index<0||start?.id!==(wayglass?'L214':'L207'))throw Error('Missing the authored Desert tile or physical EQ085.');
+ if(!wayglass){
+  // Prepare the Hero after reaching Q062's Salt Dunes from the opening gate.
+  g.tiles['0,0']=start;
+  g.pool=g.pool.filter(tile=>tile.id!==start.id);
+ }
  if(wayglass){
   g.campaign.questStatus.Q062='Completed';
   g.partyQuestItems=['LT185'];

@@ -399,6 +399,7 @@ function saveSalvagePreferences(preferences){
 function renderSalvaging(container,hero,selection,disabled){
  const rules=salvage();if(!rules)return;
  const group=preparationGroup('Salvaging');container.append(group);
+ group.dataset.salvageSection='';
  const resources=remoteMode()?window.ascendance3312?.():null;
  const {error,options,unavailable}=rules.availability(G(),hero,{resourceSequence:resources?.resourceSeq});
  if(error){activityMessage(group,error);return}
@@ -408,6 +409,7 @@ function renderSalvaging(container,hero,selection,disabled){
  if(!options.length&&!unavailable.length){activityMessage(group,'No items are available to salvage.');return}
 
  const preferences=salvagePreferences(selection,hero),filters=document.createElement('div');
+ filters.dataset.salvageFilters='';
  group.append(filters);
  const searchLabel=document.createElement('label'),search=document.createElement('input');
  searchLabel.textContent='Find an item ';search.type='search';search.maxLength=100;
@@ -423,6 +425,7 @@ function renderSalvaging(container,hero,selection,disabled){
 
  const item=selectControl(group,'Item to salvage',false);
  item.dataset.salvageControl='item';
+ const preview=activityMessage(group,'');preview.dataset.salvageYield='';preview.hidden=true;
  const status=activityMessage(group,'');status.setAttribute('role','status');
  const blocked=document.createElement('details'),summary=document.createElement('summary'),reasons=document.createElement('ul');
  blocked.open=preferences.details??!options.length;blocked.append(summary,reasons);group.append(blocked);
@@ -434,6 +437,12 @@ function renderSalvaging(container,hero,selection,disabled){
  });
  button.dataset.salvageControl='submit';
 
+ function refreshSelection(){
+  const chosen=options.find(row=>row.itemRef===item.value);
+  button.disabled=item.disabled||!chosen;
+  preview.hidden=!chosen;
+  preview.textContent=chosen?`Returns ${salvageYield(chosen)}`:'';
+ }
  function refresh(){
   const query=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matches=row=>{
@@ -450,7 +459,7 @@ function renderSalvaging(container,hero,selection,disabled){
    item.value=choices[0].itemRef;preferences.selected=salvageSelectionKey(choices[0]);
   }
   item.disabled=disabled||waiting||!choices.length;
-  button.disabled=item.disabled||!item.value;
+  refreshSelection();
   status.textContent=choices.length?'':query.length||source.value?'No available items match these filters.':'No items can be salvaged right now.';
   blocked.hidden=!held.length;summary.textContent=`Unavailable items (${held.length})`;
   reasons.replaceChildren();
@@ -468,7 +477,7 @@ function renderSalvaging(container,hero,selection,disabled){
   const row=options.find(candidate=>candidate.itemRef===item.value);
   preferences.selected=row?salvageSelectionKey(row):'';
   saveSalvagePreferences(preferences);
-  button.disabled=item.disabled||!item.value;
+  refreshSelection();
  };
  refresh();
 }

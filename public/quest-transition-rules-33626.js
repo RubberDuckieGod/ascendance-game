@@ -6,6 +6,7 @@ const EVENTS={"WE001":{"dayLimit":5,"next":"WE002","firstQuest":"Q001"},"WE002":
 // Authored regional scenario starts from the existing campaign data modules.
 const START_LOCATIONS={"Q013":"L051","Q014":"L051","Q015":"L069","Q016":"L066","Q017":"L075","Q018":"L072","Q019":"L076","Q020":"L083","Q021":"L082","Q022":"L051","Q023":"L072","Q024":"L087","Q025":"L088","Q026":"L091","Q027":"L090","Q028":"L101","Q029":"L104","Q030":"L105","Q031":"L109","Q032":"L107","Q033":"L110","Q034":"L088","Q035":"L116","Q036":"L124","Q037":"L125","Q038":"L127","Q039":"L133","Q040":"L132","Q041":"L142","Q042":"L143","Q043":"L147","Q044":"L151","Q045":"L153","Q046":"L125","Q047":"L156","Q048":"L161","Q049":"L162","Q050":"L168","Q051":"L174","Q052":"L169","Q053":"L178","Q054":"L183","Q055":"L179","Q056":"L187","Q057":"L189","Q058":"L162","Q059":"L194","Q060":"L198","Q061":"L199","Q062":"L206","Q063":"L214","Q064":"L213","Q065":"L218","Q066":"L219","Q067":"L225","Q068":"L204","Q069":"L227","Q070":"L199","Q071":"L228","Q072":"L235"};
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
+const hotfix=typeof module==='object'&&module.exports?require('./hotfix-rules-v1067.js'):globalThis.ascHotfix1067;
 const own=(v,k)=>Object.prototype.hasOwnProperty.call(v||{},k);
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
@@ -28,7 +29,7 @@ function ironhavenChapterExit(g){
 function chapterExit(g){
  if(ironhavenChapterExit(g))return 'Q037';
  const c=g?.campaign;
- return c?.currentQuest==='Q012'&&c.activeEvent==='WE004'&&
+ return c?.currentQuest==='Q012'&&c.activeEvent==='WE004'&&c[goblinUprisingDefeatField]!==true&&
   (c.campaignEnded===true||c.downtime===true&&c.questStatus?.Q012==='Completed')?'Q025':null;
 }
 function chapterContinuation(g,quest=chapterExit(g)){
@@ -371,6 +372,60 @@ function drownedTideSetup(game){
   effectiveFinalTrack:effective,finalSetupApplied:true,q060Aids:aids};
  return {enemyIds,quest:{id:'Q060',resolved:false,counters:{},flags,objectives}};
 }
+function fallenSunSetup(game){
+ const c=game.campaign||{},size=party(game).length,sites=new Set(c.c6SavedSites||[]);
+ const sunfall=Number(c.c6Sunfall??2);
+ const effective=Math.max(0,(Number.isFinite(sunfall)?Math.max(0,Math.min(8,Math.trunc(sunfall))):2)-Number(sites.has('L202')));
+ const enemyIds=['E124','E122'];
+ if(size>1)enemyIds.push('E117');
+ if(size>=3)enemyIds.push('E122');
+ if(size>=4)enemyIds.push('E117');
+ if(effective<=2)enemyIds.splice(1,1);
+ else if(effective===8)enemyIds.push('E117','E122');
+ else if(effective>=6)enemyIds.push('E122');
+ if(c.c6SwiftZenith===true&&enemyIds.length>1)enemyIds.splice(1,1);
+ const objectives={};
+ for(let i=0;i<(size===1?2:3);i++)objectives['L235#'+i]={loc:'L235',hp:i===0&&sites.has('L203')?1:2,max:2,
+  kind:'Solar Crown Ward',label:'Solar Crown Ward'};
+ const flags={optional:{},revealed:{L235:true},transformed:false,trackReduction:false,
+  q072PartySize:size,effectiveFinalTrack:effective,finalSetupApplied:true};
+ return {enemyIds,quest:{id:'Q072',resolved:false,counters:{},flags,objectives}};
+}
+function openingOasis(next){
+ const q=next.campaign.c56Quest,ids=party(next).length===1?['L220#0','L220#1']:['L220#0','L220#1','L220#2'];
+ const objectives=q?.objectives;
+ return q?.id==='Q065'&&q.resolved===false&&Object.keys(objectives||{}).length===ids.length&&ids.every(id=>{
+  const shrine=objectives[id];
+  return shrine?.loc==='L220'&&shrine.hp===1&&shrine.max===1;
+ });
+}
+function openingPalaceCarriesCovenant(before,next){
+ const q=next.campaign.c56Quest,ward=q?.objectives?.['L223#0'];
+ if(q?.id!=='Q066'||q.resolved!==false||ward?.loc!=='L223'||ward.max!==2)return false;
+ if(hasQuestItem(before,'LT187'))return ward.hp===0&&ward.removedByLT187===true;
+ return ward.hp>0&&ward.hp<=2&&ward.removedByLT187===undefined;
+}
+function openingDawnPrisms(next){
+ const q=next.campaign.c56Quest,sites=party(next).length===1?['L204','L221']:['L204','L221','L226'];
+ return q?.id==='Q068'&&q.resolved===false&&!q.flags?.dawnTrackApplied&&
+  Object.keys(q.objectives||{}).length===sites.length&&sites.every(loc=>{
+   const prism=q.objectives[loc+'#0'];
+   return prism?.loc===loc&&prism.hp===1&&prism.max===1;
+  });
+}
+function eclipseGateSetup(game){
+ const size=party(game).length,sunfall=Number(game.campaign?.c6Sunfall??2);
+ const anchor=loc=>({loc,hp:2,max:2,kind:'Eclipse Anchor',label:'Eclipse Anchor'});
+ const objectives={'L227#0':anchor('L227'),'L227#1':anchor('L227'),'L229#0':anchor('L229')};
+ if(size>1)objectives['L229#1']=anchor('L229');
+ if(hasQuestItem(game,'LT188'))Object.assign(objectives['L227#0'],{hp:1,headStartByLT188:true});
+ const enemyIds=['E123','E122','E119',...(size>=3?['E119']:[]),...(size>=4?['E122']:[])];
+ const boostedIds=sunfall>=6&&sunfall<=7?['E122','E119']:[];
+ const flags={optional:{},revealed:{L227:true},transformed:false,trackReduction:false,oasisCancelUsed:false};
+ if(size===1)flags.oneHeroObjectiveNeed=3;
+ if(boostedIds.length)flags.highGroupApplied=true;
+ return {quest:{id:'Q069',resolved:false,counters:{},flags,objectives},enemyIds,boostedIds};
+}
 function openingRoster(next,enemyIds,boostedIds){
  const opening=next.tiles['0,0'].enemies;
  const fields=['type','name','hp','max','armor','attack','move','range','behavior','traits','abilities','workbookId'];
@@ -512,64 +567,148 @@ function openingDrownedTide(before,next){
  if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q060 must start with the authored Deep Chains and earned campaign aids.'};
  return {quest:setup.quest,enemies};
 }
-function activeDrownedTide(game){
- const c=game?.campaign;
- return c?.currentQuest==='Q060'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q060'&&
-  !c.campaignEnded&&!c.downtime&&!c.c56Quest.resolved&&(c.questStatus?.Q060??'Available')==='Available';
+function openingEclipseGate(before,next){
+ if(!revealedOpeningAt(next,'Black Sun Gate','Ruins')||next.tiles['0,0'].enc!==false)return {error:'Q069 must start at Black Sun Gate without a random Encounter.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L222','L225','L226','L228','L229']))return {error:'Q069 needs its authored Black Sun Gate Location Pool.'};
+ const setup=eclipseGateSetup(before),enemies=openingRoster(next,setup.enemyIds,setup.boostedIds);
+ if(!enemies)return {error:'Q069 must start with the authored Zenith Colossus and guards for this party and Sunfall.'};
+ if(!equal(next.campaign.c56Quest,setup.quest))return {error:'Q069 must start with the authored Eclipse Anchors and earned First Dawn Prism aid.'};
+ return {quest:setup.quest,enemies};
 }
-function defeatedDrownedTideParty(game){
+function openingFallenSun(before,next){
+ if(!revealedOpeningAt(next,'Zenith Throne','Solar')||next.tiles['0,0'].enc!==false)
+  return {error:'Q072 must start at Zenith Throne without a random Encounter.'};
+ if(!equal(next.pool.map(tile=>tile.id).sort(),['L233','L234']))
+  return {error:'Q072 needs both authored finale approach Locations.'};
+ const setup=fallenSunSetup(before),enemies=openingRoster(next,setup.enemyIds,[]);
+ if(!enemies)return {error:'Q072 needs Aurelian and the defenders for the party’s Sunfall and earned aids.'};
+ if(!equal(next.campaign.c56Quest,setup.quest))
+  return {error:'Q072 must start with the authored Solar Crown Wards and earned campaign aids.'};
+ return {...setup,enemies};
+}
+const drownedTideDefeat={quest:'Q060',event:'WE020',field:'q060Defeat',defeated:'c5CampaignDefeat',world:'c5AshenportDrowned',
+ track:'c5Doomtide',recapTrack:'finalDoomtide',sites:'c5SavedSites',recap:'c5FinaleState',fate:'c5SerikFate',
+ recapFate:'serikFate',recapChoice:'leviathanOutcome',name:'Leviathan Heart',message:'Campaign V Defeat — Ashenport Drowned.'};
+const fallenSunDefeat={quest:'Q072',event:'WE024',field:'q072Defeat',defeated:'c6CampaignDefeat',world:'c6BlackSunAscendant',
+ track:'c6Sunfall',recapTrack:'finalSunfall',sites:'c6SavedSites',recap:'c6FinaleState',fate:'c6AurelianFate',
+ recapFate:'aurelianFate',recapChoice:'crownOutcome',name:'Fallen Crown',message:'Campaign VI Defeat — Black Sun Ascendant.'};
+function activeCampaignFinale(game,{quest,event}){
+ const c=game?.campaign;
+ return c?.currentQuest===quest&&c.activeEvent===event&&c.c56Quest?.id===quest&&
+  !c.campaignEnded&&!c.downtime&&!c.c56Quest.resolved&&(c.questStatus?.[quest]??'Available')==='Available';
+}
+function defeatedFinaleParty(game){
  const heroes=party(game);
  return heroes.length>0&&heroes.every(hero=>body(game,hero)?.hp===0);
 }
-function drownedTideDefeatRecap(c,defeatedSerik){
- return {finalDoomtide:Number(c.c5Doomtide??2),savedSites:copy(c.c5SavedSites||[]),
-  factionReputation:copy(c.factionReputation3342||{}),serikFate:defeatedSerik?'Defeated':null,leviathanOutcome:null};
+const goblinUprisingDefeatField='goblinUprisingDefeat1061';
+const stonebrookFalls='Stonebrook Falls';
+function activeGoblinUprising(g){
+ const c=g?.campaign,quest=c?.currentQuest;
+ return c?.activeEvent==='WE004'&&['Q010','Q011','Q012'].includes(quest)&&
+  !c.campaignEnded&&!c.downtime&&(c.questStatus?.[quest]??'Available')==='Available';
 }
-function finishDrownedTideDefeat(game,{now=()=>new Date().toISOString()}={}){
- if(!activeDrownedTide(game)||!defeatedDrownedTideParty(game))return false;
- const c=game.campaign,heroes=party(game);
- const outcome={quest:'Q060',outcome:'Failed',day:c.day,q060Defeat:true};
- const recap=drownedTideDefeatRecap(c,c.c56Quest.flags?.transformed===true);
+function finishGoblinUprisingDefeat(g,{now=()=>new Date().toISOString()}={}){
+ if(!activeGoblinUprising(g)||!defeatedFinaleParty(g))return false;
+ const c=g.campaign,heroes=party(g),quest=c.currentQuest,day=c.day;
+ const outcome={quest,outcome:'Failed',day,[goblinUprisingDefeatField]:true};
  c.lastQuestOutcome=outcome;
- (c.history??=[]).push({event:'WE020',...outcome,at:now(),heroes32548:[...heroes],
+ (c.history??=[]).push({event:'WE004',...outcome,at:now(),heroes32548:[...heroes],
+  kills32548:Object.fromEntries(heroes.map(hero=>[hero,Number(g.heroKills3259?.[hero]||0)]))});
+ for(const hero of heroes){body(g,hero).actions=0;statusRules()?.markHeroDefeated(g,hero)}
+ (c.questStatus??={})[quest]='Failed';
+ if(c.genericQuest?.id===quest)c.genericQuest.resolved=true;
+ c.campaignEnded=true;c.downtime=true;c[goblinUprisingDefeatField]=true;
+ if(quest==='Q012'&&!(c.effects??=[]).includes(stonebrookFalls))c.effects.push(stonebrookFalls);
+ c.afterQuestExplore32920={active:false,quest,startedRound:Number(g.round||1),legacy:false};
+ (c.afterQuestExploreDismissed32920??={})[quest]=true;
+ (g.adventureLog??=[]).unshift(quest==='Q012'?'Goblin Uprising ends in Defeat. Stonebrook Falls.':'Goblin Uprising ends in Defeat.');
+ g.phase='Hero Phase';
+ return true;
+}
+function validateGoblinUprisingDefeat(before,after,{phaseResult=false,allowPendingDefeat=false}={}){
+ if(!activeGoblinUprising(before))return null;
+ const a=before.campaign,b=after?.campaign,quest=a.currentQuest,last=b?.lastQuestOutcome;
+ const reported=b?.[goblinUprisingDefeatField]||last?.[goblinUprisingDefeatField];
+ const wiped=defeatedFinaleParty(after);
+ if(!reported&&(!wiped||allowPendingDefeat&&!b?.campaignEnded))return null;
+ const reason='The room confirms Goblin Uprising Defeat only after every party Hero is defeated in WE004.';
+ if(!phaseResult||!wiped)return reason;
+ const expected={quest,outcome:'Failed',day:a.day,[goblinUprisingDefeatField]:true};
+ const history=b?.history,entry=history?.at(-1),fallCount=campaign=>(campaign.effects||[]).filter(effect=>effect===stonebrookFalls).length;
+ const priorFall=fallCount(a);
+ if(b?.currentQuest===quest&&b.activeEvent==='WE004'&&b.instanceId32537===a.instanceId32537&&b.day===a.day&&
+    after.round===before.round&&b.campaignEnded===true&&b.downtime===true&&b[goblinUprisingDefeatField]===true&&
+    b.questStatus?.[quest]==='Failed'&&(!a.genericQuest||b.genericQuest?.id===quest&&b.genericQuest.resolved===true)&&
+    equal(last,expected)&&equal(history?.slice(0,-1),a.history||[])&&entry?.event==='WE004'&&
+    Object.entries(expected).every(([key,value])=>entry[key]===value)&&
+    fallCount(b)===(quest==='Q012'?Math.max(1,priorFall):priorFall))return null;
+ return reason;
+}
+function preserveGoblinUprisingDefeat(before,after,{phaseResult=false}={}){
+ const prior=before?.campaign,next=after?.campaign;
+ if(!next)return;
+ if(prior?.[goblinUprisingDefeatField]===true&&prior.instanceId32537===next.instanceId32537){
+  for(const key of [goblinUprisingDefeatField,'campaignEnded','currentQuest','activeEvent','downtime','day','history','lastQuestOutcome','afterQuestExplore32920','afterQuestExploreDismissed32920'])
+   next[key]=copy(prior[key]);
+  const quest=prior.currentQuest;
+  (next.questStatus??={})[quest]='Failed';
+  if(prior.genericQuest)next.genericQuest=copy(prior.genericQuest);
+  if(quest==='Q012'&&!(next.effects??=[]).includes(stonebrookFalls))next.effects.push(stonebrookFalls);
+ }else if(!phaseResult)delete next[goblinUprisingDefeatField];
+}
+function finaleDefeatRecap(c,rule,transformed){
+ return {[rule.recapTrack]:Number(c[rule.track]??2),savedSites:copy(c[rule.sites]||[]),
+  factionReputation:copy(c.factionReputation3342||{}),[rule.recapFate]:transformed?'Defeated':null,[rule.recapChoice]:null};
+}
+function finishCampaignFinaleDefeat(game,rule,{now=()=>new Date().toISOString()}={}){
+ if(!activeCampaignFinale(game,rule)||!defeatedFinaleParty(game))return false;
+ const c=game.campaign,heroes=party(game),{quest,event,field,message}=rule;
+ const outcome={quest,outcome:'Failed',day:c.day,[field]:true};
+ const recap=finaleDefeatRecap(c,rule,c.c56Quest.flags?.transformed===true);
+ c.lastQuestOutcome=outcome;
+ (c.history??=[]).push({event,...outcome,at:now(),heroes32548:[...heroes],
   kills32548:Object.fromEntries(heroes.map(hero=>[hero,Number(game.heroKills3259?.[hero]||0)]))});
  for(const hero of heroes){body(game,hero).actions=0;statusRules()?.markHeroDefeated(game,hero)}
- (c.questStatus??={}).Q060='Failed';
+ (c.questStatus??={})[quest]='Failed';
  c.c56Quest.resolved=true;c.campaignEnded=true;c.downtime=true;
- c.c5CampaignDefeat=true;c.c5AshenportDrowned=true;c.c5FinaleState=recap;
- if(recap.serikFate)c.c5SerikFate=recap.serikFate;
- c.afterQuestExplore32920={active:false,quest:'Q060',startedRound:Number(game.round||1),legacy:false};
- (c.afterQuestExploreDismissed32920??={}).Q060=true;
- const message='Campaign V Defeat — Ashenport Drowned.';
+ c[rule.defeated]=true;c[rule.world]=true;c[rule.recap]=recap;
+ if(recap[rule.recapFate])c[rule.fate]=recap[rule.recapFate];
+ c.afterQuestExplore32920={active:false,quest,startedRound:Number(game.round||1),legacy:false};
+ (c.afterQuestExploreDismissed32920??={})[quest]=true;
  if(!(c.effects??=[]).includes(message))c.effects.push(message);
  (game.adventureLog??=[]).unshift(message);
  game.phase='Hero Phase';
  return true;
 }
-function validateDrownedTideOutcome(before,after,{phaseResult=false}={}){
- if(!activeDrownedTide(before))return null;
- const c=before.campaign,next=after?.campaign,last=next?.lastQuestOutcome;
- const sameAttempt=next?.currentQuest==='Q060'&&next.activeEvent===c.activeEvent&&next.day===c.day&&
+function validateCampaignFinaleOutcome(before,after,rule,{phaseResult=false,allowPendingDefeat=false}={}){
+ if(!activeCampaignFinale(before,rule))return null;
+ const c=before.campaign,next=after?.campaign,last=next?.lastQuestOutcome,{quest,event,field}=rule;
+ const sameAttempt=next?.currentQuest===quest&&next.activeEvent===c.activeEvent&&next.day===c.day&&
   next.instanceId32537===c.instanceId32537;
  const terminal=next?.campaignEnded||next?.downtime||next?.c56Quest?.resolved||
-  (next?.questStatus?.Q060??'Available')!=='Available'||!equal(next?.lastQuestOutcome,c.lastQuestOutcome)||
+  (next?.questStatus?.[quest]??'Available')!=='Available'||!equal(next?.lastQuestOutcome,c.lastQuestOutcome)||
   !equal(next?.history||[],c.history||[]);
- if(sameAttempt&&!terminal&&(!phaseResult||!defeatedDrownedTideParty(after)))return null;
- if(!phaseResult)return 'Finish Q060 through the finale choice, or continue until the room confirms a final defeat.';
- const history=next?.history,entry=history?.at(-1);
- const outcome={quest:'Q060',outcome:'Failed',day:c.day,q060Defeat:true};
- if(sameAttempt&&defeatedDrownedTideParty(after)&&equal(last,outcome)&&next.campaignEnded===true&&next.downtime===true&&
-    next.questStatus?.Q060==='Failed'&&next.c56Quest?.resolved===true&&next.c5CampaignDefeat===true&&next.c5AshenportDrowned===true&&
-    equal(history?.slice(0,-1),c.history||[])&&entry?.event==='WE020'&&Object.entries(outcome).every(([key,value])=>entry[key]===value)&&
-    equal(next.c5FinaleState,drownedTideDefeatRecap(c,next.c56Quest.flags?.transformed===true)))return null;
- return 'Q060 can end in defeat only once after every party Hero is defeated.';
+ if(sameAttempt&&!terminal&&(!phaseResult||allowPendingDefeat||!defeatedFinaleParty(after)))return null;
+ if(!phaseResult)return 'Finish '+quest+' through the finale choice, or continue until the room confirms a final defeat.';
+ const history=next?.history,entry=history?.at(-1),outcome={quest,outcome:'Failed',day:c.day,[field]:true};
+ if(sameAttempt&&defeatedFinaleParty(after)&&equal(last,outcome)&&next.campaignEnded===true&&next.downtime===true&&
+    next.questStatus?.[quest]==='Failed'&&next.c56Quest?.resolved===true&&next[rule.defeated]===true&&next[rule.world]===true&&
+    equal(history?.slice(0,-1),c.history||[])&&entry?.event===event&&Object.entries(outcome).every(([key,value])=>entry[key]===value)&&
+    equal(next[rule.recap],finaleDefeatRecap(c,rule,next.c56Quest.flags?.transformed===true)))return null;
+ return quest+' can end in defeat only once after every party Hero is defeated.';
 }
+const finishDrownedTideDefeat=(game,options)=>finishCampaignFinaleDefeat(game,drownedTideDefeat,options);
+const validateDrownedTideOutcome=(before,after,options)=>validateCampaignFinaleOutcome(before,after,drownedTideDefeat,options);
+const finishFallenSunDefeat=(game,options)=>finishCampaignFinaleDefeat(game,fallenSunDefeat,options);
+const validateFallenSunOutcome=(before,after,options)=>validateCampaignFinaleOutcome(before,after,fallenSunDefeat,options);
 function applyOpeningStatuses(before,game){
  const quest=game.campaign.currentQuest;
  let status=null;
  if(quest==='Q024'&&veiledSanctumSetup(before).temple)status='Guarded';
  if(quest==='Q048'&&hollowBloomSetup(before).spiritCourt)status='Inspired';
  if(quest==='Q060'&&drownedTideSetup(before).quest.flags.q060Aids.beaconChapel)status='Guarded';
+ if(quest==='Q072'&&before.campaign?.c6SavedSites?.includes('L204'))status='Inspired';
  if(!status)return;
  for(const hero of party(game)){
   const target=body(game,hero);
@@ -730,6 +869,12 @@ function applySetupFates(before,game,quest,carry=canonicalResources(before,quest
  }
  return carry;
 }
+function preserveAscendanceTokens(before,next){
+ for(const field of ['usesAscendanceTokens','ascendanceTokens']){
+  if(own(before.campaign,field))next.campaign[field]=copy(before.campaign[field]);
+  else delete next.campaign[field];
+ }
+}
 function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
  if(carry.error)return carry;
  const c=before.campaign||{},nc=g.campaign;
@@ -763,7 +908,7 @@ function applyShardSetup(before,g,quest,carry=canonicalResources(before,quest)){
    if(card){hand.push(deck.shift());shardDraw=1;}
   }
  }
- for(const name of ['usesAscendanceTokens','ascendanceTokens']){if(own(c,name))nc[name]=copy(c[name]);else delete nc[name]}
+ preserveAscendanceTokens(before,g);
  if(trigger){marks[key]=true;if(token)nc.ascendanceTokens=count+1;}
  if(Object.keys(marks).length)g.relicShardQuest33612=marks;else delete g.relicShardQuest33612;
  return {shardOwner:owner||null,shardToken:token,shardDraw};
@@ -873,7 +1018,16 @@ function validate(before,proposed,command={}){
  if(deep?.error)return deep;
  const drownedTide=quest==='Q060'?openingDrownedTide(before,next):null;
  if(drownedTide?.error)return drownedTide;
- if(!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
+ if(quest==='Q065'&&!openingOasis(next))return {error:'Q065 must start with every authored Echo Shrine still unresolved.'};
+ if(quest==='Q066'&&!openingPalaceCarriesCovenant(before,next))return {error:'Q066’s opening Mirror Ward must match the party’s held Oasis Covenant Seal.'};
+ if(quest==='Q068'&&!openingDawnPrisms(next))return {error:'Q068 must start with every authored Dawn Prism still unrestored.'};
+ if(quest==='Q068'&&!equal(next.pool.map(tile=>tile.id).sort(),['L218','L221','L225','L226','L227']))
+  return {error:'Q068 needs Solar Observatory, Sunforge, Eclipse Stair, and its other authored Locations.'};
+ const eclipseGate=quest==='Q069'?openingEclipseGate(before,next):null;
+ if(eclipseGate?.error)return eclipseGate;
+ const fallenSun=quest==='Q072'?openingFallenSun(before,next):null;
+ if(fallenSun?.error)return fallenSun;
+ if(!fallenSun&&!royalTomb&&!veiledSanctum&&!mountainHeart&&!hollowBloom&&!breakwater&&!cathedral&&!maelstrom&&!beacon&&!deep&&!drownedTide&&!eclipseGate&&quest!=='Q001'&&(next.tiles['0,0'].enemies||[]).length)return {error:'Opening enemies require an authored setup specification for this Quest.'};
  const expected=canonicalResources(before,quest);if(expected.error)return expected;
  for(const key of resourceGuard){if(own(before,key)||own(next,key)){if(!equal(next[key],expected.values[key]))return {error:'Quest setup cannot change campaign '+key+' except the authored Lost Hero replacement.'}}}
  const status=continuation?continuationStatuses(before,quest):c.questStatus;
@@ -901,6 +1055,8 @@ function validate(before,proposed,command={}){
  if(beacon)g.tiles['0,0'].enemies=beacon.enemies;
  if(deep)g.tiles['0,0'].enemies=deep.enemies;
  if(drownedTide)g.tiles['0,0'].enemies=drownedTide.enemies;
+ if(eclipseGate)g.tiles['0,0'].enemies=eclipseGate.enemies;
+ if(fallenSun)g.tiles['0,0'].enemies=fallenSun.enemies;
  for(const k of persistent){if(own(expected.values,k))g[k]=copy(expected.values[k]);else delete g[k]}
  g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
  // The campaign record is canonical. Only the new scenario's runtime and scaling
@@ -933,6 +1089,8 @@ function validate(before,proposed,command={}){
   if(deep.chainwarden)preserved.c5ShatteredDeepChainwarden=true;
  }
  if(drownedTide)preserved.c56Quest=drownedTide.quest;
+ if(eclipseGate)preserved.c56Quest=eclipseGate.quest;
+ if(fallenSun)preserved.c56Quest=fallenSun.quest;
  if(nc.playerScaling32761?.current?.id===quest)preserved.playerScaling32761=copy(nc.playerScaling32761);
  preserved.currentQuest=quest;preserved.downtime=false;
  // Match level-progression root(): these are per-Quest/round counters, not
@@ -948,6 +1106,7 @@ function validate(before,proposed,command={}){
  if(party(before).includes('Aldric')&&Number(g.levels?.Aldric||1)>=2)g.conditions=['Guarded'];
  g.campaign=preserved;
  if(continuation)applyChapterContinuation(before,g,quest);
+ hotfix.preserveHiddenTrail(before,g);
  applySetupFates(before,g,quest,expected);
  const setup=applySetupBenefits(before,g,quest,next.questSetupChoices33626);if(setup.error)return setup;
  const propagation=applySetupPropagation(before,g,quest,next.questSetupChoices33626);if(propagation.error)return propagation;
@@ -958,5 +1117,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,finishDrownedTideDefeat,validateDrownedTideOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

@@ -73,3 +73,23 @@ test('EQ057 recognizes a ranged Attack card and excludes a direct Spell',()=>{
  assert.equal(Attack.crossbowCard(g,'Aldric',spell),false);
  assert.equal(plan(g,primary,spell),null);
 });
+
+test('EQ054 Powerful Shot ignores two Armor and a resolved Attack unloads that physical crossbow',()=>{
+ const g=game(),enemy=g.tiles['1,0'].enemies[0];
+ g.equipped.Aldric.Weapon='EQ054';
+ g.equippedInstances1061={Aldric:{Weapon:{id:'EQ054',instanceId:'heavy-crossbow-one'}}};
+ const shot={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true};
+ assert.equal(World.enemyArmor(g,enemy,shot),-2);
+ assert.equal(World.damageEnemy(g,enemy,0,shot).damage,0);
+ assert.equal(Attack.crossbowUnloaded(g,'Aldric'),true);
+ assert.equal(World.damageEnemy(g,enemy,4,shot).damage,0);
+ assert.equal(enemy.hp,8);
+ Mechanics.hero(g,'Lyra');
+ const before=structuredClone(g),attempt=who=>Mechanics.action(g,who,'RELOAD_HEAVY_CROSSBOW_1061');
+ assert.ok(attempt('Lyra').error);
+ assert.deepEqual(g,before);
+ assert.equal(attempt('Aldric').cost,1);
+ assert.equal(g.actions,2);
+ assert.equal(World.damageEnemy(g,enemy,4,{...shot,isAttack:false}).damage,4);
+ assert.equal(Attack.crossbowUnloaded(g,'Aldric'),false);
+});

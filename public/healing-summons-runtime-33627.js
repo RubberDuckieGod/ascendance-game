@@ -6,6 +6,7 @@ if(!R)return;
 let pending=false,finaleInFlight=null,finaleAttackActive=false;
 const entryInFlight=new Set();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
+const moveCardChoicePending=h=>R.passiveChoices(g,h).some(choice=>choice.type==='moveCardBenefit'||R.isLyraStrikeMove1061(choice));
 const creditKill=(...args)=>(window.recordKill32521||window.creditKill3259)?.(...args);
 function permitted(h){
  if(!g||h!==controlledHero()||!R.alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||pLoc||pSearch||pEnc||!mpCanControl(h))return false;
@@ -30,13 +31,30 @@ function markers(){
  }
  const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068,grand=R.grandReceipt(g,h);
  const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale;
+ const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
+ const restorationControls=restoration&&(restorationOffer||h==='Elara');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls;
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
  if(panel){
   for(const child of Array.from(panel.children))if(child!==finaleControls)child.remove();
   panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none';
+ }
+ if(panel&&restorationControls){
+  if(h==='Elara')for(const id of ['pass32521','end','attack']){
+   const control=document.getElementById(id);if(control)control.disabled=true;
+  }
+  const name=R.CARDS[restoration.cardId].name,recipient=restoration.recipients[restoration.selections.length];
+  const state=document.createElement('span');state.setAttribute('role','status');
+  state.textContent=restorationOffer?`${name}: choose your Hero’s benefit.`:`${name}: waiting for ${heroDisplayName(recipient)}.`;
+  panel.appendChild(state);
+  const button=(id,label,handler)=>{
+   const control=document.createElement('button');control.type='button';control.id=id;control.textContent=label;
+   control.disabled=pending||!mpConnected()||!mpJoinReady;control.onclick=handler;panel.appendChild(control);
+  };
+  if(restorationOffer)button('restorationAnswer1061','Choose '+name,()=>answerRestoration1061(h,restorationOffer));
+  button('restorationCancel1061','Cancel '+name,()=>cancelRestoration1061(h,restoration.id));
  }
  if(panel&&crown&&R.rallyingPresenceState){
   const quote=R.rallyingPresenceState(g,h),button=document.createElement('button');
@@ -63,7 +81,7 @@ function markers(){
   }
   if(finaleControls.dataset.snapshot!==snapshot){
    finaleControls.dataset.snapshot=snapshot;finaleControls.replaceChildren();
-   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Attacks';
+   const label=document.createElement('span');label.textContent='Perfect Finale · '+finale.steps+'/2 Moves · '+finale.attacked.length+'/3 Targets';
    finaleControls.appendChild(label);
    const button=(text,handler)=>{
     const el=document.createElement('button');el.type='button';el.textContent=text;el.disabled=blocked;el.onclick=handler;finaleControls.appendChild(el);return el;
@@ -81,7 +99,10 @@ function markers(){
  if(choice?.key==='Rowan::Last Arrow discard'){
   for(const id of ['pass32521','end','attack']){const control=document.getElementById(id);if(control)control.disabled=true}
  }
- if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
+ if(moveCardChoicePending(h))for(const id of ['pass32521','end','attack']){
+  const control=document.getElementById(id);if(control)control.disabled=true;
+ }
+ if(panel&&choice){const button=document.createElement('button');button.id='resolveHealingPassive33627';button.textContent='Resolve '+choice.label;button.disabled=pending||!permitted(h)||(choice.type==='moveCardBenefit'&&!!g.healingEntries33627?.[h]);button.onclick=async()=>{pending=true;try{await resolvePassives(h);await processEntry(g.healingEntries33627?.[h])}finally{pending=false;render()}};panel.appendChild(button)}
 }
 async function rallyingPresence(h=controlledHero()){
  if(pending||!permitted(h))return {error:'Use Rallying Presence during your own Hero turn.'};
@@ -102,12 +123,18 @@ async function defeat(pieceId,h=controlledHero()){
 async function processEntry(receipt){
  const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
  const forcedEntry=undertow?.actor===controlledHero()&&undertow.entry?.hero===receipt?.actor&&undertow.entry?.tileKey===receipt?.tileKey;
- if(!receipt||entryInFlight.has(receipt.id)||receipt.actor!==controlledHero()&&!forcedEntry||R.passiveChoices(g,receipt.actor).length||pLoc||pSearch||pEnc)return;
+ if(!receipt||entryInFlight.has(receipt.id)||receipt.actor!==controlledHero()&&!forcedEntry||R.passiveChoices(g,receipt.actor).some(choice=>choice.type!=='moveCardBenefit')||pLoc||pSearch||pEnc)return;
  if(remote()&&(!mpConnected()||!mpJoinReady||(!receipt.firstVisit1063&&globalThis.ascRoomTurn33618?.state?.()?.turnHero!==receipt.actor)))return;
  if(globalThis.ascPartyResourceExtras1058?.pending?.(g))return;
  const t=g.tiles?.[receipt.tileKey];if(!t)return;entryInFlight.add(receipt.id);
  try{
-  const [x,y]=receipt.tileKey.split(',').map(Number),triggered=triggerFirstVisitIfEligible(t,x,y,receipt.actor);
+  const [x,y]=receipt.tileKey.split(',').map(Number);
+  if(t.weatheredMapReveal1061&&!t.revealResolved){
+   if(remote()||t.revealingHero33627!==receipt.actor)return;
+   resolveLocationReveal(t,x,y,receipt.actor);
+   if(!t.revealResolved||pSearch||pEnc)return;
+  }
+  const triggered=triggerFirstVisitIfEligible(t,x,y,receipt.actor);
   if(!remote())R.completeEntry(g,receipt.actor,{tileKey:receipt.tileKey,entryId:receipt.id},{authoritativeFirstVisit:true});
   else if(!triggered&&!pEnc)await globalThis.ascMechanics33621.command('CARD_ENTRY_COMPLETE',{tileKey:receipt.tileKey,entryId:receipt.id},receipt.actor);
  }finally{entryInFlight.delete(receipt.id)}
@@ -115,7 +142,19 @@ async function processEntry(receipt){
 async function resolvePassives(h){
  for(let count=0;count<100;count++){
   const q=R.passiveChoices(g,h)[0];if(!q)return true;const args={choiceId:q.id};
-  if(q.type==='drawDiscard'||q.type==='draw')args.accept=confirm(`${q.label}: ${heroDisplayName(q.hero)} may draw 1 card${q.type==='drawDiscard'?', then discard 1 card':''}. Use this ability?`);
+  if(q.type==='moveCardBenefit'){
+   if(g.healingEntries33627?.[h]||!permitted(h))return false;
+   const benefit=R.CARDS[q.card.id].benefit;
+   args.mode=choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
+   if(!args.mode)return false;
+  }else if(R.isLyraStrikeMove1061(q)){
+   if(g.healingEntries33627?.[h]||!permitted(h))return false;
+   const moves=R.lyraStrikeMoves1061(g);
+   const move=choose(moves,`${q.label}: choose a connected revealed Location (Cancel stays)`,
+    row=>row.t.name+(row.cost?` · ${row.cost} extra Action${row.cost===1?'':'s'}`:''),true);
+   args.tileKey=move?.key??null;
+   if(move){args.entryChoices=cardMoveEntryChoices(h,move.key);if(!args.entryChoices)return false}
+  }else if(q.type==='drawDiscard'||q.type==='draw')args.accept=confirm(`${q.label}: ${heroDisplayName(q.hero)} may draw 1 card${q.type==='drawDiscard'?', then discard 1 card':''}. Use this ability?`);
   else if(q.type==='cleanseHero'){const list=R.harmful(g,q.hero);if(!list.length)args.accept=false;else{args.condition=choose(list,`${q.label}: choose a harmful Condition on ${heroDisplayName(q.hero)} (Cancel declines)`,x=>x,true);if(!args.condition)args.accept=false}}
   else if(q.type==='discard'){
    const hand=q.hero==='Aldric'?g.heroHand:q.hero==='Lyra'?g.lyraHand:q.hero==='Seraphine'?g.seraphineHand:R.body(g,q.hero).hand;
@@ -125,6 +164,11 @@ async function resolvePassives(h){
    args.targetHero=choose(targets,`${q.label}: choose the Hero to benefit`,heroDisplayName,true);if(!args.targetHero){if(q.type==='livingArrowBloom')return false;args.accept=false}else if(q.type==='totemAid'){args.mode=choose(['heal','draw'],`${q.label}: choose the benefit`,x=>x==='heal'?'Recover 1 Health':'Draw 1 card',true);if(!args.mode)args.accept=false}
   }
   const out=await globalThis.ascMechanics33621.command('RESOLVE_HEAL_PASSIVE',args,h);if(out?.error)return false;
+  if(R.isLyraStrikeMove1061(q)&&out?.moved?.includes(h)&&!remote()){
+   const {fromKey,toKey}=out.enemyEntries1074[0];
+   const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number);
+   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
+  }
  }
  return false;
 }
@@ -134,11 +178,35 @@ function chooseOptions(h,label,options,max){
  const out=[first];if(max>1){const rest=options.filter(x=>x!==first),raw=prompt(label+': choose a second different option (0 = Done)\n'+rest.map((x,i)=>`${i+1}. ${x}`).join('\n')+'\n0. Done');if(raw===null)return null;if(raw!=='0'){const selected=rest[Number(raw)-1];if(!selected)return null;out.push(selected)}}
  const condition=out.includes('cleanse')?conditionChoice(h,label+': choose Condition'):undefined;if(condition===null)return null;return {hero:h,options:out,condition};
 }
+async function answerRestoration1061(h,offer){
+ if(pending||!offer)return;
+ const name=R.CARDS[offer.cardId].name;
+ const choice=chooseOptions(h,`${name} — ${heroDisplayName(h)}`,offer.options,offer.maximum);
+ if(!choice)return;
+ pending=true;
+ try{
+  const out=await globalThis.ascMechanics33621.command('ANSWER_RESTORATION_1061',{
+   draftId:offer.id,options:choice.options,condition:choice.condition,
+  },h);
+  if(!out?.error&&out?.cost&&h==='Elara')await resolvePassives(h);
+ }finally{pending=false;render()}
+}
+async function cancelRestoration1061(h,draftId){
+ if(pending)return;
+ pending=true;
+ try{await globalThis.ascMechanics33621.command('CANCEL_RESTORATION_1061',{draftId},h)}
+ finally{pending=false;render()}
+}
 let grandInFlight=null;
-function miraDirectDamage(h,q,amount,label){
+function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
  if(!q?.en||Number(q.en.hp)<=0)return;
  const W=globalThis.ascEnemyWorld1074,S=globalThis.ascStatusRules33627;
- const source=W?.flamingLongswordCopy(g,h)?{attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false}:undefined;
+ const sunhammer=arcCannon&&S.wearWeapon(g,h,'EQ115');
+ const source=sunhammer||ballista||W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
+  {attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false,
+   ...(sunhammer?{equipmentCard1061:arcCannon.card.id,damageType:'Physical',
+    miraArcCannon1061:{receiptId:arcCannon.id,cardUid:arcCannon.card.uid}}:{}),
+   ...(ballista?{damageType:'Physical',arcCannonSecondary1061:arcCannon.id}:{})}:undefined;
  const damage=S.damage(q.en,amount,source);
  log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
  if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
@@ -146,17 +214,20 @@ function miraDirectDamage(h,q,amount,label){
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
  if(remote()&&!window.ascCombat33621?.flush)return {error:'Reconnect before resolving Grand Invention.'};
+ const gear=globalThis.ascEnemyHeroAttack1074;
+ const ballista=receipt.attack1069&&gear?.arcaneBallistaMiraCard(receipt.card.id)&&gear.arcaneBallistaCopy(g,h);
+ if(ballista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
  const t=g.tiles?.[receipt.tileKey];if(!t)return {error:'Grand Invention Location unavailable.'};
  grandInFlight=receipt.id;const prior=window.ascApplyingRoom33621;window.ascApplyingRoom33621=true;
  try{
   if(receipt.attack1069){
    const plans=receipt.targets.map(ref=>R.miraAttackPlan(g,h,receipt,ref)).filter(Boolean);
    const second=receipt.secondary?R.miraTarget(g,receipt.secondary):null;
-   for(const plan of plans){const {q,bonus,ignore,post,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
+   for(const plan of plans){const {q,bonus,ignore,onHit}=plan;if(q.en.hp<=0)continue;const before=Number(q.en.hp);const safeCard={...receipt.card,rules:'Make an Attack.'};window.runtimeHeroAttackEnemy(h,safeCard,q,bonus,ignore);
     if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
-    if(q.en.hp>0&&post)miraDirectDamage(h,q,post,receipt.card.name);
    }
-   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon');
+   if(ballista&&!gear.arcaneBallistaExhausted(g,h)){grandInFlight=null;return {error:'The paid Arcane Ballista Attack has not resolved.'}}
+   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon',receipt,ballista);
   }else{
    const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
    for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}
@@ -174,17 +245,17 @@ async function continueRocketBoots(){
  if(choice.key){const t=g.tiles[choice.key],entry=args.entryChoices[h];if(t.id==='L043'){entry.fog=choose(['Hidden','Armor'],'Foggy Meadow: choose Hidden Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);if(!entry.fog)return {cancelled:true}}if(R.alive(g,'Thorne')&&`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===choice.key&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=confirm('Wild Growth: give Mira Regenerating?')}
  pending=true;try{const result=await globalThis.ascMechanics33621.command('ROCKET_BOOTS_CONTINUE',args,h);if(!result?.error){await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt)}return result}finally{pending=false;render()}
 }
-function perfectFinaleEntryChoices(h,tileKey){
+function cardMoveEntryChoices(h,tileKey){
  const entry={},t=g.tiles[tileKey];
  if(t.id==='L043'&&t.hiddenMovementByHero33627?.[h]!==g.round){
   entry.fog=choose(['Hidden','Armor'],'Foggy Meadow: choose Hidden Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);
   if(!entry.fog)return null;
  }
  if(R.alive(g,'Thorne')&&`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===tileKey&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)
-  entry.wildGrowth=confirm('Wild Growth: give Lucien Regenerating?');
+  entry.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
  return {[h]:entry};
 }
-async function movePerfectFinale(op,args,h){
+async function settleCardMove(op,args,h){
  pending=true;
  try{
   const result=await globalThis.ascMechanics33621.command(op,args,h);
@@ -195,7 +266,10 @@ async function movePerfectFinale(op,args,h){
     window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
    }
    await resolvePassives(h);
-   if(result.entryReceipt)await processEntry(result.entryReceipt);
+   if(result.entryReceipt){
+    await processEntry(result.entryReceipt);
+    if(R.passiveChoices(g,h)[0]?.type==='moveCardBenefit')await resolvePassives(h);
+   }
   }
   return result;
  }finally{pending=false;render()}
@@ -204,11 +278,11 @@ function finaleEarthbreakerPending(hero){return !!globalThis.ascMaulOfTheMountai
 async function continuePerfectFinale(tileKey,footworkId){
  const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
  if(!receipt||pending||finaleInFlight||!permitted(h)||finaleEarthbreakerPending(h))return {error:'Perfect Finale cannot continue now.'};
- const entryChoices=tileKey===null?{}:g.tiles[tileKey]&&perfectFinaleEntryChoices(h,tileKey);
+ const entryChoices=tileKey===null?{}:g.tiles[tileKey]&&cardMoveEntryChoices(h,tileKey);
  if(!entryChoices)return {cancelled:true};
  const args={finaleId:receipt.id,tileKey,entryChoices};
  if(footworkId)args.footworkId=footworkId;
- return movePerfectFinale('PERFECT_FINALE_CONTINUE_1061',args,h);
+ return settleCardMove('PERFECT_FINALE_CONTINUE_1061',args,h);
 }
 function attackPerfectFinale(enemyId){
  const h=controlledHero(),receipt=R.perfectFinaleReceipt(g,h);
@@ -233,10 +307,72 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H001-012'){
+  const first=choose(R.rallyTargets(g),'Rally: choose a Hero in Aldric’s Location (Cancel keeps the card)',heroDisplayName,true);
+  if(!first)return {cancelled:true};
+  const remaining=R.rallyTargets(g).filter(target=>target!==first);
+  const second=choose(remaining,'Rally: choose a second Hero (Cancel finishes selection)',heroDisplayName,true);
+  pending=true;
+  try{
+   const result=await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,targets:second?[first,second]:[first]},h);
+   if(!result?.error)await resolvePassives(h);
+   return result;
+  }finally{pending=false;render()}
+ }
+ const moveCard=R.CARDS[card.id];
+ if(R.isMoveCard(card.id)){
+  const destinations=R.moveCardDestinations(g,h,card.id);
+  if(!destinations.length){const error=`${moveCard.name} needs a legal connected revealed Location and enough Actions to Move.`;log(error);return {error}}
+  const chosen=choose(destinations,`${moveCard.name}: choose a connected revealed Location (Cancel keeps the card)`,
+   move=>move.t.name+(move.cost?` · ${move.cost} extra Action${move.cost===1?'':'s'}`:''),true);
+  if(!chosen)return {cancelled:true};
+  if(moveCard.servant){
+   const servants=R.graveMarchServants(g);
+   if(servants.length){
+    const follower=choose([{id:null},...servants],'Grave March: choose a Bone Servant to move (Cancel keeps the card)',
+     piece=>piece.id?`Bone Servant · ${piece.hp} / ${piece.maxHp} Health`:'Leave every Bone Servant here',true);
+    if(!follower)return {cancelled:true};
+    args.pieceId=follower.id;
+   }
+  }
+  args.tileKey=chosen.key;args.entryChoices=cardMoveEntryChoices(h,chosen.key);
+  if(!args.entryChoices)return {cancelled:true};
+  return settleCardMove('PLAY_HEAL_SUMMON',args,h);
+ }
+ if(card.id==='H001-018'){
+  const discard=g.heroDiscard||[],conditions=R.veteransResolveConditions(g);
+  const modes=[...(discard.length?[{id:'recover',label:'Recover a discarded Hero Deck card'}]:[]),
+   ...(conditions.length?[{id:'remove',label:'Remove a Condition affecting Aldric'}]:[])];
+  if(!modes.length){log('Veteran’s Resolve: no discarded card or removable Condition is available.');return {cancelled:true}}
+  const mode=choose(modes,'Veteran’s Resolve — choose one (Cancel keeps the card)',option=>option.label,true);
+  if(!mode)return {cancelled:true};
+  if(mode.id==='recover'){
+   const recovered=choose(discard,'Veteran’s Resolve — choose a discarded card (Cancel keeps the card)',held=>held.name,true);
+   if(!recovered)return {cancelled:true};
+   args.recoverUid=recovered.uid;
+  }else{
+   args.condition=choose(conditions,'Veteran’s Resolve — choose a Condition (Cancel keeps the card)',condition=>condition,true);
+   if(!args.condition)return {cancelled:true};
+  }
+  const preview=R.preview(g,h,args);
+  if(preview.error){log(preview.error);return preview}
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H005-007'){
   const targets=R.rowanMarkTargets(g);
   if(!targets.length){const error='Predator’s Mark needs a visible Enemy within three connections.';log(error);return {error}}
   const target=choose(targets,'Predator’s Mark: choose an Enemy',row=>row.en.name+' — '+row.t.name,true);
+  if(!target)return {cancelled:true};
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid},h)}
+  finally{pending=false;render()}
+ }
+ if(card.id==='H002-013'){
+  const targets=R.createOpeningTargets(g);
+  if(!targets.length){const error='Create Opening needs a visible enemy in Lyra’s Location.';log(error);return {error}}
+  const target=choose(targets,'Create Opening: choose an Enemy',row=>row.en.name);
   if(!target)return {cancelled:true};
   pending=true;
   try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid},h)}
@@ -254,9 +390,9 @@ async function play(card){
   if(!destinations.length){log('Perfect Finale needs a legal connected revealed Location and enough Actions to enter it.');return {error:'No eligible Perfect Finale Move.'}}
   const first=choose(destinations,'Perfect Finale: choose the first connected revealed Location (Cancel keeps the card)',entry=>entry.t.name+(entry.cost?' · '+entry.cost+' extra Action'+(entry.cost===1?'':'s'):''),true);
   if(!first)return {cancelled:true};
-  args.tileKey=first.key;args.entryChoices=perfectFinaleEntryChoices(h,first.key);
+  args.tileKey=first.key;args.entryChoices=cardMoveEntryChoices(h,first.key);
   if(!args.entryChoices)return {cancelled:true};
-  return movePerfectFinale('PLAY_HEAL_SUMMON',args,h);
+  return settleCardMove('PLAY_HEAL_SUMMON',args,h);
  }
  const options=R.choices(g,h,card.id);
  if(R.MIRA_ATTACKS[card.id]){
@@ -293,7 +429,18 @@ async function play(card){
   const holy=R.consecrated(g,`${R.position(g,h).x},${R.position(g,h).y}`),prayer=card.id==='H003-013';args.selections=[];
   let selected=[];
   if(prayer){const pool=[...options.heroes];for(let i=0;i<2&&pool.length;i++){const answer=prompt(`${card.name}: choose Hero ${i+1} of up to 2 (0 = Done)\n`+pool.map((who,j)=>`${j+1}. ${heroDisplayName(who)}`).join('\n')+'\n0. Done');if(answer===null)return {cancelled:true};if(answer==='0')break;const who=pool[Number(answer)-1];if(!who)return {cancelled:true};selected.push(who);pool.splice(pool.indexOf(who),1)}}else selected=[...options.heroes];
-  if(!selected.length)return {cancelled:true};let prayerBothUsed=false;
+  if(!selected.length)return {cancelled:true};
+  if(remote()){
+   const begin={cardId:card.id,cardUid:card.uid,...(prayer?{recipients:selected}:{})};
+   if(R.body(g,h).supportInnateRound!==g.round){
+    begin.graceHero=choose(options.heroes,'Divine Grace: choose the Hero here to recover 1 Health',heroDisplayName,true);
+    if(!begin.graceHero)return {cancelled:true};
+   }
+   pending=true;
+   try{return await globalThis.ascMechanics33621.command('BEGIN_RESTORATION_1061',begin,h)}
+   finally{pending=false;render()}
+  }
+  let prayerBothUsed=false;
   for(const who of selected){const both=holy&&(!prayer||!prayerBothUsed)&&(!prayer||confirm(`${card.name}: let ${heroDisplayName(who)} both recover 1 Health and remove one Condition?`));
    let selection;if(prayer&&both){const condition=conditionChoice(who,card.name+': choose Condition');if(condition===null)return {cancelled:true};selection={hero:who,options:['heal','cleanse'],condition};prayerBothUsed=true}else selection=chooseOptions(who,`${card.name} — ${heroDisplayName(who)}`,prayer?['heal','cleanse']:['heal','cleanse','inspired'],both?2:1);
    if(!selection)return {cancelled:true};args.selections.push(selection);
@@ -350,10 +497,11 @@ function install(){
   return actionBefore.apply(this,arguments);
  };
  const busyBefore=window.busy;
- window.busy=function(){return !!R.perfectFinaleReceipt(g,controlledHero())||busyBefore.apply(this,arguments)};
+ window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
+  if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
   return passBefore.apply(this,arguments);
  };
  const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){

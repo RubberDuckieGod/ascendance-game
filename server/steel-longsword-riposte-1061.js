@@ -59,9 +59,9 @@ function commandedAttackerCheckpoint(game,target,state,immediate){
   hitFromActivation(game,target,state.activationToken+'/1',false);
 }
 
-function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null}={}){
+function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null,duelist=false,allowDragonfire=true}={}){
  const immediate=immediateEnemyId!==null;
- const {enemyId,enemyKey,enemyHpBefore,hitId,heroHpBefore,heroHpAfter,route,beforeState,heroConditions,enemyConditions,command}=hit||{};
+ const {enemyId,enemyKey,enemyHpBefore,hitId,heroHpBefore,heroHpAfter,route,beforeState,heroConditions,enemyConditions,command,heroActionsBefore,attackOnlyActions}=hit||{};
  const source=actor(game,enemyId);
  if(!source?.printed||!identifier(hitId)||World.B.attackKind(source.printed,0)==='ranged'){
   return {error:'Riposte needs the original attacker’s current melee turn.'};
@@ -74,9 +74,16 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
  }
 
  const unit=Status.body(game,hero),max=unit&&Math.max(Number(unit.hp),Status.maxHp(game,hero));
+ const correctDamage=duelist?hit.attackResolved===true&&points(heroHpAfter)&&heroHpAfter>0&&heroHpAfter<=heroHpBefore:
+  heroHpBefore===heroHpAfter;
  if(!World.party(game).includes(hero)||!points(heroHpBefore)||heroHpBefore===0||heroHpBefore>max||
-    heroHpBefore!==heroHpAfter||hit.melee!==true||enemyKey!==World.key(Status.position(game,hero))){
-  return {error:'Riposte requires a resolved melee Attack that dealt no damage in the Hero’s Location.'};
+    !correctDamage||hit.melee!==true||enemyKey!==World.key(Status.position(game,hero))){
+  return {error:duelist?'Riposte Master requires a resolved melee Attack in the living Hero’s Location.':
+   'Riposte requires a resolved melee Attack that dealt no damage in the Hero’s Location.'};
+ }
+ if(duelist&&(!points(heroActionsBefore)||!points(attackOnlyActions)||heroActionsBefore-attackOnlyActions<1||
+    heroActionsBefore>Number(unit.actions)||attackOnlyActions!==Number(unit.attackOnlyActions||0))){
+  return {error:'Riposte Master needs one saved general Action.'};
  }
  if(command===undefined&&!legalPosition(game,source,enemyKey,route)){
   return {error:'Riposte requires the original Enemy’s valid entry into the Hero’s Location.'};
@@ -97,9 +104,12 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
    return {error:'Riposte requires a current Enemy command that actually grants this melee Attack.'};
  }else position(trial,target,enemyKey);
  Object.assign(defender,{hp:heroHpAfter,conditions:structuredClone(heroConditions)});
+ if(duelist)defender.actions=heroActionsBefore;
  Object.assign(enemy,{hp:enemyHpBefore,conditions:structuredClone(enemyConditions),enemyState1074:structuredClone(beforeState)});
- const result=withRules(trial,()=>World.steelLongswordRiposte(trial,hero,enemy,hit,{immediate}));
- if(!result)return {error:'Riposte requires an eligible Hero wearing Steel Longsword with an unused Riposte this round.'};
+ const resolve=duelist?World.duelistRapierRiposte:World.steelLongswordRiposte;
+ const result=withRules(trial,()=>resolve(trial,hero,enemy,hit,{immediate,dragonfireAttack:allowDragonfire}));
+ if(!result)return {error:duelist?'Riposte Master requires the equipped Duelist’s Rapier and an unused Reaction this Round.':
+  'Riposte requires an eligible Hero wearing Steel Longsword with an unused Riposte this round.'};
  return {...result,credited:result.defeated&&!source.enemy.noXp1074&&!source.enemy.noLoot1074&&!source.enemy._killOwner32521};
 }
 

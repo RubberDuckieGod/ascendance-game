@@ -30,16 +30,17 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 
-function seed({room,knives=false}){
+function seed({room,knives=false,bloodletter=false}){
  init('Q025',['Aldric','Lyra']);lobbyClose();
- const role='Aldric',sword='EQ007',recipe='CR036',site='L089';
+ const role='Aldric',weapon=bloodletter?'EQ019':'EQ007',recipe=bloodletter?'CR038':'CR036',site='L089';
  const forge={...structuredClone(LOCS.find(location=>location.id===site)),revealed:true,visited:true,revealResolved:true,enemies:[]};
  g.tiles['0,1']=forge;g.hero={x:0,y:1};g.gold=300;g.lootDiscard=[];
  const outcome={event:'WE009',quest:'Q025',day:1,outcome:'Completed'};
  Object.assign(g.campaign,{instanceId32537:'native-cr036-vampiric',day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],
   afterQuestExplore32920:{active:false},professionMastery3280:{Blacksmithing:7},factionReputation3342:{}});
  g.campaign.questStatus.Q025='Completed';
- for(const [id,quantity] of [['LT039',3],['LT060',2],['LT068',1],['LT085',1]]){
+ const ingredients=bloodletter?[['LT039',3],['LT084',1],['LT085',1],['LT060',1]]:[['LT039',3],['LT060',2],['LT068',1],['LT085',1]];
+ for(const [id,quantity] of ingredients){
   for(let n=0;n<quantity;n++){
    const index=g.lootDeck.indexOf(id);
    if(index<0)throw Error('Missing a physical ingredient '+id);
@@ -47,18 +48,24 @@ function seed({room,knives=false}){
   }
   addInventoryItem(role,id,'loot',quantity);
  }
+ const initialWeapon=g.inventory.Aldric.findIndex(row=>row.id===weapon);
+ if(initialWeapon>=0&&!g.equipmentDecks.Epic.includes(weapon)){
+  g.inventory.Aldric.splice(initialWeapon,1);
+  g.equipmentDecks.Epic.push(weapon);
+ }
  const prepared=ascDowntimeRules33622.act(g,role,'Craft');
- const supplied=g.equipmentDecks.Epic.filter(id=>id===sword).length;
+ const supplied=g.equipmentDecks.Epic.filter(id=>id===weapon).length;
  if(prepared.error||supplied!==1)throw Error(prepared.error||'Expected the one stocked Epic copy.');
  const craft=ascDowntimeRules33622.craft(g,role,recipe);
- if(craft.error||craft.goldSpent!==145||g.equipmentDecks.Epic.includes(sword))throw Error(craft.error||'CR036 did not settle the exact paid Epic copy.');
- equipInventoryItem(role,'equipment:'+sword);
- if(g.equipped.Aldric.Weapon!==sword)throw Error('The crafted Vampiric Longsword was not equipped.');
+ if(craft.error||craft.goldSpent!==(bloodletter?150:145)||g.equipmentDecks.Epic.includes(weapon))throw Error(craft.error||recipe+' did not settle the exact paid Epic copy.');
+ equipInventoryItem(role,'equipment:'+weapon);
+ if(g.equipped.Aldric.Weapon!==weapon)throw Error('The crafted weapon was not equipped.');
  Object.assign(g.equipped.Aldric,{Armor:null,Shield:null,Offhand:null,Accessory:[]});
  const paid={gold:g.gold,discard:[...g.lootDiscard]};
  const tile={...structuredClone(LOCS.find(location=>location.id==='L001')),revealed:true,visited:true,revealResolved:true,edges:{},enc:false};
  const enemy=(uid,name,hp)=>({...encounterEnemy320('E001'),name,enemyUid1074:uid,hp,max:hp,maxHp:hp,attack:0,armor:0,conditions:['Stunned']});
  tile.enemies=[enemy('vampiric-tall','Long-lived Raider',50),enemy('vampiric-weak','Wounded Raider',1)];
+ if(bloodletter)tile.enemies.push(enemy('bloodletter-knife','Another Raider',15));
  if(knives){
   const guarded=enemy('vampiric-barrier','Shielded Raider',8);
   guarded.conditions.push({name:'Barrier',remaining:2});
@@ -227,4 +234,56 @@ for(const room of [false,true])test(`EQ007 recognizes the wielder’s positive T
    await check({hp:7,blood:1,drain});
   }
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
+});
+
+function bloodletterView(){
+ const enemies=Object.fromEntries(Object.values(g.tiles).flatMap(tile=>(tile.enemies||[]).map(enemy=>
+  [enemy.enemyUid1074,{hp:enemy.hp,bleeding:enemy.conditions.filter(condition=>ascStatusRules33627.name(condition)==='Bleeding').length}])));
+ return {weapon:g.equipped.Aldric.Weapon,hp:g.hp,actions:g.actions,enemies,knives:countInventoryItem('Aldric','LT019')};
+}
+
+for(const room of [false,true])test(`EQ019 Bloodletter Axe handles Basic Attacks and the wielder’s Throwing Knife in ${room?'two clients':'solo'}`,async({browser})=>{
+ test.setTimeout(80000);
+ const contexts=await Promise.all(Array.from({length:room?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ let target='Long-lived Raider';
+ try{
+  owner.on('dialog',dialog=>{
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const option=dialog.message().split('\n').find(line=>line.includes(target));
+   return option?dialog.accept(option.match(/^\s*(\d+)/)?.[1]||'1'):dialog.dismiss();
+  });
+  await open(owner);
+  const {state,paid}=await owner.evaluate(seed,{room,knives:true,bloodletter:true});
+  expect(paid).toEqual({gold:150,discard:['LT039','LT039','LT039','LT084','LT085','LT060']});
+  const code='BLOODLETTERAXE'+Date.now();
+  if(peer){
+   await open(peer);
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state}));
+   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  }
+  const check=(page,expected)=>expect.poll(()=>page.evaluate(bloodletterView)).toMatchObject(expected);
+  await check(owner,{weapon:'EQ019',hp:6,actions:3,enemies:{'vampiric-tall':{hp:50,bleeding:0}},knives:3});
+  const attack=owner.locator('#attack');
+  await expect(attack).toBeEnabled();await attack.click();
+  await check(owner,{actions:2,enemies:{'vampiric-tall':{hp:45,bleeding:1}}});
+  if(peer)await check(peer,{enemies:{'vampiric-tall':{hp:45,bleeding:1}}});
+
+  await expect(attack).toBeEnabled();await attack.click();
+  await check(owner,{actions:1,enemies:{'vampiric-tall':{hp:39,bleeding:1}}});
+  if(peer)await check(peer,{enemies:{'vampiric-tall':{hp:39,bleeding:1}}});
+
+  target='Another Raider';
+  const inventory=owner.locator('#inventoryOverlay');
+  await owner.locator('#inventoryBtn').click();
+  await inventory.locator('#invTabInventory').click();
+  await inventory.locator('#inventoryList .invCard').filter({hasText:'Throwing Knife'}).getByRole('button',{name:'Use',exact:true}).click();
+  const final={weapon:'EQ019',hp:6,enemies:{'vampiric-tall':{hp:39,bleeding:1},'bloodletter-knife':{hp:13,bleeding:1}},knives:2};
+  await check(owner,final);
+  if(peer){
+   await check(peer,final);
+   await open(owner);await join(owner,code,'Aldric');
+  }else await owner.evaluate(()=>{const save=buildSaveFile('Bloodletter Axe');applyLoadedSave(save);lobbyClose()});
+  await check(owner,final);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

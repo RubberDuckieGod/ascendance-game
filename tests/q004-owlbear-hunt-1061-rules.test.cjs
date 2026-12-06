@@ -30,26 +30,81 @@ test('The optional Grove hunt requires resolved entry and the living active Hero
  assert.ok(start(g).error);assert.deepEqual(g.lootDeck,original.lootDeck);
 });
 
-test('Only a real kill of the bound Owlbear awards three finite feathers once, then Recurve Bow consumes two',()=>{
- const g=state();start(g);
+test('Only the bound Owlbear awards three stocked Feathers and one Talon before Recurve Bow crafting',()=>{
+ const g=state();g.lootDeck.push('LT090');start(g);
  const enemy=g.tiles['1,0'].enemies[0];
  const unrelated=owl('E028');g.tiles['0,0'].enemies.push(unrelated);
  assert.equal(kills(g,unrelated).defeated,true);assert.equal(H.settle(g),null);
- assert.deepEqual(g.lootDeck,['LT089','LT031','LT089','LT089']);
+ assert.deepEqual(g.lootDeck,['LT089','LT031','LT089','LT089','LT090']);
  const before=structuredClone(g);g.tiles['1,0'].enemies=[];assert.equal(H.settle(g),null);
  Object.assign(g,before);const bound=g.tiles['1,0'].enemies[0];assert.equal(kills(g,bound).defeated,true);
  const reward=H.settle(g);
- assert.deepEqual(reward,{instance:'owlbear-rules',uid:'owlbear-hunt',hero:'Aldric',tileKey:'1,0',round:1,itemId:'LT089',quantity:3});
- assert.deepEqual(g.inventory.Aldric,[row('LT089',3)]);assert.deepEqual(g.lootDeck,['LT031']);
+ assert.deepEqual(reward,{instance:'owlbear-rules',uid:'owlbear-hunt',hero:'Aldric',tileKey:'1,0',round:1,itemId:'LT089',quantity:3,
+  talon:{hero:'Aldric',itemId:'LT090',quantity:1}});
+ assert.deepEqual(g.inventory.Aldric,[row('LT089',3),row('LT090',1)]);assert.deepEqual(g.lootDeck,['LT031']);
  const carried=JSON.parse(JSON.stringify(g));assert.equal(H.settle(carried),null);assert.ok(start(carried).error);
  g.campaign.downtime=true;g.inventory.Aldric.push(row('LT043',2),row('LT054',1));g.equipmentDecks={Rare:['EQ048']};
  assert.equal(D.act(g,'Aldric','Craft').error,undefined);
  const crafted=D.craft(g,'Aldric','CR030');assert.equal(crafted.goldSpent,65,crafted.error);
  assert.equal(g.actions,3);assert.equal(g.gold,35);assert.deepEqual(g.equipmentDecks.Rare,[]);
- assert.deepEqual(g.inventory.Aldric,[row('LT089',1),{key:'equipment:EQ048',kind:'equipment',id:'EQ048',qty:1}]);
+ assert.deepEqual(g.inventory.Aldric,[row('LT089',1),row('LT090',1),{key:'equipment:EQ048',kind:'equipment',id:'EQ048',qty:1}]);
  assert.deepEqual(g.lootDiscard,['LT043','LT043','LT054','LT089','LT089']);
  const forged=structuredClone(g);delete forged.campaign[H.victoryField];H.preserve(g,forged,{freshAttempt:true});
  assert.deepEqual(H.victory(forged),reward);assert.equal(H.record(forged),null);
+});
+
+test('The Talon falls back to a living ally when the winner is full and respects saved Hunt receipts',()=>{
+ const g=state(),sealed={id:'LT090',qty:1,sealed:true};
+ g.lootDeck=[sealed,'LT090'];g.inventory.Aldric=[row('LT090',4)];
+ const old=state();start(old);kills(old,old.tiles['1,0'].enemies[0]);
+ const featherOnly=H.settle(old);
+ assert.equal(featherOnly.quantity,3);assert.equal(featherOnly.talon,undefined);
+ old.lootDeck.push('LT090');
+ assert.equal(H.settle(structuredClone(old)),null);
+ assert.deepEqual(old.lootDeck,['LT031','LT090']);
+
+ start(g);kills(g,g.tiles['1,0'].enemies[0]);
+ const receipt=H.settle(g);
+ assert.equal(receipt.quantity,0);
+ assert.deepEqual(receipt.talon,{hero:'Lyra',itemId:'LT090',quantity:1});
+ assert.deepEqual(g.inventory.Aldric,[row('LT090',4)]);
+ assert.deepEqual(g.inventory.Lyra,[row('LT090',1)]);
+ assert.deepEqual(g.lootDeck,[sealed]);
+ assert.equal(H.settle(structuredClone(g)),null);
+});
+
+test('A full party can make space for the pending Feather reward and then recover both items',()=>{
+ const g=state();g.lootDeck.push('LT090');
+ g.inventory={Aldric:[row('LT089',8)],Lyra:[row('LT089',8)]};
+ start(g);kills(g,g.tiles['1,0'].enemies[0]);
+ const before=structuredClone(g);
+ assert.equal(H.settle(g),null);assert.deepEqual(g,before);
+ g.inventory.Aldric[0].qty=5;
+ const receipt=H.settle(g);
+ assert.equal(receipt.quantity,3);assert.equal(receipt.talon.quantity,1);
+ assert.deepEqual(g.inventory.Aldric,[row('LT089',8),row('LT090',1)]);
+ assert.deepEqual(g.lootDeck,['LT031']);
+});
+
+test('CR037 spends the earned Owlbear Talon and leaves the Hunt’s Feathers and receipt intact',()=>{
+ const g=state();g.lootDeck.push('LT090');start(g);kills(g,g.tiles['1,0'].enemies[0]);
+ const receipt=H.settle(g);
+ assert.equal(receipt.talon.quantity,1);
+ const finish={quest:'Q025',event:'WE009',day:4,outcome:'Completed'};
+ Object.assign(g.campaign,{currentQuest:'Q025',activeEvent:'WE009',day:5,downtime:true,
+  lastQuestOutcome:finish,history:[finish],questStatus:{Q025:'Completed'},professionMastery3280:{Blacksmithing:7}});
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,enemies:[]}};g.hero.x=0;
+ g.gold=160;g.equipmentDecks={Epic:['EQ018']};
+ g.inventory.Aldric.push(row('LT039',4),row('LT062',1),row('LT103',1));
+ assert.equal(D.act(g,'Aldric','Craft').error,undefined);
+ const craft=D.craft(g,'Aldric','CR037',{craftSite:'L089'});
+ assert.equal(craft.goldSpent,155,craft.error);
+ assert.equal(g.gold,5);
+ assert.equal(g.actions,3);
+ assert.deepEqual(g.lootDiscard,['LT039','LT039','LT039','LT039','LT062','LT103','LT090']);
+ assert.deepEqual(g.equipmentDecks.Epic,[]);
+ assert.deepEqual(g.inventory.Aldric,[row('LT089',3),{key:'equipment:EQ018',kind:'equipment',id:'EQ018',qty:1}]);
+ assert.deepEqual(H.victory(g),receipt);
 });
 
 test('A verified phase witness carries the exact hunt kill, while ordinary snapshots cannot add the reward or mark a missing Owlbear dead',()=>{

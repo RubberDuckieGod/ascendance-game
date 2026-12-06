@@ -10,6 +10,7 @@ const mechanics=()=>dep('./mechanics-rules-33621.js','ascMechanicsRules33621');
 const lighting=()=>dep('./lighting-loot-rules-1061.js','ascLightingLoot1061');
 const towerShield=()=>dep('./tower-shield-1061.js','ascTowerShield1061');
 const whetstone=()=>dep('./whetstone-rules-1061.js','ascWhetstone1061');
+const scoutCompass=()=>dep('./scout-compass-1061.js','ascScoutCompass1061');
 const rawPlans={"100":"s:M2,x1","101":"s:y2","102":"s:rWeakened/Vulnerable|s:gRegrouped@l","103":"s:gBraced@r|s:gShielded@l","104":"h:h2|h:x1,d2","105":"h:gEntrenched@l","106":"s:gFocused@l|s:gProtected@l","107":"s:gWard@l|s:x1,RMana Burn/Hexed","108":"s:cShaken@n,d1|s:x1,rShaken","109":"s:gCountering@l","110":"s:rScorched/Burning|s:x1,h1","111":"s:gElevated@l|s:gShielded@l","112":"h:x1,rCracked Armor|h:d1,x1","113":"s:b1,V1","114":"h:h2|h:rBurning","115":"s:N3","116":"h:gShielded@l","117":"h:u?1,x1,ZU","118":"s:rDazed|s:gFocused@l","119":"s:x1,gInspired@l|s:x1,gGuarded@l","120":"s:rBleeding/Crippled","121":"s:a1,d1|s:gFocused@l","122":"s:gShielded@l|s:gProtected@l","123":"s:q2","124":"s:x1,d1,gFocused@l","125":"h:kL125","126":"h:kL126","127":"h:kL127","128":"h:kL128","129":"h:kL129","130":"h:kL130","131":"h:kL131","132":"s:gFocused@l|s:gProtected@l","133":"h:h1|h:rBleeding","134":"h:u1,d2,x1","135":"f:d1|z:d1,x1","136":"h:X1,rSlowed/Crippled","137":"h:a1,P3","138":"h:rPoisoned/Weakened","139":"s:b1,d2,x1","140":"h:a1,G10|h:x1,G5","141":"s:rBleeding|s:gProtected@l","142":"s:T2","143":"s:gEvasive@l|s:gElevated@l","144":"h:u1,V1","145":"o:X1,d1|l:d1,x1","146":"s:gShielded@l|s:gShielded@l,t1,gGuarded@l","147":"s:rShaken/Frightened","148":"s:x2,h3","149":"h:O3","150":"h:rBlinded|h:gCamouflaged@l","151":"h:B1,h1","152":"h:x1,rVulnerable/Cracked Armor","153":"s:h2|s:b1,d1","154":"s:rSilenced/Weakened","155":"s:gFocused@l|s:gShielded@l","156":"s:gFortified@l","157":"s:u?1,ZH","158":"s:h1|o:U1,h2","159":"s:rDazed/Staggered","160":"s:d2,t1,x1","161":"s:a1,d1,oShaken|s:gProtected@l","162":"h:kL162","163":"h:kL163","164":"h:kL164","165":"h:kL165","166":"h:kL166","167":"h:kL167","168":"s:rChilled|s:gEvasive@l","169":"s:gBraced@rl|s:gFocused@l","170":"h:a1,G5|h:u1,G10","171":"h:h2|h:rChilled","172":"h:gHidden@l","173":"h:a1,YD:LT004|h:p5,rBleeding","174":"s:x1,rChilled|s:h1,gWet@r","175":"s:x1,gSteadfast@l","176":"s:n3","177":"s:p5,gWard@l|h:rWet","178":"h:a1,E2","179":"j:d1,x1|s:h1","180":"h:rBurning,gWet@r|h:x1,rCorroded","181":"s:b1,Vrand","182":"h:x1,G10|h:p5,rCracked Armor","183":"s:cSilenced@l,d1","184":"h:F1|h:G5","185":"s:cRooted@r,gProtected@l","186":"s:u1,d2,x1","187":"h:p5,rBlinded/Exposed,J1","188":"h:m2,d1,x1","189":"s:p5,rDisarmed/Cracked Armor/Corroded","190":"s:h2|s:d1,x1","191":"s:x1,gUnstoppable@l","192":"h:h2|h:h1,H1","193":"h:gElevated@l","194":"s:t1,h2","195":"h:rChilled/Wet,h1","196":"h:p5,rFrightened/Panicked|h:p5,rFrightened/Panicked,b1,d1","197":"h:X1,rKnocked Down/Grappled/Restrained","198":"s:w3","199":"h:kL199","200":"h:kL200","201":"h:kL201","202":"h:kL202","203":"h:kL203","204":"h:kL204","205":"h:kL205","206":"h:kL206","207":"h:i207","208":"s:oScorched,h2","209":"s:W1","210":"h:x1,Q2","211":"h:p5,rPoisoned/Burning,gWet@r","212":"h:a1,G10","213":"s:x1,rBleeding|s:x1,gGuarded@l","214":"s:!Blinded,cBlinded@l,eConfused/Frightened","215":"h:rShaken|s:gProtected@l","216":"s:u2,Vtop","217":"s:x1,rBlinded|s:x1,gTrue Sight@l","218":"h:F1|h:F1,p5,d1","219":"h:a1,d1|h:a1,i219","220":"h:gRegrouped@l","221":"s:a1,gElevated@l,gTrue Sight@l","222":"s:t1,gProtected@l","223":"s:rInspired,gBarrier@l","224":"s:x1,gCamouflaged@l","225":"h:rBurning/Scorched,gWet@r","226":"s:i226","227":"h:U1,rCursed/Hexed","228":"s:x1,rSlowed/Crippled,gExhausted@n","229":"s:x2,V1","230":"s:!Scorched,rBurning,gScorched@d|s:rWet","231":"s:gEvasive@l|s:rDazed","232":"h:X1,gShielded@l","233":"o:X1,d1|l:d1,x1","234":"s:u1,rSilenced|s:x1,rWeakened","235":"h:d1,x1|h:CInspired,h2|h:CInspired,d1","001":"s:d1,x1","002":"s:gFocused@l","003":"h:h1|h:d1,x1","004":"s:rBurning/Corroded,gWet@r","005":"h:I2","006":"s:K1","007":"h:x1,h2|h:x1,rBleeding","008":"s:gVenomproof@l","009":"s:gUnstoppable@l","011":"s:rFrightened|s:x1,gWard@l","012":"s:gTrue Sight@l|s:I2","014":"s:gSteadfast@l","015":"s:rBleeding|s:gProtected@l","016":"h:rBurning/Corroded,h1","017":"s:gEvasive@l","018":"h:x1,rCracked Armor/Corroded","019":"s:gBraced@r|s:x1,rMarked","020":"s:gShielded@l","021":"s:x1,gInspired@l","022":"h:rPoisoned|h:h1","023":"h:d1,x1","024":"s:x1,rHexed|s:x1,gWard@l","025":"h:d2,x2","026":"s:x1,gEmpowered@l","027":"s:gColdproof@l","028":"h:x1,rPoisoned/Weakened","030":"s:x1,rPoisoned/Bleeding","031":"h:rCorroded|h:gProtected@n","032":"s:gConsecrated@l","033":"s:gFireproof@l","034":"s:I2","036":"h:F1","037":"s:gProtected@l","039":"h:rShaken|h:gInspired@n","040":"s:gFocused@l|s:gWard@l","041":"h:K2","042":"s:x1,gGuarded@l","043":"s:b1,d1","044":"s:gEntrenched@l","045":"h:gRegrouped@n","046":"s:b1,d2,x1","048":"h:x1,RBleeding/Burning","050":"s:x1,gSteadfast@l,gProtected@l","053":"s:K1|s:rShaken","054":"h:p5,RCracked Armor/Corroded|h:p5,gShielded@n","056":"s:u1,d2,x1","057":"s:rBurning/Corroded,gWet@r","058":"h:p5,h3|h:x1,h1","059":"s:p5,gSteadfast@l|s:p5,gConsecrated@l","060":"h:a1,G10|h:x1,h2","061":"s:gElevated@l|s:gEvasive@l","062":"h:p10,h2,d1","063":"s:rSilenced|s:gBlessed@l","064":"s:x1,RMarked/Exposed|s:gBraced@r","066":"s:b1,d1|s:rShaken","076":"s:p5,rPoisoned|s:gVenomproof@l","077":"s:gWet@rl,gEvasive@rl","078":"h:p5,Z0/0/5/5/5/15","080":"s:gSteadfast@l|s:gTrue Sight@l","081":"s:gUnstoppable@l","085":"s:rFrightened/Shaken|s:gInspired@l","092":"s:rSilenced/Mana Burn|s:gConsecrated@l","094":"s:x1,rSlowed|s:gProtected@l","096":"s:gCountering@l|s:gEvasive@l","098":"s:K2","099":"s:rChilled/Frozen|s:gRegenerating@l","079":"h:a1,h2,jFrightened","082":"o:X1,d1|l:d1,x1","083":"s:gShielded@l|s:gShielded@l,x1,h1","084":"h:v2","086":"s:x1,gTrue Sight@l|s:cExposed@d,d1","087":"s:q2|s:rFrightened/Shaken","097":"h:D3","069":"s:x1,gHidden@l|s:p5,d1","013":"s:A0|s:d1,x1","070":"h:A1|h:h1","072":"s:S2","074":"j:rFrightened/Shaken|j:!Frightened,!Shaken,d1,x1","095":"h:a1,YL:LT031","047":"h:kL047","051":"h:kL051","065":"h:kL065","067":"h:kL067","068":"h:kL068","073":"h:kL073","075":"h:kL075","088":"h:kL088","089":"h:kL089","091":"h:kL091","093":"h:kL093","010":"h:i010","029":"h:gProtected@n","035":"h:i035","038":"s:gSurefooted@n","049":"h:I3","052":"s:i052","055":"h:i055","071":"h:i071","090":"h:b1,h2|h:gShielded@n"};
 const plans=Object.fromEntries(Object.entries(rawPlans).map(([id,raw])=>['L'+id,raw.split('|').map(s=>({target:s[0],steps:s.slice(2).split(',')}))]));
 const clone=v=>v==null?v:JSON.parse(JSON.stringify(v));
@@ -280,7 +281,7 @@ function namedCards(g,h){const zz=z(g,h)||{};return [...new Set([...cards(zz.dec
 function exactLootSource(g,v){const [src,id]=v.split(':');if(src==='L'&&(g.fixedLootDeck||g.sealedLootDeck||g.scriptedLootDeck))return null;const deck=src==='L'?g.lootDeck:src==='D'?g.lootDiscard:null;return Array.isArray(deck)?{deck,id,src}:null}
 function remoteRecipient(g,rec,actor,target){if(rec.id==='L074')return keyOf(g,target)===rec.key||legalNeighbor(g,actor,keyOf(g,target))&&/urban/i.test([g.tiles?.[keyOf(g,target)]?.terrain,...(g.tiles?.[keyOf(g,target)]?.traits||[])].join(' '));if(rec.id==='L179')return target!==actor&&legalNeighbor(g,actor,keyOf(g,target));return false}
 function selectedTargetLegal(g,rec){return live(g,rec.target)&&(rec.remoteTarget?keyOf(g,rec.owner)===rec.key&&remoteRecipient(g,rec,rec.owner,rec.target):siteKey(g,rec.target,rec)===rec.key)}
-function searchPermitted(g,rec){const t=g.tiles?.[rec.key];return !!t&&clear(t)&&Number(t.searchLimit||0)>Number(t.searchCount||0)&&!t.noSearch&&!t.searchBlocked&&!t.locked&&!t.sealed}
+function searchPermitted(g,rec){const t=g.tiles?.[rec.key];return !!t&&clear(t)&&Number(t.searchLimit||0)>Number(t.searchCount||0)&&!ritualSearchBlocked(t)&&!t.noSearch&&!t.searchBlocked&&!t.locked&&!t.sealed}
 
 const live=(g,h)=>(g?.partyHeroes||[]).includes(h)&&Number(status().body(g,h)?.hp)>0;
 const keyOf=(g,h)=>{const p=status().position(g,h);return p?String(p.x)+','+String(p.y):null};
@@ -332,12 +333,13 @@ const rootsName=tile=>tile?.id==='L045'?afterEncounterRewards.L045.name:null;
 const afterEncounterRewardName=tile=>afterEncounterReward(tile?.id)?.name??null;
 const ordinaryRewardRarities=['Common','Uncommon','Rare','Epic','Legendary'];
 const depositGold=75;
-function ordinaryRewardEquipment(g){
+function ordinaryRewardEquipment(g,ownsEquippedHero=()=>true){
  const carried=Object.values(g.inventory||{}).flat().map(row=>lootId(row));
- const equipped=[g.equipped,g[equipmentStock()?.field]].flatMap(heroes=>
-  Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row))));
+ const equipped=Object.entries(g.equipped||{}).filter(([hero])=>ownsEquippedHero(hero)).map(([,slots])=>slots);
+ const marked=Object.values(g[equipmentStock()?.field]||{});
+ const equippedIds=[...equipped,...marked].flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row)));
  const stashed=cards(g.campaign?.partyStash1061?.items).map(row=>lootId(row?.item));
- const used=new Set([...carried,...equipped,...stashed]);
+ const used=new Set([...carried,...equippedIds,...stashed]);
  const count=new Map();
  for(const row of Object.values(g.equipmentDecks||{}).flat()){
   const id=lootId(row);
@@ -351,6 +353,10 @@ function ordinaryRewardEquipment(g){
 function siteRewardLoot(g,tile,hero,exactId){
  const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
  const tags=new Set(encounterEffects().lootLocationTags(tile).map(tag=>String(tag).toLowerCase()));
+ if(tile.id==='L024'){
+  // The printed Ritual Circle Story Entry is Goblin Shaman Ritual.
+  tags.add('goblin ritual');tags.add('goblin shaman');
+ }
  if(tile.id==='L050'&&g.campaign?.currentQuest==='Q034')tags.add('dragon hoard');
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
@@ -589,6 +595,8 @@ function teleportPortal(g,hero,destination,env,stabilizer){
  }else body.actions--;
  body.difficultPrepared=false;
  position.x=x;position.y=y;
+ // The printed portal target is the entry receipt even when no route connects it.
+ scoutCompass()?.record(g,hero,from,target.key);
  log(g,`${hero} teleports to ${target.name}${stabilizer?' using a Portal Stabilizer':''}.`);
  return {resolved:true,portalStabilizer:stabilizer,fvMove:{hero,from,to:target.key}};
 }
@@ -668,9 +676,162 @@ function dragonHoardReward(g,tile,hero,choice,{random=Math.random}={}){
   {error:'Choose an available Ancient Dragon Hoard reward.'};
  return result.error?result:{name:dragonHoardName,choice,...result};
 }
+const altarName='Desecrated Altar';
+const ritualCircle=tile=>tile?.id==='L024'&&tile.revealed!==false&&!tile.faceDown&&!tile.unrevealed;
+const ritualTokens=tile=>ritualCircle(tile)?Math.max(0,Math.trunc(Number(tile.ritualTokens)||0)):0;
+const ritualSearchBlocked=tile=>ritualTokens(tile)>0;
+// The quests that place the Ritual Circle list their simultaneous Raider supply.
+const ritualRaiderSupply={Q006:4,Q011:5,Q012:0};
+function ritualShaman(enemy,world){
+ if(!(Number(enemy?.hp)>0))return false;
+ const card=world.C.byId[world.enemyId(enemy)];
+ return !!card&&(/\bShaman\b/i.test(card.name)||/\bSpellcaster\b/i.test(card.traits||''));
+}
+function ritualRoundSites(g,round){
+ if(g?.campaign?.downtime||g?.campaign?.campaignEnded||!Number.isInteger(round))return [];
+ const world=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+ return Object.entries(g.tiles||{}).filter(([,tile])=>ritualCircle(tile)&&tile.ritualRound1061!==round&&
+  (tile.enemies||[]).some(enemy=>ritualShaman(enemy,world)));
+}
+function ritualRoundEnd(g,round,{spawn}={}){
+ const world=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+ const supply=ritualRaiderSupply[g.campaign?.currentQuest]??0;
+ return ritualRoundSites(g,round).map(([key,tile])=>{
+  const upper=ritualTokens(tile)+1,threshold=upper>=3;
+  tile.ritualRound1061=round;
+  tile.ritualTokens=threshold?upper-3:upper;
+  const onBoard=world.all(g).filter(({en})=>world.enemyId(en)==='E001'&&!en.summoned1074).length;
+  const spawned=threshold&&onBoard<supply&&world.apply(g,{type:'spawn',enemyId:'E001',key,count:1,
+   sourceId:'L024',sourceUid:`Ritual Circle:${key}:${round}`,ability:'Dark Ritual'},{spawn});
+  log(g,spawned?'Dark Ritual: three Ritual Tokens summon a Goblin Raider at the Ritual Circle.':threshold
+   ?'Dark Ritual: three Ritual Tokens are removed. No Goblin Raider remains in the Enemy supply.'
+   :`Dark Ritual: the Ritual Circle has ${tile.ritualTokens}/3 Ritual Tokens.`);
+  return {tileKey:key,tokens:tile.ritualTokens,spawned};
+ });
+}
+function ritualReveal(g,key,hero){
+ const tile=g.tiles?.[key];
+ if(!ritualSearchBlocked(tile)||!live(g,hero)||tile.ritualReveal1061)return false;
+ tile.ritualReveal1061={hero,round:g.round};
+ return true;
+}
+function ritualRevealChoice(g,hero){
+ return Object.entries(g.tiles||{}).find(([,tile])=>ritualSearchBlocked(tile)&&
+  tile.ritualReveal1061?.hero===hero&&tile.ritualReveal1061.round===g.round&&!tile.ritualReveal1061.choice)?.[0];
+}
+function ritualDisruptError(g,hero,turnHero=hero){
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!live(g,hero)||hero!==turnHero||g.passedHeroes32521?.[hero])
+  return 'Use the active living Hero’s turn.';
+ const tile=g.tiles?.[keyOf(g,hero)],body=status().body(g,hero);
+ if(!ritualSearchBlocked(tile))return 'Stand at the revealed Ritual Circle with a Ritual Token.';
+ return status().actionError(body)||(Number(body.actions||0)-Number(body.attackOnlyActions||0)<1?'Disrupt Ritual requires 1 general Action.':null);
+}
+function ritualAction(g,hero,cmd,env){
+ const turnHero=env.turnHero??hero;
+ if(cmd.action==='unstable-magic'){
+  if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!live(g,hero)||hero!==turnHero||g.passedHeroes32521?.[hero]||
+     ritualRevealChoice(g,hero)!==cmd.tileKey||typeof cmd.remove!=='boolean')return {error:'Use the current revealing Hero’s Unstable Magic choice.'};
+  const tile=g.tiles[cmd.tileKey];
+  tile.ritualReveal1061.choice=cmd.remove?'removed':'declined';
+  if(cmd.remove){tile.ritualTokens=ritualTokens(tile)-1;log(g,'Unstable Magic: removed one Ritual Token at reveal.');}
+  return {resolved:true,ritualTokens:ritualTokens(tile)};
+ }
+ const error=ritualDisruptError(g,hero,turnHero);
+ if(error)return {error};
+ const tile=g.tiles[keyOf(g,hero)];
+ status().body(g,hero).actions--;
+ tile.ritualTokens=ritualTokens(tile)-1;
+ log(g,`${hero} spends 1 Action to Disrupt Ritual. ${tile.ritualTokens} Ritual Tokens remain.`);
+ return {resolved:true,cost:1,ritualTokens:tile.ritualTokens};
+}
+function preserveRitualCircle(before,next,{freshAttempt=false}={}){
+ const same=!freshAttempt&&scope(before)===scope(next);
+ for(const [key,tile] of Object.entries(next.tiles||{})){
+  if(tile.id!=='L024')continue;
+  const old=before?.tiles?.[key];
+  for(const field of ['ritualTokens','ritualRound1061','ritualReveal1061']){
+   if(same&&old?.id==='L024'&&Object.hasOwn(old,field))tile[field]=clone(old[field]);
+   else delete tile[field];
+  }
+ }
+}
+function altarCleanses(g){
+ return (g.partyHeroes||[]).filter(hero=>live(g,hero)).flatMap(hero=>harmfulHere(g,hero).map(condition=>({
+  id:`cleanse:${hero}:${condition}`,label:`Remove ${condition} from ${hero}`,available:true,hero,condition,
+ })));
+}
+function altarOptions(g,tile,hero){
+ if(tile?.id!=='L024'||!siteRewardAt(g,tile,hero))return [];
+ const ritualRemaining=ritualSearchBlocked(tile);
+ const options=optionRows([
+  equipmentOption(g),
+  ['loot','Draw 1 source-matched Loot card',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card remains.'],
+ ]);
+ const cleanses=altarCleanses(g);
+ if(cleanses.length)options.push(...cleanses);
+ else options.push(...optionRows([['cleanse','Remove 1 Harmful Condition',false,'No living Hero has a Harmful Condition.']]));
+ return ritualRemaining?options.map(option=>({...option,available:false,reason:'Remove all Ritual Tokens before claiming this reward.'})):options;
+}
+function altarReward(g,tile,hero,choice,{random=Math.random}={}){
+ const option=altarOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Desecrated Altar reward at the cleared Ritual Circle.'};
+ if(option.condition){
+  const world=dep('./enemy-world-v1074.js','ascEnemyWorld1074');
+  const removed=world.removeHeroStatus(g,option.hero,option.condition);
+  return {name:altarName,choice,itemIds:[],cleanse:{hero:option.hero,condition:option.condition},enemyChanged:removed.enemyChanged};
+ }
+ const result=choice==='equipment'?drawRewardEquipment(g,hero,random):drawRewardLoot(g,tile,hero,1,null,random,option.reason);
+ return result.error?result:{name:altarName,choice,...result};
+}
+function altarRewardLog(reward){
+ return reward.cleanse?`${altarName} — removed ${reward.cleanse.condition} from ${reward.cleanse.hero}.`:depositRewardLog(reward);
+}
+const ancientOfferingName='Ancient Offering';
+function offeringRecipients(g,tile,hero){
+ return tile?.id==='L011'&&siteRewardAt(g,tile,hero)?here(g,keyOf(g,hero)):[];
+}
+function offeringOptions(g,tile,hero){
+ const recipients=offeringRecipients(g,tile,hero);
+ if(!recipients.length)return [];
+ const cardRecipients=recipients.filter(target=>drawCount(g,target)>0);
+ const options=optionRows([
+  ['loot','Draw 1 source-matched Loot card',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card remains.'],
+  ['hero-card','Draw 1 Hero card',cardRecipients.length>0,'No living Hero here has a Hero card to draw.'],
+  ['blessed','Gain Blessed until the end of their next turn',true],
+ ]);
+ options[1].eligibleRecipients=cardRecipients;
+ return options;
+}
+function offeringReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ const option=offeringOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Ancient Offering at the cleared Forgotten Shrine.'};
+ const reward={name:ancientOfferingName,choice,itemIds:[]};
+ if(choice==='loot'){
+  const result=drawRewardLoot(g,tile,hero,1,null,random,option.reason);
+  return result.error?result:{...reward,...result};
+ }
+ if(!offeringRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at Forgotten Shrine.'};
+ if(choice==='hero-card'){
+  if(!option.eligibleRecipients.includes(recipient))return {error:'This Hero has no card to draw.'};
+  const count=healRules().draw(g,recipient,1,{actor:hero,random});
+  return {...reward,heroCard:{hero:recipient,count}};
+ }
+ if(!grant(g,recipient,'Blessed@n',{id:'L011',owner:hero},{random}))return {error:'This Hero cannot gain Blessed now.'};
+ return {...reward,blessed:{hero:recipient}};
+}
+function offeringRewardLog(reward){
+ if(reward.heroCard)return `${ancientOfferingName} — ${reward.heroCard.hero} drew 1 Hero card.`;
+ if(reward.blessed)return `${ancientOfferingName} — ${reward.blessed.hero} gained Blessed until the end of their next turn.`;
+ return workshopRewardLog(reward);
+}
 const afterEncounterRewards={
+ L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',
+  options:offeringOptions,award:offeringReward,log:offeringRewardLog,recipients:offeringRecipients,
+  targetChoices:['hero-card','blessed'],targetLabel:'Hero for the Offering'},
  L014:{action:'headstone',name:headstoneName,label:headstoneName,panel:'weatheredHeadstone1061',button:'weatheredHeadstoneReward',
   options:headstoneOptions,award:headstoneReward,log:headstoneRewardLog},
+ L024:{action:'altar',name:altarName,label:altarName,panel:'desecratedAltar1061',button:'desecratedAltarReward',
+  options:altarOptions,award:altarReward,log:altarRewardLog},
  L033:{action:'deposit',name:'Obsidian Deposit',label:'Obsidian Deposit',panel:'lavaVentObsidianDeposit1061',button:'lavaVentReward',
   options:depositOptions,award:depositReward,log:depositRewardLog},
  L035:{action:'workshop',name:'Forgotten Smith’s Workshop',label:'Workshop',panel:'forgottenForgeWorkshop1061',button:'forgottenForgeReward',
@@ -752,13 +913,15 @@ function wisdomAvailable(g,h,pending){
  const origin=pending?.origin,tileKey=keyOf(g,h),roll=Number(pending?.baseRoll);
  return live(g,h)&&g.phase==='Hero Phase'&&openOak(g,tileKey)&&`${origin?.x},${origin?.y}`===tileKey&&
   (!pending?.kind||pending.kind==='encounter')&&pending?.severityMode==='rolled'&&Number.isInteger(roll)&&roll>=1&&roll<=6&&!pending.truePaths33621&&!pending.forewarned1058&&
-  !pending.ancientWisdom1061&&!oakState(g).wisdom;
+  !pending.ancientWisdom1061&&!pending.enemyScouts1061?.decision&&!oakState(g).wisdom;
 }
 function rerollOakWisdom(g,h,pending,{random=Math.random}={}){
  if(!wisdomAvailable(g,h,pending))return {error:'Ancient Wisdom needs an unresolved die rolled here and can be used once per Quest.'};
  const index=pickRewardIndex(6,random);
  if(index<0)return {error:'Could not reroll the Severity die.'};
- const original=Number(pending.baseRoll),rolled=index+1,severity=Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0)+Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0);
+ const original=Number(pending.baseRoll),rolled=index+1;
+ const severity=Math.max(1,Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0)
+  +Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0)-Number(pending.villageScoutReduction1061||0));
  const result={hero:h,original,rolled,round:Number(g.round),tileKey:keyOf(g,h)};
  oakState(g,true).wisdom=result;
  Object.assign(pending,{baseRoll:rolled,severity,roll:severity,ancientWisdom1061:result,
@@ -961,6 +1124,7 @@ function advance(g,rec,env={}){
 }
 function execute(g,actor,cmd={},env={}){
  reconcile(g);
+ if(cmd.feature==='L024'&&['disrupt-ritual','unstable-magic'].includes(cmd.action))return ritualAction(g,actor,cmd,env);
  if(cmd.action==='portal-activate'&&cmd.feature==='L049'){
   const portal=q035PortalActivation(g,actor,env);
   if(!portal)return {error:'Activate the cleared Heartshaft portal during your turn for 1 Action.'};
@@ -1042,6 +1206,11 @@ function execute(g,actor,cmd={},env={}){
  rec.steps.shift();delete rec.pending;return advance(g,rec,env)
 }
 function blocking(g,h,{includeOak=true}={}){return includeOak&&oakOffers(g,h).length>0||Object.values(rows(g)).some(rec=>rec.stage==='steps'&&(rec.deferred||rec.owner===h)&&ready(g,rec))}
+function arrivalPending(g,hero,key){
+ const rec=rows(g)[g.tiles?.[key]?.id],feature=catalog[rec?.id];
+ return !!(rec&&rec.key===key&&rec.hero===hero&&!rec.starting&&feature?.timing==='arrival'&&!feature.campaign&&
+  (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
+}
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

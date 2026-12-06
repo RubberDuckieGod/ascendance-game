@@ -28,7 +28,7 @@ async function startServer(){
  }catch(error){await close();throw error}
 }
 
-function seedSpikedEncounter(weapon='EQ002',push=false){
+function seedSpikedEncounter(weapon='EQ002',push=false,trophy=false){
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II fixture Location.');
  const hydra=encounterEnemy320('E030'),soldier=encounterEnemy320('E040');
@@ -48,14 +48,42 @@ function seedSpikedEncounter(weapon='EQ002',push=false){
  g.heroDiscard=g.heroDiscard.filter(noDefenseCard);
  // Even a maximum roll deals one damage before these existing protections.
  g.equipped.Aldric={Weapon:weapon,Armor:'EQ093',Shield:'EQ080',Offhand:null,Accessory:['EQ102']};
+ if(weapon==='EQ015'){
+  const stock=g.equipmentDecks.Uncommon;
+  if(stock.filter(id=>id===weapon).length!==1)throw Error('Expected one stocked Steel Battle Axe.');
+  g.equipped.Aldric.Weapon=null;
+  stock.splice(stock.indexOf(weapon),1);
+  addInventoryItem('Aldric',weapon,'equipment',1);
+  const item=g.inventory.Aldric.find(row=>row.id===weapon);
+  equipInventoryItem('Aldric',item.key,item.instanceId);
+  soldier.encounterToken='spiked-shield-steel-encounter';
+ }
  (g.heroKills3259??={}).Aldric=0;
+ if(trophy){
+  g.equipped.Aldric.Shield=null;
+  g.equipped.Aldric.Accessory=[];
+  for(const [rarity,id] of [['Rare','EQ080'],['Uncommon','EQ101']]){
+   const stock=g.equipmentDecks[rarity];
+   if(stock.filter(item=>item===id).length!==1)throw Error('Expected one stocked copy of '+id);
+   stock.splice(stock.indexOf(id),1);
+   addInventoryItem('Aldric',id,'equipment',1);
+   const item=g.inventory.Aldric.find(row=>row.id===id);
+   equipInventoryItem('Aldric',item.key,item.instanceId);
+  }
+  if(g.equipped.Aldric.Shield!=='EQ080'||!ascEnemyWorld1074.goblinFangTalisman(g,'Aldric'))
+   throw Error('The Spiked Shield and Goblin Fang Talisman must both be equipped.');
+  g.gold=40;
+  const raider=encounterEnemy320('E001');
+  Object.assign(raider,{hp:1,enemyUid1074:'spiked-goblin-raider'});
+  g.tiles['0,0'].enemies=[raider];
+ }
  if(push){
-  const next=g.pool.find(tile=>tile.id==='L053');
+  const next=(weapon==='EQ015'?LOCS:g.pool).find(tile=>tile.id==='L053');
   const origin=g.tiles['0,0'];
-  origin.edges=road.edges;
+  origin.edges=weapon==='EQ015'?{E:1}:road.edges;
   origin.enemies=[soldier];soldier.hp=2;
   delete g.tiles['2,0'];
-  const route=next&&legal(next,{x:0,y:0})[0];
+  const route=next&&(weapon==='EQ015'?{x:1,y:0,edges:{W:1}}:legal(next,{x:0,y:0})[0]);
   if(!route)throw Error('Expected a reciprocal route next to the prepared Shield Bash attacker.');
   g.tiles[`${route.x},${route.y}`]={...next,edges:route.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
   if(g.lyra)g.tiles['2,0']={...road,id:'AUDIT-SAFE',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]};
@@ -99,18 +127,27 @@ async function shieldArmor(page){
  });
 }
 
-async function startRoom(browser,server,{weapon,push=false,onDialog}={}){
+async function startRoom(browser,server,{weapon,push=false,trophy=false,onDialog}={}){
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [wearer,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  const code='SPIKESH'+Date.now();
  const close=()=>Promise.allSettled(contexts.map(context=>context.close()));
  try{
   await Promise.all([open(wearer,server.url,onDialog),open(peer,server.url)]);
-  await wearer.evaluate(({seed,weapon,push})=>{
+  await wearer.evaluate(({seed,weapon,push,trophy})=>{
    window.shieldFixtureInit=init;
-   init=function(){const out=shieldFixtureInit.apply(this,arguments);(0,eval)('('+seed+')')(weapon,push);return out};
+   init=function(){
+    const originalRandom=Math.random;
+    let out;
+    // Leave the deck in order during Q013's starter grant so it cannot deal the shield first.
+    if(trophy||weapon==='EQ015')Math.random=()=>0.999999;
+    try{out=shieldFixtureInit.apply(this,arguments)}
+    finally{Math.random=originalRandom}
+    (0,eval)('('+seed+')')(weapon,push,trophy);
+    return out;
+   };
    init('Q013',['Aldric']);mpFreshNewGame32529=true;
-  },{seed:seedSpikedEncounter.toString(),weapon,push});
+  },{seed:seedSpikedEncounter.toString(),weapon,push,trophy});
   await connect(wearer,code,'Aldric');await connect(peer,code,'Lyra');
   for(const page of [wearer,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
   await expect.poll(()=>wearer.evaluate(()=>ascendancePartyLobby32759().players.filter(player=>player.ready).length)).toBe(2);
@@ -194,6 +231,54 @@ test('Two-client Spiked Shield commits the same per-Enemy-turn retaliations and 
  }finally{await room?.close();await server.close()}
 });
 
+test('Approved Spiked Shield Bash pays Trophy Hunter after the actual room Goblin defeat',async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await startServer();
+ let room;
+ try{
+  room=await startRoom(browser,server,{trophy:true});
+  const {wearer,peer,code}=room;
+  const before=await canonical(peer),[raider]=before.tiles['0,0'].enemies;
+  expect(before.gold).toBe(40);
+  expect(raider.hp).toBe(1);
+  expect(before.equipped.Aldric).toMatchObject({Shield:'EQ080',Accessory:['EQ101']});
+  await wearer.evaluate(()=>{
+   window.shieldTrophyRequests=[];
+   const send=mpSend;
+   mpSend=function(type,data){
+    if(type==='ENEMY_CHOICE_REQUEST1074'&&data?.shieldBash)shieldTrophyRequests.push(data);
+    return send.apply(this,arguments);
+   };
+  });
+  await hold(wearer,'Aldric');await hold(peer,'Lyra');
+  expect(await declineDefenses(wearer,1)).toEqual(['Goblin Raider']);
+  await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  const evidence=await wearer.evaluate(()=>shieldTrophyRequests.map(request=>({request,
+   answer:shieldPackets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.id===request.id)?.data})));
+  expect(evidence).toHaveLength(1);
+  expect(evidence[0]).toMatchObject({
+   request:{targetId:'Aldric',sourceUid:raider.roomEnemyId3301,
+    shieldBash:{enemyId:raider.roomEnemyId3301,enemyHpBefore:1,enemyHpAfter:0}},
+   answer:{hero:'Aldric',optionId:'decline'},
+  });
+  const defeat={hero:'Aldric',enemyId:raider.roomEnemyId3301};
+  const saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game;
+  for(const state of [saved,await canonical(peer)]){
+   expect(state.tiles['0,0'].enemies).toEqual([]);
+   expect(state.heroKills3259.Aldric).toBe(1);
+   expect(state.gold).toBe(45);
+   expect(Object.values(state.trophyHunter1061.defeats)).toEqual([defeat]);
+  }
+  await open(wearer,server.url);
+  await wearer.evaluate(()=>{mpFreshNewGame32529=false;});
+  await connect(wearer,code,'Aldric');
+  const resumed=await canonical(wearer);
+  expect(resumed.gold).toBe(45);
+  expect(Object.values(resumed.trophyHunter1061.defeats)).toEqual([defeat]);
+  await info.attach('approved-spiked-shield-trophy-hunter',{contentType:'application/json',body:JSON.stringify({evidence,defeat,gold:resumed.gold})});
+ }finally{await room?.close();await server.close()}
+});
+
 test('Two-client Brutal Counter offers the Push to the Shield wearer and commits the chosen Location',async({browser},info)=>{
  test.setTimeout(75000);
  const server=await startServer();
@@ -228,6 +313,39 @@ test('Two-client Brutal Counter offers the Push to the Shield wearer and commits
    expect(state.hp).toBe(7);
   }
   await info.attach('room-brutal-counter-route',{contentType:'application/json',body:JSON.stringify({hero:'Aldric',enemyId,destination})});
+ }finally{await room?.close();await server.close()}
+});
+
+test('EQ015 native Shield Bash sunders the attacker before its owner-authorized Push',async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await startServer();
+ let room;
+ try{
+  room=await startRoom(browser,server,{weapon:'EQ015',push:true,onDialog:dialog=>
+   /Brutal Counter/.test(dialog.message())?dialog.accept('2'):dialog.dismiss()});
+  const {wearer,peer,code}=room,before=await canonical(peer);
+  expect(before.equipped.Aldric).toMatchObject({Weapon:'EQ015',Shield:'EQ080'});
+  expect(before.equipmentDecks.Uncommon).not.toContain('EQ015');
+  const [attacker]=before.tiles['0,0'].enemies;
+  const [destination]=Object.entries(before.tiles).find(([,tile])=>tile.id==='L053');
+  const read=page=>page.evaluate(id=>{
+   const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(row=>row.roomEnemyId3301===id);
+   return {base:enemy?.armor,effective:enemy?effArmor(enemy):null,hp:enemy?.hp,receipt:g.steelBattleAxe1061,round:g.round};
+  },attacker.roomEnemyId3301);
+  const initial=await read(peer);
+  expect(initial.hp).toBe(2);expect(initial.base).toBeGreaterThan(0);expect(initial.receipt).toBeUndefined();
+  await hold(wearer,'Aldric');await hold(peer,'Lyra');
+  expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
+  await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  const saved=await canonical(peer),result=await read(peer),uses=Object.values(saved.steelBattleAxe1061.uses);
+  expect(saved.tiles[destination].enemies).toMatchObject([{roomEnemyId3301:attacker.roomEnemyId3301,hp:1,armor:initial.base}]);
+  expect(uses).toEqual([{hero:'Aldric',enemyId:attacker.roomEnemyId3301,eventId:expect.stringMatching(/^shield-bash:/),applied:true}]);
+  expect(result).toMatchObject({base:initial.base,effective:initial.effective-1,hp:1,round:initial.round+1});
+  const proof=await wearer.evaluate(()=>shieldPackets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.sunderingBlow)?.data);
+  expect(proof).toMatchObject({hero:'Aldric',optionId:destination,sunderingBlow:uses[0]});
+  await open(wearer,server.url);await wearer.evaluate(()=>{mpFreshNewGame32529=false;});await connect(wearer,code,'Aldric');
+  await expect.poll(()=>read(wearer)).toEqual(result);
+  await info.attach('shield-bash-sundering',{contentType:'application/json',body:JSON.stringify({initial,result,destination,proof},null,2)});
  }finally{await room?.close();await server.close()}
 });
 

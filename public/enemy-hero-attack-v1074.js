@@ -30,39 +30,127 @@
  const body=(g,h)=>S.body(g,h);
  const pos=(g,h)=>S.position(g,h);
  const key=p=>p?String(p.x)+','+String(p.y):'';
+ const highGroundTraits=new Set(['watchtower','ridge','cliff','tower']);
+ // The live Location cards use names or compound traits for these four sites.
+ const highGroundLocations=new Set(['L017','L037','L074','L176']);
+ function watchtowerLongbowBonus(g,h){
+  if(!S.wearWeapon(g,h,'EQ113'))return 0;
+  const here=g.tiles?.[key(pos(g,h))];
+  return Number(highGroundLocations.has(here?.id)||
+   (here?.traits||[]).some(trait=>highGroundTraits.has(String(trait).trim().toLowerCase())));
+ }
  const level=(g,h)=>Math.max(1,Math.min(16,num(g.levels?.[h],1)));
  const live=(g,h)=>num(body(g,h)?.hp)>0;
+ const basicDamageType=(g,h)=>S.wearWeapon(g,h,'EQ123')?'Shadow':'Physical';
  const party=g=>(g.partyHeroes||[]).filter(h=>body(g,h));
  const same=(g,a,b)=>key(pos(g,a))===key(pos(g,b));
  const inspired=(g,h)=>S.has(body(g,h),'Inspired')||!!body(g,h)?.inspired;
- const enc=g=>g.activeEncounter320?.token||String(g.campaign?.currentQuest||'QUEST')+':'+String(g.campaign?.day??0)+':'+String(g.campaign?.questAttempt??g.campaign?.attempt??0);
  const equippedIds=(g,h)=>{const slots=g.equipped?.[h]||{},ids=[slots.Weapon,slots.Offhand,slots.Shield,slots.Armor,...(slots.Accessory||[])].filter(Boolean);return ids.filter(id=>equipment[id]&&!(equipment[id].weapon&&S.has(body(g,h),'Disarmed')))};
  function runtime(g){const r=g.heroAbilityRuntime3362??={};for(const k of ['round','quest','turn','buffs','counters','flags'])r[k]??={};return r}
  const explosiveCrossbowField='explosiveCrossbow1061',explosiveCrossbowId='EQ057';
+ const heavyCrossbowId='EQ054';
+ const arcaneBallistaId='EQ058',arcaneBallistaField='arcaneBallistaExhausted1061';
+ const ballistaMiraCards=new Set(['H010-001','H010-002','H010-007']);
+ const arcaneBallistaMiraCard=id=>ballistaMiraCards.has(id);
+ const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005','H005-006',...ballistaMiraCards]);
+ const ballistaKey=instance=>instance?.id===arcaneBallistaId&&typeof instance.instanceId==='string'?
+  arcaneBallistaId+':copy:'+instance.instanceId:arcaneBallistaId;
+ function arcaneBallistaCopy(g,h){
+  return g?.equipped?.[h]?.Weapon===arcaneBallistaId&&S.wearWeapon(g,h,arcaneBallistaId)?ballistaKey(g.equippedInstances1061?.[h]?.Weapon):null;
+ }
+ function arcaneBallistaPlan(g,h,source){
+  const copy=arcaneBallistaCopy(g,h);
+  if(!copy)return null;
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  const hunt=h==='Rowan'&&source?.card?.id==='H005-019'&&source.card.category==='Signature';
+  const attack=oil?.equippedWeaponAttack(g,h,source,{...(hunt?{cardRange:'Within 3 Connections'}:{}),
+   isWeaponCard:card=>card?.speed==='Action'&&typeof card.uid==='string'&&!!card.uid&&
+    (hunt||ballistaCardShots.has(card.id)&&card.category==='Attack')});
+  return attack?.weaponId===arcaneBallistaId?{copy,...(attack.cardUid?{cardUid:attack.cardUid}:{})}:null;
+ }
+ function arcaneBallistaOverwatch(g,h,{tileKey,card}={}){
+  const copy=arcaneBallistaCopy(g,h);
+  if(!copy||h!=='Rowan'||!party(g).includes(h)||!live(g,h)||card?.id!=='H005-017'||card.speed!=='Reaction'||
+     card.cost!==1||typeof card.uid!=='string'||!card.uid)return null;
+  const from=key(pos(g,h)),origin=g.tiles?.[from],target=g.tiles?.[tileKey];
+  if([origin,target].some(tile=>!tile||tile.revealed===false||tile.unrevealed||tile.faceDown))return null;
+  const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
+  return oil?.reachable(g,from,tileKey,Lighting.attackRange(g,h,3,origin,target))?{copy,cardUid:card.uid}:null;
+ }
+ function usesArcaneBallista(g,h,attack){
+  const copy=arcaneBallistaCopy(g,h);
+  return !!copy&&attack?.weaponId===arcaneBallistaId&&attack.isAttack===true&&attack.attackerKind!=='enemy'&&
+   attack.attackerKind!=='environment'&&!attack.equipmentRider1061&&party(g).includes(h)&&live(g,h);
+ }
+ function arcaneBallistaExhausted(g,h){
+  return g?.[arcaneBallistaField]?.[arcaneBallistaCopy(g,h)]===true;
+ }
+ const arcaneBallistaError='The Arcane Ballista is Exhausted until the start of its owner’s next turn.';
+ function exhaustArcaneBallista(g,h){
+  (g[arcaneBallistaField]??={})[arcaneBallistaCopy(g,h)]=true;
+ }
+ function readyArcaneBallista(g,h){
+  const exhausted=g[arcaneBallistaField];
+  if(!exhausted)return;
+  if(g.equipped?.[h]?.Weapon===arcaneBallistaId)delete exhausted[ballistaKey(g.equippedInstances1061?.[h]?.Weapon)];
+  for(const row of g.inventory?.[h]||[])if(row?.kind==='equipment'&&row.id===arcaneBallistaId)delete exhausted[ballistaKey(row)];
+  if(!Object.keys(exhausted).length)delete g[arcaneBallistaField];
+ }
+ function preserveArcaneBallista(before,after){
+  const saved=before?.campaign?.instanceId32537===after.campaign?.instanceId32537?before?.[arcaneBallistaField]:null;
+  if(saved)after[arcaneBallistaField]={...saved};
+  else delete after[arcaneBallistaField];
+ }
+ const crossbowNames={EQ054:'Heavy Crossbow',EQ057:'Explosive Crossbow'};
  const crossbowError='Reload the Explosive Crossbow before firing it again.';
- function crossbowCopy(g,h){
-  if(!g||!S.wearWeapon(g,h,explosiveCrossbowId))return null;
+ function reloadableCrossbow(g,h,id=g?.equipped?.[h]?.Weapon){
+  const name=crossbowNames[id];
+  if(!g||!Object.hasOwn(crossbowNames,id)||!S.wearWeapon(g,h,id))return null;
   const instance=g.equippedInstances1061?.[h]?.Weapon;
-  return instance?.id===explosiveCrossbowId&&typeof instance.instanceId==='string'?'copy:'+instance.instanceId:explosiveCrossbowId;
+  const prefix=id===explosiveCrossbowId?'copy:':id+':copy:';
+  const copy=instance?.id===id&&typeof instance.instanceId==='string'?prefix+instance.instanceId:id;
+  return {id,copy,name};
+ }
+ function crossbowCopy(g,h){return reloadableCrossbow(g,h,explosiveCrossbowId)?.copy||null}
+ function reloadError(g,h){
+  const {name}=reloadableCrossbow(g,h)||{};
+  return name?`Reload the ${name} before firing it again.`:crossbowError;
  }
  function crossbowUnloaded(g,h){
-  const physical=crossbowCopy(g,h);
-  return !!physical&&g[explosiveCrossbowField]?.[physical]===true;
+  const bow=reloadableCrossbow(g,h);
+  return !!bow&&g[explosiveCrossbowField]?.[bow.copy]===true;
+ }
+ function twinBladesWeaponError(g,h){
+  if(crossbowUnloaded(g,h))return reloadError(g,h);
+  if(arcaneBallistaExhausted(g,h))return arcaneBallistaError;
+  return null;
+ }
+ function usesHeavyCrossbow(g,h,attack){
+  return attack?.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+   (attack.weaponId===heavyCrossbowId||attack.weaponId==null&&attack.weaponAttack===true)&&
+   !!reloadableCrossbow(g,h,heavyCrossbowId)&&party(g).includes(h)&&live(g,h);
+ }
+ function fireHeavyCrossbow(g,h,attack){
+  if(!usesHeavyCrossbow(g,h,attack))return true;
+  const {copy}=reloadableCrossbow(g,h,heavyCrossbowId);
+  if(g[explosiveCrossbowField]?.[copy]===true)return false;
+  (g[explosiveCrossbowField]??={})[copy]=true;
+  return true;
  }
  function crossbowReady(g,h,turnHero=g.roomAuthority3300?.turnHero??g.activeHero){
   return g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
    g.partyHeroes?.includes(h)&&h===turnHero&&!g.passedHeroes32521?.[h]&&live(g,h)&&!S.actionError(body(g,h));
  }
  function reloadCrossbow(g,h,context={}){
-  const copy=crossbowCopy(g,h);
-  if(!copy||!crossbowReady(g,h,context.turnHero))return {error:'Equip the Explosive Crossbow and start your Hero turn to reload it.'};
-  if(!crossbowUnloaded(g,h))return {error:'The Explosive Crossbow is already loaded.'};
+  const id=context.weaponId||explosiveCrossbowId,bow=reloadableCrossbow(g,h,id);
+  if(!bow||!crossbowReady(g,h,context.turnHero))return {error:`Equip the ${crossbowNames[id]} and start your Hero turn to reload it.`};
+  if(!crossbowUnloaded(g,h))return {error:`The ${bow.name} is already loaded.`};
   const unit=body(g,h),general=num(unit.actions)-num(unit.attackOnlyActions);
   if(general<1)return {error:'Reload requires 1 general Action.'};
   unit.actions--;
-  delete g[explosiveCrossbowField][copy];
+  delete g[explosiveCrossbowField][bow.copy];
   if(!Object.keys(g[explosiveCrossbowField]).length)delete g[explosiveCrossbowField];
-  return {cost:1,explosiveCrossbowReloaded:true,patchChanged:true,message:'Reloaded the Explosive Crossbow.'};
+  return {cost:1,...(id===heavyCrossbowId?{heavyCrossbowReloaded:true}:{explosiveCrossbowReloaded:true}),patchChanged:true,message:`Reloaded the ${bow.name}.`};
  }
  function explosiveBoltPlan(g,h,{tileKey,enemy,basic=true,card}={}){
   const copy=crossbowCopy(g,h),tile=g.tiles?.[tileKey];
@@ -71,7 +159,7 @@
   return {copy,tileKey};
  }
  function crossbowCard(g,h,card){
-  if(!card||!crossbowCopy(g,h))return false;
+  if(!card||!reloadableCrossbow(g,h))return false;
   return Object.keys(g.tiles||{}).some(tileKey=>quiverRange()?.rangedAttack(g,h,{tileKey,card,allowLocalBow:true,allowOverwatch:card.id==='H005-017'}));
  }
  function resolveExplosiveBolt(g,h,plan,primary,resolveDamage){
@@ -207,7 +295,7 @@
   if(Object.keys(saved).length)after[deepQuiverField]=saved;
   else delete after[deepQuiverField];
  }
- function breakdown(g,h,piece,{primaryWeaponOnly=false}={}){
+ function breakdown(g,h,piece,{primaryWeaponOnly=false,enemy,starterEventId}={}){
   const b=body(g,h),printed=H.get(h,level(g,h));if(!b||!printed)return {attackValue:NaN,breakdown:{},error:'Unknown Hero state.'};
   const R=num(g.round),L=level(g,h),ids=equippedIds(g,h),slots=g.equipped?.[h]||{},p=pos(g,h),here=g.tiles?.[key(p)]||{},to=g.tiles?.[piece?.key]||here;
   if(primaryWeaponOnly&&equipment[slots.Offhand]?.weapon){
@@ -228,20 +316,22 @@
   values.conditions+=num(status.bonus)-Number(wasStaggered);if(wasStaggered)S.remove(b,'Staggered');
   // Generic next-Attack bonuses are consumed exactly once, before a later stat read.
   values.pending+=num(b.nextAttackBonus);b.nextAttackBonus=0;
+  const sacrifice=M.sacrificialPower?.(g,h);
+  if(sacrifice&&M.consumeSacrificialPower(g,h,sacrifice.cardUid))values.pending+=4;
   if(num(b.cassianAttackBuffUntilRound,-1)>=R)values.pending++;
   if(h==='Garruk'){values.pending+=num(b.turnAttackBonus);if(num(b.avatarCardUntilRound33611,-1)>=R)values.pending+=3}
   if(h==='Aldric'){values.pending+=num(g.divineBlessing_Aldric);g.divineBlessing_Aldric=0}
   if(h==='Lyra'){values.pending+=num(g.divineBlessing_Lyra);g.divineBlessing_Lyra=0}
   if(h==='Seraphine'){values.pending+=num(b.blessedAttack);b.blessedAttack=0}
   if(h==='Mira')values.pending+=num(Healing?.takeRocketBootsBonus(g,h));
-  const es=b.equipmentLoot33612??={},moved=es.moveRound===R;
-  const mark=(name,scope='round')=>{const field=name+':'+scope,value=scope==='round'?R:enc(g);if(es[field]===value)return false;es[field]=value;return true};
+  const es=b.equipmentLoot33612??={};
   const weaponId=g.equipped?.[h]?.Weapon;
   values.pending+=num(b.whetstoneBonus);b.whetstoneBonus=0;
   if(ids.includes(weaponId))values.weapon+=Whetstone.bonus(g,h,{weaponId,consume:true});
+  values.weapon+=watchtowerLongbowBonus(g,h);
   // These printed weapon triggers apply to an Attack, without requiring an Enemy.
   values.weapon+=S.takeWornEdge(g,h)+S.takeCleavingEdge(g,h);
-  if(eq('EQ037')&&R===1&&mark('eq037','enc'))values.weapon+=2;
+  values.weapon+=S.takeIronDaggerQuickDraw(g,h);
   values.weapon+=S.deadlyAim(g,h);
   values.weapon+=S.deadeye(g,h);
   if(eq('EQ064')&&es.chargedFocusRound===R){values.weapon++;delete es.chargedFocusRound}
@@ -251,9 +341,7 @@
   if(eq('EQ107')&&es.vanguardRound===R){values.weapon+=2;delete es.vanguardRound}
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
-  if(eq('EQ126')&&moved&&mark('eq126'))values.weapon++;
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
-  if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}
   if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
   if(eq('EQ044')){const m=M.hero(g,h),encounter=M.encounter(g);if(m.nightFirstEncounter!==encounter){values.weapon+=2;m.nightFirstEncounter=encounter}}
   const rt=runtime(g),k=name=>h+'::'+name,turn=String(R)+':'+h+':'+num(rt.counters['turn:'+h]);
@@ -287,12 +375,24 @@
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  const starterBonuses=world.starterAttackBonuses(g,h,enemy,{isAttack:true,melee:!ranged});
+  world.recordStarterAttackBonuses(g,h,starterBonuses,starterEventId);
+  values.weapon+=starterBonuses.length;
+  values.weapon+=world.takeSkirmishShot(g,h,{isAttack:true});
+  values.weapon+=world.takeHexFocus(g,h,enemy,{isAttack:true});
+  // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.
+  values.weapon+=world.bloodFrenzy(g,h,enemy);
+  values.weapon+=world.takeMilitiaSpearBrace(g,h,enemy);
   values.relic+=world.bannerAttackBonus(g,h);
   world.recordBannerAttack(g,h);
   return {attackValue:Math.max(0,Object.values(values).reduce((sum,x)=>sum+x,0)),breakdown:values,ranged};
  }
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
+ function arcaneBallistaCounterValue(g,h,tileKey,enemy,attack,minimum=0){
+  const W=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  return Math.max(minimum,resolve(g,h,{key:tileKey},{primaryWeaponOnly:true,enemy}).attackValue-W.enemyAttackPenalty(g,enemy,attack));
+ }
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

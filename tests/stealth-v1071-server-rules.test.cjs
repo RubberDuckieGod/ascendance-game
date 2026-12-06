@@ -7,7 +7,7 @@ const Blight=require('../public/blight-encounter-rules-33624.js'),EncounterDeck=
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let proc,port,dir,serial=0,commandSerial=0;const clients=[];
 
-function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false,blightSeverity=null}={}){
+function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{name:'SE102'},'Guarded'],legacy=true,hazard=false,blightSeverity=null,emptyHerbStock=false,bloomward=false,blightMove=false}={}){
  const g={round:1,phase:'Hero Phase',activeHero:'Lyra',partyHeroes:['Lyra','Aldric'],hero:{x:0,y:0},hp:12,maxHp:12,actions:0,conditions:[],heroDeck:[],heroHand:[],heroDiscard:[],
   lyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:structuredClone(conditions)},lyraDeck:[],lyraHand:[],lyraDiscard:[],
   equipped:{Lyra:{Accessory:[]},Aldric:{Accessory:[]}},inventory:{Lyra:[],Aldric:[]},levels:{Lyra:1,Aldric:1},xp:{Lyra:0,Aldric:0},gold:0,reputation:0,
@@ -18,8 +18,16 @@ function fixture({conditions=['Hidden','Stealth',{name:'Stealthed'},'SE011',{nam
  if(conditions.length)g.lyra.statusDurations33628={Hidden:{duration:'Until you Attack.'},Stealth:{duration:'Until you Attack.'},Stealthed:{duration:'Until you Attack.'},SE011:{duration:'Until you Attack.'},SE102:{duration:'Until you Attack.'}};
  if(hazard)g.encounterHazards1070={flood:{scope:R.scope(g),receipt:'flood',source:'EN037',tokens:[{id:'flood:0',tileKey:'0,0',kind:'flood-exit'}]}};
  if(blightSeverity!==null){
-  Object.assign(g.campaign,{currentQuest:'Q037',activeEvent:'WE013',c4Blight:2,questStatus:{Q037:'Available'}});
+  const quest=bloomward?'Q039':'Q037';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:'WE013',c4Blight:2,questStatus:{[quest]:'Available'}});
   g.encDeck=[{...EncounterDeck.catalog(g).find(c=>c.id==='EN061'),fixedSeverity:blightSeverity}];
+  const tile=bloomward?{id:'L138',name:'Moonherb Glade',terrain:'Grove',traits:['Verdant Reach','Herb','Spirit']}:
+   {id:'L132',name:'Briar Gate',terrain:'Forest',traits:['Verdant Reach','Gate','Route','Rootwarden']};
+  Object.assign(g.tiles['0,0'],tile);
+  g.lootDeck=emptyHerbStock?['LT056','LT058']:['LT056','LT055','LT058'];
+  if(emptyHerbStock)g.inventory.Lyra=[{key:'loot:LT055',kind:'loot',id:'LT055',qty:1}];
+  if(bloomward)g.partyQuestItems=['LT173'];
+  if(blightMove){g.lyra.x=1;Object.assign(g.tiles['0,0'],{revealed:true,visited:false,enc:true});}
   for(const tile of Object.values(g.tiles))tile.enemies=[];
  }
  return g;
@@ -112,9 +120,22 @@ test('old-save ROOM_STATE and HERO_STATE agree on canonical legacy flags before 
  }
 });
 
-for(const severity of [1,3,5,7])test('actual EN061 room command accepts a Hero snapshot projected onto an omitted-flag save at Severity '+severity,{timeout:20000},async()=>{
- const {a,b}=await room({conditions:[],legacy:false,blightSeverity:severity});
- const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Canonical flag regression',origin:{x:0,y:0},fixedSeverity:severity});
+for(const scenario of [
+ {severity:1},{severity:3},{severity:5},{severity:7},
+ {severity:2,projectSearchDiscard:true,label:' with an empty Search discard projected from the room'},
+ {severity:5,blightMove:true,label:' after a paid Move and failed save'},
+ {severity:7,emptyHerbStock:true,label:' with exhausted physical stock'},
+ {severity:7,bloomward:true,label:' with Bloomward prevention'},
+])test('actual EN061 room command accepts a Hero snapshot projected onto an omitted-flag save at Severity '+scenario.severity+(scenario.label||''),{timeout:20000},async()=>{
+ const {severity,emptyHerbStock,bloomward,blightMove,projectSearchDiscard}=scenario;
+ const {a,b,name}=await room({conditions:[],legacy:false,blightSeverity:severity,emptyHerbStock,bloomward,blightMove});
+ if(blightMove){
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:0,y:0}}]});
+  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ }
+ const source=blightMove?'First Visit':'Travel';
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source,origin:{x:0,y:0},fixedSeverity:severity});
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
  const pending=draw.data.result.pending;assert.equal(pending.card.id,'EN061');
  const canonical=(await a.canonical()).data.game;
@@ -124,21 +145,47 @@ for(const severity of [1,3,5,7])test('actual EN061 room command accepts a Hero s
  // The browser overlays HERO_STATE flags before staging an Encounter outcome.
  const game=structuredClone(canonical);
  for(const [hero,snapshot]of Object.entries(heroes.heroes))Object.assign(S.body(game,hero),snapshot.flags);
+ if(projectSearchDiscard){
+  assert.equal(Object.hasOwn(canonical,'partySearchDiscard1058'),false);
+  assert.deepEqual(exploration.partySearchDiscard1058,[]);
+  game.partySearchDiscard1058=structuredClone(exploration.partySearchDiscard1058);
+ }
  const effect=Blight.apply(game,pending,{}, {damage:(hero,n)=>{const target=S.body(game,hero),hp=target.hp;target.hp=Math.max(0,hp-n);return hp-target.hp}});
  assert.equal(effect.ok,true);
- const resolved=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
-  encounterSerial33621:pending.encounterSerial33621,baseExploreSeq:exploration.seq,baseResourceSeq:resources.seq,baseHeroSeq:heroes.seq,
-  blightChoice:{},blightOutcome:{game}
- });
+ const command={id:'resolve-blight',encounterSerial33621:pending.encounterSerial33621,baseExploreSeq:exploration.seq,
+  baseResourceSeq:resources.seq,baseHeroSeq:heroes.seq,blightChoice:{},blightOutcome:{game}};
+ const resolve=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+ const file=path.join(dir,name+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ if(blightMove){
+  const before=read();
+  assert.equal(before.lyra.actions,2);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await resolve();
+   assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.deepEqual(read(),before);
+   assert.deepEqual((await b.canonical()).data.game.lootDeck,['LT056','LT055','LT058']);
+  }finally{fs.rmdirSync(file+'.tmp');}
+ }
+ const resolved=await resolve();
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
- for(const client of [a,b]){
-  const committed=(await client.canonical()).data.game;
+ assert.equal(resolved.data.result.blight.herbId,emptyHerbStock?null:Blight.HERB_ID);
+ assert.equal((await resolve()).data.duplicate,true);
+ const check=committed=>{
   assert.equal(committed.encDiscard.filter(c=>c.id==='EN061').length,1);
   assert.equal(committed.inventory.Lyra.find(item=>item.id===Blight.HERB_ID)?.qty,1);
-  assert.equal(committed.lyra.hp,canonical.lyra.hp-(severity>=3?1:0));
-  assert.equal(committed.hp,canonical.hp-(severity>=5?1:0));
+  assert.deepEqual(committed.lootDeck,['LT056','LT058']);
+  assert.equal(committed.lyra.hp,canonical.lyra.hp-Number(!bloomward&&severity>=3));
+  assert.equal(committed.hp,canonical.hp-Number(!bloomward&&severity>=5));
+  assert.equal(committed.tiles['0,0'].blightPatches33624??0,Number(!bloomward&&severity>=5));
   assert.equal(committed.lyra.stealth,false);assert.equal(committed.stealth,false);
- }
+  if(projectSearchDiscard)assert.equal(Object.hasOwn(committed,'partySearchDiscard1058'),false);
+  if(bloomward)assert.deepEqual(committed.partyQuestItems,['LT173']);
+ };
+ for(const client of [a,b])check((await client.canonical()).data.game);
+ check(read());
+ if(blightMove)check((await (await rejoin(b)).canonical()).data.game);
 });
 
 test('normal paid movement keeps concealment and spends one Action in the canonical room',{timeout:20000},async()=>{

@@ -3,7 +3,7 @@
 const V='3.36.10', MOBILE='(max-width:760px)', LAND='(orientation:landscape) and (max-height:500px) and (max-width:950px)';
 const isMobile=()=>matchMedia(MOBILE).matches||matchMedia(LAND).matches;
 const by=id=>document.getElementById(id);
-let questObs=null, bodyObs=null, lastTransition='', enemyHome=null, enemyNext=null;
+let questObs=null, startTurnControl=null, startTurnObs=null, bodyObs=null, lastTransition='', enemyHome=null, enemyNext=null;
 function closeOlder(){
  try{window.ascMobile3367?.close?.()}catch(_){}
  try{window.ascMobile3368?.closeExplore?.()}catch(_){}
@@ -47,11 +47,30 @@ function syncQuest(){
  if(wagonHelp&&!wagonHelp.hidden){
   const help=document.createElement('p');help.id='ascMobileQuestWagonHelp33610';help.className='muted';help.textContent=wagonHelp.textContent;status.append(help);
  }
- const actionSrc=document.createElement('div');
- [...src.children].forEach(ch=>{if(ch.matches?.('div')&&ch.querySelector?.('button')&&ch.id!=='questTransition')actionSrc.appendChild(ch.cloneNode(true))});
+ const stonebrookHelp=by('q001ObjectiveHelp33627'),start=by('startTurn33618');
+ if(stonebrookHelp&&!stonebrookHelp.hidden){
+  for(const line of stonebrookHelp.querySelectorAll('p:not([hidden])')){
+   const help=document.createElement('p');help.id='phoneQuest-'+line.id;help.className='muted';help.textContent=line.textContent;status.append(help);
+  }
+  if(start&&start!==startTurnControl){
+   startTurnObs?.disconnect();
+   startTurnObs=new MutationObserver(()=>{if(document.body.classList.contains('ascMobileQuestFull33610'))syncQuest()});
+   startTurnObs.observe(start,{childList:true,attributes:true,attributeFilter:['style','disabled']});
+   startTurnControl=start;
+  }
+ }
  // Proxy against originals, not clones.
  const originals=[...src.querySelectorAll(':scope > div button')].filter(o=>!o.closest('#questTransition'));
- const ad=by('ascMobileQuestActions33610');ad.innerHTML='';originals.forEach((o,i)=>{let cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;let b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;if(o.classList.contains('primary'))b.classList.add('primary');if(o.id==='q002MoveWagon'&&wagonHelp&&!wagonHelp.hidden)b.setAttribute('aria-describedby','ascMobileQuestWagonHelp33610');b.onclick=()=>{if(!o.disabled)o.click();setTimeout(syncQuest,80)};ad.appendChild(b)});
+ if(start&&stonebrookHelp&&!stonebrookHelp.hidden&&window.ascRoomTurn33618?.state()?.turnHero!==controlledHero())originals.unshift(start);
+ const ad=by('ascMobileQuestActions33610');ad.replaceChildren();
+ originals.forEach((o,i)=>{
+  const cs=getComputedStyle(o);if(o.hidden||o.classList.contains('hidden')||cs.display==='none'||cs.visibility==='hidden')return;
+  const b=document.createElement('button');b.textContent=(o.textContent||`Action ${i+1}`).trim();b.disabled=!!o.disabled;b.title=o.title;
+  if(o.classList.contains('primary'))b.classList.add('primary');
+  if(o.id==='q002MoveWagon'&&wagonHelp&&!wagonHelp.hidden)b.setAttribute('aria-describedby','ascMobileQuestWagonHelp33610');
+  const description='phoneQuest-'+o.getAttribute('aria-describedby');if(by(description))b.setAttribute('aria-describedby',description);
+  b.onclick=()=>{if(!o.disabled)o.click();setTimeout(syncQuest,80)};ad.appendChild(b);
+ });
  const tr=by('questTransition'), out=by('ascMobileQuestTransition33610'), card=by('ascMobileQuestTransitionCard33610');
  const txt=(tr?.textContent||'').replace(/\s+/g,' ').trim();
  if(txt){
@@ -91,7 +110,7 @@ function highOverlayOpen(){
 function syncModalState(){if(!document.body)return;document.body.classList.toggle('ascMobileParityModal33610',isMobile()&&highOverlayOpen())}
 function wireDock(){const d=by('ascMobileDock3361');if(!d)return false;const m=d.querySelector('[data-pane="menu"]');if(m&&!m.dataset.parity33610){m.dataset.parity33610='1';m.onclick=e=>{e.preventDefault();openMenu()}}return true}
 function watch(){
- const q=by('questObjectivePanel');if(q&&!questObs){questObs=new MutationObserver(()=>{const before=lastTransition;syncQuest();const now=(by('questTransition')?.textContent||'').replace(/\s+/g,' ').trim();if(isMobile()&&now&&now!==before&&!document.body.classList.contains('ascMobileQuestFull33610'))by('ascMobileQuestResume33610')?.classList.add('show');lastTransition=now;syncModalState()});questObs.observe(q,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style','disabled']});lastTransition=(by('questTransition')?.textContent||'').replace(/\s+/g,' ').trim()}
+ const q=by('questObjectivePanel');if(q&&!questObs){questObs=new MutationObserver(()=>{const before=lastTransition;syncQuest();const now=(by('questTransition')?.textContent||'').replace(/\s+/g,' ').trim();if(isMobile()&&now&&now!==before&&!document.body.classList.contains('ascMobileQuestFull33610'))by('ascMobileQuestResume33610')?.classList.add('show');lastTransition=now;syncModalState()});questObs.observe(q,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style','disabled','hidden']});lastTransition=(by('questTransition')?.textContent||'').replace(/\s+/g,' ').trim()}
  if(document.body&&!bodyObs){bodyObs=new MutationObserver(()=>syncModalState());bodyObs.observe(document.body,{childList:true,subtree:false})}
  const reaction=by('reactionOverlay'),inv=by('inventoryOverlay'),enemy=by('enemyPanel');[reaction,inv,enemy].filter(Boolean).forEach(el=>new MutationObserver(syncModalState).observe(el,{attributes:true,attributeFilter:['class','style']}));
 }

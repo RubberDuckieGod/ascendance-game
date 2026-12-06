@@ -234,6 +234,13 @@
     if(!el)return true;
     const id=String(el.id||'').toLowerCase(),txt=String(el.textContent||'').toLowerCase();
     if(el.closest?.('#reactionOverlay'))return true;
+    if(el.closest?.('#firstVisitDialog1061[data-first-visit-feature1061="L003"]')&&
+       window.ascFirstVisitRuntime1061?.offers().some(offer=>offer.id==='L003'))return true;
+    if(el.matches?.('button[data-discarded-rations-choice1061]')&&el.closest?.('#partyRationsOffer1061'))return true;
+    if(el.matches?.('button[data-hope-answer1061]')&&el.closest?.('#partyHopeOffer1061'))return true;
+    if(me()==='Mordren'&&el.matches?.('button[data-scree-bone-choice1071]')&&el.closest?.('.hazard-owner-choice1070'))return true;
+    const countermeasure=window.ascAutomaticCountermeasure1061;
+    if(el.closest?.('#automaticCountermeasureChoice1061')&&me()===countermeasure?.hero&&countermeasure.pendingForced(g))return true;
     if(el.closest?.('.enemy,.enemy32920'))return true; // inspection only
     if(id==='startturn33618'||id==='pass32521')return true;
     if(/sound|log|debug|inventory|merchant|crafting|profile|close|mute|volume|tab|help|save|leave|kick/.test(id+' '+txt))return true;

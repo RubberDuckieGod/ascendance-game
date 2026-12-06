@@ -143,3 +143,40 @@ test('legacy solo Q058 preserves already selected and paid Site progress on save
  assert.equal(W.q058ChooseSites(two,'Aldric','L166').cost,0);
  assert.equal(save(two,1).completed,true);
 });
+
+test('Q058 Crisis Ward keeps Sundering in its own Encounter after the fresh arrival and Set Snare',()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),Snare=require('../public/snare-rules-33622.js');
+ for(const [earlier,withSnare] of [['quest',false],['travel',false],[null,true]]){
+  const g=game(4,{round:2,crisis:1});
+  g.activeHero=g.partyHeroes[0]='Vaelis';
+  g.heroRuntimeStates.Vaelis={hp:4,x:0,y:0,actions:3,conditions:[],hand:[{id:Ward.cardId,uid:'ward',cost:2,speed:'Action'}]};
+  g.equipped={Vaelis:{Weapon:'EQ015'}};
+  if(earlier){
+   const enemy={...structuredClone(W.C.get('E001')),enemyId:'E001',enemyUid1074:'earlier-goblin',conditions:[],
+    ...(earlier==='travel'?{encounterToken:'earlier-travel-encounter'}:{})};
+   g.tiles['1,0'].enemies.push(enemy);
+   const hit=W.damageEnemy(g,enemy,1,{attackerId:'Vaelis',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'});
+   assert.equal(hit.sunderingBlow?.enemyId,'earlier-goblin');
+  }
+  g.tiles['0,0'].caltrops=1;
+  if(withSnare)assert.equal(Snare.arm(g,'0,0','Rowan','prior-wave-snare').placed,true);
+  assert.equal(Ward.place(g,'Vaelis',{tileKey:'0,0',cardUid:'ward'},{commandId:'axe-crisis-ward'}).cost,2);
+  finishPhase(g);
+  const [first,second]=Ward.q058CrisisArrivals(g).enemies;
+  if(withSnare)assert.equal(Snare.enter(g,'0,0',first).afterHp,12);
+  const strike=Ward.enterQ058CrisisWave(g);
+  assert.equal(strike.credited,false);assert.equal(strike.damage,2);
+  assert.equal(first.hp,withSnare?10:12);assert.equal(second.hp,14);
+  assert.equal(g.tiles['0,0'].caltrops,1);
+  assert.equal(Ward.active(g).roundTriggered,2);
+  assert.equal(Ward.enterQ058CrisisWave(g),null);
+  if(earlier==='quest'){
+   assert.equal(strike.sunderingBlow,undefined);
+   assert.equal(W.effectiveEnemyArmor(g,first),2);
+  }else{
+   assert.equal(strike.sunderingBlow?.enemyId,first.enemyUid1074);
+   assert.equal(strike.sunderingBlow?.applied,true);
+   assert.equal(W.effectiveEnemyArmor(g,first),1);
+  }
+ }
+});
