@@ -118,30 +118,44 @@ function c56UnlockGate(){let id=qid(),s=qs();
   log56('Q071: Crown Chamber is now available to Explore.');
 }
 async function c56ImmediateActivation(e,label='Immediate activation'){try{let p=findE(e);if(!p||e.hp<=0)return;let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(e,p.x,p.y);if(!target){log56(label+': '+e.name+' has no legal Hero target.');return}let rng=Number(e.range||0),d=distance(p.x,p.y,target.x,target.y);if(d>rng){log56(label+': '+e.name+' has no Hero in range and does not move during this immediate activation.');return}if(target.boneServant1071){const die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),result=window.ascBattlefieldSupport1071.damage(g,target.id,Math.max(1,die+atk));if(!result.error)log56(label+': '+e.name+' attacks Bone Servant for '+result.damage+' damage. '+(result.defeated?'Bone Servant defeated and removed.':result.hp+'/2 Health remains.'));e.activatedRound=g.round;render();mpScheduleState();return}let die=1+Math.floor(Math.random()*6),atk=typeof enemyAttackValue322==='function'?enemyAttackValue322(e,p,target):Number(e.attack||0),armor=heroArmorValue(target.id),dmg=Math.max(1,die+atk-armor);
- const redirect=await window.ascEnemyRuntime1074?.scriptedHoldTheLine1061?.(e,target.id,dmg,rng);
+ const game=g,runtime=window.ascEnemyRuntime1074;
+ const redirect=await runtime?.scriptedHoldTheLine1061?.(e,target.id,dmg,rng);
  if(redirect){
   target={id:redirect,name:heroDisplayName(redirect),...heroPos(redirect)};
   atk=enemyAttackValue322(e,p,target);armor=heroArmorValue(redirect);dmg=Math.max(1,die+atk-armor);
  }
+ if(target.id!=='Aldric'){
+  let attackPenalty=0;
+  if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){
+   const reaction=await lyraDeclaredReactionWindow(e);
+   if(reaction?.ended){log56(label+': '+e.name+' attack ends before damage.');return}
+   attackPenalty=Number(reaction?.attackPenalty||0);
+   atk=Math.max(0,atk-attackPenalty);armor+=Number(reaction?.armorBonus||0);
+   dmg=Math.max(1,die+atk-armor);
+  }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
+   const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
+   if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
+   armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
+  }
+  if(!campaignBoundRoom()&&g.heroHand?.some(card=>card.id==='H001-009')){
+   const interpose=await runtime?.aldricProtectionChoice1061?.(e,die,atk,target,{interposeOnly:true});
+   if(g!==game)return;
+   if(interpose){
+    target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+    atk=Math.max(0,enemyAttackValue322(e,p,target)-attackPenalty);
+    armor=heroArmorValue('Aldric')+interpose.bonus;dmg=Math.max(1,die+atk-armor);
+   }
+  }
+ }
  const applyDamage=amount=>damageHeroBy(target.id,amount,label+' — '+e.name);
- const scriptedAldricDefense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
- if(target.id==='Aldric'&&!campaignBoundRoom()&&scriptedAldricDefense){
-  const resolved=await scriptedAldricDefense(e,die,dmg,{armor,attack:atk,applyDamage});
+ if(target.id==='Aldric'&&!campaignBoundRoom()&&runtime?.scriptedAldricDefense1061){
+  const resolved=await runtime.scriptedAldricDefense1061(e,die,dmg,{armor,attack:atk,applyDamage});
   if(!resolved)return;
   armor=resolved.armor;dmg=resolved.damage;
  }else{
   if(target.id==='Aldric'&&typeof reactionWindow==='function'){
    const reaction=await reactionWindow(e,die,dmg);
    if(reaction)dmg=Math.max(1,die+atk-(armor+Number(reaction.bonus||0)));
-  }else if(target.id==='Lyra'&&typeof lyraDeclaredReactionWindow==='function'){
-   const reaction=await lyraDeclaredReactionWindow(e);
-   if(reaction?.ended){log56(label+': '+e.name+' attack ends before damage.');return}
-   atk=Math.max(0,atk-Number(reaction?.attackPenalty||0));armor+=Number(reaction?.armorBonus||0);
-   dmg=Math.max(1,die+atk-armor);
-  }else if(typeof runtimeHeroReactionWindow==='function'&&target.id!=='Seraphine'){
-   const reaction=await runtimeHeroReactionWindow(e,target,die,atk,dmg,rng);
-   if(reaction?.cancel){log56(label+': '+e.name+' attack ends before damage.');return}
-   armor+=Number(reaction?.armor||0);dmg=Math.max(0,die+atk-armor-Number(reaction?.reduce||0));
   }
   applyDamage(dmg);
  }

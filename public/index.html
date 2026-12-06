@@ -4497,7 +4497,19 @@ function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false,interpos
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is targeting ${target.id}.<br><br>Roll ${die} + Attack ${atk} − ${target.id} Armor ${tArmor}.<br><br>${choices.map(x=>`<b>${x.kind}</b>${x.cost?` — ${x.cost} saved Action`:''}${x.kind==='Interpose'?'; Aldric becomes target and gains +1 Armor for this Attack':''}`).join('<br>')}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].kind}`:'Choose Protection';use.disabled=false;ov.classList.remove('hidden');
   const finish=v=>{ov.classList.add('hidden');use.onclick=null;decline.onclick=null;resolve(v)};
-  use.onclick=()=>{let pick=choices[0];if(choices.length>1){let raw=prompt(choices.map((x,i)=>`${i+1}. ${x.kind}`).join('\n'));if(raw===null)return;let n=parseInt(raw,10)-1;if(!choices[n])return;pick=choices[n]}if(pick.cost){g.actions-=pick.cost;g.reactionsUsed++;discardHeroCard(pick.card)}log(`PROTECTION: Aldric uses ${pick.kind} and becomes the target of ${enemy.name}'s Attack targeting ${target.id}.`);render();finish(pick)};
+  use.onclick=()=>{
+   let pick=choices[0];
+   if(choices.length>1){
+    const raw=prompt(choices.map((choice,i)=>`${i+1}. ${choice.kind}`).join('\n'));
+    const index=parseInt(raw,10)-1;
+    if(!choices[index])return;
+    pick=choices[index];
+   }
+   if(pick.cost){g.actions-=pick.cost;g.reactionsUsed++;discardHeroCard(pick.card)}
+   if(pick.kind==='Interpose')log(`PROTECTION: Aldric uses Interpose and becomes the target of ${enemy.name}'s Attack targeting ${target.id}.`);
+   else log(`PROTECTION: Aldric uses Last Bastion to take the damage from ${enemy.name}'s Attack on ${target.id}.`);
+   render();finish(pick);
+  };
   decline.onclick=()=>finish(null)
  })
 }

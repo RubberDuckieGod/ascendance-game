@@ -196,6 +196,58 @@ for(const mode of ['accepted','declined','exactly two damage','invalid attacker'
  assert.deepEqual(g.heroDiscard,[card]);
 });
 
+for(const [quest,bossId,bossSite,objectiveSite,event] of [
+ ['Q051','E097','L176','L176','WE017'],['Q063','E115','L215','L215','WE021'],['Q066','E120','L223','L224','WE022'],
+])test(`${quest} paid solo final objective lets Aldric Interpose for Lyra and Brace on the same Attack`,async()=>{
+ const g=game(),interpose={id:'H001-009',uid:'finale-interpose',name:'Interpose',speed:'Reaction',cost:1};
+ const brace={id:'H001-010',uid:'finale-brace',name:'Brace',speed:'Reaction',cost:2};
+ const boss={...W.C.byId[bossId],enemyId:bossId,conditions:[]},distant=bossSite!==objectiveSite,position=Number(distant);
+ Object.assign(g,{activeHero:'Lyra',partyHeroes:['Aldric','Lyra'],actions:3,hp:12,conditions:[],hero:{x:position,y:0},
+  heroHand:[interpose,brace],heroDiscard:[],reactionsUsed:0,tiles:{'0,0':{id:bossSite,name:bossSite,revealed:true,edges:distant?{E:true}:{},enemies:[boss]}}});
+ Object.assign(g.lyra,{x:position,y:0,hp:8,conditions:[],stealth:false});
+ if(distant)g.tiles['1,0']={id:objectiveSite,name:objectiveSite,revealed:true,edges:{W:true},enemies:[]};
+ const objective=objectiveSite+'#2';
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},c56Quest:{id:quest,counters:{},
+  flags:{revealed:{[bossSite]:true,[objectiveSite]:true},optional:{}},objectives:Object.fromEntries([0,1,2].map(i=>
+   [objectiveSite+'#'+i,{loc:objectiveSite,hp:Number(i===2),max:2}]))}});
+ const {c,damage}=context(g),tasks=[],elements=new Map(),counters=[],shots=[];
+ c.Math.random=()=>0.55;
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  heroArmorValue:id=>id==='Aldric'?3:1,aldricArmor:()=>3,heroCurrentHp:id=>S.body(g,id).hp,
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),findHandCard:name=>g.heroHand.find(row=>row.name===name),
+  controlledHero:()=>g.activeHero,partyAllDefeated:()=>false,setTimeout:fn=>tasks.push(fn),effAttack:enemy=>enemy.attack,
+  enemyAttackValue322:enemy=>enemy.attack,
+  heroCandidates:()=>g.partyHeroes.map((id,order)=>({id,name:id,...S.position(g,id),hp:S.body(g,id).hp,threat:0,order})),
+  lyraDeclaredReactionWindow:()=>({}),runtimeHeroReactionWindow:()=>({}),
+  discardHeroCard(used){g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  enemiesInWeaponRange:()=>distant?[]:[{en:boss}],confirm(text){counters.push(text);return true},aldricCardAttack(attacker){shots.push(attacker)},
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),reaction=index.indexOf('async function reactionWindow('),select=index.indexOf('function chooseEnemyTarget(en,x,y){');
+ vm.runInContext(index.slice(reaction,index.indexOf('function lyraConnectedChoices(',reaction))+
+  index.slice(select,index.indexOf('const volatileReinforcedClaims1061=',select)),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ assert.equal(c.chooseEnemyTarget(boss,0,0).id,'Lyra');
+ const path=modulePaths(c,'campaign56-3350.js',['action']);tasks.length=0;path.action();
+ assert.equal(g.lyra.actions,2);assert.equal(g.campaign.c56Quest.objectives[objective].hp,0);
+ assert.equal(tasks.length,1);
+ const resolution=tasks.shift()();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction')?.textContent,'Use Interpose');
+ elements.get('#useReaction').onclick();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction')?.textContent,'Use Brace — 2 Actions');
+ assert.equal(g.actions,2);assert.deepEqual(g.heroDiscard,[interpose]);
+ elements.get('#useReaction').onclick();
+ await resolution;
+ const dealt=Math.max(1,4+boss.attack-7);
+ assert.deepEqual(damage,[{hero:'Aldric',damage:dealt}]);assert.equal(g.lyra.hp,8);
+ assert.equal(g.hp,12-dealt);assert.equal(g.actions,0);assert.deepEqual(g.heroDiscard,[interpose,brace]);
+ assert.equal(counters.length,distant||dealt<=2?0:1);
+ assert.deepEqual(shots,distant||dealt<=2?[]:[boss]);
+});
+
 for(const mode of ['accepted','exactly two damage','lethal','out of range','declined','Interpose for Seraphine'])test(`Legacy Spiderling’s actual Attack resolves Brace with ${mode}`,async()=>{
  const g=game(),card={id:'H001-010',uid:'legacy-spiderling-brace',name:'Brace',speed:'Reaction',cost:2};
  const redirect=mode==='Interpose for Seraphine',interpose={id:'H001-009',uid:'legacy-spiderling-interpose',name:'Interpose',speed:'Reaction',cost:1};
@@ -331,16 +383,18 @@ for(const mode of ['direct','Interpose','Raise Shield'])test(`Q010 Brace protect
 });
 
 for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Shield first','Brace first','Interpose targeting Seraphine',
- 'Interpose targeting Mira','Interpose declination targeting Mira'])test(`Brace rechecks the same Attack after ${mode}`,async t=>{
+ 'Interpose targeting Mira','Interpose declination targeting Mira','Last Bastion damage transfer'])
+test(mode==='Last Bastion damage transfer'?'Last Bastion does not make the Raise Shield target trigger legal':`Brace rechecks the same Attack after ${mode}`,async t=>{
  const gameState=game(),brace={id:'H001-010',uid:'physical-brace',name:'Brace',speed:'Reaction',cost:2};
  const interpose={id:'H001-009',uid:'physical-interpose',name:'Interpose',speed:'Reaction',cost:1};
  const shield={id:'H001-007',uid:'physical-raise-shield',name:'Raise Shield',speed:'Reaction',cost:1};
+ const bastion={id:'H001-019',uid:'physical-last-bastion',name:'Last Bastion',speed:'Action',cost:2};
  const redirect=mode.startsWith('Interpose'),lethal=mode==='Interpose lethal',survives=mode==='Interpose survives';
  const otherHero=mode.includes('targeting ')?mode.split(' ').at(-1):null;
- const victim=otherHero||(redirect?'Lyra':'Aldric');
+ const transfer=mode==='Last Bastion damage transfer',victim=otherHero||(redirect||transfer?'Lyra':'Aldric');
  const first=redirect?interpose:mode==='Raise Shield first'?shield:brace,second=first===brace?shield:brace;
  Object.assign(gameState,{partyHeroes:[...new Set(['Aldric',victim,'Lyra'])],actions:3,hp:lethal?3:12,reactionsUsed:0,conditions:lethal||survives?['Vulnerable']:[],
-  heroHand:[brace,redirect?interpose:shield],heroDiscard:[]});
+  heroHand:transfer?[shield,bastion]:[brace,redirect?interpose:shield],heroDiscard:[]});
  gameState.lyra.conditions=[];gameState.lyra.stealth=false;gameState.lyra.hp=8;
  const ally={actions:0,hp:8,maxHp:8,x:0,y:0,conditions:[],stealth:false};
  if(otherHero==='Seraphine')gameState.seraphine=ally;
@@ -361,28 +415,44 @@ for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Sh
   pendingAldricDefenses1061:new WeakSet(),boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(gameState,id),heroCurrentHp:id=>S.body(gameState,id).hp,
   heroTarget:id=>({id,...S.position(gameState,id)}),effAttack:en=>en.attack,enemyAttackValue322:()=>c.enemyAttack.attack,
-  enemyArmorIgnore322:()=>c.enemyAttack.ignore,aldricArmor:()=>S.armorValue(gameState,3),lyraArmor:()=>1,seraphineArmor:()=>1,
+  enemyArmorIgnore322:()=>c.enemyAttack.ignore,aldricArmor:()=>S.armorValue(gameState,3+(transfer&&gameState.lastBastion?2:0)),lyraArmor:()=>1,seraphineArmor:()=>1,
   heroArmorValue:id=>id==='Aldric'?S.armorValue(gameState,3):1,
   knightsLongswordRedirect1061:()=>null,arcaneBarrierChoice1061:()=>null,sourceEffects(){},drain(){},lavaVentAfterEnemyAttack(){},
   lyraDeclaredReactionWindow:()=>({}),lyraUncannyAfter1061(){},findHandCard:name=>gameState.heroHand.find(card=>card.name===name),
   runtimeHeroReactionWindow:()=>({}),settleShadowReactions(){},postDamageCounters1061:{},
   sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
-  resolvedHeroDamage(_en,_p,target,amount){
+  resolvedHeroDamage(_en,_p,target,amount,meta){
    const body=S.body(gameState,target.id),before=body.hp;
-   body.hp=Math.max(0,before-amount);hits.push({hero:target.id,amount,held:gameState.heroHand.map(card=>card.id)});
+   body.hp=Math.max(0,before-amount);
+   hits.push({hero:target.id,amount,held:gameState.heroHand.map(card=>card.id),...(transfer?{actualTarget:meta?.actualTarget}:{})});
    return {before,after:body.hp,dealt:before-body.hp};
   },
   discardHeroCard(card){gameState.heroHand=gameState.heroHand.filter(held=>held!==card);gameState.heroDiscard.push(card)},
   braceCounter(attacker){counters.push(attacker.enemyUid1074)},$:element,prompt:()=>mode==='Brace first'?'2':'1',
+  busy:()=>false,alliesAt:()=>['Lyra'],grantInspired(){},drawHeroCards(){},
  });
  const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
- for(const [input,start,next] of [[index,'async function reactionWindow(','function lyraConnectedChoices('],
+ for(const [input,start,next] of [[index,'function playAdvancedAldric(','function heroStatuses('],
+  [index,'async function reactionWindow(','function lyraConnectedChoices('],
   [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
   [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
   vm.runInContext(input.slice(input.indexOf(start),input.indexOf(next,input.indexOf(start))),c);
+ if(transfer)c.playAdvancedAldric(bastion);
  const result=c.resolveAttack(enemy,{id:victim,x:0,y:0});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(windows.length,1);
+ if(transfer){
+  assert.equal(windows[0].button,'Use Last Bastion');
+  assert.equal(gameState.actions,1);
+  element('#useReaction').onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(windows.length,1);
+  await result;
+  assert.deepEqual(hits,[{hero:'Aldric',amount:4,held:[shield.id],actualTarget:false}]);
+  assert.equal(gameState.actions,1);assert.deepEqual(gameState.heroHand,[shield]);
+  assert.deepEqual(gameState.heroDiscard,[bastion]);assert.equal(gameState.lyra.hp,8);
+  return;
+ }
  assert.equal(windows[0].button,redirect?'Use Interpose':'Choose Defensive Reaction');
  if(mode.includes('declination')){
   element('#declineReaction').onclick();

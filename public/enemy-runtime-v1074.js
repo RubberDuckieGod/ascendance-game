@@ -1098,13 +1098,10 @@ async function resolveAttack(en,target,meta={}){
          if(defense.brace&&blocked.dealt>2&&blocked.after>0&&en.hp>0)await braceCounter(en,defense.brace,blocked.before,blocked.after);
         }finally{finishAldricDefenses1061(gg,defense.picks);}
       }else if(protect){
-        const baseArmor=aldricArmor()+protect.bonus,priorArmor=armorFor('Aldric',baseArmor).armor;
-        const raise=await aldricDefense(en,die,Math.max(1,die+currentAtk-priorArmor),{armor:priorArmor,attack:currentAtk,shieldOnly:true});
-        const redirected=armorFor('Aldric',baseArmor+num(raise?.bonus));
+        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
-        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:protect.kind!=='Last Bastion'})).dealt;
-        finishAldricDefense1061(raise);
+        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:false})).dealt;
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
