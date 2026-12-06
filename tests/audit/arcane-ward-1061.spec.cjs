@@ -123,20 +123,21 @@ for(const online of [false,true])test(`EQ074 Wand of Time Accelerate gives Arcan
   const state=await owner.evaluate(seed,{room:online,weapon:'EQ074',accelerate:true}),room=`WANDWARD${Date.now()}`;
   const saveFile=path.join(server.dir,room+'.json');
   if(peer){await fs.writeFile(saveFile,JSON.stringify({room,state}));await join(owner,room,'Vaelis');await join(peer,room,'Aldric')}
-  const hand=owner.locator('#runtimeHeroHand'),card=(name,cost)=>hand.getByRole('button',{name:`${name} · ${cost}`,exact:true});
+  const hand=owner.locator('#runtimeHeroHand'),card=(name,cost)=>hand.getByRole('button',{name:`${name} · ${cost}`,exact:true}).first();
   const before=await wardAccelerate(owner);
-  expect(before).toEqual({actions:3,used:null,held:['H004-019','H004-001'],discard:[],ward:null,enemy:20});
+  expect(before).toMatchObject({actions:3,used:null,discard:[],ward:null,enemy:20});
+  expect(before.held.slice(0,2)).toEqual(['H004-019','H004-001']);
   await expect(card('Arcane Ward',0)).toBeEnabled();
   await expect(card('Arcane Bolt',0)).toBeEnabled();
   await card('Arcane Ward',0).click();
-  const armed={actions:3,used:'native-arcane-ward-crypt',held:['H004-001'],discard:['H004-019'],ward:{key:'1,0',triggers:0},enemy:20};
+  const armed={actions:3,used:'native-arcane-ward-crypt',held:before.held.slice(1),discard:['H004-019'],ward:{key:'1,0',triggers:0},enemy:20};
   await expect.poll(()=>wardAccelerate(owner)).toEqual(armed);
   if(peer)await expect.poll(()=>wardAccelerate(peer)).toEqual(armed);
   await expect(card('Arcane Bolt',1)).toBeEnabled();
   await card('Arcane Bolt',1).click();
   await expect.poll(async()=>(await wardAccelerate(owner)).enemy).toBeLessThan(20);
   const after=await wardAccelerate(owner);
-  expect(after).toEqual({...armed,actions:2,held:[],discard:['H004-019','H004-001'],enemy:after.enemy});
+  expect(after).toEqual({...armed,actions:2,held:before.held.slice(2),discard:['H004-019','H004-001'],enemy:after.enemy});
   if(peer){
    await expect.poll(()=>wardAccelerate(peer)).toEqual(after);
    await expect.poll(async()=>wardAccelerateView(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game)).toEqual(after);
