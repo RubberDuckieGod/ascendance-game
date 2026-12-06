@@ -3028,6 +3028,53 @@ for(const multi of [false,true])for(const accepts of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Coordinated Strike fires the allied Ballista`,async({browser},info)=>{
+ const hero=multi?'Lyra':'Rowan',enemyId=multi?'E031':'E001',barrier={name:'Barrier',remaining:2};
+ const room=await setup(browser,{party:['Aldric',hero],cards:{Aldric:['H001-013']},heroes:{[hero]:{key:'2,0'}},
+  turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058'}},enemies:[
+   {id:enemyId,key:'2,0',patch:{hp:24,max:24,armor:18,conditions:[barrier]}},
+   {id:'E002',key:'1,0',patch:{hp:17,max:17}},
+  ]},multi);
+ const [sponsor,guest]=room.pages,ally=guest||sponsor;
+ const read=page=>page.evaluate(({hero,enemyId})=>{
+  const target=g.tiles['2,0'].enemies.find(enemy=>enemyId322(enemy)===enemyId);
+  return {actions:heroActionCount('Aldric'),allyActions:heroActionCount(hero),
+   card:g.heroHand.find(card=>card.id==='H001-013')?.uid??null,
+   discarded:g.heroDiscard.find(card=>card.id==='H001-013')?.uid??null,
+   health:target.hp,barrier:target.conditions.find(condition=>ascStatusRules33627.name(condition)==='Barrier'),
+   nonlocal:g.tiles['1,0'].enemies[0].hp,stage:ascCoordinatedStrike1061.current(g)?.stage??null,
+   copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,hero),spent:g.arcaneBallistaExhausted1061??null};
+ },{hero,enemyId});
+ try{
+  const before=await read(sponsor);
+  expect(before).toMatchObject({actions:3,allyActions:0,card:expect.any(String),discarded:null,health:24,barrier,nonlocal:17,
+   stage:null,copy:'EQ058',spent:null});
+  const damage=await ally.evaluate(hero=>heroAttackValueFor(hero),hero);
+  await sponsor.locator('#hand').getByRole('button',{name:/^Coordinated Strike/}).click();
+  await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toHaveCount(1);
+  if(multi){
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   await reload(room,1,{claimTurn:false});
+   await expect(coordinatedOverlay(ally).getByRole('button',{name:/^Attack /})).toHaveCount(1);
+  }
+  await acceptCoordinatedAttack(ally);
+  const paid={...before,actions:1,card:null,discarded:before.card,spent:{EQ058:true},
+   health:multi?24:24-damage,stage:multi?null:'move'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  if(multi){
+   await expect(coordinatedOverlay(sponsor)).toBeHidden();
+   const wire=await sponsor.evaluate(()=>enemyAudit1074.commands.flatMap(row=>row.message.data.enemyEvents1074||[])
+    .find(event=>event.attack?.grant?.cardId==='H001-013'));
+   expect(wire).toMatchObject({afterDamage:0,attack:{attackerId:hero,weaponId:'EQ058',damageType:'Force',ranged:false,
+    weaponAttack:true,arcaneBallista1061:{copy:'EQ058'},grant:{cardUid:before.card,byHero:'Aldric'}}});
+   expect((await canonical(ally)).arcaneBallistaExhausted1061).toEqual({EQ058:true});
+  }else await declineCoordinatedChoice(sponsor);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...paid,stage:null});
+  await info.attach('coordinated-strike-ballista',{body:JSON.stringify({before,paid,after:await read(ally)}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('Two clients: actual Coordinated Strike grants Lyra one Attack through E015 defense and preserves its spent defense for her later turn',async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-013']},enemies:[{id:'E015'}]},true);
  try{
