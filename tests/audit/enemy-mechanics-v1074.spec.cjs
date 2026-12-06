@@ -6836,6 +6836,58 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
  }finally{await room.close()}
 });
 
+test('Solo: Aldric’s Brace waits for the actual Spiderling Attack before countering',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric'],cards:{Aldric:['H001-010']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:14,conditions:['Vulnerable','Cracked Armor']}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'});
+ const [page]=room.pages,dialogs=[];
+ let completion;
+ try{
+  const before=await page.evaluate(()=>({round:g.round,health:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,
+   spider:g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,id:enemy.enemyUid1074,hp:enemy.hp,typed:ascEnemyRuntime1074.handles(enemy)}))}));
+  expect(before).toMatchObject({health:12,armor:1,actions:3,spider:[{name:'Spiderling',typed:false,hp:2}]});
+  const [attacker]=before.spider;
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   dialogs.push(dialog.message());
+   return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss();
+  });
+  await page.evaluate(({uid,spiderId})=>{
+   Math.random=()=>0.95;
+   const confirmAttack=window.confirm;
+   window.confirm=function(message){
+    if(message.includes('Brace: the Attack dealt'))enemyAudit1074.spiderBrace={hp:g.hp,actions:g.actions,
+     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),
+     attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp};
+    return confirmAttack.call(this,message);
+   };
+  },{uid:before.uid,spiderId:attacker.id});
+  completion=finishRound(room);completion.catch(()=>{});
+  const reaction=page.locator('#reactionOverlay');
+  await expect(reaction.locator('#reactionText')).toContainText('Spiderling is attacking Aldric');
+  await reaction.getByRole('button',{name:'Use Brace — 2 Actions',exact:true}).click();
+  await completion;
+  const read=()=>page.evaluate(({uid,spiderId})=>({round:g.round,health:g.hp,
+   held:g.heroHand.some(card=>card.uid===uid),discardCount:g.heroDiscard.filter(card=>card.uid===uid).length,
+   attacker:g.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074===spiderId)?.hp??0}),{uid:before.uid,spiderId:attacker.id});
+  const after=await read(),counter=await page.evaluate(()=>enemyAudit1074.spiderBrace);
+  expect(counter).toEqual({hp:9,actions:1,held:true,discarded:false,attacker:2});
+  expect(after).toMatchObject({round:before.round+1,health:9,held:false,discardCount:1});
+  expect(after.attacker).toBeLessThan(attacker.hp);
+  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([
+   expect.stringContaining('Brace: the Attack dealt 3 damage. Make an immediate basic Attack against Spiderling?'),
+  ]);
+  await reload(room,0);
+  expect(await read()).toEqual(after);
+  await info.attach('spiderling-brace-local',{contentType:'application/json',body:JSON.stringify({before,after,counter,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an authored Spiderling’s legacy World-phase Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
