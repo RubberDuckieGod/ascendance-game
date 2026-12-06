@@ -1431,7 +1431,8 @@ function resolve(current,p,choices={},env={}){
     }
     if(!keys.length)log('No eligible connected Location remains for a Fracture.');
     const scope=R.scope(g);
-    if(keys.length&&g.campaign?.activeEvent==='WE010'&&g.campaign.c3SurveyNetworkRestored===true&&g[surveyFractureScope]!==scope){
+    const c=g.campaign;
+    if(keys.length&&c?.activeEvent==='WE010'&&(c.c3SurveyNetworkRestored===true||c.c34EventReward_WE009===true)&&g[surveyFractureScope]!==scope){
      keys.shift();
      g[surveyFractureScope]=scope;
      log('Survey Network Restored ignores the first Fracture of this Quest.');

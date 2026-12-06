@@ -37,3 +37,50 @@ test('regional completionist rewards retain existing XP, track, faction and item
   const out=rules.advance(f.g,f.cmd,f.options);assert.equal(out.error,undefined);assert.equal(out.game.xp.Rowan,200+xp);assert.equal(out.game.xp.Lyra,300);if(track)assert.equal(out.game.campaign[track],2);if(event==='WE005')assert.ok(out.game.partyQuestItems.includes('LT162'));
  }
 });
+
+test('Survey Network Restored is an independent WE009 all-three settlement benefit in solo and canonical advancement',()=>{
+ const story=fs.readFileSync('public/campaign34-3340.js','utf8');
+ for(const {all,legacyMark} of [{all:true},{all:true,legacyMark:true},{all:false}]){
+  const {g,cmd,options}=fixture();
+  const event=rules.event('WE009');
+  Object.assign(g.campaign,{activeEvent:'WE009',currentQuest:'Q027',c3Instability:4,
+   questStatus:{Q025:'Completed',Q026:all?'Completed':'Available',Q027:'Completed'}});
+  if(legacyMark)g.campaign.c34EventReward_WE009=true;
+  Object.assign(cmd,{fromEvent:'WE009',fromQuest:'Q027'});
+  const solo=structuredClone(g),noOp=()=>{};
+  const runtime={g:solo,LOCS:[],LOOT_CARDS:[],ENCS:[],ENEMY_WORKBOOK_320:{},QUEST_RUNTIME_DATA:{},WORLD_EVENTS:{},HERO_LEVEL_XP:[],
+   document:{readyState:'complete',getElementById:()=>null,querySelector:()=>null,addEventListener:noOp},
+   setTimeout:(callback,delay)=>{if(delay===0)callback()},questStatus:id=>solo.campaign.questStatus[id],
+   applyWorldEventResolution:noOp,awardPartyXp:xp=>{solo.xp.Rowan+=xp},log:noOp};
+  runtime.window=runtime;
+  vm.runInNewContext(story,runtime,{filename:'campaign34-3340.js'});
+  runtime.applyWorldEventResolution(event,false);
+  assert.equal(solo.campaign.c3SurveyNetworkRestored,all?true:undefined);
+  assert.equal(solo.xp.Rowan,200+(all&&!legacyMark?75:0));
+  assert.equal(solo.campaign.c3Instability,all&&!legacyMark?3:4);
+  const result=rules.advance(g,cmd,options);
+  assert.ok(result.game,result.error);
+  assert.equal(result.game.campaign.activeEvent,'WE010');
+  assert.equal(result.game.campaign.c3SurveyNetworkRestored,all?true:undefined);
+  assert.equal(result.game.xp.Rowan,solo.xp.Rowan);
+  assert.equal(result.game.campaign.c3Instability,solo.campaign.c3Instability);
+  assert.equal(rules.advance(result.game,cmd,{...options,revision:8}).duplicate,true);
+ }
+});
+
+test('EN052 honors an older save with an earned WE009 all-three marker and no separate Survey flag',()=>{
+ const Encounters=require('../public/encounter-effects-v1070.js');
+ const Deck=require('../public/encounter-deck-rules-33624.js');
+ const {g}=fixture();
+ g.partyHeroes=['Aldric'];g.hp=12;g.hero={x:0,y:0};g.actions=3;g.phase='Hero Phase';
+ Object.assign(g.campaign,{activeEvent:'WE010',currentQuest:'Q028',downtime:false,c34EventReward_WE009:true});
+ g.tiles={'0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',traits:['Ironspine','Deep Road','Bridge'],revealed:true,enemies:[]}};
+ const card=Deck.catalog(g).find(row=>row.id==='EN052');
+ const pending={card,hero:'Aldric',origin:{x:0,y:0},severity:1,encounterSerial33621:1};
+ const first=Encounters.resolve(g,pending).game;
+ assert.ok(first);
+ assert.deepEqual(Encounters.hazardsAt(first,'0,0'),[]);
+ assert.match(first.surveyFractureScope1061,/^Q028:/);
+ const next=Encounters.resolve(JSON.parse(JSON.stringify(first)),{...pending,encounterSerial33621:2}).game;
+ assert.equal(Encounters.hazardsAt(next,'0,0').length,1);
+});

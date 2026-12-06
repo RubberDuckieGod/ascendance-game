@@ -374,7 +374,19 @@ if(id==='Q047'){
 }
 }
 function wireSelect(){let sel=document.getElementById('lobbyScenario');if(!sel)return;for(const [label,ids] of [['Campaign III — Heart of the Mountain',Object.keys(C34_QUESTS).filter(x=>x<'Q037')],['Campaign IV — The Withering Wilds',Object.keys(C34_QUESTS).filter(x=>x>='Q037')]])if(!sel.querySelector('option[value="'+ids[0]+'"]')){let group=document.createElement('optgroup');group.label=label;for(const id of ids){let o=document.createElement('option');o.value=id;o.textContent=id+' — '+C34_QUESTS[id].name;group.appendChild(o)}sel.appendChild(group)}let note=document.querySelector('#lobbyNew .lobbyNote');if(note)note.textContent='Campaigns I–IV are playable. Direct Q025 applies the Level-7 Ironhaven package; direct Q037 applies the Level-9 Eldergrove package.'}
-function eventCompletionReward(ev){if(!ev||!['WE009','WE010','WE011','WE013','WE014','WE015'].includes(ev.id))return;let key='c34EventReward_'+ev.id;if(g.campaign[key]||!ev.quests.every(q=>questStatus(q.id)==='Completed'))return;g.campaign[key]=true;if(ev.id==='WE011')g.campaign.c3HeartstoneHarmonized=true;let xp={WE009:75,WE010:100,WE011:125,WE013:100,WE014:125,WE015:150}[ev.id];awardPartyXp(xp);adjustTrack(-1);log34(ev.id+' completionist reward applied: '+xp+' XP each; '+progName()+' -1.')}
+function eventCompletionReward(ev){
+ if(!ev||!['WE009','WE010','WE011','WE013','WE014','WE015'].includes(ev.id)||
+    !ev.quests.every(q=>questStatus(q.id)==='Completed'))return;
+ const campaign=g.campaign,key='c34EventReward_'+ev.id;
+ if(ev.id==='WE009')campaign.c3SurveyNetworkRestored=true;
+ if(campaign[key])return;
+ campaign[key]=true;
+ if(ev.id==='WE011')campaign.c3HeartstoneHarmonized=true;
+ const xp={WE009:75,WE010:100,WE011:125,WE013:100,WE014:125,WE015:150}[ev.id];
+ awardPartyXp(xp);
+ adjustTrack(-1);
+ log34(ev.id+' completionist reward applied: '+xp+' XP each; '+progName()+' -1.');
+}
 registerData();wireSelect();
 function finalInstall(){const has=(fn,t)=>typeof fn==='function'&&String(fn).includes(t);const finalInit=window.init;if(!has(finalInit,'configure(scenario'))window.init=function(scenario,initialParty){let r=finalInit.apply(this,arguments);if(C34_IDS.has(scenario))configure(scenario,true);return r};const questInit=finalInit;const bStart=window.startCampaignQuest;window.startCampaignQuest=function(id){if(!C34_IDS.has(id))return bStart.apply(this,arguments);ensureCampaign();if(questStatus(id)!=='Available'){log34(id+' cannot start: '+questStatus(id));return}const previousWorldEvents=g.worldEventAuthority33627;g.campaign.activeEvent=C34_EVENT_BY_QUEST[id];partyHeroes().forEach(resetLostHeroForNextQuest);let keep=campaignPersistentSnapshot(),party=[...keep.partyHeroes];questInit(id,party);g.campaign=keep.campaign;g.campaign.currentQuest=id;g.campaign.downtime=false;eventSetup(id);resetQuestRuntime(id);for(const k of ['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials'])if(keep[k]!==undefined)g[k]=keep[k];g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});configure(id,false,previousWorldEvents);log34(id+' begins with persistent campaign resources preserved.')};
  const br=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){let r=br.apply(this,arguments);if(active())reveal(t);return r};const ba=window.genericQuestAction;window.genericQuestAction=function(kind){if(active()&&kind==='primary')return action();return ba.apply(this,arguments)};const be=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=be.apply(this,arguments);if(active())endPhase();return r};const bc=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=bc.apply(this,arguments);if(active())check();return r};

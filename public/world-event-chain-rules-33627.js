@@ -40,6 +40,7 @@ function settle(g,eligible){
  if(event.id==='WE003') (typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627)?.woundPending(g);
  if(eligible.all){
   effect(event.id+' reward: '+event.allReward);const bonus=BONUS[event.id];
+  if(event.id==='WE009')c.c3SurveyNetworkRestored=true;
   if(bonus&&(!bonus.mark||!c[bonus.mark])){
    g.xp??={};g.levels??={};for(const hero of g.partyHeroes||[])if(Number(body(g,hero)?.hp||0)>0){g.xp[hero]=Number(g.xp[hero]||0)+bonus.xp;g.levels[hero]=XP.filter(value=>value<=g.xp[hero]).length;result.xpByHero[hero]=bonus.xp}
    if(bonus.mark)c[bonus.mark]=true;if(bonus.flag)c[bonus.flag]=true;
