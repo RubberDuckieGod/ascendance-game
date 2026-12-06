@@ -1224,12 +1224,22 @@ async function resolveFinalObjectiveAttack(en,effect){
  if(target){
   const serial=num(en.enemyState1074?.activationSerial)+1;
   const turn={game,enemy:en,id:W.phaseToken(game)+':'+W.uid(game,en)+':'+serial,immediate:true,shieldWearers:new Set()};
+  const priorActivation=en.enemyState1074?.activationToken;
+  // This paid objective grants one Attack. Keep its identity available to reactions without running an activation.
+  (en.enemyState1074??={}).activationToken=turn.id;
   enemyTurns.push(turn);enemyTurnHistory1061.set(en,turn);
   try{
    log(`${effect.sourceId} final ${spec.label}: ${en.name} attacks immediately.`);
    await resolveAttack(en,target,{range:num(en.range)});
    en.activatedRound=game.round;
-  }finally{enemyTurns.splice(enemyTurns.indexOf(turn),1);}
+  }finally{
+   enemyTurns.splice(enemyTurns.indexOf(turn),1);
+   const state=en.enemyState1074;
+   if(state?.activationToken===turn.id){
+    if(priorActivation===undefined)delete state.activationToken;
+    else state.activationToken=priorActivation;
+   }
+  }
  }
  W.state(game).pending=W.state(game).pending.filter(pending=>pending.id!==effect.id);
 }

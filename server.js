@@ -5146,13 +5146,16 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(stage==='play'){
   const legacy=cmd.legacyBrace1061,ballista=cmd.q010BallistaBrace1061;
   if(immediate&&(legacy!==undefined||ballista!==undefined)||legacy!==undefined&&ballista!==undefined){answer({optionId:'decline'});return}
+  const finalObjective=immediate&&enemyWorld1074.isFinalObjectiveAttack(job.effect);
+  const finalAttack=cmd.immediate;
+  const validFinalBrace=!finalObjective||typeof finalAttack?.hitId==='string'&&finalAttack.hitId.endsWith('/1')&&finalAttack.route===undefined;
   const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0)-holdTheLinePaid1061(job,'Aldric')-Number(g.attackOnlyActions||0);
   const generalActions=Number.isSafeInteger(cmd.generalActions)?Math.min(heldActions,cmd.generalActions):0;
   if(generalActions<1||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
   // Enemy range checks initialize runtime fields. Keep them off the frozen immediate-job state.
   const defenseGame=immediate?clone3301(g):g;
   let held=null;
-  if(generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)){
+  if(validFinalBrace&&generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)){
    held=ballista===undefined?roomBrace1061.play(defenseGame,cmd.sourceUid,cmd.cardUid,legacy):
     roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,job.holdTheLine1061?.get(ballista?.hitId));
   }
