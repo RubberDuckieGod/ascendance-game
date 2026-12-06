@@ -289,6 +289,18 @@ function attackPerfectFinale(enemyId){
 async function play(card){
  const h=controlledHero();if(pending||!permitted(h)){const error='Start your own living Hero’s turn without a pending prompt before playing this card.';log(error);return {error}}
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H001-012'){
+  const first=choose(R.rallyTargets(g),'Rally: choose a Hero in Aldric’s Location (Cancel keeps the card)',heroDisplayName,true);
+  if(!first)return {cancelled:true};
+  const remaining=R.rallyTargets(g).filter(target=>target!==first);
+  const second=choose(remaining,'Rally: choose a second Hero (Cancel finishes selection)',heroDisplayName,true);
+  pending=true;
+  try{
+   const result=await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,targets:second?[first,second]:[first]},h);
+   if(!result?.error)await resolvePassives(h);
+   return result;
+  }finally{pending=false;render()}
+ }
  const moveCard=R.CARDS[card.id];
  if(moveCard?.benefit){
   const cost=Math.max(0,moveCard.cost-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));

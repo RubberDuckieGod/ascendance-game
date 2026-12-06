@@ -1447,20 +1447,7 @@ function playAldricMultiCard(c){
     }
    }
  }
- else if(c.name==='Rally'){
-   // Roster-driven: choose up to 2 actual in-game Heroes in Aldric's Location, including Aldric.
-   let ap=heroPos('Aldric');
-   let eligible=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let q=heroPos(h);return q.x===ap.x&&q.y===ap.y});
-   if(!eligible.length){log('Rally: no eligible Hero is in Aldric’s Location.');return}
-   let chosen=[];while(eligible.length&&chosen.length<2){let h=chooseHeroFromList(eligible,`Rally: choose Hero ${chosen.length+1} (Cancel to stop)`);if(!h)break;chosen.push(h);eligible=eligible.filter(x=>x!==h)}if(!chosen.length)return;
-   g.actions-=c.cost;g.rallyInspiredGranted=g.rallyInspiredGranted||{};
-   chosen.forEach(h=>{
-     if(heroHasCondition(h,'Stunned')){removeHeroCondition(h,'Stunned');log(`Rally: removes Stunned from ${h} instead of granting Inspired.`);return}
-     let already=h==='Aldric'?!!g.inspired:h==='Lyra'?!!g.lyra.inspired:heroHasCondition(h,'Inspired');
-     if(!already)g.rallyInspiredGranted[h]=true;
-     grantInspired(h);log(`Rally: ${h} gains Inspired until the start of Aldric’s next turn.`)
-   })
- }
+ else if(c.id==='H001-012')return window.ascHealingSummons33627.play(c);
  else if(c.name==='Coordinated Strike')return window.ascEnemyRuntime1074.playCoordinatedStrike1061(c);
  else if(c.name==='Hold Fast'){
    let chosen=alliesAt('Aldric',1).filter(isPartyHero);if(!chosen.length){log('Hold Fast: no allied Heroes in the current party are in Aldric’s Location or a connected Location.');return}g.actions-=c.cost;g.holdFast=true;g.holdFastHeroes=[...chosen];g.holdFastMoveProtected=Object.fromEntries(chosen.map(h=>[h,true]));g.holdFastInspiredGranted={};chosen.forEach(h=>{let already=h==='Lyra'?!!g.lyra.inspired:h==='Seraphine'?heroHasCondition('Seraphine','Inspired'):!!g.inspired;if(!already)g.holdFastInspiredGranted[h]=true;grantInspired(h)});log(`Hold Fast: ${chosen.join(', ')} gain Inspired and +1 Armor until Aldric’s next turn; each ignores the first enemy-effect movement that would move them.`)
@@ -4845,7 +4832,7 @@ async function endTurn(){
  const lavaHeat=await window.ascEnemyRuntime1074?.lavaVentRoundEnd();
  if(lavaHeat){encounterCompletion320();checkGenericQuestObjective();if(questResolutionEpoch3283!==roundEpoch3283)return;}
  if(!(mpMode==='remote'&&mpRoom))window.ascFirstVisit1061?.ritualRoundEnd(g,g.round,{spawn:id=>encounterEnemy320(id)});
- if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
+ if(partyAllDefeated()){if(typeof window.victoryExplorationActive3352==='function'&&window.victoryExplorationActive3352()){log('VICTORY EXPLORATION ENDS: all participating Heroes are at 0 Health. The completed Quest remains Completed; normal Hero death/replacement rules apply.');g.phase='End Phase';try{if(typeof proceedAfterQuest32920==='function')proceedAfterQuest32920();else if(g.campaign)g.campaign.downtime=true}catch(_){if(g.campaign)g.campaign.downtime=true}}else g.phase='Defeat'}else{g.phase='End Phase';render();log('END PHASE: unused Hero Actions are lost.');if(isPartyHero('Aldric'))g.actions=0;if(isPartyHero('Lyra'))g.lyra.actions=0;if(isPartyHero('Seraphine'))g.seraphine.actions=0;for(const h of partyHeroes())if(isRuntimeHero(h))runtimeHeroState(h).actions=0;render();g.round++;g.phase='Hero Phase';let perHeroStart33621=(typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected());if(isPartyHero('Aldric'))g.actions=perHeroStart33621?0:3;if(isPartyHero('Lyra'))g.lyra.actions=perHeroStart33621?0:3;if(isPartyHero('Seraphine'))g.seraphine.actions=perHeroStart33621?0:3;g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.activeHero=(partyHeroes()[0]||g.activeHero||'Aldric');g.armorBuff=0;g.unyielding=false;g.lastBastion=false;if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rallyInspiration(g)||false;if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.lyra.inspired=window.ascStatusRules33627?.rallyInspiration(g.lyra)||false;g.lyra.vanishUntargetable=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired');g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0;g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;if(!perHeroStart33621){if(isPartyHero('Aldric'))drawHeroCards(2);if(isPartyHero('Lyra'))drawLyraCards(2);if(isPartyHero('Seraphine'))drawSeraphineCards(2)}for(const h of partyHeroes()){if(isRuntimeHero(h)){let s=runtimeHeroState(h);s.actions=perHeroStart33621?0:3;s.difficultPrepared=false;if(!perHeroStart33621)drawHeroRuntimeCards(h,2)}}let ph=partyHeroes().join(', ');if(perHeroStart33621)log(`Round ${g.round} begins. Choose activation order; each Hero draws and gains 3 Actions when their own turn starts.`);else{log(`DRAW STEP: ${ph} draw 2 cards each.`);log(`Round ${g.round} begins. ${ph} gain 3 Actions each.`)}}render()
 }
 // 3.14.3 — full Hero-card implementation audit
 const _renderParty_313=renderParty;renderParty=function(){if(!g.seraphine)return _renderParty_313();let remote=mpConnected()&&mpMode==='remote',mine=controlledHero();let row=(id,name,hp,max,armor,atk,acts)=>{let fate=g.campaign?.heroFates?.[id]?.status,fateText=fate==='Downed'?' · DOWNED — SURVIVES':fate==='Lost'?' · HERO LOST':fate==='Replacement'?' · LEVEL 1 REPLACEMENT':'';return `<div style="margin-bottom:10px"><b>${(!remote&&g.activeHero===id)?'▶ ':''}${name}</b>${remote&&mine===id?'<span class="ownerYou">YOU</span>':''} — HP ${hp}/${max} · Armor ${armor} · Attack ${atk} · Range ${equipmentRange(id)} · Actions ${acts}${fateText}<div style="margin-top:4px"><span class="muted">STATUS:</span> ${statusChips(heroStatuses(id))}</div></div>`};$('#partyPanel').innerHTML=(isPartyHero('Aldric')?row('Aldric','Sir Aldric',g.hp,heroMaxHp('Aldric'),aldricArmor(),aldricBaseAttackValue()+(g.inspired?1:0),g.actions):'')+(isPartyHero('Lyra')?row('Lyra','Lyra Nightshade',g.lyra.hp,g.lyra.maxHp,lyraArmor(),lyraAttackValue(),g.lyra.actions):'')+(isPartyHero('Seraphine')?row('Seraphine','Seraphine Oathkeeper',g.seraphine.hp,g.seraphine.maxHp,seraphineArmor(),seraphineAttackValue(),g.seraphine.actions):'');wireStatusHovers($('#partyPanel'))}
@@ -6524,36 +6511,6 @@ mpEnsureLocalHero3256=function(){
     let v=_heroArmorValue32517(h);
     // Shared low-level Armor functions apply the aura exactly once.
     return v;
-  };
-
-  // Rally — explicit up-to-two selection. Do not resolve after the first choice.
-  const _playAldricMultiCard32517=playAldricMultiCard;
-  playAldricMultiCard=function(c){
-    if(c?.name!=='Rally') return _playAldricMultiCard32517(c);
-    if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
-    const ap=heroPos('Aldric');
-    let pool=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{const q=heroPos(h);return q.x===ap.x&&q.y===ap.y});
-    if(!pool.length){log('Rally: no eligible Hero is in Aldric’s Location.');return}
-    const chosen=[];
-    while(pool.length&&chosen.length<2){
-      const raw=prompt(`Rally: choose Hero ${chosen.length+1} of up to 2\
-`+pool.map((h,i)=>`${i+1}. ${heroDisplayName(h)}`).join('\
-')+(chosen.length?'\
-0. Done':'\
-0. Cancel'));
-      if(raw===null||parseInt(raw,10)===0)break;
-      const h=pool[parseInt(raw,10)-1]; if(!h)continue;
-      chosen.push(h);pool=pool.filter(x=>x!==h);
-    }
-    if(!chosen.length)return;
-    g.actions-=c.cost;g.rallyInspiredGranted=g.rallyInspiredGranted||{};
-    for(const h of chosen){
-      if(heroHasCondition(h,'Stunned')){removeHeroCondition(h,'Stunned');log(`Rally: removes Stunned from ${heroDisplayName(h)} instead of granting Inspired.`);continue}
-      const already=h==='Aldric'?!!g.inspired:h==='Lyra'?!!g.lyra.inspired:heroHasCondition(h,'Inspired');
-      if(!already)g.rallyInspiredGranted[h]=true;grantInspired(h);
-      log(`Rally: ${heroDisplayName(h)} gains Inspired until the start of Aldric's next turn.`);
-    }
-    discardHeroCard(c);log('Rally resolves and enters Aldric’s discard pile.');render();mpScheduleState();
   };
 
   // Leyline Convergence — put Arcane on the Location (not Vaelis state), visibly apply the discount,
@@ -9004,9 +8961,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    try{render()}catch(_){}
    g.round=Number(g.round||0)+1;g.phase='Hero Phase';
    if(typeof isPartyHero==='function'&&isPartyHero('Aldric'))g.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Lyra'))g.lyra.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Seraphine'))g.seraphine.actions=3;
-   if(g.lyra){g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.lyra.inspired=false;g.lyra.vanishUntargetable=false}
+   if(g.lyra){g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.lyra.inspired=window.ascStatusRules33627?.rallyInspiration(g.lyra)||false;g.lyra.vanishUntargetable=false}
    g.activeHero=(typeof partyHeroes==='function'?(partyHeroes()[0]||g.activeHero):g.activeHero)||'Aldric';g.armorBuff=0;g.unyielding=false;g.lastBastion=false;
-   try{if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.rallyInspiredGranted={};g.inspired=false;try{if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;
+   try{if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rallyInspiration(g)||false;try{if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;
    if(g.seraphine){try{if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0}
    g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;
    try{if(typeof isPartyHero==='function'&&isPartyHero('Aldric'))drawHeroCards(2);if(typeof isPartyHero==='function'&&isPartyHero('Lyra'))drawLyraCards(2);if(typeof isPartyHero==='function'&&isPartyHero('Seraphine'))drawSeraphineCards(2)}catch(_){}
