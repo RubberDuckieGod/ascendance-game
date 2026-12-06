@@ -121,7 +121,7 @@ function install(){
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
    if(preview.cancelled||!current())return {cancelled:true};
-   if(preview?.error||preview?.choice||!preview?.game){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
+   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
    let result;
    if(online()){
     const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{encounterChoices1070:choices,encounterSerial33621:p.encounterSerial33621},true);
@@ -129,6 +129,7 @@ function install(){
     applyEncounterAck(ack);
     result=ack.result;
     if(result?.screeWaiting1071){log('Wait for Mordren’s Falling Scree Reactions, then resolve the Encounter.');return result;}
+    if(result?.wardenPatrolWaiting1061){log('Wait for the selected Hero to discard a card for Warden Patrol.');return result;}
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
@@ -297,6 +298,7 @@ function install(){
   panel.replaceChildren();
   if(!online())return;
   for(const pending of window.ascHazardEncounterPending1070?.()||[]){
+   if(pending.wardenPatrol1061){wardenPatrolControl(panel,pending);continue}
    const options=R.hazardOwnerOptions(g,pending,mpRole);if(!options.length)continue;
    const line=document.createElement('div');line.textContent=pending.card.name+' · '+mpRole+' ';
    const selected=pending.hazardChoices1070?.[mpRole];
@@ -320,6 +322,33 @@ function install(){
    }
    panel.appendChild(line);
   }
+ }
+ function wardenPatrolControl(panel,pending){
+  const offer=pending.wardenPatrol1061,privateOffer=offer[R.wardenPatrolPrivateKey];
+  const line=document.createElement('div');
+  line.textContent=`Warden Patrol · ${heroDisplayName(offer.recipient)} must discard one card. `;
+  panel.appendChild(line);
+  if(!privateOffer||offer.recipient!==mpRole)return;
+  const button=document.createElement('button');button.type='button';button.textContent='Choose a card to discard';
+  button.disabled=busy||g.phase!=='Hero Phase';
+  button.onclick=async()=>{
+   const {token,options}=privateOffer;
+   const current=encounterChoiceCurrent(()=>window.ascHazardEncounterPending1070?.().some(row=>
+    row.encounterSerial33621===pending.encounterSerial33621&&row.wardenPatrol1061?.[R.wardenPatrolPrivateKey]?.token===token));
+   if(busy||!current())return;
+   const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+   busy=true;render();
+   try{
+    const selected=await window.ascGameChoice.choose({title:'Warden Patrol',message:'Choose one card to discard.',
+     options:options.map((option,index)=>({id:String(index),label:option.label})),cancelLabel:'Choose later',signal:controller.signal});
+    if(selected===null||!current()||!options[selected])return;
+    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621,
+     wardenPatrolReply1061:{actor:pending.hero,token,discard:options[selected].value}},true);
+    if(!ack||ack.rejected)log(ack?.reason||'The room did not save the Warden Patrol choice.');
+    else applyEncounterAck(ack);
+   }finally{clearInterval(monitor);controller.abort();busy=false;render()}
+  };
+  line.appendChild(button);
  }
  function settleSolo(completedRound){
   if(boundRoom())return [];

@@ -717,6 +717,7 @@ function moveHazard(g,h,args={},context={}){
 const enemyRules=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 const galeSite=t=>[t.terrain,t.keywords].flat().flatMap(value=>String(value||'').split(/[;,]/))
  .some(value=>/^(Coast|Sea|Storm)$/i.test(value.trim()));
+const wardenPatrolPrivateKey='wardenPatrolPrivate1061';
 const undertowKey='undertow1070';
 function undertow(g){const row=g?.[undertowKey];return row?.scope===R.scope(g)&&row.round===g.round?row:null}
 function undertowWaiting(g,row){
@@ -1056,7 +1057,8 @@ function resolve(current,p,choices={},env={}){
  };
  const remove=(h,name)=>{if(h&&name&&S.remove(body(g,h),name))log(h+' removes '+name+'.')};
  const cleanse=(h,key,harmful=false)=>{if(!h)return;const options=S.conditions(body(g,h)).map(S.name).filter(x=>!harmful||S.isHarmful(x));const name=choose(key,'Choose a '+(harmful?'harmful ':'')+'Condition on '+h,[...new Set(options)].map(x=>opt(x)));if(name)remove(h,name)};
- const discard=(h,key,alternative=null)=>{const z=R.zones(g,h),options=(z?.hand||[]).map((c,i)=>opt(String(i)+':'+String(c.uid||c.id),c.name||c.id));if(alternative)options.push(opt('alternative',alternative));if(!options.length)return false;const value=choose(key,h+': choose a card to discard',options);if(value==='alternative')return false;const i=Number(value.split(':')[0]);if(!z.hand[i])return false;const [card]=z.hand.splice(i,1);z.discard.push(card);log(h+' discards '+(card.name||card.id)+'.');return true};
+ const discardOptions=hero=>(R.zones(g,hero)?.hand||[]).map((card,index)=>opt(index+':'+String(card.uid||card.id),card.name||card.id));
+ const discard=(h,key,alternative=null)=>{const z=R.zones(g,h),options=discardOptions(h);if(alternative)options.push(opt('alternative',alternative));if(!options.length)return false;const value=choose(key,h+': choose a card to discard',options);if(value==='alternative')return false;const i=Number(value.split(':')[0]);if(!z.hand[i])return false;const [card]=z.hand.splice(i,1);z.discard.push(card);log(h+' discards '+(card.name||card.id)+'.');return true};
  const draw=(h,count)=>H.draw(g,h,count,ctx);
  const cycle=(h,count,key)=>{draw(h,count);discard(h,key)};
  const inventory=(h,kind,id)=>{g.inventory??={};const rows=g.inventory[h]??=[],def=LOOT[id],limit=kind==='equipment'?1:Number(def?.stack||1),row=rows.find(x=>x.id===id&&x.kind===kind&&Number(x.qty)<limit);if(row)row.qty++;else rows.push({key:kind+':'+id,kind,id,qty:1});log(h+' gains '+(def?.name||id)+'.')};
@@ -1411,7 +1413,32 @@ function resolve(current,p,choices={},env={}){
      for(const h of n===3?here:[actor])damage(h,1);
     }
     break;
-   case 'EN094':if(Number(g.campaign?.factionReputation3342?.duneWardens||0)<=-3){log('Dune Wardens are Hostile: no effect.');break}if(n===0)inspect(g.pool,2,'Top Locations');else if(n===1){if(choose('warden','Choose Gold or inspect Locations',[opt('gold','Gain 20 Gold'),opt('inspect','Inspect top 3 Locations')])==='gold')gold(20);else inspect(g.pool,3,'Top Locations')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Mirage);if(choose('warden-mirage','Remove Mirage or gain 35 Gold',[...(have?[opt('marker','Remove Mirage')]:[]),opt('gold','Gain 35 Gold')])==='marker')marker('Mirage',['c56Mirage']);else gold(35)}else{marker('Mirage',['c56Mirage']);cycle(hero('warden-hero','Choose one Hero to draw 2 then discard 1'),2,'warden-discard')}break;
+   case 'EN094':{
+    if(Number(g.campaign?.factionReputation3342?.duneWardens||0)<=-3){log('Dune Wardens are Hostile: no effect.');break}
+    if(n===0)inspect(g.pool,2,'Top Locations');
+    else if(n===1){
+     if(choose('warden','Choose Gold or inspect Locations',[opt('gold','Gain 20 Gold'),opt('inspect','Inspect top 3 Locations')])==='gold')gold(20);
+     else inspect(g.pool,3,'Top Locations');
+    }else if(n===2){
+     const have=Object.values(g.tiles).some(tile=>tile.c56Mirage);
+     if(choose('warden-mirage','Remove Mirage or gain 35 Gold',[...(have?[opt('marker','Remove Mirage')]:[]),opt('gold','Gain 35 Gold')])==='marker')marker('Mirage',['c56Mirage']);
+     else gold(35);
+    }else{
+     marker('Mirage',['c56Mirage']);
+     const recipient=hero('warden-hero','Choose one Hero to draw 2 then discard 1');
+     if(!env.room||recipient===actor){cycle(recipient,2,'warden-discard');break}
+     if(!env.authoritativeWardenPatrol)throw {wardenPatrol:{recipient}};
+     draw(recipient,2);
+     const options=discardOptions(recipient);
+     if(!options.length)break;
+     if(!env.wardenPatrolReply)throw {wardenPatrol:{recipient,options}};
+     if(env.wardenPatrolReply.hero!==recipient||!options.some(option=>option.value===env.wardenPatrolReply.discard)){
+      throw {error:'Choose one exact card from the selected Hero’s current Warden Patrol hand.'};
+     }
+     discard(recipient,'warden-discard');
+    }
+    break;
+   }
    case 'EN104':
     if(n===0){resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});break;}
     if(n===3)routeMarker('Heat','Encounter Deck!J105');
@@ -1457,7 +1484,11 @@ function resolve(current,p,choices={},env={}){
   if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
- }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
+ }catch(err){
+  if(err?.choice)return {choice:err.choice};
+  if(err?.wardenPatrol)return {wardenPatrol:err.wardenPatrol};
+  return {error:err?.error||String(err?.message||err)};
+ }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,discardWolfPackConsumable,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,discardWolfPackConsumable,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
