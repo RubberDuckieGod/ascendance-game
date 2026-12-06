@@ -8595,3 +8595,43 @@ for(const multi of [false,true])test(
    body:JSON.stringify({before,after,windows},null,2)});
  }finally{await room.close()}
 });
+
+test('Solo: Q021 Ritual Pulse leaves Bone Shield and Dead Interpose unspent when damage cannot be prevented',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q021',party:['Aldric','Mordren'],actor:'Aldric',
+  questState:{c2Quest:{id:'Q021',counters:{focus:3},flags:{setup:true,cathedralSetup:true}}},
+  heroXp:{Mordren:200},heroLevels:{Mordren:2},turnActions:{Aldric:2,Mordren:2},
+  heroes:{Aldric:{hp:8,maxHp:12,conditions:['Protected']},Mordren:{hp:8,maxHp:12,conditions:['Barrier']}},
+  cards:{Mordren:['H014-012','H014-013']},boneServants:['0,0','0,0'],
+  tiles:{'0,0':{id:'L086',name:'Black Cathedral'}},enemies:[{id:'E048'}],
+ });
+ const [page]=room.pages,prompts=[];
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  await page.evaluate(()=>{
+   window.bonePulseProof=[];
+   const apply=window.damageHeroBy;
+   window.damageHeroBy=function(hero,damage,label,options){
+    if(options?.preventDamage!==false)return apply.apply(this,arguments);
+    const m=runtimeHeroState('Mordren'),parties=()=>({heroHp:heroCurrentHp(hero),mordrenActions:m.actions,
+     cards:m.hand.map(card=>card.uid),pieces:ascBattlefieldSupport1071.pieces(g).map(piece=>piece.id)});
+    const before=parties(),out=apply.apply(this,arguments);
+    bonePulseProof.push({hero,damage,label,before,after:parties()});
+    return out;
+   };
+   g.phase='World Phase';Math.random=()=>0;
+  });
+  const activation=page.evaluate(()=>ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E048')));
+  activation.catch(()=>{});
+  await expect.poll(()=>page.evaluate(()=>bonePulseProof.length)).toBe(2);
+  const proof=await page.evaluate(()=>bonePulseProof);
+  await info.attach('ritual-pulse-excludes-paid-bone-protection',{contentType:'application/json',body:JSON.stringify({proof,prompts})});
+  expect(proof.map(row=>row.hero).sort()).toEqual(['Aldric','Mordren']);
+  for(const hit of proof){
+   expect(hit).toMatchObject({label:'E048.RitualPulse',damage:1,before:{mordrenActions:2,
+    cards:[expect.stringContaining('H014-012'),expect.stringContaining('H014-013')],pieces:[expect.any(String),expect.any(String)]}});
+   expect(hit.after).toEqual({...hit.before,heroHp:hit.before.heroHp-1});
+  }
+  expect(prompts.some(prompt=>/RitualPulse.*(?:Bone Shield|Dead Interpose)/.test(prompt))).toBe(false);
+ }finally{await room.close()}
+});
