@@ -2134,7 +2134,7 @@ for(const {multi,hero,card} of [{multi:false,hero:'Aldric'},{multi:true,hero:'Al
 test(`EQ011 named Cleave after a ${multi?'room':card?'solo Precision Bolt':'solo'} paid Attack`,async({browser},info)=>{
  const other=hero==='Aldric'?'Lyra':'Aldric',weapon='EQ011';
  const room=await setup(browser,{party:multi?[hero,other]:[hero],actor:hero,turnActions:{[hero]:3},
-  equipped:{[hero]:{Weapon:weapon}},cards:card?{[hero]:[card,card]}:{},enemies:[
+  equipped:{[hero]:{Weapon:weapon}},cards:card?{[hero]:[card]}:{},enemies:[
    {id:'E001',key:'0,0',patch:{name:'Cleave First Raider',hp:1,max:1,armor:0}},
    {id:'E001',key:'0,0',patch:{name:'Cleave Second Raider',hp:1,max:1,armor:0}},
    {id:'E001',key:'0,0',patch:{name:'Cleave Visible Raider',hp:30,max:30,armor:0}},
@@ -2152,8 +2152,8 @@ test(`EQ011 named Cleave after a ${multi?'room':card?'solo Precision Bolt':'solo
    foes:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
  },{hero,card});
  const cleave=owner.getByRole('dialog',{name:'Greatsword of the Vanguard — Cleave',exact:true});
- const attack=async name=>{
-  if(card){
+ const attack=async (name,useCard=false)=>{
+  if(useCard){
    await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Precision Bolt\b/}).first().click();
    await owner.getByRole('dialog',{name:'Precision Bolt: choose an Enemy',exact:true})
     .getByRole('button',{name:`${name} — Enemy rules road 0`,exact:true}).click();
@@ -2170,12 +2170,13 @@ test(`EQ011 named Cleave after a ${multi?'room':card?'solo Precision Bolt':'solo
   expect(before).toMatchObject({actions:3,weapon,foes:{'Cleave First Raider':1,'Cleave Second Raider':1,'Cleave Visible Raider':30}});
   await attack('Cleave First Raider');
   if(peer)expect(await read(peer)).toEqual(before);
-  if(card)expect(await read(owner)).toMatchObject({actions:2,paid:before.hand[0],discard:[before.hand[0]]});
+  if(card)expect(await read(owner)).toMatchObject({actions:2,paid:null,hand:before.hand,discard:[]});
   await cleave.getByRole('button',{name:'Decline Cleave',exact:true}).click();
-  const afterDecline={...before,actions:2,hand:before.hand.slice(1),discard:before.hand.slice(0,1),foes:{...before.foes}};
+  const afterDecline={...before,actions:2,foes:{...before.foes}};
   delete afterDecline.foes['Cleave First Raider'];
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterDecline);
-  await attack('Cleave Second Raider');
+  await attack('Cleave Second Raider',!!card);
+  if(card)expect(await read(owner)).toMatchObject({actions:1,paid:before.hand[0],hand:[],discard:[before.hand[0]]});
   await cleave.getByRole('button',{name:'Cleave Visible Raider',exact:true}).click();
   const observed=peer||owner;
   await expect.poll(async()=>(await read(observed)).foes['Cleave Visible Raider']).toBeLessThan(30);

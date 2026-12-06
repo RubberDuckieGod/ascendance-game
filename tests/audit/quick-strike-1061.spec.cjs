@@ -229,6 +229,22 @@ test('EQ002 Quick Strike spends the Tower Shield first-Move surcharge in the nat
 
 
 const fadeChoice=(page,tileKey)=>page.locator(`[data-fade-away="${tileKey}"]`);
+const fadeArrival=page=>page.evaluate(()=>{
+ const arrival=ascFirstVisit1061.rows(g).L001;
+ return {stage:arrival?.stage,declined:arrival?.declined??false,location:arrival?.key};
+});
+async function declineTrailsideBearings(page){
+ const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L001"]');
+ await expect(arrival.getByRole('heading',{name:'Trailside Bearings',exact:true})).toBeVisible();
+ const cardZones=()=>page.evaluate(()=>[g.heroDeck,g.heroHand,g.heroDiscard].map(zone=>zone.map(card=>card.uid)));
+ const before=await cardZones();
+ await expect.poll(()=>fadeArrival(page)).toEqual({stage:'ready',declined:false,location:'1,0'});
+ await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await expect(arrival).toBeHidden();
+ await expect.poll(()=>fadeArrival(page)).toEqual({stage:'used',declined:true,location:'1,0'});
+ await expect.poll(cardZones).toEqual(before);
+}
+
 const fadeState=page=>page.evaluate(()=>({
  x:g.hero.x,actions:g.actions,visited:g.tiles['1,0'].visited,round:g.round,
  offer:g.enemyRules1074?.shadowfangFadeAway1061?.Aldric?.steps??null,
@@ -243,6 +259,7 @@ test('EQ042 native solo Shadowfang offers named destinations and Finish after a 
  await expect(fadeChoice(page,'2,0')).toHaveCount(0);
  await expect.poll(()=>fadeState(page)).toMatchObject({x:0,actions:2,enemy:0,offer:0,visited:false});
  await fadeChoice(page,'1,0').click();
+ await declineTrailsideBearings(page);
  await expect(fadeChoice(page,'2,0')).toHaveText('Fade Away → Shadowfang Exit · 0 Actions');
  await expect.poll(()=>fadeState(page)).toMatchObject({x:1,actions:2,offer:1,visited:true});
  await expect(page.getByRole('button',{name:'Finish Fade Away',exact:true})).toBeEnabled();
@@ -288,6 +305,8 @@ test('EQ042 native room Shadowfang preserves a last-Action hit and settles two n
   for(const page of pages)await expect.poll(()=>fadeState(page)).toMatchObject({owner:'Aldric',x:0,actions:0,enemy:0,offer:0});
   await expect(fadeChoice(peer,'1,0')).toHaveCount(0);
   await fadeChoice(owner,'1,0').click();
+  await declineTrailsideBearings(owner);
+  await expect.poll(()=>fadeArrival(peer)).toEqual({stage:'used',declined:true,location:'1,0'});
   await expect(fadeChoice(owner,'2,0')).toHaveText('Fade Away → Shadowfang Exit · 0 Actions');
   for(const page of pages)await expect.poll(()=>fadeState(page)).toMatchObject({x:1,actions:0,offer:1,visited:true});
   await fadeChoice(owner,'2,0').click();
