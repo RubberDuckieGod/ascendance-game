@@ -1033,6 +1033,49 @@ for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Fade A
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Turret defeat gives Mira Hidden until her next Attack`,async({browser},info)=>{
+ const hero='Mira',armor='EQ084',primary='Turret Raider',second='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:4},
+  equipped:{[hero]:{Armor:armor,Weapon:'EQ045'}},cards:{[hero]:['H010-009']},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:2,max:2,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:second,hp:20,max:20,armor:0}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero='Mira',unit=W.S.body(g,hero);
+  return {round:g.round,actions:unit.actions,armor:g.equipped[hero].Armor,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),kills:g.heroKills3259?.[hero]||0,
+   hidden:W.S.conditions(unit).filter(status=>W.S.name(status)==='Hidden'),targetable:W.S.canEnemyTarget(g,hero),
+   targetHealth:Object.fromEntries(W.all(g).map(({en})=>[en.name,en.hp])),
+  };
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:4,armor,hidden:[],targetable:true,kills:0,hand:[expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Deploy Turret\b/}).click();
+  const deployed={...before,actions:2,hand:[],discard:before.hand};
+  await expect.poll(()=>read(peer||owner)).toEqual(deployed);
+  await owner.getByRole('button',{name:'Fire Turret',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Turret: choose an Enemy in its Location',exact:true})
+   .getByRole('button',{name:primary,exact:true}).click();
+  const faded={...deployed,kills:1,hidden:[{name:'Hidden',sourceId:armor}],targetable:false,
+   targetHealth:{[second]:20}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(faded);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer||owner)).toEqual(faded);
+  await owner.locator('#attack').click();
+  const after=peer||owner;
+  await expect.poll(async()=>(await read(after)).targetHealth[second]).toBeLessThan(20);
+  const attacked=await read(after);
+  expect(attacked).toMatchObject({round:before.round,actions:1,armor,hidden:[],targetable:true,kills:1,
+   hand:[],discard:before.hand});
+  expect(legacyDialogs).toEqual([]);
+  await info.attach('shadowleather-credited-turret',{body:JSON.stringify({before,deployed,faded,attacked}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
  test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{
   test.setTimeout(65000);

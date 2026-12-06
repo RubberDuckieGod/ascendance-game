@@ -598,6 +598,72 @@ test('EQ084 Fade Away grants the wearer Hidden after a paid Enemy defeat and end
  assert.equal(W.key(S.position(engaged,hero)),'1,0');assert.equal(S.has(S.body(engaged,hero),'Hidden'),false);
 });
 
+for(const scenario of [
+ {hero:'Mira',cardId:'H010-009',name:'Deploy Turret',kind:'Turret'},
+ {hero:'Thorne',cardId:'H007-006',name:'Spirit Wolf',kind:'Spirit Wolf'},
+])test(`EQ084 Fade Away credits the ${scenario.kind} defeat and clears on an actual Encounter placement`,async()=>{
+ const {hero,cardId,name:cardName,kind}=scenario,card={id:cardId,uid:`coat-${cardId}`,name:cardName,cost:2,category:'Attack',speed:'Action'};
+ const {a:owner,b:peer,name}=await room('E001',{owner:hero,enemy:{hp:2,max:2},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest'});
+  g.hero.x=1;g.conditions=['Hidden'];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,actions:3,x:0,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:null,Armor:'EQ084',Accessory:[]};g.inventory[hero]=[];
+  const enc=require('../public/encounter-deck-rules-33624.js');
+  g.encDeck=[{...enc.catalog(g).find(row=>row.id==='EN001'),fixedSeverity:1}];
+ }});
+ const board=async client=>(await client.canonical()).data.game;
+ const opening=await board(owner),enemyId=one(opening).roomEnemyId3301;
+ const args={cardId,cardUid:card.uid,...(hero==='Thorne'?{enemyIndex:0,enemyId}:{})};
+ const play=await owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',args);
+ assert.equal(play.type,'MECHANICS_COMMAND_ACK',play.data.reason);
+ assert.equal(play.data.result.cost,2);
+ const afterPlay=await board(peer);
+ const actions=S.body(afterPlay,hero).actions;
+ assert.equal(actions,S.body(opening,hero).actions-2);
+ let finish=play;
+ if(kind==='Turret'){
+  assert.equal(S.has(S.body(afterPlay,hero),'Hidden'),false);
+  const pieceId=play.data.result.pieceId;
+  assert.equal((await peer.rpc('MECHANICS_COMMAND','FIRE_TURRET',{pieceId,enemyId})).type,'MECHANICS_COMMAND_REJECTED');
+  finish=await owner.rpc('MECHANICS_COMMAND','FIRE_TURRET',{pieceId,enemyId});
+  assert.equal(finish.type,'MECHANICS_COMMAND_ACK',finish.data.reason);
+  assert.equal(S.body(await board(owner),hero).actions,actions);
+ }
+ assert.equal(finish.data.result.killed,true);
+ assert.equal(finish.data.result.defeatedEnemy._killOwner32521,hero);
+ const faded=await board(peer),mark={name:'Hidden',sourceId:'EQ084'};
+ assert.deepEqual(S.body(faded,hero).conditions,[mark]);
+ assert.deepEqual(faded.conditions,['Hidden']);
+ assert.equal(faded.heroKills3259[hero],1);
+ assert.deepEqual(S.body(faded,hero).discard.map(row=>row.uid),[card.uid]);
+ assert.deepEqual(faded.tiles['0,0'].enemies,[]);
+ const openingEncounter=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero}});
+ assert.equal(openingEncounter.type,'EXPLORATION_COMMAND_ACK',openingEncounter.data.reason);
+ const pending=openingEncounter.data.result.pending;
+ assert.equal(pending.card.id,'EN001');
+ assert.equal(pending.text,'1 E001');
+ assert.deepEqual(S.body(await board(peer),hero).conditions,[mark]);
+ const request={id:`COAT-PLACEMENT-${hero}`,encounterSerial33621:pending.encounterSerial33621,spawnedEnemies:[{
+  tileKey:'0,0',clientSpawnId:`coat-placement-${hero}`,enemy:{...copy(C.get('E001')),enemyId:'E001',conditions:[]},
+ }]};
+ const resolve=()=>owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',request);
+ const temporary=path.join(dir,name+'.json.tmp');fs.mkdirSync(temporary);
+ try{
+  assert.match((await resolve()).data.reason,/could not be saved/);
+  const uncommitted=await board(peer);
+  assert.deepEqual(S.body(uncommitted,hero).conditions,[mark]);
+  assert.deepEqual(uncommitted.tiles['0,0'].enemies,[]);
+ }finally{fs.rmdirSync(temporary)}
+ const placed=await resolve();assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ assert.equal((await resolve()).data.duplicate,true);
+ const engaged=await board(peer);
+ assert.deepEqual(S.body(engaged,hero).conditions,[]);
+ assert.deepEqual(engaged.conditions,['Hidden']);
+ assert.equal(engaged.tiles['0,0'].enemies.length,1);
+});
+
 test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
@@ -2644,10 +2710,11 @@ for(const withRiposte of [false,true])test(withRiposte?'Trophy Hunter keeps the 
  assert.deepEqual((await b.canonical()).data.game.trophyHunter1061,saved.trophyHunter1061);
 });
 
-test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the saved Enemy phase',async()=>{
+for(const coat of [false,true])test(coat?'EQ084 Fade Away follows the approved free Steel Longsword Riposte in the Enemy phase':
+ 'Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the saved Enemy phase',async()=>{
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:1,armor:0,attack:0},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.activeHero='Aldric';g.gold=40;g.equipped.Aldric={Weapon:'EQ004',Accessory:['EQ101']};
+  g.activeHero='Aldric';g.gold=40;g.equipped.Aldric={Weapon:'EQ004',Accessory:['EQ101'],...(coat?{Armor:'EQ084'}:{})};
  }});
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -2678,6 +2745,7 @@ test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the
  const resolved=W.steelLongswordRiposte(game,'Aldric',enemy,hit);
  assert.deepEqual(resolved.receipt,receipt);
  assert.equal(resolved.defeated,true);
+ if(coat)assert.deepEqual(game.conditions,[{name:'Hidden',sourceId:'EQ084'}]);
  assert.equal(game.gold,40);
  assert.equal(game.trophyHunter1061,undefined);
  const kills=game.heroKills3259??={};kills.Aldric=Number(kills.Aldric||0)+1;
@@ -2693,12 +2761,14 @@ test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the
   assert.equal(unchanged.gold,40);
   assert.equal(unchanged.trophyHunter1061,undefined);
   assert.equal(one(unchanged).hp,1);
+  if(coat)assert.equal(S.has(unchanged,'Hidden'),false);
  }finally{fs.rmdirSync(blocked)}
  const complete=await commit();
  assert.equal(complete.type,'ROUND_RESOLVE_ACK',complete.data.reason);
  const saved=JSON.parse(fs.readFileSync(saveFile,'utf8')).state.game;
  assert.equal(saved.gold,45);
  assert.equal(one(saved),undefined);
+ if(coat)assert.deepEqual(saved.conditions,[{name:'Hidden',sourceId:'EQ084'}]);
  assert.deepEqual(Object.values(saved.trophyHunter1061.defeats),[{hero:'Aldric',enemyId:receipt.enemyId}]);
  assert.equal((await commit()).type,'ROUND_RESOLVE_REJECTED');
  assert.equal((await read(b)).gold,45);
@@ -2707,6 +2777,7 @@ test('Trophy Hunter settles the accepted lethal Steel Longsword Riposte with the
  const owner=await connect(name,'Aldric');
  await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual((await read(owner)).trophyHunter1061,saved.trophyHunter1061);
+ if(coat)assert.deepEqual((await read(owner)).conditions,saved.conditions);
 });
 
 test('Trophy Hunter saves the authenticated owner’s first printed Goblin award with rollback, replay and rejoin',async()=>{
@@ -10846,6 +10917,22 @@ test('Coordinated Strike cannot grant a Basic Attack across a closed connection'
  assert.equal(ack.type,'MECHANICS_COMMAND_REJECTED');
  assert.match(ack.data.reason,/within two connections/);
  assert.equal((await readCoordinated(sponsor)).actions,3);
+});
+test('EQ084 Fade Away belongs to the ally who takes the owner-approved free Coordinated Strike',async()=>{
+ const card=grantCard('H001-013','shadowleather-coordinated-strike');
+ const r=await room('E001',{enemy:{hp:1},setup(g){g.heroHand=[card];g.equipped.Lyra.Armor='EQ084'}});
+ const sponsor=await aldricTurn(r),before=await readCoordinated(r.a);
+ const grant=await authorizeCoordinated(sponsor,r.a,card.uid,'COAT-COORDINATED-KILL');
+ const attack=await hit(sponsor,2,{grant,attackerKind:'hero',equipmentCard1061:'BASIC'});
+ assert.equal(attack.ack.type,'COMBAT_COMMAND_ACK',attack.ack.data.reason);
+ const after=await readCoordinated(r.a);
+ assert.deepEqual(S.body(after,'Lyra').conditions,[{name:'Hidden',sourceId:'EQ084'}]);
+ assert.equal(S.has(after,'Hidden'),false);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(after.actions,before.actions-2);
+ assert.deepEqual(after.heroDiscard,[card]);
+ assert.equal(Coordinated.current(after),null);
+ assert.deepEqual(after.tiles['0,0'].enemies,[]);
 });
 test('Coordinated Strike cannot offer a Basic Attack to an ally in saved Temporal Stasis',async()=>{
  const card=grantCard('H001-013','stasis-ally-coordination');

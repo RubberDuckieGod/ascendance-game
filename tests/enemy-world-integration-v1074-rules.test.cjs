@@ -98,6 +98,10 @@ test('EQ084 Fade Away belongs to its wearer and ends on a new Attack or Enemy en
  saved.tiles['1,0'].enemies.push(ranged);
  W.damageEnemy(saved,ranged,4,own('next-attack'));
  assert.equal(W.S.has(saved,'Hidden'),false);
+ const spirit={...C.get('E031'),enemyId:'E031',roomEnemyId3301:'prevents-coat-wearer-hit',conditions:[]};
+ saved.tiles['1,0'].enemies.push(spirit);saved.conditions=[marked];
+ assert.equal(W.damageEnemy(saved,spirit,4,own('prevented-attack')).damage,0);
+ assert.equal(W.S.has(saved,'Hidden'),false);
  const entrance=raid('entering-enemy');
  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[entrance];g.lyra.x=0;
  assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:entrance.roomEnemyId3301,toKey:'0,0'}),true);
@@ -108,6 +112,24 @@ test('EQ084 Fade Away belongs to its wearer and ends on a new Attack or Enemy en
  g.tiles['0,0'].enemies=[];g.conditions=[marked];
  W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',count:1});
  assert.equal(W.S.has(g,'Hidden'),false);
+});
+
+test('EQ084 placed Enemy opens a new Engagement and keeps independently sourced Hidden',()=>{
+ const {g}=fixture('E001','Q003'),coat={name:'Hidden',sourceId:'EQ084'};
+ const make=(id,hp=3)=>({...C.get('E001'),enemyId:'E001',enemyUid1074:id,hp,conditions:[]});
+ g.tiles['0,0'].enemies=[];
+ g.conditions=[coat,'Hidden'];
+ g.lyra.x=1;g.lyra.conditions=[coat];
+ assert.equal(W.placeEnemy1061(g,'0,0',make('inactive-figure',0)),false);
+ assert.deepEqual(g.conditions,[coat,'Hidden']);
+ const entrant=make('live-encounter-arrival');
+ assert.equal(W.placeEnemy1061(g,'0,0',entrant),true);
+ assert.deepEqual(g.conditions,['Hidden']);
+ assert.deepEqual(g.lyra.conditions,[coat]);
+ g.conditions=[coat];
+ assert.equal(W.placeEnemy1061(g,'0,0',entrant),false);
+ assert.equal(W.placeEnemy1061(g,'0,0',make('additional-enemy')),false);
+ assert.deepEqual(g.conditions,[coat]);
 });
 
 test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{

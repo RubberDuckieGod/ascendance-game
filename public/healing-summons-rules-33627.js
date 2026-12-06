@@ -1825,6 +1825,18 @@ function placeTurret(g,h,originKey,cardId,context={}){
  const p={id,type:'turret',name:'Turret',owner:h,locationKey:originKey,hp:4,maxHp:4,armor:1,data:{cardId}};
  g.heroCreatedPieces3294.push(p);const [x,y]=originKey.split(',').map(Number);body(g,h).turret={x,y,hp:4,maxHp:4,armor:1,damage:2,pieceId33628:id};return id;
 }
+function creditSummonDefeat(g,h,enemy,label,context){
+ if(enemy._killOwner32521)return;
+ if(context.kill)context.kill(h,enemy,label);
+ else{
+  enemy._killOwner32521=h;
+  enemy._heroKillCredited32519=h;
+  g.heroKills3259??={};
+  g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1;
+ }
+ if(enemy._killOwner32521===h&&enemyRules1074().shadowleatherFade(g,h,enemy,context))
+  log(g,`Shadowleather Coat — Fade Away: ${h} gains Hidden.`,context);
+}
 function grandReceipt(g,h){return h==='Mira'?(body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069):null}
 function completeGrand(g,h,id){
  const receipt=grandReceipt(g,h);if(!receipt||receipt.id!==id)return false;const b=body(g,h);
@@ -1995,7 +2007,7 @@ function playCard(g,h,args={},context={}){
  const p={id,type:'wolf',name:'Spirit Wolf',label:'Spirit Wolf',owner:h,locationKey:plan.originKey,hp:3,maxHp:3,armor:0,createdRound:Number(g.round||0),data:{cardId:args.cardId,encounterToken:g.activeEncounter320?.token||null}};
  g.heroCreatedPieces3294.push(p);const [x,y]=plan.originKey.split(',').map(Number);b.spiritWolf32526={x,y,hp:3,damage:2,pieceId33627:id};
  const en=plan.enemy,before=Number(en.hp),status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;const damage=status.damage(en,2),killed=en.hp===0;
- if(killed){g.tiles[plan.originKey].enemies=g.tiles[plan.originKey].enemies.filter(e=>e!==en);if(context.kill)context.kill(h,en,card.name);else if(!en._killOwner32521){en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1}}
+ if(killed){g.tiles[plan.originKey].enemies=g.tiles[plan.originKey].enemies.filter(e=>e!==en);creditSummonDefeat(g,h,en,card.name,context)}
  log(g,`Spirit Wolf placed at ${g.tiles[plan.originKey].name||plan.originKey}; ${en.name||'Enemy'} suffers ${damage} damage.`,context);
  return finish({cardId:args.cardId,cost:plan.cost,pieceId:id,tileKey:plan.originKey,damage,killed,enemyId:String(en.roomEnemyId3301||en.uid||en.id||''),...(killed?{defeatedEnemy:JSON.parse(JSON.stringify(en)),beforeHp:before}:{})});
 }
@@ -2006,7 +2018,7 @@ function fireTurret(g,h,args={},context={}){
  const t=g.tiles?.[p.locationKey],en=(t?.enemies||[]).find(e=>Number(e.hp)>0&&String(e.roomEnemyId3301||e.uid||e.id||'')===args.enemyId);
  if(!en)return {error:'Choose a living Enemy in the Turret’s Location.'};
  const before=Number(en.hp),status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627,damage=status.damage(en,2+Number(p.damageBonus33628||0));(p.data??={}).firedToken=token;
- const killed=en.hp===0;if(killed){t.enemies=t.enemies.filter(e=>e!==en);if(context.kill)context.kill(h,en,'Turret');else if(!en._killOwner32521){en._killOwner32521=h;en._heroKillCredited32519=h;g.heroKills3259??={};g.heroKills3259[h]=Number(g.heroKills3259[h]||0)+1}}
+ const killed=en.hp===0;if(killed){t.enemies=t.enemies.filter(e=>e!==en);creditSummonDefeat(g,h,en,'Turret',context)}
  return {damage,killed,pieceId:p.id,enemyId:args.enemyId,...(killed?{defeatedEnemy:JSON.parse(JSON.stringify(en)),beforeHp:before}:{})};
 }
 function reconcile(g){
