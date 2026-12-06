@@ -21,6 +21,7 @@ const cards={
  SD034:{elig:['River','Water','Cave'],recovery:2},
  SD035:{elig:['Forest','Meadow','Marsh'],recovery:1},
  SD036:{elig:['Forest','Road','Campsite'],recovery:1},
+ SD038:{elig:['Any Outdoor']},
  SD039:{elig:['Ruins','Shrine','Crypt']},
  SD040:{elig:['Forest','Ruins','Battlefield']},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
@@ -38,7 +39,8 @@ const herbConditions=['Poisoned','Bleeding'],herbalistConditions=[...herbConditi
 const offersRecipientTreatment=id=>id===herbalistId||id===shrineOfferingId||id===medicinalHerbsId;
 const treatmentRecovery=id=>cards[id]?.recovery;
 const handles=id=>Object.hasOwn(cards,id);
-const eligible=(id,tile)=>!!tile&&handles(id)&&searchRules().eligible(cards[id],tile);
+const eligible=(id,tile)=>!!tile&&handles(id)&&
+ (id==='SD038'?tile.traits?.includes('Outdoor')===true:searchRules().eligible(cards[id],tile));
 function choices(game,hero,id,tileKey){
  if(id===herbalistId)return herbalistChoices(game,tileKey);
  if(id===medicinalHerbsId)return medicinalHerbsChoices(game,tileKey);
@@ -53,7 +55,7 @@ function choices(game,hero,id,tileKey){
  if(id==='SD100')return ['hope'];
  if(id==='SD087')return ['refugees'];
  if(id==='SD024')return ['draw'];
- if(id==='SD040')return ['cover'];
+ if(id==='SD038'||id==='SD040')return ['cover'];
  if(id==='SD031')return ['draw','recover','decline'];
  if(id==='SD039'||id==='SD088')return [hero];
  const S=statuses();
@@ -92,10 +94,10 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
   if(removed==='Restrained'||removed==='Grappled')enemyWorld()?.reconcileTethers(game);
   return {...result,recipient:hero,removed};
  }
- if(id==='SD040'){
-  if(!eligible(id,game.tiles?.[tileKey]))return {error:'Resolve Hidden Cover at its eligible Search Location.'};
+ if(id==='SD038'||id==='SD040'){
+  if(!eligible(id,game.tiles?.[tileKey]))return {error:'Resolve the current Search at its eligible Search Location.'};
   const healing=healingSummons();
-  if(S.has(unit,'Guarded'))return {...result,drawn:healing.draw(game,hero,1,{random})};
+  if(S.has(unit,'Guarded'))return id==='SD040'?{...result,drawn:healing.draw(game,hero,1,{random})}:result;
   healing.grant(game,hero,'Guarded',{random});
   const guarded=S.has(unit,'Guarded');
   if(guarded)S.recordApplication(unit,'Guarded',{source:id,round:game.round});

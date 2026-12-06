@@ -5760,6 +5760,43 @@ for(const multi of [false,true])for(const clear of [true,false])test(
 });
 
 for(const multi of [false,true])for(const guarded of [false,true])test(
+ `SD038 ${multi?'room':'solo'} Favorable Ground ${guarded?'preserves an existing Guarded grant':'guards only the searching Hero'}`,async({browser},info)=>{
+ const uid='favorable-ground-search-copy';
+ const existing={round:3,appliedToken:null,duration:'Until removed.',source:'fixture-guard'};
+ const room=await setup(browser,{party:['Rowan','Aldric'],searchCard:'SD038',searchCardUid:uid,searchLocation:'L001',
+  turnActions:{Rowan:1},heroes:{Rowan:{conditions:guarded?['Guarded']:[],statusDurations33628:guarded?{Guarded:existing}:{}}},
+  cards:{Rowan:['H005-001']},deckCards:{Rowan:['H005-009','H005-010']}},multi);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
+ }
+ const read=(game=g)=>{
+  const rowan=game.heroRuntimeStates.Rowan;
+  return {actions:rowan.actions,conditions:rowan.conditions,allyConditions:game.conditions,guard:rowan.statusDurations33628?.Guarded??null,
+   hand:rowan.hand.map(card=>card.uid),deck:rowan.deck.map(card=>card.uid),searches:game.tiles['0,0'].searchCount,
+   stock:game.searchDeck.map(card=>card.uid),discard:(game.partySearchDiscard1058||[]).map(card=>card.uid)};
+ };
+ try{
+  const before=await owner.evaluate(read);
+  expect(before).toMatchObject({actions:1,conditions:guarded?['Guarded']:[],allyConditions:[],searches:0,stock:[uid],discard:[]});
+  expect(await owner.evaluate(()=>g.tiles['0,0'].traits)).toContain('Outdoor');
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  expect(await owner.evaluate(read)).toEqual({...before,actions:0,stock:[]});
+  await owner.locator('#resolveSearch').click();
+  const settled={...before,actions:0,conditions:['Guarded'],searches:1,stock:[],discard:[uid],
+   guard:guarded?before.guard:expect.objectContaining({source:'SD038',duration:'Until removed.'})};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(read)).toEqual(settled);
+  if(multi)expect(read(await canonical(owner))).toEqual(settled);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>owner.evaluate(read)).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('favorable-ground-owned-search',{body:JSON.stringify({before,after:await owner.evaluate(read)}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])for(const guarded of [false,true])test(
  `SD040 ${multi?'room':'solo'} Hidden Cover ${guarded?'draws exactly one Hero card on the final Action':'grants Guarded only to the searching Hero'}`,async({browser},info)=>{
  const uid='hidden-cover-search-copy';
  const room=await setup(browser,{party:['Rowan','Aldric'],searchCard:'SD040',searchCardUid:uid,
@@ -11399,5 +11436,40 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
   if(multi)expect(receipt).toMatchObject({cardUid:held,pieceId:chosen.id,enemyId:before.enemy.id,from:'1,0',to:'2,0',cost:1,damage:2});
   await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(expected);
   await info.attach('command-the-fallen-native-shield-charge',{contentType:'application/json',body:JSON.stringify({before,afterCharge,expected,receipt,prompts})});
+ }finally{await room.close()}
+});
+
+for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
+ `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{
+ const hero='Lyra',room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Lyra:3},
+  equipped:{Lyra:{Weapon:'EQ116'}},cards:{Lyra:['H002-004']},
+  heroes:{Aldric:{key:'3,0'}},tiles:multi?{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']}}:{},
+  enemies:['First Twin Target','Second Twin Target'].map(name=>({id:'E001',patch:{name,hp:30,max:30,armor:3}}))},multi);
+ const [owner]=room.pages;
+ const snapshot=page=>page.evaluate(()=>({
+  round:g.round,actions:g.lyra.actions,hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
+  hand:g.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),
+  discard:g.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid),
+  channel:g.enemyRules1074?.receipts?.channelAttack1061?.Lyra??null,
+ }));
+ try{
+  const before=await snapshot(owner),base=await owner.evaluate(()=>lyraAttackValue()+legacyEquipmentAttackBonus('Lyra')-effArmor(g.tiles['0,0'].enemies[0]));
+  expect(before).toMatchObject({round:3,actions:3,hp:[30,30],hand:[expect.any(String)],discard:[],channel:null});
+  expect(base).toBeGreaterThan(1);
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).click();
+  await finishTwinBlades(owner,mode,2,mode==='same'?[0]:[0,1]);
+  const bonus=multi?2:1;
+  const hp=mode==='same'?[30-base-bonus-(base-1),30]:[30-base-bonus,30-base];
+  const expected={round:before.round,actions:1,hp,hand:[],discard:[before.hand[0]],
+   channel:{cardUid:before.hand[0],round:before.round,eventId:expect.any(String)}};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject(expected);
+  if(multi){
+   const wire=await owner.evaluate(()=>enemyAudit1074.commands.find(row=>row.message.data?.weaponAttack33621?.twinBlades1061)?.message.data);
+   expect(wire.enemyEvents1074.map(row=>row.attack.channelAttack1061?.cardUid??null)).toEqual([before.hand[0],null]);
+   expect((await canonical(owner)).enemyRules1074.receipts.channelAttack1061.Lyra).toMatchObject(expected.channel);
+  }
+  await reload(room);
+  await expect.poll(()=>snapshot(owner)).toMatchObject(expected);
+  await info.attach('channel-twin-blades-native',{body:JSON.stringify({before,base,bonus,after:await snapshot(owner)}),contentType:'application/json'});
  }finally{await room.close()}
 });

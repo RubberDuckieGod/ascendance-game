@@ -889,6 +889,124 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King�
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));}
 });
 
+function immediateAcrobaticArena(paired){
+ init('Q003',['Aldric','Lyra']);lobbyClose();
+ g.campaign.instanceId32537='native-immediate-acrobatic-escape';
+ for(const [hero,id,rarity] of [['Aldric','EQ045','Common'],['Lyra','EQ093','Epic']]){
+  const deck=g.equipmentDecks[rarity],index=deck.indexOf(id);
+  if(index<0)throw new Error('Expected the finite equipped copy of '+id);
+  deck.splice(index,1);addInventoryItem(hero,id,'equipment',1);equipInventoryItem(hero,'equipment:'+id);
+ }
+ if(g.equipped.Aldric.Weapon!=='EQ045'||g.equipped.Lyra.Armor!=='EQ093'||lyraArmor()<6){
+  throw new Error('The Last Stand fixture needs the physical Bow and Plate and at least 6 Armor.');
+ }
+ const ids=paired?['H002-008','H002-011']:['H002-011'];
+ const cards=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];
+ const held=ids.map(id=>cards.find(card=>card.id===id));
+ if(held.some(card=>!card?.uid))throw new Error('Expected Lyra’s physical Reactions.');
+ const copyIds=held.map(card=>card.uid);
+ const remaining=cards.filter(card=>!held.includes(card));
+ const deck=[...remaining.filter(card=>card.speed!=='Reaction'),...remaining.filter(card=>card.speed==='Reaction')];
+ const location=(id,edges)=>({...structuredClone(LOCS.find(row=>row.id===id)),traits:[],edges,
+  revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]});
+ const throne=location('L021',{E:true,S:true});
+ throne.enemies=[{...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'acrobatic-escape-king',hp:17,attack:0,armor:0,conditions:[]}];
+ const ruins=location('L005',{N:true});
+ Object.assign(g,{tiles:{'0,0':throne,'1,0':location('L001',{W:true}),'0,1':ruins},hero:{x:1,y:0},hp:12,actions:3,conditions:[],heroHand:[],
+  lyraHand:[...held],lyraDeck:deck,lyraDiscard:[],round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',
+  adventureStarted32723:true,adventureLog:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:8,actions:3,conditions:[],stealth:false});
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
+  actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ render();
+ const state=serializableGameState();state.adventureStarted32723=true;
+ return {state,copyIds,destination:ruins.name};
+}
+
+function immediateAcrobaticResult(game,copyIds){
+ const king=game.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='acrobatic-escape-king');
+ return {round:game.round,phase:game.phase,kingHp:king?.hp,lastStand:king?.enemyState1074?.lastStand===true,
+  lyraHp:game.lyra.hp,lyraPosition:[game.lyra.x,game.lyra.y],stealth:!!game.lyra.stealth,
+  lyraActions:game.roomAuthority3300.actions.Lyra,aldricActions:game.roomAuthority3300.actions.Aldric,
+  held:game.lyraHand.filter(card=>copyIds.includes(card.uid)).map(card=>card.uid),
+  spent:game.lyraDiscard.filter(card=>copyIds.includes(card.uid)).map(card=>card.uid)};
+}
+
+for(const paired of [false,true])test(
+ `H002-011 Acrobatic Escape ${paired?'follows Smoke Bomb on the same':'recovers the actual hit from an'} immediate Last Stand Attack`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ const [worker,lyra]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],native=[];
+ const live=(page,copyIds)=>page.evaluate(({read,copyIds})=>(0,eval)('('+read+')')(g,copyIds),
+  {read:immediateAcrobaticResult.toString(),copyIds});
+ try{
+  for(const [page,role] of [[worker,'Aldric'],[lyra,'Lyra']])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+    if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION)/.test(packet.type))wire.push({role,direction,...packet});
+   });
+  });
+  await Promise.all([open(worker),open(lyra)]);
+  for(const page of [worker,lyra]){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+  }
+  const code='ACROBATICLASTSTAND'+Date.now()+(paired?'PAIR':'SOLO'),file=path.join(server.dir,code+'.json');
+  const {state,copyIds,destination}=await worker.evaluate(immediateAcrobaticArena,paired);
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Aldric');await join(lyra,code,'Lyra');
+  const before=await live(lyra,copyIds);
+  expect(before).toMatchObject({round:1,phase:'Hero Phase',kingHp:17,lastStand:false,lyraHp:8,lyraPosition:[0,0],
+   stealth:false,lyraActions:3,aldricActions:3,held:copyIds,spent:[]});
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric');
+  await worker.locator('#attack').click();
+
+  if(paired){
+   const smoke=await reactionOffer(lyra,'H002-008.SmokeBomb');
+   expect(smoke).toMatchObject({responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'smoke'});
+   const smokeOverlay=lyra.locator('#reactionOverlay');
+   await expect(smokeOverlay).toContainText('Smoke Bomb');
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+   await smokeOverlay.getByRole('button',{name:'Use Smoke Bomb without moving (1 Action)',exact:true}).click();
+   await expect(smokeOverlay).toBeHidden();
+  }
+  const escape=await reactionOffer(lyra,'H002-011.AcrobaticEscape');
+  expect(escape).toMatchObject({responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'escape'});
+  expect(escape.prompt).toContain('dealt 1 damage to Lyra');
+  await expect(worker.getByRole('dialog',{name:'Acrobatic Escape',exact:true})).toHaveCount(0);
+  const dialog=lyra.getByRole('dialog',{name:'Acrobatic Escape',exact:true});
+  const optionId=paired?'move:0,1':'stealth';
+  await dialog.getByRole('button',{name:paired?`Move to ${destination} (1 Action)`:'Gain Stealth (1 Action)',exact:true}).click();
+  await expect.poll(()=>wire.some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'&&!packet.data.duplicate),{timeout:20000}).toBe(true);
+  const request=(stage)=>wire.find(packet=>packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage===stage)?.data;
+  const activation=wire.find(packet=>packet.type==='ENEMY_ACTIVATION_RESOLVE1074')?.data;
+  const sourceUid=activation.state.game.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='acrobatic-escape-king').roomEnemyId3301;
+  expect(request('escape')).toMatchObject({phaseTxnId:activation.token,sourceUid,cardUid:copyIds.at(-1),
+   escapeProof:{actions:paired?2:3,from:'0,0',hit:{before:8,after:7}}});
+  const settled=request('settle-escape');
+  expect(settled).toMatchObject({priorId:escape.id,escapeResult:{beforeActions:paired?2:3,afterActions:paired?1:2,
+   to:paired?'0,1':null,reduced:1,beforeHealth:8,afterHealth:8}});
+  const answer=wire.find(packet=>packet.role==='Lyra'&&packet.direction==='framesent'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&packet.data.id===escape.id);
+  expect(answer?.data.optionId).toBe(optionId);
+  if(paired){
+   expect(request('smoke')).toMatchObject({phaseTxnId:activation.token,sourceUid,cardUid:copyIds[0],
+    smokeProof:{hitId:request('escape').escapeProof.hitId,actions:3}});
+   expect(request('settle-smoke')?.smokeResult).toMatchObject({beforeActions:3,afterActions:2,to:null});
+  }
+  const expected={...before,kingHp:expect.any(Number),lastStand:true,lyraHp:8,lyraPosition:paired?[0,1]:[0,0],
+   stealth:true,lyraActions:paired?1:2,aldricActions:2,held:[],spent:copyIds};
+  for(const page of [worker,lyra])await expect.poll(()=>live(page,copyIds)).toMatchObject(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(immediateAcrobaticResult(saved,copyIds)).toMatchObject(expected);
+  await open(lyra);await join(lyra,code,'Lyra');
+  await expect.poll(()=>live(lyra,copyIds)).toMatchObject(expected);
+  expect(native).toEqual([]);
+ }catch(error){
+  await info.attach('acrobatic-immediate-wire',{contentType:'application/json',body:JSON.stringify({wire,native})});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 test('CR183 adds one to Lyra’s native Uncanny Reflexes counter in solo',async({page})=>{
  const decisions=[];
  await open(page);
