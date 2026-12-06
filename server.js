@@ -7792,6 +7792,7 @@ const authoredSearchEncounterTerrain3305=new Map([
  ['SD062',['Forest','Road']],
  ['SD068',['Cave','Forest','Beast Lair']],
  ['SD072',['Goblin Camp','Fortress','Mine']],
+ ['SD073',['Forest','Cave','Hills']],
 ]);
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};

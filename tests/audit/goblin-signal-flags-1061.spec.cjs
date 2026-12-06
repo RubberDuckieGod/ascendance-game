@@ -538,11 +538,13 @@ for(const scenario of [
   { search:'SD070', name:'Ransacked Wagon', location:'L000', encounter:'EN008', fixed:1 },
   { search:'SD071', name:'Unnatural Silence', fixed:2 },
   { search:'SD072', name:'Goblin War Party', location:'L020', encounter:'EN003' },
+  { search:'SD073', name:'Beast Territory', encounter:'EN030', followUp:{id:'EN004',fixed:1} },
+  { search:'SD073', name:'Beast Territory', encounter:'EN004', followUp:{id:'EN030',fixed:1}, startingBeast:true },
   { search:'SD074', name:'Enemy Scouts', encounter:'EN003', fixed:1 },
   { search:'SD075', name:'Prepared Ambush', ambush:true },
   { search:'SD090', name:'Missing Patrol', gold:0 },
 ])for(const online of [false,true]){
-  signalTest(`${scenario.search} Q010 WE004 paid Search suppresses the Travel draw in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+  signalTest(`${scenario.search} Q010 WE004 paid Search suppresses the Travel draw in ${online?'two clients':'solo'}${scenario.startingBeast?' with a Beast on top':''}`,async({page,browser,server},info)=>{
     const errors=[], encounterCommands=[];
     page.on('websocket',socket=>socket.on('framesent',({payload})=>{
       const packet=JSON.parse(String(payload));
@@ -562,7 +564,8 @@ for(const scenario of [
       }
       const before=await page.evaluate(suppressedSearchState);
       expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
-        encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false,
+        encDeck:[{id:scenario.encounter??'EN030'},...(scenario.followUp?[{id:scenario.followUp.id}]:[])],
+        encDiscard:[],linkedSearches:[],preparedAmbush:false,
         goblinSignalMethods:false,goblinSignalBattles:[],
         lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:scenario.damage?['Garruk']:[]});
       const openingRound=await page.evaluate(()=>g.round);

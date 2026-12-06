@@ -343,6 +343,8 @@ const suppressedTravelSearches=[
  {id:'SD071',linkedEffects:true,control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:1,fixed:2,heroCards:true}},
  {id:'SD072',site:fortressSearchSite,encounter:'EN003',linkedEffects:true,
   control:{quest:'Q008',event:'WE003',site:encampmentSearchSite,encounter:'EN003',modifier:2,setup:true}},
+ {id:'SD073',site:lookoutSearchSite,encounter:'EN030',remainingEncounter:'EN004',linkedEffects:true},
+ {id:'SD073',site:lookoutSearchSite,encounter:'EN004',remainingEncounter:'EN030',linkedEffects:true,startingBeast:true},
  {id:'SD074',encounter:'EN003'},
  {id:'SD075',ambush:true},
  {id:'SD090'},
@@ -370,7 +372,7 @@ function seedUnfinishedSearchReward(g,catalogue){
  assert.equal(g.gold,100);
 }
 for(const expected of suppressedTravelSearches)test(
- `${expected.id} WE004 paid Search suppresses its Travel draw and settles its independent effects`,{timeout:20000},async t=>{
+ `${expected.id} WE004 paid Search suppresses its Travel draw and settles its independent effects${expected.startingBeast?' with a Beast on top':''}`,{timeout:20000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-search-')),port=await freePort(),clients=[];
  const room='WE004-SEARCH',file=path.join(dir,room+'.json'),g=fixture();
  let child;
@@ -378,7 +380,7 @@ for(const expected of suppressedTravelSearches)test(
   configureTravelSearch(g,expected,'Q010','WE004');
   g.searchNextEncounterMod=2;
   const catalogue=regionalEncounterCards.catalog(g);
-  g.encDeck=[expected.encounter??'EN030','EN028'].map(id=>catalogue.find(card=>card.id===id));
+  g.encDeck=[expected.encounter??'EN030',expected.remainingEncounter??'EN028'].map(id=>catalogue.find(card=>card.id===id));
   g.encDiscard=[catalogue.find(card=>card.id==='EN004')];
   if(expected.linkedEffects)seedUnfinishedSearchReward(g,catalogue);
   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
@@ -480,7 +482,7 @@ for(const expected of suppressedTravelSearches)test(
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-for(const id of ['SD050','SD062','SD068','SD069','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
+for(const id of ['SD050','SD062','SD068','SD069','SD072','SD073'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-search-terrain-')),port=await freePort(),g=fixture();
  const room='WE004-SEARCH-TERRAIN',file=path.join(dir,room+'.json');
  let child,actor;
