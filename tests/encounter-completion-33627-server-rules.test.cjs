@@ -3868,3 +3868,171 @@ for(const resumesLive of [true,false])for(const accepts of [true,false])test(`La
    liveRoomObservedSameOwner:resumesLive,resumedWithSameOwner:true,ownerReleasedAfterSettlement:true,searches:Number(accepts),moved:false,round:1}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const scenario of [
+ {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Diseased','Guarded'],choice:'Exposed',removed:true},
+ {site:lookoutSearchSite,conditions:['Poisoned','Exposed','Cursed'],choice:'no-treatment'},
+ {site:lookoutSearchSite,conditions:['Diseased','Infected','Guarded'],choice:'no-treatment'},
+ {site:caveSearchSite,conditions:['Exposed'],forbidden:true},
+])test(`SD016 paid Makeshift Bedroll at ${scenario.site.name} ${scenario.choice??'rejects terrain'}`,
+ {timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-bedroll-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-BEDROLL',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD016',site:scenario.site},'Q003','WE001');
+  g.conditions=scenario.conditions;g.lyra.conditions=['Poisoned'];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD016']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.forbidden){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);return;
+  }
+  const before=read(),token=paid.data.result.pending.searchRecoveryToken1061;
+  assert.equal(paid.data.turn.actions.Aldric,2);assert.ok(token);
+  const command={id:'bedroll-settle',searchRecoveryToken1061:token,searchRecoveryChoice1061:scenario.choice};
+  const blocked=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'bedroll-diseased',searchRecoveryChoice1061:'Diseased'});
+  assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+  if(scenario.removed){
+   const wrongOwner=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+   assert.equal(wrongOwner.type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD016',choice:scenario.choice,recipient:'Aldric',removed:scenario.removed?'Exposed':null});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const original=statusRules.conditions(before.game).map(statusRules.name);
+  const expected=scenario.removed?original.filter(status=>status!=='Exposed'):original;
+  const assertState=({game})=>{
+   assert.deepEqual(statusRules.conditions(game).map(statusRules.name),expected);
+   assert.deepEqual(game.lyra.conditions,before.game.lyra.conditions);
+   assert.equal(game.hp,before.game.hp);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.searchDeck,[]);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),['SD016']);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.removed){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
+  t.diagnostic(JSON.stringify({card:'SD016',owner:'Aldric',site:scenario.site.id,choice:scenario.choice,before:original,after:expected,
+   actions:[3,2,2],searches:1,peerUnchanged:true,rollbackAndRestart:!!scenario.removed}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });
+
+for(const scenario of [{site:{id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins']},progress:true},
+ {site:inspiredSearchBattlefield,debris:true},{site:lookoutSearchSite,forbidden:true}])test(
+ `SD039 paid Inspirational Relic at ${scenario.site.name} ${scenario.forbidden?'rejects terrain':'uses searching Hero’s next turn'}`,
+ {timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-inspirational-relic-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-INSPIRATIONAL-RELIC',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD039',site:scenario.site},'Q003','WE001');
+  g.encDeck=[];g.encDiscard=[];
+  if(scenario.debris)g.searchDeck.push(printedSearchCards.find(card=>card.id==='SD001'));
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD039','SD001']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.forbidden){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);return;
+  }
+  assert.equal(paid.data.turn.actions.Aldric,2);
+  let pending=paid.data.result.pending;
+  if(scenario.debris){
+   const debris=pending.scatteredDebris1061;
+   assert.deepEqual(debris.cards.map(card=>card.id),['SD039','SD001']);
+   const choose=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{scatteredDebrisPick1061:{token:debris.token,index:0}});
+   assert.equal(choose.type,'EXPLORATION_COMMAND_ACK',choose.data.reason);
+   pending=choose.data.result.pending;
+   assert.equal(read().game.tiles['0,0'].searchCount,0);
+  }
+  assert.equal(pending.card.id,'SD039');assert.ok(pending.searchRecoveryToken1061);
+  const before=read(),token=before.game.statusActivation33627.start,base=inspiredSearchAttacks.attackValue(before.game,'Aldric');
+  const command={id:'inspirational-relic-resolve',searchRecoveryToken1061:pending.searchRecoveryToken1061,searchRecoveryChoice1061:'Aldric'};
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'wrong-beneficiary',searchRecoveryChoice1061:'Lyra'})).type,'EXPLORATION_COMMAND_REJECTED');
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD039',choice:'Aldric',recipient:'Aldric',inspired:true});
+  const granted=read().game;
+  assert.equal(granted.tiles['0,0'].searchCount,1);assert.equal(granted.actions,2);assert.equal(statusRules.has(granted.lyra,'Inspired'),false);
+  assert.deepEqual(granted.partySearchDiscard1058.map(card=>card.id).sort(),scenario.debris?['SD001','SD039']:['SD039']);
+  assert.deepEqual(granted.statusDurations33628.Inspired.sources,[{source:'search:SD039',appliedToken:token,round:1,duration:'Until the end of your next turn.'}]);
+  assert.equal(inspiredSearchAttacks.attackValue(granted,'Aldric'),base+1);
+  if(scenario.progress){
+   actor.close();peer.close();await stop(child);await open();
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.equal((await actor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+   assert.equal(inspiredSearchAttacks.attackValue(read().game,'Aldric'),base+1);
+   assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const marks=[actor.messages.length,peer.messages.length];
+   assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+   const job=(await Promise.race([actor.wait(marks[0],m=>m.type==='ROUND_RESOLVE'),peer.wait(marks[1],m=>m.type==='ROUND_RESOLVE')])).data;
+   const worker=job.resolverRole==='Lyra'?peer:actor,state=(await worker.canonical()).data;
+   Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+   const rollover=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+    beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+   assert.equal(rollover.type,'ROUND_RESOLVE_ACK',rollover.data.reason);
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+   assert.equal(inspiredSearchAttacks.attackValue(read().game,'Aldric'),base+1);
+   assert.equal((await actor.rpc('TURN_COMMAND','PASS',{round:2})).type,'TURN_COMMAND_ACK');
+   assert.equal(inspiredSearchAttacks.attackValue(read().game,'Aldric'),base);
+   assert.equal(statusRules.has(read().game,'Inspired'),false);
+  }
+  t.diagnostic(JSON.stringify({card:'SD039',site:scenario.site.id,recipient:'Aldric',actions:[3,2,2],searches:1,
+   bonus:1,discard:granted.partySearchDiscard1058.map(card=>card.id),duration:granted.statusDurations33628.Inspired.sources[0],
+   afterNextTurn:scenario.progress?'expired':null,settledScatteredDebris:!!scenario.debris}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });
+
+test('SD039 authentic Ancient Ruins Reveal gives the offsite searching Hero Inspired without another Action',{timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-relic-free-')),port=await freePort(),g=fixture();
+ const room='FREE-SEARCH-RELIC',file=path.join(dir,room+'.json');let child,actor;
+ const site={id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],
+  traits:['Outdoor','Forest'],type:'Wilderness',edges:{N:1,E:1,S:1,W:1}};
+ const edges={N:1,E:1,S:0,W:1};
+ try{
+  configureTravelSearch(g,{id:'SD039',site},'Q003','WE001');
+  g.pool=[{id:'L005',name:'Ancient Ruins',terrain:'Ruins',can:['Forest','Hills','Road','Ruins'],traits:['Outdoor','Ruins'],
+   type:'Ruins',edges,required:null,searchCount:0,searchLimit:1,enemies:[]}];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const explored=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L005']});
+  assert.equal(explored.type,'EXPLORATION_COMMAND_ACK',explored.data.reason);assert.equal(explored.data.turn.actions.Aldric,2);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L005',x:1,y:0,edges})).type,'EXPLORATION_COMMAND_ACK');
+  const free=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD039'],free:true,source:'Forgotten Remains',consumeSearch:true});
+  assert.equal(free.type,'EXPLORATION_COMMAND_ACK',free.data.reason);assert.equal(free.data.result.pending.card.id,'SD039');
+  assert.equal(free.data.turn.actions.Aldric,2);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'})).type,'EXPLORATION_COMMAND_ACK');
+  const command={searchRecoveryToken1061:free.data.result.pending.searchRecoveryToken1061,searchRecoveryChoice1061:'Aldric'};
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const {game}=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  assert.deepEqual(game.hero,{x:0,y:0});assert.equal(game.actions,2);
+  assert.equal(game.tiles['0,0'].searchCount,0);assert.equal(game.tiles['1,0'].searchCount,1);
+  assert.equal(statusRules.has(game,'Inspired'),true);assert.equal(statusRules.has(game.lyra,'Inspired'),false);
+  assert.equal(game.statusDurations33628.Inspired.duration,'Until the end of your next turn.');
+  t.diagnostic(JSON.stringify({row:'SD039',authoritativeSource:'Forgotten Remains',offsite:true,actions:[3,2,2,2],
+   recipient:'Aldric',duration:game.statusDurations33628.Inspired.duration,searchesAtRuins:1}));
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

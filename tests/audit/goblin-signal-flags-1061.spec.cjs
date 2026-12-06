@@ -2838,3 +2838,115 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    if(resumed)await resumed.close();await peerContext.close();
   }
  });
+
+function bedrollSearchView(game=g){
+ const heroes=Object.fromEntries(game.partyHeroes.map(hero=>{
+  const unit=game.heroRuntimeStates[hero];
+  return [hero,{health:unit.hp,conditions:ascStatusRules33627.conditions(unit).map(ascStatusRules33627.name)}];
+ }));
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,heroes,
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const cursed of [false,true])for(const online of [false,true])signalTest(
+ `SD016 actual paid Makeshift Bedroll ${cursed?'respects Cursed':'removes the chosen Condition'} ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null,prompts=[];
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),conditions=cursed?['Poisoned','Exposed','Cursed']:['Poisoned','Exposed','Diseased','Guarded'];
+  try{
+   await open(page,server.url,errors,dialog=>{
+    if(dialog.type()!=='prompt'||!dialog.message().startsWith('Makeshift Bedroll'))return;
+    prompts.push(dialog.message());return dialog.accept('2');
+   });
+   const initial=await seed(page,{search:'SD016',location:'L006',online,actions:2,searchLimit:1,party:['Garruk','Rowan']});
+   initial.game.heroRuntimeStates.Garruk.conditions=conditions;initial.game.heroRuntimeStates.Rowan.conditions=['Poisoned'];
+   await page.evaluate(conditions=>{
+    runtimeHeroState('Garruk').conditions=conditions;runtimeHeroState('Rowan').conditions=['Poisoned'];render();
+   },conditions);
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(bedrollSearchView);
+   expect(before).toMatchObject({actions:2,searches:0,heroes:{Garruk:{conditions},Rowan:{conditions:['Poisoned']}}});
+   await drawSearch(page,'SD016','Makeshift Bedroll');
+   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch);
+   const expected={...before,actions:1,searches:1,search:[],discard:['SD016'],heroes:{...before.heroes,
+    Garruk:{...before.heroes.Garruk,conditions:cursed?conditions:conditions.filter(condition=>condition!=='Exposed')}}};
+   const check=client=>expect.poll(()=>client.evaluate(bedrollSearchView)).toEqual(expected);
+   await check(page);
+   if(cursed)expect(prompts).toEqual([]);
+   else{
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('1. Remove Poisoned\n2. Remove Exposed');
+    expect(prompts[0]).not.toContain('Diseased');expect(prompts[0]).not.toContain('Guarded');
+   }
+   if(peer){
+    await check(peer);
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(bedrollSearchView,disk.game)).toEqual(expected);
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');await check(peer);
+   }else{
+    const save=path.join(server.dir,'makeshift-bedroll.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('makeshift-bedroll-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({cursed,online,prompts,before,restored:await (peer??page).evaluate(bedrollSearchView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+
+for(const online of [false,true])signalTest(`SD039 actual paid Inspirational Relic expires after the searching Hero’s next turn ${online?'in two clients':'in solo'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD039',location:'L005',actions:2,searchLimit:1,online});
+   initial.game.pool=await page.evaluate(()=>{g.pool=g.pool.filter(tile=>tile.id!=='L005');return structuredClone(g.pool)});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(inspiredSearchView),base=before.owners.Garruk.attack;
+   expect(before).toMatchObject({round:10,actions:2,searches:0,owners:{Garruk:{inspired:false}}});
+   await drawSearch(page,'SD039','Inspirational Relic');
+   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+   const check=(client,expected)=>expect.poll(()=>client.evaluate(inspiredSearchView)).toMatchObject(expected);
+   const active={inspired:true,attack:base+1,duration:'Until the end of your next turn.'},retired={inspired:false,attack:base,duration:null};
+   const unchanged={stock:before.stock,inventory:before.inventory};
+   await check(page,{...unchanged,actions:1,searches:1,owners:{Garruk:active}});
+   const settled=await page.evaluate(inspiredSearchView);
+   expect(await page.evaluate(()=>g.partySearchDiscard1058.map(card=>card.id))).toEqual(['SD039']);
+   if(peer){
+    await check(peer,{...unchanged,owners:{Garruk:active,Rowan:before.owners.Rowan}});
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+    await check(peer,{...unchanged,owners:{Garruk:active}});
+    expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(peer,'Rowan',10);
+    await check(peer,{round:10,owners:{Garruk:active,Rowan:before.owners.Rowan}});
+    expect(await peer.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(page,'Garruk',11);
+   }else{
+    const save=path.join(server.dir,'inspirational-relic.ascendance.json');
+    await saveFile(page,save);await loadFileAfterReload(page,save);
+    await check(page,{...unchanged,owners:{Garruk:active}});
+    await page.evaluate(()=>endTurn());await page.waitForFunction(()=>g.round===11&&g.phase==='Hero Phase');
+   }
+   const next=await page.evaluate(inspiredSearchView);
+   await check(page,{round:11,owners:{Garruk:active}});
+   if(peer)expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   else await page.evaluate(()=>endTurn());
+   await check(page,{...unchanged,owners:{Garruk:retired}});
+   if(peer){
+    await check(peer,{...unchanged,owners:{Garruk:retired,Rowan:before.owners.Rowan}});
+    const disk=JSON.parse(fs.readFileSync(file,'utf8')).state;
+    expect(await peer.evaluate(inspiredSearchView,disk.game)).toMatchObject({searches:1,owners:{Garruk:retired}});
+   }
+   expect(errors).toEqual([]);
+   await info.attach('inspirational-relic-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,before,settled,next,expired:await page.evaluate(inspiredSearchView)})});
+  }finally{if(peerContext)await peerContext.close()}
+ });

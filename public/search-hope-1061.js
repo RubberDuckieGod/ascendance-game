@@ -10,16 +10,13 @@
 })(globalThis,(statuses,recovery,enemyWorld)=>{
 'use strict';
 const id='SD100',answerOp='SEARCH_HOPE_ANSWER_1061',offerKey='hopeEndures1061';
-const specificTreatment=new Set(['Crippled','Cursed','Diseased','Infected']);
 const participants=game=>(game.partyHeroes||[]).filter(hero=>{
  const S=statuses(),unit=S.body(game,hero);
  return Number(unit?.hp)>0&&!S.offBoard(unit);
 });
 function conditionOptions(game,hero){
- const S=statuses(),unit=S.body(game,hero);
- if(S.has(unit,'Cursed'))return [];
- return [...new Set(S.conditions(unit).map(S.name))]
-  .filter(name=>S.isHarmful(name)&&!specificTreatment.has(name));
+ const S=statuses();
+ return S.removableNegativeConditions(S.body(game,hero));
 }
 function optionsAfterRecovery(game,simulate=(trial,run)=>run()){
  const trial=structuredClone(game);

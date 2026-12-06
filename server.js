@@ -8407,6 +8407,9 @@ const authoredSearchEncounterTerrain3305=new Map([
 const beaconInstructionsEligible3305=tile=>C1058.eligible({elig:['Ruins','Watchtower','Outpost']},tile);
 const prisonerMessageEligible3305=tile=>C1058.eligible({elig:['Fortress','Prison','Goblin Camp']},tile);
 const hiddenPrisonSearchEligible3305=tile=>C1058.eligible({elig:['Fortress','Mine','Cave']},tile);
+function assignSearchRecoveryToken3305(pending){
+ if(searchRecovery1061.handles(exploreCardKey3305(pending.card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
+}
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
@@ -8437,6 +8440,7 @@ function drawSearch3305(r,hero,cmd){
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
   scatteredDebris1061.open(pending,drawn.cards,crypto.randomUUID());
+  assignSearchRecoveryToken3305(pending);
   pending.skipped=drawn.skipped;
   r.explorePending3305[hero]=pending;
   return {changed:true,pending:clone3301(pending)};
@@ -8451,7 +8455,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
-     (!searchRecovery1061.handles(id)||local&&searchRecovery1061.eligible(id,tile))&&
+     (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
      (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
@@ -8464,7 +8468,7 @@ function drawSearch3305(r,hero,cmd){
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
- if(searchRecovery1061.handles(exploreCardKey3305(card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
+ assignSearchRecoveryToken3305(pending);
  r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
 }
 // Quest Evidence is awarded by completed Search, never by a client-supplied resource total.
@@ -8608,6 +8612,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
      !scatteredDebris1061.applies(tile,p.consumeSearch)||tile.revealed===false||tile.unrevealed||tile.faceDown||
      !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
      !scatteredDebris1061.choose(p,cmd.scatteredDebrisPick1061))return {error:'Choose one card from the current Old Battlefield Search.'};
+  assignSearchRecoveryToken3305(p);
   return {changed:true,pending:clone3301(p)};
  }
  if(cmd.scatteredDebrisPick1061)return {error:'This Old Battlefield choice has already been made.'};
@@ -8918,7 +8923,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&inspectedSearch)C1058.discardInspectedSearch(g,p.card,p.skipped||[],shuffle3305);
+ else if(!special&&(inspectedSearch||recoverySearch&&['SD016','SD039'].includes(searchId)))
+  C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
  else if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
