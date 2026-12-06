@@ -7697,7 +7697,9 @@ for(const weapon of ['EQ024','EQ007'])test(`A typed Earthbreaker Push into an Ar
  assert.equal(complete.heroKills3259.Vaelis,1);
 });
 
-test('A paid Ward damages the fresh Q058 Crisis arrival once, even across room save rollback',async()=>{
+for(const [weapon,earlierUse] of [['EQ024',false],['EQ015',false],['EQ015',true]])test(weapon==='EQ024'?
+ 'A paid Ward damages the fresh Q058 Crisis arrival once, even across room save rollback':
+ `EQ015 Q058 Crisis Ward ${earlierUse?'respects an earlier settled use':'sunders the newly identified room Enemy'}`,async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
  const card={id:Ward.cardId,uid:'Q058-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
  const sites=['L163','L164','L165','L166'];
@@ -7707,9 +7709,19 @@ test('A paid Ward damages the fresh Q058 Crisis arrival once, even across room s
    objectives:Object.fromEntries(sites.map(loc=>[loc+'#0',{loc,hp:1,max:1,kind:'Site',label:'Site'}]))};
   g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
-  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
-  g.tiles['0,0'].id='L162';g.tiles['0,0'].enemies=[];g.tiles['1,0'].id='L163';g.tiles['2,0'].id='L164';
+  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
+  g.tiles['0,0'].id='L162';if(!earlierUse)g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].id='L163';g.tiles['2,0'].id='L164';
  }});
+ const field=W.steelBattleAxeField;
+ let earlier;
+ if(earlierUse){
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'Basic Attack'})).type,'TURN_COMMAND_ACK');
+  const attacked=await hit(a,2,{attackerId:'Vaelis',attackerKind:'hero',weaponAttack:true,weaponId:'EQ015'});
+  assert.equal(attacked.ack.type,'COMBAT_COMMAND_ACK',attacked.ack.data.reason);
+  earlier=(await a.canonical()).data.game[field];
+  assert.deepEqual(Object.values(earlier.uses),[{hero:'Vaelis',enemyId:attacked.event.enemyId,eventId:attacked.eventId,applied:true}]);
+ }
  const cast=await a.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:card.uid,tileKey:'1,0'});
  assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
  assert.equal(cast.data.result.cost,2);
@@ -7726,6 +7738,13 @@ test('A paid Ward damages the fresh Q058 Crisis arrival once, even across room s
  assert.equal(wave.tileKey,'1,0');assert.equal(wave.enemies[0].hp,14);
  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',result),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(weapon==='EQ015'&&!earlierUse){
+  wave.enemies[0].roomEnemyId3301='unassigned-fresh-id';
+  assert.equal((await commit()).type,'ROUND_RESOLVE_REJECTED');
+  delete wave.enemies[0].roomEnemyId3301;
+  const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(phase,wave.enemies[0]);
+  phase[field]={scope:W.scope(phase),uses:{[encounter]:{hero:'Vaelis',enemyId:'unassigned-fresh-id',eventId:'submitted-axe',applied:true}}};
+ }
  wave.enemies[0].hp=12;
  assert.match((await commit()).data.reason,/exact fresh Q058 Crisis arrivals/);
  wave.enemies[0].hp=14;
@@ -7736,13 +7755,37 @@ test('A paid Ward damages the fresh Q058 Crisis arrival once, even across room s
  assert.equal(Ward.active(rolledBack).triggers,0);
  assert.equal(rolledBack.tiles['1,0'].enemies.length,0);
  assert.equal(rolledBack.round,1);
+ assert.deepEqual(rolledBack[field],earlier);
  const accepted=await commit();assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
  const committed=(await b.canonical()).data.game;
- assert.deepEqual(Ward.q058CrisisArrivals(committed).enemies.map(enemy=>enemy.hp),[12]);
+ const [enemy]=Ward.q058CrisisArrivals(committed).enemies;
+ assert.equal(enemy.hp,12);
+ if(weapon==='EQ015'&&!earlierUse){
+  assert.ok(enemy.roomEnemyId3301);
+  assert.equal(W.enemyArmor(committed,enemy),-1);
+  assert.deepEqual(Object.values(committed[field].uses),[{hero:'Vaelis',enemyId:enemy.roomEnemyId3301,applied:true,
+   eventId:`arcane-ward:${Ward.active(committed).id}:1:${enemy.roomEnemyId3301}`}]);
+ }else{
+  assert.equal(W.enemyArmor(committed,enemy),0);
+  assert.deepEqual(committed[field],earlier);
+ }
  assert.equal(Ward.active(committed).triggers,1);assert.equal(Ward.active(committed).roundTriggered,1);
  assert.equal(committed.heroRuntimeStates.Vaelis.hp,4);
  assert.equal(committed.divineResolve1061,undefined);
- assert.deepEqual(Ward.active(JSON.parse(fs.readFileSync(file,'utf8')).state.game),Ward.active(committed));
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(Ward.active(disk),Ward.active(committed));
+ assert.deepEqual(disk[field],committed[field]);
+ if(weapon==='EQ015'){
+  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const ended=once(a.ws,'close');a.ws.terminate();await ended;
+  const resumed=await connect(name,'Vaelis');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const joined=(await resumed.canonical()).data.game;
+  const [recovered]=Ward.q058CrisisArrivals(joined).enemies;
+  assert.equal(recovered.roomEnemyId3301,enemy.roomEnemyId3301);
+  assert.equal(recovered.hp,12);assert.equal(W.enemyArmor(joined,recovered),earlierUse?0:-1);
+  assert.deepEqual(joined[field],committed[field]);
+ }
 });
 
 test('Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{

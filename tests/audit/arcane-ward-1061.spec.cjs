@@ -190,7 +190,7 @@ test('EQ015 native room Arcane Ward sunders the surviving Enemy that enters the 
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function seedCrisis(room){
+function seedCrisis({room,axe}){
  init('Q058',room?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
  lobbySetMultiplayerControls('local','CRISIS-WARD-SOLO','Vaelis');
  const campaign=g.campaign,quest=campaign.c56Quest;
@@ -207,6 +207,14 @@ function seedCrisis(room){
   revealed:true,visited:true,revealResolved:true}};
  (quest.flags.revealed??={}).L163=true;
  Object.assign(g,{activeHero:'Vaelis',turnHero:'Vaelis',phase:'Hero Phase',round:2,actions:0});
+ if(axe){
+  const stock=g.equipmentDecks.Uncommon,index=stock.indexOf('EQ015');
+  if(index>=0)stock.splice(index,1);
+  else if(!room||!removeInventoryEntry('Aldric','equipment:EQ015'))throw Error('Missing the stocked Steel Battle Axe.');
+  addInventoryItem('Vaelis','EQ015','equipment',1);
+  equipInventoryItem('Vaelis','equipment:EQ015');
+  if(g.equipped.Vaelis.Weapon!=='EQ015')throw Error('The physical Steel Battle Axe failed to equip.');
+ }
  const actor=ascStatusRules33627.body(g,'Vaelis'),card=HERO_RUNTIME_CARDS.Vaelis.find(card=>card.id==='H004-019');
  Object.assign(actor,{x:0,y:0,hp:4,actions:3,conditions:[],hand:[{...card,uid:'native-ward-card'}],
   deck:actor.deck.filter(held=>held.id!==card.id),discard:[]});
@@ -221,24 +229,31 @@ function seedCrisis(room){
  return state;
 }
 function crisisView(){
- const ward=ascArcaneWard1061.active(g),arrivals=ascArcaneWard1061.q058CrisisArrivals(g),actor=ascStatusRules33627.body(g,'Vaelis');
+ const W=ascEnemyWorld1074,ward=ascArcaneWard1061.active(g),arrivals=ascArcaneWard1061.q058CrisisArrivals(g),actor=ascStatusRules33627.body(g,'Vaelis');
+ const target=arrivals?.enemies[0];
  return {round:g.round,quest:g.campaign.currentQuest,phase:g.phase,crisis:g.campaign.c56Quest.counters.crisis,hp:actor.hp,actions:actor.actions,
+  weapon:g.equipped.Vaelis?.Weapon,stock:g.equipmentDecks.Uncommon.includes('EQ015'),wardId:ward?.id,
   ward:ward&&{locationKey:ward.locationKey,triggers:ward.triggers,roundTriggered:ward.roundTriggered},
-  enemies:arrivals?.enemies.map(enemy=>[ascEnemyWorld1074.enemyId(enemy),enemy.hp])||[],
-  uses:g.divineResolve1061||[],lastLog:g.adventureLog.slice(0,12)};
+  enemies:arrivals?.enemies.map(enemy=>[W.enemyId(enemy),enemy.hp])||[],
+  target:target&&{id:target.roomEnemyId3301||target.enemyUid1074,armor:target.armor,effectiveArmor:W.effectiveEnemyArmor(g,target)},
+  sundering:Object.values(g[W.steelBattleAxeField]?.uses||{}),uses:g.divineResolve1061||[],lastLog:g.adventureLog.slice(0,12)};
 }
-for(const online of [false,true])test(`Q058 Crisis placement triggers Arcane Ward on the actual authored arrival in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
+for(const [online,axe] of [[false,false],[true,false],[false,true],[true,true]])test(axe?
+ `EQ015 native Q058 Crisis Ward sunders the spawned Enemy in ${online?'two-client play':'solo play'}`:
+ `Q058 Crisis placement triggers Arcane Ward on the actual authored arrival in ${online?'two-client play':'solo play'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [vaelis,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
   await Promise.all([vaelis,peer].filter(Boolean).map(page=>open(page,wire)));
-  const state=await vaelis.evaluate(seedCrisis,online),room=`CRISISWARD${Date.now()}`;
+  const state=await vaelis.evaluate(seedCrisis,{room:online,axe}),room=`CRISISWARD${Date.now()}`;
   if(peer){
    await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
    await join(vaelis,room,'Vaelis');await join(peer,room,'Aldric');
   }
   const observer=peer||vaelis;
-  await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject({quest:'Q058',round:2,crisis:1,hp:4,actions:3,ward:null,enemies:[]});
+  const fresh={quest:'Q058',round:2,crisis:1,hp:4,actions:3,ward:null,enemies:[],sundering:[]};
+  if(axe)Object.assign(fresh,{weapon:'EQ015',stock:false});
+  await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject(fresh);
   await vaelis.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Ward/}).click();
   await expect.poll(()=>observer.evaluate(crisisView)).toMatchObject({crisis:1,actions:1,ward:{locationKey:'1,0',triggers:0},enemies:[]});
   await pass(vaelis);
@@ -249,10 +264,19 @@ for(const online of [false,true])test(`Q058 Crisis placement triggers Arcane War
   }
   const expected={quest:'Q058',round:3,crisis:2,hp:4,ward:{locationKey:'1,0',triggers:1,roundTriggered:2},enemies:[['E090',12]],uses:[]};
   await expect.poll(()=>observer.evaluate(crisisView),{timeout:20000}).toMatchObject(expected);
+  const arrived=await observer.evaluate(crisisView);
+  if(axe){
+   const enemyId=arrived.target.id;
+   if(online)expect(enemyId).toMatch(/^room-enemy-/);
+   Object.assign(expected,{target:{id:enemyId,armor:2,effectiveArmor:1},sundering:[{hero:'Vaelis',enemyId,applied:true,
+    eventId:online?`arcane-ward:${arrived.wardId}:2:${enemyId}`:null}]});
+  }else Object.assign(expected,{sundering:[]});
+  expect(arrived).toMatchObject(expected);
   if(peer){
    await vaelis.reload({waitUntil:'domcontentloaded'});await join(vaelis,room,'Vaelis');
    await expect.poll(()=>vaelis.evaluate(crisisView)).toMatchObject(expected);
   }
+  await info.attach('Q058 Ward, Crisis arrival and saved armor',{body:JSON.stringify({wire,after:await observer.evaluate(crisisView)}),contentType:'application/json'});
  }catch(error){
   const views=await Promise.all([vaelis,peer].filter(Boolean).map(page=>page.evaluate(crisisView).catch(()=>null)));
   await info.attach('Q058 Ward and Crisis wave',{body:JSON.stringify({wire,views}),contentType:'application/json'});

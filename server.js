@@ -4577,7 +4577,21 @@ function resolveQ058CrisisWard1061(job,before,next){
    return {error:'The Arcane Ward requires the exact fresh Q058 Crisis arrivals.'};
   existing.add(uid);
  }
- return withEnemyRules1074(next,()=>arcaneWard1061.enterQ058CrisisWave(next));
+ const W=enemyWorld1074,hero=arcaneWard1061.hero,equipped=before.equipped?.[hero];
+ const sunderingBlow=[equipped?.Weapon,equipped?.Offhand].includes('EQ015')&&W.steelBattleAxe(next,hero);
+ if(sunderingBlow){
+  W.preserveSteelBattleAxe(before,next);
+  for(const use of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(next,use);
+ }
+ return withEnemyRules1074(next,()=>arcaneWard1061.enterQ058CrisisWave(next,{sunderingBlow}));
+}
+function commitQ058CrisisWardSundering1061(game,ward){
+ if(!ward?.sunderingBlow)return;
+ // The fresh arrival had only its rules UID when Ward struck. Persist the room's assigned identity.
+ const enemyId=game.tiles?.[ward.tileKey]?.enemies?.find(enemy=>enemy.enemyUid1074===ward.enemyId)?.roomEnemyId3301;
+ if(!enemyId)return;
+ const eventId=arcaneWard1061.damageEventId(ward.wardId,ward.round,enemyId);
+ enemyWorld1074.rememberSteelDamage(game,{sunderingBlow:{...ward.sunderingBlow,enemyId,eventId}});
 }
 function snareDivineResolveChoice1061(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,cmd,g),hit=cmd.snareDivineResolve1061,hero=cmd.targetId;
@@ -13114,7 +13128,10 @@ wss.on('connection',ws=>{
     const deaths=questTransition33626.settlePermanentDeaths(merged.game);
     if(deaths.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:deaths.error,turn:turnPublic3300(r)}});return}
    }
-   r.latestState=merged;merchantTerrain33627.completeGuardedOffer(r.latestState.game);r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;resetExplorationAfterRound3305(r);
+   r.latestState=merged;merchantTerrain33627.completeGuardedOffer(r.latestState.game);r.latestState.adventureStarted32723=true;
+   ensureEnemyIds3301(r.latestState.game,r);
+   commitQ058CrisisWardSundering1061(r.latestState.game,crisisWard);
+   ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;resetExplorationAfterRound3305(r);
    // The designated room resolver is the only source allowed to commit Enemy/World/End effects.
    // Its completed transaction also becomes the new canonical card/inventory/loot baseline.
    ensureResourceStore3310(r);r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
