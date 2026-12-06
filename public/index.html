@@ -5061,6 +5061,8 @@ const vaelisArcaneConduitApplied3279=Symbol(),apprenticeStaffCostApplied3279=Sym
 function extraCardActionCost32611(h,c,s){
  if(window.ascEnemyRuntime1074?.timeStopFreeCard1061(h,c)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,c)||
     window.ascEnemyRuntime1074?.archmageEchoFreeCard1061?.(h,c))return 0;
+ const ward=window.ascArcaneWard1061;
+ if(ward&&h===ward.hero&&c?.id===ward.cardId&&heroHasEquipped(h,'EQ074'))return ward.actionCost(g);
  let cost=Number(c?.cost||0);
  if(cost>0&&!c?.[vaelisParallelApplied1061]&&window.ascEnemyRuntime1074?.runicVaelisParallel1061(h,c))cost--;
  // Preserve Vaelis's existing first-Spell-per-round discount.

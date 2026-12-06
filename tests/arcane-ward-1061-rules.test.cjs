@@ -178,9 +178,11 @@ test('Ward discounts follow the one physical card, exact encounter and genuine f
   const g=scenario(),body=g.heroRuntimeStates.Vaelis;
   g.equipped.Vaelis.Weapon=weapon;g.activeEncounter320={token:'ward-crypt'};
   g.tiles['0,0'].enemies=[foe('E040',2)];
+  assert.equal(Ward.actionCost(g),expected);
   assert.equal(place(g).cost,expected);
   assert.equal(body[stamp],'ward-crypt');
   body.actions=3;body.hand.push(body.discard.pop());
+  assert.equal(Ward.actionCost(g),2);
   assert.equal(place(g,{id:'next-ward'}).cost,2);
  }
  const g=scenario(),body=g.heroRuntimeStates.Vaelis;body.actions=0;

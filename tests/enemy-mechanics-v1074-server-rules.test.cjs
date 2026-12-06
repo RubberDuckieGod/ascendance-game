@@ -11441,6 +11441,64 @@ for(const weapon of ['EQ067','EQ061','EQ074'])for(const arcane of [false,true])t
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
 });
 
+for(const mode of ['first live Encounter','same Encounter on the next Round','a different Encounter','stale Encounter without its Enemies'])test(
+ `EQ074 Arcane Ward applies Accelerate during ${mode}`,async()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),hero='Vaelis',round=2,encounter='wand-time-ward-active';
+ const ward={id:'H004-019',uid:'exact-wand-ward',name:'Arcane Ward',speed:'Action',category:'Utility',cost:2,traits:'Arcane; Ward; Ritual'};
+ const missile={id:'H004-002',uid:'later-after-ward',name:'Arcane Missile',speed:'Action',category:'Attack',cost:1,traits:'Arcane; Spell'};
+ const prior=mode==='same Encounter on the next Round'?encounter:mode==='a different Encounter'?'wand-time-ward-previous':undefined;
+ const spent=prior===encounter||mode==='stale Encounter without its Enemies';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',round,enemy:{hp:20,max:20,armor:0},setup(g,enemy){
+  g.round=round;g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:'EQ074',Accessory:[]};g.inventory[hero]=[];g.levels[hero]=1;g.xp[hero]=0;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[ward,missile],deck:[],discard:[],
+   ...(prior?{wandTimeEncounter32612:prior}:{}),playedSpellRound:round}};
+  g.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
+  if(mode!=='stale Encounter without its Enemies')enemy.encounterToken=encounter;
+ }});
+ const current=async()=>(await b.canonical()).data.game;
+ const request={id:'WAND-TIME-WARD',round,cardUid:ward.uid,tileKey:'1,0'};
+ const before=await current();
+ assert.match((await a.rpc('MECHANICS_COMMAND',Ward.op,{...request,id:'EQ074-WRONG-WARD',cardUid:missile.uid})).data.reason,/exact printed Arcane Ward/);
+ if(mode==='first live Encounter'){
+  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+  try{assert.match((await a.rpc('MECHANICS_COMMAND',Ward.op,request)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp')}
+  const restored=await current();
+  assert.deepEqual(restored.heroRuntimeStates[hero],before.heroRuntimeStates[hero]);
+  assert.equal(Ward.active(restored),null);
+ }
+ const result=await a.rpc('MECHANICS_COMMAND',Ward.op,request);
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.equal(result.data.result.cost,spent?2:0);
+ const after=await current(),unit=after.heroRuntimeStates[hero];
+ assert.equal(unit.actions,before.heroRuntimeStates[hero].actions-(spent?2:0));
+ assert.deepEqual(unit.hand,[missile]);assert.deepEqual(unit.discard,[ward]);
+ assert.equal(unit.wandTimeEncounter32612,spent?prior:encounter);
+ assert.equal(Ward.active(after).locationKey,'1,0');
+ assert.equal(one(after).hp,20);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,request)).data.duplicate,true);
+ if(!spent){
+  const enemy=one(after),enemyId=enemy.roomEnemyId3301,eventId='second-free-after-ward';
+  const second=await a.rpc('COMBAT_COMMAND','',{round,changes:[{enemyId,hpDelta:-3}],
+   weaponAttack33621:{arcaneMissile1061:{cardUid:missile.uid,primaryEventId:eventId,encounter}},
+   enemyEvents1074:[{enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',
+    eventId,isAttack:true,weaponAttack:false,damageType:'Physical',equipmentCard1061:missile.id,arcaneMissileCardUid1061:missile.uid}}]});
+  assert.match(second.data.reason,/current Action or Staff discount/);
+  assert.deepEqual((await current()).heroRuntimeStates[hero],unit);
+ }
+ if(mode==='first live Encounter'){
+  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.terminate();await closed;
+  const resumed=await connect(name,hero);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const saved=(await resumed.canonical()).data.game;
+  assert.deepEqual(saved.heroRuntimeStates[hero],unit);
+  assert.deepEqual(Ward.active(saved),Ward.active(after));
+ }
+});
+
 for(const weapon of ['EQ061','EQ074'])test(`LT147 ${weapon} Arcane Missile carries the first-use limit across Rounds until the Encounter changes`,async t=>{
  const hero='Vaelis',round=2,previous='older-staff-missile-encounter';
  const bodyField=weapon==='EQ061'?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612';
