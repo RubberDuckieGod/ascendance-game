@@ -102,6 +102,34 @@ test('Arcane Ballista ignores Armor and Barrier, keeps other reduction, and read
  assert.equal(saved[A.arcaneBallistaField],undefined);
 });
 
+for(const targetId of ['gate','ballista-1'])test(`EQ058 Q010 ${targetId} uses the equipped Ballista and skips only Armor`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),{g,enemy}=fixture('E016','Q010');
+ Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+ g.equipped={Aldric:{Weapon:'EQ058'}};
+ g.equippedInstances1061={Aldric:{Weapon:{id:'EQ058',instanceId:'fortress-ballista'}}};
+ g.campaign.genericQuest={id:'Q010',flags:{q010Setup:true},counters:{
+  ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairUsed:false,ballistaRepairPending:-1}};
+ enemy.conditions.push('Guarded');
+ const target=W.q010FortressTargets(g).find(row=>row.id===targetId);
+ const {attackValue}=A.preview(g,'Aldric',{key:'0,0'});
+ const args={tileKey:'0,0',targetId};
+ const disarmed=structuredClone(g);disarmed.conditions.push('Disarmed');
+ const ordinary=W.q010AttackFortress(disarmed,'Aldric',args);
+ assert.equal(ordinary.armor,target.armor);
+ assert.equal(ordinary.damage,Math.min(target.hp,Math.max(1,ordinary.attack-target.armor)));
+ assert.equal(A.arcaneBallistaExhausted(disarmed,'Aldric'),false);
+
+ const result=W.q010AttackFortress(g,'Aldric',args);
+ assert.equal(result.armor,0);
+ assert.equal(result.damage,Math.min(target.hp,Math.max(1,attackValue)));
+ assert.deepEqual(g[A.arcaneBallistaField],{'EQ058:copy:fortress-ballista':true});
+ assert.equal(g.actions,2);
+ assert.equal(W.S.has(enemy,'Guarded'),true);
+ const snapshot=structuredClone(g);
+ assert.match(W.q010AttackFortress(g,'Aldric',{...args,targetId:targetId==='gate'?'ballista-2':'gate'}).error,/Exhausted/);
+ assert.deepEqual(g,snapshot);
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};

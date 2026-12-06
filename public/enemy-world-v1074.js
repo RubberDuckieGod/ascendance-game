@@ -299,13 +299,14 @@ function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
  const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
  if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
  const attackAfterTotem=attackValue-Number(!!totem);
- const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-target.armor)),afterHp=target.hp-damage;
+ const armor=arcaneBallista?0:target.armor;
+ const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-armor)),afterHp=target.hp-damage;
  const q=g.campaign.genericQuest,c=q.counters;
  unit.actions--;
  q.flags.q010AttackScope1061=scope(g);
  if(target.index==null)c.gateHp=afterHp;
  else c.ballistas[target.index]=afterHp;
- log(options,`Q010: ${hero} attacks ${target.name}: ${attackAfterTotem} Attack against ${target.armor} Armor deals ${damage} damage (${afterHp} Health remains).`);
+ log(options,`Q010: ${hero} attacks ${target.name}: ${attackAfterTotem} Attack against ${armor} Armor${arcaneBallista?' (Arcane Bolt)':''} deals ${damage} damage (${afterHp} Health remains).`);
  let enemyChanged1074=false;
  const spawn=(enemyId,count)=>{
   if(apply(g,{type:'spawn',enemyId,count,key:site,sourceId:'Q010'},options))enemyChanged1074=true;
@@ -330,7 +331,7 @@ function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
   }
   if(afterHp===0)log(options,'Q010: the Fortress Gate is destroyed. Gate Reinforcements stop.');
  }
- return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor:target.armor,bannerBonus:breakdown.relic,
+ return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor,bannerBonus:breakdown.relic,
   beforeHp:target.hp,afterHp,damage,enemyChanged1074};
 }
 function preserveQ010Fortress(before,next,{freshAttempt=false,phaseResult=false}={}){

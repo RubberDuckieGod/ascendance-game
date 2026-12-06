@@ -10685,6 +10685,87 @@ test('LT142 Q010 pays a Banner-aware Fortress Attack once and restores the exact
  assert.equal(saved.lyra.actions,actions-3);
 });
 
+test('EQ058 Q010 saves one Armor-bypassing Fortress Attack, repair, and owner recharge through room rejoin',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058:copy:lyra-q010-ballista';
+ const {a,b,name}=await room('E016',{setup(g){
+  g.equipped.Lyra.Weapon='EQ058';
+  g.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'lyra-q010-ballista',attachment:{id:'CR183'}}}};
+  g.inventory.Aldric=[{kind:'loot',id:'LT142',key:'loot:LT142',qty:1,name:'Banner of Unity'}];
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,0],gateHp:12,gateDefense:4,
+    ballistaRepairUsed:false,ballistaRepairPending:-1}}});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const fire=(client,targetId,id,round=1)=>client.rpc('MECHANICS_COMMAND',W.q010FortressAttackOp,{tileKey:'0,0',targetId,id,round});
+ const before=await read(b),actions=before.lyra.actions,actionId='EQ058-PAID-Q010';
+ assert.equal(A.arcaneBallistaCopy(before,hero),copyKey);
+ assert.equal((await fire(b,'ballista-1','EQ058-Q010-WRONG-TURN')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await fire(a,'ballista-2','EQ058-Q010-BROKEN')).data.reason,/standing Fortress Gate or Ballista/);
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{assert.match((await fire(a,'ballista-1',actionId)).data.reason,/Fortress Attack could not be saved/);}
+ finally{fs.rmdirSync(blocker);}
+ let saved=await read(b);
+ assert.equal(saved.lyra.actions,actions);
+ assert.equal(saved[A.arcaneBallistaField],undefined);
+ assert.deepEqual(saved.campaign.genericQuest.counters,before.campaign.genericQuest.counters);
+ assert.equal(W.state(saved).receipts.bannerAttacks1061,undefined);
+ const peerAt=b.messages.length;
+ const shot=await fire(a,'ballista-1',actionId);
+ assert.equal(shot.type,'MECHANICS_COMMAND_ACK',shot.data.reason);
+ assert.deepEqual([shot.data.result.armor,shot.data.result.damage,shot.data.result.bannerBonus],[0,8,1]);
+ assert.equal((await fire(a,'ballista-1',actionId)).data.duplicate,true);
+ const live=await b.wait(peerAt,message=>message.type==='STATE'&&message.data?.game?.[A.arcaneBallistaField]?.[copyKey]);
+ assert.equal(live.data.game.lyra.actions,actions-1);
+ assert.match((await fire(a,'gate','EQ058-Q010-EXHAUSTED')).data.reason,/Exhausted/);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','RELOAD_HEAVY_CROSSBOW_1061')).type,'MECHANICS_COMMAND_REJECTED');
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(a.ws,'close');a.ws.terminate();await disconnected;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(const state of [await read(owner),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(state.lyra.actions,actions-1);
+  assert.deepEqual(state[A.arcaneBallistaField],{[copyKey]:true});
+  assert.deepEqual(state.campaign.genericQuest.counters,{ballistas:[0,0],gateHp:12,gateDefense:2,
+   ballistaRepairUsed:true,ballistaRepairPending:0});
+  assert.equal(W.state(state).receipts.bannerAttacks1061.Lyra,1);
+  assert.deepEqual(W.all(state).map(row=>W.enemyId(row.en)),['E016','E002']);
+ }
+
+ const nextOwnerAt=owner.messages.length,nextPeerAt=b.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted(await read(b),hero),true);
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const isJob=message=>message.type==='ROUND_RESOLVE';
+ const {worker,job}=await Promise.race([
+  owner.wait(nextOwnerAt,isJob).then(message=>({worker:owner,job:message.data})),
+  b.wait(nextPeerAt,isJob).then(message=>({worker:b,job:message.data})),
+ ]);
+ const state=(await worker.canonical()).data;
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:hero,turnHero:null});
+ const resolved=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.equal(resolved.type,'ROUND_RESOLVE_ACK',resolved.data.reason);
+ saved=await read(b);
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+ assert.deepEqual(saved.campaign.genericQuest.counters,{ballistas:[8,0],gateHp:12,gateDefense:4,
+  ballistaRepairUsed:true,ballistaRepairPending:-1});
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted(await read(b),hero),false);
+ const gate=await fire(owner,'gate','EQ058-Q010-GATE-NEXT-TURN',2);
+ assert.equal(gate.type,'MECHANICS_COMMAND_ACK',gate.data.reason);
+ assert.equal(gate.data.result.armor,0);
+ assert.equal(gate.data.result.afterHp,Math.max(0,12-gate.data.result.attack));
+ saved=await read(b);
+ assert.equal(saved.campaign.genericQuest.flags.gateReinforced,true);
+ assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016','E002','E015','E018','E018']);
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+});
+
 test('EQ005 Fortress Gate Ballista verifies its live slot, nearest Hero, and once-per-Encounter owner payment across rejoin',async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const {a,b,name}=await room('E001',{setup(g){
