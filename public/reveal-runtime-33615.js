@@ -191,7 +191,16 @@ window.resolveSearch=async function(){
 function wrapArmor(name,heroFromArgs){const f=window[name];if(typeof f!=='function')return;window[name]=function(...args){return Number(f.apply(this,args)||0)+roundArmor(heroFromArgs(...args))}}
 wrapArmor('aldricArmor',()=> 'Aldric');wrapArmor('lyraArmor',()=> 'Lyra');wrapArmor('seraphineArmor',()=> 'Seraphine');wrapArmor('extraArmor',(h)=>h);
 const activeAttackBefore=window.activeAttackValue;if(typeof activeAttackBefore==='function')window.activeAttackValue=function(){const h=controlledHero();return Number(activeAttackBefore.apply(this,arguments)||0)+attackBonus(h)};
-const attackBefore=window.attack;if(typeof attackBefore==='function')window.attack=function(){const h=controlledHero(),before=Number(heroActionCount?.(h)??activeActions?.()??0),had=nextAttack(h)>0,r=attackBefore.apply(this,arguments),after=Number(heroActionCount?.(h)??activeActions?.()??0);if(had&&after<before)consumeNextAttack(h);return r};
+const attackBefore=window.attack;
+if(typeof attackBefore==='function')window.attack=function(){
+ const game=g,h=controlledHero(),before=Number(heroActionCount?.(h)??activeActions?.()??0),had=nextAttack(h)>0;
+ const finish=result=>{
+  if(g===game&&had&&Number(heroActionCount?.(h)??activeActions?.()??0)<before)consumeNextAttack(h);
+  return result;
+ };
+ const result=attackBefore.apply(this,arguments);
+ return result?.then?result.then(value=>value===false?value:finish(value)):finish(result);
+};
 const rtAttackBefore=window.runtimeHeroAttackEnemy;if(typeof rtAttackBefore==='function')window.runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){const had=nextAttack(h)>0,r=rtAttackBefore.call(this,h,c,q,Number(bonus||0)+attackBonus(h),ignoreArmor);if(had)consumeNextAttack(h);return r};
 const aldricAttackBefore=window.aldricCardAttack;if(typeof aldricAttackBefore==='function')window.aldricCardAttack=function(e,label){const b=attackBonus('Aldric'),had=nextAttack('Aldric')>0,base=window.aldricBaseAttackValue;if(b&&typeof base==='function')window.aldricBaseAttackValue=function(){return Number(base.apply(this,arguments)||0)+b};let r;try{r=aldricAttackBefore.apply(this,arguments)}finally{window.aldricBaseAttackValue=base}if(had)consumeNextAttack('Aldric');return r};
 const lyraAttackBefore=window.lyraAttackEnemy;if(typeof lyraAttackBefore==='function')window.lyraAttackEnemy=function(e,label,bonus=0,source){const had=nextAttack('Lyra')>0,r=lyraAttackBefore.call(this,e,label,Number(bonus||0)+attackBonus('Lyra'),source);if(had)consumeNextAttack('Lyra');return r};

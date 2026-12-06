@@ -297,7 +297,7 @@ function settleSecondaryLightning(effect){
   targets.map((enemy,index)=>`${index+1}. ${enemy.name} — ${enemy.hp} HP`).join('\n'),'1'));
  return applySecondaryLightning(effect,targets[choice-1]||targets[0]);
 }
-function applySecondaryLightning(effect,selected){
+function applySecondaryLightning(effect,selected,{deferDefeatObjective=false}={}){
  const {game:gg,enemy:en,tileKey,event,damage,recordStormcleaverRoll1061}=effect;
  const ability=W.secondaryLightningAbility(gg,event),item=W.secondaryLightningItem(ability);
  const targetId=W.arcLightningTargetId(gg,selected);
@@ -310,8 +310,9 @@ function applySecondaryLightning(effect,selected){
  if(arc.defeated){
   if(!boundObjectiveRoom())creditKill3259(event.attackerId,selected,item+' — '+ability);
   gg.tiles[tileKey].enemies=gg.tiles[tileKey].enemies.filter(enemy=>enemy!==selected);
-  if(!online())window.q001AfterEnemyDefeat?.();
+  if(!online()&&!deferDefeatObjective)window.q001AfterEnemyDefeat?.();
  }
+ return arc;
 }
 async function settleLocalPhaseLightning1061(effect){
  const {game,enemy,tileKey,event,damage}=effect,round=game.round,phase=game.phase;
@@ -346,12 +347,14 @@ function queueDefeatedEnemyObjectives1061(game,enemy){
  });
 }
 let basicWandCapture1061=null,basicWandPending1061=null;
-function namedBasicWandReady1061(hero){
+function namedBasicWandFollowUpType1061(hero){
  const game=G();
- return !!window.ascGameChoice&&game?.phase==='Hero Phase'&&W.wandCurseReady(game,hero);
+ if(!window.ascGameChoice||game?.phase!=='Hero Phase')return null;
+ if(S.wearWeapon(game,hero,'EQ070'))return 'wand-of-sparks';
+ return W.wandCurseReady(game,hero)?'wand-of-curses':null;
 }
-async function namedBasicWandCurse1061(hero,resolve,followUp){
- const game=G(),capture={game,hero};
+async function namedBasicWandFollowUp1061(hero,resolve,followUp){
+ const game=G(),capture={game,hero,followUp};
  let result;
  basicWandCapture1061=capture;
  try{result=resolve()}finally{basicWandCapture1061=null}
@@ -374,6 +377,48 @@ async function namedBasicWandCurse1061(hero,resolve,followUp){
   followUp.abandoned=false;
   return result;
  }finally{basicWandPending1061=null;scheduleDrain()}
+}
+function finishBasicWandLightning1061(hero,finish){
+ const capture=basicWandCapture1061;
+ if(!capture||capture.game!==G()||capture.hero!==hero||!capture.lightning)return;
+ return settleBasicWandLightning1061(capture,finish);
+}
+async function settleBasicWandLightning1061(capture,finish){
+ const {game,followUp,lightning,frame}=capture,{enemy,tileKey,event,damage}=lightning;
+ const available=()=>W.arcLightningTargets(game,tileKey,enemy,event,damage);
+ const targets=available(),hp=num(enemy.hp),primaryKey=W.find(game,enemy,true)?.key;
+ const current=followUp.isCurrent;
+ followUp.isCurrent=()=>current()&&S.wearWeapon(game,capture.hero,'EQ070')&&num(enemy.hp)===hp&&
+  W.find(game,enemy,true)?.key===primaryKey&&available().length>0;
+ followUp.waiting=true;
+ followUp.abandoned=true;
+ basicWandPending1061=capture;
+ const monitor=setInterval(()=>{if(!followUp.isCurrent())followUp.controller.abort();},100);
+ try{
+  if(!followUp.isCurrent())return false;
+  const choices=targets.map(target=>({id:W.arcLightningTargetId(game,target),label:target.name,description:`${target.hp} Health`}));
+  const id=choices.length===1?choices[0].id:await window.ascGameChoice.choose({title:'Wand of Sparks — Arc Lightning',
+   message:'Choose another Enemy in this Location.',options:choices,cancelLabel:null,signal:followUp.controller.signal});
+  if(!followUp.isCurrent()||!choices.some(choice=>choice.id===id))return false;
+  const selected=available().find(target=>W.arcLightningTargetId(game,target)===id);
+  if(!selected)return false;
+  followUp.waiting=false;
+  const prior=heroAttack;
+  heroAttack=frame;attackDepth++;
+  try{
+   const arc=applySecondaryLightning(lightning,selected,{deferDefeatObjective:true});
+   if(!arc)return false;
+   if(lightning.defeated)queueDefeatedEnemyObjectives1061(game,enemy);
+   const result=finish(arc.defeated&&!boundObjectiveRoom());
+   followUp.abandoned=false;
+   return result;
+  }finally{attackDepth--;heroAttack=prior;}
+ }finally{
+  clearInterval(monitor);
+  if(followUp.abandoned)followUp.discardPayment?.();
+  basicWandPending1061=null;
+  scheduleDrain();
+ }
 }
 function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightning){
  const gg=G();if(!gg||!handles(en)||damageDepth||!W.find(gg,en))return null;const event={...currentHeroAttack(en,opts),equipmentAttackId:heroAttack?.eventId,eventId:globalThis.crypto?.randomUUID?.()||'ED1074-'+Date.now().toString(36)+'-'+(++sequence)+'-'+Math.random().toString(36).slice(2)},before=copy(en.enemyState1074||{}),heroHpBefore=Object.fromEntries(W.party(gg).map(h=>[h,num(S.body(gg,h)?.hp)]));let result;
@@ -682,7 +727,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const paidBloodletterCounter=Boolean(braceHit||counterHit||counter);
  const commitCurse=!boundObjectiveRoom()||online()&&gg.phase==='Hero Phase'&&!immediateWorker&&!!en.roomEnemyId3301;
  const capture=basicWandCapture1061;
- const namedCurse=capture?.game===gg&&capture.hero===event.attackerId?capture:null;
+ const namedCurse=capture?.game===gg&&capture.hero===event.attackerId&&capture.followUp.kind==='wand-of-curses'?capture:null;
  const chooseWandCurseHex=commitCurse&&!namedCurse?.hex?()=>{
   const pick=prompt('Wand of Curses — Hex: 1 = −2 Attack, 2 = −2 Armor, 3 = −2 Movement','1');
   return W.wandCurseStats[Number(pick)-1]||'attack';
@@ -848,6 +893,12 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   const effect={game:gg,enemy:en,tileKey:bowTarget?.key,event,damage:result.primaryDamage??result.damage,
    defeated:result.defeated,recordStormcleaverRoll1061};
   if(deferSecondaryLightning)deferSecondaryLightning(effect);
+  else if(capture?.game===gg&&capture.hero===event.attackerId&&capture.followUp.kind==='wand-of-sparks'&&
+     heroAttack?.owlbearBasic1061&&event.isAttack&&event.weaponAttack&&!event.equipmentRider1061&&!event.grant&&
+     W.arcLightningTargets(gg,effect.tileKey,en,event,effect.damage).length>1){
+   capture.lightning=effect;
+   capture.frame=heroAttack;
+  }
   else settleSecondaryLightning(effect);
  }
  if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
@@ -858,7 +909,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  });
  if(!roomBound&&gg.phase==='Hero Phase'&&event.attackerId&&event.attackerKind!=='enemy'&&event.attackerKind!=='environment')
   window.ascTridentOfTheTides1061?.record(gg,event.attackerId,en,{eventId:event.eventId,hpBefore:beforeHitHp});
- if(result.defeated&&!deferSecondaryLightning)queueDefeatedEnemyObjectives1061(gg,en);
+ if(result.defeated&&!deferSecondaryLightning&&capture?.lightning?.event!==event)queueDefeatedEnemyObjectives1061(gg,en);
  if(localCoordinatedHit?.ally===event.attackerId&&event.isAttack&&!event.equipmentRider1061&&!localCoordinatedHit.enemy)
   Object.assign(localCoordinatedHit,{enemy:en,damage:result.damage});
  scheduleDrain();return result.damage;
@@ -5756,7 +5807,7 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
-Object.assign(window.ascEnemyRuntime1074,{namedBasicWandReady1061,namedBasicWandCurse1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
+Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishBasicWandLightning1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

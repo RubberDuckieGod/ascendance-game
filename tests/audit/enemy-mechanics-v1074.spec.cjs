@@ -1085,6 +1085,7 @@ for(const scenario of [
    {id:'E001',key:'1,0',patch:{name:'First Other Raider',hp:35,max:35}},
    {id:'E001',key:'1,0',patch:{name:'Second Other Raider',hp:35,max:35}},
    {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Third Other Raider',hp:35,max:35}},
   ]},multi);
  const [owner,peer]=room.pages,choices=[];
  const read=page=>page.evaluate(()=>Object.fromEntries(ascEnemyWorld1074.all(g).map(({key,en})=>[en.enemyUid1074,{key,hp:en.hp}])));
@@ -1096,8 +1097,7 @@ for(const scenario of [
   const message=dialog.message();
   if(dialog.type()!=='prompt')return dialog.dismiss();
   if(message.startsWith('Wand of Sparks')){
-   const target=choices.length===0?'Second Other Raider':'First Other Raider';
-   const choice=message.split('\n').find(line=>line.includes(target));
+   const choice=message.split('\n').find(line=>line.includes('Second Other Raider'));
    choices.push(choice||'');
    return dialog.accept(choice?.split('.')[0]||'1');
   }
@@ -1109,8 +1109,8 @@ for(const scenario of [
  });
  try{
   const before=await read(owner),ids=Object.keys(before).sort();
-  expect(ids).toHaveLength(4);
-  const [primary,first,second,distant]=ids;
+  expect(ids).toHaveLength(5);
+  const [primary,first,second,distant,third]=ids;
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
@@ -1120,6 +1120,7 @@ for(const scenario of [
   expect(after[primary].hp).toBeLessThan(35);
   expect(after[first].hp).toBe(35);
   expect(after[distant].hp).toBe(35);
+  expect(after[third].hp).toBe(35);
   expect(choices[0]).toContain('Second Other Raider');
   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
   const firstTyped=multi?await roomHits():[];
@@ -1129,13 +1130,33 @@ for(const scenario of [
   expect(await read(owner)).toEqual(after);
   const basic=owner.locator('#attack');
   await expect(basic).toBeEnabled();
+  const actionsBefore=await owner.evaluate(hero=>heroActionCount(hero),hero);
   await basic.evaluate(element=>element.click());
+  const primaryChoice=owner.getByRole('dialog',{name:'Choose attack target'});
+  const primaryLabel=multi?'First Other Raider':'Primary Raider';
+  await primaryChoice.getByRole('button',{name:primaryLabel,exact:true}).click();
+  const arc=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning'});
+  const targetLabel=multi?'Second Other Raider':'First Other Raider';
+  await expect(arc).toBeVisible();
+  await expect(arc.getByRole('button',{name:'Third Other Raider',exact:true})).toBeVisible();
+  await expect(arc.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
+  await expect(arc.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
+  const beforeArc=await read(owner);
+  expect(beforeArc[multi?first:primary].hp).toBeLessThan(after[multi?first:primary].hp);
+  expect(beforeArc[multi?second:first]).toEqual(after[multi?second:first]);
+  if(peer){
+   expect(await read(peer)).toEqual(after);
+   expect(await roomHits()).toEqual([]);
+   expect(await owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore);
+  }
+  await arc.getByRole('button',{name:targetLabel,exact:true}).click();
   if(multi){
    await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(33);
    const final=await read(owner);
    expect(final[first].hp).toBeLessThan(35);
    expect(final[primary].hp).toBe(after[primary].hp);
    expect(final[distant].hp).toBe(35);
+   expect(final[third].hp).toBe(35);
    await expect.poll(()=>read(peer)).toEqual(final);
    expect(await roomHits()).toEqual([expect.objectContaining({source:'BASIC',type:'Lightning'})]);
   }else{
@@ -1144,9 +1165,12 @@ for(const scenario of [
    expect(final[primary].hp).toBeLessThan(after[primary].hp);
    expect(final[second].hp).toBe(34);
    expect(final[distant].hp).toBe(35);
-   expect(choices[1]).toContain('First Other Raider');
+   expect(final[third].hp).toBe(35);
   }
-  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+  expect(choices).toHaveLength(1);
+  await expect.poll(()=>owner.evaluate(hero=>heroActionCount(hero),hero)).toBe(actionsBefore-1);
+  if(peer)await expect.poll(()=>owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore-1);
+  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,beforeArc,final:await read(owner),choices,primaryLabel,targetLabel,firstTyped},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

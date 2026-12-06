@@ -1323,6 +1323,7 @@ function legacyAttackFollowUpHeld1061(hero){
 function closeStaleLegacyAttackFollowUp1061(){
  const choice=legacyAttackFollowUp1061;
  if(choice&&!choice.isCurrent())choice.controller.abort();
+ if(choice?.awaitingRoomState&&(choice.game!==g||choice.room!==mpRoom))legacyAttackFollowUp1061=null;
 }
 function legacyHandTargetRows1061(hero,card,destinationKey){
  if(card.id==='H002-006')return window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
@@ -1827,14 +1828,18 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   return getOptions().find(target=>target.en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
-async function resolveBasicAttackHex1061(hero,resolve){
+async function resolveBasicWandAttack1061(hero,resolve){
  const runtime=window.ascEnemyRuntime1074;
- if(legacyAttackFollowUp1061||!runtime?.namedBasicWandReady1061?.(hero))return resolve();
+ const kind=runtime?.namedBasicWandFollowUpType1061?.(hero);
+ if(!kind)return resolve();
+ closeStaleLegacyAttackFollowUp1061();
+ if(legacyAttackFollowUp1061)return false;
  const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
- const followUp={hero,game,actionsBefore:heroActionCount(hero),deferredPayment:true,
+ const followUp={hero,game,kind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
+  discardPayment:hosted?()=>window.ascActionGuard33621?.reconcileServer(hero):null,
   isCurrent:()=>{
    const liveTurn=hosted?window.ascRoomTurn33618?.state():null;
    return g===game&&g.round===round&&g.phase==='Hero Phase'&&mpMode===mode&&mpRoom===room&&controlledHero()===hero&&
@@ -1842,21 +1847,32 @@ async function resolveBasicAttackHex1061(hero,resolve){
   },
  };
  legacyAttackFollowUp1061=followUp;
- try{return await runtime.namedBasicWandCurse1061(hero,resolve,followUp)}
+ try{return await runtime.namedBasicWandFollowUp1061(hero,resolve,followUp)}
  finally{
   try{
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
-    window.ascRoomTurn33618?.commitSpent(hero,'wand-of-curses-attack-payment');
-    window.ascCombat33621?.flush('wand-of-curses-attack');
-    window.ascHeroLedger33621?.flush('wand-of-curses-attack');
+    window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
+    window.ascCombat33621?.flush(kind+'-attack');
+    window.ascHeroLedger33621?.flush(kind+'-attack');
    }
   }finally{
-   legacyAttackFollowUp1061=null;
-   if(g===game){
-    render();
-    if(!followUp.abandoned)mpScheduleState();
-    else if(hosted&&mpRoom===room&&mpConnected())mpSend('REQUEST_STATE',{});
+   // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
+   if(followUp.abandoned&&kind==='wand-of-sparks'&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
+    followUp.awaitingRoomState=true;
+    followUp.waiting=true;
+    if(mpConnected())mpSend('REQUEST_STATE',{});
+   }else{
+    legacyAttackFollowUp1061=null;
+    if(g===game){
+     if(followUp.abandoned&&!hosted&&kind==='wand-of-sparks'&&game.round===round&&game.phase==='Hero Phase')
+      applySerializedGameState({game:followUp.saveBefore});
+     else{
+      render();
+      if(!followUp.abandoned)mpScheduleState();
+      else if(hosted&&mpRoom===room&&mpConnected())mpSend('REQUEST_STATE',{});
+     }
+    }
    }
   }
  }
@@ -1865,11 +1881,11 @@ async function withBasicAttackTarget(hero,resolve){
  const mechanics=window.ascMechanics33621;
  if(mechanics?.needsWorldheartStance(hero)&&
     (!await mechanics.prepareWorldheartAttack(hero)||!basicAttackTargetOptions(hero).length))return false;
- if(basicAttackTargetOptions(hero).length<=1)return resolveBasicAttackHex1061(hero,resolve);
+ if(basicAttackTargetOptions(hero).length<=1)return resolveBasicWandAttack1061(hero,resolve);
  const target=await chooseClickableAttackTarget(hero,'Choose attack target',()=>basicAttackTargetOptions(hero));
  if(!target||document.getElementById('attack')?.disabled)return false;
  selectedBasicAttackTarget={game:g,hero,enemy:target.en};
- try{return resolveBasicAttackHex1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
+ try{return resolveBasicWandAttack1061(hero,resolve)}finally{selectedBasicAttackTarget=null}
 }
 function chooseWeaponTarget(hero,label='Choose target'){
  let a=enemiesInWeaponRange(hero);
@@ -3257,6 +3273,11 @@ function applySerializedGameState(payload){
  const pendingExplore32738=savedScoutPlacement||savedExplorePlacement||(pLoc&&!pLoc.scoutKitLocal1061?{tile:pLoc,skipped:[...(skipLoc||[])],hero:g?.pendingExploreHero3257||controlledHero(),special:g?.specialLocationReveal||null,caseArea:!!g?.caseAreaRevealPending}:null);
  const pendingSearch32739=pSearch?{state:pSearch,skipped:[...(skipSearch||[])]}:null;
  g=payload.game;if(!Array.isArray(g.adventureLog))g.adventureLog=[];pLoc=null;skipLoc=[];pEnc=payload.pending?.pEnc||null;pSearch=payload.pending?.pSearch||null;skipSearch=payload.pending?.skipSearch||[];
+ if(legacyAttackFollowUp1061?.awaitingRoomState){
+   closeStaleLegacyAttackFollowUp1061();
+   window.ascCombat33621?.rebase('wand-of-sparks-room-recovery');
+   window.ascHeroLedger33621?.rebase('wand-of-sparks-room-recovery');
+ }
  if(!(mpMode==='remote'&&mpRoom)){
    window.ascHotfix1067?.preserveHiddenTrail(g,g);
    window.ascLocationQuestRules33627?.restoreQ002StrongboxKey?.(g);
@@ -4760,21 +4781,25 @@ function attack(){
    if(g.shadowSignal&&exposed)parts.push('Shadow Signal +1');
    log(`ATTACK — ${activeName()} → ${en.name}${q.d?` (${q.d} Location${q.d===1?'':'s'} away)`:''}: ${parts.join(' · ')} = Total Attack ${av} · Enemy Armor ${armorNow} · Damage ${dmg}.${loc.notes.length?' '+loc.notes.join(', ')+'.':''}`);
  }
- if(exposed)consumeExposed(en);
- let dead=en.hp<=0;if(dead){
-   // 3.25.22: THIS is the real Basic Attack button path used by every controlled Hero.
-   // Credit the acting Hero before removing the Enemy, then retain the legacy party total only for old quest logic.
+ const finish=(secondaryDefeated=false)=>{
+  if(exposed)consumeExposed(en);
+  const dead=en.hp<=0;
+  if(dead){
+   // Keep the Hero credit and the legacy quest kill total with the primary Attack.
    if(typeof recordKill32521==='function')recordKill32521(hero,en,'Basic Attack');
    else if(typeof creditKill3259==='function')creditKill3259(hero,en,'Basic Attack');
    g.kills=(g.kills||0)+1;
    t.enemies=t.enemies.filter(x=>x!==en);
    log(`${en.name} is Defeated by ${heroDisplayName(hero)}.`);
-   shadowSignalDefeatDraw(hero,exposed,true);q001AfterEnemyDefeat()
- }
- globalThis.equipmentBasicAttackAfter33612?.(hero,en,dead,q);
- globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q);
- if(hero==='Kael'&&!globalThis.ascRoomTurn33618?.online())globalThis.ascKaelPerfectSequence1061?.recordLocal(g,hero,'Attack');
- checkQ003Objective();render();mpScheduleState();
+   shadowSignalDefeatDraw(hero,exposed,true);
+  }
+  if(dead||secondaryDefeated)q001AfterEnemyDefeat();
+  globalThis.equipmentBasicAttackAfter33612?.(hero,en,dead,q);
+  globalThis.heroCardBasicAttackAfter33611?.(hero,en,dead,q);
+  if(hero==='Kael'&&!globalThis.ascRoomTurn33618?.online())globalThis.ascKaelPerfectSequence1061?.recordLocal(g,hero,'Attack');
+  checkQ003Objective();render();mpScheduleState();
+ };
+ return window.ascEnemyRuntime1074?.finishBasicWandLightning1061?.(hero,finish)??finish();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
 function aldricAttackMoveDestinations(from){
@@ -9180,8 +9205,11 @@ if(typeof addHeroCondition==='function'){
   const actor=hero(),before=heroActionCount(actor),targets=basicAttackTargetOptions(actor).length;
   try{return await withBasicAttackTarget(actor,()=>{
    const result=window.attack();
-   snap('RESOLVED',{beforeActions:before,afterActions:heroActionCount(actor),targetCountBefore:targets});
-   return result;
+   const resolved=value=>{
+    snap('RESOLVED',{beforeActions:before,afterActions:heroActionCount(actor),targetCountBefore:targets});
+    return value;
+   };
+   return result?.then?result.then(resolved):resolved(result);
   })}catch(e){snap('ERROR',{error:String(e),stack:e?.stack||''});throw e}
  }}
  const oldRender=window.render;window.render=function(){const r=oldRender.apply(this,arguments);bind();reconcile();return r};

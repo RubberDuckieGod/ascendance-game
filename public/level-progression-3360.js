@@ -635,7 +635,27 @@ function installPassives(){
   };
   heroAttackHooks.add(window.runtimeHeroAttackEnemy);
  }
- if(typeof window.attack==='function'&&!String(window.attack).includes('LV3360_BASIC')){let base=window.attack;window.attack=function(){/* LV3360_BASIC */let h=controlledHero(),x=hs(h),beforeA=heroActionCount(h),beforePos=pos(h),blood=Number(x.buff.bloodMomentum||0),flow=Number(x.buff.flowingStorm||0),trail=Number(x.buff.trailblazer||0);let r=base.apply(this,arguments);let spent=heroActionCount(h)<beforeA;if(spent){if(h==='Garruk'&&blood)x.buff.bloodMomentum=0;if(h==='Kael'&&flow)x.buff.flowingStorm=0;if(h==='Rowan'&&trail)x.buff.trailblazer=0;if(h==='Garruk'&&lvl(h)>=16&&!window.ascGarrukTitan1061?.receipt(g)&&x.buff.titanUntilRound>=g.round){let q=chooseEnemy(h,'Titan Unbound — choose an additional target in Garruk\'s Location',0);if(q)directAttack(h,q,'Titan Unbound additional target')}if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round)freeMove(h,1,'Untouchable Legend')}return r}}
+ if(typeof window.attack==='function'&&!String(window.attack).includes('LV3360_BASIC')){
+  const base=window.attack;
+  window.attack=function(){/* LV3360_BASIC */
+   const game=g,h=controlledHero(),x=hs(h),before=heroActionCount(h);
+   const blood=Number(x.buff.bloodMomentum||0),flow=Number(x.buff.flowingStorm||0),trail=Number(x.buff.trailblazer||0);
+   const finish=result=>{
+    if(g!==game||heroActionCount(h)>=before)return result;
+    if(h==='Garruk'&&blood)x.buff.bloodMomentum=0;
+    if(h==='Kael'&&flow)x.buff.flowingStorm=0;
+    if(h==='Rowan'&&trail)x.buff.trailblazer=0;
+    if(h==='Garruk'&&lvl(h)>=16&&!window.ascGarrukTitan1061?.receipt(g)&&x.buff.titanUntilRound>=g.round){
+     const q=chooseEnemy(h,"Titan Unbound — choose an additional target in Garruk's Location",0);
+     if(q)directAttack(h,q,'Titan Unbound additional target');
+    }
+    if(h==='Lucien'&&lvl(h)>=16&&x.buff.untouchableRound===g.round)freeMove(h,1,'Untouchable Legend');
+    return result;
+   };
+   const result=base.apply(this,arguments);
+   return result?.then?result.then(value=>value===false?value:finish(value)):finish(result);
+  };
+ }
  if(typeof window.recordKill32521==='function'&&!String(window.recordKill32521).includes('LV3360_KILL')){let base=window.recordKill32521;window.recordKill32521=function(h,en,label){/* LV3360_KILL */let q=findE?.(en),r=base.apply(this,arguments);if(q)onKill(h,q,label);return r}}
  if(typeof window.enemyStartActivation322==='function'&&!String(window.enemyStartActivation322).includes('LV3360_ENSTART')){let base=window.enemyStartActivation322;window.enemyStartActivation322=function(en,p){/* LV3360_ENSTART */if(lvl('Rowan')>=15&&hs('Rowan').buff.quarry===en&&!used('Rowan','apexHunter')&&confirm(`Apex Hunter: ${en.name} is activating. Move Rowan up to 2 connections toward it and make a free Basic Attack?`)){use('Rowan','apexHunter');freeMove('Rowan',2,'Apex Hunter');let q=findE?.(en);if(q)directAttack('Rowan',q,'Apex Hunter')}return base.apply(this,arguments)}}
  if(typeof window.addCond==='function'&&!String(window.addCond).includes('LV3360_ENCOND')){let base=window.addCond;window.addCond=function(en,n){/* LV3360_ENCOND */let had=hasCond(en,n),r=base.apply(this,arguments);if(!had&&HARM.includes(String(n))&&lvl('Veyra')>=13&&isPartyHero('Veyra')&&!heroDefeated('Veyra')&&onceRound('Veyra','cursedNetwork')){let q=findE?.(en);if(q){let z=livingEnemies(q.t).find(e=>e!==en&&!hasCond(e,n));if(z){addCond(z,n);logL(`Cursed Network: ${z.name} also gains ${n}.`)}}}return r}}
@@ -664,7 +684,10 @@ function installActionTracking(){
     x.round.actionTypes=types;
    };
    const result=old.apply(this,arguments);
-   if(localKael&&result?.then)return result.then(value=>{record();return value});
+   if(result?.then&&(localKael||name==='attack'))return result.then(value=>{
+    if(value!==false||name!=='attack')record();
+    return value;
+   });
    record();return result;
   };
  }
