@@ -84,5 +84,5 @@
   delete game[forcedField];
   return {sourceHero:pending.sourceHero,declined:pieceId===null,...(reaction?{commandTheFallen:reaction}:{})};
  }
- return {hero,cardId,name,cost,proofField,receiptField,forcedChoice,pendingForced,preserveForced,recordForced,resolveForced,offer,play};
+ return {hero,cardId,name,cost,proofField,receiptField,forcedChoice,forcedField,pendingForced,preserveForced,recordForced,resolveForced,offer,play};
 });

@@ -2263,10 +2263,10 @@ function renderForcedFallen(){
  document.getElementById('commandTheFallenChoice1061')?.remove();
  const game=G(),rule=window.ascCommandTheFallen1061,pending=rule?.pendingForced(game);
  const host=document.getElementById('questObjectiveStatus');
- if(!online()||!pending||!host)return;
+ if(!pending||!host||boundObjectiveRoom()&&!online())return;
  const group=document.createElement('div');group.id='commandTheFallenChoice1061';group.className='panel';
  group.setAttribute('role','group');group.setAttribute('aria-label',rule.name);
- const owner=controlledHero()===rule.hero,enemy=W.find(game,pending.enemyId,false)?.en;
+ const owner=!online()||controlledHero()===rule.hero,enemy=W.find(game,pending.enemyId,false)?.en;
  const title=document.createElement('b');
  title.textContent=owner?`${enemy?.name||'An Enemy'} enters ${game.tiles[pending.to].name}.`:'Waiting for Mordren’s Command the Fallen choice.';
  group.append(title);
@@ -2277,7 +2277,18 @@ function renderForcedFallen(){
   button.onclick=async()=>{
    if(settlingForcedFallen||rule.pendingForced(G())?.entryId!==pending.entryId)return;
    settlingForcedFallen=true;renderForcedFallen();
-   try{await ascMechanics33621.command(rule.forcedChoice,{entryId:pending.entryId,pieceId:choice.id},rule.hero)}
+   try{
+    const answer={entryId:pending.entryId,pieceId:choice.id};
+    if(online())await ascMechanics33621.command(rule.forcedChoice,answer,rule.hero);
+    else{
+     damageDepth++;
+     let result;
+     try{result=rule.resolveForced(game,rule.hero,answer,options())}finally{damageDepth--}
+     if(result.error)log(result.error);
+     else if(result.commandTheFallen?.hpAfter===0)window.q001AfterEnemyDefeat?.();
+     mpScheduleState();
+    }
+   }
    finally{settlingForcedFallen=false;render()}
   };
   group.append(button);
@@ -3651,6 +3662,11 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardU
  if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
   const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
   if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
+ }
+ if(allowed&&shieldChargeCardUid&&en.hp>0&&!boundObjectiveRoom()){
+  const entryId=crypto.randomUUID(),turn=S.activationToken(gg,h);
+  if(!window.ascAutomaticCountermeasure1061?.offer(gg,en,[fromKey,toKey],turn,undefined,entryId))
+   window.ascCommandTheFallen1061?.recordForced(gg,en,{entryId,sourceHero:h,from:fromKey,to:toKey});
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});

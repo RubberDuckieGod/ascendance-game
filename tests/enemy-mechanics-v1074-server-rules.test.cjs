@@ -17982,3 +17982,65 @@ for(const tidal of [false,true])test(`A paid ${tidal?'Tidal Pull':'Earthbreaker 
  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(B.pieces(saved),[chosen,other]);
  assert.equal((await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).data.duplicate,true);
 });
+
+test('A paid Shield Charge stages Command the Fallen on the actual surviving pushed Enemy',async()=>{
+ const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js'),hero=rules.hero;
+ const charge={id:'H001-006',uid:'shield-charge-for-command',name:'Shield Charge',cost:2,speed:'Action'};
+ const reaction={id:rules.cardId,uid:'command-after-shield-charge',name:rules.name,cost:1,speed:'Reaction',category:'Attack'};
+ const {a:mordren,b:aldric,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:10,max:10},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];g.heroDeck=[charge];g.levels[hero]=2;g.xp[hero]=200;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,x:0,y:0,actions:2,conditions:[],hand:[reaction],discard:[],deck:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  assert.ok(B.place(g,'2,0'));assert.ok(B.place(g,'0,0'));
+ }});
+ assert.equal((await mordren.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${charge.uid}`});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const move=await aldric.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x:1,y:0}}],enemyMoves1074:[{
+  hero:'Aldric',fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ const beforeHit=(await aldric.canonical()).data.game,enemy=one(beforeHit),enemyId=enemy.roomEnemyId3301;
+ const eventId='paid-shield-charge-hit-for-command';
+ const struck=await aldric.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074,attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,
+   equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid},
+ }]});
+ assert.equal(struck.type,'COMBAT_COMMAND_ACK',struck.data.reason);
+ const afterHit=(await aldric.canonical()).data.game,prior=one(afterHit),[chosen,other]=B.pieces(afterHit);
+ assert.equal(prior.hp,7);assert.equal(rules.pendingForced(afterHit),null);
+ const push={id:'paid-shield-charge-push-for-command',changes:[],enemyEvents1074:[{
+  kind:'forcedMove',enemyId,beforeState:prior.enemyState1074,fromKey:'1,0',toKey:'2,0',attackerId:'Aldric',allowed:true,
+  eventId:'same-charged-enemy-enters',shieldChargeCardUid1061:charge.uid,
+ }]};
+ const illegal={...push,id:'foreign-paid-shield-charge-push',enemyEvents1074:[{...push.enemyEvents1074[0],shieldChargeCardUid1061:'wrong-copy'}]};
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',illegal)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal(rules.pendingForced((await aldric.canonical()).data.game),null);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await aldric.rpc('COMBAT_COMMAND','',push)).data.reason,/Shield Charge could not be saved/);
+  assert.equal(rules.pendingForced(JSON.parse(fs.readFileSync(file,'utf8')).state.game),null);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const beforeBroadcast=mordren.messages.length;
+ const moved=await aldric.rpc('COMBAT_COMMAND','',push);
+ assert.equal(moved.type,'COMBAT_COMMAND_ACK',moved.data.reason);
+ const afterPush=(await mordren.canonical()).data.game,pending=rules.pendingForced(afterPush);
+ assert.match(pending.entryId,/paid-shield-charge-push-for-command/);
+ assert.equal(pending.enemyId,enemyId);assert.equal(afterPush.hero.x,1);assert.equal(W.find(afterPush,enemyId).key,'2,0');
+ const visible=await mordren.wait(beforeBroadcast,message=>message.type==='COMBAT_STATE'&&message.data?.[rules.forcedField]);
+ assert.deepEqual(visible.data[rules.forcedField],pending);
+ assert.deepEqual(afterPush.heroDiscard,[charge]);
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',push)).data.duplicate,true);
+ const answer={entryId:pending.entryId,pieceId:chosen.id};
+ assert.equal((await aldric.rpc('MECHANICS_COMMAND',rules.forcedChoice,answer)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await mordren.rpc('MECHANICS_COMMAND',rules.forcedChoice,{...answer,pieceId:other.id})).type,'MECHANICS_COMMAND_REJECTED');
+ const accepted=await mordren.rpc('MECHANICS_COMMAND',rules.forcedChoice,answer);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.commandTheFallen.damage,2);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(rules.pendingForced(saved),null);assert.equal(saved.hero.x,1);assert.equal(W.find(saved,enemyId).en.hp,5);
+ assert.deepEqual(S.body(saved,hero).discard,[reaction]);assert.deepEqual(B.pieces(saved),[chosen,other]);
+});

@@ -1045,7 +1045,7 @@ function clone3301(v){return v==null?v:JSON.parse(JSON.stringify(v))}
 // Ordinary compatibility snapshots cannot author these fields; shared reducers or
 // the designated, source-checked phase worker are their only mutation paths.
 function enemyStore1074(g){const store=enemyWorld1074.state(g);if(store)store.sourceHash=enemyWorld1074.C.source.sha256;return store}
-function enemyMetadata1074(g){return {sourceHash1074:enemyWorld1074.C.source.sha256,enemyRules1074:clone3301(enemyStore1074(g)),[statusRules33627.defensiveSlashField1061]:clone3301(g[statusRules33627.defensiveSlashField1061]||null)}}
+function enemyMetadata1074(g){return {sourceHash1074:enemyWorld1074.C.source.sha256,enemyRules1074:clone3301(enemyStore1074(g)),[statusRules33627.defensiveSlashField1061]:clone3301(g[statusRules33627.defensiveSlashField1061]||null),[commandTheFallen1061.forcedField]:clone3301(commandTheFallen1061.pendingForced(g))}}
 function enemyProofSource1074(cmd){return cmd.sourceHash1074===enemyWorld1074.C.source.sha256?null:'Enemy rules changed. Refresh before resolving this effect.'}
 const enemyTransactions1074=[];
 function withEnemyRules1074(g,fn){enemyTransactions1074.push(g);try{return fn()}finally{enemyTransactions1074.pop()}}
@@ -2280,7 +2280,7 @@ function planDuelistTempo1061(game,cmd,hero,events){
   return {error:duelistTempoError1061};
  return {card,selected:new Set(),hits};
 }
-function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
+function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEntry}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
  const combustion=events.filter(event=>event?.attack?.equipmentCard1061==='H011-009'&&
@@ -2520,6 +2520,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
     if(entry){entryLootChanged1061=true;if(entry.caltrops)damaged.add(id)}
     if(q.enemy.hp>0&&enemyWorld1074.find(trial,q.enemy,false)){
      enemyWorld1074.run(trial,q.enemy,'unitMoved',[enemyWorld1074.context(trial,q.enemy,moveOptions).enemy,q.tileKey,move],moveOptions);
+     if(shieldChargeUid!==undefined&&eventIndex===events.length-1)
+      shieldChargeEntry?.(trial,q.enemy,{entryId:cmd.id,sourceHero:hero,from:q.tileKey,to:ev.toKey});
     }
     enemyWorld1074.reconcileTethers(trial);
    }
@@ -4202,6 +4204,12 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
 function stageForcedCommandTheFallen1061(r,game,enemy,entry){
  const owner=[...r.clients].some(peer=>peer.joinReady&&peer.readyState===1&&peer.role===commandTheFallen1061.hero);
  return owner&&commandTheFallen1061.recordForced(game,enemy,entry);
+}
+function stageShieldChargeCommandTheFallen1061(r,game,enemy,entry){
+ const turn=statusRules33627.activationToken(game,entry.sourceHero);
+ if(arcaneWard1061.active(game)?.tileKey===entry.to||
+    automaticCountermeasure1061.offer(game,enemy,[entry.from,entry.to],turn,undefined,entry.entryId))return;
+ return stageForcedCommandTheFallen1061(r,game,enemy,entry);
 }
 function commandTheFallenChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=commandTheFallen1061,hero=rule.hero,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.commandTheFallen1061;
@@ -10285,8 +10293,10 @@ wss.on('connection',ws=>{
    m.data?.op===tridentOfTheTides1061.op&&m.data.offerId===entryReaction.entryId||
    m.data?.op==='DRIVING_ASSAULT_CHOICE_1061'&&m.data.id===entryReaction.entryId);
   const entryReactionRule=fallenEntry?commandTheFallen1061:automaticCountermeasure1061;
-  const entryReactionCommand=entryReaction&&m.type==='MECHANICS_COMMAND'&&(m.data?.op===entryReactionRule.forcedChoice||
-   entrySourceRetry);
+  const entryCombatRetry=fallenEntry&&m.type==='COMBAT_COMMAND'&&ws.role===fallenEntry.sourceHero&&
+   m.data?.id===fallenEntry.entryId&&r.processedCombat3301?.has(m.data.id);
+  const entryReactionCommand=entryCombatRetry||entryReaction&&m.type==='MECHANICS_COMMAND'&&
+   (m.data?.op===entryReactionRule.forcedChoice||entrySourceRetry);
   if(epochTypes33626.has(m.type)&&entryReaction&&!entryReactionCommand){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',revision:r.revision,data:{id:m.data?.id,reason:fallenEntry?'Mordren must answer Command the Fallen first.':'Mira must answer Automatic Countermeasure first.',...questTransitionSnapshots33626(r)}});return;
@@ -12150,7 +12160,8 @@ wss.on('connection',ws=>{
    }
    const enemyProof1074=prepareEnemyCombat1074(combatInput,cmd,hero,{
     finale:finaleTarget?{id:finale.id,enemyId:finaleTarget.actual.id}:null,
-    rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomRotCloudDamage1061(r,trial,effect,damage):null});
+    rotCloudChoice:rotCloudCombat?(trial,effect,damage)=>roomRotCloudDamage1061(r,trial,effect,damage):null,
+    shieldChargeEntry:shieldChargeCombat?(trial,enemy,entry)=>stageShieldChargeCommandTheFallen1061(r,trial,enemy,entry):null});
    if(enemyProof1074.error){
     if(mechanics33621.hero(g,hero).quickStrikeCombatPending){
      delete mechanics33621.hero(g,hero).quickStrikeCombatPending;
