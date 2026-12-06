@@ -84,6 +84,11 @@
    const choices={};
    try{
     if(options.spiritCourt){
+     if(options.spiritCourtRecipients.length>1){
+      choices.spiritCourtHero=await window.ascGameChoice.choose({title:'Spirit Court Exalted',message:'Choose one Hero to receive the opening blessing.',
+       options:options.spiritCourtRecipients.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:null,signal});
+      if(!choices.spiritCourtHero||!current())return;
+     }
      choices.spiritCourt=await window.ascGameChoice.choose({title:'Spirit Court Exalted',message:'Choose the opening blessing.',
       options:[{id:'Guarded',label:'Begin Guarded'},{id:'Inspired',label:'Begin Inspired'}],cancelLabel:null,signal});
      if(!choices.spiritCourt||!current())return;
@@ -138,21 +143,20 @@
   };
   try{
    window.ascHeroRuntime3362?.questStart?.({reuseChoices:true,masterworkSlot:choices.masterworkSlot});
-   const first=partyHeroes()[0],guardedBefore=first&&heroHasCondition(first,'Guarded');
-   let benefits=rules.applySetupBenefits(before,g,quest,choices);
-   if(benefits.error==='Choose the Spirit Court Exalted opening blessing.'){
-    choices.spiritCourt=confirm('Spirit Court Exalted: OK = begin Guarded; Cancel = begin Inspired.')?'Guarded':'Inspired';
-    benefits=rules.applySetupBenefits(before,g,quest,choices);
-   }
+   const alreadyGuarded=new Set(partyHeroes().filter(hero=>heroHasCondition(hero,'Guarded')));
+   const benefits=rules.applySetupBenefits(before,g,quest,choices);
    if(benefits.error)throw new Error(benefits.error);
    logShardStart(benefits);
-   if(benefits.factionBlessing==='Guarded'&&first&&!guardedBefore){
-    const body=searchHeroState(first);body.conditions=body.conditions.filter(n=>n!=='Guarded');
+   const recipient=benefits.factionBlessingRecipient;
+   if(benefits.factionBlessing==='Guarded'&&recipient&&!alreadyGuarded.has(recipient)){
+    const body=searchHeroState(recipient),duration=clone(body.statusDurations33628?.Guarded);
+    body.conditions=body.conditions.filter(n=>n!=='Guarded');
     const priorPrompt=window.prompt;
     if(Object.hasOwn(choices,'sanctifiedVanguard'))window.prompt=function(text){
      return String(text).startsWith('Sanctified Vanguard:')?null:priorPrompt.apply(this,arguments);
     };
-    try{addHeroCondition(first,'Guarded')}finally{window.prompt=priorPrompt}
+    try{addHeroCondition(recipient,'Guarded')}finally{window.prompt=priorPrompt}
+    if(duration&&heroHasCondition(recipient,'Guarded'))(body.statusDurations33628??={}).Guarded=duration;
    }
   }finally{window.addHeroCondition=addBefore}
   const propagation=rules.applySetupPropagation(before,g,quest,choices);if(propagation.error)throw new Error(propagation.error);
@@ -164,22 +168,15 @@
   }
   return carry;
  }
- function runSetup(delegate,receiver,args,choices){
-  const previous=window.confirm,previousPrompt=window.prompt,previousReplacement=window.resetLostHeroForNextQuest;
+ function runSetup(delegate,receiver,args){
+  const previousPrompt=window.prompt,previousReplacement=window.resetLostHeroForNextQuest;
   // Marked campaigns perform replacement through the finite, receipt-backed
   // transition. The older builders use this hook to grant unrestricted copies.
   if(optedIn(g))window.resetLostHeroForNextQuest=()=>false;
   // Older scenario wrappers render before persistent Levels/Health are restored.
   // Defer this trigger's choice until normalizeSetup applies the fresh setup.
   window.prompt=function(text){if(String(text).startsWith('Sanctified Vanguard:'))return null;return previousPrompt.apply(this,arguments)};
-  window.confirm=function(text){
-   if(String(text).startsWith('Spirit Court Exalted:')){
-    if(!choices.spiritCourt)choices.spiritCourt=previous.apply(this,arguments)?'Guarded':'Inspired';
-    return choices.spiritCourt==='Guarded';
-   }
-   return previous.apply(this,arguments);
-  };
-  try{return delegate.apply(receiver,args)}finally{window.confirm=previous;window.prompt=previousPrompt;window.resetLostHeroForNextQuest=previousReplacement}
+  try{return delegate.apply(receiver,args)}finally{window.prompt=previousPrompt;window.resetLostHeroForNextQuest=previousReplacement}
  }
  function localPointers(){return {pLoc,skipLoc,pEnc,pSearch,skipSearch,selected}}
  function restorePointers(saved){pLoc=saved.pLoc;skipLoc=saved.skipLoc;pEnc=saved.pEnc;pSearch=saved.pSearch;skipSearch=saved.skipSearch;selected=saved.selected}
@@ -188,7 +185,7 @@
   preparing=true;window.ascApplyingRoom33621=true;mpApplying=true;g=clone(original);
   window.render=()=>{};window.mpScheduleState=()=>{};window.mpSend=()=>false;
   try{
-   const out=runSetup(delegate,window,args,choices);
+   const out=runSetup(delegate,window,args);
    if(out&&typeof out.then==='function')throw new Error('Quest setup did not finish before its transaction was prepared.');
    if(g?.campaign?.currentQuest!==quest||g.campaign.downtime)throw new Error('That Quest could not be started.');
    normalizeSetup(original,quest,choices);
@@ -437,7 +434,7 @@
    if(rules.ironhavenChapterExit(g)&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
    if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
-    const before=clone(g),out=runSetup(delegate,this,args,{});
+    const before=clone(g),out=runSetup(delegate,this,args);
     window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
@@ -473,7 +470,7 @@
       catch(error){log(`Quest not started: ${error.message}`);window.render?.();return false}
      }
     }
-    const out=runSetup(delegate,this,args,choices);
+    const out=runSetup(delegate,this,args);
     if(g?.campaign?.currentQuest===qid&&!g.campaign.downtime&&window.ascQuestTransitionRules33626?.available(before,qid)){
      if(optedIn(before)&&window.ascMasterworksRecon1061)delete g.campaign[window.ascMasterworksRecon1061.key];
      normalizeSetup(before,qid,choices);window.render?.();

@@ -16,6 +16,7 @@ function prepare({card,campaign,severity}){
   EN004:['L001','L003'],
   EN009:['L001','L003'],
   EN012:['L001','L003'],
+  EN037:['L076','L077'],
   EN040:['L082','L080'],
   EN084:['L180','L181'],
   EN094:['L208','L209'],
@@ -72,6 +73,13 @@ async function run(browser,scenario,mode){
  let room=null,output={mode,error:null};
  try{
   room=await setup(browser,scenario,mode);const {actor,pages}=room;
+  const declineMaintenanceMask=async page=>{
+   const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+   if(!await arrival.isVisible())return;
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  if(scenario.card.id==='EN037')for(const page of pages)await declineMaintenanceMask(page);
   const before=await actor.evaluate(measure);output.before=before;
   await actor.evaluate(({severity})=>startEncounter('Matrix fixed-severity audit',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),scenario);
   await actor.waitForFunction(({card,severity})=>pEnc?.card?.id===card.id&&Number(pEnc.severity??pEnc.roll)===severity,scenario,{timeout:8000});
@@ -83,7 +91,33 @@ async function run(browser,scenario,mode){
    const show=HTMLDialogElement.prototype.showModal;
    HTMLDialogElement.prototype.showModal=function(){show.call(this);const d=this;queueMicrotask(()=>{if(!d.open)return;const buttons=[...d.querySelectorAll('button')];const bottom=buttons.find(x=>/put on bottom/i.test(x.textContent));if(bottom)bottom.click();const ok=buttons.find(x=>!x.disabled&&/^(confirm|resolve|continue|ok)$/i.test(x.textContent.trim()));if(ok)ok.click()})};
   });
-  try{const reply=await actor.evaluate(()=>Promise.race([Promise.resolve(resolveEnc()),new Promise((_,reject)=>setTimeout(()=>reject(Error('Encounter resolver timeout')),10000))]));if(reply?.error)output.error=String(reply.error);else if(reply?.cancelled)output.error='Encounter resolution unexpectedly cancelled';else if(reply?.pending)output.error='Encounter resolution unexpectedly returned pending';}catch(e){output.error=e.message}
+  try{
+   const replying=actor.evaluate(()=>Promise.race([Promise.resolve(resolveEnc()),new Promise((_,reject)=>setTimeout(()=>reject(Error('Encounter resolver timeout')),10000))]))
+    .catch(error=>({error:error.message}));
+   if(scenario.card.id==='EN037'&&scenario.severity===5){
+    const takeDamage=page=>page.getByRole('dialog',{name:'Flooded Passage',exact:true})
+     .getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+    if(mode==='multiplayer'){
+     const opened=await replying;
+     expect(opened?.floodedPassageWaiting1061).toBe(true);
+     for(const page of pages){
+      await declineMaintenanceMask(page);
+      await page.getByRole('button',{name:'Choose how to cross',exact:true}).click();
+      await takeDamage(page);
+     }
+    }else{
+     const choice=actor.getByRole('dialog',{name:'Flooded Passage',exact:true});
+     for(const hero of ['Aldric','Rowan']){
+      await expect(choice).toContainText(hero);
+      await takeDamage(actor);
+     }
+    }
+   }
+   const reply=await replying;
+   if(reply?.error)output.error=String(reply.error);
+   else if(reply?.cancelled)output.error='Encounter resolution unexpectedly cancelled';
+   else if(reply?.pending)output.error='Encounter resolution unexpectedly returned pending';
+  }catch(e){output.error=e.message}
   if(mode==='multiplayer'){
    // Wait for the actual room acknowledgement and actor/peer discard rather
    // than crediting a local animation as a committed result.

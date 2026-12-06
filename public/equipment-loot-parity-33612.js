@@ -97,7 +97,7 @@ function twinStrikeState1061(game,hero){
 }
 function twinStrikeUsed1061(hero){
  const game=G(),state=twinStrikeState1061(game,hero),activation=twinStrikeActivation1061(hero);
- if(state.eq041Turn1061===activation||!state.eq041Turn1061&&state['eq041:round']===Number(game.round||0))return true;
+ if(globalThis.ascTwinfangFlurry1061?.used(game,hero)||state.eq041Turn1061===activation||!state.eq041Turn1061&&state['eq041:round']===Number(game.round||0))return true;
  const payment=game.enemyRules1074?.heroActionSpends?.[hero],room=game.roomAuthority3300;
  return !!room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
   payment.etchedFollowups1061?.EQ041===true;
@@ -135,7 +135,7 @@ function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
  equipmentFollowupsInFlight.add(inFlight);
  try{freeBasic33612(hero,target,'Twin Strike',-1,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight);twinStrikeState1061(G(),hero).eq041Turn1061=activation}
- if(globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
+ if(!namedBasic&&globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
     confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
 }
 function chooseBasicTwinStrike1061(hero,primary,attempt){

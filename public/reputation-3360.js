@@ -134,7 +134,6 @@ function installConditions(){
 function installQuestStarts(){
  function apply(){if(!g?.campaign||campaignDowntimeActive?.())return;let id=qid(),q=qstate();if(q.startPerks3360)return;q.startPerks3360=true;let r=region();
    if(r==='stormcoast'&&tier('beaconOrder',5)){let hs=partyHeroes().filter(h=>!heroDefeated(h));if(hs.length){let h=hs[0];addHeroCondition(h,'Guarded');logP('Beacon Order Exalted: '+heroDisplayName(h)+' begins the Quest Guarded.')}}
-   if(r==='verdant'&&tier('spiritCourt',5)&&/Q04[3-8]/.test(id)){let hs=partyHeroes().filter(h=>!heroDefeated(h));if(hs.length){let h=hs[0],x=confirm('Spirit Court Exalted: OK = begin Guarded; Cancel = begin Inspired.');addHeroCondition(h,x?'Guarded':'Inspired');logP('Spirit Court Exalted opening blessing applied.')}}
    if(r==='sunscar'&&tier('firstDawn',5)&&/^Q0(6[7-9]|7[0-2])$/.test(id)){let hs=partyHeroes().filter(h=>!heroDefeated(h));if(hs.length){addHeroCondition(hs[0],'Inspired');logP('Order of First Dawn Exalted: '+heroDisplayName(hs[0])+' begins Inspired.')}}
  }
  if(typeof window.render==='function'&&!String(window.render).includes('REP3360_START')){const base=window.render;window.render=function(){/* REP3360_START */let r=base.apply(this,arguments);try{apply()}catch(_){}return r}}

@@ -234,6 +234,80 @@ gameTest('EN105 two clients choose their own Crown Whispers payments and settle 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+function setupFloodedPassage(hosted){
+ init('Q019',['Aldric','Lyra']);lobbyClose();
+ const sewer=LOCS.find(tile=>tile.id==='L076'),card=ENCS.find(row=>row.id==='EN037');
+ if(!sewer||!card)throw Error('Missing authored Sewer Junction or Flooded Passage.');
+ g.tiles={'0,0':{...structuredClone(sewer),edges:{},revealed:true,revealResolved:true,visited:true,enemies:[]}};
+ Object.assign(g,{hero:{x:0,y:0},actions:3,hp:10,conditions:[],round:3,phase:'Hero Phase',activeHero:'Aldric',
+  encDeck:[{...card,fixedSeverity:5}],encDiscard:[],lootDiscard:[],adventureStarted32723:true});
+ Object.assign(g.lyra,{x:0,y:0,hp:8,actions:3,conditions:[]});
+ Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+ for(const [hero,id,qty] of [['Aldric','LT031',2],['Lyra','LT001',1]]){
+  for(let copy=0;copy<qty;copy++){
+   const at=g.lootDeck.indexOf(id);
+   if(at<0)throw Error('Missing the stocked physical '+id);
+   g.lootDeck.splice(at,1);
+  }
+  addInventoryItem(hero,id,'loot',qty);
+ }
+ if(!hosted)lobbySetMultiplayerControls('local','LOCAL-FLOODED-PASSAGE','Aldric');
+ render();return serializableGameState();
+}
+function floodedCustody(game=g){
+ const held=(hero,id)=>game.inventory[hero].filter(row=>row.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
+ return {ore:held('Aldric','LT031'),potion:held('Lyra','LT001'),hp:game.hp,lyraHp:game.lyra.hp,actions:game.actions,
+  stock:game.lootDeck.slice(),lootDiscard:game.lootDiscard.slice(),encounter:game.encDiscard.map(row=>row.id)};
+}
+for(const hosted of [false,true])gameTest(`EN037 ${hosted?'room':'solo'} named Flooded Passage choices preserve physical custody through cancel and resume`,async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='FLOODEDCHOICES'+Date.now();
+ try{
+  await Promise.all([actor,peer].filter(Boolean).map(page=>open(page,server)));
+  const state=await actor.evaluate(setupFloodedPassage,hosted);
+  if(hosted){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  const read=page=>page.evaluate(floodedCustody);
+  const response=page=>page.getByRole('button',{name:'Choose how to cross',exact:true});
+  const picker=page=>encounterPicker(page,'Flooded Passage');
+  const ore=picker(actor).getByRole('button',{name:'Discard Iron Ore',exact:true});
+  const declineMaintenanceMask=async page=>{
+   const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+   if(!await arrival.isVisible())return;
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  for(const page of [actor,peer].filter(Boolean))await declineMaintenanceMask(page);
+  const before=await read(actor);
+  expect(before).toMatchObject({hp:10,lyraHp:8,actions:3,ore:2,potion:1,encounter:[],lootDiscard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(actor.locator('#encName')).toHaveText('Flooded Passage');
+  await declineMaintenanceMask(actor);
+  await resolve(actor);
+  if(hosted)await response(actor).click();
+  await expect(picker(actor).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toHaveCount(0);
+  await ore.click();
+  const chooser=peer||actor;
+  if(hosted){await declineMaintenanceMask(chooser);await response(chooser).click();}
+  await expect(picker(chooser).getByRole('button',{name:'Discard Minor Healing Potion',exact:true})).toBeVisible();
+  await expect(picker(chooser).getByRole('button',{name:'Discard Iron Ore',exact:true})).toHaveCount(0);
+  await picker(chooser).getByRole('button',{name:hosted?'Choose later':'Cancel',exact:true}).click();
+  expect(await read(actor)).toEqual(before);
+  if(hosted){
+   await open(peer,server);await join(peer,room,'Lyra');
+   await expect(response(actor)).toHaveCount(0);
+   await response(peer).click();
+  }else{await resolve(actor);await ore.click();}
+  await picker(chooser).getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+  const after={...before,ore:1,lyraHp:7,lootDiscard:['LT031'],encounter:['EN037']};
+  for(const page of [actor,peer].filter(Boolean))await expect.poll(()=>read(page)).toEqual(after);
+  await expect(actor.locator('#encPanel')).toBeHidden();
+  await info.attach('flooded-passage-custody',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise and places no Gale',async({page,server})=>{
  await open(page,server);await page.evaluate(setup,{id:'EN076',severity:4});
  const before=await page.evaluate(evidence);
@@ -481,5 +555,60 @@ gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced
   })).catch(()=>null)));
   await info.attach('undertow-continuation',{body:JSON.stringify(views),contentType:'application/json'});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+gameTest('EN052 two clients choose named Causeway sites and see only the first valid Fracture ignored',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='FRACTUREDCAUSEWAY'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q028',['Aldric','Lyra']);lobbyClose();
+   const tile=id=>{
+    const source=LOCS.find(row=>row.id===id);
+    if(!source)throw Error('Missing Fractured Causeway Location '+id);
+    return {...structuredClone(source),enemies:[],revealed:true,revealResolved:true,visited:true};
+   };
+   g.tiles={'0,0':tile('L103'),'0,-1':tile('L104'),'0,1':tile('L105'),'-1,0':tile('L102')};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:-1,y:0});
+   const card=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN052');
+   if(!card)throw Error('Missing Fractured Causeway.');
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,adventureStarted32723:true,
+    encDeck:[{...card,uid:'native-fractured-causeway',fixedSeverity:7}],encDiscard:[]});
+   Object.assign(g.campaign,{c3Instability:2,c3SurveyNetworkRestored:true,activeEvent:'WE010'});
+   return serializableGameState();
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  const inspect=page=>page.evaluate(()=>({quest:g.campaign.currentQuest,actions:g.actions,gold:g.gold,used:g.surveyFractureScope1061||null,
+   physical:g.encDiscard.filter(card=>card.id==='EN052').map(card=>card.uid),
+   markers:Object.values(g.encounterHazards1070||{}).flatMap(row=>row.tokens)
+    .filter(token=>token.kind==='fracture').map(token=>g.tiles[token.tileKey]?.id).sort()}));
+  const drawTravel=async()=>{
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await expect(actor.locator('#encName')).toHaveText('Fractured Causeway');
+   await expect(actor.locator('#severity')).toContainText('7 (Fixed');
+   await resolve(actor);
+  };
+  const picker=encounterPicker(actor,'Fractured Causeway');
+  await expect.poll(async()=>(await inspect(peer)).actions).toBe(3);
+  const before=await inspect(peer);
+  expect(before).toMatchObject({quest:'Q028',used:null,physical:[],markers:[]});
+  await drawTravel();
+  await picker.getByRole('button',{name:'Abandoned Clan Hall',exact:true}).click();
+  await picker.getByRole('button',{name:'Chasm Bridge',exact:true}).click();
+  const afterFirst={...before,used:expect.stringMatching(/^Q028:/),physical:['native-fractured-causeway'],markers:['L105']};
+  for(const page of [actor,peer])await expect.poll(()=>inspect(page)).toMatchObject(afterFirst);
+  await expect(actor.locator('#encPanel')).toBeHidden();
+  await open(peer,server);await join(peer,room,'Lyra');
+  await expect.poll(()=>inspect(peer)).toMatchObject(afterFirst);
+  await drawTravel();
+  await expect(picker.getByRole('button',{name:'Chasm Bridge',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Abandoned Clan Hall',exact:true}).click();
+  const afterNext={...afterFirst,markers:['L102','L104','L105']};
+  for(const page of [actor,peer])await expect.poll(()=>inspect(page)).toMatchObject(afterNext);
+  await info.attach('fractured-causeway-physical-custody',{contentType:'application/json',
+   body:JSON.stringify({before,after:await inspect(actor),peer:await inspect(peer)})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

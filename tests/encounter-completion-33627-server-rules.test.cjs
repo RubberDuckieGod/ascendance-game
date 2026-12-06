@@ -2548,6 +2548,169 @@ test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard unde
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+const floodedPassageSewer={id:'L076',name:'Sewer Junction',terrain:'Underground',traits:['Underground','Sewer'],keywords:['Difficult Terrain','Dark']};
+const floodedPassageRiver={id:'L004',name:'River Crossing',terrain:'Forest',traits:['Outdoor','Water'],keywords:['River','Difficult Terrain']};
+function floodedPassageGame(site=floodedPassageSewer,fixedSeverity){
+ const game=fixture();
+ Object.assign(game.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+ const card=regionalEncounterCards.catalog(game).find(row=>row.id==='EN037');
+ assert.ok(card);
+ Object.assign(game,{hp:10,actions:3,activeEncounter320:null,encDeck:[{...card,uid:'flooded-passage-copy',fixedSeverity}],encDiscard:[]});
+ game.tiles={
+  '0,0':{...site,edges:{E:1},enemies:[],visited:true,revealed:true},
+  '1,0':{id:'L078',name:'Smuggler Tunnel',terrain:'Underground',edges:{W:1},enemies:[],visited:true,revealed:true},
+ };
+ return game;
+}
+test('EN037 authenticated safe, paid departure and enemy bands use printed terrain and WE007 only on eligible rolls',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-flooded-passage-bands-')),port=await freePort(),clients=[];
+ const scenarios=[
+  {id:'SAFE',severity:2},{id:'PAID',severity:3},{id:'SPAWN',severity:7},
+  {id:'UNDERGROUND-ROLL',modifier:1},{id:'RIVER-ROLL',site:floodedPassageRiver,modifier:0},
+  {id:'INELIGIBLE',site:regionalEncounterSites.FOREST},
+ ];
+ let host;
+ try{
+  for(const {id,site,severity} of scenarios){
+   const game=floodedPassageGame(site,severity);
+   fs.writeFileSync(path.join(dir,id+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const {id,severity,modifier} of scenarios){
+   const actor=await connect(port,id,'Aldric');clients.push(actor);
+   await actor.wait(actor.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const before=(await actor.canonical()).data.game;
+   const drawAt=origin=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin,worldModifier:90,fixedSeverity:99});
+   if(id==='INELIGIBLE'){
+    assert.match((await drawAt({x:0,y:0})).data.reason,/No eligible Travel Encounter/);
+    assert.match((await drawAt({x:1,y:0})).data.reason,/Enter the revealed Location/);
+    assert.deepEqual((await actor.canonical()).data.game.encDeck,before.encDeck);
+    continue;
+   }
+   const draw=await drawAt({x:0,y:0});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const pending=draw.data.result.pending;
+   assert.equal(pending.card.uid,'flooded-passage-copy');
+   if(!severity){
+    assert.equal(pending.severityMode,'rolled');assert.equal(pending.fixedSeverity,null);
+    assert.ok(pending.baseRoll>=1&&pending.baseRoll<=6);
+    assert.equal(pending.worldModifier,modifier);assert.equal(pending.severity,pending.baseRoll+modifier);
+    continue;
+   }
+   assert.deepEqual([pending.severityMode,pending.worldModifier,pending.severity],['fixed',0,severity]);
+   const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   const after=(await actor.canonical()).data.game;
+   assert.deepEqual(after.encDiscard.map(row=>row.uid),['flooded-passage-copy']);
+   assert.deepEqual([after.hp,after.lyra.hp],[before.hp-Number(severity===7),before.lyra.hp-Number(severity===7)]);
+   assert.deepEqual(after.tiles['0,0'].enemies.map(row=>row.workbookId),severity===7?['E039']:[]);
+   assert.equal(after.gold,before.gold);assert.deepEqual(after.lootDeck,before.lootDeck);
+   const surcharge=regionalEncounterEffects.tax(after,'0,0','1,0').cost;
+   assert.equal(surcharge,Number(severity===3));
+   if(severity===3){
+    const command={id:'flooded-passage-paid-exit',tileKey:'1,0'};
+    const moved=await actor.rpc('MECHANICS_COMMAND','MOVE_ENCOUNTER_HAZARD',command);
+    assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+    assert.equal(moved.data.result.cost,2);
+    const paid=(await actor.canonical()).data.game;
+    assert.equal(paid.actions,after.actions-2);assert.equal(paid.hero.x,1);
+    assert.equal(regionalEncounterEffects.tax(paid,'0,0','1,0').cost,0);
+    assert.equal((await actor.rpc('MECHANICS_COMMAND','MOVE_ENCOUNTER_HAZARD',command)).data.duplicate,true);
+   }
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('EN037 authenticated Severity 5 keeps each Hero’s physical Loot choice private, atomic and durable',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-flooded-passage-owners-')),port=await freePort(),clients=[];
+ const room='FLOODED-PASSAGE',file=path.join(dir,room+'.json'),key=regionalEncounterEffects.floodedPassagePrivateKey;
+ let host,actor,peer,third;
+ async function open(){
+  host=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');third=await connect(port,room,'Seraphine');
+  clients.push(actor,peer,third);
+  for(const client of [actor,peer,third])await client.wait(client.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+ }
+ const offers=async client=>{
+  const at=client.send('REQUEST_EXPLORATION_STATE',{});
+  return (await client.wait(at,message=>message.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric?.floodedPassage1061?.recipients;
+ };
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ try{
+  const game=floodedPassageGame(floodedPassageSewer,5);
+  game.partyHeroes.push('Seraphine');
+  game.seraphine={x:0,y:0,hp:11,maxHp:11,actions:3,conditions:[]};
+  game.seraphineHand=[];game.seraphineDeck=[];game.seraphineDiscard=[];
+  game.equipped.Seraphine={Accessory:[]};
+  game.inventory.Aldric=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}];
+  game.inventory.Lyra=[{key:'loot:LT031',kind:'loot',id:'LT031',qty:2},{key:'loot:LT157',kind:'loot',id:'LT157',qty:1}];
+  game.inventory.Seraphine=[];game.lootDeck=['LT001','LT031'];
+  game.partyQuestItems=['LT116'];
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const serial=draw.data.result.pending.encounterSerial33621,before=(await actor.canonical()).data.game;
+  const finish={encounterSerial33621:serial};
+  const forged=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,encounterChoices1070:{'cross-Lyra':'item:LT031'}});
+  assert.match(forged.data.reason,/each Hero must make their own/i);
+  const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish);
+  assert.equal(opened.data.result.floodedPassageWaiting1061,true);
+  const projected=await Promise.all([actor,peer,third].map(offers));
+  const selected=['Aldric','Lyra','Seraphine'].map((hero,i)=>{
+   const rows=projected[i],own=rows.find(row=>row.hero===hero);
+   assert.equal(rows.length,3);assert.ok(rows.every(row=>row.hero===hero||row[key]===undefined));
+   return own[key];
+  });
+  assert.deepEqual(selected.map(offer=>offer.options.map(option=>option.value)),
+   [['item:LT001','damage'],['item:LT031','damage'],['damage']]);
+  const reply=(id,token,discard)=>({id,...finish,floodedPassageReply1061:{actor:'Aldric',token,discard}});
+  const discardPotion=reply('flooded-potion',selected[0].token,'item:LT001');
+  const discardOre=reply('flooded-ore',selected[1].token,'item:LT031');
+  const takeDamage=reply('flooded-damage',selected[2].token,'damage');
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',discardPotion)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',reply('wrong-copy',selected[1].token,'item:LT157'))).type,'EXPLORATION_COMMAND_REJECTED');
+  for(const [client,answer] of [[actor,discardPotion],[peer,discardOre]]){
+   const result=await client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',answer);
+   assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+   assert.equal(result.data.result.floodedPassageWaiting1061,true);
+   assert.equal((await client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',answer)).data.duplicate,true);
+   const saved=read();
+   assert.deepEqual(saved.inventory,before.inventory);
+   assert.deepEqual(saved.lootDiscard,before.lootDiscard);
+   assert.equal(saved.seraphine.hp,before.seraphine.hp);
+  }
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage);
+   assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(refused.data.reason,/could not be saved/i);
+   assert.deepEqual(read().inventory,before.inventory);
+   assert.equal((await offers(third)).find(row=>row.hero==='Seraphine').done,false);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  for(const client of clients)client.close();
+  await stop(host);await open();
+  const restored=await offers(third);
+  assert.deepEqual(restored.map(row=>row.done),[true,true,false]);
+  assert.deepEqual(restored.find(row=>row.hero==='Seraphine')[key],selected[2]);
+  const resolved=await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage);
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(await offers(actor),undefined);
+  assert.equal((await third.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',takeDamage)).data.duplicate,true);
+  for(const final of [read(),(await actor.canonical()).data.game,(await peer.canonical()).data.game]){
+   assert.equal(final.inventory.Aldric[0].qty,1);assert.equal(final.inventory.Lyra.find(row=>row.id==='LT031').qty,1);
+   assert.deepEqual(final.inventory.Lyra.find(row=>row.id==='LT157'),before.inventory.Lyra.find(row=>row.id==='LT157'));
+   assert.deepEqual(final.lootDeck,before.lootDeck);assert.deepEqual(final.lootDiscard,['LT001','LT031']);
+   assert.equal(final.hp,before.hp);assert.equal(final.lyra.hp,before.lyra.hp);
+   assert.equal(final.seraphine.hp,before.seraphine.hp-1);assert.equal(final.actions,before.actions);
+   assert.deepEqual(final.partyQuestItems,before.partyQuestItems);
+   assert.deepEqual(final.encDiscard.map(row=>row.uid),['flooded-passage-copy']);
+  }
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const beaconSearchRuins={id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins'],keywords:['Ancient','Cover']};
 const beaconSearchOutpost={id:'L041',name:'Ranger Outpost',terrain:'Forest',traits:['Outdoor','Outpost']};
 for(const scenario of [
@@ -5495,4 +5658,195 @@ for(const mode of ['heal','cleanse','only eligible','forbidden terrain'])test(
   t.diagnostic(JSON.stringify({mode,paid:[3,2],health:[game.hp,game.lyra.hp],accepted:done.data.result.searchRecovery1061,
    poison:statusRules.has(game.lyra,'Poisoned'),bleeding:statusRules.has(game.lyra,'Bleeding'),rollback:true,rejoined:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const causewayLocations={
+ '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],edges:{N:1,S:1,W:1}},
+ '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],edges:{S:1}},
+ '0,1':{id:'L105',name:'Chasm Bridge',terrain:'Ancient',type:'Bridge',traits:['Ironspine','Bridge','Deep Road'],edges:{N:1}},
+ '-1,0':{id:'L106',name:'Crystal Fault',terrain:'Cavern',type:'Crystal Cavern',traits:['Ironspine','Crystal','Fault'],edges:{E:1}},
+};
+test('EN052 hosted WE010 cancels exactly the first valid Fracture per Quest, atomically and through rejoin',{timeout:25000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-causeway-')),port=await freePort(),clients=[];
+ let server;
+ const load=(room)=>JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state;
+ const seed=(room,{quest='Q028',restored=true,previous,position,high=false}={})=>{
+  const game=fixture();
+  Object.assign(game.campaign,{instanceId32537:'causeway-instance',currentQuest:quest,activeEvent:'WE010',
+   questStatus:{[quest]:'Active'},c3Instability:2,c3SurveyNetworkRestored:restored});
+  game.gold=100;
+  game.tiles=Object.fromEntries(Object.entries(causewayLocations).map(([key,tile])=>[key,{...tile,visited:true,revealed:true,enemies:[]}]));
+  if(position)Object.assign(game.hero,position);
+  if(previous!==undefined)game.surveyFractureScope1061=previous;
+  const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN052');
+  assert.ok(card);
+  game.encDeck=[{...card,uid:'printed-causeway',fixedSeverity:high?7:1}];game.encDiscard=[];
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ };
+ const join=async(room,hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),packet=>packet.type==='ROOM_STATE');
+  const credential=(await socket.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.ok(credential);
+  return {socket,credential};
+ };
+ const draw=async(actor,id,origin)=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id,source:'Travel',origin});
+ const resolve=async(actor,id,opened,choices)=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,
+  encounterSerial33621:opened.data.result.pending.encounterSerial33621,encounterChoices1070:choices});
+ const field='surveyFractureScope1061',tokens=(game)=>Object.values(game.encounterHazards1070||{}).flatMap(row=>row.tokens);
+ try{
+  seed('CAUSEWAY');seed('CAUSEWAYHIGH',{high:true});seed('CAUSEWAYNO',{restored:false});
+  seed('CAUSEWAYNEXT',{quest:'Q029',previous:'Q028:causeway-instance:0'});
+  seed('CAUSEWAYBAD',{position:{x:-1,y:0}});
+  server=await start(dir,port,{confirmListeningChild:true});
+  const blocked=(await join('CAUSEWAYBAD','Aldric')).socket;
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const beforeBlocked=load('CAUSEWAYBAD');
+  const realInvalid=await draw(blocked,'actual-cavern',{x:-1,y:0});
+  assert.equal(realInvalid.type,'EXPLORATION_COMMAND_REJECTED');
+  const spoof=await draw(blocked,'forged-causeway',{x:0,y:0});
+  assert.equal(spoof.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual(load('CAUSEWAYBAD'),beforeBlocked);
+  assert.equal((await blocked.canonical()).data.game[field],undefined);
+
+  const first=await join('CAUSEWAY','Aldric'),actor=first.socket,witness=(await join('CAUSEWAY','Lyra')).socket;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const opened=await draw(actor,'causeway-first',{x:0,y:0});
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  assert.equal(opened.data.result.pending.card.uid,'printed-causeway');
+  const reserved=load('CAUSEWAY');
+  assert.equal(reserved.game[field],undefined);
+  assert.deepEqual(tokens(reserved.game),[]);
+  const file=path.join(dir,'CAUSEWAY.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await resolve(actor,'settle-first',opened,{});
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(load('CAUSEWAY'),reserved);
+   assert.equal((await witness.canonical()).data.game[field],undefined);
+   assert.deepEqual(tokens((await witness.canonical()).data.game),[]);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const cancelled=await resolve(actor,'settle-first',opened,{});
+  assert.equal(cancelled.type,'EXPLORATION_COMMAND_ACK',cancelled.data.reason);
+  assert.equal((await resolve(actor,'settle-first',opened,{})).data.duplicate,true);
+  const inQuest=load('CAUSEWAY').game;
+  assert.match(inQuest[field],/^Q028:/);
+  assert.deepEqual(inQuest.encDiscard.map(card=>card.uid),['printed-causeway']);
+  assert.deepEqual(tokens(inQuest),[]);
+  assert.equal(inQuest.gold,100);
+
+  for(const client of clients)client.close();
+  await stop(server);server=await start(dir,port,{confirmListeningChild:true});
+  const rejoined=(await join('CAUSEWAY','Aldric',first.credential)).socket;
+  const restoredGame=(await rejoined.canonical()).data.game;
+  assert.equal(restoredGame[field],inQuest[field]);
+  assert.deepEqual(tokens(restoredGame),[]);
+  const next=await draw(rejoined,'causeway-next',{x:0,y:0});
+  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+  assert.equal(next.data.result.pending.card.uid,'printed-causeway');
+  const accepted=await resolve(rejoined,'settle-next',next,{});
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await resolve(rejoined,'settle-next',next,{})).data.duplicate,true);
+  const later=load('CAUSEWAY').game;
+  assert.equal(later[field],inQuest[field]);
+  assert.deepEqual(tokens(later).map(token=>[token.kind,token.tileKey]),[['fracture','0,0']]);
+  assert.equal(later.gold,100);
+
+  for(const [room,quest,high] of [['CAUSEWAYNO','Q028',false],['CAUSEWAYNEXT','Q029',false],['CAUSEWAYHIGH','Q028',true]]){
+   const {socket}=await join(room,'Aldric');
+   assert.equal((await socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const drawn=await draw(socket,room+'-draw',{x:0,y:0});
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+   if(high){
+    const invalid=await resolve(socket,room+'-invalid',drawn,{'fracture-location-0':'-1,0','fracture-location-1':'0,1'});
+    assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.equal(load(room).game[field],undefined);
+   }
+   const settled=await resolve(socket,room+'-settle',drawn,high?{'fracture-location-0':'0,-1','fracture-location-1':'0,1'}:{});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   const game=load(room).game;
+   assert.equal(game.gold,100);
+   if(room==='CAUSEWAYNO'){
+    assert.equal(game[field],undefined);
+    assert.deepEqual(tokens(game).map(token=>token.tileKey),['0,0']);
+   }else{
+    assert.match(game[field],new RegExp('^'+quest+':'));
+    assert.deepEqual(tokens(game).map(token=>token.tileKey),high?['0,1']:[]);
+   }
+  }
+ }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+
+test('EN052 hosted last Fracture transfers exactly one available Stone with paid clear, save rollback and replay',{timeout:22000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-fracture-stone-')),port=await freePort(),clients=[];
+ let server;
+ const cases=[['STONE-OBSIDIAN','LT040','LT063'],['STONE-RUNESTONE','LT063','LT040'],['STONE-EMPTY',null,null]];
+ try{
+  for(const [room,stone,other] of cases){
+   const game=fixture();
+   Object.assign(game.campaign,{currentQuest:'Q028',activeEvent:'WE010',questStatus:{Q028:'Active'},c3Instability:2});
+   const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN052');
+   game.encDeck=[{...card,uid:'one-fractured-causeway',fixedSeverity:1}];game.encDiscard=[];
+   game.tiles={'0,0':{...causewayLocations['0,0'],revealed:true,visited:true,enemies:[]}};
+   game.lootDeck=['LT001',...(stone?[stone,other,stone]:[])];
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  server=await start(dir,port,{confirmListeningChild:true});
+  for(const [room,stone,other] of cases){
+   const file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const first=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'draw',source:'Travel',origin:{x:0,y:0}});
+   assert.equal(first.type,'EXPLORATION_COMMAND_ACK',first.data.reason);
+   const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'resolve',encounterSerial33621:first.data.result.pending.encounterSerial33621});
+   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+   const before=read(),[token]=regionalEncounterEffects.hazardsAt(before.game,'0,0');
+   const clear=(reward,id='clear-fracture')=>actor.rpc('MECHANICS_COMMAND','CLEAR_ENCOUNTER_HAZARD',{id,reward,tokenId:token.id});
+   if(!stone){
+    const missing=await clear('stone','missing-stone');
+    assert.match(missing.data.reason,/No Stone material remains/);
+    assert.deepEqual(read(),before);
+    const paid=await clear('gold');
+    assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+    assert.deepEqual(paid.data.result.reward,{gold:20});
+   }else{
+    if(stone==='LT040'){
+     fs.mkdirSync(file+'.tmp');
+     try{
+      const rejected=await clear('stone');
+      assert.equal(rejected.type,'MECHANICS_COMMAND_REJECTED');
+      assert.match(rejected.data.reason,/could not be saved/);
+      assert.deepEqual(read(),before);
+      const current=(await peer.canonical()).data.game;
+      assert.deepEqual(current.lootDeck,before.game.lootDeck);
+      assert.deepEqual(current.inventory,before.game.inventory);
+      assert.equal(current.actions,before.game.actions);
+      assert.deepEqual(regionalEncounterEffects.hazardsAt(current,'0,0'),[token]);
+     }finally{fs.rmdirSync(file+'.tmp');}
+    }
+    const paid=await clear('stone');
+    assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+    assert.deepEqual(paid.data.result.reward,{item:stone});
+    assert.equal(paid.data.result.cost,1);
+   }
+   const after=read();
+   if(stone){
+    assert.deepEqual(after.game.lootDeck,['LT001',other,stone]);
+    assert.equal(after.game.inventory.Aldric.find(item=>item.id===stone).qty,1);
+    assert.deepEqual(after.game.inventory.Lyra,before.game.inventory.Lyra);
+   }else assert.deepEqual(after.game.lootDeck,['LT001']);
+   assert.equal(after.game.gold,before.game.gold+(stone?0:20));
+   assert.equal(after.game.actions,before.game.actions-1);
+   assert.deepEqual(regionalEncounterEffects.hazardsAt(after.game,'0,0'),[]);
+   const replay=await clear(stone?'stone':'gold');
+   assert.equal(replay.type,'MECHANICS_COMMAND_ACK',replay.data.reason);
+   assert.equal(replay.data.duplicate,true);
+   const used=await clear(stone?'stone':'gold','clear-fracture-new-id');
+   assert.match(used.data.reason,/current clearable hazard/);
+   assert.deepEqual(read(),after);
+  }
+ }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });

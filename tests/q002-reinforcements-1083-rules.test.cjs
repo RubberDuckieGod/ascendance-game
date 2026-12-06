@@ -3,6 +3,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const R=require('../public/hotfix-rules-v1067.js');
 const L=require('../public/location-quest-rules-33627.js');
+const W=require('../public/enemy-world-v1074.js');
 
 function fixture(partyHeroes=['Aldric','Lyra'],revealed=true){
  return {round:1,phase:'World Phase',partyHeroes,hp:10,hero:{x:0,y:0},lyra:{hp:8,x:1,y:0},
@@ -61,13 +62,40 @@ test('one-Hero recurring waves use odd rounds and four Heroes gain one extra Rai
 
 test('a full pool spends no wave and returns an available defeated copy for a later round',()=>{
  const g=fixture();revealed(g);
+ const coat={name:'Hidden',sourceId:'EQ084'};
+ g.equipped={Aldric:{Armor:'EQ084'},Lyra:{Armor:'EQ138'}};
+ g.conditions=[coat,'Hidden'];
+ g.lyra.x=0;
  g.tiles['0,0'].enemies=Array.from({length:3},()=>({enemyId:'E001',hp:6}));
  assert.deepEqual(phase(g),[]);
  assert.equal(g.campaign.q002.reinforcementCount,0);
+ assert.deepEqual(g.conditions,[coat,'Hidden']);
+ assert.equal(g[W.closeGuardField],undefined);
  g.tiles['0,0'].enemies[0].hp=0;
  assert.deepEqual(phase(g),[]);
  g.round++;
- assert.deepEqual(types(phase(g)),[['L000','Raider'],['L047','Archer']]);
+ const spawned=phase(g);
+ assert.deepEqual(types(spawned),[['L000','Raider'],['L047','Archer']]);
+ assert.deepEqual(g.conditions,[coat,'Hidden']);
+ assert.equal(W.closeGuardArmor(g,'Lyra',spawned[0].enemy),1);
+ assert.equal(W.closeGuardArmor(g,'Lyra',spawned[1].enemy),0);
+});
+
+test('EQ084 Q002 solo reinforcement ends only the Coat’s Hidden on a newly Engaged Location',()=>{
+ const g=fixture(['Aldric']);
+ revealed(g);
+ g.equipped={Aldric:{Armor:'EQ084'}};
+ g.conditions=[{name:'Hidden',sourceId:'EQ084'},'Hidden'];
+ g.round=2;
+ assert.deepEqual(phase(g),[]);
+ assert.equal(g.conditions.length,2);
+ assert.equal(g.campaign.q002.reinforcementCount,0);
+ g.round=3;
+ const spawned=phase(g);
+ assert.deepEqual(types(spawned),[['L000','Raider'],['L047','Archer']]);
+ assert.deepEqual(g.conditions,['Hidden']);
+ assert.equal(spawned[0].enemy.hp,6);
+ assert.equal(g.hp,10);
 });
 
 test('no revealed Caravan or active Wagon means no new wave, including restored pre-Caravan saves',()=>{

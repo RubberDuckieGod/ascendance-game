@@ -161,7 +161,7 @@ const arrowsTerrain=['crypt','ruins','buried city'];
 const stirringDeadTerrain=['underground','crypt','catacomb','ancient','buried city'];
 const encounterTerrain=location=>[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
  .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
-function arrowsWorldModifier(g,location){
+function terrainTravelWorldModifier(g,location){
  const event=g.campaign?.activeEvent||'WE001';
  return Number(event==='WE001'||event==='WE007'&&
   encounterTerrain(location).some(tag=>stirringDeadTerrain.includes(tag)||tag==='catacombs'));
@@ -173,6 +173,7 @@ function eligibleEncounterIndex(deck,location){
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
+  if(card.id==='EN037')return ['underground','river','sewer'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
   if(card.id==='EN004')return ['forest','plains'].includes(printedTerrain);
   if(card.id==='EN005')return ['forest','road'].includes(printedTerrain);
   if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
@@ -190,6 +191,7 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN084')return ['sea','cave'].some(tag=>terrain.includes(tag));
   if(card.id==='EN094')return ['desert','road'].some(tag=>terrain.includes(tag));
   if(card.id==='EN105')return ['eclipse','solar'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN052')return printedTerrain==='ancient'||['deep road','bridge'].some(tag=>terrain.includes(tag));
   return true;
  });
 }
@@ -271,5 +273,5 @@ function completeGuardedOffer(g){
  return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,arrowsWorldModifier,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,terrainTravelWorldModifier,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });

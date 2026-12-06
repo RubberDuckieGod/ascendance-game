@@ -29,3 +29,59 @@ test('native server atomically confirms/persists World Event advance, rejects fo
   for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);const rejoined=await client(port,room,'Rowan');clients.push(rejoined);at=rejoined.send('JOIN',{});const restored=await rejoined.wait(at,m=>m.type==='ROOM_STATE');assert.equal(restored.data.game.xp.Rowan,250);assert.equal(restored.data.game.questTransitionAuthority33626.epoch,2);at=rejoined.send('WORLD_EVENT_ADVANCE_33627',cmd);const duplicate=await rejoined.wait(at,m=>m.type==='WORLD_EVENT_ADVANCE_ACK_33627');assert.equal(duplicate.data.duplicate,true);assert.equal(duplicate.data.state.game.round,1);assert.equal(duplicate.data.state.game.xp.Rowan,250);assert.equal(duplicate.data.state.game.questTransitionAuthority33626.epoch,2);
  }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('WE009 hosted all-three settlement records Survey Network openly, saves once and does not grant it for the Main quests alone',{timeout:18000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we009-survey-')),port=await freePort(),clients=[];
+ let proc;
+ const cases=[['WE009-SURVEY-ALL',true],['WE009-SURVEY-MAIN',false]];
+ const join=async(room,hero,credential)=>{
+  const socket=await client(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const snapshot=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const advance=(socket,cmd)=>socket.wait(socket.send('WORLD_EVENT_ADVANCE_33627',cmd),m=>['WORLD_EVENT_ADVANCE_ACK_33627','WORLD_EVENT_ADVANCE_REJECTED_33627'].includes(m.type));
+ try{
+  for(const [room,all] of cases){
+   const game=fixture();
+   const history=(all?['Q025','Q026','Q027']:['Q025','Q027']).map((quest,index)=>({event:'WE009',quest,outcome:'Completed',day:index+1}));
+   Object.assign(game.campaign,{activeEvent:'WE009',currentQuest:'Q027',questStatus:{Q025:'Completed',Q026:all?'Completed':'Available',Q027:'Completed'},
+    c3Instability:4,history,lastQuestOutcome:history.at(-1),downtime:true});
+   fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  proc=await server(dir,port);
+  let restore;
+  for(const [room,all] of cases){
+   const {socket:host,credential}=await join(room,'Rowan'),{socket:peer}=await join(room,'Lyra');
+   const before=await snapshot(host);
+   const cmd={id:'WE009-SAVE-SURVEY',baseRevision:before.revision,fromEvent:'WE009',fromQuest:'Q027',questEpoch33626:0};
+   const file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+   if(all){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     const rejected=await advance(host,cmd);
+     assert.match(rejected.data.reason,/could not be saved/);
+     assert.equal((await snapshot(peer)).data.game.campaign.c3SurveyNetworkRestored,undefined);
+     assert.equal(read().game.campaign.activeEvent,'WE009');
+    }finally{fs.rmdirSync(file+'.tmp');}
+   }
+   const accepted=await advance(host,cmd);
+   assert.equal(accepted.type,'WORLD_EVENT_ADVANCE_ACK_33627',accepted.data.reason);
+   assert.equal(accepted.data.receipt.settlement.all,all);
+   assert.equal(read().game.campaign.c3SurveyNetworkRestored,all?true:undefined);
+   assert.equal(read().game.campaign.activeEvent,'WE010');
+   assert.equal(read().game.campaign.currentQuest,'Q028');
+   assert.equal(read().game.campaign.c3Instability,all?3:4);
+   assert.equal((await advance(host,cmd)).data.duplicate,true);
+   assert.equal((await snapshot(peer)).data.game.campaign.c3SurveyNetworkRestored,all?true:undefined);
+   if(all)restore={room,credential};
+  }
+  for(const c of clients)c.close();await stop(proc);proc=await server(dir,port);
+  const {socket}=await join(restore.room,'Rowan',restore.credential);
+  const saved=(await snapshot(socket)).data.game;
+  assert.equal(saved.campaign.c3SurveyNetworkRestored,true);
+  assert.equal(saved.campaign.activeEvent,'WE010');
+  assert.equal(saved.campaign.c3Instability,3);
+ }finally{for(const c of clients)c.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});

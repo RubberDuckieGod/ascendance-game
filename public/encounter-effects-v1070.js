@@ -320,7 +320,8 @@ const heatMiragePressureField='heatMiragePressure1070';
 const coastHazards=new Set(['EN076','EN084','EN087']),sunscarHazards=new Set(['EN091','EN104']);
 const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
 const canonicalRegionalHazard=id=>['EN076','EN084','EN091','EN104'].includes(id);
-const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021'].includes(id);
+const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021','EN052'].includes(id);
+const surveyFractureScope='surveyFractureScope1061';
 function regionalPressure(g,card,mode){
  const c=g.campaign,quest=c?.currentQuest,coast=coastHazards.has(card?.id),solar=sunscarHazards.has(card?.id);
  if(mode!=='rolled'||!coast&&!solar||!(coast?/^Q0(?:49|5[0-9]|60)$/:/^Q0(?:6[1-9]|7[0-2])$/).test(String(quest)))return 0;
@@ -354,7 +355,7 @@ function preserve(before,next,{freshAttempt=false}={}){
    ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
   }
  }else delete next[heatMiragePressureField];
- const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey];
+ const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope];
  for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
  if(freshAttempt||!sameAttempt(before,next))return;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
@@ -729,6 +730,19 @@ const galeSite=t=>[t.terrain,t.keywords].flat().flatMap(value=>String(value||'')
  .some(value=>/^(Coast|Sea|Storm)$/i.test(value.trim()));
 const wardenPatrolPrivateKey='wardenPatrolPrivate1061';
 const crownWhispersPrivateKey='crownWhispersPrivate1061';
+const floodedPassagePrivateKey='floodedPassagePrivate1061';
+function floodedPassageItems(g,hero){
+ return (g.inventory?.[hero]||[]).flatMap((item,index)=>{
+  const def=LOOT[item.id],qty=Number(item.qty);
+  if(item.kind!=='loot'||!def||def.quest||!(def.consumable||def.crafting)||!Number.isSafeInteger(qty)||qty<1)return [];
+  const value=item.instanceId?`instance:${item.id}:${item.instanceId}`:`item:${item.id}`;
+  return [{index,value,label:`Discard ${def.name}`}];
+ });
+}
+function floodedPassageOptions(g,hero){
+ const items=floodedPassageItems(g,hero);
+ return [...new Map(items.map(({value,label})=>[value,opt(value,label)])).values(),opt('damage','Suffer 1 damage')];
+}
 const undertowKey='undertow1070';
 function undertow(g){const row=g?.[undertowKey];return row?.scope===R.scope(g)&&row.round===g.round?row:null}
 function undertowWaiting(g,row){
@@ -1022,6 +1036,8 @@ function resolve(current,p,choices={},env={}){
  const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:seeded(p.effectSeed1070||receipt)};
  if(protectedHazard(id)&&(t.revealed===false||t.unrevealed||t.faceDown||
     id!=='EN091'&&at(pos(g,actor))!==k))return {error:p.card.name+' requires the acting Hero’s revealed Encounter Location.'};
+ if(id==='EN052'&&merchantRules().eligibleEncounterIndex([p.card],t)!==0)
+  return {error:'Resolve Fractured Causeway at its revealed Ancient, Deep Road, or Bridge Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
@@ -1086,7 +1102,6 @@ function resolve(current,p,choices={},env={}){
  const loot=h=>take(h,locationLootFilter(t));
  const equip=(h,rarity)=>{const deck=g.equipmentDecks?.[rarity];if(!deck?.length){log('No '+rarity+' Equipment remains.');return null}const id=deck.shift();inventory(h,'equipment',id);return id};
  const materialOrGold=(amount,rarity,family,key)=>{const has=eligible((d,i)=>isMaterial(d)&&d.rarity===rarity&&(!family||family(d,i))).length;const answer=choose(key,'Choose the printed reward',[...(has?[opt('material',rarity+' material')]:[]),opt('gold',amount+' Gold')]);if(answer==='material')material(actor,rarity,family);else gold(amount)};
- const discardItem=(h,key)=>{const rows=(g.inventory?.[h]||[]).filter(x=>x.kind==='loot'&&LOOT[x.id]?.consumable&&x.qty>0),answer=choose(key,h+': discard one Item or suffer 1 damage',[...rows.map((x,i)=>opt('item:'+i,LOOT[x.id].name)),opt('damage','Suffer 1 damage')]);if(answer==='damage'){damage(h,1);return}const row=rows[Number(answer.split(':')[1])];if(row&&--row.qty===0)g.inventory[h]=g.inventory[h].filter(x=>x!==row);log(h+' discards '+LOOT[row.id].name+'.')};
  const inspect=(deck,count,label)=>log(label+': '+(deck||[]).slice(0,count).map(x=>x.name||x.id||x).join(' / '));
  const patchTiles=()=>Object.entries(g.tiles).filter(([,tile])=>Number(tile.blightPatches33624)>0);
  const removePatch=()=>{const key=choose('blight-patch','Choose a Blight Patch to remove',patchTiles().map(([k,t])=>opt(k,t.name||k)));if(key){const tile=g.tiles[key];blightRules()?.removePatch(tile);if(!tile.blightPatches33624)delete tile.blightPatches33624;log('Removed 1 Blight Patch from '+tile.name+'.')}return !!key};
@@ -1333,7 +1348,32 @@ function resolve(current,p,choices={},env={}){
    }
    case 'EN033':if(n===0)log('Pass without incident.');else if(n===1){const answer=choose('watch-pay','Pay 10 Gold or lose 1 Action',[...(g.gold>=10?[opt('pay','Pay 10 Gold')]:[]),opt('action','Lose 1 Action')]);if(answer==='pay')gold(-10);else body(g,actor).actions=Math.max(0,Number(body(g,actor).actions||0)-1)}else if(Number(g.campaign?.factionReputation3342?.crownWatch||0)>0)log('Positive Crown Watch Reputation: pass without combat.');else if(n===2)spawn('E038');else group(['E038',2],['E036',1]);break;
    case 'EN034':if(n===1)for(const h of all){const answer=choose('market-'+h,h+': spend 1 Action next turn or suffer 1 damage',[opt('action','Spend 1 Action next turn'),opt('damage','Suffer 1 damage')]);if(answer==='action')penalty(h);else damage(h,1)}break;
-   case 'EN037':if(n===0)log('Cross safely.');else if(n===1){addHazard(g,receipt,id,'flood-exit',[k],actor);log('The next Move leaving this Location costs 1 additional Action.')}else if(n===2)for(const h of all)discardItem(h,'cross-'+h);else {all.forEach(h=>damage(h,1));spawn('E039')}break;
+   case 'EN037':{
+    if(n===0)log('Cross safely.');
+    else if(n===1){
+     addHazard(g,receipt,id,'flood-exit',[k],actor);
+     log('The next Move leaving this Location costs 1 additional Action.');
+    }else if(n===2){
+     if(env.room&&!env.floodedPassageReplies){
+      const recipients=env.authoritativeFloodedPassage?all.map(hero=>({hero,options:floodedPassageOptions(g,hero)})):[];
+      return {floodedPassage:{recipients}};
+     }
+     for(const h of all){
+      const answer=env.room?env.floodedPassageReplies[h]:choose('cross-'+h,`${h}: discard one eligible Loot card or suffer 1 damage`,floodedPassageOptions(g,h));
+      if(answer==='damage'){damage(h,1);continue}
+      const option=floodedPassageItems(g,h).find(option=>option.value===answer);
+      if(!option)throw {error:`${h} must choose a currently carried Consumable or Crafting Material.`};
+      const inventory=g.inventory[h],item=inventory[option.index];
+      if(--item.qty===0)inventory.splice(option.index,1);
+      (g.lootDiscard??=[]).push(item.id);
+      log(`${h} discards ${LOOT[item.id].name}.`);
+     }
+    }else{
+     all.forEach(h=>damage(h,1));
+     spawn('E039');
+    }
+    break;
+   }
    case 'EN038':if(n<2){g.activeMerchant={name:p.card.name,sourceCard:id,locationKey:k,severity:Number(p.severity??p.roll),rarities:n===0?['Common','Uncommon','Rare','Epic']:['Common','Uncommon','Rare','Epic','Legendary'],discount:n===0?10:0,discountUsed:false,onePurchase:n===0,allowedKind:n===0?'loot':null};break}
     {const price=n===2?25:40,available=n===2?eligible(d=>d.consumable&&d.rarity==='Uncommon').length:g.equipmentDecks?.Rare?.length;const answer=choose('bargain','Choose the bargain or fight',[...(g.gold>=price&&available?[opt('pay','Pay '+price+' Gold for '+(n===2?'an Uncommon Item':'Rare Equipment'))]:[]),opt('fight','Fight the listed Enemies')]);if(answer==='pay'){gold(-price);if(n===2)item(actor,'Uncommon');else equip(actor,'Rare')}else if(n===2)group(['E033',1],['E036',1]);else group(['E037',1],['E036',1])}break;
    case 'EN044':if(n===0)discard(actor,'whispers','No effect');else if(n===1)for(const h of all){if(!discard(h,'whispers-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2){const h=hero('whispers-hero','Choose one Hero');const hand=R.zones(g,h)?.hand||[];const answer=choose('whispers-stun',h+': discard two cards or gain Stunned',[...(hand.length>=2?[opt('discard','Discard two cards')]:[]),opt('stunned','Gain Stunned until end of next turn')]);if(answer==='discard'){discard(h,'whispers-card1');discard(h,'whispers-card2')}else status(h,'Stunned','Until the end of your next turn.')}else {for(const h of all)discard(h,'whispers-'+h);spawn('E046')}break;
@@ -1374,9 +1414,34 @@ function resolve(current,p,choices={},env={}){
     break;
    }
    case 'EN050':if(n===1){for(const h of all)if(!discard(h,'heartbeat-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2)spawn('E055',1,nearestForge());else if(n===3){all.forEach(h=>remove(h,'Inspired'));spawn('E055')}break;
-   case 'EN052':{const keys=[];if(n<3)keys.push(k);else{const connected=H.neighbors(g,actor).filter(q=>!hazardsAt(g,q.key).some(t=>t.kind==='fracture'));for(let i=0;i<2&&connected.length;i++){const key=choose('fracture-location-'+i,'Choose connected Location for Fracture '+(i+1),connected.map(q=>opt(q.key,q.t.name||q.key)));keys.push(key);connected.splice(connected.findIndex(q=>q.key===key),1)}}
-    if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);else log('No eligible connected Location remains for a Fracture.');
-    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);if(n===2)spawn('E057');break;}
+   case 'EN052':{
+    const keys=[];
+    if(n<3)keys.push(k);
+    else{
+     const connected=H.neighbors(g,actor).filter(q=>!q.t.faceDown&&merchantRules().eligibleEncounterIndex([p.card],q.t)===0&&
+      !hazardsAt(g,q.key).some(t=>t.kind==='fracture'));
+     for(let i=0;i<2&&connected.length;i++){
+      const slot='fracture-location-'+i;
+      if(connected.length===1&&own(choices,slot)&&choices[slot]!==connected[0].key)
+       throw {error:'Choose a current eligible connected Location for the Fracture.'};
+      const key=choose(slot,'Choose connected Location for Fracture '+(i+1),connected.map(q=>opt(q.key,q.t.name||q.key)));
+      keys.push(key);
+      connected.splice(connected.findIndex(q=>q.key===key),1);
+     }
+    }
+    if(!keys.length)log('No eligible connected Location remains for a Fracture.');
+    const scope=R.scope(g);
+    const c=g.campaign;
+    if(keys.length&&c?.activeEvent==='WE010'&&(c.c3SurveyNetworkRestored===true||c.c34EventReward_WE009===true)&&g[surveyFractureScope]!==scope){
+     keys.shift();
+     g[surveyFractureScope]=scope;
+     log('Survey Network Restored ignores the first Fracture of this Quest.');
+    }
+    if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);
+    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);
+    if(n===2)spawn('E057');
+    break;
+   }
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
    case 'EN056':{
     resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});
@@ -1534,5 +1599,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

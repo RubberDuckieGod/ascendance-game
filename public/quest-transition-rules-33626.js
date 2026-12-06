@@ -919,10 +919,12 @@ function setupDecisionOptions(before,quest,choices={},carry=canonicalResources(b
  const exalted=key=>Number(c.factionReputation3342?.[key])>=5;
  const unused=!c.repPerks3360?.quest?.[quest]?.startPerks3360;
  const spiritCourt=unused&&n>=43&&n<=48&&exalted('spiritCourt');
- const openingGuard=unused&&(n>=49&&n<=60&&exalted('beaconOrder')||spiritCourt&&choices?.spiritCourt==='Guarded');
- const sanctifiedVanguard=openingGuard&&heroes[0]==='Seraphine'&&Number(carry.values.levels?.Seraphine||1)>=11?
+ const spiritCourtRecipients=spiritCourt?heroes:[];
+ const guardOwner=unused&&n>=49&&n<=60&&exalted('beaconOrder')?heroes[0]:
+  spiritCourt&&choices?.spiritCourt==='Guarded'?(choices.spiritCourtHero??heroes[0]):null;
+ const sanctifiedVanguard=guardOwner==='Seraphine'&&Number(carry.values.levels?.Seraphine||1)>=11?
   heroes.filter(hero=>hero!=='Seraphine'):[];
- return {spiritCourt,sanctifiedVanguard};
+ return {spiritCourt,spiritCourtRecipients,sanctifiedVanguard};
 }
 // Rebuild only benefits already implemented by the equipment and Reputation
 // runtimes. Derive them from the pre-transaction campaign, so client preparation
@@ -932,8 +934,11 @@ function applySetupBenefits(before,g,quest,choices={}){
  if(carry.error)return carry;
  const n=Number(String(quest).slice(1)),score=key=>Math.max(-5,Math.min(6,Number(c.factionReputation3342?.[key])||0));
  const already=!!c.repPerks3360?.quest?.[quest]?.startPerks3360;
- const {spiritCourt}=setupDecisionOptions(before,quest,choices,carry);
+ const {spiritCourt,spiritCourtRecipients}=setupDecisionOptions(before,quest,choices,carry);
+ const chosenHero=choices?.spiritCourtHero;
  if(spiritCourt&&!['Guarded','Inspired'].includes(choices?.spiritCourt))return {error:'Choose the Spirit Court Exalted opening blessing.'};
+ if(spiritCourt&&own(choices,'spiritCourtHero')&&!spiritCourtRecipients.includes(chosenHero))
+  return {error:'Choose a Hero in the party to receive the Spirit Court opening blessing.'};
  if(c.c34Quest?.id==='Q034'||c.c34Quest?.id==='Q035'){
   // Carry forward only aid proven by an older save's surviving objective state.
   const {fastDescent,facilities}=mountainAid(c);
@@ -956,10 +961,15 @@ function applySetupBenefits(before,g,quest,choices={}){
   }else if(n>=67&&n<=72&&score('firstDawn')>=5)blessing='Inspired';
  }
  q.startPerks3360=true;nc.repPerks3360=perks;
- g.questSetupChoices33626=spiritChoice?{spiritCourt:spiritChoice}:{};
- const first=party(before)[0];
- if(blessing&&first){const target=body(g,first);target.conditions??=[];if(!target.conditions.includes(blessing))target.conditions.push(blessing)}
- return {...shard,factionBlessing:blessing};
+ g.questSetupChoices33626=spiritChoice?{spiritCourt:spiritChoice,...(chosenHero?{spiritCourtHero:chosenHero}:{})}:{};
+ const recipient=spiritChoice?(chosenHero??spiritCourtRecipients[0]):party(before)[0];
+ if(blessing&&recipient){
+  const target=body(g,recipient),status=statusRules(),wasPresent=status.has(target,blessing);
+  if(!wasPresent)(target.conditions??=[]).push(blessing);
+  if(spiritChoice)status.recordTemporaryApplication(target,blessing,{wasPresent,source:'Spirit Court Exalted',round:1,
+   duration:'Until the end of your next turn.'});
+ }
+ return {...shard,factionBlessing:blessing,factionBlessingRecipient:blessing?recipient:null};
 }
 function applySetupPropagation(before,g,quest,choices={}){
  const options=setupDecisionOptions(before,quest,choices);if(options.error)return options;

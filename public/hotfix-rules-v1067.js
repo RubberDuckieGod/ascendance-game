@@ -1,5 +1,9 @@
 /* v10.67 shared rules: canonical gold receipts, Hidden Trail, caravan setup. */
-(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ascHotfix1067=api})(globalThis,function(){
+(function(root,factory){
+ const node=typeof module==='object'&&module.exports;
+ const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
+ if(node)module.exports=api;else root.ascHotfix1067=api;
+})(globalThis,function(enemyWorld){
 'use strict';
 const clone=v=>JSON.parse(JSON.stringify(v));
 const cardKey=c=>String(c?.id||c?.uid||c?.name||'');
@@ -65,19 +69,20 @@ function q002LiveCopies(g,type){
  return Object.values(g.tiles||{}).reduce((count,tile)=>count+(tile.enemies||[]).filter(en=>en.hp>0&&q002EnemyId(en,id,type)).length,0);
 }
 function q002CaptainInPlay(g){return q002LiveCopies(g,'Captain')>0}
-function q002Spawn(g,tile,type,spawns){
+function q002Spawn(g,tileKey,type,spawns){
+ const tile=g.tiles[tileKey];
  const {id,copies,hp,...stats}=q002Enemies[type];
  if(q002LiveCopies(g,type)>=copies)return false;
  const enemy={type,name:'Goblin '+type,hp,max:hp,...stats,conditions:[]};
- (tile.enemies??=[]).push(enemy);
+ enemyWorld().placeEnemy1061(g,tileKey,enemy,{triggerCloseGuard:true});
  spawns.push({tile,enemy});
  return true;
 }
-function q002CaptainWave(g,tile,spawns){
+function q002CaptainWave(g,tileKey,spawns){
  const q=g.campaign.q002;
  if(!q002CaptainInPlay(g)){
-  if(!q002Spawn(g,tile,'Captain',spawns))return;
-  q002Spawn(g,tile,'Archer',spawns);
+  if(!q002Spawn(g,tileKey,'Captain',spawns))return;
+  q002Spawn(g,tileKey,'Archer',spawns);
  }
  q.captainSpawned=true;
  q.pendingCaptain=false;
@@ -87,14 +92,14 @@ function q002EndEnemyPhase(g,position,distance){
  if(c?.currentQuest!=='Q002'||!['Enemy Phase','World Phase'].includes(g.phase)||c.downtime||c.campaignEnded||c.questStatus?.Q002&&c.questStatus.Q002!=='Available'||
     !q||q.resolved||q.captainSpawned||q.captainDefeated||!Number.isSafeInteger(round)||round<1||
     Number(q.lastReinforcementRound1083||0)>=round)return spawns;
- const caravan=Object.values(g.tiles||{}).find(tile=>tile.id==='L047'&&tile.revealed!==false);
+ const [caravanKey]=Object.entries(g.tiles||{}).find(([,tile])=>tile.id==='L047'&&tile.revealed!==false)||[];
  if(q002CaptainInPlay(g)){
   q.captainSpawned=true;
   q.pendingCaptain=false;
   q.lastReinforcementRound1083=round;
   return spawns;
  }
- if(!caravan)return spawns;
+ if(!caravanKey)return spawns;
  const count=Number(q.reinforcementCount??0);
  if(!Number.isSafeInteger(count)||count<0)return spawns;
  // The earlier runtime could reach the Captain wave before the Caravan was
@@ -102,7 +107,7 @@ function q002EndEnemyPhase(g,position,distance){
  if(count>=3){
   if(q.pendingCaptain===true){
    q.lastReinforcementRound1083=round;
-   q002CaptainWave(g,caravan,spawns);
+   q002CaptainWave(g,caravanKey,spawns);
   }
   return spawns;
  }
@@ -115,14 +120,14 @@ function q002EndEnemyPhase(g,position,distance){
   hero,distance:Math.min(...wagons.map(w=>distance(hero.x,hero.y,w.x,w.y))),
  })).sort((a,b)=>b.distance-a.distance)[0]?.hero;
  if(!farthest)return spawns;
- const target=g.tiles[farthest.x+','+farthest.y];
- if(!q002Spawn(g,target,'Raider',spawns))return spawns;
+ const targetKey=farthest.x+','+farthest.y;
+ if(!q002Spawn(g,targetKey,'Raider',spawns))return spawns;
  q.reinforcementCount=count+1;
- if(count===0)q002Spawn(g,caravan,'Archer',spawns);
- if(count===1)q002Spawn(g,caravan,'Scout',spawns);
+ if(count===0)q002Spawn(g,caravanKey,'Archer',spawns);
+ if(count===1)q002Spawn(g,caravanKey,'Scout',spawns);
  if(count===2){
-  if(roster.length===4)q002Spawn(g,target,'Raider',spawns);
-  q002CaptainWave(g,caravan,spawns);
+  if(roster.length===4)q002Spawn(g,targetKey,'Raider',spawns);
+  q002CaptainWave(g,caravanKey,spawns);
  }
  return spawns;
 }
@@ -136,10 +141,10 @@ function caravan(g,tileKey,partyCount=2,repair=false){
  q.caravanRevealed=true;q.caravanSetup1067=true;
  q.wagons=[1,2].map(id=>({id,x,y,supply:3,rescued:false,destroyed:false}));
  const spawn=[];
- for(let i=0;i<(partyCount===1?1:partyCount>=3?3:2);i++)q002Spawn(g,t,'Raider',spawn);
- q002Spawn(g,t,'Scout',spawn);
- if(partyCount===4)q002Spawn(g,t,'Archer',spawn);
- if(q.pendingCaptain===true&&Number(q.reinforcementCount)>=3&&!q.captainSpawned&&!q.captainDefeated)q002CaptainWave(g,t,spawn);
+ for(let i=0;i<(partyCount===1?1:partyCount>=3?3:2);i++)q002Spawn(g,tileKey,'Raider',spawn);
+ q002Spawn(g,tileKey,'Scout',spawn);
+ if(partyCount===4)q002Spawn(g,tileKey,'Archer',spawn);
+ if(q.pendingCaptain===true&&Number(q.reinforcementCount)>=3&&!q.captainSpawned&&!q.captainDefeated)q002CaptainWave(g,tileKey,spawn);
  (g.adventureLog??=[]).unshift('Q002 SETUP: Merchant Caravan revealed — 2 Wagons with 3 Supply each; '+spawn.length+' Enemies placed.');
  return {changed:true,spawned:spawn.length}
 }

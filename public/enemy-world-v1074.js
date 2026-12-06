@@ -21,6 +21,7 @@ const healingRules=()=>typeof module==='object'&&module.exports?require('./heali
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
+const twinfangFlurry=()=>typeof module==='object'&&module.exports?require('./twinfang-flurry-1061.js'):globalThis.ascTwinfangFlurry1061;
 const shadowfangFadeAway=()=>typeof module==='object'&&module.exports?require('./shadowfang-fade-away-1061.js'):globalThis.ascShadowfangFadeAway1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
@@ -836,6 +837,7 @@ const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
  if(!options.quickStrike1061)quickStrikeRules()?.forfeit(g,h);
  if(!options.shadowfangFadeAway1061)shadowfangFadeAway()?.forfeit(g,h);
+ twinfangFlurry()?.forfeit(g,h);
  wandShadows()?.forfeit(g,h);
  vanguardMove(g,h,fromKey,to,!forced&&options.vanguardMove===true);
  const entered=g.tiles?.[to];

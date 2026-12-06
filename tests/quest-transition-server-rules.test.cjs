@@ -406,3 +406,66 @@ for(const severity of [2,4,6,7])test(`Forest Shrine Severity ${severity} resolve
   for(const hero of expired.partyHeroes)assert.equal(S.has(S.body(expired,hero),'Inspired'),false);
  }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+test('Spirit Court room saves the host’s selected recipient and expires Guarded on that Hero’s first PASS',{timeout:20000},async()=>{
+ const status=require('../public/status-rules-33627.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-spirit-court-opening-')),p=await port(),room='SPIRIT-COURT-OPENING',clients=[];
+ const file=path.join(dir,room+'.json'),disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const prior=game();
+ prior.heroRuntimeStates.Rowan.hp=9;
+ Object.assign(prior.campaign,{currentQuest:'Q043',activeEvent:'WE015',questStatus:{Q043:'Completed',Q044:'Available'},
+  history:[{quest:'Q043',event:'WE015',outcome:'Completed',day:1}],lastQuestOutcome:{quest:'Q043',event:'WE015',outcome:'Completed',day:1},
+  heroFates:{},factionReputation3342:{spiritCourt:5}});
+ fs.writeFileSync(file,JSON.stringify({state:{game:prior,adventureStarted32723:true}}));
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);clients.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const roomState=socket=>socket.wait(socket.send('REQUEST_STATE',{}),m=>m.type==='ROOM_STATE');
+ const transition=(socket,cmd)=>socket.wait(socket.send('QUEST_TRANSITION_33626',cmd),m=>/^QUEST_TRANSITION_(?:ACK|REJECTED)_33626$/.test(m.type));
+ const turn=(socket,hero,op)=>socket.wait(socket.send('TURN_COMMAND',{id:`COURT-${hero}-${op}`,hero,op,round:1,questEpoch33626:1}),m=>/^TURN_COMMAND_(?:ACK|REJECTED)$/.test(m.type));
+ let proc;
+ try{
+  proc=await start(dir,p);
+  const {socket:host,token:hostToken}=await join('Rowan');
+  const {socket:peer,token:peerToken}=await join('Garruk');
+  const initial=await roomState(host),state=clone(initial.data),next=state.game;
+  Object.assign(next,rules.canonicalResources(initial.data.game,'Q044').values);
+  Object.assign(next,{round:1,phase:'Hero Phase',tiles:{'0,0':{id:'L151',name:'Spirit Grave',enemies:[]}},
+   pool:[{id:'L150'},{id:'L152'}],questSetupChoices33626:{spiritCourt:'Guarded',spiritCourtHero:'Garruk'}});
+  Object.assign(next.campaign,{currentQuest:'Q044',downtime:false,c34Quest:{id:'Q044',resolved:false,flags:{},counters:{},objectives:{}}});
+  for(const body of Object.values(next.heroRuntimeStates))Object.assign(body,{x:0,y:0});
+  const cmd={id:'COURT-OPENING',quest:'Q044',fromQuest:'Q043',baseRevision:initial.revision,state};
+  assert.match((await transition(peer,cmd)).data.reason,/host/);
+  const foreign=clone(cmd);foreign.id='COURT-FOREIGN-HERO';foreign.state.game.questSetupChoices33626.spiritCourtHero='Elara';
+  assert.match((await transition(host,foreign)).data.reason,/Hero in the party/);
+  assert.equal(disk().campaign.currentQuest,'Q043');
+  const accepted=await transition(host,cmd);
+  assert.equal(accepted.type,'QUEST_TRANSITION_ACK_33626',accepted.data.reason);
+  assert.equal((await transition(host,cmd)).data.duplicate,true);
+  const chosen=game=>{
+   assert.equal(game.campaign.currentQuest,'Q044');
+   assert.deepEqual(game.questSetupChoices33626,{spiritCourt:'Guarded',spiritCourtHero:'Garruk'});
+   assert.equal(status.has(game.heroRuntimeStates.Rowan,'Guarded'),false);
+   assert.equal(status.has(game.heroRuntimeStates.Garruk,'Guarded'),true);
+   assert.equal(game.heroRuntimeStates.Garruk.statusDurations33628.Guarded.source,'Spirit Court Exalted');
+  };
+  chosen((await roomState(peer)).data.game);chosen(disk());
+  for(const socket of clients)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const {socket:rejoinedHost}=await join('Rowan',hostToken),{socket:rejoinedPeer}=await join('Garruk',peerToken);
+  chosen((await roomState(rejoinedPeer)).data.game);
+  for(const [socket,hero,op] of [[rejoinedHost,'Rowan','CLAIM_TURN'],[rejoinedHost,'Rowan','PASS'],[rejoinedPeer,'Garruk','CLAIM_TURN']]){
+   const reply=await turn(socket,hero,op);assert.equal(reply.type,'TURN_COMMAND_ACK',reply.data.reason);
+   chosen((await roomState(rejoinedPeer)).data.game);
+  }
+  const pass=await turn(rejoinedPeer,'Garruk','PASS');assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+  for(const game of [(await roomState(rejoinedHost)).data.game,disk()]){
+   assert.equal(status.has(game.heroRuntimeStates.Garruk,'Guarded'),false);
+   assert.equal(game.heroRuntimeStates.Garruk.statusDurations33628.Guarded,undefined);
+   assert.deepEqual(game.questSetupChoices33626,{spiritCourt:'Guarded',spiritCourtHero:'Garruk'});
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
