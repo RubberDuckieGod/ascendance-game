@@ -190,6 +190,7 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN084')return ['sea','cave'].some(tag=>terrain.includes(tag));
   if(card.id==='EN094')return ['desert','road'].some(tag=>terrain.includes(tag));
   if(card.id==='EN105')return ['eclipse','solar'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN052')return printedTerrain==='ancient'||['deep road','bridge'].some(tag=>terrain.includes(tag));
   return true;
  });
 }

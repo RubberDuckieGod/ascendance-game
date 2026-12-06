@@ -320,7 +320,8 @@ const heatMiragePressureField='heatMiragePressure1070';
 const coastHazards=new Set(['EN076','EN084','EN087']),sunscarHazards=new Set(['EN091','EN104']);
 const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
 const canonicalRegionalHazard=id=>['EN076','EN084','EN091','EN104'].includes(id);
-const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021'].includes(id);
+const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021','EN052'].includes(id);
+const surveyFractureScope='surveyFractureScope1061';
 function regionalPressure(g,card,mode){
  const c=g.campaign,quest=c?.currentQuest,coast=coastHazards.has(card?.id),solar=sunscarHazards.has(card?.id);
  if(mode!=='rolled'||!coast&&!solar||!(coast?/^Q0(?:49|5[0-9]|60)$/:/^Q0(?:6[1-9]|7[0-2])$/).test(String(quest)))return 0;
@@ -354,7 +355,7 @@ function preserve(before,next,{freshAttempt=false}={}){
    ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
   }
  }else delete next[heatMiragePressureField];
- const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey];
+ const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope];
  for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
  if(freshAttempt||!sameAttempt(before,next))return;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
@@ -1022,6 +1023,8 @@ function resolve(current,p,choices={},env={}){
  const messages=[],spawned=[],log=m=>messages.push(String(m)),ctx={actor,log,random:seeded(p.effectSeed1070||receipt)};
  if(protectedHazard(id)&&(t.revealed===false||t.unrevealed||t.faceDown||
     id!=='EN091'&&at(pos(g,actor))!==k))return {error:p.card.name+' requires the acting Hero’s revealed Encounter Location.'};
+ if(id==='EN052'&&merchantRules().eligibleEncounterIndex([p.card],t)!==0)
+  return {error:'Resolve Fractured Causeway at its revealed Ancient, Deep Road, or Bridge Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
@@ -1374,9 +1377,33 @@ function resolve(current,p,choices={},env={}){
     break;
    }
    case 'EN050':if(n===1){for(const h of all)if(!discard(h,'heartbeat-'+h,'Suffer 1 damage'))damage(h,1)}else if(n===2)spawn('E055',1,nearestForge());else if(n===3){all.forEach(h=>remove(h,'Inspired'));spawn('E055')}break;
-   case 'EN052':{const keys=[];if(n<3)keys.push(k);else{const connected=H.neighbors(g,actor).filter(q=>!hazardsAt(g,q.key).some(t=>t.kind==='fracture'));for(let i=0;i<2&&connected.length;i++){const key=choose('fracture-location-'+i,'Choose connected Location for Fracture '+(i+1),connected.map(q=>opt(q.key,q.t.name||q.key)));keys.push(key);connected.splice(connected.findIndex(q=>q.key===key),1)}}
-    if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);else log('No eligible connected Location remains for a Fracture.');
-    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);if(n===2)spawn('E057');break;}
+   case 'EN052':{
+    const keys=[];
+    if(n<3)keys.push(k);
+    else{
+     const connected=H.neighbors(g,actor).filter(q=>!q.t.faceDown&&merchantRules().eligibleEncounterIndex([p.card],q.t)===0&&
+      !hazardsAt(g,q.key).some(t=>t.kind==='fracture'));
+     for(let i=0;i<2&&connected.length;i++){
+      const slot='fracture-location-'+i;
+      if(connected.length===1&&own(choices,slot)&&choices[slot]!==connected[0].key)
+       throw {error:'Choose a current eligible connected Location for the Fracture.'};
+      const key=choose(slot,'Choose connected Location for Fracture '+(i+1),connected.map(q=>opt(q.key,q.t.name||q.key)));
+      keys.push(key);
+      connected.splice(connected.findIndex(q=>q.key===key),1);
+     }
+    }
+    if(!keys.length)log('No eligible connected Location remains for a Fracture.');
+    const scope=R.scope(g);
+    if(keys.length&&g.campaign?.activeEvent==='WE010'&&g.campaign.c3SurveyNetworkRestored===true&&g[surveyFractureScope]!==scope){
+     keys.shift();
+     g[surveyFractureScope]=scope;
+     log('Survey Network Restored ignores the first Fracture of this Quest.');
+    }
+    if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);
+    if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);
+    if(n===2)spawn('E057');
+    break;
+   }
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
    case 'EN056':{
     resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});

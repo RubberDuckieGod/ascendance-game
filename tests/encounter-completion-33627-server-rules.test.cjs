@@ -5496,3 +5496,120 @@ for(const mode of ['heal','cleanse','only eligible','forbidden terrain'])test(
    poison:statusRules.has(game.lyra,'Poisoned'),bleeding:statusRules.has(game.lyra,'Bleeding'),rollback:true,rejoined:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+const causewayLocations={
+ '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],edges:{N:1,S:1,W:1}},
+ '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],edges:{S:1}},
+ '0,1':{id:'L105',name:'Chasm Bridge',terrain:'Ancient',type:'Bridge',traits:['Ironspine','Bridge','Deep Road'],edges:{N:1}},
+ '-1,0':{id:'L106',name:'Crystal Fault',terrain:'Cavern',type:'Crystal Cavern',traits:['Ironspine','Crystal','Fault'],edges:{E:1}},
+};
+test('EN052 hosted WE010 cancels exactly the first valid Fracture per Quest, atomically and through rejoin',{timeout:25000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-causeway-')),port=await freePort(),clients=[];
+ let server;
+ const load=(room)=>JSON.parse(fs.readFileSync(path.join(dir,room+'.json'),'utf8')).state;
+ const seed=(room,{quest='Q028',restored=true,previous,position,high=false}={})=>{
+  const game=fixture();
+  Object.assign(game.campaign,{instanceId32537:'causeway-instance',currentQuest:quest,activeEvent:'WE010',
+   questStatus:{[quest]:'Active'},c3Instability:2,c3SurveyNetworkRestored:restored});
+  game.gold=100;
+  game.tiles=Object.fromEntries(Object.entries(causewayLocations).map(([key,tile])=>[key,{...tile,visited:true,revealed:true,enemies:[]}]));
+  if(position)Object.assign(game.hero,position);
+  if(previous!==undefined)game.surveyFractureScope1061=previous;
+  const card=regionalEncounterCards.catalog(game).find(card=>card.id==='EN052');
+  assert.ok(card);
+  game.encDeck=[{...card,uid:'printed-causeway',fixedSeverity:high?7:1}];game.encDiscard=[];
+  fs.writeFileSync(path.join(dir,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ };
+ const join=async(room,hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),packet=>packet.type==='ROOM_STATE');
+  const credential=(await socket.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.ok(credential);
+  return {socket,credential};
+ };
+ const draw=async(actor,id,origin)=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id,source:'Travel',origin});
+ const resolve=async(actor,id,opened,choices)=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,
+  encounterSerial33621:opened.data.result.pending.encounterSerial33621,encounterChoices1070:choices});
+ const field='surveyFractureScope1061',tokens=(game)=>Object.values(game.encounterHazards1070||{}).flatMap(row=>row.tokens);
+ try{
+  seed('CAUSEWAY');seed('CAUSEWAYHIGH',{high:true});seed('CAUSEWAYNO',{restored:false});
+  seed('CAUSEWAYNEXT',{quest:'Q029',previous:'Q028:causeway-instance:0'});
+  seed('CAUSEWAYBAD',{position:{x:-1,y:0}});
+  server=await start(dir,port,{confirmListeningChild:true});
+  const blocked=(await join('CAUSEWAYBAD','Aldric')).socket;
+  assert.equal((await blocked.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const beforeBlocked=load('CAUSEWAYBAD');
+  const realInvalid=await draw(blocked,'actual-cavern',{x:-1,y:0});
+  assert.equal(realInvalid.type,'EXPLORATION_COMMAND_REJECTED');
+  const spoof=await draw(blocked,'forged-causeway',{x:0,y:0});
+  assert.equal(spoof.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual(load('CAUSEWAYBAD'),beforeBlocked);
+  assert.equal((await blocked.canonical()).data.game[field],undefined);
+
+  const first=await join('CAUSEWAY','Aldric'),actor=first.socket,witness=(await join('CAUSEWAY','Lyra')).socket;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const opened=await draw(actor,'causeway-first',{x:0,y:0});
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  assert.equal(opened.data.result.pending.card.uid,'printed-causeway');
+  const reserved=load('CAUSEWAY');
+  assert.equal(reserved.game[field],undefined);
+  assert.deepEqual(tokens(reserved.game),[]);
+  const file=path.join(dir,'CAUSEWAY.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await resolve(actor,'settle-first',opened,{});
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(load('CAUSEWAY'),reserved);
+   assert.equal((await witness.canonical()).data.game[field],undefined);
+   assert.deepEqual(tokens((await witness.canonical()).data.game),[]);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const cancelled=await resolve(actor,'settle-first',opened,{});
+  assert.equal(cancelled.type,'EXPLORATION_COMMAND_ACK',cancelled.data.reason);
+  assert.equal((await resolve(actor,'settle-first',opened,{})).data.duplicate,true);
+  const inQuest=load('CAUSEWAY').game;
+  assert.match(inQuest[field],/^Q028:/);
+  assert.deepEqual(inQuest.encDiscard.map(card=>card.uid),['printed-causeway']);
+  assert.deepEqual(tokens(inQuest),[]);
+  assert.equal(inQuest.gold,100);
+
+  for(const client of clients)client.close();
+  await stop(server);server=await start(dir,port,{confirmListeningChild:true});
+  const rejoined=(await join('CAUSEWAY','Aldric',first.credential)).socket;
+  const restoredGame=(await rejoined.canonical()).data.game;
+  assert.equal(restoredGame[field],inQuest[field]);
+  assert.deepEqual(tokens(restoredGame),[]);
+  const next=await draw(rejoined,'causeway-next',{x:0,y:0});
+  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+  assert.equal(next.data.result.pending.card.uid,'printed-causeway');
+  const accepted=await resolve(rejoined,'settle-next',next,{});
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await resolve(rejoined,'settle-next',next,{})).data.duplicate,true);
+  const later=load('CAUSEWAY').game;
+  assert.equal(later[field],inQuest[field]);
+  assert.deepEqual(tokens(later).map(token=>[token.kind,token.tileKey]),[['fracture','0,0']]);
+  assert.equal(later.gold,100);
+
+  for(const [room,quest,high] of [['CAUSEWAYNO','Q028',false],['CAUSEWAYNEXT','Q029',false],['CAUSEWAYHIGH','Q028',true]]){
+   const {socket}=await join(room,'Aldric');
+   assert.equal((await socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const drawn=await draw(socket,room+'-draw',{x:0,y:0});
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+   if(high){
+    const invalid=await resolve(socket,room+'-invalid',drawn,{'fracture-location-0':'-1,0','fracture-location-1':'0,1'});
+    assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.equal(load(room).game[field],undefined);
+   }
+   const settled=await resolve(socket,room+'-settle',drawn,high?{'fracture-location-0':'0,-1','fracture-location-1':'0,1'}:{});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   const game=load(room).game;
+   assert.equal(game.gold,100);
+   if(room==='CAUSEWAYNO'){
+    assert.equal(game[field],undefined);
+    assert.deepEqual(tokens(game).map(token=>token.tileKey),['0,0']);
+   }else{
+    assert.match(game[field],new RegExp('^'+quest+':'));
+    assert.deepEqual(tokens(game).map(token=>token.tileKey),high?['0,1']:[]);
+   }
+  }
+ }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});

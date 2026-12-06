@@ -2,7 +2,13 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js'),S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
 const catalog=[...new Map(D.catalog({}).map(c=>[c.id,c])).values()];
-function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:{'0,0':{name:'Origin',terrain:'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function causewayTiles(){return {
+ '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],revealed:true,visited:true,enemies:[],edges:{N:1,S:1,W:1}},
+ '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],revealed:true,visited:true,enemies:[],edges:{S:1}},
+ '0,1':{id:'L105',name:'Chasm Bridge',terrain:'Ancient',type:'Bridge',traits:['Ironspine','Bridge','Deep Road'],revealed:true,visited:true,enemies:[],edges:{N:1}},
+ '-1,0':{id:'L106',name:'Crystal Fault',terrain:'Cavern',type:'Crystal Cavern',traits:['Ironspine','Crystal','Fault'],revealed:true,visited:true,enemies:[],edges:{E:1}},
+}}
 const pending=(card,severity)=>({card,hero:'Aldric',origin:{x:0,y:0},severity,encounterSerial33621:1});
 const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),resourceEnemies=require('../server/party-resource-enemies-v1058.js');
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
@@ -2210,4 +2216,61 @@ test('EN085 holds its physical card for the owner’s choice after every confirm
  assert.equal(g.inventory.Aldric[0].qty,3);
  assert.deepEqual(g.encDiscard,[herald]);
  assert.ok(E.claimBeastReward(g,'Aldric',{...claim,choice:'gold'}).error);
+});
+
+test('EN052 WE010 cancellation follows ordered eligible placements and does not spend on an empty plan',()=>{
+ const fracture=card('EN052'),g=fixture(fracture),p=pending(fracture,7);
+ Object.assign(g.campaign,{currentQuest:'Q028',activeEvent:'WE010',c3SurveyNetworkRestored:true});
+ const prior=structuredClone(g);
+ assert.deepEqual(E.resolve(g,p,{},env).choice.options.map(option=>option.value).sort(),['0,-1','0,1']);
+ assert.match(E.resolve(g,p,{'fracture-location-0':'-1,0'},env).error,/invalid or stale choice/i);
+ assert.deepEqual(g,prior);
+ const noEligible=structuredClone(g);noEligible.tiles['0,1'].faceDown=true;noEligible.tiles['0,-1'].edges.S=0;
+ const empty=E.resolve(noEligible,p,{},env).game;
+ assert.equal(empty.surveyFractureScope1061,undefined);
+ assert.deepEqual(E.hazardsAt(empty,'-1,0'),[]);
+ assert.equal(empty.gold,g.gold);
+ const order={'fracture-location-0':'0,-1','fracture-location-1':'0,1'};
+ assert.match(E.resolve(g,p,{'fracture-location-0':'0,-1','fracture-location-1':'0,-1'},env).error,/eligible connected Location/);
+ assert.equal(E.hazardsAt(E.resolve(g,p,{'fracture-location-0':'0,-1'},env).game,'0,1').length,1);
+ const settled=E.resolve(g,p,order,env).game;
+ assert.equal(settled.surveyFractureScope1061,R.scope(g));
+ assert.deepEqual(E.hazardsAt(settled,'0,-1'),[]);
+ assert.equal(E.hazardsAt(settled,'0,1').length,1);
+ assert.deepEqual(E.hazardsAt(settled,'-1,0'),[]);
+ assert.equal(settled.gold,g.gold);
+ assert.match(E.resolve(settled,p,order,env).error,/already resolved/);
+ const stale=structuredClone(g);E.preserve(settled,stale);
+ assert.equal(stale.surveyFractureScope1061,R.scope(g));
+ assert.deepEqual(E.hazardsAt(stale,'0,1'),E.hazardsAt(settled,'0,1'));
+ const newQuest=structuredClone(stale);newQuest.campaign.currentQuest='Q029';E.preserve(settled,newQuest);
+ assert.equal(newQuest.surveyFractureScope1061,undefined);
+ assert.deepEqual(E.hazardsAt(newQuest,'0,1'),[]);
+});
+
+test('EN052 Survey Network ignores one Fracture without waiving printed damage, discards, or E057',()=>{
+ const fracture=card('EN052');
+ for(const severity of [3,5]){
+  const g=fixture(fracture),p=pending(fracture,severity);
+  Object.assign(g.campaign,{currentQuest:'Q028',activeEvent:'WE010',c3SurveyNetworkRestored:true});
+  const out=E.resolve(g,p,severity===3?{'fracture-discard':'alternative'}:{},env);
+  assert.ok(out.game,out.error);
+  assert.equal(out.game.surveyFractureScope1061,R.scope(g));
+  assert.deepEqual(E.hazardsAt(out.game,'0,0'),[]);
+  assert.equal(out.game.hp,g.hp-Number(severity===3));
+  assert.deepEqual(Object.values(out.game.tiles).flatMap(tile=>tile.enemies.map(enemy=>enemy.workbookId)),severity===5?['E057']:[]);
+  if(severity===3){
+   const discarded=E.resolve(g,p,{'fracture-discard':'0:a1'},env);
+   assert.ok(discarded.game,discarded.error);
+   assert.equal(discarded.game.hp,g.hp);
+   assert.deepEqual(discarded.game.heroDiscard.map(card=>card.uid),['a1']);
+   assert.deepEqual(E.hazardsAt(discarded.game,'0,0'),[]);
+  }
+  assert.equal(out.game.gold,g.gold);
+ }
+ const otherEvent=fixture(fracture);
+ Object.assign(otherEvent.campaign,{currentQuest:'Q025',activeEvent:'WE009',c3SurveyNetworkRestored:true});
+ const unaffected=E.resolve(otherEvent,pending(fracture,1),{},env).game;
+ assert.equal(unaffected.surveyFractureScope1061,undefined);
+ assert.equal(E.hazardsAt(unaffected,'0,0').length,1);
 });
