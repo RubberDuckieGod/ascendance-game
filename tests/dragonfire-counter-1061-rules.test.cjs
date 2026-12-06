@@ -127,6 +127,67 @@ test('A counter Basic Attack with the equipped Hexwood Wand carries Shadow damag
  assert.equal(Counter.settle(game,approved,proof).damage,3);
 });
 
+for(const immediate of [false,true])test(`EQ058 paid Riposte replays an exact local Force shot in the ${immediate?'immediate':'normal'} Enemy job`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',game=state(hero,false);
+ const enemy=game.tiles['0,0'].enemies[0],barrier={name:'Barrier',remaining:2};
+ Object.assign(enemy,{hp:24,max:24,armor:18,conditions:[barrier]});
+ game.equipped[hero].Weapon='EQ058';
+ const choice={...request(game,hero),immediate},approved=Counter.offer(game,choice);
+ const incoming=A.resolve(structuredClone(game),hero,{key:'0,0'},{primaryWeaponOnly:true,enemy}).attackValue;
+ const proof={...strike(hero),sourceEnemyId:'raider',enemyHpBefore:24,enemyHpAfter:24-incoming,incoming,afterDamage:incoming,enemyConditions:[barrier],
+  payment:{cardUid:choice.cardUid,before:1,after:0,attackOnly:0,discarded:true},
+  attack:{attackerId:hero,isAttack:true,ranged:false,weaponAttack:true,weaponId:'EQ058',damageType:'Force',eventId:'ballista-riposte',
+   arcaneBallista1061:{copy:'EQ058',cardUid:choice.cardUid}}};
+ const settled=Counter.settle(game,approved,proof);
+ assert.equal(settled.error,undefined,settled.error);
+ assert.equal(settled.arcaneBallistaCopy,'EQ058');
+ assert.equal(settled.damage,incoming);
+ for(const [change,message] of [
+  [shot=>{shot.payment.after=1},/spend one saved general Action/],
+  [shot=>{shot.attack.arcaneBallista1061.cardUid='wrong-card'},/exact ready Arcane Ballista/],
+  [shot=>{shot.attack.arcaneBallista1061.copy='wrong-copy'},/exact ready Arcane Ballista/],
+  [shot=>{shot.enemyId='unrelated-attacker'},/original Enemy or its legal Bodyguard/],
+  [shot=>{shot.attack.damageType='Physical'},/approved Basic Attack/],
+  [shot=>{shot.incoming++},/actual Arcane Ballista Attack value/],
+ ]){
+  const invalid=structuredClone(proof);change(invalid);
+  assert.match(Counter.settle(game,approved,invalid).error,message);
+ }
+ game[A.arcaneBallistaField]={EQ058:true};
+ assert.match(Counter.offer(game,choice).error,/Exhausted/);
+ assert.match(Counter.settle(game,approved,proof).error,/Exhausted/);
+});
+
+test('EQ058 paid Riposte accepts only the canonical Bodyguard redirect and exhausts on ordinary prevention',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',game=state(hero,false);
+ const enemy=game.tiles['0,0'].enemies[0],barrier={name:'Barrier',remaining:2};
+ Object.assign(enemy,{workbookId:'E010',hp:24,max:24,armor:18,conditions:[barrier]});
+ game.tiles['0,0'].enemies.push({...enemy,roomEnemyId3301:'bodyguard',workbookId:'E018'});
+ game.equipped[hero].Weapon='EQ058';
+ const choice=request(game,hero),approved=Counter.offer(game,choice);
+ const attack={attackerId:hero,isAttack:true,ranged:false,weaponAttack:true,weaponId:'EQ058',damageType:'Force',eventId:'ballista-riposte',
+  arcaneBallista1061:{copy:'EQ058',cardUid:choice.cardUid}};
+ const incoming=A.arcaneBallistaRiposteValue(structuredClone(game),hero,'0,0',enemy,attack);
+ const proof={...strike(hero),sourceEnemyId:'raider',enemyId:'bodyguard',enemyHpBefore:24,enemyHpAfter:24-incoming,incoming,
+  afterDamage:incoming,enemyConditions:[barrier],payment:{cardUid:choice.cardUid,before:1,after:0,attackOnly:0,discarded:true},attack};
+ assert.equal(Counter.settle(game,approved,proof).enemyId,'bodyguard');
+ assert.match(Counter.settle(game,approved,{...proof,enemyId:'raider'}).error,/original Enemy or its legal Bodyguard/);
+ game.tiles['0,0'].enemies.pop();enemy.workbookId='E031';
+ const prevented=Counter.settle(game,Counter.offer(game,choice),{...proof,enemyId:'raider',enemyHpAfter:24,afterDamage:0});
+ assert.equal(prevented.arcaneBallistaCopy,'EQ058');
+ assert.equal(prevented.damage,0);
+});
+
+test('H015-005 Riposte preserves the separate loaded Heavy Crossbow path',()=>{
+ const hero='Lucien',game=state(hero,false),choice=request(game,hero),proof=strike(hero);
+ game.equipped[hero].Weapon='EQ054';
+ const approved=Counter.offer(game,choice);
+ proof.attack.weaponId='EQ054';
+ const result=Counter.settle(game,approved,proof);
+ assert.equal(result.heavyCrossbowCopy,'EQ054');
+ assert.equal(result.damage,3);
+});
+
 test('EQ116 Channel applies once to damage from each authenticated post-damage Reaction card',()=>{
  for(const [hero,arcane,immediate] of [['Kael',false,false],['Garruk',true,false],['Lucien',true,true]]){
   const game=state(hero,false);

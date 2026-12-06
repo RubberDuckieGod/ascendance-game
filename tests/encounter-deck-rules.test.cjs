@@ -29,9 +29,9 @@ test('WE004 retains only the independent printed reward of each supported Search
  const g=game('Q010');
  g.campaign.activeEvent='WE004';
  assert.deepEqual(rules.suppressedSearchTravel(g,'SD057'),{cardId:'SD057',gold:10});
- const withoutGold=['SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD070','SD071','SD072','SD074','SD075','SD090'];
+ const withoutGold=['SD014','SD050','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD070','SD071','SD072','SD074','SD075','SD090'];
  for(const cardId of withoutGold)assert.deepEqual(rules.suppressedSearchTravel(g,cardId),{cardId,gold:0});
- for(const cardId of ['SD014','SD069','SD073','SD099'])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
+ for(const cardId of ['SD069','SD073','SD082','SD099'])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
  g.campaign.activeEvent='WE001';
  for(const cardId of ['SD057',...withoutGold])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
 });

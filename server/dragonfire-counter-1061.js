@@ -1,5 +1,6 @@
 'use strict';
 
+const {isDeepStrictEqual}=require('node:util');
 const Bloodletter=require('./bloodletter-axe-1061.js');
 const Channel=require('./arcane-channeling-1061.js');
 const Starter=require('./starter-counter-1061.js');
@@ -59,6 +60,8 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
  }
  const heavyCrossbow=counter.direct?null:HeroAttack.reloadableCrossbow(game,hero,'EQ054');
  if(heavyCrossbow&&HeroAttack.crossbowUnloaded(game,hero))return {error:HeroAttack.reloadError(game,hero)};
+ const arcaneBallistaCopy=hero==='Lucien'?HeroAttack.arcaneBallistaCopy(game,hero):null;
+ if(arcaneBallistaCopy&&HeroAttack.arcaneBallistaExhausted(game,hero))return {error:HeroAttack.arcaneBallistaError};
  const unit=Status.body(game,hero),actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
  const held=(Array.isArray(unit.hand)?unit.hand:[]).filter(card=>card?.uid===cardUid);
  if(!identifier(cardUid)||held.length!==1||held[0].id!==counter.id||held[0].speed!=='Reaction'||held[0].cost!==counter.cost){
@@ -96,6 +99,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   ...(apprentice?{apprentice,spentEncounter}:{}),
   ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
+  ...(arcaneBallistaCopy?{arcaneBallistaCopy}:{}),
   ...(game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
 }
@@ -107,24 +111,53 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
  if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning});
- const damageType=HeroAttack.basicDamageType(game,hero);
- if(strike?.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
+ const ballistaCopy=current.arcaneBallistaCopy,damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
+ if(!strike||!ballistaCopy&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||
     !identifier(attack.eventId)||attack.damageType!=null&&String(attack.damageType).toLowerCase()!==damageType.toLowerCase()){
   return {error:'The receipt must identify the approved Basic Attack against the original Enemy.'};
  }
 
- const trial=structuredClone(game),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
- const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(target.printed.maxHp??target.printed.hp));
- if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
-    !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
-    !record(beforeState)||!Array.isArray(heroConditions)){
-  return {error:'The Basic Attack receipt does not match the Enemy’s Health and damage.'};
- }
-
+ if(!Array.isArray(heroConditions))return {error:'The Basic Attack receipt does not match the Enemy’s Health and damage.'};
+ const trial=structuredClone(game),source=indexedEnemy(trial,enemyId);
+ let enemy=source.enemy,ballista;
  if(!current.immediate)trial.phase='World Phase';
  const unit=Status.body(trial,hero),[x,y]=hit.heroKey.split(',').map(Number);
  Object.assign(unit,{x,y,hp:hit.heroHpAfter,conditions:structuredClone(heroConditions)});
  if(Status.actionError(unit,{duringTurn:false}))return {error:'The Hero could not make this Basic Attack while Stunned.'};
+ if(source.key!==hit.enemyKey){
+  const origin=trial.tiles[source.key],destination=trial.tiles[hit.enemyKey];
+  origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
+  (destination.enemies??=[]).push(enemy);
+ }
+ if(ballistaCopy){
+  const {payment}=strike;
+  if(!points(payment?.before)||!points(payment?.after)||!points(payment?.attackOnly)||
+     payment.before>Number(unit.actions)||payment.after!==payment.before-rule(hero).cost||payment.after<payment.attackOnly||
+     payment.cardUid!==current.cardUid||payment.discarded!==true)
+   return {error:'Riposte must spend one saved general Action and discard the approved card.'};
+  const ready=HeroAttack.arcaneBallistaPlan(trial,hero,{tileKey:hit.enemyKey,basic:true});
+  ballista=ready&&{...ready,cardUid:current.cardUid};
+  if(ballistaCopy!==approved.arcaneBallistaCopy||!ballista||HeroAttack.arcaneBallistaExhausted(trial,hero)||
+     attack.weaponId!=='EQ058'||attack.weaponAttack!==true||attack.damageType!=='Force'||
+     !isDeepStrictEqual(attack.arcaneBallista1061,ballista)||strike.sourceEnemyId!==enemyId||!Array.isArray(strike.enemyConditions))
+   return {error:'Riposte needs the exact ready Arcane Ballista and its approved local Force Attack.'};
+  const redirect=World.A.redirectTarget(World.context(trial,enemy,{attack,preview:true}),attack);
+  const guard=redirect.redirectUid&&World.find(trial,redirect.redirectUid,false);
+  if(guard?.key===hit.enemyKey)enemy=guard.en;
+  if(enemy.roomEnemyId3301!==strike.enemyId)return {error:'Riposte must attack the original Enemy or its legal Bodyguard.'};
+  enemy.conditions=structuredClone(strike.enemyConditions);
+  if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal counterattack target.'};
+ }else if(approved.arcaneBallistaCopy||attack.arcaneBallista1061!==undefined||hero==='Lucien'&&attack.weaponId==='EQ058'){
+  return {error:'Riposte cannot fire an unavailable Arcane Ballista.'};
+ }
+ const printed=World.C.byId[World.enemyId(enemy)];
+ const max=Math.max(enemy.hp,Number(enemy.max||0),Number(enemy.maxHp||0),Number(printed.maxHp??printed.hp));
+ if(!points(enemyHpBefore)||enemyHpBefore===0||enemyHpBefore>max||!points(enemyHpAfter)||enemyHpAfter>enemyHpBefore||
+    !points(incoming)||incoming>9999||!points(afterDamage)||afterDamage!==enemyHpBefore-enemyHpAfter||
+    !record(beforeState)){
+  return {error:'The Basic Attack receipt does not match the Enemy’s Health and damage.'};
+ }
+
  const weapon=trial.equipped?.[hero]?.Weapon;
  const weaponUsable=HeroAttack.equipment[weapon]?.weapon&&Status.wearWeapon(trial,hero,weapon)||World.steelDaggerEquipped(trial,hero);
  if(attack.weaponAttack===true&&!weaponUsable)return {error:'The Reaction cannot apply an unequipped or disabled Weapon.'};
@@ -141,11 +174,6 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  enemy.hp=enemyHpBefore;
  enemy.enemyState1074=structuredClone(beforeState);
  Status.breakConcealment(enemy);
- if(target.key!==hit.enemyKey){
-  const origin=trial.tiles[target.key],destination=trial.tiles[hit.enemyKey];
-  origin.enemies=origin.enemies.filter(candidate=>candidate!==enemy);
-  (destination.enemies??=[]).push(enemy);
- }
 
  const flamingSword=World.flamingLongswordCopy(trial,hero);
  const maulWeapon=Maul.weapon(trial,hero);
@@ -164,7 +192,10 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack?.(trial,hero,{tileKey:hit.enemyKey,basic:true});
  const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:attack.weaponAttack===true,
   ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
+  ...(ballista?{weaponId:'EQ058',arcaneBallista1061:ballista}:{}),
   ranged:false,melee:true,damageType,eventId:attack.eventId,etchedWeapon1061};
+ if(ballista&&incoming!==HeroAttack.arcaneBallistaRiposteValue(trial,hero,hit.enemyKey,enemy,frame))
+  return {error:'Riposte must use Lucien’s actual Arcane Ballista Attack value.'};
  const card=unit.hand.find(item=>item.id===current.cardId&&item.uid===current.cardUid);
  const channel=Channel.settle(trial,hero,card,frame,attack.channelAttack1061,incoming);
  if(channel.error)return channel;
@@ -183,7 +214,8 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   return {error:'The Basic Attack damage no longer matches the Enemy’s defenses.'};
  }
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,base.primaryDamage??base.damage,attack.eventId,{vampiricLongsword:false}));
- const dragonfire=ember?{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
+ const targetId=enemy.roomEnemyId3301;
+ const dragonfire=ember?{hero,targetId,receipt:trial[World.dragonfireField][hero],
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}:null;
  let vampiricCounter;
  if(vampiricWeapon){
@@ -194,7 +226,8 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
  const maulOffer=maulWeapon&&enemy.hp>0?Maul.pending(trial,hero)[0]:null;
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
- return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
+ return {hero,enemyId:targetId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,
+  ...(ballista?{arcaneBallistaCopy:ballista.copy,strike:{hero,targetId,eventId:frame.eventId,afterHp:enemyHpAfter}}:{}),
   ...(channel.proof?{channelAttack1061:channel.proof}:{}),
   ...(starter.proof?{starterRiposte1061:starter.proof}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),

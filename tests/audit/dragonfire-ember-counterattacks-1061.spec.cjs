@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false,channel=false,starter}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false,channel=false,starter,ballista=false}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -107,7 +107,15 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.lootDeck.splice(emberIndex,1);
  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
  g.equipped[hero].Armor='EQ093';
- if(starter){
+ if(ballista){
+  const index=armorStock.indexOf('EQ058');
+  if(index<0)throw Error('Missing the physical Arcane Ballista.');
+  armorStock.splice(index,1);g.lootDeck.push('LT147');
+  addInventoryItem(hero,'EQ058','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ058');
+  if(g.equipped[hero].Weapon!=='EQ058')throw Error('Lucien could not equip the Arcane Ballista.');
+  Object.assign(enemy,{hp:40,max:40,attack:0,armor:18,conditions:[{name:'Barrier',remaining:2}]});
+ }else if(starter){
   g.lootDeck.push('LT147');
   if(g.equipped[hero].Weapon!==starter){
    if(starter==='EQ133'){
@@ -161,7 +169,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
   Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q003',day:1,outcome:'Completed'},
    professionMastery3280:{Enchanting:4},afterQuestExplore32920:{active:false}});
   for(const [id,count] of [['LT069',2],['LT064',1]]){
-   if(vampiric)for(let i=0;i<count;i++){
+   if(vampiric||ballista)for(let i=0;i<count;i++){
     const index=g.lootDeck.indexOf(id);
     if(index<0)throw Error('Missing a finite Weapon Etching input '+id);
     g.lootDeck.splice(index,1);
@@ -171,7 +179,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
   if(ascDowntimeRules33622.act(g,hero,'Craft').error)throw Error('Expected an actual Craft activity.');
   const target=ascDowntimeRules33622.craftState(g,hero,'CR183').targets?.find(row=>row.slot==='Weapon');
   const item=ascDowntimeRules33622.craft(g,hero,'CR183',{targetReference:target?.reference});
-  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,vampiric?'EQ007':maul?'EQ023':'EQ004')!==1)throw Error(item.error||'The Weapon was not etched.');
+  if(item.error||ascEquipmentInstances1061.weaponEtchingDamage(g,hero,ballista?'EQ058':vampiric?'EQ007':maul?'EQ023':'EQ004')!==1)throw Error(item.error||'The Weapon was not etched.');
   tile.enemies=enemies;g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
  }
  if(!online){
@@ -212,6 +220,8 @@ function view(game,hero,cardUid){
   receipt:game.dragonfireEmber1061?.[hero]||null,
   ...(game.enemyRules1074?.receipts?.channelAttack1061?.[hero]?{channel:game.enemyRules1074.receipts.channelAttack1061[hero]}:{}),
   ...(game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?{starter:game.enemyRules1074.receipts.starterAttackBonuses1061[hero]}:{}),
+  ...(game.equipped?.[hero]?.Weapon==='EQ058'?{ballista:'EQ058:copy:'+game.equippedInstances1061?.[hero]?.Weapon?.instanceId,
+   exhausted:game.arcaneBallistaExhausted1061??null,barrier:enemy?.conditions.find(condition=>condition?.name==='Barrier')??null}:{}),
   held:unit.hand.some(card=>card.uid===cardUid),discard:unit.discard.filter(card=>card.uid===cardUid).length,
   ember:game.inventory[hero].find(row=>row.id==='LT147')?.qty||0,
   spends:game.adventureLog.filter(line=>String(line).includes(hero+' spends '+(hero==='Kael'?'0 Actions':'1 Action')+' to React.')).length,
@@ -221,7 +231,7 @@ function view(game,hero,cardUid){
 const localView=(page,hero,cardUid)=>page.evaluate(({fn,hero,cardUid})=>(0,eval)('('+fn+')')(g,hero,cardUid),
  {fn:view.toString(),hero,cardUid});
 
-async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul=false,starter}={}){
+async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul=false,starter,ballista=false}={}){
  const context=await browser.newContext();
  try{
   const page=await context.newPage(),reaction=reactions[hero],prompts=[];
@@ -232,9 +242,25 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
    return dialog.dismiss();
   });
   await open(page,server.url);
-  const {cardUid}=await page.evaluate(seed,{hero,online:false,wrong,commonWeapon,maul:maul?'push':null,etched:maul,emberWithMaul:maul,starter});
+  const {cardUid}=await page.evaluate(seed,{hero,online:false,wrong,commonWeapon,maul:maul?'push':null,etched:maul||ballista,emberWithMaul:maul,starter,ballista});
   const before=await localView(page,hero,cardUid);
-  expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember:Number(!starter),spends:0});
+  const ember=Number(!starter&&!ballista);
+  expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember,spends:0});
+  const readTurn=()=>page.evaluate(()=>({hero:g.activeHero,actions:ascStatusRules33627.body(g,'Lucien').actions}));
+  const beforeTurn=ballista?await readTurn():null;
+  if(ballista)await page.evaluate(cardUid=>{
+   const world=ascEnemyWorld1074,original=world.damageEnemy;
+   world.damageEnemy=function(game,enemy,amount,attack){
+    const result=original.apply(this,arguments);
+    if(attack?.arcaneBallista1061?.cardUid===cardUid){
+     const unit=ascStatusRules33627.body(game,'Lucien');
+     window.paidBallistaRiposteShot={round:game.round,actions:unit.actions,
+      discarded:unit.discard.some(card=>card.uid===cardUid),damage:result.damage,damageType:attack.damageType,
+      exhausted:{...game.arcaneBallistaExhausted1061}};
+    }
+    return result;
+   };
+  },cardUid);
   await pass(page);
   if(maul){
    const overlay=page.locator('#reactionOverlay');
@@ -251,7 +277,7 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
    expect(after).toMatchObject({enemyHp:before.enemyHp,held:true,discard:0,receipt:null,ember:1,spends:0});
   }else{
    expect(prompts).toHaveLength(1);
-   expect(after).toMatchObject({held:false,discard:1,receipt:starter?null:{round:1,eventId:expect.any(String)},ember:Number(!starter),spends:1});
+   expect(after).toMatchObject({held:false,discard:1,receipt:starter||ballista?null:{round:1,eventId:expect.any(String)},ember,spends:1});
    if(starter)expect(after.starter).toEqual({[starter]:{round:1,eventId:expect.any(String)}});
    if(hero!=='Garruk'){expect(after.heroHp).toBe(before.heroHp);expect(prompts[0]).toContain('dealt 0 damage')}
    else expect(after.heroHp).toBeLessThan(before.heroHp);
@@ -262,11 +288,21 @@ async function playSolo(browser,server,hero,{wrong=false,commonWeapon=false,maul
    expect(await page.evaluate(hero=>({tile:g.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='native-counter-attacker')?.hp,
     weapon:g.equippedInstances1061[hero].Weapon}),hero)).toMatchObject({tile:after.enemyHp,weapon:{id:'EQ023',attachment:{id:'CR183'}}});
   }
-  return after;
+  const shot=ballista?await page.evaluate(()=>paidBallistaRiposteShot):null;
+  if(ballista){
+   expect(beforeTurn).toEqual({hero:'Lucien',actions:3});
+   expect(before).toMatchObject({enemyHp:40,barrier:{name:'Barrier',remaining:2},exhausted:null});
+   expect(shot).toEqual({round:1,actions:beforeTurn.actions-1,discarded:true,damage:10,damageType:'Force',exhausted:{[before.ballista]:true}});
+   expect(await readTurn()).toEqual({hero:'Lucien',actions:3});
+   expect(after).toMatchObject({round:2,enemyHp:30,barrier:before.barrier,exhausted:null});
+   await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   await expect.poll(()=>localView(page,hero,cardUid)).toEqual(after);
+  }
+  return ballista?{...after,shot}:after;
  }finally{await context.close()}
 }
 
-async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,etched=false,commonWeapon=false,channel=false,starter}={}){
+async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,etched=false,commonWeapon=false,channel=false,starter,ballista=false}={}){
  const code=`EMBERCOUNTER${hero}${Date.now()}`.toUpperCase(),file=path.join(server.dir,code+'.json');
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -284,14 +320,14 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
    });
   }
   await Promise.all([open(owner,server.url),open(peer,server.url)]);
-  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck,etched,commonWeapon,channel,starter});
+  const {state,cardUid,uids}=await owner.evaluate(seed,{hero,online:true,wrong:false,emptyDeck,etched:etched||ballista,commonWeapon,channel,starter,ballista});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,hero);await join(peer,code,'Lyra');
   await owner.waitForFunction(who=>ascRoomTurn33618.state()?.turnHero===who,hero);
   const initial=await canonical(owner);
   const before=view(initial,hero,cardUid);
   if(hero==='Kael')expect(initial.roomAuthority3300.actions.Kael).toBe(3);
-  const ember=Number(!channel&&!starter);
+  const ember=Number(!channel&&!starter&&!ballista);
   expect(before).toMatchObject({round:1,held:true,discard:0,receipt:null,ember,spends:0});
   await pass(owner);
   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
@@ -321,6 +357,14 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
     expect(hit.strike.attack.channelAttack1061).toMatchObject({round:1,cardUid});
     expect(hit.strike.afterDamage).toBe(hit.strike.incoming+1);
     await info.attach('channel-counterattack',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
+   }else if(ballista){
+    expect(before).toMatchObject({enemyHp:40,barrier:{name:'Barrier',remaining:2},exhausted:null});
+    expect(result).toMatchObject({enemyHp:30,receipt:null,barrier:before.barrier,exhausted:{[before.ballista]:true}});
+    expect(hit.strike).toMatchObject({sourceEnemyId:hit.strike.enemyId,incoming:9,afterDamage:10,
+     payment:{cardUid,before:3,after:2,attackOnly:0,discarded:true},
+     attack:{attackerId:'Lucien',weaponId:'EQ058',weaponAttack:true,ranged:false,damageType:'Force',
+      arcaneBallista1061:{copy:before.ballista,cardUid}}});
+    await info.attach('paid-ballista-riposte',{body:JSON.stringify({before,result,hit}),contentType:'application/json'});
    }else if(starter){
     expect(result.receipt).toBeNull();
     expect(result.starter).toEqual({[starter]:{round:1,eventId:hit.strike.attack.eventId}});
@@ -355,6 +399,15 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 }
+
+phaseTest('EQ058 Solo native paid Riposte fires after Lucien actually takes zero damage',async({browser,server},info)=>{
+ const settled=await playSolo(browser,server,'Lucien',{ballista:true});
+ await info.attach('paid-ballista-solo-riposte',{body:JSON.stringify(settled),contentType:'application/json'});
+});
+
+phaseTest('EQ058 Room native paid Riposte spends the owner’s Action and exact card',async({browser,server},info)=>{
+ await playRoom(browser,server,'Lucien',info,{ballista:true});
+});
 
 for(const hero of ['Lucien','Kael','Garruk'])for(const starter of ['EQ133','EQ134'])phaseTest(
  `${starter} native ${reactions[hero].name} applies the real Enemy Attack Reaction in solo and room`,async({browser,server},info)=>{

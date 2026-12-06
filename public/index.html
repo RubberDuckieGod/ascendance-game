@@ -5248,7 +5248,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
    window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:reward.name});
    log(`${reward.name}: +${reward.gold} Gold.`);
   });
-  return null;
+  return searchRewards.beforeTravel(id)?{mod:0}:null;
  }
  switch(id){
  case'SD001':drawSearchLootForHero(h,t,['Hidden Cache']);break;
@@ -5257,7 +5257,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD010':searchLookExploration(2);break;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
- case'SD014':g.gold+=25;drawSearchLootForHero(h,t);trigger={mod:0};break;
  case'SD015':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
  case'SD016':searchRemoveNegative(h);break;case'SD017':if(confirm('Old Battlefield Spoils: OK = 30 Gold; Cancel = draw Common Equipment.'))g.gold+=30;else searchDrawEquipment(h,['Common']);break;
  case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
@@ -5276,7 +5275,14 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD041':searchLookEncounter(1);break;case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
- case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;case'SD050':searchDamage(h,1,c.name);trigger={mod:0};break;case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
+ case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
+ case'SD050':{
+  const rules=window.ascStatusRules33627,amount=rules.heroDamage(g,h,1,{damageSource1061:c.name,log});
+  if(heroDefeated(h))rules.markHeroDefeated(g,h);
+  log(`${c.name}: ${heroDisplayName(h)} suffers ${amount} damage ignoring Armor.`);
+  trigger={mod:0};break;
+ }
+ case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
  case'SD052':searchHeroesAt(state.x,state.y).forEach(x=>searchAddCond(x,'Slowed'));break;case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
@@ -11299,8 +11305,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const ack=await sendCommand('SEARCH_RESOLVE',{});
      if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
      if(applyManifestSearch1061(ack))return true;
+     const stats=ack.result?.searchStats1061;
+     if(stats&&ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
      if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
      if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+     for(const row of stats?.damage||[])log(`${stats.name}: ${heroDisplayName(row.hero)} suffers ${row.amount} damage ignoring Armor.`);
+     const reward=ack.result?.searchGoldReward;
+     if(reward){
+      log(`${reward.name}: +${reward.gold} Gold.`);
+      for(const itemId of reward.loot)showSearchLootReward(pending.hero,{itemId});
+     }
+     if(ack.result?.travelUnavailable)log('No eligible Travel Encounter is available at this Location.');
      const suppressed=ack.result?.suppressedTravelSearch;
      if(suppressed?.cardId===searchId){
       if(suppressed.gold)log(`False Cache grants ${suppressed.gold} Gold.`);
@@ -11364,7 +11379,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch.card)==='SD001')return resolveHiddenCache();
    const searchId=cardKey(pSearch.card);
    if(window.ascSearchPackCache1061?.handles(searchId))return resolvePackCache1061(packChoice);
-   if(window.ascSearchGoldRewards1061?.handles(searchId)){
+   const searchRewards=window.ascSearchGoldRewards1061;
+   if(searchRewards?.handles(searchId)&&!searchRewards.beforeTravel(searchId)){
     if(resolvingSearchGold1061)return false;
     resolvingSearchGold1061=true;
     const hero=pSearch.hero;
@@ -11383,7 +11399,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     }finally{resolvingSearchGold1061=false}
    }
    if(window.ascEncounterDeckRules33624?.suppressedSearchTravel(g,searchId)||
-     ['SD060','SD061','SD062','SD063','SD066','SD067','SD068','SD071','SD072','SD074','SD075'].includes(searchId)||
+     searchRewards?.beforeTravel(searchId)||['SD050','SD060','SD061','SD062','SD063','SD066','SD067','SD068','SD071','SD072','SD074','SD075'].includes(searchId)||
      window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);

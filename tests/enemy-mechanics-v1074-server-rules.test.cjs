@@ -388,7 +388,7 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
    hero,fromKey,toKey,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
   assert.equal(result.type,'HERO_COMMAND_ACK',result.data.reason);
  };
- return {a,b,hero,file,canonical,restored,attack,move};
+ return {a,b,hero,name,file,canonical,restored,attack,move};
 }
 const starterUsed=(g,h,id)=>g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[h]?.[id];
 
@@ -718,6 +718,110 @@ for(const [hero,cardId,title,trait] of [
  assert.equal(rejoined.heroRuntimeStates[hero].actions,0);
  assert.deepEqual(rejoined.heroRuntimeStates[hero].discard,[card]);
  assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
+});
+
+for(const spent of [false,true])test(`EQ143 Perfect Finale ${spent?'keeps its earlier Round use spent':'shares Tempo across all three targets, two paid-card Moves and rejoin'}`,async()=>{
+ const hero='Lucien',Finale=require('../public/healing-summons-rules-33627.js');
+ const card={id:'H015-020',uid:'physical-tempo-finale',name:'Perfect Finale',cost:3,speed:'Action',category:'Signature',
+  range:'Your + Connected Locations',traits:'Martial; Finesse; Signature'};
+ const {a,b,canonical,file,name}=await starterAttackRoom(spent?'FINALE-SPENT':'FINALE-READY',(g,enemy)=>{
+  Object.assign(g.heroRuntimeStates[hero],{hand:[card],actions:4});
+  g.roomAuthority3300.actions[hero]=4;
+  g.tiles['0,0'].enemies=[];
+  const eastHp=spent?5:6;
+  g.tiles['1,0'].enemies=[{...enemy,hp:eastHp,max:eastHp},
+   {...copy(enemy),hp:eastHp,max:eastHp,enemyUid1074:'finale-east-second'}];
+  g.tiles['2,0'].enemies=['finale-third','finale-unselected'].map(enemyUid1074=>({...copy(enemy),enemyUid1074}));
+  if(spent)W.recordStarterAttackBonuses(g,hero,['EQ143'],'earlier-round-attack');
+ });
+ let owner=a;
+ const finaleId='paid-tempo-finale';
+ const firstMove=tileKey=>a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:finaleId,cardId:card.id,cardUid:card.uid,tileKey});
+ const start=await canonical();
+ const [first,second]=start.tiles['1,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const [third,fourth]=start.tiles['2,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const strike=async(enemyId,{id='tempo-finale-'+(++eventSerial),client=owner,quote,claimedId=finaleId,bonus=Number(!spent)}={})=>{
+  const enemy=W.find(await canonical(),enemyId)?.en;
+  return client.rpc('COMBAT_COMMAND','',{
+   id,weaponAttack33621:{enemyId,perfectFinale1061:{enemyId,finaleId:claimedId}},changes:[{enemyId,hpDelta:-(5+bonus)}],
+   enemyEvents1074:[{enemyId,incoming:5,afterDamage:5+bonus,beforeState:enemy?.enemyState1074??{},
+    attack:{attackerId:hero,attackerKind:'hero',equipmentCard1061:card.id,isAttack:true,ranged:false,melee:true,eventId:id,equipmentAttackId:'HA1074-1',
+     ...(quote===false?{}:{duelistTempoFinale1061:quote??{finaleId,cardUid:card.uid,minimum:0,withoutBonus:5}})},
+   }],
+  });
+ };
+ assert.equal((await strike(first)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,tileKey:null})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(await canonical(),start);
+ const paid=await firstMove('1,0');
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const arrived=await canonical(),before=starterUsed(start,hero,'EQ143');
+ assert.deepEqual(arrived.heroRuntimeStates[hero].discard,[card]);
+ assert.equal(arrived.heroRuntimeStates[hero].actions,1);
+ assert.equal(Finale.perfectFinaleReceipt(arrived,hero).entered,'1,0');
+ assert.equal(arrived.enemyRules1074.receipts.duelistTempoMoves1061[hero],S.activationToken(arrived,hero));
+ assert.deepEqual(starterUsed(arrived,hero,'EQ143'),before);
+ assert.equal((await strike(third)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await strike(first,{client:b})).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await strike(first,{claimedId:'another-finale'})).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await strike(first,{quote:{finaleId,cardUid:'wrong-physical-card',minimum:0,withoutBonus:5}})).type,'COMBAT_COMMAND_REJECTED');
+ if(!spent)assert.equal((await strike(first,{quote:false,bonus:0})).type,'COMBAT_COMMAND_REJECTED');
+ else assert.equal((await strike(first,{bonus:0})).type,'COMBAT_COMMAND_REJECTED');
+ const firstId='tempo-finale-first';
+ const initial=await strike(first,{id:firstId,quote:spent?false:undefined});
+ assert.equal(initial.type,'COMBAT_COMMAND_ACK',initial.data.reason);
+ const afterFirst=await canonical(),tempo=spent?before:{round:1,eventId:firstId,finaleId,cardUid:card.uid};
+ assert.equal(W.find(afterFirst,first),null);
+ assert.deepEqual(starterUsed(afterFirst,hero,'EQ143'),tempo);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const resumed=await canonical(owner);
+ assert.deepEqual(starterUsed(resumed,hero,'EQ143'),tempo);
+ assert.deepEqual(Finale.perfectFinaleReceipt(resumed,hero).attacked,[first]);
+ assert.equal((await strike(first,{quote:spent?false:undefined})).type,'COMBAT_COMMAND_REJECTED');
+ const secondId='tempo-finale-second';
+ if(!spent){
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await strike(second,{id:secondId});
+   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Perfect Finale could not be saved/);
+   const unchanged=await canonical();
+   assert.equal(W.find(unchanged,second).en.hp,6);
+   assert.deepEqual(Finale.perfectFinaleReceipt(unchanged,hero),Finale.perfectFinaleReceipt(afterFirst,hero));
+   assert.deepEqual(starterUsed(unchanged,hero,'EQ143'),tempo);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const next=await strike(second,{id:secondId,quote:spent?false:undefined});
+ assert.equal(next.type,'COMBAT_COMMAND_ACK',next.data.reason);
+ const moved=await owner.rpc('MECHANICS_COMMAND','PERFECT_FINALE_CONTINUE_1061',{finaleId,tileKey:'2,0'});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ const last=await strike(third,{quote:spent?false:undefined});
+ assert.equal(last.type,'COMBAT_COMMAND_ACK',last.data.reason);
+ assert.equal((await strike(fourth,{quote:spent?false:undefined})).type,'COMBAT_COMMAND_REJECTED');
+ const finished=await owner.rpc('MECHANICS_COMMAND','PERFECT_FINALE_CONTINUE_1061',{finaleId,tileKey:null});
+ assert.equal(finished.type,'MECHANICS_COMMAND_ACK',finished.data.reason);
+ const after=await canonical(owner);
+ assert.equal(S.body(after,hero).x,2);
+ assert.equal(S.body(after,hero).actions,1);
+ assert.deepEqual(S.body(after,hero).discard,[card]);
+ assert.equal(Finale.perfectFinaleReceipt(after,hero),null);
+ assert.equal(W.find(after,second),null);
+ assert.equal(W.find(after,third).en.hp,30-Number(!spent));
+ const spare=W.find(after,fourth).en;
+ assert.equal(spare.hp,35);
+ assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const basic=await owner.rpc('COMBAT_COMMAND','',{changes:[{enemyId:fourth,hpDelta:-5}],
+  enemyEvents1074:[{enemyId:fourth,incoming:5,afterDamage:5,beforeState:spare.enemyState1074,
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,eventId:'post-finale-basic'}}],
+ });
+ assert.equal(basic.type,'COMBAT_COMMAND_ACK',basic.data.reason);
+ const save=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(W.find(save,fourth).en.hp,30);
+ assert.equal(S.body(save,hero).actions,0);
+ assert.deepEqual(starterUsed(save,hero,'EQ143'),tempo);
 });
 
 test('EQ134 Lost Merchant sells the physical copy later used for Opening Cut against an unattended Enemy',async()=>{
@@ -4172,6 +4276,81 @@ test('Divine Resolve grants and persists one authenticated free Counter Strike r
  assert.deepEqual(disk.divineResolve1061,[reward.encounter]);
  assert.equal(disk.heroRuntimeStates.Kael.hp,6);
  assert.equal(disk.heroRuntimeStates.Kael.discard[0].uid,card.uid);
+});
+
+test('EQ058 paid Riposte commits one Action, the exact card, and Lucien’s local Force attack',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',card={id:'H015-005',uid:'paid-ballista-riposte',name:'Riposte',cost:1,speed:'Reaction'};
+ const copyKey='EQ058:copy:paid-riposte-ballista',barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30,armor:18,conditions:[barrier]},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'paid-riposte-ballista',attachment:{id:'CR183'}}}};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,choiceId='PAID-BALLISTA-RIPOSTE';
+ const ownerAt=b.messages.length,hit={heroHpBefore:9,heroHpAfter:9,heroKey:'0,0',enemyKey:'0,0',attackResolved:true};
+ const request=(id,witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,hit:witness}});
+ const inactive='PAID-RIPOSTE-NONZERO';
+ assert.equal((await a.wait(request(inactive,{...hit,heroHpAfter:8}),m=>m.data?.id===inactive)).data.optionId,'decline');
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,hit}});
+ assert.equal((await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data.hero,hero);
+ const answer={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ assert.equal((await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.optionId,'counter');
+ const incoming=A.resolve(copy(game),hero,{key:'0,0'},{primaryWeaponOnly:true,enemy}).attackValue;
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Force',weaponId:'EQ058',
+  eventId:'PAID-RIPOSTE-FORCE',arcaneBallista1061:{copy:copyKey,cardUid:card.uid}};
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:30,enemyHpAfter:30-incoming,incoming,afterDamage:incoming,beforeState:{},
+  heroConditions:[],enemyConditions:[barrier],payment:{cardUid:card.uid,before:3,after:2,attackOnly:0,discarded:true},attack};
+ const settle=(id,proof)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:proof}}),m=>m.data?.id===id);
+ assert.equal((await settle('PAID-RIPOSTE-MISSING-STRIKE',null)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('PAID-RIPOSTE-PHYSICAL',{...strike,attack:{...attack,damageType:'Physical'}})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match((await settle('PAID-RIPOSTE-FREE',{...strike,payment:{...strike.payment,after:3}})).data.reason,/one saved general Action/);
+ const fire=await settle('PAID-RIPOSTE-EXACT',strike);
+ assert.equal(fire.data.arcaneBallistaCopy,copyKey,fire.data.reason);
+ assert.equal(fire.data.damage,strike.afterDamage);
+ assert.equal((await settle('PAID-RIPOSTE-SAME',strike)).data.arcaneBallistaCopy,copyKey);
+ assert.equal((await settle('PAID-RIPOSTE-CHANGED',{...strike,afterDamage:1})).type,'ENEMY_CHOICE_REJECTED1074');
+ const unit=S.body(game,hero);unit.actions=0;
+ Object.assign(game,{round:2,phase:'Hero Phase',turnHero:null,passedHeroes32521:{}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/discard the approved counterattack Reaction/);
+ unit.discard.push(unit.hand.shift());
+ assert.match((await commit()).data.reason,/include the approved Basic Attack/);
+ enemy.hp=strike.enemyHpAfter;
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ballista Riposte could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const restored=(await b.canonical()).data.game;
+ assert.equal(S.body(restored,hero).hand[0].uid,card.uid);
+ assert.equal(one(restored).hp,30);
+ assert.equal(A.arcaneBallistaExhausted(restored,hero),false);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ for(const persisted of [JSON.parse(fs.readFileSync(file,'utf8')).state.game,(await resumed.canonical()).data.game]){
+  assert.equal(S.body(persisted,hero).discard[0].uid,card.uid);
+  assert.deepEqual(one(persisted).conditions,[barrier]);
+  assert.equal(one(persisted).hp,strike.enemyHpAfter);
+  assert.equal(A.arcaneBallistaExhausted(persisted,hero),true);
+ }
 });
 
 test('An owned Bloodletter Axe Counter Strike commits only the verified lasting Bleeding and survives room rejoin',async()=>{

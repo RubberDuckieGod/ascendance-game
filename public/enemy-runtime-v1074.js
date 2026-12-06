@@ -28,6 +28,8 @@ let kindledCast1061=null;
 let channelCast1061=null;
 let duelistTempo1061=null;
 function duelistTempoCard1061(hero,card){
+ const finale=heroAttack?.attackerId===hero&&heroAttack.duelistTempoFinaleFrame1061;
+ if(finale&&card?.id==='H015-020'&&card.uid===finale.cardUid)return true;
  const play=duelistTempo1061;
  return play?.game===G()&&play.hero===hero&&card?.id===play.cardId&&card.uid===play.cardUid;
 }
@@ -332,19 +334,27 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
     if(!channel.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
    }
   }
-  const tempo=event.duelistTempoCard1061;
+  const finaleTempo=event.duelistTempoFinaleFrame1061;
+  const tempo=finaleTempo||event.duelistTempoCard1061;
   delete event.duelistTempoCard1061;
+  delete event.duelistTempoFinaleFrame1061;
   if(tempo&&weaponBasis&&event.isAttack&&!event.equipmentRider1061&&
      (!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
    const extra=W.roundAttackBonusDamage(baseAmount,weaponBasis,channelBonus);
    if(extra!==null){
     amount+=extra;
     const {minimum,withoutBonus}=weaponBasis;
-    event.duelistTempoAttack1061={...tempo,minimum,withoutBonus};
-    if(!duelistTempo1061.eventId){
-     duelistTempo1061.eventId=event.eventId;
-     W.recordStarterAttackBonuses(gg,event.attackerId,['EQ143'],event.eventId);
-     log(W.starterAttackMessages.EQ143);
+    if(finaleTempo){
+     const {finaleId,cardUid}=finaleTempo;
+     event.duelistTempoFinale1061={finaleId,cardUid,minimum,withoutBonus};
+     if(W.recordDuelistTempoFinale(gg,event.attackerId,finaleTempo,event.eventId))log(W.starterAttackMessages.EQ143);
+    }else{
+     event.duelistTempoAttack1061={...tempo,minimum,withoutBonus};
+     if(!duelistTempo1061.eventId){
+      duelistTempo1061.eventId=event.eventId;
+      W.recordStarterAttackBonuses(gg,event.attackerId,['EQ143'],event.eventId);
+      log(W.starterAttackMessages.EQ143);
+     }
     }
    }
   }
@@ -561,11 +571,12 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  }
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount-channelDamageApplied-starterCounterDamage-openChannelDamage),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
+  ...(counterHit&&postDamageStrike.arcaneBallista?{sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
-   ...(overwatchHit&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
+   ...((overwatchHit||counterHit&&postDamageStrike.arcaneBallista)&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
    ...(event.channelAttack1061?{channelAttack1061:event.channelAttack1061}:{}),
    ...(event.openChannelOverwatch1061?{openChannelOverwatch1061:event.openChannelOverwatch1061}:{}),
@@ -2537,6 +2548,7 @@ function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){
 async function postDamageCounter1061(en,hero,hit){
  const game=G(),rule=postDamageCounters1061[hero],unit=S.body(game,hero);
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
+ const weapons=window.ascEnemyHeroAttack1074,riposte=rule.id==='H015-005';
  const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
  const wand=rule.direct&&W.secondaryLightningWeapon(game,hero);
  if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!staticReprisalWeapon1061(game,hero))return;
@@ -2544,7 +2556,8 @@ async function postDamageCounter1061(en,hero,hit){
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
   return rule.direct?W.B.distance(W.context(game,en),from,entry.key)<=rule.range:
-   !globalThis.ascEnemyHeroAttack1074?.crossbowUnloaded(game,hero)&&!S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
+   !weapons?.crossbowUnloaded(game,hero)&&(!riposte||!weapons?.arcaneBallistaExhausted(game,hero))&&
+   !S.isConcealed(en)&&entry.key===from&&enemiesInWeaponRange(hero).some(target=>target.en===en);
  };
  if(!canAttack()||!rule.direct&&hit.heroKey!==hit.enemyKey)return;
  const card=unit.hand?.find(held=>held.id===rule.id&&held.uid&&held.cost===rule.cost&&held.speed==='Reaction');
@@ -2567,14 +2580,34 @@ async function postDamageCounter1061(en,hero,hit){
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
  }else if(!confirm(en.name+(dealt?' dealt '+dealt+' damage.':' dealt 0 damage.')+' Play '+rule.label+' for '+cost+' Action'+(cost===1?'':'s')+'?'))return;
- if(!canAttack()||!canPay()||!window.spendExtraReaction(hero,card,payment))return;
- const target=W.find(game,en),strike={hero,enemy:en,receipt:null,direct:rule.direct,card,vampiric:W.vampiricSwordCopy(game,hero)};
+ if(!canAttack()||!canPay())return;
+ const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
+ const frame=ballista&&{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
+  weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{...ballista,cardUid:card.uid}};
+ const defender=frame?redirect(en,frame):en,target=defender&&W.find(game,defender,false);
+ if(!target||frame&&target.key!==location.key)return;
+ const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
+ if(!window.spendExtraReaction(hero,card,payment))return;
+ const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:W.vampiricSwordCopy(game,hero),
+  ...(ballista?{arcaneBallista:ballista.copy,sourceEnemyId:sourceUid,
+   payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
  const phaseWand=!!(bound&&wand);
  const routes=phaseWand?phaseArcLightningRoutes1061(game,phaseTxnId):null;
- if(bound||maul||strike.vampiric||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
+ if(bound||ballista||maul||strike.vampiric||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
  try{
-  if(rule.direct){
+  if(ballista){
+   S.breakConcealment(unit);
+   const value=weapons.arcaneBallistaRiposteValue(game,hero,target.key,defender,frame);
+   frame.etchedWeapon1061=weapons.etchedWeaponAttack(game,hero,{tileKey:target.key,basic:true});
+   const damage=incoming(defender,value,frame);
+   log(`Riposte: Lucien’s Arcane Ballista deals ${damage} Force damage to ${defender.name}.`);
+   if(defender.hp<=0){
+    window.recordKill32521?.(hero,defender,rule.label);
+    target.t.enemies=target.t.enemies.filter(figure=>figure!==defender);
+    window.q001AfterEnemyDefeat?.();
+   }
+  }else if(rule.direct){
    const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',
     equipmentCard1061:card.id,arcLightningCardUid1061:card.uid,authoritativePhaseArc1061:phaseWand});
    log(`Static Reprisal: ${en.name} suffers ${damage} Lightning damage.`);
@@ -2587,12 +2620,13 @@ async function postDamageCounter1061(en,hero,hit){
  }finally{postDamageStrike=null}
  if(bound){
   const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{})});
+  if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
-  if(strike.receipt)applyPhaseDragonfire(game,en,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
-  rememberPhaseStrikeDamage1061(game,en,result);
+  if(strike.receipt)applyPhaseDragonfire(game,defender,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
+  rememberPhaseStrikeDamage1061(game,defender,result);
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   applyPhaseMaulChoice1061(game,hero,sourceUid,result);
-  applyPhaseDivineResolve1061(game,hero,en,result.divineResolve);
+  applyPhaseDivineResolve1061(game,hero,defender,result.divineResolve);
  }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
@@ -2960,6 +2994,9 @@ function wrapAttack(name,identify){
   }
   if(name==='playCard'&&aldricLocalStrikeClaims1061[info.card?.id]&&info.card.uid)frame.aldricLocalCard1061=info.card;
   if(name==='playCard'&&info.card?.id==='H001-005')frame.drivingAssaultCard1061=globalThis.ascAldricDrivingAssault1061?.current(G());
+  const finaleRules=globalThis.ascHealingSummonsRules33627;
+  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
+   finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
    const en=redirect(info.enemy,frame);if(!en)return false;
@@ -2971,7 +3008,9 @@ function wrapAttack(name,identify){
    }
    if(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301&&W.channelSingleAttack(printedId))
     channelSelectedEnemies.set(frame,selectedEnemy.roomEnemyId3301);
-   if(duelistTempoCard1061(info.hero,info.card))
+   const finaleTempo=finale?.card?.uid===info.card?.uid&&W.duelistTempoFinale(G(),info.hero,finale);
+   if(finaleTempo)frame.duelistTempoFinaleFrame1061=finaleTempo;
+   else if(duelistTempoCard1061(info.hero,info.card))
     frame.duelistTempoCard1061={cardUid:info.card.uid,
      ...(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301?{selectedEnemyId:selectedEnemy.roomEnemyId3301}:{})};
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
@@ -2980,9 +3019,6 @@ function wrapAttack(name,identify){
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
-  const finaleRules=globalThis.ascHealingSummonsRules33627;
-  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
-   finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(S.wearWeapon(G(),info.hero,'EQ114')){
    const frameId=finale&&info.card.uid===finale.card?.uid?finaleRules.perfectFinaleAttackFrame(finale.id):crypto.randomUUID();
    wargHunterFrames.set(frame,frameId);
