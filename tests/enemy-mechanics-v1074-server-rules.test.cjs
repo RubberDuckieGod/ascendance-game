@@ -15282,3 +15282,63 @@ for(const [cardId,name,victim,damage,reduction] of [
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(snapshot((await resumed.canonical()).data.game),expected);
 });
+
+for(const [cardId,name,victim] of [
+ ['H014-012','Bone Shield','Mordren'],
+ ['H014-013','Dead Interpose','Aldric'],
+])test(`${name} authenticates a Burning end tick with Mordren’s retained Action and exact Servant`,async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const card={id:cardId,uid:'burning-'+cardId,name,cost:1,speed:'Reaction'};
+ const {a:owner,b:ally,name:roomName}=await room('E001',{owner:hero,peer:'Aldric',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  S.body(g,victim).conditions=['Burning'];
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ const actor=victim===hero?owner:ally,foreign=victim===hero?ally:actor;
+ if(victim!==hero){
+  assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ }
+ const snapshot=game=>({actions:S.body(game,hero).actions,hp:S.body(game,victim).hp,
+  hand:S.body(game,hero).hand,discard:S.body(game,hero).discard,
+  bones:Battlefield.pieces(game),retired:game.boneRetired1071||[]});
+ const before=snapshot((await actor.canonical()).data.game),[wounded,chosen]=before.bones;
+ const command={id:'BURNING-PAUSE-'+cardId,op:'PASS',hero:victim,round:1},ownerAt=owner.messages.length;
+ actor.send('TURN_COMMAND',command);
+ const offer=(await owner.wait(ownerAt,message=>message.type==='BONE_END_STATUS_OFFER1071')).data;
+ assert.equal(offer.victim,victim);assert.equal(offer.status,'Burning');assert.equal(offer.damage,1);
+ const option=offer.options.find(choice=>choice.label.includes('2/2 Health'));
+ assert.ok(option,JSON.stringify(offer));
+ const choice={id:offer.id,optionId:option.id};
+ const rejected=foreign.send('BONE_END_STATUS_CHOICE1071',choice);
+ assert.equal((await foreign.wait(rejected,m=>m.type==='BONE_END_STATUS_CHOICE_REJECTED1071')).data.id,offer.id);
+ assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ const resumedAt=actor.messages.length,accepted=owner.send('BONE_END_STATUS_CHOICE1071',choice);
+ assert.equal((await owner.wait(accepted,m=>m.type==='BONE_END_STATUS_CHOICE_ACK1071')).data.id,offer.id);
+ assert.deepEqual((await actor.wait(resumedAt,m=>m.type==='BONE_END_STATUS_RESUME1071')).data.command,command);
+ const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const at=actor.send('TURN_COMMAND',command);
+  const reject=await actor.wait(at,m=>m.type==='TURN_COMMAND_REJECTED'&&m.data?.id===command.id);
+  assert.match(reject.data.reason,/Bone Servant Reaction could not be saved/);
+  assert.deepEqual(snapshot((await actor.canonical()).data.game),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const response=await actor.wait(actor.send('TURN_COMMAND',command),m=>
+  ['TURN_COMMAND_ACK','TURN_COMMAND_REJECTED'].includes(m.type)&&m.data?.id===command.id);
+ assert.equal(response.type,'TURN_COMMAND_ACK',response.data.reason);
+ const expected={actions:before.actions-1,hp:before.hp,hand:before.hand.filter(held=>held.uid!==card.uid),
+  discard:[...before.discard,card],bones:[wounded],retired:[chosen.id]};
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(snapshot(saved),expected);assert.equal(saved.boneEndStatusOffer1071,undefined);
+ const replay=await actor.wait(actor.send('TURN_COMMAND',command),m=>m.type==='TURN_COMMAND_ACK'&&m.data?.id===command.id);
+ assert.equal(replay.data.duplicate,true);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
+ const resumed=await connect(roomName,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot((await resumed.canonical()).data.game),expected);
+});

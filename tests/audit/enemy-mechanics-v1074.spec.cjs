@@ -8390,3 +8390,60 @@ for(const multi of [false,true])for(const shield of [true,false])test(
    body:JSON.stringify({warning,before,after,cardId,pay,chosen},null,2)});
  }finally{await room.close();await roundCompletion?.catch(()=>{})}
 });
+
+for(const multi of [false,true])for(const shield of [true,false])test(
+ `${multi?'Room':'Solo'}: ${shield?'Bone Shield':'Dead Interpose'} spends one retained Action on a Burning end tick`,
+ async({browser},info)=>{
+ const hero='Mordren',victim=shield?hero:'Aldric',name=shield?'Bone Shield':'Dead Interpose',cardId=shield?'H014-012':'H014-013';
+ const room=await setup(browser,{party:[hero,'Aldric','Lyra'],actor:multi?hero:victim,threeClients:true,
+  heroes:{[victim]:{hp:7,maxHp:12,conditions:['Burning']}},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{Aldric:2,[hero]:2},
+  cards:{[hero]:[cardId]},deckCards:{[hero]:['H014-001','H014-002','H014-003','H014-004','H014-005','H014-006']},
+  boneServants:['0,0','0,0'],firstServantWounded:true,
+ },multi);
+ const [owner,ally=owner]=room.pages,actor=shield?owner:ally,windows=[];
+ const read=page=>page.evaluate(({hero,victim})=>{
+  const mordren=ascStatusRules33627.body(g,hero),target=ascStatusRules33627.body(g,victim);
+  return {round:g.round,actions:mordren.actions,hp:target.hp,hand:mordren.hand.map(card=>card.uid),
+   discard:mordren.discard.map(card=>card.uid),retired:g.boneRetired1071||[],
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey}))};
+ },{hero,victim});
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(/would suffer 1 Burning damage/.test(message)){
+     windows.push({owner:page===owner,message});
+     const pick=message.split('\n').find(line=>line.includes(name)&&line.includes('2/2 Health'))?.match(/^\d+/)?.[0];
+     return pick?dialog.accept(pick):dialog.dismiss();
+    }
+    return dialog.dismiss();
+   });
+  }
+  if(multi&&!shield){
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,victim);
+  }
+  const before=await read(actor),[wounded,chosen]=before.bones,pay=before.hand.find(uid=>uid.includes(cardId));
+  expect([wounded.hp,chosen.hp]).toEqual([1,2]);
+  expect(before.actions).toBeGreaterThan(0);
+  expect(pay).toBeTruthy();
+  if(multi)await actor.evaluate(()=>ascRoomTurn33618.end());
+  else await actor.evaluate(()=>passHero32521());
+  const after={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!==pay),
+   discard:[...before.discard,pay],bones:[wounded],retired:[chosen.id]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(windows).toHaveLength(1);expect(windows[0]).toMatchObject({owner:true,message:expect.stringContaining(name)});
+  if(multi){
+   const wire=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='BONE_END_STATUS_OFFER1071')?.data);
+   expect(wire).toMatchObject({status:'Burning',damage:1,victim});
+   const saved=await canonical(owner);
+   expect(saved.boneRetired1071).toEqual([chosen.id]);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('mordren-paid-burning-end-status',{contentType:'application/json',
+   body:JSON.stringify({name,victim,before,after,windows},null,2)});
+ }finally{await room.close()}
+});

@@ -542,7 +542,8 @@ function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
  const keywords=definitions.byName[status]?.Keywords?.split(';').map(word=>word.trim())||[];
  const damageType=keywords.find(word=>periodicDamageTypes1061.has(word));
- const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,damageSource1061:status,
+ const incoming=options.beforeStatusDamage?.(status,1,result(unit,options,[]).actions)??1;
+ const amount=damage(unit,incoming,{game:options.game,hero:options.hero,log:options.log,damageType,damageSource1061:status,
   beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
  events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);

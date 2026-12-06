@@ -94,6 +94,21 @@ function useBoneProtection(g,{victim,damage,cardUid,pieceId,used=[]}){
  (g.adventureLog??=[]).unshift(`${rule.name}: Mordren sacrifices a Bone Servant to prevent ${prevented} damage to ${victim}.`);
  return {hero,victim,cardId:card.id,cardUid,pieceId,locationKey,cost:1,prevented,damage:damage-prevented};
 }
+function boneStatusReaction(g,victim,choose){
+ let spent=0;
+ function beforeStatusDamage(status,damage){
+  const choices=boneProtectionChoices(g,victim,damage);
+  if(!choices.length)return damage;
+  const id=choose({victim,status,damage,choices});
+  const selected=choices.find(choice=>choice.id===id);
+  if(!selected)return damage;
+  const result=useBoneProtection(g,{victim,damage,cardUid:selected.cardUid,pieceId:selected.pieceId});
+  if(result.error)return damage;
+  spent+=result.cost;
+  return result.damage;
+ }
+ return {beforeStatusDamage,spent:()=>spent};
+}
 function target(g,x,y){if(!active(g)||!(g.partyHeroes||[]).includes('Mordren')||!Number(g.asc329?.bone?.[x+','+y]))return null;reconcile(g);const p=at(g,x+','+y)[0];return p?{id:p.id,name:p.name,x,y,hp:p.hp,armor:ARMOR,boneServant1071:true}:null}
 function engaged(g,x,y){return !!target(g,x,y)}
 function spiritWolfTarget(g){
@@ -282,6 +297,6 @@ function playTotem(g,h,args={},context={}){
 }
 function adoptPhaseBones(before,next){if(!before||!next||scope(before)!==scope(next))return;const gone=new Set([...retired(before),...retired(next)]);for(const p of pieces(before))if(!pieces(next).some(q=>q.id===p.id))gone.add(p.id);if(gone.size)next.boneRetired1071=[...gone].slice(-500);if(Number.isSafeInteger(before.boneServantSequence1071))next.boneServantSequence1071=Math.max(before.boneServantSequence1071,Number(next.boneServantSequence1071||0))}
 
-return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,boneProtectionOptions,boneProtectionChoices,useBoneProtection,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
+return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,boneProtectionOptions,boneProtectionChoices,useBoneProtection,boneStatusReaction,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
  holdLineOp,holdLineReceipt,holdLineArmor,expireHoldLine,clearExpiredHoldLine,preserveHoldLine,noteHoldLineAttack,holdLineAllowsDeparture,playHoldLine};
 });
