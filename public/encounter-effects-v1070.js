@@ -1108,7 +1108,9 @@ function resolve(current,p,choices={},env={}){
   for(let i=0;i<count;i++){
    const en=env.makeEnemy(enemyId);if(!en)throw {error:'Unknown Enemy '+enemyId};
    en.encounterToken='ENC1070-'+receipt;en.roomEnemyId3301='ENC1070-'+receipt+'-'+spawned.length;
+   if(env.room&&arrowsOfDead(id))en.roomDivineResolveEncounter1061='ROOM-ENCOUNTER-'+serial;
    (tile.enemies??=[]).push(en);spawned.push({roomEnemyId:en.roomEnemyId3301,tileKey:targetKey});
+   enemyRules()?.closeGuardEntry(g,en,targetKey);
    log(en.name+' enters '+tile.name+'.');
    onEntry?.(en);
   }
@@ -1140,7 +1142,6 @@ function resolve(current,p,choices={},env={}){
     const snare=typeof module==='object'&&module.exports?require('./snare-rules-33622.js'):globalThis.ascSnareRules33622;
     if(!ward.active(g)&&g[ward.field])ward.restore(g);
     for(const enemyId of arrowsRoster[n])spawn(enemyId,1,k,enemy=>{
-     if(env.room)enemy.roomDivineResolveEncounter1061='ROOM-ENCOUNTER-'+serial;
      snare.enter(g,k,enemy,{log});
      ward.enter(g,enemy,null,k,{log});
     });

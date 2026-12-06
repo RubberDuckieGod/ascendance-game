@@ -61,6 +61,29 @@ test('EQ138 Close Guard expires its Armor next Round without rearming in that En
  assert.equal(fresh[W.closeGuardField],undefined);
 });
 
+test('EQ138 Close Guard arms from the first in-place spawn that permits entry effects',()=>{
+ const {g}=fixture();
+ g.activeEncounter320={token:'spawned-encounter'};
+ assert.equal(W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',noReactions:true}),true);
+ assert.equal(g[W.closeGuardField],undefined);
+ assert.equal(W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',count:2}),true);
+ const [suppressed,first,second]=g.tiles['0,0'].enemies;
+ assert.equal(W.closeGuardArmor(g,'Aldric',suppressed),0);
+ assert.equal(W.closeGuardArmor(g,'Aldric',first),1);
+ assert.equal(W.closeGuardArmor(g,'Aldric',second),0);
+});
+
+test('EQ138 provides no Armor while unequipped and cannot retain a resolved Attack through re-equipping',()=>{
+ const {g,first}=fixture();
+ assert.equal(move(g,first,'0,0'),true);
+ assert.equal(W.closeGuardArmor(g,'Aldric',first),1);
+ g.equipped.Aldric.Armor=null;
+ assert.equal(W.closeGuardArmor(g,'Aldric',first),0);
+ assert.equal(W.spendCloseGuard(g,'Aldric',first),true);
+ g.equipped.Aldric.Armor='EQ138';
+ assert.equal(W.closeGuardArmor(g,'Aldric',first),0);
+});
+
 test('EQ138 Close Guard restores an identifiable old target and cannot be reopened by a stale room snapshot',()=>{
  const {g,first}=fixture();
  g.equipmentLoot33612={'eq138:enc':'Q003:1:0',closeGuardEnemy:structuredClone(first),closeGuardRound:1};

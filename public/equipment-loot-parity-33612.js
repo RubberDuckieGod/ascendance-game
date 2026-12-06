@@ -86,6 +86,22 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
  const resolve=sharedDamage=>resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage);
  return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve,namedBasic)??resolve(false);
 }
+function twinStrikeActivation1061(hero){
+ const game=G(),status=globalThis.ascStatusRules33627;
+ return status.body(game,hero)?.statusActivation33627?.start||status.activationToken(game,hero);
+}
+function twinStrikeState1061(game,hero){
+ const body=globalThis.ascStatusRules33627.body(game,hero);
+ if(!body)return {};
+ return body.equipmentLoot33612??={};
+}
+function twinStrikeUsed1061(hero){
+ const game=G(),state=twinStrikeState1061(game,hero),activation=twinStrikeActivation1061(hero);
+ if(state.eq041Turn1061===activation||!state.eq041Turn1061&&state['eq041:round']===Number(game.round||0))return true;
+ const payment=game.enemyRules1074?.heroActionSpends?.[hero],room=game.roomAuthority3300;
+ return !!room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
+  payment.etchedFollowups1061?.EQ041===true;
+}
 function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
@@ -96,6 +112,7 @@ function basicWeaponFollowUpKind1061(hero,card){
    status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
  }
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
+ if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero))return 'twinfang-blades';
  if(status?.wearWeapon(game,hero,'EQ048')&&!used(hero,'eq048','round'))return 'recurve-bow';
  return null;
 }
@@ -111,6 +128,23 @@ function resolveRapidShot1061(hero,target,previous,namedBasic=false){
  equipmentFollowupsInFlight.add(inFlight);
  try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight);markOnce(hero,'eq048','round')}
+}
+function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
+ const inFlight=hero+':EQ041',activation=twinStrikeActivation1061(hero);
+ twinStrikeState1061(G(),hero).eq041Turn1061=activation;
+ equipmentFollowupsInFlight.add(inFlight);
+ try{freeBasic33612(hero,target,'Twin Strike',-1,previous,namedBasic)}
+ finally{equipmentFollowupsInFlight.delete(inFlight);twinStrikeState1061(G(),hero).eq041Turn1061=activation}
+ if(globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
+    confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
+}
+function chooseBasicTwinStrike1061(hero,primary,attempt){
+ const status=globalThis.ascStatusRules33627;
+ const available=()=>curTile(hero)===primary.t&&globalThis.livingEnemies?.(primary.t).includes(primary.en)&&
+  !status.isConcealed(primary.en)?[primary]:[];
+ return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ041',available,resolve:resolveTwinStrike1061,
+  eligible:()=>!twinStrikeUsed1061(hero),title:'Twinfang Blades — Twin Strike',decline:'Decline Twin Strike',
+  message:'Make a second Attack against the same Enemy at −1 Damage.'});
 }
 function resolveCleave1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ011';
@@ -513,7 +547,13 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
   logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`);
- if(damage>0&&en.hp>0&&eq(h,'EQ041')&&!equipmentFollowupsInFlight.has(h+':EQ041')&&!used(h,'eq041','round')&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`)){markOnce(h,'eq041','round');equipmentFollowupsInFlight.add(h+':EQ041');try{freeBasic33612(h,q,'Twin Strike',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ041');markOnce(h,'eq041','round')}if(confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(h,'Flurry',1)}
+ if(damage>0&&en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')&&
+    !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
+  const named=basicWeaponFollowUp1061;
+  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicTwinStrike1061(h,q,named);
+  if(confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`))
+   resolveTwinStrike1061(h,q,en);
+ }
  if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicRapidShot1061(h,q,named);
@@ -558,7 +598,6 @@ function installAttackPipeline(){
 function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),hp=heroHp(h);
-   if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
    const declaredType=damageOptions?.damageType??scopedDamage?.damageType;
@@ -586,9 +625,10 @@ function installDefenseHealing(){
    n=status?.steadfastPrayerDamage1061?.(G(),h,n,{...scopedDamage,...damageOptions,log:logx})??n;
    const protectorSaves=n===hp&&globalThis.ascStatusRules33627?.knightPlateProtectorReady1061(G(),h,damageOptions);
    let fatal=n>=hp&&hp>0&&!protectorSaves;
-   if(fatal){let prevented=false;for(const id of ['EQ012','EQ050','EQ094'])if(eq(h,id)&&!used(h,`${id}death`,'enc')){markOnce(h,`${id}death`,'enc');n=Math.max(0,hp-1);prevented=true;logx(`${globalThis.equipmentById?.(id)?.name||id}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);break}
-    if(!prevented&&eq(h,'EQ075')&&!s.eq075CampaignSpent&&confirm("Wand of the Phoenix — Rebirth: discard this Equipment to recover to 50% Health instead of being Defeated?")){s.eq075CampaignSpent=true;n=0;let slot=G()?.equipped?.[h];if(slot){for(const k of ['Weapon','Offhand','Shield','Armor'])if(slot[k]==='EQ075')slot[k]=null;if(Array.isArray(slot.Accessory))slot.Accessory=slot.Accessory.filter(x=>x!=='EQ075')}setHeroHp(h,Math.max(1,Math.ceil(heroMax(h)/2)));clearNegative(h);prevented=true;logx('Wand of the Phoenix — Rebirth: recovered to 50% Health and removed negative Conditions.')}
-    let ph=partyItem('LT157');if(!prevented&&ph&&!G()?.campaign?.phoenixHeartSpent33612&&confirm('Phoenix Heart — prevent this Defeat and restore the Hero to full Health?')){G().campaign=G().campaign||{};G().campaign.phoenixHeartSpent33612=true;n=0;setHeroHp(h,heroMax(h));prevented=true;logx('Phoenix Heart: Defeat prevented; Hero restored to full Health. Treasure marked spent for this Campaign.')}
+   if(fatal){let prevented=false;for(const id of ['EQ012','EQ050'])if(eq(h,id)&&!used(h,`${id}death`,'enc')){markOnce(h,`${id}death`,'enc');n=Math.max(0,hp-1);prevented=true;logx(`${globalThis.equipmentById?.(id)?.name||id}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);break}
+    const ancientScales=status?.ancientScalesReady1061(G(),h,{...scopedDamage,...damageOptions});
+    if(!prevented&&!ancientScales&&eq(h,'EQ075')&&!s.eq075CampaignSpent&&confirm("Wand of the Phoenix — Rebirth: discard this Equipment to recover to 50% Health instead of being Defeated?")){s.eq075CampaignSpent=true;n=0;let slot=G()?.equipped?.[h];if(slot){for(const k of ['Weapon','Offhand','Shield','Armor'])if(slot[k]==='EQ075')slot[k]=null;if(Array.isArray(slot.Accessory))slot.Accessory=slot.Accessory.filter(x=>x!=='EQ075')}setHeroHp(h,Math.max(1,Math.ceil(heroMax(h)/2)));clearNegative(h);prevented=true;logx('Wand of the Phoenix — Rebirth: recovered to 50% Health and removed negative Conditions.')}
+    let ph=partyItem('LT157');if(!prevented&&!ancientScales&&ph&&!G()?.campaign?.phoenixHeartSpent33612&&confirm('Phoenix Heart — prevent this Defeat and restore the Hero to full Health?')){G().campaign=G().campaign||{};G().campaign.phoenixHeartSpent33612=true;n=0;setHeroHp(h,heroMax(h));prevented=true;logx('Phoenix Heart: Defeat prevented; Hero restored to full Health. Treasure marked spent for this Campaign.')}
    }
    return old.call(this,h,n,label,damageOptions);
   }}
@@ -611,7 +651,25 @@ function installDefenseHealing(){
   };
  }
  // Equipment defensive riders that know the attacking Enemy/range.
- if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(!arguments[6]?.typedAttack){const game=G(),world=globalThis.ascEnemyWorld1074,suppressed=!!world?.heroEffects(game,h,'suppressDefense').length;const armor=world?.closeGuardArmor?.(game,h,en,{armorSuppressed:suppressed})||0;if(world?.spendCloseGuard?.(game,h,en)&&armor){out.armor+=armor;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}}return out}}
+ if(typeof globalThis.runtimeHeroReactionWindow==='function'){
+  const old=globalThis.runtimeHeroReactionWindow;
+  globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range,options){
+   const out=await old.apply(this,arguments)||{},hero=target?.id;
+   if(!hero)return out;
+   out.reduce=Number(out.reduce||0);
+   out.armor=Number(out.armor||0);
+   if(eq(hero,'EQ003')&&Number(range||0)===0&&markOnce(hero,'eq003','round'))out.reduce+=1;
+   if(!options?.typedAttack&&!options?.closeGuardHandled1061){
+    const game=G(),world=globalThis.ascEnemyWorld1074,suppressed=!!world?.heroEffects(game,hero,'suppressDefense').length;
+    const armor=world?.closeGuardArmor?.(game,hero,en,{armorSuppressed:suppressed})||0;
+    if(world?.spendCloseGuard?.(game,hero,en)&&armor){
+     out.armor+=armor;
+     logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
+    }
+   }
+   return out;
+  };
+ }
  // Enemy post-damage riders.
  if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg){let r=old.apply(this,arguments),h=target?.id;if(h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
 }

@@ -1033,6 +1033,49 @@ for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Fade A
  }finally{await room.close();}
 });
 
+for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Turret defeat gives Mira Hidden until her next Attack`,async({browser},info)=>{
+ const hero='Mira',armor='EQ084',primary='Turret Raider',second='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:4},
+  equipped:{[hero]:{Armor:armor,Weapon:'EQ045'}},cards:{[hero]:['H010-009']},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:2,max:2,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:second,hp:20,max:20,armor:0}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,hero='Mira',unit=W.S.body(g,hero);
+  return {round:g.round,actions:unit.actions,armor:g.equipped[hero].Armor,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),kills:g.heroKills3259?.[hero]||0,
+   hidden:W.S.conditions(unit).filter(status=>W.S.name(status)==='Hidden'),targetable:W.S.canEnemyTarget(g,hero),
+   targetHealth:Object.fromEntries(W.all(g).map(({en})=>[en.name,en.hp])),
+  };
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:4,armor,hidden:[],targetable:true,kills:0,hand:[expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Deploy Turret\b/}).click();
+  const deployed={...before,actions:2,hand:[],discard:before.hand};
+  await expect.poll(()=>read(peer||owner)).toEqual(deployed);
+  await owner.getByRole('button',{name:'Fire Turret',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Turret: choose an Enemy in its Location',exact:true})
+   .getByRole('button',{name:primary,exact:true}).click();
+  const faded={...deployed,kills:1,hidden:[{name:'Hidden',sourceId:armor}],targetable:false,
+   targetHealth:{[second]:20}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(faded);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer||owner)).toEqual(faded);
+  await owner.locator('#attack').click();
+  const after=peer||owner;
+  await expect.poll(async()=>(await read(after)).targetHealth[second]).toBeLessThan(20);
+  const attacked=await read(after);
+  expect(attacked).toMatchObject({round:before.round,actions:1,armor,hidden:[],targetable:true,kills:1,
+   hand:[],discard:before.hand});
+  expect(legacyDialogs).toEqual([]);
+  await info.attach('shadowleather-credited-turret',{body:JSON.stringify({before,deployed,faded,attacked}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
  test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{
   test.setTimeout(65000);
@@ -10683,40 +10726,55 @@ test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-
  }finally{await room.close()}
 });
 
-test('H005-018 solo Q051 native Dodge Roll is a free named choice on the paid Bell Lock Attack',async({browser},info)=>{
+for(const withVest of [false,true])test(withVest?
+ 'EQ138 solo Q051 Close Guard combines with the named Dodge Roll on the same entering Boss’s paid Bell Lock Attack':
+ 'H005-018 solo Q051 native Dodge Roll is a free named choice on the paid Bell Lock Attack',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Rowan','Aldric'],cards:{Rowan:['H005-018']},
-  heroes:{Rowan:{hp:25,maxHp:25},Aldric:{key:'2,0'}},keepStartingEquipment:'Rowan',
-  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  heroes:{Rowan:{hp:25,maxHp:25},Aldric:{key:'2,0'}},
+  ...(withVest?{equipped:{Rowan:{Armor:'EQ138'}}}:{keepStartingEquipment:'Rowan'}),
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097',key:withVest?'1,0':'0,0'}],
   questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
    flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
     'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},}}}});
  const [page]=room.pages;
  const view=()=>page.evaluate(()=>{
   const unit=ascStatusRules33627.body(g,'Rowan');
+  const boss=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E097');
+  const guard=Object.values(g[ascEnemyWorld1074.closeGuardField]?.byHero?.Rowan||{})[0]??null;
   const copies=cards=>cards.filter(card=>card.id==='H005-018').map(card=>card.uid);
   return {hp:unit.hp,actions:heroActionCount('Rowan'),armor:heroArmorValue('Rowan'),
    guarded:ascStatusRules33627.has(unit,'Guarded'),temporary:ascDodgeRoll1061.active(unit),
+   bossId:boss?ascEnemyWorld1074.uid(g,boss):null,
+   defense:ascEnemyWorld1074.closeGuardArmor(g,'Rowan',boss),guard,round:g.round,
    held:copies(unit.hand),discard:copies(unit.discard),
    lock:g.campaign.c56Quest.objectives['L176#2'].hp,
    score:g.adventureLog.find(line=>line.includes('Q051 final Bell Lock: Morcant Bell-Keeper rolls'))??null};
  });
  try{
+  if(withVest)expect(await page.evaluate(()=>{
+   const world=ascEnemyWorld1074,boss=g.tiles['1,0'].enemies.find(enemy=>enemyId322(enemy)==='E097');
+   return world.moveUnit(g,{type:'moveEnemy',targetUid:world.uid(g,boss),toKey:'0,0'});
+  })).toBe(true);
   const before=await view(),[uid]=before.held;
+  const closeGuard=withVest?{enemy:before.bossId,round:before.round,spent:false}:null;
+  expect(before).toMatchObject({defense:Number(withVest),guard:closeGuard});
   expect(before).toMatchObject({actions:3,guarded:false,temporary:false,discard:[],lock:1});
   expect(uid).toEqual(expect.any(String));
   await page.evaluate(()=>{Math.random=()=>0.55;});
   await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
   const picker=page.getByRole('dialog',{name:'Dodge Roll',exact:true});
   await expect(picker).toContainText('Morcant Bell-Keeper targets Rowan');
-  expect(await view()).toMatchObject({hp:before.hp,actions:2,lock:0,held:[uid],discard:[]});
+  expect(await view()).toMatchObject({hp:before.hp,actions:2,lock:0,held:[uid],discard:[],guard:closeGuard});
   await picker.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true}).click();
+  const expectedArmor=before.armor+1+Number(withVest);
   await expect.poll(view).toMatchObject({actions:2,lock:0,guarded:false,temporary:false,
-   armor:before.armor,held:[],discard:[uid],score:expect.stringContaining(`− Armor ${before.armor+1}`)});
+   armor:before.armor,defense:0,guard:closeGuard?{...closeGuard,spent:true}:null,
+   held:[],discard:[uid],score:expect.stringContaining(`− Armor ${expectedArmor}`)});
   const after=await view();
   const hit=after.score.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage to Rowan Greenward/);
   expect(hit).toBeTruthy();
   const [die,attack,armor,damage]=hit.slice(1).map(Number);
-  expect(armor).toBe(before.armor+1);
+  expect(armor).toBe(expectedArmor);
   expect(damage).toBe(Math.max(1,die+attack-armor));
   expect(after.hp).toBe(before.hp-damage);
   await reload(room);

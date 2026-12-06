@@ -230,7 +230,7 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    await open(owner);owner.removeAllListeners('dialog');
    const nativeWeaponChoices=[];
    owner.on('dialog',dialog=>{
-    if(['EQ011','EQ048'].includes(weapon)&&dialog.message().includes(ability))nativeWeaponChoices.push(dialog.message());
+    if(['EQ011','EQ041','EQ048'].includes(weapon)&&dialog.message().includes(ability))nativeWeaponChoices.push(dialog.message());
     if(dialog.type()==='prompt')return dialog.accept('1');
     return dialog.message().includes(ability)?dialog.accept():dialog.dismiss();
    });
@@ -262,14 +262,20 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    }else{
     await owner.locator('#attack').click();
     if(secondHealth)await owner.getByRole('dialog',{name:'Choose attack target'}).getByRole('button',{name:'First target'}).click();
-    if(['EQ011','EQ048'].includes(weapon)){
-     const name=weapon==='EQ011'?'Greatsword of the Vanguard — Cleave':'Recurve Bow — Rapid Shot';
-     const followUp=owner.getByRole('dialog',{name});
-     await expect(followUp.getByRole('button',{name:'Second target'})).toBeVisible();
-     await expect(followUp.getByRole('button',{name:'First target'})).toHaveCount(0);
+    if(['EQ011','EQ041','EQ048'].includes(weapon)){
+     const titles={EQ011:'Greatsword of the Vanguard — Cleave',EQ041:'Twinfang Blades — Twin Strike',EQ048:'Recurve Bow — Rapid Shot'};
+     const followUp=owner.getByRole('dialog',{name:titles[weapon]});
+     await expect(followUp).toBeVisible();
+     if(weapon==='EQ041'){
+      await expect(followUp.getByRole('button',{name:'Decline Twin Strike',exact:true})).toBeVisible();
+      await expect(followUp.getByRole('button',{name:'Second target'})).toHaveCount(0);
+     }else{
+      await expect(followUp.getByRole('button',{name:'Second target'})).toBeVisible();
+      await expect(followUp.getByRole('button',{name:'First target'})).toHaveCount(0);
+     }
      expect(await owner.evaluate(from=>runePackets.slice(from).filter(message=>
       ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)),from)).toEqual([]);
-     await followUp.getByRole('button',{name:'Third target'}).click();
+     await followUp.getByRole('button',{name:weapon==='EQ041'?'First target':'Third target'}).click();
     }
    }
    const ack=await owner.waitForFunction(from=>runePackets.slice(from).find(message=>
@@ -283,8 +289,9 @@ test('CR183 authentic Cleave, Twin Strike, Rapid Shot and Rapid Fire etch each W
    expect(second.attack.etchedWeapon1061).toMatchObject({weaponId:weapon,instanceId:first.attack.etchedWeapon1061.instanceId,
     equipmentAttack:{label:ability,...(ability==='Rapid Fire'?{pendingId:expect.any(String)}:{priorEventId:first.attack.eventId})}});
    expect(packet.data.applied).toHaveLength(new Set(events.map(event=>event.enemyId)).size);
+   expect(nativeWeaponChoices).toEqual([]);
+   if(weapon==='EQ041')expect(second.enemyId).toBe(first.enemyId);
    if(['EQ011','EQ048'].includes(weapon)){
-    expect(nativeWeaponChoices).toEqual([]);
     expect(await owner.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Second target')?.hp)).toBe(secondHealth);
     const third=await owner.evaluate(()=>g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Third target')?.hp);
     if(weapon==='EQ011')expect(third).toBeUndefined();
@@ -1056,4 +1063,41 @@ test('CR183 Master of Reality resolves exactly three free Weapon Spell echoes in
   expect(echoes(completed).map(({sourceUid,used})=>({sourceUid,used}))).toEqual(
    spells.slice(0,3).map(spell=>({sourceUid:spell.uid,used:true})));
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('EQ041 native solo names the exact Twin Strike target and can decline without losing the Basic Attack',async({page})=>{
+ await open(page);
+ page.removeAllListeners('dialog');
+ const dialogs=[];
+ page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ await page.evaluate(prepareEtching,{online:false,hero:'Aldric'});
+ await page.evaluate(()=>{
+  Object.assign(g.equipped.Aldric,{Weapon:'EQ041',Shield:null,Offhand:null});
+  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
+  g.tiles['0,0'].enemies=[{...encounterEnemy320('E029'),name:'Adjacent Raider',hp:40,maxHp:40,armor:0}];
+  render();
+ });
+ const attack=page.locator('#attack'),dialog=page.getByRole('dialog',{name:'Twinfang Blades — Twin Strike'});
+ const state=()=>page.evaluate(()=>({
+  actions:g.actions,hp:g.tiles['0,0'].enemies[0].hp,
+  use:g.equipmentLoot33612?.eq041Turn1061??null
+ }));
+ const before=await state();
+ await attack.click();
+ await expect(dialog.getByRole('button',{name:'Adjacent Raider',exact:true})).toBeVisible();
+ await dialog.getByRole('button',{name:'Decline Twin Strike',exact:true}).click();
+ await expect(dialog).toBeHidden();
+ await expect.poll(state).toMatchObject({actions:2,use:null});
+ const afterDecline=await state(),firstDamage=before.hp-afterDecline.hp;
+ expect(firstDamage).toBeGreaterThan(1);
+ await attack.click();
+ await dialog.getByRole('button',{name:'Adjacent Raider',exact:true}).click();
+ await expect(dialog).toBeHidden();
+ await expect.poll(state).toMatchObject({actions:1,hp:afterDecline.hp-(2*firstDamage-1)});
+ const settled=await state();
+ expect(settled.use).toBeTruthy();
+ await attack.click();
+ await expect.poll(state).toEqual({actions:0,hp:settled.hp-firstDamage,use:settled.use});
+ await expect(dialog).toBeHidden();
+ expect(dialogs).toEqual([]);
 });

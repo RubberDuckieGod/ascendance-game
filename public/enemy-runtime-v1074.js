@@ -1438,6 +1438,7 @@ async function resolveAttack(en,target,meta={}){
   const atk=Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus));
   const out=ascBattlefieldSupport1071.damage(gg,target.id,Math.max(1,die+atk));
   if(!out.error){
+   settleCloseGuardAttack1061(gg,en);
    log(en.name+' attacks Bone Servant: '+out.damage+' damage'+(out.defeated?' — defeated.':'.'));
    lavaVentAfterEnemyAttack(gg,en);
   }
@@ -2330,13 +2331,19 @@ async function soloWolfPackDefeat1061(game,hero,enemy,hpBefore){
  const result=rules.discardWolfPackConsumable(game,hero,loss.id,item,{log});
  if(result.error)throw Error(result.error);
 }
+function closeGuardAttackArmor1061(game,defender,enemy){
+ return W.closeGuardArmor(game,defender,enemy,{armorSuppressed:suppressed(defender)});
+}
+function settleCloseGuardAttack1061(game,enemy,defender){
+ const bonus=defender&&closeGuardAttackArmor1061(game,defender,enemy);
+ for(const hero of game.partyHeroes||[])W.spendCloseGuard(game,hero,enemy);
+ if(bonus)log('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
- if(actualTarget&&enemyAttack?.en===en&&enemyAttack.targetId===target.id){
-  const bonus=W.closeGuardArmor(game,target.id,en,{armorSuppressed:suppressed(target.id)});
-  if(W.spendCloseGuard(game,target.id,en)&&bonus)log('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
- }
+ if(enemyAttack?.en===en)
+  settleCloseGuardAttack1061(game,en,actualTarget&&enemyAttack.targetId===target.id?target.id:null);
  if(damage>0)damage=await boneProtectionWindow1071(game,en,target.id,damage);
  const salve=window.ascWargHunterSalve1061;
  const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
@@ -6137,6 +6144,7 @@ async function kaelBeyondMotion1061(request){
  return result;
 }
 window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+ closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

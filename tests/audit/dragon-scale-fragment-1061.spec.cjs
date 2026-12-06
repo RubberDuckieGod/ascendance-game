@@ -50,7 +50,7 @@ function inspect(game=g){
   discard:game.lootDiscard.filter(id=>['LT191','LT044','LT039'].includes(id))};
 }
 
-function prepareHighForge(){
+function prepareHighForge(legendary=false){
  const save=buildSaveFile('Earned Dragon Scales'),game=save.state.game,c=game.campaign;
  const tile=structuredClone(LOCS.find(tile=>tile.id==='L089'));
  game.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[]}};
@@ -61,7 +61,17 @@ function prepareHighForge(){
   professionMastery3280:{Blacksmithing:7},factionReputation3342:{}});
  Object.assign(c.questStatus,{Q025:'Completed',Q034:'Completed'});
  c.questRewardReceipts33622={[`${c.instanceId32537}:WE009:Q025:1`]:{quest:'Q025',event:'WE009',day:1,outcome:'Completed'}};
- for(const [id,qty] of [['LT039',3],['LT044',1]]){
+ if(legendary){
+  const finale={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+  Object.assign(c,{day:5,currentQuest:'Q036',activeEvent:'WE012',campaignEnded:true,c3CampaignVictory:true,
+   c3MountainHeartChoice:'Seal',lastQuestOutcome:finale});
+  c.history.push(finale);
+  c.questStatus.Q036='Completed';
+  c.professionMastery3280.Blacksmithing=10;
+  c.questRewardReceipts33622.legendary={...finale,instance:c.instanceId32537,source:'mountain-heart-choice',mountainHeartChoice:'Seal'};
+ }
+ const materials=legendary?[['LT037',1],['LT070',1],['LT155',1]]:[['LT039',3],['LT044',1]];
+ for(const [id,qty] of materials){
   for(let copy=0;copy<qty;copy++){
    const index=game.lootDeck.indexOf(id);if(index<0)throw Error(`Missing printed supporting material ${id}`);
    game.lootDeck.splice(index,1);
@@ -73,8 +83,7 @@ function prepareHighForge(){
 
 async function act(button){await expect(button).toBeEnabled();await button.evaluate(element=>element.click())}
 
-test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and crafts one real Dragon Lance',async({page})=>{
- test.setTimeout(65000);
+async function claimScaleHoard(page){
  page.on('dialog',dialog=>dialog.dismiss());
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascFirstVisit1061?.afterEncounterReward?.('L050')&&window.ascQuestTransition33626?.ready?.());
@@ -99,6 +108,12 @@ test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and cr
  const receipt={name:'Ancient Dragon Hoard',choice:'dragon-scale',itemIds:['LT191','LT191']};
  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({...before,scales:2,stock:0,receipt});
  await expect(panel.getByText('Reward claimed.')).toBeVisible();
+ return {before,receipt};
+}
+
+test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and crafts one real Dragon Lance',async({page})=>{
+ test.setTimeout(65000);
+ const {before,receipt}=await claimScaleHoard(page);
  // Continue from a prepared, cleared High Forge with the earlier Quest's service access and real materials.
  await page.evaluate(prepareHighForge);
  await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
@@ -131,4 +146,36 @@ test('Solo Q034 explores Dragon’s Perch, claims both stocked fragments, and cr
  const saved=await page.evaluate(()=>buildSaveFile('Forged Dragon Lance'));
  await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
  await expect.poll(()=>page.evaluate(inspect)).toEqual(after);
+});
+
+test('CR103 solo turns both earned scales into one stocked Dragonhide Cuirass at Legendary Forge',async({page},info)=>{
+ test.setTimeout(65000);
+ const {before,receipt}=await claimScaleHoard(page);
+ await page.evaluate(prepareHighForge,true);
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click();
+ await act(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ await act(page.locator('#invTabDowntime'));
+ await act(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+ await expect.poll(()=>page.evaluate(()=>ascDowntimeRules33622.state(g).activities.Aldric?.type)).toBe('Craft');
+ await act(page.locator('#invTabCrafting'));
+ await page.locator('#craftSearch').fill('CR103');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR103 — Dragonhide Cuirass'});
+ await expect(recipe).toContainText('Tool: Legendary Forge');
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ const observe=()=>page.evaluate(()=>{
+  const qty=id=>Number(g.inventory.Aldric.find(item=>item.id===id)?.qty||0);
+  return {scales:qty('LT191'),ember:qty('LT155'),armor:qty('EQ094'),stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ094').length,
+   actions:g.actions,gold:g.gold,receipt:g.firstVisitCacheSolo1061?.entries?.L050?.reward,
+   discard:g.lootDiscard.filter(id=>['LT191','LT037','LT070','LT155'].includes(id))};
+ });
+ const unspent={scales:2,ember:1,armor:0,stock:1,actions:before.actions,gold:before.gold,receipt,discard:[]};
+ expect(await observe()).toEqual(unspent);
+ await act(craft);
+ const settled={...unspent,scales:0,armor:1,stock:0,gold:before.gold-250,discard:['LT191','LT191','LT037','LT070']};
+ await expect.poll(observe).toEqual(settled);
+ await expect(craft).toBeDisabled();
+ const saved=await page.evaluate(()=>buildSaveFile('Forged Dragonhide Cuirass'));
+ await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
+ await expect.poll(observe).toEqual(settled);
+ await info.attach('CR103 physical Legendary Forge payment',{body:JSON.stringify({before:unspent,after:settled}),contentType:'application/json'});
 });
