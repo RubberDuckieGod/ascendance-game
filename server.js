@@ -7686,6 +7686,10 @@ function reorderEncounter3305(r,cmd){
  const next=[];for(const id of ids){const q=buckets.get(id);if(!q?.length)return {error:'Encounter reorder does not match the room Encounter Deck.'};next.push(q.shift())}
  if([...buckets.values()].some(q=>q.length))return {error:'Encounter reorder did not consume the full room Encounter Deck.'};g.encDeck=next;return {changed:true};
 }
+const authoredSearchEncounterTerrain3305=new Map([
+ ['SD062',['Forest','Road']],
+ ['SD072',['Goblin Camp','Fortress','Mine']],
+]);
 function drawSearch3305(r,hero,cmd){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
@@ -7717,8 +7721,10 @@ function drawSearch3305(r,hero,cmd){
  if(!goblinSignalSearchTile1061(g,hero,tileKey))eligible.delete(goblinSignal1061.searchCardId);
  while((g.searchDeck||[]).length){
   const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
+  const authoredTerrain=authoredSearchEncounterTerrain3305.get(id);
   if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
+     (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
      (id!==searchShortcut1061.cardId||revealed&&(cmd.free===true||local)&&searchShortcut1061.eligible(tile))&&
      (id!==woundedHunter1061.cardId||local&&C1058.eligible({elig:woundedHunter1061.terrain},tile))&&
@@ -8020,6 +8026,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
    return {error:'Resolve the current Search at its Location.'};
   }
+  const authoredTerrain=authoredSearchEncounterTerrain3305.get(searchId);
+  if(authoredTerrain&&!C1058.eligible({elig:authoredTerrain},searchSite))return {error:'Resolve the current Search at its eligible Location.'};
   if(suppressedTravelSearch){
    if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
     return {error:'Resolve the current Search at its eligible Location.'};
