@@ -4617,19 +4617,22 @@ function interact(g,h,args={},options={}){
  if(args.kind==='attackPiece'){
   const gear=heroAttacks();
   if(gear?.crossbowUnloaded(g,h))return {error:gear.reloadError(g,h)};
+  const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:g.equipped?.[h]?.Weapon};
+  const arcaneBallista=gear?.usesArcaneBallista(g,h,attack);
+  if(arcaneBallista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
   const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
   if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
-  const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:true};
   if(!recordWargHunterAttack(g,attack,options.commandId))return {error:wargHunterSlowReload};
   gear?.fireHeavyCrossbow(g,h,attack);
+  if(arcaneBallista)gear.exhaustArcaneBallista(g,h);
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
   const etched=gear?.etchedWeaponAttack(g,h,{tileKey:p.key,basic:true});
   const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
   if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
   const pierce=encounterPiercingPlan(g,h,p,attack,{object:true});
-  const armor=Math.max(0,num(p.armor)-crossbowArmorPiercer(g,attack)-Number(!!pierce));
+  const armor=arcaneBallista?0:Math.max(0,num(p.armor)-crossbowArmorPiercer(g,attack)-Number(!!pierce));
   const base=Math.max(0,value-Number(!!totem)-armor),before=num(p.hp);
   let damage=(arrow?bow.damage(base,arrow):base)+Number(!!etched);
   b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,before-damage);

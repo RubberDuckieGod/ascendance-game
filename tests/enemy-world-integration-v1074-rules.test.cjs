@@ -102,6 +102,50 @@ test('Arcane Ballista ignores Armor and Barrier, keeps other reduction, and read
  assert.equal(saved[A.arcaneBallistaField],undefined);
 });
 
+for(const spent of [false,true])test(`EQ058 E019 Totem ${spent?'rejects an Exhausted copy':'exhausts the copy after the paid Attack'}`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Aldric',{g,enemy}=fixture('E019','Q003');
+ g.equipped={[hero]:{Weapon:'EQ058'}};
+ g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',instanceId:'aldric-totem-ballista'}}};
+ W.activationStart(g,enemy);
+ W.activationEnd(g,enemy);
+ const [piece]=W.state(g).pieces;
+ assert.deepEqual([piece.kind,piece.hp,piece.armor,piece.hostile,piece.destructible],['TribalTotem',5,0,true,true]);
+ if(spent)A.exhaustArcaneBallista(g,hero);
+ const before=structuredClone(g),choice={kind:'attackPiece',id:piece.id};
+ const outcome=W.interact(g,hero,choice,{attackValue:(hero,piece)=>A.resolve(g,hero,piece).attackValue});
+ if(spent){
+  assert.match(outcome.error,/Exhausted/);
+  assert.deepEqual(g,before);
+  return;
+ }
+ assert.equal(outcome.cost,1);
+ assert.equal(outcome.defeated,true);
+ assert.equal(g.actions,before.actions-1);
+ assert.equal(W.state(g).pieces.length,0);
+ assert.deepEqual(g[A.arcaneBallistaField],{'EQ058:copy:aldric-totem-ballista':true});
+});
+
+test('EQ058 hostile piece Attack bypasses modeled Armor only when the Hero fires that Weapon',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Aldric',{g,enemy}=fixture('E019','Q003');
+ g.equipped={[hero]:{Weapon:'EQ058'}};
+ W.activationStart(g,enemy);
+ W.activationEnd(g,enemy);
+ const [piece]=W.state(g).pieces,choice={kind:'attackPiece',id:piece.id};
+ piece.armor=2;
+ const ordinary=structuredClone(g);
+ ordinary.conditions.push('Disarmed');
+ const before=structuredClone(g);
+ assert.match(W.interact(g,hero,choice,{attackValue:()=>NaN}).error,/Attack value is unavailable/);
+ assert.deepEqual(g,before);
+ assert.equal(W.interact(ordinary,hero,choice,{attackValue:()=>4}).damage,2);
+ assert.equal(W.state(ordinary).pieces[0].hp,3);
+ assert.equal(ordinary[A.arcaneBallistaField],undefined);
+ assert.equal(W.interact(g,hero,choice,{attackValue:()=>4}).damage,4);
+ assert.equal(piece.hp,1);
+ assert.equal(piece.armor,2);
+ assert.equal(A.arcaneBallistaExhausted(g,hero),true);
+});
+
 for(const targetId of ['gate','ballista-1'])test(`EQ058 Q010 ${targetId} uses the equipped Ballista and skips only Armor`,()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),{g,enemy}=fixture('E016','Q010');
  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});

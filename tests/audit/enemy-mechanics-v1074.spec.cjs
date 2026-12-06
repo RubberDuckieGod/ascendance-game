@@ -2242,6 +2242,57 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E019 create
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native attacks the real E019 Totem only with a ready Ballista`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},equipped:{Lyra:{Weapon:'EQ058'}},enemies:[{id:'E019'}]},multi);
+ const [owner]=room.pages,object=owner.locator('[data-enemy-action1074="attackPiece"]').filter({hasText:'Totem'});
+ const read=page=>page.evaluate(()=>{
+  const source=ascEnemyWorld1074.all(g).find(row=>ascEnemyWorld1074.enemyId(row.en)==='E019');
+  const totem=ascEnemyWorld1074.state(g).pieces.find(piece=>piece.kind==='TribalTotem');
+  return {round:g.round,actions:heroActionCount('Lyra'),hp:source?.en.hp,copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,'Lyra'),
+   spent:g.arcaneBallistaExhausted1061??null,totem:totem?{id:totem.id,key:totem.key,hp:totem.hp,armor:totem.armor}:null,
+   xp:g.xp,gold:g.gold};
+ });
+ try{
+  await finishRound(room);
+  await claim(room,'Lyra');
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,hp:18,copy:'EQ058',spent:null,totem:{id:expect.any(String),key:'0,0',hp:5,armor:0}});
+  await expect(object).toBeVisible();
+  await owner.locator('#attack').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,hp:expect.any(Number),spent:{EQ058:true},totem:before.totem});
+  const afterBasic=await read(owner);
+  expect(afterBasic.hp).toBeLessThan(before.hp);
+  await object.click();
+  await expect(owner.locator('#log')).toContainText('Arcane Ballista is Exhausted');
+  expect(await read(owner)).toEqual(afterBasic);
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBasic);
+  await expect(object).toBeVisible();
+  await object.click();
+  await expect(owner.locator('#log')).toContainText('Arcane Ballista is Exhausted');
+  expect(await read(owner)).toEqual(afterBasic);
+
+  await finishRound(room);
+  await claim(room,'Lyra');
+  const ready=await read(owner);
+  expect(ready).toMatchObject({actions:3,copy:'EQ058',spent:null,totem:before.totem});
+  await object.click();
+  const paid={...ready,actions:2,spent:{EQ058:true},totem:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await expect(object).toHaveCount(0);
+  await expect(owner.locator('#attack')).toBeDisabled();
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   expect(saved.enemyRules1074.pieces.some(piece=>piece.id===before.totem.id)).toBe(false);
+  }
+  await reload(room);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  await info.attach('paid-tribal-totem-ballista',{body:JSON.stringify({before,afterBasic,ready,paid}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E032 crossing 14 Health activates immediately once, then twice per phase, with one recurring summon per round`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],tiles:{'0,0':{id:'L021',name:'Goblin Throne Room'}},enemies:[{id:'E032',patch:{hp:15,armor:0}}]},multi);
  try{
@@ -5963,6 +6014,97 @@ test('Room: EQ005 redirects the single surviving Fortress Gate Ballista to its o
   await reload(room,1);
   expect(await read(wearer)).toMatchObject({health:after.health,uses:after.uses});
   await info.attach('eq005-fortress-gate-ballista',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
+ }finally{await room.close()}
+});
+
+async function observeDodgeRoll(page){
+ await page.evaluate(()=>{
+  const rule=ascDodgeRoll1061,play=rule.play;
+  enemyAudit1074.dodgeRoll=[];
+  rule.play=function(game,proof){
+   const rowan=ascStatusRules33627.body(game,'Rowan'),before=rowan.actions;
+   const applied=play.apply(this,arguments);
+   if(applied)enemyAudit1074.dodgeRoll.push({before,after:rowan.actions,cardUid:proof.cardUid,
+    guarded:ascStatusRules33627.has(rowan,'Guarded'),armor:heroArmorValue('Rowan')});
+   return applied;
+  };
+ });
+}
+
+function rowanDodgeState(){
+ const rules=ascStatusRules33627,body=rules.body(g,'Rowan');
+ return {hp:body.hp,actions:body.actions,guarded:rules.has(body,'Guarded'),guardSource:body.statusDurations33628?.Guarded,
+  temporary:ascDodgeRoll1061.active(body),hand:body.hand.filter(card=>card.id==='H005-018').map(card=>card.uid),
+  discard:body.discard.filter(card=>card.id==='H005-018').map(card=>card.uid)};
+}
+
+test('H005-018 Solo Dodge Roll reacts for zero Actions and preserves existing Guarded without adding a second Armor',async({browser},info)=>{
+ const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},cards:{Rowan:['H005-018']},
+  keepStartingEquipment:'Rowan',heroes:{Rowan:{hp:9,maxHp:9,conditions:['Guarded']}},enemies:[{id:'E001'}]},false);
+ const [page]=room.pages,prompts=[];
+ try{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{
+   const message=dialog.message();
+   if(!message.includes('Play Dodge Roll'))return dialog.dismiss();
+   prompts.push(message);return dialog.accept();
+  });
+  await observeDodgeRoll(page);
+  await page.evaluate(()=>ascStatusRules33627.recordApplication(runtimeHeroState('Rowan'),'Guarded',{
+   round:g.round,duration:'Until removed.',sourceToken:'existing-rowan-guard',
+  }));
+  const before=await page.evaluate(rowanDodgeState);
+  expect(before).toMatchObject({hp:9,actions:3,guarded:true,temporary:false,discard:[]});
+  expect(before.hand).toHaveLength(1);
+  await page.evaluate(async()=>{
+   g.phase='Enemy Phase';
+   const random=Math.random;Math.random=()=>0.5;
+   try{await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);}
+   finally{Math.random=random;}
+  });
+  expect(prompts).toEqual([expect.stringContaining('Play Dodge Roll for 0 Actions')]);
+  const after=await page.evaluate(rowanDodgeState),observed=await page.evaluate(()=>enemyAudit1074.dodgeRoll);
+  expect(observed).toEqual([{before:3,after:3,cardUid:before.hand[0],guarded:true,armor:3}]);
+  expect(after).toMatchObject({hp:5,actions:3,guarded:true,guardSource:before.guardSource,temporary:false,hand:[],discard:before.hand});
+  await info.attach('dodge-roll-solo',{contentType:'application/json',body:JSON.stringify({before,after,observed},null,2)});
+ }finally{await room.close()}
+});
+
+test('H005-018 Room Fortress Gate Ballista sends the zero-Action Dodge Roll to Rowan and saves its expiry across rejoin',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{quest:'Q010',party:['Aldric','Rowan'],turnActions:{Aldric:3,Rowan:3},cards:{Rowan:['H005-018']},
+  keepStartingEquipment:'Rowan',heroes:{Aldric:{key:'2,0'},Rowan:{key:'0,0',hp:9,maxHp:9}},
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
+  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}}},true);
+ const [worker,owner]=room.pages;
+ try{
+  await observeDodgeRoll(worker);
+  const before=await owner.evaluate(rowanDodgeState);
+  expect(before).toMatchObject({hp:9,actions:3,guarded:false,temporary:false,discard:[]});
+  expect(before.hand).toHaveLength(1);
+  await Promise.all([finishRound(room),(async()=>{
+   const choose=page=>page.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+   await expect(choose(owner)).toBeVisible();
+   await expect(owner.locator('#reactionText')).toContainText('Fortress Gate Ballista 2 targets Rowan');
+   await expect(choose(worker)).toHaveCount(0);
+   expect(await owner.evaluate(rowanDodgeState)).toMatchObject({hp:9,actions:3,guarded:false,hand:before.hand});
+   await choose(owner).click();
+  })()]);
+  const recorded=await worker.evaluate(()=>g.adventureLog.find(line=>line.startsWith('Q010 Ballista 2')));
+  const damage=recorded?.match(/^Q010 Ballista 2 \((\d+)\+4 vs Armor (\d+)\).*?suffers (\d+) Damage/);
+  expect(damage).toBeTruthy();
+  expect(Number(damage[2])).toBe(3);
+  expect(Number(damage[3])).toBe(Math.max(1,Number(damage[1])+4-3));
+  const after={hp:9-Number(damage[3]),guarded:false,temporary:false,hand:[],discard:before.hand};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(rowanDodgeState)).toMatchObject(after);
+  const observed=await worker.evaluate(()=>enemyAudit1074.dodgeRoll);
+  expect(observed).toEqual([{before:3,after:3,cardUid:before.hand[0],guarded:true,armor:3}]);
+  const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(disk.heroRuntimeStates.Rowan).toMatchObject({hp:after.hp,conditions:[]});
+  expect(disk.dodgeRollProof1061).toBeUndefined();
+  await reload(room,1);
+  expect(await owner.evaluate(rowanDodgeState)).toMatchObject(after);
+  await info.attach('dodge-roll-ballista',{contentType:'application/json',body:JSON.stringify({before,after,observed,recorded},null,2)});
  }finally{await room.close()}
 });
 
