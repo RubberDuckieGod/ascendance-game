@@ -1331,7 +1331,10 @@ async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{
      actions:Number(S.body(game,hero).actions)}});
    approved=(await wait).holdTheLine;
    if(!approved||G()!==game)continue;
-  }else if(!confirm(`Hold the Line — spend 1 saved Action to redirect ${en.name}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}?`))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `Redirect ${en.name}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}.`,
+   'Redirect Attack · 1 Action'))continue;
+  if(G()!==game)return null;
   const receipt=rules.accept(game,hero,loss);
   if(!receipt||approved&&JSON.stringify(receipt)!==JSON.stringify(approved))throw Error('Hold the Line could not settle its approved Reaction.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action and becomes the target instead of ${heroDisplayName(victim)}.`);
@@ -1366,7 +1369,10 @@ async function q010BallistaRedirect1061(game,index,victim,die,armor){
     q010BallistaHoldTheLine1061:{...proof,actions:offered.beforeActions}});
    approved=(await wait).holdTheLine;
    if(!approved||G()!==game)continue;
-  }else if(!confirm(`Hold the Line — spend 1 saved Action to redirect Fortress Gate Ballista ${offered.ballista}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}?`))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `Redirect Fortress Gate Ballista ${offered.ballista}’s Attack from ${heroDisplayName(victim)} to ${heroDisplayName(hero)}.`,
+   'Redirect Attack · 1 Action'))continue;
+  if(G()!==game)return null;
   const settled=rules.ballistaAccept(game,hero,proof);
   if(!settled||approved&&JSON.stringify(settled)!==JSON.stringify(approved))throw Error('Hold the Line could not settle the approved Fortress Gate Ballista Attack.');
   log(`Hold the Line — ${heroDisplayName(hero)} spends 1 Action to take the Fortress Gate Ballista Attack.`);
@@ -1453,7 +1459,10 @@ async function namedHoldTheLine1061(game,en,effect,damageOptions,resonantTollCho
      route:route?.token===phaseTxnId?route.keys:undefined,actions:Number(S.body(game,hero).actions),damage:effect.amount}});
    approval=(await wait).holdTheLine;
    if(!approval||G()!==game)continue;
-  }else if(!confirm(holdTheLineNamedPrompt1061(rules,hero,effect)))continue;
+  }else if(!await confirmEnemyReaction1074('Hold the Line',
+   `${heroDisplayName(hero)} can take ${rules.directRule(effect).name} instead of ${heroDisplayName(effect.targetId)}.`,
+   'Redirect effect · 1 Action'))continue;
+  if(G()!==game)return null;
   const result=rules.directAccept(game,hero,effect,damageOptions);
   if(!result||approval&&JSON.stringify(result.receipt)!==JSON.stringify(approval))throw Error(`Hold the Line could not settle ${rules.directRule(effect).name}.`);
   logHoldTheLineNamed1061(hero,effect);return result.effect;

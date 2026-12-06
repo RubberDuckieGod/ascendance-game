@@ -7991,15 +7991,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
   equipped:{Aldric:{Weapon:'EQ005'}},
   enemies:[{id:'E001',patch:{attack:2,move:0,range:0}}]},multi);
  const [worker,owner=worker]=room.pages;
- const prompts=[];
  try{
-  if(!multi){
-   worker.removeAllListeners('dialog');
-   worker.on('dialog',dialog=>{
-    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
-    prompts.push(dialog.message());return dialog.accept();
-   });
-  }
   for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0});
   const before=await owner.evaluate(()=>({Aldric:g.hp,Lyra:g.lyra.hp,actions:g.actions,armor:aldricArmor(),
    target:ascEnemyBehavior1074.chooseTarget(ascEnemyRuntime1074.context(g.tiles['0,0'].enemies[0])).id}));
@@ -8012,6 +8004,10 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
    await expect(buy).toBeVisible();
    await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
    await buy.click();
+  }else{
+   const choice=worker.getByRole('dialog',{name:'Hold the Line',exact:true});
+   await expect(choice).toContainText('Goblin Raider’s Attack from Lyra Nightshade to Aldric');
+   await choice.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true}).click();
   }
   await worker.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true}).click({timeout:12000});
   await end;
@@ -8021,7 +8017,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Hold the Lin
   expect(after.Lyra).toBe(before.Lyra);
   expect(after.Aldric).toBeLessThan(before.Aldric);
   expect(after.receipt).toEqual([expect.objectContaining({hero:'Aldric',victim:'Lyra',cost:1,beforeActions:before.actions})]);
-  if(!multi){expect(prompts).toHaveLength(1);expect(after.actions).toBe(before.actions-1)}
+  if(!multi)expect(after.actions).toBe(before.actions-1);
   expect(after.lines.join('\n')).toContain(`Effective Armor ${before.armor}`);
   await reload(room,multi?1:0);
   expect((await read(owner)).receipt).toEqual(after.receipt);
@@ -8071,7 +8067,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
   tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E097',patch:{attack:0,move:0,range:0}}]},multi);
- const [worker,owner=worker]=room.pages,prompts=[];
+ const [worker,owner=worker]=room.pages;
  try{
   await worker.evaluate(()=>{
    const apply=ascEnemyWorld1074.applyPlan;
@@ -8084,13 +8080,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
     return result;
    };
   });
-  if(!multi){
-   worker.removeAllListeners('dialog');
-   worker.on('dialog',dialog=>{
-    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
-    prompts.push(dialog.message());return dialog.accept();
-   });
-  }
   const end=multi?finishRound(room):worker.evaluate(async()=>{
    g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
   });
@@ -8100,9 +8089,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
    await expect(owner.locator('#reactionText')).toContainText('Drowning Toll instead of Lyra');
    await expect(worker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
    await button.click();
+  }else{
+   const choice=worker.getByRole('dialog',{name:'Hold the Line',exact:true});
+   await expect(choice).toContainText('Drowning Toll instead of Lyra');
+   await choice.getByRole('button',{name:'Redirect effect · 1 Action',exact:true}).click();
   }
   await end;
-  if(!multi)expect(prompts).toEqual([expect.stringContaining('Drowning Toll instead of Lyra')]);
   const measured=await worker.evaluate(()=>enemyAudit1074.drowningToll);
   expect(measured).toMatchObject({target:'Rowan',before:{Lyra:30,Rowan:40},after:{Lyra:30,Rowan:39},
    uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E097.DrowningToll',cost:1,beforeActions:1})]});
@@ -8112,13 +8104,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Drowning Tol
  }finally{await room.close()}
 });
 
-test('Room: EQ005 redirects the single surviving Fortress Gate Ballista to its owner',async({browser},info)=>{
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects the single surviving Fortress Gate Ballista to its owner`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{quest:'Q010',party:['Lyra','Aldric'],turnActions:{Lyra:2,Aldric:2},
   heroes:{Lyra:{key:'2,0'},Aldric:{key:'2,0'}},equipped:{Aldric:{Weapon:'EQ005'}},
   tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
-  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}}},true);
- const [worker,wearer]=room.pages;
+  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}}},multi);
+ const [worker,wearer=worker]=room.pages;
  const read=page=>page.evaluate(()=>({health:[g.lyra.hp,g.hp],actions:[heroActionCount('Lyra'),heroActionCount('Aldric')],
   ballistas:g.campaign.genericQuest.counters.ballistas,uses:ascKnightsLongsword1061.uses(g),
   lines:g.adventureLog.filter(line=>line.startsWith('Q010 Ballista'))}));
@@ -8126,10 +8118,11 @@ test('Room: EQ005 redirects the single surviving Fortress Gate Ballista to its o
   const before=await read(worker);
   expect(before).toMatchObject({ballistas:[0,8],actions:[2,2],uses:[]});
   await Promise.all([finishRound(room),(async()=>{
-   const button=wearer.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
+   const chooser=multi?wearer.locator('#reactionOverlay'):wearer.getByRole('dialog',{name:'Hold the Line',exact:true});
+   const button=chooser.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
    await expect(button).toBeVisible();
-   await expect(wearer.locator('#reactionText')).toContainText('Ballista 2’s Attack instead of Lyra');
-   await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
+   await expect(chooser).toContainText(multi?'Ballista 2’s Attack instead of Lyra':'Ballista 2’s Attack from Lyra');
+   if(multi)await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
    expect(await read(worker)).toMatchObject({health:before.health,actions:[2,2],uses:[]});
    await button.click();
   })()]);
@@ -8140,7 +8133,7 @@ test('Room: EQ005 redirects the single surviving Fortress Gate Ballista to its o
   expect(Number(damage[3])).toBe(Math.max(1,Number(damage[1])+4-Number(damage[2])));
   expect(after.health).toEqual([before.health[0],before.health[1]-Number(damage[3])]);
   expect(after.uses).toEqual([expect.objectContaining({hero:'Aldric',victim:'Lyra',ballista:2,cost:1,beforeActions:2,tile:'2,0'})]);
-  await reload(room,1);
+  await reload(room,multi?1:0);
   expect(await read(wearer)).toMatchObject({health:after.health,uses:after.uses});
   await info.attach('eq005-fortress-gate-ballista',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
@@ -8240,7 +8233,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
   tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},enemies:[{id:'E096',patch:{attack:0,move:0,range:0}}],
   questState:{c56Quest:{id:'Q051',resolved:false,flags:{revealed:{L176:true},optional:{}},counters:{},
    objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},multi);
- const [worker,owner=worker]=room.pages,dialogs=[];
+ const [worker,owner=worker]=room.pages;
  try{
   await worker.evaluate(()=>{
    const apply=ascEnemyWorld1074.apply;
@@ -8252,13 +8245,6 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
     return result;
    };
   });
-  worker.removeAllListeners('dialog');
-  worker.on('dialog',dialog=>{
-   const message=dialog.message();
-   if(!multi&&message.includes('Hold the Line')){dialogs.push(message);return dialog.accept()}
-   dialogs.push(message);
-   return dialog.dismiss();
-  });
   const end=multi?finishRound(room):worker.evaluate(async()=>{
    g.phase='Enemy Phase';await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
   });
@@ -8266,13 +8252,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Tol
   if(multi){
    const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect effect · 1 Action',exact:true});
    await expect(button).toBeVisible();
-   expect(dialogs).toEqual([]);
    await expect(owner.locator('#reactionText')).toContainText('Resonant Toll instead of Lyra');
    await expect(worker.getByRole('button',{name:'Redirect effect · 1 Action',exact:true})).toHaveCount(0);
    await button.click();
+  }else{
+   const choice=worker.getByRole('dialog',{name:'Hold the Line',exact:true});
+   await expect(choice).toContainText('Resonant Toll instead of Lyra');
+   await choice.getByRole('button',{name:'Redirect effect · 1 Action',exact:true}).click();
   }
   await end;
-  if(!multi)expect(dialogs).toEqual([expect.stringContaining('Resonant Toll instead of Lyra')]);
   const measured=await worker.evaluate(()=>enemyAudit1074.resonantToll);
   expect(measured).toMatchObject({target:'Rowan',before:{Lyra:30,Rowan:40},after:{Lyra:30,Rowan:39},
    uses:[expect.objectContaining({hero:'Rowan',victim:'Lyra',directAbility:'E096.ResonantToll',cost:1,beforeActions:1})]});
@@ -8393,20 +8381,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
  const room=await setup(browser,{party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
   enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},multi);
- const [worker,owner=worker]=room.pages,prompts=[];
+ const [worker,owner=worker]=room.pages;
  const read=page=>page.evaluate(()=>({lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
   uses:ascKnightsLongsword1061.uses(g),lines:g.adventureLog.filter(line=>line.includes('Spiderling')||line.includes('Hold the Line'))}));
  try{
   expect(await worker.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>({name:enemy.name,typed:ascEnemyRuntime1074.handles(enemy)}))))
    .toEqual([{name:'Spiderling',typed:false}]);
-  if(!multi){
-   await worker.evaluate(()=>{Math.random=()=>0.8});
-   worker.removeAllListeners('dialog');
-   worker.on('dialog',dialog=>{
-    if(!dialog.message().includes('Hold the Line'))return dialog.dismiss();
-    prompts.push(dialog.message());return dialog.accept();
-   });
-  }
+  if(!multi)await worker.evaluate(()=>{Math.random=()=>0.8});
   const end=finishRound(room);
   if(multi){
    const button=owner.locator('#reactionOverlay').getByRole('button',{name:'Redirect Attack · 1 Action',exact:true});
@@ -8414,9 +8395,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
    await expect(owner.locator('#reactionText')).toContainText('Spiderling’s Attack instead of Lyra');
    await expect(worker.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true})).toHaveCount(0);
    await button.click();
+  }else{
+   const choice=worker.getByRole('dialog',{name:'Hold the Line',exact:true});
+   await expect(choice).toContainText('Spiderling’s Attack from Lyra Nightshade to Rowan Greenward');
+   await choice.getByRole('button',{name:'Redirect Attack · 1 Action',exact:true}).click();
   }
   await end;
-  if(!multi)expect(prompts).toEqual([expect.stringContaining('redirect Spiderling’s Attack from Lyra Nightshade to Rowan Greenward')]);
   const measured=await read(owner);
   expect(measured.lyra).toBe(30);
   const damage=measured.lines.map(line=>line.match(/^Spiderling: (\d+) \+ Attack (\d+) − Rowan.* Armor (\d+) = (\d+) damage to Rowan/)).find(Boolean);
@@ -10057,11 +10041,6 @@ test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without o
    bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp})=>({id,hp})),uses:ascKnightsLongsword1061.uses(g)};
  });
  try{
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   prompts.push(dialog.message());
-   return dialog.message().includes('Hold the Line')?dialog.accept():dialog.dismiss();
-  });
   const before=await read();
   expect(before).toMatchObject({health:40,inspired:true,actions:2,hand:[expect.any(String)],discard:[],
    bones:[{id:expect.any(String),hp:2}],uses:[]});
@@ -10069,6 +10048,10 @@ test('Solo: Drowning Toll removes the redirecting Mordren’s Inspired without o
    g.phase='Enemy Phase';
    return ascEnemyRuntime1074.begin(g.tiles['0,0'].enemies[0]);
   }).then(()=>false);
+  const redirect=page.getByRole('dialog',{name:'Hold the Line',exact:true});
+  await expect(redirect).toContainText('Drowning Toll instead of Lyra');
+  prompts.push(await redirect.innerText());
+  await redirect.getByRole('button',{name:'Redirect effect · 1 Action',exact:true}).click();
   const choices=page.getByRole('group',{name:'Bone Servant Reaction choices'});
   const offered=await Promise.race([activation,choices.waitFor({state:'visible',timeout:15000}).then(()=>true)]);
   if(offered)await choices.getByRole('button',{name:'Decline Reaction'}).click();
