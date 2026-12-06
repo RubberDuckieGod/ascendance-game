@@ -98,6 +98,7 @@ portalTest('Q003 Ancient Ruins opens its optional Ancient Portal and earns the r
  await click(page.locator('#explore'));
  await page.waitForFunction(()=>pLoc?.id==='L005');
  await click(page.locator('#placements button').first());
+ await click(page.getByRole('dialog',{name:'Forgotten Remains',exact:true}).getByRole('button',{name:'Skip Search',exact:true}));
  await page.waitForFunction(()=>!pLoc&&Object.values(g.tiles).some(tile=>tile.id==='L005'&&tile.revealResolved));
  const ruinKey=await page.evaluate(()=>Object.keys(g.tiles).find(key=>g.tiles[key].id==='L005'));
  await page.evaluate(()=>{window.savedPortalRandom=Math.random;Math.random=()=>0});

@@ -167,3 +167,27 @@ test('SD093 retains stock across non-Goblin draws and preserves one same-Round r
  assert.equal(C.takeSupplyRoute(next,{id:'EN001'},'rolled'),0);
  assert.equal(C.travelReductionTotal({villageScoutReduction1061:1,goblinPatrolScheduleReduction1061:1,supplyRouteReduction1061:receipt}),3);
 });
+
+test('SD089 holds one exact physical Search card for its Hero through a new Round, then discards it on either Severity mode',()=>{
+ for(const mode of ['rolled','fixed']){
+  const before=fresh('Q003'),card={id:'SD089',uid:'physical-war-plans'};
+  assert.deepEqual(C.keepWarPlans(before,'Aldric',card),{hero:'Aldric',card});
+  assert.equal(C.keepWarPlans(before,'Aldric',card),null);
+  const current=fresh('Q004');
+  current.round=2;current.searchDeck=[card,{id:'SD001'}];
+  C.preserveWarPlans(before,current);
+  assert.deepEqual(current.searchDeck.map(row=>row.id),['SD001']);
+  assert.deepEqual(C.warPlans(current),{hero:'Aldric',card});
+  const pending={severityMode:mode,severity:3,card:{id:'EN001',a:'Low',b:'Mid'}};
+  assert.equal(C.canDiscardWarPlans(current,'Lyra',pending),false);
+  assert.ok(C.discardWarPlans(current,'Aldric',{...pending,severityMode:'scripted'}).error);
+  assert.deepEqual(C.discardWarPlans(current,'Aldric',pending),{cardId:'SD089',severity:1,reduction:2});
+  assert.deepEqual([pending.severity,pending.text,pending.warPlansReduction1061],[1,'Low',2]);
+  assert.deepEqual(current.partySearchDiscard1058,[card]);
+  assert.equal(C.travelReductionTotal(pending),2);
+  assert.equal(C.warPlans(current),null);
+  assert.ok(C.discardWarPlans(current,'Aldric',pending).error);
+  C.preserveWarPlans(current,before);
+  assert.equal(C.warPlans(before),null);
+ }
+});

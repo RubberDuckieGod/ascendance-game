@@ -33,7 +33,6 @@ function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return nu
 function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globalThis.distance?.(a.x,a.y,b.x,b.y)??999}catch(_){return999}}
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
-function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
 function markOnce(h,key,scope='round'){if(scope==='round'&&key==='eq121'&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
@@ -334,7 +333,7 @@ function installMovementAndStats(){
    const origin=pos(h);
    if(eq(h,'EQ089')&&globalThis.ascHealingSummonsRules33627?.consecrated(G(),kxy(origin.x,origin.y)))armor++;
    armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
-   if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
+   armor+=globalThis.ascEnemyWorld1074?.runedBattlerobesArmor(G(),h)||0;
    armor+=globalThis.ascEnemyWorld1074?.protectorsOathArmor1061(G(),h)||0;
    return armor;
   };
@@ -533,13 +532,19 @@ function installDefenseHealing(){
  // Apply Equipment protections to every damage source routed through the shared damage function.
  if(typeof globalThis.damageHeroBy==='function'){const old=globalThis.damageHeroBy;globalThis.damageHeroBy=function(h,n,label='Effect',damageOptions){n=Number(n||0);let s=es(h),txt=String(label||''),hp=heroHp(h);
    if(n>0&&eq(h,'EQ094')&&/fire|burn|flame|ember/i.test(txt)){n=Math.max(0,n-2);logx('Dragonhide Cuirass — Fire damage reduced by 2.')}
-   if(n>0&&eq(h,'EQ096')&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq096','round')){n=Math.max(0,n-2);logx('Runed Battlerobes — Runic Ward: damage reduced by 2.')}
    const status=globalThis.ascStatusRules33627;
    const scopedDamage=status?.currentHeroDamageOptions?.(status.body(G(),h));
-   if(n>0&&eq(h,'EQ135')&&!status?.fireBombSpellguardUsed1061?.(G(),h)&&
-      !status?.isFireBombDamage1061?.(damageOptions)&&!status?.isFireBombDamage1061?.(scopedDamage)&&
-      /magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&markOnce(h,'eq135','round')){
-    n=Math.max(0,n-1);logx("Initiate's Robes — Spellguard: damage reduced by 1.");
+   const declaredType=damageOptions?.damageType??scopedDamage?.damageType;
+   const canPrevent=damageOptions?.preventDamage??scopedDamage?.preventDamage;
+   const unavoidable=damageOptions?.unavoidable??scopedDamage?.unavoidable;
+   const robe=G()?.equipped?.[h]?.Armor;
+   // Older effect handlers only pass a label. Typed damage uses the shared resolver.
+   if(n>0&&(robe==='EQ096'||robe==='EQ135')&&!declaredType&&canPrevent!==false&&!unavoidable&&
+      !status?.magicalArmorUsed1061(G(),h,robe)&&/magic|magical|arcane|fire|cold|frost|lightning|radiant|shadow|element/i.test(txt)&&
+      markOnce(h,robe.toLowerCase(),'round')){
+    const runic=robe==='EQ096';
+    n=Math.max(0,n-(runic?2:1));
+    logx(runic?'Runed Battlerobes — Runic Ward: damage reduced by 2.':"Initiate's Robes — Spellguard: damage reduced by 1.");
    }
    if(scopedDamage?.weatheredSource1061===undefined){
     const source=damageOptions?.weatheredSource1061??/hazard|environment|beast|wolf|bear|spider|warg|owlbear/i.test(txt);

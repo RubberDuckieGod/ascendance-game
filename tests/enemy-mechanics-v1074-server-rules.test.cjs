@@ -8904,6 +8904,46 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
+test('EQ096 Arcane Thread follows the paid Arcane Ward in authenticated room Armor projection and rejoin',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const card={id:Ward.cardId,uid:'EQ096-PHYSICAL-ARCANE-WARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E003',{owner:'Vaelis',peer:'Aldric',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';g.hero.x=1;
+  g.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  Object.assign(g.tiles['0,0'],{id:'L024',name:'Ritual Circle',traits:['Ritual Site'],keywords:['Arcane','Corrupted']});
+  g.equipped.Vaelis={Armor:'EQ096',Accessory:[]};g.inventory.Vaelis=[];
+ }});
+ const base=require('../public/hero-reference-33628.js').get('Vaelis',1).armor;
+ const projection=game=>W.context(game,one(game),{missingHeroArmor:hero=>hero==='Vaelis'?base+2:0})
+  .heroes.find(hero=>hero.id==='Vaelis').armor;
+ const request={id:'EQ096-ARCANE-WARD',cardUid:card.uid,tileKey:'0,0'};
+ const before=(await a.canonical()).data.game;
+ assert.equal(projection(before),base+2);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',Ward.op,{...request,hero:'Vaelis'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(projection((await a.canonical()).data.game),base+2);
+ const placed=await a.rpc('MECHANICS_COMMAND',Ward.op,request);
+ assert.equal(placed.type,'MECHANICS_COMMAND_ACK',placed.data.reason);
+ assert.equal(placed.data.result.cost,2);
+ const verify=game=>{
+  assert.equal(game.equipped.Vaelis.Armor,'EQ096');
+  assert.equal(Ward.active(game).locationKey,'0,0');
+  assert.equal(S.body(game,'Vaelis').actions,S.body(before,'Vaelis').actions-2);
+  assert.deepEqual(S.body(game,'Vaelis').discard,[card]);
+  assert.equal(projection(game),base+3);
+ };
+ verify((await b.canonical()).data.game);
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const resumed=(await rejoined.canonical()).data.game;
+ verify(resumed);
+ S.body(resumed,'Vaelis').x=1;
+ assert.equal(projection(resumed),base+2);
+});
+
 for(const blocked of [false,true])test(`EQ015 Arcane Ward authenticates ${blocked?'fully prevented':'actual surviving'} Enemy entry damage`,async()=>{
  const Ward=require('../public/arcane-ward-1061.js'),field=W.steelBattleAxeField;
  const card={id:Ward.cardId,uid:'STEEL-ARCANE-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
@@ -15198,6 +15238,87 @@ for(const reducer of encounterReducers)for(const source of reducer.id==='SD042'?
  assert.equal(Scout.travelReductionCount((await b.canonical()).data.game,reducer.id),0);
 });
 
+test('SD089 keeps the exact paid Search copy until its owner discards it at a real Travel Encounter',async t=>{
+ const Rules=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,{id:'L010',name:'Goblin Encampment',trait:'Goblin Camp'});
+  const card=supplyGoblinCard();
+  g.searchDeck=[{id:'SD089',name:'Goblin War Plans',elig:['Goblin Camp','Fortress','Mine'],uid:'physical-war-plans'}];
+  g.encDeck=[
+   {...card,fixedSeverity:3,uid:'kept-war-plans'},
+   {...card,fixedSeverity:3,uid:'use-war-plans'},
+  ];
+ }});
+ const file=path.join(dir,name+'.json');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const search=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD089']});
+ const first=await search();
+ assert.equal(first.type,'EXPLORATION_COMMAND_ACK',first.data.reason);
+ assert.equal(first.data.result.pending.card.uid,'physical-war-plans');
+ const cancel=await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL');
+ assert.equal(cancel.type,'EXPLORATION_COMMAND_ACK',cancel.data.reason);
+ assert.deepEqual(read().game.searchDeck.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(Rules.warPlans(read().game),null);
+ assert.equal((await search()).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const keep=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'war-plans-keep'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await keep();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Goblin War Plans Search could not be saved/);
+  assert.equal(read().explorationAuthority3305.pendingByHero.Lyra.card.uid,'physical-war-plans');
+  assert.equal(Rules.warPlans((await b.canonical()).data.game),null);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const kept=await keep();
+ assert.equal(kept.type,'EXPLORATION_COMMAND_ACK',kept.data.reason);
+ assert.equal(kept.data.result.keptGoblinWarPlans1061.card.uid,'physical-war-plans');
+ assert.equal((await keep()).data.duplicate,true);
+ assert.deepEqual([read().game.searchDeck,read().game.partySearchDiscard1058||[],read().game.lyra.actions], [[],[],2]);
+ const declined=await scoutTravel(a);
+ assert.equal(declined.type,'EXPLORATION_COMMAND_ACK',declined.data.reason);
+ assert.equal(declined.data.result.pending.card.uid,'kept-war-plans');
+ assert.equal((await settleScoutTravel(a,declined.data.result.pending)).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal(Rules.warPlans(read().game).card.uid,'physical-war-plans');
+
+ const drawn=await scoutTravel(a);
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const current=drawn.data.result.pending;
+ assert.deepEqual([current.card.uid,current.severity],['use-war-plans',3]);
+ const ask=(client,encounterSerial33621,id)=>client.rpc('EXPLORATION_COMMAND',Rules.warPlansOp,{encounterSerial33621,id});
+ assert.equal((await ask(b,current.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await ask(a,current.encounterSerial33621-1)).type,'EXPLORATION_COMMAND_REJECTED');
+ const discard=()=>ask(a,current.encounterSerial33621,'war-plans-discard');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await discard();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Goblin War Plans choice could not be saved/);
+  const retained=(await b.canonical()).data;
+  assert.equal(Rules.warPlans(retained.game).card.uid,'physical-war-plans');
+  assert.equal(retained.explorationAuthority3305.pendingByHero.Lyra.severity,3);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const discarded=await discard();
+ assert.equal(discarded.type,'EXPLORATION_COMMAND_ACK',discarded.data.reason);
+ assert.equal((await discard()).data.duplicate,true);
+ assert.equal((await ask(a,current.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+ const after=read(),pending=after.explorationAuthority3305.pendingByHero.Lyra;
+ assert.deepEqual([pending.severity,pending.text,pending.warPlansReduction1061],[1,current.card.a,2]);
+ assert.equal(Rules.warPlans(after.game),null);
+ assert.deepEqual(after.game.partySearchDiscard1058.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(after.game.lyra.actions,2);
+ const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(b.ws,'close');b.ws.terminate();await disconnected;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const restored=(await rejoined.canonical()).data;
+ assert.deepEqual(restored.game.partySearchDiscard1058.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(restored.explorationAuthority3305.pendingByHero.Lyra.warPlansReduction1061,2);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ t.diagnostic(JSON.stringify({owner:'Lyra',physicalCopy:'physical-war-plans',keep:true,base:3,modified:1,noAction:true,
+  wrongOwnerRejected:true,staleRejected:true,rollback:true,rejoin:true,repeatProtected:true}));
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -21153,6 +21274,28 @@ test('EQ135 Spellguard authoritatively prevents one Fire Bomb damage and persist
  const afterBurning=[5,1,1,'EQ135'];
  assert.deepEqual(view((await b.canonical()).data.game),afterBurning);
  t.diagnostic(JSON.stringify({wearer,source:'E014.FireBomb',afterBleeding:view(initial),afterFire,afterBurning,rejected:rejected.data.reason}));
+});
+
+test('EQ135 Spellguard prevents the first Fire damage when Burning ticks before any Fire Bomb',{timeout:20000},async()=>{
+ const wearer='Veyra';
+ const {a,b,name}=await room('E014',{owner:wearer,setup(g){
+  g.activeHero=wearer;g.partyHeroes=[wearer,'Aldric'];
+  g.heroRuntimeStates={Veyra:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:['Bleeding','Burning'],deck:[],hand:[],discard:[]}};
+  g.equipped.Veyra={Weapon:'EQ123',Armor:'EQ135',Accessory:['EQ141']};
+  g.inventory.Veyra=[];g.levels.Veyra=1;g.xp.Veyra=0;
+ }});
+ const start=(await a.canonical()).data.game.heroRuntimeStates.Veyra;
+ assert.equal(start.hp,7);
+ assert.equal(start.armorDefense1061?.rounds?.EQ135,undefined);
+ const pass=await a.rpc('TURN_COMMAND','PASS');
+ assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+ const peer=(await b.canonical()).data.game.heroRuntimeStates.Veyra;
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game.heroRuntimeStates.Veyra;
+ for(const body of [peer,saved]){
+  assert.equal(body.hp,7);
+  assert.equal(body.armorDefense1061.rounds.EQ135,1);
+  assert.equal(S.has(body,'Burning'),true);
+ }
 });
 
 test('EQ134 Kael Perfect Sequence repeats an authenticated local Basic after Attack, Search and Move',async()=>{

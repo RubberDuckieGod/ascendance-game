@@ -190,7 +190,45 @@ function preserveTravelReductions(before,next,freshAttempt){
  for(const id of Object.keys(travelReductionFields))preserveTravelReduction(before,next,id,freshAttempt);
 }
 const patrolScheduleEligible=tile=>eligible({elig:['Goblin Structure','Goblin Camp','Fortress']},tile);
-const travelReductionTotal=pending=>Number(pending?.villageScoutReduction1061||0)+Number(pending?.goblinPatrolScheduleReduction1061||0)+Number(pending?.supplyRouteReduction1061||0);
+const warPlansId='SD089',warPlansTerrain=['Goblin Camp','Fortress','Mine'],warPlansOp='GOBLIN_WAR_PLANS_DISCARD_1061';
+function warPlans(g){
+ const held=g?.campaign?.keptGoblinWarPlans1061;
+ return held?.card?.id===warPlansId&&typeof held.hero==='string'?held:null;
+}
+function excludeKeptWarPlans(g){
+ if(!warPlans(g))return;
+ for(const field of ['searchDeck','partySearchDiscard1058']){
+  if(g[field]?.some(card=>card.id===warPlansId))g[field]=g[field].filter(card=>card.id!==warPlansId);
+ }
+}
+function keepWarPlans(g,hero,card){
+ if(!g?.campaign||card?.id!==warPlansId||!g.partyHeroes?.includes(hero)||warPlans(g))return null;
+ return g.campaign.keptGoblinWarPlans1061={hero,card:copy(card)};
+}
+function preserveWarPlans(before,next){
+ if(!next?.campaign)return;
+ const held=warPlans(before);
+ if(held&&before.campaign.instanceId32537===next.campaign.instanceId32537)next.campaign.keptGoblinWarPlans1061=copy(held);
+ else delete next.campaign.keptGoblinWarPlans1061;
+ excludeKeptWarPlans(next);
+}
+function canDiscardWarPlans(g,hero,pending){
+ return warPlans(g)?.hero===hero&&g.phase==='Hero Phase'&&g.partyHeroes?.includes(hero)&&pending?.card?.id&&
+  ['rolled','fixed'].includes(pending.severityMode)&&Number.isSafeInteger(pending.severity)&&
+  pending.severity>=1&&!pending.warPlansReduction1061&&pending.truePaths33621?.chosen!==null&&
+  !pending.enemyScouts1061?.decision;
+}
+function discardWarPlans(g,hero,pending){
+ if(!canDiscardWarPlans(g,hero,pending))return fail('Use your held Goblin War Plans before resolving your current Travel Encounter.');
+ const {card}=warPlans(g);
+ delete g.campaign.keptGoblinWarPlans1061;
+ (g.partySearchDiscard1058??=[]).push(card);
+ const severity=reduceVillageScoutSeverity(pending.severity,2);
+ Object.assign(pending,{severity,roll:severity,text:severity<=2?pending.card.a:severity<=4?pending.card.b:severity<=6?pending.card.c:pending.card.d,
+  warPlansReduction1061:2});
+ return {cardId:card.id,severity,reduction:2};
+}
+const travelReductionTotal=pending=>Number(pending?.villageScoutReduction1061||0)+Number(pending?.goblinPatrolScheduleReduction1061||0)+Number(pending?.supplyRouteReduction1061||0)+Number(pending?.warPlansReduction1061||0);
 function reduceVillageScoutSeverity(severity,count){
  return count?Math.max(1,severity-count):severity;
 }
@@ -346,5 +384,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

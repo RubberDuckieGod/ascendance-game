@@ -109,7 +109,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
-  if(['EQ084','EQ088','EQ089','EQ092'].includes(rareArmor)){
+  if(['EQ084','EQ088','EQ089','EQ092','EQ096'].includes(rareArmor)){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf(rareArmor);
    if(index<0)throw Error('Missing the physical Rare Armor '+rareArmor);
    stock.splice(index,1);
@@ -367,6 +367,40 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
    .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
   const finished={...open,pool:['L006','L004','L005',...before.pool.slice(3)],waiting:false};
   for(const page of room.pages)await expect.poll(()=>state(page)).toEqual(finished);
+  expect(dialogs).toEqual([]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native Maestro waits for the Eagle Eye order`,async({browser})=>{
+ const room=await setup(browser,{party:['Rowan','Cassian'],actor:'Rowan',cards:{Rowan:['H005-012'],Cassian:[]},
+  deckCards:{Cassian:['H008-001','H008-002']},heroLevels:{Cassian:5},heroXp:{Cassian:1400},
+  heroes:{Rowan:{conditions:['Inspired']}},poolCards:['L004','L005','L006','L007']},multi);
+ const [owner,cassian=owner]=room.pages,dialogs=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  deck:runtimeHeroState('Cassian').deck.map(card=>card.uid),hand:runtimeHeroState('Cassian').hand.map(card=>card.uid),
+  actions:heroActionCount('Cassian'),inspired:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Inspired'),
+ }));
+ try{
+  const before=await read(owner);
+  expect(before.inspired).toBe(true);expect(before.deck).toHaveLength(2);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Eagle Eye/}).click();
+  const maestro=cassian.getByRole('dialog',{name:'Maestro: Cassian may draw 1 card',exact:true});
+  const answer=cassian.getByRole('button',{name:'Answer Cassian’s Maestro',exact:true});
+  await expect(maestro).toBeHidden();await expect(answer).toBeHidden();
+  await owner.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true})
+   .getByRole('button',{name:'Goblin Lookout · L006',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Eagle Eye: Choose the next Location',exact:true})
+   .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
+  if(multi){
+   await expect(owner.getByText('Maestro: waiting for Cassian’s draw choice.',{exact:true})).toBeVisible();
+   await answer.click();
+  }
+  await expect(maestro.getByRole('button',{name:'Draw 1 card',exact:true})).toBeVisible();
+  expect(await read(cassian)).toEqual(before);
+  await maestro.getByRole('button',{name:'Draw 1 card',exact:true}).click();
+  const after={...before,deck:before.deck.slice(1),hand:[...before.hand,before.deck[0]]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   expect(dialogs).toEqual([]);
  }finally{await room.close()}
 });
@@ -7708,6 +7742,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the 
  await info.attach('goblinbreaker-live-attacks',{body:JSON.stringify(trials,null,2),contentType:'application/json'});
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ096 Arcane Thread lowers the live Spearman Attack after a paid Arcane Ward`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Vaelis','Mira'],actor:'Vaelis',
+  heroes:{Vaelis:{key:'3,0'},Mira:{key:'0,0'}},turnActions:{Vaelis:3,Mira:3},
+  equipped:{Mira:{Armor:'EQ096'}},cards:{Vaelis:['H004-019']},
+  enemies:[{id:'E003',patch:{attack:11,move:0}}],
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const equipment='EQ096',hero='Mira',caster=ascStatusRules33627.body(g,'Vaelis');
+  return {hp:heroCurrentHp(hero),name:heroDisplayName(hero),armor:heroArmorValue(hero),
+   printed:ascHeroStats33628.get(hero,1).armor+Number(equipmentById(equipment).armor),
+   stock:g.equipmentDecks.Rare.filter(id=>id===equipment).length,worn:g.equipped[hero].Armor,
+   ward:ascArcaneWard1061.active(g)?.locationKey??null,actions:caster.actions,
+   held:caster.hand.find(card=>card.id==='H004-019')?.uid??null,discard:caster.discard.map(card=>card.uid)};
+ });
+ try{
+  await trackIncomingArmor(room,'Mira');
+  const before=await read(owner);
+  expect(before).toMatchObject({armor:before.printed,stock:0,worn:'EQ096',ward:null,actions:3,held:expect.any(String),discard:[]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Ward · 2',exact:true}).click();
+  await selectWardTile(owner,'0,0');
+  const marked={...before,armor:before.armor+1,ward:'0,0',actions:1,held:null,discard:[before.held]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(marked);
+  await finishRound(room);
+  const measured=await owner.evaluate(()=>({hp:heroCurrentHp('Mira'),
+   attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E003'&&hit.hero==='Mira'),
+   logs:g.adventureLog.filter(line=>typeof line==='string'&&line.startsWith('Goblin Spearman:')),
+  }));
+  expect(measured.attacks).toHaveLength(1);
+  const [{die,attackValue,rawDamage}]=measured.attacks;
+  expect(rawDamage).toBe(die+attackValue-marked.armor);
+  expect(rawDamage).toBeGreaterThan(0);
+  expect(measured.hp).toBe(before.hp-rawDamage);
+  expect(measured.logs).toContain(`Goblin Spearman: ${die} + Attack ${attackValue} − ${before.name} Armor ${marked.armor} = ${rawDamage} damage to ${before.name}.`);
+  const verified={hp:measured.hp,armor:marked.armor,ward:'0,0',worn:'EQ096',stock:0};
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer||owner)).toMatchObject(verified);
+  if(peer){
+   const game=await canonical(peer);
+   expect(game.heroRuntimeStates.Mira.hp).toBe(measured.hp);
+   expect(game.equipped.Mira.Armor).toBe('EQ096');
+  }
+  await info.attach('eq096-arcane-thread',{body:JSON.stringify({before,marked,measured,verified}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Fortress reduces the live Spearman Attack with two engaged Enemies`,async({browser},info)=>{
  test.setTimeout(90000);
  const results=[];
@@ -12119,6 +12199,31 @@ for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
   await reload(room);
   await expect.poll(()=>snapshot(owner)).toMatchObject(expected);
   await info.attach('channel-twin-blades-native',{body:JSON.stringify({before,base,bonus,after:await snapshot(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const [armor,reduction] of [['EQ135',1],['EQ096',2]])test(
+ `${multi?'Two clients':'Solo'}: ${armor} reduces the Forest Spirit’s Nature damage without changing its Rooted effect`,async({browser},info)=>{
+ const hero='Veyra',room=await setup(browser,{quest:'Q004',party:['Aldric',hero],actor:'Aldric',round:3,
+  questState:{activeEvent:'WE002'},heroes:{Aldric:{hp:12,maxHp:12,key:'0,0'},Veyra:{hp:10,maxHp:10,key:'0,0'}},
+  cards:{Aldric:[],Veyra:[]},equipped:{Veyra:{Armor:armor}},
+  tiles:{'0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest']}},
+  enemies:[{id:'E031',key:'1,0',patch:{move:0}}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,armor})=>{
+  const status=ascStatusRules33627,body=status.body(g,hero);
+  return {round:g.round,health:[g.hp,body.hp],rooted:[status.has(g,'Rooted'),status.has(body,'Rooted')],
+   equipped:g.equipped[hero].Armor,used:body.armorDefense1061?.rounds?.[armor]??null};
+ },{hero,armor});
+ try{
+  const before=await read(owner);
+  expect(before).toEqual({round:3,health:[12,10],rooted:[false,false],equipped:armor,used:null});
+  await finishRound(room);
+  const after={...before,round:4,health:[9,7+reduction],rooted:[true,true],used:3};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('nature-damage-robe-guard',{contentType:'application/json',body:JSON.stringify({before,after,reduction})});
  }finally{await room.close()}
 });
 

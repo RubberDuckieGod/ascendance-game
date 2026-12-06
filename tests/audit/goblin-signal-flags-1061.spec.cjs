@@ -2838,6 +2838,69 @@ for(const mode of ['rolled','fixed'])for(const online of [false,true])signalTest
  }finally{if(peerContext)await peerContext.close()}
 });
 
+for(const online of [false,true])signalTest(
+ `SD089 Goblin War Plans can be kept or discarded by name before a ${online?'hosted':'solo'} Encounter`,async({page,browser,server},info)=>{
+ const errors=[],decisions=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),physical='physical-war-plans';
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD089',encounter:'EN009',location:'L010',actions:2,searchLimit:1,
+   fixed:3,villageTrail:true,quest:'Q004',event:'WE002',online});
+  initial.game.searchDeck[0].uid=physical;
+  await page.evaluate(uid=>g.searchDeck[0].uid=uid,physical);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const view=()=>({held:ascPartyResourceExtras1058.warPlans(g)?.card?.uid??null,
+   deck:g.searchDeck.map(card=>card.uid),discard:(g.partySearchDiscard1058||[]).map(card=>card.uid),
+   actions:runtimeHeroState('Garruk').actions});
+  await drawSearch(page,'SD089','Goblin War Plans');
+  expect(await page.evaluate(()=>pSearch.card.uid)).toBe(physical);
+  await page.locator('#resolveSearch').click();
+  const kept={held:physical,deck:[],discard:[],actions:1};
+  await expect.poll(()=>page.evaluate(view)).toEqual(kept);
+  await page.waitForFunction(()=>!pSearch);
+  if(peer){
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   await expect.poll(()=>peer.evaluate(view)).toEqual(kept);
+  }else{
+   const save=path.join(server.dir,'war-plans-kept.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);
+   await expect.poll(()=>page.evaluate(view)).toEqual(kept);
+  }
+  expect(await page.evaluate(()=>!pSearch)).toBe(true);
+  await page.evaluate(()=>runtimeHeroMove(1,0));
+  await encounterPending(page,'EN009','Abandoned Goblin Camp');
+  const use=page.getByRole('button',{name:'Use Goblin War Plans',exact:true});
+  if(peer)await expect(peer.getByRole('button',{name:'Use Goblin War Plans',exact:true})).toBeHidden();
+  await use.click();
+  await chooseSearchButton(page,'Goblin War Plans','Keep War Plans',decisions);
+  expect(await page.evaluate(view)).toEqual({...kept,actions:0});
+  expect(await page.evaluate(()=>pEnc.severity)).toBe(3);
+  await use.click();
+  await chooseSearchButton(page,'Goblin War Plans','Discard War Plans',decisions);
+  await expect.poll(()=>page.evaluate(view)).toEqual({held:null,deck:[],discard:[physical],actions:0});
+  await expect(use).toBeHidden();
+  await expect(page.locator('#warPlansApplied1061')).toBeVisible();
+  const pending=await page.evaluate(()=>({severity:pEnc.severity,text:pEnc.text,reduction:pEnc.warPlansReduction1061}));
+  expect(pending).toMatchObject({severity:1,reduction:2});
+  expect(pending.text).toContain('10 Gold');
+  if(peer){
+   const roomPending=(await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk;
+   expect(roomPending).toMatchObject({severity:1,warPlansReduction1061:2});
+   await expect.poll(()=>peer.evaluate(view)).toEqual({held:null,deck:[],discard:[physical],actions:0});
+  }
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
+  expect(errors).toEqual([]);
+  await info.attach('war-plans-physical-severity',{contentType:'application/json',
+   body:JSON.stringify({online,physical,kept,decisions,pending,spent:await page.evaluate(view)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 function journalSearchView(game=g){
  return {actions:game.heroRuntimeStates.Garruk.actions,health:game.heroRuntimeStates.Garruk.hp,
   searches:game.tiles['0,0'].searchCount,gold:game.gold,

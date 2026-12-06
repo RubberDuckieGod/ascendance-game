@@ -20,6 +20,46 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('EQ096 Arcane Thread adds Armor for a live Arcane mark without treating map labels as marks',()=>{
+ const hero='Vaelis',g=fixture(hero),ordinary=g.tiles['0,0'];
+ const ritual={...ordinary,id:'L024',name:'Ritual Circle',traits:['Outdoor','Ritual Site'],keywords:['Arcane','Corrupted']};
+ const portal={...ordinary,id:'L049',name:'Ancient Portal',traits:['Structure'],keywords:['Arcane','Ancient']};
+ g.tiles['1,0']=ritual;
+ g.tiles['2,0']=portal;
+ g.equipped[hero].Armor='EQ096';
+ const printedArmor=H.get(hero,1).armor+2;
+ const options={missingHeroArmor:()=>printedArmor};
+ const armor=(game=g)=>W.normalHero(game,hero,options).armor;
+ assert.equal(armor(),printedArmor);
+ b(g,hero).x=1;
+ assert.equal(armor(),printedArmor);
+ b(g,hero).x=2;
+ assert.equal(armor(),printedArmor);
+ portal.traits.push('Arcane');
+ assert.equal(armor(),printedArmor);
+ portal.arcaneWard32527={triggers:0};
+ assert.equal(armor(),printedArmor);
+ portal.arcaneUntilRound=g.round;
+ assert.equal(armor(),printedArmor+1);
+ assert.equal(armor(structuredClone(g)),printedArmor+1);
+ assert.equal(W.normalHero(g,hero,{heroStats:()=>({armor:printedArmor+1})}).armor,printedArmor+1);
+ g.equipped[hero].Armor=null;
+ assert.equal(W.runedBattlerobesArmor(g,hero),0);
+ g.equipped[hero].Armor='EQ096';
+ portal.revealed=false;
+ assert.equal(armor(),printedArmor);
+ portal.revealed=true;
+ g.round++;
+ assert.equal(armor(),printedArmor);
+ b(g,hero).x=0;
+ ordinary.tempArcane33612UntilRound=g.round+1;
+ assert.equal(armor(),printedArmor+1);
+ g.round++;
+ assert.equal(armor(),printedArmor+1);
+ g.round++;
+ assert.equal(armor(),printedArmor);
+});
+
 test('EQ107 Vanguard is charged by a qualifying arrival and spent on the first Attack there',()=>{
  const g=fixture(),hero='Aldric';
  g.equipped[hero].Accessory=['EQ107'];

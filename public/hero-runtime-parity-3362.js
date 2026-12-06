@@ -433,7 +433,8 @@ function install(){
       if(who){markR(h,'Improved Rousing Verse');if(!heroHasCondition(who,'Inspired'))addStatus(who,'Inspired');if(confirm(`Improved Rousing Verse: ${display(who)} may draw 2 cards, then discard 1 card. Resolve?`))drawDiscard(who,2)}
     }
     if(resolved&&h==='Vaelis'&&spell&&!c._free3360){let r=root(),count=Number(r.counters[k(h,'Spells') ]||0)+1;r.counters[k(h,'Spells')]=count;if(discount)delete r.flags[k(h,'Spellweaver Discount')];if(lvl(h)>=7&&!usedR(h,'Spellweaver')){markR(h,'Spellweaver');r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=9&&count===2&&!usedR(h,'Arcane Cascade')){markR(h,'Arcane Cascade');drawDiscard(h,2);r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=11&&count===3&&!usedR(h,'Spell Sovereign')){markR(h,'Spell Sovereign');let d=s.discard||[],i=[...d].reverse().findIndex(x=>/Spell/i.test(String(x.traits||'')));if(i>=0){i=d.length-1-i;let x=d.splice(i,1)[0];s.hand.push(x);try{discardOne(h)}catch(_){}}}}
-    if(resolved)maestroAfter(h);sync();return out};try{globalThis.playExtraCard=playExtraCard}catch(_){}
+    if(resolved&&!(c.id==='H005-012'&&globalThis.ascHealingSummonsRules33627?.currentEagleEye1061(G())))maestroAfter(h);
+    sync();return out};try{globalThis.playExtraCard=playExtraCard}catch(_){}
  }
  // Vaelis progression spell-cost reductions.
  if(typeof extraCardActionCost32611==='function'){
@@ -458,7 +459,7 @@ function install(){
  // Schedule the real Masterwork choice after solo initialization or an active-room snapshot.
  installMasterworkRoom1066();
  // Override maxima used by the historical H014/H016 piece layer where possible.
- globalThis.ascHeroRuntime3362={version:V,use:(h,n)=>use(h,n),canUse:(h,n)=>canUse(h,n),status:(h,n)=>status(h,n),boneMax,totemMax,questStart,chooseMasterworkSlot,root,attackMods,afterAttack,incomingDamage,afterDamage,onEnemyStatus,coverage:()=>coverage()};
+ globalThis.ascHeroRuntime3362={version:V,use:(h,n)=>use(h,n),canUse:(h,n)=>canUse(h,n),status:(h,n)=>status(h,n),boneMax,totemMax,questStart,chooseMasterworkSlot,root,maestroAfter,attackMods,afterAttack,incomingDamage,afterDamage,onEnemyStatus,coverage:()=>coverage()};
  window.ASCENDANCE_BUILD=V;try{let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}
  try{log('3.36.2 HERO RUNTIME PARITY: Level 1–12 progression trigger layer loaded.')}catch(_){}
 }
