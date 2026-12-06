@@ -9090,8 +9090,9 @@ function resolveFootpathMove3305(g,hero,destination,move,id){
  else if(enemyWorld1074.key(statusRules33627.position(g,hero))===destination){
   locationQuest33627.activateWeatheredMapReveal(g,hero,move.from,destination);
   const tile=g.tiles[destination];
-  if(!healingSummons33627.makeEntryReceipt(g,hero,destination,{commandId:id+'-entry'})&&tile.visited&&firstVisit1061.catalog[tile.id]?.campaign)
-   firstVisit1061.entry(g,destination,hero);
+  const entry=healingSummons33627.makeEntryReceipt(g,hero,destination,{commandId:id+'-entry'});
+  if(entry)g.healingEntries33627[hero].secretFootpath1061=true;
+  else if(tile.visited&&firstVisit1061.catalog[tile.id]?.campaign)firstVisit1061.entry(g,destination,hero);
  }
  return {destination,cost:move.total};
 }
@@ -13685,9 +13686,12 @@ wss.on('connection',ws=>{
    const settlingCoordination=ws.role==='Aldric'&&aldricGrantPending1061(game);
    const settlingAncientRuins=Object.values(game?.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(game,ws.role,tile));
    const settlingWeatheredMap=game&&pendingWeatheredMapReveal3305(game,ws.role);
+   const entry=game?.healingEntries33627?.[ws.role];
+   const settlingFootpath=entry?.secretFootpath1061===true&&entry.actor===ws.role&&entry.round===game.round&&
+    entry.tileKey===enemyWorld1074.key(statusRules33627.position(game,ws.role));
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
-   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!settlingWeatheredMap&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

@@ -13065,11 +13065,19 @@ test('SD022 keeps the last paid Search at its owner until the immediate free Mov
  assert.deepEqual(result.game.partySearchDiscard1058.map(card=>card.id),['SD022']);
  assert.equal(result.game.healingEntries33627.Lyra.tileKey,'1,0');
  assert.equal(result.game.roomAuthority3300.turnHero,'Lyra');
- const next=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+ const travelToken=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(owner.ws,'close');owner.ws.terminate();await disconnected;
+ const traveler=await connect(name,'Lyra');
+ await traveler.wait(traveler.send('JOIN',{rejoinToken3321:travelToken}),m=>m.type==='ROOM_STATE');
+ const rejoined=(await traveler.canonical()).data.game;
+ t.diagnostic(JSON.stringify({afterMoveRejoin:rejoined.roomAuthority3300.turnHero,actions:rejoined.lyra.actions,
+  entry:rejoined.healingEntries33627?.Lyra?.tileKey??null}));
+ assert.equal(rejoined.roomAuthority3300.turnHero,'Lyra');
+ const next=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
   source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'},worldModifier:0});
  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
  assert.equal(next.data.result.pending.card.uid,'FOOTPATH-FIRST-VISIT');
- const completed=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.data.result.pending.encounterSerial33621,
+ const completed=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.data.result.pending.encounterSerial33621,
   encounterChoices1070:{rest:'decline'}});
  assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
  assert.equal(read().game.tiles['1,0'].visited,true);
