@@ -3534,7 +3534,7 @@ function deathPatienceRiposteDefeats1061(before,next,job){
 }
 function deathPatienceMovementDefeatSite1061(before,next,job,receipt){
  const row=enemyWorld1074.find(before,job.enemyId,false);
- if(!row||receipt.enemyId!==row.en.roomEnemyId3301||!['Burning','Caltrops'].includes(receipt.source)||
+ if(!row||receipt.enemyId!==row.en.roomEnemyId3301||!['Burning','Caltrops','Set Snare'].includes(receipt.source)||
     Number(enemyWorld1074.find(next,job.enemyId,false)?.en.hp)>0)return null;
  const route=receipt.route===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(before,receipt.enemyId,receipt.route);
  const destination=receipt.route===undefined?row.key:route?.at(-1);
@@ -3542,6 +3542,9 @@ function deathPatienceMovementDefeatSite1061(before,next,job,receipt){
  if(receipt.source==='Caltrops'){
   const count=Number(before.tiles[destination]?.caltrops||0),remaining=Number(next.tiles?.[destination]?.caltrops||0);
   if(!route||count<1||remaining!==count-1||route.slice(1,-1).some(key=>Number(before.tiles[key].caltrops)>0))return null;
+ }else if(receipt.source==='Set Snare'){
+  if(!route||!before.tiles[destination]?.snare32526||next.tiles?.[destination]?.snare32526||
+     route.slice(1,-1).some(key=>before.tiles[key]?.snare32526))return null;
  }else if(!statusRules33627.has(row.en,'Burning'))return null;
  const trial=clone3301(before),target=enemyWorld1074.find(trial,job.enemyId,false);
  const token='deaths-patience-movement:'+job.token;
@@ -3553,6 +3556,10 @@ function deathPatienceMovementDefeatSite1061(before,next,job,receipt){
    trial.tiles[destination].enemies.push(target.en);
   }
   if(receipt.source==='Caltrops')return enemyWorld1074.entryLoot1061(trial,target.en)?.caltrops?.defeated?destination:null;
+  if(receipt.source==='Set Snare'){
+   const hit=snares33622.enter(trial,destination,target.en,{fromKey:route.at(-2)});
+   return hit.killed?destination:null;
+  }
   const end=statusRules33627.end(target.en,{token,round:before.round});
   return !end.alive&&end.events.some(event=>event.status==='Burning'&&event.kind==='damage')?destination:null;
  });
@@ -9224,7 +9231,9 @@ wss.on('connection',ws=>{
    const riposteDefeats=deathPatienceArmed?deathPatienceRiposteDefeats1061(prior,next,job):[];
    const movementReceipt=deathPatienceArmed&&cmd.patienceDefeat1061;
    const movementDefeat=movementReceipt&&deathPatienceMovementDefeatSite1061(prior,next,job,movementReceipt);
-   const reactionBaseline=deathPatienceSite||riposteDefeats.length||movementDefeat||deferredCharge||finalObjective||reactionSource||chiefWitness||preparedAmbush1061.blocked(prior)||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
+   const ward=job.arcaneWardEntry1061?.result;
+   const entryDefeat=movementDefeat&&movementReceipt.source!=='Burning'?movementDefeat:ward?.killed&&ward.tileKey;
+   const reactionBaseline=deathPatienceSite||riposteDefeats.length||movementDefeat||entryDefeat||deferredCharge||finalObjective||reactionSource||chiefWitness||preparedAmbush1061.blocked(prior)||captainsOrders1061.phaseProof(prior,next)?{...scoutRoomBaseline1061(r),enemyActivation1074:job}:null;
    for(const h of party3300(prior)){t.actions[h]=heroHpRead3303(next,h)<=0?0:Math.min(Number(t.actions[h]||0),getHeroActions3300(next,h));if(heroHpRead3303(next,h)<=0)statusRules33627.markHeroDefeated(next,h)}
    next.enemyRules1074.activationJobs={...(prior.enemyRules1074?.activationJobs||{}),[job.token]:{enemyId:job.enemyId,round:job.round,beforeDigest:job.beforeDigest}};const keys=Object.keys(next.enemyRules1074.activationJobs);for(const key of keys.slice(0,-100))delete next.enemyRules1074.activationJobs[key];
    const entryLootChanged1061=Object.entries(prior.tiles||{}).some(([key,tile])=>entryLootFields1061.some(field=>Number(tile[field]||0)!==Number(next.tiles?.[key]?.[field]||0)));
@@ -9232,6 +9241,7 @@ wss.on('connection',ws=>{
    r.latestState=preserveSnares33622(r,mergeCanonicalDowntime33622(r,state,{phaseResult:true,q004ChiefDefeat,spiritWolf}),true);r.enemyActivation1074=null;r.latestState.adventureStarted32723=true;ensureEnemyIds3301(r.latestState.game,r);r.heroSeq3303++;r.combatSeq3301++;r.resourceSeq3310++;t.seq++;normalizeTurnHero3300(r);applyTurnAuthorityToGame3300(r);r.revision++;
    commitPhaseReactions1061(r.latestState.game,job);
    const deathPatience=deathPatienceSite&&mechanics33621.resolveDeathPatience(r.latestState.game,deathPatienceSite,t.turnHero)||
+    deathPatienceArmed&&entryDefeat&&mechanics33621.resolveDeathPatience(r.latestState.game,entryDefeat,t.turnHero)||
     mechanics33621.resolveDeathPatienceDefeats(r.latestState.game,riposteDefeats,t.turnHero)||
     movementDefeat&&mechanics33621.resolveDeathPatience(r.latestState.game,movementDefeat,t.turnHero);
    settlePhaseTrophyHunter1061(r,prior,r.latestState.game,job);
