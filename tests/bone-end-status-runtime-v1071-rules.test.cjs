@@ -5,7 +5,7 @@ const M=require('../public/mechanics-rules-33621.js');
 function fixture(){return {round:1,phase:'Hero Phase',hp:12,actions:3,conditions:[],hero:{x:0,y:0},levels:{},
  campaign:{currentQuest:'Q003',instanceId32537:'bone-end-runtime',day:1},tiles:{'0,0':{id:'L000',revealed:true,enemies:[]}}};}
 
-function burningRuntime(victim,loaded){
+function burningRuntime(victim,loaded,random=Math.random){
  const game=loaded??fixture(),choices=[],ends=[],draws=[];
  if(!loaded){
   game.turnHero=game.activeHero=victim;
@@ -21,7 +21,7 @@ function burningRuntime(victim,loaded){
   ascGameChoice:{choose(options){return new Promise(resolve=>{
    choices.push({options,resolve});options.signal.addEventListener('abort',()=>resolve(null),{once:true});
   });}},
-  setTimeout,setInterval,clearInterval,AbortController,
+  setTimeout,setInterval,clearInterval,AbortController,Math:Object.assign(Object.create(Math),{random}),
   controlledHero:()=>context.g.activeHero,heroDisplayName:hero=>hero,heroMaxHp:hero=>S.maxHp(context.g,hero),
   partyHeroes:()=>context.g.partyHeroes,log:()=>{},mpScheduleState:()=>{},render:()=>{},handleHeroZero:()=>{},
   mpCanControl:()=>true,heroDefeated:hero=>S.body(context.g,hero).hp<=0,heroHasCondition:(hero,status)=>S.has(S.body(context.g,hero),status),
@@ -30,7 +30,7 @@ function burningRuntime(victim,loaded){
   document:{readyState:'complete',querySelector:()=>null,getElementById:()=>true},
   passHero32521(){(context.g.passedHeroes32521??={})[victim]=true;ends.push('pass');},
   async endTurn(){ends.push('round');context.g.phase='World Phase';},
-  prompt(){throw Error('The end-of-turn choice must use the game dialog.');},
+  prompt(){throw Error('The Bone Servant choice must use the game dialog.');},
  };
  context.window=context;
  const timers=[];
@@ -141,4 +141,96 @@ test('solo extra turn ignores an answer for a replaced board and retains a synch
  const immediate=context.extraTurn33621('Aldric');
  assert.equal(immediate.extraTurn,'LT150');
  assert.deepEqual(draws,[{hero:'Aldric',n:2}]);
+});
+
+function startTickFixture(){
+ const game=fixture();
+ Object.assign(game,{activeHero:'Aldric',turnHero:'Aldric',partyHeroes:['Aldric','Mordren'],
+  hp:4,actions:0,conditions:['Poisoned','Bleeding'],levels:{Mordren:2}});
+ game.heroRuntimeStates={Mordren:{hp:8,maxHp:8,actions:2,x:0,y:0,conditions:[],
+  hand:[{id:'H014-013',uid:'one-held-dead-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'}],deck:[],discard:[]}};
+ R.place(game,'0,0');R.place(game,'0,0');R.damage(game,R.pieces(game)[0].id,1);
+ return game;
+}
+
+for(const first of ['accept','decline'])test(`solo holds ally start damage and Actions through the named ${first} branch`,async()=>{
+ const game=startTickFixture(),[wounded,healthy]=R.pieces(game);
+ const {context,choices,ends}=burningRuntime('Aldric',game),mordren=S.body(game,'Mordren');
+ const unchanged=()=>{
+  assert.equal(game.hp,4);
+  assert.equal(game.actions,0);
+  assert.equal(game.statusHeroes33627.started.Aldric,undefined);
+  assert.equal(mordren.actions,2);
+  assert.deepEqual(mordren.hand.map(card=>card.uid),['one-held-dead-interpose']);
+  assert.deepEqual(R.pieces(game).map(piece=>piece.id),[wounded.id,healthy.id]);
+ };
+ assert.equal(choices.length,1);
+ assert.match(choices[0].options.message,/would suffer 1 Bleeding damage/);
+ assert.equal(context.ascStatus33627.boneStatusPending(),true);
+ unchanged();
+ assert.equal(context.passHero32521(),false);
+ await context.endTurn();
+ assert.deepEqual(ends,[]);
+ const selectHealthy=choice=>choice.options.options.find(option=>option.label.includes('2/2 Health')).id;
+ choices[0].resolve(first==='accept'?selectHealthy(choices[0]):null);
+ await waitForChoice();
+ if(first==='decline'){
+  assert.equal(choices.length,2);
+  assert.match(choices[1].options.message,/would suffer 1 Poisoned damage/);
+  unchanged();
+  choices[1].resolve(selectHealthy(choices[1]));
+  await waitForChoice();
+ }else assert.equal(choices.length,1);
+ assert.equal(context.ascStatus33627.boneStatusPending(),false);
+ assert.equal(game.hp,3);
+ assert.equal(game.actions,3);
+ assert.equal(game.statusHeroes33627.started.Aldric,true);
+ assert.equal(game.statusHeroes33627.serial.Aldric,1);
+ assert.equal(mordren.actions,1);
+ assert.deepEqual(mordren.hand,[]);
+ assert.deepEqual(mordren.discard.map(card=>card.uid),['one-held-dead-interpose']);
+ assert.deepEqual(R.pieces(game).map(piece=>piece.id),[wounded.id]);
+ assert.equal(burningRuntime('Aldric',structuredClone(game)).choices.length,0);
+});
+
+test('solo ignores an old start tick answer when a different saved board takes control',async()=>{
+ const previous=startTickFixture(),{context,choices,ends}=burningRuntime('Aldric',previous);
+ choices[0].resolve(null);
+ await waitForChoice();
+ assert.match(choices[1].options.message,/Poisoned/);
+ context.g=structuredClone(previous);
+ choices[1].resolve(choices[1].options.options[1].id);
+ await waitForChoice();
+ for(const game of [previous,context.g]){
+  assert.equal(game.hp,4);
+  assert.equal(game.actions,0);
+  assert.equal(R.pieces(game).length,2);
+  assert.equal(S.body(game,'Mordren').actions,2);
+ }
+ assert.deepEqual(ends,[]);
+ context.render();
+ assert.match(choices[2].options.message,/Bleeding/);
+ choices[2].resolve(null);
+ await waitForChoice();
+ assert.match(choices[3].options.message,/Poisoned/);
+ choices[3].resolve(null);
+ await waitForChoice();
+ assert.equal(context.g.hp,2);
+ assert.equal(context.g.actions,3);
+ assert.equal(S.body(context.g,'Mordren').actions,2);
+ assert.equal(R.pieces(context.g).length,2);
+});
+
+test('solo reuses the same Confused roll when presenting and settling two start ticks',async()=>{
+ const game=startTickFixture();game.conditions.push('Confused');
+ let rolls=0;
+ const {choices}=burningRuntime('Aldric',game,()=>++rolls===1?0:0.95);
+ choices[0].resolve(null);
+ await waitForChoice();
+ assert.equal(game.actions,0);
+ choices[1].resolve(null);
+ await waitForChoice();
+ assert.equal(rolls,1);
+ assert.equal(game.actions,2);
+ assert.equal(game.hp,2);
 });
