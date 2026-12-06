@@ -7488,7 +7488,8 @@ function drawSearch3305(r,hero,cmd){
  const consumeSearch=cmd.consumeSearch!==false,searchCount=Math.max(0,Number(tile.searchCount||0)),searchLimit=Math.max(0,Number(tile.searchLimit||0));
  if(consumeSearch&&searchCount>=searchLimit)return {error:`${tile.name||'This Location'} has already reached its Search limit (${searchCount}/${searchLimit}).`};
  const position=statusRules33627.position(g,hero);
- const local=position&&tileKey===enemyWorld1074.key(position)&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&(cmd.free===true||!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0));
+ const revealed=tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+ const local=position&&tileKey===enemyWorld1074.key(position)&&revealed&&(cmd.free===true||!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0));
  const pending={kind:'search',hero,round:Number(g.round||1),tileKey,free:!!cmd.free,consumeSearch,source:String(cmd.source||'Search')};
  if(scatteredDebris1061.applies(tile,consumeSearch)){
   if(!local)return {error:'Search Old Battlefield at the searching Hero’s current Location.'};
@@ -7497,6 +7498,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchGoldRewards1061.handles(card.id)||searchGoldRewards1061.eligible(card.id,site))&&
    (!searchTravelGold1061.handles(card.id)||searchTravelGold1061.eligible(card.id,site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
+   (card.id!==searchShortcut1061.cardId||searchShortcut1061.eligible(site))&&
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
   scatteredDebris1061.open(pending,drawn.cards,crypto.randomUUID());
@@ -7512,6 +7514,7 @@ function drawSearch3305(r,hero,cmd){
   if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
+     (id!==searchShortcut1061.cardId||revealed&&(cmd.free===true||local)&&searchShortcut1061.eligible(tile))&&
      (id!==woundedHunter1061.cardId||local&&C1058.eligible({elig:woundedHunter1061.terrain},tile))&&
      (id!=='SD081'||local&&C1058.eligible({elig:['Any Outdoor']},tile))){card=c;break}
   skipped.push(c);
@@ -7677,6 +7680,12 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const grantsShortcut=!cancel&&!manifest&&searchId===searchShortcut1061.cardId;
+ if(grantsShortcut&&(p.hero!==hero||p.round!==Number(g.round||1)||!searchShortcut1061.eligible(searchSite)||
+    tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
+    (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))){
+  return {error:'Resolve Useful Shortcut at its eligible Search Location.'};
+ }
  const beaconInstructions=!cancel&&searchId==='SD098'&&g.campaign?.currentQuest==='Q003';
  if(beaconInstructions&&(p.hero!==hero||p.round!==Number(g.round)||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero)))){
   return {error:'Resolve the current Beacon Instructions at the Search Location.'};
@@ -7879,7 +7888,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
    sourceId:'SD048',ability:'Poisonous Spores',duration:'untilRemoved'}));
   poisonousSpores={ignored,poisoned};
  }
- if(moveCard==='SD033')searchShortcut1061.grant(g,hero);
+ if(grantsShortcut)searchShortcut1061.grant(g,hero);
  if(moveCard==='SD022'&&(!mechanics33621.equipped(g,hero,'EQ025')||verifiedAttackTurn1061(g,hero)))holdSearchMove1061(g,hero,moveCard);
  let quietDiscoveryReward;
  if(quietDiscovery){
@@ -11097,7 +11106,7 @@ wss.on('connection',ws=>{
    const debrisTransaction=op==='SEARCH_DRAW'&&scatteredDebris1061.applies(g.tiles?.[cmd.tileKey],cmd.consumeSearch)||
     (op==='SEARCH_RESOLVE'||op==='SEARCH_CANCEL')&&!!pending?.scatteredDebris1061;
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
-    ['SD004','SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||

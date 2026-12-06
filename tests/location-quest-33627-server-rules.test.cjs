@@ -2048,6 +2048,83 @@ test('SD033 paid Useful Shortcut expires on the first Move covered by the held L
  }finally{for(const player of players)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('SD033 room keeps the physical card and unpaid Search at Ancient Ruins before the owner resolves it at Forest Path',{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sd033-terrain-')),p=await port(),room='SD033-TERRAIN';
+ const file=path.join(dir,room+'.json'),players=[],g=game(false);
+ const shortcut=require('../public/search-shortcut-rules-1061.js');
+ const {source}=require('../public/enemy-catalog-v1074.js');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const card={id:'SD033',name:'Useful Shortcut',elig:['Road','Forest','Hills'],text:'The next Move Action taken by the exploring Hero this turn costs 0 Actions.'};
+ const tile=(id,name,terrain,edges)=>({id,name,terrain,edges,revealed:true,visited:true,enemies:[],searchCount:0,searchLimit:1});
+ const join=async(hero,token)=>{
+  const player=await client(p,room,hero);players.push(player);
+  const at=player.send('JOIN',token?{rejoinToken3321:token}:{});
+  await player.wait(at,m=>m.type==='ADVENTURE_RESUME');
+  return {player,token:(await player.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let proc;
+ try{
+  g.activeHero='Aldric';g.hero={x:0,y:0};g.heroRuntimeStates.Rowan.x=0;
+  g.tiles={'0,0':tile('L005','Ancient Ruins','Ruins',{N:1,E:1,W:1}),
+   '0,-1':tile('L001','Forest Path','Forest',{N:1,E:1,S:1})};
+  g.searchDeck=[card];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const owner=await join('Aldric'),peer=await join('Rowan'),{player:actor}=owner;
+  const search=(player,op,extra)=>player.rpc('EXPLORATION_COMMAND',op,extra);
+  const draw=tileKey=>search(actor,'SEARCH_DRAW',{tileKey,eligibleCardIds:['SD033'],free:false});
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+
+  const denied=await draw('0,0');
+  assert.equal(denied.type,'EXPLORATION_COMMAND_ACK',denied.data.reason);
+  assert.equal(denied.data.result.noEligible,true);
+  assert.equal(denied.data.exploration.pendingByHero.Aldric,undefined);
+  for(const state of [(await peer.player.canonical()).data,read()]){
+   assert.equal(state.game.actions,3);
+   assert.equal(state.game.tiles['0,0'].searchCount,0);
+   assert.equal(shortcut.available(state.game,'Aldric'),false);
+   assert.deepEqual(state.game.searchDeck,[card]);
+   assert.deepEqual(state.game.partySearchDiscard1058||[],[]);
+  }
+
+  const move=await actor.rpc('HERO_COMMAND',null,{sourceHash1074:source.sha256,changes:[{hero:'Aldric',to:{x:0,y:-1}}],
+   enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:'0,-1',forced:false,surcharge:0,entryHpDelta:0,ordinaryPaid1061:true}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-paid-move'})).type,'TURN_COMMAND_ACK');
+  const accepted=await draw('0,-1');
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result.pending.card,card);
+  assert.equal(accepted.data.turn.actions.Aldric,1);
+  assert.equal(read().game.tiles['0,-1'].searchCount,0);
+  assert.match((await search(peer.player,'SEARCH_RESOLVE',{hero:'Aldric'})).data.reason,/own Hero/);
+
+  for(const player of players)player.close();
+  await stop(proc);proc=await start(dir,p);
+  const {player:resumed}=await join('Aldric',owner.token);
+  const pending=(await resumed.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
+  assert.equal(pending.tileKey,'0,-1');
+  assert.deepEqual(pending.card,card);
+  const finish={id:'saved-forest-shortcut'};
+  fs.mkdirSync(file+'.tmp');
+  assert.match((await search(resumed,'SEARCH_RESOLVE',finish)).data.reason,/could not be saved/);
+  fs.rmdirSync(file+'.tmp');
+  const restored=(await resumed.canonical()).data;
+  assert.deepEqual(restored.explorationAuthority3305.pendingByHero.Aldric,pending);
+  assert.equal(restored.game.tiles['0,-1'].searchCount,0);
+  assert.equal(restored.game.actions,1);
+  assert.equal(shortcut.available(restored.game,'Aldric'),false);
+  const resolved=await search(resumed,'SEARCH_RESOLVE',finish);
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal((await search(resumed,'SEARCH_RESOLVE',finish)).data.duplicate,true);
+  assert.equal(read().game.tiles['0,-1'].searchCount,1);
+  assert.equal(read().game.tiles['0,0'].searchCount,0);
+  assert.equal(read().game.actions,1);
+  assert.equal(shortcut.available(read().game,'Aldric'),true);
+  assert.equal(shortcut.available(read().game,'Rowan'),false);
+  t.diagnostic('Ancient Ruins preserved 3 Actions, its Search and the sole card. Forest Path paid once and restored the owner’s pending card on restart.');
+ }finally{for(const player of players)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search can award Dragon Incense',{timeout:20000},async t=>{
  const locations=authoredCampaignLocations('campaign56-3350.js','C56_LOCATIONS');
  const tile=id=>({...locations[id],enemies:[],visited:false,revealed:true,searchCount:0});
