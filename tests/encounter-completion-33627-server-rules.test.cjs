@@ -3411,7 +3411,18 @@ for(const scenario of [
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+const rockyInspectionSite={id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky Chokepoint']};
 for(const scenario of [
+ {id:'SD025',quest:'Q003',event:'WE001',choice:{action:'skip'},gold:20,discarded:true},
+ {id:'SD025',quest:'Q004',event:'WE002',site:encampmentSearchSite,choice:{action:'keep'},gold:20,discarded:true},
+ {id:'SD025',quest:'Q010',event:'WE004',site:lookoutSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:20,discarded:true,rejoin:true},
+ {id:'SD025',quest:'Q003',event:'WE001',empty:true,gold:20,discarded:true},
+ {id:'SD025',quest:'Q010',event:'WE004',site:fortressSearchSite,ineligible:true},
+ {id:'SD041',quest:'Q003',event:'WE001',choice:{action:'keep'},gold:0,discarded:true},
+ {id:'SD041',quest:'Q007',event:'WE003',site:caravanSearchSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0,discarded:true,rejoin:true},
+ {id:'SD041',quest:'Q010',event:'WE004',site:rockyInspectionSite,choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],gold:0,discarded:true},
+ {id:'SD041',quest:'Q009',event:'WE003',site:rockyInspectionSite,empty:true,gold:0,discarded:true},
+ {id:'SD041',quest:'Q009',event:'WE003',site:caveSearchSite,ineligible:true},
  {id:'SD086',quest:'Q003',event:'WE001',choice:{action:'bottom'},end:['EN030','EN003','EN004','EN001'],rejoin:true},
  {id:'SD086',quest:'Q004',event:'WE002',choice:{action:'keep'}},
  {id:'SD086',quest:'Q008',event:'WE003'},
@@ -3449,8 +3460,9 @@ for(const scenario of [
    return;
   }
   assert.equal(paid.data.result.pending.card.id,scenario.id);assert.equal(paid.data.turn.actions.Aldric,2);
-  const before=read(),limit=scenario.id==='SD086'?1:3;
-  const offer=before.game.encDeck.slice(0,limit),inspect=scenario.choice&&{...scenario.choice,expected:JSON.stringify(offer)};
+  const before=read(),limit=scenario.id==='SD094'?3:1;
+  const offer=before.game.encDeck.slice(0,limit),inspect=scenario.choice?.action==='skip'?scenario.choice:
+   scenario.choice&&{...scenario.choice,expected:JSON.stringify(offer)};
   const command={id:'inspection-search-resolve',...(inspect?{searchGoldInspection1061:inspect}:{})};
   if(scenario.rejoin){
    const wrong=await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'inspection-wrong-owner'});
@@ -3459,8 +3471,13 @@ for(const scenario of [
     searchGoldInspection1061:{...inspect,expected:'[]'}});
    assert.equal(stale.type,'EXPLORATION_COMMAND_REJECTED');
    const wrongChoice=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'inspection-malformed',
-    searchGoldInspection1061:{...inspect,...(scenario.id==='SD086'?{action:'shuffle'}:{order:[0,0,0]})}});
+    searchGoldInspection1061:{...inspect,...(limit===1?{action:'shuffle'}:{order:[0,0,0]})}});
    assert.equal(wrongChoice.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+   if(scenario.id==='SD041'){
+    const skipped=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,id:'required-inspection-skipped',
+     searchGoldInspection1061:{action:'skip'}});
+    assert.equal(skipped.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+   }
    fs.mkdirSync(file+'.tmp');
    try{
     const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
@@ -3470,21 +3487,26 @@ for(const scenario of [
   }
   const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
   assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
-  assert.equal(done.data.result.searchGoldReward.gold,10);assert.deepEqual(done.data.result.searchGoldReward.loot,[]);
+  const gold=scenario.gold??10;
+  assert.equal(done.data.result.searchGoldReward.gold,gold);assert.deepEqual(done.data.result.searchGoldReward.loot,[]);
   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
   const expected=(scenario.end??before.game.encDeck.map(card=>card.id)).map(id=>before.game.encDeck.find(card=>card.id===id));
   const assertState=state=>{
    const {game}=state;
-   assert.equal(game.gold,110);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.equal(game.gold,100+gold);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
    assert.deepEqual(game.encDeck,expected);assert.deepEqual(game.encDiscard,before.game.encDiscard);
-   assert.deepEqual(game.searchDeck.map(card=>card.id),[scenario.id]);assert.deepEqual(game.lootDeck,before.game.lootDeck);
+   const searchDeck=scenario.discarded?[]:[scenario.id],searchDiscard=scenario.discarded?[scenario.id]:[];
+   assert.deepEqual(game.searchDeck.map(card=>card.id),searchDeck);
+   assert.deepEqual((game.partySearchDiscard1058||[]).map(card=>card.id),searchDiscard);
+   assert.deepEqual(game.lootDeck,before.game.lootDeck);
    assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
-   assert.deepEqual(game.goldLedger1067.entries.filter(entry=>entry.cardId===scenario.id).map(entry=>entry.delta),[10]);
+   assert.deepEqual(game.goldLedger1067.entries.filter(entry=>entry.cardId===scenario.id).map(entry=>entry.delta),gold?[gold]:[]);
   };
   assertState(read());assertState((await peer.canonical()).data);
   if(scenario.rejoin){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
   t.diagnostic(JSON.stringify({site:scenario.site?.id??'L001',quest:scenario.quest,event:scenario.event,actions:[3,2],searches:1,
-   gold:[100,110],inspected:inspect?offer.map(card=>card.id):[],deck:expected.map(card=>card.id),discardUnchanged:true,
+   gold:[100,100+gold],inspected:inspect?.expected?offer.map(card=>card.id):[],deck:expected.map(card=>card.id),
+   encounterDiscardUnchanged:true,physicalSearchDiscarded:!!scenario.discarded,
    ...(scenario.rejoin?{wrongOwnerRejected:true,malformedOrderRejected:true,staleOfferRejected:true,rollback:true,rejoined:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });

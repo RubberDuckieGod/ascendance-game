@@ -5405,7 +5405,8 @@ function drawSearchLootForHero(hero,tile,tags=[]){return drawLootForHero(hero,{t
 function chooseSearchGoldInspection1061(rules,id){
  const offer=rules.inspect(g,id);
  if(!offer)return null;
- if(id==='SD086')return {expected:offer.expected,action:confirm(`Top Encounter: ${offer.names[0]}. Put it on the bottom?`)?'bottom':'keep'};
+ if(offer.mode==='optional'&&!confirm('Abandoned Goblin Satchel: look at the top Encounter card?'))return {action:'skip'};
+ if(offer.mode!=='reorder')return {expected:offer.expected,action:confirm(`Top Encounter: ${offer.names[0]}. Put it on the bottom?`)?'bottom':'keep'};
  const current=offer.names.map((_,index)=>index);
  const pick=prompt(`Top ${current.length} Encounter cards:\n`+offer.names.map((name,index)=>`${index+1}. ${name}`).join('\n')+
   '\nEnter the new order, or Cancel to keep the current order.');
@@ -5453,14 +5454,13 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;
- case'SD025':g.gold+=20;searchLookEncounter(1);break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
- case'SD041':searchLookEncounter(1);break;case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
+ case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
@@ -5804,7 +5804,9 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||['SD016','SD020','SD039'].includes(c.id)))extras.discardCompletedSearch(g,c,skipSearch,shuffle);
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||
+   window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
+  extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
@@ -12004,7 +12006,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
      if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
      if(ack.exploration)apply(ack.exploration,'search-gold-reward');
-     log(`${reward.name}: +${reward.gold} Gold.`);
+     if(reward.gold)log(`${reward.name}: +${reward.gold} Gold.`);
      for(const itemId of reward.loot)showSearchLootReward(hero,{itemId});
      if(Object.hasOwn(reward,'cabinLoot'))showSearchLootReward(hero,{itemId:reward.cabinLoot});
      return true;

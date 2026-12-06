@@ -1,4 +1,4 @@
-/* Search rewards that award the printed Gold to the party. */
+/* Search rewards and their printed Encounter Deck inspections. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
@@ -12,10 +12,12 @@ const cards=Object.freeze({
  SD013:{name:'Ancient Coin',gold:25,loot:0,eligible:['Ruins','Crypt','Shrine']},
  SD014:{name:"Smuggler's Stash",gold:25,loot:1,eligible:['Road','Cave','Ruins'],beforeTravel:true},
  SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
+ SD025:{name:'Abandoned Goblin Satchel',gold:20,loot:0,eligible:['Goblin Structure','Goblin Camp','Forest'],inspect:'optional'},
  SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
- SD086:{name:'Signs of the Uprising',gold:10,loot:0,eligible:['Any Outdoor']},
+ SD041:{name:'Trail Signs',gold:0,loot:0,eligible:['Forest','Road','Hills'],inspect:'top'},
+ SD086:{name:'Signs of the Uprising',gold:10,loot:0,eligible:['Any Outdoor'],inspect:'early'},
  SD093:{name:'Supply Route',gold:20,loot:0,eligible:['Road','Goblin Camp','Mine']},
- SD094:{name:"Chieftain's Orders",gold:10,loot:0,eligible:['Fortress','Goblin Camp']},
+ SD094:{name:"Chieftain's Orders",gold:10,loot:0,eligible:['Fortress','Goblin Camp'],inspect:'reorder'},
  SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
  SD099:{name:'Evidence of the Goblin King',gold:30,loot:1,eligible:['Fortress','Goblin Stronghold']},
 });
@@ -24,6 +26,7 @@ const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 
 const sacred=new Set('L014 L059 L067 L079 L083 L107 L113 L123 L129 L142 L145 L153 L154 L155 L166 L188 L204'.split(' '));
 const handles=id=>Object.hasOwn(cards,id);
 const beforeTravel=id=>cards[id]?.beforeTravel===true;
+const discardsSearch=id=>id==='SD025'||id==='SD041';
 const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>String(field).split(';')).map(word=>word.trim().toLowerCase()));
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
@@ -32,15 +35,17 @@ function eligible(id,tile){
 }
 function inspect(g,id){
  const early=['WE001','WE002'].includes(g.campaign?.activeEvent);
- const limit=id==='SD094'?3:id==='SD086'&&early?1:0;
+ const mode=cards[id]?.inspect;
+ const limit=mode==='reorder'?3:mode&&(mode!=='early'||early)?1:0;
  const top=g.encDeck?.slice(0,limit);
- return top?.length?{names:top.map(card=>card.name),expected:JSON.stringify(top)}:null;
+ return top?.length?{mode,names:top.map(card=>card.name),expected:JSON.stringify(top)}:null;
 }
 function applyInspection(g,id,choice){
+ if(cards[id]?.inspect==='optional'&&choice?.action==='skip')return true;
  const current=inspect(g,id);
  if(!current)return !choice;
  if(choice?.expected!==current.expected)return false;
- if(id==='SD086'){
+ if(current.mode!=='reorder'){
   if(!['keep','bottom'].includes(choice.action))return false;
   if(choice.action==='bottom')g.encDeck.push(g.encDeck.shift());
   return true;
@@ -69,8 +74,10 @@ function plan(g,id,tile){
 function award(g,id,tile,drawLoot,recordGold){
  const result=plan(g,id,tile);
  if(!result)return null;
- g.gold=Number(g.gold||0)+result.gold;
- recordGold?.(result);
+ if(result.gold){
+  g.gold=Number(g.gold||0)+result.gold;
+  recordGold?.(result);
+ }
  const loot=[];
  for(let n=0;n<result.loot;n++)loot.push(drawLoot()?.itemId??null);
  return {...result,loot};
@@ -79,5 +86,5 @@ function drawHeroCards(g,id,draw){
  if(id!=='SD099'||g.campaign?.activeEvent!=='WE004')return null;
  return (g.partyHeroes??[]).map(hero=>({hero,drawn:draw(hero)}));
 }
-return {handles,beforeTravel,eligible,inspect,applyInspection,plan,award,drawHeroCards};
+return {handles,beforeTravel,discardsSearch,eligible,inspect,applyInspection,plan,award,drawHeroCards};
 });

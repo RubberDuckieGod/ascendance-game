@@ -9190,7 +9190,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    tile.wellStockedCabinUsed=true;
    searchGoldReward.cabinLoot=drawSearchLoot3305(g,hero,tile,{physical:true,itemOnly:true}).itemId;
   }
-  r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:searchGoldReward.name};
+  if(searchGoldReward.gold)r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:searchGoldReward.name};
  }
  if(crateReward?.kind==='gold')r.goldContext1067={source:'Search reward',hero,cardId:'SD004',detail:'Old Supply Crate'};
  if(crateReward?.dragonlordsHoard1061||hiddenCacheReward?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
@@ -9220,7 +9220,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||recoverySearch&&['SD016','SD020','SD039'].includes(searchId)))
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+  recoverySearch&&['SD016','SD020','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
