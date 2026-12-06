@@ -6914,7 +6914,17 @@ const _auditedExtraAttack32526=auditedExtraAttack;
 auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];for(const [k,t] of Object.entries(g.tiles))for(const en of livingEnemies(t))before.push({en,t,hp:en.hp});let ok=_auditedExtraAttack32526(h,c);if(!ok)return ok;let damaged=before.filter(x=>x.en.hp<x.hp),killed=before.filter(x=>x.hp>0&&x.en.hp<=0);
  if(id==='H005-006'&&damaged.length&&window.ascEnemyHeroAttack1074?.arcaneBallistaExhausted(g,h)){
   log('Ricochet Arrow: the Arcane Ballista is Exhausted.');
- }else if(id==='H005-006'&&damaged.length){let first=damaged[0],p=tileXY(first.t),opts=[];Object.entries(g.tiles).forEach(([k,t])=>{let [x,y]=k.split(',').map(Number);if(graphDistance(p[0],p[1],x,y)<=locationRangedAttackRange(h,1,first.t,t))livingEnemies(t).forEach(en=>{if(en!==first.en)opts.push({en,t})})});let z=extraChooseFrom(opts,'Ricochet Arrow: choose second Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Ricochet Arrow');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,first.en,attack);else attack()}}
+ }else if(id==='H005-006'&&damaged.length){
+  const first=damaged[0],origin=tileXY(first.t).join(','),world=window.ascEnemyWorld1074;
+  const targets=world.all(g).filter(({en,key,t})=>en!==first.en&&!world.S.isConcealed(en)&&
+   (key===origin||world.openRevealedConnection(g,origin,key)&&locationRangedAttackRange(h,1,first.t,t)>=1));
+  const second=extraChooseFrom(targets,'Ricochet Arrow: choose second Enemy',true);
+  if(second){
+   const attack=()=>extraBasicAttackAgainst(h,second,'Ricochet Arrow');
+   if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,second.en,first.en,attack);
+   else attack();
+  }
+ }
  if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}

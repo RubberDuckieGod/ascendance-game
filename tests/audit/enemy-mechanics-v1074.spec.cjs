@@ -1681,21 +1681,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ058 Ricochet Arr
  }finally{await room.close()}
 });
 
-test('Solo Ricochet Arrow with a ready Hunter’s Shortbow makes one primary Attack and one conditional Basic Attack',async({browser})=>{
+test('Solo Ricochet Arrow with a ready Hunter’s Shortbow uses the first target’s legal one-connection boundary',async({browser})=>{
  const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:'EQ126'}},cards:{Rowan:['H005-006']},
-  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},
-  enemies:[{id:'E004',key:'1,0',patch:{hp:40,max:40,armor:0}},{id:'E002',key:'1,0',patch:{hp:40,max:40,armor:0}},
-   {id:'E003',key:'1,0',patch:{hp:40,max:40,armor:0}}]});
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007',edges:{W:true,E:true,N:{blocked:true}}},'2,0':{id:'L004'},'3,0':{id:'L005'},
+   '1,-1':{id:'L006',edges:{S:{blocked:true}}}},
+  enemies:[{id:'E004',key:'1,0',patch:{name:'Ricochet original target',hp:40,max:40,armor:0}},
+   {id:'E002',key:'1,0',patch:{name:'Ricochet same Location',hp:40,max:40,armor:0}},
+   {id:'E002',key:'2,0',patch:{name:'Ricochet adjacent target',hp:40,max:40,armor:0}},
+   {id:'E003',key:'3,0',patch:{name:'Ricochet two connections away',hp:40,max:40,armor:0}},
+   {id:'E003',key:'1,-1',patch:{name:'Ricochet beyond blocked connection',hp:40,max:40,armor:0}}]});
+ const [owner]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const message=dialog.message(),secondary=message.includes('choose second Enemy');prompts.push(message);
+  return dialog.accept(secondary?'2':'1');
+ });
+ try{
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Ricochet Arrow/}).click();
+  const settled=await owner.evaluate(()=>({hp:['1,0','2,0','3,0','1,-1'].flatMap(tile=>g.tiles[tile].enemies.map(enemy=>enemy.hp)),actions:heroActionCount('Rowan')}));
+  expect(settled.actions).toBe(1);
+  expect(settled.hp[0]).toBeLessThan(40);
+  expect(settled.hp[1]).toBe(40);
+  expect(settled.hp[2]).toBeLessThan(40);
+  expect(settled.hp.slice(3)).toEqual([40,40]);
+  expect(prompts).toHaveLength(2);
+  expect(prompts[1]).toContain('Ricochet adjacent target');
+  expect(prompts[1]).not.toContain('Ricochet two connections away');
+  expect(prompts[1]).not.toContain('Ricochet beyond blocked connection');
+ }finally{await room.close()}
+});
+
+for(const weapon of ['EQ126','EQ058'])test(`Solo ${weapon} Ricochet Arrow makes no second Attack when Ethereal Form prevents the primary damage`,async({browser})=>{
+ const room=await setup(browser,{party:['Rowan'],turnActions:{Rowan:3},equipped:{Rowan:{Weapon:weapon}},cards:{Rowan:['H005-006']},
+  tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'},'2,0':{id:'L004'}},
+  enemies:[{id:'E031',key:'1,0',patch:{name:'Ricochet protected primary',hp:40,max:40,armor:0}},
+   {id:'E002',key:'1,0',patch:{name:'Ricochet unused same Location',hp:40,max:40,armor:0}},
+   {id:'E003',key:'2,0',patch:{name:'Ricochet unused adjacent Enemy',hp:40,max:40,armor:0}}]});
  const [owner]=room.pages,prompts=[];
  owner.on('dialog',dialog=>{if(dialog.type()==='prompt')prompts.push(dialog.message())});
  try{
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Ricochet Arrow/}).click();
-  const settled=await owner.evaluate(()=>({hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),actions:heroActionCount('Rowan')}));
-  expect(settled.actions).toBe(1);
-  expect(settled.hp[0]).toBeLessThan(40);
-  expect(settled.hp[1]).toBeLessThan(40);
-  expect(settled.hp[2]).toBe(40);
-  expect(prompts).toEqual([expect.stringMatching(/choose one Enemy/i),expect.stringMatching(/choose second Enemy/i)]);
+  await expect.poll(()=>owner.evaluate(()=>({hp:['1,0','2,0'].flatMap(tile=>g.tiles[tile].enemies.map(enemy=>enemy.hp)),
+   actions:heroActionCount('Rowan'),proof:g.tiles['1,0'].enemies[0].enemyState1074?.receipts?.EtherealForm,
+   discarded:runtimeHeroState('Rowan').discard.filter(card=>card.id==='H005-006').length,round:String(g.round),
+   exhausted:ascEnemyHeroAttack1074.arcaneBallistaExhausted(g,'Rowan')}))).toEqual({hp:[40,40,40],actions:1,proof:'3',discarded:1,
+    round:'3',exhausted:weapon==='EQ058'});
+  expect(prompts).toEqual([expect.stringMatching(/choose one Enemy/i)]);
  }finally{await room.close()}
 });
 
