@@ -323,6 +323,8 @@
   const values={base:num(printed.attack),equipment:ids.reduce((sum,id)=>sum+num(equipment[id].attack),0),conditions:0,pending:0,progression:0,weapon:0,location:0,enemyEffects:0,relic:0};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   values.equipment+=bow?.wisdom(g,h)||0;
+  const firstForge=typeof module==='object'&&module.exports?require('./first-forge-master-craft-1061.js'):globalThis.ascFirstForgeMasterCraft1061;
+  values.equipment+=firstForge?.modifier(g,h,'attack')||0;
   // Snapshot passive status values before attackEffects consumes conditions.
   values.conditions=Number(inspired(g,h))-Number(S.has(b,'Weakened'))+num(S.attackModifier(b));
   const wasStaggered=S.has(b,'Staggered');

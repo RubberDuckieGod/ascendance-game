@@ -569,9 +569,83 @@ async function chooseMovementEntry(h,entry){
  }
  return choices;
 }
+let firstForgeSaving1061=false;
+function renderFirstForgeMasterCraft1061(){
+ const rules=window.ascFirstForgeMasterCraft1061,game=G(),encounterPanel=document.querySelector('#encPanel');
+ if(!rules||!game||!encounterPanel)return;
+ const room=boundRoom()?mpRoom:null,socket=room?mpSocket:null,scope=rules.scope(game);
+ const h=room?mpRole:rules.wearer(game),choice=rules.offer(game,h),waiting=rules.awaiting(game,pEnc);
+ const existing=document.getElementById('firstForgeMasterCraftChoice1061');
+ const resolve=document.getElementById('resolveEnc');
+ if(resolve&&waiting)resolve.disabled=true;
+ else if(resolve?.dataset.masterCraftHolding==='true'&&!boundRoom())resolve.disabled=false;
+ if(resolve)resolve.dataset.masterCraftHolding=String(!!waiting);
+ if(!choice&&!waiting){existing?.remove();return}
+ let panel=existing;
+ if(!panel){
+  panel=document.createElement('div');
+  panel.id='firstForgeMasterCraftChoice1061';panel.className='panel mechanicsActions';
+  panel.setAttribute('role','group');panel.setAttribute('aria-label','Master’s Craft');
+ }
+ const parent=!encounterPanel.classList.contains('hidden')?encounterPanel:document.querySelector('#attack')?.parentElement;
+ if(parent&&parent!==panel.parentElement)parent.appendChild(panel);
+ const message=document.createElement('div');
+ message.textContent=choice?`Relic of the First Forge — Master’s Craft for ${ENCS.find(card=>card.id===choice.encounterId)?.name||choice.encounterId}`:
+  `Waiting for ${heroDisplayName(waiting.hero)} to choose Master’s Craft.`;
+ panel.replaceChildren(message);
+ if(!choice)return;
+ for(const option of rules.options){
+  const button=document.createElement('button');
+  button.type='button';button.textContent=option.label;button.title=option.description;
+  button.disabled=firstForgeSaving1061||boundRoom()&&!roomReady();
+  button.onclick=async()=>{
+   const current=rules.offer(G(),h);
+   if(firstForgeSaving1061||!current||current.serial!==choice.serial||current.encounterId!==choice.encounterId||
+      rules.scope(G())!==scope||(room?mpRoom!==room||mpSocket!==socket||h!==mpRole:boundRoom()||G()!==game))return;
+   firstForgeSaving1061=true;renderFirstForgeMasterCraft1061();
+   try{
+    if(room){
+     if(!roomReady())return;
+     const ack=await rpc('MECHANICS_COMMAND',rules.choiceOp,{hero:h,encounterSerial33621:choice.serial,encounterId:choice.encounterId,mode:option.id});
+     if(ack.error)log(ack.error);
+    }else{
+     const selected=rules.choose(G(),h,pEnc,option.id);
+     if(selected.error)log(selected.error);
+     else{log(`Master’s Craft: ${heroDisplayName(h)} chooses ${option.label}.`);mpScheduleState()}
+    }
+   }finally{firstForgeSaving1061=false;render()}
+  };
+  panel.appendChild(button);
+ }
+}
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
+ renderFirstForgeMasterCraft1061();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
+ const forge=window.ascFirstForgeMasterCraft1061,swift=forge?.swiftTurn(g,h);
+ if(swift)for(const move of forge.moves(g,h)){
+  add(`Swift Craft → ${move.name} · ${actionCostLabel(move.cost)}`,async()=>{
+   if(!canAct(h)||requests.size||pLoc||pSearch||pEnc)return {cancelled:true};
+   const choices=await chooseMovementEntry(h,window.ascQuickStrike1061.entryOptions(g,h,move.tileKey));
+   if(!choices||!canAct(h)||pLoc||pSearch||pEnc)return {cancelled:true};
+   const args={...swift,tileKey:move.tileKey,choices};
+   const hosted=remote(),room=hosted?mpRoom:null,socket=hosted?mpSocket:null,game=G();
+   const result=hosted?await command(forge.moveOp,args,h):forge.move(game,h,args,{log,random:Math.random});
+   if(result.error)return hosted?result:fail(result.error);
+   if(hosted&&(mpRoom!==room||mpSocket!==socket||h!==mpRole)||!hosted&&G()!==game)return result;
+   const [entry]=result.enemyEntries1074;
+   if(!hosted){
+    const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
+    if(h==='Kael')window.ascKaelPerfectSequence1061?.recordLocal(g,h,'Move');
+    window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
+   }
+   await window.ascHealingSummons33627?.resolvePassives(h);
+   await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);
+   render();mpScheduleState();
+   return result;
+  });
+  panel.lastElementChild.dataset.swiftCraft=move.tileKey;
+ }
  const quick=window.ascQuickStrike1061,offer=quick?.offer(g,h),moves=offer?quick.moves(g,h):[];
  if(moves.length){
   const chooseQuickStrike=async(tileKey)=>{
@@ -665,6 +739,20 @@ function install(){
   if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
   const result=draw.apply(this,arguments);
   for(const hero of partyHeroes())if(eq(hero,'EQ068')){delete S(hero).stanceEncounter;delete S(hero).giftEncounter}
+  return result;
+ };
+ const resolveEncounter=window.resolveEnc;
+ window.resolveEnc=async function(){
+  const rules=window.ascFirstForgeMasterCraft1061,game=G(),pending=pEnc;
+  if(rules?.awaiting(game,pending))return {pending:true};
+  if(boundRoom()||!rules?.opening(game,pending))return resolveEncounter.apply(this,arguments);
+  const oldToken=game.activeEncounter320?.token;
+  const result=await resolveEncounter.apply(this,arguments);
+  if(G()===game&&pEnc!==pending&&!result?.error&&!result?.cancelled){
+   const active=game.activeEncounter320;
+   const token=active?.id===pending.card.id&&active.token!==oldToken?active.token:null;
+   rules.finish(game,pending,token);render();mpScheduleState();
+  }
   return result;
  };
  for(const name of ['attack','playHandCard','playLyraCard','playSeraphineCard','playExtraCard','heroBasicAttackFor']){const old=window[name];if(typeof old!=='function')continue;window[name]=function(){const out=old.apply(this,arguments);if(out&&typeof out.then==='function')return out.then(r=>{if(!remote())localPendingExtra(controlledHero());return r});if(!remote())localPendingExtra(controlledHero());return out}}

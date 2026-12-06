@@ -12399,6 +12399,58 @@ for(const multi of [false,true])for(const fireproof of [false,true]){
  });
 }
 
+for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[false,true]:[false]){
+ test(`EQ028 native Master’s Craft ${mode} at a real ${multi?'hosted':'solo'} First Visit Encounter`,async({browser},info)=>{
+  const actor=mode==='swift'?'Lyra':'Aldric';
+  const room=await setup(browser,{party:mode==='swift'?['Lyra','Aldric']:['Aldric'],actor,
+   equipped:{Aldric:{Weapon:'EQ028'}},encounterCard:'EN003',encounterFixedSeverity:3,
+   heroes:{Aldric:{key:mode==='swift'?'-1,0':'0,0'}},
+   tiles:{'1,0':{id:'L001',name:'Scout Patrol Forest',terrain:'Forest',traits:['Forest','Outdoor'],enc:true,
+    visited:false,firstVisitUsed:false,firstVisitTriggered:false},
+    '-2,0':{name:'Swift Road',visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+  const [drawer,owner=drawer]=room.pages;
+  const label={attack:'+1 Attack',armor:'+1 Armor',swift:'Swift Craft'}[mode];
+  const group=page=>page.getByRole('group',{name:'Master’s Craft',exact:true});
+  const read=page=>page.evaluate(()=>({attack:aldricBaseAttackValue(),armor:aldricBaseArmorValue(),
+   actions:g.actions,position:g.hero,combat:g.firstForgeMasterCraft1061?.combat??null}));
+  try{
+   const before=await read(owner);
+   await drawer.evaluate(h=>h==='Aldric'?move(1,0):moveLyra(1,0),actor);
+   await expect(drawer.locator('#encName')).toHaveText('Scout Patrol');
+   const resolve=drawer.locator('#resolveEnc');
+   await expect(resolve).toBeDisabled();
+   for(const title of ['+1 Attack','+1 Armor','Swift Craft'])await expect(group(owner).getByRole('button',{name:title,exact:true})).toBeVisible();
+   if(multi){
+    await expect(group(drawer)).toContainText('Waiting for');
+    await expect(group(drawer).getByRole('button')).toHaveCount(0);
+    await reload(room,1,{claimTurn:false});
+   }
+   await group(owner).getByRole('button',{name:label,exact:true}).click();
+   await expect(resolve).toBeEnabled();
+   await resolve.click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
+    attack:before.attack+Number(mode==='attack'),armor:before.armor+Number(mode==='armor'),
+    combat:{hero:'Aldric',mode,encounterId:'EN003',token:expect.any(String)},
+   });
+   if(mode==='swift'){
+    if(multi)await drawer.evaluate(()=>ascRoomTurn33618.end());
+    await claim(room,'Aldric');
+    const beforeMove=await read(owner),swift=owner.getByRole('button',{name:'Swift Craft → Swift Road · 0 Actions',exact:true});
+    await expect(swift).toBeVisible();await swift.click();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
+     actions:beforeMove.actions,position:{x:-2,y:0},combat:{swiftUsed:expect.any(String)},
+    });
+    await expect(swift).toHaveCount(0);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   const after=await read(owner);
+   expect(after.combat).toMatchObject({hero:'Aldric',mode,encounterId:'EN003'});
+   if(mode==='swift')expect(after.position).toEqual({x:-2,y:0});
+   await info.attach('first-forge-master-craft',{body:JSON.stringify({before,after}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{
  const hero='Lyra',room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Lyra:3},

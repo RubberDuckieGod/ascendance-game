@@ -21768,3 +21768,112 @@ for(const [enemyId,fireproof,damage] of [['E001',false,3],['E001',true,2],['E061
    assert.equal(one(g).enemyState1074.fireSinceActivation===true,damage===3);
   }
  });
+
+for(const [mode,noncombat] of [['attack',false],['armor',false],['swift',false],['armor',true]])
+ test(`EQ028 Master’s Craft saves the equipped non-acting Hero’s ${mode} choice in a ${noncombat?'non-combat':'combat'} Encounter`,async()=>{
+  const rules=require('../public/first-forge-master-craft-1061.js');
+  const card=noncombat?{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1}:
+   {id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'};
+  const {a,b,name}=await room('E001',{setup(g){
+   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+   Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],enemies:[],revealed:true});
+   g.encDeck=[card];g.equipped.Aldric.Weapon='EQ028';
+  }});
+  const file=path.join(dir,name+'.json');
+  const read=async(client=b)=>(await client.canonical()).data.game;
+  const before=await read(),draw=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await draw()).data.reason,/could not be saved/);
+   const unchanged=await read();
+   assert.deepEqual(unchanged.encDeck,before.encDeck);
+   assert.equal(unchanged[rules.field],undefined);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const drawn=await draw();
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  const pending=drawn.data.result.pending,args={encounterSerial33621:pending.encounterSerial33621,encounterId:card.id,mode};
+  const answer=(client,fields={})=>client.rpc('MECHANICS_COMMAND',rules.choiceOp,{...args,...fields});
+  const resolve=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',args);
+  assert.equal(rules.opening(await read(),pending).hero,'Aldric');
+  assert.match((await resolve()).data.reason,/must choose Master’s Craft/);
+  assert.equal((await answer(a)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await answer(a,{hero:'Aldric'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await answer(b,{encounterSerial33621:args.encounterSerial33621+1})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await answer(b,{mode:'raw-client-choice'})).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await answer(b)).data.reason,/could not be saved/);
+   assert.equal(rules.opening(await read(),pending).mode,null);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const picked=await answer(b);
+  assert.equal(picked.type,'MECHANICS_COMMAND_ACK',picked.data.reason);
+  assert.deepEqual((await answer(b)).data.result,{duplicate:true,mode});
+  assert.equal((await answer(b,{mode:mode==='armor'?'attack':'armor'})).type,'MECHANICS_COMMAND_REJECTED');
+  const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const ended=once(b.ws,'close');b.ws.terminate();await ended;
+  const resumed=await connect(name,'Aldric');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ADVENTURE_RESUME');
+  assert.equal(rules.opening(await read(resumed),pending).mode,mode);
+  const resolved=await resolve();
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  for(const game of [await read(resumed),await read(a),saved]){
+   assert.equal(rules.opening(game,pending),null);
+   assert.equal(game[rules.field].combat?.mode,noncombat?undefined:mode);
+   assert.equal(game[rules.field].combat?.token,noncombat?undefined:game.tiles['0,0'].enemies[0].encounterToken);
+   assert.equal(rules.modifier(game,'Lyra',mode),0);
+   assert.equal(rules.modifier(game,'Aldric',mode),Number(!noncombat));
+   assert.deepEqual([game.actions,game.lyra.actions],[before.actions,before.lyra.actions]);
+  }
+ });
+
+for(const difficult of [false,true])test(`EQ028 Master’s Craft authentic Swift Craft Move ${difficult?'pays Difficult Terrain':'remains available at zero Actions'}`,async()=>{
+ const rules=require('../public/first-forge-master-craft-1061.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],enemies:[],revealed:true});
+  if(difficult)g.tiles['1,0'].traits=['Difficult Terrain'];
+  Object.assign(g.tiles['2,0'],{visited:false,firstVisitUsed:false});
+  g.encDeck=[{id:'EN003',name:'Scout Patrol',type:'Combat',fixedSeverity:3,b:'2 E004'}];
+  g.equipped.Aldric.Weapon='EQ028';g.hero={x:1,y:0};
+ }});
+ const file=path.join(dir,name+'.json'),read=async client=>(await (client||b).canonical()).data.game;
+ const draw=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
+ const pending=draw.data.result.pending,args={encounterSerial33621:pending.encounterSerial33621,encounterId:pending.card.id,mode:'swift'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rules.choiceOp,args)).type,'MECHANICS_COMMAND_ACK');
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',args)).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const before=await read(),cost=Number(difficult);
+ const used=await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:cost-before.actions,reason:'spend preceding General Actions'});
+ assert.equal(used.type,'TURN_COMMAND_ACK',used.data.reason);
+ const ready=await read(),claim=rules.swiftTurn(ready,'Aldric');
+ assert.ok(claim);
+ assert.equal(ready.actions,cost);
+ const cmd={...claim,tileKey:'2,0',choices:{},id:'exact-swift-craft'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rules.moveOp,{...cmd,id:'bad-swift-craft',activation:'stale'})).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await b.rpc('MECHANICS_COMMAND',rules.moveOp,cmd)).data.reason,/Swift Craft could not be saved/);
+  const rollback=await read();
+  assert.equal(rollback.actions,cost);assert.deepEqual(rollback.hero,ready.hero);
+  assert.deepEqual(rules.swiftTurn(rollback,'Aldric'),claim);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await b.rpc('MECHANICS_COMMAND',rules.moveOp,cmd);
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ assert.equal(settled.data.result.cost,cost);
+ assert.deepEqual(settled.data.result.swiftCraft,{...claim,tileKey:'2,0'});
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rules.moveOp,cmd)).data.duplicate,true);
+ const {entryReceipt}=settled.data.result;
+ for(const game of [await read(a),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(game.hero,{x:2,y:0});
+  assert.equal(game.actions,0);
+  assert.deepEqual(game.healingEntries33627.Aldric,entryReceipt);
+  assert.equal(game[rules.field].combat.swiftUsed,claim.activation);
+  assert.equal(rules.swiftTurn(game,'Aldric'),null);
+ }
+ assert.equal((await b.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{tileKey:'2,0',entryId:entryReceipt.id})).type,'MECHANICS_COMMAND_ACK');
+ const final=await read(a);
+ assert.equal(final.tiles['2,0'].visited,true);
+ assert.equal(final.healingEntries33627?.Aldric,undefined);
+});
