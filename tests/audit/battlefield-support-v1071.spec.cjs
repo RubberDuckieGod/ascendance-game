@@ -12,7 +12,8 @@ test.beforeAll(async()=>{
 test.afterAll(async()=>{await server?.close()});
 async function open(page){page.on('dialog',d=>d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascBattlefieldSupportRuntime1071?.ready()&&window.ascEncounterEffectsRuntime1070?.ready()&&window.ascStatus33627?.ready());await page.evaluate(()=>{window.supportPackets=[];const before=mpHandleMessage;mpHandleMessage=function(m){supportPackets.push(m);return before.apply(this,arguments)}})}
 function fixture(kind){
- const party=kind==='stand'?['Aldric','Mira']:kind==='totem'||kind==='inspector'?['Asha','Aldric']:
+ const totemTrial=kind==='totem'||kind==='totemBounds';
+ const party=kind==='stand'?['Aldric','Mira']:totemTrial||kind==='inspector'?['Asha','Aldric']:
   kind==='deathsPatienceWard'?['Mordren','Vaelis']:kind==='deathsPatienceSnare'?['Mordren','Rowan']:['Mordren','Aldric'];
  init('Q003',party);
  const tile=g.tiles['0,0'];Object.assign(tile,{id:'L003',name:'Support origin',enemies:[],visited:true,enc:false,traits:['Outdoor'],special:'None.',ongoing:'None.',reveal:'None.',edges:{E:true}});
@@ -20,7 +21,21 @@ function fixture(kind){
  g.round=3;g.phase='Hero Phase';g.activeHero=party[0];g.actions=3;g.hp=12;g.hero={x:0,y:0};g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
  for(const h of party){if(h==='Aldric')continue;const s=runtimeHeroState(h);s.actions=3;s.hp=s.maxHp;s.x=0;s.y=0;s.conditions=[]}
  if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
- if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
+ if(totemTrial){
+  const asha=runtimeHeroState('Asha'),all=[...asha.hand,...asha.deck,...asha.discard];
+  const placements=all.filter(card=>card.id==='H016-009'),recall=all.find(card=>card.id==='H016-014');
+  if(placements.length!==2||placements[0].uid===placements[1].uid||!recall)throw Error('Missing distinct physical Totem cards');
+  asha.hand=kind==='totemBounds'?[...placements,recall]:[placements[0],recall];
+  asha.deck=all.filter(card=>!asha.hand.some(held=>held.uid===card.uid));asha.discard=[];
+  if(kind==='totemBounds'){
+   // Start the audited turn after an earlier paid placement. Keep the second copy in hand.
+   const placed=ascBattlefieldSupport1071.playTotem(g,'Asha',{cardUid:placements[0].uid});
+   if(placed.error)throw Error(placed.error);
+   g.tiles['2,0'].edges.E=true;
+   g.tiles['3,0']={...structuredClone(tile),id:'L008',name:'Support far end',edges:{W:true}};
+   asha.x=3;asha.actions=3;
+  }
+ }
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
  if(kind==='raiseBoneServant'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
@@ -151,6 +166,12 @@ async function setup(browser,kind,multi){
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+function viewAshaTotems(game=g){
+ const asha=game.heroRuntimeStates.Asha,zone=cards=>cards.map(({id,uid})=>({id,uid}));
+ return {actions:asha.actions,at:[asha.x,asha.y],hand:zone(asha.hand),discard:zone(asha.discard),
+  pieces:game.heroCreatedPieces3294.filter(piece=>piece.type==='totem'&&piece.owner==='Asha')
+   .map(({id,locationKey})=>({id,locationKey})),bySite:game.asc329.totem};
+}
 for(const multi of [false,true])for(const ward of [false,true])test(
  `${multi?'Two clients':'Solo'}: Death’s Patience marks the lethal ${ward?'Arcane Ward':'Set Snare'} entry Location`,async({browser},info)=>{
  const room=await setup(browser,ward?'deathsPatienceWard':'deathsPatienceSnare',multi),[actor]=room.pages;
@@ -386,17 +407,20 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding 
  if(multi){await finish(a,'Aldric');const b=r.pages[1];await b.evaluate(()=>ascRoomTurn33618.claim());await b.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Mira');await b.evaluate(()=>runtimeHeroMove(1,0));for(const p of r.pages)await expect.poll(()=>p.evaluate(()=>({x:runtimeHeroState('Mira').x,armor:extraArmor('Mira')}))).toEqual({x:1,armor:before.mira})}
  }finally{await r.close()}
 });
-for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Totem remains at its placed Location when Asha moves',async({browser})=>{
+for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Totem remains at its placed Location when Asha moves',async({browser},info)=>{
  test.setTimeout(90000);
  const r=await setup(browser,'totem',multi);try{
  const a=r.pages[0],beforePlay=await a.evaluate(()=>supportPackets.length);
+ const before=await a.evaluate(viewAshaTotems),[placeCard,recallCard]=before.hand;
  const placement=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-009')));
- expect(placement).toMatchObject({cardId:'H016-009',locationKey:'0,0',totemCount:1,recall:false});
+ expect(placement).toMatchObject({cardId:'H016-009',cost:1,locationKey:'0,0',totemCount:1,recall:false});
  if(multi)await a.waitForFunction(start=>supportPackets.slice(start).some(m=>m.type==='MECHANICS_COMMAND_ACK'&&m.from==='SERVER'&&m.data?.result?.cardId==='H016-009'&&m.data.result.locationKey==='0,0'&&m.data.result.totemCount===1),beforePlay,{timeout:12000});
  const placed=(await read(a)).totems;
  expect(placed).toEqual([{id:expect.any(String),key:'0,0'}]);
  const [p]=placed;
- for(const client of r.pages)await expect.poll(async()=>(await read(client)).totems,{timeout:12000}).toEqual([p]);
+ const afterPlacement={...before,actions:2,hand:[recallCard],discard:[placeCard],
+  pieces:[{id:p.id,locationKey:'0,0'}],bySite:{'0,0':1}};
+ for(const client of r.pages)await expect.poll(()=>client.evaluate(viewAshaTotems),{timeout:12000}).toEqual(afterPlacement);
  await a.evaluate(()=>runtimeHeroMove(1,0));
  for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>({asha:runtimeHeroState('Asha').x,totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey}))})),{timeout:12000}).toEqual({asha:1,totems:[p]});
  if(multi){
@@ -405,9 +429,12 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Tote
   expect((await read(a)).totems).toEqual([p]);
  }
  else{await a.evaluate(()=>{applySerializedGameState(serializableGameState());render()});expect((await read(a)).totems).toEqual([p])}
- const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));expect(recall?.error).toBeFalsy();
+ const recall=await a.evaluate(()=>playExtraCard(runtimeHeroState('Asha').hand.find(c=>c.id==='H016-014')));
+ expect(recall).toMatchObject({cardId:'H016-014',cost:1,locationKey:'1,0',totemCount:1,recall:true});
+ const afterRecall={...before,actions:0,at:[1,0],hand:[],discard:[placeCard,recallCard],
+  pieces:[{id:p.id,locationKey:'1,0'}],bySite:{'1,0':1}};
  for(const client of r.pages){
-  await expect.poll(async()=> (await read(client)).totems).toEqual([{id:p.id,key:'1,0'}]);
+  await expect.poll(()=>client.evaluate(viewAshaTotems)).toEqual(afterRecall);
   await expect(client.locator('#board .tile[data-key="0,0"] [data-battlefield-location]')).toHaveCount(0);
   const marker=client.locator('#board .tile[data-key="1,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support middle'});
   await marker.focus();await client.keyboard.press('Enter');
@@ -415,7 +442,57 @@ for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Spirit Tote
   await expect(panel.locator('[data-battlefield-instance]')).toHaveAttribute('data-battlefield-instance','hero:'+p.id);
   await panel.getByRole('button',{name:'Close'}).click();
  }
+ await info.attach('physical-totem-placement-and-recall',{body:JSON.stringify({before,placement,afterPlacement,recall,afterRecall}),contentType:'application/json'});
  }finally{await r.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-009 preserves a fresh card at maximum and H016-014 rejects three links but recalls across two`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,'totemBounds',multi),[actor,peer]=room.pages;
+ const hand=actor.locator('#runtimeHeroHand');
+ const readState=page=>page.evaluate(viewAshaTotems);
+ const capError='Asha is already at her Spirit Totem maximum.';
+ const rangeError='There is no Spirit Totem within two connections to recall.';
+ try{
+  const before=await readState(actor),[fresh,recall]=before.hand,[placed]=before.discard,[totem]=before.pieces;
+  expect(before).toEqual({actions:3,at:[3,0],hand:[{id:'H016-009',uid:expect.any(String)},{id:'H016-014',uid:expect.any(String)}],
+   discard:[{id:'H016-009',uid:expect.any(String)}],pieces:[{id:expect.any(String),locationKey:'0,0'}],bySite:{'0,0':1}});
+  expect(fresh.uid).not.toBe(placed.uid);
+  expect(await actor.evaluate(()=>({level:g.levels.Asha,maximum:ascBattlefieldSupport1071.totemMax(g)}))).toEqual({level:1,maximum:1});
+  await hand.getByRole('button',{name:'Place Spirit Totem · 1',exact:true}).click();
+  await expect.poll(()=>actor.evaluate(message=>g.adventureLog.some(entry=>entry.includes(message)),capError)).toBe(true);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  await hand.getByRole('button',{name:'Totem Recall · 1',exact:true}).click();
+  await expect.poll(()=>actor.evaluate(message=>g.adventureLog.some(entry=>entry.includes(message)),rangeError)).toBe(true);
+  const rejected=peer?await actor.evaluate(({cardUid,pieceId})=>ascMechanics33621.command('PLAY_TOTEM_1071',{cardUid,pieceId},'Asha'),
+   {cardUid:recall.uid,pieceId:totem.id}):null;
+  if(peer)expect(rejected).toMatchObject({error:'Choose an existing Spirit Totem within two connections.'});
+  const disk=()=>viewAshaTotems(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  if(peer)expect(disk()).toEqual(before);
+  await actor.evaluate(()=>runtimeHeroMove(2,0));
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual({...before,actions:2,at:[2,0]});
+  await hand.getByRole('button',{name:'Totem Recall · 1',exact:true}).click();
+  const after={...before,actions:1,at:[2,0],hand:[fresh],discard:[placed,recall],
+   pieces:[{id:totem.id,locationKey:'2,0'}],bySite:{'2,0':1}};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   expect(disk()).toEqual(after);
+   const replies=await actor.evaluate(()=>supportPackets.filter(message=>message.from==='SERVER'&&
+    (message.type==='MECHANICS_COMMAND_REJECTED'||message.data?.result?.cardId==='H016-014'))
+    .map(({type,data})=>({type,reason:data.reason,result:data.result})));
+   expect(replies).toEqual(expect.arrayContaining([
+    {type:'MECHANICS_COMMAND_REJECTED',reason:capError,result:undefined},
+    {type:'MECHANICS_COMMAND_REJECTED',reason:rejected.error,result:undefined},
+    {type:'MECHANICS_COMMAND_ACK',reason:undefined,result:{cardId:'H016-014',cost:1,locationKey:'2,0',totemCount:1,recall:true}},
+   ]));
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Asha');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('physical-totem-cap-and-two-link-range',{body:JSON.stringify({before,capError,rangeError,rejected,after}),contentType:'application/json'});
+ }finally{await room.close()}
 });
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Bone Servant intercepts movement, takes enemy damage and disappears for every player',async({browser})=>{
  test.setTimeout(60000);const r=await setup(browser,'bone',multi);try{const a=r.pages[0],before=await read(a);expect(before.bones[0].hp).toBe(2);expect(await a.evaluate(()=>enemyEngagedAt(1,0))).toBe(true);
