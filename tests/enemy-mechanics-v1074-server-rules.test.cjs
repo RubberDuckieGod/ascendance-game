@@ -10446,6 +10446,74 @@ test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero
  assert.deepEqual(Sword.uses((await resumed.canonical()).data.game),[receipt]);
 });
 
+test('LT142 Q010 pays a Banner-aware Fortress Attack once and restores the exact action on persistence failure',async()=>{
+ const {a,b,name}=await room('E016',{setup(g){
+  g.inventory.Aldric=[{kind:'loot',id:'LT142',key:'loot:LT142',qty:1,name:'Banner of Unity'}];
+  g.lyra.conditions=['Hidden'];
+  Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true});
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+   genericQuest:{id:'Q010',flags:{q010Setup:true,gateReinforced:false},counters:{
+    ballistas:[3,2],gateHp:8,gateDefense:4,ballistaRepairUsed:false,ballistaRepairPending:-1}}});
+ }});
+ const op=W.q010FortressAttackOp;
+ const args={id:'Q010-LT142-PAID-ATTACK',tileKey:'0,0',targetId:'ballista-1'};
+ const baseline=(await b.canonical()).data.game,actions=baseline.lyra.actions;
+ assert.ok(S.isConcealed(baseline.lyra));
+ const unauthorized=await b.rpc('MECHANICS_COMMAND',op,{...args,hero:'Lyra'});
+ assert.equal(unauthorized.type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,{...args,id:'Q010-WRONG-TARGET',targetId:'elsewhere'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await a.rpc('MECHANICS_COMMAND',op,{...args,id:'Q010-WRONG-SOURCE',sourceHash1074:'stale'})).type,'MECHANICS_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('MECHANICS_COMMAND',op,args)).data.reason,/Fortress Attack could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ let saved=(await b.canonical()).data.game;
+ assert.equal(saved.lyra.actions,actions);assert.ok(S.isConcealed(saved.lyra));
+ assert.deepEqual(saved.campaign.genericQuest.counters.ballistas,[3,2]);
+ assert.equal(W.state(saved).receipts.bannerAttacks1061,undefined);
+ assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016']);
+
+ let paid=await a.rpc('MECHANICS_COMMAND',op,args);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.attack,paid.data.result.bannerBonus,paid.data.result.armor,paid.data.result.afterHp],[5,1,2,0]);
+ paid=await a.rpc('MECHANICS_COMMAND',op,args);assert.equal(paid.data.duplicate,true);
+ saved=(await b.canonical()).data.game;
+ assert.equal(saved.lyra.actions,actions-1);assert.ok(!S.isConcealed(saved.lyra));
+ assert.deepEqual(saved.campaign.genericQuest.counters.ballistas,[0,2]);
+ assert.equal(saved.campaign.genericQuest.counters.ballistaRepairPending,0);
+ assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016','E002']);
+
+ // The former client-side objective write must not restore the destroyed Ballista.
+ const current=(await a.canonical()).data;
+ current.game.campaign.genericQuest.counters.ballistas=[8,8];
+ current.game.campaign.genericQuest.counters.gateHp=12;
+ delete current.game.campaign.genericQuest.flags.q010AttackScope1061;
+ const compatibility=await patch(a,current);
+ assert.equal(compatibility.type,'STATE',compatibility.data.reason);
+ saved=(await b.canonical()).data.game;
+ assert.deepEqual(saved.campaign.genericQuest.counters.ballistas,[0,2]);
+ assert.equal(saved.campaign.genericQuest.counters.gateHp,8);
+
+ const rejoin=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,'Lyra');await owner.wait(owner.send('JOIN',{rejoinToken3321:rejoin}),m=>m.type==='ROOM_STATE');
+ saved=(await owner.canonical()).data.game;
+ assert.equal(W.state(saved).receipts.bannerAttacks1061.Lyra,1);
+ assert.deepEqual(saved.campaign.genericQuest.counters.ballistas,[0,2]);
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ paid=await owner.rpc('MECHANICS_COMMAND',op,{tileKey:'0,0',targetId:'ballista-2'});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.attack,paid.data.result.bannerBonus,paid.data.result.afterHp],[4,0,0]);
+ paid=await owner.rpc('MECHANICS_COMMAND',op,{tileKey:'0,0',targetId:'gate'});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.armor,paid.data.result.afterHp],[2,6]);
+ saved=(await b.canonical()).data.game;
+ const q=saved.campaign.genericQuest;
+ assert.equal(q.counters.gateHp,6);assert.equal(q.counters.gateDefense,2);assert.equal(q.counters.ballistaRepairPending,0);
+ assert.equal(q.flags.gateReinforced,true);
+ assert.deepEqual(W.all(saved).map(row=>W.enemyId(row.en)),['E016','E002','E002','E015','E018','E018']);
+ assert.equal(saved.lyra.actions,actions-3);
+});
+
 test('EQ005 Fortress Gate Ballista verifies its live slot, nearest Hero, and once-per-Encounter owner payment across rejoin',async()=>{
  const Sword=require('../public/knights-longsword-1061.js');
  const {a,b,name}=await room('E001',{setup(g){
@@ -11419,4 +11487,35 @@ test('EQ061 Rot Cloud can save the Hero who took the lethal hit through Hold the
  assert.equal(S.body(after,'Vaelis').apprenticeStaffUsedEncounter32611,token);
  assert.equal(Sword.uses(after).length,1);
  assert.equal(pending(after).some(R.isRotCloudChoice),false);
+});
+
+
+test('Banner of Unity records an authenticated progression Attack for its Hero and preserves the use through rejoin',async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:20,max:20,armor:4},setup(g){
+  g.inventory.Aldric=[{kind:'loot',id:'LT142',key:'loot:LT142',qty:1}];
+ }});
+ const before=(await a.canonical()).data.game,enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ assert.equal(W.bannerAttackBonus(before,'Lyra'),1);
+ const eventId='banner-progression-'+(++eventSerial);
+ const attack={attackerId:'Lyra',attackerKind:'hero',isAttack:true,weaponAttack:false,
+  ranged:false,melee:true,damageType:'Physical',equipmentRider1061:false,eventId};
+ const packet={id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074||{},attack
+ }]};
+ const result=await a.rpc('COMBAT_COMMAND','',packet);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const check=game=>{
+  assert.equal(one(game).hp,17);
+  assert.equal(game.enemyRules1074.receipts.bannerAttacks1061.Lyra,1);
+  assert.equal(W.bannerAttackBonus(game,'Lyra'),0);
+  assert.equal(W.bannerAttackBonus(game,'Aldric'),1);
+ };
+ check((await b.canonical()).data.game);
+ check(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',packet)).data.duplicate,true);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const joined=await connect(name,'Lyra');
+ await joined.wait(joined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ check((await joined.canonical()).data.game);
 });

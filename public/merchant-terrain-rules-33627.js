@@ -128,12 +128,19 @@ function purchase(g,h,id,kind='equipment'){
  g.gold=Number(g.gold||0)-q.price;if(q.travelMark&&active)active[q.travelMark]=true;if(active?.onePurchase)active.closed=true;
  return {...q,purchased:true};
 }
+const ironspineEncounterTerrain={
+ EN046:['mountain','mine'],
+ EN049:['mountain','mine'],
+ EN059:['forge','ruins','deep road'],
+};
+const ironspineTerrainEncounter=id=>Object.hasOwn(ironspineEncounterTerrain,id);
 function eligibleEncounterIndex(deck,location){
  const terrain=[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
   .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
  const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
+  if(ironspineTerrainEncounter(card.id))return ironspineEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN019')return permitsMerchant||printedTerrain==='forest';
@@ -221,5 +228,5 @@ function completeGuardedOffer(g){
  return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,ironspineTerrainEncounter,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });
