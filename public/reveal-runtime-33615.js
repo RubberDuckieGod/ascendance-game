@@ -13,7 +13,6 @@ const PATTERNS={
   'Trail Signs — Inspect the top Encounter card; leave it on top or place it on the bottom.':'encTop1',
   'Working Heat — The revealing Hero chooses +1 Attack or +1 Armor until the end of the round.':'workingHeat',
   'Tempered Resolve — The revealing Hero gains +1 Armor until the start of their next turn.':'armorNextTurn',
-  'Prepared Refuge — The revealing Hero may recover 1 Health.':'healSelf1',
   'Defensible Ground — The revealing Hero gains +1 Armor until the start of their next turn.':'armorNextTurn',
   "Hot Iron — The revealing Hero's next Attack this round gains +1 Attack.":'nextAttack1',
   'Seat of Power — The revealing Hero gains Inspired until the end of their next turn.':'inspired',
@@ -27,7 +26,6 @@ const PATTERNS={
   'Distant Landmark — Inspect the top 2 Location Tiles in the active Quest Location Stack and return them in any order.':'poolTop2',
   'Hidden Trail — Inspect the top 2 Location Tiles in the active Quest Location Stack and return them in any order.':'poolTop2',
   'Lingering Grace — One Hero chosen by the revealing Hero may recover 1 Health.':'healChosen1',
-  'Living Shelter — The revealing Hero may recover 1 Health.':'healSelf1',
   'Local Counsel — Inspect the top Encounter card; leave it on top or place it on the bottom.':'encTop1',
   'Quiet Benediction — The revealing Hero gains Inspired until the end of their next turn.':'inspired',
   'Salvageable Cargo — Draw 1 Search card.':'drawSearch',
@@ -124,7 +122,6 @@ const HANDLERS={
   encTop1:({label})=>inspectEncOne(label),
   workingHeat:({hero,label})=>{if(confirm(`${label}: choose +1 Attack until end of round?\nOK = +1 Attack\nCancel = +1 Armor`))addRoundAttack(hero,1,label);else addRoundArmor(hero,1,label)},
   armorNextTurn:({tile,hero,label})=>addArmorNextTurn(hero,tile,label),
-  healSelf1:({hero,label})=>{if(confirm(`${label}: ${heroDisplayName(hero)} may recover 1 Health. Recover it?`))heal(hero,1,label)},
   nextAttack1:({hero,label})=>addNextAttack(hero,1,label),
   inspired:({hero,tile})=>{if(!roomOwnsReveal())globalThis.ascLocationQuestRules33627?.grantRevealInspired(g,hero,tile.id)},
   freeSearch:({hero,x,y,label})=>{if(confirm(`${label}: immediately Search this Location without spending an Action?`))startRevealSearch(hero,x,y,label,false,true)},
@@ -180,7 +177,8 @@ window.resolveLocationReveal=function(tile,x,y,hero){
     if(id==='L092'&&NEW_LOCATION_IDS.has(id))run(tile,x,y,hero);
     sync();return;
   }
-  if(!NEW_LOCATION_IDS.has(String(tile.id||'')))return revealBefore.apply(this,arguments);
+  if(window.ascLocationQuestRules33627?.optionalRecoveryRevealTitle(tile.id)||!NEW_LOCATION_IDS.has(String(tile.id||'')))
+    return revealBefore.apply(this,arguments);
   const text=tile.reveal||'None.';tile.revealResolved=true;log(`REVEAL EFFECT — ${tile.name}: ${text}`);
   if(!run(tile,x,y,hero))log(`REVEAL EFFECT WARNING — ${tile.id} generic effect is not mapped: ${genericText(tile)}`);
   sync();

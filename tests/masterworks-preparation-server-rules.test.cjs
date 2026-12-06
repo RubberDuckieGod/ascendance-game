@@ -1231,6 +1231,8 @@ const catalogueCrafting=[
   unlock:'None',materials:[['LT031',2],['LT041',1]],result:'EQ014',gold:12,discount:0},
  {id:'CR127',site:['L088','Ironhaven'],tool:'Workbench',profession:'Woodworking',tier:'I',
   unlock:'None',materials:[['LT041',2],['LT057',1]],result:'EQ061',gold:10,discount:0},
+ {id:'CR137',site:['L000','Stonebrook'],tool:'Bowyer Bench',profession:'Woodworking',tier:'I',time:3,
+  unlock:'None',materials:[['LT044',1],['LT054',1]],result:'EQ046',rarity:'Common',gold:15,discount:0},
  {id:'CR149',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',
   unlock:'Crafting Tier III',materials:[['LT036',2],['LT034',1]],result:'LT098',gold:18,discount:5},
  {id:'CR150',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'IV',time:5,
@@ -1455,8 +1457,12 @@ const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
 const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
 const steelBattleAxe=catalogueCrafting.find(spec=>spec.id==='CR011');
 const watchtowerLongbow=catalogueCrafting.find(spec=>spec.id==='CR018');
+const longbow=catalogueCrafting.find(spec=>spec.id==='CR137');
 const vampiricLongsword=catalogueCrafting.find(spec=>spec.id==='CR036');
 deniedCatalogueCrafts.push(
+ [longbow,'away from a current Bowyer Bench',{offsite:true},/Requires Bowyer Bench/],
+ [longbow,'away from a legacy Bowyer Bench',{modern:false,offsite:true},/Requires Bowyer Bench/],
+ [longbow,'an empty Common Equipment pile at an operating Bowyer Bench',{emptyStock:true},/available card in the Common Equipment Deck/],
  [steelBattleAxe,'Tier I at an operating Forge',{mastery:1},/Blacksmithing Tier II/],
  [steelBattleAxe,'Tier II away from a Forge',{offsite:true},/Requires Forge/],
  [steelBattleAxe,'Tier II at a disabled Forge',{disabled:true},/Requires Forge/],
@@ -1498,6 +1504,158 @@ for(const [spec,label,conditions,error] of deniedCatalogueCrafts)test(`${spec.id
   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,chosen.data.game);
  }finally{
   actor?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+async function earnUnopenedStrongbox(port,file,players){
+ const game=fixture(),world=require('../public/enemy-world-v1074.js');
+ Object.assign(game.campaign,{currentQuest:'Q002',activeEvent:'WE001',day:5,downtime:false,history:[],
+  lastQuestOutcome:null,questStatus:{Q002:'Available'},q002:{caravanRevealed:true,manifestClaimed:true,
+   captainSpawned:true,captainDefeated:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false,
+   wagons:[{id:1,x:0,y:0,supply:2,rescued:true,destroyed:false},{id:2,x:1,y:0,supply:2,rescued:false,destroyed:false}]}});
+ const captain={...world.C.get('E006'),enemyId:'E006',hp:1,conditions:[]};
+ game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,edges:{E:1},enemies:[]},
+  '1,0':{id:'L047',name:'Merchant Caravan',revealed:true,edges:{W:1},enemies:[captain]}};
+ game.hero.x=1;game.lyra.x=0;game.actions=3;
+ game.roomAuthority3300={version:'3.36.21',round:game.round,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+  passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ game.inventory={Aldric:[item('LT016',1),item('LT032',2),item('LT038',2)],Lyra:[item('LT032',2),item('LT038',2)]};
+ game.partyQuestItems=['LT123'];
+ game.lootDeck=['LT002',{id:'LT052',qty:2},'LT119'];
+ await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const host=await startHost(path.dirname(file),port);
+ try{
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const before=(await aldric.state()).data.game,enemyId=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+  assert.ok(enemyId);
+  assert.deepEqual(before.partyQuestItems,['LT123']);
+  const send=(id,op,fields)=>aldric.wait(aldric.send('MECHANICS_COMMAND',{id,op,hero:'Aldric',round:game.round,
+   questEpoch33626:before.questTransitionAuthority33626.epoch,...fields}),packet=>packet.data?.id===id&&/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(packet.type));
+  const hit=await send('earn-strongbox-key','DAMAGE_CONSUMABLE_1089',{itemKey:'loot:LT016',enemyId});
+  assert.equal(hit.type,'MECHANICS_COMMAND_ACK',hit.data.reason);
+  const earned=(await lyra.state()).data.game,receipt={enemyId,hero:'Aldric',round:game.round};
+  assert.deepEqual(earned.campaign.q002.strongboxKeyReceipt1061,receipt);
+  assert.deepEqual(earned.partyQuestItems,['LT123','LT119']);
+  assert.deepEqual(earned.lootDeck,['LT002',{id:'LT052',qty:2}]);
+  const escort=await send('final-strongbox-wagon','Q002_MOVE_WAGON_1080',{wagonId:'2',from:'1,0',to:'0,0'});
+  assert.equal(escort.type,'MECHANICS_COMMAND_ACK',escort.data.reason);
+  assert.equal(escort.data.result.cost,1);
+  const victory=(await lyra.state()).data.game;
+  assert.equal(victory.campaign.questStatus.Q002,'Completed');
+  assert.equal(victory.campaign.downtime,true);
+  assert.equal(victory.campaign.q002.strongboxOpened,false);
+  assert.deepEqual(victory.campaign.q002.strongboxKeyReceipt1061,receipt);
+  assert.deepEqual(victory.partyQuestItems,['LT119']);
+  assert.deepEqual(victory.lootDeck,['LT002',{id:'LT052',qty:2},'LT123']);
+  return victory;
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+ }
+}
+
+for(const [label,earnKey,hasEligibleLoot] of [
+ ['settles the exact Strongbox key earned in authenticated Q002',true,true],
+ ['settles the exact Strongbox key restored from an older Q002 save',false,true],
+ ['retains the restored Strongbox key when no eligible Loot remains',false,false],
+])test(`CR173 at Ironhaven ${label}`,{timeout:30000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr173-strongbox-room-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),file=path.join(dir,room+'.json');
+  const victory=earnKey?await earnUnopenedStrongbox(port,file,players):null;
+  const game=fixture();
+  const legacyVictory={quest:'Q002',event:'WE001',day:5,outcome:'Completed'};
+  game.campaign.questStatus.Q002='Completed';
+  game.campaign.history=[...(victory?.campaign.history??[legacyVictory]),...game.campaign.history];
+  game.campaign.q002=structuredClone(victory?.campaign.q002??{strongboxKeyClaimed:true,strongboxOpened:false,resolved:true});
+  if(victory)game.campaign.questRewardReceipts33622=structuredClone(victory.campaign.questRewardReceipts33622);
+  else{
+   delete game.campaign.masterworksDowntime1061;
+   delete game.campaign.masterworksDowntimeAuthority1061;
+  }
+  game.campaign.professionMastery3280={Artificing:2};
+  game.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
+  game.lyra.x=0;game.actions=1;game.lyra.actions=1;
+  game.partyQuestItems=[...(victory?.partyQuestItems??[]),'LT118'];
+  game.inventory=structuredClone(victory?.inventory??{Aldric:[item('LT032',2),item('LT038',2)],Lyra:[item('LT032',2),item('LT038',2)]});
+  game.lootDiscard=[...(victory?.lootDiscard??[]),'LT015'];
+  const linen={id:'LT052',qty:hasEligibleLoot?2:1,...(!hasEligibleLoot?{sealed:true}:{})};
+  game.lootDeck=structuredClone(victory?.lootDeck??['LT002',linen,'LT123','LT119']);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
+  const opening=(await peer.state()).data.game,token=legacy.token(opening);
+  assert.equal(opening.partyQuestItems.filter(id=>id==='LT119').length,1);
+  assert.deepEqual(opening.lootDeck,['LT002',linen,'LT123']);
+  assert.deepEqual(opening.campaign.q002.strongboxKeyReceipt1061,victory?.campaign.q002.strongboxKeyReceipt1061);
+  if(!victory)assert.equal(opening.campaign.masterworksDowntime1061,undefined);
+  const recipe=legacy.recipe('CR173');
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   ['Tinkering','II','Workbench',2,15,'Q002']);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),[['LT119',1],['LT032',1],['LT038',1]]);
+  for(const [hero,player] of [['Aldric',actor],['Lyra',peer]]){
+   const picked=await player.command({id:'strongbox-craft-activity-'+hero,op:'ACTIVITY',token,type:'Craft'});
+   assert.equal(picked.type,'DOWNTIME_COMMAND_ACK',picked.data.reason);
+  }
+  const before=(await peer.state()).data.game;
+  const command={id:'repair-strongbox',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR173',token};
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  for(const [mutate,reason] of [
+   [trial=>{trial.campaign.questStatus.Q002='Available'},/Complete Q002/],
+   [trial=>{trial.campaign.q002.strongboxKeyClaimed=false},/Key is required/],
+   [trial=>{trial.campaign.facilityChanges={L088:{disabled:['Workbench']}}},/Requires Workbench/],
+   [trial=>{trial.campaign.professionMastery3280.Artificing=1},/Tier II/],
+  ]){
+   const trial=structuredClone(before);mutate(trial);
+   const untouched=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR173').error,reason);
+   assert.deepEqual(trial,untouched);
+  }
+  if(!hasEligibleLoot){
+   const denied=await actor.command(command);
+   assert.equal(denied.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(denied.data.reason,/No eligible Merchant or Caravan Loot/);
+   assert.deepEqual((await peer.state()).data.game,before);
+   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,before);
+   return;
+  }
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await actor.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const repaired=await actor.command(command);
+  assert.equal(repaired.type,'DOWNTIME_COMMAND_ACK',repaired.data.reason);
+  assert.equal(repaired.data.result.goldSpent,15);
+  assert.equal(repaired.data.result.strongboxLootId,'LT052');
+  assert.match((await peer.command({...command,id:'second-strongbox-claim'})).data.reason,/already open/);
+  const check=after=>{
+   assert.equal(after.gold,before.gold-15);
+   assert.equal(after.actions,before.actions);
+   assert.equal(after.lyra.actions,before.lyra.actions);
+   assert.deepEqual(after.partyQuestItems,['LT118']);
+   assert.deepEqual(after.lootDeck,['LT002',{id:'LT052',qty:1},'LT123','LT119']);
+   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,'LT032','LT038']);
+   const untouched=before.inventory.Aldric.filter(row=>!['LT032','LT038'].includes(row.id));
+   assert.deepEqual(after.inventory.Aldric,[item('LT032',1),item('LT038',1),...untouched,item('LT052',1)]);
+   assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(after.campaign.q002,{...before.campaign.q002,strongboxOpened:true,strongboxRepaired1061:true});
+  };
+  check((await peer.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',actor.token);players.push(rejoined);
+  const duplicate=await rejoined.command(command);
+  assert.equal(duplicate.data.duplicate,true);
+  assert.deepEqual(duplicate.data.result,repaired.data.result);
+  check((await rejoined.state()).data.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
   await stopHost(host);
   await fs.rm(dir,{recursive:true,force:true});
  }

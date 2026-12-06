@@ -108,6 +108,72 @@ async function claim(page){
  },{timeout:14000}).toBe('Aldric');
 }
 
+gameTest('EN094 two clients show the rejoined recipient their private Warden Patrol discard and settle one physical card',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,recipient]=await Promise.all(contexts.map(context=>context.newPage())),room='WARDENPATROL'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(recipient,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q061',['Aldric','Lyra']);lobbyClose();
+   const tile=(id,edges,mirage=false)=>{
+    const source=LOCS.find(entry=>entry.id===id);
+    if(!source)throw Error('Missing Warden Patrol Location '+id);
+    return {...structuredClone(source),edges,enemies:[],revealed:true,revealResolved:true,visited:true,c56Mirage:mirage};
+   };
+   const held=[...g.lyraHand,...g.lyraDeck],physical=id=>{
+    const card=held.find(entry=>entry.id===id);
+    if(!card)throw Error('Missing the Lyra Hero card '+id);
+    return card;
+   };
+   const patrol=ascEncounterDeckRules33624.catalog(g).find(card=>card.id==='EN094');
+   if(!patrol)throw Error('Missing the printed Warden Patrol.');
+   g.tiles={'0,0':tile('L208',{E:1}),'1,0':tile('L209',{W:1,E:1},true),'2,0':tile('L214',{W:1},true)};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:1,y:0,actions:3});
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,encDeck:[{...patrol,fixedSeverity:7}],encDiscard:[],
+    lyraHand:[physical('H002-001')],lyraDeck:['H002-002','H002-003','H002-004'].map(physical),lyraDiscard:[],adventureStarted32723:true});
+   Object.assign(g.campaign,{activeEvent:'WE021',factionReputation3342:{duneWardens:0}});
+   return serializableGameState();
+  });
+  const file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(recipient,room,'Lyra');await claim(actor);
+  const custody=page=>page.evaluate(()=>({actions:g.actions,held:g.lyraHand.map(card=>card.id),stock:g.lyraDeck.map(card=>card.id),
+   discarded:g.lyraDiscard.map(card=>card.id),encounter:g.encDiscard.map(card=>card.id),mirages:[1,2].map(x=>!!g.tiles[x+',0'].c56Mirage)}));
+  await expect.poll(async()=>(await custody(recipient)).actions).toBe(3);
+  const before=await custody(recipient);
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(actor.locator('#encName')).toHaveText('Warden Patrol');
+  await resolve(actor);
+  const picker=encounterPicker(actor,'Warden Patrol');
+  await picker.getByRole('button',{name:'Whispering Dunes — Mirage',exact:true}).click();
+  await picker.getByRole('button',{name:'Lyra',exact:true}).click();
+  const ownerButton=page=>page.getByRole('button',{name:'Choose a card to discard',exact:true});
+  await expect(ownerButton(recipient)).toBeVisible();
+  await expect(ownerButton(actor)).toHaveCount(0);
+  await expect(picker).toBeHidden();
+  const projection=page=>page.evaluate(()=>{
+   const row=ascHazardEncounterPending1070().find(pending=>pending.card.id==='EN094');
+   const offer=row?.wardenPatrol1061;
+   return offer?{recipient:offer.recipient,labels:offer[ascEncounterEffects1070.wardenPatrolPrivateKey]?.options.map(option=>option.label)??[]}:null;
+  });
+  expect(await projection(actor)).toEqual({recipient:'Lyra',labels:[]});
+  expect(await custody(recipient)).toEqual(before);
+  await open(recipient,server);await join(recipient,room,'Lyra');
+  await expect(ownerButton(recipient)).toBeVisible();
+  expect(await projection(recipient)).toEqual({recipient:'Lyra',labels:['Quick Strike','Backstab','Expose Weakness']});
+  await ownerButton(recipient).click();
+  await encounterPicker(recipient,'Warden Patrol').getByRole('button',{name:'Choose later',exact:true}).click();
+  expect(await custody(recipient)).toEqual(before);
+  await ownerButton(recipient).click();
+  await encounterPicker(recipient,'Warden Patrol').getByRole('button',{name:'Backstab',exact:true}).click();
+  const after={...before,held:['H002-001','H002-003'],stock:['H002-004'],discarded:['H002-002'],encounter:['EN094'],mirages:[true,false]};
+  for(const page of [actor,recipient])await expect.poll(()=>custody(page)).toEqual(after);
+  await expect(ownerButton(recipient)).toHaveCount(0);
+  await expect(actor.locator('#encPanel')).toBeHidden();
+  await info.attach('warden-patrol-recipient-custody',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise and places no Gale',async({page,server})=>{
  await open(page,server);await page.evaluate(setup,{id:'EN076',severity:4});
  const before=await page.evaluate(evidence);

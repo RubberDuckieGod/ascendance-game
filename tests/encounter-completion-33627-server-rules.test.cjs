@@ -2197,11 +2197,11 @@ const wardenPatrolOutcomes=[
  {name:'5–6 removes only the selected Mirage',severity:5,removed:1,
   choices:{'warden-mirage':'marker','marker-Mirage':'1,0|c56Mirage'}},
  {name:'5–6 may take exactly 35 Gold while retaining both Mirages',severity:6,gold:35,choices:{'warden-mirage':'gold'}},
- {name:'7+ removes one Mirage and cycles two physical cards through the selected Hero',severity:7,removed:2,cycle:true,
-  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra','warden-discard':'1:warden-draw-one'}},
+ {name:'7+ removes one Mirage and lets only the selected Hero choose their physical discard',severity:7,removed:2,cycle:true,
+  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra'}},
  {name:'Hostile Wardens resolve without inspecting, rewards, or Hero-card movement',severity:7,hostile:true},
- {name:'failed 7+ save leaves its pending physical card and both Heroes’ pieces available for retry',severity:7,removed:2,cycle:true,failedSave:true,
-  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra','warden-discard':'1:warden-draw-one'}},
+ {name:'failed 7+ writes retain the recipient’s private choice for rejoin, exact retry and replay',severity:7,removed:2,cycle:true,failedSave:true,
+  choices:{'marker-Mirage':'2,0|c56Mirage','warden-hero':'Lyra'}},
 ];
 test('EN094 authenticated Warden Patrol settles printed inspection, reward, cycling and faction outcomes',{timeout:30000},async t=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-warden-outcomes-'));
@@ -2231,7 +2231,7 @@ test('EN094 authenticated Warden Patrol settles printed inspection, reward, cycl
   for(const [index,spec] of wardenPatrolOutcomes.entries())await t.test(spec.name,async()=>{
    const room=`WARDEN-${index}`,file=path.join(directory,room+'.json');
    const readGame=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
-   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');sockets.push(actor,peer);
+   let actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');sockets.push(actor,peer);
    for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
    const claimed=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
    assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
@@ -2264,18 +2264,69 @@ test('EN094 authenticated Warden Patrol settles printed inspection, reward, cycl
     fs.mkdirSync(file+'.tmp');
     try{
      const failed=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
-     const saved=readGame(),runtime=(await peer.canonical()).data.game;
-     t.diagnostic(JSON.stringify({reply:failed.type,stored:{discard:saved.encDiscard.map(card=>card.uid),mirage:saved.tiles['2,0'].c56Mirage},
-      runtime:{discard:runtime.encDiscard.map(card=>card.uid),mirage:runtime.tiles['2,0'].c56Mirage??false,hand:runtime.lyraHand.map(card=>card.uid)}}));
      assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED',failed.data.reason);
      assert.match(failed.data.reason,/could not be saved/i);
      assert.deepEqual(readGame(),before);
      assert.deepEqual((await peer.canonical()).data.game,before);
     }finally{fs.rmdirSync(file+'.tmp');}
    }
-   const done=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+   if(spec.cycle){
+    const forged=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...settle,id:'warden-actor-forged-discard',
+     encounterChoices1070:{...spec.choices,'warden-discard':'1:warden-draw-one'}});
+    assert.equal(forged.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(forged.data.reason,/Only the chosen Hero/);
+    assert.deepEqual(readGame(),before);
+   }
+   let done=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
    assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
    assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+   if(spec.cycle){
+    const key=regionalEncounterEffects.wardenPatrolPrivateKey;
+    const offerFor=async socket=>{
+     const at=socket.send('REQUEST_EXPLORATION_STATE',{});
+     return (await socket.wait(at,packet=>packet.type==='EXPLORATION_STATE')).data.pendingByHero.Aldric?.wardenPatrol1061;
+    };
+    assert.equal(done.data.result.wardenPatrolWaiting1061,true);
+    assert.equal(done.data.exploration.pendingByHero.Aldric.wardenPatrol1061[key],undefined);
+    const owner=await offerFor(peer),pendingGame=readGame();
+    assert.equal(owner.recipient,'Lyra');
+    assert.deepEqual(owner[key].options.map(option=>option.value),['0:warden-held','1:warden-draw-one','2:warden-draw-two']);
+    assert.equal((await offerFor(actor))[key],undefined);
+    assert.deepEqual(pendingGame.lyraHand,before.lyraHand);
+    assert.deepEqual(pendingGame.lyraDeck,before.lyraDeck);
+    assert.deepEqual(pendingGame.encDiscard,before.encDiscard);
+    assert.equal(pendingGame.tiles['2,0'].c56Mirage,true);
+    const choose={id:'warden-recipient-discard',encounterSerial33621:pending.encounterSerial33621,
+     wardenPatrolReply1061:{actor:'Aldric',token:owner[key].token,discard:'1:warden-draw-one'}};
+    const other=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choose);
+    assert.equal(other.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(other.data.reason,/Only the chosen Hero/);
+    const stale={...choose,id:'warden-invalid-discard',wardenPatrolReply1061:{...choose.wardenPatrolReply1061,discard:'2:warden-deck-tail'}};
+    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',stale)).type,'EXPLORATION_COMMAND_REJECTED');
+    if(spec.failedSave){
+     fs.mkdirSync(file+'.tmp');
+     try{
+      const failed=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choose);
+      assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED',failed.data.reason);
+      assert.match(failed.data.reason,/could not be saved/i);
+      assert.deepEqual(readGame(),pendingGame);
+      assert.deepEqual((await offerFor(peer))[key],owner[key]);
+     }finally{fs.rmdirSync(file+'.tmp');}
+     for(const socket of [actor,peer])socket.close();
+     await stop(server);
+     server=await start(directory,port,{confirmListeningChild:true});
+     actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');sockets.push(actor,peer);
+     for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+     assert.deepEqual((await offerFor(peer))[key],owner[key]);
+     assert.equal((await offerFor(actor))[key],undefined);
+    }
+    done=await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choose);
+    assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+    assert.equal(await offerFor(peer),undefined);
+    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',choose)).data.duplicate,true);
+    const conflict={...choose,wardenPatrolReply1061:{...choose.wardenPatrolReply1061,discard:'0:warden-held'}};
+    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',conflict)).type,'EXPLORATION_COMMAND_REJECTED');
+   }
    const inspected=done.data.result.messages.filter(message=>message.startsWith('Top Locations:'));
    assert.deepEqual(inspected,spec.inspect?[`Top Locations: ${locations.slice(0,spec.inspect).map(tile=>tile.name).join(' / ')}`]:[]);
    if(spec.hostile)assert.ok(done.data.result.messages.some(message=>/Wardens are Hostile: no effect/.test(message)));

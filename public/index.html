@@ -4546,7 +4546,9 @@ function revealHeroArmor(hero,n){
 }
 async function chooseLocationReveal1061(tile,x,y,hero){
  const rules=window.ascLocationQuestRules33627,picker=window.ascGameChoice,game=g;
- const title=rules?.revealChoiceTitle(tile.id),freshTracks=tile.id==='L001',supplyRecovery=!!rules?.supplyRecoveryRevealTitle(tile.id);
+ const title=rules?.revealChoiceTitle(tile.id),freshTracks=tile.id==='L001';
+ const supplyRecovery=!!rules?.supplyRecoveryRevealTitle(tile.id),optionalRecovery=!!rules?.optionalRecoveryRevealTitle(tile.id);
+ const recovery=supplyRecovery||optionalRecovery;
  const hosted=scoutKitRoomMode1061(),room=mpRoom,socket=mpSocket,tileKey=key(x,y);
  if(!title||!picker||hero!==controlledHero())return;
  if(!hosted&&!tile.revealingHero33627&&!tile.weatheredMapReveal1061){
@@ -4562,32 +4564,34 @@ async function chooseLocationReveal1061(tile,x,y,hero){
  const controller=new AbortController(),request={current,controller};
  locationRevealChoice1061=request;
  try{
+  const recover={id:'recover',label:'Recover 1 Health'};
+  const recoveryOptions=supplyRecovery?[{id:'supply',label:'Gain 1 Supply'},recover]:[recover,{id:'skip',label:'Skip recovery'}];
   const options=freshTracks?rules.freshTracksTargets(g,tileKey).map(target=>({
    id:target.id,label:target.name,description:target.location,
-  })):supplyRecovery?[{id:'supply',label:'Gain 1 Supply'},{id:'recover',label:'Recover 1 Health'}]:
+  })):recovery?recoveryOptions:
    [{id:'damage',label:'Suffer 1 Damage'},{id:'end-movement',label:'End movement for this turn'}];
   const message=freshTracks?'Choose one Enemy in a connected revealed Location. It gets −1 Movement until the end of this Round.':
-   supplyRecovery?'Choose the reward for revealing this Location.':'Choose what happens to the Hero who revealed Rocky Pass.';
+   recovery?'Choose the reward for revealing this Location.':'Choose what happens to the Hero who revealed Rocky Pass.';
   const choice=options.length?await picker.choose({title,message,options,cancelLabel:null,signal:controller.signal}):null;
   if(controller.signal.aborted||!current()||options.length&&choice===null)return;
   if(hosted){
-   const answer=freshTracks?{freshTracksEnemy1061:choice}:supplyRecovery?{supplyRecoveryRevealChoice1061:choice}:{looseStonesChoice1061:choice};
+   const answer=freshTracks?{freshTracksEnemy1061:choice}:supplyRecovery?{supplyRecoveryRevealChoice1061:choice}:
+    optionalRecovery?{optionalRecoveryRevealChoice1061:choice}:{looseStonesChoice1061:choice};
    const ack=await window.ascExplorationCommand33615?.('REVEAL_RESOLVE',{tileKey,...answer});
    if(room!==mpRoom||socket!==mpSocket)return;
-   if(supplyRecovery&&ack?.state)mpHandleMessage({type:'STATE',room,from:'SERVER',data:ack.state});
-   if(supplyRecovery&&ack?.heroState)mpHandleMessage({type:'HERO_STATE',room,from:'SERVER',data:ack.heroState});
+   if(recovery&&ack?.state)mpHandleMessage({type:'STATE',room,from:'SERVER',data:ack.state});
+   if(recovery&&ack?.heroState)mpHandleMessage({type:'HERO_STATE',room,from:'SERVER',data:ack.heroState});
    if(supplyRecovery&&ack?.resource)mpHandleMessage({type:'RESOURCE_STATE',room,from:'SERVER',data:ack.resource});
    if(ack?.exploration)window.ascExplorationApply33615?.(ack.exploration,'named-location-reveal');
    if(ack?.reason)log(ack.reason);
    return;
   }
   const result=freshTracks?rules.applyFreshTracks(g,tileKey,hero,choice,log):supplyRecovery?
-   rules.supplyRecoveryChoice(g,tileKey,hero,choice):rules.applyLooseStones(g,tileKey,hero,choice,log);
+   rules.supplyRecoveryChoice(g,tileKey,hero,choice):optionalRecovery?rules.optionalRecoveryChoice(g,tileKey,hero,choice):
+   rules.applyLooseStones(g,tileKey,hero,choice,log);
   if(result.error){log(result.error);return;}
-  if(supplyRecovery){
-   g.tiles[tileKey].resourceChoice1058=choice;
-   if(choice==='recover')healHeroBy(hero,1,title);
-  }
+  if(supplyRecovery)g.tiles[tileKey].resourceChoice1058=choice;
+  if(recovery&&choice==='recover')healHeroBy(hero,1,title);
   resolveLocationReveal(g.tiles[tileKey],x,y,hero,false,true);
  }finally{
   if(locationRevealChoice1061===request)locationRevealChoice1061=null;
@@ -13304,7 +13308,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
  globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&
-  (['EN010','EN021','EN046'].includes(p.card?.id)||globalThis.ascEncounterEffects1070?.phoenixHeartEncounter?.(p)));
+  (p.wardenPatrol1061||['EN010','EN021','EN046'].includes(p.card?.id)||globalThis.ascEncounterEffects1070?.phoenixHeartEncounter?.(p)));
  async function trackingMapCommand1061(op,extra){
    if(waitingTrackingMap1061||!remote())return false;
    waitingTrackingMap1061=true;

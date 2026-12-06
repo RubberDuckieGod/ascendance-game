@@ -2312,15 +2312,19 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
 for(const source of [
  {quest:'Q013',id:'L057',title:'Washed Ashore',start:'L051',choice:'recover',edges:{N:1,E:0,S:1,W:1}},
  {quest:'Q015',id:'L073',title:'Resupply',start:'L069',choice:'supply',edges:{N:1,E:0,S:1,W:1}},
+ {quest:'Q028',event:'WE010',id:'L104',title:'Prepared Refuge',start:'L101',choice:'recover',edges:{N:1,E:0,S:1,W:1}},
+ {quest:'Q043',event:'WE015',id:'L150',title:'Living Shelter',start:'L147',choice:'skip',edges:{N:1,E:0,S:1,W:1}},
 ])test(`actual room: ${source.title} holds the last Explore Action for the owner's printed ${source.choice} choice`,{timeout:20000},async()=>{
- const locations=authoredCampaignLocations('campaign2-3330.js','C2_LOCATIONS');
+ const optional=!!source.event;
+ const locations=optional?authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS'):
+  authoredCampaignLocations('campaign2-3330.js','C2_LOCATIONS');
  const rules=require('../public/location-quest-rules-33627.js');
  const resources=require('../public/party-resources-v1058.js');
  const visible=id=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited:true});
  const initial=game(false),tileKey='1,0',room=source.id+'-SUPPLY-RECOVERY',sockets=[];
  Object.assign(initial,{hero:{x:0,y:0},tiles:{'0,0':visible(source.start)},pool:[locations[source.id]]});
  Object.assign(initial.heroRuntimeStates.Rowan,{x:0,y:0,hp:5});
- Object.assign(initial.campaign,{currentQuest:source.quest,activeEvent:'WE005',questStatus:{[source.quest]:'Available'},
+ Object.assign(initial.campaign,{currentQuest:source.quest,activeEvent:source.event||'WE005',questStatus:{[source.quest]:'Available'},
   genericQuest:{id:source.quest,flags:{},counters:{}}});
  if(source.quest==='Q015'){
   for(const [key,id] of [['-1,0','L065'],['-1,-1','L067'],['0,-1','L070']])initial.tiles[key]=visible(id);
@@ -2358,12 +2362,15 @@ for(const source of [
   assert.match((await actor.rpc('TURN_COMMAND','PASS')).data.reason,new RegExp(source.title));
   assert.match((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).data.reason,/Reveal reward/);
   assert.match((await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Rowan',to:{x:1,y:0}}]})).data.reason,/Reveal reward/);
-  const choice={tileKey,supplyRecoveryRevealChoice1061:source.choice};
+  const validate=optional?rules.optionalRecoveryChoice:rules.supplyRecoveryChoice;
+  const choiceField=optional?'optionalRecoveryRevealChoice1061':'supplyRecoveryRevealChoice1061';
+  const choice={tileKey,[choiceField]:source.choice};
   assert.equal((await explore(peer,'REVEAL_RESOLVE',choice)).type,'EXPLORATION_COMMAND_REJECTED');
-  assert.match((await explore(actor,'REVEAL_RESOLVE',{tileKey,resourceChoice1058:'supply'})).data.reason,/Choose 1 Supply or recover/);
+  assert.match((await explore(actor,'REVEAL_RESOLVE',{tileKey,resourceChoice1058:'supply'})).data.reason,
+   optional?/Choose whether to recover/:/Choose 1 Supply or recover/);
   assert.match((await explore(actor,'REVEAL_RESOLVE',{...choice,round:2})).data.reason,/current turn/);
-  assert.deepEqual(rules.supplyRecoveryChoice(before,tileKey,'Rowan',source.choice),{choice:source.choice,label:source.title});
-  assert.match(rules.supplyRecoveryChoice({...before,round:2},tileKey,'Rowan',source.choice).error,/current Round/);
+  assert.deepEqual(validate(before,tileKey,'Rowan',source.choice),{choice:source.choice,label:source.title});
+  assert.match(validate({...before,round:2},tileKey,'Rowan',source.choice).error,/current Round/);
   assert.equal(disk().heroRuntimeStates.Rowan.hp,5);
   const tokenProof={...choice,id:'ONE-PRINTED-REWARD'};
   fs.mkdirSync(file+'.tmp');
@@ -2379,7 +2386,8 @@ for(const source of [
   assert.equal((await restored.canonical()).data.game.roomAuthority3300.turnHero,'Rowan');
   const answer=await explore(restored,'REVEAL_RESOLVE',tokenProof);
   assert.equal(answer.type,'EXPLORATION_COMMAND_ACK',answer.data.reason);
-  assert.deepEqual(answer.data.result.supplyRecoveryReveal1061,{choice:source.choice,label:source.title,
+  const receiptField=optional?'optionalRecoveryReveal1061':'supplyRecoveryReveal1061';
+  assert.deepEqual(answer.data.result[receiptField],{choice:source.choice,label:source.title,
    ...(source.choice==='recover'?{recovered:1}:{})});
   assert.equal((await explore(restored,'REVEAL_RESOLVE',tokenProof)).data.duplicate,true);
   const after=(await restored.canonical()).data.game;
@@ -2392,4 +2400,22 @@ for(const source of [
   assert.equal(disk().heroRuntimeStates.Rowan.hp,after.heroRuntimeStates.Rowan.hp);
   assert.equal(resources.balances(disk()).supply,resources.balances(after).supply);
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('each authored Prepared Refuge and Living Shelter option is owned by the revealing Hero',()=>{
+ const rules=require('../public/location-quest-rules-33627.js');
+ const authored={
+  'Prepared Refuge':['L104','L128','L143','L164','L200','L224'],
+  'Living Shelter':['L126','L138','L150'],
+ };
+ for(const [label,ids] of Object.entries(authored))for(const id of ids){
+  const tile={id,revealed:true,revealResolved:false,revealingHero33627:'Rowan',revealedRound33627:3};
+  const state={round:3,phase:'Hero Phase',tiles:{'1,0':tile}};
+  assert.equal(rules.revealChoiceTitle(id),label);
+  assert.deepEqual(rules.revealChoiceSite(state,'Rowan'),['1,0',tile]);
+  for(const choice of ['recover','skip'])assert.deepEqual(rules.optionalRecoveryChoice(state,'1,0','Rowan',choice),{choice,label});
+  assert.match(rules.optionalRecoveryChoice(state,'1,0','Rowan','supply').error,/Choose whether/);
+  assert.match(rules.optionalRecoveryChoice(state,'1,0','Aldric','recover').error,/revealing Hero/);
+ }
+ assert.equal(rules.optionalRecoveryRevealTitle('L003'),null);
 });
