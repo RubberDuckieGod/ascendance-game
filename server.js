@@ -3511,15 +3511,31 @@ function phaseArcaneSundering1061(job,game){
  return barriers.concat(reflections).filter(hit=>hit?.sunderingBlow);
 }
 function phaseSunderingDamage1061(job,game){
- return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game)];
+ return [...phaseShieldBashSteel1061(job,game),...phaseCountermeasureSteel1061(job,game),...phaseArcaneSundering1061(job,game),
+  ...phaseStormwovenSundering1061(job,game),...phaseBraceSundering1061(job,game)];
+}
+function phaseStormwovenSundering1061(job,game){
+ return job?.stormwovenSunderingScope1061===enemyWorld1074.scope(game)?
+  [...job.stormwovenReprisals1061.values()].filter(play=>play.sunderingBlow):[];
+}
+function phaseBraceSundering1061(job,game){
+ if(job?.braceSunderingScope1061!==enemyWorld1074.scope(game))return [];
+ return [...job.bracePlays.values()].map(play=>play.settled).filter(play=>play?.sunderingBlow);
 }
 function validatePhaseSundering1061(job,before,next){
  const W=enemyWorld1074,field=W.steelBattleAxeField;
  const shield=phaseShieldBashSteel1061(job,before).length;
- if((!shield&&!phaseArcaneSundering1061(job,before).length)||W.scope(before)!==W.scope(next))return null;
+ const stormwoven=phaseStormwovenSundering1061(job,before).length;
+ const brace=phaseBraceSundering1061(job,before).length;
+ if(W.scope(before)!==W.scope(next))return null;
+ if([...(job?.bracePlays?.values()||[])].some(play=>play.counter?.steelBrace1061&&!play.settled))
+  return 'The Enemy job must settle the approved Steel Battle Axe Brace counterattack.';
+ if(!shield&&!stormwoven&&!brace&&!phaseArcaneSundering1061(job,before).length)return null;
  const expected={...before,[field]:clone3301(before[field])};
  for(const {sunderingBlow} of phaseSunderingDamage1061(job,before))W.rememberSteelDamage(expected,{sunderingBlow});
  if(!isDeepStrictEqual(next[field],expected[field]))return shield?'The Enemy job must retain the exact approved Shield Bash Sundering Blow.':
+  stormwoven?'The Enemy job must retain the exact approved Static Reprisal Sundering Blow.':
+  brace?'The Enemy job must retain the exact approved Brace Sundering Blow.':
   'The Enemy job must retain the exact approved Arcane Barrier or Spell Reflection Sundering Blow.';
  return null;
 }
@@ -3967,7 +3983,7 @@ function automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject){
  trial.tiles[entry.tileKey].enemies=trial.tiles[entry.tileKey].enemies.filter(other=>other!==enemy);
  (trial.tiles[route.at(-1)].enemies??=[]).push(enemy);
  enemy.hp=request.enemyHp;caster.hp=request.heroHp;
- for(const proof of [...phaseShieldBashSteel1061(job,g),...phaseArcaneSundering1061(job,g)])
+ for(const proof of phaseSunderingDamage1061(job,g))
   enemyWorld1074.rememberSteelDamage(trial,proof);
  for(const proof of prior){
   const index=caster.hand.findIndex(card=>card.uid===proof.cardUid);
@@ -4617,6 +4633,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!job){reject('Static Reprisal requires the current room rules worker and the affected Hero.');return}
  const answer=(play,tidalPullOffered=false,arcLightning=null)=>{
   const result={id,hero,optionId:'decline',used:!!play,reward:play?.reward??{used:false,heal:0,encounter:null},
+   ...(play?.sunderingBlow?{sunderingBlow:play.sunderingBlow}:{}),
    ...(tidalPullOffered?{tidalPullOffered:true}:{}),...(arcLightning?{phaseArcLightning1061:arcLightning}:{})};
   if(play)rememberEnemyChoice1074(r,{id,hero,jobToken:job.token,resolverRole:job.resolverRole,result});
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:result});
@@ -4626,6 +4643,8 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediate=job===r.enemyActivation1074;
  let tidalOffer,arcOffer;
  const sameSource=cmd.stormwovenReprisal?.enemyId===cmd.sourceUid;
+ const sundering=enemyWorld1074.steelBattleAxe(g,hero);
+ if(sundering&&!sameSource){reject('Static Reprisal requires the original Enemy that damaged the Steel Battle Axe wielder.');return}
  const wand=statusRules33627.wearWeapon(g,hero,'EQ070');
  if(wand&&!sameSource){reject('Arc Lightning requires the original Enemy’s approved Stormwoven damage.');return}
  const onLightning=wand?
@@ -4635,6 +4654,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  const play=spikedShield1061.verifyReprisal(g,hero,cmd.stormwovenReprisal,{
   withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,
   priorUses:phaseDivineResolveUses1061(job),immediate,onRetaliation,onLightning,
+  sunderingBlow:sundering,priorSteelDamage:phaseSunderingDamage1061(job,g),
  });
  if(arcOffer?.error){reject(arcOffer.error);return}
  if(play.error){
@@ -4644,6 +4664,7 @@ function stormwovenReprisalChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  if(equipmentReactionRepeatDefeat1061(job,play)){answer();return}
  plays.set(hero,{...play,reaction:'Static Reprisal',round:job.round});
+ if(play.sunderingBlow)job.stormwovenSunderingScope1061=enemyWorld1074.scope(g);
  if(tidalOffer)(job.phaseTidalPulls1061??=new Map()).set(id,tidalOffer);
  if(!arcOffer){answer(play,!!tidalOffer);return}
  const arcPlay={hero,reward:play.reward,options:arcOffer.options,ability:arcOffer.ability,tidalPullOffered:!!tidalOffer};
@@ -5535,7 +5556,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.counter.steelBrace1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
@@ -5544,7 +5565,8 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  let igniteProtection;
  const result=roomBrace1061.settle(projectPhaseReactionEquipment1061(g,job),play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
   onIgniteProtection:protection=>{igniteProtection=protection},
-  flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job)});
+  flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
+  priorSteelDamage:phaseSunderingDamage1061(job,g)});
  if(result.error){
   if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
   else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
@@ -5553,7 +5575,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(play.counter.legacyBrace1061||play.counter.heavyCrossbowCopy||play.counter.arcaneBallistaCopy||play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
           cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
-  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
+  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.steelBrace1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
   else answer({used:false});
   return;
  }
@@ -5562,6 +5584,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(result.flamingLongsword)job.flamingLongswordScope1061=enemyWorld1074.scope(g);
  if(igniteProtection)play.igniteProtection1061=igniteProtection;
  play.strike=clone3301(cmd.strike);play.settled=result;
+ if(result.sunderingBlow)job.braceSunderingScope1061=enemyWorld1074.scope(g);
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function phaseVampiricCounterUses1061(job){
@@ -5623,9 +5646,9 @@ function validateImmediateBrace1061(job,before,next){
  return null;
 }
 function cancelEnemyChoices1074(r,rn,token,reason){for(const c of r.enemyChoices1074?.values()||[]){if(c.jobToken!==token||c.result||c.cancelled)continue;c.cancelled=true;for(const peer of r.clients)if(peer.role===c.resolverRole||peer.role===c.responderRole)send(peer,{type:'ENEMY_CHOICE_CANCELLED1074',room:rn,from:'SERVER',data:{id:c.id,reason}})}}
-function phaseArrowsMoves1061(job){
+function phaseArrowsMoves1061(job,{surchargedOnly=true}={}){
  return [...(job?.lyraPlays1061?.values()||[]),...(job?.sidestepPlays1061?.values()||[])]
-  .map(play=>play.arrowsReaction).filter(proof=>proof?.option.arrows);
+  .map(play=>play.arrowsReaction).filter(proof=>proof?.option.to&&(!surchargedOnly||proof.option.arrows));
 }
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
@@ -5647,6 +5670,16 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  }
  const witness=smoke?cmd.smokeProof:escape?cmd.escapeProof:isLyra?cmd.evasiveProof:cmd.sidestepProof;
  const trial=clone3301(g),source=enemyWorld1074.find(trial,cmd.sourceUid,false);
+ if(stage==='evasive')for(const proof of phaseArrowsMoves1061(job,{surchargedOnly:false})){
+  if(!proof.confirmed)continue;
+  const {hero,round,option}=proof,position=statusRules33627.position(trial,hero);
+  const [x,y]=option.to.split(',').map(Number);
+  Object.assign(position,{x,y});
+  const subject=statusRules33627.body(trial,hero);
+  subject.difficultPrepared=false;
+  if(option.moveActions)statusRules33627.recordMoveActions(trial,hero,option.moveActions);
+  if(option.arrows)encounterEffects1070.recordArrowsMove(trial,hero,option.from,option.arrows,round);
+ }
  const body=statusRules33627.body(trial,hero),card=heroCardZones3310(trial,hero).hand.find(row=>row.uid===cmd.cardUid&&row.id===rule.id);
  const alreadyCountered=!isLyra&&[...(job.postDamageCounterPlays1061?.values()||[])].filter(play=>play.hero===hero).length;
  const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),Number(alreadyCountered));
@@ -5657,7 +5690,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const origin=sameHit?.arrowsReaction.option.to||enemyWorld1074.key(statusRules33627.position(trial,hero));
  if(!witness||!source||!card||witness.actions!==actions||witness.from!==origin||
     plays.has(cmd.cardUid)||statusRules33627.has(source.en,'Stunned')||statusRules33627.has(source.en,'Knocked Down')||
-    !smoke&&!escape&&phaseArrowsMoves1061(job).length){decline();return}
+    !isLyra&&phaseArrowsMoves1061(job).length){decline();return}
  const hit=escape?witness.hit:null;
  if(escape&&(!Number.isSafeInteger(hit?.before)||!Number.isSafeInteger(hit.after)||hit.before<=hit.after||
     hit.after<1||hit.before>Number(body?.hp||0))){decline();return}
@@ -9111,8 +9144,14 @@ function finishEncounter3305(r,hero,cmd={}){
  if(encounterEffects1070.supports(p)){
   if(p.card?.id==='EN056'&&cmd.encounterSerial33621!==p.encounterSerial33621)return {error:'Resolve the current Magma Vent Encounter.'};
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
+  const boneOwnerAvailable1071=[...r.clients].some(peer=>peer.joinReady&&peer.readyState===1&&peer.role==='Mordren');
   const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{
-   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+   room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),boneOwnerAvailable1071,
+   random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+  if(out.screePending1071){
+   p.screeBoneProtection1071=out.screePending1071;
+   return {changed:true,screeWaiting1071:true,pending:clone3301(p)};
+  }
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?

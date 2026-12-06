@@ -1246,6 +1246,35 @@ test('Evasive Maneuver pays the first Ambush Move and leaves the Armor choice in
  assert.equal(E.applyArrowsEvasive(fight,physical.uid,move),null);
 });
 
+test('Ordinary Evasive Maneuver offers only legal branches and consumes one physical saved-Action Reaction',()=>{
+ const game=fixture(card('EN040')),physical={id:'H002-007',uid:'ordinary-evasive',cost:1,speed:'Reaction',name:'Evasive Maneuver'};
+ game.partyHeroes.push('Lyra');game.lyra={x:0,y:0,hp:8,maxHp:8,actions:1,conditions:[],stealth:false};
+ game.lyraHand=[physical];game.lyraDiscard=[];
+ Object.assign(game.tiles['0,0'],{id:'L082',visited:true,revealed:true});
+ Object.assign(game.tiles['1,0'],{id:'L084',visited:true,revealed:true});
+ assert.deepEqual(E.arrowsMoveState(game),{});
+ const choices=(state,options)=>E.arrowsReactionChoices(state,'Lyra',physical.uid,0,options);
+ assert.deepEqual(choices(game).map(row=>[row.id,row.cost]),[['armor',1],['move:1,0',1]]);
+ game.tiles['1,0'].visited=false;
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ assert.deepEqual(choices(game,{includeUnvisited:true}).map(row=>row.id),['armor','move:1,0']);
+ game.tiles['1,0'].visited=true;
+ game.tiles['0,0'].enemies=[{hp:3}];
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ game.tiles['0,0'].enemies=[];game.lyra.conditions=['Rooted'];
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ game.lyra.conditions=['Stunned'];assert.deepEqual(choices(game),[]);
+ game.lyra.conditions=[];game.lyra.attackOnlyActions=1;assert.deepEqual(choices(game),[]);
+ delete game.lyra.attackOnlyActions;
+ for(const optionId of ['armor','move:1,0']){
+  const trial=structuredClone(game),option=choices(trial).find(row=>row.id===optionId),to=option.to||null;
+  assert.deepEqual(E.applyArrowsEvasive(trial,physical.uid,option),{beforeActions:1,afterActions:0,to});
+  assert.equal(trial.lyra.x,to?1:0);assert.equal(trial.lyra.stealth,false);
+  assert.deepEqual(trial.lyraHand,[]);assert.deepEqual(trial.lyraDiscard,[physical]);
+  assert.equal(E.applyArrowsEvasive(trial,physical.uid,option),null);
+ }
+});
+
 test('Sidestep requires the exact held card and pays the first voluntary Move to a visited Location',()=>{
  const W=require('../public/enemy-world-v1074.js'),ambush=card('EN040'),before=fixture(ambush);
  const physical={id:'H015-014',uid:'lucien-sidestep',cost:1,speed:'Reaction',name:'Sidestep'};
@@ -1561,4 +1590,72 @@ test('Wolf Rider Sweep scales only the printed ordinary Goblin Scouts for one to
   const activations=game.enemyRules1074?.pending||[];
   assert.deepEqual(activations.map(job=>W.find(game,job.targetUid).en.workbookId),severity>=5?roster:[]);
  }
+});
+
+function screeBones(severity){
+ const scree=card('EN046'),game=fixture(scree),p={...pending(scree,severity),kind:'encounter'};
+ const Battlefield=require('../public/battlefield-support-v1071.js');
+ const shield={id:'H014-012',uid:'scree-shield',name:'Bone Shield',cost:1,speed:'Reaction'};
+ const interpose={id:'H014-013',uid:'scree-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'};
+ game.partyHeroes.push('Mordren');game.levels={Mordren:2};
+ game.heroRuntimeStates.Mordren={x:0,y:0,hp:8,maxHp:8,actions:2,conditions:[],hand:[shield,interpose],deck:[],discard:[]};
+ game.tiles['0,0'].terrain='Mountain';
+ for(let i=0;i<2;i++)assert.ok(Battlefield.place(game,'0,0'));
+ const [wounded,healthy]=Battlefield.pieces(game);Battlefield.damage(game,wounded.id,1);
+ return {game,p,Battlefield,shield,interpose,wounded,healthy};
+}
+
+test('EN046 offers every eligible victim before simultaneous damage and spends only Mordren’s chosen cards and Servants',()=>{
+ const {game,p,Battlefield,shield,interpose,wounded,healthy}=screeBones(7),room={...env,room:true};
+ const before=structuredClone(game);
+ assert.deepEqual(E.hazardOwnerOptions(game,p,'Aldric'),[]);
+ const possible=E.hazardOwnerOptions(game,p,'Mordren');
+ assert.ok(possible.some(option=>option.label.startsWith('Aldric · Dead Interpose')));
+ assert.ok(possible.some(option=>option.label.startsWith('Rowan · Dead Interpose')));
+ assert.ok(possible.some(option=>option.label.startsWith('Mordren · Bone Shield')));
+ const legacy=E.resolve(game,p,{},room);
+ assert.ok(legacy.screePending1071);assert.deepEqual(game,before);
+ p.screeBoneProtection1071=legacy.screePending1071;
+ const first=possible.find(option=>option.label.startsWith('Aldric · Dead Interpose')&&option.label.includes('2/2 Health'));
+ assert.equal(E.recordHazardOwnerChoice(game,p,'Aldric',first.value),false);
+ assert.equal(E.recordHazardOwnerChoice(game,p,'Mordren',first.value),true);
+ const remaining=E.hazardOwnerOptions(game,p,'Mordren');
+ assert.ok(remaining.every(option=>!option.label.includes('Dead Interpose')&&!option.label.includes('2/2 Health')));
+ const second=remaining.find(option=>option.label.startsWith('Mordren · Bone Shield'));
+ assert.equal(E.recordHazardOwnerChoice(game,p,'Mordren',second.value),true);
+ assert.deepEqual(E.hazardOwnerOptions(game,p,'Mordren'),[]);
+ assert.deepEqual(game,before,'saved owner choices reserve no paid resources before resolution');
+ const out=E.resolve(game,p,{},room);
+ assert.ok(out.game,out.error);
+ assert.equal(out.game.hp,8);
+ assert.equal(out.game.heroRuntimeStates.Mordren.hp,8);
+ assert.equal(out.game.heroRuntimeStates.Rowan.hp,3);
+ assert.equal(out.game.heroRuntimeStates.Mordren.actions,0);
+ assert.deepEqual(out.game.heroRuntimeStates.Mordren.discard,[interpose,shield]);
+ assert.deepEqual(Battlefield.pieces(out.game),[]);
+ assert.deepEqual(out.game.boneRetired1071,[healthy.id,wounded.id]);
+ assert.equal(E.hazardsAt(out.game,'0,0').length,1);
+ assert.equal(out.game.encDiscard.filter(row=>row.id==='EN046').length,1);
+ assert.match(E.resolve(out.game,p,{},room).error,/already resolved/);
+});
+
+test('EN046 severity 1 waits to offer Dead Interpose until Aldric chooses damage rather than discarding',()=>{
+ const {game,p,interpose}=screeBones(1),room={...env,room:true};
+ assert.deepEqual(E.hazardOwnerOptions(game,p,'Mordren'),[]);
+ const prompt=E.resolve(game,p,{},room).choice;
+ assert.equal(prompt.key,'scree');
+ const discard=prompt.options.find(row=>row.value!=='alternative');
+ const defended=E.resolve(game,p,{scree:discard.value},room);
+ assert.ok(defended.game,defended.error);assert.equal(defended.game.heroDiscard.length,1);
+ const awaiting=E.resolve(game,p,{scree:'alternative'},room);
+ assert.equal(awaiting.screePending1071.damageChosen,true);
+ p.screeBoneProtection1071=awaiting.screePending1071;
+ const choices=E.hazardOwnerOptions(game,p,'Mordren');
+ assert.ok(choices.every(option=>!option.label.includes('Bone Shield')&&!option.label.startsWith('Rowan')));
+ const choice=choices.find(option=>option.label.includes('Dead Interpose'));
+ assert.ok(E.recordHazardOwnerChoice(game,p,'Mordren',choice.value));
+ const out=E.resolve(game,p,{},room);
+ assert.ok(out.game,out.error);assert.equal(out.game.hp,8);
+ assert.deepEqual(out.game.heroRuntimeStates.Mordren.discard,[interpose]);
+ assert.equal(out.game.heroDiscard.length,0);
 });

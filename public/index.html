@@ -4630,24 +4630,36 @@ async function lyraFeintAfterAttack1061(enemy,{before,after,damage}){
  log(`Feint: Lyra draws ${draw.drawn.length} card${draw.drawn.length===1?'':'s'} and discards ${discard.name}.`);
  lyraTimingReceipt1061(selection,card);
 }
-async function lyraArrowsEvasive1061(enemy,card,effectiveRange){
- const answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
- if(!answer.evasiveOption)return null;
- const rules=window.ascEncounterEffects1070,result=rules.applyArrowsEvasive(g,card.uid,answer.evasiveOption,{log});
+async function lyraEvasiveManeuver1061(enemy,card,baseRange){
+ const rules=window.ascEncounterEffects1070,room=mpMode==='remote'&&mpRoom;
+ let answer,option;
+ if(room){
+  answer=await chooseLyraTiming1061({lyraStage:'evasive',enemy,cardUid:card.uid});
+  option=answer.evasiveOption;
+ }else{
+  const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
+  if(!options.length)return null;
+  answer=lyraReactionDialog1061({options,prompt:`${enemy.name} declares an Attack against Lyra. Evasive Maneuver — choose one:`});
+  option=options.find(row=>row.id===answer.optionId);
+ }
+ if(!option)return null;
+ const result=rules.applyArrowsEvasive(g,card.uid,option,{log,includeUnvisited:!room});
  if(!result)throw Error('Lyra’s approved Evasive Maneuver no longer matches the active Enemy Attack.');
- const settled=await chooseLyraTiming1061({lyraStage:'settle-evasive',enemy,cardUid:card.uid,priorId:answer.id,evasiveResult:result});
- if(!settled.evasiveSettled)throw Error('The room did not confirm Lyra’s Evasive Maneuver.');
- lyraTimingReceipt1061(answer,card);
+ if(room){
+  const settled=await chooseLyraTiming1061({lyraStage:'settle-evasive',enemy,cardUid:card.uid,priorId:answer.id,evasiveResult:result});
+  if(!settled.evasiveSettled)throw Error('The room did not confirm Lyra’s Evasive Maneuver.');
+  lyraTimingReceipt1061(answer,card);
+ }else if(result.to)triggerFirstVisitIfEligible(g.tiles[result.to],g.lyra.x,g.lyra.y,'Lyra');
  if(!result.to)return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
- const source=findE(enemy),outOfRange=!source||distance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range);
- return {ended:outOfRange||!heroCanBeEnemyTarget('Lyra'),armorBonus:0,attackPenalty:0,smoke:false};
+ return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange,{recheckTarget:true}),armorBonus:0,attackPenalty:0,smoke:false};
 }
-function lyraSmokeAttackEnded1061(enemy,result,baseRange){
+function lyraReactionAttackEnded1061(enemy,result,baseRange,{recheckTarget=false}={}){
  if(!result.to)return false;
  const world=window.ascEnemyWorld1074,source=world.find(g,enemy,false);
  if(!source)return true;
  const context=world.context(g,enemy),distance=world.B.distance(context,source.key,result.to);
- return distance>world.B.attackRange(context,context.enemy,source.key,result.to,distance,Number(baseRange??enemy.range));
+ return distance>world.B.attackRange(context,context.enemy,source.key,result.to,distance,Number(baseRange??enemy.range))||
+  recheckTarget&&!world.B.legalHeroes(context).some(hero=>hero.id==='Lyra');
 }
 async function lyraRoomSmokeBomb1061(enemy,card,baseRange){
  const answer=await chooseLyraTiming1061({lyraStage:'smoke',enemy,cardUid:card.uid});
@@ -4657,7 +4669,7 @@ async function lyraRoomSmokeBomb1061(enemy,card,baseRange){
  const settled=await chooseLyraTiming1061({lyraStage:'settle-smoke',enemy,cardUid:card.uid,priorId:answer.id,smokeResult:result});
  if(!settled.smokeSettled)throw Error('The room did not confirm Lyra’s Smoke Bomb.');
  lyraTimingReceipt1061(answer,card);
- return {ended:lyraSmokeAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
+ return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
 }
 function lyraSoloSmokeBomb1061(enemy,card,baseRange){
  const rules=window.ascEncounterEffects1070;
@@ -4672,35 +4684,24 @@ function lyraSoloSmokeBomb1061(enemy,card,baseRange){
   const {x,y}=g.lyra;
   triggerFirstVisitIfEligible(g.tiles[result.to],x,y,'Lyra');
  }
- return {ended:lyraSmokeAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
+ return {ended:lyraReactionAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
 }
 async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
- const ambushRoom=mpMode==='remote'&&mpRoom&&['Enemy Phase','World Phase'].includes(g.phase)&&window.ascEncounterEffects1070?.armedArrows(g).length;
- const ambushCard=ambushRoom&&lyraTimingCard1061('H002-007');
- if(ambushCard){const result=await lyraArrowsEvasive1061(enemy,ambushCard,effectiveRange);if(result)return result}
+ const evasive=lyraTimingCard1061('H002-007');
+ if(evasive){const result=await lyraEvasiveManeuver1061(enemy,evasive,baseRange);if(result)return result}
  const room=mpMode==='remote'&&mpRoom,smokeCard=lyraTimingCard1061('H002-008');
  if(smokeCard){
   const result=room?await lyraRoomSmokeBomb1061(enemy,smokeCard,baseRange):lyraSoloSmokeBomb1061(enemy,smokeCard,baseRange);
   if(result)return result;
  }
  let opts=[];
- let ev=findLyraCard('Evasive Maneuver');if(!ambushRoom&&ev&&g.lyra.actions>=ev.cost)opts.push(ev);
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
  if(!opts.length)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
  let raw=prompt(`${enemy.name} declares an Attack against Lyra.\n\nAvailable Reactions:\n${opts.map((c,i)=>`${i+1}. ${c.name} — ${c.cost} Action${c.cost===1?'':'s'}`).join('\n')}\n\nCancel = no Reaction`);
  if(raw===null)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
  let c=opts[parseInt(raw,10)-1];if(!c||!spendLyraReaction(c))return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
- if(c.name==='Evasive Maneuver'){
-   let pick=prompt('Evasive Maneuver — choose:\n1. +2 Armor against this Attack\n2. Move to a connected Location','1');
-   if(pick==='2'){
-     let moved=lyraReactionMove('Evasive Maneuver');
-     if(moved){let p=findE(enemy),d=p?distance(p.x,p.y,g.lyra.x,g.lyra.y):999;if(!p||d>enemy.range){log('Evasive Maneuver: Lyra is no longer a legal target. The Attack ends.');return {ended:true,armorBonus:0,attackPenalty:0,smoke:false}}}
-     return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
-   }
-   log('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
- }
  if(c.name==='Vanish Without a Trace'){
    g.lyra.stealth=true;g.lyra.vanishUntargetable=true;lyraReactionMove('Vanish Without a Trace');log(`Vanish Without a Trace: Lyra gains Stealth; ${enemy.name}'s triggering Attack ends. Lyra cannot be chosen as the target of Enemy Attacks until the start of her next turn.`);
    return {ended:true,armorBonus:0,attackPenalty:0,smoke:false};
@@ -11387,7 +11388,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
- globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021','EN056'].includes(p.card?.id));
+ globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&['EN010','EN021','EN046','EN056'].includes(p.card?.id));
  async function trackingMapCommand1061(op,extra){
    if(waitingTrackingMap1061||!remote())return false;
    waitingTrackingMap1061=true;

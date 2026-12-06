@@ -634,6 +634,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount-channelDamageApplied-starterCounterDamage-openChannelDamage),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   ...(braceHit&&braceStrike.arcaneBallista?{sourceEnemyId:braceStrike.sourceEnemyId,sourceActivationToken:braceStrike.sourceActivationToken}:{}),
+  ...(braceHit&&braceStrike.steelBrace?{sourceEnemyId:braceStrike.sourceEnemyId}:{}),
   ...(counterHit&&postDamageStrike.arcaneBallista?{sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
@@ -2162,11 +2163,18 @@ async function stormwovenReprisal({game,en,hero,heroHpBefore,heroHpAfter,tidalHi
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==en);
  }
  const answer=online()&&phaseTxnId&&evidence.enemyId?await roomEquipmentDamage(hero,phaseTxnId,'stormwovenReprisal',evidence):null;
+ if(G()!==game)return;
+ applyPhaseSundering1061(game,en,answer);
  applyPhaseArcLightning1061(game,en,hero,damage,answer);
  if(answer?.reward?.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0&&G()===game)q001AfterEnemyDefeat();
  else if(G()===game&&tidalHit&&(answer?.tidalPullOffered||!boundObjectiveRoom()))
   await damagedEnemyTidalPull(game,en,hero,{enemyId:evidence.enemyId,hpBefore:evidence.enemyHpBefore,turn:tidalHit.turn},answer?.id);
+}
+function applyPhaseSundering1061(game,enemy,result){
+ if(!result?.sunderingBlow)return;
+ W.rememberSteelDamage(game,result);
+ if(result.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${enemy.name} suffers −1 Armor for the rest of this encounter.`);
 }
 async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  const game=G(),turn=enemyTurns.at(-1);
@@ -2197,10 +2205,7 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
   if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
  }
  if(G()!==game)return;
- if(answer?.sunderingBlow){
-  W.rememberSteelDamage(game,answer);
-  if(answer.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${en.name} suffers −1 Armor for the rest of this encounter.`);
- }
+ applyPhaseSundering1061(game,en,answer);
  if(answer?.reward?.used)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
@@ -2720,6 +2725,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const maul=globalThis.ascMaulOfTheMountain1061;
  const channel=game.equipped?.Aldric?.Weapon==='EQ116';
  const starter=['EQ133','EQ134'].includes(game.equipped?.Aldric?.Weapon);
+ const steelBrace=W.steelBattleAxe(game,'Aldric');
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Aldric','EQ054');
  const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Aldric'),enemyKey=target.key;
  const ballista=ballistaCopy&&heroAttacks.arcaneBallistaPlan(game,'Aldric',{tileKey:enemyKey,basic:true});
@@ -2743,7 +2749,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const recklessHitId=!legacyHitId&&!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
  const hitId=legacyHitId||reaction.hitId||(ballista?enemyHitId1061(en):null),route=!legacyHitId&&ballista&&enemyEntryRoutes1074.get(en);
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
-  ...(legacyHitId||['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
+  ...(legacyHitId||steelBrace||['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
   ...(recklessHitId?{recklessHitId}:{}),...(hitId?{hitId,attackResolved:true}:{}),
   ...(route&&route.token===equipmentPhaseId()?{route:route.keys}:{})}});
  if(!['counter','reckless-counter'].includes(answer.optionId)||G()!==game||en.hp<=0)return;
@@ -2766,15 +2772,17 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
   return;
  }
  const exchange={enemy:en,receipt:null,card:reaction.card,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric'),
+  ...(steelBrace?{steelBrace,sourceEnemyId:en.roomEnemyId3301}:{}),
   recklessAssault1061:answer.optionId==='reckless-counter'};
  braceStrike=exchange;
  try{aldricCardAttack(en,'Brace counterattack')}finally{braceStrike=null}
  log('Brace: Aldric immediately makes a basic Attack against the attacker.');
  const equippedMaul=maul&&game.equipped?.Aldric?.Weapon===maul.id;
- if(!exchange.receipt||G()!==game||en.hp>0&&!channel&&!starter&&!equippedMaul&&!heavyCrossbow&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
+ if(!exchange.receipt||G()!==game||en.hp>0&&!channel&&!starter&&!steelBrace&&!equippedMaul&&!heavyCrossbow&&game.equipped?.Aldric?.Weapon!=='EQ007'&&
     !exchange.wandCurse&&!exchange.recklessAssault1061&&!W.bloodletterAxe(game,'Aldric')&&
     !W.dragonfireAvailable(game,'Aldric')&&!W.flamingLongswordCopy(game,'Aldric'))return;
  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+ if(G()===game)applyPhaseSundering1061(game,exchange.enemy,result);
  if(G()===game&&heavyCrossbow&&result.heavyCrossbowCopy!==heavyCrossbow.copy)
   throw Error('Brace must settle the Heavy Crossbow Attack.');
  if(exchange.recklessAssault1061){
@@ -3283,6 +3291,7 @@ function wrapAttack(name,identify){
    eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
     /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
+  if(info.label==='Brace counterattack'&&W.steelBattleAxe(G(),info.hero))frame.weaponAttack=true;
   if(ballista){
    const paidCardUid=twin?.cardUid||ballista.cardUid;
    frame.weaponId='EQ058';frame.weaponAttack=true;frame.damageType='Force';
@@ -3313,6 +3322,7 @@ function wrapAttack(name,identify){
     frame.corpseExplosionTarget1061=selectedEnemy.roomEnemyId3301;
    }
    const en=redirect(info.enemy,frame);if(!en)return false;
+   if(braceStrike?.steelBrace&&braceStrike.enemy===selectedEnemy)braceStrike.enemy=en;
    if(overwatchStrike?.enemy===selectedEnemy&&overwatchUid&&frame.arcaneBallista1061)overwatchStrike.enemy=en;
    if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
     const receipt=globalThis.ascHealingSummonsRules33627?.grandReceipt(G(),info.hero);

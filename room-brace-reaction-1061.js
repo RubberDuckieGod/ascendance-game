@@ -187,8 +187,12 @@ function counter(g,played,hit){
   return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,hitId:legacy.hitId,attackResolved:true,heroConditions:defender.conditions};
  }
  const weapon=g.equipped?.[hero]?.Weapon;
- const weaponConditions=['EQ054','EQ058'].includes(weapon)&&Array.isArray(hit.heroConditions)?hit.heroConditions:null;
+ const axeEquipped=weapon==='EQ015'||g.equipped?.[hero]?.Offhand==='EQ015';
+ const weaponConditions=(axeEquipped||['EQ054','EQ058'].includes(weapon))&&Array.isArray(hit.heroConditions)?hit.heroConditions:null;
  const defender=weaponConditions?{...g,conditions:weaponConditions}:g;
+ const steelBrace=World.steelBattleAxe(defender,hero);
+ if(steelBrace&&weapon==='EQ015'&&heroKey!==enemyKey)
+  return {error:'Brace with the Steel Battle Axe requires the original attacker in Aldric’s Location.'};
  if(HeroAttack.reloadableCrossbow(defender,hero,'EQ054')&&HeroAttack.crossbowUnloaded(defender,hero))
   return {error:HeroAttack.reloadError(defender,hero)};
  const arcaneBallistaCopy=HeroAttack.arcaneBallistaCopy(defender,hero);
@@ -212,6 +216,7 @@ function counter(g,played,hit){
   ...(vampiricWeapon?{vampiricWeapon}:{}),
   ...(g.equipped?.[hero]?.Weapon==='EQ116'?{channelBrace1061:true}:{}),
   ...(starter?{starterCounterWeapon1061:true}:{}),
+  ...(steelBrace?{steelBrace1061:true}:{}),
   ...(weaponConditions?{heroConditions:weaponConditions}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy,hitId:hit.hitId,attackResolved:true,...(hit.route?{route:hit.route}:{})}:{}),
   ...(played.immediate||played.defenseHitId?{hitId:hit.hitId,attackResolved:true}:{})};
@@ -240,6 +245,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const staff=g.equipped?.[hero]?.Weapon==='EQ116';
  const starterWeapon=current.starterCounterWeapon1061;
+ const steelBrace=current.steelBrace1061;
  const flamingSword=current.heroKey===current.enemyKey&&!!World.flamingLongswordCopy(g,hero);
  const bloodletter=current.heroKey===current.enemyKey&&World.bloodletterAxe(g,hero);
  const reckless=approved.recklessAssault1061===true,health=strike?.recklessAssault1061;
@@ -267,13 +273,15 @@ function settle(g,approved,strike,uses=[],options={}){
  if(heavyCrossbow?frame?.weaponId!==heavyCrossbow.id:frame?.weaponId==='EQ054')
   return {error:'Brace requires the actual equipped Heavy Crossbow for this Basic Attack.'};
  if(heavyCrossbow&&HeroAttack.crossbowUnloaded(equipped,hero))return {error:HeroAttack.reloadError(equipped,hero)};
- const target=indexedEnemy(g,current.enemyId),warChief=Q004.boundChief(g,target?.enemy);
+ const target=indexedEnemy(g,steelBrace?strike?.enemyId:current.enemyId);
+ if(!target)return {error:'Brace needs its current surviving Attack target.'};
+ const warChief=Q004.boundChief(g,target.enemy);
  const sovereign=World.q024SovereignTarget(g,target?.enemy);
  const fallenSun=World.q072Boss(g,target?.enemy)?.stage==='E125';
- if(!current.qualifies&&!wand&&!staff&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!heavyCrossbow&&!warChief&&!sovereign&&!fallenSun&&!reckless&&!starterWeapon&&frame?.starterRiposte1061===undefined)return unchanged();
+ if(!current.qualifies&&!wand&&!staff&&!allowsEmber&&!flamingSword&&!bloodletter&&!maulWeapon&&!vampiricWeapon&&!heavyCrossbow&&!warChief&&!sovereign&&!fallenSun&&!reckless&&!starterWeapon&&!steelBrace&&frame?.starterRiposte1061===undefined)return unchanged();
  const ranged=current.heroKey!==current.enemyKey;
  const invalidWeapon=wand?frame?.weaponAttack===true:!staff&&!heavyCrossbow&&!bloodletter&&!reckless&&!starterWeapon&&frame?.weaponAttack!==true&&(!allowsEmber||current.qualifies||flamingSword||maulWeapon||vampiricWeapon);
- if(strike?.enemyId!==current.enemyId||frame?.attackerId!==hero||frame.isAttack!==true||
+ if((steelBrace?strike?.sourceEnemyId!==current.enemyId:strike?.enemyId!==current.enemyId)||frame?.attackerId!==hero||frame.isAttack!==true||
     invalidWeapon||(frame.ranged===true)!==ranged||ranged&&!wand&&!staff&&!heavyCrossbow||
     typeof frame.damageType!=='undefined'&&String(frame.damageType).toLowerCase()!=='physical'){
   return {error:'The receipt must identify Aldric’s Basic counterattack on the original attacker.'};
@@ -291,7 +299,7 @@ function settle(g,approved,strike,uses=[],options={}){
  if(vampiricWeapon&&(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId)||typeof vampiricTurn!=='string'||
     !hitFromActivation(g,target,vampiricTurn+'/1',!!current.immediate)))
   return {error:'The Vampiric Longsword needs the original Basic Attack and Enemy activation.'};
- const trial=structuredClone(g),original=indexedEnemy(trial,current.enemyId);
+ const trial=structuredClone(g),original=indexedEnemy(trial,target.enemy.roomEnemyId3301);
  // The standard phase worker runs Enemy attacks inside its World Phase.
  if(!current.immediate)trial.phase='World Phase';
  const enemy=original.enemy;
@@ -317,10 +325,20 @@ function settle(g,approved,strike,uses=[],options={}){
  }
  if(starterWeapon&&frame.weaponAttack!==!!World.starterCounterWeapon(trial,hero))
   return {error:'Brace must use Aldric’s actual equipped starter weapon.'};
- if(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff||starterWeapon){
+ if(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff||starterWeapon||steelBrace){
   if(!Array.isArray(strike.enemyConditions)||!identifier(frame.eventId))return {error:'The Brace counterattack needs its original Attack and Enemy Conditions.'};
   enemy.conditions=structuredClone(strike.enemyConditions);
   if(Status.isConcealed(enemy))return {error:'The original attacker must remain a legal target.'};
+ }
+ if(steelBrace){
+  const source=indexedEnemy(trial,current.enemyId);
+  if(!World.steelBattleAxe(trial,hero)||!source||Status.isConcealed(source.enemy)||
+     (source.enemy!==enemy&&(source.key!==current.enemyKey||target.key!==current.enemyKey)))
+   return {error:'Brace requires the Steel Battle Axe and the original legal attacker.'};
+  const redirect=World.A.redirectTarget(World.context(trial,source.enemy,{attack:frame,preview:true}),frame);
+  const actual=redirect.redirectUid?World.find(trial,redirect.redirectUid,false)?.en:source.enemy;
+  if(actual!==enemy)return {error:'Brace must hit its original attacker or the legal Bodyguard.'};
+  for(const use of options.priorSteelDamage||[])World.rememberSteelDamage(trial,use);
  }
  if(heavyCrossbow&&!Fletching.rangedAttack(trial,hero,{tileKey:current.enemyKey,basic:true}))
   return {error:'Brace still requires the original attacker in Aldric’s Heavy Crossbow range.'};
@@ -344,7 +362,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const withRules=options.withRules||((_,apply)=>apply());
  const etchedWeapon1061=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:frame.weaponAttack===true,ranged,melee:!ranged,
-  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff||starterWeapon?{eventId:frame.eventId}:{}),
+  damageType:'Physical',etchedWeapon1061,...(maulWeapon||vampiricWeapon||reckless||heavyCrossbow||staff||starterWeapon||steelBrace?{eventId:frame.eventId}:{}),
   ...(heavyCrossbow?{weaponId:heavyCrossbow.id}:{}),
   ...(reckless?{recklessAssault1061:true}:{})};
  const channelCard=trial.heroHand?.find(card=>card.id===cardId&&card.uid===current.cardUid);
@@ -358,6 +376,7 @@ function settle(g,approved,strike,uses=[],options={}){
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+starter.damage,attack,{...rules,
   dragonfireAttack:false,maulAttack:!!maulWeapon,flamingLongswordRolls,recordFlamingLongswordRolls:(kind,roll)=>{if(flamingLongswordRolls?.[kind]!==roll)missingRoll=true},
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(g):null,vampiricLongsword:false,
+  ...(steelBrace?{sunderingBlow:true}:{}),
  })));
  if(wound.error)return wound;
  const damage=wound.result;
@@ -390,6 +409,7 @@ function settle(g,approved,strike,uses=[],options={}){
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(recklessBrace1061?{recklessBrace1061}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),
+  ...(damage.sunderingBlow?{sunderingBlow:damage.sunderingBlow}:{}),
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),

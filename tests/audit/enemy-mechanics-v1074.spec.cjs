@@ -8483,3 +8483,65 @@ for(const multi of [false,true])for(const shield of [true,false])test(
    body:JSON.stringify({name,victim,before,after,windows},null,2)});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Falling Scree pays both selected Bone protections before simultaneous site damage`,
+ async({browser},info)=>{
+ const hero='Mordren',actorHero='Aldric';
+ const room=await setup(browser,{quest:'Q025',party:[actorHero,hero],actor:actorHero,questState:{c3Instability:2},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{Aldric:2,[hero]:2},
+  heroes:{Aldric:{hp:8,maxHp:12},[hero]:{hp:8,maxHp:12}},
+  cards:{[hero]:['H014-013','H014-012']},boneServants:['0,0','0,0'],firstServantWounded:true,
+  encounterCard:'EN046',encounterFixedSeverity:7,
+  tiles:{'0,0':{name:'Falling Scree Mountain',terrain:'Mountain',traits:['Mountain'],revealed:true}},
+ },multi);
+ const [actor,owner=actor]=room.pages,prompts=[];
+ const read=page=>page.evaluate(()=>{
+  const m=runtimeHeroState('Mordren');
+  return {aldric:g.hp,mordren:m.hp,actions:m.actions,hand:m.hand.map(card=>card.uid),discard:m.discard.map(card=>card.uid),
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey})),retired:g.boneRetired1071||[],
+   caveIn:ascEncounterEffects1070.hazardsAt(g,'0,0').filter(hazard=>hazard.kind==='cave-in').length,
+   encDiscard:g.encDiscard.filter(card=>card.id==='EN046').length};
+ });
+ try{
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(!multi&&message.includes('before Falling Scree damage')){
+    const search=prompts.length===1?'Aldric · Dead Interpose':'Mordren · Bone Shield';
+    const line=message.split('\n').find(line=>line.includes(search)&&(prompts.length!==1||line.includes('2/2 Health')));
+    return dialog.accept(line?.match(/^\s*(\d+)/)?.[1]);
+   }
+   return dialog.dismiss();
+  });
+  const before=await read(owner),[wounded,healthy]=before.bones,[interpose,shield]=before.hand;
+  expect([wounded.hp,healthy.hp]).toEqual([1,2]);
+  await actor.evaluate(()=>{startEncounter('Travel',{x:0,y:0,hero:'Aldric'});});
+  await expect(actor.locator('#encName')).toHaveText('Falling Scree');
+  const resolve=actor.locator('#resolveEnc');
+  await resolve.click();
+  if(multi){
+   const panel=owner.locator('.hazard-owner-choice1070');
+   await expect(panel.getByRole('button',{name:/Aldric · Dead Interpose.*2\/2 Health/})).toBeVisible();
+   await expect(actor.locator('.hazard-owner-choice1070').getByRole('button',{name:/Dead Interpose/})).toHaveCount(0);
+   expect(await read(owner)).toEqual(before);
+   const healthyChoice=panel.getByRole('button',{name:/Aldric · Dead Interpose.*2\/2 Health/});
+   await healthyChoice.click();
+   await expect(healthyChoice).toHaveCount(0);
+   await expect(panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/})).toBeVisible();
+   await reload(room,1,{claimTurn:false});
+   await expect(panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/})).toBeVisible();
+   await expect(healthyChoice).toHaveCount(0);
+   await panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/}).click();
+   await expect(panel.getByRole('button',{name:/Bone Shield/})).toHaveCount(0);
+   expect(await read(owner)).toEqual(before);
+   await resolve.click();
+  }
+  const after={...before,actions:before.actions-2,hand:[],discard:[interpose,shield],bones:[],
+   retired:[healthy.id,wounded.id],caveIn:1,encDiscard:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('falling-scree-simultaneous-paid-protection',{contentType:'application/json',
+   body:JSON.stringify({before,after,prompts},null,2)});
+ }finally{await room.close()}
+});

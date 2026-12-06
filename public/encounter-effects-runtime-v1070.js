@@ -89,7 +89,7 @@ function install(){
   try{
    const canonical=online()&&window.ascHazardEncounterPending1070?.().find(row=>row.hero===h&&row.encounterSerial33621===pending.encounterSerial33621);
    const p={...pending,...canonical,hero:h,firstVisitTileKey:pending.firstVisitTileKey||(pending.source==='First Visit'&&pending.origin?pending.origin.x+','+pending.origin.y:null),encounterSerial33621:pending.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1},choices={};
-   const env={room:online(),makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
+   const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    const preview=choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env));
    if(preview.cancelled)return preview;
    if(preview?.error||preview?.choice||!preview?.game){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
@@ -99,6 +99,7 @@ function install(){
     if(!ack||ack.rejected){const error=ack?.reason||'The room did not commit this Encounter.';log(error);return {error}}
     applyEncounterAck(ack);
     result=ack.result;
+    if(result?.screeWaiting1071){log('Wait for Mordren’s Falling Scree Reactions, then resolve the Encounter.');return result;}
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
@@ -192,6 +193,7 @@ function install(){
    for(const option of options){
     if(option.value==='withdraw'&&selected!=='offer')continue;
     const button=document.createElement('button');button.type='button';button.textContent=option.label;
+    if(pending.card.id==='EN046')button.dataset.screeBoneChoice1071='true';
     button.disabled=busy||selected===option.value||pending.card.id==='EN056'&&!!selected||g.phase!=='Hero Phase';
     button.setAttribute('aria-pressed',String(selected===option.value));
     button.onclick=async()=>{
