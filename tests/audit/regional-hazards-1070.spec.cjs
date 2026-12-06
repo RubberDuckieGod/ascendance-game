@@ -189,7 +189,7 @@ gameTest('EN105 two clients choose their own Crown Whispers payments and settle 
    g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,actions:3,conditions:['Inspired']});
    Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,conditions:['Inspired'],heroHand:[shield],
     heroDiscard:[],lyraHand:[strike],lyraDiscard:[],encDeck:[{...card,fixedSeverity:5}],encDiscard:[],adventureStarted32723:true});
-   g.heroDeck=g.heroDeck.filter(held=>held.uid!==shield.uid);
+   g.heroDeck=g.heroDeck.filter(held=>held.id!=='H001-001');
    g.lyraDeck=g.lyraDeck.filter(held=>held.uid!==strike.uid);
    Object.assign(g.campaign,{currentQuest:'Q070',activeEvent:'WE024',questStatus:{Q070:'Available'}});
    return serializableGameState();
@@ -197,10 +197,14 @@ gameTest('EN105 two clients choose their own Crown Whispers payments and settle 
   const file=path.join(server.dir,room+'.json');
   fs.writeFileSync(file,JSON.stringify({room,state}));
   await join(actor,room,'Aldric');await join(recipient,room,'Lyra');await claim(actor);
-  const read=page=>page.evaluate(()=>({actions:g.actions,aldric:g.heroHand.map(card=>card.id),lyra:g.lyraHand.map(card=>card.id),
-   discarded:g.heroDiscard.map(card=>card.id),lyraDiscard:g.lyraDiscard.map(card=>card.id),encounter:g.encDiscard.map(card=>card.id),
+  const read=page=>page.evaluate(()=>({actions:g.actions,aldric:g.heroHand.map(({id,uid})=>({id,uid})),lyra:g.lyraHand.map(card=>card.id),
+   discarded:g.heroDiscard.map(({id,uid})=>({id,uid})),lyraDiscard:g.lyraDiscard.map(card=>card.id),encounter:g.encDiscard.map(card=>card.id),
    inspired:[g,g.lyra].map(body=>ascStatusRules33627.has(body,'Inspired')),lore:ascPartyResources1058.balances(g).lore}));
-  const before=await read(recipient);
+  await expect.poll(async()=>[(await read(actor)).actions,(await read(recipient)).actions]).toEqual([3,3]);
+  const before=await read(actor);
+  await expect.poll(()=>read(recipient)).toEqual(before);
+  const shieldBash=before.aldric.find(card=>card.id==='H001-001');
+  expect(shieldBash?.uid).toBeTruthy();
   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(actor.locator('#encName')).toHaveText('The Crown Whispers');
   await resolve(actor);
@@ -221,7 +225,8 @@ gameTest('EN105 two clients choose their own Crown Whispers payments and settle 
   expect(incoming[key].options.map(option=>option.label)).toEqual(['Quick Strike','Lose Inspired']);
   await response(recipient).click();
   await encounterPicker(recipient,'The Crown Whispers').getByRole('button',{name:'Lose Inspired',exact:true}).click();
-  const after={...before,aldric:[],discarded:['H001-001'],encounter:['EN105'],inspired:[true,false],lore:before.lore+1};
+  const after={...before,aldric:before.aldric.filter(card=>card.uid!==shieldBash.uid),discarded:[...before.discarded,shieldBash],
+   encounter:['EN105'],inspired:[true,false],lore:before.lore+1};
   for(const page of [actor,recipient])await expect.poll(()=>read(page)).toEqual(after);
   await expect(response(recipient)).toHaveCount(0);
   await expect(actor.locator('#encPanel')).toBeHidden();
