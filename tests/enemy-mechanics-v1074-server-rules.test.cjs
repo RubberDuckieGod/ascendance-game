@@ -16292,3 +16292,87 @@ test('Grave March saves the exact physical follower and holds a later last-Actio
  const visit=await resumed.rpc('EXPLORATION_COMMAND','FIRST_VISIT',{tileKey:entry.tileKey});
  assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
 });
+
+test('EQ015 paid Static Reprisal settles Crack the Whip against the actual Wolf and survives rejoin',async()=>{
+ const hero='Malachar',card={id:'H011-018',uid:'commanded-reprisal-card',name:'Static Reprisal',cost:1,speed:'Reaction'};
+ const token='commanded-reprisal-encounter',field=W.steelBattleAxeField;
+ const {a,b,name}=await room('E007',{owner:'Aldric',peer:hero,enemy:{encounterToken:token},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ015',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push({...copy(C.byId.E020),enemyId:'E020',enemyUid1074:'actual-reprisal-wolf',
+   encounterToken:token,hp:6,max:6,conditions:[],enemyState1074:{}});
+  g.activeEncounter320={id:'EN001',token};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=game.heroRuntimeStates[hero];
+ const commander=one(game),wolf=W.find(game,'actual-reprisal-wolf',false).en,enemyId=wolf.roomEnemyId3301;
+ const commanderHp=commander.hp;
+ game.phase='World Phase';await W.activationStart(game,commander);
+ const context=W.context(game,commander),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+ const order=plan.effects.find(effect=>effect.ability==='E007.CrackTheWhip');
+ assert.deepEqual([order.type,order.targetId,order.attackerUid],['immediateAttack',hero,wolf.enemyUid1074]);
+ assert.equal(wolf.enemyState1074.activationSerial??0,0);
+ const hitId=commander.enemyState1074.activationToken+'/1';
+ const command={ability:order.ability,sourceId:commander.roomEnemyId3301,sourceKey:'0,0',attackerFrom:'0,0'};
+ const hit={heroHpBefore:unit.hp,heroHpAfter:unit.hp-3,heroKey:'0,0',enemyKey:'0,0',attackResolved:true,command};
+ const request=(id,details,sourceUid=enemyId,sourceHit=hitId)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid,targetId:hero,
+  postDamageCounter1061:{cardUid:card.uid,hitId:sourceHit,...details}});
+ const reply=(id,details,sourceUid,sourceHit)=>a.wait(request(id,details,sourceUid,sourceHit),m=>m.data?.id===id);
+ const offer={stage:'offer',hit};
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-ABILITY',{...offer,hit:{...hit,command:{...command,ability:'E007.ReleaseTheBeasts'}}})).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-SOURCE',offer,commander.roomEnemyId3301)).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-WRONG-OWNER-OF-HIT',offer,enemyId,`${W.phaseToken(game)}:${wolf.enemyUid1074}:1/1`)).data.reason,/Enemy command/);
+ assert.match((await reply('COMMAND-REPRISAL-ZERO',{...offer,hit:{...hit,heroHpAfter:hit.heroHpBefore}})).data.reason,/actual damage/);
+ const id='COMMAND-REPRISAL-ACTUAL',ownerAt=b.messages.length,workerAt=request(id,offer);
+ const asked=(await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+ assert.match(asked.prompt,/Wolf damaged Malachar/);
+ const choose={id,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choose),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',choose);
+ await a.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:'actual-commanded-wolf-bolt'};
+ const strike={enemyId,enemyHpBefore:6,enemyHpAfter:4,incoming:2,afterDamage:2,
+  beforeState:copy(wolf.enemyState1074),heroConditions:[],enemyConditions:[],attack};
+ const settle=(id,receipt)=>reply(id,{stage:'settle',strike:receipt});
+ assert.match((await settle('COMMAND-REPRISAL-HIT-COMMANDER',{...strike,enemyId:commander.roomEnemyId3301})).data.reason,/original attacker/);
+ const settled=await settle('COMMAND-REPRISAL-ACTUAL-BOLT',strike);
+ assert.equal(settled.type,'ENEMY_CHOICE_RESULT1074',settled.data.reason);
+ const encounter=require('../public/healing-summons-rules-33627.js').divineResolveEncounter(game,wolf);
+ assert.deepEqual(settled.data.sunderingBlow,{hero,enemyId,eventId:attack.eventId,applied:true,encounter});
+ assert.deepEqual((await settle('COMMAND-REPRISAL-SAME-BOLT',strike)).data.sunderingBlow,settled.data.sunderingBlow);
+ S.heroDamage(game,hero,3);unit.discard.push(unit.hand.shift());unit.actions--;
+ assert.equal(W.damageEnemy(game,wolf,2,attack).damage,2);
+ W.rememberSteelDamage(game,settled.data);W.activationEnd(game,commander);
+ const exact=copy(game[field]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ Object.values(game[field].uses)[0].enemyId=commander.roomEnemyId3301;
+ assert.match((await commit()).data.reason,/paid Static Reprisal Sundering Blow/);
+ game[field]=exact;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const retained=(await b.canonical()).data.game;
+ assert.equal(retained.heroRuntimeStates[hero].hand[0].uid,card.uid);
+ assert.equal(W.find(retained,enemyId,false).en.hp,6);
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+ assert.equal(joined.heroRuntimeStates[hero].hp,5);
+ assert.equal(W.find(joined,enemyId,false).en.hp,4);
+ assert.equal(W.find(joined,commander.roomEnemyId3301,false).en.hp,commanderHp);
+ assert.equal(W.find(joined,enemyId,false).en.enemyState1074.activationSerial??0,0);
+ assert.deepEqual(joined[field],exact);
+});

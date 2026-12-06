@@ -1217,13 +1217,16 @@ async function resolveAttack(en,target,meta={}){
        log(`${en.name}'s Attack against Vaelis ends after Phase Shift changes the target’s eligibility.`);
       }
       else{
-       const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id)&&(target.id!=='Malachar'||staticReprisalAttack1061(en));
-       const hitId=hasOwnedCounter?enemyHitId1061(en):null;
+       const hasOwnedCounter=Object.hasOwn(postDamageCounters1061,target.id);
+       const command=target.id==='Malachar'&&enemyAttack.meta.riposteOrder1061;
+       const commander=command?.game===gg?command.source:null;
+       const commanderTurn=commander&&enemyTurnHistory1061.get(commander);
+       const hitId=hasOwnedCounter&&(!command||commanderTurn?.id===command.activationToken)?enemyHitId1061(en,commanderTurn||undefined):null;
        const hit=await resolvedHeroDamage(en,p,shift?heroTarget(target.id):target,shift?shift.reduced:d2);
        d2=hit.dealt;
        if(shift)enemyAttack.phaseShiftDamage=d2;
        if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
-        heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key};
+        heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key,...(command?{command:command.proof}:{})};
        resolvedAttack=true;
        if(xr?.healIfZero&&d2===0)healHeroBy(target.id,1,xr.name);
        if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
@@ -2849,14 +2852,8 @@ const postDamageCounters1061={
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
  Malachar:{id:'H011-018',label:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
-function staticReprisalWeapon1061(game,hero){
- return W.bloodletterAxe(game,hero)||window.ascApprenticeStaff1061?.apprenticeWeapon(game,hero)||
-  W.secondaryLightningWeapon(game,hero)||W.sunhammerWielder(game,{attackerId:hero});
-}
 function staticReprisalAttack1061(enemy){
- // Ordinary typed Attacks own the paid post-hit choice. Preserve the separate commanded-Attack route.
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
-  (!enemyAttack.meta.riposteOrder1061||staticReprisalWeapon1061(G(),'Malachar'));
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar';
 }
 function starterCounterCard1061(hero,enemy){
  if(hero==='Aldric'&&braceStrike?.enemy===enemy&&!braceStrike.receipt&&braceStrike.card?.id==='H001-010')return braceStrike.card;
@@ -2938,7 +2935,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   if(!online()||!phaseTxnId||!sourceUid)return;
   const route=enemyEntryRoutes1074.get(en);
-  const answer=await request('offer',{hit:{...hit,enemyRoute:route?.token===phaseTxnId?route.keys:undefined}});
+  const answer=await request('offer',{hit:{...hit,enemyRoute:!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');

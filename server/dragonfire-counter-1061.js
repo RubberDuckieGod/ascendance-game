@@ -50,7 +50,21 @@ function hitFromActivation(game,target,hitId,immediate){
  return points(serial)&&points(ordinal)&&points(prior)&&serial>prior&&serial<=prior+allowed&&ordinal<=4;
 }
 
-function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={}){
+function reprisalCommand(game,source,hero,hit,{commandedAttack,immediateEnemyId}){
+ if(!record(hit.command)||hit.enemyRoute!==undefined||!commandedAttack||
+    Status.actionError(source.enemy,{duringTurn:true}))return false;
+ const trial=structuredClone(game);
+ if(!immediateEnemyId)trial.phase='World Phase';
+ const ordered=commandedAttack(game,trial,source,hero,hit,immediateEnemyId);
+ if(!ordered)return false;
+ const actor=World.find(trial,hit.enemyId,false),context=World.context(trial,actor.en);
+ const distance=World.B.distance(context,hit.enemyKey,hit.heroKey);
+ const range=Math.max(Number(context.enemy.range)||0,Number(ordered.range)||0);
+ return Number.isFinite(distance)&&distance<=World.B.attackRange(context,context.enemy,hit.enemyKey,hit.heroKey,distance,range);
+}
+
+function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncounter}={},
+ {commandedAttack,immediateEnemyId=null}={}){
  const counter=rule(hero);
  if(!counter||!identifier(hitId)||!Healing.alive(game,hero)||game.campaign?.downtime||game.campaign?.campaignEnded){
   return {error:'A living Hero and the current resolved Enemy Attack are required for this Reaction.'};
@@ -72,7 +86,8 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   return {error:`${counter.name} requires ${requirement} able to React.`};
  }
  const target=indexedEnemy(game,enemyId);
- if(!target||!hitFromActivation(game,target,hitId,immediate)){
+ const command=hit?.command;
+ if(!target||command===undefined&&!hitFromActivation(game,target,hitId,immediate)){
   return {error:`${counter.name} requires the original living Enemy and its current Attack.`};
  }
  const {heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved,enemyRoute}=hit||{};
@@ -82,14 +97,17 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   return {error:counter.requiresDamage?`${counter.name} requires actual damage that ${hero} survived.`:
    `${counter.name} requires a resolved Enemy Attack that dealt zero damage to ${hero}.`};
  }
- if(!coordinate(heroKey)||heroKey!==World.key(Status.position(game,hero))||!counter.direct&&heroKey!==enemyKey||
-    !revealed(game.tiles[heroKey])||!revealed(game.tiles[target.key])){
+ if(!coordinate(heroKey)||!coordinate(enemyKey)||heroKey!==World.key(Status.position(game,hero))||
+    !counter.direct&&heroKey!==enemyKey||!revealed(game.tiles[heroKey])||!revealed(game.tiles[enemyKey])||!revealed(game.tiles[target.key])){
   return {error:`${counter.name} needs its Enemy attacker in the Hero’s current revealed Location.`};
  }
  if(counter.direct&&World.B.distance(World.context(game,target.enemy),heroKey,enemyKey)>counter.range)
   return {error:'Static Reprisal requires the original attacker within 3 connections.'};
  const route=enemyRoute===undefined?null:Overwatch.enemyEntryRoute(game,enemyId,enemyRoute);
- if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
+ if(command!==undefined){
+  if(!counter.direct||immediate&&!immediateEnemyId||!reprisalCommand(game,target,hero,{...hit,hitId,enemyId},
+     {commandedAttack,immediateEnemyId}))return {error:'Static Reprisal needs the current Enemy command and its legal original attacker.'};
+ }else if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
  }
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
@@ -98,12 +116,13 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy}:{}),
   ...(!counter.direct&&game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
-  ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
+  ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{}),
+   ...(command!==undefined?{command:structuredClone(command)}:{})}};
 }
 
-function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[]}={}){
+function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfire=true,flamingLongswordUses=[],vampiricUses=[],divineResolve,onLightning,priorSteelDamage=[],commandedAttack,immediateEnemyId}={}){
  if(!approved||approved.scope!==World.phaseToken(game))return {error:'This Reaction offer has expired.'};
- const current=offer(game,approved);
+ const current=offer(game,approved,{commandedAttack,immediateEnemyId});
  if(current.error)return current;
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};

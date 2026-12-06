@@ -488,3 +488,35 @@ test('EQ015 paid Static Reprisal Sundering follows actual Lightning damage and o
  enemy.hp=2;
  assert.deepEqual(Counter.settle(game,approved,{...bolt,enemyHpBefore:2,enemyHpAfter:0}).sunderingBlow,{...use,applied:false});
 });
+
+for(const [commanderId,attackerId,ability,enemyKey] of [
+ ['E007','E020','E007.CrackTheWhip','0,0'],['E115','E112','E115.BurningProphecy','2,0'],
+])test(`Malachar’s paid Static Reprisal uses the actual ${attackerId} attacker in ${ability}`,()=>{
+ const {commandedAttack}=require('../server/steel-longsword-riposte-1061.js'),hero='Malachar';
+ const game=state(hero,false),unit=game.heroRuntimeStates[hero];
+ game.roomAuthority3300={};game.equipped[hero].Weapon='EQ015';
+ game.tiles['1,0'].edges.E=1;game.tiles['2,0']=tile({W:1});
+ const actor=(id,uid)=>({...structuredClone(World.C.byId[id]),workbookId:id,enemyUid1074:uid,roomEnemyId3301:uid,conditions:[],enemyState1074:{}});
+ const commander=actor(commanderId,'commander'),attacker=actor(attackerId,'actual-attacker');
+ game.tiles['0,0'].enemies=[commander];game.tiles[enemyKey].enemies.push(attacker);
+ const hitId=`${World.phaseToken(game)}:commander:1/1`;
+ const hit={heroHpBefore:unit.hp,heroHpAfter:unit.hp-2,heroKey:'0,0',enemyKey,attackResolved:true,
+  command:{sourceId:'commander',sourceKey:'0,0',attackerFrom:enemyKey,ability}};
+ const offer={hero,enemyId:'actual-attacker',cardUid:unit.hand[0].uid,hitId,hit};
+ const original={enemy:attacker,key:enemyKey,printed:World.C.byId[attackerId]};
+ assert.ok(commandedAttack(game,structuredClone(game),original,hero,{...hit,hitId,enemyId:offer.enemyId},null));
+ for(const immediate of [false,true]){
+  const options={commandedAttack,immediateEnemyId:immediate?'commander':null};
+  const approved=Counter.offer(game,{...offer,immediate},options);
+  assert.equal(approved.enemyId,'actual-attacker',approved.error);
+  const bolt={...strike(hero),enemyId:'actual-attacker',enemyHpBefore:attacker.hp,enemyHpAfter:attacker.hp-2,incoming:2,afterDamage:2,
+   attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning',eventId:'commanded-paid-reprisal'}};
+  const result=Counter.settle(game,approved,bolt,options);
+  assert.equal(result.damage,2,result.error);
+  assert.equal(result.sunderingBlow?.enemyId,'actual-attacker');
+  assert.equal(result.sunderingBlow?.applied,true);
+  assert.match(Counter.settle(game,approved,{...bolt,enemyId:'commander'},options).error,/original attacker/);
+  assert.match(Counter.offer(game,{...offer,immediate,hit:{...hit,command:{...hit.command,ability:'invalid-order'}}},options).error,/Enemy command/);
+  if(immediate)assert.match(Counter.offer(game,{...offer,immediate},{...options,immediateEnemyId:'actual-attacker'}).error,/Enemy command/);
+ }
+});

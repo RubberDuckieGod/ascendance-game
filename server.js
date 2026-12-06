@@ -5335,6 +5335,9 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,...data}});
  const plays=job.postDamageCounterPlays1061??=new Map();
+ const immediate=r.enemyActivation1074===job;
+ const immediateSource=immediate?(enemyWorld1074.find(g,job.enemyId)?.en.roomEnemyId3301||job.enemyId):null;
+ const commandProof={commandedAttack:steelLongswordRiposte1061.commandedAttack,immediateEnemyId:immediateSource};
  if(stage==='settle'){
   const play=plays.get(cardUid);
   if(!play||play.hero!==hero||play.enemyId!==cmd.sourceUid||play.hitId!==hitId){
@@ -5376,7 +5379,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   const trial=request.strike==null?null:projectPhaseReactionEquipment1061(g,job);
   if(trial&&play.sunhammerReprisal1061)projectPhaseElaraTerrain1061(trial,job);
   const result=trial==null?{}:dragonfireCounter1061.settle(trial,play,request.strike,{
-   onLightning,withRules:withEnemyRules1074,priorSteelDamage:phaseSunderingDamage1061(job,g),allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
+   ...commandProof,onLightning,withRules:withEnemyRules1074,priorSteelDamage:phaseSunderingDamage1061(job,g),allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy),
   });
@@ -5416,19 +5419,18 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
   return;
  }
- const immediate=r.enemyActivation1074===job;
- const immediateSource=immediate?(enemyWorld1074.find(g,job.enemyId)?.en.roomEnemyId3301||job.enemyId):null;
+ const activationSource=rule.direct?request.hit?.command?.sourceId??cmd.sourceUid:cmd.sourceUid;
  const hits=job.postDamageCounterHits1061??=new Set(),key=JSON.stringify([cmd.sourceUid,hitId]);
  const unit=statusRules33627.body(g,hero),alreadyPaid=[...plays.values()].filter(play=>play.hero===hero)
   .reduce((sum,play)=>sum+(play.apprentice?.cost??rule.cost),0)+holdTheLinePaid1061(job,hero)+
   Number(hero==='Garruk'&&!!job.tooAngryToFall1061)+
   (hero==='Lucien'?[...(job.sidestepPlays1061?.values()||[])].reduce((total,play)=>total+play.arrowsReaction.option.cost,0):0);
- if(hits.has(key)||plays.has(cardUid)||immediate&&immediateSource!==cmd.sourceUid){
+ if(hits.has(key)||plays.has(cardUid)||immediate&&immediateSource!==activationSource){
   answer({optionId:'decline'});return;
  }
  const spentEncounter=apprenticeReactionEncounter1061(job,hero);
  const projected=hero==='Lucien'&&g.equipped?.[hero]?.Weapon==='EQ058'?projectPhaseReactionEquipment1061(g,job):projectPhaseHeavyCrossbow1061(g,job);
- const proof=dragonfireCounter1061.offer(projected,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate,spentEncounter});
+ const proof=dragonfireCounter1061.offer(projected,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate,spentEncounter},commandProof);
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
  const barrier=rule.direct&&paidReprisalBarrier1061(job,hero,cmd.sourceUid,hitId);
  const settledBarrier=barrier?.settled;
