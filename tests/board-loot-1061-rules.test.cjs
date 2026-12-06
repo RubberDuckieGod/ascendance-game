@@ -78,3 +78,77 @@ test('Hunting Trap forced entry expires only its own Rooted source',()=>{
   assert.equal(enemy.statusDurations33628?.Rooted?.sources?.some(source=>source.source==='LT022')??false,false);
  }
 });
+
+function worldrootFixture(){
+ const game=fixture(),healing=require('../public/healing-summons-rules-33627.js');
+ const enemy={...world.C.get('E001'),id:'E001',enemyId:'E001',name:'Raider',hp:8,max:8,conditions:[]};
+ game.partyHeroes.push('Thorne');game.activeHero='Thorne';game.levels={Thorne:12};
+ game.heroRuntimeStates={Thorne:{hp:9,actions:3,x:1,y:0,conditions:[]}};
+ game.tiles['1,0'].edges.E=true;
+ game.tiles['2,0']={id:'L005',name:'Ancient Ruins',edges:{W:true},enemies:[]};
+ game.tiles['0,0'].enemies.push(enemy);game.hero.x=2;game.lyra.x=2;
+ const placed=healing.placeWorldrootAwakening(game,'Thorne',{tileKey:'1,0',commandId:'setup-worldroot',turnHero:'Thorne'});
+ assert.equal(placed.cost,1);
+ game.heroRuntimeStates.Thorne.x=2;
+ return {game,enemy,move(toKey,options={}){
+  return world.moveUnit(game,{type:'moveEnemy',targetUid:world.uid(game,enemy),toKey,...options.move},options);
+ }};
+}
+
+test('Worldroot Awakening Roots a voluntary entrant only through its current activation, leaving the marker for later entries',()=>{
+ const {game,enemy,move}=worldrootFixture();
+ const occupant={...structuredClone(enemy),enemyUid1074:'existing-on-marker'};
+ game.tiles['1,0'].enemies.push(occupant);
+ assert.equal(statuses.has(occupant,'Rooted'),false);
+ let entry;
+ game.phase='World Phase';
+ const first={round:1,token:'worldroot-first-activation'};
+ statuses.start(enemy,first);world.activationStart(game,enemy);
+ assert.equal(move('1,0',{entryLoot:out=>{entry=out}}),true);
+ assert.equal(entry.worldroot.applied,true);assert.equal(entry.stopMovement,true);
+ assert.deepEqual(enemy.statusDurations33628.Rooted.sources,[{source:'Worldroot Awakening',appliedToken:first.token,
+  round:1,duration:'Until the end of its activation.'}]);
+ assert.equal(move('2,0'),false);
+ assert.equal(statuses.has(occupant,'Rooted'),false);
+ world.activationEnd(game,enemy);statuses.end(enemy,first);
+ assert.equal(statuses.has(enemy,'Rooted'),false);
+ assert.equal(game.tiles['1,0'].worldroot3362,true);
+ assert.equal(move('0,0',{move:{forced:true}}),true);
+ const next={round:2,token:'worldroot-second-activation'};
+ game.round=2;statuses.start(enemy,next);world.activationStart(game,enemy);
+ assert.equal(move('1,0'),true);
+ assert.equal(enemy.statusDurations33628.Rooted.appliedToken,next.token);
+ world.activationEnd(game,enemy);statuses.end(enemy,next);
+ assert.equal(statuses.has(enemy,'Rooted'),false);
+});
+
+test('Worldroot Awakening keeps a forced entrant Rooted until its next actual activation ends and preserves a separate Rooted source',()=>{
+ const {game,enemy,move}=worldrootFixture();
+ const prior={round:1,token:'already-finished-activation'};
+ statuses.start(enemy,prior);statuses.end(enemy,prior);
+ enemy.conditions.push('Rooted');statuses.recordApplication(enemy,'Rooted',{source:'other-root',duration:'Until removed.'});
+ assert.equal(move('1,0',{move:{forced:true,noReactions:true}}),true);
+ const source=enemy.statusDurations33628.Rooted.sources.find(row=>row.source==='Worldroot Awakening');
+ assert.equal(source.appliedToken,'');
+ assert.equal(statuses.has(enemy,'Rooted'),true);
+ const next={round:1,token:'actual-next-activation'};
+ statuses.start(enemy,next);world.activationStart(game,enemy);
+ assert.equal(move('2,0'),false);
+ world.activationEnd(game,enemy);statuses.end(enemy,next);
+ assert.equal(statuses.has(enemy,'Rooted'),true);
+ assert.deepEqual(enemy.statusDurations33628.Rooted.sources.map(row=>row.source),['other-root']);
+});
+
+test('Worldroot Awakening respects Enemy status protection without consuming the board marker',()=>{
+ const {game,enemy,move}=worldrootFixture();
+ enemy.conditions.push('Sanctified');
+ let entry;
+ assert.equal(move('1,0',{worldrootRolls:{sanctified:6},entryLoot:out=>{entry=out}}),true);
+ assert.deepEqual(entry.worldroot,{status:'Rooted',applied:false,rolls:{sanctified:6}});
+ assert.equal(entry.stopMovement,false);
+ assert.equal(statuses.has(enemy,'Rooted'),false);
+ assert.equal(game.tiles['1,0'].worldroot3362,true);
+ assert.equal(move('0,0'),true);
+ assert.equal(move('1,0',{worldrootRolls:{sanctified:5}}),true);
+ assert.equal(statuses.has(enemy,'Rooted'),true);
+});

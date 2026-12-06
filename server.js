@@ -2609,22 +2609,27 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     charge.moved=true;
     if(required)delete trial.shieldChargePush1061;
    }
-   const rolls=ev.trapRolls;
-   if(rolls!=null&&(typeof rolls!=='object'||Array.isArray(rolls)||Object.entries(rolls).some(([key,value])=>!['zeal','sanctified'].includes(key)||!Number.isInteger(value)||value<1||value>6)))return {error:'Use valid d6 results for the Hunting Trap protection rolls.'};
+   const rolls=ev.trapRolls,worldrootRolls=ev.worldrootRolls;
+   const invalidEntryRolls=values=>values!=null&&(typeof values!=='object'||Array.isArray(values)||
+    Object.entries(values).some(([key,value])=>!['zeal','sanctified'].includes(key)||!Number.isInteger(value)||value<1||value>6));
+   if(invalidEntryRolls(rolls))return {error:'Use valid d6 results for the Hunting Trap protection rolls.'};
+   if(invalidEntryRolls(worldrootRolls))return {error:'Use valid d6 results for Worldroot Awakening.'};
    const moveOptions={forcedMove:{byHero:true,attackerId:hero}},beforeContext=enemyWorld1074.context(trial,q.enemy,moveOptions);
    const permit=enemyWorld1074.A.forcedMoveAllowed(beforeContext);if(ev.allowed!==!!permit.allowed)return {error:'The forced movement does not match this Enemy’s movement protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
    const hpBefore=Number(q.enemy.hp);
    const move={type:'moveEnemy',targetUid:beforeContext.enemy.uid,fromKey:q.tileKey,toKey:ev.toKey,forced:true};
-   const holdLine=permit.allowed&&enemyWorld1074.deferHoldLineDeparture(trial,q.enemy,move,{trapRolls:rolls});
+   const holdLine=permit.allowed&&enemyWorld1074.deferHoldLineDeparture(trial,q.enemy,move,{trapRolls:rolls,worldrootRolls});
    if(permit.allowed&&!holdLine){
     q.tile.enemies=q.tile.enemies.filter(e=>e!==q.enemy);(trial.tiles[ev.toKey].enemies??=[]).push(q.enemy);
     const enemyState=q.enemy.enemyState1074??={};
     enemyState.movedThisActivation=Number(enemyState.movedThisActivation||0)+1;
     q.enemy.movedThisActivation322=enemyState.movedThisActivation;
     enemyWorld1074.closeGuardEntry(trial,q.enemy,ev.toKey);
-    const entry=withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,q.enemy,{...moveOptions,trapRolls:rolls,log:message=>(trial.adventureLog??=[]).unshift(message)}));
-    if(entry){entryLootChanged1061=true;if(entry.caltrops)damaged.add(id)}
+    const entry=withEnemyRules1074(trial,()=>enemyWorld1074.entryLoot1061(trial,q.enemy,{
+     ...moveOptions,trapRolls:rolls,worldrootRolls,log:message=>(trial.adventureLog??=[]).unshift(message),
+    }));
+    if(entry?.caltrops||entry?.trap){entryLootChanged1061=true;if(entry.caltrops)damaged.add(id)}
     if(q.enemy.hp>0&&enemyWorld1074.find(trial,q.enemy,false)){
      enemyWorld1074.run(trial,q.enemy,'unitMoved',[enemyWorld1074.context(trial,q.enemy,moveOptions).enemy,q.tileKey,move],moveOptions);
      if(shieldChargeUid!==undefined&&eventIndex===events.length-1)

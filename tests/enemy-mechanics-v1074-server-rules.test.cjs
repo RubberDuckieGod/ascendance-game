@@ -20152,6 +20152,68 @@ for(const branch of ['protected','defeat','no exit','Ancient Ruins'])test(`H001-
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
 });
 
+test('Worldroot Awakening Roots a paid room push, then expires after that Enemy activates',async t=>{
+ const charge={id:'H001-006',uid:'worldroot-shield-charge',name:'Shield Charge',cost:2,speed:'Action'};
+ const {a:thorne,b:aldric,name}=await room('E001',{owner:'Thorne',peer:'Aldric',enemy:{hp:10,max:10},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero='Thorne';g.partyHeroes=['Thorne','Aldric'];g.hero.x=1;g.heroDeck=[charge];
+  g.levels.Thorne=12;g.xp.Thorne=7700;g.equipped.Thorne={Accessory:[]};g.inventory.Thorne=[];
+  g.heroRuntimeStates={Thorne:{hp:9,x:2,y:0,actions:3,conditions:[],hand:[],discard:[],deck:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const placement=await thorne.rpc('MECHANICS_COMMAND','PLACE_WORLDROOT_AWAKENING_1061',{id:'worldroot-enemy-entry',tileKey:'2,0'});
+ assert.equal(placement.type,'MECHANICS_COMMAND_ACK',placement.data.reason);
+ assert.equal(placement.data.result.cost,1);
+ assert.equal(S.has(one((await aldric.canonical()).data.game),'Rooted'),false);
+ assert.equal((await thorne.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${charge.uid}`});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const before=(await aldric.canonical()).data.game,victim=one(before),enemyId=victim.roomEnemyId3301;
+ const eventId='worldroot-charge-hit';
+ const impact=await aldric.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:victim.enemyState1074,attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,
+   equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid},
+ }]});
+ assert.equal(impact.type,'COMBAT_COMMAND_ACK',impact.data.reason);
+ const afterHit=(await aldric.canonical()).data.game,prior=one(afterHit);
+ const entry={kind:'forcedMove',enemyId,beforeState:prior.enemyState1074,fromKey:'1,0',toKey:'2,0',attackerId:'Aldric',allowed:true,
+  eventId:'worldroot-enemy-enters',shieldChargeCardUid1061:charge.uid};
+ const move=(event,id)=>aldric.rpc('COMBAT_COMMAND','',{id,changes:[],enemyEvents1074:[event]});
+ assert.match((await move({...entry,worldrootRolls:{sanctified:7}},'invalid-worldroot-protection')).data.reason,/valid d6 results for Worldroot Awakening/);
+ assert.equal(W.find((await thorne.canonical()).data.game,enemyId).key,'1,0');
+ const moved=await move(entry,'rooted-worldroot-push');
+ assert.equal(moved.type,'COMBAT_COMMAND_ACK',moved.data.reason);
+ const file=path.join(dir,name+'.json');
+ const projection=game=>({location:W.find(game,enemyId).key,health:one(game).hp,rooted:S.has(one(game),'Rooted'),
+  sources:one(game).statusDurations33628?.Rooted?.sources??[],marker:game.tiles['2,0'].worldroot3362,round:game.round});
+ const entered=projection((await thorne.canonical()).data.game);
+ assert.deepEqual(entered,{location:'2,0',health:7,rooted:true,sources:[{source:'Worldroot Awakening',appliedToken:'',
+  round:1,duration:'Until the end of its activation.'}],marker:true,round:1});
+ assert.deepEqual(projection(JSON.parse(fs.readFileSync(file,'utf8')).state.game),entered);
+ const sync=await aldric.rpc('TURN_COMMAND','STATUS',{pending:false});
+ assert.equal(sync.type,'TURN_COMMAND_ACK');assert.equal(sync.data.turn.pendingByHero.Aldric,false);
+ const starts=new Map([[thorne,thorne.messages.length],[aldric,aldric.messages.length]]);
+ const passed=await aldric.rpc('TURN_COMMAND','PASS');assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+ const worker=[thorne,aldric].find(client=>client.hero===passed.data.turn.resolverRole)||thorne;
+ const job=(await worker.wait(starts.get(worker),message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,board=state.game,enemy=W.find(board,enemyId).en;
+ board.phase='World Phase';
+ const activation={round:job.round,token:'worldroot-pushed-enemy-activation'};
+ S.start(enemy,activation);W.activationStart(board,enemy);
+ assert.equal(W.moveUnit(board,{type:'moveEnemy',targetUid:W.uid(board,enemy),toKey:'1,0',ignoreEngagement:true}),false);
+ W.activationEnd(board,enemy);S.end(enemy,activation);
+ assert.equal(S.has(enemy,'Rooted'),false);
+ Object.assign(board,{round:job.round+1,phase:'Hero Phase'});
+ const resolved=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ assert.equal(resolved.type,'ROUND_RESOLVE_ACK',resolved.data.reason);
+ const expected={...entered,rooted:false,sources:[],round:2};
+ assert.deepEqual(projection((await aldric.canonical()).data.game),expected);
+ assert.deepEqual(projection(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ t.diagnostic(JSON.stringify({placed:placement.data.result.worldroot,entered,afterActivation:expected}));
+});
+
 test('A paid Shield Charge stages Command the Fallen on the actual surviving pushed Enemy',async()=>{
  const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js'),hero=rules.hero;
  const charge={id:'H001-006',uid:'shield-charge-for-command',name:'Shield Charge',cost:2,speed:'Action'};

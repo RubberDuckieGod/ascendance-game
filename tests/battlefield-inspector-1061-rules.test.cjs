@@ -160,7 +160,10 @@ test('legacy field sources appear once with their exact live quantities and veri
  assert.match(entries[0].note,/trigger has not been verified/);
  assert.match(entries[1].rules,/first time each Enemy enters/);
  tile.vineTerrain32526=true;tile.worldroot3362=true;
- assert.deepEqual(R.location(g,'0,0').pieces.map(row=>row.name),['Mechanical Trap','Worldroot']);
+ const worldrootEntries=R.location(g,'0,0').pieces;
+ assert.deepEqual(worldrootEntries.map(row=>row.name),['Mechanical Trap','Worldroot']);
+ assert.match(worldrootEntries[1].rules,/Enemy entering becomes Rooted until the end of its activation/);
+ assert.equal(worldrootEntries[1].note,undefined);
  delete tile.miraTrap;delete tile.worldroot3362;delete tile.vineTerrain32526;
  assert.deepEqual(R.location(g,'0,0').pieces,[]);
 });

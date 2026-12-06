@@ -157,8 +157,7 @@ function project(game){
   const vines=tile.vineTerrain32526;
   if(publicRecord(tile.worldroot3362))add(key,{
    id:`worldroot:${key}`,definition:'H007',name:'Worldroot',source:'Worldroot Awakening · Thorne',owner:'Thorne',quantity:1,
-   duration:'Until the end of the Quest',rules:'A Hero entering this Location can recover 2 Health once during this Quest while Thorne is alive.',
-   note:'The source also prints Rooted on Enemy entry. That part of the live effect has not been verified.',
+   duration:'Until the end of the Quest',rules:'A Hero entering this Location can recover 2 Health once during this Quest while Thorne is alive. An Enemy entering becomes Rooted until the end of its activation.',
   });
   else if(publicRecord(vines))add(key,{
    id:`vine:${vines.id||key}`,definition:typeof vines==='object'?'H007-009':'H007',name:'Vine Terrain',
