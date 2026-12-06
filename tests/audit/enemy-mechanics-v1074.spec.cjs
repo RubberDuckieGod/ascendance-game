@@ -8967,7 +8967,7 @@ for(const [hero,id,label,cost,needsZero] of [
  const room=await setup(browser,{
   party:['Aldric',hero],turnActions:{Aldric:1,[hero]:cost+1},
   heroes:{Aldric:{key:'3,0'},[hero]:{key:'0,0',conditions:needsZero?[{name:'Barrier',remaining:2}]:[]}},
-  equipped:{[hero]:{Weapon:'EQ015'}},cards:{[hero]:[id]},activeEncounterToken:`eq015-native-${id}`,
+  equipped:{[hero]:{Weapon:'EQ015',...(needsZero?{Armor:'EQ093'}:{})}},cards:{[hero]:[id]},activeEncounterToken:`eq015-native-${id}`,
   enemies:[{id:'E001',patch:{hp:12,max:12,armor:2,move:0,attack:1}}],
  },true);
  const [worker,owner]=room.pages;
@@ -8979,7 +8979,6 @@ for(const [hero,id,label,cost,needsZero] of [
    uses:Object.values(g[W.steelBattleAxeField]?.uses||{})};
  },{hero,id});
  try{
-  await worker.evaluate(()=>{Math.random=()=>0;});
   const before=await read(owner),[cardUid]=before.held;
   expect(before).toMatchObject({actions:cost+1,target:{hp:12,effectiveArmor:2},uses:[]});
   const round=finishRound(room),choice=owner.locator('#reactionOverlay');
