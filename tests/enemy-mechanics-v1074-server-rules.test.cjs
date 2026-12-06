@@ -10818,6 +10818,80 @@ for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms L
  }
 });
 
+test('Smoke Bomb authenticates paid Q003 First Visit with an earned Hidden Trail before committing Round 2',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
+ const Trail=require('../public/hotfix-rules-v1067.js'),F=require('../public/first-visit-rules-v1061.js');
+ const physical={id:'H002-008',uid:'woods-smoke-copy',name:'Smoke Bomb',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E002',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L009',name:'Rocky Pass',revealed:true});
+  Object.assign(g.tiles['2,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:1,E:1},enc:true,visited:false,revealed:true});
+  g.tiles['3,0']={id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:1},revealed:true,visited:true,enemies:[]};
+  Object.assign(g.lyra,{x:1,hp:6,maxHp:8});g.hero.x=3;g.lyraHand=[physical];g.lyraDeck=[];g.lyraDiscard=[];
+  const deck=D.catalog(g);
+  g.encDeck=[{...deck.find(card=>card.id==='EN028'),fixedSeverity:7,uid:'actual-hidden-trail'},
+   {...deck.find(card=>card.id==='EN002'),uid:'remaining-travel-encounter'}];
+ }});
+ const trail=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:3,y:0}});
+ assert.equal(trail.type,'EXPLORATION_COMMAND_ACK',trail.data.reason);
+ assert.equal(trail.data.result.pending.card.uid,'actual-hidden-trail');assert.equal(trail.data.result.pending.severity,7);
+ const earned=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:trail.data.result.pending.encounterSerial33621});
+ assert.equal(earned.type,'EXPLORATION_COMMAND_ACK',earned.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,event=>event.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,source=W.find(prior.game,one(prior.game));
+ assert.equal(Trail.hiddenTrailPending(prior.game),true);assert.equal(prior.game.tiles['2,0'].visited,false);
+ assert.equal(F.rows(prior.game).L003,undefined);
+ const activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+ const smokeProof={activation,hitId:activation+'/1',from:'1,0',enemyKey:'0,0',actions:3};
+ const listening=b.messages.length;
+ const requested=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'TRAIL-SMOKE',lyraStage:'smoke',smokeProof});
+ const offer=await b.wait(listening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='TRAIL-SMOKE');
+ assert.equal(offer.data.responderRole,'Lyra');assert.ok(offer.data.options.some(o=>o.id==='move:2,0'&&o.label==='Move to Woodland Clearing (1 Action)'));
+ const answer={id:offer.data.id,optionId:'move:2,0'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,offer.data.id);
+ b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+ const approved=(await a.wait(requested,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.smokeOption;
+ assert.equal(approved.firstVisit.entry.key,'2,0');
+ const state=copy(prior),receipt=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved);
+ assert.deepEqual(receipt,{beforeActions:3,afterActions:2,to:'2,0',firstVisit:approved.firstVisit});
+ const settle=(id,smokeResult)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'settle-smoke',priorId:offer.data.id,smokeResult}),m=>m.data?.id===id);
+ assert.equal((await settle('TRAIL-SKIPPED-RECEIPT',{...receipt,firstVisit:undefined})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('TRAIL-APPLIED',receipt)).data.smokeSettled,true);
+ state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:answer.optionId,discardUid:null}};
+ Object.assign(state.game,{phase:'Hero Phase',round:2});
+ const commit=(snapshot=state)=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:snapshot}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const incomplete=copy(state);delete incomplete.game.firstVisit1061.entries.L003;
+ assert.match((await commit(incomplete)).data.reason,/approved First Visit/);
+ const diskPath=path.join(dir,name+'.json'),blocker=diskPath+'.tmp';
+ fs.mkdirSync(blocker);
+ try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+ const rolledBack=(await a.canonical()).data.game;
+ assert.equal(Trail.hiddenTrailPending(rolledBack),true);assert.equal(rolledBack.tiles['2,0'].visited,false);
+ assert.deepEqual(rolledBack.lyraHand,[physical]);
+ const result=await commit();assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const disk=JSON.parse(fs.readFileSync(diskPath,'utf8')).state.game,peer=(await b.canonical()).data.game;
+ for(const game of [disk,peer]){
+  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,true);assert.equal(game.tiles['2,0'].visited,true);
+  assert.equal(Trail.hiddenTrailPending(game),false);assert.deepEqual(F.rows(game).L003,approved.firstVisit.entry);
+  assert.deepEqual(game.encDeck,prior.game.encDeck);assert.deepEqual(game.encDiscard,prior.game.encDiscard);
+  assert.deepEqual(game.lyraHand,[]);assert.deepEqual(game.lyraDiscard,[physical]);
+ }
+ const choice={round:2,feature:'L003',action:'choose',option:0,target:'Lyra'};
+ assert.equal((await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await b.canonical()).data.game.roomAuthority3300.turnHero,null);
+ const recovered=await b.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice);
+ assert.equal(recovered.type,'MECHANICS_COMMAND_ACK',recovered.data.reason);
+ const after=(await a.canonical()).data.game;
+ assert.equal(after.lyra.hp,7);assert.equal(F.rows(after).L003.stage,'used');
+});
+
 for(const optionId of ['stealth','move:3,0'])test(`Ordinary Acrobatic Escape confirms Lyra’s ${optionId} choice after actual Health loss`,async()=>{
  const E=require('../public/encounter-effects-v1070.js');
  const physical={id:'H002-011',uid:'room-acrobatic-escape',name:'Acrobatic Escape',cost:1,speed:'Reaction'};

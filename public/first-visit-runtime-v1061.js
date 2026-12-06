@@ -211,7 +211,7 @@ function show(o){
  const signature=JSON.stringify([o.id,o.stage,o.target,o.options,o.pending]);
  if(dialog?.open&&lastSignature===signature)return;
  close();currentOffer=o;lastSignature=signature;
- const d=make('dialog');dialog=d;d.id='firstVisitDialog1061';d.style.cssText='color:#efe7d5;background:#171b1d;border:1px solid #9d8150;border-radius:12px;width:min(600px,92vw);max-height:85dvh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0009';
+ const d=make('dialog');dialog=d;d.id='firstVisitDialog1061';d.dataset.firstVisitFeature1061=o.id;d.style.cssText='color:#efe7d5;background:#171b1d;border:1px solid #9d8150;border-radius:12px;width:min(600px,92vw);max-height:85dvh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0009';
  const f=R.catalog[o.id],title=make('h2',o.title),meta=make('p',f.name+' · '+(f.campaign?'First Campaign Visit':f.timing==='arrival'?'Arrival':'Once Clear')+' · '+o.id);title.style.color='#e1be7d';
  const description=make('p',o.description);description.style.lineHeight='1.5';d.append(title,meta,description);
  const error=make('p');error.dataset.fvError='1';error.style.color='#e9a68c';d.append(error);

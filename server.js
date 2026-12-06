@@ -5400,8 +5400,11 @@ function commitPhaseReactions1061(game,job){
   if(quickCast.scope===scope)apprenticeWand1061.record(game,hero,quickCast.receipt);
  for(const {hero,scope:from,payment} of job.apprenticeReactionPlays1061?.values()||[])
   if(from===scope&&payment.staffEncounter)statusRules33627.body(game,hero)[apprenticeStaff1061.field]=payment.staffEncounter;
- for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
-  encounterEffects1070.recordArrowsMove(game,proof.hero,proof.option.from,proof.option.arrows,proof.round);
+ for(const proof of phaseArrowsMoves1061(job,{surchargedOnly:false}))if(proof.confirmed){
+  const {option,hero,round}=proof;
+  if(option.arrows)encounterEffects1070.recordArrowsMove(game,hero,option.from,option.arrows,round);
+  if(option.firstVisit)encounterEffects1070.settleSmokeTrailFirstVisit(game,option.firstVisit);
+ }
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  const steelRiposte=job.steelLongswordRiposte1061,rapierRipostes=duelistRapierRipostes1061(job);
  if(steelRiposte)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(steelRiposte.receipt);
@@ -5681,6 +5684,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  if(stage==='settle-evasive'||stage==='settle-smoke'||stage==='settle-escape'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
    afterActions:play.actionsBefore-proof.option.cost,to:proof.option.to||null,
+   ...(proof.option.firstVisit?{firstVisit:proof.option.firstVisit}:{}),
    ...(escape&&proof.hit?{reduced:1,beforeHealth:proof.hit.before,afterHealth:proof.hit.after+1}:{})};
   const result=smoke?cmd.smokeResult:escape?cmd.escapeResult:isLyra?cmd.evasiveResult:cmd.sidestepResult;
   if(!proof||proof.card.id!==rule.id||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid||!isDeepStrictEqual(expected,result)){
@@ -5733,8 +5737,9 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
   body.hp=hit.after;
   if(sameHit){const [x,y]=origin.split(',').map(Number);Object.assign(body,{x,y,stealth:true});}
  }
+ const moves=phaseArrowsMoves1061(job,{surchargedOnly:false});
  const options=encounterEffects1070.arrowsReactionChoices(trial,hero,cmd.cardUid,actionsSpent).filter(option=>
-  !option.arrows||!phaseArrowsMoves1061(job).length);
+  (!option.arrows||!moves.some(proof=>proof.option.arrows))&&(!option.firstVisit||!moves.some(proof=>proof.option.firstVisit)));
  const offered=[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.arrowsReaction?.hitId===witness.hitId&&
   (choice.arrowsReaction.card.id===rule.id||!escape&&(!choice.result||choice.result.optionId!=='decline')));
  if(!options.length||offered){
@@ -5832,6 +5837,9 @@ function validateArrowsReaction1061(next,proof){
  if(!confirmed||!isDeepStrictEqual(discarded,card)||[...zones.hand,...zones.deck].some(held=>held.uid===card.uid)||
     option.arrows?.ids.some(id=>!isDeepStrictEqual(projected[id],{hero,round})))
   return `${encounterEffects1070.arrowsReactions[card.id].name} must pay, discard and settle the approved Reaction.`;
+ const firstVisit=option.firstVisit;
+ if(firstVisit&&(next.tiles?.[firstVisit.entry.key]?.visited!==true||hotfix1067.hiddenTrailPending(next)||
+    !isDeepStrictEqual(firstVisit1061.rows(next)[firstVisit.entry.id],firstVisit.entry)))return 'Smoke Bomb must settle the approved First Visit and use Hidden Trail.';
  return null;
 }
 function validateSidestep1061(job,next){
@@ -6455,7 +6463,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   const phase=['smoke','escape'].includes(c.lyraStage)?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
   const proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
   const selected=proof.options.find(entry=>entry.id===option.id);
-  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length){
+  if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length||
+     selected.firstVisit&&phaseArrowsMoves1061(phase,{surchargedOnly:false}).some(use=>use.option.firstVisit)){
    reject('This Enemy Attack Reaction is no longer available.');return;
   }
   plays.set(proof.card.uid,{id,enemyId:proof.enemyId,actionsBefore:proof.actions,
