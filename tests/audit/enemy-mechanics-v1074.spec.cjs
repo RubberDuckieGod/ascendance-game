@@ -7311,6 +7311,75 @@ test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-
  }finally{await room.close()}
 });
 
+for(const [quest,event,location,bossId,key] of [
+ ['Q051','WE017','L176','E097','0,0'],['Q063','WE021','L215','E115','1,0'],['Q066','WE022','L224','E120','0,2'],
+])test(`H001-010 ${quest} Room native Brace counters the paid final objective’s original attacker`,async({browser},info)=>{
+ const finalWard=quest==='Q066',bossKey=finalWard?'0,1':key;
+ const objectiveIds=finalWard?['L223#0','L223#1','L224#0']:[0,1,2].map(index=>location+'#'+index);
+ const tiles=finalWard?{'0,0':{id:'L219',edges:{S:1}},'0,1':{id:'L223',edges:{N:1,S:1}},
+  '0,2':{id:'L224',edges:{N:1}}}:{[key]:{id:location}};
+ const room=await setup(browser,{quest,party:['Lyra','Aldric'],turnActions:{Lyra:1,Aldric:3},
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Lyra:{key,conditions:['Hidden']},Aldric:{key,hp:12,maxHp:14,conditions:['Vulnerable','Cracked Armor']}},
+  equipped:{Aldric:{Weapon:'EQ054'}},tiles,enemies:[{id:bossId,key:bossKey}],
+  questState:{activeEvent:event,questStatus:{[quest]:'Available'},c56Quest:{id:quest,resolved:false,counters:{},
+   flags:{revealed:{[location]:true,...(finalWard?{L223:true}:{})},optional:{}},
+   objectives:Object.fromEntries(objectiveIds.map((id,index)=>[id,{loc:id.split('#')[0],hp:Number(index===2),max:2}]))}}},true);
+ const [worker,owner]=room.pages;
+ const read=page=>page.evaluate(({bossId,bossKey})=>{
+  const enemy=g.tiles[bossKey].enemies.find(row=>enemyId322(row)===bossId);
+  const uids=zone=>zone.filter(card=>card.id==='H001-010').map(card=>card.uid);
+  return {objectives:Object.values(g.campaign.c56Quest.objectives).map(row=>row.hp),round:g.round,phase:g.phase,
+   hp:g.hp,actions:g.actions,held:uids(g.heroHand),discarded:uids(g.heroDiscard),lyra:g.lyra.hp,lyraActions:g.lyra.actions,
+   positions:[g.hero,heroPos('Lyra')],enemy:{id:enemy?.roomEnemyId3301,hp:enemy?.hp,activation:enemy?.enemyState1074?.activationToken??null},
+   paid:ascEnemyWorld1074.finalObjectiveAttackReceipt(g),pending:ascEnemyWorld1074.state(g).pending.filter(ascEnemyWorld1074.isFinalObjectiveAttack),
+   unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Aldric')};
+ },{bossId,bossKey});
+ try{
+  const before=await read(owner),[uid]=before.held;
+  expect(before).toMatchObject({objectives:[0,0,1],hp:12,actions:3,lyraActions:1,held:[uid],discarded:[],unloaded:false,pending:[]});
+  expect(await owner.evaluate(()=>heroArmorValue('Aldric'))).toBe(1);
+  await worker.evaluate(()=>{
+   enemyAudit1074.finalBraceWire=[];
+   const original=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(value){
+    const packet=JSON.parse(value);
+    if(packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data?.braceStage)enemyAudit1074.finalBraceWire.push(packet.data);
+    return original.apply(this,arguments);
+   };
+  });
+  await worker.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const overlay=owner.locator('#reactionOverlay'),defense=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(defense).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const paid=await read(owner);
+  expect(paid).toMatchObject({objectives:[0,0,0],hp:12,actions:3,lyraActions:0,held:[uid],discarded:[],unloaded:false,
+   paid:{hero:'Lyra',result:{cost:1,enemyId:before.enemy.id,tileKey:key}},pending:[{key:bossKey,sourceId:quest}]});
+  await defense.click();
+  const counter=overlay.getByRole('button',{name:'Make basic Attack',exact:true});
+  await expect(counter).toBeVisible();
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  const ready=await read(worker);
+  expect(ready).toMatchObject({actions:1,held:[uid],discarded:[],enemy:{id:before.enemy.id,hp:before.enemy.hp},unloaded:false});
+  expect(before.hp-ready.hp).toBeGreaterThan(2);
+  expect(ready.hp).toBeGreaterThan(0);
+  await counter.click();
+  await expect.poll(()=>read(owner)).toMatchObject({objectives:[0,0,0],round:before.round,phase:before.phase,hp:ready.hp,actions:1,
+   lyra:before.lyra,lyraActions:0,held:[],discarded:[uid],paid:paid.paid,pending:[],positions:before.positions,unloaded:true,
+   enemy:{id:before.enemy.id,activation:before.enemy.activation}});
+  const after=await read(owner),sent=await worker.evaluate(()=>enemyAudit1074.finalBraceWire);
+  expect(after.enemy.hp).toBeLessThan(before.enemy.hp);
+  expect(sent.map(packet=>packet.braceStage)).toEqual(['play','counter','settle']);
+  expect(sent[0]).toMatchObject({sourceUid:before.enemy.id,cardUid:uid,immediate:{heroKey:key,enemyKey:bossKey}});
+  expect(sent[2]).toMatchObject({sourceUid:before.enemy.id,cardUid:uid,strike:{enemyId:before.enemy.id,
+   enemyHpAfter:after.enemy.hp,attack:{attackerId:'Aldric',weaponId:'EQ054',ranged:finalWard}}});
+  expect(sent[0].immediate.hitId).toBe(sent[2].strike.beforeState.activationToken+'/1');
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('hosted-final-objective-brace',{contentType:'application/json',body:JSON.stringify({quest,before,paid,ready,after,sent},null,2)});
+ }finally{await room.close()}
+});
+
 test('Room: Q051’s last Bell Lock queues one Bell-Keeper Attack and Rowan can rejoin to redirect it',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:1,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
