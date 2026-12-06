@@ -4,12 +4,15 @@
  else root.ascSearchShortcut1061=api;
 })(globalThis,()=>{
 'use strict';
+const cardId='SD033';
+const printedTerrain={elig:['Road','Forest','Hills']};
 const field='searchShortcut1061';
 const pathfinderField='pathfinderMoves1061';
 const dep=(path,global)=>typeof module==='object'&&module.exports?require(path):globalThis[global];
 const mechanics=()=>dep('./mechanics-rules-33621.js','ascMechanicsRules33621');
 const enemyWorld=()=>dep('./enemy-world-v1074.js','ascEnemyWorld1074');
 const statuses=()=>dep('./status-rules-33627.js','ascStatusRules33627');
+function eligible(tile){return !!tile&&dep('./party-resource-extras-v1058.js','ascPartyResourceExtras1058').eligible(printedTerrain,tile)}
 function scope(g,h){
  const c=g.campaign||{};
  return JSON.stringify([c.instanceId32537,c.currentQuest,c.day,c.questAttempt,g.questTransitionAuthority33626?.epoch,mechanics()?.turn(g,h)]);
@@ -57,5 +60,5 @@ function pathfinderAvailable(g,h){
 }
 function pathfinderPlan(g,h,to){return pathfinderAvailable(g,h)?freeMovePlan(g,h,to):null}
 function pathfinderCanMove(g,h){return pathfinderAvailable(g,h)&&hasFreeDestination(g,h,pathfinderPlan)}
-return {field,grant,available,consume,canMove,plan,pathfinderField,recordVoluntaryMove,movedVoluntarilyThisRound,pathfinderPlan,pathfinderCanMove};
+return {cardId,eligible,field,grant,available,consume,canMove,plan,pathfinderField,recordVoluntaryMove,movedVoluntarilyThisRound,pathfinderPlan,pathfinderCanMove};
 });

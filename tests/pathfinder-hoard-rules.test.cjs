@@ -52,6 +52,16 @@ test('LT140 respects movement restrictions and independent terrain costs, and co
  assert.equal(movement.pathfinderCanMove(g,'Aldric'),false);
 });
 
+test('SD033 Search checks exact printed Road, Forest and Hills site terms',()=>{
+ for(const terrain of ['Road','Forest','Hills'])assert.equal(movement.eligible({terrain}),true);
+ assert.equal(movement.eligible({terrain:'Ruins',traits:['Ruins','Outdoor'],can:['Road','Hills','Forest']}),false);
+ assert.equal(movement.eligible({terrain:'Plains',keywords:['Old Road','Foothills']}),false);
+ assert.equal(movement.eligible({terrain:'Ruins',keywords:['Road']}),true);
+ assert.equal(movement.eligible({terrain:'Ruins',type:'Forest'}),true);
+ assert.equal(movement.eligible({terrain:'Ruins',pointsOfInterest:['Hills']}),true);
+ assert.equal(movement.eligible(),false);
+});
+
 for(const grant of ['SD033','LT140'])test(`SD033 expires on the owner’s completed free Move using ${grant}`,()=>{
  const g=fixture();
  g.inventory.Aldric=[item('LT140')];

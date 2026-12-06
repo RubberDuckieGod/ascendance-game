@@ -182,3 +182,20 @@ test('L039 exhausts all physical Search copies without trying to shuffle an empt
  assert.deepEqual(board.searchDeck,[]);
  assert.deepEqual(ids(board.partySearchDiscard1058),['SD003','SD002']);
 });
+
+test('L039 rejects and retains a legacy SD033 pending at the ineligible Old Battlefield',async t=>{
+ const shortcut=require('../public/search-shortcut-rules-1061.js');
+ const pending={id:'SD033',name:'Useful Shortcut',elig:['Road','Forest','Hills']};
+ const r=await room(t,{deck:[card('SD002')],legacy:pending});
+ const before=(await r.owner.socket.canonical()).data;
+ assert.deepEqual(before.explorationAuthority3305.pendingByHero.Aldric.card,pending);
+ const refused=await search(r.owner.socket,'SEARCH_RESOLVE');
+ assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(refused.data.reason,/Resolve Useful Shortcut at its eligible Search Location/);
+ const after=(await r.peer.socket.canonical()).data;
+ assert.deepEqual(after.explorationAuthority3305.pendingByHero.Aldric,before.explorationAuthority3305.pendingByHero.Aldric);
+ assert.equal(after.game.actions,before.game.actions);
+ assert.equal(after.game.tiles['0,0'].searchCount,0);
+ assert.equal(shortcut.available(after.game,'Aldric'),false);
+ assert.equal(shortcut.available(r.read(),'Aldric'),false);
+});

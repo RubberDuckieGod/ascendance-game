@@ -11846,3 +11846,72 @@ test('No Witnesses uses the authenticated paid Lyra defeat and preserves owner-c
  assert.equal(NoWitnesses.used(canonical),true);
  assert.equal(NoWitnesses.pending(canonical),null);
 });
+
+for(const [hero,id,label,cost] of [['Aldric','H001-010','Brace',2],['Lyra','H002-010','Uncanny Reflexes',1]])
+for(const weapon of ['EQ133','EQ134'])test(`${weapon} verifies the original ${label} attacker, Round damage and receipt`,async()=>{
+ const aldric=hero==='Aldric',card={id,uid:'starter-'+id,name:label,cost,speed:'Reaction'};
+ const {a,b,name}=await room('E009',{owner:'Aldric',peer:'Lyra',enemy:{hp:20,max:20,armor:0},setup(g){
+  g[aldric?'heroHand':'lyraHand']=[card];g.equipped[hero]={Weapon:weapon,Accessory:[]};
+  if(aldric)g.lyra.x=2;else g.hero.x=2;
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301,round=game.round;
+ const owner=aldric?a:b,wrong=aldric?b:a;
+ const request=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+  targetId:hero,sourceHash1074:C.source.sha256,cardUid:card.uid,...details});
+ const choose=async(id,details,optionId)=>{
+  const offeredAt=owner.messages.length;request(id,details);
+  assert.equal((await owner.wait(offeredAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id)).data.hero,hero);
+  const wrongAt=wrong.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  assert.equal((await wrong.wait(wrongAt,m=>m.data?.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+  const resultAt=a.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  assert.equal((await a.wait(resultAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===id)).data.optionId,optionId);
+ };
+ const declared='starter-classic-declare';
+ if(aldric){
+  await choose('starter-brace-protect',{braceStage:'play',generalActions:3,damage:8},'brace');
+  await choose(declared,{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,heroKey:'0,0',enemyKey:'0,0'}},'counter');
+ }else await choose(declared,{lyraStage:'declare'},'counter');
+ const eventId='starter-classic-'+hero+'-'+weapon;
+ const strike={enemyId,enemyHpBefore:20,enemyHpAfter:15,incoming:4,afterDamage:5,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId,
+   starterRiposte1061:{weapon,round,cardUid:card.uid,minimum:1,withoutBonus:4}}};
+ if(!aldric)Object.assign(strike,{sourceEnemyId:enemyId,sourceKey:'0,0',sourceConditions:[],enemyKey:'0,0',heroKey:'0,0',heroHp:3,
+  payment:{cardUid:card.uid,before:3,after:2,attackOnly:0,discarded:true}});
+ const settle=(id,strike)=>a.wait(request(id,aldric?{braceStage:'settle',strike}:{lyraStage:'settle-counter',priorId:declared,strike}),m=>m.data?.id===id);
+ const forged=copy(strike);forged.attack.starterRiposte1061.cardUid='different-card';
+ assert.match((await settle('starter-classic-forged-card',forged)).data.reason,/exact starter weapon/);
+ const settled=await settle('starter-classic-settle',strike),receipt={round,eventId};
+ assert.deepEqual(settled.data.starterRiposte1061,{hero,scope:W.scope(game),weapon,receipt},settled.data.reason);
+ if(aldric)Object.assign(game,{heroHand:[],heroDiscard:[card],hp:8,actions:1});
+ else{
+  Object.assign(game,{lyraHand:[],lyraDiscard:[card],lyraTimingReceipts1061:{
+   [declared]:{cardUid:card.uid,optionId:'counter',discardUid:null,strike:settled.data.strike}}});
+  Object.assign(game.lyra,{hp:3,actions:2});
+ }
+ Object.assign(game,{phase:'Hero Phase',round:round+1});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/include the approved (Brace|Uncanny Reflexes) damage/);
+ enemy.hp=15;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,new RegExp(label+' could not be saved'));}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(starterUsed(disk,hero,weapon),receipt);
+ assert.equal(disk[aldric?'heroDiscard':'lyraDiscard'][0].uid,card.uid);
+ assert.equal(one(disk).hp,15);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(owner.ws,'close');
+ owner.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.equal(one(restored).hp,15);
+ assert.deepEqual(starterUsed(restored,hero,weapon),receipt);
+});

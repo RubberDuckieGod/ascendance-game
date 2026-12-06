@@ -2,9 +2,12 @@
 // Browser/Node shared transition. Damage reactions belong to the supplied callback.
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
- const api=factory(()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627);
+ const api=factory(
+  ()=>node?require('./status-rules-33627.js'):root.ascStatusRules33627,
+  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061
+ );
  if(node)module.exports=api;else root.ascBlightEncounterRules33624=api;
-})(globalThis,function(status){
+})(globalThis,function(status,stockRules){
 'use strict';
 const HERB_ID='LT055'; // Moonleaf is an authored Common herb crafting material.
 const HERB_STACK=10;
@@ -117,7 +120,16 @@ function preview(g,p,choice){
  if(band!==0&&choice?.noEffect&&!cure)return fail('No effect is an option only at Severity 1–2.',plan);
  return {ok:true,plan};
 }
-function gainHerb(g,h){g.inventory??={};const a=g.inventory[h]??=[],key='loot:'+HERB_ID,row=a.find(x=>x.id===HERB_ID&&x.kind==='loot'&&Number(x.qty)<HERB_STACK);if(row)row.qty=Number(row.qty||0)+1;else a.push({key,kind:'loot',id:HERB_ID,qty:1});}
+function gainHerb(g,hero){
+ const stock=stockRules(),deck=stock.lootStock(g);
+ if(!deck.some(entry=>stock.lootCopyCount(entry,HERB_ID)>0))return null;
+ g.lootDeck=stock.takeLootCopies(deck,HERB_ID,1);
+ const items=((g.inventory??={})[hero]??=[]);
+ const row=items.find(item=>item.id===HERB_ID&&item.kind==='loot'&&Number(item.qty)<HERB_STACK);
+ if(row)row.qty=Number(row.qty||0)+1;
+ else items.push({key:'loot:'+HERB_ID,kind:'loot',id:HERB_ID,qty:1});
+ return HERB_ID;
+}
 function apply(g,p,choice={},options={}){
  const pre=preview(g,p,choice);if(!pre.ok)return pre;
  const plan=pre.plan;
@@ -149,10 +161,11 @@ function apply(g,p,choice={},options={}){
  function record(hero,hit){const n=Number(hit);dealt.push({hero,damage:Number.isFinite(n)?n:null})}
  function complete(){
   if(plan.patchEligible){const t=g.tiles[plan.originKey];addPatch(t);log(`Blight Spores: place 1 Blight Patch at ${t.name||plan.originKey}.`);}
-  gainHerb(g,plan.actor);log(`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`);
+  const herbId=gainHerb(g,plan.actor);
+  log(herbId?`Blight Spores reward: ${plan.actor} gains 1 Moonleaf (Herb material).`:'Blight Spores: no stocked Moonleaf remains.');
   questFlags(g,true).firstSporeHazard33624=plan.quest;
   ledger(g,true)[plan.token]=true;
-  return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId:HERB_ID,patchPlaced:plan.patchEligible};
+  return {ok:true,plan,discarded:discarded?clone(discarded):null,damage:dealt,herbId,patchPlaced:plan.patchEligible};
  }
  return damageFrom(0);
 }

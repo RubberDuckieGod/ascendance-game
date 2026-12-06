@@ -1296,7 +1296,7 @@ function starterSpellBonuses(g,hero,card){
 }
 function starterCounterWeapon(g,hero){
  const weapon=g.equipped?.[hero]?.Weapon;
- return ['Lucien','Kael','Garruk'].includes(hero)&&['EQ133','EQ134'].includes(weapon)&&S.wearWeapon(g,hero,weapon)?weapon:null;
+ return ['Lucien','Kael','Garruk','Aldric','Lyra'].includes(hero)&&['EQ133','EQ134'].includes(weapon)&&S.wearWeapon(g,hero,weapon)?weapon:null;
 }
 function starterCounterBonus(g,hero,enemy,attack){
  const weapon=starterCounterWeapon(g,hero);
