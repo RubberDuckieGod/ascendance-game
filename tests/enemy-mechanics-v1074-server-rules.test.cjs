@@ -14978,16 +14978,155 @@ for(const fixed of [3,1])test(`SD081 spends one scoped reduction on the next fix
  assert.equal((await b.canonical()).data.game.searchNextEncounterMod,0);
 });
 
+function supplyRouteFixture(g){
+ villageScoutFixture(g);
+ Object.assign(g.tiles['0,0'],{id:'L052',name:'Merchant Road',terrain:'Road'});
+ g.searchDeck=[{id:'SD093',name:'Supply Route',elig:['Road','Goblin Camp','Mine']}];
+}
+const supplyGoblinCard=()=>require('../public/encounter-deck-rules-33624.js').catalog().find(card=>card.id==='EN009');
+
+test('SD093 Supply Route paid Search skips unrelated draws, then saves one rolled Goblin reduction',async t=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  supplyRouteFixture(g);
+  g.gold=100;
+  const card=supplyGoblinCard();
+  g.encDeck=[
+   {id:'EN030',name:'Quiet Road',type:'Respite',uid:'supply-route-unrelated'},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,uid:'supply-route-unrelated-fixed'},
+   {...card,uid:'supply-route-rolled'},
+   {...card,uid:'supply-route-control'},
+  ];
+ }});
+ const file=path.join(dir,name+'.json');
+ const readRoom=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const checkDraw=(client,args)=>scoutTravel(client,{worldModifier:0,...args});
+ const count=g=>Scout.travelReductionCount(g,'SD093');
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD093']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.card.id,'SD093');
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const search=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'supply-route-search'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await search();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Supply Route step could not be saved/);
+  assert.deepEqual([(await b.canonical()).data.game.gold,count(readRoom().game)],[100,0]);
+  assert.equal(readRoom().explorationAuthority3305.pendingByHero.Lyra.card.id,'SD093');
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await search();
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.deepEqual([settled.data.result.searchGoldReward.gold,settled.data.result.supplyRoute1061.count],[20,1]);
+ assert.equal((await search()).data.duplicate,true);
+ assert.deepEqual([readRoom().game.gold,count(readRoom().game),draw.data.turn.actions.Lyra],[120,1,2]);
+ for(const [uid,mode] of [['supply-route-unrelated','rolled'],['supply-route-unrelated-fixed','fixed']]){
+  const drawn=await checkDraw(a);
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  const pending=drawn.data.result.pending;
+  assert.deepEqual([pending.card.uid,pending.severityMode,pending.supplyRouteReduction1061],[uid,mode,undefined]);
+  assert.equal(pending.severity,mode==='fixed'?1:pending.baseRoll);
+  assert.equal(count(readRoom().game),1);
+  const resolved=await settleScoutTravel(a,pending);
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ }
+ const qualifying=()=>checkDraw(a,{id:'supply-route-encounter'});
+ const before=readRoom();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await qualifying();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Supply Route step could not be saved/);
+  assert.equal(count((await b.canonical()).data.game),1);
+  assert.deepEqual(readRoom(),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const encounter=await qualifying();
+ assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
+ const pending=encounter.data.result.pending;
+ assert.deepEqual([pending.card.uid,pending.severityMode,pending.supplyRouteReduction1061,pending.severity],
+  ['supply-route-rolled','rolled',1,Math.max(1,pending.baseRoll-1)]);
+ assert.equal((await qualifying()).data.duplicate,true);
+ assert.equal(count(readRoom().game),0);
+ assert.equal(readRoom().explorationAuthority3305.pendingByHero.Lyra.supplyRouteReduction1061,1);
+ const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ assert.equal((await rejoined.canonical()).data.explorationAuthority3305.pendingByHero.Lyra.supplyRouteReduction1061,1);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ const next=await checkDraw(a);
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ const control=next.data.result.pending;
+ assert.deepEqual([control.card.uid,control.supplyRouteReduction1061,control.severity],['supply-route-control',undefined,control.baseRoll]);
+ t.diagnostic(JSON.stringify({paidGold:20,unrelatedRolledAndFixedRetained:true,retriesRolledBack:true,
+  rolled:pending.baseRoll,modified:pending.severity,control:control.severity}));
+});
+
+for(const fixed of [3,1])test(`SD093 reduces one genuine fixed Goblin Travel draw from Severity ${fixed}, minimum one`,async t=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  supplyRouteFixture(g);
+  const card=supplyGoblinCard();
+  g.encDeck=[
+   {...card,uid:'supply-route-fixed-goblin'},
+   {...card,uid:'supply-route-fixed-control'},
+  ];
+ }});
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD093']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.pending.card.id,'SD093');
+ const settled=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal(Scout.travelReductionCount((await b.canonical()).data.game,'SD093'),1);
+ const draw=()=>scoutTravel(a,{fixedSeverity:fixed});
+ const encountered=await draw();
+ assert.equal(encountered.type,'EXPLORATION_COMMAND_ACK',encountered.data.reason);
+ const pending=encountered.data.result.pending;
+ assert.deepEqual([pending.card.uid,pending.severityMode,pending.baseRoll,pending.fixedSeverity,pending.supplyRouteReduction1061,pending.severity],
+  ['supply-route-fixed-goblin','fixed',null,fixed,1,Math.max(1,fixed-1)]);
+ const file=path.join(dir,name+'.json');
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+ assert.equal(Scout.travelReductionCount(saved.game,'SD093'),0);
+ assert.equal(saved.explorationAuthority3305.pendingByHero.Lyra.supplyRouteReduction1061,1);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ const control=await draw();
+ assert.equal(control.type,'EXPLORATION_COMMAND_ACK',control.data.reason);
+ assert.deepEqual([control.data.result.pending.card.uid,control.data.result.pending.severity,control.data.result.pending.supplyRouteReduction1061],
+  ['supply-route-fixed-control',fixed,undefined]);
+ t.diagnostic(JSON.stringify({fixed,modified:pending.severity,control:control.data.result.pending.severity,physicalDraw:true}));
+});
+
+test('SD093 does not spend on a WE004 Travel request that draws no card',async()=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b}=await room('E001',{setup(g){
+  supplyRouteFixture(g);
+  g.campaign.activeEvent='WE004';
+  g.encDeck=[supplyGoblinCard()];
+ }});
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD093']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_ACK');
+ const skipped=await scoutTravel(a);
+ assert.equal(skipped.type,'EXPLORATION_COMMAND_ACK',skipped.data.reason);
+ assert.equal(skipped.data.result.skipped,true);
+ assert.equal(skipped.data.result.pending,undefined);
+ const canonical=(await b.canonical()).data;
+ assert.equal(Scout.travelReductionCount(canonical.game,'SD093'),1);
+ assert.deepEqual(canonical.game.encDeck.map(card=>card.id),['EN009']);
+ assert.deepEqual(canonical.game.encDiscard,[]);
+});
+
 const encounterReducers=[
  {id:'SD081',field:'villageScout1061',receipt:'villageScoutReduction1061',setup:villageScoutFixture,modifier:1},
  {id:'SD042',field:'goblinPatrolSchedule1061',receipt:'goblinPatrolScheduleReduction1061',setup:patrolScheduleFixture,modifier:0},
+ {id:'SD093',field:'supplyRoute1061',receipt:'supplyRouteReduction1061',setup:supplyRouteFixture,modifier:0},
 ];
 for(const reducer of encounterReducers)test(
  `${reducer.id} expires across a genuine room Round and cannot be reinstated by an old snapshot`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
   reducer.setup(g);
-  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3}];
+  g.encDeck=[reducer.id==='SD093'?supplyGoblinCard():{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3}];
  }});
  const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
@@ -15019,17 +15158,17 @@ for(const reducer of encounterReducers)test(
  const encounter=await scoutTravel(claimant,{round:2,worldModifier:reducer.modifier});
  assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
  const pending=encounter.data.result.pending;
- assert.deepEqual([pending.severityMode,pending.severity,pending[reducer.receipt]],['fixed',3,undefined]);
+ assert.deepEqual([pending.severityMode,pending.severity,pending[reducer.receipt]],reducer.id==='SD093'?['rolled',pending.baseRoll,undefined]:['fixed',3,undefined]);
 });
 
-for(const reducer of encounterReducers)for(const source of reducer.id==='SD081'?['True Paths','Ancient Wisdom']:['True Paths'])test(
+for(const reducer of encounterReducers)for(const source of reducer.id==='SD042'?['True Paths']:['True Paths','Ancient Wisdom'])test(
  `${reducer.id} preserves the one flat reduction when ${source} replaces the rolled Severity die`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
   reducer.setup(g);
   if(source==='True Paths')g.equipped.Lyra.Accessory=['EQ103'];
   else Object.assign(g.tiles['0,0'],{id:'L045',name:'Ancient Oak'});
-  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite'}];
+  g.encDeck=[reducer.id==='SD093'?supplyGoblinCard():{id:'EN030',name:'Quiet Road',type:'Respite'}];
  }});
  const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);

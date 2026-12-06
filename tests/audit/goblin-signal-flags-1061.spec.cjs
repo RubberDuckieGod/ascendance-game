@@ -2784,6 +2784,60 @@ for(const online of [false,true])signalTest(`SD093 actual paid Supply Route Sear
  }finally{if(peerContext)await peerContext.close()}
 });
 
+for(const mode of ['rolled','fixed'])for(const online of [false,true])signalTest(
+ `SD093 Supply Route reduces a ${mode} Goblin First Visit after ${online?'room rejoin':'solo save reload'}`,async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ const file=path.join(server.dir,room+'.json');
+ let peer=peerContext?await peerContext.newPage():null;
+ try{
+  await open(page,server.url,errors);
+  const state=await seed(page,{search:'SD093',encounter:'EN009',location:'L052',actions:3,searchLimit:1,villageTrail:true,online,
+   fixed:mode==='fixed'?3:undefined});
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  await drawSearch(page,'SD093','Supply Route');
+  await page.locator('#resolveSearch').click();
+  const armed=()=>({gold:g.gold,round:g.round,reduction:ascPartyResourceExtras1058.travelReductionCount(g,'SD093'),
+   searches:g.tiles['0,0'].searchCount,actions:runtimeHeroState('Garruk').actions});
+  const expected={gold:120,round:10,reduction:1,searches:1,actions:2};
+  await expect.poll(()=>page.evaluate(armed)).toEqual(expected);
+  if(peer){
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   await expect.poll(()=>peer.evaluate(armed)).toEqual(expected);
+  }else{
+   const save=path.join(server.dir,'supply-route-armed.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);
+   await expect.poll(()=>page.evaluate(armed)).toEqual(expected);
+  }
+  await page.evaluate(()=>runtimeHeroMove(1,0));
+  await encounterPending(page,'EN009','Abandoned Goblin Camp');
+  const pending=await page.evaluate(()=>({source:pEnc.source,mode:pEnc.severityMode,base:pEnc.baseRoll,fixed:pEnc.fixedSeverity,
+   modifier:pEnc.worldModifier,severity:pEnc.severity,reduction:pEnc.supplyRouteReduction1061,
+   remaining:ascPartyResourceExtras1058.travelReductionCount(g,'SD093')}));
+  expect(pending).toMatchObject({source:'First Visit',mode,reduction:1,remaining:0,
+   severity:mode==='fixed'?2:Math.max(1,Math.max(1,pending.base+pending.modifier)-1)});
+  if(mode==='fixed')expect(pending).toMatchObject({base:null,fixed:3});
+  await expect(page.locator('#severity')).toContainText('Supply Route −1 Severity');
+  if(peer){
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(saved.game.supplyRoute1061).toBeUndefined();
+   expect((await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk).toMatchObject({
+    card:{id:'EN009'},severity:pending.severity,supplyRouteReduction1061:1});
+  }
+  await page.locator('#resolveEnc').click();
+  await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
+  const closed=peer?(await canonical(peer)).game:await page.evaluate(()=>g);
+  expect(closed.encDiscard.map(card=>card.id)).toEqual(['EN009']);
+  expect(closed.supplyRoute1061).toBeUndefined();
+  expect(errors).toEqual([]);
+  await info.attach('supply-route-native-severity',{contentType:'application/json',
+   body:JSON.stringify({online,armed:expected,pending,discard:closed.encDiscard.map(card=>card.id)})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 function journalSearchView(game=g){
  return {actions:game.heroRuntimeStates.Garruk.actions,health:game.heroRuntimeStates.Garruk.hp,
   searches:game.tiles['0,0'].searchCount,gold:game.gold,

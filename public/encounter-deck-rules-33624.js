@@ -48,6 +48,17 @@ function repair(g,options={}){
  g.encounterDeckRepair33624=clone(report);
  return {changed:true,campaign:scope,removed,replaced,report};
 }
+function isGoblinTravelEncounter(card){
+ const printed=CATALOG.find(entry=>entry.id===card?.id);
+ if(!printed)return false;
+ if(/\bGoblin\b/i.test(printed.name))return true;
+ const enemies=typeof module==='object'&&module.exports?require('./enemy-catalog-v1074.js'):globalThis.ascEnemyCatalog1074;
+ // Without a printed Faction field, all result bands must identify a Goblin force.
+ return [printed.a,printed.b,printed.c,printed.d].every(band=>{
+  const ids=band.match(/\bE\d{3}\b/g)||[];
+  return ids.length>0&&ids.every(id=>enemies?.byId[id]?.type==='Goblin');
+ });
+}
 const isBeastEncounter=card=>/\bBeast\b/i.test(String(card?.type||''));
 function beastTerritoryDrawIndex(deck,index,eligibleIndex){
  if(index<0||isBeastEncounter(deck[index]))return index;
@@ -75,5 +86,5 @@ function caseAreaOrder(deck,expected,order){
     new Set(order).size!==top.length||!order.every(index=>Number.isInteger(index)&&index>=0&&index<top.length))return null;
  return [...order.map(index=>deck[index]),...deck.slice(top.length)];
 }
-return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel,caseAreaTop,caseAreaOrder};
+return {version:VERSION,ranges:RANGES.map(x=>x.slice()),campaign,cardCampaign,allowed,catalog,repair,isGoblinTravelEncounter,isBeastEncounter,beastTerritoryDrawIndex,suppressesOrdinaryTravel,suppressedSearchTravel,caseAreaTop,caseAreaOrder};
 });
