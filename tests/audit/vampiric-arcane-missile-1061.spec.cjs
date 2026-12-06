@@ -35,7 +35,7 @@ function seed(options){
  const online=typeof options==='boolean'?options:options.online,archmage=options?.archmage===true;
  const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
- const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ001':'EQ007'),id='H004-002';
+ const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ045':'EQ007'),id='H004-002';
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
   if(index<0)throw Error('The fixture needs the physical '+weapon);
