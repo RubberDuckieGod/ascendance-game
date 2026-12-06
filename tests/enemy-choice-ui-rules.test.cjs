@@ -162,16 +162,21 @@ for(const mode of ['decline','stealth','counter','replaced game'])test(`Uncanny 
  }
 });
 
-for(const mode of ['armor','move','decline','closed connection','replaced game','replaced card'])test(`Evasive Maneuver keeps exact payment when the named choice is ${mode}`,async()=>{
+for(const [id,name,stay,stayLabel] of [
+ ['H002-007','Evasive Maneuver','armor','Gain +2 Armor against this Attack (1 Action)'],
+ ['H002-008','Smoke Bomb','stay','Use Smoke Bomb without moving (1 Action)'],
+])for(const mode of [stay,'move','decline','closed connection','replaced game','replaced card','expired round'])test(
+ `${name} keeps exact payment when the named choice is ${mode}`,async()=>{
  const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
- const source=html.slice(html.indexOf('function lyraTimingCard1061('),html.indexOf('async function lyraRoomSmokeBomb1061('));
+ const source=html.slice(html.indexOf('function lyraTimingCard1061('),html.indexOf('async function lyraDeclaredReactionWindow('));
  const rules=require('../public/encounter-effects-v1070.js'),world=require('../public/enemy-world-v1074.js');
- const card={id:'H002-007',uid:'evasive-a',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
- const second={...card,uid:'evasive-b'};
+ const smoke=id==='H002-008';
+ const card={id,uid:id+'-a',name,cost:1,speed:'Reaction'};
+ const second={...card,uid:id+'-b'};
  const enemy={id:'E025',workbookId:'E025',enemyUid1074:'archer',name:'Crypt Archer',hp:8,max:8,range:1,attack:2,conditions:[]};
  const tile=(id,name,edges,enemies=[])=>({id,name,terrain:'Ruins',traits:[],edges,enemies,visited:true,revealed:true});
  const g={phase:'Enemy Phase',round:1,campaign:{currentQuest:'Q004'},partyHeroes:['Lyra'],
-  lyra:{x:0,y:0,hp:8,maxHp:8,actions:2,attackOnlyActions:1,conditions:[]},lyraHand:[card,second],lyraDiscard:[],
+  lyra:{x:0,y:0,hp:8,maxHp:8,actions:2,attackOnlyActions:1,conditions:[],stealth:false},lyraHand:[card,second],lyraDiscard:[],
   tiles:{'-1,0':tile('L081','Crypt',{E:1},[enemy]),'0,0':tile('L082','Origin',{W:1,E:1}),
    '1,0':tile('L084','Sealed Archive',{W:1})}};
  const pending=[],entry=[];
@@ -188,13 +193,14 @@ for(const mode of ['armor','move','decline','closed connection','replaced game',
  };
  vm.createContext(scope);
  vm.runInContext(source,scope);
- const attack=scope.lyraEvasiveManeuver1061(enemy,card,enemy.range);
+ const play=smoke?scope.lyraSoloSmokeBomb1061:scope.lyraEvasiveManeuver1061;
+ const attack=play(enemy,card,enemy.range);
  const [{request,resolve}]=pending;
- assert.equal(request.title,'Evasive Maneuver');
+ assert.equal(request.title,name);
  assert.equal(request.message,'Crypt Archer declares an Attack against Lyra.');
  assert.equal(request.cancelLabel,'Decline Reaction');
  assert.deepEqual(plain(request.options.map(({id,label})=>({id,label}))),[
-  {id:'armor',label:'Gain +2 Armor against this Attack (1 Action)'},
+  {id:stay,label:stayLabel},
   {id:'move:-1,0',label:'Move to Crypt (1 Action)'},
   {id:'move:1,0',label:'Move to Sealed Archive (1 Action)'},
  ]);
@@ -204,16 +210,18 @@ for(const mode of ['armor','move','decline','closed connection','replaced game',
  if(mode==='replaced game')scope.g=structuredClone(g);
  if(mode==='replaced card')g.lyraHand.shift();
  if(mode==='closed connection')delete g.tiles['0,0'].edges.E;
- if(mode.startsWith('replaced')){
+ if(mode==='expired round')g.round++;
+ if(mode.startsWith('replaced')||mode==='expired round'){
   tick();
   assert.equal(request.signal.aborted,true);
  }
- resolve(mode==='armor'?'armor':mode==='decline'?null:'move:1,0');
+ resolve(mode===stay?stay:mode==='decline'?null:'move:1,0');
  const result=plain(await attack),live=scope.g;
  assert.equal(cleared,true);
- if(mode==='armor'||mode==='move'){
+ if(mode===stay||mode==='move'){
   const moved=mode==='move';
-  assert.deepEqual(result,{ended:moved,armorBonus:moved?0:2,attackPenalty:0,smoke:false});
+  assert.deepEqual(result,{ended:moved,armorBonus:!moved&&!smoke?2:0,attackPenalty:smoke?2:0,smoke});
+  assert.equal(live.lyra.stealth,smoke);
   assert.equal(live.lyra.actions,1);
   assert.equal(live.lyra.attackOnlyActions,1);
   assert.equal(live.lyra.x,moved?1:0);
@@ -223,6 +231,7 @@ for(const mode of ['armor','move','decline','closed connection','replaced game',
  }else{
   assert.equal(result,null);
   assert.equal(live.lyra.actions,2);
+  assert.equal(live.lyra.stealth,false);
   assert.equal(live.lyra.x,0);
   assert.deepEqual(live.lyraHand,mode==='replaced card'?[second]:[card,second]);
   assert.deepEqual(live.lyraDiscard,[]);

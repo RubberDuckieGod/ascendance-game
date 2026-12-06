@@ -189,7 +189,7 @@ test('Two phones hand off turns through Actions and show Enemy Phase while a sav
   await owner.evaluate(()=>{void phoneReactionRelease1074()});
   await expect(owner.locator('#reactionOverlay')).toContainText('Smoke Bomb');
   await expect(peer.locator('#reactionOverlay')).toBeHidden();
-  await owner.locator('#reactionOverlay #useReaction').click();
+  await owner.locator('#reactionOverlay').getByRole('button',{name:'Use Smoke Bomb without moving (1 Action)',exact:true}).click();
   for(const page of room.pages){await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');expect(await page.evaluate(()=>g.lyraDiscard.some(c=>c.name==='Smoke Bomb'))).toBe(true)}
  }finally{await room.pages[0].evaluate(()=>{void window.phoneReactionRelease1074?.()}).catch(()=>{});await room.close()}
 });

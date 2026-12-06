@@ -706,10 +706,6 @@ test('Smoke Bomb uses an earned Hidden Trail for the hosted Woodland Clearing Fi
     if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE|EXPLORATION_COMMAND|MECHANICS_COMMAND)/.test(message.type))wire.push({role,direction,type:message.type,data:message.data});
    });
   });
-  lyra.removeAllListeners('dialog');lyra.on('dialog',dialog=>{
-   const choice=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. Move to Woodland Clearing (1 Action)'));
-   return choice?dialog.accept(choice.trim().split('.')[0]):dialog.dismiss();
-  });
   const seed=await owner.evaluate(seedHiddenTrailSmoke);cardUid=seed.cardUid;
   await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(lyra,room,'Lyra');
   await owner.evaluate(()=>startEncounter('Travel',{x:3,y:0,hero:'Aldric'}));
@@ -724,7 +720,7 @@ test('Smoke Bomb uses an earned Hidden Trail for the hosted Woodland Clearing Fi
   const overlay=lyra.locator('#reactionOverlay');await expect(overlay).toContainText('Smoke Bomb');await expect(owner.locator('#reactionOverlay')).toBeHidden();
   await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H002-008.SmokeBomb'))
    .toMatchObject({role:'Lyra',data:{responderRole:'Lyra',options:expect.arrayContaining([{id:'move:2,0',label:'Move to Woodland Clearing (1 Action)'}])}});
-  await overlay.locator('#useReaction').click();
+  await overlay.getByRole('button',{name:'Move to Woodland Clearing (1 Action)',exact:true}).click();
   await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-smoke')?.data.smokeResult)
    .toMatchObject({beforeActions:3,afterActions:2,to:'2,0',firstVisit:{entry:{id:'L003',key:'2,0',hero:'Lyra',stage:'ready',round:1}}});
   const committed={round:2,phase:'Hero Phase',health:before.health,position:[2,0],stealth:true,trail:false,visited:true,inHand:false,discarded:1,
@@ -747,12 +743,13 @@ test('Smoke Bomb uses an earned Hidden Trail for the hosted Woodland Clearing Fi
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[false,'out of range']])test(`Ordinary Smoke Bomb ${solo?'solo':'room'} ${branch} uses the exact targeted Reaction without EN040`,async({browser},info)=>{
+for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[false,'out of range'],[true,'decline']])test(`Ordinary Smoke Bomb ${solo?'solo':'room'} ${branch} uses the exact targeted Reaction without EN040`,async({browser},info)=>{
  test.setTimeout(45000);
  const contexts=await Promise.all(Array.from({length:solo?1:2},()=>browser.newContext()));
  const [owner,actor=owner]=await Promise.all(contexts.map(context=>context.newPage()));
- const wire=[],decisions=[],room='ORDINARY-SMOKE-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
- const moved=branch==='out of range',label=moved?'Move to Sealed Archive (1 Action)':'Use Smoke Bomb without moving (1 Action)';
+ const wire=[],browserDialogs=[],room='ORDINARY-SMOKE-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
+ const moved=branch==='out of range',declined=branch==='decline';
+ const label=declined?'Decline Reaction':moved?'Move to Sealed Archive (1 Action)':'Use Smoke Bomb without moving (1 Action)';
  let cardUid;
  try{
   await Promise.all([owner,...(solo?[]:[actor])].map(page=>open(page,[])));
@@ -763,27 +760,30 @@ for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[
    });
   });
   actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
-   const option=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. '+label));
-   if(!option)return dialog.dismiss();
-   decisions.push(dialog.message());return dialog.accept(option.trim().split('.')[0]);
+   if(dialog.message().includes('Smoke Bomb'))browserDialogs.push(dialog.message());
+   return dialog.dismiss();
   });
   const seed=await owner.evaluate(seedArrowsReactionAmbush,{cardId:'H002-008',ordinary:true,solo});cardUid=seed.cardUid;
   if(!solo){await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(actor,room,'Lyra')}
   const before=await actor.evaluate(evasiveState,cardUid);
   expect(before).toMatchObject({phase:'Hero Phase',round:1,position:[2,0],inHand:true,discarded:0,stealth:false,stage:null});
   await pass(owner);
-  if(!solo){
+  if(solo){
+   const dialog=actor.getByRole('dialog',{name:'Smoke Bomb',exact:true});
+   await expect(dialog).toContainText('Crypt Archer declares an Attack against Lyra.');
+   await dialog.getByRole('button',{name:label,exact:true}).click();
+  }else{
    await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
    await actor.evaluate(()=>ascRoomTurn33618.claim());await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
    await pass(actor);
    const overlay=actor.locator('#reactionOverlay');await expect(overlay).toContainText('Smoke Bomb');await expect(owner.locator('#reactionOverlay')).toBeHidden();
    await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H002-008.SmokeBomb'))
     .toMatchObject({role:'Lyra',direction:'framereceived',data:{responderRole:'Lyra',resolverRole:'Aldric',options:expect.arrayContaining([{id:moved?'move:3,0':'stay',label}])}});
-   await overlay.locator('#useReaction').click();
+   await overlay.getByRole('button',{name:label,exact:true}).click();
    await expect.poll(()=>wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-smoke')?.data?.smokeResult)
     .toMatchObject({beforeActions:3,afterActions:2,to:moved?'3,0':null});
   }
-  const committed={round:2,phase:'Hero Phase',position:moved?[3,0]:[2,0],stealth:true,inHand:false,discarded:1,stage:null};
+  const committed={round:2,phase:'Hero Phase',position:moved?[3,0]:[2,0],stealth:!declined,inHand:declined,discarded:declined?0:1,stage:null};
   for(const page of new Set([owner,actor]))await expect.poll(()=>page.evaluate(evasiveState,cardUid),{timeout:15000}).toMatchObject(committed);
   const after=await actor.evaluate(evasiveState,cardUid);
   if(moved){
@@ -792,16 +792,17 @@ for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[
   }else{
    const declared=after.lastLog.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+)/)).find(Boolean);
    const hit=after.lastLog.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).find(Boolean);
-   expect(declared).toBeTruthy();expect(hit).toBeTruthy();expect(Number(hit[2])).toBe(Math.max(0,Number(declared[2])-2));
+   expect(declared).toBeTruthy();expect(hit).toBeTruthy();expect(Number(hit[2])).toBe(Math.max(0,Number(declared[2])-(declined?0:2)));
    expect(after.lyraHp).toBe(before.lyraHp-Number(hit[4]));
   }
+  expect(browserDialogs).toEqual([]);
   if(solo)await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Ordinary Smoke Bomb')));
   else{await actor.reload({waitUntil:'domcontentloaded'});await join(actor,room,'Lyra')}
   await expect.poll(()=>actor.evaluate(evasiveState,cardUid)).toMatchObject({...committed,lyraHp:after.lyraHp});
-  await info.attach('ordinary-smoke-bomb',{body:JSON.stringify({before,after,decisions,wire}),contentType:'application/json'});
+  await info.attach('ordinary-smoke-bomb',{body:JSON.stringify({before,after,label,browserDialogs,wire}),contentType:'application/json'});
  }catch(error){
   const views=cardUid?await Promise.all([owner,actor].map(page=>page.evaluate(evasiveState,cardUid).catch(()=>null))):[];
-  await info.attach('ordinary-smoke-bomb',{body:JSON.stringify({wire,decisions,views}),contentType:'application/json'});throw error;
+  await info.attach('ordinary-smoke-bomb',{body:JSON.stringify({wire,label,browserDialogs,views}),contentType:'application/json'});throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 for(const solo of [true,false])for(const branch of ['stealth','move','decline','prevented'])test(`Ordinary Acrobatic Escape ${solo?'solo':'room'} ${branch} uses actual Attack damage`,async({browser},info)=>{
@@ -1065,11 +1066,6 @@ for(const branch of ['stay','in range','out of range']){
    });
    const label=evaded?'Move to Sealed Archive (2 Actions)':move?'Move to Ossuary (2 Actions)':'Use Smoke Bomb without moving (1 Action)';
    const destination=evaded?'3,0':move?'1,0':null;
-   lyra.removeAllListeners('dialog');
-   lyra.on('dialog',dialog=>{
-    const choice=dialog.type()==='prompt'&&dialog.message().split('\n').find(line=>line.trim().endsWith('. '+label));
-    return choice?dialog.accept(choice.trim().split('.')[0]):dialog.dismiss();
-   });
    const seed=await host.evaluate(seedArrowsReactionAmbush,{cardId:'H002-008',withEvasive:!move});
    cardUid=seed.cardUid;
    const room=`SMOKEAMBUSH${branch.toUpperCase().replaceAll(' ','')}${Date.now()}`,savedFile=path.join(server.dir,room+'.json');
@@ -1095,7 +1091,7 @@ for(const branch of ['stay','in range','out of range']){
    await expect(overlay).toBeVisible();
    await expect(overlay).toContainText('Crypt Archer');
    await expect(host.locator('#reactionOverlay')).toBeHidden();
-   await overlay.locator('#useReaction').click();
+   await overlay.getByRole('button',{name:label,exact:true}).click();
    const offer=getOffer().data;
    await expect.poll(()=>wire.find(packet=>packet.role==='Lyra'&&packet.type==='ENEMY_CHOICE_RESPONSE1074'&&packet.data?.id===offer.id)?.data)
     .toMatchObject({optionId});
