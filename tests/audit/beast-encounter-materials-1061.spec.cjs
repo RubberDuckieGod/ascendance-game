@@ -308,6 +308,9 @@ test('EN009 Saboteur attacks at the printed bonus only during its first activati
    loot:g.inventory.Aldric.map(row=>row.id)};
  });
  expect((await state()).loot).toEqual(['LT001','EQ005']);
+ const arrival=page.locator('#firstVisitDialog1061');
+ await expect(arrival).toBeVisible();
+ await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
  for(const round of [1,2]){
   await expect(page.locator('#pass32521')).toBeEnabled();
   await page.locator('#pass32521').click();
