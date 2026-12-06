@@ -96,5 +96,44 @@ function asha(){const g=game();g.partyHeroes.push('Asha');g.activeHero='Asha';g.
 test('Spirit Totem stays at its original Location when Asha moves and when another client submits an outdated snapshot',()=>{const g=asha();assert.equal(R.playTotem(g,'Asha',{cardUid:'place'}).cost,1);const p=R.totems(g)[0];assert.equal(p.locationKey,'0,0');g.heroRuntimeStates.Asha.x=1;R.reconcileTotems(g);assert.equal(R.totems(g)[0].locationKey,'0,0');assert.equal(R.totems(g)[0].id,p.id);const stale=clone(g);stale.asc329.totem={'1,0':1};stale.heroCreatedPieces3294.find(R.isBone||(()=>false));stale.heroCreatedPieces3294=stale.heroCreatedPieces3294.filter(q=>q.type!=='totem');R.preserveTotems(g,stale);assert.deepEqual(stale.asc329.totem,{'0,0':1});assert.equal(R.totems(stale)[0].id,p.id);assert.equal(R.totems(stale)[0].locationKey,'0,0')});
 test('Totem Recall preserves the same identity and moves it only by a legal card transaction',()=>{const g=asha();R.playTotem(g,'Asha',{cardUid:'place'});const id=R.totems(g)[0].id;g.heroRuntimeStates.Asha.x=2;assert.equal(R.playTotem(g,'Asha',{cardUid:'recall',pieceId:id}).recall,true);assert.equal(R.totems(g)[0].id,id);assert.deepEqual(g.asc329.totem,{'2,0':1});assert.equal(g.heroRuntimeStates.Asha.actions,1)});
 test('invalid Recall, wrong owner, maximum and replay preserve state',()=>{const g=asha();R.playTotem(g,'Asha',{cardUid:'place'});g.heroRuntimeStates.Asha.x=2;g.tiles['1,0'].edges.E=false;const before=clone(g);assert.ok(R.playTotem(g,'Asha',{cardUid:'recall',pieceId:R.totems(g)[0].id}).error);assert.ok(R.playTotem(g,'Rowan',{cardUid:'place'}).error);assert.ok(R.playTotem(g,'Asha',{cardUid:'place'}).error);assert.deepEqual(g,before)});
-test('Grand Totem places one extra and grants Inspired to living allies at the same Location',()=>{const g=asha();R.playTotem(g,'Asha',{cardUid:'place'});assert.equal(R.playTotem(g,'Asha',{cardUid:'grand'},{random:()=>0}).cost,2);assert.equal(R.totemCount(g),2);assert.ok(g.conditions.includes('Inspired'));assert.ok(g.heroRuntimeStates.Rowan.conditions.includes('Inspired'));assert.ok(!g.heroRuntimeStates.Mordren.conditions?.includes('Inspired'));assert.equal(g.heroRuntimeStates.Asha.actions,0)});
+test('H016-019 caps Grand Totem at maximum plus one and expires each living local Hero’s Inspired independently',()=>{
+ const S=require('../public/status-rules-33627.js'),H=require('../public/healing-summons-rules-33627.js');
+ const g=asha(),caster=g.heroRuntimeStates.Asha;
+ g.lyra.hp=0;
+ S.heroStart(g,'Asha',{token:'asha-cast'});
+ R.playTotem(g,'Asha',{cardUid:'place'});
+ const [original]=R.totems(g);
+ assert.deepEqual(R.playTotem(g,'Asha',{cardUid:'grand'},{random:()=>0}),
+  {cardId:'H016-019',cost:2,locationKey:'0,0',totemCount:2,recall:false});
+ assert.equal(caster.actions,0);
+ assert.deepEqual(caster.discard.map(card=>card.uid),['place','grand']);
+ const pieces=clone(R.totems(g));
+ assert.equal(pieces[0].id,original.id);
+ assert.notEqual(pieces[0].id,pieces[1].id);
+ for(const hero of ['Asha','Aldric','Rowan','Seraphine']){
+  const unit=S.body(g,hero);
+  assert.ok(S.has(unit,'Inspired'));
+  assert.equal(unit.statusDurations33628.Inspired.sources[0].source,'grand-totem:grand');
+ }
+ for(const hero of ['Mordren','Lyra'])assert.equal(S.has(S.body(g,hero),'Inspired'),false);
+ S.heroEnd(g,'Asha',{token:'asha-cast'});
+ assert.ok(S.has(caster,'Inspired'));
+ S.heroStart(g,'Rowan',{token:'rowan-next'});
+ assert.ok(S.has(S.body(g,'Rowan'),'Inspired'));
+ S.heroEnd(g,'Rowan',{token:'rowan-next'});
+ assert.equal(S.has(S.body(g,'Rowan'),'Inspired'),false);
+ assert.ok(S.has(g,'Inspired'));
+ assert.ok(S.has(caster,'Inspired'));
+ g.round++;
+ caster.actions=S.heroStart(g,'Asha',{token:'asha-next',baseActions:3}).actions;
+ assert.equal(H.draw(g,'Asha',2,{random:()=>0}),2);
+ assert.equal(caster.hand.filter(card=>card.uid==='grand').length,1);
+ const before=clone(g);
+ assert.match(R.playTotem(g,'Asha',{cardUid:'grand'}).error,/Spirit Totem maximum/);
+ assert.deepEqual(g,before);
+ S.heroEnd(g,'Asha',{token:'asha-next'});
+ assert.equal(S.has(caster,'Inspired'),false);
+ assert.ok(S.has(g,'Inspired'));
+ assert.deepEqual(R.totems(g),pieces);
+});
 test('Totems do not Engage or become enemy targets',()=>{const g=asha();R.playTotem(g,'Asha',{cardUid:'place'});assert.equal(R.target(g,0,0),null)});
