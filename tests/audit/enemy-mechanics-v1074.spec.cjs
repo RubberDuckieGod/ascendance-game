@@ -69,6 +69,10 @@ function fixture(options={}){
   g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
  }
  g.round=options.round??3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
+ if(options.poolCards)g.pool=options.poolCards.map(id=>{
+  const tile=LOCS.find(row=>row.id===id);if(!tile)throw Error('Missing authored Location '+id);
+  return structuredClone(tile);
+ });
  g.asc329={bone:{},totem:{},used:{},turn:{},round:{}};g.heroCreatedPieces3294=[];g.heroCreatedPiecesMigrated3294=true;
  g.campaign.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
  if(options.questState)Object.assign(g.campaign,structuredClone(options.questState));
@@ -331,6 +335,41 @@ async function reload(room,index=0,{claimTurn=true}={}){
  await canonical(page);
  if(resume&&claimTurn)await claim(room,hero);
 }
+
+for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native Eagle Eye orders the named Exploration Locations`,async({browser})=>{
+ const room=await setup(browser,{party:['Rowan','Aldric'],actor:'Rowan',cards:{Rowan:['H005-012','H005-012']},
+  poolCards:['L004','L005','L006','L007']},multi);
+ const [owner,peer=owner]=room.pages,dialogs=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()})}
+ const state=page=>page.evaluate(()=>({
+  actions:heroActionCount('Rowan'),pool:g.pool.map(tile=>tile.id),search:g.searchDeck.map(row=>row.id),
+  hand:runtimeHeroState('Rowan').hand.map(card=>card.uid),discard:runtimeHeroState('Rowan').discard.map(card=>card.uid),
+  waiting:!!ascHealingSummonsRules33627.currentEagleEye1061(g),
+ }));
+ try{
+  const before=await state(owner);
+  expect(before.pool).toEqual(['L004','L005','L006','L007']);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Eagle Eye/}).first().click();
+  const top=owner.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true});
+  await expect(top.getByRole('button',{name:'Goblin Lookout · L006',exact:true})).toBeVisible();
+  await expect(top.getByRole('button',{name:/Abandoned Campsite/})).toHaveCount(0);
+  const open={...before,actions:before.actions-1,hand:before.hand.slice(1),discard:[...before.discard,before.hand[0]],waiting:true};
+  await expect.poll(()=>state(owner)).toEqual(open);
+  if(multi){
+   await expect.poll(()=>state(peer)).toEqual(open);
+   await expect(peer.getByRole('button',{name:'Order Eagle Eye cards',exact:true})).toBeHidden();
+  }
+  await top.getByRole('button',{name:'Choose later',exact:true}).click();
+  await reload(room,0,{claimTurn:false});
+  await owner.getByRole('button',{name:'Order Eagle Eye cards',exact:true}).click();
+  await top.getByRole('button',{name:'Goblin Lookout · L006',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Eagle Eye: Choose the next Location',exact:true})
+   .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
+  const finished={...open,pool:['L006','L004','L005','L007'],waiting:false};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toEqual(finished);
+  expect(dialogs).toEqual([]);
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
  async({browser})=>{

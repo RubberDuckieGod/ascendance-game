@@ -363,6 +363,67 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  maybeRequestRoundResolution3300(r,rn,'arcane-intellect',actor);
 }
 
+function eagleEyeCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,hero='Rowan',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const {id,op,round,cardUid,token,order}=cmd,claim=ws.rejoinToken3321&&hashRejoin3321(ws.rejoinToken3321);
+ const start=op===rules.eagleEyeStart1061;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,op,...data}});
+ const reject=reason=>publish('EXPLORATION_COMMAND_REJECTED',{reason});
+ if(!game||typeof id!=='string'||!id.trim()||id.length>200||cmd.hero!==hero||ws.role!==hero||!claim){
+  reject('Only the connected Rowan owner can play Eagle Eye.');return;
+ }
+ const signature=JSON.stringify([op,round,cardUid,token,order]);
+ const ledger=game[rules.eagleEyeReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature||prior.claim!==claim){reject('That Eagle Eye command id belongs to a different choice.');return}
+  publish('EXPLORATION_COMMAND_ACK',{duplicate:true,result:prior.result,exploration:explorationPublic3305(r),turn:turnPublic3300(r)});return;
+ }
+ if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||
+    turn.turnHero!==hero||turn.passed[hero]||game.campaign?.downtime){reject('Use Eagle Eye during Rowan’s current turn.');return;}
+ if(start&&(turn.pendingByHero[hero]||pathfinderBlocked1061(r,game,hero)||rules.eagleEyeHasLegacyFollowUp1061(game))){
+  reject('Finish the current effect or other card benefit before using the Eagle Eye deck choice.');return;
+ }
+ const active=rules.currentEagleEye1061(game)?.[rules.eagleEyePrivateKey1061];
+ if(!start&&active?.claim!==claim){reject('Reconnect as the Rowan owner who opened this Eagle Eye choice.');return;}
+ const next=clone3301(r.latestState),trial=next.game;
+ let result;
+ if(start){
+  const zones=heroCardZones3310(trial,hero),unit=statusRules33627.body(trial,hero);
+  const index=zones.hand.findIndex(card=>card.id==='H005-012'&&card.uid===cardUid&&Number(card.cost)===1);
+  if(index<0||statusRules33627.actionError(unit)||getHeroActions3300(trial,hero)-Number(unit.attackOnlyActions||0)<1){
+   reject('Play the held Eagle Eye card with one general Action.');return;
+  }
+  result=rules.startEagleEye1061(trial,hero,cardUid,{claim,token:crypto.randomUUID()});
+  if(!result.error){
+   zones.discard.push(zones.hand.splice(index,1)[0]);writeHeroCardZones3310(trial,hero,zones);
+   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
+   quickStrike1061.forfeit(trial,hero);
+   if(unit.leylineDiscount32517){unit.leylineDiscount32517=false;unit.nextCardDiscount=0}
+  }
+ }else result=rules.orderEagleEye1061(trial,hero,{token,order});
+ if(result.error){reject(result.error);return}
+ const before=scoutRoomBaseline1061(r);
+ trial[rules.eagleEyeReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{claim,signature,result}]].slice(-60));
+ r.latestState=next;turn.actions[hero]=getHeroActions3300(trial,hero);
+ turn.pendingByHero[hero]=rules.hasPending(trial,hero);turn.seq++;r.revision++;
+ if(start){
+  r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
+  trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+ }
+ bumpExplore3305(r);
+ applyTurnAuthorityToGame3300(r);
+ if(!turn.pendingByHero[hero])autoCompleteSpentHero3300(r,hero);
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,before);reject('The Eagle Eye choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ if(start)broadcastResources3310(r,rn,{reason:'eagle-eye',by:hero});
+ broadcastExploration3305(r,rn,{reason:'eagle-eye',by:hero});
+ broadcastTurn3300(r,rn,{reason:'eagle-eye',by:hero});
+ publish('EXPLORATION_COMMAND_ACK',{result,exploration:explorationPublic3305(r),turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'eagle-eye',hero);
+}
+
 const app=express();
 app.use(express.json({limit:'256kb'}));
 const noCacheHeaders=(res)=>{res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, proxy-revalidate');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0')};
@@ -586,8 +647,8 @@ function send(ws,obj){
    return ws.joinReady&&ws.rejoinToken3321&&value?.hero===ws.role&&
     value.claim===hashRejoin3321(ws.rejoinToken3321)?value.card:undefined;
   }
-  if(key===masterworksRecon1061.key||key===scoutKit1061.claimKey||key===scoutKit1061.receiptsKey)return undefined;
-  if(key!==scoutKit1061.privateKey&&key!==trackingMap1061.privateKey)return value;
+  if(key===masterworksRecon1061.key||key===scoutKit1061.claimKey||key===scoutKit1061.receiptsKey||key===healingSummons33627.eagleEyeReceipts1061)return undefined;
+  if(key!==scoutKit1061.privateKey&&key!==trackingMap1061.privateKey&&key!==healingSummons33627.eagleEyePrivateKey1061)return value;
   if(!ws.joinReady||!ws.rejoinToken3321||value?.hero!==ws.role||value.claim!==hashRejoin3321(ws.rejoinToken3321))return undefined;
   return {token:value.token,options:value.options};
  }));
@@ -10793,6 +10854,7 @@ wss.on('connection',ws=>{
     delete m.data.game[healingSummons33627.restorationReceipts1061];
     healingSummons33627.preserveRousingVerse1061(null,m.data.game);
     healingSummons33627.preserveHolyInsight1061(null,m.data.game);
+    healingSummons33627.preserveEagleEye1061(null,m.data.game);
     masterworksDowntimeCapability1061.preserve(null,m.data.game);
     if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
     if(optIn){
@@ -10806,6 +10868,10 @@ wss.on('connection',ws=>{
    const requestedHero=String(ws.role||'');
    if(!r.latestState&&m.type!=='NEW_GAME_JOIN')r.latestState=loadRoomState(rn);
    const scoutSaved=r.latestState||(m.type==='NEW_GAME_JOIN'?loadRoomState(rn):null);
+   if(m.type==='NEW_GAME_JOIN'&&healingSummons33627.currentEagleEye1061(scoutSaved?.game)){
+    send(ws,{type:'JOIN_DENIED',room:rn,from:'SERVER',data:{reason:'Rejoin the current adventure to finish Eagle Eye.'}});
+    ws.close(4003,'Eagle Eye reserved');return;
+   }
    const savedScout=scoutSaved?.explorationAuthority3305?.pendingByHero||{};
    const scoutOwner=savedScout[requestedHero],ownerClaim=scoutOwner?.[scoutKit1061.privateKey]?.claim??
     scoutOwner?.[trackingMap1061.privateKey]?.claim??scoutOwner?.[scoutKit1061.claimKey];
@@ -11003,6 +11069,13 @@ wss.on('connection',ws=>{
   if(healingSummons33627.currentArcaneIntellect1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The chosen Hero must finish the Arcane Intellect discard first.'}});return;
+  }
+  if(m.type==='EXPLORATION_COMMAND'&&[healingSummons33627.eagleEyeStart1061,healingSummons33627.eagleEyeOrder1061].includes(m.data?.op)){
+   eagleEyeCommand1061(r,rn,ws,m.data);return;
+  }
+  if(healingSummons33627.currentEagleEye1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Rowan must finish the Eagle Eye order first.'}});return;
   }
   if(m.type==='BONE_END_STATUS_CHOICE1071'){answerBoneEnd1071(r,rn,ws,m.data||{});return;}
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
@@ -14645,7 +14718,8 @@ wss.on('connection',ws=>{
     entry.tileKey===enemyWorld1074.key(statusRules33627.position(game,ws.role));
    const settlingBow=worldTreeBow1061.pending(game,ws.role)||
     healingSummons33627.passiveChoices(game,ws.role).some(choice=>choice.type==='livingArrowBloom'||healingSummons33627.isLyraStrikeMove1061(choice));
-   if(turn33618?.turnHero===ws.role&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
+   if(turn33618?.turnHero===ws.role&&!settlingEagleEye&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

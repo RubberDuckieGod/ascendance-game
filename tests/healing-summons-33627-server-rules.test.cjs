@@ -110,13 +110,77 @@ function arcaneIntellectFixture(g,{arcane=false,adjacent=false,weapon='EQ069',le
    .map(id=>({id,uid:`vaelis-draw-${id}`,name:id}));
  }
 }
+function eagleEyeFixture(g){
+ g.activeHero='Rowan';g.partyHeroes=['Rowan','Aldric'];g.levels.Rowan=1;
+ g.equipped.Rowan={Accessory:[]};g.inventory.Rowan=[];
+ g.heroRuntimeStates.Rowan={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
+  hand:['eagle-one','eagle-two'].map(uid=>({id:'H005-012',uid,name:'Eagle Eye',cost:1,category:'Support',speed:'Action'}))};
+ g.pool=[['L004','River Crossing'],['L005','Ancient Ruins'],['L006','Goblin Lookout'],['L007','Abandoned Campsite']]
+  .map(([id,name])=>({...g.tiles['0,0'],id,name}));
+ g.searchDeck=[{id:'SD001',name:'Hidden Cache'},{id:'SD002',name:'Forgotten Supplies'}];
+}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('H005-012 hosted Eagle Eye pays the exact card, reconnects to its private order, and touches only the top three Exploration cards', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({eagleEye:true}),file=path.join(r.dir,r.name+'.json');
+ let resumed;
+ try{
+  const game=async client=>(await client.canonical()).data.game;
+  const before=await game(r.a),start={id:'eagle-start',cardUid:'eagle-two'},packet='EXPLORATION_COMMAND';
+  const reject=async(client,op,args,reason)=>{
+   const denied=await client.rpc(packet,op,args);
+   assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');assert.match(denied.data.reason,reason);
+  };
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-R.body(before,'Rowan').actions})).type,'TURN_COMMAND_ACK');
+  await reject(r.b,R.eagleEyeStart1061,{...start,hero:'Rowan'},/connected Rowan/);
+  await reject(r.a,R.eagleEyeStart1061,{...start,cardUid:'wrong-copy'},/held Eagle Eye/);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(r.a,R.eagleEyeStart1061,start,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(uids(R.body(await game(r.a),'Rowan').hand),['eagle-one','eagle-two']);
+  const started=await r.a.rpc(packet,R.eagleEyeStart1061,start);
+  assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+  assert.deepEqual(started.data.result,{awaitingOrder:true});
+  assert.equal((await r.a.rpc(packet,R.eagleEyeStart1061,start)).data.duplicate,true);
+  const paid=await game(r.a),picked=R.currentEagleEye1061(paid)[R.eagleEyePrivateKey1061];
+  assert.deepEqual(picked.options.map(row=>row.id),['L004','L005','L006']);
+  assert.equal(Object.hasOwn(picked,'claim'),false);
+  assert.equal(R.currentEagleEye1061(await game(r.b))[R.eagleEyePrivateKey1061],undefined);
+  assert.equal(R.body(paid,'Rowan').actions,0);
+  assert.deepEqual(uids(R.body(paid,'Rowan').hand),['eagle-one']);
+  assert.deepEqual(uids(R.body(paid,'Rowan').discard),['eagle-two']);
+  assert.deepEqual(paid.pool,before.pool);
+  assert.equal((await r.a.turn()).pendingByHero.Rowan,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const reply={id:'eagle-order',token:picked.token,order:[2,0,1]};
+  await reject(r.b,R.eagleEyeOrder1061,reply,/connected Rowan/);
+  await reject(r.a,R.eagleEyeOrder1061,{...reply,order:[1,1,2]},/complete new order/);
+  const rejoinToken3321=r.a.messages.find(m=>m.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Rowan');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),m=>m.type==='ROOM_STATE');
+  assert.deepEqual(R.currentEagleEye1061(await game(resumed))[R.eagleEyePrivateKey1061],picked);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(resumed,R.eagleEyeOrder1061,reply,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual((await game(resumed)).pool,before.pool);
+  const settled=await resumed.rpc(packet,R.eagleEyeOrder1061,reply);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await resumed.rpc(packet,R.eagleEyeOrder1061,reply)).data.duplicate,true);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  for(const current of [saved,await game(r.b)]){
+   assert.equal(R.currentEagleEye1061(current),null);
+   assert.deepEqual(current.pool.map(row=>row.id),['L006','L004','L005','L007']);
+   assert.deepEqual(current.searchDeck,before.searchDeck);
+   assert.deepEqual(uids(R.body(current,'Rowan').discard),['eagle-two']);
+  }
+  assert.equal((await resumed.turn()).passed.Rowan,true);
+ }finally{resumed?.close();await r.close()}
+});
 
 test('H004-012 hosted Arcane Intellect binds exact payment and persists the recipient’s own exact discard', {timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{}});

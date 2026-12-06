@@ -1,6 +1,25 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const R=require('../public/healing-summons-rules-33627.js');
+test('Eagle Eye allows the unchanged or permuted top at short Exploration deck sizes',()=>{
+ for(const size of [0,1,2,4]){
+  const g=game();g.partyHeroes=['Rowan'];g.activeHero='Rowan';
+  g.heroRuntimeStates.Rowan={x:0,y:0,hp:6,actions:3,hand:[{id:'H005-012',uid:'eagle',speed:'Action'}]};
+  const cards=Array.from({length:size},(_,index)=>({id:`L00${index+4}`,name:`Location ${index+1}`}));
+  g.pool=cards.slice();g.searchDeck=[{id:'SD001'}];
+  assert.deepEqual(R.startEagleEye1061(g,'Rowan','eagle'),{awaitingOrder:size>0});
+  if(size>0){
+   const limit=Math.min(size,3),offer=R.currentEagleEye1061(g)[R.eagleEyePrivateKey1061];
+   const order=Array.from({length:limit},(_,index)=>limit-index-1);
+   assert.match(R.orderEagleEye1061(g,'Rowan',{token:offer.token,order:[4,5,6]}).error,/complete new order/);
+   assert.deepEqual(g.pool,cards);
+   assert.deepEqual(R.orderEagleEye1061(g,'Rowan',{token:offer.token,order}),{ordered:true});
+   assert.deepEqual(g.pool,[...cards.slice(0,limit).reverse(),...cards.slice(limit)]);
+  }
+  assert.deepEqual(g.searchDeck,[{id:'SD001'}]);
+  assert.equal(R.currentEagleEye1061(g),null);
+ }
+});
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
 function holyInsightFixture(){
