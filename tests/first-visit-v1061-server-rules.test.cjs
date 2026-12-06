@@ -222,20 +222,57 @@ for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?
 });
 
 for(const option of ['coin','search'])test(`Weathered Headstone ${option} waits for Disturbed Graves and the actual returned First Visit`,{timeout:20000},async t=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const guard=option==='coin',coat={name:'Hidden',sourceId:'EQ084'},otherHidden={name:'Hidden',sourceId:'independent-source'};
  const road=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
  const search={id:'SD002',name:'Forgotten Coin Purse',elig:['Any'],text:'Gain 15 Gold.'};
- const r=await cacheRoom(t,'L014',[{...road,fixedSeverity:1}],['LT099','LT114'],[],null,g=>{g.searchDeck=[search];});
+ const r=await cacheRoom(t,'L014',[{...road,fixedSeverity:1}],['LT099','LT114'],[],null,g=>{
+  g.searchDeck=[search];
+  g.equipped.Rowan.Armor=guard?'EQ138':'EQ084';
+  if(!guard)g.heroRuntimeStates.Rowan.conditions=[coat,otherHidden];
+ });
  const tile=()=>r.read().game.tiles['1,0'];
  const enter=async(client,dest)=>{
   assert.equal((await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
   const move=await client.rpc('HERO_COMMAND',null,{changes:[{hero:client===r.rowan?'Rowan':'Aldric',to:{x:dest,y:0}}]});
   assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
  };
- await enter(r.rowan,1);
+ assert.equal((await r.rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const beforeMove=(await r.aldric.canonical()).data.game,entry={id:'ordinary-paid-cemetery-entry',
+  changes:[{hero:'Rowan',to:{x:1,y:0}}]};
+ const guardField=world.closeGuardField;
+ const assertBeforeArrival=game=>{
+  assert.equal(game.heroRuntimeStates.Rowan.x,0);
+  assert.equal(game.heroRuntimeStates.Rowan.actions,beforeMove.heroRuntimeStates.Rowan.actions);
+  assert.deepEqual(game.heroRuntimeStates.Rowan.conditions,beforeMove.heroRuntimeStates.Rowan.conditions);
+  assert.deepEqual(game.tiles['1,0'].enemies,[]);
+  assert.equal(game.firstVisit1061?.headstoneGraves,undefined);
+  assert.equal(game[guardField],undefined);
+ };
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  const rejected=await r.rowan.rpc('HERO_COMMAND',null,entry);
+  assert.equal(rejected.type,'HERO_COMMAND_REJECTED');
+  assert.match(rejected.data.reason,/Disturbed Graves entry could not be saved/);
+  assertBeforeArrival((await r.aldric.canonical()).data.game);
+  assertBeforeArrival(r.read().game);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const atPeer=r.aldric.messages.length;
+ const entered=await r.rowan.rpc('HERO_COMMAND',null,entry);
+ assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+ const committed=r.read().game;
  assert.equal(tile().visited,false);
  assert.equal(tile().enemies.length,1);
  const bat=tile().enemies[0];
- assert.match(bat.name,/Giant Bat/);
+ assert.equal(world.enemyId(bat),'E026');assert.equal(bat.hp,5);
+ assert.equal(world.closeGuardArmor(committed,'Rowan',bat),Number(guard));
+ assert.deepEqual(committed.heroRuntimeStates.Rowan.conditions,guard?[]:[otherHidden]);
+ assert.deepEqual(committed.firstVisit1061.headstoneGraves,{tileKey:'1,0',hero:'Rowan',reentryRequired:true});
+ assert.equal(committed.heroRuntimeStates.Rowan.actions,beforeMove.heroRuntimeStates.Rowan.actions);
+ const published=await r.aldric.wait(atPeer,packet=>packet.type==='STATE'&&packet.data.game.firstVisit1061?.headstoneGraves?.reentryRequired);
+ assert.deepEqual(published.data.game[guardField],committed[guardField]);
+ assert.deepEqual(published.data.game.heroRuntimeStates.Rowan.conditions,committed.heroRuntimeStates.Rowan.conditions);
+ assert.equal((await r.rowan.rpc('HERO_COMMAND',null,entry)).data.duplicate,true);
  const blocked=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',cacheDraw);
  assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');
  assert.equal(r.read().game.encDeck.length,1);

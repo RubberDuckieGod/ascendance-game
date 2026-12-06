@@ -8049,6 +8049,7 @@ function ensureEnemyIds3301(g,r){
    r.latestState.combatAuthority3301={version:ROOM_COMBAT_VERSION_3301,seq:r.combatSeq3301};
    g.combatAuthority3301={...r.latestState.combatAuthority3301};
    if(!r.snarePublishQueued33622){r.snarePublishQueued33622=true;setImmediate(()=>{
+    if(!r.snarePublishQueued33622)return;
     r.snarePublishQueued33622=false;const roomName=[...rooms].find(([,value])=>value===r)?.[0];if(!roomName)return;
     for(const peer of r.clients)send(peer,{type:'STATE',room:roomName,from:'SERVER',revision:r.revision,data:r.latestState});
     saveRoomState(roomName,r.latestState);broadcastCombat3301(r,roomName,{reason:'snare-entry',locationQuest33627:locationQuest33627.metadata(g)});broadcastResources3310(r,roomName,{reason:merchantOpened?'guarded-merchant-complete':'snare-entry'});
@@ -13294,8 +13295,18 @@ wss.on('connection',ws=>{
    const tracksVanguard=Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to&&enemyWorld1074.wearsVanguard(g,change.hero));
    const tracksShadowleather=Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to&&statusRules33627.conditions(
     statusRules33627.body(g,change.hero)).some(condition=>condition?.sourceId==='EQ084'));
-   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||weatheredMapMovement||g.campaign?.currentQuest==='Q017')&&
-    {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303)};
+   const tracksGraves=Array.isArray(cmd.changes)&&cmd.changes.some(change=>{
+    const to=change?.to;
+    const tile=to&&g.tiles?.[`${Math.trunc(Number(to.x))},${Math.trunc(Number(to.y))}`];
+    return tile?.id==='L014'&&!tile.visited;
+   });
+   const gravesBaseline=tracksGraves?{
+    snareLocations33622:r.snareLocations33622,enemyTombstones3301:new Set(r.enemyTombstones3301),
+    snarePublishQueued33622:r.snarePublishQueued33622,snareRecoveryPublish1061:r.snareRecoveryPublish1061,
+    wildGrowthMoves33628:r.wildGrowthMoves33628?new Map(r.wildGrowthMoves33628):undefined,
+   }:{};
+   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||tracksGraves||weatheredMapMovement||g.campaign?.currentQuest==='Q017')&&
+    {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303),...gravesBaseline};
    const sequenceBefore=hero==='Kael'?kaelSequence1061.types(g,true).length:0;
    const enemyProof1074=prepareEnemyHero1074(g,cmd,hero);if(enemyProof1074.error){
     if(paidTower||(paidMove||paidArrows||paidChoked||paidOasis)&&Array.isArray(cmd.changes)&&cmd.changes.some(change=>change.hero===hero&&change.to)){
@@ -13351,15 +13362,15 @@ wss.on('connection',ws=>{
    if(result.changed){
     r.heroSeq3303=Number(r.heroSeq3303||0)+1;
     if(result.explorationChanged)bumpExplore3305(r);
-    if(runeChapelUnlocked)r.revision=Number(r.revision||0)+1;
-    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||weatheredMapMovement||result.q017Escape)){
+    if(runeChapelUnlocked||graveSpawned)r.revision=Number(r.revision||0)+1;
+    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||tracksShadowleather||graveEntry||weatheredMapMovement||result.q017Escape)){
      Object.assign(r,heroCommandBaseline);
      if((tracksArrows||tracksOasis)&&refundPendingRouteMove1061(r,hero)){
       if(!saveRoomState(rn,r.latestState))r.pendingRouteMoveRefund1061=true;
       broadcastTurn3300(r,rn,{reason:'paid-route-move-rejected'});
       if(tracksOasis)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      }
-     const effect=result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':tracksVanguard?'The Vanguard Move':tracksShadowleather?'The Fade Away Move':'The Volatile Magic protection';
+     const effect=graveEntry?'The Disturbed Graves entry':result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':tracksVanguard?'The Vanguard Move':tracksShadowleather?'The Fade Away Move':'The Volatile Magic protection';
      send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:effect+' could not be saved.',heroState:heroPublic3303(r)}});
      return;
     }
@@ -13370,7 +13381,7 @@ wss.on('connection',ws=>{
    if(result.changed){
      if(witnessStarted1058||cacheAwards.length)broadcastResources3310(r,rn,{reason:cacheAwards.length?'first-visit-cache':'witness-hunters-roll',by:hero});
      if(beastAwards.length)broadcastResources3310(r,rn,{reason:'beast-encounter',by:hero});
-     if(beastAwards.length||runeChapelUnlocked)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+     if(beastAwards.length||runeChapelUnlocked||graveSpawned)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      broadcastHero3303(r,rn,{reason:'hero-command',by:hero});if(enemyProof1074.changed||graveSpawned)broadcastCombat3301(r,rn,{reason:'enemy-entry',by:hero});if(result.explorationChanged)broadcastExploration3305(r,rn,{reason:weatheredMapEntry?'weathered-map-entry':graveEntry?'disturbed-graves':'blight-healing',by:hero});
      if(enemyActionsChanged1074)broadcastTurn3300(r,rn,{reason:'allied-enemy-movement-cost',by:hero});
      if(heavyMoveFinished)broadcastTurn3300(r,rn,{reason:'paid-move-completed',by:hero});
