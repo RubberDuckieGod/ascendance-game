@@ -93,7 +93,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
-  if(['EQ088','EQ089','EQ092'].includes(rareArmor)){
+  if(['EQ084','EQ088','EQ089','EQ092'].includes(rareArmor)){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf(rareArmor);
    if(index<0)throw Error('Missing the physical Rare Armor '+rareArmor);
    stock.splice(index,1);
@@ -294,6 +294,36 @@ for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vangua
    await expect.poll(()=>view(owner)).toMatchObject({x:second.x,hp:second.hp,ready:null,wearing:second.wearing});
   }
   await info.attach('belt-of-the-vanguard',{body:JSON.stringify({start,armed,first,second}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Fade Away follows a paid defeat and next Engagement`,async({browser},info)=>{
+ const hero='Lyra',armor='EQ084';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},
+  equipped:{[hero]:{Armor:armor}},enemies:[{id:'E001',key:'0,0',patch:{hp:4,max:4,armor:0,move:0}},
+   {id:'E001',key:'1,0',patch:{hp:16,max:16,armor:0,move:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074;
+  return {tile:W.key(W.S.position(g,'Lyra')),actions:g.lyra.actions,armor:g.equipped.Lyra.Armor,
+   hidden:W.S.conditions(g.lyra).filter(status=>W.S.name(status)==='Hidden'),
+   canTarget:W.S.canEnemyTarget(g,'Lyra'),first:g.tiles['0,0'].enemies.length,second:g.tiles['1,0'].enemies[0].hp,
+   peerHidden:W.S.has(g,'Hidden')};
+ });
+ try{
+  const start=await read(owner);
+  expect(start).toMatchObject({tile:'0,0',armor,hidden:[],canTarget:true,first:1,second:16,peerHidden:false});
+  await owner.locator('#attack').click();
+  const faded={...start,actions:start.actions-1,hidden:[{name:'Hidden',sourceId:armor}],canTarget:false,first:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(faded);
+  await reload(room,0);
+  await expect.poll(()=>read(owner)).toMatchObject({tile:'0,0',armor,hidden:faded.hidden,canTarget:false,first:0});
+  const restored=await read(owner);
+  await owner.evaluate(()=>moveLyra(1,0));
+  const engaged={...restored,tile:'1,0',actions:restored.actions-1,hidden:[],canTarget:true};
+  await expect.poll(()=>read(owner)).toEqual(engaged);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(engaged);
+  await info.attach('shadowleather-coat-fade-away',{body:JSON.stringify({start,faded,restored,engaged}),contentType:'application/json'});
  }finally{await room.close();}
 });
 

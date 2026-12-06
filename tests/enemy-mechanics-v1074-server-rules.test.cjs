@@ -95,6 +95,50 @@ test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the c
  assert.equal(W.vanguardLocation(saved,hero),null);assert.equal(one(saved).hp,used.health-start.attack);
 });
 
+test('EQ084 Fade Away grants the wearer Hidden after a paid Enemy defeat and ends on a new Engagement',async()=>{
+ const hero='Lyra';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:4,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:null,Armor:'EQ084',Accessory:[]};
+  const other=C.get('E001');
+  g.tiles['1,0'].enemies.push({...copy(other),enemyId:'E001',enemyUid1074:'living-remote-raider',hp:12,max:12,conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,enemyId=one(before).roomEnemyId3301;
+ assert.equal(S.has(S.body(before,hero),'Hidden'),false);
+ const strike=damagePacket(before,4,{attackerId:hero,attackerKind:'hero'}),file=path.join(dir,name+'.json');
+ const attack=()=>a.rpc('COMBAT_COMMAND','',{id:'EQ084-LETHAL-BASIC',changes:strike.changes,enemyEvents1074:[strike.event]});
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await attack()).data.reason,/Fade Away could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(one(rolledBack).hp,4);assert.equal(S.has(S.body(rolledBack,hero),'Hidden'),false);
+ const hit=await attack();assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ assert.equal((await attack()).data.duplicate,true);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.tiles['0,0'].enemies.some(enemy=>enemy.roomEnemyId3301===enemyId),false);
+ assert.deepEqual(S.conditions(S.body(saved,hero)),[{name:'Hidden',sourceId:'EQ084'}]);
+ assert.equal(S.has(S.body(saved,'Aldric'),'Hidden'),false);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal(S.has(S.body((await owner.canonical()).data.game,hero),'Hidden'),true);
+ const claimed=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ const paid=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const move=()=>owner.rpc('HERO_COMMAND','',{id:'EQ084-NEW-ENGAGEMENT',changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await move()).data.reason,/Fade Away Move could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal(S.has(S.body((await owner.canonical()).data.game,hero),'Hidden'),true);
+ const moved=await move();assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const engaged=(await b.canonical()).data.game;
+ assert.equal(W.key(S.position(engaged,hero)),'1,0');assert.equal(S.has(S.body(engaged,hero),'Hidden'),false);
+});
+
 test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
