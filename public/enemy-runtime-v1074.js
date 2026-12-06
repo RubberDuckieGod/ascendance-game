@@ -67,7 +67,7 @@ const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 const paidLocalStrikeClaims1061={
  'H001-003':'defensiveSlash1061','H001-004':'pommelStrike1061',
- 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061',
+ 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061','H002-006':'throwingKnifeCard1061',
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;

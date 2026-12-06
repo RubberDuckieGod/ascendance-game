@@ -235,6 +235,49 @@ test(`Authenticated Driving Assault stages the paid Move and resolves ${scenario
  }
 });
 
+test('Room Throwing Knife pays its single copy only against a visible open connected Enemy', {timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-throwing-knife-')),room='THROWING-KNIFE';
+ const file=path.join(dir,room+'.json'),players=[],uid='one-physical-throwing-knife';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),id='H002-006',name='Throwing Knife';
+ setup.lyraHand=[{id,name,uid,category:'Attack',speed:'Action',cost:1}];
+ setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';setup.roomAuthority3300.started={Aldric:false,Lyra:true};
+ setup.roomAuthority3300.startSeqByHero={Lyra:1};Object.assign(setup.lyra,{stealth:true,conditions:['Hidden','Stealth']});
+ const target=setup.tiles['1,0'].enemies[0];Object.assign(target,{conditions:['Exposed'],activatedRound:1});
+ setup.tiles['0,0'].edges.N=1;
+ setup.tiles['1,0'].edges.E=1;
+ setup.tiles['0,-1']={...setup.tiles['1,0'],name:'Sealed Grove',edges:{S:1},sealed:true,enemies:[{...target,name:'Sealed Raider'}]};
+ setup.tiles['2,0']={...setup.tiles['1,0'],name:'Far Path',edges:{W:1},enemies:[{...target,name:'Far Raider'}]};
+ setup.tiles['1,0'].enemies.push({...target,name:'Hidden Raider',conditions:['Hidden']});
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Lyra'),peer=await connect(port,room,'Aldric');players.push(owner,peer);
+ const game=await owner.game(),enemy=game.tiles['1,0'].enemies[0];
+ const play=(socket,key,selected=enemy,cardUid=uid,ranged=true)=>socket.rpc('COMBAT_COMMAND',null,{
+  id:key,sourceHash1074:W.C.source.sha256,changes:[],enemyEvents1074:[{enemyId:selected.roomEnemyId3301,incoming:3,afterDamage:3,
+   beforeState:selected.enemyState1074||{},attack:{eventId:key,attackerId:'Lyra',attackerKind:'hero',isAttack:true,ranged,melee:!ranged,
+    equipmentCard1061:id,throwingKnifeCard1061:{cardUid,selectedEnemyId:selected.roomEnemyId3301}}}],
+ });
+ const read=g=>({actions:g.lyra.actions,held:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+  concealed:S.isConcealed(g.lyra),hp:g.tiles['1,0'].enemies[0].hp,exposed:S.has(g.tiles['1,0'].enemies[0],'Exposed')});
+ const before=read(game);
+ refused(await play(peer,'wrong-owner'),'COMBAT_COMMAND');
+ refused(await play(owner,'wrong-copy',enemy,'unknown-card'),'COMBAT_COMMAND');
+ refused(await play(owner,'wrong-kind',enemy,uid,false),'COMBAT_COMMAND');
+ for(const [key,index] of [['0,0',0],['2,0',0],['0,-1',0],['1,0',1]])
+  refused(await play(owner,`illegal-${key}-${index}`,game.tiles[key].enemies[index]),'COMBAT_COMMAND');
+ assert.deepEqual(read(await peer.game()),before);
+ accepted(await play(owner,'valid-hit'),'COMBAT_COMMAND');
+ const expected={actions:2,held:[],discard:[uid],concealed:false,hp:3,exposed:false};
+ assert.deepEqual(read(await peer.game()),expected);
+ assert.equal((await play(owner,'valid-hit')).data.duplicate,true);
+ refused(await play(owner,'fresh-replay'),'COMBAT_COMMAND');
+ const gone=once(peer.ws,'close');peer.ws.terminate();await gone;
+ const returning=await connect(port,room,'Aldric',peer.token);players.push(returning);
+ assert.deepEqual(read(await returning.game()),expected);
+});
+
 for(const [hero,id,name,prefix,mode] of [
  ['Aldric','H001-015','Tactical Advance','hero','armor'],
  ['Lyra','H002-015','Shadowstep','lyra','stealth'],

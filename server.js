@@ -1222,6 +1222,7 @@ const paidLocalStrikes1061={
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
  'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
+ 'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
@@ -1232,7 +1233,8 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
- const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in your Location.`};
+ const location=card?.connected?'a connected revealed Location':'your Location';
+ const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in ${location}.`};
  if(rows.length!==1||card?.hero!==hero||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=1)||
     firstVisit1061.blocking(g,hero)||r.explorePending3305?.[hero]||resourceRollPending1058(g)||
@@ -1243,13 +1245,14 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
  if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===1))return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
  const lyra=hero==='Lyra',chosen=lyra?map.get(claim.selectedEnemyId):target;
- if(!target||!chosen||chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
+ if(!target||!chosen||!card.connected&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
-    !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy))return refuse;
+    !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy)||
+    card.connected&&!enemyWorld1074.throwingKnifeTargets1061(g).some(row=>row.en===chosen.enemy))return refuse;
  if(lyra){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
-  if(expected!==target.enemy||attack.ranged&&expected===chosen.enemy||
+  if(expected!==target.enemy||expected===chosen.enemy&&(card.connected?attack.ranged!==true:attack.ranged)||
      statusRules33627.actionError(statusRules33627.body(g,hero))||
      events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061).length!==1)return refuse;
  }else if(attack.ranged)return refuse;
@@ -11029,6 +11032,7 @@ wss.on('connection',ws=>{
     recordEnemyActionSpend1074(combatInput,hero,1,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-1);
+    if(localStrike.cardId==='H002-006')statusRules33627.breakConcealment(unit);
     combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});
@@ -11084,6 +11088,9 @@ wss.on('connection',ws=>{
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
+    if(enemy&&localStrike.cardId==='H002-006'&&localStrike.wasExposed){
+     statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
+    }
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
      enemy._killOwner32521=enemy._heroKillCredited32519=hero;
      const kills=settled.heroKills3259??={};kills[hero]=Number(kills[hero]||0)+1;

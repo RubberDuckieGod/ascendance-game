@@ -143,6 +143,74 @@ test('H001-003 commits the exact last Action in two clients and expires only on 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+function throwingKnifeFixture(online){
+ const id='H002-006';
+ init('Q003',online?['Lyra','Aldric']:['Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
+ Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
+ g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id);g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
+ if(g.lyraHand.length!==1)throw Error('Expected one physical Throwing Knife.');
+ const origin=g.tiles['0,0'];
+ const enemy=(name,conditions=[])=>Object.assign(encounterEnemy320('E001'),{name,hp:24,max:24,armor:0,conditions,activatedRound:2});
+ Object.assign(origin,{id:'L001',edges:{N:1,E:1},enc:false,visited:true,enemies:[enemy('Same Location')]});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Open Path',edges:{W:1,E:1},enemies:[enemy('Ordinary Raider'),enemy('Exposed Raider',['Exposed']),enemy('Hidden Raider',['Hidden'])]},
+  '2,0':{...structuredClone(origin),id:'L001',name:'Far Path',edges:{W:1},enemies:[enemy('Far Raider')]},
+  '0,-1':{...structuredClone(origin),id:'L001',name:'Sealed Path',edges:{S:1},sealed:true,enemies:[enemy('Sealed Raider')]},
+ };
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Lyra',seq:4,activationSeq:1,
+  started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},actions:{Lyra:3,Aldric:3}};
+ else lobbySetMultiplayerControls('local','THROWING-KNIFE-SOLO','Lyra');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function throwingKnifeState(){
+ const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
+ return {base:lyraAttackValue(),actions:g.lyra.actions,concealed:S.isConcealed(g.lyra),
+  hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),
+  targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,exposed:S.has(enemy,'Exposed')}]))};
+}
+for(const online of [false,true])test(`Native Throwing Knife ${online?'room':'solo'} strikes one exposed Enemy on an open connection and preserves the paid copy`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='THROWING-KNIFE-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[];let selection=null;
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const key=selection&&message.match(new RegExp(`^(\\d+)\\. ${selection} —`,`m`));
+   return message.startsWith('Throwing Knife: choose Enemy')&&key?dialog.accept(key[1]):dialog.dismiss();
+  });
+  const seed=await page.evaluate(throwingKnifeFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const play=()=>page.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/}).click();
+  const read=(actor=page)=>actor.evaluate(throwingKnifeState);
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({actions:3,concealed:true,hand:[expect.any(String)],discard:[]});
+  await play();expect(await read()).toEqual(before);
+  expect(prompts.at(-1)).toMatch(/Ordinary Raider[\s\S]*Exposed Raider/);
+  expect(prompts.at(-1)).not.toMatch(/Same Location|Hidden Raider|Far Raider|Sealed Raider/);
+  selection='Exposed Raider';await play();
+  const expected={actions:2,concealed:false,hand:[],discard:[uid],
+   targets:{...before.targets,'Exposed Raider':{hp:24-before.base-2,exposed:false}}};
+  await expect.poll(()=>read()).toMatchObject(expected);
+  if(peer){
+   await expect.poll(()=>read(peer)).toMatchObject(expected);
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+   await expect.poll(()=>read(peer)).toMatchObject(expected);
+  }else{
+   await page.evaluate(()=>applyLoadedSave(buildSaveFile('Throwing Knife')));
+   await expect.poll(()=>read()).toMatchObject(expected);
+  }
+  await info.attach('throwing-knife-receipt',{body:JSON.stringify({before,final:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
 const clickPommel=page=>page.locator('#hand').getByRole('button',{name:/^Pommel Strike/}).click();
 const pommelDuration='Until the end of its next activation.';
 
