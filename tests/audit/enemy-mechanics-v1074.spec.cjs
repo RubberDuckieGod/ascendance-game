@@ -1466,6 +1466,92 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Cataclysm keeps Kindled Focus on one resolved cast and permits Overload again`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const hero='Malachar',prevented='Protected Cataclysm target',first='First Cataclysm defeat',
+  connected='One-connection target',second='Two-connection target',distant='Out-of-range target';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,
+  heroes:{Malachar:{hp:7,maxHp:7,overloadRound:3}},turnActions:{Malachar:5},
+  cards:{Malachar:['H011-020','H011-001']},enemies:[
+   {id:'E001',key:'0,0',patch:{name:prevented,hp:20,max:20,armor:6,conditions:[{name:'Barrier',remaining:2},'Protected']}},
+   {id:'E001',key:'0,0',patch:{name:first,hp:8,max:8,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:connected,hp:20,max:20,armor:1}},
+   {id:'E001',key:'2,0',patch:{name:second,hp:20,max:20,armor:1}},
+   {id:'E001',key:'3,0',patch:{name:distant,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',world=ascEnemyWorld1074,body=runtimeHeroState(hero);
+  return {actions:body.actions,hp:body.hp,round:g.round,oldOverloadRound:body.overloadRound,
+   questUse:!!g.asc329?.used?.[`${g.campaign.currentQuest}:H011-020`],
+   ready:world.kindledFocusReady(g,hero),receipt:world.kindledFocusReceipt(g,hero),
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  const message=dialog.message();dialogs.push(message);
+  if(message.startsWith('Cataclysm: Overload'))return dialog.accept();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const chosen=message.split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(second));
+  return chosen?dialog.accept(chosen.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ try{
+  const opening=await read(owner),[card,bolt]=opening.hand;
+  expect(opening).toMatchObject({actions:5,hp:7,oldOverloadRound:opening.round,questUse:false,ready:true,discard:[]});
+  await owner.evaluate(()=>{
+   const W=ascEnemyWorld1074,damage=W.damageEnemy,heroDamage=window.damageHeroBy;
+   enemyAudit1074.cataclysm=[];
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Malachar'&&attack.equipmentCard1061==='H011-020')
+     enemyAudit1074.cataclysm.push({name:enemy.name,amount,damage:result.damage,ready:W.kindledFocusReady(game,'Malachar'),
+      claim:attack.kindledFocus1061});
+    return result;
+   };
+   window.damageHeroBy=function(hero,amount,label){
+    if(hero==='Malachar'&&label==='Cataclysm — Arcane Overload')enemyAudit1074.cataclysm.push({overloadRecoil:amount});
+    return heroDamage.apply(this,arguments);
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Cataclysm/}).click();
+  const settled={actions:2,hp:6,oldOverloadRound:opening.round,questUse:true,ready:false,
+   enemies:{[prevented]:20,[connected]:11,[second]:11,[distant]:20},discard:[card],receipt:{cardUid:card,round:opening.round}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
+  expect((await read(owner)).enemies[first]).toBeUndefined();
+  expect(dialogs.filter(message=>message.startsWith('Cataclysm: Overload'))).toEqual([
+   expect.stringContaining('even if Arcane Overload was already used this Round'),
+  ]);
+  const hits=await owner.evaluate(()=>enemyAudit1074.cataclysm);
+  const claim=hits[0].claim;
+  expect(claim).toEqual({cardUid:card,castId:expect.any(String)});
+  expect(hits).toEqual([
+   {name:prevented,amount:3,damage:0,ready:true,claim},
+   {name:first,amount:8,damage:8,ready:false,claim},
+   {name:connected,amount:8,damage:9,ready:false,claim},
+   {name:second,amount:8,damage:9,ready:false,claim},
+   {overloadRecoil:1},
+  ]);
+  let wire;
+  if(peer){
+   const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
+    message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H011-020')));
+   expect(commands).toHaveLength(1);wire=commands[0].message.data;
+   expect(wire.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H011-020')).toHaveLength(4);
+   const start=await owner.evaluate(command=>{const position=enemyAudit1074.packets.length;mpSend('COMBAT_COMMAND',command);return position},wire);
+   await owner.waitForFunction(({start,id})=>enemyAudit1074.packets.slice(start).some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===id&&packet.data.duplicate),{start,id:wire.id});
+   expect(await read(peer)).toMatchObject(settled);
+  }
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  const final={...settled,actions:1,discard:[card,bolt],enemies:{...settled.enemies,[second]:6}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('ember-wand-cataclysm-native',{body:JSON.stringify({opening,hits,wire,final:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor Shard uses its connected target cap and one-shot Arcane Burning at Enemy activation start`,async({browser},info)=>{
  test.setTimeout(65000);
  const hero='Vaelis',immune='Meteor-resistant Whelp',first='Meteor’s first Raider',
