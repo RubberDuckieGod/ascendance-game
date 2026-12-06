@@ -33,7 +33,6 @@ function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return nu
 function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globalThis.distance?.(a.x,a.y,b.x,b.y)??999}catch(_){return999}}
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
-function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
 function markOnce(h,key,scope='round'){if(scope==='round'&&key==='eq121'&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
@@ -334,7 +333,7 @@ function installMovementAndStats(){
    const origin=pos(h);
    if(eq(h,'EQ089')&&globalThis.ascHealingSummonsRules33627?.consecrated(G(),kxy(origin.x,origin.y)))armor++;
    armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
-   if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
+   armor+=globalThis.ascEnemyWorld1074?.runedBattlerobesArmor(G(),h)||0;
    armor+=globalThis.ascEnemyWorld1074?.protectorsOathArmor1061(G(),h)||0;
    return armor;
   };

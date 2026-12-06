@@ -109,7 +109,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
-  if(['EQ084','EQ088','EQ089','EQ092'].includes(rareArmor)){
+  if(['EQ084','EQ088','EQ089','EQ092','EQ096'].includes(rareArmor)){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf(rareArmor);
    if(index<0)throw Error('Missing the physical Rare Armor '+rareArmor);
    stock.splice(index,1);
@@ -7740,6 +7740,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the 
  }
  expect(new Set(trials.map(({before})=>before.armor)).size).toBe(1);
  await info.attach('goblinbreaker-live-attacks',{body:JSON.stringify(trials,null,2),contentType:'application/json'});
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ096 Arcane Thread lowers the live Spearman Attack after a paid Arcane Ward`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Vaelis','Mira'],actor:'Vaelis',
+  heroes:{Vaelis:{key:'3,0'},Mira:{key:'0,0'}},turnActions:{Vaelis:3,Mira:3},
+  equipped:{Mira:{Armor:'EQ096'}},cards:{Vaelis:['H004-019']},
+  enemies:[{id:'E003',patch:{attack:11,move:0}}],
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const equipment='EQ096',hero='Mira',caster=ascStatusRules33627.body(g,'Vaelis');
+  return {hp:heroCurrentHp(hero),name:heroDisplayName(hero),armor:heroArmorValue(hero),
+   printed:ascHeroStats33628.get(hero,1).armor+Number(equipmentById(equipment).armor),
+   stock:g.equipmentDecks.Rare.filter(id=>id===equipment).length,worn:g.equipped[hero].Armor,
+   ward:ascArcaneWard1061.active(g)?.locationKey??null,actions:caster.actions,
+   held:caster.hand.find(card=>card.id==='H004-019')?.uid??null,discard:caster.discard.map(card=>card.uid)};
+ });
+ try{
+  await trackIncomingArmor(room,'Mira');
+  const before=await read(owner);
+  expect(before).toMatchObject({armor:before.printed,stock:0,worn:'EQ096',ward:null,actions:3,held:expect.any(String),discard:[]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Ward · 2',exact:true}).click();
+  await selectWardTile(owner,'0,0');
+  const marked={...before,armor:before.armor+1,ward:'0,0',actions:1,held:null,discard:[before.held]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(marked);
+  await finishRound(room);
+  const measured=await owner.evaluate(()=>({hp:heroCurrentHp('Mira'),
+   attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E003'&&hit.hero==='Mira'),
+   logs:g.adventureLog.filter(line=>typeof line==='string'&&line.startsWith('Goblin Spearman:')),
+  }));
+  expect(measured.attacks).toHaveLength(1);
+  const [{die,attackValue,rawDamage}]=measured.attacks;
+  expect(rawDamage).toBe(die+attackValue-marked.armor);
+  expect(rawDamage).toBeGreaterThan(0);
+  expect(measured.hp).toBe(before.hp-rawDamage);
+  expect(measured.logs).toContain(`Goblin Spearman: ${die} + Attack ${attackValue} − ${before.name} Armor ${marked.armor} = ${rawDamage} damage to ${before.name}.`);
+  const verified={hp:measured.hp,armor:marked.armor,ward:'0,0',worn:'EQ096',stock:0};
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer||owner)).toMatchObject(verified);
+  if(peer){
+   const game=await canonical(peer);
+   expect(game.heroRuntimeStates.Mira.hp).toBe(measured.hp);
+   expect(game.equipped.Mira.Armor).toBe('EQ096');
+  }
+  await info.attach('eq096-arcane-thread',{body:JSON.stringify({before,marked,measured,verified}),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ093 Fortress reduces the live Spearman Attack with two engaged Enemies`,async({browser},info)=>{

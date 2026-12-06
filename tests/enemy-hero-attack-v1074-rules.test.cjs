@@ -20,6 +20,36 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('EQ096 Arcane Thread adds one Armor at a printed or temporarily marked Arcane Location',()=>{
+ const hero='Vaelis',g=fixture(hero),ordinary=g.tiles['0,0'];
+ const arcane={...ordinary,id:'L024',name:'Ritual Circle',traits:['Outdoor','Ritual Site'],keywords:['Arcane','Corrupted']};
+ g.tiles['1,0']=arcane;
+ g.equipped[hero].Armor='EQ096';
+ const printedArmor=H.get(hero,1).armor+2;
+ const options={missingHeroArmor:()=>printedArmor};
+ const armor=(game=g)=>W.normalHero(game,hero,options).armor;
+ assert.equal(armor(),printedArmor);
+ b(g,hero).x=1;
+ assert.equal(armor(),printedArmor+1);
+ assert.equal(armor(structuredClone(g)),printedArmor+1);
+ assert.equal(W.normalHero(g,hero,{heroStats:()=>({armor:printedArmor+1})}).armor,printedArmor+1);
+ g.equipped[hero].Armor=null;
+ assert.equal(W.runedBattlerobesArmor(g,hero),0);
+ g.equipped[hero].Armor='EQ096';
+ arcane.revealed=false;
+ assert.equal(armor(),printedArmor);
+ arcane.revealed=true;
+ b(g,hero).x=0;
+ ordinary.name='Path toward Arcane Ruins';
+ assert.equal(armor(),printedArmor);
+ ordinary.tempArcane33612UntilRound=g.round+1;
+ assert.equal(armor(),printedArmor+1);
+ g.round++;
+ assert.equal(armor(),printedArmor+1);
+ g.round++;
+ assert.equal(armor(),printedArmor);
+});
+
 test('EQ107 Vanguard is charged by a qualifying arrival and spent on the first Attack there',()=>{
  const g=fixture(),hero='Aldric';
  g.equipped[hero].Accessory=['EQ107'];

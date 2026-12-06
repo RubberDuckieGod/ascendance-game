@@ -8904,6 +8904,45 @@ test('A paid Arcane Ward verifies its Enemy entry, credited defeat, recovery and
  assert.equal((await entry(a,'WARD-STALE-ENTRY',evidence)).type,'ENEMY_CHOICE_REJECTED1074');
 });
 
+test('EQ096 Arcane Thread follows the paid Arcane Ward in authenticated room Armor projection and rejoin',async()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const card={id:Ward.cardId,uid:'EQ096-PHYSICAL-ARCANE-WARD',name:'Arcane Ward',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E003',{owner:'Vaelis',peer:'Aldric',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';g.hero.x=1;
+  g.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Vaelis={Armor:'EQ096',Accessory:[]};g.inventory.Vaelis=[];
+ }});
+ const base=require('../public/hero-reference-33628.js').get('Vaelis',1).armor;
+ const projection=game=>W.context(game,one(game),{missingHeroArmor:hero=>hero==='Vaelis'?base+2:0})
+  .heroes.find(hero=>hero.id==='Vaelis').armor;
+ const request={id:'EQ096-ARCANE-WARD',cardUid:card.uid,tileKey:'0,0'};
+ const before=(await a.canonical()).data.game;
+ assert.equal(projection(before),base+2);
+ assert.equal((await b.rpc('MECHANICS_COMMAND',Ward.op,{...request,hero:'Vaelis'})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal(projection((await a.canonical()).data.game),base+2);
+ const placed=await a.rpc('MECHANICS_COMMAND',Ward.op,request);
+ assert.equal(placed.type,'MECHANICS_COMMAND_ACK',placed.data.reason);
+ assert.equal(placed.data.result.cost,2);
+ const verify=game=>{
+  assert.equal(game.equipped.Vaelis.Armor,'EQ096');
+  assert.equal(Ward.active(game).locationKey,'0,0');
+  assert.equal(S.body(game,'Vaelis').actions,S.body(before,'Vaelis').actions-2);
+  assert.deepEqual(S.body(game,'Vaelis').discard,[card]);
+  assert.equal(projection(game),base+3);
+ };
+ verify((await b.canonical()).data.game);
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const resumed=(await rejoined.canonical()).data.game;
+ verify(resumed);
+ S.body(resumed,'Vaelis').x=1;
+ assert.equal(projection(resumed),base+2);
+});
+
 for(const blocked of [false,true])test(`EQ015 Arcane Ward authenticates ${blocked?'fully prevented':'actual surviving'} Enemy entry damage`,async()=>{
  const Ward=require('../public/arcane-ward-1061.js'),field=W.steelBattleAxeField;
  const card={id:Ward.cardId,uid:'STEEL-ARCANE-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action'};
