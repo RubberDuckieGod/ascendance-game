@@ -19585,3 +19585,54 @@ test('A paid Shield Charge stages Command the Fallen on the actual surviving pus
  assert.equal(rules.pendingForced(saved),null);assert.equal(saved.hero.x,1);assert.equal(W.find(saved,enemyId).en.hp,5);
  assert.deepEqual(S.body(saved,hero).discard,[reaction]);assert.deepEqual(B.pieces(saved),[chosen,other]);
 });
+
+for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the declared target with ${armored?'equipped':'missing saved'} Armor`,async()=>{
+ const physical={id:'H002-007',uid:'e011-exact-evasive',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
+ const {a:worker,b:lyra}=await room('E011',{owner:'Mira',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Lyra','Mira'];
+  g.heroRuntimeStates={Mira:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped.Mira={Accessory:[]};
+  g.inventory.Mira=[];
+  if(armored)g.equipped.Lyra.Armor='EQ086';
+  else g.lyra.armor=1;
+  g.lyraHand=[physical];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await lyra.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=worker.messages.length;
+ assert.equal((await lyra.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+ const game=(await worker.canonical()).data.game,source=W.all(game)[0];
+ assert.equal(game.heroRuntimeStates.Mira.armor,undefined);
+ assert.equal(game.lyra.armor,armored?undefined:1);
+ const activation=`${W.phaseToken(game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+ const id='E011-DECLARED-EVASIVE',responderAt=lyra.messages.length;
+ const request=worker.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'evasive',
+  evasiveProof:{activation,hitId:activation+'/1',from:'0,0',enemyKey:'0,0',actions:3}});
+ const result=m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id;
+ if(armored){
+  assert.equal((await worker.wait(request,result)).data.optionId,'decline');
+  assert.equal(lyra.messages.slice(responderAt).some(m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),false);
+  return;
+ }
+ const offer=await lyra.wait(responderAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+ assert.equal(offer.data.responderRole,'Lyra');
+ assert.equal(offer.data.resolverRole,'Mira');
+ assert.ok(offer.data.options.some(({id,label})=>id==='armor'&&label==='Gain +2 Armor against this Attack (1 Action)'));
+ const accepted={id,optionId:'armor'};
+ const nonOwner=await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',accepted),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data.id===id);
+ assert.equal(nonOwner.data.id,id);
+ lyra.send('ENEMY_CHOICE_RESPONSE1074',accepted);
+ const answer=(await worker.wait(request,result)).data;
+ assert.equal(answer.answeredBy,'Lyra');
+ assert.equal(answer.evasiveOption.cost,1);
+ const E=require('../public/encounter-effects-v1070.js');
+ const paid=E.applyArrowsEvasive(game,physical.uid,answer.evasiveOption);
+ assert.deepEqual(paid,{beforeActions:3,afterActions:2,to:null});
+ assert.deepEqual(game.lyraDiscard,[physical]);
+ assert.equal(game.lyraHand.some(card=>card.uid===physical.uid),false);
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'E011-PAID-EVASIVE',lyraStage:'settle-evasive',
+  priorId:answer.id,evasiveResult:paid}),m=>m.data?.id==='E011-PAID-EVASIVE')).data.evasiveSettled,true);
+});

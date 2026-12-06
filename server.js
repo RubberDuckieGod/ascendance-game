@@ -67,6 +67,7 @@ const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.
 const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js');
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
+const heroStats33628=require('./public/hero-reference-33628.js');
 const searchShortcut1061=require('./public/search-shortcut-rules-1061.js');
 const scoutCompass1061=require('./public/scout-compass-1061.js');
 const scoutCompassPhase1061=require('./server/scout-compass-phase-1061.js');
@@ -6100,6 +6101,22 @@ function phaseArrowsMoves1061(job,{surchargedOnly=true}={}){
  return [...(job?.lyraPlays1061?.values()||[]),...(job?.sidestepPlays1061?.values()||[])]
   .map(play=>play.arrowsReaction).filter(proof=>proof?.option.to&&(!surchargedOnly||proof.option.arrows));
 }
+let reactionEquipmentArmor1061;
+function missingReactionHeroArmor1061(g,hero){
+ if(!reactionEquipmentArmor1061){
+  // Use the same printed Equipment rows the browser installs at startup.
+  const html=fs.readFileSync(path.join(__dirname,'public','index.html'),'utf8');
+  const declaration='const EQ3280=';
+  const line=html.split('\n').map(row=>row.trim()).find(row=>row.startsWith(declaration));
+  if(!line)throw Error('The shipped Equipment catalogue is missing its printed Armor values.');
+  const rows=JSON.parse(line.slice(declaration.length,-1));
+  reactionEquipmentArmor1061=new Map(rows.filter(row=>Number(row.armor)>0).map(row=>[row.id,Number(row.armor)]));
+ }
+ const {Weapon,Offhand,Shield,Armor,Accessory}=g.equipped?.[hero]||{};
+ const items=[Weapon,Offhand,Shield,Armor,...(Array.isArray(Accessory)?Accessory:[])];
+ const equipped=items.reduce((armor,id)=>armor+(reactionEquipmentArmor1061.get(id)||0),0);
+ return (heroStats33628.get(hero,g.levels?.[hero])?.armor||0)+equipped;
+}
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
  const smoke=stage==='smoke'||stage==='settle-smoke',escape=stage==='escape'||stage==='settle-escape';
@@ -6154,7 +6171,8 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
   source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);
   (trial.tiles[witness.enemyKey].enemies??=[]).push(source.en);
  }
- const W=enemyWorld1074,context=W.context(trial,source.en),target=W.B.chooseTarget(context);
+ const W=enemyWorld1074,context=W.context(trial,source.en,{missingHeroArmor:hero=>missingReactionHeroArmor1061(trial,hero)});
+ const target=W.B.chooseTarget(context);
  const distance=W.B.distance(context,witness.enemyKey,witness.from);
  if((!sameHit&&target?.id!==hero)||!Number.isFinite(distance)||distance>W.B.attackRange(context,context.enemy,witness.enemyKey,witness.from,distance)){
   decline();return;
