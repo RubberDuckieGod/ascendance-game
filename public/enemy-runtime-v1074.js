@@ -4783,7 +4783,7 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
  const controller=new AbortController();
  enemyChoicePickers.set(data.id,controller);
  try{
-  const reaction=data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||
+  const reaction=data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||
    data.phaseMaulCounter1061||data.postDamageCounter1061||
    [Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility,
     window.ascSoulShield1061?.ability,window.ascScoutCompass1061?.phaseAbility,window.ascKnightsLongsword1061?.ability,

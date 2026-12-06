@@ -4902,6 +4902,8 @@ function lyraReactionDialog1061(data,{signal}={}){
  if(data.lyraStage==='feint'||data.lyraStage==='feint-discard')return chooseFeint1061(data,signal);
  if(data.lyraStage==='declare')return chooseLyraReactionOption1061('Uncanny Reflexes',data.options,signal,
   data.prompt?.replace(/ Uncanny Reflexes — choose one:$/,''));
+ if(data.lyraStage==='escape')return chooseLyraReactionOption1061('Acrobatic Escape',data.options,signal,
+  data.prompt?.replace(/ Acrobatic Escape — choose one[.:]$/,''));
  const choices=data.options.filter(option=>option.id!=='decline');
  const answer=prompt(`${data.prompt}\n${choices.map((option,index)=>`${index+1}. ${option.label}`).join('\n')}`);
  const chosen=choices[Number(answer)-1];
@@ -5042,21 +5044,34 @@ async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effecti
  return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
 }
 async function lyraAcrobaticEscape1061(enemy,hit){
- const card=lyraTimingCard1061('H002-011');
+ const game=g,card=lyraTimingCard1061('H002-011');
  if(!card||!(hit.before>hit.after&&hit.after>0))return false;
- const rules=window.ascEncounterEffects1070,room=mpMode==='remote'&&mpRoom;
+ const rules=window.ascEncounterEffects1070,mode=mpMode,room=mode==='remote'&&mpRoom;
  let answer,option;
  if(room){
   answer=await chooseLyraTiming1061({lyraStage:'escape',enemy,cardUid:card.uid,escapeHit:hit});
   option=answer.escapeOption;
  }else{
-  const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
-  answer=lyraReactionDialog1061({options,prompt:`${enemy.name} dealt ${hit.before-hit.after} damage to Lyra. Acrobatic Escape — choose one:`});
+  const options=rules.arrowsReactionChoices(game,'Lyra',card.uid,0,{includeUnvisited:true});
+  if(!options.length)return false;
+  const {round,phase}=game,{x,y}=game.lyra;
+  const current=()=>g===game&&mpMode===mode&&game.round===round&&game.phase===phase&&
+   game.lyra.x===x&&game.lyra.y===y&&game.lyra.hp===hit.after&&lyraTimingCard1061(card.id)?.uid===card.uid;
+  const controller=new AbortController();
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   answer=await lyraReactionDialog1061({lyraStage:'escape',options,
+    prompt:`${enemy.name} dealt ${hit.before-hit.after} damage to Lyra.`},{signal:controller.signal});
+   if(controller.signal.aborted||!current())return false;
+  }finally{clearInterval(monitor)}
   option=options.find(row=>row.id===answer.optionId);
  }
- if(!option)return false;
- const result=rules.applyArrowsReaction(g,'Lyra',card.uid,option,{log,includeUnvisited:!room,hit});
- if(!result)throw Error('Lyra’s Acrobatic Escape no longer matches the actual Enemy Attack damage.');
+ if(g!==game||!option)return false;
+ const result=rules.applyArrowsReaction(game,'Lyra',card.uid,option,{log,includeUnvisited:!room,hit});
+ if(!result){
+  if(!room)return false;
+  throw Error('Lyra’s Acrobatic Escape no longer matches the actual Enemy Attack damage.');
+ }
  if(room){
   const settled=await chooseLyraTiming1061({lyraStage:'settle-escape',enemy,cardUid:card.uid,priorId:answer.id,escapeResult:result});
   if(!settled.escapeSettled)throw Error('The room did not confirm Lyra’s Acrobatic Escape.');
