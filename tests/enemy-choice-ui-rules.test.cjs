@@ -24,6 +24,121 @@ function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
  return {scope,sent,enemyChoicePickers};
 }
 
+for(const incoming of ['same offer on refreshed state','different offer token','different room socket','different Hero','next Round'])test(
+ `Healing Spring keeps the owner’s named choice valid only for its live offer after ${incoming}`,async()=>{
+  const runtime=fs.readFileSync(path.join(__dirname,'../public/encounter-effects-runtime-v1070.js'),'utf8');
+  const source=runtime.slice(runtime.indexOf(' function encounterChoiceCurrent('),runtime.indexOf(' async function choosePlan('))+
+   runtime.slice(runtime.indexOf(' function healingSpringControls('),runtime.indexOf(' function settleSolo('));
+  const privateKey='healingSpringPrivate1061';
+  const offered={hero:'Aldric',card:{id:'EN064'},encounterSerial33621:9,healingSpring1061:{recipients:[
+   {hero:'Rowan',done:false,[privateKey]:{token:'owned-offer',options:[
+    {value:'yes',label:'Remove Poisoned'},{value:'no',label:'Keep Poisoned'}
+   ]}}
+  ]}};
+  const state={phase:'Hero Phase',round:3,quest:'Q039'};
+  const element=()=>({children:[],appendChild(child){this.children.push(child)}});
+  const panel=element(),shown=[],sent=[];
+  let pending=offered,inspect,answer;
+  const scope={g:state,busy:false,mpRoom:'HEALING',mpRole:'Rowan',mpJoinReady:true,mpSocket:{},
+   encounterOwnerButtons:new WeakMap(),
+   R:{healingSpringPrivateKey:privateKey},document:{createElement:element},heroDisplayName:hero=>hero,
+   boundRoom:()=>true,online:()=>true,controlledHero:()=>scope.mpRole,
+   AbortController,render(){},applyEncounterAck(){},
+   setInterval(check){inspect=check;return 1},clearInterval(){},
+   log(message){throw Error(message)},
+   window:{
+    ascEnemyWorld1074:{scope:game=>game.quest},ascHazardEncounterPending1070:()=>[pending],
+    ascGameChoice:{choose(options){
+     shown.push(options);
+     return new Promise(resolve=>{
+      answer=resolve;
+      options.signal.addEventListener('abort',()=>resolve(null),{once:true});
+     });
+    }},
+    async ascExplorationCommand33615(op,payload){sent.push({op,payload:plain(payload)});return {}},
+   },
+  };
+  vm.createContext(scope);
+  vm.runInContext(source,scope);
+  scope.healingSpringControls(panel,offered);
+  const button=panel.children[0].children[0];
+  assert.equal(button.textContent,'Choose whether to remove Poisoned');
+  const responding=button.onclick();
+  assert.equal(shown[0].title,'Healing Spring');
+  assert.deepEqual(plain(shown[0].options.map(option=>option.label)),['Remove Poisoned','Keep Poisoned']);
+  scope.g=structuredClone(state);pending=structuredClone(offered);
+  if(incoming==='different offer token')pending.healingSpring1061.recipients[0][privateKey].token='new-offer';
+  if(incoming==='different room socket')scope.mpSocket={};
+  if(incoming==='different Hero')scope.mpRole='Aldric';
+  if(incoming==='next Round')scope.g.round++;
+  inspect();
+  const unchanged=incoming==='same offer on refreshed state';
+  assert.equal(shown[0].signal.aborted,!unchanged);
+  answer('0');
+  await responding;
+  assert.deepEqual(sent,unchanged?[{op:'ENCOUNTER_RESOLVE',payload:{encounterSerial33621:9,
+   healingSpringReply1061:{actor:'Aldric',token:'owned-offer',discard:'yes'}}}]:[]);
+ });
+
+test('Ordinary room rendering preserves its live Spring response button through a click',()=>{
+ const runtime=fs.readFileSync(path.join(__dirname,'../public/encounter-effects-runtime-v1070.js'),'utf8');
+ const start=runtime.includes(' const ownerHazardViews=')?' const ownerHazardViews=':' function ownerHazardUI(';
+ const source=runtime.slice(runtime.indexOf(start),runtime.indexOf(' function settleSolo('));
+ const createElement=()=>({children:[],dataset:{},classList:{contains:()=>false},isConnected:true,
+  closest(selector){return selector==='button,.tile,.handCard,.card'?this:null;},
+  appendChild(child){this.children.push(child);child.parentElement=this;},
+  replaceChildren(){this.children=[];}});
+ const key='healingSpringPrivate1061';
+ const offered={hero:'Aldric',card:{id:'EN064',name:'Healing Spring'},encounterSerial33621:9,healingSpring1061:{recipients:[
+  {hero:'Rowan',done:false,[key]:{token:'private-offer',options:[{value:'yes',label:'Remove Poisoned'},{value:'no',label:'Keep Poisoned'}]}}
+ ]}};
+ const host=createElement(),attack={parentElement:host};
+ const panel=()=>host.children.find(node=>node.className==='hazard-owner-choice1070');
+ const button=()=>panel().children[0]?.children[0];
+ let offer=offered,connected=true,clickGate;
+ const scope={g:{phase:'Hero Phase',round:3},busy:false,mpRoom:'HEALING',mpRole:'Rowan',mpSocket:{},mpJoinReady:true,
+  R:{healingSpringPrivateKey:key},heroDisplayName:hero=>hero,online:()=>connected,
+  inHeroPhase:()=>true,myTurn:()=>false,me:()=>scope.mpRole,deny(){},
+  document:{createElement,querySelector:query=>query==='#attack'?attack:panel(),
+   addEventListener(type,handler){if(type==='click')clickGate=handler;}},
+  window:{ascHazardEncounterPending1070:()=>[offer],ascEnemyWorld1074:{scope:()=> 'Q039'}},
+ };
+ vm.createContext(scope);
+ vm.runInContext(source,scope);
+ scope.window.ascEncounterEffectsRuntime1070={ownsEncounterControl:scope.ownsEncounterControl};
+ const turnRuntime=fs.readFileSync(path.join(__dirname,'../public/turn-owner-33619.js'),'utf8');
+ vm.runInContext(turnRuntime.slice(turnRuntime.indexOf('  function safeControl('),turnRuntime.indexOf('  const render0=')),scope);
+ const blocked=target=>{
+  let intercepted=false;
+  clickGate({target,preventDefault(){},stopImmediatePropagation(){intercepted=true}});
+  return intercepted;
+ };
+ scope.ownerHazardUI();
+ const original=button();
+ assert.equal(original.textContent,'Choose whether to remove Poisoned');
+ assert.equal(blocked(original),false);
+ const ordinary=createElement();ordinary.textContent='Move to a connected Location';
+ assert.equal(blocked(ordinary),true,'An off-turn named Move remains blocked.');
+ const spoof=createElement();spoof.textContent=original.textContent;
+ assert.equal(blocked(spoof),true,'Only the registered response control is allowed.');
+ scope.g={...scope.g,gold:150};
+ offer=structuredClone(offered);
+ scope.ownerHazardUI();
+ assert.equal(button(),original,'An unchanged authoritative offer keeps the original clickable node.');
+ assert.deepEqual(Object.keys(button().dataset),[]);
+ scope.busy=true;scope.ownerHazardUI();
+ assert.notEqual(button(),original);
+ assert.equal(button().disabled,true);
+ scope.busy=false;scope.ownerHazardUI();
+ const available=button();assert.equal(available.disabled,false);
+ offer.healingSpring1061.recipients[0][key].token='new-offer';scope.ownerHazardUI();
+ assert.notEqual(button(),available,'A new private token updates the handler.');
+ assert.equal(blocked(available),true,'A detached button for an obsolete token cannot pass the turn gate.');
+ assert.equal(blocked(button()),false);
+ scope.mpRole='Aldric';scope.ownerHazardUI();assert.equal(button(),undefined);
+ connected=false;scope.ownerHazardUI();assert.deepEqual(panel().children,[]);
+});
+
 test('Enemy decisions present named options and return the selected physical discard UID',async()=>{
  const shown=[];
  const {scope}=chooser(options=>{shown.push(plain(options));return shown.length===1?'discard':cards[1].uid;});

@@ -258,6 +258,10 @@ function install(){
  installPortraitStyle();
  const legacyAward=window.encAward320;
  if(typeof legacyAward==='function')window.encAward320=function(a){
+  if(!remote()&&a?.id==='EN035'){
+   const evidence=window.ascPartyResourceExtras1058?.quietCrownVictory(g,a.token,a);
+   if(evidence?.granted)log(`${a.name} reward: +${evidence.granted} Evidence.`);
+  }
   const managed=remote()&&a?.token&&Object.values(g?.encounterGold1065?.entries||{}).some(e=>e.tokens?.includes(a.token));
   if(!managed)return legacyAward.apply(this,arguments);
   return legacyAward.call(this,{...a,reward:String(a.reward||'').replace(/\d+\s+Gold\b/gi,'Gold (room award)')});

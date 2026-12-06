@@ -932,11 +932,14 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-for(const {weapon,name,material,materialName,rarity} of [
- {weapon:'EQ003',name:'Iron Longsword',material:'LT031',materialName:'Iron Ore',rarity:'Common'},
- {weapon:'EQ074',name:'Wand of Time',material:'LT067',materialName:'Aether Bloom',rarity:'Epic'},
-])test(weapon==='EQ074'?'EQ074 Wand of Time salvages the unequipped physical copy for one Aether Bloom':
- 'A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
+for(const {weapon,name,material,materialName,rarity,title} of [
+ {weapon:'EQ003',name:'Iron Longsword',material:'LT031',materialName:'Iron Ore',rarity:'Common',
+  title:'A carried weapon can be salvaged after a real Unequip and a peer inventory change'},
+ {weapon:'EQ074',name:'Wand of Time',material:'LT067',materialName:'Aether Bloom',rarity:'Epic',
+  title:'EQ074 Wand of Time salvages the unequipped physical copy for one Aether Bloom'},
+ {weapon:'EQ041',name:'Twinfang Blades',material:'LT039',materialName:'Steel Ingot',rarity:'Epic',
+  title:'EQ041 Twinfang Blades salvages the unequipped physical copy for one Steel Ingot'},
+])test(title,async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const room=`MWSALVAGEWEAPON${Date.now()}`,file=path.join(server.dir,room+'.json');

@@ -1733,7 +1733,7 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
 for(const spec of [
  {id:'CR057',name:'Runed Battlerobes',result:'EQ096',rarity:'Rare',tier:'III',mastery:4,time:5,price:85,sentinel:'EQ103',
   materials:[['LT106',3],['LT069',2],['LT061',1]]},
- {id:'CR095',name:'Cloak of Vanishing',result:'EQ108',rarity:'Epic',tier:'IV',mastery:7,time:6,price:160,sentinel:'EQ025',
+ {id:'CR095',name:'Cloak of Vanishing',result:'EQ108',rarity:'Epic',tier:'IV',mastery:7,time:6,price:160,sentinel:'EQ025',salvageMaterial:'LT054',
   materials:[['LT106',3],['LT054',2],['LT104',1],['LT067',1]]},
 ])test(`${spec.id} a physically present Hero crafts at the saved, friendly Spirit Court and preserves the exact result`, {timeout:20000},async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-spirit-court-loom-room-'));
@@ -1808,6 +1808,22 @@ for(const spec of [
   assert.equal((await restored.command(command)).data.duplicate,true);
   assertPayment((await restored.state()).data.game);
   assertPayment(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  if(spec.salvageMaterial){
+   const crafted=(await restored.state()).data.game,resourceSequence=crafted.resourceAuthority3310.seq;
+   assert.equal(crafted.lootDeck.filter(id=>id===spec.salvageMaterial).length,0);
+   assert.equal(crafted.lootDiscard.filter(id=>id===spec.salvageMaterial).length,2);
+   const current=salvage.availability(crafted,'Aldric',{resourceSequence});
+   assert.match(current.unavailable.find(row=>row.itemId===spec.result).reason,/available Loot supply/);
+   const withAvailableStock=structuredClone(crafted);
+   withAvailableStock.lootDiscard.splice(withAvailableStock.lootDiscard.indexOf(spec.salvageMaterial),1);
+   withAvailableStock.lootDeck.push(spec.salvageMaterial);
+   const option=salvage.options(withAvailableStock,'Aldric',{resourceSequence}).find(row=>row.itemId===spec.result);
+   assert.deepEqual([option.materialId,option.quantity],[spec.salvageMaterial,1]);
+   const refused=await restored.command({id:'salvage-after-cr095-spent-all-silk',token:prep.token(crafted),type:'DT09',itemRef:option.itemRef});
+   assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(refused.data.reason,/unavailable|Loot supply/);
+   assertPayment((await restored.state()).data.game);
+  }
   t.diagnostic(JSON.stringify({recipe:spec.id,service:'L129',time:spec.time,price:spec.price,stock:spec.result,
    materials:spec.materials,offsiteRejected:true,rollback:true,restarted:true}));
  }finally{

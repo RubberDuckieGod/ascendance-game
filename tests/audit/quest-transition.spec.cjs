@@ -6909,3 +6909,52 @@ for(const online of [false,true])test(`Spirit Court ${online?'hosted':'solo'} us
   await info.attach('Spirit Court recipient and saved status',{body:JSON.stringify(await view(host)),contentType:'application/json'});
  }finally{if(connected)await connected.close();if(solo)await solo.close();}
 });
+
+test('EN035 solo First Visit holds Quiet Crown Cell until a paid named Dragon Strike defeats the full-health Acolyte',async({page})=>{
+ await open(page);
+ await page.waitForFunction(()=>ascEncounterEffectsRuntime1070?.ready());
+ const before=await page.evaluate(()=>{
+  init('Q019',['Aldric']);
+  lobbySetMultiplayerControls('local','QUIET-CROWN-CELL','Aldric');lobbyClose();
+  const site=g.pool.find(tile=>tile.id==='L082');
+  const draw=g.encDeck.find(card=>card.id==='EN035');
+  if(g.tiles['0,0']?.id!=='L076'||!site||!draw)throw Error('Expected Q019 Sewer Junction, Buried Plaza, and the physical Quiet Crown Cell card.');
+  const placement=legal(site,heroPos('Aldric'))[0];
+  if(!placement)throw Error('Buried Plaza requires a legal connection from Sewer Junction.');
+  const destination=key(placement.x,placement.y);
+  g.tiles['0,0'].enemies=[];
+  g.tiles[destination]={...site,edges:placement.edges,revealed:true,visited:false,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==site);
+  g.encDeck=[{...draw,uid:'native-one-quiet-crown-cell'}];g.encDiscard=[];
+  g.equipped.Aldric={Weapon:'EQ008',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  g.activeHero=g.turnHero='Aldric';g.actions=3;g.phase='Hero Phase';
+  Math.random=()=>0.01;
+  render();
+  return {destination,gold:g.gold,evidence:ascPartyResources1058.balances(g).evidence};
+ });
+ const maintenanceMask=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+ await maintenanceMask.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ await expect(maintenanceMask).toBeHidden();
+ const location=page.locator(`#board .tile[data-key="${before.destination}"] .tname`);
+ await location.click();
+ if(await page.evaluate(()=>g.difficultPrepared))await location.click();
+ await expect(page.locator('#encName')).toHaveText('Quiet Crown Cell');
+ await expect(page.locator('#severity')).toContainText('d6 1 +1 World Event');
+ const attackActions=await page.evaluate(()=>g.actions);
+ expect([1,2]).toContain(attackActions);
+ await page.locator('#resolveEnc').click();
+ await page.waitForFunction(()=>g.activeEncounter320?.id==='EN035');
+ const firstVisit=page.locator('#firstVisitDialog1061');
+ if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ await expect.poll(()=>page.evaluate(destination=>({
+  at:key(g.hero.x,g.hero.y),card:g.activeEncounter320?.id,discard:g.encDiscard.map(card=>card.uid),
+  enemies:g.tiles[destination].enemies.map(e=>({name:e.name,hp:e.hp})),gold:g.gold,actions:g.actions,
+ }),before.destination)).toEqual({at:before.destination,card:'EN035',discard:[],enemies:[{name:'Masked Acolyte',hp:8}],gold:before.gold,actions:attackActions});
+ await page.locator('#attack').click();
+ const choice=page.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+ await choice.getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>({
+  card:g.activeEncounter320?.id??null,discard:g.encDiscard.map(card=>card.uid),
+  gold:g.gold,actions:g.actions,evidence:ascPartyResources1058.balances(g).evidence,
+ }))).toEqual({card:null,discard:['native-one-quiet-crown-cell'],gold:before.gold+25,actions:attackActions-1,evidence:before.evidence});
+});

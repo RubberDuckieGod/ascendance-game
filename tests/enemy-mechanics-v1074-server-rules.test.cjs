@@ -23300,3 +23300,167 @@ for(const mode of ['movement','Stay','blocked'])test(`EQ108 hosted ordinary Atta
  assert.equal(shared[Cloak.field].uses.Lyra.length,1);
  assert.equal(shared[roomRule.proofField],undefined);
 });
+
+for(const route of ['same Location','far target','lethal hit','ordinary card','accept','second deals 0','Ethereal Form prevents the first hit'])test(
+ `EQ041 saves the primary Precision Bolt before any Twin Strike (${route})`,async t=>{
+ const R=require('../public/healing-summons-rules-33627.js'),F=require('../public/twinfang-flurry-1061.js');
+ const hero='Mira',card={id:'H010-001',name:'Precision Bolt',uid:'paid-twinfang-precision-bolt',cost:1,category:'Attack',speed:'Action',
+  range:'Within 3 Connections',traits:'Engineering; Artificer'};
+ const lethal=route==='lethal hit',far=route==='far target',optIn=route!=='ordinary card';
+ const zeroSecond=route==='second deals 0',preventedFirst=route==='Ethereal Form prevents the first hit';
+ const accept=route==='accept'||zeroSecond||preventedFirst,hasOffer=route==='same Location'||accept;
+ const firstDamage=zeroSecond?1:3,enemyHp=lethal||preventedFirst?3:6;
+ const enemyHpAfterFirst=lethal?0:preventedFirst?enemyHp:enemyHp-firstDamage;
+ const {a,b,name}=await room(preventedFirst?'E031':'E001',{owner:hero,peer:'Aldric',enemy:{hp:enemyHp,max:enemyHp,armor:zeroSecond?30:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.equipped[hero]={Weapon:'EQ041',Accessory:[]};
+  game.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  game.inventory[hero]=zeroSecond?[{id:'LT015',key:'loot:LT015',kind:'loot',qty:1}]:[];
+  if(far){game.tiles['0,0'].enemies=[];game.tiles['1,0'].enemies=[enemy];}
+ }});
+ const read=async client=>(await (client??b).canonical()).data.game;
+ if(zeroSecond){
+  const smoke=await a.rpc('MECHANICS_COMMAND','SMOKE_BOMB_1061',{itemKey:'loot:LT015'});
+  assert.equal(smoke.type,'MECHANICS_COMMAND_ACK',smoke.data.reason);
+  assert.equal(smoke.data.result.cost,1);
+  const active=await read();
+  assert.equal(S.smokeAllowsMove(active,active.tiles['0,0']),true);
+ }
+ if(hasOffer){
+  const budget=(await read()).heroRuntimeStates.Mira.actions;
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-budget,reason:'preface-action-payment'})).type,'TURN_COMMAND_ACK');
+ }
+ const initial=await read(),[target]=R.miraTargets(initial,hero,card.id);
+ assert.equal(target.tileKey,far?'1,0':'0,0');
+ const pay=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,target});
+ assert.equal(pay.type,'MECHANICS_COMMAND_ACK',pay.data.reason);
+ assert.equal(pay.data.result.cost,1);
+ const paid=await read(),receipt=R.grandReceipt(paid,hero),enemy=one(paid),enemyId=enemy.roomEnemyId3301;
+ assert.equal(receipt.card.uid,card.uid);
+ assert.equal(F.precisionOffer(paid,hero),null);
+ const primary=damagePacket(paid,firstDamage,{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,melee:false,
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid},enemyId);
+ if(preventedFirst){
+  assert.equal(primary.event.incoming,3);
+  assert.equal(primary.event.afterDamage,0);
+  assert.equal(one(primary.trial).enemyState1074.receipts.EtherealForm,'1');
+ }
+ const request={id:'exact-precision-primary',weaponAttack33621:{grandInventionId:receipt.id,
+  ...(optIn?{twinfangPrecisionBolt1061:{cardUid:card.uid}}:{})},changes:[],enemyEvents1074:[primary.event]};
+ const use=(client,data=request)=>client.rpc('COMBAT_COMMAND','',data);
+ const file=path.join(dir,name+'.json');
+ if(route==='same Location'){
+  assert.match((await use(b)).data.reason,/own combat resolution|current unresolved card receipt|turn/);
+  const wrongCopy=copy(request);
+  wrongCopy.weaponAttack33621.twinfangPrecisionBolt1061.cardUid='other-card';
+  assert.match((await use(a,wrongCopy)).data.reason,/exact paid Precision Bolt/);
+  const wrongTarget=copy(request);
+  wrongTarget.enemyEvents1074[0].enemyId='other-enemy';
+  assert.match((await use(a,wrongTarget)).data.reason,/exact paid Precision Bolt/);
+  const wrongAttack=copy(request);
+  wrongAttack.enemyEvents1074.push({...copy(primary.event),attack:{...primary.event.attack,eventId:'second-unapproved-attack'}});
+  assert.match((await use(a,wrongAttack)).data.reason,/exact paid Precision Bolt/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await use(a)).data.reason,/Precision Bolt and its Twin Strike choice could not be saved/);
+   const rolledBack=await read();
+   assert.equal(one(rolledBack).hp,6);
+   assert.equal(R.grandReceipt(rolledBack,hero).id,receipt.id);
+   assert.equal(F.precisionOffer(rolledBack,hero),null);
+  }finally{fs.rmdirSync(file+'.tmp');}
+ }
+ const ack=await use(a);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ const saved=await read(),unit=saved.heroRuntimeStates[hero];
+ assert.equal(R.grandReceipt(saved,hero)??null,null);
+ assert.equal(unit.actions,initial.heroRuntimeStates[hero].actions-1);
+ assert.deepEqual(unit.discard.map(row=>row.uid),[card.uid]);
+ assert.equal(one(saved)?.hp??0,enemyHpAfterFirst);
+ if(preventedFirst)assert.equal(one(saved).enemyState1074.receipts.EtherealForm,'1');
+ const offer=F.precisionOffer(saved,hero);
+ if(!hasOffer){
+  assert.equal(offer,null);
+  return;
+ }
+ assert.equal(offer?.receiptId,receipt.id);
+ assert.equal(offer?.cardUid,card.uid);
+ assert.equal(offer?.eventId,primary.eventId);
+ assert.equal(offer?.enemyId,enemyId);
+ assert.equal(offer?.weapon,'EQ041');
+ assert.equal(offer?.actions,0);
+ assert.equal(F.precisionTarget(saved,hero)?.en.hp,enemyHpAfterFirst);
+ assert.equal(F.precisionOffer(saved,'Aldric'),null);
+ assert.equal(F.offer(saved,hero),null);
+ assert.equal((await use(a)).data.duplicate,true);
+ assert.deepEqual(F.precisionOffer(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero),offer);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const rejoined=await read(resumed);
+ assert.equal(rejoined.roomAuthority3300.turnHero,hero);
+ assert.deepEqual(F.precisionOffer(rejoined,hero),offer);
+ assert.equal(one(rejoined).hp,enemyHpAfterFirst);
+ if(accept){
+  const choice={receiptId:offer.receiptId,eventId:offer.eventId,enemyId:offer.enemyId};
+  const acceptStrike=(client,{id='exact-precision-twin',selection=choice,...extra}={})=>client.rpc('COMBAT_COMMAND','',{
+   id,changes:[],weaponAttack33621:{acceptTwinfangPrecision1061:selection},...extra});
+  assert.equal((await acceptStrike(b,{id:'foreign-precision-twin'})).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await acceptStrike(resumed,{selection:{...choice,enemyId:'other-enemy'}})).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await acceptStrike(resumed,{enemyEvents1074:[primary.event]})).type,'COMBAT_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await acceptStrike(resumed)).data.reason,/Twin Strike could not be saved/);
+   const unchanged=await read();
+   assert.equal(one(unchanged).hp,enemyHpAfterFirst);
+   assert.deepEqual(F.precisionOffer(unchanged,hero),offer);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const strike=await acceptStrike(resumed);
+  assert.equal(strike.type,'COMBAT_COMMAND_ACK',strike.data.reason);
+  const settled=await read(),afterStrike=one(settled)?.hp??0,flurry=F.offer(settled,hero);
+  assert.equal(afterStrike,zeroSecond?enemyHpAfterFirst:0);
+  if(zeroSecond)assert.ok(settled.adventureLog.some(line=>line.includes('Twin Strike:')&&line.includes('suffers 0 Damage.')));
+  assert.equal(settled.heroRuntimeStates[hero].actions,0);
+  assert.deepEqual(settled.heroRuntimeStates[hero].discard.map(row=>row.uid),[card.uid]);
+  assert.equal(F.precisionOffer(settled,hero),null);
+  assert.equal(flurry?.firstEventId,primary.eventId);
+  assert.equal(flurry?.secondEventId,'TWINFANG-PRECISION:exact-precision-twin');
+  assert.equal((await acceptStrike(resumed)).data.duplicate,true);
+  assert.equal((await acceptStrike(resumed,{id:'second-precision-twin'})).type,'COMBAT_COMMAND_REJECTED');
+  const move=await resumed.rpc('MECHANICS_COMMAND',F.op,{eventId:flurry.secondEventId,tileKey:'1,0'});
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  assert.equal(move.data.result.cost,0);
+  const moved=await read();
+  assert.equal(moved.heroRuntimeStates[hero].x,1);
+  assert.equal(moved.heroRuntimeStates[hero].actions,0);
+  assert.equal(F.offer(moved,hero),null);
+  t.diagnostic(JSON.stringify({primary:primary.eventId,primaryDamage:primary.event.afterDamage,second:flurry.secondEventId,
+   before:enemyHpAfterFirst,after:afterStrike,move:move.data.result.cost}));
+  return;
+ }
+ const differentAttack=await resumed.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[]});
+ assert.match(differentAttack.data.reason,/Choose or decline Twin Strike/);
+ const decline={receiptId:offer.receiptId,eventId:offer.eventId};
+ const respond=(client,data={})=>client.rpc('MECHANICS_COMMAND',F.declinePrecisionOp,{...decline,...data});
+ assert.match((await respond(b,{hero})).data.reason,/your own Hero/);
+ assert.match((await respond(resumed,{receiptId:'stale'})).data.reason,/choice has expired/);
+ const requestId='precise-twin-strike-decline';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await respond(resumed,{id:requestId})).data.reason,/Twin Strike choice could not be saved/);
+  assert.deepEqual(F.precisionOffer(await read(),hero),offer);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const declined=await respond(resumed,{id:requestId});
+ assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+ assert.deepEqual(declined.data.result,{cost:0,declined:true,...decline});
+ assert.equal((await respond(resumed,{id:requestId})).data.duplicate,true);
+ const closed=await read(),disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const state of [closed,disk]){
+  assert.equal(F.precisionOffer(state,hero),null);
+  assert.equal(F.offer(state,hero),null);
+  assert.equal(one(state).hp,3);
+  assert.deepEqual(state.heroRuntimeStates[hero].discard.map(row=>row.uid),[card.uid]);
+  assert.equal(state.heroRuntimeStates[hero].actions,0);
+ }
+ t.diagnostic(JSON.stringify({primary:primary.eventId,receiptId:receipt.id,enemyId,actions:unit.actions,health:one(closed).hp,declined:true}));
+});

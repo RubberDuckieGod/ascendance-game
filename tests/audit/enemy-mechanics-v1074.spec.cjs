@@ -13030,3 +13030,82 @@ for(const {multi,choice} of [{multi:false,choice:'Forest Path'},{multi:true,choi
   }
  });
 }
+
+for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true,prevented:true}])test(
+ `EQ041 hosted Mira can ${accept?'take':'decline'} the saved Precision Bolt Twin Strike after rejoin${prevented?' with Ethereal Form prevention':''}`,async({browser},info)=>{
+ const hero='Mira',cardId='H010-001',targetHp=prevented?3:8;
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
+  equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId]},enemies:[
+   {id:prevented?'E031':'E001',key:'0,0',patch:{name:'Chosen Bolt Raider',hp:targetHp,max:targetHp,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:'Distant Bolt Raider',hp:24,max:24,armor:0}},
+  ]},true);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Mira'),turn:g.roomAuthority3300.turnHero,paid:runtimeHeroState('Mira').miraAttack1069?.card.uid??null,
+  discard:runtimeHeroState('Mira').discard.filter(card=>card.id==='H010-001').map(card=>card.uid),
+  offer:ascTwinfangFlurry1061.precisionOffer(g,'Mira'),flurry:ascTwinfangFlurry1061.offer(g,'Mira'),
+  origin:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),distant:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),
+ }));
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Bolt Raider · 0 Actions',exact:true});
+ const decline=owner.getByRole('button',{name:'Decline Twin Strike',exact:true});
+ const finish=owner.getByRole('button',{name:'Finish Flurry',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ const saved=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+ try{
+  const before=await read(owner),card=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Precision Bolt\b/}).first();
+  expect(before).toMatchObject({actions:1,turn:hero,paid:null,discard:[],offer:null,flurry:null,origin:[targetHp],distant:[24]});
+  if(prevented){
+   await card.click();
+   await owner.getByRole('dialog',{name:'Precision Bolt: choose an Enemy',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await expect(twin).toHaveCount(0);
+  }
+  await card.click();
+  await chooseAttackTarget(owner,'Precision Bolt: choose an Enemy','Chosen Bolt Raider');
+  await expect(twin).toBeEnabled();
+  await expect(decline).toBeEnabled();
+  await expect(peer.getByRole('button',{name:/Decline Twin Strike|Twin Strike →/})).toHaveCount(0);
+  await expect(owner.getByRole('button',{name:/Twin Strike → Distant/})).toHaveCount(0);
+  await expect(finish).toHaveCount(0);
+  const pending=await read(owner),first= (await commands(owner)).find(packet=>packet.data.weaponAttack33621?.twinfangPrecisionBolt1061);
+  expect(first?.data.enemyEvents1074).toHaveLength(1);
+  const [hit]=first.data.enemyEvents1074;
+  wire.push(first);
+  expect(pending).toMatchObject({actions:0,turn:hero,paid:null,discard:[pending.offer.cardUid],flurry:null,
+   offer:{eventId:hit.attack.eventId,enemyId:hit.enemyId,receiptId:first.data.weaponAttack33621.grandInventionId},
+   origin:[targetHp-hit.afterDamage],distant:[24]});
+  expect(pending.origin[0]).toBeGreaterThan(0);
+  if(prevented){
+   expect(hit.incoming).toBeGreaterThan(0);
+   expect(hit.afterDamage).toBe(0);
+   const persisted=saved();
+   expect(persisted.tiles['0,0'].enemies[0].enemyState1074.receipts.EtherealForm).toBe(String(persisted.round));
+  }else expect(pending.origin[0]).toBeLessThan(targetHp);
+  await expect.poll(()=>read(peer)).toEqual(pending);
+  expect(saved().enemyRules1074.twinfangPrecisionBolt1061.Mira).toEqual(pending.offer);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  await expect(twin).toBeEnabled();
+  await (accept?twin:decline).click();
+  await expect(twin).toHaveCount(0);
+  const expected={actions:0,paid:null,discard:[pending.offer.cardUid],offer:null,origin:accept?[]:pending.origin,distant:[24]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  if(accept){
+   const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangPrecision1061);
+   expect(second?.data.weaponAttack33621.acceptTwinfangPrecision1061).toEqual({
+    receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+   expect(second.data.enemyEvents1074).toBeUndefined();
+   wire.push(second);
+   await expect(finish).toBeEnabled();
+   await finish.click();
+   await expect(finish).toHaveCount(0);
+  }else await expect(finish).toHaveCount(0);
+  expect(saved().heroRuntimeStates.Mira.discard.map(card=>card.uid)).toEqual([pending.offer.cardUid]);
+  expect(saved().roomAuthority3300.actions.Mira).toBe(0);
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('canonical-precision-twin-strike',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});

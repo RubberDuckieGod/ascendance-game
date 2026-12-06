@@ -121,7 +121,7 @@ function install(){
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
    const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
    if(preview.cancelled||!current())return {cancelled:true};
-   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage){
+   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage&&!preview?.healingSpring){
     const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}
    }
    let result;
@@ -134,6 +134,7 @@ function install(){
     if(result?.wardenPatrolWaiting1061){log('Wait for the selected Hero to discard a card for Warden Patrol.');return result;}
     if(result?.crownWhispersWaiting1061){log('Wait for each Hero to finish their Crown Whispers choice.');return result;}
     if(result?.floodedPassageWaiting1061){log('Each Hero chooses how to cross Flooded Passage.');return result;}
+    if(result?.healingSpringWaiting1061){log('Poisoned Heroes may choose whether to remove Poisoned.');return result;}
    }else{
     const old=g.goldLedger1067||window.ascHotfix1067.ledger(g);
     const costSource=localSearchGold?.searchId==='SD065'&&preview.result.tollPaid?'Encounter payment':'Encounter reward / cost';
@@ -144,6 +145,15 @@ function install(){
      recordSearchGold(linked.award,g.goldLedger1067);
     }
     if(p.firstVisitTileKey)window.ascFirstVisit1061?.finish?.(g,p.firstVisitTileKey);
+    if(result.cloakVanishMove1061){
+     const {fromKey,toKey}=result.cloakVanishMove1061;
+     const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number),from={x,y},to={x:tx,y:ty};
+     const sources=window.ascPartyResourceSources1058,extras=window.ascPartyResourceExtras1058,die=n=>1+Math.floor(Math.random()*n);
+     sources?.migrate(g);sources?.witnessStart(g,h,from,to,die);
+     extras?.entry(g,h,from,to,die);extras?.escortArrival(g,h);
+     const dest=g.tiles[toKey],visit=window.ascFirstVisit1061;
+     if(dest.visited&&visit?.catalog[dest.id]?.campaign)visit.entry(g,toKey,h);
+    }
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;
    if(!pEnc)document.querySelector('#encPanel')?.classList.add('hidden');
@@ -302,19 +312,32 @@ function install(){
    panel.hidden=!tokens.length;
   }catch(error){console.warn('Encounter hazard UI',error)}
  }
+ const ownerHazardViews=new WeakMap();
+ const encounterOwnerButtons=new WeakMap();
  function ownerHazardUI(){
   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
   let panel=document.querySelector('.hazard-owner-choice1070');
   if(!panel){panel=document.createElement('div');panel.className='hazard-owner-choice1070';host.appendChild(panel)}
+  const connected=online(),socket=connected?mpSocket:null;
+  const rows=(connected?window.ascHazardEncounterPending1070?.()||[]:[]).map(pending=>{
+   const ownerChoice=pending.wardenPatrol1061||pending.crownWhispers1061||pending.floodedPassage1061||pending.healingSpring1061;
+   const options=ownerChoice?[]:R.hazardOwnerOptions(g,pending,mpRole);
+   return {pending,ownerChoice,options,selected:pending.hazardChoices1070?.[mpRole]};
+  });
+  const signature=JSON.stringify([connected?mpRoom:null,connected?mpRole:null,g.round,g.phase,busy,
+   rows.map(({pending,ownerChoice,options,selected})=>[
+    pending.hero,pending.encounterSerial33621,pending.card.id,pending.card.name,pending.severity,ownerChoice,options,selected,
+   ])]);
+  const last=ownerHazardViews.get(panel);
+  if(last&&last.socket===socket&&last.signature===signature)return;
   panel.replaceChildren();
-  if(!online())return;
-  for(const pending of window.ascHazardEncounterPending1070?.()||[]){
+  for(const {pending,options,selected} of rows){
    if(pending.wardenPatrol1061){wardenPatrolControl(panel,pending);continue}
    if(pending.crownWhispers1061){crownWhispersControls(panel,pending);continue}
    if(pending.floodedPassage1061){floodedPassageControls(panel,pending);continue}
-   const options=R.hazardOwnerOptions(g,pending,mpRole);if(!options.length)continue;
+   if(pending.healingSpring1061){healingSpringControls(panel,pending);continue}
+   if(!options.length)continue;
    const line=document.createElement('div');line.textContent=pending.card.name+' · '+mpRole+' ';
-   const selected=pending.hazardChoices1070?.[mpRole];
    for(const option of options){
     if(option.value==='withdraw'&&selected!=='offer')continue;
     const button=document.createElement('button');button.type='button';button.textContent=option.label;
@@ -335,6 +358,7 @@ function install(){
    }
    panel.appendChild(line);
   }
+  ownerHazardViews.set(panel,{socket,signature});
  }
  function wardenPatrolControl(panel,pending){
   const recipient=pending.wardenPatrol1061.recipient;
@@ -365,18 +389,37 @@ function install(){
    });
   }
  }
+ function healingSpringControls(panel,pending){
+  for(const {hero,done} of pending.healingSpring1061.recipients){
+   if(done)continue;
+   encounterDiscardControl(panel,pending,hero,{
+    title:'Healing Spring',status:`${heroDisplayName(hero)} may remove Poisoned.`,
+    buttonLabel:'Choose whether to remove Poisoned',message:'Choose whether to remove Poisoned from your Hero.',
+    replyKey:'healingSpringReply1061',
+    privateOffer:row=>row.healingSpring1061?.recipients.find(recipient=>recipient.hero===hero&&!recipient.done)?.[R.healingSpringPrivateKey],
+   });
+  }
+ }
+ function ownsEncounterControl(button,hero){
+  const offer=encounterOwnerButtons.get(button);
+  return !!offer&&button.isConnected&&!button.disabled&&offer.recipient===hero&&offer.current();
+ }
  function encounterDiscardControl(panel,pending,recipient,control){
   const privateOffer=control.privateOffer(pending);
   const line=document.createElement('div');
   line.textContent=`${control.title} · ${control.status} `;
   panel.appendChild(line);
-  if(!privateOffer||recipient!==mpRole)return;
+  if(!privateOffer?.token||recipient!==mpRole)return;
   const button=document.createElement('button');button.type='button';button.textContent=control.buttonLabel;
   button.disabled=busy||g.phase!=='Hero Phase';
+  const {token,options}=privateOffer;
+  const room=mpRoom,socket=mpSocket,round=g.round,phase=g.phase,scope=window.ascEnemyWorld1074.scope(g);
+  const current=()=>online()&&mpJoinReady&&mpRoom===room&&mpSocket===socket&&mpRole===recipient&&
+   g?.round===round&&g.phase===phase&&window.ascEnemyWorld1074.scope(g)===scope&&
+   window.ascHazardEncounterPending1070?.().some(row=>row.hero===pending.hero&&row.card?.id===pending.card?.id&&
+    row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token);
+  encounterOwnerButtons.set(button,{recipient,current});
   button.onclick=async()=>{
-   const {token,options}=privateOffer;
-   const current=encounterChoiceCurrent(()=>window.ascHazardEncounterPending1070?.().some(row=>
-    row.encounterSerial33621===pending.encounterSerial33621&&control.privateOffer(row)?.token===token));
    if(busy||!current())return;
    const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
    busy=true;render();
@@ -551,7 +594,7 @@ function install(){
   }
   return result;
  }
- window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo,useRelayApproach};
+ window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo,useRelayApproach,ownsEncounterControl};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

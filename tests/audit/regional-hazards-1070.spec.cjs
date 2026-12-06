@@ -612,3 +612,56 @@ gameTest('EN052 two clients choose named Causeway sites and see only the first v
    body:JSON.stringify({before,after:await inspect(actor),peer:await inspect(peer)})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+gameTest('EQ108 EN052 solo native Vanish names the Chasm Bridge after actual damage and survives save load',async({page,server},info)=>{
+ await open(page,server);
+ await page.evaluate(()=>{
+  init('Q028',['Aldric']);lobbyClose();
+  lobbySetMultiplayerControls('local','LOCALCAUSEWAYCLOAK','Aldric');
+  const tile=id=>{
+   const authored=LOCS.find(row=>row.id===id);
+   if(!authored)throw Error('Missing '+id);
+   return {...structuredClone(authored),enemies:[],revealed:true,revealResolved:true,visited:true};
+  };
+  g.tiles={'0,0':tile('L103'),'0,1':tile('L105')};
+  g.hero={x:0,y:0};
+  const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ108');
+  if(index<0)throw Error('Missing the physical Cloak of Vanishing');
+  stock.splice(index,1);g.equipped.Aldric.Accessory=['EQ108'];
+  (g.equippedInstances1061??={}).Aldric={'Accessory:0':{
+   id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'native-causeway-cloak',
+  }};
+  const card=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN052');
+  if(!card)throw Error('Missing Fractured Causeway');
+  Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,hp:8,conditions:[],heroHand:[],
+   adventureStarted32723:true,encDeck:[{...card,uid:'native-vanish-causeway',fixedSeverity:3}],encDiscard:[]});
+  Object.assign(g.campaign,{c3Instability:2,c3SurveyNetworkRestored:false,activeEvent:'WE010'});
+  render();startEncounter('Travel',{x:0,y:0,hero:'Aldric'});
+ });
+ const read=()=>page.evaluate(()=>({
+  health:g.hp,actions:g.actions,position:ascEnemyWorld1074.key(g.hero),hidden:ascStatusRules33627.has(g,'Hidden'),
+  uses:g.cloakVanish1061?.uses?.Aldric?.length||0,copy:ascCloakVanish1061.copyId(g,'Aldric'),
+  discard:g.encDiscard.map(card=>card.uid),markers:ascEncounterEffects1070.hazardsAt(g,'0,0').map(token=>token.kind),
+ }));
+ await expect(page.locator('#encName')).toHaveText('Fractured Causeway');
+ await expect(page.locator('#severity')).toContainText('3 (Fixed');
+ const opening={health:8,actions:3,position:'0,0',hidden:false,uses:0,copy:'native-causeway-cloak',discard:[],markers:[]};
+ const choice=encounterPicker(page,'Fractured Causeway');
+ await resolve(page);
+ await expect(choice).toContainText('Cloak of Vanishing');
+ await expect(choice.getByRole('button',{name:'Stay here',exact:true})).toBeVisible();
+ await expect(choice.getByRole('button',{name:'Chasm Bridge',exact:true})).toBeVisible();
+ await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(choice).toBeHidden();
+ await expect.poll(read).toEqual(opening);
+ await resolve(page);
+ await choice.getByRole('button',{name:'Chasm Bridge',exact:true}).click();
+ const settled={...opening,health:7,actions:2,position:'0,1',hidden:true,uses:1,
+  discard:['native-vanish-causeway'],markers:['fracture']};
+ await expect.poll(read).toEqual(settled);
+ const save=await page.evaluate(()=>buildSaveFile('Fractured Causeway Vanish'));
+ await open(page,server);
+ await page.evaluate(state=>{applyLoadedSave(state);lobbyClose()},save);
+ await expect.poll(read).toEqual(settled);
+ await info.attach('fractured-causeway-vanish',{body:JSON.stringify({opening,after:await read()}),contentType:'application/json'});
+});

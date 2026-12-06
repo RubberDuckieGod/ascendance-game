@@ -18,6 +18,7 @@ function prepare({card,campaign,severity}){
   EN012:['L001','L003'],
   EN037:['L076','L077'],
   EN040:['L082','L080'],
+  EN064:['L138','L136'],
   EN084:['L180','L181'],
   EN094:['L208','L209'],
   EN105:['L226','L221'],
@@ -55,7 +56,7 @@ async function setup(browser,scenario,mode){
  const contexts=[],pages=[],errors=[],prompts=[],nonOwnerPrompts=[],code='ENMATRIX'+Date.now()+Math.floor(Math.random()*1e8);
  try{
   for(let i=0;i<(mode==='multiplayer'?2:1);i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);page.on('dialog',d=>{const msg=d.message();if(i){nonOwnerPrompts.push(msg);return d.dismiss()}prompts.push(msg);if(/not automated|manually/i.test(msg))return d.dismiss();return d.type()==='prompt'?d.accept('1'):d.accept()});await ready(page,errors)}
-  const actor=pages[0],quest='Q'+String((scenario.campaign-1)*12+1).padStart(3,'0');
+  const actor=pages[0],quest=scenario.card.id==='EN064'?'Q039':'Q'+String((scenario.campaign-1)*12+1).padStart(3,'0');
   await actor.evaluate(({scenario,mode,quest,code,prepare})=>{const old=init;init=function(){const out=old.apply(this,arguments);(0,eval)('('+prepare+')')(scenario);return out};init(quest,mode==='multiplayer'?['Aldric']:['Aldric','Rowan']);lobbySetMultiplayerControls(mode==='multiplayer'?'remote':'local',code,'Aldric');lobbyClose();if(mode==='multiplayer'){mpFreshNewGame32529=true;mpConnect()}},{scenario,mode,quest,code,prepare:prepare.toString()});
   if(mode==='multiplayer'){
    await actor.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
@@ -73,13 +74,14 @@ async function run(browser,scenario,mode){
  let room=null,output={mode,error:null};
  try{
   room=await setup(browser,scenario,mode);const {actor,pages}=room;
-  const declineMaintenanceMask=async page=>{
-   const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+  const declineLocationFeature=async(page,id)=>{
+   const arrival=page.locator(`#firstVisitDialog1061[data-first-visit-feature1061="${id}"]`);
    if(!await arrival.isVisible())return;
    await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
    await expect(arrival).toBeHidden();
   };
-  if(scenario.card.id==='EN037')for(const page of pages)await declineMaintenanceMask(page);
+  const locationFeature={EN037:'L076',EN064:'L138'}[scenario.card.id];
+  if(locationFeature)for(const page of pages)await declineLocationFeature(page,locationFeature);
   const before=await actor.evaluate(measure);output.before=before;
   await actor.evaluate(({severity})=>startEncounter('Matrix fixed-severity audit',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),scenario);
   await actor.waitForFunction(({card,severity})=>pEnc?.card?.id===card.id&&Number(pEnc.severity??pEnc.roll)===severity,scenario,{timeout:8000});
@@ -101,7 +103,7 @@ async function run(browser,scenario,mode){
      const opened=await replying;
      expect(opened?.floodedPassageWaiting1061).toBe(true);
      for(const page of pages){
-      await declineMaintenanceMask(page);
+      await declineLocationFeature(page,locationFeature);
       await page.getByRole('button',{name:'Choose how to cross',exact:true}).click();
       await takeDamage(page);
      }
@@ -111,6 +113,30 @@ async function run(browser,scenario,mode){
       await expect(choice).toContainText(hero);
       await takeDamage(actor);
      }
+    }
+   }
+   if(scenario.card.id==='EN064'){
+    const dialog=page=>page.getByRole('dialog',{name:'Healing Spring',exact:true});
+    if(scenario.severity<=4)await dialog(actor).getByRole('button',{name:'Aldric',exact:true}).click();
+    if(scenario.severity===7&&before.heroes.Rowan.conditions.includes('Poisoned')){
+     const recipient=mode==='multiplayer'?pages[1]:actor;
+     if(mode==='multiplayer'){
+      const opened=await replying;
+      expect(opened?.healingSpringWaiting1061).toBe(true);
+      await declineLocationFeature(recipient,locationFeature);
+      await recipient.getByRole('button',{name:'Choose whether to remove Poisoned',exact:true}).click();
+     }
+     const remove=dialog(recipient).getByRole('button',{name:'Remove Poisoned',exact:true});
+     await remove.click().catch(async error=>{
+      const context=await recipient.evaluate(()=>{
+       const outstanding=window.ascHazardEncounterPending1070?.().find(row=>row.card?.id==='EN064');
+       const entry=outstanding?.healingSpring1061?.recipients.find(row=>row.hero===mpRole);
+       return {role:mpRole,hero:controlledHero(),phase:g.phase,round:g.round,connected:mpConnected(),
+        ownerChoice:entry?{done:entry.done,hasOptions:!!entry[ascEncounterEffects1070.healingSpringPrivateKey]?.options?.length}:null,
+        openDialogs:Array.from(document.querySelectorAll('dialog[open]'),node=>node.querySelector('h2')?.textContent||node.id)};
+      });
+      throw Error(`${error.message}\nHealing Spring owner state: ${JSON.stringify(context)}`);
+     });
     }
    }
    const reply=await replying;

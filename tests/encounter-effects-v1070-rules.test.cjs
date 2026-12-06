@@ -14,9 +14,9 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
- const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -392,7 +392,31 @@ test('EN009 refreshes old physical copy text without changing its stock or pendi
 });
 test('EN033 payment or Action loss is explicit and atomic',()=>{const c=card('EN033'),g=fixture(c),p=pending(c,3);assert.equal(E.resolve(g,p,{},env).choice.key,'watch-pay');const a=play(g,p,{'watch-pay':'pay'}),b=play(g,p,{'watch-pay':'action'});assert.equal(a.game.gold,90);assert.equal(a.game.actions,3);assert.equal(b.game.gold,100);assert.equal(b.game.actions,2);assert.ok(E.resolve(g,p,{'watch-pay':'fabricated'},env).error)});
 test('EN034 supply grant and next-activation cost are each applied once',()=>{const c=card('EN034'),g=fixture(c),a=play(g,pending(c,1));assert.equal(R.balances(a.game).supply,1);const b=play(g,pending(c,3),{'market-Aldric':'action','market-Rowan':'damage'});assert.equal(b.game.hp,8);assert.equal(b.game.heroRuntimeStates.Rowan.hp,4);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'b',baseActions:3}).actions,3)});
-test('EN064 two distinct targets recover exact Health, strongest band removes Poison only if selected',()=>{const c=card('EN064'),g=fixture(c),a=play(g,pending(c,3));assert.equal(a.game.hp,10);assert.equal(a.game.heroRuntimeStates.Rowan.hp,7);const b=play(g,pending(c,7),{'spring-poison-Rowan':'yes'});assert.equal(b.game.hp,11);assert.equal(b.game.heroRuntimeStates.Rowan.hp,8);assert.ok(!S.has(b.game.heroRuntimeStates.Rowan,'Poisoned'))});
+test('EN064 shows named solo recovery and Poisoned choices and applies the printed Blight reduction',()=>{
+ const spring=card('EN064'),g=fixture(spring);
+ Object.assign(g.tiles['0,0'],{terrain:'Grove'});g.heroRuntimeStates.Rowan.x=1;
+ g.partyHeroes.push('Lyra');g.lyra={x:0,y:0,hp:4,maxHp:8,actions:3,conditions:[]};
+ const two=pending(spring,3),start=structuredClone(g);
+ assert.deepEqual(E.resolve(g,two,{},env).choice.options.map(option=>option.label),['Aldric','Rowan','Lyra']);
+ const selected=E.resolve(g,two,{'spring-0':'Aldric'},env);
+ assert.deepEqual(selected.choice.options.map(option=>option.label),['Rowan','Lyra']);
+ const a=E.resolve(g,two,{'spring-0':'Aldric','spring-1':'Rowan'},env).game;
+ assert.deepEqual(g,start);assert.equal(a.hp,10);assert.equal(a.heroRuntimeStates.Rowan.hp,7);assert.equal(a.lyra.hp,4);
+ g.conditions=['Poisoned','Weakened'];g.campaign.c4Blight=6;
+ const high=pending(spring,7),before=structuredClone(g),offer=E.resolve(g,high,{},env);
+ assert.equal(offer.choice.key,'spring-poison-Aldric');
+ assert.deepEqual(offer.choice.options,[{value:'yes',label:'Remove Poisoned'},{value:'no',label:'Keep Poisoned'}]);
+ assert.equal(E.resolve(g,high,{'spring-poison-Aldric':'no'},env).choice.key,'spring-poison-Rowan');
+ assert.deepEqual(g,before);
+ const choices={'spring-poison-Aldric':'no','spring-poison-Rowan':'yes'},b=E.resolve(g,high,choices,env).game;
+ assert.equal(b.hp,10);assert.equal(b.heroRuntimeStates.Rowan.hp,7);
+ assert.ok(S.has(b,'Poisoned'));assert.ok(!S.has(b.heroRuntimeStates.Rowan,'Poisoned'));
+ assert.ok(S.has(b,'Weakened'));
+ g.campaign.c4FirstCureDistilled=true;
+ const cured=E.resolve(g,high,choices,env).game;
+ assert.equal(cured.hp,11);assert.equal(cured.heroRuntimeStates.Rowan.hp,8);
+ assert.deepEqual(cured.conditions,b.conditions);
+});
 test('EN074 both Heroes receive chosen Status without replacing unrelated Status',()=>{const c=card('EN074'),g=fixture(c),a=play(g,pending(c,7),{'boon-status-Aldric':'Inspired','boon-status-Rowan':'Guarded'});assert.ok(S.has(a.game,'Inspired'));assert.ok(S.has(a.game,'Weakened'));assert.ok(S.has(a.game.heroRuntimeStates.Rowan,'Guarded'));assert.ok(S.has(a.game.heroRuntimeStates.Rowan,'Poisoned'))});
 test('EN059 high Gold choice does not also grant material',()=>{const c=card('EN059'),g=fixture(c),a=play(g,pending(c,7),{'forge-cache':'gold'});assert.equal(a.game.gold,160);assert.deepEqual(a.game.lootDeck,g.lootDeck)});
 test('EN050 high resolves nearest legal Forge spawn without premature Lore',()=>{const c=card('EN050'),g=fixture(c),a=play(g,pending(c,5));assert.equal(a.game.tiles['1,0'].enemies[0].type,'E055');assert.equal(R.balances(a.game).lore,0);assert.equal(a.result.spawned.length,1)});
@@ -2301,4 +2325,105 @@ test('EN052 Survey Network ignores one Fracture without waiving printed damage, 
  const unaffected=E.resolve(otherEvent,pending(fracture,1),{},env).game;
  assert.equal(unaffected.surveyFractureScope1061,undefined);
  assert.equal(E.hazardsAt(unaffected,'0,0').length,1);
+});
+
+test('EN035 resolves the four printed rosters only where the acting Hero is present',()=>{
+ const terrain=require('../public/merchant-terrain-rules-33627.js'),quietCell=card('EN035');
+ const bands=[['E035'],['E035','E035'],['E037','E035','E035'],['E046','E037','E035','E035']];
+ for(const [offset,expected] of bands.entries()){
+  const g=fixture(quietCell),p=pending(quietCell,1+2*offset);
+  Object.assign(g.tiles['0,0'],{id:'L082',name:'Buried Plaza',terrain:'Ruins',traits:['Underground','Buried City'],revealed:true});
+  g.campaign.activeEvent='WE007';
+  g.campaign.currentQuest='Q020';
+  assert.equal(terrain.eligibleEncounterIndex([quietCell],g.tiles['0,0']),0);
+  assert.equal(terrain.terrainTravelWorldModifier(g,g.tiles['0,0']),1);
+  const out=E.resolve(g,p,{},env);
+  assert.ok(out.game,out.error);
+  const roster=out.game.tiles['0,0'].enemies;
+  assert.deepEqual(roster.map(enemy=>enemy.workbookId),expected);
+  assert.deepEqual(roster.map(enemy=>enemy.roomEnemyId3301),out.result.spawned.map(row=>row.roomEnemyId));
+  assert.ok(roster.every(enemy=>enemy.encounterToken===out.game.activeEncounter320.token));
+  assert.equal(out.game.gold,g.gold);
+  assert.deepEqual(out.game.encDiscard,[]);
+  assert.equal(E.blocksSearchReward(out.game,p.encounterSerial33621),true);
+  assert.equal(E.hazardBlocksFirstVisit(out.game,{encounterSerial:p.encounterSerial33621,tileKey:'0,0'}),false);
+  assert.match(E.resolve(out.game,p,{},env).error,/already resolved/);
+  for(const size of [1,3,4]){
+   const group=structuredClone(g);
+   if(size===1)group.partyHeroes.pop();
+   for(const hero of ['Mira','Elara'].slice(0,Math.max(0,size-2))){
+    group.partyHeroes.push(hero);
+    group.heroRuntimeStates[hero]={x:0,y:0,hp:8};
+   }
+   const scaled=E.resolve(group,p,{},env).game;
+   const expectedScaled=size===1?expected.slice(0,Math.max(1,expected.length-1)):[...expected,...Array(size-2).fill('E035')];
+   assert.deepEqual(scaled.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),expectedScaled);
+  }
+  for(const badTile of [{revealed:false},{faceDown:true},{unrevealed:true},
+   {terrain:'Underground',traits:[],id:'L076',name:'Sewer Junction'}]){
+   const invalid=structuredClone(g);
+   Object.assign(invalid.tiles['0,0'],badTile);
+   assert.match(E.resolve(invalid,p,{},env).error,/revealed Urban, Structure, or Ruins/);
+  }
+  const elsewhere=structuredClone(g);
+  elsewhere.hero.x=1;
+  assert.match(E.resolve(elsewhere,p,{},env).error,/revealed Urban, Structure, or Ruins/);
+ }
+ for(const location of [{terrain:'Urban'},{terrain:'Outpost',type:'Structure'},{terrain:'Ruins'}]){
+  assert.equal(terrain.eligibleEncounterIndex([quietCell],location),0);
+  assert.equal(terrain.terrainTravelWorldModifier({campaign:{activeEvent:'WE007'}},location),0);
+ }
+ assert.equal(terrain.eligibleEncounterIndex([quietCell],{terrain:'Underground',type:'Sewer'}),-1);
+});
+
+test('EN035 solo awards the printed Evidence and WE006 Suspicion after the last assigned Enemy',()=>{
+ const quietCell=card('EN035');
+ const cases=[
+  {quest:'Q015',event:'WE005',evidence:1,markers:0},
+  {quest:'Q016',event:'WE006',evidence:1,markers:2},
+  {quest:'Q016',event:'WE006',evidence:1,markers:1,testimony:true},
+  {quest:'Q016',event:'WE006',evidence:1,markers:1,priorMarker:true},
+  {quest:'Q016',event:'WE006',evidence:0,markers:0,saturated:true},
+  {quest:'Q017',event:'WE006',evidence:0,markers:0},
+  {quest:'Q020',event:'WE007',evidence:0,markers:0},
+ ];
+ for(const row of cases){
+  const initial=fixture(quietCell);
+  Object.assign(initial.tiles['0,0'],{id:'L082',name:'Buried Plaza',terrain:'Ruins',revealed:true});
+  Object.assign(initial.campaign,{currentQuest:row.quest,activeEvent:row.event,
+   genericQuest:{id:row.quest,flags:row.priorMarker?{we006Evidence1058:true}:{},counters:{evidence:0,suspicion:0}}});
+  initial.partyEvidence1058=row.saturated?Number.MAX_SAFE_INTEGER:0;
+  if(row.testimony)initial.partyQuestItems=['LT162'];
+  const out=E.resolve(initial,pending(quietCell,3),{},env);
+  assert.ok(out.game,out.error);
+  const g=structuredClone(out.game),enemies=g.tiles['0,0'].enemies;
+  assert.deepEqual(E.settleHazardCombat(g),[]);
+  enemies[0].hp=0;
+  assert.deepEqual(E.settleHazardCombat(g),[]);
+  assert.equal(g.gold,initial.gold);
+  assert.deepEqual(g.encDiscard,[]);
+  enemies[1].hp=0;
+  assert.deepEqual(E.settleHazardCombat(g).map(({cardId,gold})=>({cardId,gold})),[{cardId:'EN035',gold:25}]);
+  assert.deepEqual(E.settleHazardCombat(g),[]);
+  assert.equal(g.gold,initial.gold+25);
+  assert.equal(g.activeEncounter320,null);
+  assert.deepEqual(g.encDiscard,[quietCell]);
+  assert.equal(g.partyEvidence1058,initial.partyEvidence1058+row.evidence);
+  assert.equal(g.campaign.genericQuest.counters.suspicion,row.markers);
+ }
+});
+
+test('EN035 a saved solo combat from the previous build can still award Evidence once',()=>{
+ const C=require('../public/party-resource-extras-v1058.js'),quietCell=card('EN035'),g=fixture(quietCell);
+ Object.assign(g.campaign,{currentQuest:'Q016',activeEvent:'WE006',genericQuest:{id:'Q016',flags:{},counters:{suspicion:0}}});
+ g.activeEncounter320={id:'EN035',token:'legacy-quiet-crown-cell',reward:quietCell.reward};
+ g.tiles['0,0'].enemies=[{workbookId:'E035',encounterToken:g.activeEncounter320.token,hp:1}];
+ const active=g.activeEncounter320;
+ assert.equal(C.quietCrownVictory(g,active.token,active).granted,0);
+ g.tiles['0,0'].enemies=[];
+ assert.equal(C.quietCrownVictory(g,active.token,{...active}).granted,0);
+ assert.equal(C.quietCrownVictory(g,active.token,active).granted,1);
+ assert.equal(C.quietCrownVictory(g,active.token,active).granted,0);
+ assert.equal(g.partyEvidence1058,1);
+ assert.equal(g.campaign.genericQuest.counters.suspicion,2);
 });
