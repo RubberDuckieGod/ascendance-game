@@ -806,7 +806,7 @@ for(const regulator of [false,true])gameTest(`WE011 native ${regulator?'Heartsto
    g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:[]});
    const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
    if(!vent)throw Error('Missing Magma Vent');
-   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',hp:8,conditions:[],adventureStarted32723:true,
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',hp:8,actions:3,conditions:[],adventureStarted32723:true,
     lootDeck:['LT031','LT034'],encDeck:[{...vent,uid:'native-forge-heat',fixedSeverity:3}],encDiscard:[]});
    g.inventory.Aldric=[];
    Object.assign(g.campaign,{activeEvent:'WE011',c3Instability:hasRegulator?6:5});
@@ -825,8 +825,14 @@ for(const regulator of [false,true])gameTest(`WE011 native ${regulator?'Heartsto
    hasItem:(g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item.id)==='LT170'),
    fire:g.inventory.Aldric?.find(row=>row.id==='LT034')?.qty||0,discard:g.encDiscard.map(card=>card.uid),
   }));
-  const before=await read(peer);
-  expect(before).toMatchObject({hp:8,lyra:8,actions:3,position:'0,0',heat:null,regulator:null,hasItem:regulator,fire:0,discard:[]});
+  const startingId=regulator?'L110':'L109';
+  const startingArrival=actor.locator(`#firstVisitDialog1061[data-first-visit-feature1061="${startingId}"]`);
+  if(await startingArrival.isVisible()){
+   await startingArrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(startingArrival).toBeHidden();
+  }
+  const before={hp:8,lyra:8,actions:3,position:'0,0',heat:null,regulator:null,hasItem:regulator,fire:0,discard:[]};
+  await expect.poll(()=>read(peer)).toEqual(before);
   await actor.locator('.tile[data-key="0,-1"] .tname').click();
   await expect(actor.locator('#encName')).toHaveText('Magma Vent');
   const pressure=regulator?6:5,damage=regulator?0:1;
