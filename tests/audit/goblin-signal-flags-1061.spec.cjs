@@ -273,22 +273,7 @@ for(const scenario of [
  let peer=peerContext?await peerContext.newPage():null;
  const file=path.join(server.dir,room+'.json'),starting=scenario.empty?[]:['EN001','EN030','EN003','EN004'];
  try{
-  page.on('pageerror',error=>errors.push(error.message));
-  page.on('dialog',dialog=>{
-   const message=dialog.message();
-   if(message==='Abandoned Goblin Satchel: look at the top Encounter card?'){
-    prompts.push(message);return scenario.answer==='skip'?dialog.dismiss():dialog.accept();
-   }
-   if(message.startsWith('Top Encounter: ')){
-    prompts.push(message);return scenario.answer==='bottom'?dialog.accept():dialog.dismiss();
-   }
-   if(message.startsWith('Top 3 Encounter cards:')){prompts.push(message);return dialog.accept(scenario.answer)}
-   if(dialog.type()==='prompt')return dialog.accept('1');
-   if(dialog.type()==='alert')errors.push(message);
-   return dialog.dismiss();
-  });
-  await page.goto(server.url,{waitUntil:'domcontentloaded'});
-  await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascDowntime33622);
+  await open(page,server.url,errors);
   const initial=await seed(page,{search:scenario.id,location:scenario.location,quest:scenario.quest,event:scenario.event,
    actions:2,searchLimit:1,online});
   initial.game.encDeck=await page.evaluate(ids=>{
@@ -301,19 +286,30 @@ for(const scenario of [
   const before=await page.evaluate(inspectionSearchView);
   expect(before).toEqual({gold:100,actions:2,searches:0,searchDeck:[scenario.id],searchDiscard:[],deck:starting,discard:[]});
   await drawSearch(page,scenario.id,scenario.name);
-  await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
+  await page.locator('#resolveSearch').click();
+  if(scenario.id==='SD094'){
+   await chooseSearchButton(page,scenario.name,'Scout Patrol',prompts);
+   await expect(page.getByRole('dialog',{name:scenario.name,exact:true})).toContainText('Choose the next card');
+   await chooseSearchButton(page,scenario.name,'Goblin Roadblock',prompts);
+  }else{
+   if(scenario.id==='SD025'&&!scenario.empty)await chooseSearchButton(page,scenario.name,
+    scenario.answer==='skip'?'Skip inspection':'Look at top card',prompts);
+   if(scenario.answer&&scenario.answer!=='skip')await chooseSearchButton(page,scenario.name,
+    scenario.answer==='bottom'?'Put on bottom':'Keep on top',prompts);
+  }
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
   const expected={...before,gold:100+(scenario.gold??10),actions:1,searches:1,deck:scenario.deck??starting};
   if(scenario.discarded){expected.searchDeck=[];expected.searchDiscard=[scenario.id]}
   const check=client=>expect.poll(()=>client.evaluate(inspectionSearchView)).toEqual(expected);
   await check(page);
   const settled=await page.evaluate(inspectionSearchView);
   if(scenario.id==='SD094'){
-   expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Goblin Roadblock');
+   expect(prompts).toHaveLength(2);expect(prompts[0]).toContain('Goblin Roadblock');
    expect(prompts[0]).toContain('Quiet Road');expect(prompts[0]).toContain('Scout Patrol');expect(prompts[0]).not.toContain('Wolf Pack');
   }else{
    const expectedPrompts=[];
-   if(scenario.id==='SD025'&&!scenario.empty)expectedPrompts.push('Abandoned Goblin Satchel: look at the top Encounter card?');
-   if(scenario.answer&&scenario.answer!=='skip')expectedPrompts.push('Top Encounter: Goblin Roadblock. Put it on the bottom?');
+   if(scenario.id==='SD025'&&!scenario.empty)expectedPrompts.push(expect.stringContaining('You may look at the top Encounter card.'));
+   if(scenario.answer&&scenario.answer!=='skip')expectedPrompts.push(expect.stringContaining('Top Encounter card: Goblin Roadblock'));
    expect(prompts).toEqual(expectedPrompts);
   }
   if(peer){
@@ -2644,12 +2640,8 @@ for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
-   let inspected='';
-   await open(page,server.url,errors,dialog=>{
-    if(dialog.type()!=='confirm'||!dialog.message().startsWith('Traveler’s Journal'))return;
-    inspected=dialog.message();
-    return order==='swap'?dialog.accept():dialog.dismiss();
-   });
+   const inspected=[];
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:'SD010',online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003']});
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
@@ -2661,8 +2653,9 @@ for(const order of ['swap','keep'])for(const online of [false,true])signalTest(
    const pending=await page.evaluate(journalSearchView);
    expect(pending).toEqual({...before,actions:1,search:['SD001','SD002','SD003']});
    await page.locator('#resolveSearch').click();
-   expect(inspected).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
-   expect(inspected).not.toContain('Abandoned Pack');
+   await chooseSearchButton(page,"Traveler's Journal",order==='swap'?'Swap cards':'Keep order',inspected);
+   expect(inspected[0]).toContain('1. Hidden Cache');expect(inspected[0]).toContain('2. Forgotten Coin Purse');
+   expect(inspected[0]).not.toContain('Abandoned Pack');
    const expected={...pending,searches:1,discard:['SD010'],search:order==='swap'?['SD002','SD001','SD003']:pending.search};
    const check=client=>expect.poll(()=>client.evaluate(journalSearchView)).toEqual(expected);
    await check(page);
@@ -2697,13 +2690,8 @@ for(const scenario of [
   const file=path.join(server.dir,room+'.json'),grotto=scenario.id==='SD026';
   const view=journalSearchView;
   try{
-   let inspected='';
-   await open(page,server.url,errors,dialog=>{
-    if(!dialog.message().startsWith(`${scenario.name} — top Search card`))return;
-    inspected=dialog.message();
-    if(!grotto)return dialog.accept(scenario.order);
-    return scenario.order==='discard'?dialog.accept():dialog.dismiss();
-   });
+   const inspected=[];
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:scenario.id,location:scenario.site,quest:'Q009',event:'WE003',
     online,actions:2,searchLimit:1,nextSearch:['SD001','SD002','SD003','SD007']});
    initial.game.pool=await page.evaluate(site=>{
@@ -2713,36 +2701,36 @@ for(const scenario of [
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
    }
-   if(grotto)await page.evaluate(()=>{
-    const confirmChoice=window.confirm;
-    window.confirm=function(message){
-     if(message.startsWith('Hidden Grotto — top Search card')){
-      window.grottoAtInspection={health:runtimeHeroState('Garruk').hp,searches:g.tiles['0,0'].searchCount,
-       top:g.searchDeck[0]?.id};
-     }
-     return confirmChoice.call(this,message);
-    };
-   });
    const before=await page.evaluate(view);
    expect(before).toMatchObject({actions:2,searches:0,search:[scenario.id,'SD001','SD002','SD003','SD007'],discard:[]});
    await drawSearch(page,scenario.id,scenario.name);
    const pending=await page.evaluate(view);
    expect(pending).toEqual({...before,actions:1,search:before.search.slice(1)});
    await page.locator('#resolveSearch').click();
+   const choice=page.getByRole('dialog',{name:scenario.name,exact:true});
+   await expect(choice).toBeVisible();
+   const atInspection=await page.evaluate(()=>({health:runtimeHeroState('Garruk').hp,searches:g.tiles['0,0'].searchCount,
+    top:g.searchDeck[0]?.id}));
+   if(grotto)await chooseSearchButton(page,scenario.name,scenario.order==='discard'?'Discard card':'Keep on top',inspected);
+   else{
+    const names=['Hidden Cache','Forgotten Coin Purse','Abandoned Pack'];
+    const [first,second]=scenario.order.split(',').map(index=>names[Number(index)-1]);
+    await chooseSearchButton(page,scenario.name,first,inspected);
+    await expect(choice).toContainText('Choose the next card');
+    await chooseSearchButton(page,scenario.name,second,inspected);
+   }
    await page.waitForFunction(()=>!pSearch);
    const expected={...pending,searches:1,discard:[scenario.id]};
-   let atInspection;
    if(grotto){
     expected.health+=2;
-    atInspection=await page.evaluate(()=>window.grottoAtInspection);
     expect(atInspection).toEqual({health:expected.health,searches:0,top:'SD001'});
-    expect(inspected).toContain('Hidden Cache');expect(inspected).not.toContain('Forgotten Coin Purse');
+    expect(inspected[0]).toContain('Hidden Cache');expect(inspected[0]).not.toContain('Forgotten Coin Purse');
     if(scenario.order==='discard'){
      expected.discard.unshift(expected.search[0]);expected.search=expected.search.slice(1);
     }
    }else{
-    expect(inspected).toContain('1. Hidden Cache\n2. Forgotten Coin Purse\n3. Abandoned Pack');
-    expect(inspected).not.toContain('Buried Strongbox');
+    for(const name of ['Hidden Cache','Forgotten Coin Purse','Abandoned Pack'])expect(inspected[0]).toContain(name);
+    expect(inspected[0]).not.toContain('Buried Strongbox');
     expected.search=[...scenario.order.split(',').map(index=>pending.search[Number(index)-1]),pending.search[3]];
    }
    const check=client=>expect.poll(()=>client.evaluate(view)).toEqual(expected);
@@ -2867,7 +2855,7 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
   try{
    await open(page,server.url,errors,dialog=>{
     if(dialog.type()!=='confirm')return;
-    if(!/^(Forgotten Remains|Traveler’s Journal)/.test(dialog.message()))return;
+    if(!dialog.message().startsWith('Forgotten Remains'))return;
     dialogs.push(dialog.message());return dialog.accept();
    });
    const initial=await seed(page,{search:'SD010',location:'L003',online,actions:3,searchLimit:1,
@@ -2896,10 +2884,11 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
    expect(await page.evaluate(()=>({source:pSearch.source,free:pSearch.free,x:pSearch.x,y:pSearch.y})))
     .toEqual({source:'Forgotten Remains',free:true,x:1,y:0});
    await page.locator('#resolveSearch').click();
+   await chooseSearchButton(page,"Traveler's Journal",'Swap cards',dialogs);
    await page.waitForFunction(()=>!pSearch);
    expect(dialogs).toHaveLength(2);
    expect(dialogs[0]).toContain('immediately Search Ancient Ruins without spending an Action');
-   expect(dialogs[1]).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   expect(dialogs[1]).toContain('1. Hidden Cache');expect(dialogs[1]).toContain('2. Forgotten Coin Purse');
    const expected={...pending,ruins:{id:'L005',searches:1},search:['SD002','SD001','SD003'],discard:['SD010']};
    const check=client=>expect.poll(()=>client.evaluate(journalAtRuinsView)).toEqual(expected);
    await check(page);
@@ -2963,7 +2952,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    resumed=await hostContext.newPage();
    await open(resumed,server.url,errors,dialog=>{
     const message=dialog.message();
-    if(!/^(Forgotten Remains|Traveler’s Journal)/.test(message))return;
+    if(!message.startsWith('Forgotten Remains'))return;
     dialogs.push(message);
     return accepts?dialog.accept():dialog.dismiss();
    });
@@ -2972,6 +2961,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
     await expect(resumed.locator('#searchName')).toHaveText("Traveler's Journal");
     await expect.poll(()=>saved().roomAuthority3300.turnHero).toBe('Garruk');
     await resumed.locator('#resolveSearch').click();
+    await chooseSearchButton(resumed,"Traveler's Journal",'Swap cards',dialogs);
    }
    await expect.poll(()=>saved().roomAuthority3300.turnHero).toBeNull();
    const final=saved();
@@ -2981,7 +2971,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    expect(final.searchDeck.map(card=>card.id)).toEqual(accepts?['SD002','SD001','SD003']:before.search);
    expect((final.partySearchDiscard1058||[]).map(card=>card.id)).toEqual(accepts?['SD010']:[]);
    expect(dialogs).toHaveLength(accepts?2:1);expect(dialogs[0]).toContain('Forgotten Remains: immediately Search Ancient Ruins');
-   if(accepts)expect(dialogs[1]).toContain('1. Hidden Cache\n2. Forgotten Coin Purse');
+   if(accepts){expect(dialogs[1]).toContain('1. Hidden Cache');expect(dialogs[1]).toContain('2. Forgotten Coin Purse');}
    expect(errors).toEqual([]);
    await info.attach('last-action-ancient-ruins-native-receipt',{contentType:'application/json',
     body:JSON.stringify({accepts,before,dialogs,final:await peer.evaluate(journalAtRuinsView,final),released:true,round:10})});

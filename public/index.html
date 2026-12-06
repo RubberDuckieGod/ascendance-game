@@ -5469,35 +5469,56 @@ function describeSearchCondition1061(card,recipients){
  const condition=window.ascPartyResourceExtras1058.searchConditionName(card.id);
  for(const hero of recipients)log(`${card.name}: ${heroDisplayName(hero)} gains ${condition}.`);
 }
-function chooseSearchGoldInspection1061(rules,id){
- const offer=rules.inspect(g,id);
- if(!offer)return null;
- if(offer.mode==='optional'&&!confirm('Abandoned Goblin Satchel: look at the top Encounter card?'))return {action:'skip'};
- if(offer.mode!=='reorder')return {expected:offer.expected,action:confirm(`Top Encounter: ${offer.names[0]}. Put it on the bottom?`)?'bottom':'keep'};
- const current=offer.names.map((_,index)=>index);
- const pick=prompt(`Top ${current.length} Encounter cards:\n`+offer.names.map((name,index)=>`${index+1}. ${name}`).join('\n')+
-  '\nEnter the new order, or Cancel to keep the current order.');
- const order=pick?.split(',').map(value=>Number(value.trim())-1);
- const valid=order?.length===current.length&&new Set(order).size===current.length&&order.every(index=>current.includes(index));
- return {expected:offer.expected,order:valid?order:current};
+async function chooseSearchInspectionOrder1061(title,names,current){
+ const remaining=names.map((_,index)=>index),order=[],original=[...remaining];
+ while(remaining.length>1){
+  const next=await window.ascGameChoice.choose({title,message:order.length?'Choose the next card.':'Choose the card to put on top.',
+   options:remaining.map(index=>({id:String(index),label:names.indexOf(names[index])===names.lastIndexOf(names[index])?
+    names[index]:`${names[index]} (position ${index+1})`,description:`Current position ${index+1}`})),
+   cancelLabel:'Keep original order'});
+  if(!current())return null;
+  if(next===null)return original;
+  const position=remaining.indexOf(Number(next));
+  if(position<0)return null;
+  order.push(...remaining.splice(position,1));
+ }
+ return order.concat(remaining);
 }
-function chooseSearchDeckInspection1061(id){
+async function chooseSearchGoldInspection1061(offer,title,current){
+ if(!offer)return null;
+ const ui=window.ascGameChoice;
+ if(offer.mode==='optional'){
+  const inspect=await ui.confirm({title,message:'You may look at the top Encounter card.',
+   acceptLabel:'Look at top card',declineLabel:'Skip inspection'});
+  if(!inspect)return {action:'skip'};
+  if(!current())return null;
+ }
+ const {expected,names}=offer;
+ if(offer.mode==='reorder'){
+  if(names.length===1){
+   await ui.choose({title,message:`Top Encounter card: ${names[0]}`,options:[{id:'continue',label:'Continue'}],cancelLabel:null});
+   return {expected,order:[0]};
+  }
+  const order=await chooseSearchInspectionOrder1061(title,names,current);
+  return order&&{expected,order};
+ }
+ const bottom=await ui.confirm({title,message:`Top Encounter card: ${names[0]}`,
+  acceptLabel:'Put on bottom',declineLabel:'Keep on top'});
+ return {expected,action:bottom?'bottom':'keep'};
+}
+async function chooseSearchDeckInspection1061(state,current){
+ const {id,name}=state.card,ui=window.ascGameChoice;
  const {expected,names}=window.ascPartyResourceExtras1058.inspectSearchCards(g,id);
- const name=pSearch.card.name;
  let order='keep';
  if(!names.length)log(`${name}: the Search Deck is empty.`);
- else if(id==='SD026')order=confirm(`Hidden Grotto — top Search card: ${names[0]}\n\nDiscard it?`)?'discard':'keep';
- else if(names.length===1)alert(`${name} — top Search card: ${names[0]}`);
- else if(id==='SD010')order=confirm(`Traveler’s Journal — top Search cards:\n1. ${names[0]}\n2. ${names[1]}\n\nOK: Swap them. Cancel: Keep this order.`)?'swap':'keep';
- else{
-  const labels=names.map((card,index)=>`${index+1}. ${card}`).join('\n');
-  const answer=prompt(`${name} — top Search cards:\n${labels}\n\nEnter the new order, such as 2,1${names.length===3?',3':''}. Cancel keeps this order.`);
-  if(answer!==null){
-   order=answer.split(',').map(value=>Number(value.trim())-1);
-   if(order.length!==names.length||new Set(order).size!==order.length||order.some(index=>!Number.isInteger(index)||index<0||index>=names.length))return null;
-  }
- }
- return {expected,order};
+ else if(id==='SD026')order=await ui.confirm({title:name,message:`Top Search card: ${names[0]}`,
+  acceptLabel:'Discard card',declineLabel:'Keep on top'})?'discard':'keep';
+ else if(names.length===1)await ui.choose({title:name,message:`Top Search card: ${names[0]}`,
+  options:[{id:'continue',label:'Continue'}],cancelLabel:null});
+ else if(id==='SD010')order=await ui.confirm({title:name,message:`Top Search cards:\n1. ${names[0]}\n2. ${names[1]}`,
+  acceptLabel:'Swap cards',declineLabel:'Keep order'})?'swap':'keep';
+ else order=await chooseSearchInspectionOrder1061(name,names,current);
+ return order&&{expected,order};
 }
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
@@ -5509,7 +5530,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  }
  const searchRewards=window.ascSearchGoldRewards1061;
  if(searchRewards?.handles(id)){
-  searchRewards.applyInspection(g,id,chooseSearchGoldInspection1061(searchRewards,id));
   const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
   searchRewards.award(g,id,t,()=>({itemId:drawSearchLootForHero(h,t)?.id}),reward=>{
    window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:reward.name});
@@ -5746,6 +5766,17 @@ async function prepareLocalSearchChoices1061(state,current){
  if(!window.ascGameChoice)return null;
  if(id===hunter?.cardId)return await resolveLocalWoundedHunter1061(state,hunter,current)?{hunterResolved:true}:null;
  if(id==='SD022')return {footpathTarget:await chooseSecretFootpath1061(state.hero)};
+ if(window.ascPartyResourceExtras1058.handlesSearchInspection(id)){
+  if(id==='SD026'&&!state.grottoInspection1061){
+   const recovered=rules.recover(g,state.hero,2);
+   state.grottoInspection1061={recovered};
+   log(`Hidden Grotto: ${heroDisplayName(state.hero)} recovers ${recovered} Health.`);
+   render();
+  }
+  return {deckInspection:await chooseSearchDeckInspection1061(state,current)};
+ }
+ const encounterOffer=window.ascSearchGoldRewards1061.inspect(g,id);
+ if(encounterOffer)return {goldInspection:await chooseSearchGoldInspection1061(encounterOffer,state.card.name,current)};
  const choice=await chooseSearchRecovery1061(state);
  if(!choice||!current())return null;
  const tileKey=key(state.x,state.y),answers={};
@@ -5871,11 +5902,7 @@ resolveSearch=function(packChoice){
  let trigger=false;
  if(q002Manifest)logQ002ManifestAward1061();
  else if(inspectedSearch){
-  if(c.id==='SD026'){
-   const recovered=window.ascSearchRecovery1061.recover(g,state.hero,2);
-   log(`Hidden Grotto: ${heroDisplayName(state.hero)} recovers ${recovered} Health.`);
-  }
-  if(!extras.applySearchInspection(g,c.id,chooseSearchDeckInspection1061(c.id)))return false;
+  if(!extras.applySearchInspection(g,c.id,prepared?.deckInspection))return false;
  }else if(hunterSearch){
   if(!prepared?.hunterResolved)return false;
  }else if(recoverySearch){
@@ -5911,7 +5938,11 @@ resolveSearch=function(packChoice){
   }else reward={...(c.id===rules.cacheId?{recovered:rules.recover(g,hero)}:{}),loot:rules.drawLoot(g,hero,t,roll)};
   const cabinLoot=rules.cabinLoot(g,hero,t,state.consumeSearch,roll);
   describePackSearchReward1061(hero,{...reward,cabinLoot});
- }else if(!trailMarker&&!weatheredMap)trigger=searchResolveWorkbook(state,c,t);
+ }else if(!trailMarker&&!weatheredMap){
+  const gold=window.ascSearchGoldRewards1061;
+  if(gold.handles(c.id)&&!gold.applyInspection(g,c.id,prepared?.goldInspection))return false;
+  trigger=searchResolveWorkbook(state,c,t);
+ }
  if(state.consumeSearch!==false){t.searchCount++;log(`${t.name} Search ${t.searchCount}/${t.searchLimit}.`)}
  else log(`${state.source||'Reveal Effect'}: Search card resolved without consuming ${t.name}'s Search limit (${t.searchCount}/${t.searchLimit}).`);
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
@@ -6475,7 +6506,7 @@ const _renderAdventureLog3255=renderAdventureLog;renderAdventureLog=function(){_
 function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEnc');if(a)a.onclick=()=>resolveSearch();if(b)b.onclick=()=>resolveEnc()}
 
 // Correct refunds for every Hero, not only the original three-Hero prototype.
-const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
+const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(pSearch.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
 const _encounterSeverityResolution3255=encounterSeverityResolution;
@@ -11967,7 +11998,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
   if(!remote()||!pending||pending.kind!=='search')return null;
   return JSON.stringify([mpRoom,mpRole,g.campaign?.instanceId32537,g.campaign?.currentQuest,g.round,g.phase,
    pending.hero,pending.round,pending.tileKey,g.tiles?.[pending.tileKey]?.searchCount,cardKey(pending.card),pending.card?.uid,
-   pending.searchRecoveryToken1061,pending.woundedHunter1061]);
+   pending.searchRecoveryToken1061,pending.woundedHunter1061,pending.grottoInspection1061?.token]);
  }
  let resolvingWoundedHunter1061=false;
  async function resolveRoomWoundedHunter1061(){
@@ -12014,7 +12045,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  let resolvingSearchDeckInspection1061=false;
  async function resolveSearchDeckInspection1061(id){
    const pending=ownPending();
-   if(!remote()||!pSearch.roomAuthority3305||cardKey(pending?.card)!==id||resolvingSearchDeckInspection1061)return false;
+   if(!remote()||!pSearch?.roomAuthority3305||cardKey(pending?.card)!==id||resolvingSearchDeckInspection1061)return false;
    resolvingSearchDeckInspection1061=true;
    const applyState=ack=>{
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12024,6 +12055,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    };
    try{
     const at=g.tiles?.[pending.tileKey],manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,at);
+    if(!manifest&&!window.ascGameChoice)return false;
     let offer=pending.grottoInspection1061;
     if(id==='SD026'&&!manifest&&!offer){
      const opened=await sendCommand('SEARCH_RESOLVE',{},true);
@@ -12034,8 +12066,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      applyState(opened);
      log(`Hidden Grotto: ${heroDisplayName(pending.hero)} recovers ${offer.recovered} Health.`);
     }
-    const choice=manifest?null:chooseSearchDeckInspection1061(id);
-    if(!manifest&&!choice)return false;
+    const choiceKey=ownedSearchChoiceKey1061();
+    const current=()=>!!choiceKey&&ownedSearchChoiceKey1061()===choiceKey;
+    const choice=manifest?null:await chooseSearchDeckInspection1061(pending,current);
+    if(!current()||!manifest&&!choice)return false;
     if(offer)choice.token=offer.token;
     const key=id==='SD010'?'journalSearchChoice1061':'searchDeckInspectionChoice1061';
     const ack=await sendCommand('SEARCH_RESOLVE',choice?{[key]:choice}:{},true);
@@ -12248,7 +12282,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD022','SD076'].includes(id)&&!window.ascSearchRecovery1061?.handles(id))return resolve();
+    if(!search||!['SD022','SD076'].includes(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+     !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&
      window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles[key(search.x,search.y)]);
@@ -12277,7 +12312,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    resolvingSearchGold1061=true;
    const hero=pSearch.hero;
    try{
-     const inspection=chooseSearchGoldInspection1061(searchRewards,searchId);
+     const pending=ownPending();
+     const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,g.tiles?.[pending?.tileKey]);
+     const offer=manifest?null:searchRewards.inspect(g,searchId);
+     if(offer&&!window.ascGameChoice)return false;
+     const choiceKey=ownedSearchChoiceKey1061();
+     const current=()=>!!choiceKey&&ownedSearchChoiceKey1061()===choiceKey;
+     const inspection=await chooseSearchGoldInspection1061(offer,searchCard.name,current);
+     if(!current()||offer&&!inspection)return false;
      const ack=await sendCommand('SEARCH_RESOLVE',inspection?{searchGoldInspection1061:inspection}:{},true);
      if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
      if(applyManifestSearch1061(ack))return true;
