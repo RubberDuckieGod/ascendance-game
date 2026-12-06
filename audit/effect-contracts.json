@@ -533,10 +533,12 @@
           "text": "Attack each Enemy in Mira’s Location at Attack plus three and exclude the adjacent Location. Only an Enemy already Burning suffers the extra one damage. Armor can prevent all ordinary Attack damage and still leaves exactly one damage from the Burning rider.",
           "browser": [
             "healing-summons-33627.spec.cjs :: Mira solo H010-008: printed damage, target scope, movement and one discard",
-            "healing-summons-33627.spec.cjs :: Mira multiplayer H010-008: printed damage, target scope, movement and one discard"
+            "healing-summons-33627.spec.cjs :: Mira multiplayer H010-008: printed damage, target scope, movement and one discard",
+            "healing-summons-33627.spec.cjs :: H010-008 room applies its one Burning Attack bonus before prevention with a stocked Sunhammer"
           ],
           "native": [
-            "Overloaded Reactor checks Burning before Attack and grants a post-Armor damage rider only for already Burning targets"
+            "Overloaded Reactor applies its Burning bonus within the Attack before defenses",
+            "H010-008 Overloaded Reactor settles each paid local Attack with a single post-Armor bonus and the real defenses"
           ]
         },
         {
