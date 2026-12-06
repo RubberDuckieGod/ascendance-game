@@ -1141,7 +1141,7 @@ async function resolveAttack(en,target,meta={}){
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
-        lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
+        lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
         const resolved=await resolvedHeroDamage(en,p,target,lyraDmg);
         lyraDamage={before:resolved.before,after:resolved.after,damage:resolved.dealt};
         log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${resolved.dealt} damage to Lyra.`);
@@ -1708,7 +1708,10 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   }
  }
  await settleShadowReactions();
- const after=heroCurrentHp(target.id),dealt=Math.max(0,before-after);
+ let after=heroCurrentHp(target.id);
+ if(actualTarget&&target.id==='Lyra'&&enemyAttack?.en===en&&enemyAttack.targetId==='Lyra'&&before>after&&after>0&&
+    await lyraAcrobaticEscape1061(en,{before,after}))after++;
+ const dealt=Math.max(0,before-after);
  if(S.offBoard(S.body(game,target.id))){
   if(mark)markEnemyHeroDamage(en,target.id,dealt);
   return {before,after,dealt};
@@ -2388,18 +2391,18 @@ async function arrowsSidestep1061(enemy){
  (game.sidestepReceipts1061??={})[offered.id]={cardUid:card.uid,optionId:offered.optionId,discardUid:null};
  return !!result.to;
 }
-function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand,evasiveResult,smokeResult}){
+function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand,evasiveResult,smokeResult,escapeHit,escapeResult}){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
  const vampiricTurn=lyraStage==='declare'&&G().equipped?.Lyra?.Weapon==='EQ007'?enemyTurns.findLast(entry=>entry.enemy===enemy)?.id:undefined;
- const ambush=['evasive','smoke'].includes(lyraStage);
- const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:lyraStage==='smoke'}):undefined;
+ const ambush=['evasive','smoke','escape'].includes(lyraStage);
+ const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:lyraStage!=='evasive'}):undefined;
  if(ambush&&!witness)return {optionId:'decline'};
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
-  lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid})),evasiveResult,smokeResult,
-  ...(witness?lyraStage==='evasive'?{evasiveProof:witness}:{smokeProof:witness}:{}),
+  lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid})),evasiveResult,smokeResult,escapeResult,
+  ...(witness?lyraStage==='evasive'?{evasiveProof:witness}:lyraStage==='smoke'?{smokeProof:witness}:{escapeProof:{...witness,hit:escapeHit}}:{}),
   ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
@@ -4199,7 +4202,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke','escape'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){

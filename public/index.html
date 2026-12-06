@@ -4694,18 +4694,28 @@ async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effecti
  }
  return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
 }
-async function lyraAfterAttackWindow(enemy,damage){
- let choices=[];
- if(damage>0){let a=findLyraCard('Acrobatic Escape');if(a&&g.lyra.actions>=a.cost)choices.push(a)}
- if(!choices.length)return damage;
- let raw=prompt(`Enemy Attack would deal ${damage} damage.\n\nAvailable Reactions:\n${choices.map((c,i)=>`${i+1}. ${c.name} — ${c.cost} Action`).join('\n')}\n\nCancel = no Reaction`);
- if(raw===null)return damage;
- let c=choices[parseInt(raw,10)-1];if(!c||!spendLyraReaction(c))return damage;
- if(c.name==='Acrobatic Escape'){
-   damage=Math.max(0,damage-1);log(`Acrobatic Escape: damage reduced by 1 to ${damage}.`);
-   let p=prompt('Acrobatic Escape — choose:\n1. Move to a connected Location\n2. Gain Stealth','2');if(p==='1')lyraReactionMove('Acrobatic Escape');else{g.lyra.stealth=true;log('Acrobatic Escape: Lyra gains Stealth.')}
+async function lyraAcrobaticEscape1061(enemy,hit){
+ const card=lyraTimingCard1061('H002-011');
+ if(!card||!(hit.before>hit.after&&hit.after>0))return false;
+ const rules=window.ascEncounterEffects1070,room=mpMode==='remote'&&mpRoom;
+ let answer,option;
+ if(room){
+  answer=await chooseLyraTiming1061({lyraStage:'escape',enemy,cardUid:card.uid,escapeHit:hit});
+  option=answer.escapeOption;
+ }else{
+  const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
+  answer=lyraReactionDialog1061({options,prompt:`${enemy.name} dealt ${hit.before-hit.after} damage to Lyra. Acrobatic Escape — choose one:`});
+  option=options.find(row=>row.id===answer.optionId);
  }
- return damage;
+ if(!option)return false;
+ const result=rules.applyArrowsReaction(g,'Lyra',card.uid,option,{log,includeUnvisited:!room,hit});
+ if(!result)throw Error('Lyra’s Acrobatic Escape no longer matches the actual Enemy Attack damage.');
+ if(room){
+  const settled=await chooseLyraTiming1061({lyraStage:'settle-escape',enemy,cardUid:card.uid,priorId:answer.id,escapeResult:result});
+  if(!settled.escapeSettled)throw Error('The room did not confirm Lyra’s Acrobatic Escape.');
+  lyraTimingReceipt1061(answer,card);
+ }else if(result.to)triggerFirstVisitIfEligible(g.tiles[result.to],g.lyra.x,g.lyra.y,'Lyra');
+ return true;
 }
 async function lyraEnemyEntryReactionWindow(enemy){
  // H002-021 second trigger: when an Enemy enters Lyra's Location.
@@ -4885,8 +4895,11 @@ async function endTurn(){
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${aldricArmor()}${protect.bonus?` − ${protect.kind} (+${protect.bonus} Armor)`:''} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
-        lyraDmg=await lyraAfterAttackWindow(en,lyraDmg);lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
-        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,lyraDmg));const afterDamage=heroCurrentHp(target.id);lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
+        lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
+        const beforeDamage33628=heroCurrentHp(target.id);damageHero(target,parryEnemyDamage1061(target.id,en,lyraDmg));
+        let afterDamage=heroCurrentHp(target.id);
+        if(await lyraAcrobaticEscape1061(en,{before:beforeDamage33628,after:afterDamage}))afterDamage++;
+        lyraDmg=Math.max(0,beforeDamage33628-afterDamage);markEnemyHeroDamage(en,'Lyra',lyraDmg);enemyAfterDamage322(en,p,target,lyraDmg);log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${lyraDmg} damage to Lyra.`);
         await lyraFeintAfterAttack1061(en,{before:beforeDamage33628,after:afterDamage,damage:lyraDmg});
       }
       await lyraUncannyAfter1061(en,lr);

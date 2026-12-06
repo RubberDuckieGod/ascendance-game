@@ -10518,6 +10518,69 @@ for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms L
  }
 });
 
+for(const optionId of ['stealth','move:3,0'])test(`Ordinary Acrobatic Escape confirms Lyra’s ${optionId} choice after actual Health loss`,async()=>{
+ const E=require('../public/encounter-effects-v1070.js');
+ const physical={id:'H002-011',uid:'room-acrobatic-escape',name:'Acrobatic Escape',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt'});
+  Object.assign(g.lyra,{x:2,hp:20,maxHp:20});g.hero.x=4;g.lyraHand=[physical];g.lyraDeck=[];g.lyraDiscard=[];
+  Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
+  g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
+  g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,event=>event.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,source=W.find(prior.game,one(prior.game));
+ const activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
+ const hit={before:20,after:16},escapeProof={activation,hitId:activation+'/1',from:'2,0',enemyKey:'0,0',actions:3,hit};
+ const request=(socket,id,stage='escape',details={escapeProof})=>socket.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:stage,...details});
+ const choice=(socket,id,stage,details)=>socket.wait(request(socket,id,stage,details),m=>m.data?.id===id);
+ assert.equal((await choice(b,'ESCAPE-FOREIGN')).type,'ENEMY_CHOICE_REJECTED1074');
+ for(const [id,details] of [['ZERO',{hit:{before:20,after:20}}],['DEFEATED',{hit:{before:20,after:0}}],['OVERHEALTH',{hit:{before:21,after:20}}],['STALE-ACTIONS',{actions:2}]]){
+  assert.equal((await choice(a,'ESCAPE-'+id,'escape',{escapeProof:{...escapeProof,...details}})).data.optionId,'decline');
+ }
+ const target=b.messages.length,sent=request(a,'ESCAPE-OWNED');
+ const offer=await b.wait(target,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='ESCAPE-OWNED');
+ const moves=optionId.startsWith('move');
+ assert.equal(offer.data.ability,'H002-011.AcrobaticEscape');
+ assert.equal(offer.data.responderRole,'Lyra');
+ assert.match(offer.data.prompt,/dealt 4 damage to Lyra/);
+ assert.deepEqual(offer.data.options,[{id:'stealth',label:'Gain Stealth (1 Action)'},
+  {id:'move:1,0',label:'Move to Road (1 Action)'},{id:'move:3,0',label:'Move to Sealed Archive (1 Action)'},
+  {id:'decline',label:'Decline Reaction'}]);
+ const unauthorized=a.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
+ assert.equal((await a.wait(unauthorized,m=>m.data?.id===offer.data.id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
+ const approved=(await a.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.escapeOption;
+ const state=copy(prior);state.game.lyra.hp=hit.after;
+ const used=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved,{hit});
+ assert.deepEqual(used,{beforeActions:3,afterActions:2,to:moves?'3,0':null,reduced:1,beforeHealth:20,afterHealth:17});
+ const settle=(id,escapeResult)=>choice(a,id,'settle-escape',{priorId:offer.data.id,escapeResult});
+ assert.equal((await settle('ESCAPE-UNREDUCED',{...used,afterHealth:16})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('ESCAPE-UNPAID',{...used,afterActions:3})).type,'ENEMY_CHOICE_REJECTED1074');
+ state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId,discardUid:null}};
+ Object.assign(state.game,{phase:'Hero Phase',round:2});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
+  m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const beforeSettlement=await commit();
+ assert.equal(beforeSettlement.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(beforeSettlement.data.reason,/discard and settle/);
+ assert.equal((await settle('ESCAPE-PAID',used)).data.escapeSettled,true);
+ const committed=await commit();assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const peer=(await b.canonical()).data.game;
+ for(const game of [disk,peer]){
+  assert.equal(game.lyra.hp,17);assert.equal(game.lyra.x,moves?3:2);assert.equal(!!game.lyra.stealth,!moves);
+  assert.deepEqual(game.lyraHand,[]);assert.deepEqual(game.lyraDiscard,[physical]);
+  assert.equal(game.lyraTimingReceipts1061,undefined);
+ }
+});
+
 for(const choice of ['Destroy','Seal'])test(`Q024 room ${choice} choice after the paid Ward and E050 defeat persists the Signet and exact LT165 stock`,async()=>{
  const Rewards=require('../public/quest-rewards-rules-33622.js'),name='Q024-CROWN-'+choice.toUpperCase();
  const seeded=fixture('E050',{enemy:{hp:15,armor:0},setup(g){

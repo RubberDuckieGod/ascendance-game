@@ -427,31 +427,35 @@ function recordArrowsMove(g,hero,from,quote,round){
 const arrowsReactions={
  'H002-007':{hero:'Lyra',id:'H002-007',name:'Evasive Maneuver',stay:{id:'armor',label:'Gain +2 Armor against this Attack (1 Action)'}},
  'H002-008':{hero:'Lyra',id:'H002-008',name:'Smoke Bomb',stay:{id:'stay',label:'Use Smoke Bomb without moving (1 Action)'}},
+ 'H002-011':{hero:'Lyra',id:'H002-011',name:'Acrobatic Escape',stay:{id:'stealth',label:'Gain Stealth (1 Action)'}},
  'H015-014':{hero:'Lucien',id:'H015-014',name:'Sidestep'},
 };
 function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={}){
  const unit=body(g,hero),hand=hero==='Lyra'?g.lyraHand:unit?.hand;
  const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
- const smoke=card?.id==='H002-008';
+ const smoke=card?.id==='H002-008',escape=card?.id==='H002-011',lyraChoice=smoke||escape;
  if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
-    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!smoke&&!armedArrows(g).length)return [];
+    Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!lyraChoice&&!armedArrows(g).length)return [];
  const W=enemyRules(),from=at(pos(g,hero));
  // Smoke Bomb grants Stealth before its optional Move, including when Lyra begins Engaged.
  const movementGame=smoke?{...g,lyra:{...g.lyra,stealth:true}}:g;
- const moves=H.perfectFinaleMoves(movementGame,hero,1+spent,smoke?{freeAbilityMove:true}:{}).filter(move=>
-  (move.t.visited||smoke&&includeUnvisited)&&W.openRevealedConnection(g,from,move.key));
+ const moves=H.perfectFinaleMoves(movementGame,hero,1+spent,lyraChoice?{freeAbilityMove:true}:{}).filter(move=>
+  (move.t.visited||lyraChoice&&includeUnvisited)&&W.openRevealedConnection(g,from,move.key));
  const options=rule.stay?[{...rule.stay,cost:1}]:[];
  return [...options,...moves.map(move=>({
   id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Action${move.cost?'s':''})`,from,to:move.key,cost:1+move.cost,
   arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,
-  ...(smoke?{moveActions:move.moveActions}:{}),
+  ...(lyraChoice?{moveActions:move.moveActions}:{}),
  }))];
 }
-function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false}={}){
+function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,hit}={}){
  const unit=body(g,hero),selected=arrowsReactionChoices(g,hero,cardUid,0,{includeUnvisited}).find(move=>move.id===option.id);
  if(!selected||selected.cost!==option.cost||selected.from!==option.from||selected.to!==option.to||
     JSON.stringify(selected.arrows)!==JSON.stringify(option.arrows))return null;
  const beforeActions=Number(unit.actions),hand=hero==='Lyra'?g.lyraHand:unit.hand;
+ const escape=hand.find(card=>card.uid===cardUid)?.id==='H002-011';
+ if(escape&&(!Number.isSafeInteger(hit?.before)||!Number.isSafeInteger(hit.after)||hit.before<=hit.after||
+    hit.after<1||hit.after!==unit.hp))return null;
  const discard=hero==='Lyra'?(g.lyraDiscard??=[]):(unit.discard??=[]);
  unit.actions-=selected.cost;
  const [card]=hand.splice(hand.findIndex(card=>card.uid===cardUid),1);
@@ -461,17 +465,22 @@ function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false}=
   unit.stealth=true;
   log?.('Smoke Bomb: Lyra gains Stealth and the attacking Enemy suffers −2 Attack for this Attack.');
  }
+ if(escape){
+  unit.hp=hit.after+1;
+  if(selected.id==='stealth')unit.stealth=true;
+  log?.(`Acrobatic Escape: reduces the damage by 1${selected.id==='stealth'?' and gains Stealth':''}.`);
+ }
  if(selected.to){
   const W=enemyRules(),terrain=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
   if(selected.sureFooting)terrain.terrainFree(g,hero,g.tiles[selected.from],true);
-  if(card.id==='H002-008'&&selected.moveActions)S.recordMoveActions(g,hero,selected.moveActions);
+  if(selected.moveActions)S.recordMoveActions(g,hero,selected.moveActions);
   const [x,y]=selected.to.split(',').map(Number);Object.assign(pos(g,hero),{x,y});unit.difficultPrepared=false;
   settleMoveTax(g,selected.hazards);
   W.heroMoved(g,hero,selected.from,{arrowsMove:selected.arrows,log});
   H.entryPassives(g,[hero],selected.to,{}, {actor:hero,log},hero);
   log?.(`${rule.name}: ${hero} moves to ${g.tiles[selected.to].name} for ${selected.cost} Actions.`);
  }else if(selected.id==='armor')log?.('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');
- return {beforeActions,afterActions:Number(unit.actions),to:selected.to||null};
+ return {beforeActions,afterActions:Number(unit.actions),to:selected.to||null,...(escape?{reduced:1,beforeHealth:hit.before,afterHealth:hit.after+1}:{})};
 }
 const heldEvasive=(g,uid)=>g.lyraHand?.some(card=>card.uid===uid&&card.id==='H002-007');
 const arrowsEvasiveChoices=(g,cardUid,spent)=>heldEvasive(g,cardUid)?arrowsReactionChoices(g,'Lyra',cardUid,spent):[];
