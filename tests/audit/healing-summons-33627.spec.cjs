@@ -123,6 +123,58 @@ for(const hosted of [false,true])test(`H003-018 Holy Insight ${hosted?'hosted Ob
  }finally{await room?.close()}
 });
 
+function purificationFixture(consecrated){
+ const actor=runtimeHeroState('Elara'),deck=buildHeroRuntimeDeck('Elara'),copies=deck.filter(card=>card.id==='H003-019');
+ if(copies.length!==1)throw Error('Rite of Purification needs its one authored copy.');
+ actor.hand=copies;actor.deck=deck.filter(card=>card.id!=='H003-019');actor.discard=[];
+ const tile=g.tiles['0,0'];tile.revealed=true;
+ tile.traps=2;tile.miraTrap=1;tile.negativeEffect={name:'Lingering Miasma'};
+ tile.locationEffect={name:'Shelter',negative:false};
+ g.tiles['1,0'].traps=1;
+ if(consecrated)tile.consecratedUntilRound=g.round;
+ else{
+  delete tile.consecratedUntilRound;
+  g.campaign.activeEvent='WE014';tile.blightPatches33624=2;
+ }
+ render();
+}
+function purificationView(){
+ const actor=runtimeHeroState('Elara'),tile=g.tiles['0,0'];
+ return {actions:heroActionCount('Elara'),hand:actor.hand.map(card=>card.uid),discard:actor.discard.map(card=>card.uid),
+  insight:g.objectiveInsight??0,trap:tile.traps,mechanical:tile.miraTrap,negative:tile.negativeEffect?.name??null,
+  positive:tile.locationEffect?.name??null,adjacentTrap:g.tiles['1,0'].traps,blight:tile.blightPatches33624??0};
+}
+for(const hosted of [false,true])test(`H003-019 Rite of Purification ${hosted?'hosted Consecrated two named benefits':'solo one named Location Effect'}`,async({browser,page})=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Elara','H003-019',purificationFixture,true):null;
+ if(!room){await solo(page,'Elara','H003-019');await page.evaluate(purificationFixture,false)}
+ const players=room?.pages??[page],[elara,ally]=players,native=[];
+ for(const player of players)player.on('dialog',dialog=>{native.push(dialog.message());void dialog.dismiss()});
+ const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/^Rite of Purification\b/});
+ const first=elara.getByRole('dialog',{name:'Rite of Purification: choose a benefit',exact:true});
+ const second=elara.getByRole('dialog',{name:'Rite of Purification: choose a second benefit',exact:true});
+ try{
+  const before=await elara.evaluate(purificationView);
+  expect(before).toMatchObject({negative:'Lingering Miasma',positive:'Shelter',trap:2,mechanical:1,adjacentTrap:1});
+  expect(before.hand).toContain('H003-019-0');
+  await card.click();await expect(first.getByRole('button',{name:'Remove Shelter',exact:true})).toHaveCount(0);
+  await first.getByRole('button',{name:'Keep card',exact:true}).click();
+  expect(await elara.evaluate(purificationView)).toEqual(before);
+  await card.click();
+  await first.getByRole('button',{name:hosted?'Remove Hunting Trap':'Remove Blight Patch',exact:true}).click();
+  if(hosted){
+   await expect(second.getByRole('button',{name:'Remove Mechanical Trap',exact:true})).toHaveCount(0);
+   await second.getByRole('button',{name:'Gain 2 Insight toward the Objective',exact:true}).click();
+  }
+  const after={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!=='H003-019-0'),discard:['H003-019-0'],
+   ...(hosted?{trap:1,insight:before.insight+2}:{blight:1})};
+  for(const player of players)await expect.poll(()=>player.evaluate(purificationView)).toEqual(after);
+  if(ally){await reconnectRestorationRecipient(ally);await expect.poll(()=>ally.evaluate(purificationView)).toEqual(after)}
+  else await expect(second).toBeHidden();
+  expect(native).toEqual([]);
+ }finally{await room?.close()}
+});
+
 function distractingTuneFixture(){
  const actor=runtimeHeroState('Cassian'),copies=buildHeroRuntimeDeck('Cassian').filter(card=>card.id==='H008-010').sort((a,b)=>a.uid.localeCompare(b.uid));
  if(copies.length!==2||new Set(copies.map(card=>card.uid)).size!==2)throw Error('Distracting Tune requires both physical authored copies.');

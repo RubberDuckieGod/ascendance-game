@@ -11485,7 +11485,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H008-010','H008-012'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H008-010','H008-012'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
@@ -12273,6 +12273,7 @@ wss.on('connection',ws=>{
      // These reducers mutate only the detached trial; malformed choices may not
      // crash the room process or commit a partly resolved card.
      result=withEnemyRules1074(trial,()=>resolveCardEffect33627(trial,hero,cmd,id));
+     if(result.purification?.some(effect=>effect.reward?.gold))r.goldContext1067={source:'Encounter reward',hero,cardId:'EN052',detail:'All Fractures cleared'};
      if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove)&&!result.error)for(const move of result.enemyEntries1074||[]){
       const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);
       partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);

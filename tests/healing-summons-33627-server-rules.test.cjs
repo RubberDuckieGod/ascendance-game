@@ -126,13 +126,71 @@ function eagleEyeFixture(g,variant){
    deck:[{id:'H008-001',uid:'maestro-draw-top'},{id:'H008-002',uid:'maestro-draw-next'}]};
  }
 }
+function purificationFixture(g){
+ const elara=g.heroRuntimeStates.Elara,tile=g.tiles['0,0'];
+ elara.hand=[
+  {id:'H003-019',uid:'exact-rite',name:'Rite of Purification',cost:1,speed:'Action',category:'Utility'},
+  {id:'H003-018',uid:'exact-holy',name:'Holy Insight',cost:1,speed:'Action',category:'Utility'},
+ ];
+ elara.deck=['H003-001','H003-002','H003-003','H003-004','H003-005','H003-006']
+  .map(id=>({id,uid:`purification-deck-${id}`,name:id}));
+ Object.assign(tile,{traps:2,miraTrap:1,consecratedUntilRound:2});
+}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.purification)purificationFixture(game);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('H003-019 hosted Rite of Purification spends its exact card, removes one named Trap, and shares protected Holy Insight', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({purification:true}),file=path.join(r.dir,r.name+'.json');
+ let resumed;
+ try{
+  const initial=await r.a.canonical(),before=initial.data.game;
+  const read=async()=>(await r.a.canonical()).data.game;
+  const site=R.holyInsightContext1061(before,'Elara');
+  assert.equal(before.tiles['0,0'].traps,2);
+  const packet='MECHANICS_COMMAND',op='PLAY_HEAL_SUMMON';
+  const args={id:'rite-one',cardId:'H003-019',cardUid:'exact-rite',...site,purificationChoices:[{id:'traps'},{id:'insight'}]};
+  const unauthorized=await r.b.rpc(packet,op,{...args,hero:'Elara'});
+  assert.equal(unauthorized.type,'MECHANICS_COMMAND_REJECTED');
+  const duplicateBenefit=await r.a.rpc(packet,op,{...args,purificationChoices:[{id:'insight'},{id:'insight'}]});
+  assert.equal(duplicateBenefit.type,'MECHANICS_COMMAND_REJECTED');
+  const forged=clone(initial.data);forged.game.objectiveInsight=999;forged.game.objectiveInsight1061={scope:site.insightScope,balance:777};
+  await r.a.wait(r.a.send('GAME_PATCH_3322',{baseRevision:initial.revision,state:forged}),m=>m.type==='STATE');
+  assert.equal((await read()).objectiveInsight,undefined);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await r.a.rpc(packet,op,args);
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/saved/);
+   const current=await read();assert.equal(current.tiles['0,0'].traps,2);assert.equal(current.objectiveInsight,undefined);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const rite=await r.a.rpc(packet,op,args);
+  assert.equal(rite.type,'MECHANICS_COMMAND_ACK',rite.data.reason);
+  assert.deepEqual(rite.data.result.purification,[{id:'traps',category:'hazard'},{id:'insight',category:'insight',insight:2,total:2}]);
+  assert.equal((await r.a.rpc(packet,op,args)).data.duplicate,true);
+  const holy=await r.a.rpc(packet,op,{id:'holy-second',cardId:'H003-018',cardUid:'exact-holy',...site,insightChoice:'insight'});
+  assert.equal(holy.type,'MECHANICS_COMMAND_ACK',holy.data.reason);assert.equal(holy.data.result.holyInsight.total,4);
+  const latest=await r.a.canonical(),stale=clone(latest.data);
+  stale.game.objectiveInsight=333;stale.game.objectiveInsight1061.balance=500;
+  stale.game.tiles['0,0'].traps=2;
+  await r.a.wait(r.a.send('GAME_PATCH_3322',{baseRevision:latest.revision,state:stale}),m=>m.type==='STATE');
+  const state=await read(),persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(state.objectiveInsight,4);assert.equal(state.tiles['0,0'].traps,1);
+  assert.equal(state.tiles['0,0'].miraTrap,1);
+  assert.equal(R.body(state,'Elara').actions,R.body(before,'Elara').actions-2);
+  assert.deepEqual(uids(R.body(state,'Elara').discard),['exact-rite','exact-holy']);
+  assert.deepEqual(persisted.objectiveInsight1061,{scope:site.insightScope,balance:4});
+  const rejoinToken3321=r.b.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.b.ws.once('close',resolve);r.b.close()});
+  resumed=await client(Number(new URL(r.a.ws.url).port),r.name,'Aldric');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),m=>m.type==='ROOM_STATE');
+  const canonical=(await resumed.canonical()).data.game;
+  assert.equal(canonical.objectiveInsight,4);assert.equal(canonical.tiles['0,0'].traps,1);
+ }finally{resumed?.close();await r.close()}
+});
 
 test('H005-012 hosted Eagle Eye pays the exact card, reconnects to its private order, and touches only the top three Exploration cards', {timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),r=await room({eagleEye:true}),file=path.join(r.dir,r.name+'.json');
