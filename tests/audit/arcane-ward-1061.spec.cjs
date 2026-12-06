@@ -367,7 +367,7 @@ for(const online of [false,true])test(`Arrows of the Dead charges the first nati
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-007':'H015-014',withEvasive=false,ordinary=false,solo=false,prevent=false}={}){
+function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-007':'H015-014',withEvasive=false,ordinary=false,solo=false,prevent=false,twoEvasive=false}={}){
  init('Q019',solo?[reactor]:['Aldric',reactor]);lobbyClose();
  const actor=solo?reactor:'Aldric';
  lobbySetMultiplayerControls('local','EVASIVE-AMBUSH-SETUP',actor);
@@ -394,18 +394,18 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
  }
  const [archer,...otherFoes]=g.tiles['0,0'].enemies;
  if(ascEnemyWorld1074.enemyId(archer)!=='E041'||archer.range!==2)throw Error('Expected the original Crypt Archer at its printed range.');
- // Leave one Enemy able to attack so the test isolates the selected reaction.
- for(const enemy of otherFoes)enemy.conditions=['Stunned'];
+ // Keep the second printed Archer only for the distinct-Attack surcharge check.
+ for(const enemy of otherFoes.slice(twoEvasive?1:0))enemy.conditions=['Stunned'];
  const isLyra=reactor==='Lyra',unit=isLyra?g.lyra:g.heroRuntimeStates[reactor];
  const cards=isLyra?[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard]:[...unit.hand,...unit.deck,...unit.discard];
  const action=cards.find(card=>card.id===cardId);
  if(!action?.uid||action.cost!==1||action.speed!=='Reaction')throw Error(`Missing ${reactor}’s printed Reaction and its physical UID.`);
- const hand=withEvasive?[action,cards.find(card=>card.id==='H002-007')]:[action];
- if(hand.some(card=>!card?.uid))throw Error('Missing the earlier physical Evasive Maneuver.');
+ const hand=twoEvasive?cards.filter(card=>card.id==='H002-007'):withEvasive?[action,cards.find(card=>card.id==='H002-007')]:[action];
+ if(hand.some(card=>!card?.uid)||twoEvasive&&hand.length!==2)throw Error('Missing the required physical Evasive Maneuver.');
  const deck=cards.filter(card=>!hand.some(held=>held.uid===card.uid));
  deck.sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));
  Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
- if(ordinary)Object.assign(unit,{hp:20,maxHp:20});
+ if(ordinary||twoEvasive)Object.assign(unit,{hp:20,maxHp:20});
  if(prevent){
   archer.attack=0;
   g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ094');
@@ -420,8 +420,100 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
   actions:{Aldric:3,[reactor]:3},startSeqByHero:{Aldric:1,[reactor]:1},passed:{Aldric:false,[reactor]:false},activationSeq:2,seq:4};
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,cardUid:action.uid,archerId:archer.roomEnemyId3301};
+ return {state,cardUid:action.uid,cardUids:hand.map(card=>card.uid),archerId:archer.roomEnemyId3301};
 }
+
+function evasiveProofView(cardUids){
+ const receipt=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN040');
+ const position=ascStatusRules33627.position(g,'Lyra');
+ return {round:g.round,phase:g.phase,position:[position.x,position.y],health:g.lyra.hp,partyMove:receipt?.firstMove||null,
+  held:cardUids.filter(uid=>g.lyraHand.some(card=>card.uid===uid)),discarded:g.lyraDiscard.filter(card=>cardUids.includes(card.uid)).map(card=>card.uid),
+  logs:g.adventureLog.slice(0,45).reverse()};
+}
+
+const evasiveNativeCases=[
+ [true,'armor'],[false,'armor'],[true,'out of range'],[false,'in range'],[false,'out of range'],[false,'two EN040 Moves'],
+];
+for(const [solo,branch] of evasiveNativeCases)test(`Native Evasive Maneuver ${solo?'solo':'room'} ${branch} settles the triggering Attack`,async({browser},info)=>{
+ test.setTimeout(55000);
+ const contexts=await Promise.all(Array.from({length:solo?1:2},()=>browser.newContext()));
+ const [owner,actor=owner]=await Promise.all(contexts.map(context=>context.newPage()));
+ const wire=[],decisions=[],room='NATIVE-EVASIVE-'+Date.now()+Math.floor(Math.random()*100000),file=path.join(server.dir,room+'.json');
+ const twoEvasive=branch==='two EN040 Moves',armor=branch==='armor',ended=branch==='out of range';
+ const destinations=armor?[null]:twoEvasive?['1,0','2,0']:[ended?'3,0':'1,0'];
+ const finalPosition=armor?[2,0]:destinations.at(-1).split(',').map(Number);
+ let cardUids,labels=[];
+ try{
+  await Promise.all([owner,...(solo?[]:[actor])].map(page=>open(page,[])));
+  for(const [page,role] of [[owner,solo?'Lyra':'Aldric'],...(solo?[]:[[actor,'Lyra']])])page.on('websocket',socket=>{
+   for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+    const message=JSON.parse(String(payload));
+    if(/^(?:ROUND_RESOLVE|ENEMY_CHOICE)/.test(message.type))wire.push({role,direction,type:message.type,data:message.data});
+   });
+  });
+  const seed=await owner.evaluate(seedArrowsReactionAmbush,{cardId:'H002-007',ordinary:!twoEvasive,solo,twoEvasive});
+  cardUids=seed.cardUids;
+  expect(new Set(cardUids).size).toBe(destinations.length);
+  labels=destinations.map((to,i)=>to?`Move to ${seed.state.game.tiles[to].name} (${twoEvasive&&!i?'2 Actions':'1 Action'})`:'Gain +2 Armor against this Attack (1 Action)');
+  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{
+   const label=labels[decisions.length];
+   const option=dialog.type()==='prompt'&&label&&dialog.message().split('\n').find(line=>line.trim().endsWith('. '+label));
+   if(!option)return dialog.dismiss();
+   decisions.push({label,prompt:dialog.message()});return dialog.accept(option.trim().split('.')[0]);
+  });
+  if(!solo){await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(actor,room,'Lyra')}
+  // The actual Enemy Attack still rolls; fixing the die at 6 keeps the Armor comparison above minimum damage.
+  await owner.evaluate(()=>{Math.random=()=>0.99});
+  const before=await actor.evaluate(evasiveProofView,cardUids);
+  expect(before).toMatchObject({phase:'Hero Phase',round:1,position:[2,0],held:cardUids,discarded:[],health:20,partyMove:null});
+  await pass(owner);
+  if(!solo){
+   await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await actor.evaluate(()=>ascRoomTurn33618.claim());await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(actor);
+   const overlay=actor.locator('#reactionOverlay'),offers=()=>wire.filter(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability==='H002-007.Evasive');
+   const proofs=()=>wire.filter(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='evasive');
+   const settlements=()=>wire.filter(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-evasive');
+   for(const [index,destination] of destinations.entries()){
+    await expect.poll(()=>offers()[index]).toMatchObject({role:'Lyra',direction:'framereceived',data:{responderRole:'Lyra',resolverRole:'Aldric',
+     options:expect.arrayContaining([{id:destination?'move:'+destination:'armor',label:labels[index]}])}});
+    await expect(overlay).toContainText('Evasive Maneuver');await expect(owner.locator('#reactionOverlay')).toBeHidden();
+    await overlay.locator('#useReaction').click();
+    await expect.poll(()=>settlements()[index]?.data).toMatchObject({cardUid:cardUids[index],priorId:offers()[index].data.id,
+     evasiveResult:{beforeActions:index?1:3,afterActions:twoEvasive?(index?0:1):2,to:destination}});
+   }
+   expect(new Set(proofs().map(packet=>packet.data.sourceUid)).size).toBe(destinations.length);
+   expect(new Set(proofs().map(packet=>packet.data.evasiveProof.hitId)).size).toBe(destinations.length);
+  }
+  const committed={round:2,phase:'Hero Phase',position:finalPosition,held:[],discarded:cardUids,partyMove:twoEvasive?{hero:'Lyra',round:1}:null};
+  for(const page of new Set([owner,actor]))await expect.poll(()=>page.evaluate(evasiveProofView,cardUids),{timeout:15000}).toMatchObject(committed);
+  const after=await actor.evaluate(evasiveProofView,cardUids);
+  const declared=after.logs.map(line=>line.match(/Crypt Archer → Lyra[^:]*: d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/)).filter(Boolean);
+  const hits=after.logs.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).filter(Boolean);
+  expect(declared).toHaveLength(destinations.length);
+  expect(declared.every(entry=>Number(entry[1])===6)).toBe(true);
+  expect(decisions.map(choice=>choice.label)).toEqual(labels);
+  if(ended){
+   expect(hits).toHaveLength(0);expect(after.health).toBe(before.health);
+   expect(after.logs).toContain("Crypt Archer's Attack against Lyra ends before damage.");
+  }else{
+   expect(hits).toHaveLength(destinations.length);
+   for(const [index,hit] of hits.entries()){
+    expect(hit.slice(1,3)).toEqual(declared[index].slice(1,3));
+    expect(Number(hit[3])).toBe(Number(declared[index][3])+Number(armor)*2);
+    expect(Number(hit[4])).toBe(Number(declared[index][4])-Number(armor)*2);
+   }
+   expect(after.health).toBe(before.health-hits.reduce((loss,hit)=>loss+Number(hit[4]),0));
+  }
+  if(solo)await actor.evaluate(()=>applyLoadedSave(buildSaveFile('Native Evasive Maneuver')));
+  else{await actor.reload({waitUntil:'domcontentloaded'});await join(actor,room,'Lyra')}
+  await expect.poll(()=>actor.evaluate(evasiveProofView,cardUids)).toMatchObject({...committed,health:after.health});
+  await info.attach('native-evasive-maneuver',{body:JSON.stringify({before,after,labels,wire,decisions}),contentType:'application/json'});
+ }catch(error){
+  const views=cardUids?await Promise.all([owner,actor].map(page=>page.evaluate(evasiveProofView,cardUids).catch(()=>null))):[];
+  await info.attach('native-evasive-maneuver',{body:JSON.stringify({wire,labels,decisions,views}),contentType:'application/json'});throw error;
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});
 
 for(const [solo,branch] of [[true,'stay'],[false,'stay'],[true,'out of range'],[false,'out of range']])test(`Ordinary Smoke Bomb ${solo?'solo':'room'} ${branch} uses the exact targeted Reaction without EN040`,async({browser},info)=>{
  test.setTimeout(45000);
