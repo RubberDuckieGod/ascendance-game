@@ -1083,6 +1083,102 @@ test('Finite beast trophy solo: LT081 Bear Claw earns and sells one physical cop
  await info.attach('finite-beast-trophy-solo',{contentType:'application/json',body:JSON.stringify(receipt)});
 });
 
+test('EN004 hosted Wolf defeat reserves one carried Consumable for its owner through reconnect before revival',async({browser},info)=>{
+ test.setTimeout(75000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const room=`WOLFPACK-${Date.now()}`,file=path.join(server.dir,`${room}.json`),outcomes=[];
+ const picker=page=>page.getByRole('dialog',{name:'Wolf Pack — Discard a Consumable',exact:true});
+ const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const read=g=>({round:g.round,hp:g.hp,fate:g.campaign.heroFates.Aldric?.status??null,stock:g.lootDeck,
+  held:g.inventory.Aldric.filter(row=>row.kind==='loot').map(({id,qty})=>[id,qty]),
+  equipment:g.inventory.Aldric.filter(row=>row.kind==='equipment').map(({id,qty})=>[id,qty]),weapon:g.equipped.Aldric.Weapon,
+  ally:g.inventory.Lyra.filter(row=>row.id==='LT002').map(({id,qty})=>[id,qty]),
+  discard:g.lootDiscard,loss:Object.values(g.wolfPackDefeatLosses1061?.rows||{})});
+ const ensureTurn=async(page,hero)=>{
+  if(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)===hero)return;
+  await expect.poll(()=>page.evaluate(()=>ascRoomTurn33618.state()?.turnHero??null)).toBe(null);
+  await page.evaluate(()=>ascRoomTurn33618.claim());
+  await expect.poll(async()=>page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe(hero);
+ };
+ try{
+  for(const page of [owner,peer]){
+   page.on('websocket',socket=>socket.on('framereceived',({payload})=>{
+    const m=JSON.parse(String(payload));
+    if(/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type)||/^MECHANICS_COMMAND_(ACK|REJECTED)$/.test(m.type))
+     outcomes.push({type:m.type,reason:m.data?.reason,id:m.data?.id});
+   }));
+  }
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=await owner.evaluate(stageBeastEncounter,{id:'EN004',severity:1,loot:['LT080'],
+   carried:[['LT001',2],['LT002',1],['LT079',1]],weapon:'EQ001',hosted:true});
+  const staged=state.game;
+  staged.hp=1;Object.assign(staged.lyra,{x:1,y:0});
+  staged.equipped.Aldric.Armor=null;staged.equipped.Aldric.Shield=null;
+  staged.heroDiscard.push(...staged.heroHand.splice(0));staged.lyraDiscard.push(...staged.lyraHand.splice(0));
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');await bearJoin(peer,room,'Lyra');
+  await ensureTurn(owner,'Aldric');
+  await enterBeastEncounter(owner,'EN004');
+  const arrival=owner.locator('#firstVisitDialog1061');
+  await arrival.getByRole('button',{name:'Decline this feature'}).click();
+  await expect.poll(()=>saved().tiles['1,0'].enemies.map(enemy=>enemy.workbookId)).toEqual(['E020']);
+  const fresh=read(saved());
+  expect(fresh).toMatchObject({hp:1,held:[['LT001',2],['LT002',1],['LT079',1]],equipment:[['EQ003',1]],weapon:'EQ001',
+   ally:[['LT002',1]],discard:[],loss:[]});
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await ensureTurn(peer,'Lyra');await peer.evaluate(()=>ascRoomTurn33618.end());
+  const resolver=await Promise.any([owner,peer].map(async page=>{
+   const defense=page.locator('#reactionOverlay');
+   await expect(defense).toBeVisible({timeout:18000});
+   await expect(defense).toContainText(/Wolf (?:targets|is attacking) Aldric/);
+   const forecast=(await defense.innerText()).match(/(?:would deal |= )(\d+) damage/);
+   if(forecast)expect(Number(forecast[1])).toBeGreaterThanOrEqual(fresh.hp);
+   return defense;
+  }));
+  await resolver.getByRole('button',{name:'Decline',exact:true}).click();
+  await expect.poll(()=>outcomes.findLast(row=>row.type.startsWith('ROUND_RESOLVE_'))).toMatchObject({type:'ROUND_RESOLVE_ACK'});
+  await expect(picker(owner)).toBeVisible();
+  await expect(picker(peer)).toHaveCount(0);
+  const pending=read(saved()),[loss]=pending.loss;
+  expect(pending).toMatchObject({hp:0,round:2,fate:'Downed',held:fresh.held,equipment:fresh.equipment,weapon:fresh.weapon,ally:fresh.ally,stock:fresh.stock,discard:[],
+   loss:[{hero:'Aldric',stage:'pending'}]});
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  await expect(picker(owner)).toBeVisible();
+  await owner.keyboard.press('Escape');await expect(picker(owner)).toBeVisible();
+  expect(read(saved())).toEqual(pending);
+  await peer.evaluate(lossId=>mpSend('MECHANICS_COMMAND',{op:'WOLF_PACK_DISCARD_1061',id:'not-the-defeated-owner',hero:'Aldric',
+   round:g.round,lossId,itemId:'loot:LT001'}),loss.id);
+  await expect.poll(()=>outcomes.find(row=>row.id==='not-the-defeated-owner')).toMatchObject({type:'MECHANICS_COMMAND_REJECTED',reason:/defeated Hero/});
+  await ensureTurn(peer,'Lyra');
+  const actionsBefore=await peer.evaluate(()=>heroActionCount('Lyra'));
+  const usePotion=()=>peer.evaluate(()=>ascMechanics33621.command('HEALING_POTION_1082',{itemKey:'loot:LT002',targetHero:'Aldric'},'Lyra'));
+  const blocked=await usePotion();
+  expect(blocked.error).toMatch(/eligible injured or Downed|No injured or Downed Hero/);
+  expect(await peer.evaluate(()=>heroActionCount('Lyra'))).toBe(actionsBefore);
+  expect(read(saved())).toEqual(pending);
+  await picker(owner).getByRole('button',{name:'Minor Healing Potion',exact:true}).click();
+  await expect.poll(()=>read(saved())).toMatchObject({hp:0,held:[['LT001',1],['LT002',1],['LT079',1]],equipment:fresh.equipment,weapon:fresh.weapon,ally:fresh.ally,
+   stock:fresh.stock,discard:['LT001'],loss:[{id:loss.id,stage:'resolved',itemId:'LT001'}]});
+  const discarded=read(saved());
+  await expect.poll(()=>peer.evaluate(()=>ascEncounterEffects1070.pendingWolfPackLoss(g,'Aldric'))).toBeNull();
+  const revived=await usePotion();
+  expect(revived.heal).toBe(4);
+  await expect.poll(()=>read(saved())).toMatchObject({hp:4,held:discarded.held,equipment:fresh.equipment,weapon:fresh.weapon,ally:[],stock:fresh.stock,discard:['LT001','LT002'],
+   loss:[{id:loss.id,stage:'resolved',itemId:'LT001'}]});
+  expect(await peer.evaluate(()=>heroActionCount('Lyra'))).toBe(actionsBefore-1);
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  await expect(picker(owner)).toHaveCount(0);
+  await expect.poll(()=>owner.evaluate(()=>g.hp)).toBe(4);
+  await info.attach('EN004 hosted physical loss and recovery',{contentType:'application/json',
+   body:JSON.stringify({fresh,pending,blocked,actionsBefore,discarded,revived,final:read(saved()),outcomes})});
+ }finally{
+  if(fs.existsSync(file))await info.attach('EN004 saved room state at test exit',{contentType:'application/json',
+   body:JSON.stringify({saved:read(saved()),outcomes})});
+  await Promise.allSettled(contexts.map(context=>context.close()));
+ }
+});
+
 test('LT194 room Salve discards before rejoin and reduces one actual Warg Attack for its owner',async({browser})=>{
  test.setTimeout(70000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);

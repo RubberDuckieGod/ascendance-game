@@ -885,7 +885,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(event.isAttack&&!event.equipmentRider1061&&heroAttack?.attackerId===event.attackerId&&
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
- damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
+ damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordFadeAway1061:!boundObjectiveRoom(),recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -2307,6 +2307,16 @@ async function standFirmEnemyDamage1061(game,en,target,before,after){
  await applyStandFirmEnemyPlan1061(game,en,plan,options(),{hit:{hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after}});
  return true;
 }
+function roomWolfPackDefeat1061(game,hero,enemy,hpBefore){
+ const rules=window.ascEncounterEffects1070;
+ const phase=equipmentPhaseId(),entry=online()&&phase&&W.find(game,enemy,false);
+ if(!entry||!enemy.roomEnemyId3301||enemyAttack?.en!==enemy||!rules?.wolfPackEncounter(game,enemy))return;
+ const hitId=enemyHitId1061(enemy);
+ if(!hitId||!rules.beginWolfPackLoss(game,hero,enemy,{hpBefore,hitId}))return;
+ const route=enemyEntryRoutes1074.get(enemy);
+ (game[rules.wolfPackWitnessField]??=[]).push({hero,enemyId:enemy.roomEnemyId3301,enemyKey:entry.key,hpBefore,hitId,
+  ...(route?.token===phase&&route.keys.length>1?{route:route.keys}:{})});
+}
 async function soloWolfPackDefeat1061(game,hero,enemy,hpBefore){
  const rules=window.ascEncounterEffects1070,picker=window.ascGameChoice;
  if(boundObjectiveRoom()||!picker||!rules?.wolfPackEncounter?.(game,enemy))return;
@@ -2387,7 +2397,11 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   if(mark)markEnemyHeroDamage(en,target.id,dealt);
   return {before,after,dealt};
  }
- if(before>0&&after===0)await window.ascEnemyRuntime1074?.soloWolfPackDefeat1061?.(game,target.id,en,before);
+ if(before>0&&after===0){
+  const runtime=window.ascEnemyRuntime1074;
+  if(boundObjectiveRoom())runtime?.roomWolfPackDefeat1061?.(game,target.id,en,before);
+  else await runtime?.soloWolfPackDefeat1061?.(game,target.id,en,before);
+ }
  const equipmentReprisal=dealt>0&&queueStormwoven(game,en,target.id,before,after,true);
  if(mark)markEnemyHeroDamage(en,target.id,dealt);
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
@@ -6130,6 +6144,7 @@ Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBa
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
+window.ascEnemyRuntime1074.roomWolfPackDefeat1061=roomWolfPackDefeat1061;
 Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});

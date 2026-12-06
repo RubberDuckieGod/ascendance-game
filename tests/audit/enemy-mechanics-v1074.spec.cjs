@@ -105,7 +105,7 @@ function fixture(options={}){
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
+   if(!['EQ011','EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -2127,6 +2127,75 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
   expect(legacyDialogs).toEqual([]);
   await info.attach('paid-arcane-bolt-named-hex',{contentType:'application/json',
    body:JSON.stringify({before,waiting,settled:await read(observer)},null,2)});
+ }finally{await room.close()}
+});
+
+for(const {multi,hero,card} of [{multi:false,hero:'Aldric'},{multi:true,hero:'Aldric'},{multi:false,hero:'Mira',card:'H010-001'}])
+test(`EQ011 named Cleave after a ${multi?'room':card?'solo Precision Bolt':'solo'} paid Attack`,async({browser},info)=>{
+ const other=hero==='Aldric'?'Lyra':'Aldric',weapon='EQ011';
+ const room=await setup(browser,{party:multi?[hero,other]:[hero],actor:hero,turnActions:{[hero]:3},
+  equipped:{[hero]:{Weapon:weapon}},cards:card?{[hero]:[card]}:{},enemies:[
+   {id:'E001',key:'0,0',patch:{name:'Cleave First Raider',hp:1,max:1,armor:0}},
+   {id:'E001',key:'0,0',patch:{name:'Cleave Second Raider',hp:1,max:1,armor:0}},
+   {id:'E001',key:'0,0',patch:{name:'Cleave Visible Raider',hp:30,max:30,armor:0}},
+   {id:'E001',key:'0,0',patch:{name:'Cleave Hidden Raider',hp:30,max:30,armor:0,conditions:['Hidden']}},
+   {id:'E001',key:'1,0',patch:{name:'Cleave Distant Raider',hp:30,max:30,armor:0}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,card})=>{
+  const unit=ascStatusRules33627.body(g,hero);
+  return {actions:heroActionCount(hero),round:g.round,weapon:g.equipped[hero].Weapon,
+   hand:card?unit.hand.map(row=>row.uid):[],discard:card?unit.discard.map(row=>row.uid):[],
+   paid:card?unit.miraAttack1069?.card.uid??null:null,
+   foes:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ },{hero,card});
+ const cleave=owner.getByRole('dialog',{name:'Greatsword of the Vanguard — Cleave',exact:true});
+ const attack=async (name,useCard=false)=>{
+  if(useCard){
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Precision Bolt\b/}).first().click();
+   await owner.getByRole('dialog',{name:'Precision Bolt: choose an Enemy',exact:true})
+    .getByRole('button',{name:`${name} — Enemy rules road 0`,exact:true}).click();
+  }else{
+   await owner.locator('#attack').click();
+   const target=owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name,exact:true});
+   if(peer&&name==='Cleave Second Raider'){
+    await expect(target).toBeVisible();
+    await owner.evaluate(()=>{window.cleaveTargetGameFixture=g;});
+    await canonical(owner);
+    await owner.waitForFunction(()=>g!==window.cleaveTargetGameFixture);
+   }
+   await target.click();
+  }
+  await expect(cleave.getByRole('button',{name:'Cleave Visible Raider',exact:true})).toBeEnabled();
+  for(const illegal of [name,'Cleave Hidden Raider','Cleave Distant Raider'])
+   await expect(cleave.getByRole('button',{name:illegal,exact:true})).toHaveCount(0);
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,weapon,foes:{'Cleave First Raider':1,'Cleave Second Raider':1,'Cleave Visible Raider':30}});
+  await attack('Cleave First Raider');
+  if(peer)expect(await read(peer)).toEqual(before);
+  if(card)expect(await read(owner)).toMatchObject({actions:2,paid:null,hand:before.hand,discard:[]});
+  await cleave.getByRole('button',{name:'Decline Cleave',exact:true}).click();
+  const afterDecline={...before,actions:2,foes:{...before.foes}};
+  delete afterDecline.foes['Cleave First Raider'];
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterDecline);
+  await attack('Cleave Second Raider',!!card);
+  if(card)expect(await read(owner)).toMatchObject({actions:1,paid:before.hand[0],hand:[],discard:[before.hand[0]]});
+  await cleave.getByRole('button',{name:'Cleave Visible Raider',exact:true}).click();
+  const observed=peer||owner;
+  await expect.poll(async()=>(await read(observed)).foes['Cleave Visible Raider']).toBeLessThan(30);
+  const afterAccept=await read(observed);
+  expect(afterAccept).toMatchObject({actions:1,round:before.round,hand:[],discard:before.hand,paid:null,
+   foes:{'Cleave Hidden Raider':30,'Cleave Distant Raider':30}});
+  expect(afterAccept.foes['Cleave Second Raider']).toBeUndefined();
+  expect(legacyDialogs).toEqual([]);
+  await reload(room,peer?1:0,{claimTurn:false});
+  expect(await read(observed)).toEqual(afterAccept);
+  await info.attach('vanguard-cleave-paid-attack',{contentType:'application/json',
+   body:JSON.stringify({before,afterDecline,afterAccept},null,2)});
  }finally{await room.close()}
 });
 

@@ -155,3 +155,118 @@ test('Quick Strike pays first-Move Bulky, waives the base Action only, and appli
  assert.equal(take(terrain,'pay-prep-and-bulky').cost,2);
  assert.deepEqual([terrain.hero.x,terrain.actions,S.moveActionsUsed(terrain,'Aldric'),Tower.cost(terrain,'Aldric')],[1,0,2,0]);
 });
+
+const FadeAway=require('../public/shadowfang-fade-away-1061.js');
+const Healing=require('../public/healing-summons-rules-33627.js');
+function shadowfangHit(game,enemy,amount,eventId,attack={}){
+ return W.damageEnemy(game,enemy,amount,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,eventId,...attack});
+}
+test('EQ042 Fade Away handles positive Attack damage, exact held Weapon, and actual movement restrictions',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ042';
+ const enemy={...foe('E001','fade-away-victim'),hp:7,max:7,activatedRound:g.round};
+ g.tiles['0,0'].enemies.push(enemy);
+ assert.equal(shadowfangHit(g,enemy,0,'zero').damage,0);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+ assert.equal(shadowfangHit(g,enemy,2,'engaged').damage,2);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+ g.equipped.Aldric.Weapon='EQ001';
+ g.equipped.Aldric.Offhand='EQ042';
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0'].enemies.push(enemy);
+ assert.equal(shadowfangHit(g,enemy,1,'off-hand').damage,1);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+ g.equipped.Aldric.Weapon='EQ042';
+ assert.equal(shadowfangHit(g,enemy,1,'rider',{equipmentRider1061:true}).damage,1);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+ assert.equal(shadowfangHit(g,enemy,1,'ranged-card').damage,1);
+ assert.equal(FadeAway.offer(g,'Aldric')?.eventId,'ranged-card');
+ assert.match(FadeAway.decide(g,'Aldric',{eventId:'ranged-card',step:0,tileKey:'2,0'}).error,/legal connected/);
+ g.conditions.push('Rooted');
+ assert.deepEqual(FadeAway.moves(g,'Aldric'),[]);
+ assert.deepEqual(FadeAway.decide(g,'Aldric',{eventId:'ranged-card',step:0,tileKey:null}),{finished:true,cost:0});
+ assert.deepEqual([g.hero.x,g.actions],[0,3]);
+});
+
+test('EQ042 Fade Away pauses at First Visit, charges only surcharges, and caps the same hit at two moves',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ042';
+ g.tiles['0,0'].traits=['Difficult Terrain'];
+ g.tiles['1,0'].visited=false;
+ const enemy=foe('E001','fade-away-start');
+ g.tiles['0,0'].enemies.push(enemy);
+ assert.equal(shadowfangHit(g,enemy,4,'two-steps').damage,1);
+ const first=FadeAway.decide(g,'Aldric',{eventId:'two-steps',step:0,tileKey:'1,0'},{commandId:'fade-entry'});
+ assert.equal(first.cost,1);
+ assert.equal(first.steps,1);
+ assert.deepEqual([g.hero.x,g.actions],[1,2]);
+ assert.deepEqual(first.entryReceipt,{id:'fade-entry',actor:'Aldric',tileKey:'1,0',round:3,shadowfang1061:true});
+ assert.equal(FadeAway.offer(g,'Aldric')?.steps,1);
+ assert.match(FadeAway.decide(g,'Aldric',{eventId:'two-steps',step:1,tileKey:'2,0'}).error,/legal connected/);
+ assert.equal(Healing.completeEntry(g,'Aldric',{tileKey:'1,0',entryId:'fade-entry'}).completed,true);
+ assert.match(FadeAway.decide(g,'Aldric',{eventId:'two-steps',step:0,tileKey:'0,0'}).error,/expired/);
+ const next=FadeAway.decide(g,'Aldric',{eventId:'two-steps',step:1,tileKey:'2,0'});
+ assert.equal(next.steps,2);
+ assert.equal(next.cost,0);
+ assert.deepEqual([g.hero.x,g.actions],[2,2]);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+ assert.match(FadeAway.decide(g,'Aldric',{eventId:'two-steps',step:2,tileKey:'1,0'}).error,/expired/);
+});
+
+test('EQ042 Fade Away suppresses the Movement Reaction while counting a Heavy Armor Move',()=>{
+ const g=game(),enemy=foe('E001','fade-away-reaction');
+ g.equipped.Aldric={Weapon:'EQ042',Armor:'EQ091'};
+ S.recordMoveActions(g,'Aldric');
+ g.tiles['0,0'].enemies.push(enemy);
+ const saboteur={...foe('E011'),hp:7},spearman={...foe('E003'),hp:7};
+ g.tiles['1,0'].enemies.push(saboteur,spearman);
+ shadowfangHit(g,enemy,4,'move-into-enemies');
+ assert.equal(FadeAway.decide(g,'Aldric',{eventId:'move-into-enemies',step:0,tileKey:'1,0'}).cost,0);
+ assert.equal(S.moveActionsUsed(g,'Aldric'),2);
+ assert.equal(W.find(g,saboteur).key,'1,0');
+ assert.equal(W.buffs(g,W.uid(g,spearman),'armor'),1);
+ assert.deepEqual(FadeAway.moves(g,'Aldric'),[]);
+ assert.equal(FadeAway.decide(g,'Aldric',{eventId:'move-into-enemies',step:1,tileKey:null}).finished,true);
+});
+
+
+test('EQ042 Strike from Darkness applies the same Attack’s +2 before defeat and Fade Away',()=>{
+ const g=game(),enemy={...foe('E001','shadowfang-bonus-defeat'),hp:5,max:5};
+ g.equipped.Aldric.Weapon='EQ042';
+ g.tiles['0,0'].enemies.push(enemy);
+ const hit=shadowfangHit(g,enemy,3,'bonus-defeat');
+ assert.equal(hit.incoming,5);
+ assert.equal(hit.damage,5);
+ assert.equal(hit.defeated,true);
+ assert.equal(FadeAway.offer(g,'Aldric')?.eventId,'bonus-defeat');
+ assert.equal(FadeAway.decide(g,'Aldric',{eventId:'bonus-defeat',step:0,tileKey:'1,0'}).cost,0);
+ assert.equal(g.hero.x,1);
+});
+
+test('EQ042 Strike from Darkness uses the exact current target’s actual activation and resets next Round',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ042';
+ const earlier={...foe('E001','already-acted'),hp:7,max:7};
+ const untouched={...foe('E001','not-yet-acted'),hp:7,max:7};
+ g.tiles['0,0'].enemies.push(earlier,untouched);
+ W.activationStart(g,earlier);
+ W.activationEnd(g,earlier);
+ assert.equal(shadowfangHit(g,earlier,1,'this-round').damage,1);
+ assert.equal(shadowfangHit(g,untouched,1,'different-target').damage,3);
+ g.round++;
+ assert.equal(shadowfangHit(g,earlier,1,'next-round').damage,3);
+ assert.equal(shadowfangHit(g,untouched,1,'outside-Attack',{isAttack:false}).damage,1);
+ g.conditions.push('Disarmed');
+ assert.equal(shadowfangHit(g,earlier,1,'disarmed').damage,1);
+});
+
+test('EQ042 Strike from Darkness remains part of an Attack that its target can negate',()=>{
+ const g=game(),enemy={...foe('E061','ignores-fire'),hp:7,max:7};
+ g.equipped.Aldric.Weapon='EQ042';
+ g.tiles['1,0'].enemies.push(enemy);
+ const hit=shadowfangHit(g,enemy,2,'fire-negated',{damageType:'Fire'});
+ assert.equal(hit.incoming,4);
+ assert.equal(hit.damage,0);
+ assert.equal(enemy.hp,7);
+ assert.equal(FadeAway.offer(g,'Aldric'),null);
+});

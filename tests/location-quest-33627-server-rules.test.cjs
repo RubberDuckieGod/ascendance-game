@@ -15,7 +15,8 @@ test('actual room: Q001 Lookout spawns its own Captain and awards only one Capta
  g.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',can:['Forest','Road'],edges:{N:true,E:true,S:true,W:true},enemies:[],revealed:true}};
  g.pool=[{id:'L006',name:'Goblin Lookout',terrain:'Forest',can:['Forest','Road','Goblin Camp','Ruins'],
   edges:{N:true,E:true,S:true,W:false},traits:['Goblin Structure'],enemies:[]}];
- g.lootDeck=['LT041','LT031'];
+ const reservedStock=['LT041','LT031','LT116','LT117'];
+ g.lootDeck=reservedStock.slice();
  let child;
  try{
   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
@@ -44,7 +45,7 @@ test('actual room: Q001 Lookout spawns its own Captain and awards only one Capta
   assert.equal(captain.workbookId,'E006');assert.equal(scout.workbookId,'E004');
   assert.equal(seen.captainsOrdersSource1061.uid,enemyId);
   assert.equal(seen.captainsOrdersSource1061.stock,'reserved');
-  assert.deepEqual(seen.partyQuestItems,[]);assert.deepEqual(seen.lootDeck,['LT041','LT031']);
+  assert.deepEqual(seen.partyQuestItems,[]);assert.deepEqual(seen.lootDeck,reservedStock);
 
   const stale=structuredClone(state.data);
   stale.game.captainsOrdersSource1061.stage='defeated';
@@ -79,7 +80,7 @@ test('actual room: Q001 Lookout spawns its own Captain and awards only one Capta
   assert.equal(defeated.type,'COMBAT_COMMAND_ACK',defeated.data.reason);
   const completed=(await peer.canonical()).data.game;
   assert.deepEqual(completed.partyQuestItems,['LT122']);
-  assert.deepEqual(completed.lootDeck,['LT041','LT031']);
+  assert.deepEqual(completed.lootDeck,reservedStock);
   assert.deepEqual(completed.tiles['0,1'].enemies.map(e=>e.workbookId),['E004']);
   assert.equal(completed.campaign.q001.rescued,0);assert.equal(completed.campaign.q001.fires,1);
   assert.equal(completed.campaign.questStatus.Q001,'Available');
@@ -92,7 +93,9 @@ test('actual room: Q001 Lookout spawns its own Captain and awards only one Capta
   const replay=await rejoined.rpc('COMBAT_COMMAND',null,final);
   assert.ok(replay.data.duplicate||replay.type==='COMBAT_COMMAND_REJECTED');
   assert.deepEqual((await rejoined.canonical()).data.game.campaign.captainsOrders1061,completed.campaign.captainsOrders1061);
-  assert.deepEqual((await rejoined.canonical()).data.game.partyQuestItems,['LT122']);
+  const restored=(await rejoined.canonical()).data.game;
+  assert.deepEqual(restored.partyQuestItems,['LT122']);
+  assert.deepEqual(restored.lootDeck,reservedStock);
  }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 

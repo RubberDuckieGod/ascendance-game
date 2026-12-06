@@ -21,6 +21,7 @@ const healingRules=()=>typeof module==='object'&&module.exports?require('./heali
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
+const shadowfangFadeAway=()=>typeof module==='object'&&module.exports?require('./shadowfang-fade-away-1061.js'):globalThis.ascShadowfangFadeAway1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
 const firstForgeMasterCraft1061=()=>typeof module==='object'&&module.exports?require('./first-forge-master-craft-1061.js'):globalThis.ascFirstForgeMasterCraft1061;
@@ -823,7 +824,10 @@ function takeVanguard(g,hero){
 }
 const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
 const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+ if(!options.quickStrike1061)quickStrikeRules()?.forfeit(g,h);
+ if(!options.shadowfangFadeAway1061)shadowfangFadeAway()?.forfeit(g,h);
+ wandShadows()?.forfeit(g,h);
  vanguardMove(g,h,fromKey,to,!forced&&options.vanguardMove===true);
  const entered=g.tiles?.[to];
  if(entered?.weatheredMapReveal1061){
@@ -2235,7 +2239,9 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const runicDamage=attack.isAttack===true&&!attack.equipmentRider1061&&etched&&
   gear?.equippedAt(g,hero,etched.slot)?.instanceId===etched.instanceId&&
   !S.has(body(g,hero),'Disarmed')?gear.weaponEtchingDamage(g,hero,etched.weaponId,etched.slot):0;
- const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+ const shadowfangDamage=shadowfangFadeAway()?.strikeFromDarkness(g,en,attack)||0;
+ if(shadowfangDamage)log(options,'Shadowfang — Strike from Darkness: +2 Damage.');
+ const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow+shadowfangDamage,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;
@@ -2367,6 +2373,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
   options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
  const crash=before>0&&num(en.hp)<=0?thunderCrash(g,q,hero,attack,options):null;
+ if(options.recordFadeAway1061!==false&&attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061)
+  shadowfangFadeAway()?.arm(g,hero,{eventId:attack.eventId,damage});
  if(maul?.id&&num(en.hp)>0&&actual>0&&options.recordMaul!==false&&find(g,en,false))Maul.record(g,maul);
  return {damage:damage+num(flamingLongsword.blazingDamage)+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
   ...(shadowleather?{shadowleatherFade:true}:{}),

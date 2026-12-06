@@ -716,6 +716,66 @@ test('EN004 recognizes an older active physical Wolf token and offers nothing wi
  assert.deepEqual(other.lootDiscard??[],[]);
 });
 
+test('EN004 accepted room hit binds mandatory physical loss to the actual downed Hero and blocks only that recovery',()=>{
+ const room=require('../server/wolf-pack-defeat-1061.js'),W=require('../public/enemy-world-v1074.js');
+ const M=require('../public/mechanics-rules-33621.js'),H=require('../public/healing-summons-rules-33627.js');
+ const encounter=card('EN004'),before=play(fixture(encounter),pending(encounter,1)).game;
+ const [wolf]=before.tiles['0,0'].enemies,enemyId=wolf.roomEnemyId3301;
+ before.inventory.Rowan=[{kind:'loot',id:'LT002',key:'loot:LT002',qty:1}];
+ const next=structuredClone(before);
+ S.heroDamage(next,'Aldric',next.hp);S.markHeroDefeated(next,'Aldric');
+ const hit={hero:'Aldric',enemyId,enemyKey:'0,0',hpBefore:before.hp,hitId:`${W.phaseToken(before)}:${wolf.enemyUid1074||enemyId}:1/1`};
+ next[E.wolfPackWitnessField]=[hit];
+ const proof=room.prepare(before,next);
+ assert.equal(proof.losses?.length,1);
+ assert.equal(E.pendingWolfPackLoss(next,'Aldric'),null);
+ E.preserveWolfPackLosses(before,next);room.commit(next,proof.losses);
+ const pendingLoss=E.pendingWolfPackLoss(next,'Aldric');
+ assert.equal(pendingLoss?.stage,'pending');
+ assert.equal(next[E.wolfPackWitnessField],undefined);
+ assert.equal(next.campaign.heroFates.Aldric.status,'Downed');
+ const resumed=structuredClone(next),originalStock=structuredClone(resumed.inventory);
+ // A pending loss cannot be changed by another Hero or by a stale inventory view.
+ assert.match(E.discardWolfPackConsumable(resumed,'Rowan',pendingLoss.id,'loot:LT001').error,/defeated Hero/);
+ const forged=structuredClone(resumed);E.discardWolfPackConsumable(forged,'Aldric',pendingLoss.id,'loot:LT001');
+ E.preserveWolfPackLosses(resumed,forged);
+ assert.equal(E.pendingWolfPackLoss(forged,'Aldric')?.id,pendingLoss.id);
+ assert.deepEqual(M.healingPotionOptions1082(resumed,'Rowan','loot:LT002').targets,['Rowan']);
+ assert.equal(H.heal(resumed,'Aldric',2,{},'Rowan'),0);
+ assert.equal(resumed.hp,0);
+ const decline=M.action(resumed,'Rowan','HEALING_POTION_1082',{itemKey:'loot:LT002',targetHero:'Aldric'});
+ assert.match(decline.error,/eligible injured or Downed/);
+ assert.deepEqual(resumed.inventory,originalStock);
+ assert.equal(resumed.heroRuntimeStates.Rowan.actions,3);
+ assert.deepEqual(E.discardWolfPackConsumable(resumed,'Aldric',pendingLoss.id,'loot:LT001'),{discarded:'LT001'});
+ assert.equal(resumed.inventory.Aldric[0].qty,1);
+ assert.deepEqual(resumed.lootDiscard,['LT001']);
+ assert.deepEqual(M.healingPotionOptions1082(resumed,'Rowan','loot:LT002').targets,['Aldric','Rowan']);
+ const healed=M.action(resumed,'Rowan','HEALING_POTION_1082',{itemKey:'loot:LT002',targetHero:'Aldric'});
+ assert.equal(healed.heal,4);
+ assert.equal(resumed.hp,4);
+ assert.deepEqual(resumed.lootDiscard,['LT001','LT002']);
+});
+
+test('EN004 room proof rejects another Enemy, stale activation, unrelated Location and nonlethal survival results',()=>{
+ const room=require('../server/wolf-pack-defeat-1061.js'),W=require('../public/enemy-world-v1074.js');
+ const c=card('EN004'),before=play(fixture(c),pending(c,1)).game;
+ const [wolf]=before.tiles['0,0'].enemies,enemyId=wolf.roomEnemyId3301;
+ const next=structuredClone(before);
+ S.heroDamage(next,'Aldric',next.hp);S.markHeroDefeated(next,'Aldric');
+ const hit={hero:'Aldric',enemyId,enemyKey:'0,0',hpBefore:before.hp,hitId:`${W.phaseToken(before)}:${wolf.enemyUid1074||enemyId}:1/1`};
+ for(const invalid of [{...hit,enemyId:'unrelated-same-named-wolf'},{...hit,hitId:'old-activation'},
+  {...hit,enemyKey:'1,0'},{...hit,hero:'Rowan'},{...hit,hpBefore:0}]){
+  next[E.wolfPackWitnessField]=[invalid];
+  assert.match(room.prepare(before,next).error,/current bound Wolf Attack/);
+ }
+ next[E.wolfPackWitnessField]=[hit,hit];
+ assert.match(room.prepare(before,next).error,/current bound Wolf Attack/);
+ next[E.wolfPackWitnessField]=[hit];next.hp=1;
+ assert.match(room.prepare(before,next).error,/actual defeated Hero/);
+ assert.equal(E.pendingWolfPackLoss(next,'Aldric'),null);
+});
+
 test('Wolf Pack ignores unmatched Forest and Any stock even if no Wolf trophy remains',()=>{
  const merchant=require('../public/merchant-terrain-rules-33627.js');
  assert.equal(merchant.salePrice(merchant.definition('LT079','loot')),5);

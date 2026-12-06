@@ -1889,15 +1889,19 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
  const options=getOptions();
  if(options.length<=1)return options[0]??null;
  if(!window.ascGameChoice||pendingAttackTargetChoice)return null;
- const game=g,round=g.round,room=mpMode==='remote'&&mpRoom,turn=window.ascRoomTurn33618?.state();
- const actions=heroActionCount(hero);
+ const game=g,round=g.round,mode=mpMode,room=mode==='remote'&&mpRoom,turn=window.ascRoomTurn33618?.state();
+ const world=window.ascEnemyWorld1074,scope=world?.scope(g),socket=mpSocket;
+ const {x:originX,y:originY}=heroPos(hero),weapon=g.equipped?.[hero]?.Weapon,actions=heroActionCount(hero);
  if(room&&(!mpJoinReady||turn?.turnHero!==hero))return null;
  const controller=new AbortController();
  const isCurrent=()=>{
-  const currentTurn=window.ascRoomTurn33618?.state();
-  return g===game&&g.round===round&&g.phase==='Hero Phase'&&controlledHero()===hero&&
-   !g.passedHeroes32521?.[hero]&&!busy()&&heroActionCount(hero)===actions&&
-   (!room||mpRoom===room&&mpJoinReady&&currentTurn?.turnHero===hero&&currentTurn?.activationSeq===turn.activationSeq);
+  if(!g||mpMode!==mode||g.round!==round||g.phase!=='Hero Phase'||controlledHero()!==hero||
+     g.passedHeroes32521?.[hero]||busy()||heroActionCount(hero)!==actions)return false;
+  if(!room)return g===game;
+  const currentTurn=window.ascRoomTurn33618?.state(),position=heroPos(hero);
+  return mpRoom===room&&mpSocket===socket&&mpJoinReady&&world?.scope(g)===scope&&
+   !currentTurn?.resolving&&currentTurn?.turnHero===hero&&currentTurn?.activationSeq===turn.activationSeq&&
+   position.x===originX&&position.y===originY&&g.equipped?.[hero]?.Weapon===weapon;
  };
  const pending={controller,isCurrent};
  pendingAttackTargetChoice=pending;
@@ -1909,13 +1913,14 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
   });
   if(selected===null||!isCurrent())return null;
   const enemy=options[Number(selected)]?.en;
-  return getOptions().find(target=>target.en===enemy)??null;
+  const identity=room&&(enemy?.roomEnemyId3301||enemy?.enemyUid1074);
+  return getOptions().find(({en})=>identity?(en.roomEnemyId3301||en.enemyUid1074)===identity:en===enemy)??null;
  }finally{if(pendingAttackTargetChoice===pending)pendingAttackTargetChoice=null}
 }
 async function resolveAttackFollowUp1061(hero,resolve,card,target){
  const runtime=window.ascEnemyRuntime1074;
  const equipment=window.ascBasicWeaponFollowUp1061;
- const weaponKind=card?null:equipment?.kind(hero);
+ const weaponKind=equipment?.kind(hero,card);
  const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero,card);
  if(!kind)return resolve();
  closeStaleLegacyAttackFollowUp1061();
@@ -5861,7 +5866,7 @@ function chooseExtraEnemy(h,c){
  const raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));
  return opts[parseInt(raw,10)-1]||null;
 }
-function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en))q001AfterEnemyDefeat();return true}return false}
+function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en)&&!window.ascBasicWeaponFollowUp1061?.holdsPaidCleaveDefeat1061(h,c,q))q001AfterEnemyDefeat();return true}return false}
 function heroesAt(h,includeSelf=true){let p=heroPos(h);return partyHeroes().filter(x=>includeSelf||x!==h).filter(x=>!heroDefeated(x)).filter(x=>{let q=heroPos(x);return q.x===p.x&&q.y===p.y})}
 function choosePartyHero(list,label){if(!list.length)return null;if(list.length===1)return list[0];let raw=prompt(label+'\n'+list.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\n'));return list[parseInt(raw,10)-1]||null}
 function genericExtraSupport(h,c){
@@ -7785,7 +7790,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
@@ -12506,6 +12511,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(enemyEvents1074.some(event=>event.attack?.consecrationClaim33627&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'consecrating-attack-payment');
      else if(quickStrike)window.ascRoomTurn33618?.commitSpent(mpRole,'quick-strike-combat-payment');
+     else if(window.ascShadowfangFadeAway1061?.copyId(g,mpRole)&&enemyEvents1074.some(event=>
+       event.attack?.attackerId===mpRole&&event.attack.isAttack===true&&!event.attack.grant&&!event.attack.equipmentRider1061))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'shadowfang-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.livingArrow1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'living-arrow-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.deepQuiver1061&&event.attack.attackerId===mpRole))
@@ -13308,7 +13316,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  globalThis.ascExplorationCommand33615=sendCommand;
  globalThis.ascExplorationApply33615=apply;
  globalThis.ascHazardEncounterPending1070=()=>Object.values(roomPending).filter(p=>p?.kind==='encounter'&&
-  (p.wardenPatrol1061||['EN010','EN021','EN046'].includes(p.card?.id)||globalThis.ascEncounterEffects1070?.phoenixHeartEncounter?.(p)));
+  (p.wardenPatrol1061||p.crownWhispers1061||['EN010','EN021','EN046'].includes(p.card?.id)||globalThis.ascEncounterEffects1070?.phoenixHeartEncounter?.(p)));
  async function trackingMapCommand1061(op,extra){
    if(waitingTrackingMap1061||!remote())return false;
    waitingTrackingMap1061=true;
@@ -14564,6 +14572,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="first-forge-master-craft-1061.js"></script>
 <script src="mechanics-rules-33621.js?v=33625"></script>
 <script src="quick-strike-rules-1061.js"></script>
+<script src="shadowfang-fade-away-1061.js"></script>
 <script src="maul-of-the-mountain-1061.js"></script>
 <script src="trident-of-the-tides-1061.js"></script>
 <script src="wand-shadows-1061.js"></script>
