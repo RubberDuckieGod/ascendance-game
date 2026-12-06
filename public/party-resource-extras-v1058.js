@@ -29,20 +29,40 @@ function bottomQuietDiscovery(g,card,skipped,shuffle){
  if(skipped.length)g.searchDeck=shuffle([...deck,...skipped]);
  g.searchDeck.push(card);
 }
-// SD010 uses the terrain-matched Search cards originally named Exploration cards.
-function journalInspection(g){
- const cards=(g.searchDeck||[]).slice(0,2);
+// These terrain-matched Search cards were originally printed as Exploration cards.
+const searchInspectionCards={
+ SD010:{count:2,elig:['Any Outdoor']},
+ SD026:{count:1,elig:['Water','River','Cave','Waterfall']},
+ SD037:{count:3,elig:['Outpost','Tower','Hills','Mountain']},
+};
+const handlesSearchInspection=id=>Object.hasOwn(searchInspectionCards,id);
+function searchInspectionEligible(id,tile){
+ if(id==='SD010')return !!tile?.traits?.includes('Outdoor');
+ return handlesSearchInspection(id)&&eligible(searchInspectionCards[id],tile);
+}
+function inspectSearchCards(g,id){
+ const cards=(g.searchDeck||[]).slice(0,searchInspectionCards[id].count);
  return {expected:cards.map(card=>card.uid||card.id),names:cards.map(card=>card.name||card.id)};
 }
-function orderJournalSearch(g,choice){
- const current=journalInspection(g),count=current.expected.length;
+function applySearchInspection(g,id,choice){
+ const current=inspectSearchCards(g,id),count=current.expected.length;
  if(!choice||!Array.isArray(choice.expected)||choice.expected.length!==count||
-    !current.expected.every((id,index)=>id===choice.expected[index])||
-    !['keep','swap'].includes(choice.order)||choice.order==='swap'&&count!==2)return false;
- if(choice.order==='swap')[g.searchDeck[0],g.searchDeck[1]]=[g.searchDeck[1],g.searchDeck[0]];
+    !current.expected.every((key,index)=>key===choice.expected[index]))return false;
+ const order=choice.order;
+ if(order==='keep')return true;
+ if(id==='SD026'){
+  if(order!=='discard'||count!==1)return false;
+  (g.partySearchDiscard1058??=[]).push(g.searchDeck.shift());
+  return true;
+ }
+ const indices=id==='SD010'&&order==='swap'?[1,0]:order;
+ if(!Array.isArray(indices)||indices.length!==count||new Set(indices).size!==count||
+    indices.some(index=>!Number.isInteger(index)||index<0||index>=count))return false;
+ const prefix=indices.map(index=>g.searchDeck[index]);
+ if(count)g.searchDeck.splice(0,count,...prefix);
  return true;
 }
-function discardJournalSearch(g,card,skipped,shuffle){
+function discardInspectedSearch(g,card,skipped,shuffle){
  (g.partySearchDiscard1058??=[]).push(card);
  if(skipped.length)g.searchDeck=shuffle([...(g.searchDeck||[]),...skipped]);
 }
@@ -222,5 +242,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,journalInspection,orderJournalSearch,discardJournalSearch,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardInspectedSearch,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

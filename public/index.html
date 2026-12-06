@@ -2647,7 +2647,7 @@ function compassPlacements1061(tile,origin){
  return legal(tile,origin).filter(option=>!rules?.q063RoutePlacementIssue(g,tile,option.x,option.y,option.edges));
 }
 function terms(t){return [t.terrain,t.type,...(t.traits||[]),...(t.poi||[]),...(t.resources||[])].filter(Boolean)}
-function valid(c,t){const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
+function valid(c,t){const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
 function enemy(type){
  if(type==='Scout')return {type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]};
  if(type==='Archer')return {type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]};
@@ -5405,12 +5405,23 @@ function chooseSearchGoldInspection1061(rules,id){
  const valid=order?.length===current.length&&new Set(order).size===current.length&&order.every(index=>current.includes(index));
  return {expected:offer.expected,order:valid?order:current};
 }
-function chooseJournalOrder1061(){
- const {expected,names}=window.ascPartyResourceExtras1058.journalInspection(g);
- const swap=names.length===2&&confirm(`Traveler’s Journal — top Search cards:\n1. ${names[0]}\n2. ${names[1]}\n\nOK: Swap them. Cancel: Keep this order.`);
- if(names.length===1)alert('Traveler’s Journal — top Search card: '+names[0]);
- if(!names.length)log('Traveler’s Journal: the Search Deck is empty.');
- return {expected,order:swap?'swap':'keep'};
+function chooseSearchDeckInspection1061(id){
+ const {expected,names}=window.ascPartyResourceExtras1058.inspectSearchCards(g,id);
+ const name=pSearch.card.name;
+ let order='keep';
+ if(!names.length)log(`${name}: the Search Deck is empty.`);
+ else if(id==='SD026')order=confirm(`Hidden Grotto — top Search card: ${names[0]}\n\nDiscard it?`)?'discard':'keep';
+ else if(names.length===1)alert(`${name} — top Search card: ${names[0]}`);
+ else if(id==='SD010')order=confirm(`Traveler’s Journal — top Search cards:\n1. ${names[0]}\n2. ${names[1]}\n\nOK: Swap them. Cancel: Keep this order.`)?'swap':'keep';
+ else{
+  const labels=names.map((card,index)=>`${index+1}. ${card}`).join('\n');
+  const answer=prompt(`${name} — top Search cards:\n${labels}\n\nEnter the new order, such as 2,1${names.length===3?',3':''}. Cancel keeps this order.`);
+  if(answer!==null){
+   order=answer.split(',').map(value=>Number(value.trim())-1);
+   if(order.length!==names.length||new Set(order).size!==order.length||order.some(index=>!Number.isInteger(index)||index<0||index>=names.length))return null;
+  }
+ }
+ return {expected,order};
 }
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const searchRewards=window.ascSearchGoldRewards1061;
@@ -5434,12 +5445,12 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD018':drawSearchLootForHero(h,t);break;case'SD019':searchDrawTwoEquipmentChoose(h);break;
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD022':log('Secret Footpath: one free Move is available now.');searchHeroState(h).freeMoveSearch=1;break;
- case'SD025':g.gold+=20;searchLookEncounter(1);break;case'SD026':searchHeal(h,2,c.name);searchLookExploration(1,true);break;
+ case'SD025':g.gold+=20;searchLookEncounter(1);break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
- case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;case'SD037':searchLookExploration(3);break;
+ case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;case'SD039':searchAddCond(h,'Inspired');break;
  case'SD041':searchLookEncounter(1);break;case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
@@ -5693,7 +5704,8 @@ resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
  const state=pSearch,c=state.card||state,t=g.tiles[key(state.x,state.y)],rules=window.ascSearchPackCache1061;
  const hunter=window.ascSearchWoundedHunter1061;
- const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id),journalSearch=c.id==='SD010';
+ const extras=window.ascPartyResourceExtras1058,inspectedSearch=extras.handlesSearchInspection(c.id);
+ const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
  const prisonRoute=c.id==='SD096'&&!q002Manifest?beginLocalHiddenPrisonRoute1061(state,c):null;
  if(prisonRoute===false)return false;
@@ -5703,9 +5715,12 @@ resolveSearch=function(packChoice){
  }
  let trigger=false;
  if(q002Manifest)logQ002ManifestAward1061();
- else if(journalSearch){
-  const extras=window.ascPartyResourceExtras1058;
-  if(!extras.orderJournalSearch(g,chooseJournalOrder1061()))return false;
+ else if(inspectedSearch){
+  if(c.id==='SD026'){
+   const recovered=window.ascSearchRecovery1061.recover(g,state.hero,2);
+   log(`Hidden Grotto: ${heroDisplayName(state.hero)} recovers ${recovered} Health.`);
+  }
+  if(!extras.applySearchInspection(g,c.id,chooseSearchDeckInspection1061(c.id)))return false;
  }else if(hunterSearch){
   if(!resolveLocalWoundedHunter1061(state,hunter))return false;
  }else if(recoverySearch){
@@ -5753,7 +5768,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(journalSearch&&!q002Manifest)window.ascPartyResourceExtras1058.discardJournalSearch(g,c,skipSearch,shuffle);
+ }else if(inspectedSearch&&!q002Manifest)extras.discardInspectedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
  else{g.searchDeck.push(...skipSearch,c);shuffle(g.searchDeck)}
@@ -11510,6 +11525,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const cancelSearchBefore=window.cancelSearch;
  window.cancelSearch=async function(){
    if(pSearch?.packChoice1061)return false;
+   if(ownPending()?.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}
    if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}
    if(cardKey(pSearch?.card)==='SD076'&&pSearch.roomAuthority3305&&!remote())return false;
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305)&&(!remote()||!pSearch.roomAuthority3305))return false;
@@ -11658,27 +11674,42 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }finally{resolvingPackCache1061=false}
  }
  let answeringRations1061=false;
- async function resolveJournalSearch1061(){
+ let resolvingSearchDeckInspection1061=false;
+ async function resolveSearchDeckInspection1061(id){
    const pending=ownPending();
-   if(!remote()||!pSearch.roomAuthority3305||cardKey(pending?.card)!=='SD010')return false;
-   if(resolvingJournal1061)return false;
-   resolvingJournal1061=true;
+   if(!remote()||!pSearch.roomAuthority3305||cardKey(pending?.card)!==id||resolvingSearchDeckInspection1061)return false;
+   resolvingSearchDeckInspection1061=true;
+   const applyState=ack=>{
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'search-deck-inspection');
+   };
    try{
-    const at=g.tiles?.[pending.tileKey];
-    const manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,at);
-    const choice=manifest?null:chooseJournalOrder1061();
-    const ack=await sendCommand('SEARCH_RESOLVE',choice?{journalSearchChoice1061:choice}:{},true);
+    const at=g.tiles?.[pending.tileKey],manifest=window.ascLocationQuestRules33627.q002ManifestAvailable(g,at);
+    let offer=pending.grottoInspection1061;
+    if(id==='SD026'&&!manifest&&!offer){
+     const opened=await sendCommand('SEARCH_RESOLVE',{},true);
+     if(!opened||opened.rejected){if(opened?.reason)log(opened.reason);return false}
+     if(applyManifestSearch1061(opened))return true;
+     offer=opened.result?.searchGrottoOffer1061;
+     if(!offer)return false;
+     applyState(opened);
+     log(`Hidden Grotto: ${heroDisplayName(pending.hero)} recovers ${offer.recovered} Health.`);
+    }
+    const choice=manifest?null:chooseSearchDeckInspection1061(id);
+    if(!manifest&&!choice)return false;
+    if(offer)choice.token=offer.token;
+    const key=id==='SD010'?'journalSearchChoice1061':'searchDeckInspectionChoice1061';
+    const ack=await sendCommand('SEARCH_RESOLVE',choice?{[key]:choice}:{},true);
     if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
     if(applyManifestSearch1061(ack))return true;
-    if(!ack.result?.journalSearch1061)return false;
-    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
-    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
-    if(ack.exploration)apply(ack.exploration,'search-journal');
+    if(!ack.result?.journalSearch1061&&!ack.result?.searchDeckInspection1061)return false;
+    applyState(ack);
     if(ack.result.journalCabinLoot)showSearchLootReward(pending.hero,ack.result.journalCabinLoot);
     return true;
-   }finally{resolvingJournal1061=false}
+   }finally{resolvingSearchDeckInspection1061=false}
  }
- let resolvingJournal1061=false;
  function paintRationsOffer1061(){
    const ownerPanel=$('#ownerRationsOffer1061'),partyPanel=$('#partyRationsOffer1061');
    for(const panel of [ownerPanel,partyPanel]){panel.replaceChildren();panel.classList.add('hidden')}
@@ -11796,7 +11827,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveGoblinSignalSearch1061();
    if(cardKey(pSearch?.card)==='SD076'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomWoundedHunter1061();
    if(cardKey(pSearch?.card)==='SD096'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomHiddenPrisonRoute1061();
-   if(cardKey(pSearch?.card)==='SD010'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveJournalSearch1061();
+   const inspectionId=cardKey(pSearch?.card);
+   if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
+    return resolveSearchDeckInspection1061(inspectionId);
    if(cardKey(pSearch?.card)==='SD081'&&pSearch.roomAuthority3305&&!remote()){
     log('Reconnect before resolving Village Scout.');return false;
    }

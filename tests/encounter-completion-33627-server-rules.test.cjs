@@ -3636,3 +3636,101 @@ for(const scenario of [
    ...(scenario.restart?{wrongOwnerRejected:true,invalidExpectedRejected:true,rollback:true,rejoinedBeforeAndAfter:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+const watcherHills={id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Mountain Pass',traits:['Outdoor','Rocky','Difficult Terrain']};
+for(const scenario of [
+ {id:'SD026',site:caveSearchSite,order:'discard',restart:true},
+ {id:'SD026',site:caveSearchSite,order:'keep',cap:true},
+ {id:'SD026',site:lookoutSearchSite,forbidden:true},
+ {id:'SD037',site:watcherHills,order:[2,0,1],restart:true},
+ {id:'SD037',site:watcherHills,order:[1,2,0]},
+ {id:'SD037',site:caveSearchSite,forbidden:true},
+])test(`${scenario.id} paid Search inspection at ${scenario.site.name} ${scenario.forbidden?'filters the printed terrain':JSON.stringify(scenario.order)}`,
+ {timeout:15000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-inspection-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-DECK-INSPECTION',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  const grotto=scenario.id==='SD026',initialHealth=scenario.cap?13:8;
+  configureTravelSearch(g,scenario,'Q009','WE003');g.hp=initialHealth;
+  const drawn={...g.searchDeck[0],uid:'inspection-resolution'};
+  const zone=(scenario.forbidden?[]:['SD001','SD002','SD003','SD007']).map((id,i)=>
+   ({...printedSearchCards.find(card=>card.id===id),uid:`inspection-top-${i}`}));
+  g.searchDeck=[drawn,...zone];
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN020');
+  g.pool=[{id:'L003',name:'Woodland Clearing',terrain:'Forest'}];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[scenario.id]});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.forbidden){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.turn.actions.Aldric,3);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,searchId:scenario.id,eligible:false,actions:[3,3]}));return;
+  }
+  assert.equal(paid.data.result.pending.card.uid,drawn.uid);assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read();let token;
+  const expected=zone.slice(0,grotto?1:3).map(card=>card.uid),finalHealth=grotto?Math.min(14,initialHealth+2):initialHealth;
+  if(grotto){
+   const early=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchDeckInspectionChoice1061:{expected,order:scenario.order}});
+   assert.equal(early.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(read(),before);
+   const opened=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{});
+   assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+   const offer=opened.data.result.searchGrottoOffer1061;
+   assert.equal(offer.recovered,finalHealth-initialHealth);token=offer.token;
+   const held=read();assert.equal(held.game.hp,finalHealth);assert.equal(held.game.lyra.hp,before.game.lyra.hp);
+   assert.deepEqual(held.game.searchDeck,before.game.searchDeck);
+   assert.equal(held.game.tiles['0,0'].searchCount,0);
+   assert.equal(held.explorationAuthority3305.pendingByHero.Aldric.grottoInspection1061.token,token);
+   for(const op of ['SEARCH_RESOLVE','SEARCH_CANCEL']){
+    const invalid=await actor.rpc('EXPLORATION_COMMAND',op,{});assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.deepEqual(read(),held);
+   }
+   if(scenario.restart){actor.close();peer.close();await stop(child);await open();
+    const persisted=(await actor.canonical()).data;
+    assert.equal(persisted.game.hp,finalHealth);assert.equal(persisted.game.actions,2);
+    assert.equal(persisted.explorationAuthority3305.pendingByHero.Aldric.grottoInspection1061.token,token);
+   }
+  }else{
+   const invalid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchDeckInspectionChoice1061:{expected,order:[0,0,2]}});
+   assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');assert.deepEqual(read(),before);
+  }
+  const finalChoice={expected,order:scenario.order,...(token?{token}:{})};
+  const command={id:'search-inspection-final',searchDeckInspectionChoice1061:finalChoice};
+  if(scenario.restart){
+   const held=read();
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),held);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal(done.data.result.searchDeckInspection1061,true);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const discarded=grotto&&scenario.order==='discard';
+  const after=(grotto?zone.slice(Number(discarded)):[...scenario.order.map(index=>zone[index]),zone[3]]).map(card=>card.uid);
+  const assertState=({game,explorationAuthority3305})=>{
+   assert.equal(game.hp,finalHealth);assert.equal(game.lyra.hp,before.game.lyra.hp);assert.equal(game.actions,2);
+   assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.searchDeck.map(card=>card.uid),after);
+   assert.deepEqual(game.partySearchDiscard1058.map(card=>card.uid),[...(discarded?[zone[0].uid]:[]),drawn.uid]);
+   assert.deepEqual(game.pool,before.game.pool);assert.deepEqual(game.encDeck,before.game.encDeck);
+   assert.equal(explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  t.diagnostic(JSON.stringify({searchId:scenario.id,site:scenario.site.id,expected,order:scenario.order,after,
+   health:[initialHealth,finalHealth,finalHealth],recoveredBeforeChoice:grotto,searchCount:[0,0,1],
+   actionCost:1,physicalDiscard:discarded,rollback:!!scenario.restart}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+ });

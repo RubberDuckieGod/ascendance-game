@@ -8412,6 +8412,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchTravelGold1061.handles(card.id)||searchTravelGold1061.eligible(card.id,site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
+   (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
    (card.id!=='SD091'||prisonerMessageEligible3305(site))&&
    (card.id!=='SD096'||hiddenPrisonSearchEligible3305(site))&&
@@ -8434,7 +8435,7 @@ function drawSearch3305(r,hero,cmd){
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
      (!searchRecovery1061.handles(id)||local&&searchRecovery1061.eligible(id,tile))&&
-     (id!=='SD010'||local&&tile.traits?.includes('Outdoor'))&&
+     (!C1058.handlesSearchInspection(id)||local&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
      (id!=='SD091'||local&&prisonerMessageEligible3305(tile))&&
      (id!=='SD096'||local&&hiddenPrisonSearchEligible3305(tile))&&
@@ -8579,6 +8580,7 @@ function bindFirstVisitCache1061(r,pending,result){
 function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const g=gameFromRoom3300(r),p=r.explorePending3305?.[hero];if(!p||p.kind!=='search')return {error:'No room-owned Search is pending.'};
  if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
+ if(cancel&&p.grottoInspection1061)return {error:'Finish the paid Hidden Grotto inspection.'};
  if(cancel&&woundedHunter1061.holds(p))return {error:'Finish the paid Wounded Hunter inspection.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
@@ -8636,15 +8638,24 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
     (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))){
   return {error:'Resolve Useful Shortcut at its eligible Search Location.'};
  }
- const journalSearch=!cancel&&!manifest&&searchId==='SD010';
- if(journalSearch){
+ const inspectedSearch=!cancel&&!manifest&&C1058.handlesSearchInspection(searchId);
+ const grotto=inspectedSearch&&searchId==='SD026';
+ if(inspectedSearch){
   const position=statusRules33627.position(g,hero);
-  if(p.hero!==hero||p.round!==Number(g.round||1)||!searchSite?.traits?.includes('Outdoor')||
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!C1058.searchInspectionEligible(searchId,searchSite)||
      tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
      (!position||p.tileKey!==enemyWorld1074.key(position)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
-   return {error:'Resolve Traveler’s Journal at the current Outdoor Search Location.'};
-  if(!C1058.orderJournalSearch(g,cmd.journalSearchChoice1061))
-   return {error:'Inspect the current top Search cards and choose their order.'};
+   return {error:'Resolve the current inspection at its eligible Search Location.'};
+  const choice=searchId==='SD010'?cmd.journalSearchChoice1061:cmd.searchDeckInspectionChoice1061;
+  if(grotto&&!p.grottoInspection1061){
+   if(choice)return {error:'Recover Health before inspecting the Hidden Grotto Search card.'};
+   const recovered=withEnemyRules1074(g,()=>searchRecovery1061.recover(g,hero,2));
+   p.grottoInspection1061={token:crypto.randomUUID(),recovered};
+   return {changed:true,pending:clone3301(p),searchGrottoOffer1061:p.grottoInspection1061,
+    heroChanged:recovered>0,fullStateChanged:true};
+  }
+  if(grotto&&(!choice?.token||choice.token!==p.grottoInspection1061.token)||!C1058.applySearchInspection(g,searchId,choice))
+   return {error:'Inspect the current top Search cards and choose their printed order or destination.'};
  }
  const beaconInstructions=!cancel&&!manifest&&searchId==='SD098';
  if(beaconInstructions&&(p.hero!==hero||p.round!==Number(g.round||1)||!beaconInstructionsEligible3305(searchSite)||
@@ -8867,7 +8878,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
  const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
  if(prisonerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
- const journalCabinLoot=journalSearch?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
+ const journalCabinLoot=inspectedSearch?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
  if(journalCabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let packCacheReward;
  if(packCache){
@@ -8890,7 +8901,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&journalSearch)C1058.discardJournalSearch(g,p.card,p.skipped||[],shuffle3305);
+ else if(!special&&inspectedSearch)C1058.discardInspectedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
  else if(!special)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[]),p.card]);
@@ -8955,7 +8966,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(bonesGuard.length?{scatteredBones1061:bonesGuard,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
-  ...(journalSearch?{journalSearch1061:true,...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{})}:{}),
+  ...(inspectedSearch?{[searchId==='SD010'?'journalSearch1061':'searchDeckInspection1061']:true,...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{})}:{}),
   ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
@@ -12362,7 +12373,8 @@ wss.on('connection',ws=>{
    const hiddenPrisonPlacement=op==='EXPLORE_PLACE'&&!!pending?.hiddenPrisonRoute1061;
    const searchRewardTransaction=hiddenPrisonPlacement||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
-    ['SD004','SD010',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
+    ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
@@ -12554,7 +12566,7 @@ wss.on('connection',ws=>{
     if(entry&&entry.tileKey===entryKey){const completed=healingSummons33627.completeEntry(entryGame,hero,{tileKey:entryKey,entryId:entry.id},{authoritativeFirstVisit:true});if(completed.completed){result.entryPendingChanged=!!t.pendingByHero[hero]!==!!r.explorePending3305?.[hero];t.pendingByHero[hero]=!!r.explorePending3305?.[hero];result.changed=true}}
    }
    if(result?.changed&&!pendingBefore33010?.free&&r.explorePending3305?.[hero]!==pendingBefore33010){
-    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
+    if(op==='SEARCH_RESOLVE'&&pendingBefore33010?.kind==='search'&&!result?.discardedRationsOffered1061&&!result?.hopeEnduresOffered1061&&!result?.searchGrottoOffer1061&&!result?.hiddenPrisonRouteRetry1061&&result?.hiddenPrisonRoute1061!=='place'&&result?.woundedHunter1061?.stage!=='inspect')kaelSequence1061.record(gameFromRoom3300(r),hero,'Search');
     if(op==='EXPLORE_PLACE'&&pendingBefore33010?.kind==='explore')kaelSequence1061.record(gameFromRoom3300(r),hero,hiddenPrisonPlacement?'Search':'Explore');
    }
    let turnChanged33010=!!result?.entryPendingChanged;
