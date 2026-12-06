@@ -253,14 +253,17 @@ function caveEnemyRevealed(g,tile,en){
 }
 function all(g,includeDead=false){const out=[];for(const [k,t] of Object.entries(g?.tiles||{}))for(const en of t?.enemies||[])if(includeDead||num(en.hp)>0)out.push({en,key:k,t,uid:uid(g,en)});return out}
 function find(g,value,includeDead=true){return all(g,includeDead).find(q=>q.en===value||q.uid===String(value)||q.en.enemyUid1074===String(value)||q.en.roomEnemyId3301===String(value))||null}
+function activeArcaneWardAt(g,origin){
+ const ward=typeof module==='object'&&module.exports?require('./arcane-ward-1061.js'):globalThis.ascArcaneWard1061;
+ return ward?.active(g)?.locationKey===origin;
+}
 function arcaneLocation(g,origin){
  const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
- const ward=typeof module==='object'&&module.exports?require('./arcane-ward-1061.js'):globalThis.ascArcaneWard1061;
  const traits=Array.isArray(tile.traits)?tile.traits:[tile.traits];
  const legacyWard=g.arcaneWard3259;
  const arcane=traits.some(trait=>/arcane/i.test(String(trait)))||Number(tile.arcaneUntilRound||0)>=Number(g.round||1)||
-  tile.arcaneSources32521?.length||ward?.active(g)?.locationKey===origin||
+  tile.arcaneSources32521?.length||activeArcaneWardAt(g,origin)||
   legacyWard?.locationKey===origin&&Number(legacyWard.triggers)<3;
  return Boolean(arcane);
 }
@@ -491,9 +494,9 @@ function runedBattlerobesArmor(g,hero){
  if(g.equipped?.[hero]?.Armor!=='EQ096'||g.campaign?.downtime||S.offBoard(body(g,hero)))return 0;
  const origin=key(pos(g,hero)),tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return 0;
- const keywords=Array.isArray(tile.keywords)?tile.keywords:String(tile.keywords||'').split(';');
- return Number(arcaneLocation(g,origin)||keywords.some(keyword=>/^arcane$/i.test(String(keyword).trim()))||
-  Number(tile.tempArcane33612UntilRound||0)>=Number(g.round||1));
+ const round=Number(g.round||1);
+ return Number(Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
+  activeArcaneWardAt(g,origin));
 }
 function fortressPlatePreventsMove(g,hero,kind){
  return wearsFortressPlate(g,hero)&&/\b(?:push(?:ed)?|pull(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b|(?:^|\.)(?:Boar\s*Charge|Crushing\s*Blow|Crushing\s*Command|Reel\s*In|Chain\s*Lash)$/i.test(String(kind||''));

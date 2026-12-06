@@ -8911,6 +8911,7 @@ test('EQ096 Arcane Thread follows the paid Arcane Ward in authenticated room Arm
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';g.hero.x=1;
   g.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  Object.assign(g.tiles['0,0'],{id:'L024',name:'Ritual Circle',traits:['Ritual Site'],keywords:['Arcane','Corrupted']});
   g.equipped.Vaelis={Armor:'EQ096',Accessory:[]};g.inventory.Vaelis=[];
  }});
  const base=require('../public/hero-reference-33628.js').get('Vaelis',1).armor;
