@@ -327,6 +327,42 @@ async function stormBlades1061(){
  if(result?.error)logL(result.error);
  return result;
 }
+let rowanShotChoicePending=false;
+async function rowanShotChoice1061(){
+ const h='Rowan',rules=window.ascRowanOneShot1061,picker=window.ascGameChoice;
+ const mode=mpMode,hosted=mode==='remote'&&!!mpRoom;
+ const openingTurn=hosted?window.ascRoomTurn33618?.state():null;
+ if(!rules||!picker||rowanShotChoicePending||controlledHero()!==h||!mpCanControl(h))return;
+ if(hosted&&(!mpConnected()||!mpJoinReady||!openingTurn||openingTurn.resolving))
+  return logL('Reconnect before using One Shot, One Legend.');
+ const options=()=>{
+  const turn=hosted?window.ascRoomTurn33618?.state():null;
+  return rules.options(g,h,{turnHero:hosted?turn?.turnHero??null:g.activeHero,passed:turn?.passed?.[h],
+   pending:busy()||turn?.resolving||turn?.pendingByHero?.[h]});
+ };
+ const offer=options();
+ if(offer.error)return logL(offer.error);
+ const sameTurn=levelChoiceCurrent(h,hosted),scope=rules.scope(g);
+ const current=()=>{
+  if(!sameTurn()||mpMode!==mode||hosted&&!mpConnected()||rules.scope(g)!==scope)return false;
+  const live=options();
+  return !live.error&&live.enemyId===offer.enemyId&&live.weapon.id===offer.weapon.id&&
+   live.weapon.instanceId===offer.weapon.instanceId;
+ };
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ rowanShotChoicePending=true;
+ try{
+  const accepted=await picker.confirm({title:'One Shot, One Legend',
+   message:'This once-per-Quest Attack gains +7 Attack and ignores Armor and damage reduction. Immunity and Health floors still apply.',
+   acceptLabel:`Attack ${offer.name}`,declineLabel:'Keep Ability',signal:controller.signal});
+  if(!accepted||controller.signal.aborted||!current())return;
+  if(hosted)return await window.ascMechanics33621.command('ROWAN_ONE_SHOT_1061',{enemyId:offer.enemyId,weapon:offer.weapon},h);
+  const result=window.ascEnemyRuntime1074?.localRowanOneShot1061(offer);
+  if(result?.error)logL(result.error);
+  return result;
+ }finally{clearInterval(monitor);rowanShotChoicePending=false}
+}
 function useAbility(h,L){
  if(lvl(h)<L)return;let x=hs(h),q;
  if(L===13||L===14){if(h==='Rowan'&&L===14){if(x.round.deathmark===g.round){logL('Deathmark already chosen this Round.');return}q=chooseEnemy(h,'Deathmark — choose Quarry',1);if(!q)return;x.round.deathmark=g.round;x.buff.quarry=q.en;addCond(q.en,'Marked');logL(`Deathmark: ${q.en.name} is Rowan's Quarry this turn.`);sync();return}if(h==='Asha'&&L===13){if(x.round.spiritRoad===g.round)return;q=totemKeys().filter(k=>{let [tx,ty]=k.split(',').map(Number),p=pos(h);return graphDistance(p.x,p.y,tx,ty)<=1});if(!q.length)return logL('Spirit Road: no Totem in Asha\'s or a connected Location.');x.round.spiritRoad=g.round;triggerTotem(q[0],'Spirit Road');sync();return}if(h==='Seraphine'&&L===13){if(x.round.banner===g.round)return;let allies=partyHeroes().filter(a=>a!==h&&!heroDefeated(a)&&same(a,h)),a=chooseHero(allies,'Banner of Oaths — choose ally');if(!a)return;x.round.banner=g.round;if(heroHasCondition(a,'Frightened'))removeHeroCondition(a,'Frightened');else if(heroHasCondition(a,'Marked'))removeHeroCondition(a,'Marked');else addHeroCondition(a,'Guarded');logL('Banner of Oaths resolves.');sync();return}logL(`${AB[h][L][0]} is a passive/triggered ability and is active automatically.`);return}
@@ -346,19 +382,8 @@ function useAbility(h,L){
   case'Lyra': if(L===15)return worldAuthority3360()?chooseRoomNoWitnesses():logL('No Witnesses triggers automatically after Lyra defeats an Enemy.');return nightSovereign();
   case'Elara': if(L===15){return logL('Miracle Weaver triggers automatically when a Hero would be Defeated.')}else{if(!spend(h,1))return;use(h,L);for(const a of partyHeroes().filter(a=>!heroDefeated(a))){healHeroBy(a,5,'Saint of Dawn');removeHarm(a);addHeroCondition(a,'Inspired')}logL('Saint of Dawn resolves.')}break;
   case'Vaelis': if(L===16&&worldAuthority3360())return window.ascMechanics33621.command('RUNIC_MASTER_REALITY_1061',{},h);if(L===15){let a=chooseHero(partyHeroes().filter(a=>!heroDefeated(a)),'Chronarch — choose Hero');if(!a)return;use(h,L);let p=x.turnStart?.[a]||root().roundStart?.[a];if(p)enterHeroLocation(a,p.x,p.y,'Chronarch');let s=st(a);if(s)s.actions=Math.min(3,Number(s.actions||0)+1);logL(`Chronarch: ${heroDisplayName(a)} returns to the recorded turn-start Location and restores 1 Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.masterRealityRound=g.round;x.buff.masterRealityCopies=0;logL('Master of Reality: first three non-Reaction Spells this round generate free echo cards.')}break;
-  case'Rowan': {
-   if(L===15)return logL('Apex Hunter triggers automatically when Rowan’s Quarry activates.');
-   const remote=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpConnected==='function'&&mpConnected();
-   const turn=remote?window.ascRoomTurn33618?.state():null;
-   const pick=window.ascRowanOneShot1061?.options(g,h,{turnHero:turn?.turnHero??g.activeHero,
-    passed:turn?.passed?.[h],pending:busy()||turn?.pendingByHero?.[h]});
-   if(!pick||pick.error)return logL(pick?.error||'The Quarry Attack is unavailable.');
-   if(!confirm(`One Shot, One Legend: attack ${pick.name}?`))return;
-   if(remote)return window.ascMechanics33621.command('ROWAN_ONE_SHOT_1061',{enemyId:pick.enemyId,weapon:pick.weapon},h);
-   const result=window.ascEnemyRuntime1074?.localRowanOneShot1061(pick);
-   if(result?.error)logL(result.error);
-   return result;
-  }
+  case'Rowan': return L===15?
+   logL('Apex Hunter triggers automatically when Rowan’s Quarry activates.'):rowanShotChoice1061();
   case'Seraphine': if(L===15){return logL('Sacred Dominion is a passive ability and is active automatically.')}else{if(!spend(h,1))return;use(h,L);x.buff.oathRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a)&&same(a,h))){addHeroCondition(a,'Guarded');addHeroCondition(a,'Inspired')}logL('Oath Incarnate is active through end of round.')}break;
   case'Thorne': if(L===15){use(h,L);x.buff.avatarUntilRound=g.round+1;logL('Primal Avatar: +3 Attack, +2 Armor, +1 Move through end of Thorne\'s next turn.')}else{use(h,L);let p=pos(h),ks=[key(p.x,p.y),...neighbors(p.x,p.y).map(n=>key(n.x,n.y))].filter(k=>g.tiles[k]);for(let i=0;i<3&&ks.length;i++){let raw=prompt('Worldroot Eternal: choose Location '+(i+1)+' of up to 3\n'+ks.map((k,j)=>`${j+1}. ${g.tiles[k].name}`).join('\n')+(i?'\n0. Done':''));if(Number(raw)===0||raw===null)break;let k=ks.splice(Number(raw)-1,1)[0];if(k)markNature(k,'Worldroot')}logL('Worldroot Eternal markers placed.')}break;
   case'Cassian': if(L===15){let a=chooseHero(partyHeroes().filter(a=>a!==h&&!heroDefeated(a)),'Legendary Performance — choose Hero');if(!a)return;use(h,L);let s=st(a);s.actions=Math.min(3,Number(s.actions||0)+1);logL(`${heroDisplayName(a)} gains 1 additional Action.`)}else{if(!spend(h,1))return;use(h,L);x.buff.songRound=g.round;for(const a of partyHeroes().filter(a=>!heroDefeated(a))){addHeroCondition(a,'Inspired');drawCardsForHero(a,2);hs(a).buff.songReturnRound=g.round;hs(a).buff.songReturned=false}logL('Song That Remains: all living Heroes Inspired, draw 2, and their first Hero card this round returns to hand.')}break;

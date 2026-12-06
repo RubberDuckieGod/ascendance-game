@@ -28,6 +28,15 @@ async function visit(page){
   mpHandleMessage=function(packet){oneShotPackets.push(packet);return before.apply(this,arguments)};
  });
 }
+const shotChoice=page=>page.getByRole('dialog',{name:'One Shot, One Legend',exact:true});
+function guardShotDialog(page,messages){
+ page.on('dialog',dialog=>{
+  if(dialog.message().includes('One Shot, One Legend')){
+   messages.push(dialog.message());return dialog.dismiss();
+  }
+  return dialog.type()==='prompt'?dialog.accept('1'):dialog.accept();
+ });
+}
 async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
@@ -81,9 +90,9 @@ function state(){
 for(const online of [false,true])test(`CR183 adds one to the exact Bow on Rowan’s One Shot, One Legend against his paid Quarry in ${online?'two clients':'solo'}`,async({browser})=>{
  test.setTimeout(90000);
  const rooms=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
- const [rowan,peer]=await Promise.all(rooms.map(context=>context.newPage())),sent=[];
+ const [rowan,peer]=await Promise.all(rooms.map(context=>context.newPage())),sent=[],nativeShots=[];
  try{
-  rowan.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.accept());
+  guardShotDialog(rowan,nativeShots);
   rowan.on('websocket',socket=>socket.on('framesent',frame=>{
    try{const packet=JSON.parse(frame.payload);if(packet.type==='MECHANICS_COMMAND')sent.push(packet.data)}catch(_){}
   }));
@@ -109,8 +118,18 @@ for(const online of [false,true])test(`CR183 adds one to the exact Bow on Rowan�
   });
   expect(marked.actions).toBe(original.actions-1);
   const button=rowan.locator('#heroAbilities3360 button[data-lv3360="16"]');
+  const choice=shotChoice(rowan);
   await expect(button).toBeEnabled();await button.click();
+  await expect(choice.getByRole('button',{name:'Attack Goblin Champion',exact:true})).toBeVisible();
+  if(peer)await expect(shotChoice(peer)).toHaveCount(0);
+  await choice.getByRole('button',{name:'Keep Ability',exact:true}).click();
+  await expect(choice).toHaveCount(0);
+  expect(await rowan.evaluate(state)).toEqual(marked);
+  expect(sent.filter(command=>command.op==='ROWAN_ONE_SHOT_1061')).toHaveLength(0);
+  await button.click();
+  await choice.getByRole('button',{name:'Attack Goblin Champion',exact:true}).click();
   await expect.poll(async()=>(await rowan.evaluate(state)).shot?.damage).toBe(oracle);
+  expect(nativeShots).toEqual([]);
   const accepted=await rowan.evaluate(state);
   const canonicalId=await rowan.evaluate(uid=>{
    const target=ascEnemyWorld1074.find(g,uid,false);
@@ -145,9 +164,9 @@ function maulState(){
 for(const online of [false,true])test(`Rowan’s etched Maul resolves a paid Quarry One Shot and ${online?'preserves Decline through room rejoin':'pushes from the same Location in solo'}`,async({browser})=>{
  test.setTimeout(90000);
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
- const [rowan,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];
+ const [rowan,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[],nativeShots=[];
  try{
-  rowan.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.accept());
+  guardShotDialog(rowan,nativeShots);
   rowan.on('websocket',socket=>socket.on('framesent',frame=>{
    try{const packet=JSON.parse(frame.payload);if(packet.type==='MECHANICS_COMMAND')sent.push(packet.data)}catch(_){}
   }));
@@ -176,6 +195,7 @@ for(const online of [false,true])test(`Rowan’s etched Maul resolves a paid Qua
    return {damage:attackValue+mark+2,target:quarry.uid,enemyId:quarry.en.roomEnemyId3301||quarry.uid};
   });
   await rowan.locator('#heroAbilities3360 button[data-lv3360="16"]').click();
+  await shotChoice(rowan).getByRole('button',{name:'Attack Goblin Champion',exact:true}).click();
   const panel=rowan.getByRole('group',{name:'Earthbreaker choice'});
   await expect(panel).toContainText('Goblin Champion');
   const waiting=await rowan.evaluate(maulState);
@@ -203,6 +223,7 @@ for(const online of [false,true])test(`Rowan’s etched Maul resolves a paid Qua
   }else await panel.getByRole('button',{name:'Push to Guard Position',exact:true}).click();
   await expect(panel).toHaveCount(0);
   const final={...waiting,tileKey:online?'0,0':'1,0',maul:[]};
+  expect(nativeShots).toEqual([]);
   await expect.poll(()=>rowan.evaluate(maulState)).toEqual(final);
   if(peer)await expect.poll(()=>peer.evaluate(maulState)).toEqual(final);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
