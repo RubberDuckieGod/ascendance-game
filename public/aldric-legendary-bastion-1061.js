@@ -86,13 +86,13 @@
   if(ready)hitReceipt.attack=settleBasicAttack(g,h,ready,hit.hitId,bastionActivation.name,{log,credit});
   return hitReceipt;
  }
- function settleBasicAttack(g,h,ready,eventId,name,{log,credit}){
+ function settleBasicAttack(g,h,ready,eventId,name,{log,credit,extraAttack=0}){
   const {target,attack}=ready,W=world(),S=status(),A=attacks();
   attack.eventId=eventId;
   const bow=A.reloadableCrossbow(g,h,'EQ054'),body=S.body(g,h);
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
-  const attackValue=value-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
+  const attackValue=value-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked)+extraAttack;
   const armor=W.encounterPiercingArmor(g,target.en,attack,Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack)));
   const etching=A.etchedWeaponAttack(g,h,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
@@ -206,5 +206,6 @@
   active:citadelActive,armor:(g,h)=>citadelActive(g,h)?3:0,error:citadelError,start:citadelStart,
   eligible:citadelEligible,options:citadelOptions,resolve:citadelResolve,preserve:preserveCitadel,
   damageOp:citadelDamageOp,damage:citadelDamage,pending:citadelPending,answer:citadelAnswer,ritualPulse};
- return {name:bastionActivation.name,hero,field,op,scope,receipt,used,active,armor,start,heroStart,eligible,plan,resolve,preserve,lastCitadel};
+ return {name:bastionActivation.name,hero,field,op,scope,receipt,used,active,armor,start,heroStart,eligible,plan,resolve,preserve,lastCitadel,
+  basicAttackPlan,settleBasicAttack};
 });

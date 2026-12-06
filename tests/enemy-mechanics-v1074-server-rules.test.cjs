@@ -1363,6 +1363,97 @@ for(const [hero,id,title,cost,grouped] of [
  assert.match((await fire(packet('different-attack-frame',[targets[1]],[true],after))).data.reason,/paid Attack card/);
 });
 
+test('H001-008 Hold the Line keeps its exact paid card and armor across authenticated rejoin',async()=>{
+ const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
+ const card={id:'H001-008',uid:'room-hold-line-paid',name:'Hold the Line',cost:1,speed:'Action'};
+ const {a,b,name}=await room('E002',{owner:hero,peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;g.heroDeck=[card];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const start=await read(a);
+ const play=(client=a,id='Aldric-Hold-Line',cardUid=card.uid)=>client.rpc('MECHANICS_COMMAND',R.holdLineOp,{id,cardUid});
+ assert.match((await play(b,'wrong-owner')).data.reason,/current Hero/);
+ assert.match((await play(a,'wrong-card','another-copy')).data.reason,/not in Aldric’s hand/);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await play()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal(R.holdLineArmor(await read(b),hero),0);
+ const result=await play();assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ assert.deepEqual(result.data.result,{cardId:card.id,cost:1,armor:1});
+ const after=await read(b),receipt=after.aldricHoldLine1061;
+ assert.equal(receipt.cardUid,card.uid);
+ assert.equal(after.actions,start.actions-1);
+ assert.equal(after.heroHand.some(row=>row.uid===card.uid),false);
+ assert.deepEqual(after.heroDiscard.filter(row=>row.uid===card.uid),[card]);
+ assert.equal(R.holdLineArmor(after,hero),1);
+ assert.equal((await play()).data.duplicate,true);
+ const stale=(await a.canonical()).data;delete stale.game.aldricHoldLine1061;stale.game.holdLine=false;
+ assert.equal((await patch(a,stale)).type,'STATE');
+ assert.deepEqual((await read(b)).aldricHoldLine1061,receipt);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual((await read(resumed)).aldricHoldLine1061,receipt);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.aldricHoldLine1061,receipt);
+});
+
+for(const [decline,lethal,voluntary] of [[true,false,false],[false,true,false],[false,false,true]])
+test(`H001-008 settles ${voluntary?'Vanish':lethal?'a lethal strike before a push':'a declined Shield Bash push'} after room rejoin`,async()=>{
+ const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
+ const stance={id:'H001-008',uid:'paid-hold-line',name:'Hold the Line',cost:1,speed:'Action'};
+ const shield={id:'H001-001',uid:'paid-shield-bash',name:'Shield Bash',cost:1,speed:'Action'};
+ const hp=lethal?4:40,{a,b,name}=await room(voluntary?'E036':'E001',{owner:hero,peer:'Lyra',enemy:{hp,max:hp},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;g.equipped.Aldric={Weapon:'EQ116',Accessory:[]};g.heroDeck=[stance,shield];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const played=await a.rpc('MECHANICS_COMMAND',R.holdLineOp,{cardUid:stance.uid});
+ assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const before=await read(a),victim=one(before),enemyId=victim.roomEnemyId3301;
+ const hit={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,damageType:'Physical',
+  equipmentCard1061:shield.id,eventId:'before-hold-line-strike'};
+ const trial=copy(before);
+ const amount=W.damageEnemy(trial,one(trial),2,hit).damage;
+ const events=[{enemyId,beforeState:copy(victim.enemyState1074||{}),incoming:2,afterDamage:amount,attack:hit}];
+ if(!voluntary)events.push({kind:'forcedMove',enemyId,beforeState:copy(one(trial).enemyState1074||{}),fromKey:'0,0',toKey:'1,0',
+  attackerId:hero,allowed:true,eventId:'paid-shield-bash-push'});
+ const opened=await a.rpc('COMBAT_COMMAND','',{id:'hold-line-prepare-move',changes:[],enemyEvents1074:events});
+ assert.equal(opened.type,'COMBAT_COMMAND_ACK',opened.data.reason);
+ const waiting=await read(b),pending=W.pendingHoldLineDeparture(waiting,hero);
+ assert.ok(pending,'departure must pause in the original Location');
+ assert.equal(W.find(waiting,enemyId).key,'0,0');assert.equal(one(waiting).hp,hp-amount);
+ assert.equal(waiting.actions,1);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Answer Hold the Line/);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual(W.pendingHoldLineDeparture(await read(resumed),hero),pending);
+ assert.match((await b.rpc('TURN_COMMAND','CLAIM_TURN')).data.reason,/Wait for Aldric/);
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const answer=(client=resumed,id='hold-line-answer',offerId=pending.id)=>client.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,{id,offerId,accept:!decline});
+ assert.equal((await answer(b,'foreign-hold-line-answer')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await answer(resumed,'incorrect-hold-line-answer','wrong')).data.reason,/no longer pending/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await answer()).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(W.pendingHoldLineDeparture(await read(b),hero),pending);
+ const ack=await answer();assert.equal(ack.type,'MECHANICS_COMMAND_ACK',ack.data.reason);
+ const after=await read(b);
+ assert.equal(after.actions,Number(decline));assert.equal(W.pendingHoldLineDeparture(after),null);
+ assert.deepEqual(ack.data.result.holdLineDeparture,{id:pending.id,accepted:!decline,moved:!lethal});
+ if(lethal)assert.equal(W.find(after,enemyId,false),null);
+ else assert.equal(W.find(after,enemyId,false).key,pending.toKey);
+ if(decline)assert.equal(after.enemyRules1074.receipts.channelAttack1061?.Aldric,undefined);
+ else assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061.Aldric,{round:after.round,eventId:pending.id,cardUid:stance.uid});
+ assert.equal((await answer()).data.duplicate,true);
+});
+
 test('EQ116 Channel retains distinct Arc Lightning selections when a Bodyguard intercepts',async()=>{
  const hero='Malachar',card={id:'H011-007',uid:'channel-bodyguard-lightning',name:'Arc Lightning',cost:2,speed:'Action',category:'Attack'};
  const {a,b}=await room('E018',{owner:hero,enemy:{hp:40,max:40},setup(g,guard){
@@ -1677,6 +1768,115 @@ test('EQ116 Channel recognizes the physical Driving Assault card already paid an
  const finish=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId,tileKey:null});
  assert.equal(finish.type,'MECHANICS_COMMAND_ACK',finish.data.reason);
  assert.equal((await read()).actions,after.actions);
+});
+
+test('H001-008 pauses the typed Driving Assault departure and spends the retained Hasted Action from the exact owner',async()=>{
+ const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
+ const stance={id:'H001-008',uid:'hold-line-for-driving',name:'Hold the Line',cost:1,speed:'Action'};
+ const driving={id:'H001-005',uid:'driving-while-holding',name:'Driving Assault',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:25,max:25},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=[stance,driving];
+  g.conditions=['Hasted'];g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ assert.equal((await read(a)).actions,4);
+ assert.equal((await a.rpc('MECHANICS_COMMAND',R.holdLineOp,{cardUid:stance.uid})).type,'MECHANICS_COMMAND_ACK');
+ const move=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_MOVE_1061',{tileKey:'1,0',cardUid:driving.uid});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ const moved=await read(b),enemy=one(moved),enemyId=enemy.roomEnemyId3301,moveId=move.data.result.drivingAssault.id;
+ const eventId='driving-hold-line-attack';
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:driving.id,eventId,ranged:false,melee:true,damageType:'Physical',drivingAssault1061:{moveId}},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const opened=await a.rpc('MECHANICS_COMMAND','DRIVING_ASSAULT_CHOICE_1061',{moveId,tileKey:'2,0'});
+ assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+ const waiting=await read(b),pending=W.pendingHoldLineDeparture(waiting);
+ assert.deepEqual(waiting.heroDiscard.map(card=>card.uid),[stance.uid,driving.uid]);
+ assert.equal(waiting.actions,1);assert.equal(W.find(waiting,enemyId).key,'1,0');assert.equal(one(waiting).hp,22);
+ assert.equal(pending.move.ability,driving.id);
+ assert.deepEqual({enemyId:pending.enemyId,from:pending.fromKey,to:pending.toKey},{enemyId,from:'1,0',to:'2,0'});
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(W.pendingHoldLineDeparture(await read(resumed)),pending);
+ const accepted=await resumed.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,{offerId:pending.id,accept:true});
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ const after=await read(b);
+ assert.deepEqual(accepted.data.result.holdLineDeparture,{id:pending.id,accepted:true,moved:true});
+ assert.equal(after.actions,0);assert.equal(W.find(after,enemyId).key,'2,0');assert.ok(one(after).hp<22);
+ assert.equal(W.pendingHoldLineDeparture(after),null);
+});
+
+for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemy’s origin ${withStance?'after Hasted Hold the Line and rejoin':'after the ordinary paid push'}`,async()=>{
+ const R=require('../public/battlefield-support-v1071.js'),hero='Aldric';
+ const stance={id:'H001-008',uid:'hold-line-for-shield-charge',name:'Hold the Line',cost:1,speed:'Action'};
+ const charge={id:'H001-006',uid:'charge-while-holding',name:'Shield Charge',cost:2,speed:'Action'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:25,max:25},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Lyra'];g.heroDeck=withStance?[stance,charge]:[charge];
+  g.conditions=withStance?['Hasted']:[];g.equipped.Aldric={Weapon:'EQ116',Accessory:[]};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ assert.equal((await read(a)).actions,withStance?4:3);
+ if(withStance)assert.equal((await a.rpc('MECHANICS_COMMAND',R.holdLineOp,{cardUid:stance.uid})).type,'MECHANICS_COMMAND_ACK');
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${charge.uid}`});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const before=await read(b),enemy=one(before),enemyId=enemy.roomEnemyId3301,eventId='shield-charge-origin-primary';
+ const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
+   equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid,
+   channelAttack1061:{cardUid:charge.uid,round:before.round,minimum:1,withoutBonus:3}},
+ }]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const struck=await read(b),push=cardUid=>a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
+  kind:'forcedMove',enemyId,beforeState:one(struck).enemyState1074,fromKey:'1,0',toKey:'2,0',
+  attackerId:hero,allowed:true,eventId:`shield-charge-push-${cardUid}`,shieldChargeCardUid1061:cardUid,
+ }]});
+ const rejected=await push(stance.uid);
+ assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/surviving Enemy damaged by its paid card/);
+ const opened=await push(charge.uid);
+ assert.equal(opened.type,'COMBAT_COMMAND_ACK',opened.data.reason);
+ const pushed=await read(b),pending=W.pendingHoldLineDeparture(pushed);
+ assert.deepEqual(pushed.heroDiscard.map(card=>card.uid),withStance?[stance.uid,charge.uid]:[charge.uid]);
+ assert.equal(pushed.actions,1);assert.equal(pushed.hero.x,1);assert.equal(one(pushed).hp,21);
+ const channel={round:before.round,cardUid:charge.uid,eventId};
+ assert.deepEqual(pushed.enemyRules1074.receipts.channelAttack1061.Aldric,channel);
+ if(!withStance){
+  assert.equal(W.find(pushed,enemyId).key,'2,0');assert.equal(pending,null);
+  return;
+ }
+ assert.equal(W.find(pushed,enemyId).key,'1,0');
+ assert.deepEqual({from:pending.fromKey,to:pending.toKey,enemyId:pending.enemyId},{from:'1,0',to:'2,0',enemyId});
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(W.pendingHoldLineDeparture(await read(resumed)),pending);
+ const args={id:'accepted-departure-on-shield-charge',offerId:pending.id,accept:true};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await resumed.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,args)).data.reason,/could not be saved/)}
+ finally{fs.rmdirSync(file+'.tmp')}
+ const failed=await read(b);
+ assert.equal(failed.hero.x,1);assert.deepEqual(W.pendingHoldLineDeparture(failed),pending);
+ const settled=await resumed.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,args);
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ const final=await read(b);
+ assert.equal(final.actions,0);assert.equal(W.find(final,enemyId).key,'2,0');assert.equal(final.hero.x,1);
+ assert.ok(one(final).hp<21);assert.equal(W.pendingHoldLineDeparture(final),null);
+ assert.deepEqual(final.enemyRules1074.receipts.channelAttack1061.Aldric,channel);
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',W.holdLineChoiceOp,args)).data.duplicate,true);
 });
 
 test('EQ114 Driving Assault denies a capped paid Move and still offers the secondary Enemy move after a legal second Attack',async()=>{

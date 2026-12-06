@@ -937,6 +937,216 @@ for(const [hero,id,title,multi,grouped] of [
  }finally{await room.close()}
 });
 
+test('Room: H001-008 pays for Aldric’s Armor and preserves the Archer’s printed departure',async({browser},info)=>{
+ const measurements=[];
+ for(const played of [false,true]){
+  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-008']},
+   heroes:{Aldric:{hp:20,maxHp:20},Lyra:{key:'3,0'}},
+   enemies:[{id:'E002',key:'0,0',patch:{name:'Stance audit Archer',hp:30,max:30}}]},true);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const archer=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Stance audit Archer');
+   return {round:g.round,hp:g.hp,armor:aldricArmor(),actions:heroActionCount('Aldric'),archerTile:archer?.key,
+    attempted:archer?.en.enemyState1074?.holdLineAttacked1061??null,receipt:g.aldricHoldLine1061??null,
+    discarded:g.heroDiscard.filter(card=>card.id==='H001-008').map(card=>card.uid)};
+  });
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({actions:3,archerTile:'0,0',receipt:null,discarded:[]});
+   if(played){
+    const card=await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-008'));
+    await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+    for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject({
+     actions:2,armor:before.armor+1,receipt:{cardUid:card.uid,round:before.round},discarded:[card.uid],
+    });
+    await reload(room);
+    await expect.poll(()=>read(owner)).toMatchObject({armor:before.armor+1,receipt:{cardUid:card.uid}});
+   }
+   const postPlay=await read(owner);
+   const decline=async()=>{
+    const button=await Promise.any([owner,peer].map(async page=>{
+     const candidate=page.getByRole('button',{name:'Decline',exact:true}).and(page.locator('#declineReaction'));
+     await candidate.waitFor({state:'visible',timeout:15000});
+     return candidate;
+    }));
+    await button.click();
+   };
+   await Promise.all([finishRound(room),decline()]);
+   const after=await read(peer);
+   if(played){
+    expect(after).toMatchObject({archerTile:measurements[0].after.archerTile,armor:before.armor+1,
+     receipt:postPlay.receipt,discarded:postPlay.discarded});
+    expect(after.attempted).toBeTruthy();
+    await claim(room,'Aldric');
+    for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject({receipt:null,armor:before.armor});
+   }else{
+    expect(after.archerTile).not.toBe('0,0');
+    expect(after.receipt).toBeNull();
+   }
+   measurements.push({played,before,postPlay,after,expired:await read(owner)});
+  }finally{await room.close()}
+ }
+ await info.attach('hold-line-authored-stance',{body:JSON.stringify(measurements,null,2),contentType:'application/json'});
+});
+
+for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${flow} before the Enemy’s actual departure`,async({browser},info)=>{
+ const vanish=flow==='vanish',lethal=flow==='lethal',hp=lethal?4:40;
+ const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-008','H001-001']},
+  equipped:{Aldric:{Weapon:vanish?'EQ116':'EQ003'}},enemies:[{
+   id:vanish?'E036':'E001',key:'0,0',patch:{name:'Departing Enemy',hp,max:hp},
+  }]},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Departing Enemy');
+  return {round:g.round,actions:heroActionCount('Aldric'),health:enemy?.en.hp??0,tile:enemy?.key??null,
+   pending:ascEnemyWorld1074.pendingHoldLineDeparture(g),channel:g.enemyRules1074?.receipts?.channelAttack1061?.Aldric??null,
+   used:g.heroDiscard.filter(card=>['H001-008','H001-001'].includes(card.id)).map(card=>({id:card.id,uid:card.uid})),
+  };
+ });
+ const overlay=page=>page.getByRole('group',{name:'Hold the Line departure'});
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()==='confirm')return /Move Departing Enemy/.test(dialog.message())?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const destination=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1'));
+  return dialog.accept(destination?.match(/^\s*(\d+)/)?.[1]||'1');
+ });
+ try{
+  const start=await read(owner);
+  await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+  const afterStance={actions:2,used:[{id:'H001-008',uid:expect.any(String)}]};
+  for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject(afterStance);
+  const action=vanish?owner.locator('#attack'):owner.locator('#hand').getByRole('button',{name:/^Shield Bash/});
+  await action.click();
+  await expect(overlay(owner)).toBeVisible();await expect(overlay(peer)).toHaveCount(0);
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,tile:'0,0',pending:{fromKey:'0,0'},channel:null,
+   used:vanish?afterStance.used:[...afterStance.used,{id:'H001-001',uid:expect.any(String)}]});
+  const waiting=await read(peer);
+  expect(waiting.health).toBeGreaterThan(0);expect(waiting.health).toBeLessThan(hp);
+  await reload(room);
+  await expect(overlay(owner)).toBeVisible();await expect.poll(()=>read(owner)).toMatchObject(waiting);
+  const base=vanish?await owner.evaluate(enemyId=>{
+   const {target,attack}=ascAldricLegendaryBastion1061.basicAttackPlan(g,'Aldric',enemyId);
+   const A=ascEnemyHeroAttack1074,W=ascEnemyWorld1074;
+   const value=A.resolve(g,'Aldric',{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
+   return value-W.enemyAttackPenalty(g,target.en,attack)-effArmor(target.en);
+  },waiting.pending.enemyId):null;
+  await overlay(owner).getByRole('button',{name:flow==='decline'?'Decline':'Strike (1 Action)',exact:true}).click();
+  const expected={pending:null,actions:flow==='decline'?1:0,tile:lethal?null:waiting.pending.toKey,used:waiting.used};
+  for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject(expected);
+  const settled=await read(peer);
+  if(flow==='decline')expect(settled.health).toBe(waiting.health);
+  if(lethal)expect(settled.health).toBe(0);
+  if(vanish){
+   expect(waiting.health-settled.health).toBe(base+1);
+   expect(settled.channel).toEqual({round:start.round,eventId:waiting.pending.id,cardUid:waiting.used[0].uid});
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(settled);
+  await info.attach('hold-line-departure-proof',{body:JSON.stringify({flow,start,waiting,base,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,true]])test(`${multi?'Room':'Solo'}: Shield Charge stays at the Enemy’s origin ${withStance?'after Hold the Line and save restoration':'after the ordinary paid push'}`,async({browser},info)=>{
+ const actions=withStance?(multi?4:5):3;
+ const paidActions=actions-2-Number(withStance);
+ const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],turnActions:{Aldric:actions},
+  cards:{Aldric:withStance?['H001-008','H001-006']:['H001-006']},equipped:{Aldric:{Weapon:'EQ116'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:36,max:36}}]},multi);
+ const [owner,peer]=room.pages;
+ const observer=peer||owner;
+ const read=page=>page.evaluate(()=>{
+  const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Charge target');
+  return {round:g.round,actions:heroActionCount('Aldric'),health:enemy?.en.hp??0,tile:enemy?.key??null,
+   aldric:ascEnemyWorld1074.key(heroPos('Aldric')),pending:ascEnemyWorld1074.pendingHoldLineDeparture(g),
+   channel:g.enemyRules1074?.receipts?.channelAttack1061?.Aldric??null,
+   used:g.heroDiscard.filter(card=>['H001-008','H001-006'].includes(card.id)).map(({id,uid})=>({id,uid})),
+  };
+ });
+ const departure=owner.getByRole('group',{name:'Hold the Line departure'}),dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  dialogs.push(dialog.message());
+  if(dialog.type()==='confirm')return /move Charge target/.test(dialog.message())?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const key=dialog.message().includes('choose connected Location')?1:2;
+  const option=dialog.message().split('\n').find(line=>line.endsWith(`Enemy rules road ${key}`));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ try{
+  const start=await read(owner),used=[{id:'H001-006',uid:expect.any(String)}];
+  if(withStance){
+   const hold={id:'H001-008',uid:expect.any(String)};
+   await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+   await expect.poll(()=>read(observer)).toMatchObject({actions:actions-1,used:[hold]});
+   used.unshift(hold);
+  }
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,aldric:'1,0',tile:withStance?'1,0':'2,0',
+   pending:withStance?{fromKey:'1,0',toKey:'2,0'}:null,used});
+  const paid=await read(observer);
+  expect(paid.health).toBeLessThan(start.health);
+  expect(paid.channel.cardUid).toBe(paid.used.at(-1).uid);
+  if(withStance){
+   await expect(departure).toBeVisible();
+   await reload(room);
+   await expect.poll(()=>read(owner)).toMatchObject(paid);
+   await departure.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:start.round,actions:paidActions-Number(withStance),
+   aldric:'1,0',tile:'2,0',pending:null,used:paid.used,channel:paid.channel});
+  const settled=await read(observer);
+  if(withStance)expect(settled.health).toBeLessThan(paid.health);
+  else expect(settled.health).toBe(paid.health);
+  await expect(departure).toHaveCount(0);
+  expect(dialogs).toHaveLength(3);
+  expect(dialogs.every(message=>!message.includes('Follow'))).toBe(true);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(settled);
+  await info.attach('shield-charge-origin-proof',{body:JSON.stringify({withStance,start,paid,settled,dialogs},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('Solo: H001-008 pays for the strike before a surviving Shield Bash target moves',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric'],cards:{Aldric:['H001-008','H001-001']},
+  turnActions:{Aldric:4},
+  equipped:{Aldric:{Weapon:'EQ003'}},enemies:[{id:'E001',key:'0,0',patch:{name:'Solo departing Enemy',hp:25,max:25}}]});
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(()=>{
+  const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Solo departing Enemy');
+  return {round:g.round,actions:heroActionCount('Aldric'),health:enemy?.en.hp??0,tile:enemy?.key??null,
+   pending:ascEnemyWorld1074.pendingHoldLineDeparture(g),
+   discarded:g.heroDiscard.filter(card=>['H001-008','H001-001'].includes(card.id)).map(card=>({id:card.id,uid:card.uid})),
+  };
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()==='confirm')return /Move Solo departing Enemy/.test(dialog.message())?dialog.accept():dialog.dismiss();
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(option=>option.includes('Enemy rules road 1'));
+  return dialog.accept(line?.match(/^\s*(\d+)/)?.[1]||'1');
+ });
+ try{
+  const opening=await read();
+  expect(opening).toMatchObject({actions:4,health:25,tile:'0,0',pending:null,discarded:[]});
+  await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
+  await owner.locator('#hand').getByRole('button',{name:/^Shield Bash/}).click();
+  const choice=owner.getByRole('group',{name:'Hold the Line departure'});
+  await expect(choice).toBeVisible();
+  const waiting=await read();
+  expect(waiting).toMatchObject({round:opening.round,actions:2,health:23,tile:'0,0',pending:{fromKey:'0,0',toKey:'1,0'},
+   discarded:[{id:'H001-008',uid:expect.any(String)},{id:'H001-001',uid:expect.any(String)}],
+  });
+  await reload(room);
+  await expect(choice).toBeVisible();await expect.poll(read).toEqual(waiting);
+  await choice.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
+  const settled={round:opening.round,actions:1,health:21,tile:'1,0',pending:null,discarded:waiting.discarded};
+  await expect.poll(read).toEqual(settled);
+  await reload(room);await expect.poll(read).toEqual(settled);
+  await info.attach('solo-hold-line-departure-proof',{body:JSON.stringify({opening,waiting,settled},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focus follows Malachar’s first damaging Fire Hero card`,async({browser},info)=>{
  const hero='Malachar',cards=multi?['H011-001','H011-001']:['H011-003','H011-001'];
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},

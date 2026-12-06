@@ -14,7 +14,8 @@ async function play(card,h){
  if(card.id==='H016-014'){const options=R.recallOptions(g);if(!options.length)return fail('There is no Spirit Totem within two connections to recall.');const pick=chooseTotem(options);if(!pick)return {cancelled:true};args.pieceId=pick.id}
  pending=true;
  try{
-  const result=await globalThis.ascMechanics33621.command(h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':'PLAY_TOTEM_1071',args,h);
+  const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':'PLAY_TOTEM_1071';
+  const result=await globalThis.ascMechanics33621.command(op,args,h);
   if(!result?.error&&h==='Asha')await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
   return result;
  }finally{pending=false;render()}
@@ -25,7 +26,7 @@ function install(){
  // Install after it and the shared command dispatcher so card plays always
  // reach the canonical transaction, including in a connected room.
  if(!globalThis.ascHeroCardParity33611||!globalThis.ascMechanics33621){setTimeout(install,15);return}
- const beforeA=window.playHandCard;window.playHandCard=function(card){return card?.id==='H001-011'?play(card,'Aldric'):beforeA.apply(this,arguments)};
+ const beforeA=window.playHandCard;window.playHandCard=function(card){return ['H001-008','H001-011'].includes(card?.id)?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){return controlledHero()==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)?play(card,'Asha'):beforeE.apply(this,arguments)};
  const statuses=window.heroStatuses;window.heroStatuses=function(h){const list=(statuses.apply(this,arguments)||[]).filter(x=>!String(x).startsWith('Unyielding Stand'));const n=R.standBonus(g,h);if(n)list.push('Unyielding Stand (+'+n+' Armor)');return list};
  installed=true;window.ascBattlefieldSupportRuntime1071={ready:()=>installed,pending:()=>pending,play};
