@@ -2882,7 +2882,7 @@ async function pathfinderAfterReelIn1061(game,e){
  log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
 }
 async function drain(elaraGroups){
- if(draining||basicWandPending1061?.game===G()||window.ascEquipmentRapidShot1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
+ if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);

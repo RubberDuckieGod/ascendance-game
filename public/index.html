@@ -1863,16 +1863,16 @@ async function chooseClickableAttackTarget(hero,title,getOptions=()=>enemiesInWe
 }
 async function resolveBasicAttackFollowUp1061(hero,resolve){
  const runtime=window.ascEnemyRuntime1074;
- const rapidShot=window.ascEquipmentRapidShot1061;
- const recurve=rapidShot?.ready(hero);
- const kind=recurve?'recurve-bow':runtime?.namedBasicWandFollowUpType1061?.(hero);
+ const equipment=window.ascBasicWeaponFollowUp1061;
+ const weaponKind=equipment?.kind(hero);
+ const kind=weaponKind??runtime?.namedBasicWandFollowUpType1061?.(hero);
  if(!kind)return resolve();
  closeStaleLegacyAttackFollowUp1061();
  if(legacyAttackFollowUp1061)return false;
  const game=g,round=g.round,mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
- const followUp={hero,game,kind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
+ const followUp={hero,game,kind,weaponKind,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
   discardPayment:hosted?()=>window.ascActionGuard33621?.reconcileServer(hero):null,
   isCurrent:()=>{
@@ -1883,14 +1883,14 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
  };
  legacyAttackFollowUp1061=followUp;
  try{
-  if(recurve)return await runtime.captureBasicAttackEffects1061(()=>rapidShot.resolve(hero,resolve,followUp),followUp);
+  if(weaponKind)return await runtime.captureBasicAttackEffects1061(()=>equipment.resolve(hero,resolve,followUp),followUp);
   return await runtime.namedBasicWandFollowUp1061(hero,resolve,followUp);
  }
  finally{
   try{
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
-    if(recurve){
+    if(weaponKind){
      if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
      window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
@@ -1900,7 +1900,7 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=recurve||kind==='wand-of-sparks';
+   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks';
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -1917,9 +1917,9 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
      }
     }
    }
-   if(recurve){
+   if(weaponKind){
     if(followUp.abandoned)followUp.discardBasicEffects?.();
-    rapidShot.release(game);
+    equipment.release(game);
     if(!followUp.abandoned)runtime.resumeBasicAttackEffects1061();
    }
   }
@@ -12203,8 +12203,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(window.ascGarrukRecklessMomentum1061?.eligible(g,mpRole)&&
         enemyEvents1074.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===mpRole))
       window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-momentum-attack-payment');
-     if(legacyAttackFollowUp1061?.kind==='recurve-bow'&&legacyAttackFollowUpHeld1061(mpRole))
-      window.ascRoomTurn33618?.commitSpent(mpRole,'recurve-bow-attack-payment');
+     if(legacyAttackFollowUp1061?.weaponKind&&legacyAttackFollowUpHeld1061(mpRole))
+      window.ascRoomTurn33618?.commitSpent(mpRole,legacyAttackFollowUp1061.weaponKind+'-attack-payment');
      const data={id:commandId3301(),hero:mpRole,round:Number(g.round||0),clientVersion:V,reason,changes,weaponAttack33621,enemyEvents1074,sourceHash1074:globalThis.ascEnemyCatalog1074?.source.sha256};delete g.pendingWeaponAttack33621;delete g.pendingEnemyEvents1074;
      if(weaponAttack33621?.perfectFormAttack1061)
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
