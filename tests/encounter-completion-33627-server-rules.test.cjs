@@ -5850,3 +5850,123 @@ test('EN052 hosted last Fracture transfers exactly one available Stone with paid
   }
  }finally{for(const client of clients)client.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('WE010 room begins actual Deep Road Quests, persists legal startup Fractures and shares first prevention with later EN052',{timeout:25000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we010-opening-')),port=await freePort(),clients=[];
+ const transition=require('../public/quest-transition-rules-33626.js');
+ const scouting=require('../server/scout-kit-explore-1061.js');
+ const ironspine=JSON.parse(fs.readFileSync(require.resolve('../public/campaign34-3340.js'),'utf8').match(/^const C34_LOCATIONS=(.+);$/m)[1]);
+ const location=id=>structuredClone(ironspine.find(tile=>tile.id===id));
+ const [deepGate,threshold,causeway,clan,bridge,fault]=['L101','L102','L103','L104','L105','L106'].map(location);
+ const cases=[
+  {room:'WE010-THRESHOLD',quest:'Q028',instability:3,restored:true,start:deepGate,pool:[threshold,causeway,clan,bridge,fault,location('L107')],reveal:threshold},
+  {room:'WE010-BRIDGE',quest:'Q030',instability:6,restored:false,start:bridge,pool:[clan,fault,location('L107'),location('L108'),location('L109')],reveal:clan},
+ ];
+ let host;
+ const file=room=>path.join(dir,room+'.json');
+ const read=room=>JSON.parse(fs.readFileSync(file(room),'utf8')).state;
+ const record=room=>read(room).game.deepRoadFractures1061;
+ const tokens=(game,key)=>regionalEncounterEffects.hazardsAt(game,key).map(token=>[token.kind,token.source]);
+ const join=async(room,hero,credential)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',credential?{rejoinToken3321:credential}:{}),m=>m.type==='ROOM_STATE');
+  return {socket,credential:(await socket.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const startQuest=async(actor,cmd)=>actor.wait(actor.send('QUEST_TRANSITION_33626',cmd),m=>['QUEST_TRANSITION_ACK_33626','QUEST_TRANSITION_REJECTED_33626'].includes(m.type));
+ try{
+  for(const detail of cases){
+   const g=fixture(),last={event:'WE009',quest:'Q027',outcome:'Completed',day:4};
+   Object.assign(g.campaign,{activeEvent:'WE010',currentQuest:'Q028',day:1,downtime:true,instanceId32537:'fractures-start-authority',
+    c3Instability:detail.instability,c3SurveyNetworkRestored:detail.restored,
+    questStatus:{Q025:'Completed',Q028:'Available',Q029:'Available',Q030:'Available'},history:[last],lastQuestOutcome:last});
+   g.questTransitionAuthority33626={version:'3.36.26',epoch:4,commands:{}};
+   fs.writeFileSync(file(detail.room),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  }
+  host=await start(dir,port,{confirmListeningChild:true});
+  let rejoin;
+  for(const detail of cases){
+   const {room,quest}=detail;
+   const {socket:actor,credential}=await join(room,'Aldric'),{socket:peer}=await join(room,'Lyra');
+   const before=await actor.canonical(),state=structuredClone(before.data),g=state.game;
+   Object.assign(g,transition.canonicalResources(before.data.game,quest).values,{round:1,phase:'Hero Phase',hero:{x:0,y:0},actions:0});
+   Object.assign(g.campaign,{currentQuest:quest,downtime:false});
+   Object.assign(g.lyra,{x:0,y:0,actions:0});
+   const printedEncounter=regionalEncounterCards.catalog(g).find(card=>card.id==='EN052');
+   g.encDeck=[{...printedEncounter,uid:'after-start-causeway',fixedSeverity:1}];g.encDiscard=[];
+   g.tiles={'0,0':{...detail.start,revealed:true,visited:true,enemies:[]}};
+   g.pool=detail.pool;
+   g.deepRoadFractures1061={scope:`${quest}:fractures-start-authority:5`,remaining:0,locations:['L106']};
+   g.surveyFractureScope1061=`${quest}:fractures-start-authority:5`;
+   const command={id:'typed-deep-road-start',baseRevision:before.revision,fromQuest:'Q028',quest,state};
+   const begun=await startQuest(actor,command);
+   assert.equal(begun.type,'QUEST_TRANSITION_ACK_33626',begun.data.reason);
+   assert.equal((await startQuest(actor,command)).data.duplicate,true);
+   const action=(type,op,extra={})=>actor.rpc(type,op,{questEpoch33626:5,...extra});
+   const opening=read(room).game;
+   assert.deepEqual(record(room),{scope:`${quest}:fractures-start-authority:5`,remaining:1,locations:quest==='Q030'?['L105']:[]});
+   assert.equal(opening.surveyFractureScope1061,undefined);
+   assert.deepEqual(tokens(opening,'0,0'),quest==='Q030'?[['fracture','WE010']]:[]);
+   assert.deepEqual(tokens((await peer.canonical()).data.game,'0,0'),tokens(opening,'0,0'));
+   const claimed=await action('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+   const snapshot=await actor.canonical();
+   const route=scouting.legalPlacements(snapshot.data.game,'Aldric',detail.reveal)[0];
+   assert.ok(route,`authored ${quest} → ${detail.reveal.name}`);
+   const draw=await action('EXPLORATION_COMMAND','EXPLORE_DRAW',{id:'draw-real-deep-road',validTileIds:[detail.reveal.id]});
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   assert.equal(draw.data.result.pending.tile.id,detail.reveal.id);
+   assert.equal(read(room).game.actions,snapshot.data.game.actions-1);
+   assert.deepEqual(record(room),opening.deepRoadFractures1061);
+   const place={id:'place-eligible-road',tileId:detail.reveal.id,x:route.x,y:route.y,edges:route.edges};
+   const key=`${route.x},${route.y}`;
+   const reserved=read(room);
+   const invalid=await action('EXPLORATION_COMMAND','EXPLORE_PLACE',{...place,id:'invalid-route',x:99});
+   assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.deepEqual(read(room),reserved);
+   fs.mkdirSync(file(room)+'.tmp');
+   try{
+    const failed=await action('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+    assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(read(room),reserved);
+    assert.equal((await peer.canonical()).data.game.tiles[key],undefined);
+   }finally{fs.rmdirSync(file(room)+'.tmp');}
+   const placed=await action('EXPLORATION_COMMAND','EXPLORE_PLACE',place);
+   assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+   assert.equal((await action('EXPLORATION_COMMAND','EXPLORE_PLACE',place)).data.duplicate,true);
+   const board=read(room).game;
+   assert.equal(record(room).remaining,0);
+   assert.equal(record(room).locations.at(-1),detail.reveal.id);
+   assert.equal(board.tiles[key].id,detail.reveal.id);
+   if(quest==='Q028'){
+    assert.deepEqual(tokens(board,key),[]);
+    assert.match(board.surveyFractureScope1061,/^Q028:/);
+    const drawn=await action('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'later-physical-encounter',source:'Travel',origin:{x:0,y:0}});
+    assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+    assert.equal(drawn.data.result.pending.card.uid,'after-start-causeway');
+    const settled=await action('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'later-fracture',encounterSerial33621:drawn.data.result.pending.encounterSerial33621});
+    assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+    assert.deepEqual(tokens(read(room).game,'0,0'),[['fracture','EN052']]);
+    rejoin={room,credential};
+   }else{
+    assert.deepEqual(tokens(board,key),[['fracture','WE010']]);
+    assert.deepEqual(tokens(board,'0,0'),[['fracture','WE010']]);
+    assert.equal(regionalEncounterEffects.tax(board,'0,0',key).cost,2);
+    const [token]=regionalEncounterEffects.hazardsAt(board,'0,0');
+    assert.deepEqual(regionalEncounterEffects.hazardClearRewardOptions1070(board,token),[]);
+    const cleared=await action('MECHANICS_COMMAND','CLEAR_ENCOUNTER_HAZARD',{id:'clear-opening-bridge',tokenId:token.id});
+    assert.equal(cleared.type,'MECHANICS_COMMAND_ACK',cleared.data.reason);
+    assert.equal(cleared.data.result.cost,1);
+    assert.equal(cleared.data.result.reward,null);
+    assert.deepEqual(tokens(read(room).game,'0,0'),[]);
+    assert.deepEqual(tokens(read(room).game,key),[['fracture','WE010']]);
+   }
+  }
+  for(const c of clients)c.close();await stop(host);host=await start(dir,port,{confirmListeningChild:true});
+  const {socket:actor}=await join(rejoin.room,'Aldric',rejoin.credential);
+  const restored=(await actor.canonical()).data.game;
+  assert.deepEqual(tokens(restored,'0,0'),[['fracture','EN052']]);
+  assert.deepEqual(restored.deepRoadFractures1061.locations,['L102']);
+  assert.equal(restored.deepRoadFractures1061.remaining,0);
+ }finally{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});

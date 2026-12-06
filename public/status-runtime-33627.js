@@ -118,14 +118,64 @@ function heroStart(h,{extra=false}={}){
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
  return out;
 }
+let soloBoneEndChoice=null;
+function boneEndCurrent(entry){
+ if(!entry||G()!==entry.game||online()||scope()!==entry.scope||entry.game.phase!=='Hero Phase')return false;
+ const state=ledger();
+ return state?.tokens?.[entry.hero]===entry.token&&!state?.ended?.[entry.hero];
+}
+function boneEndPending(){return boneEndCurrent(soloBoneEndChoice)&&soloBoneEndChoice.answer===undefined;}
+function boneEndOpportunity(game,hero,token){
+ const bones=window.ascBattlefieldSupport1071;
+ if(!R.has(R.body(game,hero),'Burning')||!bones?.boneProtectionChoices(game,hero,1).length)return null;
+ const trial=clone(game);let hit=null;
+ const probe=bones.boneStatusReaction(trial,hero,options=>{hit=options;return null;});
+ R.heroEnd(trial,hero,{token,beforeStatusDamage:probe.beforeStatusDamage});
+ return hit;
+}
+function prepareBoneEnd(game,hero,token){
+ let pending=soloBoneEndChoice;
+ if(pending&&!boneEndCurrent(pending)){
+  pending.controller.abort();soloBoneEndChoice=pending=null;
+ }
+ if(pending&&(pending.answer===undefined||pending.hero!==hero))return {waiting:pending};
+ if(pending)soloBoneEndChoice=null;
+ const hit=boneEndOpportunity(game,hero,token);
+ if(!hit)return {};
+ if(pending){
+  const {answer}=pending;
+  const selected=answer&&hit.choices.find(choice=>choice.cardUid===answer.cardUid&&choice.pieceId===answer.pieceId);
+  if(answer===null||selected)return {reaction:window.ascBattlefieldSupport1071.boneStatusReaction(game,hero,()=>selected?.id)};
+ }
+ const picker=window.ascGameChoice;
+ if(!picker)return {};
+ const controller=new AbortController();
+ const entry={game,hero,token,scope:scope(),controller};soloBoneEndChoice=entry;
+ const monitor=setInterval(()=>{if(!boneEndCurrent(entry))controller.abort()},50);
+ entry.promise=picker.choose({title:'Bone Servant protection',
+  message:`${heroDisplayName(hero)} would suffer ${hit.damage} ${hit.status} damage. Spend 1 saved Action and remove a Bone Servant?`,
+  options:hit.choices,cancelLabel:'Decline Bone Servant protection',signal:controller.signal}).then(id=>{
+   if(!boneEndCurrent(entry)||controller.signal.aborted)return false;
+   entry.answer=hit.choices.find(choice=>choice.id===id)??null;
+   return true;
+  }).catch(error=>{
+   if(boneEndCurrent(entry))log(error.message||'The Bone Servant Reaction was interrupted.');
+   return false;
+  }).finally(()=>{
+   clearInterval(monitor);
+   if(entry.answer===undefined&&soloBoneEndChoice===entry)soloBoneEndChoice=null;
+   if(boneEndCurrent(entry))setTimeout(()=>{if(boneEndCurrent(entry))render()},0);
+  });
+ return {waiting:entry};
+}
 function heroEnd(h,offerTimeShift=true){
  const gg=G(),state=ledger(),b=R.body(gg,h);if(!state?.started?.[h]||state.ended[h]||!b||online())return null;
+ const token=state.tokens[h],bone=prepareBoneEnd(gg,h,token);
+ if(bone.waiting)return bone;
  state.ended[h]=true;
- const token=state.tokens[h];
  const beforeStatusDefeat=h==='Garruk'?(status,loss)=>window.ascTooAngryToFall1061?.soloChoice(gg,status,token+':end:'+status)?.(loss):undefined;
- const boneReaction=boneStatusChoice(gg,h);
  const out=R.heroEnd(gg,h,{token,log,beforeStatusDefeat,
-  beforeStatusDamage:boneReaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
+  beforeStatusDamage:bone.reaction?.beforeStatusDamage,onDefeat:()=>handleHeroZero(h)});
  window.ascMechanicsRules33621?.expireDeathPatience?.(gg,h);
  window.ascMechanicsRules33621?.expireSacrificialPower?.(gg,h);
  window.ascWhetstone1061?.expire(gg,h);
@@ -134,7 +184,7 @@ function heroEnd(h,offerTimeShift=true){
  return out;
 }
 function syncSolo(){
- const gg=G();if(syncing||online()||!gg||gg.phase!=='Hero Phase'||gg.campaign?.downtime)return;
+ const gg=G();if(syncing||online()||!gg||gg.phase!=='Hero Phase'||gg.campaign?.downtime||boneEndPending())return;
  syncing=true;try{const h=controlledHero();if((gg.partyHeroes||[]).includes(h)){
   const state=ledger();if(state.selected&&state.selected!==h)R.expireSmoke?.(gg,state.selected);state.selected=h;
   heroStart(h);const b=R.body(gg,h);
@@ -144,13 +194,20 @@ function syncSolo(){
 }
 function beforeRoundEnd(){
  if(online()||G()?.phase!=='Hero Phase')return;
+ const timeShiftWaiting=()=>partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner));
+ if(timeShiftWaiting())return true;
+ if(boneEndCurrent(soloBoneEndChoice)){
+  const end=heroEnd(soloBoneEndChoice.hero);
+  if(end?.waiting)return end.waiting;
+ }
  // Ending the round finalizes real activations only. Selecting another Hero is
  // what starts that Hero's activation; a round boundary must not invent one.
  for(const h of partyHeroes()){
-  if(partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner)))return true;
-  heroEnd(h);
+  if(timeShiftWaiting())return true;
+  const end=heroEnd(h);
+  if(end?.waiting)return end.waiting;
  }
- return partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner));
+ return timeShiftWaiting();
 }
 function enemyStart(en,p){
  const gg=G();en.statusEnemyToken33627=`${scope()}:enemy:${en.statusEnemySerial33627=Number(en.statusEnemySerial33627||0)+1}`;
@@ -184,7 +241,7 @@ function enemyEnd(en,p){
  }
  return out;
 }
-function deny(h,movement=false){const b=R.body(G(),h),error=movement?R.movementError(b):R.actionError(b,{duringTurn:online()?window.ascRoomTurn33618?.state?.()?.turnHero===h:G()?.phase==='Hero Phase'&&controlledHero()===h});if(error){log(error);return true}return false}
+function deny(h,movement=false){if(boneEndPending())return true;const b=R.body(G(),h),error=movement?R.movementError(b):R.actionError(b,{duringTurn:online()?window.ascRoomTurn33618?.state?.()?.turnHero===h:G()?.phase==='Hero Phase'&&controlledHero()===h});if(error){log(error);return true}return false}
 function wrap(name,hero,movement=false){const old=window[name];if(typeof old!=='function')return;window[name]=function(){const h=typeof hero==='function'?hero(...arguments):hero;if(deny(h,movement))return false;return old.apply(this,arguments)}}
 function install(){
  if(installed)return;if(!R||!window.ascMechanics33621||!window.ascPhaseSync33625?.ready()){setTimeout(install,20);return}installed=true;
@@ -267,7 +324,14 @@ function install(){
  const max0=window.heroMaxHp;if(typeof max0==='function')window.heroMaxHp=function(h){const base=Number(max0.apply(this,arguments));return R.woundActive(G(),h)?Math.max(1,base-1):base};
  const render0=window.render;window.render=function(){abortStaleChoice();if(!online())R.woundReconcile(G());syncSolo();return render0.apply(this,arguments)};
  const end0=window.endTurn;window.endTurn=async function(){
-  const gg=G(),round=gg?.round;if(beforeRoundEnd()){render();return}const out=await end0.apply(this,arguments);
+  const gg=G(),round=gg?.round;
+  let held=beforeRoundEnd();
+  while(held?.promise){
+   if(!await held.promise||G()!==gg||gg.round!==round)return;
+   held=beforeRoundEnd();
+  }
+  if(held){render();return}
+  const out=await end0.apply(this,arguments);
   if(G()===gg&&Number(gg.round)>Number(round)){
    R.expireRound(gg,round);
    for(const hero of gg.partyHeroes||[]){const unit=R.body(gg,hero);if(R.offBoard(unit))unit.actions=0;}
@@ -280,7 +344,16 @@ function install(){
   const game=G(),hero=controlledHero(),shift=window.ascWandTimeShift1061;
   if(window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukRecklessMomentum1061?.pending(game,hero)||window.ascGarrukTitan1061?.pending(game,hero)||
      window.ascGarrukRampage1061?.current(game,hero)||partyHeroes().some(owner=>shift?.pending(game,owner)))return;
-  const wasPassed=game?.passedHeroes32521?.[hero],end=heroEnd(hero,false),result=pass0.apply(this,arguments);
+  const wasPassed=game?.passedHeroes32521?.[hero],end=heroEnd(hero,false);
+  if(end?.waiting){
+   const entry=end.waiting;
+   if(!entry.resumePass){
+    entry.resumePass=true;const args=[...arguments];
+    void entry.promise.then(ready=>{if(ready&&boneEndCurrent(entry)&&controlledHero()===hero)window.passHero32521.apply(this,args)});
+   }
+   return false;
+  }
+  const result=pass0.apply(this,arguments);
   if(!wasPassed&&end&&!end.duplicate&&G()===game&&game.passedHeroes32521?.[hero]&&shift?.afterTurn(game,hero,ledger()?.tokens[hero])){
    render();mpScheduleState();
   }
@@ -347,7 +420,7 @@ function install(){
  const conditionHtml=window.enemyConditionHtml;if(typeof conditionHtml==='function')window.enemyConditionHtml=function(list){return conditionHtml.call(this,(list||[]).map(R.name).filter(n=>typeof n==='string'))};
  syncSolo();
 }
-window.ascStatus33627={ready:()=>installed,rules:R,heroStart,heroEnd,syncSolo,beforeRoundEnd,enemyStart,enemyEnd,deny,applyRoomMetadata};
+window.ascStatus33627={ready:()=>installed,rules:R,heroStart,heroEnd,boneEndPending,syncSolo,beforeRoundEnd,enemyStart,enemyEnd,deny,applyRoomMetadata};
 install();
 })();
 

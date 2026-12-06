@@ -33,7 +33,8 @@ const suppliesActive=g=>quest(g)==='Q017'&&g.campaign.activeEvent==='WE006'&&act
 const hasQuietLedger=g=>(Array.isArray(g?.partyQuestItems)?g.partyQuestItems:[]).some(item=>questItemId(item)===ledgerId);
 const underground=tile=>tile?.terrain==='Underground'||(tile?.traits||[]).includes('Underground');
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-const openConnection=(g,from,to)=>(typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074).openRevealedConnection(g,from,to);
+const enemyRules=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+const openConnection=(g,from,to)=>enemyRules().openRevealedConnection(g,from,to);
 const cacheGoal=g=>(g.partyHeroes||[]).length===1?2:3;
 const supplyMarker='quietCrownSupplyNetworkDestroyed1061';
 const supplyInstance=g=>String(g?.campaign?.instanceId32537||'legacy');
@@ -74,7 +75,7 @@ function rescueCaravanSurvivor(g,hero,{tileKey}={},options={}){
   if(id(enemy)!=='E036'||!(Number(enemy.hp)>0)) return {error:'The Veiled Agent is unavailable.'};
   const source='Q013:'+R.scope(g);
   enemy.caravanAmbush1061=source;
-  (arrival[1].enemies??=[]).push(enemy);
+  enemyRules().placeEnemy1061(g,arrival[0],enemy,{triggerCloseGuard:true});
   flags.caravanAmbush1061={source,origin:arrival[0],round:g.round,defeated:false};
   spawn=arrival[0];
  }
@@ -215,7 +216,7 @@ function useQuestLedgerAction(g,hero,{tileKey,action,entranceId}={},options={}) 
  const enemies=spawned.map(enemyId=>options.makeEnemy?.(enemyId));
  if(enemies.some(enemy=>!enemy||!(enemy.hp>0))) return {error:'The Supply Cache defenders are unavailable.'};
  const loot=destroyed===cacheGoal(g)&&!hasQuietLedger(g);
- (destination[1].enemies??=[]).push(...enemies);
+ for(const enemy of enemies)enemyRules().placeEnemy1061(g,destination[0],enemy,{triggerCloseGuard:true});
  body.actions-=cost;
  tile.c2SupplyCache=false;
  counters.caches=destroyed;

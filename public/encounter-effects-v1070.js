@@ -322,6 +322,8 @@ const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
 const canonicalRegionalHazard=id=>['EN076','EN084','EN091','EN104'].includes(id);
 const protectedHazard=id=>canonicalRegionalHazard(id)||['EN007','EN010','EN021','EN052'].includes(id);
 const surveyFractureScope='surveyFractureScope1061';
+const deepRoadFractureField='deepRoadFractures1061';
+const deepRoadFractureLocations={Q028:['L102','L103','L104','L105'],Q029:['L103','L104'],Q030:['L104','L105']};
 function regionalPressure(g,card,mode){
  const c=g.campaign,quest=c?.currentQuest,coast=coastHazards.has(card?.id),solar=sunscarHazards.has(card?.id);
  if(mode!=='rolled'||!coast&&!solar||!(coast?/^Q0(?:49|5[0-9]|60)$/:/^Q0(?:6[1-9]|7[0-2])$/).test(String(quest)))return 0;
@@ -355,7 +357,7 @@ function preserve(before,next,{freshAttempt=false}={}){
    ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
   }
  }else delete next[heatMiragePressureField];
- const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope];
+ const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope,deepRoadFractureField];
  for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
  if(freshAttempt||!sameAttempt(before,next))return;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
@@ -383,6 +385,48 @@ function preserve(before,next,{freshAttempt=false}={}){
 function hazardRows(g){return Object.values(g.encounterHazards1070||{}).filter(row=>row.scope===R.scope(g))}
 function hazardsAt(g,tileKey){return hazardRows(g).flatMap(row=>row.tokens.filter(t=>t.tileKey===tileKey).map(t=>({...t,receipt:row.receipt,source:row.source})))}
 function addHazard(g,receipt,source,kind,keys,actor){g.encounterHazards1070??={};const row={scope:R.scope(g),receipt,source,actor,tokens:keys.map((tileKey,i)=>({id:receipt+':'+i,tileKey,kind})),cleared:false};g.encounterHazards1070[receipt]=row;return row}
+function placeFractures(g,receipt,source,keys,actor,log){
+ const c=g.campaign,scope=R.scope(g);
+ if(keys.length&&c?.activeEvent==='WE010'&&(c.c3SurveyNetworkRestored===true||c.c34EventReward_WE009===true)&&g[surveyFractureScope]!==scope){
+  keys=keys.slice(1);
+  g[surveyFractureScope]=scope;
+  log('Survey Network Restored ignores the first Fracture of this Quest.');
+ }
+ if(keys.length)addHazard(g,receipt,source,'fracture',keys,actor);
+}
+function deepRoadFracturePending(g){
+ const row=g?.[deepRoadFractureField];
+ return row?.scope===R.scope(g)&&g.campaign?.activeEvent==='WE010'&&!g.campaign.downtime&&row.remaining>0;
+}
+function deepRoadFractureSite(g,tile){
+ return deepRoadFracturePending(g)&&deepRoadFractureLocations[g.campaign.currentQuest]?.includes(tile?.id)&&
+  !g[deepRoadFractureField].locations.includes(tile.id);
+}
+function revealDeepRoadFracture(g,tileKey){
+ const tile=g.tiles?.[tileKey];
+ if(!deepRoadFractureSite(g,tile)||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
+ const row=g[deepRoadFractureField],log=line=>(g.adventureLog??=[]).unshift(line);
+ row.remaining--;
+ row.locations.push(tile.id);
+ const receipt=R.sourceReceipt(g,'deep-road-fracture-1061',tile.id);
+ placeFractures(g,receipt,'WE010',[tileKey],null,log);
+ if(g.encounterHazards1070?.[receipt])log(`The Broken Deeps places a Fracture at ${tile.name}.`);
+ return true;
+}
+function setupDeepRoadFractures(g,{authoritative=false}={}){
+ const c=g?.campaign;
+ if(c?.activeEvent!=='WE010'||!Object.hasOwn(deepRoadFractureLocations,c.currentQuest)||c.downtime)return;
+ const scope=R.scope(g),instability=Number(c.c3Instability);
+ if(authoritative){
+  delete g[deepRoadFractureField];
+  delete g[surveyFractureScope];
+  for(const [receipt,row] of Object.entries(g.encounterHazards1070||{}))if(row?.source==='WE010')delete g.encounterHazards1070[receipt];
+ }
+ if(g[deepRoadFractureField]?.scope===scope)return;
+ const remaining=instability>=3&&instability<=5?1:instability>=6&&instability<=7?2:0;
+ g[deepRoadFractureField]={scope,remaining,locations:[]};
+ revealDeepRoadFracture(g,'0,0');
+}
 function tax(g,from,to){if(from===to)return {cost:0,tokens:[]};const tokens=[...hazardsAt(g,from).filter(x=>['cave-in','fracture','flood-exit'].includes(x.kind)),...hazardsAt(g,to).filter(x=>['cave-in','fracture'].includes(x.kind))];return {cost:tokens.length,tokens}}
 const stone=d=>d?.category==='Crafting Material'&&/obsidian|runestone/i.test(d.name);
 function hazardClearRewardOptions1070(g,token){
@@ -1430,14 +1474,7 @@ function resolve(current,p,choices={},env={}){
      }
     }
     if(!keys.length)log('No eligible connected Location remains for a Fracture.');
-    const scope=R.scope(g);
-    const c=g.campaign;
-    if(keys.length&&c?.activeEvent==='WE010'&&(c.c3SurveyNetworkRestored===true||c.c34EventReward_WE009===true)&&g[surveyFractureScope]!==scope){
-     keys.shift();
-     g[surveyFractureScope]=scope;
-     log('Survey Network Restored ignores the first Fracture of this Quest.');
-    }
-    if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);
+    placeFractures(g,receipt,id,keys,actor,log);
     if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);
     if(n===2)spawn('E057');
     break;
@@ -1599,5 +1636,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

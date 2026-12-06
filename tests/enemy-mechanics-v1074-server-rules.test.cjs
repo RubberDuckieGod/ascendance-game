@@ -725,17 +725,30 @@ test('EQ084 and EQ138 Q001 Stonebrook reinforcement uses the exact hosted round 
  t.diagnostic(JSON.stringify({before:{wearer:[coat],foes:[]},after:view(committed),logs}));
 });
 
-test('EQ084 and EQ138 Q003 saves the first live Watchtower reinforcement before Beacon light',async t=>{
- const vm=require('node:vm'),coat={name:'Hidden',sourceId:'EQ084'},hero='Lyra';
- const {a:worker,b:peer,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(g,target){
+for(const scenario of [
+ {label:'the first wave reuses the defeated Raider copy',target:'E001',stock:[['E001',1]],priorWave:0,arrivals:['E004','E001']},
+ {label:'a restored excess of living Scouts blocks the first wave',target:'E001',stock:[['E004',6]],priorWave:0,arrivals:[]},
+ {label:'a defeated Scout reopens the second wave and full Archer stock skips its extra',target:'E004',
+  stock:[['E004',4],['E002',3]],priorWave:1,arrivals:['E004']},
+ {label:'the third wave keeps its Scout when Raider stock is full',target:'E004',
+  stock:[['E004',4],['E001',2]],priorWave:2,arrivals:['E004']},
+])test(`EQ084 and EQ138 Q003 ${scenario.label}`,async t=>{
+ const vm=require('node:vm'),R=require('../public/location-quest-rules-33627.js');
+ const coat={name:'Hidden',sourceId:'EQ084'},hero='Lyra';
+ const reserve=scenario.stock.flatMap(([id,count])=>Array(count).fill(id));
+ const {a:worker,b:peer,name}=await room(scenario.target,{enemy:{hp:1,max:1,armor:0},setup(g,target){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'},
-   q003:{watchtowerRevealed:true,spawned:true,beaconLit:false,emptyRounds:0,resolved:false}});
+   q003:{watchtowerRevealed:true,spawned:true,beaconLit:false,emptyRounds:0,
+    reinforcementCount:scenario.priorWave,resolved:false}});
   g.hero.x=g.lyra.x=1;
   g.conditions=['Hidden'];
   g.equipped.Aldric.Armor='EQ138';
   g.equipped[hero].Armor='EQ084';
   g.tiles['0,0'].enemies=[];
   Object.assign(g.tiles['1,0'],{id:'L017',name:'Fallen Watchtower',enemies:[target]});
+  g.tiles['3,0']={id:'L007',edges:{},enemies:reserve.map((id,index)=>({
+   ...copy(C.get(id)),enemyId:id,enemyUid1074:`watchtower-stock-${index}`,conditions:[],
+  }))};
  }});
  assert.equal((await worker.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true})).type,'TURN_COMMAND_ACK');
  const before=(await worker.canonical()).data.game,target=one(before);
@@ -765,7 +778,7 @@ test('EQ084 and EQ138 Q003 saves the first live Watchtower reinforcement before 
   return html.slice(first,last);
  });
  function watchtowerPhase(board){
-  const logs=[],outcomes=[],window={ascEnemyWorld1074:W};
+  const logs=[],outcomes=[],window={ascEnemyWorld1074:W,ascLocationQuestRules33627:R};
   const browser=vm.createContext({g:board,window,key:(x,y)=>`${x},${y}`,ensureCampaign(){},
    mpMode:'remote',mpRoom:name,campaignDowntimeActive:()=>false,partyHeroes:()=>W.party(board),
    heroPos:h=>S.position(board,h),heroDefeated:h=>S.body(board,h).hp<=0,
@@ -774,6 +787,10 @@ test('EQ084 and EQ138 Q003 saves the first live Watchtower reinforcement before 
   for(const section of sections)vm.runInContext(section,browser);
   window.q003EndWorldPhase();
   return {logs,outcomes};
+ }
+ if(reserve.includes(scenario.target)){
+  assert.equal(R.q003WatchtowerEnemyAvailable(before,scenario.target),false);
+  assert.equal(R.q003WatchtowerEnemyAvailable(game,scenario.target),true);
  }
  const lit=copy(game);
  lit.campaign.q003.beaconLit=true;
@@ -785,25 +802,29 @@ test('EQ084 and EQ138 Q003 saves the first live Watchtower reinforcement before 
  empty.campaign.q003.emptyRounds=2;
  assert.deepEqual(watchtowerPhase(empty).outcomes,['Failed']);
  assert.deepEqual(empty.tiles['1,0'].enemies,[]);
- const observed=watchtowerPhase(game),[scout,raider]=game.tiles['1,0'].enemies;
- assert.deepEqual([W.enemyId(scout),W.enemyId(raider)],['E004','E001']);
- assert.match(observed.logs[0],/spawn 1 Goblin Scout \+ 1 Goblin Raider/);
+ const observed=watchtowerPhase(game),[scout,extra]=game.tiles['1,0'].enemies;
+ const spawned=scenario.arrivals.length>0;
+ assert.deepEqual(game.tiles['1,0'].enemies.map(W.enemyId),scenario.arrivals);
+ assert.deepEqual(observed.logs,spawned?[
+  `Q003 WATCHTOWER REINFORCEMENTS ${scenario.priorWave+1}: spawn 1 Goblin Scout${extra?' + 1 '+extra.name:''} at Fallen Watchtower.`,
+ ]:[]);
  assert.deepEqual(observed.outcomes,[]);
- assert.equal(W.closeGuardArmor(game,'Aldric',scout),1);
- assert.equal(W.closeGuardArmor(game,'Aldric',raider),0);
+ assert.equal(W.closeGuardArmor(game,'Aldric',scout),Number(spawned));
+ assert.equal(W.closeGuardArmor(game,'Aldric',extra),0);
  Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
  const atCommit=worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
   beforeDigest:job.beforeDigest,fromRound:job.round,state});
  const ack=await worker.wait(atCommit,message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
  assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
  const view=board=>({round:board.round,wave:board.campaign.q003.reinforcementCount,targetable:S.canEnemyTarget(board,hero),
-  foes:board.tiles['1,0'].enemies.map(W.enemyId),wearer:board.lyra.conditions,ally:board.conditions,
+  foes:board.tiles['1,0'].enemies.map(W.enemyId),reserve:board.tiles['3,0'].enemies.map(W.enemyId),
+  wearer:board.lyra.conditions,ally:board.conditions,
   hp:[board.lyra.hp,board.hp],armor:W.closeGuardArmor(board,'Aldric',board.tiles['1,0'].enemies[0]),
   guardRounds:Object.values(board[W.closeGuardField]?.byHero?.Aldric??{}).map(entry=>entry.round),
  });
  const committed=view((await peer.canonical()).data.game);
- assert.deepEqual(committed,{round:2,wave:1,targetable:true,foes:['E004','E001'],wearer:[],ally:['Hidden'],
-  hp:[before.lyra.hp,before.hp],armor:0,guardRounds:[1]});
+ assert.deepEqual(committed,{round:2,wave:scenario.priorWave+Number(spawned),targetable:spawned,foes:scenario.arrivals,reserve,
+  wearer:spawned?[]:[coat],ally:['Hidden'],hp:[before.lyra.hp,before.hp],armor:0,guardRounds:spawned?[1]:[]});
  assert.deepEqual(view(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game),committed);
  t.diagnostic(JSON.stringify({committed,...observed}));
 });

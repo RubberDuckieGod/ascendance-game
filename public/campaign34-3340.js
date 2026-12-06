@@ -103,6 +103,7 @@ function configure(id,stand=true,previousWorldEvents){
   g.campaign.c34Quest={id,resolved:false,counters:{},flags:{},objectives:{}};
   initState(id);reveal(start,true);
  }
+ if(stand&&!(mpMode==='remote'&&mpRoom))window.ascEncounterEffects1070?.setupDeepRoadFractures(g);
  log34(id+' — '+d.name+' loaded from '+WB+'. '+progName()+' '+g.campaign[progTrack()]+'/8. Objective: '+d.win);
  try{render();mpLastSent='';mpScheduleState()}catch(_){}
 }
@@ -389,7 +390,14 @@ function eventCompletionReward(ev){
 }
 registerData();wireSelect();
 function finalInstall(){const has=(fn,t)=>typeof fn==='function'&&String(fn).includes(t);const finalInit=window.init;if(!has(finalInit,'configure(scenario'))window.init=function(scenario,initialParty){let r=finalInit.apply(this,arguments);if(C34_IDS.has(scenario))configure(scenario,true);return r};const questInit=finalInit;const bStart=window.startCampaignQuest;window.startCampaignQuest=function(id){if(!C34_IDS.has(id))return bStart.apply(this,arguments);ensureCampaign();if(questStatus(id)!=='Available'){log34(id+' cannot start: '+questStatus(id));return}const previousWorldEvents=g.worldEventAuthority33627;g.campaign.activeEvent=C34_EVENT_BY_QUEST[id];partyHeroes().forEach(resetLostHeroForNextQuest);let keep=campaignPersistentSnapshot(),party=[...keep.partyHeroes];questInit(id,party);g.campaign=keep.campaign;g.campaign.currentQuest=id;g.campaign.downtime=false;eventSetup(id);resetQuestRuntime(id);for(const k of ['gold','reputation','xp','levels','inventory','equipped','partyQuestItems','lootDeck','lootDiscard','equipmentDecks','craftedSpecials'])if(keep[k]!==undefined)g[k]=keep[k];g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});configure(id,false,previousWorldEvents);log34(id+' begins with persistent campaign resources preserved.')};
- const br=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){let r=br.apply(this,arguments);if(active())reveal(t);return r};const ba=window.genericQuestAction;window.genericQuestAction=function(kind){if(active()&&kind==='primary')return action();return ba.apply(this,arguments)};const be=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=be.apply(this,arguments);if(active())endPhase();return r};const bc=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=bc.apply(this,arguments);if(active())check();return r};
+ const br=window.genericQuestReveal;window.genericQuestReveal=function(t,x,y){
+ let r=br.apply(this,arguments);
+ if(active()){
+  if(!(mpMode==='remote'&&mpRoom))window.ascEncounterEffects1070?.revealDeepRoadFracture(g,key(x,y));
+  reveal(t);
+ }
+ return r;
+};const ba=window.genericQuestAction;window.genericQuestAction=function(kind){if(active()&&kind==='primary')return action();return ba.apply(this,arguments)};const be=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=be.apply(this,arguments);if(active())endPhase();return r};const bc=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=bc.apply(this,arguments);if(active())check();return r};
  const bro=window.renderQuestObjective;
  window.renderQuestObjective=function(){
   const result=bro.apply(this,arguments);
