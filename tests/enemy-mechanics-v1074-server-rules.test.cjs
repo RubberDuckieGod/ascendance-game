@@ -10445,18 +10445,22 @@ test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the tw
  }
 });
 
-test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming the party Move surcharge',async()=>{
+for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms Lyra’s one-Action Move without EN040':
+ 'EN040 Smoke Bomb authenticates the stationary Reaction without consuming the party Move surcharge',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const physical={id:'H002-008',uid:'room-arrows-smoke',name:'Smoke Bomb',cost:1,speed:'Reaction'};
  const evasive={id:'H002-007',uid:'room-arrows-other-card',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E041',{owner:'Aldric',peer:'Lyra',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q019',activeEvent:'WE007',questStatus:{Q019:'Available'}});
-  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',enemies:[]});
-  const card=D.catalog(g).find(row=>row.id==='EN040');
-  const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
-  const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
-  assert.equal(outcome.error,undefined);
-  Object.assign(g,outcome.game);g.lyra.x=2;g.hero.x=4;g.lyraHand=[physical,evasive];g.lyraDeck=[];g.lyraDiscard=[];
+  Object.assign(g.tiles['0,0'],{id:'L079',name:'Forgotten Crypt',terrain:'Crypt'});
+  if(!ordinary){
+   g.tiles['0,0'].enemies=[];
+   const card=D.catalog(g).find(row=>row.id==='EN040');
+   const pending={card,hero:'Lyra',origin:{x:0,y:0},severity:5,encounterSerial33621:1};
+   const outcome=E.resolve(g,pending,{}, {room:true,makeEnemy:id=>({...C.get(id),enemyId:id,max:C.get(id).hp,conditions:[]})});
+   assert.equal(outcome.error,undefined);Object.assign(g,outcome.game);
+  }
+  g.lyra.x=2;g.hero.x=4;g.lyraHand=[physical,evasive];g.lyraDeck=[];g.lyraDiscard=[];
   Object.assign(g.tiles['2,0'],{id:'L082',name:'Buried Plaza',edges:{W:1,E:1}});
   g.tiles['3,0']={id:'L084',name:'Sealed Archive',edges:{W:1,E:1},revealed:true,visited:true,enemies:[]};
   g.tiles['4,0']={id:'L085',name:'Ancient Throneway',edges:{W:1},revealed:true,visited:true,enemies:[]};
@@ -10474,27 +10478,32 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
  assert.equal((await b.wait(request(b,'SMOKE-FOREIGN'),m=>m.data?.id==='SMOKE-FOREIGN')).type,'ENEMY_CHOICE_REJECTED1074');
  const stale={...smokeProof,actions:2};
  assert.equal((await a.wait(request(a,'SMOKE-STALE','smoke',{smokeProof:stale}),m=>m.data?.id==='SMOKE-STALE')).data.optionId,'decline');
- const other=b.messages.length;
- const evasiveOffer=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'SMOKE-OTHER-REACTION',lyraStage:'evasive',cardUid:evasive.uid,evasiveProof:smokeProof});
- const priorChoice=await b.wait(other,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OTHER-REACTION');
- assert.equal(priorChoice.data.ability,'H002-007.Evasive');
- b.send('ENEMY_CHOICE_RESPONSE1074',{id:priorChoice.data.id,optionId:'decline'});
- assert.equal((await a.wait(evasiveOffer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===priorChoice.data.id)).data.optionId,'decline');
+ if(!ordinary){
+  const other=b.messages.length;
+  const evasiveOffer=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'SMOKE-OTHER-REACTION',lyraStage:'evasive',cardUid:evasive.uid,evasiveProof:smokeProof});
+  const priorChoice=await b.wait(other,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OTHER-REACTION');
+  assert.equal(priorChoice.data.ability,'H002-007.Evasive');
+  b.send('ENEMY_CHOICE_RESPONSE1074',{id:priorChoice.data.id,optionId:'decline'});
+  assert.equal((await a.wait(evasiveOffer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===priorChoice.data.id)).data.optionId,'decline');
+ }
  const target=b.messages.length,sent=request(a,'SMOKE-OWNED');
  const offer=await b.wait(target,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='SMOKE-OWNED');
  assert.equal(offer.data.ability,'H002-008.SmokeBomb');
  assert.equal(offer.data.responderRole,'Lyra');
  assert.ok(offer.data.options.some(option=>option.id==='stay'&&option.label.endsWith('(1 Action)')));
- assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith('(2 Actions)')));
- b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId:'stay'});
+ assert.ok(offer.data.options.some(option=>option.id==='move:3,0'&&option.label.endsWith(ordinary?'(1 Action)':'(2 Actions)')));
+ const optionId=ordinary?'move:3,0':'stay';
+ const unauthorized=a.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
+ assert.equal((await a.wait(unauthorized,m=>m.data?.id===offer.data.id)).type,'ENEMY_CHOICE_REJECTED1074');
+ b.send('ENEMY_CHOICE_RESPONSE1074',{id:offer.data.id,optionId});
  const approved=(await a.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.smokeOption;
  const state=copy(prior),used=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved);
- assert.deepEqual(used,{beforeActions:3,afterActions:2,to:null});
+ assert.deepEqual(used,{beforeActions:3,afterActions:2,to:ordinary?'3,0':null});
  const settle=(id,stage,details)=>a.wait(request(a,id,stage,{priorId:offer.data.id,...details}),m=>m.data?.id===id);
  assert.equal((await settle('SMOKE-MISLABELED','settle-evasive',{evasiveResult:used})).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await settle('SMOKE-INVALID','settle-smoke',{smokeResult:{...used,afterActions:3}})).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await settle('SMOKE-APPROVED','settle-smoke',{smokeResult:used})).data.smokeSettled,true);
- state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:'stay',discardUid:null}};
+ state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId,discardUid:null}};
  Object.assign(state.game,{phase:'Hero Phase',round:2});
  const committed=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state}),
   m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
@@ -10502,9 +10511,9 @@ test('EN040 Smoke Bomb authenticates the stationary Reaction without consuming t
  const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  const peer=(await b.canonical()).data.game;
  for(const game of [disk,peer]){
-  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,true);
+  assert.equal(game.lyra.x,ordinary?3:2);assert.equal(game.lyra.stealth,true);
   assert.deepEqual(game.lyraHand,[evasive]);assert.deepEqual(game.lyraDiscard,[physical]);
-  assert.deepEqual(Object.values(E.arrowsMoveState(game)),[null]);
+  assert.deepEqual(Object.values(E.arrowsMoveState(game)),ordinary?[]:[null]);
   assert.equal(game.lyraTimingReceipts1061,undefined);
  }
 });
@@ -12690,6 +12699,33 @@ test('EQ015 Merchant Caravan authenticates one paid copy, rollback, replay and o
  const returning=await connect(name,'Lyra');
  await returning.wait(returning.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(snapshot(await read(returning)),expected);
+});
+
+test('ordinary L047 saves one physical Consumable and never exposes a sealed copy',async()=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',traits:['Outdoor','Caravan'],enemies:[],revealed:true});
+  g.gold=100;
+  g.equipmentDecks={Common:[],Uncommon:[]};
+  g.lootDeck=['LT001',{id:'LT002',qty:1,sealed:true}];
+ }});
+ const file=path.join(dir,name+'.json');
+ const read=async()=>(await b.canonical()).data.game;
+ const snapshot=game=>({gold:game.gold,stock:game.lootDeck,held:game.inventory.Lyra.filter(row=>row.id==='LT001')});
+ const initial=await read(),buy=(id,itemId='LT001')=>a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{
+  id,itemId,kind:'loot',quotedPrice:20,baseResourceSeq:initial.resourceAuthority3310.seq,
+ });
+ assert.match((await buy('caravan-sealed','LT002')).data.reason,/Caravan’s stock/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await buy('caravan-loot-checkout')).data.reason,/Merchant Caravan purchase could not be saved/);
+  assert.deepEqual(snapshot(await read()),snapshot(initial));
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const bought=await buy('caravan-loot-checkout');
+ assert.equal(bought.type,'MECHANICS_COMMAND_ACK',bought.data.reason);
+ assert.equal((await buy('caravan-loot-checkout')).data.duplicate,true);
+ const expected={gold:80,stock:[{id:'LT002',qty:1,sealed:true}],held:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}]};
+ assert.deepEqual(snapshot(await read()),expected);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
 });
 
 test('EN011 remains in the physical Encounter Deck when a Forest draw reaches it',async()=>{
@@ -15105,4 +15141,81 @@ test('H014-005 Servant Assault commits one direct hit through protection without
  const resumed=await connect(name,'Mordren');
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
+for(const [cardId,name,victim,damage,reduction] of [
+ ['H014-012','Bone Shield','Mordren',4,4],
+ ['H014-013','Dead Interpose','Aldric',4,3],
+])test(`${name} authenticates Mordren’s exact card and Servant before saving the surviving Hero`,async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const card={id:cardId,uid:'paid-'+cardId,name,cost:1,speed:'Reaction'};
+ const spare={id:'H014-012',uid:'spare-shield-'+cardId,name:'Bone Shield',cost:1,speed:'Reaction'};
+ const {a,b,name:roomName}=await room('E001',{owner:'Aldric',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.levels[hero]=2;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card,spare],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),enemyId=enemy.roomEnemyId3301;
+ const [wounded,chosen]=Battlefield.pieces(prior.game),choiceId='BONE-PROTECTION-'+cardId;
+ const hitId=`${W.phaseToken(prior.game)}:${enemy.enemyUid1074}:1/1`;
+ const witness={enemyId,enemyKey:'0,0',victim,hitId,damage};
+ const send=(socket,id,proof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,
+  sourceUid:enemyId,sourceHash1074:C.source.sha256,boneProtection1071:proof});
+ const reply=(socket,id,proof)=>socket.wait(send(socket,id,proof),m=>m.data?.id===id);
+ assert.equal((await reply(b,'BONE-UNASSIGNED',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a,'BONE-FALSE-ORIGIN',{...witness,enemyKey:'1,0'})).data.optionId,'decline');
+ assert.equal((await reply(a,'BONE-ZERO',{...witness,damage:0})).data.optionId,'decline');
+ const ownerAt=b.messages.length;send(a,choiceId,witness);
+ const choice=(await b.wait(ownerAt,m=>m.data?.id===choiceId&&m.type==='ENEMY_CHOICE_OFFER1074')).data;
+ assert.equal(choice.hero,hero);assert.equal(choice.fallback,false);
+ const option=choice.options.find(option=>option.label.startsWith(name)&&option.label.includes('2/2 Health'));
+ assert.ok(option,JSON.stringify(choice));
+ const select={id:choiceId,optionId:option.id};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length,beforeChoice=b.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ const receipt=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.boneProtection1071;
+ assert.deepEqual(receipt,{hero,victim,cardId,cardUid:card.uid,pieceId:chosen.id,locationKey:'0,0',
+  cost:1,prevented:reduction,damage:damage-reduction});
+ await b.wait(beforeChoice,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074');
+ const replay=b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ assert.equal((await b.wait(replay,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074')).data.duplicate,true);
+ assert.equal((await reply(a,'BONE-REPEAT',{...witness,damage:Math.max(1,damage-reduction)})).data.optionId,'decline');
+ const state=copy(prior),game=state.game,caster=game.heroRuntimeStates[hero],target=S.body(game,victim);
+ const snapshot=value=>({actions:S.body(value,hero).actions,victim:S.body(value,victim).hp,
+  hand:S.body(value,hero).hand,discard:S.body(value,hero).discard,round:value.round,
+  bones:Battlefield.pieces(value),retired:value.boneRetired1071||[]});
+ const initial=snapshot(prior.game);
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ assert.match((await commit()).data.reason,/approved Bone Servant Reactions/);
+ game.boneProtectionPhase1071={[choiceId]:receipt};
+ assert.match((await commit()).data.reason,/approved physical card and remove the chosen Bone Servant/);
+ const play=Battlefield.useBoneProtection(game,{victim,damage,cardUid:card.uid,pieceId:chosen.id});
+ assert.deepEqual(play,receipt);
+ S.heroDamage(game,victim,play.damage,{isAttack:true,meleeAttack:true,damageType:'Physical'});
+ assert.equal(target.hp,initial.victim-(damage-reduction));
+ const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Bone Servant Reaction could not be saved/);
+  assert.deepEqual(snapshot((await b.canonical()).data.game),initial);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game,expected={...snapshot(game),actions:0};
+ assert.deepEqual(snapshot(saved),expected);assert.equal(saved.boneProtectionPhase1071,undefined);
+ assert.equal(caster.actions,initial.actions-1);assert.equal(expected.bones[0].id,wounded.id);
+ assert.equal(expected.bones[0].hp,1);assert.deepEqual(expected.retired,[chosen.id]);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(roomName,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot((await resumed.canonical()).data.game),expected);
 });

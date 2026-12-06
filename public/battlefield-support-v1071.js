@@ -58,6 +58,42 @@ function place(g,k,maximum=maxBones(g)){if(!g?.tiles?.[k]||!alive(g,'Mordren')||
 function move(g,from,to,id){if(!g?.tiles?.[to]||!Number(g?.asc329?.bone?.[from]))return null;reconcile(g);const p=at(g,from).find(q=>!id||q.id===id);if(!p)return null;if(from===to)return p;const m=bucket(g);decrement(m,from);m[to]=Number(m[to]||0)+1;p.locationKey=to;return p}
 function drop(g,p){const m=bucket(g);decrement(m,p.locationKey);g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(q=>q!==p);retire(g,p.id);return p}
 function remove(g,k,id){if(!Number(g?.asc329?.bone?.[k]))return null;reconcile(g);const p=at(g,k).find(q=>!id||q.id===id);return p?drop(g,p):null}
+const boneProtectionCards={
+ 'H014-012':{name:'Bone Shield',reduction:4,selfOnly:true},
+ 'H014-013':{name:'Dead Interpose',reduction:3,selfOnly:false},
+};
+function boneProtectionOptions(g,victim,damage,used=[]){
+ const h='Mordren',mordren=body(g,h),locationKey=key(pos(g,h)),tile=g.tiles?.[locationKey];
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(!active(g)||!Number.isSafeInteger(damage)||damage<=0||!alive(g,h)||!alive(g,victim)||
+    !locationKey||locationKey!==key(pos(g,victim))||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+    status.actionError(mordren,{duringTurn:false})||status.offBoard(body(g,victim))||
+    Number(mordren.actions||0)-Number(mordren.attackOnlyActions||0)<1)return [];
+ const servants=at(g,locationKey).filter(piece=>Number(g.asc329?.bone?.[piece.locationKey])>0);
+ if(!servants.length)return [];
+ return (mordren.hand||[]).flatMap(card=>{
+  const rule=boneProtectionCards[card.id];
+  if(!rule||rule.selfOnly&&victim!==h||used.includes(card.id)||!card.uid||card.speed!=='Reaction'||Number(card.cost)!==1)return [];
+  if(mordren.hand.filter(held=>held.uid===card.uid).length!==1)return [];
+  return [{card,rule,servants,locationKey}];
+ });
+}
+function boneProtectionChoices(g,victim,damage,used=[]){
+ return boneProtectionOptions(g,victim,damage,used).flatMap(({card,rule,servants},cardIndex)=>
+  servants.map((piece,pieceIndex)=>({id:`${cardIndex+1}.${pieceIndex+1}`,cardUid:card.uid,pieceId:piece.id,
+   label:`${rule.name} · card ${cardIndex+1} · Bone Servant ${pieceIndex+1} (${piece.hp}/${piece.maxHp} Health)`})));
+}
+function useBoneProtection(g,{victim,damage,cardUid,pieceId,used=[]}){
+ const selected=boneProtectionOptions(g,victim,damage,used).find(option=>option.card.uid===cardUid);
+ if(!selected||!selected.servants.some(piece=>piece.id===pieceId))return {error:'Choose a legal Reaction card and a living Bone Servant in the damaged Hero’s Location.'};
+ const {card,rule,locationKey}=selected,hero='Mordren',mordren=body(g,hero);
+ const removed=remove(g,locationKey,pieceId);
+ if(!removed)return {error:'That Bone Servant is no longer available.'};
+ const prevented=Math.min(damage,rule.reduction);
+ mordren.actions--;mordren.hand.splice(mordren.hand.indexOf(card),1);(mordren.discard??=[]).push(card);
+ (g.adventureLog??=[]).unshift(`${rule.name}: Mordren sacrifices a Bone Servant to prevent ${prevented} damage to ${victim}.`);
+ return {hero,victim,cardId:card.id,cardUid,pieceId,locationKey,cost:1,prevented,damage:damage-prevented};
+}
 function target(g,x,y){if(!active(g)||!(g.partyHeroes||[]).includes('Mordren')||!Number(g.asc329?.bone?.[x+','+y]))return null;reconcile(g);const p=at(g,x+','+y)[0];return p?{id:p.id,name:p.name,x,y,hp:p.hp,armor:ARMOR,boneServant1071:true}:null}
 function engaged(g,x,y){return !!target(g,x,y)}
 function spiritWolfTarget(g){
@@ -246,6 +282,6 @@ function playTotem(g,h,args={},context={}){
 }
 function adoptPhaseBones(before,next){if(!before||!next||scope(before)!==scope(next))return;const gone=new Set([...retired(before),...retired(next)]);for(const p of pieces(before))if(!pieces(next).some(q=>q.id===p.id))gone.add(p.id);if(gone.size)next.boneRetired1071=[...gone].slice(-500);if(Number.isSafeInteger(before.boneServantSequence1071))next.boneServantSequence1071=Math.max(before.boneServantSequence1071,Number(next.boneServantSequence1071||0))}
 
-return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
+return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,boneProtectionOptions,boneProtectionChoices,useBoneProtection,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
  holdLineOp,holdLineReceipt,holdLineArmor,expireHoldLine,clearExpiredHoldLine,preserveHoldLine,noteHoldLineAttack,holdLineAllowsDeparture,playHoldLine};
 });

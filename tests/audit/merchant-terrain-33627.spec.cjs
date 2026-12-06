@@ -9,8 +9,8 @@ async function isolated(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618&&window.ascMerchantTerrain33627&&window.ascEncounterEffectsRuntime1070?.ready());await page.evaluate(()=>{window.effect33627Packets=[];const old=mpHandleMessage;mpHandleMessage=function(m){effect33627Packets.push(m);return old.apply(this,arguments)}})}
-async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false}={}){
- const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock})=>{
+async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false,adventureCaravanStock=false}={}){
+ const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock})=>{
   init(guardedTrade?'Q007':travelingTrade?'Q001':downtimeSettlementStock?'Q003':'Q002',guardedTrade?.solo||travelingTrade&&!travelingTrade.hosted?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
   for(const t of Object.values(g.tiles))t.enemies=[];
   const base={name:'Audit Road',terrain:'Road',type:'Road',traits:settlement?['Settlement']:['Outdoor','Road'],can:['Road','Forest'],edges:{N:1,E:1,S:1,W:1},enemies:[],visited:true,reveal:'None.',ongoing:'None.',special:'None.',searchLimit:2,searchCount:0,enc:false};
@@ -24,6 +24,15 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
    if(!g.campaign.downtime||g.campaign.activeEvent!=='WE001')throw Error('Expected Stonebrook between Quests during Goblin Raids.');
    g.equipmentDecks={Common:['EQ143']};
    g.lootDeck=[];
+  }
+  if(adventureCaravanStock){
+   const caravan=LOCS.find(tile=>tile.id==='L047');
+   if(!caravan||g.equipmentDecks.Uncommon.filter(id=>id==='EQ015').length!==1)
+    throw Error('Expected the authored Merchant Caravan and one physical Steel Battle Axe.');
+   g.tiles['0,0']={...structuredClone(caravan),visited:true,revealed:true,revealResolved:true,enemies:[]};
+   g.equipmentDecks={Common:['EQ014'],Uncommon:['EQ015','EQ004'],Rare:['EQ016']};
+   g.lootDeck=['LT001'];
+   g.gold=300;
   }
   if(lostStock){
    const origin=LOCS.find(tile=>tile.id==='L001');
@@ -62,7 +71,7 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:actions,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};return save;
- },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock});
+ },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -150,6 +159,70 @@ for(const hosted of [false,true])test(`Stonebrook Downtime EQ143 native ${hosted
     candidates:window.ascFirstVisit1061?.ordinaryRewardEquipment(g),plan:R?.buyPlan(g,'Aldric',equipmentById(item)),
     packets:effect33627Packets.slice(-5).map(m=>[m.type,m.data?.reason])};
   }).catch(failure=>({error:failure.message}))),contentType:'application/json'});
+  throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
+for(const hosted of [false,true])test(`EQ015 Merchant Caravan native ${hosted?'room':'solo'} transfers one 140 Gold Axe and stays sold out after reload`,async({browser},info)=>{
+ test.setTimeout(50000);
+ const server=await isolated(),room='CARAVAN-AXE-'+Date.now(),wire=[];
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ if(peer)actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  const packet=JSON.parse(String(payload));
+  if(packet.type==='MECHANICS_COMMAND'&&packet.data.op==='MERCHANT_BUY')wire.push(packet.data);
+ }));
+ const read=client=>client.evaluate(()=>({
+  gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Uncommon,
+  alder:g.inventory.Aldric.filter(row=>row.id==='EQ015').map(({id,qty})=>({id,qty})),
+  rowan:g.inventory.Rowan.filter(row=>row.id==='EQ015').map(({id,qty})=>({id,qty})),
+  active:(g.activeMerchant?.sourceCard??null),quest:g.campaign.currentQuest,
+ }));
+ const listing=actor.locator('#merchantList .invCard').filter({hasText:'EQ015'});
+ const search=async text=>{
+  await actor.evaluate(()=>openInventoryScreen('merchant'));
+  await expect(actor.locator('#merchantStatus')).toContainText('Traveling Merchant: Merchant Caravan');
+  await actor.locator('#merchantSearch3351').fill(text);
+ };
+ try{
+  for(const page of [actor,...(peer?[peer]:[])])await open(page,server);
+  await fixture(actor,server,room,{merchant:false,adventureCaravanStock:true});
+  if(peer){await join(actor,room,'Aldric');await join(peer,room,'Rowan')}
+  const opening={gold:300,actions:3,stock:['EQ015','EQ004'],alder:[],rowan:[],active:null,quest:'Q002'};
+  await expect.poll(()=>read(actor)).toEqual(opening);
+  await search('EQ017');
+  await expect(actor.locator('#merchantList .invCard')).toHaveCount(0);
+  await search('LT002');
+  await expect(actor.locator('#merchantList .invCard')).toHaveCount(0);
+  await search('EQ015');
+  const buy=listing.getByRole('button',{name:'Buy 140',exact:true});
+  await expect(buy).toBeVisible();
+  await buy.click();
+  const settled={...opening,gold:160,stock:['EQ004'],alder:[{id:'EQ015',qty:1}]};
+  for(const page of [actor,...(peer?[peer]:[])])await expect.poll(()=>read(page)).toEqual(settled);
+  await expect(listing).toHaveCount(0);
+  if(peer){
+   expect(wire).toHaveLength(1);
+   expect(wire[0]).toMatchObject({itemId:'EQ015',kind:'equipment',quotedPrice:140});
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   expect(saved.equipmentDecks.Uncommon).toEqual(settled.stock);
+   expect(qty(saved,'Aldric','EQ015')).toBe(1);
+   await open(actor,server);await join(actor,room,'Aldric');
+  }else{
+   const save=await actor.evaluate(()=>buildSaveFile('Merchant Caravan after purchase'));
+   await open(actor,server);await actor.evaluate(file=>{applyLoadedSave(file);lobbyClose()},save);
+  }
+  await expect.poll(()=>read(actor)).toEqual(settled);
+  await search('EQ015');
+  await expect(listing).toHaveCount(0);
+  await search('EQ004');
+  await expect(actor.locator('#merchantList .invCard').filter({hasText:'EQ004'}).getByRole('button',{name:'Buy 125',exact:true})).toBeVisible();
+  await info.attach('caravan-axe-stock',{body:JSON.stringify({opening,settled,wire}),contentType:'application/json'});
+ }catch(error){
+  await info.attach('caravan-axe-debug',{body:JSON.stringify(await actor.evaluate(()=>({
+   state:{gold:g.gold,stock:g.equipmentDecks.Uncommon,items:g.inventory.Aldric,position:g.hero},
+   shop:merchantAccess('Aldric'),offer:g.activeMerchant,packets:effect33627Packets.slice(-8).map(m=>[m.type,m.data?.reason]),
+  })).catch(failure=>({error:failure.message}))),contentType:'application/json'});
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });

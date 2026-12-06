@@ -2097,7 +2097,7 @@ function renderMerchant(){
  let rt=reputationTier(),special='';if(window.ascMerchantTerrainRules33627?.offer(g,hero)?.sourceCard==='EN011')rt={...rt,label:g.campaign?.activeEvent==='WE002'?'Listed Value +25%':'Listed Value'};if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
  s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
- const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
+ const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=st.partyStock||['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
  const settlementDowntime=campaignDowntimeActive()&&st.source==='Settlement Shop';
  let base=EQUIPMENT_CARDS.filter(e=>st.rarities.includes(e.rarity)&&numericValue(e.value)>0&&
   (!finiteOffer||!merchantRules.quote(g,hero,e.id).error)&&
@@ -4629,7 +4629,14 @@ async function lyraArrowsEvasive1061(enemy,card,effectiveRange){
  const source=findE(enemy),outOfRange=!source||distance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range);
  return {ended:outOfRange||!heroCanBeEnemyTarget('Lyra'),armorBonus:0,attackPenalty:0,smoke:false};
 }
-async function lyraArrowsSmokeBomb1061(enemy,card,effectiveRange){
+function lyraSmokeAttackEnded1061(enemy,result,baseRange){
+ if(!result.to)return false;
+ const world=window.ascEnemyWorld1074,source=world.find(g,enemy,false);
+ if(!source)return true;
+ const context=world.context(g,enemy),distance=world.B.distance(context,source.key,result.to);
+ return distance>world.B.attackRange(context,context.enemy,source.key,result.to,distance,Number(baseRange??enemy.range));
+}
+async function lyraRoomSmokeBomb1061(enemy,card,baseRange){
  const answer=await chooseLyraTiming1061({lyraStage:'smoke',enemy,cardUid:card.uid});
  if(!answer.smokeOption)return null;
  const result=window.ascEncounterEffects1070.applyArrowsReaction(g,'Lyra',card.uid,answer.smokeOption,{log});
@@ -4637,22 +4644,36 @@ async function lyraArrowsSmokeBomb1061(enemy,card,effectiveRange){
  const settled=await chooseLyraTiming1061({lyraStage:'settle-smoke',enemy,cardUid:card.uid,priorId:answer.id,smokeResult:result});
  if(!settled.smokeSettled)throw Error('The room did not confirm Lyra’s Smoke Bomb.');
  lyraTimingReceipt1061(answer,card);
- const source=result.to&&findE(enemy);
- const ended=!!result.to&&(!source||graphDistance(source.x,source.y,g.lyra.x,g.lyra.y)>Number(effectiveRange??enemy.range));
- return {ended,armorBonus:0,attackPenalty:2,smoke:true};
+ return {ended:lyraSmokeAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
 }
-async function lyraDeclaredReactionWindow(enemy,effectiveRange){
+function lyraSoloSmokeBomb1061(enemy,card,baseRange){
+ const rules=window.ascEncounterEffects1070;
+ const options=rules.arrowsReactionChoices(g,'Lyra',card.uid,0,{includeUnvisited:true});
+ if(!options.length)return null;
+ const answer=lyraReactionDialog1061({options,prompt:`${enemy.name} declares an Attack against Lyra. Smoke Bomb — choose one:`});
+ const option=options.find(row=>row.id===answer.optionId);
+ if(!option)return null;
+ const result=rules.applyArrowsReaction(g,'Lyra',card.uid,option,{log,includeUnvisited:true});
+ if(!result)return null;
+ if(result.to){
+  const {x,y}=g.lyra;
+  triggerFirstVisitIfEligible(g.tiles[result.to],x,y,'Lyra');
+ }
+ return {ended:lyraSmokeAttackEnded1061(enemy,result,baseRange),armorBonus:0,attackPenalty:2,smoke:true};
+}
+async function lyraDeclaredReactionWindow(enemy,effectiveRange,baseRange=effectiveRange){
  const uncanny=await lyraUncannyDeclared1061(enemy);
  if(uncanny)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false,...uncanny};
  const ambushRoom=mpMode==='remote'&&mpRoom&&['Enemy Phase','World Phase'].includes(g.phase)&&window.ascEncounterEffects1070?.armedArrows(g).length;
  const ambushCard=ambushRoom&&lyraTimingCard1061('H002-007');
  if(ambushCard){const result=await lyraArrowsEvasive1061(enemy,ambushCard,effectiveRange);if(result)return result}
- const smokeRoom=window.ascEnemyRuntime1074?.arrowsPhaseReactionWindow1061?.();
- const smokeCard=smokeRoom&&lyraTimingCard1061('H002-008');
- if(smokeCard){const result=await lyraArrowsSmokeBomb1061(enemy,smokeCard,effectiveRange);if(result)return result}
+ const room=mpMode==='remote'&&mpRoom,smokeCard=lyraTimingCard1061('H002-008');
+ if(smokeCard){
+  const result=room?await lyraRoomSmokeBomb1061(enemy,smokeCard,baseRange):lyraSoloSmokeBomb1061(enemy,smokeCard,baseRange);
+  if(result)return result;
+ }
  let opts=[];
  let ev=findLyraCard('Evasive Maneuver');if(!ambushRoom&&ev&&g.lyra.actions>=ev.cost)opts.push(ev);
- let sm=findLyraCard('Smoke Bomb');if(!smokeRoom&&sm&&g.lyra.actions>=sm.cost)opts.push(sm);
  let va=findLyraCard('Vanish Without a Trace');if(va&&g.lyra.actions>=va.cost)opts.push(va);
  if(!opts.length)return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
  let raw=prompt(`${enemy.name} declares an Attack against Lyra.\n\nAvailable Reactions:\n${opts.map((c,i)=>`${i+1}. ${c.name} — ${c.cost} Action${c.cost===1?'':'s'}`).join('\n')}\n\nCancel = no Reaction`);
@@ -4666,14 +4687,6 @@ async function lyraDeclaredReactionWindow(enemy,effectiveRange){
      return {ended:false,armorBonus:0,attackPenalty:0,smoke:false};
    }
    log('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');return {ended:false,armorBonus:2,attackPenalty:0,smoke:false};
- }
- if(c.name==='Smoke Bomb'){
-   g.lyra.stealth=true;
-   log('Smoke Bomb: Lyra gains Stealth and the attacking Enemy suffers -2 Attack for this Attack.');
-   if(confirm('Smoke Bomb: move Lyra to a connected Location?')){
-     lyraReactionMove('Smoke Bomb');
-   }
-   return {ended:false,armorBonus:0,attackPenalty:2,smoke:true};
  }
  if(c.name==='Vanish Without a Trace'){
    g.lyra.stealth=true;g.lyra.vanishUntargetable=true;lyraReactionMove('Vanish Without a Trace');log(`Vanish Without a Trace: Lyra gains Stealth; ${enemy.name}'s triggering Attack ends. Lyra cannot be chosen as the target of Enemy Attacks until the start of her next turn.`);
@@ -4845,7 +4858,7 @@ async function endTurn(){
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
-    let lr=await lyraDeclaredReactionWindow(en);
+    let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange);
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
@@ -5418,7 +5431,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
- case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
+ case'SD090':trigger={mod:0};break;case'SD091':if(window.ascLocationQuestRules33627?.captiveRescueActive(g))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
  case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;
@@ -8777,7 +8790,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
-   if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
+   if(!arguments[6]?.typedAttack&&raw>0&&h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
     const runtime=window.ascEnemyRuntime1074;
@@ -8792,7 +8805,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Asha'){if((c=offer('H016-015',`${en.name} would damage Asha.`)))out.reduce+=2;if((c=offer('H016-016',`${en.name} targets Asha.`)))out.armor+=1}
    return out};
  // Cross-Hero reactions: Dead Interpose and Asha Protective Ancestor / Spirit Warning.
- const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(ally==='Mordren'&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
+ const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(!arguments[6]?.typedAttack&&raw>0&&ally==='Mordren'&&d===0&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
  // Post-damage reactions and damage-driven innates for the new Heroes.
  const dmg329=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){
    let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let x=st(h);
@@ -11751,6 +11764,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
     return apply(ack.exploration,'old-kingdom-inscription');
+   }
+   if(ack.result?.prisonerMessageLoot1061){
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'prisoner-message');
+    showSearchLootReward(searchingHero,ack.result.prisonerMessageLoot1061);
+    return true;
    }
    if(ack.result?.searchStats1061){
     const {name,damage,actions}=ack.result.searchStats1061;

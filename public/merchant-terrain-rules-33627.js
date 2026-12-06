@@ -49,7 +49,12 @@ function offer(g,h){
 function access(g,h){
  const t=tile(g,h);if(!t||blockedByGuards(g,h))return null;const a=offer(g,h);
  if(a)return {ok:true,name:a.name||'Traveling Merchant',source:'Traveling Merchant',rarities:clone(a.rarities||['Common']),freeItem:!!a.freeItem,discount:Number(a.discount)||0,...(a.sourceCard==='EN011'?{salesAllowed:!a.onePurchase}:{})};
- if(t.id==='L047'&&!(t.enemies||[]).some(e=>Number(e.hp)>0))return {ok:true,name:'Merchant Caravan',source:'Traveling Merchant',rarities:['Common','Uncommon','Rare']};
+ if(t.id==='L047'){
+  const c=g.campaign;
+  if(closedQuest(g)||t.tradingPermitted===false||c?.tradeDisabled===true||c?.commercePermitted===false||
+     t.tradeDisabled===true||t.commercePermitted===false||(t.enemies||[]).some(e=>Number(e.hp)>0))return null;
+  return {ok:true,name:'Merchant Caravan',source:'Traveling Merchant',rarities:['Common','Uncommon','Rare'],partyStock:true};
+ }
  if(t.id==='L000'||(t.traits||[]).includes('Settlement')){if(reputation(g).refuse)return null;return {ok:true,name:t.name||'Settlement',source:'Settlement Shop',rarities:['Common','Uncommon','Rare','Epic','Legendary']}}
  return null;
 }
@@ -95,7 +100,10 @@ function quote(g,h,id,kind='equipment'){
    return {error:'This Traveling Merchant item is unavailable or the Hero cannot carry another copy.'};
  }else if(active?.sourceCard==='SD080'){
   if(!lostMerchantStock(g,h,id,kind,def))return {error:'This Hero cannot buy an available copy from the Lost Merchant.'};
- }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='EN038')))return {error:'This merchant does not offer that Item.'};
+ }else if(a.partyStock){
+  if(kind==='equipment'?!ordinaryMerchantEquipment(g,id):!def.consumable||!lootForSale(g,h,id,def))
+   return {error:'This item is not available from the Caravan’s stock.'};
+ }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||active?.sourceCard==='EN038')))return {error:'This merchant does not offer that Item.'};
  const multiplier=active?.sourceCard==='EN011'?(g.campaign?.activeEvent==='WE002'?1.25:1):reputation(g).buy;
  let price=Math.ceil(value(def.value)*multiplier),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
@@ -112,10 +120,11 @@ function purchase(g,h,id,kind='equipment'){
  const q=quote(g,h,id,kind);if(q.error)return q;
  if(Number(g.gold||0)<q.price)return {error:`The party needs ${q.price} Gold to buy ${q.name}.`};
  g.inventory??={};const rows=g.inventory[h]??=[],def=definition(id,kind),limit=kind==='equipment'?1:Number(def.stack)||1,active=offer(g,h);
- if(kind==='equipment'&&(active?.sourceCard==='EN011'||active?.sourceCard==='EN029'||id==='EQ015')){
+ const caravanStock=!active&&access(g,h)?.partyStock;
+ if(kind==='equipment'&&(caravanStock||active?.sourceCard==='EN011'||active?.sourceCard==='EN029'||id==='EQ015')){
   const stock=ordinaryMerchantEquipment(g,id);
   g.equipmentDecks[stock.rarity].splice(stock.index,1);
- }else if(active?.sourceCard==='EN029'){
+ }else if(caravanStock||active?.sourceCard==='EN029'){
   const stock=lootForSale(g,h,id,def);
   g.lootDeck=stock.rules.takeLootCopies(stock.deck,id,1);
  }else if(active?.sourceCard==='SD080'){
@@ -124,7 +133,7 @@ function purchase(g,h,id,kind='equipment'){
   else g.lootDeck=stock.rules.takeLootCopies(stock.deck,id,1);
  }
  let row=rows.find(x=>x.kind===kind&&x.id===id&&Number(x.qty||0)<limit&&
-  (!['EN029','SD080'].includes(active?.sourceCard)||!x.quest&&!x.bound&&!x.sealed&&!x.instanceId));
+  (!caravanStock&&!['EN029','SD080'].includes(active?.sourceCard)||!x.quest&&!x.bound&&!x.sealed&&!x.instanceId));
  if(row)row.qty++;else rows.push({key:`${kind}:${id}`,kind,id,qty:1});
  g.gold=Number(g.gold||0)-q.price;if(q.travelMark&&active)active[q.travelMark]=true;if(active?.onePurchase)active.closed=true;
  return {...q,purchased:true};

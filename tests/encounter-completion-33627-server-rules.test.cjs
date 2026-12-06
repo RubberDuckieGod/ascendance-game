@@ -3276,3 +3276,89 @@ for(const scenario of [
    ...(scenario.rejoin?{wrongOwnerRejected:true,malformedOrderRejected:true,staleOfferRejected:true,rollback:true,rejoined:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+const prisonerMessagePens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Outdoor','Prison']};
+for(const scenario of [
+ {site:encampmentSearchSite,quest:'Q006',event:'WE002',gain:true},
+ {site:prisonerMessagePens,quest:'Q009',event:'WE003',gain:true,escort:true,rejoin:true},
+ {site:prisonerMessagePens,quest:'Q009',event:'WE003',resolved:true},
+ {site:encampmentSearchSite,quest:'Q002',event:'WE001'},
+ {site:caveSearchSite,quest:'Q009',event:'WE003',ineligible:true},
+])test(`SD091 paid Prisoner Message at ${scenario.site.name} in ${scenario.quest}${scenario.resolved?' after the attempt resolves':''}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-prisoner-message-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-PRISONER-MESSAGE',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD091',site:scenario.site},scenario.quest,scenario.event);
+  g.campaign.genericQuest={id:scenario.quest,resolved:!!scenario.resolved,flags:scenario.escort?{rolandFreed:true}:{}};
+  g.campaign.effects=['A rumor about captives in another Quest'];
+  g.lootDeck=['LT034','LT002','LT117'];g.lootDiscard=[];
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD091']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.ineligible){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.result.pending,undefined);
+   assert.equal(read().game.tiles['0,0'].searchCount,0);assert.deepEqual(read().game.lootDeck,g.lootDeck);
+   assert.deepEqual(read().game.searchDeck.map(card=>card.id),['SD091']);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,eligible:false,searches:0,lootUnchanged:true}));
+   return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD091');assert.equal(paid.data.turn.actions.Aldric,0);
+  const before=read(),command={id:'prisoner-message-resolve'};
+  if(scenario.rejoin){
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'prisoner-message-wrong-owner'})).type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);assert.equal((await peer.canonical()).data.game.actions,0);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.deepEqual(done.data.result.searchStats1061,scenario.gain?{name:'Prisoner Message',damage:[],actions:1}:undefined);
+  assert.equal(done.data.result.prisonerMessageLoot1061?.itemId,scenario.gain?undefined:'LT002');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const assertState=state=>{
+   const {game}=state;
+   assert.equal(game.gold,100);assert.equal(game.actions,Number(!!scenario.gain));
+   assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.searchDeck.map(card=>card.id),['SD091']);assert.deepEqual(game.encDeck,before.game.encDeck);
+   assert.deepEqual(game.encDiscard,before.game.encDiscard);assert.deepEqual(game.lootDiscard,before.game.lootDiscard);
+   assert.deepEqual(game.lootDeck,scenario.gain?g.lootDeck:['LT034','LT117']);
+   assert.deepEqual(game.inventory.Aldric,scenario.gain?[]:[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
+   assert.deepEqual(game.inventory.Lyra,[]);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.rejoin){
+   actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data);
+   const pass=await actor.rpc('TURN_COMMAND','PASS');assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+   assert.equal(pass.data.turn.actions.Aldric,1);
+   assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   assert.equal((await peer.canonical()).data.game.actions,1);
+   const marks=[actor.messages.length,peer.messages.length];
+   assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+   const job=(await Promise.race([actor.wait(marks[0],m=>m.type==='ROUND_RESOLVE'),peer.wait(marks[1],m=>m.type==='ROUND_RESOLVE')])).data;
+   const worker=job.resolverRole==='Lyra'?peer:actor,state=(await worker.canonical()).data;
+   Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+   const next=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+    beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+   assert.equal(next.type,'ROUND_RESOLVE_ACK',next.data.reason);
+   assert.equal(read().game.round,2);assert.equal(read().game.actions,0);
+  }
+  t.diagnostic(JSON.stringify({site:scenario.site.id,quest:scenario.quest,event:scenario.event,lastAction:[1,0,Number(!!scenario.gain)],
+   searchLimitUsed:1,loot:scenario.gain?null:'LT002',staleCaptiveRumorPresent:true,
+   ...(scenario.rejoin?{wrongOwnerRejected:true,rollback:true,rejoined:true,retainedThroughPass:1,followingRoundBeforeClaim:0,escort:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

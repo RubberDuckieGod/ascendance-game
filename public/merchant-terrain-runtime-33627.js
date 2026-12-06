@@ -23,6 +23,7 @@ function install(){
  window.merchantAccess=function(h){const legacy=access.apply(this,arguments);if(g?.campaign?.downtime&&legacy?.ok===false)return legacy;if(g?.activeMerchant?.closed){const p=R.position(g,h);if(p&&g.activeMerchant.locationKey===`${p.x},${p.y}`)return R.access(g,h)||{ok:false,reason:'This merchant offer has been used.',rarities:[]}}if(R.blockedByGuards(g,h))return {ok:false,reason:'Defeat all Merchant Under Guard opponents to trade here.',rarities:[]};
   const here=R.position(g,h),active=g.activeMerchant;
   if(active?.sourceCard==='EN011'&&here&&active.locationKey===`${here.x},${here.y}`)return R.access(g,h)||{ok:false,reason:'Merchant Under Guard is unavailable here.',rarities:[]};
+  if(here&&g.tiles?.[`${here.x},${here.y}`]?.id==='L047')return R.access(g,h)||{ok:false,reason:'The Merchant Caravan cannot trade here right now.',rarities:[]};
   return R.offer(g,h)?R.access(g,h):legacy};
  const price=window.merchantPrice;
  window.merchantPrice=function(a,def){if(g?.campaign?.downtime!==true&&R.offer(g,inventoryHero())){const quote=R.quote(g,inventoryHero(),def.id);if(!quote.error)return quote.price}return price.apply(this,arguments)};
