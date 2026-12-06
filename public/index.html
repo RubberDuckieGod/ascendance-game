@@ -1348,9 +1348,9 @@ function chooseEnemyAtTile(t,label){
  let raw=prompt(`${label}: choose Enemy (Cancel keeps card)\n`+es.map((e,i)=>`${i+1}. ${e.name} (${e.hp} HP)`).join('\n'));
  if(raw===null)return null;return es[parseInt(raw,10)-1]||null;
 }
-function aldricCardAttack(e,label){
+function aldricCardAttack(e,label,source){
  clearHiddenOnAttack('Aldric');
- let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),av=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),dmg=Math.max(1,av-effArmor(e));if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg);else e.hp=Math.max(0,e.hp-dmg);
+ let divine=g.divineBlessing_Aldric||0;g.divineBlessing_Aldric=0;let exposed=hasCond(e,'Exposed'),av=aldricBaseAttackValue()+legacyEquipmentAttackBonus('Aldric')+(g.inspired?1:0)+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,source?.card?.id==='H001-006'?{weaponAttackDamage1061:{minimum:1,withoutBonus:av-armor,armor}}:undefined);else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Attack ${av} − ${e.name} Armor ${effArmor(e)} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  if(e.hp<=0){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);g.kills++;log(`${e.name} defeated. Kill Count: ${g.kills}.`)}
@@ -1406,9 +1406,28 @@ function playAldricMultiCard(c){
  if(c.id==='H001-005')return window.ascEnemyRuntime1074?.beginDrivingAssault1061(c);
  if(c.name==='Shield Charge'){
    let d=chooseAldricDestination(c.name);if(!d)return;let t=g.tiles[key(d.x,d.y)],e=chooseEnemyAtTile(t,c.name);if(!e){log(`${c.name}: destination must contain an Enemy.`);return}
-   g.actions-=c.cost;g.difficultPrepared=false;enterHeroLocation('Aldric',d.x,d.y,c.name);
-   let dmg=aldricCardAttack(e,c.name),dead=e.hp<=0;
-   if(dmg>0&&!dead){let ns=neighbors(d.x,d.y).filter(n=>g.tiles[key(n.x,n.y)]);if(ns.length&&confirm(`${c.name}: move ${e.name} to a connected Location?`)){let raw=prompt(ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=parseInt(raw,10)-1;if(ns[n]){if(preventLocationForcedMove(t,c.name)){log(`${c.name}: ${e.name} remains in ${t.name}.`)}else if(ascEnemyRuntime1074.forceEnemy(e,key(ns[n].x,ns[n].y),'Aldric')){let nt=g.tiles[key(ns[n].x,ns[n].y)];log(`${c.name}: ${e.name} moved to ${nt.name}.`);if(c.name==='Shield Charge'&&confirm(`Follow ${e.name} to ${nt.name}?`))enterHeroLocation('Aldric',ns[n].x,ns[n].y,'Shield Charge follow')}}}}
+   g.actions-=c.cost;g.difficultPrepared=false;
+   window.ascRoomTurn33618?.commitSpent('Aldric',`shield-charge-card:${c.uid}`);
+   enterHeroLocation('Aldric',d.x,d.y,c.name);
+   window.ascHeroLedger33621?.flush('shield-charge-entry');
+   const strike={card:c};
+   const dmg=aldricCardAttack(e,c.name,strike);
+   e=strike.target||e;
+   if(dmg>0&&e.hp>0){
+    const source=findE(e);
+    const ns=source?neighbors(source.x,source.y).filter(n=>g.tiles[key(n.x,n.y)]):[];
+    if(ns.length&&confirm(`${c.name}: move ${e.name} to a connected Location?`)){
+     const selected=ns[parseInt(prompt(ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n')),10)-1];
+     if(selected){
+      if(preventLocationForcedMove(source.t,c.name))log(`${c.name}: ${e.name} remains in ${source.t.name}.`);
+      else if(ascEnemyRuntime1074.forceEnemy(e,key(selected.x,selected.y),'Aldric',null,c.uid)){
+       const target=g.tiles[key(selected.x,selected.y)];
+       log(`${c.name}: ${e.name} moved to ${target.name}.`);
+       if(confirm(`Follow ${e.name} to ${target.name}?`))enterHeroLocation('Aldric',selected.x,selected.y,'Shield Charge follow');
+      }
+     }
+    }
+   }
  }
  else if(c.name==='Rally'){
    // Roster-driven: choose up to 2 actual in-game Heroes in Aldric's Location, including Aldric.
@@ -2540,7 +2559,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.())}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}

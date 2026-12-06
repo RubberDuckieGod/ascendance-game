@@ -2744,6 +2744,7 @@ function wrapAttack(name,identify){
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId??(wandBasic||hexwoodBasic?'BASIC':undefined),
+   ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
     (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
    ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
@@ -2822,12 +2823,13 @@ function wrapAttack(name,identify){
  };
 }
 
-function forceEnemy(en,toKey,h=controlledHero(),coordinationId){
+function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardUid){
  const gg=G(),q=W.find(gg,en);if(!q||en.hp<=0||!W.edges(gg,q.key).some(e=>e.key===toKey&&!e.blocked&&!e.fractured))return false;
  const beforeState=copy(en.enemyState1074||{}),fromKey=q.key;
  let allowed,entry,pending;
  damageDepth++;
- try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true},options({forcedMove:{byHero:true},
+ try{allowed=W.moveUnit(gg,{type:'moveEnemy',targetUid:q.uid,fromKey,toKey,forced:true,
+  ...(shieldChargeCardUid?{shieldChargeCardUid}:{}),},options({forcedMove:{byHero:true},
   entryLoot:resolved=>{entry=resolved},onHoldLineDeparture:offer=>{pending=offer}}));}
  finally{damageDepth--}
  if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
@@ -2835,7 +2837,7 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId){
   if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
  if(!allowed&&!pending)log(en.name+' prevents the forced movement.');
  if(pending)render();
  scheduleDrain();return allowed;
@@ -2848,19 +2850,34 @@ function renderHoldLineDeparture(){
  window.ascBattlefieldSupport1071.clearExpiredHoldLine(game);
  const pending=W.pendingHoldLineDeparture(game,hero);
  if(!pending||!anchor||boundObjectiveRoom()&&!online())return;
- const source=W.find(game,pending.enemyId,false);
+ const source=W.find(game,pending.enemyId,false),follow=pending.kind==='shieldChargeFollow';
+ const destination=game.tiles[pending.toKey];
  const panel=document.createElement('div');panel.id='holdLineDeparture1061';panel.className='panel';
- panel.setAttribute('role','group');panel.setAttribute('aria-label','Hold the Line departure');
- const title=document.createElement('b');title.textContent=`Hold the Line — ${source?.en.name||'the Enemy'} is about to leave.`;
+ panel.setAttribute('role','group');panel.setAttribute('aria-label',follow?'Shield Charge follow':'Hold the Line departure');
+ const title=document.createElement('b');title.textContent=follow?`Shield Charge — follow ${source?.en.name||'the Enemy'} to ${destination?.name}?`:
+  `Hold the Line — ${source?.en.name||'the Enemy'} is about to leave.`;
  panel.append(title);
  for(const accept of [true,false]){
   const button=document.createElement('button');button.type='button';
-  button.textContent=accept?'Strike (1 Action)':'Decline';
-  button.disabled=answeringHoldLineDeparture||accept&&(Number(game.actions)-Number(game.attackOnlyActions||0)<1||!source);
+  const followError=follow?W.holdLineFollowPlan(game,hero,pending).error:null;
+  button.textContent=accept?(follow?'Follow':'Strike (1 Action)'):'Decline';
+  button.disabled=answeringHoldLineDeparture||accept&&(follow?!!followError:Number(game.actions)-Number(game.attackOnlyActions||0)<1||!source);
+  if(followError&&accept)button.title=followError;
   button.onclick=async()=>{
    if(answeringHoldLineDeparture)return;
    answeringHoldLineDeparture=true;renderHoldLineDeparture();
-   try{await ascMechanics33621.command(W.holdLineChoiceOp,{offerId:pending.id,accept},hero)}
+   try{
+    const args={offerId:pending.id,accept};
+    if(follow&&accept&&destination?.id==='L043'&&destination.lastHiddenMovementStamp!==`${game.round}:${hero}`&&
+       destination.hiddenMovementByHero33627?.[hero]!==game.round){
+     args.entryChoices={[hero]:{fog:confirm(`Foggy Meadow — Hidden Movement: ${hero} may Hide. OK = gain Hidden. Cancel = gain +1 Armor until the start of the next turn.`)?'Hidden':'Armor'}};
+    }
+    const result=await ascMechanics33621.command(W.holdLineChoiceOp,args,hero);
+    if(result?.shieldChargeFollow?.accepted){
+     await window.ascHealingSummons33627?.resolvePassives(hero);
+     await window.ascHealingSummons33627?.processEntry(G().healingEntries33627?.[hero]);
+    }
+   }
    finally{answeringHoldLineDeparture=false;render()}
   };
   panel.append(button);
@@ -2997,12 +3014,6 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  }
  scheduleDrain();
 }
-function availableMovementActions(g,h,cost){
- const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
- const scoped=cost.tower>0||cost.arrows?.cost>0||cost.markers?.choked||cost.markers?.oasisTax||cost.markers?.reasons?.some(reason=>
-  reason.kind===kind||reason.kind==='Heat'||reason.source==='Encounter Deck!I77:J77');
- return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
-}
 function wrapMove(name,hero){
  const before=window[name];if(typeof before!=='function')return;
  window[name]=function(x,y){
@@ -3028,7 +3039,7 @@ function wrapMove(name,hero){
   const needsPreparation=(start?.id==='L038'||(start?.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared&&!terrain?.terrainFree(gg,h,start,false);
   const heavyError=S.heavyMoveError(gg,h,1+Number(needsPreparation));
   if(heavyError){log(heavyError);return false}
-  if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including movement penalties.');return false}
+  if(W.availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including movement penalties.');return false}
   const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
   if(ownsGuard)guard.begin(h,name);
   moving=transaction;window.ascEnemyMoveTransaction1074=true;
@@ -3832,7 +3843,10 @@ function install(){
   const hero=controlledHero();
   return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:W.equipmentMeleeReachWeapon(G(),hero)||undefined};
  });
- for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({hero,label:a[1],enemy:a[0],replace:e=>{a[0]=e}}));
+ for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({
+  hero,label:a[1],enemy:a[0],card:hero==='Aldric'?a[2]?.card:undefined,
+  replace:e=>{a[0]=e;if(hero==='Aldric'&&a[2]?.card)a[2].target=e},
+ }));
  window.mastersHuntAttack1061=function(h,card,target){
   const en=target.en,game=G(),rule=globalThis.ascMastersHunt1061;
   if(!rule||Number(en?.hp)<=0)return null;
@@ -3871,7 +3885,7 @@ function install(){
   const forcedKind=source.forcedKind||label;
   const cost=W.moveCost(G(),h,x+','+y,{forced,forcedKind,free:!moving,moveAction,arrowsMove});
   if(!cost.allowed){log(cost.error);return false}
-  if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
+  if(!moving&&!forced&&W.availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
   if(moving)return entry.apply(this,arguments);
   const transaction={hero:h,from,schedule:false};moving=transaction;window.ascEnemyMoveTransaction1074=true;
   try{
@@ -3900,6 +3914,7 @@ function install(){
  installRoom();
  const pass=window.passHero32521;
  if(pass)window.passHero32521=function(){
+  if(W.pendingHoldLineDeparture(G(),controlledHero())){log('Answer the pending departure choice before ending your turn.');return false}
   if(W.q058NeedsChoice(G())){log('Choose the three Sites you will defend before ending your turn.');return false}
   return pass.apply(this,arguments);
  };
