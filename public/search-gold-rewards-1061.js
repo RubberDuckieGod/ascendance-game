@@ -1,4 +1,4 @@
-/* Workbook Search Deck rows 3, 8, 12, 14, 15, 24, 29, and 98. */
+/* Workbook Search Deck rows 3, 8, 12, 14, 15, 24, 29, 94, and 98. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
@@ -13,6 +13,7 @@ const cards=Object.freeze({
  SD014:{name:"Smuggler's Stash",gold:25,loot:1,eligible:['Road','Cave','Ruins'],beforeTravel:true},
  SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
  SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
+ SD093:{name:'Supply Route',gold:20,loot:0,eligible:['Road','Goblin Camp','Mine']},
  SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
 });
 // Retain the printed tags for saves and early tile templates that omit Location Keywords.
