@@ -33,19 +33,24 @@ async function join(page,room,hero){
 
 function seed(options){
  const online=typeof options==='boolean'?options:options.online,archmage=options?.archmage===true;
+ const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
- const hero='Vaelis',sword=archmage?'EQ067':'EQ007',id='H004-002',stock=g.equipmentDecks[equipmentById(sword).rarity];
- const index=stock.indexOf(sword);
- if(index<0)throw Error('The fixture needs the physical '+sword);
- stock.splice(index,1);addInventoryItem(hero,sword,'equipment',1);equipInventoryItem(hero,'equipment:'+sword);
- if(g.equipped.Vaelis.Weapon!==sword)throw Error('Vaelis must equip the selected physical Weapon.');
- if(archmage){
+ const hero='Vaelis',weapon=encounterWeapon??(archmage?'EQ067':'EQ007'),id='H004-002';
+ if(g.equipped.Vaelis.Weapon!==weapon){
+  const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
+  if(index<0)throw Error('The fixture needs the physical '+weapon);
+  stock.splice(index,1);addInventoryItem(hero,weapon,'equipment',1);equipInventoryItem(hero,'equipment:'+weapon);
+ }
+ if(g.equipped.Vaelis.Weapon!==weapon)throw Error('Vaelis must equip the selected physical Weapon.');
+ if(freeMissile){
   const ember=g.lootDeck.indexOf('LT147');
   if(ember<0)throw Error('The fixture needs the physical Dragonfire Ember.');
   g.lootDeck.splice(ember,1);addInventoryItem(hero,'LT147','loot',1);
  }
- const card=[...runtimeHeroState(hero).hand,...runtimeHeroState(hero).deck,...runtimeHeroState(hero).discard].find(row=>row.id===id);
+ const held=runtimeHeroState(hero);
+ const [card,spare]=[...held.hand,...held.deck,...held.discard].filter(row=>row.id===id);
  if(!card?.uid||card.cost!==1)throw Error('The fixture needs the actual printed one-Action Arcane Missile.');
+ if(encounterWeapon&&(!spare?.uid||spare.uid===card.uid||spare.cost!==1))throw Error('The fixture needs both physical copies of Arcane Missile.');
  const tile=(id,edges)=>{
   const source=LOCS.find(row=>row.id===id);
   if(!source)throw Error('Expected the authored Location '+id);
@@ -54,12 +59,17 @@ function seed(options){
  const arcane=options?.arcane!==false,origin=tile(arcane?'L068':'L001',{E:true}),destination=tile('L052',{W:true});
  if(!!origin.traits.includes('Arcane')!==arcane)throw Error('The source Location must have its authored traits.');
  destination.enemies=[
-  {...encounterEnemy320(archmage?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
-  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:archmage?20:1,maxHp:archmage?20:1,armor:0},
+  {...encounterEnemy320(freeMissile?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
+  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile?20:1,maxHp:freeMissile?20:1,armor:0},
  ];
+ const encounter=encounterWeapon?`native-missile-${encounterWeapon}`:null;
+ if(encounter){
+  g.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
+  destination.enemies.forEach(enemy=>{enemy.encounterToken=encounter});
+ }
  g.tiles={'0,0':origin,'1,0':destination};
  g.pool=g.pool.filter(location=>location.id!==origin.id&&location.id!==destination.id);
- Object.assign(runtimeHeroState(hero),{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[card],discard:[],deck:[]});
+ Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:encounter?[card,spare]:[card],discard:[],deck:[]});
  Object.assign(g.campaign,{instanceId32537:'native-vampiric-missile',downtime:false});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,adventureStarted32723:true,adventureLog:[]});
  if(online)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Vaelis:true,Aldric:false},
@@ -67,7 +77,7 @@ function seed(options){
  else lobbySetMultiplayerControls('local','LOCAL-VAMPIRIC-MISSILE',hero);
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,uid:card.uid};
+ return {state,uid:card.uid,spareUid:encounter?spare.uid:null,encounter};
 }
 
 function snapshot(game,uid){
@@ -113,17 +123,21 @@ for(const follow of [false,true])test(`EQ007 Arcane Missile solo ${follow?'credi
  }else expect(after).toMatchObject({blood:[],drain:null});
 });
 
-function archmageView(game,uid){
- const body=game.heroRuntimeStates.Vaelis;
- return {actions:body.actions,discount:body.archmageStaffRound32612??null,hand:body.hand.map(card=>card.uid),
+function freeMissileView(game,uid){
+ const body=game.heroRuntimeStates.Vaelis,weapon=game.equipped.Vaelis.Weapon;
+ const discount=weapon==='EQ061'?body.apprenticeStaffUsedEncounter32611:weapon==='EQ074'?body.wandTimeEncounter32612:body.archmageStaffRound32612;
+ const receipt=weapon==='EQ061'?game.enemyRules1074?.runicApprenticeCasts1061?.Vaelis:
+  weapon==='EQ074'?game.enemyRules1074?.runicWandCasts1061?.Vaelis:null;
+ return {actions:body.actions,discount:discount??null,receipt:receipt??null,hand:body.hand.map(card=>card.uid),
   discard:body.discard.filter(card=>card.uid===uid).length,mark:game.dragonfireEmber1061?.Vaelis??null,
   ember:game.inventory.Vaelis.find(item=>item.id==='LT147')?.qty,
   health:game.tiles['1,0'].enemies.map(enemy=>enemy.hp)};
 }
-const archmageState=(page,uid)=>page.evaluate(({view,uid})=>(0,eval)('('+view+')')(g,uid),{view:archmageView.toString(),uid});
+const freeMissileState=(page,uid)=>page.evaluate(({view,uid})=>(0,eval)('('+view+')')(g,uid),{view:freeMissileView.toString(),uid});
 
-for(const [online,arcane] of [[false,false],[true,false],[true,true]])test(
- `LT147 ${online?'Room':'Solo'} Archmage Arcane Missile settles at 0 Actions ${arcane?'with a separate Arcane follow-up':'from an ordinary Location'}`,async({browser},info)=>{
+for(const [online,arcane,encounterWeapon] of [[false,false],[true,false],[true,true],
+ [false,false,'EQ061'],[true,false,'EQ061'],[false,false,'EQ074'],[true,true,'EQ074']])test(
+ `LT147 ${online?'Room':'Solo'} ${encounterWeapon??'Archmage'} Arcane Missile settles at 0 Actions ${arcane?'with a separate Arcane follow-up':'from an ordinary Location'}`,async({browser},info)=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
@@ -135,19 +149,20 @@ for(const [online,arcane] of [[false,false],[true,false],[true,true]])test(
    });
   });
   await Promise.all([open(owner),...(peer?[open(peer)]:[])]);
-  const {state,uid}=await owner.evaluate(seed,{online,arcane,archmage:true});
-  const room='ARCHMAGEMISSILE'+Date.now(),file=path.join(server.dir,room+'.json');
+  const {state,uid,spareUid,encounter}=await owner.evaluate(seed,{online,arcane,archmage:!encounterWeapon,encounterWeapon});
+  const room='FREEMISSILE'+Date.now(),file=path.join(server.dir,room+'.json');
   if(peer){
    await fs.writeFile(file,JSON.stringify({room,state}));
    await join(owner,room,'Vaelis');await join(peer,room,'Aldric');
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
   }
-  expect(await archmageState(owner,uid)).toEqual({actions:3,discount:null,hand:[uid],discard:0,mark:null,ember:1,health:[20,20]});
-  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Missile · 0',exact:true});
-  await expect(card).toBeVisible();
-  await card.click();
-  await expect.poll(()=>archmageState(owner,uid)).toMatchObject({actions:3,discount:1,hand:[],discard:1,mark:{round:1,enemyUid:'missile-primary'},ember:1});
-  const after=await archmageState(owner,uid);
+  const hand=owner.locator('#runtimeHeroHand'),free=hand.getByRole('button',{name:'Arcane Missile · 0',exact:true});
+  expect(await freeMissileState(owner,uid)).toEqual({actions:3,discount:null,receipt:null,hand:spareUid?[uid,spareUid]:[uid],discard:0,mark:null,ember:1,health:[20,20]});
+  await expect(free).toHaveCount(encounter?2:1);
+  await free.first().click();
+  await expect.poll(()=>freeMissileState(owner,uid)).toMatchObject({actions:3,discount:encounter??1,hand:spareUid?[spareUid]:[],
+   discard:1,mark:{round:1,enemyUid:'missile-primary'},ember:1});
+  const after=await freeMissileState(owner,uid);
   expect(after.health[0]).toBeLessThan(19);
   expect(after.health[1]).toBe(arcane?19:20);
   expect(prompts).toHaveLength(Number(arcane));
@@ -157,17 +172,22 @@ for(const [online,arcane] of [[false,false],[true,false],[true,true]])test(
    const reply=wire.find(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===cast.data.id);
    const [first,second]=cast.data.enemyEvents1074;
    expect(reply?.data?.arcaneMissile1061?.cardUid).toBe(uid);
+   if(encounter){
+    expect(cast.data.weaponAttack33621.arcaneMissile1061.encounter).toBe(encounter);
+    expect(after.receipt).toEqual({cardId:'H004-002',cardUid:uid,encounter,attack:true});
+   }
    expect(first.attack).toMatchObject({arcaneMissileCardUid1061:uid,dragonfireEmber1061:true,eventId:after.mark.eventId});
    expect(after.health[0]).toBe(20-first.afterDamage);
    if(arcane)expect(second.attack).toMatchObject({isAttack:false,arcaneMissileSecond1061:true});
    else expect(second).toBeUndefined();
    expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
-   await expect.poll(()=>archmageState(peer,uid)).toEqual(after);
-   expect(archmageView(JSON.parse(await fs.readFile(file,'utf8')).state.game,uid)).toEqual(after);
+   await expect.poll(()=>freeMissileState(peer,uid)).toEqual(after);
+   expect(freeMissileView(JSON.parse(await fs.readFile(file,'utf8')).state.game,uid)).toEqual(after);
    await open(owner);await join(owner,room,'Vaelis');
   }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
-  await expect.poll(()=>archmageState(owner,uid)).toEqual(after);
-  await info.attach('archmage-missile-ember',{contentType:'application/json',body:JSON.stringify({after,wire})});
+  await expect.poll(()=>freeMissileState(owner,uid)).toEqual(after);
+  if(encounter)await expect(hand.getByRole('button',{name:'Arcane Missile · 1',exact:true})).toBeVisible();
+  await info.attach('free-missile-ember',{contentType:'application/json',body:JSON.stringify({after,wire})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

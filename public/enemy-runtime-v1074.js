@@ -3261,6 +3261,7 @@ function arcaneMissilePrimary1061(play,enemyId){
 function claimArcaneMissile1061(play,primary,secondary){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
  (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+  ...(play.encounter?{encounter:play.encounter}:{}),
   primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -4645,13 +4646,19 @@ function install(){
   if(ownMissile&&arcaneMissileSettlement1061?.game===game)return false;
   const caster=ownMissile&&S.body(game,hero);
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
-  const archmageMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid)&&
-   window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
-  const arcaneMissile=archmageMissile||caster&&missileCost===1&&
+  const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
+  const archmageMissile=freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
+  const token=game?.activeEncounter320?.token;
+  const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
+   S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
+  const freeWeaponMissile=archmageMissile||encounterMissile;
+  const arcaneMissile=freeWeaponMissile||caster&&missileCost===1&&
    (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
-  const priorMissile=archmageMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
-   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound};
-  if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
+  const priorMissile=freeWeaponMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,
+   apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612};
+  if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
+   encounter:encounterMissile?token:null};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
@@ -4676,7 +4683,7 @@ function install(){
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
-   if(archmageMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
+   if(freeWeaponMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
     const primary=arcaneMissilePrimary1061(arcaneMissilePlay1061);
     if(primary&&!game.pendingWeaponAttack33621?.arcaneMissile1061)claimArcaneMissile1061(arcaneMissilePlay1061,primary);
     if(primary)Object.assign(caster,priorMissile);
