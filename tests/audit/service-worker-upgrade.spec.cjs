@@ -131,6 +131,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   expect(await page.evaluate(()=>({stash:!!window.ascPartyStash1061,enabled:window.ascMasterworksDowntimeCapability1061?.enabled(g)}))).toEqual({stash:true,enabled:false});
   measurements.reopenedOffline.apprenticeEquipment=await page.evaluate(()=>({staff:!!window.ascApprenticeStaff1061,wand:!!window.ascApprenticeWand1061,reflection:!!window.ascSpellReflection1061,blink:!!window.ascBlink1061}));
   expect(measurements.reopenedOffline.apprenticeEquipment).toEqual({staff:true,wand:true,reflection:true,blink:true});
+  expect(await page.evaluate(()=>typeof window.ascFirstForgeMasterCraft1061?.begin)).toBe('function');
   measurements.reopenedOffline.hasEnemyRules=true;measurements.reopenedOffline.hasPhoneLayout=true;
   mark('complete');
  }finally{
