@@ -1189,6 +1189,29 @@ test('Broken Bridge room requires each authenticated choice and its party paymen
  assert.equal(paid.heroRuntimeStates.Rowan.hp,5);
 });
 
+test('Flooded Crossing crosses safely at Severity 1–2 and gives each Hero their own damage roll at Severity 3–4',()=>{
+ const encounter=card('EN021'),g=fixture(encounter);
+ Object.assign(g.tiles['0,0'],{id:'L004',terrain:'Forest',keywords:['River']});
+ g.heroRuntimeStates.Rowan.x=1;
+ for(const [severity,seed,rolls,damage] of [
+  [1,'Flooded Crossing',[],[0,0]],[2,'EN021',[],[0,0]],
+  [3,'Flooded Crossing',[1,6],[1,0]],[4,'EN021',[3,1],[0,1]],
+ ]){
+  const opened={...pending(encounter,severity),effectSeed1070:seed};
+  const outcome=E.resolve(g,opened,{},env);
+  assert.equal(outcome.error,undefined);
+  assert.deepEqual(outcome.result.messages.filter(line=>/ rolls /.test(line)),
+   ['Aldric','Rowan'].slice(0,rolls.length).map((hero,index)=>hero+' rolls '+rolls[index]+'.'));
+  assert.deepEqual([g.hp-outcome.game.hp,g.heroRuntimeStates.Rowan.hp-outcome.game.heroRuntimeStates.Rowan.hp],damage);
+  assert.deepEqual([outcome.game.actions,outcome.game.heroRuntimeStates.Rowan.actions],[3,3]);
+  assert.deepEqual(outcome.game.encDiscard.map(card=>card.id),['EN021']);
+  assert.deepEqual(outcome.game.lootDeck,g.lootDeck);
+  assert.equal(outcome.game.gold,g.gold);
+  assert.equal(E.hazardFollowUp(outcome.game),undefined);
+  assert.match(E.resolve(outcome.game,opened,{},env).error,/already resolved/);
+ }
+});
+
 test('Flooded Crossing commits only a volunteered physical Rope and arms its follow-up at the real end of the encounter round',()=>{
  const encounter=card('EN021'),g=fixture(encounter),p={...pending(encounter,5),kind:'encounter'};
  g.inventory.Rowan=[{id:'LT025',key:'loot:LT025',kind:'loot',qty:2}];

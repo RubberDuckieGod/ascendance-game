@@ -14013,7 +14013,9 @@ wss.on('connection',ws=>{
     result=event==='WE004'?{changed:true,skipped:true}:drawEncounter3305(r,hero,{
      source:cmd.source,origin:{x:position.x,y:position.y,hero},worldModifier:Number(event==='WE001'),
     });
-    if(!result.error||result.error==='Encounter Deck is empty.'||result.error==='This finale Location has no random Travel Encounter.'){
+    const noFollowUp=['Encounter Deck is empty.','No eligible Travel Encounter is available at this Location.',
+     'This finale Location has no random Travel Encounter.'].includes(result.error);
+    if(!result.error||noFollowUp){
      encounterEffects1070.completeHazardFollowUp(g,offer.id);
      const tile=g.tiles?.[offer.firstVisitTileKey],linked=firstVisitCache1061.entries(g)[tile?.id];
      if(result.pending&&searchTravelGold1061.continueWith(g,offer.serial,r.explorePending3305[hero])){
@@ -14027,7 +14029,12 @@ wss.on('connection',ws=>{
       result.pending=clone3301(next);
      }
      const cacheAwards=result.pending?[]:settleFirstVisitCaches1061(r,g);
-     result={...result,error:null,changed:true,fullStateChanged:true,...(cacheAwards.length?{resourceChanged:true,firstVisitCaches1061:cacheAwards}:{})};
+     const searchAwards=result.pending?[]:searchTravelGold1061.settle(g);
+     const goldContext=searchTravelGold1061.goldContext(searchAwards);
+     if(goldContext)r.goldContext1067=goldContext;
+     result={...result,error:null,changed:true,fullStateChanged:true,
+      ...(cacheAwards.length||searchAwards.length?{resourceChanged:true}:{}),
+      ...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{})};
     }
    }
    else if(op==='ENCOUNTER_DRAW')result=drawEncounter3305(r,hero,cmd);

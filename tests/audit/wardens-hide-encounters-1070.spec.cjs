@@ -278,7 +278,6 @@ for(const useRope of [true,false]){
  gameTest('EN021 room Flooded Crossing '+pathName+' and persists once',async({browser,server})=>{
   test.setTimeout(80000);
   await room(browser,server,{id:'EN021',severity:5,rope:true},async(owner,peer,{code,file,packets,replies})=>{
-   owner.on('dialog',dialog=>choose(dialog,useRope?/discard.*Lyra.*Rope & Grapnel/i:/damage/i));
    const before=await peer.evaluate(snapshot);
    expect(before.rope).toBe(1);
    await draw(owner,'Flooded Crossing',5);
@@ -290,6 +289,9 @@ for(const useRope of [true,false]){
     await expect.poll(()=>lyraChoice(owner)).toBe('offer');
    }
    await owner.locator('#resolveEnc').click();
+   const choice=owner.getByRole('dialog',{name:'Flooded Crossing',exact:true});
+   const option=useRope?'Discard Lyra’s Rope & Grapnel':'Each Hero suffers 1 damage';
+   await choice.getByRole('button',{name:option,exact:true}).click();
    const expected={...before,discard:['EN021'],...(useRope?{rope:0,ropeDiscard:1}:
     {lyraHp:before.lyraHp-1,warden:expect.stringMatching(/^ENC1070-/)})};
    for(const client of [owner,peer])await expect.poll(()=>client.evaluate(snapshot)).toEqual(expected);
@@ -376,6 +378,8 @@ gameTest('EN021 room Flooded Crossing draws one follow-up only after the survivi
   for(let attempt=0;attempt<3&&(await crossing()).snake>0;attempt++){
    const hp=(await crossing()).snake;
    await owner.locator('#attack').click();
+   const dragonStrike=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+   await dragonStrike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
    await expect.poll(async()=>(await crossing()).snake).toBeLessThan(hp);
   }
   await expect(owner.locator('#encName')).toHaveText('Forest Shrine',{timeout:15000});

@@ -1967,6 +1967,60 @@ for(const scenario of goblinCampfireCases)test(`SD065 ${scenario.id} ${scenario.
  }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('EN021 room preserves the physical card at Forest Waterfall and rolls separately at Underground River',{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-flooded-crossing-terrain-')),port=await freePort(),clients=[];
+ const sites=[
+  {id:'L016',name:'Forest Waterfall',terrain:'Forest',traits:['Outdoor','Water'],keywords:['Waterfall','Mist']},
+  {id:'L027',name:'Underground River',terrain:'Cave',traits:['Underground','Water'],keywords:['River','Slippery']},
+ ];
+ const card=regionalEncounterCards.catalog({}).find(row=>row.id==='EN021');
+ for(const [i,tile] of sites.entries()){
+  const g=fixture();
+  g.tiles={'0,0':{...tile,visited:true,revealed:true,enemies:[]},
+   '1,0':{...regionalEncounterSites.FOREST,visited:true,revealed:true,enemies:[]}};
+  g.lyra.x=1;g.encDeck=[{...card,uid:'EN021-physical',fixedSeverity:3}];
+  g.encDiscard=[];g.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,`CROSSING-TERRAIN-${i}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ }
+ let child;
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const [i,tile] of sites.entries()){
+   const room=`CROSSING-TERRAIN-${i}`,file=path.join(dir,room+'.json');
+   const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   const before=read();
+   const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+   if(tile.id==='L016'){
+    assert.equal(drawn.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(drawn.data.reason,/No eligible Travel Encounter/);
+    assert.deepEqual(read(),before);
+    assert.deepEqual((await peer.canonical()).data.game.encDeck.map(row=>row.uid),['EN021-physical']);
+    continue;
+   }
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+   const pending=drawn.data.result.pending;
+   assert.equal(pending.card.uid,'EN021-physical');assert.equal(pending.severity,3);
+   const settle={id:'resolve-flooded-crossing',encounterSerial33621:pending.encounterSerial33621};
+   const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+   const rolls=resolved.data.result.messages.filter(line=>/ rolls /.test(line));
+   assert.deepEqual(rolls.map(line=>line.match(/^(Aldric|Lyra) rolls [1-6]\.$/)?.[1]),['Aldric','Lyra']);
+   const expectedDamage=rolls.map(line=>Number(line.endsWith(' 1.')));
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+   for(const g of [read(),(await peer.canonical()).data.game]){
+    assert.deepEqual([before.hp-g.hp,before.lyra.hp-g.lyra.hp],expectedDamage);
+    assert.deepEqual([g.actions,g.lyra.actions],[before.actions,before.lyra.actions]);
+    assert.deepEqual(g.encDeck,[]);
+    assert.deepEqual(g.encDiscard.map(row=>row.uid),['EN021-physical']);
+   }
+  }
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const terrainReceiptCases=[
  {id:'EN030',quest:'Q003',event:'WE001',site:'FOREST',blocked:{id:'L079',name:'Forgotten Crypt',terrain:'Crypt',traits:['Underground','Crypt']},severity:7,heal:[2,2]},
  {id:'EN061',quest:'Q039',event:'WE013',site:'GROVE',blocked:regionalEncounterSites.VERDANT_HUB,severity:5},

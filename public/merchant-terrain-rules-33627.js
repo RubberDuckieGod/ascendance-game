@@ -168,6 +168,8 @@ function eligibleEncounterIndex(deck,location){
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN019')return permitsMerchant||printedTerrain==='forest';
+  // River Crossing and Underground River can be present in older saves without their River keyword.
+  if(card.id==='EN021')return ['river','swamp','road'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   if(card.id==='EN027')return ['road','plains'].includes(printedTerrain);

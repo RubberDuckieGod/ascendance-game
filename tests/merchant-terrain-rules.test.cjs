@@ -53,6 +53,27 @@ test('Ironspine Encounters match their printed terrain independently and keep sk
  assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest',traits:['Outdoor']}),3);
  assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
 });
+test('EN021 draws at River, Swamp or Road and leaves its physical copy at a generic Water Location',()=>{
+ const crossing={id:'EN021',uid:'flooded-crossing-physical'},backup={id:'EN017',uid:'backup'};
+ const deck=[crossing,backup];
+ for(const location of [
+  {id:'L004',terrain:'Forest',traits:['Outdoor','Water']},
+  {id:'L027',terrain:'Cave',keywords:['River','Slippery']},
+  {id:'L057',terrain:'River'},
+  {id:'L047',terrain:'Road'},
+  {terrain:'Swamp'},
+ ])assert.equal(R.eligibleEncounterIndex(deck,location),0,location.id||location.terrain);
+ for(const location of [
+  {id:'L016',terrain:'Forest',traits:['Outdoor','Water'],keywords:['Waterfall','Mist']},
+  {id:'L048',terrain:'Cave',keywords:['Waterfall','Secret']},
+  {id:'L038',terrain:'Marsh',traits:['Outdoor','Wetlands'],keywords:['Mud']},
+  {id:'L018',terrain:'Mine'},
+ ]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),1,location.id);
+  assert.equal(R.eligibleEncounterIndex([crossing],location),-1,location.id);
+  assert.deepEqual(deck,[crossing,backup]);
+ }
+});
 test('Verdant, Storm Coast and Sunscar resource caches each match only their printed terrain tags',()=>{
  const deck=['EN072','EN086','EN098','EN030'].map(id=>({id}));
  for(const terrain of ['Forest','Grove','River'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
