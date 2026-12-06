@@ -8258,6 +8258,79 @@ for(const shield of [true,false])test(`Bloodletter Axe settles authenticated ${s
  assert.equal(recovered.hp,2);
 });
 
+for(const lethal of [false,true])test(`EQ015 Shield Bash saves the ${lethal?'lethal':'surviving'} first damage with one Sundering receipt`,async()=>{
+ const hp=lethal?1:4,token='shield-bash-steel-encounter',field=W.steelBattleAxeField;
+ const {a:worker,b:owner,name}=await room('E001',{enemy:{hp,max:4,armor:3,encounterToken:token},setup(g,first){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Aldric={Weapon:'EQ015',Shield:'EQ080',Accessory:[]};
+  g.lyra.x=2;g.tiles['0,0'].enemies.push({...copy(first),hp:4,enemyUid1074:'second-shield-attacker'});
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,[first,second]=game.tiles['0,0'].enemies;
+ game.phase='World Phase';
+ const bash=async(enemy,id)=>{
+  W.activationStart(game,enemy);
+  const enemyId=enemy.roomEnemyId3301,before=enemy.hp,turnId=enemy.enemyState1074.activationToken;
+  const request={id,targetId:'Aldric',sourceUid:enemyId,sourceHash1074:C.source.sha256,phaseTxnId:job.phaseTxnId,
+   shieldBash:{enemyId,activeEnemyId:enemyId,turnId,heroHpBefore:game.hp,heroHpAfter:game.hp,heroKey:'0,0',enemyKey:'0,0',
+    enemyHpBefore:before,enemyHpAfter:before-1,beforeState:copy(enemy.enemyState1074),heroConditions:copy(game.conditions),
+    enemyConditions:copy(enemy.conditions)}};
+  const response=m=>m.data?.id===id&&m.type==='ENEMY_CHOICE_RESULT1074';
+  const offeredAt=owner.messages.length,requestAt=worker.send('ENEMY_CHOICE_REQUEST1074',request);
+  if(before>1){
+   const offer=await owner.wait(offeredAt,m=>m.data?.id===id&&m.type==='ENEMY_CHOICE_OFFER1074');
+   assert.equal(offer.data.responderRole,'Aldric');
+   const select={id,optionId:'decline'};
+   assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.data?.id===id&&
+    m.type==='ENEMY_CHOICE_REJECTED1074')).type,'ENEMY_CHOICE_REJECTED1074');
+   owner.send('ENEMY_CHOICE_RESPONSE1074',select);
+  }
+  const result=(await worker.wait(requestAt,response)).data;
+  const replay=await worker.wait(worker.send('ENEMY_CHOICE_REQUEST1074',request),response);
+  assert.deepEqual(result,replay.data);
+  const damage=W.damageEnemy(game,enemy,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,weaponAttack:false,
+   damageType:'Physical'},{sunderingBlow:false});
+  assert.equal(damage.damage,1);assert.equal(damage.sunderingBlow,undefined);
+  if(damage.defeated){
+   game.tiles['0,0'].enemies=game.tiles['0,0'].enemies.filter(row=>row!==enemy);
+   game.heroKills3259={Aldric:1};
+  }
+  W.rememberSteelDamage(game,result);
+  return result;
+ };
+ const firstResult=await bash(first,'EQ015-FIRST-SHIELD-BASH');
+ assert.deepEqual(firstResult.sunderingBlow,{hero:'Aldric',enemyId:first.roomEnemyId3301,
+  eventId:`shield-bash:${first.enemyState1074.activationToken}:Aldric`,applied:!lethal,
+  encounter:Object.keys(game[field].uses)[0]});
+ assert.equal(JSON.parse(firstResult.sunderingBlow.encounter).at(-1),token);
+ const secondResult=await bash(second,'EQ015-SECOND-SHIELD-BASH');
+ assert.equal(secondResult.sunderingBlow,undefined);
+ assert.equal(second.hp,3);assert.equal(W.enemyArmor(game,second),0);
+ const approved=game[field];
+ if(!lethal){assert.equal(first.armor,3);assert.equal(W.enemyArmor(game,first),-1);}
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ delete game[field];assert.match((await commit()).data.reason,/Shield Bash Sundering Blow/);
+ game[field]=copy(approved);Object.values(game[field].uses)[0].enemyId=second.roomEnemyId3301;
+ assert.match((await commit()).data.reason,/Shield Bash Sundering Blow/);
+ game[field]=approved;
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Shield Bash could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.equal((await owner.canonical()).data.game[field],undefined);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const key=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:key}),m=>m.type==='ROOM_STATE');
+ const after=(await rejoined.canonical()).data.game;
+ assert.deepEqual(after[field],approved);assert.equal(W.enemyArmor(after,after.tiles['0,0'].enemies.at(-1)),0);
+ if(!lethal){const survivor=after.tiles['0,0'].enemies[0];assert.equal(survivor.armor,3);assert.equal(W.enemyArmor(after,survivor),-1);}
+});
+
 test('a mixed heal and Move batch subtracts verified Fire entry damage while retaining the bounded healing delta',{timeout:20000},async()=>{
  const {a,b}=await room('E001',{setup(g){g.lyra.hp=6;W.state(g).pieces.push({id:'mixed-fire',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:'fire-source',ability:'E014.FireBomb',active:true})}});
  const receipt={hero:'Lyra',fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:-2};

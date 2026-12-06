@@ -48,6 +48,16 @@ function seedSpikedEncounter(weapon='EQ002',push=false,trophy=false){
  g.heroDiscard=g.heroDiscard.filter(noDefenseCard);
  // Even a maximum roll deals one damage before these existing protections.
  g.equipped.Aldric={Weapon:weapon,Armor:'EQ093',Shield:'EQ080',Offhand:null,Accessory:['EQ102']};
+ if(weapon==='EQ015'){
+  const stock=g.equipmentDecks.Uncommon;
+  if(stock.filter(id=>id===weapon).length!==1)throw Error('Expected one stocked Steel Battle Axe.');
+  g.equipped.Aldric.Weapon=null;
+  stock.splice(stock.indexOf(weapon),1);
+  addInventoryItem('Aldric',weapon,'equipment',1);
+  const item=g.inventory.Aldric.find(row=>row.id===weapon);
+  equipInventoryItem('Aldric',item.key,item.instanceId);
+  soldier.encounterToken='spiked-shield-steel-encounter';
+ }
  (g.heroKills3259??={}).Aldric=0;
  if(trophy){
   g.equipped.Aldric.Shield=null;
@@ -68,12 +78,12 @@ function seedSpikedEncounter(weapon='EQ002',push=false,trophy=false){
   g.tiles['0,0'].enemies=[raider];
  }
  if(push){
-  const next=g.pool.find(tile=>tile.id==='L053');
+  const next=(weapon==='EQ015'?LOCS:g.pool).find(tile=>tile.id==='L053');
   const origin=g.tiles['0,0'];
-  origin.edges=road.edges;
+  origin.edges=weapon==='EQ015'?{E:1}:road.edges;
   origin.enemies=[soldier];soldier.hp=2;
   delete g.tiles['2,0'];
-  const route=next&&legal(next,{x:0,y:0})[0];
+  const route=next&&(weapon==='EQ015'?{x:1,y:0,edges:{W:1}}:legal(next,{x:0,y:0})[0]);
   if(!route)throw Error('Expected a reciprocal route next to the prepared Shield Bash attacker.');
   g.tiles[`${route.x},${route.y}`]={...next,edges:route.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
   if(g.lyra)g.tiles['2,0']={...road,id:'AUDIT-SAFE',name:'Auditor’s isolated road',revealed:true,visited:true,revealResolved:true,edges:{},enemies:[]};
@@ -130,7 +140,7 @@ async function startRoom(browser,server,{weapon,push=false,trophy=false,onDialog
     const originalRandom=Math.random;
     let out;
     // Leave the deck in order during Q013's starter grant so it cannot deal the shield first.
-    if(trophy)Math.random=()=>0.999999;
+    if(trophy||weapon==='EQ015')Math.random=()=>0.999999;
     try{out=shieldFixtureInit.apply(this,arguments)}
     finally{Math.random=originalRandom}
     (0,eval)('('+seed+')')(weapon,push,trophy);
@@ -303,6 +313,39 @@ test('Two-client Brutal Counter offers the Push to the Shield wearer and commits
    expect(state.hp).toBe(7);
   }
   await info.attach('room-brutal-counter-route',{contentType:'application/json',body:JSON.stringify({hero:'Aldric',enemyId,destination})});
+ }finally{await room?.close();await server.close()}
+});
+
+test('EQ015 native Shield Bash sunders the attacker before its owner-authorized Push',async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await startServer();
+ let room;
+ try{
+  room=await startRoom(browser,server,{weapon:'EQ015',push:true,onDialog:dialog=>
+   /Brutal Counter/.test(dialog.message())?dialog.accept('2'):dialog.dismiss()});
+  const {wearer,peer,code}=room,before=await canonical(peer);
+  expect(before.equipped.Aldric).toMatchObject({Weapon:'EQ015',Shield:'EQ080'});
+  expect(before.equipmentDecks.Uncommon).not.toContain('EQ015');
+  const [attacker]=before.tiles['0,0'].enemies;
+  const [destination]=Object.entries(before.tiles).find(([,tile])=>tile.id==='L053');
+  const read=page=>page.evaluate(id=>{
+   const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(row=>row.roomEnemyId3301===id);
+   return {base:enemy?.armor,effective:enemy?effArmor(enemy):null,hp:enemy?.hp,receipt:g.steelBattleAxe1061,round:g.round};
+  },attacker.roomEnemyId3301);
+  const initial=await read(peer);
+  expect(initial.hp).toBe(2);expect(initial.base).toBeGreaterThan(0);expect(initial.receipt).toBeUndefined();
+  await hold(wearer,'Aldric');await hold(peer,'Lyra');
+  expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
+  await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  const saved=await canonical(peer),result=await read(peer),uses=Object.values(saved.steelBattleAxe1061.uses);
+  expect(saved.tiles[destination].enemies).toMatchObject([{roomEnemyId3301:attacker.roomEnemyId3301,hp:1,armor:initial.base}]);
+  expect(uses).toEqual([{hero:'Aldric',enemyId:attacker.roomEnemyId3301,eventId:expect.stringMatching(/^shield-bash:/),applied:true}]);
+  expect(result).toMatchObject({base:initial.base,effective:initial.effective-1,hp:1,round:initial.round+1});
+  const proof=await wearer.evaluate(()=>shieldPackets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.sunderingBlow)?.data);
+  expect(proof).toMatchObject({hero:'Aldric',optionId:destination,sunderingBlow:uses[0]});
+  await open(wearer,server.url);await wearer.evaluate(()=>{mpFreshNewGame32529=false;});await connect(wearer,code,'Aldric');
+  await expect.poll(()=>read(wearer)).toEqual(result);
+  await info.attach('shield-bash-sundering',{contentType:'application/json',body:JSON.stringify({initial,result,destination,proof},null,2)});
  }finally{await room?.close();await server.close()}
 });
 

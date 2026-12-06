@@ -2163,6 +2163,10 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
   if(choices.length)answer=promptChoice({hero,prompt:`Spiked Shield — Brutal Counter: Push ${en.name}?`,options:[{id:'decline',label:'Decline Push'},...choices]});
  }
  if(G()!==game)return;
+ if(answer?.sunderingBlow){
+  W.rememberSteelDamage(game,answer);
+  if(answer.sunderingBlow.applied)log(`Steel Battle Axe — Sundering Blow: ${en.name} suffers −1 Armor for the rest of this encounter.`);
+ }
  if(answer?.reward?.used)window.ascHealingSummonsRules33627.divineResolve(game,hero,en,{encounter:answer.reward.encounter,log});
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
