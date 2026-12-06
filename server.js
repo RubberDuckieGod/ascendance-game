@@ -4304,8 +4304,14 @@ function projectPhaseHeavyCrossbow1061(g,job){
  return Object.keys(loads).length?{...g,[field]:{...g[field],...loads}}:g;
 }
 function phaseArcaneBallistaPlays1061(job){
- return [...(job?.dragonfireOverwatchPlays?.values()||[]),...(job?.lyraPlays1061?.values()||[])]
-  .filter(play=>play.arcaneBallistaCopy);
+ const plays=[...(job?.dragonfireOverwatchPlays?.values()||[]),...(job?.lyraPlays1061?.values()||[])];
+ const riposte=job?.perfectRiposte1061?.receipt,copy=riposte?.arcaneBallistaCopy;
+ if(copy){
+  const hero=perfectRiposte1061.hero;
+  plays.push({hero,arcaneBallistaCopy:copy,perfectRiposte:true,
+   settled:{arcaneBallistaCopy:copy,strike:{hero,targetId:riposte.enemyId,eventId:riposte.eventId,afterHp:riposte.afterHp}}});
+ }
+ return plays.filter(play=>play.arcaneBallistaCopy);
 }
 function phaseArcaneBallistaSaveLabel1061(job){
  const play=phaseArcaneBallistaPlays1061(job)[0];
@@ -4328,6 +4334,12 @@ function validatePhaseArcaneBallista1061(job,before,next){
  const overwatches=plays.filter(play=>play.hero==='Rowan').length;
  if(overwatches&&getHeroActions3300(next,'Rowan')>getHeroActions3300(before,'Rowan')-overwatches)
   return 'Rowan must spend the saved general Action to fire Overwatch.';
+ const riposte=plays.find(play=>play.perfectRiposte)?.settled;
+ if(riposte){
+  const {targetId,afterHp}=riposte.strike,enemy=enemyMap3301(next).get(targetId)?.enemy;
+  if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,riposte,targetId,afterHp))
+   return 'The result must include the approved Perfect Riposte damage.';
+ }
  return null;
 }
 function phaseEncounterPiercingUses1061(job){
@@ -4422,6 +4434,7 @@ function perfectRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  const path=route===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,route);
  if((route!==undefined||enemyKey!==source.key)&&path?.at(-1)!==enemyKey){reject('Perfect Riposte requires the original attacker’s legal entry.');return}
  const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job)),target=W.find(trial,cmd.sourceUid,false);
+ projectPhaseArcaneBallista1061(trial,job);
  Object.assign(statusRules33627.body(trial,hero),{hp:heroHpAfter,conditions:clone3301(heroConditions)});
  Object.assign(target.en,{hp:enemyHp,conditions:clone3301(enemyConditions)});
  if(enemyKey!==target.key){

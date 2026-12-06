@@ -43,3 +43,47 @@ test('Perfect Riposte rejects excess incoming damage, a stale use, blocked range
  assert.equal(enemy.hp,30);
  assert.equal(Riposte.used(game),false);
 });
+
+test('EQ058 Perfect Riposte fires Lucien’s ready equipped copy against the qualifying original attacker',()=>{
+ const {game,enemy}=arena(),copy='EQ058:copy:perfect-riposte-ballista';
+ game.equipped.Lucien.Weapon='EQ058';
+ game.equippedInstances1061={Lucien:{Weapon:{id:'EQ058',instanceId:'perfect-riposte-ballista'}}};
+ game.tiles['1,0'].enemies=[];game.tiles['0,0'].enemies=[enemy];
+ const barrier={name:'Barrier',remaining:2};
+ Object.assign(enemy,{armor:18,conditions:[barrier]});
+ const result=Riposte.resolve(game,'original-attacker',hit(),{eventId:'ballista-perfect-riposte'});
+ assert.ok(result,'the qualifying, local Basic Attack should fire the equipped Arcane Ballista');
+ assert.equal(result.weaponId,'EQ058');
+ assert.equal(result.damageType,'Force');
+ assert.equal(result.arcaneBallistaCopy,copy);
+ assert.equal(result.armor,0);
+ assert.ok(result.damage>2);
+ assert.equal(enemy.hp,30-result.damage);
+ assert.deepEqual(enemy.conditions,[barrier]);
+ assert.deepEqual(game[Attack.arcaneBallistaField],{[copy]:true});
+ assert.equal(game.heroRuntimeStates.Lucien.actions,0);
+ assert.equal(Riposte.resolve(game,'original-attacker',hit(),{eventId:'repeat'}),null);
+});
+
+test('EQ058 Perfect Riposte respects open weapon range and spends the copy on a prevented hit',()=>{
+ const {game,enemy}=arena(),W=require('../public/enemy-world-v1074.js');
+ const barrier={name:'Barrier',remaining:2};
+ game.equipped.Lucien.Weapon='EQ058';
+ Object.assign(enemy,W.C.byId.E031,{id:'E031',enemyId:'E031',hp:30,armor:18,conditions:[barrier]});
+ game.tiles['0,0'].edges.E=false;
+ assert.equal(Riposte.resolve(game,'original-attacker',hit(7,7),{eventId:'blocked'}),null);
+ assert.equal(Attack.arcaneBallistaExhausted(game,'Lucien'),false);
+ game.tiles['0,0'].edges.E=true;
+ game[Attack.arcaneBallistaField]={EQ058:true};
+ assert.equal(Riposte.resolve(game,'original-attacker',hit(7,7),{eventId:'exhausted'}),null);
+ assert.equal(Riposte.used(game),false);
+ Attack.readyArcaneBallista(game,'Lucien');
+ const result=Riposte.resolve(game,'original-attacker',hit(7,7),{eventId:'prevented'});
+ assert.equal(result.armor,0);
+ assert.equal(result.damage,0);
+ assert.equal(result.damageType,'Force');
+ assert.equal(enemy.hp,30);
+ assert.deepEqual(enemy.conditions,[barrier]);
+ assert.equal(Attack.arcaneBallistaExhausted(game,'Lucien'),true);
+ assert.equal(Riposte.used(game),true);
+});

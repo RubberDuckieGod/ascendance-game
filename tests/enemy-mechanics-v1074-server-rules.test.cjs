@@ -4352,6 +4352,96 @@ test('Level 14 Perfect Riposte commits its authenticated Heavy Crossbow Attack o
  assert.equal(Attack.crossbowUnloaded(saved,hero),true);
 });
 
+test('EQ058 Perfect Riposte commits the authenticated automatic Force Attack with the exact copy',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),R=require('../public/perfect-riposte-1061.js');
+ const hero='Lucien',copyKey='EQ058:copy:perfect-riposte-ballista',barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E018',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30,armor:18,conditions:[barrier]},setup(g){
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.xp[hero]=10400;g.levels[hero]=14;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:0,conditions:[],deck:[],hand:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',kind:'equipment',key:'equipment:EQ058',qty:1,
+   instanceId:'perfect-riposte-ballista',attachment:{id:'CR183'}}}};
+  const shaman=C.get('E005');
+  g.tiles['0,0'].enemies.push({...copy(shaman),enemyId:'E005',enemyUid1074:'riposte-ballista-shaman',hp:shaman.hp,conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(at,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ const phaseToken=W.phaseToken(game);
+ const witness={hitId:`${W.phaseToken(game)}:${enemy.enemyUid1074}:1/1`,heroHpBefore:9,heroHpAfter:7,
+  heroKey:'0,0',enemyKey:'0,0',enemyHp:30,heroConditions:[],enemyConditions:[barrier],attackResolved:true};
+ const base={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const send=(client,id,proof,extra={})=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  ...base,...extra,id,perfectRiposte1061:proof}),m=>m.data?.id===id);
+ assert.equal((await send(b,'BALLISTA-RIPOSTE-WRONG-WORKER',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await send(a,'BALLISTA-RIPOSTE-WRONG-HERO',witness,{targetId:'Aldric'})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await send(a,'BALLISTA-RIPOSTE-TOO-MUCH-DAMAGE',{...witness,heroHpAfter:6})).data.perfectRiposte,null);
+ const shaman=game.tiles['0,0'].enemies[1];
+ assert.equal((await send(a,'BALLISTA-RIPOSTE-WRONG-ATTACKER',witness,{sourceUid:shaman.roomEnemyId3301})).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=await send(a,'BALLISTA-RIPOSTE-READY',witness),receipt=accepted.data.perfectRiposte;
+ assert.equal(accepted.type,'ENEMY_CHOICE_RESULT1074',accepted.data.reason);
+ assert.equal(receipt.weaponId,'EQ058');
+ assert.equal(receipt.damageType,'Force');
+ assert.equal(receipt.arcaneBallistaCopy,copyKey);
+ assert.equal(receipt.armor,0);
+ assert.ok(receipt.damage>2);
+ assert.equal(receipt.sourceEnemyId,enemyId);
+ assert.deepEqual((await send(a,'BALLISTA-RIPOSTE-DUPLICATE',witness)).data.perfectRiposte,receipt);
+ assert.equal((await send(a,'BALLISTA-RIPOSTE-SECOND-ATTACK',{...witness,hitId:witness.hitId.replace(/1$/,'2')})).type,
+  'ENEMY_CHOICE_REJECTED1074');
+ game.heroRuntimeStates[hero].hp=7;
+ enemy.hp=30;
+ game[R.field]=receipt;
+ Object.assign(game,{round:2,phase:'Hero Phase',turnHero:null,passedHeroes32521:{}});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={'EQ058:copy:different-ballista':true};
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ assert.match((await commit()).data.reason,/approved Perfect Riposte damage/);
+ enemy.hp=receipt.afterHp+1;
+ const healId='BALLISTA-RIPOSTE-TRIBAL-BLESSING',activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
+ const heal={eventId:receipt.eventId,targetId:enemyId,sourceId:shaman.roomEnemyId3301,activationToken,
+  tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:receipt.afterHp,afterHp:enemy.hp};
+ const recovery=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...base,id:healId,sourceUid:heal.sourceId,
+  dragonfireRecovery1061:heal}),m=>m.data?.id===healId);
+ assert.equal(recovery.data.recovery?.afterHp,enemy.hp,recovery.data.reason);
+ (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Perfect Riposte could not be saved/i);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(rolledBack[R.field],undefined);
+ assert.equal(one(rolledBack).hp,30);
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ const committed=await commit();
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(saved[R.field],receipt);
+  assert.equal(one(saved).hp,receipt.afterHp+1);
+  assert.deepEqual(one(saved).conditions,[barrier]);
+  assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+  assert.equal(S.body(saved,hero).actions,0);
+ }
+ const aldricTurn=await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(aldricTurn.type,'TURN_COMMAND_ACK',aldricTurn.data.reason);
+ assert.equal(A.arcaneBallistaExhausted((await resumed.canonical()).data.game,hero),true);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS',{round:2})).type,'TURN_COMMAND_ACK');
+ const lucienTurn=await resumed.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
+ assert.equal(lucienTurn.type,'TURN_COMMAND_ACK',lucienTurn.data.reason);
+ assert.equal(A.arcaneBallistaExhausted((await resumed.canonical()).data.game,hero),false);
+});
+
 test('Q021 Ritual Pulse settles the Cathedral group before the damaged ally’s Last Citadel Reaction',async()=>{
  const R=require('../public/aldric-legendary-bastion-1061.js').lastCitadel;
  const Sword=require('../public/knights-longsword-1061.js'),Attack=require('../public/enemy-hero-attack-v1074.js');
