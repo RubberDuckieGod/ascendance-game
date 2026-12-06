@@ -1070,6 +1070,97 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ138 Close Guard 
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: ordinary EQ070 Basic Attack keeps a lethal Arc Lightning choice in the paid Attack`,async({browser},info)=>{
+ const hero='Mira',openingActions=multi?1:2,room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:openingActions},
+  equipped:{[hero]:{Weapon:'EQ070'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Primary Raider',hp:1,max:1}},
+   {id:'E001',key:'1,0',patch:{name:'First Nearby Raider',hp:6,max:6}},
+   {id:'E001',key:'1,0',patch:{name:'Second Nearby Raider',hp:1,max:1}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:6,max:6}},
+  ]},multi);
+ const [owner,peer]=room.pages,legacyPrompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{legacyPrompts.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(hero=>({
+  round:g.round,phase:g.phase,actions:heroActionCount(hero),kills:g.heroKills3259?.[hero]||0,
+  foes:Object.fromEntries(ascEnemyWorld1074.all(g,true).map(({en})=>[en.name,en.hp])),
+ }),hero);
+ const toFoes=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).map(en=>[en.name,en.hp]));
+ try{
+  if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-basic-wand-of-sparks';ascStatus33627.syncSolo();});
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:openingActions,kills:0,foes:{
+   'Primary Raider':1,'First Nearby Raider':6,'Second Nearby Raider':1,'Distant Raider':6,
+  }});
+  const wire=await owner.evaluate(()=>({
+   packets:enemyAudit1074.packets.length,commands:enemyAudit1074.commands.length,
+   ids:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,ascEnemyWorld1074.arcLightningTargetId(g,en)])),
+  }));
+  const attack=owner.locator('#attack');
+  await expect(attack).toBeEnabled();
+  await attack.click();
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name:'Primary Raider',exact:true}).click();
+  const arc=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning',exact:true});
+  await expect(arc.getByRole('button')).toHaveCount(2);
+  await expect(arc.getByRole('button',{name:'First Nearby Raider',exact:true})).toBeVisible();
+  const during=await read(owner);
+  expect(during).toMatchObject({round:before.round,phase:'Hero Phase',actions:openingActions-1,kills:0,foes:{...before.foes,'Primary Raider':0}});
+  if(peer){
+   expect(await read(peer)).toMatchObject({round:before.round,phase:'Hero Phase',actions:1,foes:before.foes});
+   expect(await owner.evaluate(({hero,start})=>({actions:ascRoomTurn33618.state()?.actions?.[hero],
+    hits:enemyAudit1074.commands.slice(start).filter(row=>row.message.type==='COMBAT_COMMAND').length}),{hero,start:wire.commands}))
+    .toEqual({actions:1,hits:0});
+  }else{
+   const saved=await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('The pre-Attack campaign could not be saved.');
+    return ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+   });
+   expect(toFoes(saved)).toEqual(before.foes);
+   expect(saved.heroRuntimeStates[hero].actions).toBe(openingActions);
+  }
+  await arc.getByRole('button',{name:'Second Nearby Raider',exact:true}).click();
+  const survivors={'First Nearby Raider':6,'Distant Raider':6};
+  await expect.poll(async()=>(await read(owner)).foes).toEqual(survivors);
+  let evidence;
+  if(peer){
+   const accepted=({hero,wire})=>{
+    const commands=enemyAudit1074.commands.slice(wire.commands).map(row=>row.message).filter(message=>
+     message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(hit=>hit.attack?.equipmentCard1061==='BASIC'));
+    const ack=enemyAudit1074.packets.slice(wire.packets).find(packet=>
+     packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===commands[0]?.data.id);
+    const payments=enemyAudit1074.packets.slice(wire.packets).filter(packet=>
+     packet.type==='TURN_COMMAND_ACK'&&packet.data.op==='ADJUST_ACTIONS'&&packet.data.hero===hero);
+    if(!ack||payments.at(-1)?.data.turn.actions[hero]!==0)return null;
+    return {commands:commands.map(row=>row.data),combatAck:ack.data,payments:payments.map(row=>row.data)};
+   };
+   await expect.poll(()=>owner.evaluate(accepted,{hero,wire})).not.toBeNull();
+   evidence=await owner.evaluate(accepted,{hero,wire});
+   expect(evidence.payments).toHaveLength(1);
+   expect(evidence.commands).toHaveLength(1);
+   expect(evidence.commands[0].enemyEvents1074).toEqual([expect.objectContaining({
+    enemyId:wire.ids['Primary Raider'],attack:expect.objectContaining({
+     equipmentCard1061:'BASIC',damageType:'Lightning',arcLightningTarget1061:wire.ids['Second Nearby Raider'],
+    }),
+   })]);
+   expect(toFoes(await canonical(peer))).toEqual(survivors);
+   await reload(room,1,{claimTurn:false});
+   expect(await read(peer)).toMatchObject({round:before.round,phase:'Hero Phase',actions:0,foes:survivors});
+  }else{
+   expect(await read(owner)).toMatchObject({round:before.round,phase:'Hero Phase',actions:openingActions-1,kills:2,foes:survivors});
+   await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('The completed Attack could not be saved.');
+    const saved=ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537);
+    applySerializedGameState({game:saved.game});
+   });
+   expect(await read(owner)).toMatchObject({round:before.round,phase:'Hero Phase',actions:openingActions-1,kills:2,foes:survivors});
+  }
+  expect(legacyPrompts).toEqual([]);
+  await info.attach('ordinary-basic-wand-of-sparks',{contentType:'application/json',
+   body:JSON.stringify({before,during,after:await read(owner),evidence},null,2)});
+ }finally{await room.close()}
+});
+
 for(const scenario of [
  {name:'Shock Cartridge',hero:'Mira',card:'H010-003',multi:false},
  {name:'Arcane Surge',hero:'Vaelis',card:'H004-004',multi:true},
@@ -1085,6 +1176,7 @@ for(const scenario of [
    {id:'E001',key:'1,0',patch:{name:'First Other Raider',hp:35,max:35}},
    {id:'E001',key:'1,0',patch:{name:'Second Other Raider',hp:35,max:35}},
    {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Third Other Raider',hp:35,max:35}},
   ]},multi);
  const [owner,peer]=room.pages,choices=[];
  const read=page=>page.evaluate(()=>Object.fromEntries(ascEnemyWorld1074.all(g).map(({key,en})=>[en.enemyUid1074,{key,hp:en.hp}])));
@@ -1096,8 +1188,7 @@ for(const scenario of [
   const message=dialog.message();
   if(dialog.type()!=='prompt')return dialog.dismiss();
   if(message.startsWith('Wand of Sparks')){
-   const target=choices.length===0?'Second Other Raider':'First Other Raider';
-   const choice=message.split('\n').find(line=>line.includes(target));
+   const choice=message.split('\n').find(line=>line.includes('Second Other Raider'));
    choices.push(choice||'');
    return dialog.accept(choice?.split('.')[0]||'1');
   }
@@ -1109,17 +1200,20 @@ for(const scenario of [
  });
  try{
   const before=await read(owner),ids=Object.keys(before).sort();
-  expect(ids).toHaveLength(4);
-  const [primary,first,second,distant]=ids;
+  expect(ids).toHaveLength(5);
+  const [primary,first,second,distant,third]=ids;
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
+  if(!multi)await owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
+   .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
   await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(34);
   await expect.poll(async()=>(await read(owner))[primary]?.key).toBe(multi?'2,0':'1,0');
   const after=await read(owner);
   expect(after[primary].hp).toBeLessThan(35);
   expect(after[first].hp).toBe(35);
   expect(after[distant].hp).toBe(35);
+  expect(after[third].hp).toBe(35);
   expect(choices[0]).toContain('Second Other Raider');
   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
   const firstTyped=multi?await roomHits():[];
@@ -1129,13 +1223,33 @@ for(const scenario of [
   expect(await read(owner)).toEqual(after);
   const basic=owner.locator('#attack');
   await expect(basic).toBeEnabled();
+  const actionsBefore=await owner.evaluate(hero=>heroActionCount(hero),hero);
   await basic.evaluate(element=>element.click());
+  const primaryChoice=owner.getByRole('dialog',{name:'Choose attack target'});
+  const primaryLabel=multi?'First Other Raider':'Primary Raider';
+  await primaryChoice.getByRole('button',{name:primaryLabel,exact:true}).click();
+  const arc=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning'});
+  const targetLabel=multi?'Second Other Raider':'First Other Raider';
+  await expect(arc).toBeVisible();
+  await expect(arc.getByRole('button',{name:'Third Other Raider',exact:true})).toBeVisible();
+  await expect(arc.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
+  await expect(arc.getByRole('button',{name:'Cancel',exact:true})).toHaveCount(0);
+  const beforeArc=await read(owner);
+  expect(beforeArc[multi?first:primary].hp).toBeLessThan(after[multi?first:primary].hp);
+  expect(beforeArc[multi?second:first]).toEqual(after[multi?second:first]);
+  if(peer){
+   expect(await read(peer)).toEqual(after);
+   expect(await roomHits()).toEqual([]);
+   expect(await owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore);
+  }
+  await arc.getByRole('button',{name:targetLabel,exact:true}).click();
   if(multi){
    await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(33);
    const final=await read(owner);
    expect(final[first].hp).toBeLessThan(35);
    expect(final[primary].hp).toBe(after[primary].hp);
    expect(final[distant].hp).toBe(35);
+   expect(final[third].hp).toBe(35);
    await expect.poll(()=>read(peer)).toEqual(final);
    expect(await roomHits()).toEqual([expect.objectContaining({source:'BASIC',type:'Lightning'})]);
   }else{
@@ -1144,9 +1258,12 @@ for(const scenario of [
    expect(final[primary].hp).toBeLessThan(after[primary].hp);
    expect(final[second].hp).toBe(34);
    expect(final[distant].hp).toBe(35);
-   expect(choices[1]).toContain('First Other Raider');
+   expect(final[third].hp).toBe(35);
   }
-  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,final:await read(owner),choices,firstTyped},null,2),contentType:'application/json'});
+  expect(choices).toHaveLength(1);
+  await expect.poll(()=>owner.evaluate(hero=>heroActionCount(hero),hero)).toBe(actionsBefore-1);
+  if(peer)await expect.poll(()=>owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore-1);
+  await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,beforeArc,final:await read(owner),choices,primaryLabel,targetLabel,firstTyped},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 

@@ -243,7 +243,8 @@ function dragonsteelAttack(hero,enemy){
  const runtime=globalThis.ascEnemyRuntime1074,source=runtime?.equipmentAttackSource();
  if(source?.attackerId===hero&&source.weaponAttack!==true)return null;
  const encounter=runtime?.dragonsteelWindow(hero,enemy);
- if(encounter&&confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per Encounter)')){
+ const selected=runtime?.basicDragonStrikeDecision1061(hero,enemy,encounter);
+ if(encounter&&(selected??confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per Encounter)'))){
   runtime.selectDragonStrike(hero,enemy,encounter);
   return {bonus:3,ignore:Infinity,notes:['Dragon Strike +3 / ignore all Armor']};
  }

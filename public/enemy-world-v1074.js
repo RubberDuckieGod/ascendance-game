@@ -1705,7 +1705,7 @@ function dragonsteelLongsword(g,hero){
  return g?.equipped?.[hero]?.Weapon==='EQ008'&&party(g).includes(hero)&&
   num(body(g,hero)?.hp)>0&&!S.has(body(g,hero),'Disarmed');
 }
-function dragonsteelEncounter(g,hero,en){
+function dragonsteelEncounter(g,hero,en,{migrateLegacy=true}={}){
  if(!dragonsteelLongsword(g,hero)||!en||num(en.hp)<=0)return null;
  const current=damageEncounter(g,en);
  if(!current)return null;
@@ -1717,8 +1717,10 @@ function dragonsteelEncounter(g,hero,en){
  if(legacy===active)return null;
  const oldKey=hero+':EQ008:DragonStrike',oldUses=g.equipmentAutoHit33613?.encounterUsed;
  if(!legacy&&oldUses?.[oldKey]){
-  recordDragonStrike(g,current);
-  delete oldUses[oldKey];
+  if(migrateLegacy){
+   recordDragonStrike(g,current);
+   delete oldUses[oldKey];
+  }
   return null;
  }
  return current;
