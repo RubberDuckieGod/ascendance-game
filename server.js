@@ -2044,6 +2044,14 @@ function planDuelistTempo1061(game,cmd,hero,events){
 function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
+ const combustion=events.filter(event=>event?.attack?.equipmentCard1061==='H011-009'&&
+  event.attack.isAttack===true&&!event.attack.equipmentRider1061);
+ if(combustion.length){
+  const reachable=enemyWorld1074.combustionDistances1061(g,hero);
+  if(hero!=='Malachar'||combustion.some(event=>event.attack.attackerId!==hero||
+    !reachable.has(enemyWorld1074.find(g,event.enemyId,false)?.key)))
+   return {error:'Combustion requires Malachar’s target within three legal connections.'};
+ }
  const miraBallista=planMiraBallista1061(g,cmd,hero,events,changes);
  if(miraBallista?.error)return miraBallista;
  const printedStatusHits=new Map();

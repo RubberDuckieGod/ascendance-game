@@ -8545,7 +8545,7 @@ if(typeof addHeroCondition==='function'){
  function chooseHeroSame(h,label){let a=heroesAt(h,true);if(!a.length)return null;if(a.length===1)return a[0];let r=prompt(label+'\\n'+a.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\\n'));return a[parseInt(r,10)-1]||null}
  function locationsWithin(h,r,includeSelf=true){let p=heroPos(h),a=[];for(const [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=graphDistance(p.x,p.y,x,y);if(d<=r&&(includeSelf||d>0))a.push({k,t,x,y,d})}return a}
  function chooseLocation(h,r,label,enemyOnly=false){let a=locationsWithin(h,r,true).filter(q=>!enemyOnly||livingEnemies(q.t).length);if(!a.length){log(`${label}: no legal Location.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.t.name}${enemyOnly?` — ${livingEnemies(q.t).length} Enemies`:''}`).join('\\n'));return a[parseInt(z,10)-1]||null}
- function chooseEnemy(h,r,label,tileOnly=null,exclude=null){let a=[];for(const q of locationsWithin(h,r,true)){if(tileOnly&&q.t!==tileOnly)continue;for(const en of livingEnemies(q.t))if(en!==exclude)a.push({en,t:q.t,dist:q.d})}if(!a.length){log(`${label}: no legal Enemy.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\\n'));return a[parseInt(z,10)-1]||null}
+ function chooseEnemy(h,r,label,tileOnly=null,exclude=null,locations=locationsWithin(h,r,true)){let a=[];for(const q of locations){if(tileOnly&&q.t!==tileOnly)continue;for(const en of livingEnemies(q.t))if(en!==exclude)a.push({en,t:q.t,dist:q.d})}if(!a.length){log(`${label}: no legal Enemy.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\\n'));return a[parseInt(z,10)-1]||null}
  function moveOne(h,ignore=false,label='Move',alwaysChoose=false){let p=heroPos(h),a=neighbors(p.x,p.y);if(!a.length){log(`${label}: no connected revealed Location.`);return false}let n=null;if(a.length===1&&!alwaysChoose)n=a[0];else{let raw=prompt(label+'\\nChoose connected revealed Location (Cancel keeps the card):\\n'+a.map((q,i)=>`${i+1}. ${g.tiles[key(q.x,q.y)].name}`).join('\\n'));if(raw===null)return false;n=a[parseInt(raw,10)-1]||null}if(!n)return false;enterHeroLocation(h,n.x,n.y,label);let q=st(h);q.movedRound=g.round;q.movedTurn=true;if(h==='Lucien'&&q.tempoRound!==g.round){q.tempoRound=g.round;q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
  function boneTotal(){return Object.values(S().bone).reduce((a,b)=>a+Number(b||0),0)}
  function boneMax(){return 1}
@@ -8602,7 +8602,10 @@ if(typeof addHeroCondition==='function'){
      }
      if(['H012-007','H012-009','H015-002','H015-009'].includes(id)){let old={...heroPos(h)};if(!moveOne(h,id==='H015-009',c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3,'H015-002':0,'H015-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}if(id==='H015-009'&&confirm('Dashing Assault: move back?'))enterHeroLocation(h,old.x,old.y,'Dashing Assault');return true}
      if(id==='H015-020'){if(usedOnce(c))return false;for(let step=0;step<2;step++){if(!moveOne(h,true,'Perfect Finale'))break;let qx=chooseEnemy(h,0,'Perfect Finale: choose Enemy to Attack');if(qx)atk(h,c,qx,3)}return true}
-     let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);q=chooseEnemy(h,rr,c.name);if(!q)return false;
+     let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);
+     const combustionLocations=id==='H011-009'?
+      [...ascEnemyWorld1074.combustionDistances1061(g,h)].map(([k,d])=>({t:g.tiles[k],d})):undefined;
+     q=chooseEnemy(h,rr,c.name,null,null,combustionLocations);if(!q)return false;
      const fixed={'H011-001':2,'H011-002':4,'H011-009':3,'H011-010':5,'H012-001':2,'H012-002':4,'H012-003':3,'H012-004':1,'H012-006':3,'H012-010':4,'H013-001':1,'H013-003':2,'H013-004':3,'H013-005':2,'H013-006':1,'H013-007':3,'H014-001':1,'H014-002':2,'H014-003':3,'H014-008':2,'H015-001':2,'H015-004':1,'H015-007':4,'H015-009':3,'H015-010':2,'H016-001':1,'H016-002':2,'H016-004':3,'H016-007':2}[id]||0; b=fixed;
      if(id==='H012-002')damageHeroBy(h,1,'Reckless Swing');if(id==='H012-005'&&heroCurrentHp(h)<=heroMaxHp(h)/2)b+=3;if((id==='H012-006'||id==='H015-010')&&q.en.hp<=(q.en.max||q.en.maxHp)/2)b+=2;if(id==='H012-010'&&!hasHarmful(q.en)){log('No Mercy requires an Enemy with a harmful Status Effect.');return false}if(id==='H013-004'&&hasHarmful(q.en))b+=2;if(id==='H013-008'&&hasHarmful(q.en))b+=1;if(id==='H015-003'&&livingEnemies(q.t).length===1)b+=3;if(id==='H016-005'&&(S().totem[locKey(h)]||0)>0)b+=2;if(id==='H016-007'&&partyHeroes().some(w=>{let p=heroPos(w),hp=heroPos(h);return p.x===q.t.x&&p.y===q.t.y&&conds(w).length}))b+=1;if(id==='H012-003'||id==='H014-002')ignore=1;let ar=atk(h,c,q,b,ignore);
      if(ar.damage>0){
@@ -8612,7 +8615,7 @@ if(typeof addHeroCondition==='function'){
       if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');
      }
      if(id==='H011-009'&&ar.dead){
-      const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);
+      const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en,combustionLocations);
       if(q2){
        if(window.ascEnemyWorld1074?.bloodletterAxe(g,h)||window.ascStatusRules33627?.wearWeapon(g,h,'EQ115'))extraDealDirect({...q2,attackerId:h},2,c.name,c);
        else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}
