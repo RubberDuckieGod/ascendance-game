@@ -8628,7 +8628,7 @@ function mergeCanonicalExploration3305(r,incoming){
    if(safeguardedRoute||q063&&['L208','L211'].includes(ct.id))for(const f of ['revealed','unrevealed','faceDown']){
      if(Object.hasOwn(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
    }
-   for(const f of ['weatheredMapReveal1061','blightPatches33624','blightPatchSources33624','blightHealingSuppressedRound33624',...entryLootFields1061])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
+   for(const f of ['weatheredMapReveal1061','noExploreRound','blightPatches33624','blightPatchSources33624','blightHealingSuppressedRound33624',...entryLootFields1061])if(Object.prototype.hasOwnProperty.call(ct,f))ig.tiles[k][f]=clone3301(ct[f]);else delete ig.tiles[k][f];
  }
  locationQuest33627.preserveQ055Route(c,ig);
  locationQuest33627.preserveQ056BeaconVault(c,ig);
@@ -9137,13 +9137,13 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const recoveryChoice=cmd.searchRecoveryChoice1061;
  if(recoverySearch&&!searchRecovery1061.selectedChoice(g,hero,searchId,recoveryChoice,p.tileKey))
   return {error:'Choose an available benefit for the searching Hero.'};
- const rations=recoverySearch&&searchId===searchRecovery1061.rationsId;
+ const rations=recoverySearch&&searchRecovery1061.sharedRecovery(searchId);
  if(rations){
   if(!p.discardedRations1061){
    searchRecovery1061.openRations(g,p);
    return {changed:true,pending:clone3301(p),discardedRationsOffered1061:true};
   }
-  if(searchRecovery1061.rationsOutstanding(g,p).length)return {error:'Each participating Hero may choose a share of the rations or decline.'};
+  if(searchRecovery1061.rationsOutstanding(g,p).length)return {error:`Each participating Hero may accept the ${p.card.name} recovery or decline.`};
  }
  const hopeEndures=recoverySearch&&searchId===searchHope1061.id;
  if(hopeEndures){
@@ -9422,7 +9422,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
  const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
-  searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):hopeEndures?
+  searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers,searchId):hopeEndures?
   searchHope1061.resolve(g,p[searchHope1061.offerKey].answers):
   searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{
    tileKey:p.tileKey,
@@ -9479,7 +9479,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
-  recoverySearch&&['SD016','SD020','SD035','SD039'].includes(searchId)))
+  recoverySearch&&['SD016','SD020','SD035','SD036','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);
@@ -13036,8 +13036,9 @@ wss.on('connection',ws=>{
     broadcastExploration3305(r,rn,{reason:'hazard-owner-choice',by:hero});return;
    }
    if(op===searchRecovery1061.rationsOp||op===searchHope1061.answerOp){
-    const hopeAnswer=op===searchHope1061.answerOp,name=hopeAnswer?'Hope Endures':'Discarded Rations';
+    const hopeAnswer=op===searchHope1061.answerOp;
     const actor=String(cmd.searchActor||''),asked=r.explorePending3305[actor];
+    const name=hopeAnswer?'Hope Endures':asked?.card?.name||'Search recovery';
     const active=asked?.source==='Weathered Headstone'||t?.turnHero===actor;
     const outstanding=hopeAnswer?searchHope1061.outstanding(asked?.[searchHope1061.offerKey],g):searchRecovery1061.rationsOutstanding(g,asked);
     if(!ws.rejoinToken3321||asked?.hero!==actor||!active||asked.round!==round||!outstanding.includes(hero)){
@@ -13047,7 +13048,7 @@ wss.on('connection',ws=>{
     const answered=hopeAnswer?searchHope1061.answer(g,asked,hero,token,cmd.choice):
      searchRecovery1061.answerRations(g,asked,hero,token,cmd.choice);
     if(!answered){
-     reject(hopeAnswer?'Choose one available negative Condition for your Hero.':'Choose whether to recover from the current Discarded Rations.');return;
+     reject(hopeAnswer?'Choose one available negative Condition for your Hero.': `Choose whether to recover from the current ${name}.`);return;
     }
     rememberExploreCommand3305(r,id);bumpExplore3305(r);
     if(!saveRoomState(rn,r.latestState)){Object.assign(r,before);reject(`The ${name} choice could not be saved. Retry the same choice.`);return;}
@@ -13059,6 +13060,10 @@ wss.on('connection',ws=>{
    if(!revealReceipt33627&&!(undertowContinue&&undertow?.actor===hero)&&heroDefeated3300(g,hero)){if(t){t.actions[hero]=0;setHeroActions3300(g,hero,0)}reject('Downed Heroes cannot Explore, Search, or resolve Hero-phase exploration actions.');return}
    if(scoutPending&&(pending.kind===scoutKit1061.kind?!scoutPick&&!scoutCancel:!['EXPLORE_PLACE','EXPLORE_REPLACE'].includes(op))){reject('Finish your Scout’s Kit choice and placement first.');return;}
    if(mapPending&&(pending.kind===trackingMap1061.kind?!mapOrder:!['EXPLORE_PLACE','EXPLORE_REPLACE'].includes(op))){reject('Finish your Scout Tracking Map choice and placement first.');return;}
+   if((mapStart||mapOrder||scoutPick||op==='EXPLORE_DRAW')&&
+      searchRecovery1061.campsiteBlocksExplore(g,enemyWorld1074.key(statusRules33627.position(g,hero)))){
+    reject('Safe Campsite: Heroes cannot Explore from this Location again this Round.');return;
+   }
    if(t?.passed?.[hero]&&(mapStart||scoutPick||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('A Hero who has Passed cannot take another Hero Phase Action this round.');return}
    if(C1058.pending(g)&&(mapStart||scoutPick||['EXPLORE_DRAW','EXPLORE_PLACE','EXPLORE_DIRECT_PLACE','SEARCH_DRAW','ENCOUNTER_RESOLVE'].includes(op))){reject('Resolve the hazard or Quest die first.');return}
    if(firstVisit1061.blocking(g,hero)&&(mapStart||scoutPick||['EXPLORE_DRAW','SEARCH_DRAW'].includes(op))){reject('Complete your pending First Visit selection.');return}

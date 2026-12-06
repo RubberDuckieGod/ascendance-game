@@ -3832,7 +3832,7 @@ $('#board').style.width=bw+'px';
 $('#board').style.height=bh+'px';
 for(let [k,tile] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=document.createElement('div');d.className='tile';d.dataset.key=k;d.style.left=(pad+(x-minX)*step)+'px';d.style.top=(pad+(y-minY)*step)+'px';let ah=isPartyHero('Aldric')&&x===g.hero.x&&y===g.hero.y,lh=isPartyHero('Lyra')&&g.lyra&&x===g.lyra.x&&y===g.lyra.y,sh=isPartyHero('Seraphine')&&g.seraphine&&x===g.seraphine.x&&y===g.seraphine.y,eh=partyHeroes().filter(isRuntimeHero).filter(h=>{let p=heroPos(h);return p.x===x&&p.y===y});if(ah||lh||sh||eh.length)d.classList.add('hero');d.innerHTML=`<div class="tname">${tile.name}${((tile.traits||[]).some(v=>/arcane/i.test(String(v)))||(tile.arcaneUntilRound||0)>=g.round)?' · ✦ ARCANE':''}</div><div class="sub">${tile.terrain}${isDifficult(tile)?' · DIFFICULT':''} · Search ${tile.searchCount}/${tile.searchLimit}</div><span class="n">${tile.edges.N?'✔N':'✘N'}</span><span class="e">${tile.edges.E?'E✔':'E✘'}</span><span class="s">${tile.edges.S?'S✔':'S✘'}</span><span class="w">${tile.edges.W?'✔W':'✘W'}</span>${ah?'<div class="heroMark">🛡 Aldric</div>':''}${lh?'<div class="heroMark" style="top:98px">🗡 Lyra</div>':''}${sh?'<div class="heroMark" style="top:116px">✦ Seraphine</div>':''}${eh.map((h,i)=>`<div class="heroMark" style="top:${134+i*18}px">◆ ${h}</div>`).join('')}${(typeof q002Active==='function'&&q002Active()?(q002State().wagons||[]).filter(w=>!w.rescued&&!w.destroyed&&w.x===x&&w.y===y).map((w,i)=>`<div class="wagonMark32559" style="top:${64+i*25}px">▣ Wagon ${w.id} · Supply ${'●'.repeat(w.supply)}${'○'.repeat(Math.max(0,4-w.supply))} (${w.supply}/4)</div>`).join(''):'')}<div class="enemyList"></div>`;let list=d.querySelector('.enemyList');renderLocationEnemyRows1073(list,tile);let localHero=controlledHero(),ap=activePos(),ax=ap.x,ay=ap.y,dx=x-ax,dy=y-ay,aa=activeActions(),ae=activeEngaged();if(Math.abs(dx)+Math.abs(dy)===1&&g.phase==='Hero Phase'&&(aa||window.ascSearchShortcut1061?.plan(g,localHero,k)?.total===0||window.ascSearchShortcut1061?.pathfinderPlan(g,localHero,k)?.total===0)&&(!ae||heroIsConcealed(localHero)||window.ascLocationQuestRules33627?.q054SaltCryptPassage?.(g,key(ax,ay),k))&&!busy()){let dir=dx===1?'E':dx===-1?'W':dy===1?'S':'N',origin=g.tiles[key(ax,ay)];if(origin.edges[dir]&&tile.edges[OP[dir]]){d.style.cursor='pointer';d.onclick=()=>controlledHero()==='Lyra'?moveLyra(x,y):controlledHero()==='Seraphine'?moveSeraphine(x,y):isRuntimeHero(controlledHero())?runtimeHeroMove(x,y):move(x,y)}}$('#board').appendChild(d)}
 wireEnemyConditionHovers($('#board'));
-let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.body(g,controlledHero()));let ready=g.phase==='Hero Phase'&&!inStasis&&activeActions()>0&&!busy();$('#explore').disabled=!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
+let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.body(g,controlledHero()));let ready=g.phase==='Hero Phase'&&!inStasis&&activeActions()>0&&!busy();$('#explore').disabled=!!window.ascSearchRecovery1061?.campsiteBlocksExplore(g,key(activePos().x,activePos().y))||!(ready&&!activeEngaged()&&g.pool.some(x=>legal(x,activePos()).length));$('#attack').disabled=!(ready&&enemiesInWeaponRange(controlledHero()).length);$('#search').disabled=!(ready&&!activeEngaged()&&t.searchCount<t.searchLimit);let endBtn32511=$('#end');if(endBtn32511)endBtn32511.disabled=g.phase!=='Hero Phase'||busy();
  const mapButton=$('#exploreTrackingMap1061'),mapHero=controlledHero();
  const mapRow=g.inventory?.[mapHero]?.find(row=>window.ascScoutTrackingMapRules1061?.held(g,mapHero,row.key));
  mapButton.hidden=!mapRow||!!g.campaign?.downtime;
@@ -3984,7 +3984,8 @@ function scoutKitExploreIssue1061(hero,itemName="Scout’s Kit"){
     window.ascFirstVisit1061?.blocking(g,hero)||window.ascPartyResourceExtras1058?.pending(g)||
     window.ascHealingSummonsRules33627?.hasPending(g,hero))
   return `Finish the current action before using ${itemName}.`;
- const position=heroPos(hero),tile=g.tiles[key(position.x,position.y)];
+ const position=heroPos(hero),tileKey=key(position.x,position.y),tile=g.tiles[tileKey];
+ if(window.ascSearchRecovery1061?.campsiteBlocksExplore(g,tileKey))return 'Safe Campsite: this Location cannot be Explored again this Round.';
  if(!tile||livingEnemies(tile).length)
   return 'You cannot Explore while Engaged.';
  if(Number(body?.actions||0)-Number(body?.attackOnlyActions||0)<1)
@@ -5469,7 +5470,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
- case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
@@ -5662,7 +5662,7 @@ function chooseSearchRecovery1061(state){
   const selection=prompt(`Makeshift Bedroll: choose a Condition for ${heroDisplayName(state.hero)}\n`+labels);
   return choices[Number(selection)-1]??null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD039'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
+ if(rules.sharedRecovery(id)||id==='SD024'||id==='SD039'||id==='SD087'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5684,6 +5684,7 @@ function describeSearchRecovery1061(state,reward){
  }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
+ if(reward.cardId==='SD036')log('Safe Campsite: Heroes cannot Explore from this Location again this Round.');
  if(reward.choice==='refugees'){
   if(reward.gold)log(`${name}: the party recovers supplies worth ${reward.gold} Gold during the siege.`);
   else if(reward.fallen)log(`${name}: Stonebrook has fallen.`);
@@ -5799,8 +5800,8 @@ resolveSearch=function(packChoice){
    reward=window.ascSearchHope1061.resolve(g,answers);
   }else if(choice==='share'){
    const answers=Object.fromEntries(recovery.rationsRecipients(g,tileKey).map(hero=>
-    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
-   reward=recovery.shareRations(g,tileKey,answers);
+    [hero,confirm(`${c.name}: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
+   reward=recovery.shareRations(g,tileKey,answers,c.id);
   }else reward=recovery.settle(g,state.hero,c.id,choice,{tileKey,drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
   const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
@@ -5833,7 +5834,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||c.id==='SD042'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -11827,8 +11828,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!pending)return;
    const outstanding=rules.rationsOutstanding(g,pending),owner=pending.hero===mpRole,panel=owner?ownerPanel:partyPanel;
    if(outstanding.includes(mpRole)){
-    const label=document.createElement('p');label.textContent=`Discarded Rations · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
-    for(const [choice,caption] of [['recover','Recover 1 Health'],['decline','Decline Rations']]){
+    const label=document.createElement('p');label.textContent=`${pending.card.name} · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
+    for(const [choice,caption] of [['recover','Recover 1 Health'],['decline',pending.card.id==='SD036'?'Decline Recovery':'Decline Rations']]){
      const button=document.createElement('button');button.type='button';button.textContent=caption;button.disabled=answeringRations1061;
      button.dataset.discardedRationsChoice1061=choice;
      button.onclick=async()=>{

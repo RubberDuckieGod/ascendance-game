@@ -13127,6 +13127,106 @@ test('SD022 does not grant an Engaged Hidden Hero a voluntary Move',()=>{
  game.tiles['0,0'].enemies=[];
  assert.equal(Footpath.footpathPlan(game,'Lyra','1,0').total,0);
 });
+function safeCampsiteRoomFixture(g){
+ Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+ Object.assign(g.tiles['0,0'],{id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],
+  can:['Forest','Road','Goblin Camp','Ruins'],searchLimit:2,searchCount:0,enemies:[],revealed:true,visited:true,edges:{E:1}});
+ delete g.tiles['1,0'];delete g.tiles['2,0'];
+ g.pool=[{id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Meadow','Road'],edges:{N:1,W:1,E:1,S:1}}];
+ g.hp=10;g.lyra.hp=6;
+ g.searchDeck=[{id:'SD036',name:'Safe Campsite',elig:['Forest','Road','Campsite']}];
+}
+for(const accept of [true,false])test(`SD036 honors both local elections and locks the origin after ${accept?'one recovery':'both declines'}`,async t=>{
+ const {a,b,name}=await room('E001',{setup:safeCampsiteRoomFixture});
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD036']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.turn.actions.Lyra,2);
+ const token=paid.data.result.pending.searchRecoveryToken1061;
+ const opened=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryToken1061:token,searchRecoveryChoice1061:'share'});
+ assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+ const view=(await b.canonical()).data.game;
+ t.diagnostic(JSON.stringify({offered:!!opened.data.result.discardedRationsOffered1061,ownerActions:view.lyra.actions,
+  hp:[view.lyra.hp,view.hp],completed:view.tiles['0,0'].searchCount,lock:view.tiles['0,0'].noExploreRound??null}));
+ assert.equal(opened.data.result.discardedRationsOffered1061,true);
+ assert.equal(view.tiles['0,0'].searchCount,0);
+ assert.equal(view.tiles['0,0'].noExploreRound,undefined);
+ const answer=(socket,choice,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RATIONS_ANSWER_1061',{
+  id,searchActor:'Lyra',searchRecoveryToken1061:token,choice});
+ const finish=(socket,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+  id,searchRecoveryToken1061:token,searchRecoveryChoice1061:'share'});
+ assert.equal((await finish(a,'CAMPSITE-EARLY')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await answer(a,accept?'recover':'decline','CAMPSITE-OWNER')).type,'EXPLORATION_COMMAND_ACK');
+ const roomToken=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const peer=await connect(name,'Aldric');
+ await peer.wait(peer.send('JOIN',{rejoinToken3321:roomToken}),m=>m.type==='ROOM_STATE');
+ assert.equal((await answer(peer,'decline','CAMPSITE-PEER')).type,'EXPLORATION_COMMAND_ACK');
+ const file=path.join(dir,name+'.json'),saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const snapshot=saved();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await finish(a,'CAMPSITE-SETTLE');
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(saved(),snapshot);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await finish(a,'CAMPSITE-SETTLE');
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.deepEqual(done.data.result.searchRecovery1061,{cardId:'SD036',choice:'share',
+  recovered:accept?[{hero:'Lyra',recovered:1}]:[]});
+ assert.equal((await finish(a,'CAMPSITE-SETTLE')).data.duplicate,true);
+ const resolved=saved().game;
+ assert.deepEqual([resolved.lyra.hp,resolved.hp,resolved.lyra.actions],[accept?7:6,10,2]);
+ assert.deepEqual(resolved.partySearchDiscard1058.map(card=>card.id),['SD036']);
+ assert.equal(resolved.tiles['0,0'].searchCount,1);
+ assert.equal(resolved.tiles['0,0'].noExploreRound,1);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const blocked=await peer.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{validTileIds:['L003']});
+ assert.equal(blocked.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(blocked.data.reason,/Safe Campsite/);
+ assert.deepEqual(saved().game.pool,resolved.pool);
+ if(!accept)return;
+ const started=a.messages.length;
+ assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data,state=copy((await a.canonical()).data);
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
+ delete state.game.roomAuthority3300;
+ const advanced=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(advanced.type,'ROUND_RESOLVE_ACK',advanced.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+ const allowed=await a.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{round:2,validTileIds:['L003']});
+ assert.equal(allowed.type,'EXPLORATION_COMMAND_ACK',allowed.data.reason);
+ assert.equal(allowed.data.result.pending.tile.id,'L003');
+});
+test('SD036 blocks paid Explore from a site with a saved current-Round Safe Campsite restriction',async t=>{
+ const {a,b}=await room('E001',{setup(g){
+  safeCampsiteRoomFixture(g);g.tiles['0,0'].noExploreRound=g.round;
+ }});
+ const before=(await b.canonical()).data.game;
+ assert.equal(before.tiles['0,0'].noExploreRound,1);
+ const explore=await a.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{validTileIds:['L003']});
+ const after=(await b.canonical()).data.game;
+ t.diagnostic(JSON.stringify({type:explore.type,actions:[before.lyra.actions,after.lyra.actions],
+  pool:[before.pool.map(x=>x.id),after.pool.map(x=>x.id)],savedRound:after.tiles['0,0'].noExploreRound}));
+ assert.equal(explore.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(explore.data.reason,/Safe Campsite/);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.deepEqual(after.pool,before.pool);
+});
+test('SD036 allows Explore from a different Location in the locked Round',async()=>{
+ const {a,b}=await room('E001',{setup(g){
+  safeCampsiteRoomFixture(g);g.tiles['0,0'].noExploreRound=g.round;g.lyra.x=1;
+  g.tiles['1,0']={id:'L010',name:'Goblin Encampment',terrain:'Forest',traits:['Outdoor','Goblin Camp'],
+   can:['Forest','Road','Goblin Camp','Goblin Stronghold'],revealed:true,visited:true,enemies:[],edges:{E:1,W:1}};
+ }});
+ const explore=await a.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{validTileIds:['L003']});
+ assert.equal(explore.type,'EXPLORATION_COMMAND_ACK',explore.data.reason);
+ assert.equal(explore.data.result.pending.tile.id,'L003');
+ assert.equal(explore.data.turn.actions.Lyra,2);
+ assert.equal((await b.canonical()).data.game.tiles['0,0'].noExploreRound,1);
+});
 function villageScoutFixture(g){
  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
