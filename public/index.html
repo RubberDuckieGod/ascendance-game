@@ -12463,7 +12463,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(pLoc?.roomAuthority3305){pLoc=null;skipLoc=[];g.pendingExploreHero3257=null;$('#locDraw')?.classList.add('hidden')}
      if(pSearch?.roomAuthority3305){pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden')}
    }
-   if(p?.kind==='encounter'&&p.goblinSignalSearch1061&&cardKey(pSearch?.card)==='SD069'){
+   const searchId=cardKey(pSearch?.card);
+   if(p?.kind==='encounter'&&(p.goblinSignalSearch1061&&searchId==='SD069'||
+     p.searchTravelGold1061?.searchId==='SD082'&&pSearch?.roomAuthority3305&&searchId==='SD082')){
      pSearch=null;skipSearch=[];$('#searchDraw')?.classList.add('hidden');
    }
    if(p?.kind==='explore'&&p.hiddenPrisonRoute1061&&cardKey(pSearch?.card)==='SD096'){

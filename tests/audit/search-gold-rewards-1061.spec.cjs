@@ -88,6 +88,8 @@ for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
     Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
      edges:{N:true},searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],special:'None',ongoing:'None'});
     g.campaign.activeEvent='WE002';g.gold=25;g.lootDeck=['LT002','LT002'];g.inventory.Rowan=[];
+    const visits=window.ascFirstVisit1061.store(g);
+    visits.entries.L001={id:'L001',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
     g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD082'))];
     g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:2,a:'Recover 1 Health each',b:'One Hero may Rest'}];
     g.encDiscard=[];
