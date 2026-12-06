@@ -8100,7 +8100,11 @@ function applyReconnaissance1061(before,next){
  if(reserved.quest==='Q001'||reserved.quest==='Q005')next.explorationDiscard3304=[];
  if(reserved.quest==='Q005')next.campaign.genericQuest=authority.setup.campaign.genericQuest;
  next.pool=authority.setup.pool;
- return masterworksRecon1061.consume(before,next,authority);
+ const result=masterworksRecon1061.consume(before,next,authority);
+ // A saved reservation's signature covers its original eight cards. Append
+ // the new route card only after successful consumption, preserving the swap.
+ if(result.consumed===true&&authority.legacyPortal)next.pool.push(authority.legacyPortal);
+ return result;
 }
 function commitReconnaissance1061(r,rn,ws,cmd){
  const current=gameFromRoom3300(r),hero=String(ws.role||'');

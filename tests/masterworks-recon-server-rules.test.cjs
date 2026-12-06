@@ -63,6 +63,12 @@ async function connect(port,hero,token){
 }
 
 test('persisted Q002 and Q003 Reconnaissance setup signatures remain compatible',()=>{
+ // Pin the actual pre-Portal pools: a mutable current catalogue cannot stand
+ // in for an old saved reservation whose signature covers every card.
+ const legacyPools={
+  Q002:["L001","L003","L004","L007","L010","L013","L043","L047"],
+  Q003:["L001","L002","L003","L005","L009","L017","L036","L043"],
+ };
  const signatures={
   Q002:'842768d2057323400b87f92aaaed8ed37bd74c507c94eb6ff5b36f815a9ae2b6',
   Q003:'535c68ee89fc9aee597641c57af894090c4a6090380f00ff1d0a0ff250348481',
@@ -70,14 +76,41 @@ test('persisted Q002 and Q003 Reconnaissance setup signatures remain compatible'
  for(const [quest,signature] of Object.entries(signatures)){
   const game=fixture(),id='legacy-signature';
   game.campaign.instanceId32537=id;game.campaign.masterworksDowntimeAuthority1061=id;
-  const token=prep.token(game),saved={setupId:'old-save',poolIds:authored.poolIds[quest]};
-  const offer=recon.inspect(game,'Aldric',{token,quest},setup.build(game,quest,saved));
+  const token=prep.token(game),saved={setupId:'old-save',poolIds:legacyPools[quest]};
+  const initial=setup.build(game,quest,saved);
+  assert.equal(initial.error,undefined);
+  assert.deepEqual(initial.setup.pool.map(tile=>tile.id),legacyPools[quest]);
+  if(quest==='Q003'){
+   assert.equal(setup.samePool(quest,legacyPools[quest]),false);
+   assert.equal(initial.legacyPortal.id,'L049');
+  }
+  const offer=recon.inspect(game,'Aldric',{token,quest},initial);
   assert.equal(offer.error,undefined);
   assert.equal(createHash('sha256').update(game.campaign[recon.key].signature).digest('hex'),signature);
   assert.equal(recon.choose(game,'Aldric',{token,order:'keep'}).error,undefined);
   const restored=structuredClone(game),authority=setup.build(restored,quest,saved);
   assert.deepEqual(recon.consume(restored,authority.setup,authority),{consumed:true,quest});
  }
+});
+
+test('new Q003 Reconnaissance keeps one Portal but never previews it',()=>{
+ const game=fixture(),quest='Q003',token=prep.token(game);
+ const ids=['L049',...authored.poolIds.Q003.filter(id=>id!=='L049')];
+ assert.equal(ids.length,9);
+ assert.equal(setup.samePool(quest,ids),true);
+ const authority=setup.build(game,quest,{setupId:'new-portal',poolIds:ids});
+ assert.equal(authority.error,undefined);
+ assert.equal(authority.legacyPortal,null);
+ const offer=recon.inspect(game,'Aldric',{token,quest},authority);
+ assert.equal(offer.error,undefined);
+ assert.equal(offer.tiles.length,2);
+ assert.ok(offer.tiles.every(tile=>tile.id!=='L049'));
+ assert.equal(recon.choose(game,'Aldric',{token,order:'swap'}).error,undefined);
+ const expected=ids.slice(),[i,j]=game.campaign[recon.key].indices;
+ [expected[i],expected[j]]=[expected[j],expected[i]];
+ assert.deepEqual(recon.consume(game,authority.setup,authority),{consumed:true,quest});
+ assert.deepEqual(authority.setup.pool.map(tile=>tile.id),expected);
+ assert.equal(authority.setup.pool.filter(tile=>tile.id==='L049').length,1);
 });
 
 test('Q001 Reconnaissance leaves a topmost Lookout fixed and opening Enemy instances intact',()=>{

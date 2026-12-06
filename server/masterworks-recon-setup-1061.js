@@ -20,6 +20,14 @@ function samePool(quest,ids){
  return Array.isArray(ids)&&Array.isArray(expected)&&ids.length===expected.length&&new Set(ids).size===expected.length&&ids.every(id=>expected.includes(id));
 }
 
+// Earlier saved Q003 reservations predate the optional Portal. Keep their
+// original signed order during consume; never accept an incomplete fresh pool.
+function legacyQ003Reservation(quest,ids){
+ const expected=poolIds.Q003.filter(id=>id!=='L049');
+ return quest==='Q003'&&Array.isArray(ids)&&ids.length===expected.length&&
+  new Set(ids).size===expected.length&&ids.every(id=>expected.includes(id));
+}
+
 function shuffledPoolIds(quest){
  const ids=poolIds[quest].slice();
  for(let index=ids.length-1;index>0;index--){
@@ -41,7 +49,8 @@ function build(game,quest,reservation){
  if(!supported(game,quest))return error;
  const carry=transition.canonicalResources(game,quest);
  if(carry.error)return carry;
- if(reservation&&(!samePool(quest,reservation.poolIds)||typeof reservation.setupId!=='string'))return error;
+ const legacyPortal=reservation&&legacyQ003Reservation(quest,reservation.poolIds);
+ if(reservation&&((!samePool(quest,reservation.poolIds)&&!legacyPortal)||typeof reservation.setupId!=='string'))return error;
 
  const ids=reservation?reservation.poolIds.slice():shuffledPoolIds(quest);
  const setup=copy(game);
@@ -68,7 +77,7 @@ function build(game,quest,reservation){
   position.x=0;position.y=0;body.hp=transition.setupMaxHealth(setup,hero);
  }
  const setupId=reservation?reservation.setupId:randomUUID();
- return {setup,setupId,reorderable:true,canPlace,privateSetup:{setupId,poolIds:ids}};
+ return {setup,setupId,reorderable:true,canPlace,privateSetup:{setupId,poolIds:ids},legacyPortal:legacyPortal?copy(locations.L049):null};
 }
 
 module.exports={supported,samePool,build};
