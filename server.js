@@ -9426,8 +9426,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
      !C1058.searchConditionEligible(searchId,searchSite))return {error:'Resolve the current Search at its eligible Location.'};
  }
  const standFirmUid=cmd.standFirmCardUid1061;
- if(standFirmUid!==undefined&&(!conditionSearch||searchId!=='SD046'||!C1058.hiddenSnareStandFirm(g,hero,standFirmUid)))
+ if(standFirmUid!==undefined&&(!conditionSearch||!C1058.searchRootedStandFirm(g,searchId,hero,standFirmUid)))
   return {error:'Choose a Stand Firm card currently in the searching Seraphine’s hand.'};
+ const clearWebs=cmd.clearWebbedPassage1061;
+ if(clearWebs!==undefined&&(clearWebs!==true||!conditionSearch||searchId!=='SD053'||standFirmUid!==undefined||!C1058.canClearWebbedPassage(g,hero)))
+  return {error:'Clearing the current Webbed Passage requires 1 available Action from its searching Hero.'};
  if(paysSearchGold){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
@@ -9646,6 +9649,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return standFirm1061;
   },
  }):null;
+ const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
+ if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
  const footpathResult=footpathMove?resolveFootpathMove3305(g,hero,footpathMove.destination,footpathMove.move,cmd.id):
   footpath?{destination:null,cost:0}:null;
@@ -9694,7 +9699,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true,
-   ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{})}:{}),
+   ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{}),...(webbedPassageCleared1061?{webbedPassageCleared1061:true}:{})}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),

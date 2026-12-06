@@ -4878,6 +4878,36 @@ for(const multi of [false,true])for(const accept of [false,true])test(
  }finally{owner.off('dialog',observe);await room.close();}
 });
 
+for(const multi of [false,true])for(const clear of [true,false])test(
+ `SD053 ${multi?'room':'solo'} Webbed Passage ${clear?'cuts its webs for one Action':'keeps Rooted after declining'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],searchCard:'SD053',searchLocation:'L012',encounterCard:'EN001'},multi);
+ const [owner]=room.pages,dialogs=[];
+ const answer=dialog=>{dialogs.push(dialog.message());return clear?dialog.accept():dialog.dismiss()};
+ owner.removeAllListeners('dialog');owner.on('dialog',answer);
+ const snapshot=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Aldric'),position:heroPos('Aldric'),
+  rooted:partyHeroes().filter(hero=>heroHasCondition(hero,'Rooted')),searches:g.tiles['0,0'].searchCount,
+  webSource:g.statusDurations33628?.Rooted?.sources?.some(source=>source.source==='SD053')??false,
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)}));
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({round:3,actions:3,rooted:[],searches:0,webSource:false,searchDiscard:[],encounters:['EN001']});
+  await owner.locator('#search').click();await owner.waitForFunction(()=>pSearch?.card?.id==='SD053');
+  await owner.locator('#resolveSearch').click();
+  const settled={...before,actions:clear?1:2,rooted:clear?[]:['Aldric'],searches:1,webSource:!clear,searchDiscard:['SD053']};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+  expect(dialogs).toEqual([expect.stringMatching(/^Webbed Passage: spend 1 Action to cut free/)]);
+  await reload(room);await expect.poll(()=>snapshot(owner)).toEqual(settled);
+  let afterPass=null;
+  if(!clear){
+   await owner.evaluate(()=>passHero32521());
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject({round:3,rooted:['Aldric'],webSource:true});
+   afterPass=await snapshot(owner);
+  }
+  await info.attach('webbed-passage-exact-clear-action',{body:JSON.stringify({before,settled,dialogs,afterPass},null,2),contentType:'application/json'});
+ }finally{owner.off('dialog',answer);await room.close();}
+});
+
 for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid Search follows its printed Condition expiry`,async({browser},info)=>{
  const scenario={id:'SD052',site:'L012',status:'Slowed'};
  const room=await setup(browser,{party:['Aldric','Lyra','Rowan'],threeClients:true,searchCard:scenario.id,searchLocation:scenario.site,

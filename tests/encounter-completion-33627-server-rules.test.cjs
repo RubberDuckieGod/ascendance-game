@@ -3850,6 +3850,80 @@ for(const scenario of [
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+for(const scenario of [
+ {label:'clears only its own grant after paying one Action',clear:true,prior:true},
+ {label:'leaves the searching Hero Rooted after declining'},
+ {label:'cannot clear the webs after using the final Action',start:1},
+ {label:'accepts the free physical Stand Firm on the final Action',start:1,standFirm:true},
+])test(`SD053 hosted Webbed Passage ${scenario.label}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-webbed-passage-')),port=await freePort(),g=fixture(),clients=[];
+ const room='WEBBED-PASSAGE',file=path.join(dir,room+'.json'),hero=scenario.standFirm?'Seraphine':'Aldric';
+ const otherHero='Lyra',startActions=scenario.start??3;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ let child,actor,peer;
+ const ack=(message,type)=>assert.equal(message.type,type,message.data.reason);
+ async function join(){
+  child=await start(dir,port,{confirmListeningChild:true});
+  actor=await connect(port,room,hero);peer=await connect(port,room,otherHero);clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD053',site:caveSearchSite},'Q004','WE002');
+  const card={id:'H006-018',uid:'H006-018-1',name:'Stand Firm',speed:'Reaction',cost:0};
+  if(scenario.standFirm)Object.assign(g,{partyHeroes:[hero,otherHero],
+   seraphine:{hp:11,maxHp:11,actions:startActions,x:0,y:0,conditions:[]},seraphineHand:[card],seraphineDeck:[],seraphineDiscard:[]});
+  if(scenario.prior){g.conditions=['Rooted'];g.statusDurations33628={Rooted:{source:'earlier-effect',duration:'Until removed.',round:1}};}
+  Object.assign(g,{activeHero:hero,roomAuthority3300:{version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   started:{[hero]:true,Lyra:false},actions:{[hero]:startActions,Lyra:0},startSeqByHero:{[hero]:1,Lyra:0},
+   passed:{[hero]:false,Lyra:false},activationSeq:1,seq:4}});
+  g.encDeck=[regionalEncounterCards.catalog(g).find(row=>row.id==='EN001')];g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await join();ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+  const drawn=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD053']});
+  ack(drawn,'EXPLORATION_COMMAND_ACK');assert.equal(drawn.data.result.pending.card.id,'SD053');
+  assert.equal(drawn.data.turn.actions[hero],startActions-1);
+  const command={id:'resolve-webbed-passage',...(scenario.clear?{clearWebbedPassage1061:true}:{}),
+   ...(scenario.standFirm?{standFirmCardUid1061:card.uid}:{})};
+  const pending=read();
+  ack(await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command),'EXPLORATION_COMMAND_REJECTED');
+  if(startActions===1){
+   const noAction=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'clear-unavailable',clearWebbedPassage1061:true});
+   ack(noAction,'EXPLORATION_COMMAND_REJECTED');assert.match(noAction.data.reason,/1 available Action/);
+  }
+  if(scenario.clear){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    ack(failed,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(read(),pending);
+   }finally{fs.rmdirSync(file+'.tmp');}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  ack(done,'EXPLORATION_COMMAND_ACK');assert.equal(!!done.data.result.webbedPassageCleared1061,!!scenario.clear);
+  assert.equal(!!done.data.result.standFirm1061,!!scenario.standFirm);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const expected=game=>{
+   const unit=statusRules.body(game,hero);
+   assert.equal(unit.actions,startActions-1-Number(!!scenario.clear));assert.deepEqual(game.lyra.conditions,[]);
+   assert.equal(statusRules.has(unit,'Rooted'),!scenario.standFirm);
+   assert.equal(unit.statusDurations33628?.Rooted?.sources?.some(source=>source.source==='SD053')??false,!scenario.clear&&!scenario.standFirm);
+   if(scenario.clear)assert.deepEqual(unit.statusDurations33628.Rooted.sources.map(source=>source.source),['earlier-effect']);
+   if(scenario.standFirm){assert.deepEqual(game.seraphineHand,[]);assert.deepEqual(game.seraphineDiscard,[card]);}
+   assert.equal(game.tiles['0,0'].searchCount,1);assert.deepEqual(game.partySearchDiscard1058.map(row=>row.id),['SD053']);
+   assert.deepEqual(game.encDeck.map(row=>row.id),['EN001']);
+  };
+  expected(read().game);expected((await peer.canonical()).data.game);
+  actor.close();peer.close();await stop(child);await join();expected((await peer.canonical()).data.game);
+  if(startActions===3){
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND_ACK');
+   ack(await actor.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND_ACK');
+   assert.equal(statusRules.has(read().game,'Rooted'),true);
+  }
+  t.diagnostic(JSON.stringify({hero,terrain:caveSearchSite.id,actions:[startActions,startActions-1-Number(!!scenario.clear)],
+   clear:!!scenario.clear,standFirm:!!scenario.standFirm,preservesEarlierRooted:!!scenario.prior,retainedOnRestart:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 const prisonerMessagePens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Outdoor','Prison']};
 for(const scenario of [
  {site:encampmentSearchSite,quest:'Q006',event:'WE002',gain:true},
