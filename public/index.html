@@ -960,7 +960,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel" id="locPanel"></div>
 <div class="panel modalish hidden" id="locDraw"><div class="muted">RANDOM LOCATION DRAW</div><h3 id="locName"></h3><div id="placeInfo"></div><div class="choices" id="placements"></div><button type="button" id="explorerCompass1061" hidden>Use Explorer’s Compass</button><div class="muted" id="locSkipped"></div></div>
 <div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><div id="ownerRationsOffer1061" class="hidden" style="margin-top:9px"></div><div id="ownerHopeOffer1061" class="hidden" style="margin-top:9px"></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
-<div class="panel modalish hidden" id="encPanel"><div class="muted">TRAVEL ENCOUNTER</div><h3 id="encName"></h3><div>Severity: <b id="severity"></b></div><div class="panel" id="encEffect" style="margin-top:9px"></div><button class="primary" id="resolveEnc" style="width:100%">Resolve Encounter</button></div>
+<div class="panel modalish hidden" id="encPanel"><div class="muted">TRAVEL ENCOUNTER</div><h3 id="encName"></h3><div>Severity: <b id="severity"></b></div><div class="panel" id="encEffect" style="margin-top:9px"></div><button class="primary" id="resolveEnc" style="width:100%">Resolve Encounter</button><button class="hidden" id="useWarPlans1061">Use Goblin War Plans</button><div class="muted hidden" id="warPlansApplied1061">Goblin War Plans −2 Severity</div></div>
 <div class="panel modalish hidden" id="enemyPanel" role="dialog" aria-labelledby="enemyName" tabindex="-1"><button id="closeEnemy" aria-label="Close enemy details" style="float:right">×</button><div class="muted">ENEMY DETAILS</div><h3 id="enemyName"></h3><div class="stats" id="enemyStats"></div></div>
 <div class="panel"><div>Location Pool <b id="pool"></b></div><div>Search Deck <b id="searchCount"></b></div><div>Encounter Deck <b id="encCount"></b></div></div>
 <div class="panel"><b>Party — Multi-Hero Foundation</b><div id="partyPanel" style="font-size:12px;line-height:1.65"></div><div class="muted" style="font-size:11px;margin-top:7px">Only Heroes in this game's party occupy the board and participate in turns, targeting, prompts, and Hero Deck play.</div></div><div class="panel heroDeckPanel" id="aldricDeckPanel"><b>Aldric — Hero Deck</b><div class="muted" id="deckSummary"></div><div id="hand" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px"></div><div class="muted" style="font-size:11px;margin-top:8px">All Aldric Hero cards are enabled; Action cards resolve through the digital card controller and Reaction cards resolve in their trigger windows.</div></div><div class="panel heroDeckPanel" id="lyraDeckPanel"><b>Lyra — Hero Deck</b><div class="muted" id="lyraDeckSummary"></div><div id="lyraHand" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px"></div><div class="muted" style="font-size:11px;margin-top:8px">Lyra action cards are playable while controlling Lyra. Reaction cards remain trigger-based.</div></div><div class="panel heroDeckPanel" id="seraphineDeckPanel"><b>Seraphine — Hero Deck</b><div class="muted" id="seraphineDeckSummary"></div><div id="seraphineHand" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px"></div><div class="muted" style="font-size:11px;margin-top:8px">Seraphine action cards are playable while controlling Seraphine. Reaction cards remain trigger-based.</div></div><div class="panel heroDeckPanel" id="extraDeckPanel" style="display:none"><b id="extraDeckTitle">Hero Deck</b><div class="muted" id="extraDeckSummary"></div><div id="runtimeHeroHand" style="display:flex;gap:7px;flex-wrap:wrap;margin-top:9px"></div><div class="muted" style="font-size:11px;margin-top:8px">Action cards use the source workbook rules text. Reaction cards remain trigger-based unless a dedicated reaction window is implemented.</div></div><div class="panel adventureLogPanel" id="adventureLogPanel"><b>Adventure Log</b><button class="logDockToggle" onclick="toggleAdventureLog()" type="button">Collapse</button><div class="log" id="log"></div></div>
@@ -4133,7 +4133,7 @@ function startCampaignQuest(qid){
  init(qid,party);
  const campField=window.ascQ004ScoutJournal1061?.campField;
  const heldWarCamp=qid==='Q004'&&campField?g.campaign.genericQuest?.flags?.[campField]:null;
- g.campaign=keep.campaign;g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
+ g.campaign=keep.campaign;window.ascPartyResourceExtras1058?.excludeKeptWarPlans(g);g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
  if(heldWarCamp)g.campaign.genericQuest.flags[campField]=heldWarCamp;
  g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;window.ascEquipmentInstances1061?.apply(g,keep);
  g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});partyHeroes().forEach(h=>{if(g.heroKills3259[h]==null)g.heroKills3259[h]=0});
@@ -5025,6 +5025,7 @@ function resolveEnc(){let x=pEnc.text;
  }
  if(x.includes('Gain 2 Gold'))g.gold+=2;else if(x.includes('Gain 1 Gold'))g.gold+=1;if(x.includes('Goblin Raider'))spawn('Raider',pEnc.origin);if(x.includes('Goblin Scout'))spawn('Scout',pEnc.origin);g.encDiscard.push(pEnc.card);log(`Encounter resolved: ${x}`);pEnc=null;$('#encPanel').classList.add('hidden');render()}
 function refillSearchDeckFromDiscard1061(){
+ window.ascPartyResourceExtras1058?.excludeKeptWarPlans(g);
  if(!g.searchDeck?.length&&g.partySearchDiscard1058?.length){
   g.searchDeck=shuffle(g.partySearchDiscard1058);
   g.partySearchDiscard1058=[];
@@ -6493,7 +6494,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   }else if(localSearchChoices1061.get(state)?.goblinDeserterChoice1061==='encounter')trigger={mod:-1};
   break;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
- case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
+ case'SD089':if(extras.keepWarPlans(g,h,c))log('Goblin War Plans kept: discard before resolving a Travel Encounter for −2 Severity.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(window.ascLocationQuestRules33627?.captiveRescueActive(g))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
@@ -6982,7 +6983,8 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||
+ }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
+ else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -7543,7 +7545,7 @@ const _renderAdventureLog3255=renderAdventureLog;renderAdventureLog=function(){_
 function rebindResolutionButtons3255(){let a=$('#resolveSearch'),b=$('#resolveEnc');if(a)a.onclick=()=>resolveSearch();if(b)b.onclick=()=>resolveEnc()}
 
 // Correct refunds for every Hero, not only the original three-Hero prototype.
-const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascHiddenCompartment1061.holds(pSearch)){log('Finish choosing the Loot from Hidden Compartment.');return false}if(window.ascTravelingTinker1061.holds(pSearch)){log('Finish choosing the Loot from Traveling Tinker.');return false}if(window.ascForgottenArmory1061.holds(pSearch)){log("Finish choosing Equipment from Forgotten Armory.");return false}if(pSearch.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
+const _cancelSearch3255=cancelSearch;cancelSearch=function(){if(!pSearch)return;if(window.ascHiddenCompartment1061.holds(pSearch)){log('Finish choosing the Loot from Hidden Compartment.');return false}if(window.ascTravelingTinker1061.holds(pSearch)){log('Finish choosing the Loot from Traveling Tinker.');return false}if(window.ascForgottenArmory1061.holds(pSearch)){log("Finish choosing Equipment from Forgotten Armory.");return false}if(pSearch.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}let wasFree=!!pSearch.free,h=pSearch.hero;const card=pSearch.card||pSearch;if(pSearch.scatteredDebris1061)window.ascScatteredDebris1061.settle(g,pSearch,{cancel:true,shuffle,skipped:skipSearch});else{g.searchDeck.push(...skipSearch,window.ascSearchPackCache1061?.handles(card.id)||card.id==='SD089'?card:pSearch);shuffle(g.searchDeck)}skipSearch=[];pSearch=null;paintScatteredDebris1061();if(!wasFree)searchActions(h,1);$('#searchDraw').classList.add('hidden');log(wasFree?'Free Search cancelled; Search Deck restored and shuffled.':'Search cancelled. Action refunded to '+heroDisplayName(h)+'; Search Deck restored and shuffled.');render();mpScheduleState()};
 
 // Combine a printed Search modifier and any pending modifier once for each rolled Encounter.
 const _encounterSeverityResolution3255=encounterSeverityResolution;
@@ -13181,12 +13183,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061||p.woundedHunter1061||pSearch.woundedHunter1061)){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,woundedHunter1061:clone(p.woundedHunter1061||null),scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
-     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||Number(pEnc.villageScoutReduction1061||0)!==Number(p.villageScoutReduction1061||0)||pEnc.goblinPatrolScheduleReduction1061!==p.goblinPatrolScheduleReduction1061||pEnc.supplyRouteReduction1061!==p.supplyRouteReduction1061||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
+     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||Number(pEnc.villageScoutReduction1061||0)!==Number(p.villageScoutReduction1061||0)||pEnc.goblinPatrolScheduleReduction1061!==p.goblinPatrolScheduleReduction1061||pEnc.supplyRouteReduction1061!==p.supplyRouteReduction1061||pEnc.warPlansReduction1061!==p.warPlansReduction1061||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
        const villageScoutLabel=p.villageScoutReduction1061?` · Village Scout −${p.villageScoutReduction1061} Severity`:'';
        if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),villageScoutReduction1061:p.villageScoutReduction1061,goblinPatrolScheduleReduction1061:p.goblinPatrolScheduleReduction1061,supplyRouteReduction1061:p.supplyRouteReduction1061,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),enemyScouts1061:clone(p.enemyScouts1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),villageScoutReduction1061:p.villageScoutReduction1061,goblinPatrolScheduleReduction1061:p.goblinPatrolScheduleReduction1061,supplyRouteReduction1061:p.supplyRouteReduction1061,warPlansReduction1061:p.warPlansReduction1061,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),enemyScouts1061:clone(p.enemyScouts1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
        $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'')+villageScoutLabel+patrolScheduleSeverityLabel1061(p.goblinPatrolScheduleReduction1061)+supplyRouteSeverityLabel1061(p.supplyRouteReduction1061);$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${regionalPressureLabel} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
@@ -13209,6 +13211,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    try{
      roomCaseArea1061=clone(data.caseAreaFollowUp1061||null);
      g.pool=clone(data.pool||[]);g.searchDeck=clone(data.searchDeck||[]);if(Array.isArray(data.partySearchDiscard1058))g.partySearchDiscard1058=clone(data.partySearchDiscard1058);g.encDeck=clone(data.encDeck||[]);g.encDiscard=clone(data.encDiscard||[]);g.tiles=g.tiles||{};
+     if(Object.hasOwn(data,'keptGoblinWarPlans1061')){
+      if(data.keptGoblinWarPlans1061)g.campaign.keptGoblinWarPlans1061=clone(data.keptGoblinWarPlans1061);
+      else delete g.campaign.keptGoblinWarPlans1061;
+     }
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      if(Object.hasOwn(data,'compassUsed1061'))(g.relicQuest3304??={}).compassUsed=clone(data.compassUsed1061);
      if(Object.hasOwn(data,'explorationRelics1061')){
@@ -14022,6 +14028,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
     return true;
    }
+   if(ack.result?.keptGoblinWarPlans1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'goblin-war-plans-kept');
+    log('Goblin War Plans kept: discard before resolving a Travel Encounter for −2 Severity.');
+    return true;
+   }
    if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'village-scout');
@@ -14140,12 +14152,48 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    return out;
    }finally{resolvingEncounter3306=false;window.mpScheduleState=scheduleNow}
  };
+ let choosingWarPlans1061=false;
+ function warPlansEncounter1061(){
+   const hero=controlledHero(),pending=remote()?ownPending():pEnc;
+   if(!pEnc?.card||pEnc.roomWaiting3305||resolvingEncounter3306||heroDefeated(hero)||
+      remote()&&(pending?.kind!=='encounter'||pending.hero!==hero||pending.encounterSerial33621!==pEnc.encounterSerial33621))return null;
+   return window.ascPartyResourceExtras1058?.canDiscardWarPlans(g,hero,pending)?pending:null;
+ }
+ $('#useWarPlans1061').onclick=async()=>{
+   const encounter=warPlansEncounter1061(),hero=controlledHero(),round=g.round,room=mpRoom,online=remote();
+   if(!encounter||choosingWarPlans1061||!window.ascGameChoice)return;
+   choosingWarPlans1061=true;
+   try{
+    const confirmed=await window.ascGameChoice.confirm({title:'Goblin War Plans',
+     message:'Discard this Search card for −2 Severity on this Encounter, minimum 1.',
+     acceptLabel:'Discard War Plans',declineLabel:'Keep War Plans'});
+    const pending=warPlansEncounter1061();
+    if(!confirmed||!pending||hero!==controlledHero()||round!==g.round||room!==mpRoom||online!==remote()||
+       (online?pending.encounterSerial33621!==encounter.encounterSerial33621:pending!==encounter))return;
+    const rules=window.ascPartyResourceExtras1058;
+    if(online){
+     const ack=await sendCommand(rules.warPlansOp,{encounterSerial33621:pending.encounterSerial33621},true);
+     if(ack?.rejected){if(ack.reason)log(ack.reason);return}
+     if(ack?.exploration)apply(ack.exploration,'goblin-war-plans-discarded');
+     if(ack?.result)log('Goblin War Plans discarded: −2 Severity.');
+    }else{
+     const result=rules.discardWarPlans(g,hero,pending);
+     if(result.error)return;
+     const severityLabel=$('#severity');
+     severityLabel.textContent=severityLabel.textContent.replace(/^\d+/,String(pending.severity));
+     $('#encEffect').textContent=pending.text||'';
+     log('Goblin War Plans discarded: −2 Severity.');render();mpScheduleState();
+    }
+   }finally{choosingWarPlans1061=false;render()}
+ };
  const renderBeforePrompt33026=window.render;
  window.render=function(){
    const out=renderBeforePrompt33026.apply(this,arguments);
    if(forgottenRemainsChoice1061&&!forgottenRemainsChoice1061.current())forgottenRemainsChoice1061.controller.abort();
    if(forgottenRemainsSite1061(controlledHero())||Object.values(g?.tiles||{}).some(tile=>tile.weatheredMapReveal1061||tile.firstReveal33627?.weatheredMap1061&&!tile.visited))scheduleOwnedReveal1061();
    if(remote()&&pEnc){const b=$('#resolveEnc');if(b)b.disabled=!!(resolvingEncounter3306||pEnc.roomWaiting3305||!pEnc.card||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole)}
+   $('#useWarPlans1061').classList.toggle('hidden',!warPlansEncounter1061());
+   $('#warPlansApplied1061').classList.toggle('hidden',!pEnc?.warPlansReduction1061);
    return out;
  };
  const firstVisitBefore=window.triggerFirstVisitIfEligible;

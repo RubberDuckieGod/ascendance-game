@@ -15198,6 +15198,87 @@ for(const reducer of encounterReducers)for(const source of reducer.id==='SD042'?
  assert.equal(Scout.travelReductionCount((await b.canonical()).data.game,reducer.id),0);
 });
 
+test('SD089 keeps the exact paid Search copy until its owner discards it at a real Travel Encounter',async t=>{
+ const Rules=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,{id:'L010',name:'Goblin Encampment',trait:'Goblin Camp'});
+  const card=supplyGoblinCard();
+  g.searchDeck=[{id:'SD089',name:'Goblin War Plans',elig:['Goblin Camp','Fortress','Mine'],uid:'physical-war-plans'}];
+  g.encDeck=[
+   {...card,fixedSeverity:3,uid:'kept-war-plans'},
+   {...card,fixedSeverity:3,uid:'use-war-plans'},
+  ];
+ }});
+ const file=path.join(dir,name+'.json');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const search=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD089']});
+ const first=await search();
+ assert.equal(first.type,'EXPLORATION_COMMAND_ACK',first.data.reason);
+ assert.equal(first.data.result.pending.card.uid,'physical-war-plans');
+ const cancel=await a.rpc('EXPLORATION_COMMAND','SEARCH_CANCEL');
+ assert.equal(cancel.type,'EXPLORATION_COMMAND_ACK',cancel.data.reason);
+ assert.deepEqual(read().game.searchDeck.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(Rules.warPlans(read().game),null);
+ assert.equal((await search()).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const keep=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'war-plans-keep'});
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await keep();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Goblin War Plans Search could not be saved/);
+  assert.equal(read().explorationAuthority3305.pendingByHero.Lyra.card.uid,'physical-war-plans');
+  assert.equal(Rules.warPlans((await b.canonical()).data.game),null);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const kept=await keep();
+ assert.equal(kept.type,'EXPLORATION_COMMAND_ACK',kept.data.reason);
+ assert.equal(kept.data.result.keptGoblinWarPlans1061.card.uid,'physical-war-plans');
+ assert.equal((await keep()).data.duplicate,true);
+ assert.deepEqual([read().game.searchDeck,read().game.partySearchDiscard1058||[],read().game.lyra.actions], [[],[],2]);
+ const declined=await scoutTravel(a);
+ assert.equal(declined.type,'EXPLORATION_COMMAND_ACK',declined.data.reason);
+ assert.equal(declined.data.result.pending.card.uid,'kept-war-plans');
+ assert.equal((await settleScoutTravel(a,declined.data.result.pending)).type,'EXPLORATION_COMMAND_ACK');
+ assert.equal(Rules.warPlans(read().game).card.uid,'physical-war-plans');
+
+ const drawn=await scoutTravel(a);
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const current=drawn.data.result.pending;
+ assert.deepEqual([current.card.uid,current.severity],['use-war-plans',3]);
+ const ask=(client,encounterSerial33621,id)=>client.rpc('EXPLORATION_COMMAND',Rules.warPlansOp,{encounterSerial33621,id});
+ assert.equal((await ask(b,current.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await ask(a,current.encounterSerial33621-1)).type,'EXPLORATION_COMMAND_REJECTED');
+ const discard=()=>ask(a,current.encounterSerial33621,'war-plans-discard');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await discard();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Goblin War Plans choice could not be saved/);
+  const retained=(await b.canonical()).data;
+  assert.equal(Rules.warPlans(retained.game).card.uid,'physical-war-plans');
+  assert.equal(retained.explorationAuthority3305.pendingByHero.Lyra.severity,3);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const discarded=await discard();
+ assert.equal(discarded.type,'EXPLORATION_COMMAND_ACK',discarded.data.reason);
+ assert.equal((await discard()).data.duplicate,true);
+ assert.equal((await ask(a,current.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+ const after=read(),pending=after.explorationAuthority3305.pendingByHero.Lyra;
+ assert.deepEqual([pending.severity,pending.text,pending.warPlansReduction1061],[1,current.card.a,2]);
+ assert.equal(Rules.warPlans(after.game),null);
+ assert.deepEqual(after.game.partySearchDiscard1058.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(after.game.lyra.actions,2);
+ const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(b.ws,'close');b.ws.terminate();await disconnected;
+ const rejoined=await connect(name,'Aldric');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const restored=(await rejoined.canonical()).data;
+ assert.deepEqual(restored.game.partySearchDiscard1058.map(card=>card.uid),['physical-war-plans']);
+ assert.equal(restored.explorationAuthority3305.pendingByHero.Lyra.warPlansReduction1061,2);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ t.diagnostic(JSON.stringify({owner:'Lyra',physicalCopy:'physical-war-plans',keep:true,base:3,modified:1,noAction:true,
+  wrongOwnerRejected:true,staleRejected:true,rollback:true,rejoin:true,repeatProtected:true}));
+});
+
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
  const {a,b,name}=await room('E004',{setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
