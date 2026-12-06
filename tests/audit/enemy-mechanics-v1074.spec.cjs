@@ -9940,11 +9940,20 @@ test('H005-018 hosted native Dodge Roll guards the actual legacy Spiderling Atta
   const after=await view(owner);
   expect(after.hp).toBeLessThan(before.hp);
   expect(after).toMatchObject({armor:before.armor,guarded:false,temporary:false,held:[],discard:[uid]});
-  const attack=await worker.evaluate(()=>g.adventureLog.find(line=>line.includes('ENEMY ATTACK — Spiderling → Rowan')));
-  expect(attack).toContain(`Effective Armor ${before.armor+1}`);
+  const [declared,settled]=await worker.evaluate(()=>[
+   g.adventureLog.find(line=>line.includes('ENEMY ATTACK — Spiderling → Rowan')),
+   g.adventureLog.find(line=>line.startsWith('Spiderling: ')&&line.includes('damage to Rowan')),
+  ]);
+  expect(declared).toContain(`Effective Armor ${before.armor}`);
+  const hit=settled?.match(/(\d+) \+ Attack (\d+) − Rowan Greenward Armor (\d+) = (\d+) damage to Rowan Greenward/);
+  expect(hit).toBeTruthy();
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(armor).toBe(before.armor+1);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  expect(after.hp).toBe(before.hp-damage);
   await reload(room,1,{claimTurn:false});
   await expect.poll(()=>view(owner)).toMatchObject({hp:after.hp,guarded:false,temporary:false,discard:[uid]});
-  await info.attach('rowan-spiderling-dodge',{contentType:'application/json',body:JSON.stringify({before,after,attack},null,2)});
+  await info.attach('rowan-spiderling-dodge',{contentType:'application/json',body:JSON.stringify({before,after,declared,settled},null,2)});
  }finally{
   await advance?.catch(()=>{});
   await room.close();
@@ -10139,7 +10148,7 @@ test('H005-018 solo Q051 native Dodge Roll is a free named choice on the paid Be
    guarded:ascStatusRules33627.has(unit,'Guarded'),temporary:ascDodgeRoll1061.active(unit),
    held:copies(unit.hand),discard:copies(unit.discard),
    lock:g.campaign.c56Quest.objectives['L176#2'].hp,
-   score:g.adventureLog.find(line=>line.startsWith('Q051 final Bell Lock: Morcant Bell-Keeper rolls'))??null};
+   score:g.adventureLog.find(line=>line.includes('Q051 final Bell Lock: Morcant Bell-Keeper rolls'))??null};
  });
  try{
   const before=await view(),[uid]=before.held;
@@ -10154,7 +10163,12 @@ test('H005-018 solo Q051 native Dodge Roll is a free named choice on the paid Be
   await expect.poll(view).toMatchObject({actions:2,lock:0,guarded:false,temporary:false,
    armor:before.armor,held:[],discard:[uid],score:expect.stringContaining(`− Armor ${before.armor+1}`)});
   const after=await view();
-  expect(after.hp).toBeLessThan(before.hp);
+  const hit=after.score.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage to Rowan Greenward/);
+  expect(hit).toBeTruthy();
+  const [die,attack,armor,damage]=hit.slice(1).map(Number);
+  expect(armor).toBe(before.armor+1);
+  expect(damage).toBe(Math.max(1,die+attack-armor));
+  expect(after.hp).toBe(before.hp-damage);
   await reload(room);
   expect(await view()).toEqual(after);
   await info.attach('q051-solo-dodge-roll',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
