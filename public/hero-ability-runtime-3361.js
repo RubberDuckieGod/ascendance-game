@@ -19,49 +19,68 @@ function currentRevealHero(){
 }
 function usedThisRound(){let gg=G();return Number(gg?.heroAbilityRuntime3361?.rowanTrailblazerRound||0)===Number(gg?.round||0)}
 function markUsed(){let gg=G();if(!gg)return;gg.heroAbilityRuntime3361=gg.heroAbilityRuntime3361||{};gg.heroAbilityRuntime3361.rowanTrailblazerRound=Number(gg.round||0)}
-function inspectionPending(game){return inspection?.game===game;}
-async function triggerTrailblazer(){
+function trailblazerScope(game){
+  const round=game?.round,room=mpRoom,mode=mpMode,online=mode==='remote'&&!!room;
+  const turn=()=>window.ascRoomTurn33618?.state?.();
+  const socket=online?mpSocket:null,activation=online?turn()?.activationSeq:null;
+  const questKey=live=>JSON.stringify([live.campaign?.instanceId32537,live.campaign?.currentQuest,
+    live.questTransitionAuthority33626?.epoch??0]);
+  const quest=online&&game?questKey(game):null;
+  return {online,current(){
+    const live=G();
+    if(!live||mpMode!==mode||mpRoom!==room||live.round!==round||live.phase!=='Hero Phase')return false;
+    if(!online)return live===game;
+    const active=turn();
+    return !!socket&&mpSocket===socket&&mpJoinReady&&mpConnected()&&mpRole==='Rowan'&&questKey(live)===quest&&
+      active?.turnHero==='Rowan'&&Number.isSafeInteger(activation)&&active.activationSeq===activation&&
+      Number(active.round)===Number(round)&&active.phase==='Hero Phase'&&!active.resolving&&!active.passed?.Rowan;
+  }};
+}
+function inspectionPending(game){return game===G()&&!!inspection?.current();}
+const poolOrder=deck=>JSON.stringify(deck?.map(tile=>tile.id));
+async function triggerTrailblazer(scope=trailblazerScope(G()),placement=null){
   const game=G(),picker=window.ascGameChoice;
   if(!game||!pool()?.length||!picker||usedThisRound()||inspectionPending(game))return false;
-  const round=game.round,room=mpRoom,mode=mpMode,online=mode==='remote'&&!!room;
-  const turn=()=>window.ascRoomTurn33618?.state?.();
-  const activation=online?turn()?.activationSeq:null;
-  const current=()=>G()===game&&game.round===round&&game.phase==='Hero Phase'&&mpRoom===room&&mpMode===mode&&
-    (!online||mpConnected()&&mpRole==='Rowan'&&turn()?.turnHero==='Rowan'&&turn()?.activationSeq===activation);
+  const controller=new AbortController(),signal=controller.signal;
+  const current=()=>!signal.aborted&&scope.current()&&
+    (!placement||G()?.tiles?.[placement.siteKey]?.id===placement.tileId);
   if(!current())return false;
-  const request={game};inspection=request;
+  const request={current};inspection=request;
   const L=heroLevel('Rowan'),name=L>=5?'Master Trailblazer':L>=3?'Improved Trailblazer':'Trailblazer';
+  const watch=setInterval(()=>{
+    if(!current()){clearInterval(watch);controller.abort();}
+  },100);
   let used=false;
   try{
-    const revealInspection=window.pendingCommandingViewInspection1061?.(game);
+    const revealInspection=window.pendingCommandingViewInspection1061?.(game,placement?.siteKey);
     if(revealInspection){
       await revealInspection;
       if(!current()||!pool()?.length||usedThisRound())return false;
     }
+    const before=poolOrder(pool());
     const use=await picker.confirm({title:name,message:'Rowan may inspect the top of the Exploration Deck after revealing a Location.',
-      acceptLabel:L>=3?'Inspect top Locations':'Inspect top Location',declineLabel:'Skip inspection'});
+      acceptLabel:L>=3?'Inspect top Locations':'Inspect top Location',declineLabel:'Skip inspection',signal});
     const deck=pool();
-    if(!use||!current()||!deck?.length||usedThisRound())return false;
+    if(!use||!current()||!deck?.length||poolOrder(deck)!==before||usedThisRound())return false;
     markUsed();used=true;
     const [first,second,...rest]=deck;
-    const before=JSON.stringify(deck.map(tile=>tile.id));
     let ordered=deck,detail;
     if(L<3){
       const keep=await picker.confirm({title:name,message:`Top Location: ${cardLabel(first)}`,
-        acceptLabel:'Leave on top',declineLabel:'Place on bottom'});
+        acceptLabel:'Leave on top',declineLabel:'Place on bottom',signal});
       if(!keep&&second)ordered=[second,...rest,first];
       detail=`Rowan inspects ${first.name} and ${!keep&&second?'places it on the bottom':'leaves it on top'} of the Exploration Deck.`;
     }else if(second){
       const keepSecond=await picker.confirm({title:name,message:`Top Locations:\n${cardLabel(first)}\n${cardLabel(second)}`,
-        acceptLabel:`Keep ${second.name} on top`,declineLabel:`Keep ${first.name} on top`});
+        acceptLabel:`Keep ${second.name} on top`,declineLabel:`Keep ${first.name} on top`,signal});
       const [top,bottom]=keepSecond?[second,first]:[first,second];
       ordered=[top,...rest,bottom];
       detail=`Rowan leaves ${top.name} on top and places ${bottom.name} on the bottom of the Exploration Deck.`;
     }else detail=`Rowan inspects ${first.name}; it is the only Location remaining and stays on top.`;
-    if(!current()||JSON.stringify(pool()?.map(tile=>tile.id))!==before)return false;
+    if(!current()||poolOrder(pool())!==before)return false;
     const order=ordered.map(tile=>tile.id);
     if(JSON.stringify(order)!==before){
-      if(online){
+      if(scope.online){
         const ack=await window.ascExplorationCommand33615?.('EXPLORE_REORDER_POOL',{order},true);
         if(!current()||!ack||ack.rejected||!ack.exploration)return false;
         window.ascExplorationApply33615?.(ack.exploration,'trailblazer');
@@ -70,21 +89,22 @@ async function triggerTrailblazer(){
     log(`HERO ABILITY — ${name}: ${detail}`);
     return true;
   }finally{
+    clearInterval(watch);
     if(inspection===request)inspection=null;
-    if(G()===game){if(used)mpScheduleState();render();}
+    if(current()){if(used){markUsed();mpScheduleState();}render();}
   }
 }
 function wrapPlace(){
   const old=window.place;if(typeof old!=='function'||String(old).includes('TRAILBLAZER3361'))return;
-  window.place=async function(){/* TRAILBLAZER3361 */
+  window.place=async function(option){/* TRAILBLAZER3361 */
     const h=currentRevealHero();
-    const gg=G(),beforeTiles=Object.keys(gg?.tiles||{}).length;
+    const game=G(),siteKey=option&&`${option.x},${option.y}`,tileId=pLoc?.id;
+    const scope=trailblazerScope(game);
+    const eligible=isRowan(h)&&siteKey&&tileId&&!game?.tiles?.[siteKey]&&scope.current();
     const out=await old.apply(this,arguments);
     try{
-      // Only a committed placement may trigger the innate. Rejected/cancelled placement must not consume it.
-      const afterTiles=Object.keys(G()?.tiles||{}).length;
-      if(isRowan(h)&&G()===gg&&afterTiles>beforeTiles&&G()?.phase==='Hero Phase')
-        triggerTrailblazer().catch(error=>diag('TRAILBLAZER_ERROR_3361',{hero:h,error:String(error?.stack||error)}));
+      if(eligible&&out!==false&&scope.current()&&G()?.tiles?.[siteKey]?.id===tileId)
+        triggerTrailblazer(scope,{siteKey,tileId}).catch(error=>diag('TRAILBLAZER_ERROR_3361',{hero:h,error:String(error?.stack||error)}));
     }catch(e){try{diag('TRAILBLAZER_ERROR_3361',{hero:h,error:String(e?.stack||e)})}catch(_){}}
     return out;
   };

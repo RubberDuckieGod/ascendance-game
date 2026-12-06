@@ -4402,38 +4402,41 @@ function chooseConnectedEnemyForReveal(x,y,label){
  if(!opts.length){log(`${label}: no Enemy in a connected revealed Location.`);return null}
  let raw=prompt(`${label}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return opts[parseInt(raw,10)-1]||null
 }
-function pendingCommandingViewInspection1061(game){
+function pendingCommandingViewInspection1061(game,siteKey){
  const inspection=commandingViewInspection1061;
- return inspection&&inspection.game===game?inspection.done:null;
+ return inspection&&(!siteKey||inspection.siteKey===siteKey)&&inspection.current(game)?inspection.done:null;
 }
 async function inspectQuestPoolTile(siteKey){
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
  const picker=window.ascGameChoice;
  const game=g;
  if(!picker||pendingCommandingViewInspection1061(game))return;
- const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.round,g?.phase,g?.tiles?.[siteKey]?.id]);
+ const hosted=mpMode==='remote'&&!!mpRoom,socket=hosted?mpSocket:null;
+ const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,
+  g?.questTransitionAuthority33626?.epoch??0,g?.round,g?.phase,g?.tiles?.[siteKey]?.id]);
  const opening=scope();
+ const current=live=>live===g&&scope()===opening&&(hosted?!!socket&&mpSocket===socket&&mpJoinReady&&mpConnected():live===game);
  let finish;
  const done=new Promise(resolve=>{finish=resolve;});
- const inspection={game,done};
+ const inspection={siteKey,current,done};
  commandingViewInspection1061=inspection;
  try{
   const id=await picker.choose({title:'Commanding View',message:'Choose one unrevealed Location to inspect.',
    options:g.pool.map(tile=>({id:tile.id,label:tile.name,description:tile.id})),cancelLabel:'Cancel'});
-  if(id===null||scope()!==opening)return;
+  if(id===null||!current(g))return;
   const tile=g.pool?.find(tile=>tile.id===id);
   if(!tile)return;
   await picker.choose({title:`${tile.id} — ${tile.name}`,
    message:[`Terrain: ${tile.terrain}`,`Traits: ${(tile.traits||[]).join(', ')||'—'}`,
     `Special Rules: ${tile.special||'None.'}`,`Reveal Effect: ${tile.reveal||'None.'}`].join('\n'),
    options:[{id:'close',label:'Close'}],cancelLabel:null});
-  if(scope()!==opening||!g.pool?.some(candidate=>candidate.id===id))return;
+  if(!current(g)||!g.pool?.some(candidate=>candidate.id===id))return;
   log(`Commanding View: inspected ${tile.id} ${tile.name}; it remains unrevealed in the Quest Location Pool.`);
   mpScheduleState();
  }finally{
   if(commandingViewInspection1061===inspection)commandingViewInspection1061=null;
   finish();
-  if(g===game)render();
+  if(current(g))render();
  }
 }
 function drawRevealConsumable3232(hero){
