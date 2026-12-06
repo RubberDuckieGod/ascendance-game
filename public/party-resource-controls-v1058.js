@@ -86,7 +86,10 @@
   return kind?{kind}:null;
  }
  const make=(tag,text)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;return e};
- function choice(title,options){return window.ascGameChoice.choose({title,options});}
+ async function choice(title,options){
+  const selected=await window.ascGameChoice.choose({title,options});
+  return options.some(option=>option.id===selected)?selected:null;
+ }
  function chooseIndex(title,rows){return choice(title,rows.map((label,id)=>({id,label})));}
  function chooseHero(){return choice('Choose a party Hero',(game()?.partyHeroes||[]).map(id=>({id,label:window.heroDisplayName?.(id)||id})));}
  function request(use,op,extra={}){

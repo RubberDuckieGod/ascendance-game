@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {cardTargetDialog,targetButtons,chooseTwinBladesPattern,finishTwinBlades}=require('./legacy-hand-choices.cjs');
 
 async function open(page){
  await page.goto('/',{waitUntil:'domcontentloaded'});
@@ -20,7 +21,7 @@ async function roomState(page,hero='Aldric'){
 async function expectBoth(pages,state,hero='Aldric',timeout=5000){
  for(const page of pages)await expect.poll(()=>roomState(page,hero),{timeout}).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false,lyraCard=null,separateAldric=false,twinTargetChoice=[]}){
+async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false,lyraCard=null,separateAldric=false}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const hero=twinBlades||lyraCard?'Lyra':'Aldric';
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
@@ -34,16 +35,7 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
      if(message.type==='ROOM_STATE'&&message.data?.game)frames.push({client,dir,type:message.type,hasExtraLedger:Object.hasOwn(message.data.game,'extraTurns33621'),statusActivation:message.data.game.statusActivation33627});
     });
    });
-   page.on('dialog',dialog=>{
-    if(twinBlades&&dialog.message().startsWith('Twin Blades — choose:'))return dialog.accept(twinBlades==='same'?'1':'2');
-    if(twinBlades&&dialog.message().startsWith('Twin Blades: choose one or two')){
-     const choice=twinTargetChoice.shift();
-     return choice===null?dialog.dismiss():dialog.accept(choice||'1,2');
-    }
-    if(twinBlades&&dialog.message().startsWith('Twin Blades: choose Enemy'))return dialog.accept('1');
-    if(lyraCard==='H002-006'&&dialog.message().startsWith('Throwing Knife: choose Enemy'))return dialog.accept('1');
-    return dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss();
-   });
+   page.on('dialog',dialog=>dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss());
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
@@ -464,6 +456,7 @@ test('EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack 
   const {owner,pages,frames}=room,hero='Lyra';
   const since=frames.length;
   await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  await finishTwinBlades(owner,'distinct',2);
   await expectBoth(pages,{start:1,actions:1,enemyHp:[25]},hero);
   const attacks=()=>frames.slice(since).filter(row=>row.client===0&&row.type==='COMBAT_COMMAND'&&row.dir==='sent')
    .find(row=>row.data.enemyEvents1074?.filter(event=>event.attack.isAttack).length===2);
@@ -501,6 +494,7 @@ for(const [weapon,mode,targets,bonusIndex,separateAldric] of [
   })));
   const since=frames.length;
   await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  await finishTwinBlades(owner,mode,targets.length);
   const outgoing=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
    frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
   await expect.poll(()=>outgoing()?.type).toBe('COMBAT_COMMAND');
@@ -547,22 +541,31 @@ for(const [weapon,mode,targets,bonusIndex,separateAldric] of [
 for(const [choice,indices] of [['2',[1]],['3,1',[2,0]]]){
  test(`H002-004 native room Twin Blades selects ${choice} and rejects canceled or repeated choices`,async({browser},info)=>{
   test.setTimeout(90000);
-  const room=await setup(browser,{weapon:'EQ014',targets:[24,26,29],armor:2,twinBlades:'distinct',
-   twinTargetChoice:[null,'2,2',choice]});
+  const room=await setup(browser,{weapon:'EQ014',targets:[24,26,29],armor:2,twinBlades:'distinct'});
   try{
    const {owner,pages,frames}=room;
    const baseline=await roomState(owner,'Lyra'),before=await owner.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>({
     id:enemy.roomEnemyId3301,hp:enemy.hp,base:Math.max(1,lyraAttackValue()-effArmor(enemy)),
    })));
    const since=frames.length,twin=owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first();
-   for(const _ of [0,1]){
+   for(const chooseFirst of [false,true]){
     await twin.click();
+    await chooseTwinBladesPattern(owner,'distinct');
+    const first=cardTargetDialog(owner,'Twin Blades');
+    let activeChoice=first;
+    if(chooseFirst){
+     await first.getByRole('button',{name:/26 HP/}).click();
+     activeChoice=cardTargetDialog(owner,'Twin Blades',true);
+     await expect(activeChoice.getByRole('button',{name:/26 HP/})).toHaveCount(0);
+    }
+    await activeChoice.getByRole('button',{name:'Keep Card',exact:true}).click();
     await expect(twin).toBeEnabled();
     await expectBoth(pages,baseline,'Lyra');
    }
    expect(frames.slice(since).filter(frame=>frame.client===0&&frame.dir==='sent'&&
     (frame.type==='COMBAT_COMMAND'||frame.type==='TURN_COMMAND'&&frame.data.op==='ADJUST_ACTIONS'))).toEqual([]);
    await twin.click();
+   await finishTwinBlades(owner,'distinct',3,indices);
    const cast=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
     frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
    await expect.poll(()=>cast()?.type).toBe('COMBAT_COMMAND');
@@ -593,6 +596,7 @@ test('H002-004 native room Twin Blades settles its legal strike at the EQ114 Att
   expect(before.enemyHp[0]).toBeLessThan(30);
   const since=frames.length;
   await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  await finishTwinBlades(owner,'same',1);
   const cast=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
    frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
   await expect.poll(()=>cast()?.type).toBe('COMBAT_COMMAND');
@@ -710,6 +714,7 @@ test('EQ124 room a ranged Throwing Knife does not spend the first melee Attack',
   const since=frames.length;
   expect(await owner.evaluate(()=>g.tiles[`${g.lyra.x},${g.lyra.y}`].id)).toBe('L003');
   await owner.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/}).first().click();
+  await targetButtons(cardTargetDialog(owner,'Throwing Knife')).first().click();
   // The ranged Knife gains Woodland Clearing's +1. Deadly Aim is still available for melee.
   await expectBoth(pages,{actions:2,enemyHp:[25]},hero,15000);
   await expect.poll(()=>frames.slice(since).filter(frame=>frame.client===0&&frame.type==='COMBAT_COMMAND'&&frame.dir==='sent')

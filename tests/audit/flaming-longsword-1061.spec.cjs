@@ -1,5 +1,6 @@
 'use strict';
 const {test,expect}=require('@playwright/test');
+const {cardTargetDialog}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs/promises');
 const net=require('node:net');
 const os=require('node:os');
@@ -38,7 +39,7 @@ test.afterAll(async()=>{
 async function open(page){
  const selections=[];
  page.on('dialog',dialog=>{
-  if(/^(Choose target:|Longsword Strike: choose Enemy)/.test(dialog.message())&&selections.length){
+  if(dialog.message().startsWith('Choose target:')&&selections.length){
    const choice=selections.shift();
    return choice===null?dialog.dismiss():dialog.accept(String(choice));
   }
@@ -202,8 +203,8 @@ for(const etched of [false,true])test(etched?'CR183 and EQ006 room commit the et
 
   await attack(owner,selections,1);
   await expect.poll(()=>read(peer)).toMatchObject({actions:2,turn:1,enemies:{[names[0]]:{hp:etched?14:15,burning:etched,fire:true}}});
-  selections.push(2);
   await owner.locator('#hand').getByRole('button',{name:/Longsword Strike/}).click();
+  await cardTargetDialog(owner,'Longsword Strike').getByRole('button',{name:new RegExp(names[1])}).click();
   await expect.poll(()=>read(peer)).toMatchObject({actions:1,turn:1,enemies:{[names[1]]:{hp:etched?15:16,burning:!etched}}});
   await owner.reload({waitUntil:'domcontentloaded'});
   await join(owner,code,'Aldric');

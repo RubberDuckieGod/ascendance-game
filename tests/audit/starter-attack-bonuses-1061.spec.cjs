@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {finishTwinBlades}=require('./legacy-hand-choices.cjs');
 
 async function launch(page){
  page.on('dialog',dialog=>dialog.type()==='prompt'?
@@ -149,15 +150,10 @@ test('EQ134 buys, equips and uses the physical Common copy from Lost Merchant',a
 
 test('native solo Twin Blades pays once and prices both Basics independently with EQ133 or EQ134',async({page})=>{
  await launch(page);
- let mode='1';
- page.removeAllListeners('dialog');
- page.on('dialog',dialog=>dialog.type()==='prompt'?
-  dialog.accept(dialog.message().startsWith('Twin Blades: choose one or two')?'1,2':mode):dialog.dismiss());
  for(const [weapon,chosen,health,bonusIndex,ally] of [
   ['EQ133','1',[30],0],['EQ133','2',[1,30],1],['EQ133','2',[25,30],null],
   ['EQ134','1',[30],0],['EQ134','2',[25,30],0],['EQ134','2',[25,30],null,true],
  ]){
-  mode=chosen;
   const before=await page.evaluate(({weapon,health,ally})=>{
    init('Q003',ally?['Lyra','Aldric']:['Lyra']);lobbySetMultiplayerControls('local','LOCALSTARTER','Lyra');lobbyClose();
    g.round=2;g.phase='Hero Phase';g.activeHero='Lyra';
@@ -172,6 +168,7 @@ test('native solo Twin Blades pays once and prices both Basics independently wit
     base:lyraAttackValue()+legacyEquipmentAttackBonus('Lyra')-effArmor(enemy)}));
   },{weapon,health,ally});
   await page.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).click();
+  await finishTwinBlades(page,chosen==='1'?'same':'distinct',health.length);
   const after=await page.evaluate(weapon=>({
    health:g.tiles['0,0'].enemies.map(enemy=>[enemy.name,enemy.hp]),actions:g.lyra.actions,
    hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),

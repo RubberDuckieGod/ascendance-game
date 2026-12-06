@@ -185,7 +185,7 @@ function hiddenPrisonRouteView(game=g){
 }
 
 for(const scenario of [
- {quest:'Q009',event:'WE003',location:'L012',pool:['L023','L031','L026'],target:'L031',edge:'N',tileKey:'0,-1',gain:true,rejoin:true},
+ {quest:'Q009',event:'WE003',location:'L012',pool:['L023','L031','L026'],target:'L031',edge:'N',otherEdge:'E',tileKey:'0,-1',gain:true,rejoin:true},
  {quest:'Q009',event:'WE003',location:'L031',pool:['L023'],target:'L023',edge:'E',tileKey:'1,0',gain:true},
  {quest:'Q011',event:'WE004',location:'L020',pool:['L025'],target:'L025',edge:'N',tileKey:'0,-1',gain:true},
  {quest:'Q009',event:'WE003',location:'L012',pool:['L026'],target:'L026',edge:'N',tileKey:'0,-1'},
@@ -198,8 +198,8 @@ for(const scenario of [
   await open(page,server.url,errors);
   const initial=await seed(page,{search:'SD096',encounter:'EN001',location:scenario.location,quest:scenario.quest,event:scenario.event,
    actions:2,searchLimit:1,online});
-  const prepared=await page.evaluate(({pool,edge})=>{
-   g.tiles['0,0'].edges=Object.fromEntries(['N','E','S','W'].map(direction=>[direction,Number(direction===edge)]));
+  const prepared=await page.evaluate(({pool,edge,otherEdge})=>{
+   g.tiles['0,0'].edges=Object.fromEntries(['N','E','S','W'].map(direction=>[direction,Number(direction===edge||direction===otherEdge)]));
    g.pool=pool.map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
    g.campaign.questStatus.Q010='Completed';
    render();return {tile:structuredClone(g.tiles['0,0']),pool:structuredClone(g.pool),questStatus:structuredClone(g.campaign.questStatus)};
@@ -213,6 +213,14 @@ for(const scenario of [
   expect(before).toMatchObject({actions:2,position:[0,0],searches:0,gold:100,pool:[...scenario.pool].sort(),searchDeck:['SD096']});
   await drawSearch(page,'SD096','Hidden Prison Route');
   await page.locator('#resolveSearch').click();
+  if(scenario.otherEdge){
+   const held=await page.evaluate(hiddenPrisonRouteView);
+   await chooseSearchButton(page,'Hidden Prison Route','Cancel');
+   expect(await page.evaluate(hiddenPrisonRouteView)).toEqual(held);
+   await page.waitForFunction(()=>pSearch?.card?.id==='SD096'&&!pLoc);
+   await page.locator('#resolveSearch').click();
+   await chooseSearchButton(page,'Hidden Prison Route','North');
+  }
   const placement=()=>page.waitForFunction(id=>pLoc?.id===id&&!pSearch,scenario.target);
   await placement();
   expect(await page.evaluate(hiddenPrisonRouteView)).toMatchObject({actions:1,position:[0,0],searches:0,map:before.map,searchDeck:[]});
@@ -2478,7 +2486,10 @@ for(const treatment of [
    if(!original)expected.discarded.push(treatment.id);
    await drawSearch(page,treatment.id,treatment.name);
    await page.locator('#resolveSearch').click();
-   if(treatment.prompts>=1)await chooseSearchButton(page,treatment.name,treatment.recipient,prompts);
+   if(treatment.prompts>=1){
+    const recipientName=await page.evaluate(hero=>heroDisplayName(hero),treatment.recipient);
+    await chooseSearchButton(page,treatment.name,recipientName,prompts);
+   }
    if(treatment.prompts===2)await chooseSearchButton(page,treatment.name,'Remove '+treatment.condition,prompts);
    await page.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>page.evaluate(read)).toEqual(expected);
@@ -3113,13 +3124,7 @@ for(const reveal of [false,true])for(const online of [false,true])signalTest(
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
-   await open(page,server.url,errors,dialog=>{
-    const message=dialog.message();
-    if(!message.startsWith('Forgotten Trail Marker'))return;
-    dialogs.push(message);
-    if(dialog.type()==='prompt')return dialog.accept('2');
-    return reveal?dialog.accept():dialog.dismiss();
-   });
+   await open(page,server.url,errors);
    const initial=await seed(page,{search:'SD006',location:'L003',online,actions:2,searchLimit:1});
    initial.game.pool=await page.evaluate(()=>{
     const wanted=['L005','L036','L049'];
@@ -3136,6 +3141,8 @@ for(const reveal of [false,true])for(const online of [false,true])signalTest(
    expect(before.stack.slice(0,2)).toEqual(['L005','L036']);
    await drawSearch(page,'SD006','Forgotten Trail Marker');
    await page.locator('#resolveSearch').click();
+   await chooseSearchButton(page,'Forgotten Trail Marker','East',dialogs);
+   await chooseSearchButton(page,'Forgotten Trail Marker',reveal?'Reveal Location':'Leave unrevealed',dialogs);
    let held;
    if(reveal){
     await page.waitForFunction(()=>pLoc?.id==='L005');
@@ -3156,7 +3163,7 @@ for(const reveal of [false,true])for(const online of [false,true])signalTest(
    }
    await page.waitForFunction(()=>!pSearch&&!pLoc);
    expect(dialogs).toHaveLength(2);
-   expect(dialogs[0]).toContain('2. East');
+   expect(dialogs[0]).toContain('Choose an open edge');expect(dialogs[0]).toContain('East');
    expect(dialogs[1]).toContain('Ancient Ruins');expect(dialogs[1]).not.toContain('Hunter’s Lodge');
    const expected={...before,actions:1,originSearches:1,search:[],discard:['SD006'],
     ...(reveal?{map:[...before.map,{key:'1,0',id:'L005',visited:false,revealResolved:true}],stack:held.stack}:{})};
@@ -3196,7 +3203,6 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
   const file=path.join(server.dir,room+'.json'),save=path.join(server.dir,'weathered-map.ascendance.json');
   const handle=(hero,dialog)=>{
    const message=dialog.message();
-   if(message.startsWith('Weathered Map:')){prompts.push({hero,message});return dialog.accept('2');}
    if(message.startsWith('Forgotten Remains:')){prompts.push({hero,message});return accept?dialog.accept():dialog.dismiss();}
   };
   try{
@@ -3214,13 +3220,16 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    const before=await page.evaluate(weatheredMapView);
    await drawSearch(page,'SD005','Weathered Map');
    await page.locator('#resolveSearch').click();
+   const directions=[];
+   await chooseSearchButton(page,'Weathered Map','East',directions);
+   prompts.push({hero:'Garruk',message:directions[0]});
    await page.waitForFunction(()=>pLoc?.id==='L005');
    await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
    const waiting={id:'L005',visited:false,resolved:false,waiting:true,firstReveal:null,searches:0};
    const held=(client)=>expect.poll(()=>client.evaluate(weatheredMapView)).toMatchObject({originSearches:1,
     heroes:{Garruk:{actions:1,position:[0,0],inspired:false}},tile:waiting,search:['SD039'],discard:['SD005']});
    await held(page);
-   expect(prompts).toEqual([{hero:'Garruk',message:expect.stringContaining('Weathered Map: choose an open edge')}]);
+   expect(prompts).toEqual([{hero:'Garruk',message:expect.stringContaining('Choose an open edge')}]);
    if(peer){
     await held(peer);await peer.close();peer=await peerContext.newPage();
     await open(peer,server.url,errors,dialog=>handle('Rowan',dialog));await join(peer,'Rowan');await held(peer);

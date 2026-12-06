@@ -1,4 +1,5 @@
 const {test,expect}=require('@playwright/test');
+const {finishTwinBlades}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
 
@@ -9189,25 +9190,21 @@ test(`${weapon} ${multi?'Room':'Solo'} native Twin Blades stops after the first 
   hand:g.lyraHand.filter(card=>card.id==='H002-004').map(card=>card.uid),discard:g.lyraDiscard.filter(card=>card.id==='H002-004').map(card=>card.uid)}));
  try{
   owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   if(message.startsWith('Twin Blades — choose:'))return dialog.accept(mode==='same'?'1':'2');
-   if(message.startsWith('Twin Blades: choose one or two'))return dialog.accept('2,1');
-   return dialog.accept('1');
-  });
+  owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
   const before=await view(owner);
   expect(before).toEqual({actions:4,hp:[24,24],barriers:ballista?[barrier,barrier]:[null,null],unavailable:null,
    hand:[expect.any(String),expect.any(String)],discard:[]});
   await button.first().click();
+  await finishTwinBlades(owner,mode,2,mode==='same'?[0]:[1,0]);
   const hp=[24,24];hp[mode==='same'?0:1]-=ballista?10:7;
   const reason=ballista?/Arcane Ballista is Exhausted/:/Reload the Heavy Crossbow/;
   for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({actions:2,hp,barriers:before.barriers,
    unavailable:expect.stringMatching(reason),hand:[before.hand[1]],discard:[before.hand[0]]});
-  const after=await view(owner),promptCount=prompts.length;
+  const after=await view(owner);
   await button.click();
   await expect(owner.locator('#log')).toContainText(reason);
-  expect(prompts).toHaveLength(promptCount);
+  await expect(owner.getByRole('dialog',{name:/Twin Blades/})).toHaveCount(0);
+  expect(prompts).toEqual([]);
   for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
   if(multi){
    const cast=await owner.evaluate(()=>enemyAudit1074.commands.find(row=>row.message.data?.weaponAttack33621?.twinBlades1061)?.message.data);

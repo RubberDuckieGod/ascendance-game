@@ -3915,7 +3915,7 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  const dispatch=[take(' function st(h)',' function S()'),take(' function locationsWithin',' function chooseLocation'),
   take(' function bonusState',' function resolveAction('),take(' function resolveAction',' // Persistent attack bonuses')];
  const play=require('node:vm').runInNewContext(dispatch.join('\n')+'\nplayExtraCard(inferno)',{
-  g:local,inferno,playExtraCard:()=>false,controlledHero:()=>hero,mine:card=>card.id===inferno.id,
+  g:local,inferno,window:{},playExtraCard:()=>false,controlledHero:()=>hero,mine:card=>card.id===inferno.id,
   runtimeHeroState:actor=>S.body(local,actor),heroPos:actor=>S.position(local,actor),
   graphDistance:(x,y,tx,ty)=>W.B.distance(W.context(local,null),`${x},${y}`,`${tx},${ty}`),
   livingEnemies:tile=>tile.enemies.filter(en=>en.hp>0),busy:()=>false,heroDefeated:()=>false,

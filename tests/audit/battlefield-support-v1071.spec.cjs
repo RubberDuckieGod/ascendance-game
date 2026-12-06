@@ -621,26 +621,31 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-011 in
   for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(expected);
  };
  const hand=actor.locator('#runtimeHeroHand'),blessingButton=hand.getByRole('button',{name:/^Ancestor.s Blessing · 1$/});
- const prompts=[];let select=false;
+ const promptTitle='Ancestor’s Blessing: choose one Hero in Asha’s Location';
+ const decision=actor.getByRole('dialog',{name:promptTitle,exact:true});
+ const prompts=[];
  try{
-  actor.removeAllListeners('dialog');
-  actor.on('dialog',dialog=>{
-   const message=dialog.message();prompts.push(message);
-   const aldric=message.split('\n').find(line=>/^\d+\. .*Aldric/.test(line));
-   return select&&aldric?dialog.accept(aldric.match(/^\d+/)[0]):dialog.dismiss();
-  });
   const before=await readState(actor),[blessing,pulse]=before.hand;
   expect(before).toEqual({actions:3,hand:[{id:'H016-011',uid:expect.any(String)},{id:'H016-017',uid:expect.any(String)}],discard:[],
    totemSites:{'2,0':1},heroes:{Asha:{hp:5,inspired:false,grant:null},Aldric:{hp:7,inspired:false,grant:null},Rowan:{hp:4,inspired:false,grant:null}}});
   await blessingButton.click();
-  await expect.poll(()=>prompts.length).toBe(1);
-  expect(prompts[0]).toContain('Asha');expect(prompts[0]).toContain('Aldric');expect(prompts[0]).not.toContain('Rowan');
+  await expect(decision).toBeVisible();
+  await expect(decision.getByRole('button',{name:/Asha/})).toBeVisible();
+  await expect(decision.getByRole('button',{name:/Aldric/})).toBeVisible();
+  await expect(decision.getByRole('button',{name:/Rowan/})).toHaveCount(0);
+  if(ally)await expect(ally.getByRole('dialog',{name:promptTitle,exact:true})).toHaveCount(0);
+  prompts.push(await decision.innerText());
+  await decision.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(decision).toHaveCount(0);
+  await check(before);
   const denied=ally?await actor.evaluate(card=>ascMechanics33621.command('PLAY_HEAL_SUMMON',
    {cardId:card.id,cardUid:card.uid,targetHero:'Rowan'},'Asha'),blessing):null;
   if(ally)expect(denied).toMatchObject({error:'Choose one living Hero in Asha’s Location.'});
   await check(before);
-  select=true;
   await blessingButton.click();
+  await expect(decision).toBeVisible();
+  prompts.push(await decision.innerText());
+  await decision.getByRole('button',{name:/Aldric/}).click();
   const inspired=structuredClone(before);
   inspired.actions=2;inspired.hand=[pulse];inspired.discard=[blessing];
   inspired.heroes.Aldric.inspired=true;
