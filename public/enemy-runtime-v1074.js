@@ -2339,9 +2339,12 @@ const postDamageCounters1061={
  Lucien:{id:'H015-005',label:'Riposte',cost:1,requiresDamage:false},
  Malachar:{id:'H011-018',label:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
+function staticReprisalWeapon1061(game,hero){
+ return W.bloodletterAxe(game,hero)||window.ascApprenticeStaff1061?.apprenticeWeapon(game,hero)||
+  W.secondaryLightningWeapon(game,hero)||W.sunhammerWielder(game,{attackerId:hero});
+}
 function staticReprisalAttack1061(enemy){
- return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&
-  (W.bloodletterAxe(G(),'Malachar')||window.ascApprenticeStaff1061?.apprenticeWeapon(G(),'Malachar')||W.secondaryLightningWeapon(G(),'Malachar'));
+ return enemyAttack?.en===enemy&&enemyAttack.targetId==='Malachar'&&staticReprisalWeapon1061(G(),'Malachar');
 }
 async function perfectRiposte1061(game,en,hit){
  const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
@@ -2378,7 +2381,7 @@ async function postDamageCounter1061(en,hero,hit){
  const dealt=hit.heroHpBefore-hit.heroHpAfter;
  const gear=window.ascApprenticeStaff1061,apprentice=rule.direct&&gear.apprenticeWeapon(game,hero);
  const wand=rule.direct&&W.secondaryLightningWeapon(game,hero);
- if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!W.bloodletterAxe(game,hero)&&!apprentice&&!wand)return;
+ if(dealt<0||(dealt>0)!==rule.requiresDamage||rule.direct&&!staticReprisalWeapon1061(game,hero))return;
  const canAttack=()=>{
   const entry=W.find(game,en,false),from=W.key(S.position(game,hero));
   if(G()!==game||!(num(unit?.hp)>0)||!entry||S.actionError(unit,{duringTurn:false}))return false;
@@ -3752,7 +3755,7 @@ function install(){
   const claims=unknown?(quickCast?{quickCast}:null):{wand,staff,quickCast,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
   const arcaneMissile=hero==='Vaelis'&&card.id==='H004-002'&&online()&&game.phase==='Hero Phase'&&
-   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero))&&!free&&!realityClaim&&
+   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'))&&!free&&!realityClaim&&
    window.extraCardActionCost32611?.(hero,card,S.body(game,hero))===1;
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});

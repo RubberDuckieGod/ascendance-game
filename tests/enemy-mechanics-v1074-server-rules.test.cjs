@@ -1237,6 +1237,208 @@ test('EQ070 verifies the owner’s exact Lightning Hero Card before settling the
  assert.deepEqual((await b.canonical()).data.game.tiles['1,0'].enemies.map(enemy=>enemy.hp),[17,19]);
 });
 
+for(const consecrated of [false,true])test(`EQ115 Mira’s paid Arc Cannon authenticates only its chosen secondary ${consecrated?'on earned Consecrated ground':'off Consecrated ground'}`,async()=>{
+ const hero='Mira',card={id:'H010-007',uid:'sunhammer-physical-arc-cannon',name:'Arc Cannon',category:'Attack',speed:'Action',cost:2};
+ const elaraCard={id:'H003-004',uid:'sunhammer-cannon-consecration',name:'Consecrated Blow',category:'Attack',speed:'Action',cost:1};
+ const {a:elara,b:mira,name}=await room('E031',{owner:'Elara',peer:hero,enemy:{hp:20,max:20,conditions:['Guarded']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Elara',hero];g.activeHero='Elara';
+  g.heroRuntimeStates={Elara:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:consecrated?[elaraCard]:[],discard:[]},
+   [hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  for(const owner of g.partyHeroes){g.equipped[owner]={Weapon:owner===hero?'EQ115':null,Accessory:[]};g.inventory[owner]=[];}
+  g.tiles['0,0'].enemies.push({...copy(C.get('E002')),enemyId:'E002',enemyUid1074:'cannon-chosen',hp:10,conditions:['Guarded']});
+  g.tiles['1,0'].enemies.push({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'cannon-elsewhere',hp:9,conditions:['Guarded']});
+ }});
+ const read=async(client=mira)=>(await client.canonical()).data.game;
+ const target=(g,key,index=0)=>g.tiles[key].enemies[index];
+ if(consecrated){
+  const practice=target(await read(),'1,0');
+  const pay=await elara.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'consecrating-attack-payment'});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const attack={eventId:'arc-cannon-ground',attackerId:'Elara',attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Radiant',
+   equipmentCard1061:elaraCard.id,consecrationClaim33627:{id:elaraCard.id,uid:elaraCard.uid}};
+  const cast=await elara.rpc('COMBAT_COMMAND','',{changes:[{enemyId:practice.roomEnemyId3301,hpDelta:-3}],enemyEvents1074:[{
+   enemyId:practice.roomEnemyId3301,incoming:3,afterDamage:3,beforeState:copy(practice.enemyState1074||{}),attack}]});
+  assert.equal(cast.type,'COMBAT_COMMAND_ACK',cast.data.reason);
+ }
+ assert.equal((await elara.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await mira.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const initial=await read(),unit=game=>game.heroRuntimeStates[hero],actions=unit(initial).actions;
+ assert.equal(Boolean(initial.tiles['0,0'].consecratedAuthority33627?.active),consecrated);
+ const chosen=target(initial,'0,0',1),primary=target(initial,'0,0'),outsider=target(initial,'1,0');
+ const ref=(tileKey,index,enemy)=>({tileKey,index,id:enemy.roomEnemyId3301});
+ const args={cardId:card.id,cardUid:card.uid,target:ref('0,0',0,primary),secondary:ref('0,0',1,chosen)};
+ const payment=async(fields,client=mira)=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,...fields});
+ assert.equal((await payment({},elara)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await payment({secondary:ref('1,0',0,outsider)})).type,'MECHANICS_COMMAND_REJECTED');
+ const receiptId='sunhammer-arc-cannon-paid';
+ const paid=await payment({id:receiptId});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.grandAttack],[2,true]);
+ const spent=await read();
+ assert.equal(unit(spent).actions,actions-2);
+ assert.equal(unit(spent).hand.length,0);
+ assert.equal(unit(spent).discard.filter(row=>row.uid===card.uid).length,1);
+ assert.equal(unit(spent).miraAttack1069.card.uid,card.uid);
+ const first={enemyId:primary.roomEnemyId3301,incoming:4,afterDamage:0,beforeState:copy(primary.enemyState1074||{}),
+  attack:{eventId:'sunhammer-cannon-primary',attackerId:hero,attackerKind:'hero',isAttack:true,
+   weaponAttack:false,damageType:'Lightning',equipmentCard1061:card.id}};
+ const damage=consecrated?3:2;
+ const second={enemyId:chosen.roomEnemyId3301,incoming:2,afterDamage:damage,beforeState:copy(chosen.enemyState1074||{}),
+  attack:{eventId:'sunhammer-cannon-chosen',attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
+   damageType:'Physical',equipmentCard1061:card.id,miraArcCannon1061:{receiptId,cardUid:card.uid}}};
+ const submit=(id,enemyEvents1074=[first,second],changes=[{enemyId:second.enemyId,hpDelta:-damage}])=>mira.rpc('COMBAT_COMMAND','',{
+  id,changes,enemyEvents1074,weaponAttack33621:{grandInventionId:receiptId}});
+ for(const [id,events] of [
+  ['wrong-primary-order',[second,first]],['missing-secondary',[first]],['wrong-secondary',[first,{...second,enemyId:outsider.roomEnemyId3301}]],
+  ['wrong-source',[first,{...second,attack:{...second.attack,miraArcCannon1061:{receiptId,cardUid:'foreign-card'}}}]],
+  ['wrong-base',[first,{...second,incoming:3}]],['double-secondary',[first,second,second]],
+ ])assert.match((await submit(id,events)).data.reason,/exact paid card/);
+ assert.match((await submit('no-false-guard-strip',[first,second],[
+  {enemyId:first.enemyId,removeConditions:['Guarded']},{enemyId:second.enemyId,hpDelta:-damage},
+ ])).data.reason,/only removes Guarded on the first Enemy/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await submit('arc-cannon-complete')).data.reason,/Sunhammer damage could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=await read(elara);
+ assert.equal(target(rolledBack,'0,0',1).hp,10);
+ assert.equal(unit(rolledBack).miraAttack1069.card.uid,card.uid);
+ const accepted=await submit('arc-cannon-complete');
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await submit('arc-cannon-complete')).data.duplicate,true);
+ const token=(await mira.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(mira.ws,'close');mira.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const saved=await read(owner);
+ assert.equal(target(saved,'0,0').hp,20);
+ assert.deepEqual(target(saved,'0,0').conditions,['Guarded']);
+ assert.equal(target(saved,'0,0',1).hp,10-damage);
+ assert.deepEqual(target(saved,'0,0',1).conditions,[]);
+ assert.equal(target(saved,'1,0').hp,outsider.hp);
+ assert.equal(unit(saved).miraAttack1069,undefined);
+ assert.equal(unit(saved).discard.filter(row=>row.uid===card.uid).length,1);
+ assert.equal(unit(saved).actions,actions-2);
+ assert.deepEqual(saved.enemyRules1074.receipts.radiantImpact1061[hero],{round:initial.round,eventId:second.attack.eventId});
+});
+
+test('EQ115 Grand Invention keeps its separate Turret and area Attack and cannot authorize Arc Cannon',async()=>{
+ const hero='Mira',card={id:'H010-020',uid:'sunhammer-grand-invention',name:'Grand Invention',category:'Signature',speed:'Action',cost:3};
+ const {a,b}=await room('E001',{owner:hero,enemy:{hp:9,conditions:['Guarded']},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ115',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'sunhammer-grand-other'});
+ }});
+ const receiptId='sunhammer-paid-grand',paid=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:receiptId,cardId:card.id,cardUid:card.uid});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,3);
+ const state=(await b.canonical()).data.game;
+ assert.equal(state.heroRuntimeStates.Mira.actions,0);
+ assert.equal(state.heroRuntimeStates.Mira.grandInvention1068.card.uid,card.uid);
+ assert.equal(state.heroRuntimeStates.Mira.miraAttack1069,undefined);
+ const enemies=state.tiles['0,0'].enemies;
+ const events=enemies.map((enemy,i)=>({enemyId:enemy.roomEnemyId3301,incoming:3,afterDamage:3,beforeState:copy(enemy.enemyState1074||{}),
+  attack:{eventId:`sunhammer-grand-${i}`,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,equipmentCard1061:card.id}}));
+ const submit=(id,enemyEvents1074)=>a.rpc('COMBAT_COMMAND','',{id,enemyEvents1074,weaponAttack33621:{grandInventionId:receiptId},
+  changes:enemies.map(enemy=>({enemyId:enemy.roomEnemyId3301,hpDelta:-3,addConditions:['Burning']}))});
+ const bogus=copy(events);
+ bogus[1].attack.miraArcCannon1061={receiptId,cardUid:card.uid};
+ assert.match((await submit('grand-forged-cannon',bogus)).data.reason,/Arc Cannon needs Mira’s exact paid card/);
+ const result=await submit('grand-real-area',events);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),[[6,['Burning']],[6,['Guarded','Burning']]]);
+ assert.equal(after.heroCreatedPieces3294.filter(piece=>piece.type==='turret'&&piece.owner===hero).length,1);
+ assert.deepEqual(after.heroRuntimeStates.Mira.discard.map(row=>row.uid),[card.uid]);
+ assert.equal(after.heroRuntimeStates.Mira.grandInvention1068,undefined);
+});
+
+test('EQ115 Sunhammer settles the first real hit and Elara’s paid Consecrated Location in an authenticated room',async()=>{
+ const hero='Elara',card={id:'H003-004',uid:'sunhammer-consecrated-blow',name:'Consecrated Blow',category:'Attack',
+  speed:'Action',cost:1,traits:'Divine; Spell',keywords:'Consecrated'};
+ const {a,b,name}=await room('E031',{owner:hero,enemy:{hp:20,max:20,conditions:['Guarded']},setup(g,spirit){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={Elara:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped.Elara={Weapon:'EQ115',Accessory:[]};
+  g.tiles['0,0'].traits=['Sacred'];
+  g.tiles['0,0'].enemies.push({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'sunhammer-raider',
+   name:'Guarded Raider',hp:20,max:20,conditions:['Guarded'],enemyState1074:{}});
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const targets=game=>game.tiles['0,0'].enemies;
+ const receipt=game=>game.enemyRules1074?.receipts?.radiantImpact1061?.Elara;
+ const ground=game=>game.tiles['0,0'].consecratedAuthority33627;
+ const pay=async reason=>{
+  const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason});
+  assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
+ };
+ const command=(id,enemy,afterDamage,cardClaim=null)=>{
+  const attack={eventId:`${id}-hit`,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Radiant'};
+  if(cardClaim)Object.assign(attack,{equipmentCard1061:card.id,consecrationClaim33627:{id:card.id,uid:cardClaim}});
+  return {id,changes:afterDamage?[{enemyId:enemy.roomEnemyId3301,hpDelta:-afterDamage}]:[],enemyEvents1074:[{
+   enemyId:enemy.roomEnemyId3301,incoming:3,afterDamage,beforeState:copy(enemy.enemyState1074||{}),attack,
+  }]};
+ };
+ const send=(packet,client=a)=>client.rpc('COMBAT_COMMAND','',packet);
+ const initial=await read();
+ await pay('basic-attack-payment');
+ const prevented=command('sunhammer-prevented',targets(initial)[0],0);
+ assert.equal((await send(prevented,b)).type,'COMBAT_COMMAND_REJECTED');
+ const first=await send(prevented);
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const stillUnused=await read();
+ assert.equal(targets(stillUnused)[0].hp,20);
+ assert.equal(S.has(targets(stillUnused)[0],'Guarded'),true);
+ assert.equal(receipt(stillUnused),undefined);
+ assert.equal(ground(stillUnused),undefined);
+
+ await pay('consecrating-attack-payment');
+ const before=await read(),raider=targets(before)[1];
+ assert.match((await send(command('sunhammer-wrong-card',raider,3,'foreign-uid'))).data.reason,/current paid Attack card/);
+ const create=command('sunhammer-create-ground',raider,3,card.uid),file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await send(create)).data.reason,/Sunhammer damage could not be saved/);
+  const refused=await read();
+  assert.equal(targets(refused)[1].hp,20);
+  assert.equal(S.has(targets(refused)[1],'Guarded'),true);
+  assert.equal(receipt(refused),undefined);
+  assert.equal(ground(refused),undefined);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const earned=await send(create);
+ assert.equal(earned.type,'COMBAT_COMMAND_ACK',earned.data.reason);
+ assert.equal((await send(create)).data.duplicate,true);
+ const consecrated=await read();
+ assert.equal(targets(consecrated)[1].hp,17);
+ assert.equal(S.has(targets(consecrated)[1],'Guarded'),false);
+ assert.deepEqual(receipt(consecrated),{round:initial.round,eventId:'sunhammer-create-ground-hit'});
+ assert.deepEqual([ground(consecrated).owner,ground(consecrated).cardId,ground(consecrated).active],[hero,card.id,true]);
+ assert.equal(consecrated.heroRuntimeStates.Elara.hand.some(held=>held.uid===card.uid),false);
+ assert.equal(consecrated.heroRuntimeStates.Elara.discard.some(spent=>spent.uid===card.uid),true);
+
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const rejoined=await read(resumed);
+ assert.deepEqual(receipt(rejoined),receipt(consecrated));
+ assert.deepEqual(ground(rejoined),ground(consecrated));
+ const claimed=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ const paid=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const last=command('sunhammer-on-ground',targets(await read(resumed))[0],4);
+ const struck=await send(last,resumed);
+ assert.equal(struck.type,'COMBAT_COMMAND_ACK',struck.data.reason);
+ const final=await read();
+ assert.equal(targets(final)[0].hp,16);
+ assert.equal(S.has(targets(final)[0],'Guarded'),true);
+ assert.deepEqual(receipt(final),receipt(consecrated));
+});
+
 test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through save and rejoin',async()=>{
  const owned={id:'H011-001',uid:'ember-wand-fire-bolt',name:'Fire Bolt',category:'Attack',
   speed:'Action',cost:1,traits:'Arcane; Fire; Spell; Evocation',keywords:'Fire'};
@@ -3111,6 +3313,96 @@ test('Bloodletter Static Reprisal belongs to Malachar and verifies direct damage
  const joined=(await resumed.canonical()).data.game;
  assert.deepEqual(one(joined).conditions,['Bleeding']);assert.equal(one(joined).hp,4);
  assert.equal(joined.heroRuntimeStates[hero].discard[0].uid,card.uid);
+});
+
+test('EQ115 Sunhammer settles Malachar’s paid Static Reprisal and first Radiant Impact in the hosted Enemy Phase',async()=>{
+ const hero='Malachar',cards=['first','second'].map(copy=>({id:'H011-018',uid:`sunhammer-reprisal-${copy}`,
+  name:'Static Reprisal',cost:1,speed:'Reaction'}));
+ const groundCard={id:'H003-004',uid:'sunhammer-phase-consecrated-blow',name:'Consecrated Blow',category:'Attack',
+  speed:'Action',cost:1,traits:'Divine; Spell',keywords:'Consecrated'};
+ const {a,b,name}=await room('E001',{owner:'Elara',peer:hero,enemy:{hp:6,conditions:['Guarded']},setup(g){
+  g.partyHeroes=['Elara',hero];g.activeHero='Elara';
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroRuntimeStates={Elara:{hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:[groundCard],discard:[]},
+   [hero]:{hp:9,maxHp:9,x:0,y:0,actions:2,conditions:[],deck:[],hand:cards,discard:[]}};
+  g.equipped.Elara={Weapon:null,Accessory:[]};g.inventory.Elara=[];
+  g.equipped[hero]={Weapon:'EQ115',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['2,0'].enemies=g.tiles['0,0'].enemies.splice(0);
+  g.tiles['1,0'].enemies=[{...copy(C.get('E002')),enemyUid1074:'sunhammer-second-original',enemyId:'E002',hp:8,conditions:['Guarded']}];
+  g.tiles['0,0'].enemies=[{...copy(C.get('E001')),enemyUid1074:'sunhammer-ground-practice',enemyId:'E001',hp:8,conditions:[]}];
+ }});
+ const practice=one((await a.canonical()).data.game),elaraPay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'consecrating-attack-payment'});
+ assert.equal(elaraPay.type,'TURN_COMMAND_ACK',elaraPay.data.reason);
+ const attack={eventId:'elara-ground-before-reprisal',attackerId:'Elara',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Radiant',
+  equipmentCard1061:groundCard.id,consecrationClaim33627:{id:groundCard.id,uid:groundCard.uid}};
+ const consecrate=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId:practice.roomEnemyId3301,hpDelta:-3}],enemyEvents1074:[{
+  enemyId:practice.roomEnemyId3301,incoming:3,afterDamage:3,beforeState:copy(practice.enemyState1074||{}),attack}]});
+ assert.equal(consecrate.type,'COMBAT_COMMAND_ACK',consecrate.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=game.heroRuntimeStates[hero];
+ assert.equal(game.tiles['0,0'].consecratedAuthority33627?.active,true);
+ const phaseRound=game.round,source=W.phaseToken(game),scope=W.scope(game);
+ const byKey=key=>game.tiles[key].enemies[0];
+ game.phase='World Phase';
+ for(const [index,enemyKey] of ['2,0','1,0'].entries()){
+  const enemy=byKey(enemyKey),enemyId=enemy.roomEnemyId3301,card=cards[index],hp=unit.hp;
+  W.activationStart(game,enemy);
+  const hitId=`${source}:${enemy.enemyUid1074}:1/1`;
+  const choose=(id,details)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+   sourceUid:enemyId,targetId:hero,postDamageCounter1061:{cardUid:card.uid,hitId,...details}});
+  const choice=`SUNHAMMER-REPRISAL-${index}`,ownerAt=b.messages.length;
+  const offer=choose(choice,{stage:'offer',hit:{heroHpBefore:hp,heroHpAfter:hp-2,heroKey:'0,0',enemyKey,attackResolved:true}});
+  const asked=await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choice);
+  assert.equal(asked.data.options[0].label,'Use Static Reprisal (1 Action)');
+  const answer={id:choice,optionId:'counter'};
+  if(!index)assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choice);
+  b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+  await a.wait(offer,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choice);
+  const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:`sunhammer-phase-hit-${index}`};
+  const strike={enemyId,enemyHpBefore:enemy.hp,enemyHpAfter:enemy.hp-3,incoming:2,afterDamage:3,
+   beforeState:copy(enemy.enemyState1074),heroConditions:copy(unit.conditions),enemyConditions:copy(enemy.conditions),attack:frame};
+  const settle=(id,proof)=>a.wait(choose(id,{stage:'settle',strike:proof}),m=>m.data?.id===id);
+  if(!index){
+   assert.match((await settle('SUNHAMMER-MISSING-STRIKE',null)).data.reason,/direct Lightning damage receipt/);
+   assert.match((await settle('SUNHAMMER-WRONG-TARGET',{...strike,enemyId:byKey('1,0').roomEnemyId3301})).data.reason,/original attacker/);
+   assert.match((await settle('SUNHAMMER-WRONG-DAMAGE',{...strike,afterDamage:2,enemyHpAfter:enemy.hp-2})).data.reason,/actual defenses/);
+  }
+  const result=await settle(choice+'-SETTLE',strike);
+  assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+  assert.equal(result.data.damage,3);
+  assert.deepEqual(result.data.radiantImpact1061,index?undefined:{scope,round:phaseRound,eventId:frame.eventId});
+  assert.deepEqual((await settle(choice+'-RETRY',strike)).data.radiantImpact1061,result.data.radiantImpact1061);
+  unit.discard.push(unit.hand.shift());unit.actions--;unit.hp=hp-2;
+  assert.equal(W.damageEnemy(game,enemy,2,frame).damage,3);
+  assert.equal(S.has(enemy,'Guarded'),Boolean(index));
+  W.activationEnd(game,enemy);
+ }
+ Object.assign(game,{round:phaseRound+1,phase:'Hero Phase'});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:phaseRound,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ byKey('2,0').conditions.push('Guarded');
+ assert.match((await commit()).data.reason,/Radiant Impact.*Guarded/);
+ S.remove(byKey('2,0'),'Guarded');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Static Reprisal could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game.tiles['2,0'].enemies[0].hp,6);
+ const result=await commit();assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const after=(await resumed.canonical()).data.game;
+ assert.deepEqual(after.tiles['2,0'].enemies[0].conditions,[]);
+ assert.deepEqual(after.tiles['1,0'].enemies[0].conditions,['Guarded']);
+ assert.deepEqual([after.tiles['2,0'].enemies[0].hp,after.tiles['1,0'].enemies[0].hp],[3,5]);
+ assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061[hero],{round:phaseRound,eventId:'sunhammer-phase-hit-0'});
+ assert.deepEqual(after.heroRuntimeStates[hero].discard.map(card=>card.uid),cards.map(card=>card.uid));
+ assert.equal(after.heroRuntimeStates[hero].hp,5);
 });
 
 test('Blessed Morningstar recovers on credited room defeats once per Encounter across stale sync and restart',{timeout:20000},async()=>{
@@ -7026,16 +7318,19 @@ test('EN040 Evasive Maneuver authenticates Lyra’s voluntary Reaction and commi
  assert.deepEqual(Object.values(E.arrowsMoveState(disk)),[{hero:'Lyra',round:1}]);
 });
 
-for(const weapon of ['EQ007','EQ019'])test(`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`,async()=>{
- const bloodletter=weapon==='EQ019',secondHp=bloodletter?3:1;
+for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${weapon} verifies the ordered, distinct second target`,async()=>{
+ const vampiric=weapon==='EQ007',bloodletter=weapon==='EQ019',sunhammer=weapon==='EQ115';
+ const damage=sunhammer?2:1,secondHp=bloodletter?3:damage;
  const name='ARCMISSILEPROOF'+weapon,uid='actual-arcane-missile';
  const game=fixture('E031',{enemy:{hp:18},setup(g,enemy){
   g.partyHeroes=['Vaelis','Lyra'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H004-002',name:'Arcane Missile',uid,cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'}],discard:[],deck:[]}};
   g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.levels.Vaelis=1;g.xp.Vaelis=0;g.inventory.Vaelis=[];
   Object.assign(g.tiles['0,0'],{id:'L068',traits:['City','Academic','Arcane'],enemies:[]});
+  if(sunhammer)g.tiles['0,0'].consecratedUntilRound=1;
   const second=C.get('E002');
-  g.tiles['1,0'].enemies=[enemy,{...copy(second),enemyId:'E002',enemyUid1074:'missile-secondary',hp:secondHp,conditions:[],enemyState1074:{}}];
+  g.tiles['1,0'].enemies=[enemy,{...copy(second),enemyId:'E002',enemyUid1074:'missile-secondary',hp:secondHp,
+   conditions:sunhammer?['Guarded']:[],enemyState1074:{}}];
   g.tiles['2,0'].enemies=[{...copy(second),enemyId:'E002',enemyUid1074:'missile-distant',hp:1,conditions:[],enemyState1074:{}}];
   g.campaign.currentQuest='Q013';g.campaign.activeEvent='WE005';
   g.adventureStarted32723=true;
@@ -7049,10 +7344,10 @@ for(const weapon of ['EQ007','EQ019'])test(`Paid Arcane Missile with ${weapon} v
  const [primary,second]=initial.tiles['1,0'].enemies,distant=initial.tiles['2,0'].enemies[0];
  const events=[{enemyId:primary.roomEnemyId3301,incoming:8,afterDamage:0,beforeState:{...primary.enemyState1074},
   attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-primary',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',equipmentCard1061:'H004-002',arcaneMissileCardUid1061:uid}},
-  {enemyId:second.roomEnemyId3301,incoming:1,afterDamage:1,beforeState:{...second.enemyState1074},attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-follow',
+  {enemyId:second.roomEnemyId3301,incoming:1,afterDamage:damage,beforeState:{...second.enemyState1074},attack:{attackerId:'Vaelis',attackerKind:'hero',eventId:'missile-follow',
    isAttack:false,weaponAttack:false,ranged:true,damageType:'Physical',arcaneMissileSecond1061:true}}];
  const claim={cardUid:uid,primaryEventId:'missile-primary',secondaryEventId:'missile-follow'};
- const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:events,changes:[{enemyId:second.roomEnemyId3301,hpDelta:-1,...(bloodletter?{}:{remove:true})}]};
+ const payload={weaponAttack33621:{arcaneMissile1061:claim},enemyEvents1074:events,changes:[{enemyId:second.roomEnemyId3301,hpDelta:-damage,...(bloodletter?{}:{remove:true})}]};
  const rpc=(player,id,changes={})=>player.rpc('COMBAT_COMMAND','',{id,...payload,...changes});
  assert.equal((await rpc(peer,'wrong-missile-owner')).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await rpc(owner,'reverse-missile',{enemyEvents1074:[...events].reverse()})).type,'COMBAT_COMMAND_REJECTED');
@@ -7060,20 +7355,22 @@ for(const weapon of ['EQ007','EQ019'])test(`Paid Arcane Missile with ${weapon} v
  assert.match((await rpc(owner,'distant-missile',{enemyEvents1074:[events[0],{...events[1],enemyId:distant.roomEnemyId3301}]})).data.reason,/open connection/);
  const blockedFile=path.join(dir,name+'.json.tmp');
  fs.mkdirSync(blockedFile);
- try{assert.match((await rpc(owner,'actual-missile')).data.reason,/Arcane Missile could not be saved/)}finally{fs.rmdirSync(blockedFile)}
+ try{assert.match((await rpc(owner,'actual-missile')).data.reason,sunhammer?/Sunhammer damage could not be saved/:/Arcane Missile could not be saved/)}
+ finally{fs.rmdirSync(blockedFile)}
  const rolledBack=(await peer.canonical()).data.game,retained=rolledBack.heroRuntimeStates.Vaelis;
  assert.equal(retained.hp,5);assert.equal(retained.actions,3);assert.equal(retained.discard.length,0);
  assert.equal(retained.hand.some(row=>row.uid===uid),true);
  assert.equal(rolledBack.tiles['1,0'].enemies[1].hp,secondHp);assert.equal(W.buffs(rolledBack,'Vaelis','attack'),0);
  const accepted=await rpc(owner,'actual-missile');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- assert.deepEqual(accepted.data.arcaneMissile1061,{...claim,secondaryEnemyId:second.roomEnemyId3301,damage:1,killed:!bloodletter});
+ assert.deepEqual(accepted.data.arcaneMissile1061,{...claim,secondaryEnemyId:second.roomEnemyId3301,damage,killed:!bloodletter});
  const after=(await peer.canonical()).data.game,body=after.heroRuntimeStates.Vaelis;
- assert.equal(body.hp,bloodletter?5:6);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
+ assert.equal(body.hp,vampiric?6:5);assert.equal(body.actions,2);assert.equal(body.hand.filter(row=>row.uid===uid).length,0);
  assert.equal(body.discard.filter(row=>row.uid===uid).length,1);assert.equal(after.heroKills3259?.Vaelis||0,bloodletter?0:1);
  assert.equal(body.playedSpellRound,1);assert.equal(after.enemyRules1074.runicSpellweaver1061.cardUid,uid);
- assert.equal(W.buffs(after,'Vaelis','attack'),bloodletter?0:1);
- assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061?.Vaelis,bloodletter?'undefined':'string');
+ assert.equal(W.buffs(after,'Vaelis','attack'),vampiric?1:0);
+ assert.equal(typeof after.enemyRules1074.receipts.lifeDrain1061?.Vaelis,vampiric?'string':'undefined');
+ if(sunhammer)assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061.Vaelis,{round:1,eventId:'missile-follow'});
  assert.equal(after.tiles['1,0'].enemies.length,bloodletter?2:1);
  assert.equal(after.tiles['1,0'].enemies[0].hp,18);
  assert.deepEqual(after.tiles['1,0'].enemies[0].conditions,[]);
@@ -7086,7 +7383,7 @@ for(const weapon of ['EQ007','EQ019'])test(`Paid Arcane Missile with ${weapon} v
  assert.equal(after.tiles['2,0'].enemies[0].hp,1);
  assert.equal((await rpc(owner,'actual-missile')).data.duplicate,true);
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.heroRuntimeStates.Vaelis.hp,bloodletter?5:6);
+ assert.equal(saved.heroRuntimeStates.Vaelis.hp,vampiric?6:5);
  assert.equal(saved.heroKills3259?.Vaelis||0,bloodletter?0:1);
  if(bloodletter)assert.deepEqual(saved.tiles['1,0'].enemies[1].conditions,['Bleeding']);
 });

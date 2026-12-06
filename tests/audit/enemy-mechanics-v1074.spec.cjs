@@ -98,7 +98,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ005','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -3898,6 +3898,49 @@ test('EQ019 room pays Malachar’s Static Reprisal for two direct Lightning dama
   expect(game.heroRuntimeStates.Malachar.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
   await reload(room,1);
   expect((await canonical(owner)).tiles['-1,0'].enemies[0]).toMatchObject({hp:18,conditions:['Bleeding']});
+ }finally{await room.close();}
+});
+
+test('EQ115 room pays Malachar’s Static Reprisal from Elara’s Consecrated Location and saves Radiant Impact',async({browser},info)=>{
+ const room=await setup(browser,{
+  party:['Elara','Malachar'],actor:'Elara',turnActions:{Elara:3,Malachar:1},
+  heroes:{Elara:{key:'0,0'},Malachar:{key:'0,0'}},keepStartingEquipment:'Elara',equipped:{Malachar:{Weapon:'EQ115'}},
+  cards:{Elara:['H003-004'],Malachar:['H011-018']},
+  enemies:[{id:'E093',key:'-1,0',patch:{hp:20,move:0,attack:8,conditions:['Guarded']}}],
+ },true);
+ const [worker,owner]=room.pages;
+ try{
+  await worker.locator('#runtimeHeroHand').getByRole('button',{name:'Consecrated Blow · 1',exact:true}).click();
+  await expect.poll(async()=>(await canonical(worker)).tiles['0,0'].consecratedAuthority33627).toMatchObject({owner:'Elara',cardId:'H003-004',active:true});
+  for(const x of [1,2]){
+   await worker.locator(`.tile[data-key="${x},0"] .tname`).click();
+   await expect.poll(async()=>(await canonical(owner)).heroRuntimeStates.Elara.x).toBe(x);
+  }
+  const before=await canonical(owner),malachar=before.heroRuntimeStates.Malachar;
+  const enemy=before.tiles['-1,0'].enemies[0],card=malachar.hand.find(card=>card.id==='H011-018');
+  expect(enemy.hp).toBeLessThan(20);
+  expect(enemy.conditions).toContain('Guarded');
+  const phase=finishRound(room),choice=owner.locator('#reactionOverlay');
+  await expect(choice).toContainText('damaged Malachar');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await choice.getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+  await phase;
+  const proof=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
+   packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.radiantImpact1061)?.data);
+  expect(proof).toMatchObject({hero:'Malachar',enemyId:enemy.roomEnemyId3301,damage:3,afterHp:enemy.hp-3,
+   radiantImpact1061:{round:before.round,eventId:expect.any(String)}});
+  const paid=await worker.evaluate(()=>enemyAudit1074.reactions.filter(reaction=>reaction.id==='H011-018'));
+  expect(paid).toEqual([{hero:'Malachar',id:'H011-018',accepted:true,before:1,after:0,inHand:false,inDiscard:true}]);
+  const after=await canonical(owner);
+  expect(after.tiles['-1,0'].enemies[0]).toMatchObject({roomEnemyId3301:enemy.roomEnemyId3301,hp:enemy.hp-3,conditions:[]});
+  expect(after.heroRuntimeStates.Malachar.hp).toBeLessThan(malachar.hp);
+  expect(after.heroRuntimeStates.Malachar.discard.filter(held=>held.uid===card.uid)).toHaveLength(1);
+  await reload(room,1);
+  const resumed=await canonical(owner);
+  const impact={round:before.round,eventId:proof.radiantImpact1061.eventId};
+  expect(resumed.enemyRules1074.receipts.radiantImpact1061.Malachar).toEqual(impact);
+  expect(resumed.tiles['-1,0'].enemies[0]).toMatchObject({hp:enemy.hp-3,conditions:[]});
+  await info.attach('sunhammer-static-reprisal',{body:JSON.stringify({proof,paid,impact,rejoinedHealth:resumed.heroRuntimeStates.Malachar.hp},null,2),contentType:'application/json'});
  }finally{await room.close();}
 });
 

@@ -5063,9 +5063,10 @@ function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
 function extraArcaneHere(h){let t=extraTileForHero(h);return !!t && ((t.traits||[]).some(x=>/arcane/i.test(String(x))) || (t.arcaneUntilRound||0)>=g.round)}
 function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String(en?.name||''))}
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
-function extraDealDirect(q,n,label){
+function extraDealDirect(q,n,label,card){
  const hero=q.attackerId,W=window.ascEnemyWorld1074,E=window.ascEnemyRuntime1074;
- const damage=hero&&(W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero))?
+ const sunhammer=['H004-002','H004-004','H011-009'].includes(card?.id)&&window.ascStatusRules33627?.wearWeapon(g,hero,'EQ115');
+ const damage=hero&&(W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero)||sunhammer)?
   E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
  if(damage==null)q.en.hp=Math.max(0,q.en.hp-n);
  log(damage==null?`${label}: ${q.en.name} suffers ${n} damage.`:`${label}: ${q.en.name} loses ${damage} Health after damage effects.`);
@@ -5085,7 +5086,7 @@ function resolveArcaneMissileSecondary1061(hero,card,primary){
  const choice=choices[Number(answer)-1];
  if(!choice)return;
  const damage=window.ascEnemyRuntime1074?.arcaneMissileDamage1061(hero,card,primary,choice.en);
- if(damage==null)return extraDealDirect({...choice,attackerId:hero},1,card.name);
+ if(damage==null)return extraDealDirect({...choice,attackerId:hero},1,card.name,card);
  log(`Arcane Missile: ${choice.en.name} suffers ${damage} damage.`);
  if(choice.en.hp>0)return;
  if(!(mpMode==='remote'&&mpRoom))window.creditKill3259?.(hero,choice.en,card.name);
@@ -5133,7 +5134,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H003-006'&&hit.length){let pool=heroesAt(h,false),chosen=[];for(let i=0;i<2&&pool.length;i++){let raw=prompt(`Beacon of Hope: choose allied Hero ${i+1} to recover 1 Health (0 = Done)\n`+pool.map((x,j)=>`${j+1}. ${heroDisplayName(x)}`).join('\n'));if(raw===null||parseInt(raw,10)===0)break;let z=pool[parseInt(raw,10)-1];if(!z)break;chosen.push(z);pool=pool.filter(x=>x!==z)}for(const z of chosen)healHeroBy(z,1,'Beacon of Hope')}
  if(id==='H004-002')resolveArcaneMissileSecondary1061(h,c,primary.q.en);
  if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
- if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge');moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge')}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
+ if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c);moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c)}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&extraArcaneHere(h))for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning');
  if(id==='H007-001'&&hit.length&&primary.q.dist===1){const pos=heroPos(h);if(ascEnemyRuntime1074.forceEnemy(primary.q.en,key(pos.x,pos.y),h))log(`Thorn Whip moves ${primary.q.en.name} into ${here.name}.`)}
  if(id==='H007-003')addHeroCondition(h,'Guarded');
@@ -5563,7 +5564,6 @@ const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _eq
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
  if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
- if(ids.includes('EQ115')&&currentHeroTile(hero)?.traits?.includes('Consecrated'))post+=1;
  if(ids.includes('EQ106')&&currentHeroTile(hero)?.traits?.includes('Arcane'))b+=1;
  b+=globalThis.ascEnemyHeroAttack1074?.watchtowerLongbowBonus(g,hero)||0;
  if(ids.includes('EQ021'))ignore=Math.max(ignore,1);
@@ -6459,9 +6459,9 @@ mpEnsureLocalHero3256=function(){
 
   // Direct Hero-card damage now carries kill ownership too (attack damage already does).
   const _extraDealDirect32517=extraDealDirect;
-  extraDealDirect=function(q,n,label){
+  extraDealDirect=function(q,n,label,card){
     const alive=!!q?.en&&q.en.hp>0,h=controlledHero();
-    const r=_extraDealDirect32517(q,n,label);
+    const r=_extraDealDirect32517(q,n,label,card);
     if(alive&&q?.en?.hp<=0&&isPartyHero(h))creditKill3259(h,q.en,label);
     return r;
   };
@@ -8477,7 +8477,14 @@ if(typeof addHeroCondition==='function'){
       if(id==='H013-005')addEnemyStatus(q.en,'Weakened');
       if(['H013-003','H013-006','H015-008'].includes(id))addEnemyStatus(q.en,'Marked');
      }
-     if(id==='H011-009'&&ar.dead){let q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);if(q2){if(window.ascEnemyWorld1074?.bloodletterAxe(g,h))extraDealDirect({...q2,attackerId:h},2,c.name);else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}}}if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
+     if(id==='H011-009'&&ar.dead){
+      const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en);
+      if(q2){
+       if(window.ascEnemyWorld1074?.bloodletterAxe(g,h)||window.ascStatusRules33627?.wearWeapon(g,h,'EQ115'))extraDealDirect({...q2,attackerId:h},2,c.name,c);
+       else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}
+      }
+     }
+     if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
    switch(id){
     case'H011-011':x.nextAttackBonus=(x.nextAttackBonus||0)+2;return true;case'H011-012':damageHeroBy(h,1,'Mana Burn');x.actions=Math.min(3,x.actions+1);x.manaBurnAttackOnly=true;return true;case'H011-013':return moveOne(h,true,c.name);case'H011-015':x.nextAttackBonus=(x.nextAttackBonus||0)+3;x.volatileAfter=true;return true;case'H011-016':q=chooseEnemy(h,3,c.name);if(!q)return false;x.conduitTarget=q.en;x.conduitBonus=3;return true;
