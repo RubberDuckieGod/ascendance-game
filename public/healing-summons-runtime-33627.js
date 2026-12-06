@@ -469,7 +469,7 @@ function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
 }
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
- if(!remote()&&receipt.card?.id==='H010-003')
+ if(!remote()&&['H010-001','H010-003'].includes(receipt.card?.id))
   return window.resolveAttackFollowUp1061(h,()=>resolveGrandAttack(h,receipt),receipt.card);
  return resolveGrandAttack(h,receipt);
 }
@@ -494,19 +494,20 @@ function resolveGrandAttack(h,receipt){
    for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}
   }
  }finally{window.ascApplyingRoom33621=prior}
- const finish=(lightningDefeat=false)=>{
+ const finish=(deferredDefeat=false)=>{
   if(remote()){
    g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id};
    if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}
   }else{
    R.completeGrand(g,h,receipt.id);
    grandInFlight=null;
-   if(lightningDefeat)window.q001AfterEnemyDefeat?.();
+   if(deferredDefeat)window.q001AfterEnemyDefeat?.();
   }
   render();mpScheduleState();return {resolved:true};
  };
- const lightning=receipt.card?.id==='H010-003'&&window.ascEnemyRuntime1074?.finishNamedLightning1061?.(h,finish);
- if(lightning)return lightning.finally(()=>{if(grandInFlight===receipt.id)grandInFlight=null});
+ const followUp=receipt.card?.id==='H010-003'?window.ascEnemyRuntime1074?.finishNamedLightning1061?.(h,finish):
+  window.ascBasicWeaponFollowUp1061?.finishPaidCleave1061(h,receipt,finish);
+ if(followUp)return followUp.finally(()=>{if(grandInFlight===receipt.id)grandInFlight=null});
  return finish();
 }
 async function continueRocketBoots(){

@@ -86,16 +86,23 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
  const resolve=sharedDamage=>resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage);
  return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve,namedBasic)??resolve(false);
 }
-function basicWeaponFollowUpKind1061(hero){
+function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
+ if(card){
+  const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+  const paid=globalThis.ascHealingSummonsRules33627?.grandReceipt(game,hero);
+  return !hosted&&hero==='Mira'&&card.id==='H010-001'&&paid?.card.uid===card.uid&&
+   status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
+ }
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
  if(status?.wearWeapon(game,hero,'EQ048')&&!used(hero,'eq048','round'))return 'recurve-bow';
  return null;
 }
 function runBasicWeaponFollowUp1061(hero,resolve,followUp){
  const prior=basicWeaponFollowUp1061;
- basicWeaponFollowUp1061={game:G(),hero,followUp};
+ const game=G(),paid=followUp.card&&globalThis.ascHealingSummonsRules33627?.grandReceipt(game,hero);
+ basicWeaponFollowUp1061={game,hero,followUp,paid};
  try{return resolve()}finally{basicWeaponFollowUp1061=prior}
 }
 function resolveRapidShot1061(hero,target,previous,namedBasic=false){
@@ -119,22 +126,34 @@ function chooseBasicRapidShot1061(hero,primary,attempt){
   eligible:()=>!used(hero,'eq048','round'),title:'Recurve Bow — Rapid Shot',
   message:'Choose a different Enemy for a second ranged Attack at −1 Damage.'});
 }
-function chooseBasicCleave1061(hero,primary,attempt){
+function cleaveTargets1061(hero,primary){
  const status=globalThis.ascStatusRules33627;
- const available=()=>{
-  if(curTile(hero)!==primary.t)return [];
-  return (globalThis.livingEnemies?.(primary.t)||[]).filter(en=>en!==primary.en&&!status.isConcealed(en))
-   .map(en=>({en,t:primary.t,dist:0}));
- };
- return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ011',available,resolve:resolveCleave1061,
-  eligible:()=>primary.en.hp<=0&&curTile(hero)===primary.t,title:'Greatsword of the Vanguard — Cleave',
-  message:'Choose another Enemy in your Location for the additional Attack.'});
+ if(!status?.wearWeapon(G(),hero,'EQ011')||curTile(hero)!==primary.t)return [];
+ return (globalThis.livingEnemies?.(primary.t)||[]).filter(en=>en!==primary.en&&!status.isConcealed(en))
+  .map(en=>({en,t:primary.t,dist:0}));
 }
-async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp},rule){
+function chooseBasicCleave1061(hero,primary,attempt,retainedAttack){
+ const available=()=>cleaveTargets1061(hero,primary);
+ return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ011',available,resolve:resolveCleave1061,
+  eligible:()=>primary.en.hp<=0,title:'Greatsword of the Vanguard — Cleave',decline:'Decline Cleave',
+  message:'Choose another Enemy in your Location for the additional Attack.',retainedAttack});
+}
+function holdsPaidCleaveDefeat1061(hero,card,primary){
+ const attempt=basicWeaponFollowUp1061;
+ return attempt?.game===G()&&attempt.hero===hero&&attempt.paid?.card.id===card?.id&&
+  attempt.paid.card.uid===card.uid&&cleaveTargets1061(hero,primary).length>0;
+}
+function finishPaidCleave1061(hero,receipt,finish){
+ const attempt=basicWeaponFollowUp1061;
+ if(attempt?.game!==G()||attempt.hero!==hero||attempt.paid!==receipt||!attempt.cleave)return;
+ const {primary,attack}=attempt.cleave;
+ return chooseBasicCleave1061(hero,primary,attempt,attack).then(result=>result===false?false:finish(true));
+}
+async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp,paid},rule){
  const world=globalThis.ascEnemyWorld1074,status=globalThis.ascStatusRules33627;
  const targets=rule.available();
  if(!targets.length||!followUp.isCurrent())return;
- const attack=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>rule.resolve(hero,target,primary.en,true));
+ const attack=rule.retainedAttack??globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>rule.resolve(hero,target,primary.en,true));
  const weaponCopy=()=>globalThis.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
  const copyId=weaponCopy(),origin=world.key(pos(hero)),scope=world.scope(game);
  const activation=status.activationToken(game,hero),actions=status.body(game,hero)?.actions,hp=primary.en.hp;
@@ -142,6 +161,7 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp},rule){
  const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  const isCurrent=()=>current()&&world.scope(game)===scope&&world.key(pos(hero))===origin&&
   status.activationToken(game,hero)===activation&&status.body(game,hero)?.actions===actions&&
+  (!paid||globalThis.ascHealingSummonsRules33627.grandReceipt(game,hero)===paid)&&
   status.wearWeapon(game,hero,rule.weapon)&&weaponCopy()===copyId&&rule.eligible()&&
   !status.actionError(status.body(game,hero))&&(!hosted||globalThis.ascRoomTurn33618?.canTakeNormalAction(hero))&&
   game.tiles[primaryTile]===primary.t&&primary.en.hp===hp&&
@@ -153,7 +173,7 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp},rule){
  waitingWeaponFollowUp1061=game;
  const monitor=setInterval(()=>{if(!followUp.isCurrent())followUp.controller.abort()},100);
  try{
-  const id=await globalThis.ascGameChoice.choose({title:rule.title,message:rule.message,cancelLabel:'Keep first Attack',
+  const id=await globalThis.ascGameChoice.choose({title:rule.title,message:rule.message,cancelLabel:rule.decline??'Keep first Attack',
    options:targets.map(({en,t},index)=>({id:String(index),label:en.name,description:`${t.name} · ${en.hp} Health`})),
    signal:followUp.controller.signal});
   if(!followUp.isCurrent()||followUp.controller.signal.aborted)return false;
@@ -478,12 +498,16 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
- if(dead&&eq(h,'EQ011')&&!equipmentFollowupsInFlight.has(h+':EQ011')){
+ if(dead&&damage>0&&eq(h,'EQ011')&&!equipmentFollowupsInFlight.has(h+':EQ011')){
   const named=basicWeaponFollowUp1061;
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicCleave1061(h,q,named);
-  const other=(globalThis.livingEnemies?.(q.t)||[])[0];
-  if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))
-   resolveCleave1061(h,{en:other,t:q.t,dist:0},en);
+  if(holdsPaidCleaveDefeat1061(h,c,q)){
+   named.cleave={primary:q,attack:globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>resolveCleave1061(h,target,en,true))};
+  }else{
+   const [target]=cleaveTargets1061(h,q);
+   if(target&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${target.en.name}?`))
+    resolveCleave1061(h,target,en);
+  }
  }
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
@@ -504,6 +528,7 @@ function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  globalThis.ascBasicWeaponFollowUp1061={kind:basicWeaponFollowUpKind1061,resolve:runBasicWeaponFollowUp1061,
+  holdsPaidCleaveDefeat1061,finishPaidCleave1061,
   waiting:game=>!!game&&waitingWeaponFollowUp1061===game,
   release:game=>{if(waitingWeaponFollowUp1061===game)waitingWeaponFollowUp1061=null}};
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
