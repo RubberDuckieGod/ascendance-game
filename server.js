@@ -2030,11 +2030,11 @@ function mordrenAttackPayment1061(g,hero,body,card,printedCost){
  const weapon=id=>statusRules33627.wearWeapon(g,hero,id);
  const staff=weapon('EQ061')&&body.apprenticeStaffUsedEncounter32611!==staffEncounter&&
   g.enemyRules1074?.runicApprenticeCasts1061?.[hero]?.encounter!==staffEncounter;
- const archmage=weapon('EQ067')&&body.archmageStaffRound32612!==g.round;
+ const archmage=weapon('EQ067')&&/\bArcane\b/i.test(card.traits||'')&&body.archmageStaffRound32612!==g.round;
  const wand=weapon('EQ074')&&encounter&&body.wandTimeEncounter32612!==encounter&&
   g.enemyRules1074?.runicWandCasts1061?.[hero]?.encounter!==encounter;
  const conduit=body.arcaneConduitFreeCard32612===card.uid;
- const cost=archmage||wand||conduit?0:printedCost-Number(staff);
+ const cost=wand||conduit?0:Math.max(0,printedCost-Number(staff||archmage));
  return {cost,staffEncounter:staff?staffEncounter:null,archmage,wandEncounter:wand?encounter:null,conduit};
 }
 function planMordrenSpell1061(g,cmd,hero,events,changes){

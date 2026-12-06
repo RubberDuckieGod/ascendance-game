@@ -17055,6 +17055,55 @@ for(const [hero,id,cost,loss,guarded] of [
  assert.deepEqual(recovered[field],expected);
 });
 
+for(const [cardId,cardName,printed] of [['H014-004','Grave Burst',2],['H014-003','Deathly Touch',1]])test(`EQ067 pays exactly one fewer Action for the first ${cardName} each Round`,async()=>{
+ const hero='Mordren',area=cardId==='H014-004',locationKey=area?'2,0':'0,0',initial=3;
+ const cards=[1,2].map(index=>({id:cardId,name:cardName,uid:`archmage-mordren-card-${index}`,cost:printed,
+  speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'}));
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=2;
+  g.equipped[hero]={Weapon:'EQ067',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:initial,conditions:[],hand:cards,deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles[locationKey].enemies=[Object.assign(enemy,{hp:20,max:20,armor:1})];
+ }});
+ function packet(game,card){
+  const [enemy]=game.tiles[locationKey].enemies,enemyId=enemy.roomEnemyId3301;
+  const weaponAttack33621=area?{graveBurst1061:{cardUid:card.uid,locationKey,targets:[enemyId]}}:
+   {mordrenSpell1061:{cardUid:card.uid,selectedEnemyId:enemyId}};
+  const attack={eventId:card.uid,attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:area,
+   melee:!area,damageType:'Physical',equipmentCard1061:cardId,...(area?{graveBurstArea1061:true,graveBurstTarget1061:enemyId}:
+    {equipmentCardUid1061:card.uid,mordrenSelectedEnemy1061:enemyId})};
+  return {id:card.uid,weaponAttack33621,enemyEvents1074:[{enemyId,incoming:2,afterDamage:2,
+   beforeState:enemy.enemyState1074||{},attack}],changes:[{enemyId,hpDelta:-2}]};
+ }
+ const before=(await a.canonical()).data.game;
+ const first=packet(before,cards[0]);
+ const accepted=await a.rpc('COMBAT_COMMAND',undefined,first);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const middle=(await b.canonical()).data.game,midBody=S.body(middle,hero);
+ assert.equal(midBody.actions,initial-(printed-1));
+ assert.equal(midBody.archmageStaffRound32612,before.round);
+ assert.deepEqual(midBody.discard.map(card=>card.uid),[cards[0].uid]);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,first)).data.duplicate,true);
+ const second=await a.rpc('COMBAT_COMMAND',undefined,packet(middle,cards[1]));
+ assert.equal(second.type,'COMBAT_COMMAND_ACK',second.data.reason);
+ const after=(await b.canonical()).data.game,body=S.body(after,hero);
+ assert.equal(body.actions,initial-(printed-1)-printed);
+ assert.equal(body.archmageStaffRound32612,before.round);
+ assert.deepEqual(body.discard.map(card=>card.uid),cards.map(card=>card.uid));
+ assert.equal(after.tiles[locationKey].enemies[0].hp,16);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(saved,hero).archmageStaffRound32612,before.round);
+ assert.equal(S.body(saved,hero).actions,body.actions);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const rejoined=S.body((await owner.canonical()).data.game,hero);
+ assert.equal(rejoined.archmageStaffRound32612,before.round);
+ assert.deepEqual(rejoined.discard,body.discard);
+});
+
 for(const clear of [false,true])test(`Grave Burst saves the second physical copy and ${clear?'its legal clear Location':'every Enemy in the chosen Area'}`,async()=>{
  const B=require('../public/battlefield-support-v1071.js'),hero='Mordren';
  const first={id:'H014-004',uid:'grave-burst-first',name:'Grave Burst',cost:2,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell',keywords:'Area'};
