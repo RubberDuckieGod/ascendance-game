@@ -32,6 +32,14 @@ async function play(card,h){
   if(!piece)return {cancelled:true};
   args.pieceId=piece.id;
  }
+ if(card.id==='H014-017'){
+  const options=globalThis.ascMechanicsRules33621.graspingDeadTargets(g);
+  if(!options.length)return fail('No visible Enemy is within 2 legal connections.');
+  const listing=options.map(({enemy,locationKey},index)=>`${index+1}. ${enemy.name} at ${g.tiles[locationKey].name||locationKey}`);
+  const pick=options.length===1?options[0]:options[Number(prompt(`Grasping Dead — choose an Enemy\n${listing.join('\n')}`))-1];
+  if(!pick)return {cancelled:true};
+  if(remote())args.enemyId=pick.enemy.roomEnemyId3301;else args.localEnemy=pick.enemy;
+ }
  if(card.id==='H014-005'){
   const {servants,enemies}=globalThis.ascMechanicsRules33621.servantAssaultOptions(g);
   if(!servants.length)return fail('No living Bone Servant is in Mordren’s Location.');
@@ -48,7 +56,7 @@ async function play(card,h){
   const op=card.id==='H001-008'?R.holdLineOp:h==='Aldric'?'PLAY_UNYIELDING_STAND_1071':
    card.id==='H014-009'?'PLAY_RAISE_BONE_SERVANT_1071':card.id==='H014-014'?'PLAY_GRAVE_RECALL_1071':
    card.id==='H014-015'?'PLAY_HARVEST_ESSENCE_1071':card.id==='H014-016'?'PLAY_DEATHS_PATIENCE_1061':
-   card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':'PLAY_TOTEM_1071';
+   card.id==='H014-005'?'PLAY_SERVANT_ASSAULT_1071':card.id==='H014-017'?'PLAY_GRASPING_DEAD_1061':'PLAY_TOTEM_1071';
   const result=await globalThis.ascMechanics33621.command(op,args,h);
   if(!result?.error&&(h==='Asha'||card.id==='H014-015'))await globalThis.ascHealingSummons33627?.resolvePassives?.(h);
   return result;
@@ -63,7 +71,7 @@ function install(){
  const beforeA=window.playHandCard;window.playHandCard=function(card){return ['H001-008','H001-011'].includes(card?.id)?play(card,'Aldric'):beforeA.apply(this,arguments)};
  const beforeE=window.playExtraCard;window.playExtraCard=function(card){
   const hero=controlledHero();
-  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-009','H014-014','H014-015','H014-016'].includes(card?.id))
+  if(hero==='Asha'&&['H016-009','H016-014','H016-019'].includes(card?.id)||hero==='Mordren'&&['H014-005','H014-009','H014-014','H014-015','H014-016','H014-017'].includes(card?.id))
    return play(card,hero);
   return beforeE.apply(this,arguments);
  };

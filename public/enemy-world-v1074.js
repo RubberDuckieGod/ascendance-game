@@ -2196,7 +2196,8 @@ function applyRooted1061(g,en,source,options={}){
  if(!existing)(en.conditions??=[]).push(status);
  delete en.rootedUntilActivation33627;
  const activation=en.statusActivation33627,token=activation?.start!==activation?.end?activation?.start||'':'';
- S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration:'Until the end of its activation.'});
+ const duration=options.nextActivation?'Until the end of its next activation.':'Until the end of its activation.';
+ S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration});
  return {status,applied:true,rolls};
 }
 function entryLoot1061(g,en,options={}){
