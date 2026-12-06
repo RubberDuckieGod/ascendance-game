@@ -2862,6 +2862,7 @@ for(const online of [false,true])signalTest(
   await page.locator('#resolveSearch').click();
   const kept={held:physical,deck:[],discard:[],actions:1};
   await expect.poll(()=>page.evaluate(view)).toEqual(kept);
+  await page.waitForFunction(()=>!pSearch);
   if(peer){
    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
    await expect.poll(()=>peer.evaluate(view)).toEqual(kept);
@@ -2870,6 +2871,7 @@ for(const online of [false,true])signalTest(
    await saveFile(page,save);await loadFileAfterReload(page,save);
    await expect.poll(()=>page.evaluate(view)).toEqual(kept);
   }
+  expect(await page.evaluate(()=>!pSearch)).toBe(true);
   await page.evaluate(()=>runtimeHeroMove(1,0));
   await encounterPending(page,'EN009','Abandoned Goblin Camp');
   const use=page.getByRole('button',{name:'Use Goblin War Plans',exact:true});
