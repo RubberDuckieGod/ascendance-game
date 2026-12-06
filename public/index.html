@@ -4738,7 +4738,8 @@ async function endTurn(){
   if(d<=effectiveEnemyRange&&window.ascBattlefieldSupport1071.canRedirect(g,target.id)&&confirm('Unyielding Stand: redirect the Attack by '+en.name+' against '+heroDisplayName(target.id)+' to Aldric?')){
     const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);log('PROTECTION: Aldric redirects the Attack using Unyielding Stand.');
   }
-  if(d<=effectiveEnemyRange){let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
+  if(d<=effectiveEnemyRange){const dodgeGame=g,dodgeRoll=target.id==='Rowan'&&await window.ascEnemyRuntime1074?.dodgeRollReaction1061(en,target);
+   try{let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    const redirect=await window.ascEnemyRuntime1074?.legacyHoldTheLine1061?.(en,target.id,dmg,effectiveEnemyRange);
    if(redirect){
     const pos=heroPos(redirect);
@@ -4796,6 +4797,7 @@ async function endTurn(){
       log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);
     }
    }
+   }finally{if(dodgeRoll)window.ascEnemyRuntime1074.finishDodgeRoll1061(dodgeGame,dodgeRoll)}
   }
   enemyEndActivation322(en,p,target);
   render();await new Promise(r=>setTimeout(r,150));
@@ -5013,9 +5015,6 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typed
   const blink=await window.ascEnemyRuntime1074?.blinkReaction1061(en,target,enemyRange);
   if(blink){out.cancel=blink.cancel;out.name='Blink';}
   if(!out.cancel&&!typedAttack){c=extraReactionOffer(h,'H004-010',`${en.name}'s Attack would deal damage to Vaelis.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}}
- }
- if(h==='Rowan'){
-  c=extraReactionOffer(h,'H005-018',`${en.name} targets Rowan.`);if(c&&spendExtraReaction(h,c)){out.armor+=1;out.name=c.name}
  }
  if(h==='Thorne'){
   c=extraReactionOffer(h,'H007-017',`${en.name} targets Thorne.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.name=c.name}
@@ -11800,6 +11799,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="arcane-barrier-1061.js"></script>
 <script src="spell-reflection-1061.js"></script>
 <script src="phase-shift-1061.js"></script>
+<script src="dodge-roll-1061.js"></script>
 <script src="automatic-countermeasure-1061.js"></script>
 <script src="snare-rules-33622.js"></script>
 <script src="snare-runtime-33622.js"></script>
