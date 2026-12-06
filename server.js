@@ -5401,10 +5401,10 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  const ballista=Object.hasOwn(request,'ballistaIndex');
  const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
- const redirect=shot&&job.holdTheLine1061?.get(shot.hitId);
+ const redirect=job.holdTheLine1061?.get(request.hitId);
  const ballistaProof=shot&&(shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
   request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
- const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy);
+ const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
     [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dodgeRoll1061?.hitId===proof.hitId)){
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});return;

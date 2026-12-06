@@ -6,17 +6,19 @@ const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
 
-function offer(game,request,immediateEnemy=null){
+function offer(game,request,immediateEnemy=null,redirection){
  const {enemyId,enemyKey,hitId,cardUid,route,command}=request;
  if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300||typeof cardUid!=='string'||!Roll.offer(game,cardUid))return null;
  const entry=W.find(game,enemyId,false),printed=entry&&W.C.get(W.enemyId(entry.en)),tile=game.tiles?.[enemyKey];
  if(!printed||entry.en.roomEnemyId3301!==enemyId||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
     W.S.actionError(entry.en,{duringTurn:true}))return null;
  const source={enemy:entry.en,key:entry.key,printed},trial=structuredClone(game),heroKey=W.key(W.S.position(game,Roll.hero));
+ const redirected=redirection?.hero===Roll.hero&&redirection.sourceId===enemyId&&redirection.hitId===hitId&&redirection.tile===heroKey;
+ const declaredTarget=redirected?redirection.victim:Roll.hero;
  let ordered;
  if(command!==undefined){
   if(!command||typeof command!=='object'||route!==undefined)return null;
-  ordered=commandedAttack(game,trial,source,Roll.hero,{...request,heroKey},immediateEnemy);
+  ordered=commandedAttack(game,trial,source,declaredTarget,{...request,heroKey},immediateEnemy);
   if(!ordered)return null;
  }else if(immediateEnemy&&immediateEnemy!==enemyId||!hitFromActivation(game,source,hitId,!!immediateEnemy)||
     (route===undefined?entry.key!==enemyKey:enemyEntryRoute(game,enemyId,route)?.at(-1)!==enemyKey))return null;
@@ -27,7 +29,7 @@ function offer(game,request,immediateEnemy=null){
  }
  if(!immediateEnemy)trial.phase='World Phase';
  const context=W.context(trial,row.en),distance=W.B.distance(context,enemyKey,heroKey);
- const attacks=ordered?[ordered]:W.A.actionPlan(context,W.B.chooseTarget(context)).attacks.filter(attack=>attack.targetId===Roll.hero);
+ const attacks=ordered?[ordered]:W.A.actionPlan(context,W.B.chooseTarget(context)).attacks.filter(attack=>attack.targetId===declaredTarget);
  if(!attacks.length)return null;
  const range=Math.max(Number(context.enemy.range)||0,...attacks.map(attack=>Number(attack.range)||0));
  if(distance>W.B.attackRange(context,context.enemy,enemyKey,heroKey,distance,range))return null;
