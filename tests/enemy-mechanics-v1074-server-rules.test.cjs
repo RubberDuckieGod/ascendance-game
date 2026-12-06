@@ -13872,12 +13872,15 @@ test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, H
  assert.equal(one(resumed).hp,15);
 });
 
-test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot with failed-save rollback and rejoin',async()=>{
+for(const ember of [false,true])test(ember?
+ 'LT147 Rage Beyond Death authenticates the separate Ember damage and persists it with the Heavy Crossbow through rollback and rejoin':
+ 'Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot with failed-save rollback and rejoin',async()=>{
  const R=require('../public/garruk-rage-beyond-death-1061.js');
  const {a,b,name}=await room('E001',{owner:'Lyra',peer:'Garruk',enemy:{hp:40,max:40,armor:3},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Lyra','Garruk'];g.activeHero='Lyra';g.lyra.x=2;
-  g.equipped.Garruk={Weapon:'EQ054',Accessory:[]};g.inventory.Garruk=[];
+  g.equipped.Garruk={Weapon:'EQ054',Accessory:[]};
+  g.inventory.Garruk=ember?[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}]:[];
   g.xp.Garruk=11900;g.levels.Garruk=15;
   g.heroRuntimeStates={Garruk:{hp:2,maxHp:14,actions:0,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]}};
  }});
@@ -13901,6 +13904,8 @@ test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot w
  const receipt=approved.data.rageBeyondDeath;
  assert.equal(receipt.attack.armor,1);
  assert.equal(receipt.attack.damage,receipt.attack.value-1);
+ assert.equal(receipt.attack.after,40-receipt.attack.damage-Number(ember));
+ assert.equal(receipt.attack.dragonfire?.eventId,ember?lossId:undefined);
  assert.deepEqual((await request(a,'VALID-HEAVY-RAGE',witness)).data.rageBeyondDeath,receipt);
  game.phase='Enemy Phase';
  const actual=R.resolve(game,{...witness,targetId:sourceId});
@@ -13908,6 +13913,14 @@ test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot w
  Object.assign(game,{round:2,phase:'Hero Phase'});
  const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(ember){
+  enemy.hp++;
+  assert.match((await commit()).data.reason,/Dragonfire Ember target still has the unadjusted Health/);
+  enemy.hp--;
+  const mark=game[W.dragonfireField];delete game[W.dragonfireField];
+  assert.match((await commit()).data.reason,/approved Dragonfire Ember receipt/);
+  game[W.dragonfireField]=mark;
+ }
  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
  try{assert.match((await commit()).data.reason,/Rage Beyond Death could not be saved/);}
  finally{fs.rmdirSync(file+'.tmp');}
@@ -13916,12 +13929,15 @@ test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot w
  assert.equal(one(unchanged).hp,40);
  assert.equal(unchanged[R.field],undefined);
  assert.equal(unchanged.explosiveCrossbow1061,undefined);
+ assert.equal(unchanged[W.dragonfireField],undefined);
  const committed=await commit();assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.equal(saved.heroRuntimeStates.Garruk.hp,1);
  assert.equal(one(saved).hp,receipt.attack.after);
  assert.equal(saved.explosiveCrossbow1061[receipt.attack.copy],true);
  assert.deepEqual(saved[R.field],receipt);
+ assert.deepEqual(saved[W.dragonfireField]?.Garruk,receipt.attack.dragonfire);
+ assert.match((await commit()).data.reason,/Resolution token is no longer valid/);
  const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(b.ws,'close');b.ws.terminate();await ended;
  const resumed=await connect(name,'Garruk');
@@ -13929,6 +13945,8 @@ test('Level 15 Rage Beyond Death commits its authenticated Heavy Crossbow shot w
  const joined=(await resumed.canonical()).data.game;
  assert.deepEqual(joined[R.field],receipt);
  assert.equal(joined.explosiveCrossbow1061[receipt.attack.copy],true);
+ assert.deepEqual(joined[W.dragonfireField]?.Garruk,receipt.attack.dragonfire);
+ assert.equal(one(joined).hp,receipt.attack.after);
 });
 
 test('EQ005 Hold the Line routes its optional paid redirect to the equipped Hero owner and persists the encounter use',async()=>{

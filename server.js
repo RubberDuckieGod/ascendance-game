@@ -4905,6 +4905,8 @@ function phaseDragonfireReceipts1061(job){
  if(perfect?.dragonfire)ripostes.push({hero:perfectRiposte1061.hero,targetId:perfect.enemyId,afterHp:perfect.afterHp,receipt:perfect.dragonfire});
  const defensiveAttacks=[job?.legendaryBastionHits1061,job?.lastCitadelHits1061].flatMap(hits=>[...(hits?.entries()||[])])
   .flatMap(([hero,{attack}])=>attack?.dragonfire?[{hero,targetId:attack.enemyId,afterHp:attack.after,receipt:attack.dragonfire}]:[]);
+ const rage=job?.rageBeyondDeath1061?.attack;
+ if(rage?.dragonfire)ripostes.push({hero:garrukRageBeyondDeath1061.hero,targetId:rage.enemyId,afterHp:rage.after,receipt:rage.dragonfire});
  return heroCards.concat(ripostes,defensiveAttacks);
 }
 function phaseHeavyCrossbowPlays1061(job){
@@ -5054,7 +5056,7 @@ function validatePhaseHeavyCrossbow1061(job,before,next,{immediate=false}={}){
  const rage=job?.rageBeyondDeath1061,expectedRage=rage??before[garrukRageBeyondDeath1061.field];
  if(!isDeepStrictEqual(next[garrukRageBeyondDeath1061.field],expectedRage))
   return 'The Enemy job must settle the approved Rage Beyond Death.';
- if(rage?.attack){
+ if(rage?.attack&&!rage.attack.dragonfire){
   const hit=rage.attack,target=enemyWorld1074.find(next,hit.enemyId,true);
   if(target&&Number(target.en.hp)>hit.after)
    return 'The Enemy job must settle the approved Rage Beyond Death damage.';
@@ -6247,7 +6249,8 @@ function rageBeyondDeathChoice1061(r,rn,ws,id,cmd,g,reject){
    (trial.tiles[snapshot.tileKey].enemies??=[]).push(row.en);
   }
  }
- const resolve=targetId=>{const copy=clone3301(trial);return withEnemyRules1074(copy,()=>R.resolve(copy,{...proof,targetId}))};
+ const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
+ const resolve=targetId=>{const copy=clone3301(trial);return withEnemyRules1074(copy,()=>R.resolve(copy,{...proof,targetId},{allowDragonfire}))};
  const survival=resolve(null),options=R.targets(trial).filter(target=>observedEnemies.has(target.id));
  const approved=new Map();
  for(const target of options){const result=resolve(target.id);if(result)approved.set(target.id,result)}
@@ -6729,6 +6732,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(c.rageBeyondDeath1061){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,receipt=c.rageBeyondDeath1061.get(option.id)??stageJob?.rageBeyondDeath1061;
   if(stageJob?.token!==c.jobToken||!receipt){reject('Rage Beyond Death is no longer pending.');return}
+  if(receipt.attack?.dragonfire&&phaseDragonfireReceipts1061(stageJob).length){reject('Dragonfire Ember was already used this Round.');return;}
   stageJob.rageBeyondDeath1061=receipt;
   result.rageBeyondDeath=receipt;
  }

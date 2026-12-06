@@ -1959,7 +1959,7 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  }
  let receipt;
  settle(()=>{
-  receipt=rule.resolve(game,{...proof,targetId},{log,credit:target=>{
+  receipt=rule.resolve(game,{...proof,targetId},{log,allowDragonfire:!approved||!!approved.rageBeyondDeath?.attack?.dragonfire,credit:target=>{
    if(typeof recordKill32521==='function')recordKill32521(hero,target,'Rage Beyond Death');
    else window.creditKill3259?.(hero,target,'Rage Beyond Death');
   }});
@@ -1967,6 +1967,11 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
  });
  if(!receipt||approved?.rageBeyondDeath&&JSON.stringify(approved.rageBeyondDeath)!==JSON.stringify(receipt))
   throw Error('Rage Beyond Death did not match its approved Basic Attack.');
+ const attack=receipt.attack;
+ if(approved&&attack?.dragonfire&&attack.after>0){
+  const target=W.find(game,attack.enemyId,false);
+  if(target)recordRiposteDragonfire1061(target.en,{hero,enemyId:attack.enemyId,hpAfter:attack.after,dragonfire:attack.dragonfire});
+ }
  if(receipt.attack?.defeated)window.q001AfterEnemyDefeat?.();
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}

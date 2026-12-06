@@ -7034,10 +7034,12 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ037 Quick Draw a
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Garruk’s Rage Beyond Death fires and unloads the exact Heavy Crossbow`,async({browser},info)=>{
+for(const multi of [false,true])for(const ember of [false,true])test(ember?
+ `LT147 ${multi?'Room':'Solo'} Rage Beyond Death adds Garruk’s Ember and unloads the exact Heavy Crossbow`:
+ `${multi?'Room':'Solo'}: Garruk’s Rage Beyond Death fires and unloads the exact Heavy Crossbow`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
   heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
-  equipped:{Garruk:{Weapon:'EQ054'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},emberOwner:ember?'Garruk':null,
   enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}}],
  },multi);
  const [worker,owner=worker]=room.pages;
@@ -7051,20 +7053,27 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Garruk’s Rage Be
   const after=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
   const proof={health:after.heroRuntimeStates.Garruk.hp,enemyHp:after.tiles['0,0'].enemies[0]?.hp,
    unloaded:after.explosiveCrossbow1061?.[before.copy]===true};
-  expect(proof).toEqual({health:1,enemyHp:40-(before.value+4-1),unloaded:true});
-  expect(after.garrukRageBeyondDeath1061).toMatchObject({before:1,health:1,attack:{armor:1,copy:before.copy}});
+  const damage=before.value+4-1,mark=after.dragonfireEmber1061?.Garruk;
+  expect(proof).toEqual({health:1,enemyHp:40-damage-Number(ember),unloaded:true});
+  expect(after.garrukRageBeyondDeath1061).toMatchObject({before:1,health:1,attack:{armor:1,copy:before.copy,damage}});
+  if(ember)expect(mark).toMatchObject({eventId:after.garrukRageBeyondDeath1061.lossId});
+  else expect(mark).toBeUndefined();
+  expect(after.garrukRageBeyondDeath1061.attack.dragonfire).toEqual(mark);
   await reload(room,multi?1:0);
   const persisted=multi?await canonical(owner):await owner.evaluate(()=>serializableGameState().game);
   expect(persisted.garrukRageBeyondDeath1061).toEqual(after.garrukRageBeyondDeath1061);
   expect(persisted.explosiveCrossbow1061[before.copy]).toBe(true);
+  expect(persisted.dragonfireEmber1061?.Garruk).toEqual(mark);
   await info.attach('rage-heavy-crossbow',{contentType:'application/json',body:JSON.stringify({before,proof,saved:persisted.garrukRageBeyondDeath1061},null,2)});
  }finally{await room.close()}
 });
 
-test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser})=>{
+for(const ember of [false,true])test(ember?
+ 'LT147 Room Rage Beyond Death applies the separate Ember damage to Garruk’s selected two-connection target':
+ 'Room: only Garruk’s owner chooses the two-connection Rage Beyond Death shot',async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Garruk'],actor:'Garruk',
   heroXp:{Garruk:11900},heroLevels:{Garruk:15},turnActions:{Garruk:2,Lyra:3},heroes:{Garruk:{hp:1},Lyra:{key:'3,0'}},
-  equipped:{Garruk:{Weapon:'EQ054'}},
+  equipped:{Garruk:{Weapon:'EQ054'}},emberOwner:ember?'Garruk':null,
   enemies:[{id:'E001',patch:{hp:40,max:40,armor:3,attack:20,move:0,range:0}},
    {id:'E018',key:'2,0',patch:{hp:40,max:40,armor:3,attack:0,move:0,range:0}}],
  },true);
@@ -7084,10 +7093,15 @@ test('Room: only Garruk’s owner chooses the two-connection Rage Beyond Death s
   expect(prompts[1]).toHaveLength(1);
   expect(prompts[1][0]).toContain("Goblin Chieftain's Bodyguard");
   expect(source.hp).toBe(39);
-  expect(target.hp).toBe(28);
+  expect(target.hp).toBe(28-Number(ember));
   expect(committed.garrukRageBeyondDeath1061.attack).toMatchObject({enemyId:target.roomEnemyId3301,armor:1,damage:12});
+  if(ember)expect(committed.dragonfireEmber1061?.Garruk).toMatchObject({eventId:committed.garrukRageBeyondDeath1061.lossId});
+  expect(committed.garrukRageBeyondDeath1061.attack.dragonfire).toEqual(committed.dragonfireEmber1061?.Garruk);
+  expect(committed.garrukRageBeyondDeath1061.sourceId).toBe(source.roomEnemyId3301);
   expect(committed.explosiveCrossbow1061[committed.garrukRageBeyondDeath1061.attack.copy]).toBe(true);
   expect(committed.heroRuntimeStates.Garruk.hp).toBe(1);
+  if(ember)await info.attach('rage-selected-target',{contentType:'application/json',body:JSON.stringify({
+   source:{id:source.roomEnemyId3301,health:source.hp},target:{id:target.roomEnemyId3301,health:target.hp},receipt:committed.garrukRageBeyondDeath1061},null,2)});
  }finally{await room.close()}
 });
 

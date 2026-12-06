@@ -49,7 +49,7 @@
    return {enemyId:id(row),before,after:Number(row.en.hp)};
   });
  }
- function resolve(g,{sourceId,lossId,targetId,before,damage},{log,credit}={}){
+ function resolve(g,{sourceId,lossId,targetId,before,damage},{log,credit,allowDragonfire=true}={}){
   const W=world(),S=status(),A=attacks(),body=S.body(g,hero);
   if(!available(g)||!Number.isSafeInteger(before)||!Number.isSafeInteger(damage)||before!==Number(body.hp)||
      damage<before||typeof sourceId!=='string'||!sourceId||typeof lossId!=='string'||!lossId)return null;
@@ -74,17 +74,19 @@
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(body);
   const hpBefore=Number(target.en.hp);
-  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:false});
+  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const attackDamage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
-  const affected=earthshaker(g,target,result.damage,log);
+  const affected=earthshaker(g,target,attackDamage,log);
   if(result.defeated){
    credit?.(target.en);
    target.t.enemies=target.t.enemies.filter(unit=>unit!==target.en);
   }
-  receipt.attack={targetId,enemyId:id(target),value,armor,damage:result.damage,before:hpBefore,after:Number(target.en.hp),
+  receipt.attack={targetId,enemyId:id(target),value,armor,damage:attackDamage,before:hpBefore,after:Number(target.en.hp),
    ...(attack.encounterPiercing1061?{encounterPiercing1061:attack.encounterPiercing1061}:{}),
+   ...(result.dragonfire?{dragonfire:{...g[W.dragonfireField][hero]}}:{}),
    ...(bow?{copy:bow.copy}:{}),...(result.defeated?{defeated:true}:{}),...(affected.length?{earthshaker:affected}:{})};
-  log?.(`Rage Beyond Death: Garruk’s Basic Attack deals ${result.damage} damage to ${target.en.name}.`);
+  log?.(`Rage Beyond Death: Garruk’s Basic Attack deals ${attackDamage} damage to ${target.en.name}.`);
   return receipt;
  }
  function preserve(before,next){
