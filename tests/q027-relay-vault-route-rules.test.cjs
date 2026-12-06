@@ -5,6 +5,7 @@ const fs=require('node:fs');
 const test=require('node:test');
 const vm=require('node:vm');
 const locations=require('../public/location-quest-rules-33627.js');
+const world=require('../public/enemy-world-v1074.js');
 const scoutRules=require('../public/scout-kit-rules-1061.js');
 const roomExplore=require('../server/scout-kit-explore-1061.js');
 
@@ -44,4 +45,38 @@ test('Q027 protects the one mandatory Vault without treating its placement restr
  assert.equal(scoutRules.compassAvailable(game,'Aldric',vault),false);
  assert.deepEqual(game.partyQuestItems,['LT167']);
  assert.equal(locations.q027RelayVaultRequiredConnection({...game,campaign:{currentQuest:'Q026'}},vault,0,-1,vault.edges),null);
+});
+
+test('Q027 installs the real paid approach, uses the Map once from either endpoint, and keeps the alternate connection open',()=>{
+ const game={campaign:{currentQuest:'Q027',questStatus:{Q027:'Available'}},partyHeroes:['Aldric'],
+  hero:{x:0,y:0},hp:12,maxHp:12,actions:2,conditions:[],phase:'Hero Phase',round:1,partyQuestItems:['LT167'],
+  tiles:{
+   '0,0':{...tile('L098'),edges:{N:1}},
+   '0,-1':{...tile('L100'),edges:{S:1,E:1}},
+   '1,-1':{...tile('L099'),edges:{W:1}},
+  }};
+ assert.equal(locations.revealQ027RelayApproach(game,'0,0','0,-1'),true);
+ assert.equal(locations.revealQ027RelayApproach(game,'1,-1','0,-1'),false);
+ assert.equal(world.openRevealedConnection(game,'0,0','0,-1'),false);
+ assert.equal(world.openRevealedConnection(game,'1,-1','0,-1'),true);
+ const initial=structuredClone(game);
+ assert.equal(locations.q027RelayOptions(game,'Aldric').bypass,true);
+ assert.deepEqual(game,initial);
+ assert.ok(locations.useQ027RelayApproach(game,'Aldric',{action:'bypass',from:'0,0',to:'1,-1'}).error);
+ assert.deepEqual(game,initial);
+
+ // A Hero may have entered the Vault along its other open edge.
+ game.hero.y=-1;
+ const passed=locations.useQ027RelayApproach(game,'Aldric',{action:'bypass',from:'0,-1',to:'0,0'});
+ assert.deepEqual(passed.moved,['Aldric']);
+ assert.equal(passed.cost,1);
+ assert.equal(game.actions,1);
+ assert.equal(game.q027RelayApproach1061.bypassed,true);
+ assert.equal(world.openRevealedConnection(game,'0,0','0,-1'),false);
+ assert.deepEqual(game.partyQuestItems,['LT167']);
+ const cleared=locations.useQ027RelayApproach(game,'Aldric',{action:'clear',from:'0,0',to:'0,-1'});
+ assert.deepEqual(cleared,{cost:1,cleared:true,patchChanged:true});
+ assert.equal(game.actions,0);
+ assert.equal(world.openRevealedConnection(game,'0,0','0,-1'),true);
+ assert.equal(world.openRevealedConnection(game,'0,-1','0,0'),true);
 });

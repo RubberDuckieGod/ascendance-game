@@ -744,7 +744,9 @@ function settleMoveTax(g,tokens){
 function moveHazard(g,h,args={},context={}){
  const b=body(g,h),from=at(pos(g,h)),to=args.tileKey,origin=g.tiles?.[from],destination=g.tiles?.[to],costInfo=tax(g,from,to);
  const arrows=arrowsMove(g,from,to);
- if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!destination||!H.neighbors(g,h).some(q=>q.key===to)||!costInfo.cost)return {error:'Choose a connected revealed Location with a current Encounter movement surcharge.'};
+ if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!destination||
+    !context.q027RelayBypass&&(!H.neighbors(g,h).some(q=>q.key===to)||!costInfo.cost))
+  return {error:'Choose a connected revealed Location with a current Encounter movement surcharge.'};
  const err=H.moveError(g,h);if(err)return {error:err};if(Extra.pending(g)||Extra.moveBlocked(g,h))return {error:'Resolve the existing hazard before moving.'};
  const FV=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
  if(origin.id==='L029'&&FV?.gateNeeded?.(origin))return {error:'Clear Blocked Passage before leaving.'};

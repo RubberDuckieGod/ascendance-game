@@ -377,6 +377,7 @@ function preserve(before,next,context={}){
  // with the same campaign and Quest IDs. Completion also advances the Day,
  // so a Day change alone must not discard canonical receipts.
  if(context.freshAttempt===true)return next;
+ if(next.campaign?.currentQuest==='Q027')preserveQ027RelayApproach(before,next);
  if(context.phaseResult!==true)for(const h of party(before)){
   const sources=body(before,h)?.statusDurations33628?.Inspired?.sources;
   if(sources?.some(source=>source.source==='legacyInspiredFlag'))clearLegacyInspiredMarkers(next,h);
@@ -513,9 +514,79 @@ function preserve(before,next,context={}){
   const from=origin&&g.tiles?.[`${origin.x},${origin.y}`];
   return q009RouteLink(g,from,t)?connectedExploreOrigin(g,x,y,edges,origin):null;
  }
- function q027RelayVaultRequiredConnection(g,tile,x,y,edges){
+ const q027RelaySites=['L098','L099'],q027RelayField='q027RelayApproach1061',q027RelayOp='Q027_RELAY_APPROACH_1061';
+ function q027RelayVaultRequiredConnection(g,tile,x,y,edges,origin){
   if(g?.campaign?.currentQuest!=='Q027'||cardId(tile)!=='L100')return null;
-  return requiredExploreConnection(g,['L098','L099'],x,y,edges);
+  return connectedExploreNeighbor(g,x,y,edges,(neighbor,nx,ny)=>q027RelaySites.includes(cardId(neighbor))&&
+   (!origin||nx===Number(origin.x)&&ny===Number(origin.y)));
+ }
+ function q027RelayApproach(g){
+  const route=g?.[q027RelayField];
+  if(g?.campaign?.currentQuest!=='Q027'||!route||!q027RelaySites.includes(cardId(g.tiles?.[route.approach]))||
+     cardId(g.tiles?.[route.vault])!=='L100')return null;
+  return route;
+ }
+ function writeQ027RelayEdges(g,route){
+  const approach=g.tiles?.[route.approach],vault=g.tiles?.[route.vault];
+  if(!q027RelaySites.includes(cardId(approach))||cardId(vault)!=='L100')return;
+  (approach.edges??={})[route.edge]=route.cleared?copy(route.openApproach):0;
+  (vault.edges??={})[route.reverse]=route.cleared?copy(route.openVault):0;
+ }
+ function preserveQ027RelayApproach(before,next){
+  const route=q027RelayApproach(before);
+  if(!route){delete next[q027RelayField];return;}
+  next[q027RelayField]=copy(route);
+  writeQ027RelayEdges(next,route);
+ }
+ function revealQ027RelayApproach(g,approach,vault){
+  const from=g.tiles?.[approach],to=g.tiles?.[vault];
+  if(g.campaign?.currentQuest!=='Q027'||q027RelayApproach(g)||!q027RelaySites.includes(cardId(from))||cardId(to)!=='L100')return false;
+  const [x,y]=approach.split(',').map(Number),[vx,vy]=vault.split(',').map(Number);
+  const direction=Object.entries(explorationDirections).find(([, [dx,dy]])=>x+dx===vx&&y+dy===vy);
+  if(!direction)return false;
+  const [edge,[,,reverse]]=direction,openApproach=from.edges?.[edge],openVault=to.edges?.[reverse];
+  if(!explorationOpen(openApproach)||!explorationOpen(openVault))return false;
+  const route={approach,vault,edge,reverse,openApproach:copy(openApproach),openVault:copy(openVault),bypassed:false,cleared:false};
+  g[q027RelayField]=route;
+  writeQ027RelayEdges(g,route);
+  append(g,`Q027: The Relay Vault approach from ${from.name} is obstructed.`);
+  return true;
+ }
+ function q027RelayConnectionBlocked(g,from,to){
+  const route=q027RelayApproach(g);
+  return !!route&&!route.cleared&&(from===route.approach&&to===route.vault||from===route.vault&&to===route.approach);
+ }
+ function q027RelayOptions(g,hero,turnHero=hero){
+  const route=q027RelayApproach(g),unit=body(g,hero),position=pos(g,hero);
+  const from=position&&`${position.x},${position.y}`;
+  if(!route||route.cleared||![route.approach,route.vault].includes(from))return null;
+  const to=from===route.approach?route.vault:route.approach;
+  if(!explorationRevealed(g.tiles[from])||!explorationRevealed(g.tiles[to]))return null;
+  const live=party(g).includes(hero)&&Number(unit?.hp)>0&&!statusRules()?.offBoard(unit);
+  const ready=live&&turnHero===hero&&g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.passedHeroes32521?.[hero]&&
+   Number(unit.actions??0)-Number(unit.attackOnlyActions??0)>=1&&!statusRules()?.actionError(unit);
+  const pairs=[`${from}>${to}`,`${to}>${from}`,`${from}|${to}`,`${to}|${from}`];
+  const map=enemyWorld()?.M.hasPartyQuestItem(g,'LT167');
+  const bypass=map&&!route.bypassed&&!g.tiles?.[to]?.sealed&&!g.tiles?.[to]?.gateLocked&&
+   !pairs.some(pair=>g.blockedConnections?.[pair]||g.campaign?.blockedConnections?.[pair]);
+  return {from,to,ready,bypass};
+ }
+ function useQ027RelayApproach(g,hero,cmd={},{turnHero=hero,...context}={}){
+  const options=q027RelayOptions(g,hero,turnHero);
+  if(!options?.ready||options.from!==cmd.from||options.to!==cmd.to)return {error:'Choose the obstructed Relay Vault approach with your active Hero and one general Action.'};
+  const route=q027RelayApproach(g);
+  if(cmd.action==='clear'){
+   body(g,hero).actions--;
+   route.cleared=true;
+   writeQ027RelayEdges(g,route);
+   append(g,`Q027: ${hero} spends 1 Action to clear the Relay Vault obstruction.`);
+   return {cost:1,cleared:true,patchChanged:true};
+  }
+  if(cmd.action!=='bypass'||!options.bypass)return {error:'The party’s Survey Map cannot bypass this obstruction now.'};
+  const travel=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+  const result=travel.moveHazard(g,hero,{tileKey:options.to},{...context,q027RelayBypass:true});
+  if(result.moved){route.bypassed=true;append(g,`Q027: ${hero} uses the Deepdelver Survey Map to bypass the Relay Vault obstruction.`);}
+  return result;
  }
  function caveEntranceNeighbor(tile){
   const categories=['Cave','Mine','Underground'];
@@ -1252,5 +1323,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
+return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
 });

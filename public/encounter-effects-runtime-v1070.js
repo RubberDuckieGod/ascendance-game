@@ -201,7 +201,14 @@ function install(){
   return pass.apply(this,arguments);
  };
  const baseAction=window.ascMechanicsRules33621?.action;
- if(typeof baseAction==='function')window.ascMechanicsRules33621.action=function(game,h,op,cmd,ctx){if(op==='CLEAR_BEAST_WEBS_1061')return R.clearSpiderWebs(game,h,cmd?.receipt);if(op==='CLEAR_ENCOUNTER_HAZARD')return R.clearHazard(game,h,cmd||{});if(op==='MOVE_ENCOUNTER_HAZARD')return R.moveHazard(game,h,cmd||{},{actor:h,commandId:'hazard-'+Date.now(),random:Math.random,...ctx});return baseAction.apply(this,arguments)};
+ if(typeof baseAction==='function')window.ascMechanicsRules33621.action=function(game,h,op,cmd,ctx){
+  const location=window.ascLocationQuestRules33627;
+  if(op===location?.q027RelayOp)return location.useQ027RelayApproach(game,h,cmd,{actor:h,turnHero:h,commandId:'relay-route-'+Date.now(),random:Math.random});
+  if(op==='CLEAR_BEAST_WEBS_1061')return R.clearSpiderWebs(game,h,cmd?.receipt);
+  if(op==='CLEAR_ENCOUNTER_HAZARD')return R.clearHazard(game,h,cmd||{});
+  if(op==='MOVE_ENCOUNTER_HAZARD')return R.moveHazard(game,h,cmd||{},{actor:h,commandId:'hazard-'+Date.now(),random:Math.random,...ctx});
+  return baseAction.apply(this,arguments);
+ };
  async function hazardAction(op,cmd,h){
   if(busy)return {error:'Finish the current Encounter first.'};busy=true;
   try{
@@ -549,7 +556,15 @@ function install(){
  const originalBusy=window.busy;
  if(typeof originalBusy==='function')window.busy=function(){return scout?.watchtowerPending(g)||originalBusy.apply(this,arguments)};
  const button=document.getElementById('resolveEnc');if(button)button.onclick=()=>window.resolveEnc();
- window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo};
+ async function useRelayApproach(hero,choice){
+  const result=await hazardAction(window.ascLocationQuestRules33627.q027RelayOp,choice,hero);
+  if(result?.moved){
+   await window.ascHealingSummons33627?.resolvePassives?.(hero);
+   if(result.entryReceipt)await window.ascHealingSummons33627?.processEntry?.(result.entryReceipt);
+  }
+  return result;
+ }
+ window.ascEncounterEffectsRuntime1070={ready:()=>installed,pending:()=>busy,settleSolo,useRelayApproach};
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

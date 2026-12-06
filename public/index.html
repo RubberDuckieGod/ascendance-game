@@ -3227,7 +3227,7 @@ function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
 function displayedRequiredConnection(t){if(g.campaign?.currentQuest==='Q003'&&t.id==='L049')return 'Ancient Ruins';if(g.campaign?.currentQuest==='Q047'&&t.id==='L159')return 'Reveal Briar Descent, Choking Rootway, and Spore Cavern';if(g.campaign?.currentQuest==='Q047'&&t.id==='L160')return 'Reach Bloom Gate, then connect here';return window.ascLocationQuestRules33627?.q060RouteLink(g,'L198',t)?'Leviathan Heart':t.required||'—'}
 function requiredSatisfied(t,x,y,e,origin){
- const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e)??rules?.q051ShrineRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q068RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q071RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
+ const rules=window.ascLocationQuestRules33627,route=rules?.q003PortalRequiredConnection(g,t,x,y,e,origin)??rules?.caveEntranceRequiredConnection(g,t,x,y,e,origin)??rules?.q009RouteRequiredConnection(g,t,x,y,e,origin)??rules?.q027RelayVaultRequiredConnection(g,t,x,y,e,origin)??rules?.q051ShrineRequiredConnection(g,t,x,y,e)??rules?.q055RequiredConnection(g,t,x,y,e)??rules?.q068RequiredConnection(g,t,x,y,e)??rules?.q059RequiredConnection(g,t,x,y,e)??rules?.q071RequiredConnection(g,t,x,y,e)??rules?.q060RequiredConnection(g,t,x,y,e)??rules?.q035RequiredConnection(g,t,x,y,e)??rules?.q039RequiredConnection(g,t,x,y,e)??rules?.q045RequiredConnection(g,t,x,y,e)??rules?.q047RequiredConnection(g,t,x,y,e)??rules?.crownshardVaultRequiredConnection(g,t,x,y,e);
  if(route!=null)return route;
  if(!t.required)return true;
  for(let d of DIR){if(!e[d])continue;let [dx,dy]=V[d],n=g.tiles[key(x+dx,y+dy)];if(n&&(n.name===t.required||envTerms(n).includes(t.required)))return true}
@@ -4967,6 +4967,10 @@ function place(o){
  delete pLoc.caseAreaRoom1061;delete pLoc.battlefieldAssessmentRoom1061;
  if(weatheredMap){pLoc.weatheredMapReveal1061=true;pLoc.revealResolved=false;}
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
+ if(!roomPlacement&&revealedTile.id==='L100'&&V[o.dir]){
+  const [dx,dy]=V[o.dir];
+  window.ascLocationQuestRules33627?.revealQ027RelayApproach(g,key(o.x-dx,o.y-dy),key(o.x,o.y));
+ }
  log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':wasCase||roomCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  if(!weatheredMap)resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
@@ -13452,7 +13456,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(p?.caseArea1061||p?.battlefieldAssessment1061)g.pendingExploreHero3257=p.hero;
    if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
    skipLoc=[];
-   const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
+   const vaultApproach=ack.result?.q027RelayApproach&&ack.state?.game;
+   if(vaultApproach)window.ascLocationQuestRules33627.preserveQ027RelayApproach(vaultApproach,g);
+   const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,vaultApproach?{...o,edges:clone(placed.edges)}:o),afterOrder=(g.pool||[]).map(cardKey);
    if(ack.result?.hiddenPrisonRoutePlaced1061){
     if(ack.turn)mpHandleMessage({type:'TURN_STATE',room:mpRoom,from:'SERVER',data:ack.turn});
     if(ack.result.searchStats1061.actions)log(`Hidden Prison Route: ${heroDisplayName(p.hero)} gains 1 Action.`);
