@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js'),S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
 const catalog=[...new Map(D.catalog({}).map(c=>[c.id,c])).values()];
-function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
 function causewayTiles(){return {
  '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],revealed:true,visited:true,enemies:[],edges:{N:1,S:1,W:1}},
  '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -208,6 +208,7 @@ test('LT157 Black Squall offers its holder the exact otherwise lethal Severity 4
  assert.deepEqual(canonical.campaign.blackSquallPhoenixHeart1061,saved.campaign.blackSquallPhoenixHeart1061);
  const vent=card('EN056'),later={...pending(vent,1),kind:'encounter',encounterSerial33621:2};
  canonical.campaign.currentQuest='Q029';
+ Object.assign(canonical.tiles['0,0'],{id:'L106',terrain:'Cavern'});
  assert.deepEqual(E.hazardOwnerOptions(canonical,later,'Rowan'),[]);
  assert.equal(E.resolve(canonical,later,{},room).game.hp,0);
 });
@@ -2533,4 +2534,111 @@ test('EQ108 Ironspine discovery rejects Vanish without damage and keeps concealm
  assert.equal(bypass.hp,unworn.game.hp-1);
  assert.equal(bypass.cloakVanish1061,undefined);
  assert.equal(bypass.heroRuntimeStates.Rowan.hp,unworn.game.heroRuntimeStates.Rowan.hp);
+});
+
+function magmaVanishFixture(severity,{hero='Rowan',rowanAtVent=true,heart=false}={}){
+ const vent=card('EN056'),g=fixture(vent);
+ Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010'});
+ g.tiles={
+  '0,0':{id:'L107',name:'Sacred Forge',terrain:'Forge',revealed:true,visited:true,enemies:[],edges:{W:1}},
+  '-1,0':{id:'L106',name:'Crystal Fault',terrain:'Cavern',revealed:true,visited:false,enemies:[],edges:{E:1}},
+ };
+ g.equipped[hero]={Accessory:['EQ108']};
+ g.equippedInstances1061={[hero]:{'Accessory:0':{
+  id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:hero+'-magma-cloak',
+ }}};
+ if(!rowanAtVent)g.heroRuntimeStates.Rowan.x=-1;
+ if(heart){g.hp=1;g.inventory.Rowan=[{id:'LT157',key:'loot:LT157',kind:'loot',qty:1}]}
+ g.lootDeck=['LT031','LT034'];
+ return {g,p:{...pending({...vent,uid:'live-magma'},severity),kind:'encounter'}};
+}
+
+test('EQ108 EN056 solo applies all group damage before offering the exact wearer a legal Move',()=>{
+ const {g,p}=magmaVanishFixture(3),before=structuredClone(g);
+ const offer=E.resolve(g,p,{},env).choice;
+ assert.equal(offer.key,'magma-vanish-Rowan');
+ assert.match(offer.label,/Rowan gains Hidden/);
+ assert.deepEqual(offer.options,[{value:'stay',label:'Vanish · Stay here'},{value:'-1,0',label:'Vanish · Crystal Fault'}]);
+ assert.deepEqual(g,before);
+ assert.match(E.resolve(g,p,{'magma-vanish-Rowan':'2,0'},env).error,/Invalid or stale choice/);
+ const result=E.resolve(g,p,{'magma-vanish-Rowan':'-1,0'},env),settled=result.game;
+ assert.ok(settled,result.error);
+ assert.equal(settled.hp,before.hp-1);
+ assert.equal(settled.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp-1);
+ assert.ok(S.has(settled.heroRuntimeStates.Rowan,'Hidden'));
+ assert.ok(!S.has(settled,'Hidden'));
+ assert.equal(settled.heroRuntimeStates.Rowan.x,-1);
+ assert.equal(settled.heroRuntimeStates.Rowan.actions,before.heroRuntimeStates.Rowan.actions);
+ assert.deepEqual(result.result.magmaVanishMoves1061,[{hero:'Rowan',fromKey:'0,0',toKey:'-1,0'}]);
+ assert.equal(settled.healingEntries33627.Rowan.magmaVanishActor1061,'Aldric');
+ assert.ok(result.result.messages.indexOf('Rowan suffers 1 damage.')<result.result.messages.findIndex(message=>message.includes('Rowan moves')));
+ assert.deepEqual(settled.lootDeck,['LT031']);
+ assert.equal(settled.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
+ assert.deepEqual(settled.encDiscard.map(card=>card.uid),['live-magma']);
+ assert.equal(settled.cloakVanish1061.uses.Rowan.length,1);
+ assert.match(E.resolve(settled,p,{},env).error,/already resolved/);
+});
+
+test('EQ108 EN056 reserves Phoenix Heart before the wearing Hero’s independent room reply',()=>{
+ const {g,p}=magmaVanishFixture(7,{heart:true}),before=structuredClone(g),room={...env,room:true};
+ assert.equal(E.hazardOwnerOptions(g,p,'Aldric').length,0);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['use-phoenix-heart:Aldric','decline-phoenix-heart']);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','-1,0'),false);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart:Aldric'),true);
+ assert.match(E.resolve(g,p,{},room).error,/Wait for Rowan’s Cloak/);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','-1,0'),false);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['stay','-1,0']);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','-1,0'),true);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','stay'),false);
+ assert.deepEqual(g,before);
+ const settled=E.resolve(g,p,{},room).game;
+ assert.equal(settled.hp,S.maxHp(before,'Aldric'));
+ assert.equal(settled.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp-2);
+ assert.equal(settled.campaign.magmaVentPhoenixHeart1061.target,'Aldric');
+ assert.equal(settled.campaign.phoenixHeartSpent33612,true);
+ assert.equal(settled.healingEntries33627.Rowan.firstVisit1063,true);
+ assert.equal(settled.tiles['0,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,1);
+ assert.equal(settled.tiles['-1,0'].enemies.length,0);
+});
+
+test('EQ108 EN056 ignores prevention and untouched wearers, and keeps Hidden if trapped or damaged unavoidably',()=>{
+ const active=magmaVanishFixture(1,{hero:'Aldric'});
+ active.g.equipped.Aldric.Armor='EQ083';
+ const prevented=E.resolve(active.g,active.p,{},env).game;
+ assert.equal(prevented.hp,active.g.hp);
+ assert.equal(prevented.cloakVanish1061,undefined);
+ const restored=magmaVanishFixture(1,{hero:'Aldric',heart:true});
+ const healed=E.resolve(restored.g,restored.p,{'phoenix-heart':'use-phoenix-heart'},env).game;
+ assert.equal(healed.hp,S.maxHp(restored.g,'Aldric'));
+ assert.equal(healed.cloakVanish1061,undefined);
+ const distant=magmaVanishFixture(3,{rowanAtVent:false});
+ const untouched=E.resolve(distant.g,distant.p,{},env).game;
+ assert.equal(untouched.heroRuntimeStates.Rowan.hp,distant.g.heroRuntimeStates.Rowan.hp);
+ assert.equal(untouched.cloakVanish1061,undefined);
+ const trapped=magmaVanishFixture(5,{heart:true});
+ trapped.g.heroRuntimeStates.Rowan.conditions=['Rooted'];
+ assert.deepEqual(E.hazardOwnerOptions(trapped.g,trapped.p,'Rowan'),[]);
+ const unavoidable=E.resolve(trapped.g,trapped.p,{},env).game;
+ assert.equal(unavoidable.hp,0);
+ assert.equal(unavoidable.campaign.phoenixHeartSpent33612,undefined);
+ assert.equal(unavoidable.heroRuntimeStates.Rowan.hp,trapped.g.heroRuntimeStates.Rowan.hp-1);
+ assert.ok(S.has(unavoidable.heroRuntimeStates.Rowan,'Hidden'));
+ assert.equal(unavoidable.heroRuntimeStates.Rowan.x,0);
+ assert.equal(unavoidable.cloakVanish1061.uses.Rowan.length,1);
+ assert.equal(unavoidable.tiles['0,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,1);
+});
+
+test('EN056 terrain filters new draws and preserves a legacy reserved physical card',()=>{
+ const {g,p}=magmaVanishFixture(1),terrain=require('../public/merchant-terrain-rules-33627.js');
+ const vent=p.card,forest=card('EN004');
+ assert.equal(terrain.eligibleEncounterIndex([vent,forest],{terrain:'Forest'}),1);
+ assert.equal(terrain.eligibleEncounterIndex([vent],{terrain:'Ancient',keywords:['Forge']}),0);
+ for(const name of ['Forge','Magma','Cavern'])assert.equal(terrain.eligibleEncounterIndex([vent],{terrain:name}),0);
+ g.tiles['0,0'].terrain='Road';
+ const reserved=E.resolve(g,p,{'magma-vanish-Aldric':'stay'},env).game;
+ assert.deepEqual(reserved.encDiscard.map(card=>card.uid),['live-magma']);
+ assert.equal(reserved.hp,g.hp-1);
+ g.tiles['0,0'].terrain='Magma';
+ g.tiles['0,0'].faceDown=true;
+ assert.match(E.resolve(g,p,{},env).error,/acting Hero’s revealed Encounter Location/);
 });

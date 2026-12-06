@@ -10823,6 +10823,9 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  if(g.encDeck[index]?.id==='EN052'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Ancient, Deep Road, or Bridge Location before drawing Fractured Causeway.'};
+ if(g.encDeck[index]?.id==='EN056'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
+    encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
+  return {error:'Enter the revealed Forge, Magma, or Cavern Location before drawing Magma Vent.'};
  if(g.encDeck[index]?.id==='EN064'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed River, Grove, or Spirit Location before drawing Healing Spring.'};
@@ -11067,13 +11070,13 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
   }
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
-  if(out.result.cloakVanishMove1061){
-   const {fromKey,toKey}=out.result.cloakVanishMove1061;
+  const vanishMoves=out.result.magmaVanishMoves1061||(out.result.cloakVanishMove1061?[out.result.cloakVanishMove1061]:[]);
+  for(const {hero:mover,fromKey,toKey} of vanishMoves){
    const [x,y]=fromKey.split(',').map(Number),[tx,ty]=toKey.split(',').map(Number),from={x,y},to={x:tx,y:ty};
-   partyResourceSources1058.migrate(g);partyResourceSources1058.witnessStart(g,hero,from,to,resourceDie1058);
-   C1058.entry(g,hero,from,to,resourceDie1058,{forced:false,commandId:cmd.id});C1058.escortArrival(g,hero);
+   partyResourceSources1058.migrate(g);partyResourceSources1058.witnessStart(g,mover,from,to,resourceDie1058);
+   C1058.entry(g,mover,from,to,resourceDie1058,{forced:false,commandId:cmd.id});C1058.escortArrival(g,mover);
    const dest=g.tiles[toKey];
-   if(dest.visited&&firstVisit1061.catalog[dest.id]?.campaign)firstVisit1061.entry(g,toKey,hero);
+   if(dest.visited&&firstVisit1061.catalog[dest.id]?.campaign)firstVisit1061.entry(g,toKey,mover);
   }
   if(Number(g.gold||0)!==oldGold)r.goldContext1067=out.result.dragonlordsHoard1061?
    {source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'}:{source:'Encounter reward / cost',hero,cardId:p.card.id,detail:p.card.name};
