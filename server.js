@@ -9412,6 +9412,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   poisonousSpores={ignored,poisoned};
  }
  const conditionSearchRecipients=conditionSearch?C1058.applySearchCondition(g,searchId,p.tileKey,{
+  actor:hero,
   random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
   turnToken:recipient=>lightingLoot1061.roomActivationToken(g,recipient,ensureTurnAuthority3300(r)),
  }):null;

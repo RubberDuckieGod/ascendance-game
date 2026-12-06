@@ -2650,7 +2650,7 @@ function compassPlacements1061(tile,origin){
  return legal(tile,origin).filter(option=>!rules?.q063RoutePlacementIssue(g,tile,option.x,option.y,option.edges));
 }
 function terms(t){return [t.terrain,t.type,...(t.traits||[]),...(t.poi||[]),...(t.resources||[])].filter(Boolean)}
-function valid(c,t){const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
+function valid(c,t){const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
 function enemy(type){
  if(type==='Scout')return {type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]};
  if(type==='Archer')return {type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]};
@@ -5399,7 +5399,8 @@ const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounte
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
 function drawSearchLootForHero(hero,tile,tags=[]){return drawLootForHero(hero,{tile,tags:['Exploration',...tags]})}
 function describeSearchCondition1061(card,recipients){
- for(const hero of recipients)log(`${card.name}: ${heroDisplayName(hero)} gains Slowed.`);
+ const condition=window.ascPartyResourceExtras1058.searchConditionName(card.id);
+ for(const hero of recipients)log(`${card.name}: ${heroDisplayName(hero)} gains ${condition}.`);
 }
 function chooseSearchGoldInspection1061(rules,id){
  const offer=rules.inspect(g,id);
@@ -5434,7 +5435,7 @@ function chooseSearchDeckInspection1061(id){
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
-  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{gain:addHeroCondition});
+  const recipients=extras.applySearchCondition(g,id,key(state.x,state.y),{actor:h,gain:addHeroCondition});
   describeSearchCondition1061(c,recipients);
   return null;
  }
@@ -5476,7 +5477,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   trigger={mod:0};break;
  }
  case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
- case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;case'SD055':searchAddCond(h,'Burning');break;
+ case'SD053':searchAddCond(h,'Rooted');break;case'SD054':searchHeroState(h).movementEndedRound=g.round;break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;

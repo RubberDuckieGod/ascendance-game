@@ -4699,6 +4699,33 @@ for(const multi of [false,true])test(`SD052 ${multi?'room':'solo'} native paid S
   await info.attach('paid-search-conditions-and-turn-expiry',{body:JSON.stringify({before,after,next},null,2),contentType:'application/json'});
  }finally{await room.close();}
 });
+for(const multi of [false,true])test(`SD055 ${multi?'room':'solo'} native paid Burning Embers damages only the searching Hero at turn end`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],searchCard:'SD055',searchLocation:'L010',encounterCard:'EN001'},multi);
+ const [owner]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627;
+  return {round:g.round,actions:heroActionCount('Aldric'),searches:g.tiles['0,0'].searchCount,
+   actors:partyHeroes().map(hero=>[hero,S.body(g,hero).hp,S.has(S.body(g,hero),'Burning')]),
+   searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),encounters:g.encDeck.map(card=>card.id)};
+ });
+ try{
+  const before=await view(owner);
+  expect(before).toEqual({round:3,actions:3,searches:0,actors:[['Aldric',80,false],['Lyra',80,false]],
+   searchDiscard:[],encounters:['EN001']});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD055');
+  await owner.locator('#resolveSearch').click();
+  const charged={...before,actions:2,searches:1,actors:[['Aldric',80,true],['Lyra',80,false]],searchDiscard:['SD055']};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(charged);
+  await reload(room);
+  await expect.poll(()=>view(owner)).toEqual(charged);
+  if(multi)await owner.evaluate(()=>ascRoomTurn33618.end());
+  else await owner.evaluate(()=>passHero32521());
+  const settled={round:3,actors:[['Aldric',79,true],['Lyra',80,false]],searches:1,searchDiscard:['SD055'],encounters:['EN001']};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject(settled);
+  await info.attach('burning-embers-paid-search-and-end-tick',{body:JSON.stringify({multi,before,charged,settled},null,2),contentType:'application/json'});
+ }finally{await room.close();}
+});
 function inspectSearchReference(game=g){
  return {location:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount,
   actions:game.roomAuthority3300?.actions?.Garruk??game.heroRuntimeStates.Garruk.actions,armor:game.equipped.Garruk.Armor,
