@@ -84,6 +84,87 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
 }
 const starterUsed=(g,h,id)=>g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[h]?.[id];
 
+for(const weapon of ['EQ054','EQ057','EQ058'])for(const mode of ['same','distinct'])
+test(`${weapon} stock Twin Blades settles the legal ${mode} Crossbow Basics`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
+ const card={id:'H002-004',uid:'H002-004-0',name:'Twin Blades',copies:2,cost:2,speed:'Action',impl:true};
+ const ballista=weapon==='EQ058',ordinary=weapon==='EQ057',barrier={name:'Barrier',remaining:2};
+ const {a,canonical,restored}=await starterAttackRoom('TWIN-CROSSBOW-'+(++roomSerial),(g,enemy)=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;g.lyraHand=[card];g.equipped.Lyra={Weapon:weapon};
+  Object.assign(enemy,{hp:24,max:24,armor:ballista?12:4,conditions:ballista?[barrier]:[]});
+  if(mode==='distinct')g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'crossbow-twin-second'});
+ },hero);
+ const before=await canonical(),targets=before.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301),trial=copy(before);
+ const count=ordinary?2:1;
+ const event=(g,index)=>{
+  const enemyId=targets[mode==='same'?0:index],target=W.find(g,enemyId,false).en;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,weaponAttack:ballista,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:'crossbow-twin-'+index,
+   damageType:ballista?'Force':'Physical',...(ordinary?{}:{weaponId:weapon}),
+   ...(ballista?{arcaneBallista1061:{copy:weapon,cardUid:card.uid}}:{})};
+  const withoutBonus=A.preview(g,hero,{key:'0,0'}).attackValue-W.effectiveEnemyArmor(g,target,attack)-Number(index===1&&mode==='same');
+  const incoming=Math.max(1,withoutBonus),beforeState=copy(target.enemyState1074);
+  attack.twinBlades1061={withoutBonus,minimum:1};
+  return {enemyId,beforeState,incoming,afterDamage:Math.min(target.hp,incoming),attack};
+ };
+ const first=event(trial,0);
+ assert.equal(first.incoming,ballista?10:ordinary?5:7);
+ assert.equal(W.damageEnemy(trial,W.find(trial,first.enemyId,false).en,first.incoming,first.attack).damage,first.afterDamage);
+ const second=event(trial,1),events=count===2?[first,second]:[first];
+ const claim={cardUid:card.uid,mode,targets};
+ const settle=(hits)=>a.rpc('COMBAT_COMMAND','',{enemyEvents1074:hits,
+  weaponAttack33621:{twinBlades1061:claim},changes:targets.flatMap(enemyId=>{
+   const total=hits.filter(hit=>hit.enemyId===enemyId).reduce((sum,hit)=>sum+hit.afterDamage,0);
+   return total?[{enemyId,hpDelta:-total}]:[];
+  })});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true,
+  reason:'twin-blades-attack-payment:'+card.uid})).type,'TURN_COMMAND_ACK');
+ const payment=W.state(await canonical()).heroActionSpends.Lyra;
+ assert.equal(payment.twinBladesPaid1061,card.uid);
+ assert.equal(payment.arcaneBallistaPaid1061,undefined);
+ assert.equal(payment.explosiveBoltPaid1061,undefined);
+ if(!ordinary)assert.match((await settle([first,second])).data.reason,ballista?/Exhausted/:/Reload the Heavy Crossbow/);
+ if(ballista){
+  const wrongCopy={...first,attack:{...first.attack,arcaneBallista1061:{copy:'EQ058:copy:other',cardUid:card.uid}}};
+  assert.match((await settle([wrongCopy])).data.reason,/exact equipped Arcane Ballista/);
+  const physical={...first,attack:{...first.attack,damageType:'Physical',weaponId:undefined,arcaneBallista1061:undefined}};
+  assert.match((await settle([physical])).data.reason,/exact equipped Arcane Ballista/);
+ }
+ const done=await settle(events);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ for(const save of [await canonical(),await restored()]){
+  assert.equal(save.lyra.actions,1);
+  assert.deepEqual(save.lyraHand,[]);
+  assert.deepEqual(save.lyraDiscard.map(entry=>entry.uid),[card.uid]);
+  assert.equal(A.crossbowUnloaded(save,hero),weapon==='EQ054');
+  assert.equal(A.arcaneBallistaExhausted(save,hero),ballista);
+  for(const enemyId of targets){
+   const enemy=W.find(save,enemyId,false).en;
+   assert.equal(enemy.hp,24-events.filter(hit=>hit.enemyId===enemyId).reduce((sum,hit)=>sum+hit.afterDamage,0));
+   assert.deepEqual(enemy.conditions,ballista?[barrier]:[]);
+  }
+ }
+});
+
+for(const weapon of ['EQ054','EQ057','EQ058'])test(`${weapon} unavailable stock Twin Blades preserves both Actions and the card`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
+ const card={id:'H002-004',uid:'H002-004-0',name:'Twin Blades',copies:2,cost:2,speed:'Action',impl:true};
+ const {a,canonical}=await starterAttackRoom('TWIN-UNAVAILABLE-'+(++roomSerial),g=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;g.lyraHand=[card];g.equipped.Lyra={Weapon:weapon};
+  g[weapon==='EQ058'?A.arcaneBallistaField:A.explosiveCrossbowField]={[weapon]:true};
+ },hero);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true,
+  reason:'twin-blades-attack-payment:'+card.uid});
+ assert.equal(paid.type,'TURN_COMMAND_REJECTED',paid.data.reason);
+ assert.match(paid.data.reason,weapon==='EQ058'?/Exhausted/:/Reload the .*Crossbow/);
+ const saved=await canonical();
+ assert.equal(saved.lyra.actions,3);
+ assert.deepEqual(saved.lyraHand,[card]);
+ assert.deepEqual(saved.lyraDiscard,[]);
+});
+
 for(const [weapon,mode,firstHp,boostHit,ally] of [
  ['EQ133','same',24,0],['EQ133','same',1,0],['EQ133','distinct',1,1],['EQ133','distinct',24,null],
  ['EQ134','same',24,0],['EQ134','distinct',24,0],['EQ134','distinct',24,null,true],

@@ -981,9 +981,8 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(amount===2&&shieldChargeUid&&heroCardZones3310(g,h).hand.some(card=>card.id==='H001-006'&&card.uid===shieldChargeUid))
   row.shieldCharge1061={cardUid:shieldChargeUid};
  const twinBladesUid=h==='Lyra'&&/^twin-blades-attack-payment:(.{1,140})$/.exec(String(command.reason||''))?.[1];
- if(amount===2&&twinBladesUid&&
-    heroCardZones3310(g,h).hand.some(card=>card.id==='H002-004'&&card.uid===twinBladesUid))
-  row.twinBladesPaid1061=twinBladesUid;
+ const paidTwinBlades=amount===2&&twinBladesUid&&heroCardZones3310(g,h).hand.some(card=>card.id==='H002-004'&&card.uid===twinBladesUid);
+ if(paidTwinBlades)row.twinBladesPaid1061=twinBladesUid;
  const resolutionId=h==='Aldric'&&/^aldric-defeat-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
  if(garrukFury1061.qualifies(g,h)&&
     (command.combatPending33621===true||command.reason==='relentless-fury-attack-payment')){
@@ -1046,9 +1045,9 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
     'living-arrow-attack-payment','goblinbane-oil-attack-payment','whetstone-attack-payment','quick-strike-combat-payment','maul-attack-payment'].includes(command.reason)||
     String(command.reason||'').startsWith('owlbear-fletching-payment:')))
   row.rowanQuarryPaid1061=Number(row.rowanQuarryPaid1061||0)+amount;
- if(heroAttackValue1074.crossbowCopy(g,h)&&(command.combatPending33621===true||command.reason==='explosive-crossbow-attack-payment'))
+ if(!paidTwinBlades&&heroAttackValue1074.crossbowCopy(g,h)&&(command.combatPending33621===true||command.reason==='explosive-crossbow-attack-payment'))
   row.explosiveBoltPaid1061=Number(row.explosiveBoltPaid1061||0)+amount;
- if(heroAttackValue1074.arcaneBallistaCopy(g,h)&&(command.combatPending33621===true||
+ if(!paidTwinBlades&&heroAttackValue1074.arcaneBallistaCopy(g,h)&&(command.combatPending33621===true||
     /^(?:card-action-payment|.*attack-payment|owlbear-fletching-payment:.*)$/.test(command.reason||''))){
   row.arcaneBallistaPaid1061=Number(row.arcaneBallistaPaid1061||0)+amount;
   row.arcaneBallistaCards1061=[...new Set([...(row.arcaneBallistaCards1061||[]),...heroCardZones3310(g,h).hand.map(card=>card.uid)])];
@@ -1977,6 +1976,8 @@ function planTwinBlades1061(g,hero,claim,events){
      const row=map.get(id);
      return row?.tileKey!==origin||Number(row.enemy.hp)<=0||statusRules33627.isConcealed(row.enemy);
     }))return {error:twinBladesError1061};
+ const weaponError=heroAttackValue1074.twinBladesWeaponError(g,hero);
+ if(weaponError)return {error:weaponError};
  return {weapon,card,hits,remaining:distinct?[...targets]:[targets[0],targets[0]]};
 }
 function nextTwinBladesTarget1061(game,plan){
@@ -2268,6 +2269,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   const boltClaim=attack.explosiveBolt1061;
   const crossbowOwner=attack.attackerId,sourceCardId=attack.equipmentCard1061;
+  const twinBladesHit=twinBlades?.hits.includes(ev);
   const ballistaClaim=attack.arcaneBallista1061;
   let ballista=false;
   if(heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner)&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
@@ -2276,15 +2278,18 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const paidMira=miraBallista?.primary===ev,paidHunt=mastersHuntPlan?.primary===eventIndex&&attack.mastersHunt1061===mastersHuntPlan.original.uid;
    const card=paidMira?miraBallista.card:paidHunt?mastersHuntPlan.original:
     cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
-   const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
+   const basicPlan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic:basic||twinBladesHit,card});
+   const plan=twinBladesHit&&basicPlan?{...basicPlan,cardUid:twinBlades.card.uid}:basicPlan;
    if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'||sourceCardId==='H005-019'){
     if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
     const payment=store.heroActionSpends?.[crossbowOwner];
     const cost=basic?1:Math.max(1,Number(card?.cost||1)-Math.max(0,Number(statusRules33627.body(trial,crossbowOwner).nextCardDiscount)||0));
-    const dedicatedPayment=paidMira||paidHunt;
+    const dedicatedPayment=paidMira||paidHunt||twinBladesHit;
     const paid=dedicatedPayment||!['H010-007','H005-019'].includes(sourceCardId)&&payment?.activation===enemyGrantActivation1074(trial,hero)&&
      payment.arcaneBallistaPaid1061>=cost&&(basic||card?.uid&&payment.arcaneBallistaCards1061?.includes(card.uid));
-    if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||hero!==crossbowOwner||trial.phase!=='Hero Phase'||
+    if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||twinBladesHit&&
+       (attack.weaponId!=='EQ058'||attack.weaponAttack!==true||attack.damageType!=='Force')||
+       hero!==crossbowOwner||trial.phase!=='Hero Phase'||
        trial.roomAuthority3300?.turnHero!==hero||!paid){
      return {error:'Arcane Bolt requires the current paid Attack with the exact equipped Arcane Ballista.'};
     }
@@ -2298,10 +2303,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const basic=!sourceCardId||['BASIC','BASIC-EQ'].includes(sourceCardId);
    const zones=!basic?heroCardZones3310(trial,crossbowOwner):null;
    const card=zones&&[...zones.hand,...zones.discard].find(row=>row.id===sourceCardId);
-   const source=owlbearFletching1061.rangedAttack(trial,crossbowOwner,{tileKey:q.tileKey,basic,card,allowLocalBow:true});
+   const source=owlbearFletching1061.rangedAttack(trial,crossbowOwner,{tileKey:q.tileKey,basic:basic||twinBladesHit,card,allowLocalBow:true});
    heavyCrossbowAttack=source?.weaponId==='EQ054';
    if(heavyCrossbowAttack&&crossbowOwner===hero)kaelSequence1061.record(trial,hero,'Attack');
-   if((attack.weaponId==='EQ054'||basic)&&!heavyCrossbowAttack)return {error:'Choose a legal Enemy for the equipped Heavy Crossbow.'};
+   if((attack.weaponId==='EQ054'||basic||twinBladesHit)&&!heavyCrossbowAttack)return {error:'Choose a legal Enemy for the equipped Heavy Crossbow.'};
+   if(twinBladesHit&&attack.weaponId!=='EQ054')return {error:'Twin Blades must fire the equipped Heavy Crossbow.'};
    if(heavyCrossbowAttack&&heroAttackValue1074.crossbowUnloaded(trial,crossbowOwner))
     return {error:heroAttackValue1074.reloadError(trial,crossbowOwner)};
   }
@@ -2361,7 +2367,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const starterCard=attack.equipmentCardUid1061&&zones&&[...zones.hand,...zones.discard].find(row=>
     row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);
    if(!attack.equipmentRider1061)starterBonuses.push(...enemyWorld1074.starterSpellBonuses(trial,attacker,starterCard));
-   if(twinBlades?.hits.includes(ev)){
+   if(twinBladesHit){
     const selected=nextTwinBladesTarget1061(trial,twinBlades),basis=attack.twinBlades1061;
     const redirect=selected&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(trial,selected),attack).redirectUid;
     const target=redirect?enemyWorld1074.find(trial,redirect,false)?.en:selected;
@@ -2828,7 +2834,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
  }
  if(twinBlades){
-  if(nextTwinBladesTarget1061(trial,twinBlades)&&!enemyWorld1074.wargHunterAttackBlocked(trial,hero))
+  if(nextTwinBladesTarget1061(trial,twinBlades)&&!enemyWorld1074.wargHunterAttackBlocked(trial,hero)&&
+     !heroAttackValue1074.twinBladesWeaponError(trial,hero))
    return {error:twinBladesError1061};
   const zones=heroCardZones3310(trial,hero),uid=twinBlades.card.uid;
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(card=>card.uid!==uid),discard:[...zones.discard,twinBlades.card]});
@@ -10101,6 +10108,13 @@ wss.on('connection',ws=>{
      if(t.turnHero!==hero&&!reactionSpend){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before spending Actions.",turn:turnPublic3300(r)}});return}
      if(t.passed[hero]&&delta<0&&!reactionSpend){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Passed Heroes may only spend held Actions during a Reaction window.',turn:turnPublic3300(r)}});return}
      if(delta>0&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Only the Hero taking the current turn may gain Hero Phase Actions.',turn:turnPublic3300(r)}});return}
+     const twinBladesPayment=/^twin-blades-attack-payment:(.{1,140})$/.exec(String(cmd.reason||''));
+     if(twinBladesPayment){
+      const held=hero==='Lyra'&&heroCardZones3310(g,hero).hand.find(card=>card.id==='H002-004'&&card.uid===twinBladesPayment[1]&&
+       card.cost===2&&card.speed==='Action');
+      const reason=!held||delta!==-2||reactionSpend?twinBladesError1061:heroAttackValue1074.twinBladesWeaponError(g,hero);
+      if(reason){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason,turn:turnPublic3300(r)}});return}
+     }
      const actionUnit33628=statusRules33627.body(g,hero),beforeConditions33628=JSON.stringify(actionUnit33628.conditions||[]);
      const before=Number(t.actions[hero]||0),effectiveDelta=delta>0?statusRules33627.additionalActions(actionUnit33628,delta):delta,after=before+effectiveDelta;
      const chokedPayment=cmd.reason==='q047-choked-move-payment';

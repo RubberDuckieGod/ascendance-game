@@ -91,7 +91,8 @@ let arcaneMissilePlay1061=null;
 let twinBladesPlay1061=null;
 function beginTwinBlades1061(card,mode,targets){
  const game=G(),weapon=game&&W.starterCounterWeapon(game,'Lyra');
- if(!game||!weapon&&!online()||card?.id!=='H002-004'||!card.uid||legacyEtchedCards.get('Lyra')?.uid!==card.uid)return;
+ const ballista=globalThis.ascEnemyHeroAttack1074?.arcaneBallistaCopy(game,'Lyra');
+ if(!game||!weapon&&!ballista&&!online()||card?.id!=='H002-004'||!card.uid||legacyEtchedCards.get('Lyra')?.uid!==card.uid)return;
  const claim={cardUid:card.uid,mode,targets:targets.map(enemy=>enemy.roomEnemyId3301)};
  twinBladesPlay1061={game,weapon,claim};
  if(online()){
@@ -2822,12 +2823,13 @@ function wrapAttack(name,identify){
   const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
   const mastersHunt=globalThis.ascHeroCardParity33611?.mastersHuntProof?.(info.hero);
   const ballistaTarget=info.enemy?W.find(G(),info.enemy)?.key:W.key(S.position(G(),info.hero));
+  const twin=printedId==='H002-004'&&twinBladesPlay1061?.game===G()?twinBladesPlay1061.claim:null;
   const overwatchUid=info.card?.overwatchUid1061;
   const overwatch=overwatchUid&&S.body(G(),info.hero)?.discard?.find(row=>row.uid===overwatchUid);
   const uncannyBallista=info.label==='Uncanny Reflexes counterattack'?uncannyStrike?.arcaneBallista:null;
   const ballista=!activeGrant&&(uncannyBallista||(overwatchUid?gear?.arcaneBallistaOverwatch(G(),info.hero,{tileKey:ballistaTarget,card:overwatch}):
    G()?.phase==='Hero Phase'&&gear?.arcaneBallistaPlan(G(),info.hero,{
-    basic:basicAttack||!!inheritBallista||(!printedId&&info.weaponAttack===true),
+    basic:basicAttack||!!twin||!!inheritBallista||(!printedId&&info.weaponAttack===true),
     card:info.card?.uid?info.card:held.length===1?held[0]:null,tileKey:ballistaTarget,
    })));
   if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
@@ -2860,9 +2862,11 @@ function wrapAttack(name,identify){
     /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
   if(ballista){
-   frame.weaponId='EQ058';frame.weaponAttack=true;frame.damageType='Force';frame.arcaneBallista1061=ballista;
-   frame.equipmentCard1061=ballista.cardUid&&printedId?printedId:'BASIC';
-   if(ballista.cardUid)frame.equipmentCardUid1061=ballista.cardUid;
+   const paidCardUid=twin?.cardUid||ballista.cardUid;
+   frame.weaponId='EQ058';frame.weaponAttack=true;frame.damageType='Force';
+   frame.arcaneBallista1061=paidCardUid?{...ballista,cardUid:paidCardUid}:ballista;
+   frame.equipmentCard1061=paidCardUid&&printedId?printedId:'BASIC';
+   if(paidCardUid)frame.equipmentCardUid1061=paidCardUid;
   }
   if(mastersHunt)frame.mastersHunt1061=mastersHunt;
   const perfectForm=globalThis.ascHeroCardParity33611?.perfectFormAttackProof?.(info.hero,info.card);

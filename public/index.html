@@ -1135,6 +1135,8 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
   if(c.name==='Twin Blades'){
    const world=window.ascEnemyWorld1074;
    if(world?.wargHunterAttackBlocked(g,'Lyra')){log(world.wargHunterSlowReload);return}
+   const weaponError=window.ascEnemyHeroAttack1074?.twinBladesWeaponError(g,'Lyra');
+   if(weaponError){log(weaponError);return}
    let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(!['1','2'].includes(mode))return;
    const distinct=mode==='2';
    const targets=distinct?chooseTwinBladesTargets(es):[chooseEnemyAtTile(t,'Twin Blades')].filter(Boolean);
