@@ -45,6 +45,7 @@
    return {error:'One Shot, One Legend requires Rowan’s current Hero turn.'};
   if(pending)return {error:'Finish the current prompt before taking this shot.'};
   if(used(g))return {error:'One Shot, One Legend has already been used this Quest.'};
+  if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
   if(attacks().crossbowUnloaded(g,h))return {error:attacks().reloadError(g,h)};
   const quarry=healing().rowanQuarry(g),target=quarry&&W.find(g,quarry.enemyId,false);
   const source=target&&mode(g,target.key);

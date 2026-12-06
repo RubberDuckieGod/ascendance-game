@@ -79,6 +79,7 @@
   return equipmentDeckRarities.has(rarity)?rarity:null;
  }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
+ const localOrdinaryEquipmentCrafts=new Set(['CR003','CR127']);
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
   CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon',
@@ -93,7 +94,7 @@
  const locationQuestRules=()=>typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627;
  const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):root.ascQ004OwlbearHunt1061;
  const questRewards=()=>typeof module==='object'&&module.exports?require('./quest-rewards-rules-33622.js'):root.ascQuestRewardRules33622;
- const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191']);
+ const sourcedLoot=new Set(['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT046','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT075','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT090','LT092','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT149','LT153','LT154','LT155','LT159','LT160','LT191']);
  const stockExpansions={
   LT031:['ironOreStock1061',2,3],
   LT037:['mythrilOreStock1061',1,2],
@@ -179,8 +180,9 @@
  }
  function gatherPool(g,profession){
   const rank=Object.keys(TIER_AT),max=rank.indexOf(tier(g,profession));
-  // These campaign rewards and refined materials have their own finite Loot sources.
-  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>tierRank<=max&&!sourcedLoot.has(id)).map(([,id])=>id);
+  // Quest Items need an explicit grant. Source-bound Loot follows its physical stock rules.
+  return (GATHER_MATERIALS[profession]||[]).filter(([tierRank,id])=>
+   tierRank<=max&&!LOOT_META[id]?.quest&&!sourcedLoot.has(id)).map(([,id])=>id);
  }
  function validate(g,hero,type,profession=''){
   if(!g?.campaign||g.campaign.downtime!==true)return 'Downtime Activities are only available between Quest attempts.';
@@ -261,7 +263,7 @@
   if(/^Defeat at least 3 Goblins$/i.test(u))return Number(c.goblinDefeatCount||0)>=3?null:u;
   m=u.match(/^Defeat (?:a |an |the )(.+)$/i);if(m)return (c.defeatedEnemyNames||[]).some(name=>String(name).toLowerCase().includes(m[1].toLowerCase()))?null:u;
   if(/^Complete all Main Quests$/i.test(u))return ['Q001','Q002','Q004','Q005','Q007','Q008','Q010','Q011','Q012'].every(id=>c.questStatus?.[id]==='Completed')?null:u;
-  if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.campaignEnded||c.questStatus?.Q012==='Completed'?null:u;
+  if(/^Complete Goblin Uprising$/i.test(u)||/^Complete Campaign finale$/i.test(u))return c.goblinUprisingDefeat1061!==true&&(c.campaignEnded||c.questStatus?.Q012==='Completed')?null:u;
   return `${u} (not tracked)`;
  }
  function facilityError(g,row,hero){
@@ -380,7 +382,7 @@
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
   const reservedRarity=reservedEquipmentRarity(row);
   const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||localOrdinaryEquipmentCrafts.has(id)||['CR101','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary||sacredBench?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
@@ -579,7 +581,8 @@
   if(ordinaryRarity){
    const supply=g.equipmentDecks;
    // Preserve the existing migration for the ordinary recipes that already used it.
-   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id])return {};
+   const currentLocalCraft=localOrdinaryEquipmentCrafts.has(recipe.id)&&capability()?.enabled(g);
+   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id]&&!currentLocalCraft)return {};
    const deck=supply?.[ordinaryRarity];
    if(!Array.isArray(deck))return {error:`The ${ordinaryRarity} Equipment Deck is unavailable.`};
    const index=deck.indexOf(id);

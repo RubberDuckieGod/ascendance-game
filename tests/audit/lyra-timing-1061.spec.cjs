@@ -13,7 +13,7 @@ async function open(page, choose = () => null) {
   return prompts;
 }
 
-function seedLyra({ cardId, prevented, distant = false, openingHand = false, thickHide = false, ember = false, targetProtected = false, lateHeal = false, unprovenHeal = false }) {
+function seedLyra({ cardId, prevented, distant = false, openingHand = false, thickHide = false, ember = false, targetProtected = false, lateHeal = false, unprovenHeal = false, channel=false }) {
   const origin = g.tiles['0,0'];
   Object.assign(origin, { special: 'None.', ongoing: 'None.', traits: [], enemies: [],
     edges: { N: false, S: false, E: true, W: false }, visited: true, enc: false });
@@ -40,6 +40,15 @@ function seedLyra({ cardId, prevented, distant = false, openingHand = false, thi
     g.lyraDeck.unshift(...source.slice(7, 9).map((card, index) => ({ ...card, uid: `turn-draw-${index}` })));
   }
   g.equipped.Lyra = { Weapon: null, Armor: null, Shield: null, Offhand: null, Accessory: [] };
+  if(channel){
+    const weapon='EQ116',stock=g.equipmentDecks.Rare,index=stock.indexOf(weapon);
+    if(index<0)throw Error('Missing the physical Arcane Channeling Staff.');
+    stock.splice(index,1);g.equipped.Lyra.Weapon=weapon;
+    if(channel==='arcane'){
+      const tile=LOCS.find(location=>location.id==='L068');
+      Object.assign(origin,{id:tile.id,name:tile.name,terrain:tile.terrain,traits:tile.traits});
+    }
+  }
   if (ember) {
     const index=g.lootDeck.indexOf('LT147');
     if(index<0)throw Error('Missing the physical Dragonfire Ember.');
@@ -64,12 +73,13 @@ function lyraState() {
   return { hp: g.lyra.hp, actions: g.lyra.actions, stealth: g.lyra.stealth, conditions: g.lyra.conditions,
     hand: g.lyraHand.map(card => card.uid), deck: g.lyraDeck.map(card => card.uid), discard: g.lyraDiscard.map(card => card.uid),
     enemyHp: target?.hp, enemyUid: target?.enemyUid1074, enemyConditions: target?.conditions, damageAtCounter: window.damageAtLyraCounter,
+    ...(g.enemyRules1074?.receipts?.channelAttack1061?.Lyra?{channel:g.enemyRules1074.receipts.channelAttack1061.Lyra}:{}),
     ...(g.dragonfireEmber1061?.Lyra?{ember:g.dragonfireEmber1061.Lyra}:{}) };
 }
 
 async function soloAttack(page, fixture) {
   await page.evaluate(async ({ fixture, source }) => {
-    init('Q003', ['Lyra']);
+    init(fixture.channel==='arcane'?'Q014':'Q003', ['Lyra']);
     lobbyClose();
     g.round = 2;
     g.phase = 'Enemy Phase';
@@ -127,6 +137,17 @@ test('H002-010 solo LT147 adds one damage only after the counterattack', async (
     enemyHp:basic.enemyHp-1,ember:{round:2,eventId:expect.any(String)}});
 });
 
+test('EQ116 Channel applies to Lyra’s actual solo Reaction at both Location types',async({page},info)=>{
+  await open(page,()=> '2');
+  const ordinary=await soloAttack(page,{cardId:'H002-010',channel:'ordinary'});
+  const arcane=await soloAttack(page,{cardId:'H002-010',channel:'arcane'});
+  expect(ordinary).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
+    channel:{round:2,cardUid:'reaction-card',eventId:expect.any(String)}});
+  expect(arcane).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
+    enemyHp:ordinary.enemyHp-1,channel:{round:2,cardUid:'reaction-card',eventId:expect.any(String)}});
+  await info.attach('channel-solo-reaction',{body:JSON.stringify({ordinary,arcane}),contentType:'application/json'});
+});
+
 for (const scenario of [
   { cardId: 'H002-009', name: 'Feint', prevented: true, stage: 'feint', finalStage: 'feint-discard' },
   { cardId: 'H002-009', name: 'Feint cancellation', prevented: true, stage: 'feint', finalStage: 'feint-discard', cancelDiscard: true },
@@ -134,6 +155,7 @@ for (const scenario of [
   { cardId: 'H002-010', name: 'Uncanny Reflexes replays Thick Hide', prevented: false, stage: 'declare', thickHide: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes with LT147 Dragonfire Ember', prevented: false, stage: 'declare', ember: true },
   { cardId: 'H002-010', name: 'LT147 commits the later Tribal Blessing heal', prevented: false, stage: 'declare', ember:true, lateHeal:true },
+  { cardId: 'H002-010', name: 'EQ116 Channel commits the later Tribal Blessing heal', prevented: false, stage: 'declare', channel:'arcane', lateHeal:true },
   { cardId: 'H002-010', name: 'LT147 rejects unproven Health with Tribal Blessing present', prevented: false, stage: 'declare', ember:true, lateHeal:true, unprovenHeal:true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes with LT147 after Thick Hide', prevented: false, stage: 'declare', ember: true, thickHide: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes does not use LT147 after a prevented counterattack', prevented: false, stage: 'declare', ember: true, targetProtected: true },
@@ -149,7 +171,8 @@ for (const scenario of [
         socket.on('framereceived', ({ payload }) => {
           const message = JSON.parse(String(payload));
           if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
-          if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike, dragonfire: message.data.dragonfire });
+          if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike, dragonfire: message.data.dragonfire,
+            ...(message.data.channelAttack1061?{channel:message.data.channelAttack1061}:{}) });
           if(message.type==='ROUND_RESOLVE_REJECTED')errors.push(message.data.reason);
           if(message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.recovery)recoveries.push(message.data.recovery);
         });
@@ -183,7 +206,7 @@ for (const scenario of [
         (0, eval)(`(${source})`)({ ...scenario, openingHand: true });
         return result;
       };
-      init('Q003', ['Aldric', 'Lyra']);
+      init(scenario.channel==='arcane'?'Q014':'Q003', ['Aldric', 'Lyra']);
       lobbySetMultiplayerControls('remote', room, 'Aldric');
       mpFreshNewGame32529 = true;
       mpConnect();
@@ -222,6 +245,15 @@ for (const scenario of [
       expect(errors).toEqual([]);
       const strike=strikes[0],result=results[0];
       const target=Object.values(result.tiles).flatMap(tile=>tile.enemies).find(enemy=>enemy.roomEnemyId3301===strike.targetId);
+      if(scenario.channel){
+        expect(strike.channel).toMatchObject({hero:'Lyra',receipt:{round:1,cardUid:'reaction-card',eventId:strike.eventId}});
+        expect(strike.damage).toBe(submissions[0].incoming+2);
+        expect(recoveries[0]).toMatchObject({eventId:strike.eventId,targetId:strike.targetId,beforeHp:strike.afterHp,afterHp:strike.afterHp+1});
+        expect(target.hp).toBe(recoveries[0].afterHp);
+        for(const page of [worker,owner])expect(await page.evaluate(lyraState)).toMatchObject({enemyHp:target.hp,channel:strike.channel.receipt,discard:['reaction-card']});
+        await info.attach('channel-with-late-heal',{body:JSON.stringify({strike,recoveries,targetHp:target.hp}),contentType:'application/json'});
+        return;
+      }
       expect(strike.dragonfire.damage).toBe(1);
       expect(recoveries[0]).toMatchObject({eventId:strike.eventId,targetId:strike.targetId,
         beforeHp:strike.dragonfire.afterHp,afterHp:strike.dragonfire.afterHp+1});

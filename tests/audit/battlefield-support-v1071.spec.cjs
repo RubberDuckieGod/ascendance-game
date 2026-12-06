@@ -21,6 +21,37 @@ function fixture(kind){
  if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
  if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
+ if(kind==='raiseBoneServant'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.filter(card=>card.id==='H014-009');
+  if(physical.length!==2||physical[0].uid===physical[1].uid)throw Error('Missing distinct Raise Bone Servant copies');
+  mordren.hand=physical;mordren.deck=cards.filter(card=>card.id!=='H014-009');mordren.discard=[];
+  g.xp.Mordren=200;refreshHeroLevels();mordren.x=1;
+  if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('Missing initial physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+ }
+ if(kind==='graveRecall'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];
+  g.levels.Mordren=4;
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...structuredClone(tile),name:'Beyond Recall',edges:{W:true}};
+  for(const key of ['2,0','2,0','3,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Servant');
+  const [wounded]=ascBattlefieldSupport1071.pieces(g);
+  ascBattlefieldSupport1071.damage(g,wounded.id,1);
+ }
+ if(kind==='servantAssault'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.find(card=>card.id==='H014-005');if(!physical)throw Error('Missing Servant Assault');
+  mordren.hand=[physical];mordren.deck=cards.filter(card=>card.uid!==physical.uid);mordren.discard=[];mordren.conditions=['Hidden'];
+  g.levels.Mordren=4;g.hero.x=2;
+  for(const key of ['0,0','0,0','1,0'])if(!ascBattlefieldSupport1071.place(g,key))throw Error('Missing a physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+  const foe=(id,armor,conditions=[])=>({...encounterEnemy320(id),armor,hp:10,max:10,conditions});
+  g.tiles['0,0'].enemies=[foe('E001',20,['Protected']),foe('E003',0),foe('E039',0,['Hidden'])];
+  g.tiles['1,0'].enemies=[foe('E020',20,['Protected'])];
+ }
  if(kind==='inspector'){
   g.asc329.totem={'0,0':2};
   ascEnemyWorld1074.apply(g,{type:'piece',kind:'Fire',sourceId:'E014',ability:'E014.FireBomb',key:'0,0',duration:'encounter'});
@@ -37,10 +68,157 @@ async function setup(browser,kind,multi){
  for(let i=0;i<2;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
  await pages[0].waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,party[0]);
  }else{await pages[0].evaluate(h=>{lobbySetMultiplayerControls('local','LOCALSUPPORT',h);g.activeHero=h;render()},party[0])}
- return {pages,party,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
+ return {pages,party,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Raise Bone Servant pays one copy and marks only Mordren's site`,async({browser},info)=>{
+ const room=await setup(browser,'raiseBoneServant',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,location:[hero.x,hero.y],hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),
+   sequence:game.boneServantSequence1071,bySite:game.asc329.bone,pieces:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone')
+    .map(({id,locationKey,hp,armor})=>({id,locationKey,hp,armor}))};
+ };
+ const readState=page=>page.evaluate(viewGame);
+ const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Raise Bone Servant · 1',exact:true});
+ const marker=page=>page.locator('#board .tile[data-key="1,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support middle'});
+ try{
+  const before=await readState(actor),[keep,pay]=before.hand;
+  expect(before).toMatchObject({actions:3,location:[1,0],hand:[expect.any(String),expect.any(String)],
+   discard:[],pieces:[{locationKey:'0,0',hp:1,armor:0}],bySite:{'0,0':1}});
+  expect(await actor.evaluate(()=>g.levels.Mordren)).toBe(2);
+  await expect(buttons).toHaveCount(2);
+  for(const page of room.pages)await expect(marker(page)).toHaveCount(0);
+  await buttons.nth(1).click();
+  const sequence=before.sequence+1,pieceId=`HCP-BONE-1071-${sequence}`;
+  const after={...before,actions:2,hand:[keep],discard:[pay],sequence,bySite:{'0,0':1,'1,0':1},
+   pieces:[...before.pieces,{id:pieceId,locationKey:'1,0',hp:2,armor:0}]};
+  for(const page of room.pages){
+   await expect.poll(()=>readState(page)).toEqual(after);
+   await expect(marker(page)).toBeVisible();
+  }
+  await marker(actor).click();
+  const inspector=actor.getByRole('dialog',{name:'Battlefield · Support middle'});
+  await expect(inspector).toContainText('Bone Servant');
+  await expect(inspector).toContainText('2/2');
+  await inspector.getByRole('button',{name:'Close'}).click();
+  await buttons.click();
+  await expect.poll(()=>actor.evaluate(()=>g.adventureLog.some(row=>row.includes('Bone Servant maximum (2)')))).toBe(true);
+  for(const page of room.pages)expect(await readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-009')?.data.result);
+   expect(receipt).toEqual({cardId:'H014-009',cost:1,pieceId,locationKey:'1,0'});
+   expect(viewGame(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await expect(marker(actor)).toBeVisible();
+  await info.attach('raise-bone-servant-exact-card-and-site',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grave Recall moves exactly the chosen full-Health Servant`,async({browser},info)=>{
+ const room=await setup(browser,'graveRecall',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,position:{x:hero.x,y:hero.y},hand:hero.hand.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),bones:(game.heroCreatedPieces3294||[]).filter(piece=>piece.type==='bone')
+    .map(({id,locationKey,hp})=>({id,locationKey,hp})),bySite:game.asc329.bone};
+ };
+ const readState=page=>page.evaluate(viewGame);
+ const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Grave Recall · 1',exact:true});
+ const prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  return select&&dialog.message().startsWith('Grave Recall')?dialog.accept('2'):dialog.dismiss();
+ });
+ try{
+  const before=await readState(actor),[wounded,chosen,distant]=before.bones,[knownCard]=before.hand;
+  expect(before).toMatchObject({actions:3,position:{x:0,y:0},bones:[{locationKey:'2,0',hp:1},{locationKey:'2,0',hp:2},
+   {locationKey:'3,0',hp:2}]});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  expect(prompts[0]).toContain('1. Support end (1 / 2 Health)');
+  expect(prompts[0]).toContain('2. Support end (2 / 2 Health)');
+  expect(prompts[0]).not.toContain('Beyond Recall');
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  select=true;
+  await button.click();
+  const after={...before,actions:2,hand:[],discard:[knownCard],
+   bones:[wounded,{...chosen,locationKey:'0,0'},distant],bySite:{'0,0':1,'2,0':1,'3,0':1}};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-014')?.data.result);
+   expect(receipt).toEqual({cardId:'H014-014',cost:1,pieceId:chosen.id,from:'2,0',to:'0,0'});
+   expect(viewGame(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('grave-recall-exact-piece',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Servant Assault chooses one Servant and applies direct damage through Armor`,async({browser},info)=>{
+ const room=await setup(browser,'servantAssault',multi),[actor,peer]=room.pages;
+ const readState=page=>page.evaluate(()=>{
+  const hero=runtimeHeroState('Mordren');
+  return {actions:hero.actions,concealed:ascStatusRules33627.isConcealed(hero),hand:hero.hand.map(row=>row.uid),
+   discard:hero.discard.map(row=>row.uid),bones:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp})),
+   targets:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>({key,id:enemyId322(enemy),hp:enemy.hp,
+    hidden:ascStatusRules33627.isConcealed(enemy),protected:ascStatusRules33627.has(enemy,'Protected')}))),
+  };
+ });
+ const button=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Servant Assault · 1',exact:true});
+ const prompts=[];
+ let select=false;
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{
+  prompts.push(dialog.message());
+  if(dialog.type()!=='prompt'||!select)return dialog.dismiss();
+  return dialog.accept(dialog.message().includes('choose a Bone Servant')?'2':'1');
+ });
+ try{
+  const before=await readState(actor),[,chosen]=before.bones,[knownCard]=before.hand;
+  expect(before).toMatchObject({actions:3,concealed:true,bones:[{locationKey:'0,0',hp:1},{locationKey:'0,0',hp:2},
+   {locationKey:'1,0',hp:2}],targets:[{id:'E001',hp:10,protected:true},{id:'E003',hp:10},
+   {id:'E039',hp:10,hidden:true},{id:'E020',hp:10,protected:true}]});
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(1);
+  for(const page of room.pages)expect(await readState(page)).toEqual(before);
+  select=true;
+  await button.click();
+  await expect.poll(()=>prompts.length).toBe(3);
+  expect(prompts[2]).toContain('Goblin Raider');
+  expect(prompts[2]).not.toContain('Sewer Stalker');
+  expect(prompts[2]).not.toContain('Wolf');
+  const after={...before,actions:2,hand:[],discard:[knownCard],targets:[
+   {...before.targets[0],hp:9,protected:false},...before.targets.slice(1),
+  ]};
+  for(const page of room.pages)await expect.poll(()=>readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-005')?.data.result);
+   expect(receipt).toMatchObject({cardId:'H014-005',cost:1,pieceId:chosen.id,damage:1,hpBefore:10,hpAfter:9,killed:false});
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await info.attach('servant-assault-exact-piece-and-damage',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test((multi?'Two clients':'Solo')+': Unyielding Stand gives exact allied Armor and does not double count',async({browser})=>{
  const r=await setup(browser,'stand',multi);try{const a=r.pages[0],before=await a.evaluate(()=>({aldric:aldricArmor(),mira:extraArmor('Mira'),miraParty:heroArmorValue('Mira'),actions:heroActionCount('Aldric')}));
  const result=await a.evaluate(()=>playHandCard(g.heroHand.find(c=>c.id==='H001-011')));expect(result?.error).toBeFalsy();

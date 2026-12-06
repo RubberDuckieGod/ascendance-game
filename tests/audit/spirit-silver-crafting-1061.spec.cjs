@@ -370,3 +370,87 @@ isolated('Q006 Ritual Circle advances its printed Dark Ritual and gates Search a
  expect(earned).toMatchObject({round:6,tokens:0,actions:unblocked.actions,stock:0});
  await info.attach('ritual-circle-native',{body:JSON.stringify({entered,first,second,partial,clearedEncounter,clearedTokens,unblocked,earned}),contentType:'application/json'});
 });
+
+function inspectFetish(game=g){
+ const owned=game.inventory.Aldric.filter(row=>['LT092','LT070','LT069'].includes(row.id)).map(row=>[row.id,row.qty]);
+ return {owned,stock:game.lootDeck,discard:game.lootDiscard,items:game.partyQuestItems,gold:game.gold,actions:game.actions};
+}
+
+for(const use of ['craft','sale'])isolated(`LT092 solo takes an earned Goblin Shaman Fetish to Stonebrook for ${use==='craft'?'CR167':'ordinary sale'}`,async({page,serverURL},info)=>{
+ test.setTimeout(50000);
+ page.on('dialog',dialog=>/^Retreat from Q006/.test(dialog.message())?dialog.accept():dialog.dismiss());
+ await open(page,serverURL);
+ const {altarKey,position}=await page.evaluate(prepareRitualCircle,true);
+ await page.evaluate(()=>{
+  if(g.lootDeck.filter(id=>id==='LT092').length!==1)throw Error('Expected the one printed Goblin Shaman Fetish.');
+  g.lootDeck.unshift(...g.lootDeck.splice(g.lootDeck.indexOf('LT092'),1));
+  for(const id of ['LT070','LT069']){
+   const i=g.lootDeck.indexOf(id);
+   if(i<0)throw Error(`Expected physical supporting stock for ${id}.`);
+   g.lootDeck.splice(i,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+  const c=g.campaign;
+  Object.assign(c,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:c.instanceId32537,
+   professionMastery3280:{Enchanting:4}});
+ });
+ const stock=(await page.evaluate(inspectFetish)).stock;
+ await page.locator(`#board .tile[data-key="${altarKey}"] .tname`).click();
+ await page.waitForFunction(({x,y})=>g.hero.x===x&&g.hero.y===y&&pEnc?.source==='First Visit'&&pEnc.card?.id==='EN018',position);
+ await expect(page.locator('#severity')).toContainText('4 (Fixed');
+ await activate(page.locator('#resolveEnc'));
+ await page.waitForFunction(()=>!pEnc);
+ const chalk=page.locator('#firstVisitDialog1061');
+ if(await chalk.isVisible())await chalk.getByRole('button',{name:'Decline this feature'}).click();
+ expect(await page.evaluate(key=>g.tiles[key].enemies.map(enemy=>[enemy.workbookId,enemy.hp]),altarKey)).toEqual([['E005',5]]);
+ const altar=page.locator('#desecratedAltar1061').getByRole('button',{name:'Draw 1 source-matched Loot card',exact:true});
+ await expect(altar).toHaveCount(0);
+ await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0.999});
+ try{
+  await activate(page.locator('#attack'));
+  await expect.poll(()=>page.evaluate(key=>g.tiles[key].enemies.some(enemy=>enemy.hp>0),altarKey)).toBe(false);
+ }finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
+ const cleared=await page.evaluate(inspectFetish);
+ expect(cleared).toMatchObject({gold:225,stock,owned:[['LT070',1],['LT069',1]]});
+ await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0});
+ try{await activate(altar)}
+ finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
+ const earned=await page.evaluate(inspectFetish);
+ expect(earned).toEqual({...cleared,stock:stock.filter(id=>id!=='LT092'),owned:[...cleared.owned,['LT092',1]]});
+ await expect(page.locator('#desecratedAltar1061')).toContainText('Reward claimed.');
+ if(await page.evaluate(key=>ascFirstVisit1061.arrivalPending(g,'Aldric',key),altarKey)){
+  await expect(chalk.getByRole('heading',{name:'Protective Chalk'})).toBeVisible({timeout:5000});
+  await chalk.getByRole('button',{name:'Decline this feature'}).click();
+  await expect(chalk).toBeHidden();
+ }
+ for(const x of [1,0]){
+  await page.waitForFunction(()=>g.phase==='Hero Phase'&&g.actions>0&&!g.autoRoundResolving3259,null,{timeout:5000});
+  await page.locator(`#board .tile[data-key="${x},0"] .tname`).click({timeout:5000});
+  await page.waitForFunction(x=>g.hero.x===x&&g.hero.y===0,x,{timeout:5000});
+ }
+ await page.locator('#campaignRetreatTop').click({timeout:5000});
+ await page.waitForFunction(()=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome?.outcome==='Retreated',null,{timeout:5000});
+ await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
+ const before=await page.evaluate(inspectFetish);
+ let settled;
+ if(use==='craft'){
+  await activate(page.locator('#invTabDowntime'));
+  await activate(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
+  await activate(page.locator('#invTabCrafting'));
+  await page.locator('#craftSearch').fill('CR167');
+  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR167 — Shaman Ward Token'});
+  await expect(recipe).toContainText('Tool: Enchanting Table');
+  await activate(recipe.getByRole('button',{name:'Craft',exact:true}));
+  settled={...before,owned:[],gold:before.gold-45,discard:[...before.discard,'LT092','LT070','LT069'],
+   items:[...before.items,'CRAFT:CR167:Shaman Ward Token']};
+ }else{
+  await activate(page.locator('#invTabInventory'));
+  const material=page.locator('#materialsList .invCard').filter({hasText:'Goblin Shaman Fetish'});
+  await material.getByRole('button',{name:'Sell 25',exact:true}).click();
+  settled={...before,owned:before.owned.filter(([id])=>id!=='LT092'),gold:before.gold+25};
+ }
+ await expect.poll(()=>page.evaluate(inspectFetish)).toEqual(settled);
+ const save=await page.evaluate(()=>buildSaveFile('Earned Goblin Shaman Fetish transaction'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},save);
+ expect(await page.evaluate(inspectFetish)).toEqual(settled);
+ await info.attach('earned-goblin-shaman-fetish',{body:JSON.stringify({earned,before,settled,use}),contentType:'application/json'});
+});

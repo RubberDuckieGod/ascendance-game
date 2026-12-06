@@ -234,3 +234,156 @@ test(`Authenticated Driving Assault stages the paid Move and resolves ${scenario
   refused(await choice(rejoin,'0,0'),'MECHANICS_COMMAND');
  }
 });
+
+for(const [hero,id,name,prefix,mode] of [
+ ['Aldric','H001-015','Tactical Advance','hero','armor'],
+ ['Lyra','H002-015','Shadowstep','lyra','stealth'],
+])test(`Room ${name} stages the paid Move then saves its owner’s choice once across rejoin`,{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-card-move-')),room='MOVE-CARD-ROOM';
+ const file=path.join(dir,room+'.json'),players=[],peer=hero==='Aldric'?'Lyra':'Aldric';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),uid='real-'+id;
+ setup.activeHero=hero;setup.roomAuthority3300.turnHero=hero;
+ setup.roomAuthority3300.started={[hero]:true,[peer]:false};setup.roomAuthority3300.startSeqByHero={[hero]:1};
+ setup[prefix+'Hand']=[{id,name,uid,category:'Movement',speed:'Action',cost:1}];
+ setup[prefix+'Deck']=[{id:hero==='Aldric'?'H001-001':'H002-001',uid:'deck-draw'}];
+ setup.tiles['0,0'].enemies=[];setup.tiles['1,0'].enemies=[];
+ setup.tiles['0,0'].edges.S=1;setup.tiles['0,1']={...setup.tiles['1,0'],id:'L004',edges:{N:1},revealed:false};
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,hero),b=await connect(port,room,peer);players.push(a,b);
+ const play=(socket,command,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:command,cardId:id,cardUid:uid,tileKey:'1,0',...args});
+ const choose=(socket,command,choiceId,extra={})=>socket.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{id:command,choiceId,mode,...extra});
+ const read=g=>({x:S.position(g,hero).x,actions:S.body(g,hero).actions,hand:g[prefix+'Hand'].map(c=>c.uid),
+  discard:g[prefix+'Discard'].map(c=>c.uid),choice:g.healingPassiveChoices33627?.[hero]?.[0]?.id||null,
+  armor:S.tacticalAdvanceArmor1061(g,'Aldric'),stealth:S.has(g.lyra,'Stealth')});
+ const initial=read(await a.game());assert.deepEqual(initial,{x:0,actions:3,hand:[uid],discard:[],choice:null,armor:0,stealth:false});
+ refused(await play(b,'borrowed',{hero}),'MECHANICS_COMMAND');
+ refused(await play(a,'hidden',{tileKey:'0,1'}),'MECHANICS_COMMAND');
+ refused(await play(a,'fake',{cardUid:'other-copy'}),'MECHANICS_COMMAND');
+ refused(await play(a,'malformed-card',{cardId:{toString:null}}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await play(a,'physical-move'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await b.game()),initial);
+ accepted(await play(a,'physical-move'),'MECHANICS_COMMAND');
+ const pending=read(await b.game());
+ assert.deepEqual(pending,{...initial,x:1,actions:2,hand:[],choice:pending.choice});
+ assert.equal(typeof pending.choice,'string');assert.equal((await play(a,'physical-move')).data.duplicate,true);
+ refused(await choose(b,'foreign-choice',pending.choice,{hero}),'MECHANICS_COMMAND');
+ refused(await choose(a,'invalid-choice',pending.choice,{mode:'both'}),'MECHANICS_COMMAND');
+ refused(await a.rpc('TURN_COMMAND','PASS',{heldActions:2}),'TURN_COMMAND');
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,hero,a.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),pending);
+ if(resumed.roomAuthority3300.turnHero!==hero)accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.deepEqual(read(await returning.game()),pending);
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await returning.game()),pending);
+ accepted(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND');
+ const final={...pending,choice:null,discard:[uid],armor:Number(mode==='armor'),stealth:mode==='stealth'};
+ assert.deepEqual(read(await returning.game()),final);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),final);
+ assert.equal((await choose(returning,'physical-choice',pending.choice)).data.duplicate,true);
+ refused(await choose(returning,'new-replay',pending.choice),'MECHANICS_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+});
+
+test('Room Create Opening commits one paid local Exposed and its Stealth draw across a failed write and rejoin',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-create-opening-')),room='CREATE-OPENING-ROOM';
+ const file=path.join(dir,room+'.json'),players=[],uid='real-create-opening';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),known={id:'H002-013',uid,name:'Create Opening',category:'Support',speed:'Action',cost:1};
+ setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';
+ setup.roomAuthority3300.started={Lyra:true,Aldric:false};setup.roomAuthority3300.startSeqByHero={Lyra:1};
+ setup.lyra.conditions=['Hidden','Stealth'];setup.lyraHand=[known];
+ setup.lyraDeck=[{id:'H002-001',uid:'first-draw'},{id:'H002-002',uid:'second-draw'}];
+ setup.tiles['0,0'].enemies.push({...setup.tiles['0,0'].enemies[0],name:'Second Raider'});
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Lyra'),b=await connect(port,room,'Aldric');players.push(a,b);
+ const initial=await a.game(),chosen=initial.tiles['0,0'].enemies[1],remote=initial.tiles['1,0'].enemies[0];
+ const play=(socket,command,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id:command,enemyId:chosen.roomEnemyId3301,cardId:known.id,cardUid:uid,...args});
+ const read=g=>({actions:g.lyra.actions,hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),
+  deck:g.lyraDeck.map(c=>c.uid),conceal:g.lyra.conditions.map(S.name).sort(),
+  exposed:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(e=>S.has(e,'Exposed'))),
+  hp:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(e=>e.hp))});
+ refused(await play(b,'borrowed',{hero:'Lyra'}),'MECHANICS_COMMAND');
+ refused(await play(a,'forged-copy',{cardUid:'different-copy'}),'MECHANICS_COMMAND');
+ refused(await play(a,'outside-location',{enemyId:remote.roomEnemyId3301}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await play(a,'paid-opening'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await b.game()),read(initial));
+ const result=accepted(await play(a,'paid-opening'),'MECHANICS_COMMAND');
+ assert.equal(result.drawn,1);assert.equal(result.exposed,true);assert.equal(result.cost,1);
+ const final={...read(initial),actions:2,hand:['first-draw'],discard:[uid],deck:['second-draw'],exposed:[false,true,false]};
+ assert.deepEqual(read(await b.game()),final);
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,'Lyra',a.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),final);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),final);
+ if(resumed.roomAuthority3300.turnHero!=='Lyra')accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+ assert.equal((await play(returning,'paid-opening')).data.duplicate,true);
+ refused(await play(returning,'fresh-replay'),'MECHANICS_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+});
+
+test('Room Rally pays an exact card for two selected same-Location Heroes, saves Stunned removal and Inspired, and rejects replay',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-rally-')),room='PAID-RALLY-ROOM';
+ const file=path.join(dir,room+'.json'),players=[];
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),id='H001-012',uid='first-physical-rally';
+ const makeCard=uid=>({id,uid,name:'Rally',category:'Support',speed:'Action',cost:1});
+ setup.heroHand=[makeCard(uid),makeCard('second-physical-rally')];setup.lyra.conditions=['Stunned'];
+ S.recordApplication(setup.lyra,'Stunned',{source:'test-stun',round:1});
+ setup.partyHeroes.push('Seraphine');
+ setup.seraphine={x:1,y:0,hp:10,actions:0,conditions:[]};
+ setup.equipped.Seraphine={Accessory:[]};setup.inventory.Seraphine=[];
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const owner=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');players.push(owner,peer);
+ const use=(socket,key,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id:key,cardId:id,cardUid:uid,targets:['Lyra','Aldric'],...args});
+ const read=g=>({actions:g.actions,hand:g.heroHand.map(c=>c.uid),discard:g.heroDiscard.map(c=>c.uid),
+  stun:S.has(g.lyra,'Stunned'),stunDate:g.lyra.statusDurations33628?.Stunned?.round||null,inspired:S.has(g,'Inspired'),
+  empowered:S.has(g.lyra,'Inspired'),outside:S.has(g.seraphine,'Inspired')});
+ const an=await owner.game(),before=read(an);
+ refused(await use(peer,'borrow-rally',{hero:'Aldric'}),'MECHANICS_COMMAND');
+ refused(await use(owner,'remote-rally',{targets:['Lyra','Seraphine']}),'MECHANICS_COMMAND');
+ refused(await use(owner,'duplicate-target',{targets:['Lyra','Lyra']}),'MECHANICS_COMMAND');
+ refused(await use(owner,'third-target',{targets:['Lyra','Aldric','Seraphine']}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await use(owner,'paid-rally'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await peer.game()),before);
+ const result=accepted(await use(owner,'paid-rally'),'MECHANICS_COMMAND');
+ assert.deepEqual(result.effects,[{hero:'Lyra',removed:'Stunned'},{hero:'Aldric',inspired:true}]);
+ const applied={...before,actions:2,hand:['second-physical-rally'],discard:[uid],stun:false,stunDate:null,inspired:true};
+ assert.deepEqual(read(await peer.game()),applied);
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,'Aldric',owner.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),applied);
+ if(resumed.roomAuthority3300.turnHero!=='Aldric')accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.deepEqual(read(await returning.game()),applied);
+ assert.equal((await use(returning,'paid-rally')).data.duplicate,true);
+ refused(await use(returning,'same-copy-again'),'MECHANICS_COMMAND');
+ const second=accepted(await use(returning,'second-rally',{cardUid:'second-physical-rally',targets:['Lyra']}),'MECHANICS_COMMAND');
+ assert.deepEqual(second.effects,[{hero:'Lyra',inspired:true}]);
+ const done={...applied,actions:1,hand:[],discard:[uid,'second-physical-rally'],empowered:true};
+ assert.deepEqual(read(await returning.game()),done);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),done);
+});

@@ -17,6 +17,48 @@ for(let n=1;n<=6;n++)test(`Campaign ${n}: every Quest uses its authored regional
   assert.equal(g.gold,47);assert.equal(g.hp,9);assert.equal(g.actions,2);assert.equal(g.tiles['0,0'].enemies[0].hp,20);
  }
 });
+test('WE004 suppresses ordinary Travel and First Visit without replacing explicit sources',()=>{
+ const g=game('Q010');
+ g.campaign.activeEvent='WE004';
+ for(const source of ['First Visit','Travel',undefined])assert.equal(rules.suppressesOrdinaryTravel(g,source),true);
+ for(const source of ['Scripted Quest','Search Card','First Visit Follow-up'])assert.equal(rules.suppressesOrdinaryTravel(g,source),false);
+ g.campaign.activeEvent='WE001';
+ assert.equal(rules.suppressesOrdinaryTravel(g,'First Visit'),false);
+});
+test('WE004 retains only the independent printed reward of each supported Search',()=>{
+ const g=game('Q010');
+ g.campaign.activeEvent='WE004';
+ assert.deepEqual(rules.suppressedSearchTravel(g,'SD057'),{cardId:'SD057',gold:10});
+ const withoutGold=['SD014','SD050','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD069','SD070','SD071','SD072','SD073','SD074','SD075','SD090'];
+ for(const cardId of withoutGold)assert.deepEqual(rules.suppressedSearchTravel(g,cardId),{cardId,gold:0});
+ for(const cardId of ['SD082','SD099'])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
+ g.campaign.activeEvent='WE001';
+ for(const cardId of ['SD057',...withoutGold])assert.equal(rules.suppressedSearchTravel(g,cardId),null);
+});
+test('Beast Territory moves one eligible physical non-Beast to the bottom and never filters a replacement',()=>{
+ const merchant=require('../public/merchant-terrain-rules-33627.js');
+ const stock=rules.catalog(game('Q004'));
+ const held=(id,uid)=>({...stock.find(card=>card.id===id),uid});
+ const searchSite={terrain:'Forest',traits:['Outdoor']};
+ const eligible=deck=>merchant.eligibleEncounterIndex(deck,searchSite);
+ const beast=held('EN013','printed-beast');
+ const combat=held('EN025','printed-combat');
+ const roadOnly=held('EN015','different-terrain');
+ const respite=held('EN030','printed-respite');
+ const deck=[roadOnly,combat,respite,beast];
+ const index=rules.beastTerritoryDrawIndex(deck,eligible(deck),eligible);
+ assert.deepEqual(deck,[roadOnly,respite,beast,combat]);
+ assert.equal(deck[index],respite);
+ assert.equal(rules.isBeastEncounter(beast),true);
+ assert.equal(rules.isBeastEncounter(combat),false);
+ const one=[roadOnly,combat];
+ assert.equal(rules.beastTerritoryDrawIndex(one,eligible(one),eligible),1);
+ assert.equal(one[1],combat);
+ const initialBeast=[beast,respite];
+ assert.equal(rules.beastTerritoryDrawIndex(initialBeast,eligible(initialBeast),eligible),0);
+ assert.deepEqual(initialBeast,[beast,respite]);
+});
+
 test('Regional repair preserves legal deck/discard order, duplicate copies, and is idempotent',()=>{
  const g=game('Q001');g.encDeck=[{id:'EN003',uid:'a'},{id:'EN097'},{id:'EN003',uid:'b'},{id:'EN002'}];g.encDiscard=[{id:'EN061'},{id:'EN001'}];
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);

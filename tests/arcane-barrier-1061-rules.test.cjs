@@ -29,6 +29,68 @@ test('Arcane Barrier pays one exact saved general Action to protect either Hero 
  assert.equal(caster.actions,1);assert.deepEqual(caster.discard,[card]);assert.deepEqual(caster.hand,[]);
  assert.equal(Barrier.play(g,'Aldric',cast.cardUid),null);
 });
+test('An unetched Apprentice’s Staff makes only the first Arcane Barrier free in each Encounter',()=>{
+ const {g,card,cast,enemy,caster}=setup({arcane:false});
+ g.equipped.Vaelis.Weapon='EQ061';
+ g.activeEncounter320={id:'EN001',token:'staff-barrier-1'};
+ enemy.encounterToken='staff-barrier-1';
+ caster.actions=0;
+ const second={...card,uid:'another-arcane-barrier'};
+ caster.hand.push(second);
+ const first=Room.offer(g,cast);
+ assert.equal(first.cost,0);
+ assert.equal(first.staffEncounter,'staff-barrier-1');
+ const next={...cast,enemyId:'neighbor',cardUid:second.uid,hitId:cast.hitId.replace('attacker','neighbor')};
+ assert.equal(Room.offer(g,next,{plays:[first]}),null);
+ const played=Barrier.play(g,cast.defender,cast.cardUid);
+ assert.equal(played.cost,0);
+ assert.equal(caster.actions,0);
+ assert.equal(caster.apprenticeStaffUsedEncounter32611,'staff-barrier-1');
+ assert.equal(Barrier.offer(g,cast.defender),null);
+ g.activeEncounter320.token='staff-barrier-2';
+ enemy.encounterToken='staff-barrier-2';
+ assert.equal(Barrier.offer(g,cast.defender).staffEncounter,'staff-barrier-2');
+});
+test('Arcane Barrier and Spell Reflection share a single Arcane Focus until the next Encounter',()=>{
+ const Reflection=require('../public/spell-reflection-1061.js');
+ const {g,card,cast,enemy,caster}=setup({arcane:false});
+ const reflection={...card,id:Reflection.cardId,uid:'staff-reflection-control',name:'Spell Reflection'};
+ g.equipped.Vaelis.Weapon='EQ061';
+ g.activeEncounter320={id:'EN001',token:'staff-arcane-1'};
+ enemy.encounterToken='staff-arcane-1';
+ caster.actions=0;
+ caster.hand.push(reflection);
+ assert.equal(Barrier.play(g,cast.defender,cast.cardUid).cost,0);
+ assert.equal(Reflection.offer(g,[cast.defender],reflection.uid),null);
+ caster.actions=1;
+ assert.equal(Reflection.offer(g,[cast.defender],reflection.uid).cost,undefined);
+ g.activeEncounter320.token=enemy.encounterToken='staff-arcane-2';
+ caster.actions=0;
+ const proof=Reflection.offer(g,[cast.defender],reflection.uid);
+ assert.equal(proof.cost,0);
+ assert.equal(proof.staffEncounter,'staff-arcane-2');
+ assert.equal(Reflection.play(g,proof),true);
+ assert.equal(caster.actions,0);
+ assert.deepEqual(caster.discard,[card,reflection]);
+});
+test('Arcane Barrier and Spell Reflection keep the first accepted Apprentice’s Wand Spell',()=>{
+ const Reflection=require('../public/spell-reflection-1061.js'),Wand=require('../public/apprentice-wand-1061.js');
+ for(const order of ['barrier','reflection']){
+  const {g,card,cast,caster}=setup({arcane:false});
+  g.equipped.Vaelis.Weapon='EQ069';card.traits='Arcane; Abjuration; Spell';
+  const reflection={...card,id:Reflection.cardId,uid:'wand-reflection-control',name:'Spell Reflection'};
+  caster.hand.push(reflection);
+  const barrier=()=>assert.equal(Barrier.play(g,cast.defender,card.uid).cardUid,card.uid);
+  const reflect=()=>assert.equal(Reflection.play(g,Reflection.offer(g,[cast.defender],reflection.uid)),true);
+  if(order==='barrier'){barrier();reflect();}else{reflect();barrier();}
+  const first=order==='barrier'?card:reflection;
+  assert.deepEqual(g.enemyRules1074[Wand.field].Vaelis,{cardId:first.id,cardUid:first.uid,round:g.round});
+  assert.equal(caster.actions,0);
+  assert.equal(Wand.used(g,'Vaelis'),true);
+  g.round++;
+  assert.equal(Wand.used(g,'Vaelis'),false);
+ }
+});
 test('The Arcane Barrier’s direct damage can recover Vaelis and credit its original attacker exactly once',()=>{
  const {g,card,cast,enemy,neighbor,caster}=setup();
  const proof={...Barrier.play(g,'Aldric',card.uid),enemyId:cast.enemyId};

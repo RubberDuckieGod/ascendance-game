@@ -1,4 +1,4 @@
-const {test,expect}=require('@playwright/test');
+const {test,expect,devices}=require('@playwright/test');
 const fs=require('node:fs');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
@@ -1031,6 +1031,56 @@ test('Salvaging filters eligible Equipment, including a newly listed accessory, 
    returned:g.equipmentDecks.Common.at(-1),
    remainingStash:g.campaign.partyStash1061.items.length,
   }))).toEqual({healing:2,moonleaf:1,stock:0,returned:'EQ097',remainingStash:1});
+ }finally{await context.close();await server.close()}
+});
+
+test('iPhone Salvaging keeps controls inside Downtime and returns Refined Iron from a Light Crossbow',async({browser},info)=>{
+ const server=await isolatedServer(),context=await browser.newContext({...devices['iPhone 13']});
+ try{
+  const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
+  await page.evaluate(()=>{
+   const rarity=equipmentById('EQ053').rarity,deck=g.equipmentDecks[rarity];
+   const index=deck.indexOf('EQ053');if(index<0)throw Error('Light Crossbow is missing from its physical equipment supply.');
+   deck.splice(index,1);
+   g.inventory.Aldric.push({key:'equipment:EQ053',kind:'equipment',id:'EQ053',qty:1});
+   g.lootDeck.push('LT038');render();
+  });
+  await page.locator('[data-phone-command="more"]').click({timeout:10000});
+  await page.locator('#phoneMore1074').getByRole('button',{name:'Inventory',exact:true}).click();
+  await page.locator('#invTabDowntime').click();
+  const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
+  const search=card.getByRole('searchbox',{name:'Find salvage item'});
+  const source=card.getByLabel('Item source');
+  await source.selectOption('inventory');await search.fill('Light Crossbow');
+  await picker.selectOption({label:'Light Crossbow · Inventory → 1 × Refined Iron'});
+  const readLayout=()=>card.evaluate(card=>{
+   const box=card.closest('.inventoryBox'),bounds=box.getBoundingClientRect();
+   const controls=Array.from(card.querySelectorAll('[data-salvage-control]:not([data-salvage-control="submit"])'));
+   return {boxFits:bounds.left>=-1&&bounds.right<=innerWidth+1,horizontalOverflow:box.scrollWidth-box.clientWidth,
+    controls:controls.map(control=>{
+     const field=control.closest('fieldset').getBoundingClientRect(),rect=control.getBoundingClientRect();
+     const labelText=document.createRange();labelText.selectNodeContents(control.parentElement.firstChild);
+     return {kind:control.dataset.salvageControl,inside:rect.left>=field.left&&rect.right<=field.right,
+      belowLabel:rect.top>=labelText.getBoundingClientRect().bottom};
+    })};
+  });
+  const measurements=[];
+  for(const width of [390,320]){
+   await page.setViewportSize({width,height:744});
+   const layout=await readLayout();measurements.push({width,...layout});
+   expect.soft(layout.boxFits,`inventory box at ${width}px`).toBe(true);
+   expect.soft(layout.horizontalOverflow,`horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
+   expect.soft(layout.controls,`salvage fields at ${width}px`).toEqual(['search','source','item'].map(kind=>({kind,inside:true,belowLabel:true})));
+   await expect(card.getByText('Returns 1 × Refined Iron',{exact:true})).toBeVisible();
+  }
+  await info.attach('iphone-salvage-layout',{body:JSON.stringify(measurements,null,2),contentType:'application/json'});
+  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+  expect(await page.evaluate(()=>({
+   refined:g.inventory.Aldric.find(row=>row.id==='LT038')?.qty,
+   remaining:g.inventory.Aldric.some(row=>row.id==='EQ053'),
+   returned:g.equipmentDecks[equipmentById('EQ053').rarity].at(-1),
+  }))).toEqual({refined:1,remaining:false,returned:'EQ053'});
  }finally{await context.close();await server.close()}
 });
 

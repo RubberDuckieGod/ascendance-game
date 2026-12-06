@@ -25,10 +25,9 @@ function normalizeViewDefaults(expected,out){
   if((!own(a,k)||same(a[k],value))&&(!own(b,k)||same(b[k],value)))copyField(b,a,k);
  };
  for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615'])equivalentDefault(expected,out,k,0);
- // Scout's Kit publishes the authoritative Location discard list even when
- // empty. An older room may omit that field. Only the empty representation
- // is equivalent; additions, removals and reordering still fail validation.
- equivalentDefault(expected,out,'explorationDiscard3304',[]);
+ // Exploration packets project empty Location and Search discard lists.
+ // Preserve the saved representation when a room omits either list.
+ for(const key of ['explorationDiscard3304','partySearchDiscard1058'])equivalentDefault(expected,out,key,[]);
  // EXPLORATION_STATE projects an empty Compass-use map on older room saves.
  const priorRelics=expected.relicQuest3304,clientRelics=out.relicQuest3304;
  if(priorRelics===undefined&&same(clientRelics,{compassUsed:{}}))delete out.relicQuest3304;

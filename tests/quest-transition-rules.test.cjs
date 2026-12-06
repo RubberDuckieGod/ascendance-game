@@ -295,6 +295,62 @@ test('Q060 applies earned Ashenport and prior-route aids, uses finite stock, and
  assert.deepEqual(hallOpened.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),['E105','E104','E103']);
 });
 
+for(const quest of ['Q010','Q011','Q012']){
+ test(`${quest} total party defeat closes WE004 once without advancing, resetting or granting victory`,()=>{
+  const {before}=fixture();
+  Object.assign(before.campaign,{currentQuest:quest,activeEvent:'WE004',day:3,downtime:false,history:[],
+   questStatus:{Q010:'Available',Q011:'Available',Q012:'Available'},heroFates:{},
+   genericQuest:{id:quest,resolved:false,counters:{}}});
+  delete before.campaign.lastQuestOutcome;
+  before.tiles={'1,0':{id:'L020',enemies:[]}};before.pool=[{id:'L017'}];
+  assert.equal(rules.finishGoblinUprisingDefeat(before),false);
+  const defeated=clone(before);
+  for(const hero of defeated.partyHeroes)defeated.heroRuntimeStates[hero].hp=0;
+  assert.equal(rules.validateGoblinUprisingDefeat(before,defeated,{phaseResult:true,allowPendingDefeat:true}),null);
+  assert.match(rules.validateGoblinUprisingDefeat(before,defeated,{phaseResult:true}),/after every party Hero/);
+  assert.equal(rules.finishGoblinUprisingDefeat(defeated,{now:()=> '2026-12-06T01:00:00Z'}),true);
+  const result=clone(defeated);
+  assert.equal(rules.finishGoblinUprisingDefeat(defeated),false);
+  assert.deepEqual(defeated,result);
+  assert.equal(result.campaign.campaignEnded,true);
+  assert.equal(result.campaign.questStatus[quest],'Failed');
+  assert.equal(result.campaign.history.length,1);
+  assert.deepEqual(result.campaign.lastQuestOutcome,{quest,outcome:'Failed',day:3,goblinUprisingDefeat1061:true});
+  assert.equal(result.campaign.downtime,true);
+  assert.equal(result.campaign.day,3);
+  assert.equal(result.round,10);
+  assert.deepEqual(result.tiles,before.tiles);
+  assert.deepEqual(result.pool,before.pool);
+  assert.deepEqual(result.xp,before.xp);
+  assert.equal(result.gold,before.gold);
+  assert.deepEqual(result.partyQuestItems,before.partyQuestItems);
+  assert.deepEqual(result.campaign.effects??[],quest==='Q012'?['Stonebrook Falls']:[]);
+  assert.equal(rules.available(result,'Q010'),false);
+  assert.equal(rules.chapterContinuation(result,'Q025'),null);
+  assert.equal(rules.validateGoblinUprisingDefeat(before,result,{phaseResult:true}),null);
+  assert.match(rules.validateGoblinUprisingDefeat(before,result),/The room confirms/);
+  const forged=clone(result);forged.heroRuntimeStates.Garruk.hp=1;
+  assert.match(rules.validateGoblinUprisingDefeat(before,forged,{phaseResult:true}),/after every party Hero/);
+  const stale=clone(before);
+  rules.preserveGoblinUprisingDefeat(result,stale);
+  assert.equal(stale.campaign.campaignEnded,true);
+  assert.equal(stale.campaign.questStatus[quest],'Failed');
+  assert.deepEqual(result.campaign.history,stale.campaign.history);
+ });
+}
+test('a surviving Hero may still have an ordinary failed Q010 attempt',()=>{
+ const {before}=fixture();
+ Object.assign(before.campaign,{currentQuest:'Q010',activeEvent:'WE004',day:3,downtime:false,
+  questStatus:{Q010:'Available'},history:[]});
+ const ordinary=clone(before);
+ ordinary.round=1;
+ Object.assign(ordinary.campaign,{day:4,downtime:true,lastQuestOutcome:{quest:'Q010',outcome:'Failed',day:3}});
+ assert.equal(rules.finishGoblinUprisingDefeat(ordinary),false);
+ assert.equal(rules.validateGoblinUprisingDefeat(before,ordinary,{phaseResult:true}),null);
+ assert.equal(ordinary.campaign.campaignEnded,undefined);
+ assert.equal(rules.available(ordinary,'Q010'),true);
+});
+
 test('Q060 records a final defeat once without rebuilding the board or accepting a retreat',()=>{
  const {before,state,cmd}=drownedTideFixture(2,before=>{
   before.campaign.c5Doomtide=6;before.campaign.c5SavedSites=['L164','L166'];
@@ -784,7 +840,16 @@ test('Exalted opening blessings use canonical faction score, region and exact Qu
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];
   if(quest==='Q065')state.game.campaign.c56Quest={id:quest,resolved:false,
    objectives:Object.fromEntries([0,1,2].map(i=>['L220#'+i,{loc:'L220',hp:1,max:1}]))};
+  if(quest==='Q068'){
+   state.game.campaign.c56Quest={id:quest,resolved:false,
+    objectives:Object.fromEntries(['L204','L221','L226'].map(loc=>[loc+'#0',{loc,hp:1,max:1}]))};
+   state.game.pool=['L218','L221','L225','L226','L227'].map(id=>({id}));
+  }
   const out=rules.validate(before,state,cmd);assert.equal(out.error,undefined);assert.deepEqual(out.state.game.heroRuntimeStates.Rowan.conditions,expected?[expected]:[],`${quest} ${faction} ${score}`);assert.deepEqual(out.state.game.heroRuntimeStates.Garruk.conditions,[]);assert.equal(out.state.game.campaign.repPerks3360.quest[quest].startPerks3360,true);
+  if(quest==='Q068'){
+   const altered=clone(state);altered.game.campaign.c56Quest.objectives['L204#0'].hp=0;
+   assert.match(rules.validate(before,altered,cmd).error,/Dawn Prism still unrestored/);
+  }
  }
 });
 

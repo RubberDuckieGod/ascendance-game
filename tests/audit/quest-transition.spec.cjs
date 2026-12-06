@@ -339,6 +339,8 @@ function wardenSignetView(game=g){
  return {instance:c.instanceId32537,status:c.questStatus.Q024,ended:c.campaignEnded===true,
   recognized:c.c2WardensUnlocked===true,seal:copies(game.partyQuestItems,'LT166'),otherOwned:game.partyHeroes.reduce((n,h)=>n+copies(game.inventory[h],'LT166'),0),
   deck:copies(game.lootDeck,'LT166'),discard:copies(game.lootDiscard,'LT166'),ward:c.genericQuest.counters.wardHp,
+  fate:c.c2CrownOutcome??null,fragmentStock:copies(game.lootDeck,'LT165'),
+  fragmentHeld:Object.fromEntries(game.partyHeroes.map(hero=>[hero,copies(game.inventory[hero],'LT165')])),
   hp:bosses[0]?.hp??0,actions:game.actions,gold:game.gold,reputation:game.reputation,
   xp:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.xp[hero]||0])),
   legendaryStock:[...(game.equipmentDecks.Legendary||[])],
@@ -348,10 +350,10 @@ function wardenSignetView(game=g){
  };
 }
 
-async function destroyCrownWardAndSovereign(page){
+async function destroyCrownWardAndSovereign(page,choice){
  const read=()=>page.evaluate(wardenSignetView);
  const before=await read();
- expect(before).toMatchObject({status:'Available',recognized:false,seal:0,deck:0,ward:1,hp:15,actions:4});
+ expect(before).toMatchObject({status:'Available',recognized:false,seal:0,deck:0,ward:1,hp:15,actions:4,fate:null,fragmentStock:1});
  const button=page.locator('#questObjectiveStatus').getByRole('button',{name:'Quest Interaction · 1 Action',exact:true});
  await button.click();
  await expect.poll(read).toMatchObject({ward:0,actions:3,hp:15,seal:0,recognized:false});
@@ -364,13 +366,15 @@ async function destroyCrownWardAndSovereign(page){
   await expect.poll(async()=> (await read()).hp).toBeLessThan(hp);
  }
  await expect.poll(read).toMatchObject({hp:0});
- if(!(await read()).ended&&await page.evaluate(()=>mpMode!=='remote'||!mpRoom)){
-  const pass=page.locator('#pass32521');
-  if(await pass.isEnabled())await pass.click();
- }
+ await expect.poll(read).toMatchObject({status:'Available',recognized:false,seal:0,fragmentStock:1,fate:null});
+ await page.locator('#questObjectiveStatus').getByRole('button',{name:`${choice} the Veiled Crown`,exact:true}).click();
  await expect.poll(read).toMatchObject({status:'Completed',ended:true,recognized:true,seal:1,otherOwned:0,deck:0,
   discard:0,ward:0,hp:0,gold:20,reputation:3,history:1,marker:{quest:'Q024',event:'WE008',source:'sovereign-victory'}});
  const earned=await read();
+ expect(earned.fate).toBe(choice);
+ const recover=choice==='Destroy';
+ expect(earned.fragmentStock).toBe(Number(!recover));
+ expect(earned.fragmentHeld).toEqual({...before.fragmentHeld,Aldric:Number(recover)});
  expect(earned.xp).toEqual(Object.fromEntries(Object.entries(before.xp).map(([hero,xp])=>[hero,xp+300])));
  expect(earned.legendaryStock).toEqual([]);
  expect(earned.legendaryHeld).toEqual(before.legendaryStock.sort());
@@ -385,11 +389,14 @@ async function viewWardensRecognition(page){
  await map.locator('#wmClose3342').click();
 }
 
-test('LT166 solo earns one Warden’s Signet and the World Map title after the real Q024 fight and reopens it',async({page})=>{
+test('LT165 solo destroys the Veiled Crown and reloads the fragment, Warden’s Signet and World Map title',async({page})=>{
  test.setTimeout(45000);
  await open(page);
  await page.evaluate(prepareWardenSignet,{});
- const earned=await destroyCrownWardAndSovereign(page);
+ const earned=await destroyCrownWardAndSovereign(page,'Destroy');
+ await page.evaluate(()=>openInventory());
+ await expect(page.locator('#inventoryList')).toContainText('Veiled Crown Fragment');
+ await page.evaluate(()=>closeInventory());
  await viewWardensRecognition(page);
  const save=await page.evaluate(()=>buildSaveFile('Warden Signet after the Veiled Sovereign'));
  await page.reload({waitUntil:'domcontentloaded'});
@@ -399,7 +406,7 @@ test('LT166 solo earns one Warden’s Signet and the World Map title after the r
  await viewWardensRecognition(page);
 });
 
-test('LT166 hosted Q024 earns the protected Warden’s Signet and World Map title through peer rejoin',async({browser})=>{
+test('LT165 hosted Seals the Veiled Crown and saves the Warden’s Signet without awarding a fragment',async({browser})=>{
  test.setTimeout(60000);
  const connected=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
   prepare:prepareWardenSignet,prepareArgs:{online:true}});
@@ -407,7 +414,7 @@ test('LT166 hosted Q024 earns the protected Warden’s Signet and World Map titl
  try{
   await host.evaluate(()=>ascRoomTurn33618.claim());
   await host.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  const earned=await destroyCrownWardAndSovereign(host);
+  const earned=await destroyCrownWardAndSovereign(host,'Seal');
   await expect.poll(()=>peer.evaluate(wardenSignetView)).toEqual(earned);
   await viewWardensRecognition(peer);
   await peer.reload({waitUntil:'domcontentloaded'});
@@ -1239,7 +1246,7 @@ function prepareMountainHeartDecision({wardHp=0,kingHp=0,emberCraft=false,crysta
   g.campaign.questStatus.Q025='Completed';
   if(g.equipmentDecks.Epic.filter(id=>id==='EQ085').length!==1)throw Error('Expected the one Epic Warden’s Hide.');
   for(const [id,quantity] of [['LT082',2],['LT086',1]]){
-   if(g.lootDeck.filter(card=>card===id).length!==quantity)throw Error('Incorrect printed stock for '+id);
+   if(g.lootDeck.filter(card=>card===id).length!==2)throw Error('Incorrect printed stock for '+id);
    for(let copy=0;copy<quantity;copy++)g.lootDeck.splice(g.lootDeck.indexOf(id),1);
    addInventoryItem('Rowan',id,'loot',quantity);
   }
@@ -1380,7 +1387,11 @@ async function earnMountainEmber(page,crystalCraft=false){
  await page.locator('#attack').click();
  await expect(option).toBeEnabled({timeout:12000});
  await option.click();
- await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize');
+ await expect.poll(()=>page.evaluate(()=>g.campaign.c3MountainHeartChoice)).toBe('Harmonize').catch(async error=>{
+  const replies=await page.evaluate(()=>questPackets.filter(packet=>packet.type.startsWith('Q036_MOUNTAIN_HEART_CHOICE'))
+   .map(packet=>({type:packet.type,reason:packet.data?.reason})));
+  throw new Error(`The Mountain Heart choice did not settle. Replies: ${JSON.stringify(replies)}`,{cause:error});
+ });
  await expect(page.locator('#lootNotice')).toContainText('Eternal Forge Ember and Crystal of Creation');
  await expect(page.locator('#lootNotice')).toContainText('Rowan Greenward received these for completing Heart of the Mountain.');
  const awarded=await page.evaluate(inspectEmberForge);
@@ -1743,6 +1754,7 @@ function inspectIronhavenVisit(game=g){
  const available=(rows,id)=>(rows||[]).reduce((sum,row)=>sum+(typeof row==='string'?Number(row===id):row?.id===id?Number(row.qty??1):0),0);
  const items=game.inventory.Rowan;
  return {held:Object.fromEntries(['LT068','LT082','LT086','LT159','EQ085'].map(id=>[id,available(items,id)])),
+  hideStock:{thick:available(game.lootDeck,'LT082'),warg:available(game.lootDeck,'LT086')},
   crystalStock:available(game.lootDeck,'LT159'),armorStock:available(game.equipmentDecks.Epic,'EQ085'),
   gold:game.gold,discard:game.lootDiscard,actions:game.heroRuntimeStates.Rowan.actions,
   tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
@@ -1754,7 +1766,8 @@ function inspectIronhavenVisit(game=g){
 
 async function craftWardenAtVisitedIronhaven(page){
  const before=await page.evaluate(inspectIronhavenVisit);
- expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
+ expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},
+  hideStock:{thick:0,warg:1},crystalStock:0,armorStock:1,tiles:{'0,0':'L124'}});
  expect(Object.values(before.tiles)).not.toContain('L088');
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
@@ -2771,6 +2784,108 @@ function prepareEclipseWithEarnedCovenant(source){
  g.round=10;g.phase='Hero Phase';
 }
 const oasisShrine=(page,id)=>page.locator(`#questObjectiveStatus button[data-q065-shrine="${id}"]`);
+
+function prepareFirstDawnPrism({afterGuard=false}={}){
+ const party=[...g.partyHeroes];
+ init('Q068',party);
+ const forge={event:'WE023',quest:'Q067',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'first-dawn-prism-native',masterworksDowntime1061:true,
+  masterworksDowntimeAuthority1061:'first-dawn-prism-native',currentQuest:'Q068',activeEvent:'WE023',day:2,downtime:false,
+  questStatus:{Q067:'Completed',Q068:'Available',Q069:'Available'},lastQuestOutcome:forge,history:[forge],
+  afterQuestExplore32920:{active:false,quest:'Q067'},afterQuestExploreDismissed32920:{Q067:true},c6Sunfall:4});
+ g.activeHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=6;g.partyQuestItems=[];
+ g.tiles['0,0'].enemies=[];
+ if(afterGuard){
+  for(const id of ['L221','L225','L226']){
+   const index=g.pool.findIndex(tile=>tile.id===id),tile=g.pool[index];
+   const [placement]=legal(tile,heroPos('Aldric'));
+   if(!placement)throw Error(`Missing legal route to ${id}`);
+   g.tiles[key(placement.x,placement.y)]={...tile,edges:placement.edges,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   g.pool.splice(index,1);g.hero={x:placement.x,y:placement.y};
+   g.campaign.c56Quest.flags.revealed[id]=true;
+  }
+  for(const id of ['L204#0','L221#0'])g.campaign.c56Quest.objectives[id].hp=0;
+ }else{
+  const observatory=g.pool.find(card=>card.id==='L221');
+  observatory.enc=false;
+ }
+}
+function inspectFirstDawnPrism(game=g){
+ const c=game.campaign;
+ return {quest:c.currentQuest,sunfall:c.c6Sunfall,objectives:Object.fromEntries(Object.entries(c.c56Quest.objectives).map(([id,row])=>[id,row.hp])),
+  items:game.partyQuestItems,status:c.questStatus.Q068,beacon:c.c6DawnBeaconRestored===true};
+}
+const dawnPrism=(page,id)=>page.locator(`#questObjectiveStatus button[data-q068-prism="${id}"]`);
+
+test('First Dawn Prism LT188: solo Explore links Temple to Observatory and both paid Prisms carry into Q069',async({page})=>{
+ await open(page);
+ await page.evaluate(source=>{init('Q001',['Aldric']);(0,eval)('('+source+')')();lobbySetMultiplayerControls('local','DAWN-PRISM-SOLO','Aldric');lobbyClose();render()},prepareFirstDawnPrism.toString());
+ await expect(dawnPrism(page,'L204#0')).toBeEnabled();
+ await dawnPrism(page,'L204#0').click({timeout:5000});
+ const found=await page.evaluate(()=>g.pool.filter(tile=>legal(tile,heroPos('Aldric')).length).map(tile=>tile.id));
+ expect(found).toEqual(['L221']);
+ await page.locator('#explore').click({timeout:5000});
+ await page.waitForFunction(()=>pLoc?.id==='L221',null,{timeout:5000}).catch(async error=>{
+  const trace=await page.evaluate(()=>({pending:pLoc?.id,at:g.hero,actions:g.actions,log:g.adventureLog.slice(0,10)}));
+  throw new Error('The Observatory Explore did not open: '+JSON.stringify(trace),{cause:error});
+ });
+ await page.locator('#placements button').first().click({timeout:5000});
+ const site=await page.evaluate(()=>Object.keys(g.tiles).find(key=>g.tiles[key].id==='L221'));
+ await page.locator(`#board .tile[data-key="${site}"] .tname`).click({timeout:5000});
+ await page.locator('#firstVisitDialog1061').getByRole('button',{name:'Decline this feature',exact:true}).click({timeout:5000});
+ await expect(dawnPrism(page,'L221#0')).toBeEnabled();
+ await dawnPrism(page,'L221#0').click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectFirstDawnPrism)).toMatchObject({status:'Completed',sunfall:3,beacon:true,items:['LT188']});
+ await page.getByRole('button',{name:'Proceed to Downtime →',exact:true}).click({timeout:5000});
+ await page.locator('#questTransition').getByRole('button',{name:/^Begin Q069/}).click({timeout:5000});
+ await page.locator('#questNarrativeBegin3341').click({timeout:5000});
+ await expect.poll(()=>page.evaluate(inspectFirstDawnPrism)).toMatchObject({quest:'Q069',items:['LT188'],objectives:{'L227#0':1,'L227#1':2,'L229#0':2}});
+});
+
+test('First Dawn Prism LT188: room pays for the cleared Eclipse Stair and keeps one earned item across rejoin',async({browser})=>{
+ const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,
+  prepare:prepareFirstDawnPrism,prepareArgs:{afterGuard:true}});
+ const [host,peer]=party.pages;
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  const view=async page=>page.evaluate(inspectFirstDawnPrism,await canonical(page));
+  expect(await view(host)).toMatchObject({status:'Available',sunfall:4,items:[],objectives:{'L204#0':0,'L221#0':0,'L226#0':1}});
+  await dawnPrism(host,'L226#0').click({timeout:5000});
+  const earned={status:'Completed',sunfall:3,beacon:true,items:['LT188'],objectives:{'L204#0':0,'L221#0':0,'L226#0':0}};
+  await expect.poll(()=>view(host),{timeout:12000}).toMatchObject(earned);
+  await rejoinBeaconOrChains(peer,party.code,'Q068');
+  await expect.poll(()=>view(peer)).toMatchObject(earned);
+ }finally{await party.close()}
+});
+
+function prepareFinalEclipseRecovery(){
+ init('Q072',[...g.partyHeroes]);
+ const core=LOCS.find(tile=>tile.id==='L234');
+ g.tiles={'0,0':{...core,revealed:true,visited:true,revealResolved:true,enemies:[]}};
+ Object.assign(g.campaign,{instanceId32537:'first-dawn-prism-finale-native',currentQuest:'Q072',activeEvent:'WE024',day:1,
+  questStatus:{Q072:'Available'},c6Sunfall:6,history:[],downtime:false});
+ g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:4});g.hp=5;g.partyQuestItems=['LT188'];
+ g.activeHero='Aldric';g.round=3;g.phase='Hero Phase';g.actions=3;
+}
+test('First Dawn Prism LT188: Q072 room Rest shows one cancellation and one ordinary reduction after rejoin',async({browser})=>{
+ const party=await room(browser,2,{hostHero:'Aldric',fromDisk:true,orderedJoin:true,restoreRound:3,prepare:prepareFinalEclipseRecovery});
+ const [host,peer]=party.pages;
+ const rest=page=>page.getByRole('button',{name:'Rest · 2 Actions',exact:true});
+ const read=async page=>{
+  const {hp,lyra,campaign,partyQuestItems}=await canonical(page);
+  return {aldric:hp,lyra:lyra.hp,receipt:campaign.eclipseRecovery1061,items:partyQuestItems};
+ };
+ try{
+  await claimBreakwaterTurn(host,'Aldric');
+  await rest(host).click({timeout:5000});
+  await expect.poll(()=>read(host)).toMatchObject({aldric:8,lyra:4,receipt:{heroes:['Aldric'],prism:true},items:['LT188']});
+  await rejoinBeaconOrChains(peer,party.code,'Q072');
+  await host.locator('#pass32521').click({timeout:5000});
+  await claimBreakwaterTurn(peer,'Lyra');
+  await rest(peer).click({timeout:5000});
+  await expect.poll(()=>read(peer)).toMatchObject({aldric:8,lyra:6,receipt:{heroes:['Aldric','Lyra'],prism:true},items:['LT188']});
+ }finally{await party.close()}
+});
 
 test('Oasis Covenant Seal: solo paid Echo Shrines earn one Seal and remove one Palace Ward',async({page})=>{
  await open(page);
@@ -4618,6 +4733,81 @@ test('Quest transition: restoring a progressed legacy snapshot missing potion in
  await open(page);const result=await page.evaluate(()=>{init('Q001',['Rowan','Lyra']);lobbyClose();g.round=10;g.campaign.day=2;g.campaign.history=[{quest:'Q001',outcome:'Completed',day:1}];g.campaign.questStatus.Q001='Completed';g.campaign.questStatus.Q002='Available';g.campaign.downtime=true;g.inventory.Rowan=[];g.inventory.Lyra=[{key:'loot:LT149',kind:'loot',id:'LT149',qty:1}];const expected=structuredClone(g.inventory),payload=serializableGameState();delete payload.game.startingHealingPotionsInitialized;delete payload.game.startingPotionRosterFix3233;applySerializedGameState(payload);render();render();const restored=structuredClone(g.inventory);startCampaignQuest('Q002');render();render();return {expected,restored,after:structuredClone(g.inventory),flags:[g.startingHealingPotionsInitialized,g.startingPotionRosterFix3233],quest:g.campaign.currentQuest}});
  expect(result.quest).toBe('Q002');expect(result.restored).toEqual(result.expected);expect(result.after).toEqual(result.expected);expect(result.flags).toEqual([true,true]);
 });
+
+function prepareGoblinUprisingDefeat({online=false,quest='Q012'}={}){
+ init(quest,online?['Aldric','Lyra']:['Aldric']);lobbyClose();
+ if(!online)lobbySetMultiplayerControls('local','GOBLIN-UPRISING-DEFEAT','Aldric');
+ const completed={event:'WE004',quest:'Q010',day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{activeEvent:'WE004',instanceId32537:'goblin-uprising-defeat',day:2,downtime:false,
+  questStatus:{Q010:'Completed',Q011:'Available',Q012:'Available'},history:[completed],lastQuestOutcome:completed,
+  heroFates:online?{Lyra:{status:'Downed',quest,day:2}}:{}});
+ const place=quest==='Q012'?'L021':'L020';
+ const tile=g.pool.find(location=>location.id===place);
+ if(!tile)throw Error(`Expected ${quest}'s authored ${place} starting Location in its Location pool.`);
+ Object.assign(tile,{visited:true,revealed:true,firstVisitUsed:true,firstVisitTriggered:true,revealResolved:true,enemies:[]});
+ g.tiles['0,0']=tile;
+ g.pool=g.pool.filter(location=>location.id!==place);
+ if(quest==='Q012'){
+  q012Setup3231(tile);
+  if(!online){
+   const bodyguard=tile.enemies.find(enemy=>enemyId322(enemy)==='E018');
+   tile.enemies=tile.enemies.filter(enemy=>enemyId322(enemy)==='E032'||enemy===bodyguard);
+  }
+ }else spawnQuestEnemies(tile,[['E001',1]]);
+ g.round=4;g.hp=1;g.actions=1;g.conditions=[];g.heroHand=[];
+ g.lyra.hp=0;g.lyra.actions=0;g.lyra.conditions=[];
+ for(const hero of partyHeroes())g.equipped[hero]={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:4,phase:'Hero Phase',turnHero:'Aldric',activationSeq:1,
+  actions:{Aldric:1,Lyra:0},started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0}};
+ render();
+}
+function goblinUprisingDefeatView(game=g){
+ const c=game.campaign,quest=c.currentQuest;
+ return {round:game.round,hp:game.hp,xp:game.xp,gold:game.gold,items:game.partyQuestItems,loot:game.lootDeck,
+  quest,day:c.day,ended:!!c.campaignEnded,status:c.questStatus[quest],fallCount:(c.effects||[]).filter(effect=>effect==='Stonebrook Falls').length,
+  last:c.lastQuestOutcome,history:(c.history||[]).map(({quest,day,outcome})=>({quest,day,outcome})),
+  continuation:ascQuestTransitionRules33626.chapterContinuation(game,'Q025')};
+}
+for(const scenario of [{quest:'Q011',online:false},{quest:'Q012',online:false},{quest:'Q012',online:true}]){
+ test(`WE004 ${scenario.quest} ordinary Enemy Phase defeat ends Goblin Uprising in ${scenario.online?'two clients':'solo'}`,async({browser,page},info)=>{
+  const connected=scenario.online?await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:4,
+   prepare:prepareGoblinUprisingDefeat,prepareArgs:scenario}):null;
+  const [host,peer]=connected?.pages||[page];
+  try{
+   if(!connected){await open(host);await host.evaluate(prepareGoblinUprisingDefeat,scenario)}
+   const before=await host.evaluate(goblinUprisingDefeatView);
+   expect(before).toMatchObject({round:4,hp:1,ended:false,status:'Available',fallCount:0});
+   if(!connected)await host.evaluate(()=>{Math.random=()=>0.9});
+   const pass=host.locator('#pass32521');
+   await expect(pass).toBeEnabled();
+   await pass.click();
+   const expected={round:4,hp:0,quest:scenario.quest,day:2,ended:true,status:'Failed',fallCount:scenario.quest==='Q012'?1:0,
+    last:{quest:scenario.quest,day:2,outcome:'Failed',goblinUprisingDefeat1061:true},continuation:null,
+    history:[...before.history,{quest:scenario.quest,day:2,outcome:'Failed'}],xp:before.xp,gold:before.gold,items:before.items,loot:before.loot};
+   const read=async()=>{
+    for(const client of [host,peer].filter(Boolean))await declineEnemyReaction(client);
+    return host.evaluate(goblinUprisingDefeatView);
+   };
+   await expect.poll(read,{timeout:18000}).toMatchObject(expected).catch(async error=>{
+    const state=await host.evaluate(()=>({phase:g.phase,enemies:g.tiles['0,0']?.enemies.map(enemy=>[enemyId322(enemy),enemy.hp]),
+     reports:g.adventureLog?.slice(0,10),turn:ascendancePassAudit32748(),busy:busy(),
+     packets:questPackets.filter(packet=>/REJECTED|ROUND_RESOLVE/.test(packet.type)).slice(-6).map(packet=>[packet.type,packet.data?.reason])}));
+    throw Error(error.message+' '+JSON.stringify(state));
+   });
+   let rejoined=null;
+   if(peer){
+    const saved=await canonical(peer);
+    expect(await peer.evaluate(goblinUprisingDefeatView,saved)).toMatchObject(expected);
+    await rejoinBeaconOrChains(peer,connected.code,'Q012');
+    rejoined=await peer.evaluate(goblinUprisingDefeatView,await canonical(peer));
+    expect(rejoined).toMatchObject(expected);
+   }
+   expect(await host.evaluate(()=>ascQuestTransitionRules33626.available(g,'Q012'))).toBe(false);
+   await info.attach('we004-campaign-defeat-receipt',{body:JSON.stringify({before,after:await read(),rejoined}),
+    contentType:'application/json'});
+  }finally{if(connected)await connected.close()}
+ });
+}
 
 test('Quest transition: Q060 rejects Retreat and a real two-Hero defeat ends Campaign V once',async({browser})=>{
  const connected=await room(browser,2,{fromDisk:true,orderedJoin:true,hostHero:'Aldric',restoreRound:4,prepare:()=>{

@@ -25,26 +25,30 @@ function choose(list,label,fmt=x=>String(x)){if(!list?.length)return null;if(lis
 function cname(x){return typeof x==='string'?x:x?.name}
 function harmfulEnemy(en){return !!(en?.conditions||[]).some(x=>HARMFUL.includes(cname(x)))}
 function tags(x){return String([x?.name,x?.type,x?.family,x?.traits,x?.keywords,x?.damage,x?.rules].flat().filter(Boolean).join(' ')).toLowerCase()}
+function apprenticeWandSpell(h,c){return !!globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ069')&&/\bSpell\b/i.test(c?.traits||'')}
 function enemyTags(en){return String([en?.name,en?.type,en?.family,en?.traits].flat().filter(Boolean).join(' ')).toLowerCase()}
 function tileRef(t){for(const [k,v] of Object.entries(G()?.tiles||{}))if(v===t){let [x,y]=k.split(',').map(Number);return{k,t:v,x,y}}return null}
 function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return null}}
 function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globalThis.distance?.(a.x,a.y,b.x,b.y)??999}catch(_){return999}}
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
-function sameLocEnemyCount(h){return (globalThis.livingEnemies?.(curTile(h))||[]).length}
-function noOtherHeroAtEnemy(h,en){let q=enemyRef(en);if(!q)return true;return !(globalThis.partyHeroes?.()||[]).some(x=>x!==h&&!globalThis.heroDefeated?.(x)&&pos(x).x===q.x&&pos(x).y===q.y)}
 function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v)return false;s[k]=v;return true}
+function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
 function markCardOnce1085(h,c,key){
  const frame=equipmentCardCast1085;
  if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
  if(!frame.uses.has(key))frame.uses.set(key,markOnce(h,key,'round'));
  return frame.uses.get(key);
 }
-function used(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey();return s[`${key}:${scope}`]===v}
+function used(h,key,scope='round'){
+ if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
+ const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
+ if(key==='eq069'&&scope==='round'&&game&&globalThis.ascApprenticeWand1061.used(game,h,v))return true;
+ return es(h)[`${key}:${scope}`]===v;
+}
 function heroHp(h){try{return Number(globalThis.heroCurrentHp?.(h)??st(h)?.hp??0)}catch(_){return 0}}
 function heroMax(h){try{return Number(globalThis.heroMaxHp?.(h)??st(h)?.maxHp??1)}catch(_){return 1}}
 function setHeroHp(h,v){let gg=G(),s=st(h);v=Math.max(0,Number(v||0));if(h==='Aldric')gg.hp=v;else if(s)s.hp=v}
@@ -191,7 +195,7 @@ function installMovementAndStats(){
    armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
    if(eq(h,'EQ110'))armor++;
    if(eq(h,'EQ089')&&isConsecratedTile(h))armor++;
-   if(eq(h,'EQ093')&&sameLocEnemyCount(h)>=2)armor++;
+   armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;
    if(eq(h,'EQ096')&&isArcaneTile(h))armor++;
    for(const ally of globalThis.partyHeroes?.()||[]){
     if(ally!==h&&!globalThis.heroDefeated?.(ally)&&sameLoc(h,ally)&&eq(ally,'EQ026')&&!es(ally).exhausted)armor++;
@@ -199,7 +203,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&(eq(h,'EQ027')||eq(h,'EQ093'))){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
 }
 
 function dragonsteelAttack(hero,enemy){
@@ -244,26 +248,51 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const firebolt=eq(h,'EQ062')&&(forBasic||c?.id==='BASIC-EQ'||c?.category==='Attack'&&
   /\b(?:make|suffers?) (?:a |one |1 )?basic Attack\b/i.test(c.rules||''));
  if(eq(h,'EQ064')&&s.chargedFocusRound===G().round){bonus+=1;delete s.chargedFocusRound}
- if(eq(h,'EQ069')&&!forBasic&&/spell|arcane/i.test(tags(c))&&markOnce(h,'eq069','round'))bonus+=1
+ if(!forBasic&&apprenticeWandSpell(h,c)&&markCardOnce1085(h,c,'eq069'))bonus+=1
  if(eq(h,'EQ107')&&s.vanguardRound===G().round){bonus+=2;delete s.vanguardRound}
- if(eq(h,'EQ111')&&s.braceEnemy===en&&s.braceRound===G().round){bonus+=1;delete s.braceEnemy;delete s.braceRound}
+ const brace=globalThis.ascEnemyWorld1074?.takeMilitiaSpearBrace(G(),h,en)||0;
+ if(brace){bonus+=brace;notes.push('Militia Spear Brace +1')}
  const openingCut=globalThis.ascStatusRules33627?.takeOpeningCut(G(),h)||0;
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
- if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&markCardOnce1085(h,c,'eq121'))post+=1
- if(eq(h,'EQ123')&&harmfulEnemy(en)&&markOnce(h,'eq123','round'))bonus+=1
+ if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&!globalThis.ascEnemyRuntime1074?.handles(en)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
  if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
- if(eq(h,'EQ126')&&moved&&markOnce(h,'eq126','round'))bonus+=1
- if(eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}
+ const typedEnemy=globalThis.ascEnemyRuntime1074?.handles(en);
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeHexFocus(G(),h,en,{isAttack:true})){
+  bonus++;notes.push('Hex Focus +1');
+ }
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeSkirmishShot(G(),h,{isAttack:true})){
+  bonus++;notes.push('Skirmish Shot +1');
+ }
+ if(!typedEnemy&&eq(h,'EQ128')&&s.eq128Enc!==enc){ignore=Math.max(ignore,1);s.eq128Enc=enc}
  const firstAttackBonus=globalThis.ascStatusRules33627?.takeFirstAttackWeaponBonus(G(),h)||0;
  if(firstAttackBonus){bonus+=firstAttackBonus;notes.push(wdef(h)?.id==='EQ127'?'Steady Aim +1':'Desperate Swing +1')}
- if(eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
- if(eq(h,'EQ133')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq133','round'))bonus+=1
- if(eq(h,'EQ134')&&noOtherHeroAtEnemy(h,en)&&markOnce(h,'eq134','round'))bonus+=1
- if(eq(h,'EQ136')&&!forBasic&&damagingCard(c)&&ranged&&markCardOnce1085(h,c,'eq136'))bonus+=1
- if(eq(h,'EQ139')&&!forBasic&&damagingCard(c)&&arcaneCard(c)&&markCardOnce1085(h,c,'eq139'))bonus+=1
+ if(!typedEnemy&&eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
+ const world=globalThis.ascEnemyWorld1074;
+ const basicSource=forBasic||['BASIC','BASIC-EQ'].includes(c?.id);
+ const starterMelee=basicSource?melee:world?.starterMeleeCard(c,q.t===curTile(h));
+ const starterBonuses=(world?.starterAttackBonuses(G(),h,en,{isAttack:true,melee:starterMelee})||[]).filter(id=>
+  id!=='EQ143'||!typedEnemy||!globalThis.ascEnemyRuntime1074?.duelistTempoCard1061(h,c));
+ const deferredCounter=globalThis.ascEnemyRuntime1074?.deferStarterCounter1061?.(h,en);
+ if(deferredCounter&&starterBonuses.includes(deferredCounter))starterBonuses.splice(starterBonuses.indexOf(deferredCounter),1);
+ if(starterBonuses.length){
+  world.recordStarterAttackBonuses(G(),h,starterBonuses,attackId);
+  bonus+=starterBonuses.length;
+  for(const id of starterBonuses)notes.push(world.starterAttackMessages[id]);
+ }
+ if(!forBasic&&world){
+  const frame=equipmentCardCast1085;
+  const sameCast=frame?.hero===h&&frame.card?.id===c?.id&&(!frame.card.uid||!c.uid||frame.card.uid===c.uid);
+  let spellBonuses=sameCast?frame.starterSpellBonuses:undefined;
+  if(!spellBonuses){
+   spellBonuses=world.starterSpellBonuses(G(),h,c);
+   world.recordStarterAttackBonuses(G(),h,spellBonuses,attackId);
+   if(sameCast)frame.starterSpellBonuses=spellBonuses;
+  }
+  bonus+=spellBonuses.length;
+  for(const id of spellBonuses)notes.push(world.starterAttackMessages[id]);
+ }
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
- if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
  const added=globalThis.ascMechanics33621?.attackMods(h,c,q);if(added){bonus+=added.bonus;post+=added.post}
  return{bonus,ignore,post,firebolt,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId,nightEncounter:added?.nightEncounter};
 }
@@ -271,8 +300,15 @@ function secondEnemy(q,exclude){let a=(globalThis.livingEnemies?.(q.t)||[]).filt
 function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=es(h);if(!en)return;globalThis.ascMechanics33621?.afterAttack(h,c,q,damage,dead,ctx?.nightEncounter);let et=enemyTags(en),enc=encKey();
  equipmentAttackRiders(h,q,ctx);
  if(dead&&!en.enemyState1074?.defeatProcessed)globalThis.ascStatusRules33627?.armCleavingEdge(G(),h,globalThis.ascEnemyRuntime1074?.equipmentAttackId?.());
- if(damage>0&&eq(h,'EQ018')&&markOnce(h,'eq018chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning')}
- if(dead&&eq(h,'EQ018')&&s.eq018CrashEnc!==enc){s.eq018CrashEnc=enc;for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');logx('Stormcleaver — Thunder Crash: nearby Enemies gain Staggered (-1 Attack on their next Attack).')}
+ if(damage>0&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))){
+  const other=secondEnemy(q,en);
+  if(other&&markOnce(h,'eq018chain','round'))directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning');
+ }
+ if(dead&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))&&s.eq018CrashEnc!==enc){
+  s.eq018CrashEnc=enc;
+  for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');
+  logx('Stormcleaver — Thunder Crash: living Enemies in the defeated Enemy’s Location become Staggered.');
+ }
  if(damage>0&&eq(h,'EQ032')){
   if(h==='Lucien'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack?.()){
    const rules=globalThis.ascHealingSummonsRules33627;
@@ -299,16 +335,12 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ063')){if(forBasic&&en.hp>0){globalThis.addCond?.(en,'Slowed');en.slowedUntilActivation=true}if(!forBasic&&coldCard(c)&&s.eq063Enc!==enc&&en.hp>0){s.eq063Enc=enc;globalThis.addCond?.(en,'Rooted')}}
  if(damage>0&&eq(h,'EQ064')&&lightningCard(c)){if(markOnce(h,'eq064chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,"Stormcaller's Staff — Chain Lightning",'Lightning')}s.chargedFocusRound=G().round}
  if(damage>0&&eq(h,'EQ066')&&natureCard(c)&&markOnce(h,'eq066','round')&&en.hp>0&&confirm('Staff of the Ancient Grove — Grasping Vines: Root target?'))globalThis.addCond?.(en,'Rooted')
- if(damage>0&&eq(h,'EQ070')&&lightningCard(c)){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Wand of Sparks — Arc Lightning','Lightning')}
  if(damage>0&&eq(h,'EQ071')&&arcaneCard(c)&&en.hp>0)globalThis.addCond?.(en,'Weakened')
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
- if(damage>0&&eq(h,'EQ121')&&!forBasic&&fireCard(c)){/* +1 was folded into post damage before this hook */}
- if(damage>0&&eq(h,'EQ122')&&!forBasic&&lightningCard(c)&&markOnce(h,'eq122','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Wand — Static Focus','Lightning')}
  if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
- if(damage>0&&eq(h,'EQ115')&&markOnce(h,'eq115','round')&&globalThis.hasCond?.(en,'Guarded')){try{let a=en.conditions||[],i=a.findIndex(x=>cname(x)==='Guarded');if(i>=0)a.splice(i,1)}catch(_){};logx('Sunhammer — Radiant Impact removes Guarded.')}
  if(dead&&eq(h,'EQ011')){let other=(globalThis.livingEnemies?.(q.t)||[])[0];if(other&&confirm(`Greatsword of the Vanguard — Cleave: make a free Attack against ${other.name}?`))freeBasic33612(h,{en:other,t:q.t,dist:0},'Cleave',0,en);}
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&eq(h,'EQ084')){globalThis.addHeroCondition?.(h,'Hidden');logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`)}
@@ -339,7 +371,7 @@ function installAttackPipeline(){
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}
  // Track enemy activation / entry for cards that key off those events.
  if(typeof globalThis.enemyStartActivation322==='function'){const old=globalThis.enemyStartActivation322;globalThis.enemyStartActivation322=function(en,p){en.activatedRound33612=G()?.round;return old.apply(this,arguments)}}
- if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ111')){es(h).braceEnemy=en;es(h).braceRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
+ if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ138')&&!used(h,'eq138','enc')){markOnce(h,'eq138','enc');es(h).closeGuardEnemy=en;es(h).closeGuardRound=G().round}if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
 }
 
 function installDefenseHealing(){
@@ -362,7 +394,7 @@ function installDefenseHealing(){
  // Healing triggers: Staff of Renewal and Pilgrim's Holy Symbol.
  if(typeof globalThis.healHeroBy==='function'){const old=globalThis.healHeroBy;globalThis.healHeroBy=function(target,n,label='Effect'){if(eq(target,'EQ099')&&/\bRest\b/i.test(String(label)))n=Number(n||0)+1;let before=heroHp(target),r=old.call(this,target,n,label),gained=Math.max(0,heroHp(target)-before),healer=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.();if(gained>0&&healer&&healer!==target&&eq(healer,'EQ065')){old.call(this,target,2,'Staff of Renewal — Healing Surge');logx('Staff of Renewal — Healing Surge: +2 additional Health.')}if(gained>0&&healer&&healer!==target&&eq(healer,'EQ142')&&markOnce(healer,'eq142','round')){es(target).steadfastPrayerRound=G().round;logx("Pilgrim's Holy Symbol — Steadfast Prayer: healed ally gains +1 Armor against the next damage source this round.")}return r}}
  // Equipment defensive riders that know the attacking Enemy/range.
- if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(eq(h,'EQ088')&&/goblin/i.test(enemyTags(en)))out.armor+=1;if(eq(h,'EQ138')&&es(h).closeGuardEnemy===en&&es(h).closeGuardRound===G().round){out.armor+=1;delete es(h).closeGuardEnemy;delete es(h).closeGuardRound;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}return out}}
+ if(typeof globalThis.runtimeHeroReactionWindow==='function'){const old=globalThis.runtimeHeroReactionWindow;globalThis.runtimeHeroReactionWindow=async function(en,target,die,atk,raw,range){let out=await old.apply(this,arguments)||{},h=target?.id;if(!h)return out;out.reduce=Number(out.reduce||0);out.armor=Number(out.armor||0);if(eq(h,'EQ003')&&Number(range||0)===0&&markOnce(h,'eq003','round'))out.reduce+=1;if(eq(h,'EQ138')&&es(h).closeGuardEnemy===en&&es(h).closeGuardRound===G().round){out.armor+=1;delete es(h).closeGuardEnemy;delete es(h).closeGuardRound;logx('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.')}return out}}
  // Enemy post-damage riders.
  if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg){let r=old.apply(this,arguments),h=target?.id;if(h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
 }
@@ -398,7 +430,31 @@ function installActiveEquipmentUI(){
 
 function installStatusAndCardHooks(){
  // Track the acting Hero while a card resolves so status-driven accessories know who caused the status.
- if(typeof globalThis.playExtraCard==='function'){const old=globalThis.playExtraCard;globalThis.playExtraCard=function(c){let h=globalThis.controlledHero?.(),s=st(h),beforeA=Number(globalThis.heroActionCount?.(h)||0);G().equipmentLootActingHero33612=h;const priorCast=equipmentCardCast1085;equipmentCardCast1085={hero:h,card:c,uses:new Map()};try{return old.apply(this,arguments)}finally{equipmentCardCast1085=priorCast;G().equipmentLootActingHero33612=null;let afterA=Number(globalThis.heroActionCount?.(h)||0);if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&afterA<beforeA&&markOnce(h,'eq110','round')){addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.')}}}}
+ if(typeof globalThis.playExtraCard==='function'){
+  const old=globalThis.playExtraCard;
+  globalThis.playExtraCard=function(c){
+   const h=globalThis.controlledHero?.(),game=G(),beforeA=Number(globalThis.heroActionCount?.(h)||0);
+   const wandSpell=apprenticeWandSpell(h,c)&&c?.uid&&st(h)?.hand?.some(card=>card.uid===c.uid);
+   game.equipmentLootActingHero33612=h;
+   const priorCast=equipmentCardCast1085;
+   equipmentCardCast1085={hero:h,card:c,uses:new Map()};
+   try{return old.apply(this,arguments)}
+   finally{
+    equipmentCardCast1085=priorCast;game.equipmentLootActingHero33612=null;
+    const body=st(h);
+    if(wandSpell&&G()===game&&!body?.hand?.some(card=>card.uid===c.uid)&&body?.discard?.some(card=>card.uid===c.uid)){
+     markOnce(h,'eq069','round');
+     if(!globalThis.mpConnected?.()||typeof mpMode==='undefined'||mpMode!=='remote'){
+      const wand=globalThis.ascApprenticeWand1061;
+      wand.record(game,h,wand.firstCast(game,h,c));
+     }
+    }
+    if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&Number(globalThis.heroActionCount?.(h)||0)<beforeA&&markOnce(h,'eq110','round')){
+     addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.');
+    }
+   }
+  };
+ }
  if(typeof globalThis.addEnemyStatus==='function'){const old=globalThis.addEnemyStatus;globalThis.addEnemyStatus=function(en,n){let h=G()?.equipmentLootActingHero33612||globalThis.controlledHero?.(),r=old.apply(this,arguments);if(h&&eq(h,'EQ141')&&markOnce(h,'eq141','round')){let s=es(h);s.spiritMarkTarget=en;s.spiritMarkRound=G().round;logx(`Carved Totem — Spirit Mark: next Attack against ${en.name} this round gains +1 Attack.`)}return r}}
  // Field Toolkit: device/object Hero-card effects cost 1 less once per round.
  if(typeof globalThis.extraCardActionCost32611==='function'){const old=globalThis.extraCardActionCost32611;globalThis.extraCardActionCost32611=function(h,c,s){let cost=Number(old.apply(this,arguments));let device=/device|object|turret|trap|snare|totem|servant|ward|repair|place|interact/i.test(String([c?.name,c?.rules,c?.traits,c?.keywords,c?.category].filter(Boolean).join(' ')));if(eq(h,'EQ144')&&device&&!used(h,'eq144','round')&&cost>0){c._fieldToolkit33612=true;cost=Math.max(0,cost-1)}return cost}}

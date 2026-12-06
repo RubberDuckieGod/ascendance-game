@@ -8,13 +8,75 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('LT157 saves the Hero from lethal Magma Vent once without removing Conditions or the held card',()=>{
+ const vent=card('EN056'),g=fixture(vent),p={...pending(vent,1),kind:'encounter'};
+ const heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};
+ g.hp=1;g.inventory.Rowan=[heart];
+ const before=structuredClone(g);
+ assert.match(E.resolve(g,p,{},env).choice.label,/Rowan may prevent Aldric’s Defeat/);
+ assert.deepEqual(g,before);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Aldric'),[]);
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan').map(option=>option.value),['use-phoenix-heart','decline-phoenix-heart']);
+ const decline=E.resolve(g,p,{'phoenix-heart':'decline-phoenix-heart'},env).game;
+ assert.equal(decline.hp,0);assert.equal(decline.campaign.heroFates.Aldric.status,'Downed');
+ assert.equal(decline.campaign.phoenixHeartSpent33612,undefined);assert.deepEqual(decline.inventory.Rowan,[heart]);
+ const saved=E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},env).game;
+ assert.equal(saved.hp,S.maxHp(saved,'Aldric'));
+ assert.deepEqual(saved.conditions,before.conditions);assert.equal(saved.actions,before.actions);
+ assert.equal(saved.campaign.heroFates?.Aldric,undefined);assert.equal(saved.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(saved.campaign.magmaVentPhoenixHeart1061,{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:1,
+  quest:before.campaign.currentQuest,health:S.maxHp(saved,'Aldric')});
+ assert.deepEqual(saved.inventory.Rowan,[heart]);assert.deepEqual(saved.lootDiscard,before.lootDiscard);
+ assert.match(E.resolve(saved,p,{},env).error,/already resolved/);
+ const reloaded=JSON.parse(JSON.stringify(saved));
+ reloaded.hp=1;reloaded.campaign.currentQuest='Q029';reloaded.campaign.day++;
+ const again=E.resolve(reloaded,{...p,encounterSerial33621:2},{},env);
+ assert.equal(again.choice,undefined);assert.equal(again.game.hp,0);
+ const stale=structuredClone(before);E.preservePhoenixHeart(saved,stale);
+ assert.equal(stale.campaign.phoenixHeartSpent33612,true);
+ assert.deepEqual(stale.campaign.magmaVentPhoenixHeart1061,saved.campaign.magmaVentPhoenixHeart1061);
+});
+
+test('LT157 Magma Vent waits for the held card after ordinary prevention and leaves other severity bands unchanged',()=>{
+ const vent=card('EN056'),g=fixture(vent),p={...pending(vent,2),kind:'encounter'},room={...env,room:true};
+ g.hp=1;g.inventory.Aldric.push({key:'loot:LT157',kind:'loot',id:'LT157',qty:1});
+ assert.equal(E.hazardOwnerOptions(g,p,'Aldric').length,2);
+ assert.match(E.resolve(g,p,{'phoenix-heart':'use-phoenix-heart'},room).error,/Wait for Aldric’s Phoenix Heart choice/);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Rowan','use-phoenix-heart'),false);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','use-phoenix-heart'),true);
+ assert.equal(E.recordHazardOwnerChoice(g,p,'Aldric','decline-phoenix-heart'),false);
+ assert.equal(E.resolve(g,p,{},room).game.campaign.phoenixHeartSpent33612,true);
+ for(const status of ['Protected','Resolute']){
+  const defended=structuredClone(g);defended.conditions.push(status);
+  assert.deepEqual(E.hazardOwnerOptions(defended,p,'Aldric'),[]);
+  const out=E.resolve(defended,p,{},room).game;
+  assert.equal(out.hp,1);assert.equal(out.campaign.phoenixHeartSpent33612,undefined);
+  assert.ok(!S.has(out,status));
+ }
+ const unpreventable=E.resolve(g,{...p,severity:5},{},room).game;
+ assert.equal(unpreventable.hp,0);assert.equal(unpreventable.campaign.phoenixHeartSpent33612,undefined);
+ const absent=structuredClone(g);absent.inventory.Aldric.pop();absent.lootDeck.push('LT157');
+ assert.deepEqual(E.hazardOwnerOptions(absent,p,'Aldric'),[]);
+ const legacy=structuredClone(g);legacy.campaign.phoenixHeartSpent33612=true;
+ assert.equal(E.resolve(legacy,p,{},room).game.hp,0);
+});
+
+test('Runic Ink matches the authored Scholar’s Row alongside the existing Merchant and Ruins sources',()=>{
+ const ink=E.LOOT.LT069;
+ const scholarsRow={id:'L068',name:"Scholar's Row",terrain:'Urban',type:'District',traits:['Urban','Academic','Arcane']};
+ assert.equal(E.locationLootFilter(scholarsRow)(ink,'LT069'),true);
+ assert.equal(E.locationLootFilter({...scholarsRow,id:'L085'})(ink,'LT069'),false);
+ assert.equal(E.locationLootFilter({id:'L047',terrain:'Road',type:'Caravan'})(ink,'LT069'),true);
+ assert.equal(E.locationLootFilter({id:'L005',terrain:'Ruins'})(ink,'LT069'),true);
+});
+
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
  const W=require('../public/enemy-world-v1074.js');
@@ -232,11 +294,11 @@ test('Bear Territory uses all four printed bands and pays exactly one post-comba
 
 test('Spider Webs earns one source-matched draw with cleared webs, or two physical copies only after its Severity-five fight',()=>{
  const c=card('EN012'),g=fixture(c);
- g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094'];
+ g.lootDeck=['LT087',{id:'LT084',qty:2},'LT094','LT091'];
  const low=play(g,pending(c,2)).game;
  assert.equal(low.tiles['0,0'].enemies.length,0);
  assert.equal(low.inventory.Aldric.find(row=>row.id==='LT084').qty,1);
- assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094']);
+ assert.deepEqual(low.lootDeck,['LT087',{id:'LT084',qty:1},'LT094','LT091']);
  const high=play(g,pending(c,5)).game;
  assert.equal(high.tiles['0,0'].enemies.length,2);
  assert.equal(S.has(high,'Rooted'),true);
@@ -257,9 +319,31 @@ test('Spider Webs earns one source-matched draw with cleared webs, or two physic
  high.tiles['0,0'].enemies[1].hp=0;
  const [award]=E.settleBeastRewards(high,{random:()=>0});
  assert.deepEqual(award.lootIds,['LT084','LT084']);
- assert.deepEqual(high.lootDeck,['LT087','LT094']);
+ assert.deepEqual(high.lootDeck,['LT087','LT094','LT091']);
  assert.equal(high.inventory.Aldric.find(row=>row.id==='LT084').qty,2);
  assert.deepEqual(E.settleBeastRewards(high),[]);
+});
+
+test('Spider Matriarch Fang matches the bound E023 in Spider Webs without drawing unrelated Boss Loot',()=>{
+ const c=card('EN012'),source=fixture(c),sealed={id:'LT091',qty:1,sealed:true};
+ const otherBossLoot=['LT030','LT037','LT062','LT066','LT103'];
+ source.lootDeck=[...otherBossLoot,'LT091','LT083',sealed];
+ const battle=play(source,pending(c,7)).game;
+ const enemies=battle.tiles['0,0'].enemies;
+ assert.deepEqual(enemies.map(enemy=>enemy.workbookId),['E022','E022','E023']);
+ enemies[0].hp=0;enemies[1].hp=0;
+ assert.deepEqual(E.settleBeastRewards(battle),[]);
+ assert.deepEqual(battle.lootDeck,source.lootDeck);
+ for(const older of [false,true]){
+  const saved=JSON.parse(JSON.stringify(battle)),[receipt]=Object.values(saved[E.beastRewardKey]);
+  if(older)receipt.tags=['Spider','Venomous Beast'];
+  saved.tiles['0,0'].enemies.find(enemy=>enemy.workbookId==='E023').hp=0;
+  const [award]=E.settleBeastRewards(saved,{random:()=>0});
+  assert.deepEqual(award.lootIds,['LT091','LT083']);
+  assert.deepEqual(saved.lootDeck,[...otherBossLoot,sealed]);
+  assert.deepEqual(saved.inventory.Aldric.find(row=>row.id==='LT091'),{id:'LT091',key:'loot:LT091',kind:'loot',qty:1});
+  assert.deepEqual(E.settleBeastRewards(saved),[]);
+ }
 });
 
 test('legacy beast stock migration adds only one new copy of each approved material and preserves physical zones',()=>{
@@ -373,6 +457,57 @@ test('Beastmaster Hunt grants 35 Gold and one matched physical trophy after its 
  assert.deepEqual(E.settleBeastRewards(game)[0].lootIds,[]);
  assert.equal(game.gold,empty.gold+35);
  assert.deepEqual(game.lootDeck,empty.lootDeck);
+});
+
+test('LT078 can be drawn from E007’s actual EN025 defeat and remains stocked after the Common lineup',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ const beastmaster=W.C.get('E007');
+ assert.deepEqual([beastmaster.type,beastmaster.difficulty],['Goblin','Elite']);
+ for(const [severity,result] of [[1,'LT075'],[3,'LT078']]){
+  const source=fixture(encounter);
+  source.lootDeck=['LT078','LT075'];
+  const {game}=play(source,pending(encounter,severity));
+  const enemies=game.tiles['0,0'].enemies;
+  const wolf=enemies.find(enemy=>enemy.workbookId==='E020');
+  const goblin=enemies.find(enemy=>enemy.workbookId===(severity===3?'E007':'E001'));
+  const strike=enemy=>W.damageEnemy(game,enemy,enemy.hp,{attackerId:'Aldric',attackerKind:'hero',
+   isAttack:true,weaponAttack:true,eventId:`crest-hunt-${enemy.workbookId}`});
+  assert.equal(strike(wolf).defeated,true);
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+  assert.deepEqual(game.lootDeck,source.lootDeck);
+  assert.equal(strike(goblin).defeated,true);
+  const settled=E.settleBeastRewards(game,{random:()=>0});
+  assert.deepEqual(settled.map(row=>row.lootIds),[[result]]);
+  assert.deepEqual(game.lootDeck,source.lootDeck.filter(id=>id!==result));
+  assert.equal(game.inventory.Aldric.find(row=>row.id===result).qty,1);
+  assert.equal(game.gold,source.gold+35);
+  assert.deepEqual(E.settleBeastRewards(game),[]);
+ }
+});
+
+test('LT082 Beastmaster Hunt uses the two-copy stock only in the actual Warg lineup',()=>{
+ const encounter=card('EN025'),W=require('../public/enemy-world-v1074.js');
+ for(const severity of [1,3,5,7]){
+  const source=fixture(encounter);source.lootDeck=['LT082','LT082'];
+  source.tiles['0,0'].traits=['Warg','Cave Bear','Large Beast'];
+  assert.equal(E.locationLootFilter(source.tiles['0,0'])(E.LOOT.LT082,'LT082'),false);
+  const {game}=play(source,pending(encounter,severity));
+  const [receipt]=Object.values(game[E.beastRewardKey]),enemies=game.tiles['0,0'].enemies;
+  const hasWarg=severity===7;
+  assert.equal(enemies.some(enemy=>enemy.workbookId==='E029'),hasWarg);
+  assert.equal(receipt.tags.includes('Large Beast'),hasWarg);
+  for(const [index,enemy] of enemies.entries()){
+   const strike=W.damageEnemy(game,enemy,enemy.hp,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,
+    weaponAttack:true,eventId:`beast-hide-${severity}-${index}`});
+   assert.equal(strike.defeated,true);
+   if(index<enemies.length-1)assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+  }
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}).map(row=>row.lootIds),[hasWarg?['LT082']:[]]);
+  assert.deepEqual(game.lootDeck,hasWarg?['LT082']:source.lootDeck);
+  assert.equal(game.inventory.Aldric.find(item=>item.id==='LT082')?.qty??0,Number(hasWarg));
+  assert.equal(game.gold,source.gold+35);
+  assert.deepEqual(E.settleBeastRewards(game,{random:()=>0}),[]);
+ }
 });
 
 test('EN091 resolves only its printed choice, Health and Mirage for each Severity band',()=>{
@@ -630,6 +765,49 @@ test('Undertow pauses before the next forced connection for actual First Visit a
  assert.match(E.continueUndertow(resume.game,'Aldric',{serial:1}).error,/no longer/);
 });
 
+test('EQ005 redirects only the selected EN084 Severity 7+ casualty from the wearer’s final Location',()=>{
+ const sword=require('../public/knights-longsword-1061.js');
+ const encounter=card('EN084'),g=fixture(encounter),draw=pending(encounter,7);
+ g.equipped.Rowan={Weapon:'EQ005'};
+ Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L180',visited:true,edges:{W:true}});
+ const target={'undertow-damage':'Aldric'};
+ assert.equal(E.resolve(g,draw,{},env).choice.key,'undertow-damage');
+ assert.equal(E.resolve(g,draw,target,env).choice.key,'undertow-hold-the-line');
+ assert.equal(g.hero.x,0);
+ const settle=(game,answer)=>E.resolve(game,draw,{...target,'undertow-hold-the-line':answer},env).game;
+ const redirected=settle(g,'redirect'),declined=settle(g,'decline');
+ assert.deepEqual([redirected.hero.x,redirected.heroRuntimeStates.Rowan.x],[1,1]);
+ assert.deepEqual([redirected.hp,redirected.heroRuntimeStates.Rowan.hp,redirected.heroRuntimeStates.Rowan.actions],[8,4,2]);
+ assert.deepEqual([declined.hp,declined.heroRuntimeStates.Rowan.hp,declined.heroRuntimeStates.Rowan.actions],[7,5,3]);
+ assert.deepEqual(sword.uses(redirected).map(({hero,victim,tile,cost})=>[hero,victim,tile,cost]),[['Rowan','Aldric','1,0',1]]);
+ assert.deepEqual(redirected.encDiscard.map(row=>row.id),['EN084']);
+ assert.match(E.resolve(redirected,draw,target,env).error,/already resolved/);
+ const sameEncounter=structuredClone(g);
+ sameEncounter[sword.field]=redirected[sword.field];
+ assert.equal(E.resolve(sameEncounter,draw,target,env).game.hp,7);
+ const separated=structuredClone(g);
+ separated.heroRuntimeStates.Rowan.conditions=['Immovable'];
+ const missed=E.resolve(separated,draw,target,env).game;
+ assert.deepEqual([missed.hero.x,missed.heroRuntimeStates.Rowan.x,missed.hp,missed.heroRuntimeStates.Rowan.actions],[1,0,7,3]);
+ const onlyAttack=structuredClone(g);
+ onlyAttack.heroRuntimeStates.Rowan.attackOnlyActions=3;
+ assert.equal(E.resolve(onlyAttack,draw,target,env).game.hp,7);
+ const warded=structuredClone(g);
+ warded.equipped.Aldric={Armor:'EQ085'};
+ const protectedTarget=E.resolve(warded,draw,target,env).game;
+ assert.equal(protectedTarget.hp,8);
+ assert.match(protectedTarget.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const protectedWearer=structuredClone(g);
+ protectedWearer.equipped.Rowan.Armor='EQ085';
+ const protectedRedirect=settle(protectedWearer,'redirect');
+ assert.deepEqual([protectedRedirect.hp,protectedRedirect.heroRuntimeStates.Rowan.hp,protectedRedirect.heroRuntimeStates.Rowan.actions],[8,5,2]);
+ assert.match(protectedRedirect.heroRuntimeStates.Rowan.equipmentLoot33612.eq085Enc,/^ENC1070-/);
+ const lower=E.resolve(g,pending(encounter,5),{},env).game;
+ assert.deepEqual([lower.hero.x,lower.heroRuntimeStates.Rowan.x,lower.hp,lower.heroRuntimeStates.Rowan.hp],[1,1,8,5]);
+ assert.deepEqual(sword.uses(lower),[]);
+});
+
 test('Undertow moves each living Hero for no Actions and separately applies one ordinary Hazard damage',()=>{
  const encounter=card('EN084'),g=fixture(encounter);
  Object.assign(g.tiles['0,0'],{id:'L173',visited:true});
@@ -652,6 +830,29 @@ test('Undertow moves each living Hero for no Actions and separately applies one 
  const discard=E.resolve(g,pending(encounter,3),{'undertow-discard':'1:a2'},env).game;
  assert.deepEqual(discard.heroDiscard.map(card=>card.uid),['a2']);
  assert.equal(discard.heroRuntimeStates.Rowan.x,1);
+});
+
+test('EN084 settles blocked movement during paid Legendary Bastion and preserves the separate Hazard damage',()=>{
+ const bastion=require('../public/aldric-legendary-bastion-1061.js'),encounter=card('EN084'),g=fixture(encounter);
+ g.xp={Aldric:13500};
+ g.levels={Aldric:16};
+ Object.assign(g.tiles['0,0'],{id:'L173',revealed:true,visited:true});
+ Object.assign(g.tiles['1,0'],{id:'L185',revealed:true,visited:false});
+ assert.equal(bastion.start(g,'Aldric').cost,1);
+ for(const severity of [1,7]){
+  const result=E.resolve(g,pending(encounter,severity),{'undertow-damage':'Rowan'},env);
+  assert.equal(result.error,undefined,severity);
+  assert.ok(result.game,severity);
+  const settled=result.game;
+  assert.equal(settled.hero.x,0,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.x,0,severity);
+  assert.equal(settled.actions,2,severity);
+  assert.equal(settled.hp,8,severity);
+  assert.equal(settled.heroRuntimeStates.Rowan.hp,severity===7?4:5,severity);
+  assert.equal(settled.tiles['1,0'].visited,false,severity);
+  assert.equal(E.undertow(settled),null,severity);
+  assert.deepEqual(settled.encDiscard.map(c=>c.id),['EN084']);
+ }
 });
 
 test('Undertow retains Stormgate arrival pressure without crediting a voluntary Move',()=>{
@@ -728,6 +929,47 @@ test('Clearing this cart through Interact spends one general Action and awards o
  assert.deepEqual(game.lootDeck,['LT066']);
  assert.equal(game.inventory.Aldric.find(item=>item.id==='LT025').qty,1);
  assert.equal(game.heroRuntimeStates.Rowan.hp,5);
+});
+
+test('LT077 matches the bound Burning Cart Goblin Archer after both fires and both Enemies',()=>{
+ const encounter=card('EN007'),g=fixture(encounter),sealed={id:'LT077',qty:1,sealed:true};
+ Object.assign(g.tiles['0,0'],{id:'L047',terrain:'Road'});
+ g.lootDeck=['LT066','LT077',sealed];
+ const high=play(g,pending(encounter,7)).game;
+ const [fire,secondFire]=E.hazardsAt(high,'0,0');
+ const [firestarter,archer]=high.tiles['0,0'].enemies;
+ assert.deepEqual([firestarter.workbookId,archer.workbookId],['E014','E002']);
+ assert.equal(E.clearHazard(high,'Aldric',{tokenId:fire.id}).cost,1);
+ const missedFire=structuredClone(high);
+ missedFire.tiles['0,0'].enemies=[];
+ assert.equal(E.settleHazardCombat(missedFire)[0].itemId,undefined);
+ assert.deepEqual(missedFire.lootDeck,g.lootDeck);
+ assert.equal(E.clearHazard(high,'Aldric',{tokenId:secondFire.id}).cost,1);
+ high.tiles['0,0'].enemies=[archer];
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+ assert.deepEqual(high.lootDeck,g.lootDeck);
+ high.tiles['0,0'].enemies=[];
+ const exhausted=structuredClone(high);
+ exhausted.lootDeck=['LT066',sealed];
+ assert.equal(E.settleHazardCombat(exhausted)[0].itemId,undefined);
+ assert.deepEqual(exhausted.lootDeck,['LT066',sealed]);
+ const [reward]=E.settleHazardCombat(high,{random:()=>0});
+ assert.equal(reward.itemId,'LT077');
+ assert.equal(reward.gold,25);
+ assert.deepEqual(high.lootDeck,['LT066',sealed]);
+ assert.deepEqual(high.inventory.Aldric,[...g.inventory.Aldric,{kind:'loot',id:'LT077',key:'loot:LT077',qty:1}]);
+ assert.deepEqual(E.settleHazardCombat(high),[]);
+
+ for(const severity of [3,5]){
+  const lower=play(g,pending(encounter,severity)).game;
+  for(const token of E.hazardsAt(lower,'0,0'))assert.equal(E.clearHazard(lower,'Aldric',{tokenId:token.id}).cost,1);
+  // A board Goblin Archer outside this Encounter never qualifies its lower reward.
+  lower.tiles['0,0'].enemies=[{...archer,roomEnemyId3301:'unrelated-archer'}];
+  const [reward]=E.settleHazardCombat(lower,{random:()=>0});
+  assert.equal(reward.itemId,undefined);
+  assert.equal(reward.gold,25);
+  assert.deepEqual(lower.lootDeck,g.lootDeck);
+ }
 });
 
 test('Broken Bridge room requires each authenticated choice and its party payment remains an alternative',()=>{

@@ -63,7 +63,7 @@ test('Q001: three authenticated Heroes escort and extinguish from iPhone Quest a
  const [host,lyra,garruk]=pages;
  const errors=[];
  let server;
- for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+ for(const page of pages)page.on('pageerror',error=>errors.push(error.stack||error.message));
  try{
   server=await startServer();
   await Promise.all(pages.map(page=>load(page,server.url)));
@@ -130,7 +130,7 @@ test('Q001: three authenticated Heroes escort and extinguish from iPhone Quest a
 
   await garruk.close();
   const restored=await contexts[2].newPage();
-  restored.on('pageerror',error=>errors.push(error.message));
+  restored.on('pageerror',error=>errors.push(error.stack||error.message));
   await load(restored,server.url);await join(restored,code,'Garruk');
   await expect.poll(()=>counters(restored)).toEqual({rescued:3,fires:0,actions:1});
   await openQuest(restored);

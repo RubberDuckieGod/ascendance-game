@@ -1,9 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
+ if(travelingMerchant){
+  g.gold=1200;
+  g.lootDeck=['LT001',{id:'LT001',qty:1,sealed:true},'LT003'];
+  g.equipmentDecks={Common:['EQ001','EQ097'],Uncommon:['EQ004'],Rare:['EQ005'],Epic:['EQ011']};
+  g.encDeck[0].fixedSeverity=travelingMerchant.severity;
+ }
  if(communion){
   const actor=g.heroRuntimeStates.Elara;
   actor.hand=[{id:'H003-014',uid:'exact-communion',name:'Divine Communion',cost:2,category:'Support',speed:'Action'}];
@@ -375,5 +381,78 @@ test('actual room: Divine Communion holds both owners’ choices, blocks cross-H
   for(const game of [(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
    assert.equal(game.restorationChoice1061,undefined);assert.deepEqual(check(game),expected);
   }
+ }finally{await r.close()}
+});
+
+for(const severity of [4,6,7])test(`Traveling Merchant spends only its offered stock in a room at Severity ${severity}`,{timeout:20000},async()=>{
+ const r=await room({travelingMerchant:{severity}});
+ try{
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN029');
+  assert.equal(draw.data.result.pending.severity,severity);
+  const resolve=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+   encounterSerial33621:draw.data.result.pending.encounterSerial33621,
+  });
+  assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+  const state=async()=>(await r.b.canonical()).data.game;
+  const buy=async(socket,itemId,quotedPrice,kind='equipment')=>socket.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{
+   itemId,kind,quotedPrice,baseResourceSeq:(await state()).resourceAuthority3310.seq,
+  });
+  const opening=await state();
+  const grant=async(...args)=>{
+   const result=await buy(...args);
+   assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+   assert.equal(result.data.result.price,args[2]);
+  };
+  const reject=async(...args)=>assert.equal((await buy(...args)).type,'MECHANICS_COMMAND_REJECTED');
+  if(severity===4){
+   await reject(r.a,'EQ005',335);
+   await grant(r.a,'EQ004',125);
+   const final=await state();
+   assert.deepEqual(final.equipmentDecks.Uncommon,[]);
+   assert.deepEqual(final.equipmentDecks.Rare,['EQ005']);
+   assert.equal(final.gold,1075);
+  }
+  if(severity===6){
+   await reject(r.a,'LT003',0,'loot');
+   await reject(r.a,'EQ011',600);
+   await grant(r.a,'EQ005',335);
+   assert.equal((await state()).activeMerchant.freeUsed,false);
+   await grant(r.b,'LT001',0,'loot');
+   await reject(r.a,'LT001',0,'loot');
+   const final=await state();
+   assert.deepEqual(final.lootDeck,[{id:'LT001',qty:1,sealed:true},'LT003']);
+   assert.deepEqual(final.inventory.Aldric,[{key:'loot:LT001',kind:'loot',id:'LT001',qty:1}]);
+   assert.equal(final.gold,865);
+  }
+  if(severity===7){
+   await reject(r.a,'EQ012',0);
+   const blocker=path.join(r.dir,r.name+'.json.tmp');
+   fs.mkdirSync(blocker);
+   try{
+    const result=await buy(r.a,'EQ001',0);
+    assert.equal(result.type,'MECHANICS_COMMAND_REJECTED');
+    assert.match(result.data.reason,/could not be saved/);
+    const before=await state();
+    assert.equal(before.activeMerchant.discountUsed,false);
+    assert.deepEqual(before.equipmentDecks.Common,['EQ001','EQ097']);
+    assert.deepEqual(before.inventory.Elara,[]);
+   }finally{fs.rmdirSync(blocker)}
+   await grant(r.a,'EQ001',0);
+   await reject(r.b,'EQ097',40);
+   await grant(r.b,'EQ097',65);
+   await grant(r.a,'EQ011',600);
+   const final=await state();
+   assert.equal(final.activeMerchant.discountUsed,true);
+   assert.deepEqual(final.equipmentDecks.Common,[]);
+   assert.deepEqual(final.equipmentDecks.Epic,[]);
+   assert.equal(final.gold,535);
+  }
+  const final=await state();
+  assert.deepEqual(final.roomAuthority3300.actions,opening.roomAuthority3300.actions);
+  assert.deepEqual(final.encDiscard.map(card=>card.id),['EN029']);
+  const disk=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  for(const field of ['lootDeck','equipmentDecks','gold','inventory','activeMerchant'])assert.deepEqual(disk[field],final[field]);
  }finally{await r.close()}
 });

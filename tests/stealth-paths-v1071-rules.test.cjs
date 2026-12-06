@@ -34,14 +34,103 @@ test('progression direct Attacks snapshot concealment bonuses before revealing, 
  const g=game(),{c}=context(g),R=modulePaths(c,'level-progression-3360.js',['directAttack']);R.directAttack('Lyra',null,'No target');R.directAttack('Lyra',{en:{hp:0}},'Defeated target');assert.equal(S.isConcealed(g.lyra),true);
 });
 
-test('Q010 ballista and gate Attacks reveal and spend one Action, while an already destroyed objective does neither',()=>{
- // This inline function is executed, not checked for particular source text.
- const html=source('index.html'),begin=html.indexOf('function q010ObjectiveAttack3231('),end=html.indexOf('\nfunction q012BannerAction3231(',begin);assert.ok(begin>=0&&end>begin);
- for(const kind of ['ballista','gate','destroyed']){const g=game(),{c}=context(g),q={counters:{ballistas:kind==='ballista'?[8,8]:[0,0],gateHp:kind==='destroyed'?0:12,gateDefense:4},flags:{}};
-  Object.assign(c,{q3231:()=>q,Q010_STATS_3231:{ballistaDefense:2,ballistaHp:8,gateDefense:4,gateDefenseAfterBallistas:2,gateHp:12},spawnQuestEnemies:()=>{},enemyId322:en=>en.id});
-  vm.runInContext(html.slice(begin,end),c);c.q010ObjectiveAttack3231('Lyra',g.tiles['0,0']);
+test('Banner of Unity applies before Armor on a legacy progression Attack and spends the round only on resolution',()=>{
+ for(const first of ['shared','apart','stopped-by-Armor']){
+  const g=game(),{c,logs}=context(g);
+  c.ascEnemyWorld1074=W;
+  g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+  if(first==='apart')g.lyra.x=1;
+  const target={name:'Legacy target',hp:20,armor:first==='stopped-by-Armor'?99:0};
+  const tile=g.tiles[first==='apart'?'1,0':'0,0'];
+  tile.enemies=[target];
+  const attack=modulePaths(c,'level-progression-3360.js',['directAttack']).directAttack;
+  attack('Lyra',null,'Cancelled');
+  assert.equal(g.enemyRules1074?.receipts?.bannerAttacks1061?.Lyra,undefined);
+  attack('Lyra',{en:target,t:tile},'Legacy Attack');
+  assert.equal(target.hp,first==='shared'?13:first==='apart'?14:20);
+  assert.equal(g.enemyRules1074.receipts.bannerAttacks1061.Lyra,1);
+  assert.equal(logs.filter(line=>line.includes('BANNER OF UNITY')).length,Number(first!=='apart'));
+  g.lyra.x=0;target.armor=0;
+  const hp=target.hp;
+  attack('Lyra',{en:target,t:tile},'Second Attack');
+  assert.equal(target.hp,hp-4);
+  g.round=2;
+  attack('Lyra',{en:target,t:tile},'First Attack of next Round');
+  assert.equal(target.hp,hp-9);
+ }
+});
+
+test('A legacy progression strike sends exact Attack metadata and damage basis through the native Enemy resolver',()=>{
+ const g=game(),{c}=context(g),hits=[];
+ c.ascEnemyWorld1074=W;
+ c.ascStatusRules33627={...S,damage(enemy,amount,attack){
+  hits.push({enemy,amount,attack});return W.damageEnemy(g,enemy,amount,attack).damage;
+ }};
+ g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+ const enemy={...W.C.byId.E001,enemyId:'E001',hp:20,maxHp:20,armor:4,conditions:[]};
+ const tile=g.tiles['0,0'];tile.enemies=[enemy];
+ const attack=modulePaths(c,'level-progression-3360.js',['directAttack']).directAttack;
+ attack('Lyra',{en:enemy,t:tile},'Legacy round opener');
+ assert.equal(enemy.hp,17);
+ assert.equal(hits.length,1);
+ assert.deepEqual(JSON.parse(JSON.stringify(hits[0].attack)),{
+  attackerId:'Lyra',attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:false,
+  damageType:'Physical',equipmentRider1061:false,
+ });
+ assert.equal(hits[0].amount,3);
+ assert.equal(W.bannerAttackBonus(g,'Lyra'),0);
+});
+
+test('Q010 Ballista and Gate Attacks reveal and spend one Action, while a destroyed objective does neither',()=>{
+ for(const kind of ['ballista','gate','destroyed']){
+  const g=game(),q={id:'Q010',counters:{ballistas:kind==='ballista'?[8,8]:[0,8],gateHp:kind==='destroyed'?0:12,gateDefense:4},flags:{q010Setup:true}};
+  Object.assign(g.campaign,{currentQuest:'Q010',genericQuest:q});
+  g.tiles['0,0'].id='L020';g.lyra.nextAttackBonus=2;
+  const result=W.q010AttackFortress(g,'Lyra',{tileKey:'0,0',targetId:kind==='ballista'?'ballista-1':'gate'},{turnHero:'Lyra'});
   assert.equal(g.lyra.actions,kind==='destroyed'?3:2);assert.equal(S.isConcealed(g.lyra),kind==='destroyed');
-  if(kind==='ballista')assert.equal(q.counters.ballistas[0],4);if(kind==='gate')assert.equal(q.counters.gateHp,10);
+  if(kind==='destroyed'){assert.match(result.error,/standing/);assert.equal(g.lyra.nextAttackBonus,2);continue}
+  assert.equal(result.attack,6);assert.equal(g.lyra.nextAttackBonus,0);
+  if(kind==='ballista')assert.equal(q.counters.ballistas[0],4);
+  else assert.equal(q.counters.gateHp,10);
+ }
+});
+
+test('Q010 Banner of Unity consumes only resolved Attacks and tracks the first Attack whether or not the bearer shares the site',()=>{
+ const g=game(),q={id:'Q010',counters:{ballistas:[8,8],gateHp:12,gateDefense:4},flags:{q010Setup:true}};
+ Object.assign(g.campaign,{currentQuest:'Q010',genericQuest:q});
+ g.tiles['0,0'].id='L020';g.hero.x=1;g.inventory={Aldric:[{kind:'loot',id:'LT142',qty:1}]};
+ const attack=(targetId,turnHero='Lyra')=>W.q010AttackFortress(g,'Lyra',{tileKey:'0,0',targetId},{turnHero});
+ assert.match(attack('ballista-2','Aldric').error,/active Hero/);
+ assert.match(attack('elsewhere').error,/standing/);
+ assert.equal(W.state(g).receipts.bannerAttacks1061,undefined);
+ assert.equal(attack('ballista-2').bannerBonus,0);
+ assert.equal(W.state(g).receipts.bannerAttacks1061.Lyra,1);
+ g.hero.x=0;
+ assert.equal(attack('ballista-2').bannerBonus,0);
+ g.round=2;
+ assert.equal(attack('ballista-2').bannerBonus,1);
+ assert.deepEqual(q.counters.ballistas,[8,1]);
+});
+
+test('Q010 returns only the first saved Ballista after the Enemy Phase when the Siege Engineer survives',()=>{
+ for(const engineerSurvives of [true,false]){
+  const before=game();
+  Object.assign(before.campaign,{currentQuest:'Q010',genericQuest:{id:'Q010',flags:{
+   q010Setup:true,gateReinforced:true,q010AttackScope1061:undefined},counters:{
+   ballistas:[0,0],gateHp:6,gateDefense:2,ballistaRepairUsed:true,ballistaRepairPending:0}}});
+  before.campaign.genericQuest.flags.q010AttackScope1061=W.scope(before);
+  before.tiles['0,0'].enemies=[{enemyId:'E016',hp:engineerSurvives?1:0}];
+  const after=structuredClone(before),q=after.campaign.genericQuest;
+  q.counters.ballistaRepairPending=-1;
+  q.counters.ballistas=[8,8];
+  q.counters.gateHp=12;
+  W.preserveQ010Fortress(before,after,{phaseResult:true});
+  assert.deepEqual(q.counters.ballistas,[0,0]);assert.equal(q.counters.ballistaRepairPending,0);
+  after.round++;
+  W.preserveQ010Fortress(before,after,{phaseResult:true});
+  assert.deepEqual(q.counters.ballistas,[engineerSurvives?8:0,0]);assert.equal(q.counters.ballistaRepairPending,-1);
+  assert.equal(q.counters.gateDefense,engineerSurvives?4:2);
+  assert.equal(q.counters.gateHp,6);assert.equal(q.flags.gateReinforced,true);
  }
 });
 
@@ -56,6 +145,160 @@ test('C56 immediate activation attacks a Bone Servant when every Hero is conceal
  const {c,damage}=context(g),R=modulePaths(c,'campaign56-3350.js',['c56ImmediateActivation']);await R.c56ImmediateActivation(en);
  assert.equal(B.pieces(g)[0].hp,1);assert.equal(en.activatedRound,1);assert.equal(damage.length,0);
  B.remove(g,'0,0');await R.c56ImmediateActivation(en);assert.equal(damage.length,0);assert.equal(g.lyra.hp,20);
+});
+
+for(const mode of ['accepted','declined','exactly two damage','invalid attacker'])test(`Q051’s paid final Bell Lock resolves Brace with ${mode}`,async()=>{
+ const g=game(),card={id:'H001-010',uid:'q051-physical-brace',name:'Brace',speed:'Reaction',cost:2};
+ const boss={...W.C.byId.E097,enemyId:'E097',conditions:[]};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,hp:12,conditions:[]});
+ g.tiles={'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true,edges:{},enemies:[boss]}};
+ Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{
+  id:'Q051',flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{
+   'L176#0':{loc:'L176',hp:0,max:2},'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},
+  }}});
+ const {c,damage}=context(g),tasks=[],attackWindows=[],shots=[],elements=new Map();
+ const hit=mode==='exactly two damage'?2:4;
+ c.Math.random=()=>hit===2?0.2:0.55;
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  heroArmorValue:()=>3,aldricArmor:()=>3,heroCurrentHp:()=>g.hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
+  partyAllDefeated:()=>false,findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>tasks.push(callback),
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  enemiesInWeaponRange:()=>mode==='invalid attacker'?[]:[{en:boss}],
+  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode==='accepted'},
+  aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),start=index.indexOf('async function reactionWindow('),end=index.indexOf('function allyProtectionWindow(',start);
+ vm.runInContext(index.slice(start,end),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ const path=modulePaths(c,'campaign56-3350.js',['action']);
+ tasks.length=0;
+ path.action();
+ assert.equal(g.actions,2);
+ assert.equal(g.campaign.c56Quest.objectives['L176#2'].hp,0);
+ assert.equal(tasks.length,1);
+ const resolution=tasks.shift()();
+ await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ assert.equal(elements.get('#useReaction').textContent,'Use Brace — 2 Actions');
+ elements.get('#useReaction').onclick();
+ await resolution;
+ assert.deepEqual(damage,[{hero:'Aldric',damage:hit}]);
+ const offered=['accepted','declined'].includes(mode);
+ assert.equal(attackWindows.length,Number(offered));
+ if(offered){
+  assert.match(attackWindows[0].message,/Brace: the Attack dealt 4 damage.*Bell-Keeper/);
+  assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:8,actions:0,held:true}]);
+ }
+ assert.deepEqual(shots,mode==='accepted'?[boss]:[]);
+ assert.equal(boss.hp,mode==='accepted'?25:26);
+ assert.deepEqual(g.heroHand,[]);
+ assert.deepEqual(g.heroDiscard,[card]);
+});
+
+for(const mode of ['accepted','exactly two damage','lethal','out of range','declined'])test(`Legacy Spiderling’s actual Attack resolves Brace with ${mode}`,async()=>{
+ const g=game(),card={id:'H001-010',uid:'legacy-spiderling-brace',name:'Brace',speed:'Reaction',cost:2};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,
+  hp:mode==='lethal'?3:12,conditions:['Vulnerable','Cracked Armor'],seraphine:{}});
+ g.tiles['0,0'].id='L001';g.tiles['1,0'].id='L003';g.campaign.currentQuest='Q003';
+ const mother={...W.C.byId.E023,enemyId:'E023',conditions:[]};
+ g.tiles['1,0'].enemies=[mother];
+ W.activationStart(g,mother);
+ const spider=g.tiles['0,0'].enemies.find(enemy=>enemy.enemyId==='E023_SPIDERLING');
+ assert.ok(spider?.summoned1074&&spider.noXp1074&&spider.noLoot1074);
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[spider];
+ const {c,logs}=context(g),elements=new Map(),attackWindows=[],hits=[],shots=[];
+ c.Math.random=()=>mode==='exactly two damage'?0.75:0.95;
+ const noop=()=>{};
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  ascStatus33627:{enemyStart:()=>({alive:true}),enemyEnd:noop},mpMode:'local',
+  questResolutionEpoch3283:0,expireTimedExposed:noop,enemyStartActivation322:noop,enemyEndActivation322:noop,
+  q002EnemyWagonRaid:()=>false,q001GoblinAttacksVillager:()=>false,q003EnemyRange:()=>0,q003EnemyMovePenalty:()=>0,
+  hasCond:S.has,isDifficult:()=>false,extraEnemyEntryReactionWindow:noop,lyraEnemyEntryReactionWindow:()=>false,
+  heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),locationGrantsCover:()=>false,shieldWallRangedBonus:()=>0,
+  enemyArmorIgnore322:()=>0,enemyAttackValue322:enemy=>enemy.attack,aldricArmor:()=>S.armorValue(g,3),
+  heroCurrentHp:()=>g.hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
+  findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>callback(),
+  sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
+  parryEnemyDamage1061:(_hero,_source,amount)=>amount,
+  damageHero(target,amount){hits.push({target:target.id,amount,held:g.heroHand.includes(card)});g.hp=Math.max(0,g.hp-amount)},
+  markEnemyHeroDamage:noop,
+  enemyAfterDamage322(enemy){if(mode==='out of range'){
+   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  }},
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  enemiesInWeaponRange:()=>g.tiles['0,0'].enemies.map(en=>({en})),
+  confirm:message=>{attackWindows.push({message,hp:g.hp,actions:g.actions,held:g.heroHand.includes(card)});return mode!=='declined'},
+  aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
+  q002EndEnemyPhase:noop,checkQ001Objective:noop,q001EndWorldPhase:noop,checkQ003Objective:noop,q003EndWorldPhase:noop,
+  genericQuestEndWorldPhase:noop,partyAllDefeated:()=>g.hp===0,isPartyHero:id=>g.partyHeroes.includes(id),isRuntimeHero:()=>false,
+  drawHeroCards:noop,
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),windowStart=index.indexOf('async function reactionWindow('),windowEnd=index.indexOf('function allyProtectionWindow(',windowStart),
+  start=index.indexOf('async function endTurn()'),end=index.indexOf('// 3.14.3 — full Hero-card implementation audit',start);
+ vm.runInContext(index.slice(windowStart,windowEnd)+index.slice(start,end),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ c.ascEnemyRuntime1074={...c.ascEnemyRuntime1074,lavaVentRoundEnd:noop};
+ assert.equal(c.ascEnemyRuntime1074.handles(spider),false);
+ const resolution=c.endTurn();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction').textContent,'Use Brace — 2 Actions');
+ elements.get('#useReaction').onclick();
+ await resolution;
+ const dealt=mode==='exactly two damage'?2:3,offered=['accepted','declined'].includes(mode);
+ assert.match(logs.join('\n'),/Spiderling moves to Origin/);
+ assert.equal(attackWindows.length,Number(offered));
+ if(offered){
+  assert.match(attackWindows[0].message,/Brace: the Attack dealt 3 damage.*Spiderling/);
+  assert.deepEqual(attackWindows.map(({hp,actions,held})=>({hp,actions,held})),[{hp:9,actions:1,held:true}]);
+ }
+ assert.deepEqual(hits,[{target:'Aldric',amount:dealt,held:true}]);
+ assert.deepEqual(shots,mode==='accepted'?[spider]:[]);
+ assert.equal(spider.hp,mode==='accepted'?1:2);
+ assert.deepEqual(g.heroHand,[]);
+ assert.deepEqual(g.heroDiscard,[card]);
+});
+
+test('Q010 Brace protects Aldric against one of two real ranged Ballista Attacks',async()=>{
+ const g=game(),card={id:'H001-010',uid:'q010-ballista-brace',name:'Brace',speed:'Reaction',cost:2};
+ Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,hp:12,
+  conditions:[],hero:{x:1,y:0},phase:'World Phase'});
+ g.tiles['0,0'].id='L020';
+ Object.assign(g.campaign,{currentQuest:'Q010',questStatus:{Q010:'Available'},
+  genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,gateDefense:4}}});
+ assert.equal(W.q010BallistaShot(g,0).distance,1);
+ const objective={tileKey:'0,0',targetId:'ballista-1'};
+ assert.match(W.q010AttackFortress(g,'Aldric',objective).error,/active Hero turn/);
+ assert.match(W.q010AttackFortress({...g,phase:'Hero Phase',activeHero:'Aldric'},'Aldric',objective).error,/Go to the revealed Goblin Fortress Gate/);
+ const {c,damage}=context(g),elements=new Map(),attackWindows=[];
+ c.Math.random=()=>0.95;
+ Object.assign(c,{ascEnemyWorld1074:W,ascEnemyAbilities1074:W.A,ascEnemyBehavior1074:W.B,ascEnemyCatalog1074:W.C,
+  heroArmorValue:()=>3,aldricArmor:()=>3,heroCurrentHp:()=>g.hp,findHandCard:name=>g.heroHand.find(row=>row.name===name),
+  questTileEntry:()=>({t:g.tiles['0,0'],x:0,y:0}),q3231:()=>g.campaign.genericQuest,
+  heroCandidates:()=>[{id:'Aldric',x:1,y:0}],Q010_STATS_3231:{ballistaAttack:4,ballistaRange:3},
+  discardHeroCard:used=>{g.heroHand=g.heroHand.filter(row=>row!==used);g.heroDiscard.push(used)},
+  confirm:prompt=>{attackWindows.push(prompt);return false},
+  $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
+ });
+ c.document.readyState='loading';
+ const index=source('index.html'),reaction=index.indexOf('async function reactionWindow('),
+  start=index.indexOf('async function q010BallistaFire3231(');
+ vm.runInContext(index.slice(reaction,index.indexOf('function allyProtectionWindow(',reaction))+
+  index.slice(start,index.indexOf('const _genericQuestEndWorldPhase3231=',start)),c);
+ vm.runInContext(source('enemy-runtime-v1074.js'),c);
+ const resolution=c.q010BallistaFire3231();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(elements.get('#useReaction')?.textContent,'Use Brace — 2 Actions');
+ assert.match(elements.get('#reactionText').innerHTML,/Fortress Gate Ballista 1.*attacking Aldric/);
+ elements.get('#useReaction').onclick();
+ await resolution;
+ assert.deepEqual(damage,[{hero:'Aldric',damage:4},{hero:'Aldric',damage:7}]);
+ assert.equal(g.hp,1);assert.equal(g.actions,1);assert.equal(c.heroArmorValue('Aldric'),3);
+ assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[card]);
+ assert.deepEqual(g.campaign.genericQuest.counters.ballistas,[8,8]);
+ assert.deepEqual(attackWindows,[]);
 });
 
 test('Q052 pressure can pass concealed Heroes, while a visible Hero or Bone Servant blocks pursuit',()=>{

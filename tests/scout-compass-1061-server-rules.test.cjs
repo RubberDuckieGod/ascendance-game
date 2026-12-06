@@ -190,6 +190,129 @@ test('A committed EN003 choice retains the Encounter Deck ahead of the connected
  assert.deepEqual(read().encDeck.map(card=>card.id),['EN028','EN030']);
 });
 
+test('EN084 settles once in an authenticated room during paid Legendary Bastion without moving either Hero',{timeout:16000},async t=>{
+ const bastion=require('../public/aldric-legendary-bastion-1061.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-b93-bastion-undertow-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const game=fixture();
+ game.xp.Aldric=13500;
+ game.levels.Aldric=16;
+ Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:6});
+ Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}});
+ Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}});
+ const undertow=encounterDeck.catalog(game).find(card=>card.id==='EN084');
+ game.encDeck=[{...undertow,fixedSeverity:1}];
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ host=await launch(port,dir);
+ const a=await connect(port,owner),b=await connect(port,other);clients.push(a,b);
+ const before=ack(await turn(a,'CLAIM_TURN'),'TURN_COMMAND').turn.actions.Aldric;
+ reject(await b.command('MECHANICS_COMMAND',bastion.op),'MECHANICS_COMMAND');
+ const paid=ack(await a.command('MECHANICS_COMMAND',bastion.op),'MECHANICS_COMMAND');
+ const activated=read();
+ assert.equal(paid.result.cost,1);
+ assert.equal(activated.actions,before-1);
+ assert.equal(bastion.active(activated,other),true);
+ const pending=ack(await a.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'Travel',origin:{x:0,y:0,hero:owner}
+ }),'EXPLORATION_COMMAND').result.pending;
+ assert.equal(pending.card.id,'EN084');
+ assert.equal(pending.severity,1);
+ const resolve=client=>client.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:pending.encounterSerial33621
+ });
+ ack(await resolve(a),'EXPLORATION_COMMAND');
+ reject(await resolve(a),'EXPLORATION_COMMAND');
+ const settled=read();
+ assert.deepEqual([settled.hero.x,settled.lyra.x],[0,0]);
+ assert.deepEqual([settled.hp,settled.lyra.hp],[game.hp,game.lyra.hp]);
+ assert.deepEqual([settled.actions,settled.lyra.actions],[activated.actions,activated.lyra.actions]);
+ assert.equal(settled.undertow1070,null);
+ assert.equal(settled.tiles['1,0'].visited,false);
+ assert.deepEqual(settled.encDiscard.map(card=>card.id),['EN084']);
+});
+
+test('EQ005 EN084 pauses for First Visit, saves the exact forced-move casualty, and lets only the rejoined wearer redirect',{timeout:22000},async t=>{
+ const sword=require('../public/knights-longsword-1061.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq005-en084-')),file=path.join(dir,room+'.json'),port=await openPort();
+ const clients=[];let host;
+ t.after(async()=>{clients.forEach(client=>client.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true});});
+ const game=fixture();
+ Object.assign(game.campaign,{activeEvent:'WE019',currentQuest:'Q056',questStatus:{Q056:'Available'},c5Doomtide:2});
+ game.equipped.Aldric={};game.inventory.Aldric=[];
+ game.equipped.Lyra={Weapon:'EQ005'};game.inventory.Lyra=[{id:'EQ005',key:'equipment:EQ005',kind:'equipment',qty:1}];
+ Object.assign(game.tiles['0,0'],{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}});
+ Object.assign(game.tiles['1,0'],{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}});
+ delete game.tiles['2,0'];delete game.tiles['3,0'];
+ const cards=encounterDeck.catalog(game);
+ game.encDeck=['EN084','EN080'].map((id,index)=>({...cards.find(card=>card.id===id),fixedSeverity:index?1:7}));
+ fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const view=g=>({positions:[g.hero.x,g.lyra.x],hp:[g.hp,g.lyra.hp],actions:[g.actions,g.lyra.actions],
+  discarded:g.encDiscard.map(card=>card.id),uses:sword.uses(g),choices:(g.enemyRules1074?.pending||[]).filter(sword.isDamageChoice)});
+ host=await launch(port,dir);
+ const actor=await connect(port,owner),wearer=await connect(port,other);clients.push(actor,wearer);
+ ack(await turn(wearer,'CLAIM_TURN'),'TURN_COMMAND');
+ assert.ok(ack(await turn(wearer,'PASS'),'TURN_COMMAND').turn.actions.Lyra>0);
+ ack(await turn(actor,'CLAIM_TURN'),'TURN_COMMAND');
+ const draw=async(source,x)=>ack(await actor.command('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source,origin:{x,y:0,hero:owner,...(source==='First Visit'?{firstVisitTileKey:'1,0'}:{})}
+ }),'EXPLORATION_COMMAND').result.pending;
+ const pending=await draw('Travel',0),serial=pending.encounterSerial33621;
+ assert.equal(pending.severity,7);
+ const resolve=(row,choices={})=>actor.command('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+  encounterSerial33621:row.encounterSerial33621,encounterChoices1070:choices
+ });
+ ack(await resolve(pending),'EXPLORATION_COMMAND');
+ assert.deepEqual(view(read()).positions,[1,0]);
+ assert.deepEqual(view(read()).choices,[]);
+ assert.deepEqual(read().undertow1070.entry,{hero:'Aldric',tileKey:'1,0'});
+ const first=await draw('First Visit',1);
+ assert.equal(first.card.id,'EN080');
+ ack(await resolve(first),'EXPLORATION_COMMAND');
+ const params={id:'undertow-severity7-final-choice',hero:owner,round:2,op:'UNDERTOW_CONTINUE_1070',encounterSerial33621:serial,
+  encounterChoices1070:{'undertow-damage':'Aldric','undertow-hold-the-line':'redirect'}};
+ const resume=client=>client.wait(client.send('EXPLORATION_COMMAND',params),packet=>packet.data?.id===params.id&&/_(ACK|REJECTED)$/.test(packet.type));
+ assert.match(reject(await resume(actor),'EXPLORATION_COMMAND'),/Finish the current First Visit/);
+ ack(await actor.command('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L180',action:'decline'}),'MECHANICS_COMMAND');
+ const before=view(read());
+ assert.deepEqual(before.positions,[1,0]);assert.deepEqual(before.hp,[14,8]);
+ assert.deepEqual(before.discarded,['EN080']);
+ reject(await resume(wearer),'EXPLORATION_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match(reject(await resume(actor),'EXPLORATION_COMMAND'),/Undertow could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view((await actor.state()).data.game),before);
+ ack(await resume(actor),'EXPLORATION_COMMAND');
+ const queued=view(read()),choice=queued.choices[0];
+ assert.deepEqual(queued,{...before,positions:[1,1],discarded:['EN080','EN084'],choices:[choice]});
+ assert.equal(choice.targetId,'Lyra');
+ assert.equal(choice.holdTheLineDamage1061.targetId,'Aldric');
+ assert.deepEqual([choice.holdTheLineReceipt1061.hero,choice.holdTheLineReceipt1061.tile,choice.holdTheLineReceipt1061.cost],['Lyra','1,0',1]);
+ assert.match(choice.holdTheLineReceipt1061.encounter,/ENC1070-/);
+ assert.match(reject(await resume(actor),'EXPLORATION_COMMAND'),/pending Enemy activation or choice/);
+ assert.deepEqual(view(read()),queued);
+ const request=(client,id)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,sourceUid:choice.sourceUid,targetId:'Lyra',sourceHash1074:world.C.source.sha256,ability:sword.ability
+ }),packet=>packet.data?.id===id);
+ assert.equal((await request(actor,'undertow-unauthorized')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await request(wearer,'undertow-original')).type,'ENEMY_CHOICE_OFFER1074');
+ clients.forEach(client=>client.ws.terminate());await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,other,wearer.token);clients.push(returning);
+ assert.deepEqual(view((await returning.state()).data.game),queued);
+ const id='undertow-rejoined';
+ assert.equal((await request(returning,id)).type,'ENEMY_CHOICE_OFFER1074');
+ const respond=type=>returning.wait(returning.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'}),packet=>packet.data?.id===id&&packet.type===type);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await respond('ENEMY_CHOICE_REJECTED1074')).data.reason,/Hold the Line could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view((await returning.state()).data.game),queued);
+ await respond('ENEMY_CHOICE_RESPONSE_ACK1074');
+ assert.equal((await respond('ENEMY_CHOICE_RESPONSE_ACK1074')).data.duplicate,true);
+ assert.deepEqual(view(read()),{...queued,hp:[14,7],actions:[before.actions[0],before.actions[1]-1],choices:[],uses:[choice.holdTheLineReceipt1061]});
+});
+
 test('EN084 completes its two real forced links and the intermediate First Visit before Pathfinder settles at the last Location',{timeout:16000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-eq100-undertow-')),file=path.join(dir,room+'.json'),port=await openPort();
  const clients=[];let host;

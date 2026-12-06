@@ -29,6 +29,23 @@ test('H002-010 validates the paid Basic Attack without mutating the phase baseli
  assert.deepEqual(game,prior);
 });
 
+test('EQ116 Channel verifies Lyra’s physical Uncanny Reflexes with the current Round limit',()=>{
+ const {game,play,strike}=fixture(),hero='Lyra';
+ game.equipped[hero].Weapon='EQ116';
+ Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+ const receipt={round:game.round,cardUid:play.receipt.cardUid,eventId:strike.attack.eventId};
+ const boosted=structuredClone(strike);
+ Object.assign(boosted,{enemyHpAfter:4,afterDamage:4});
+ boosted.attack.channelAttack1061={round:game.round,cardUid:receipt.cardUid,minimum:1,withoutBonus:2};
+ const result=Rules.settle(game,play,boosted);
+ assert.deepEqual(result.channelAttack1061,{hero,scope:World.scope(game),receipt});
+ assert.equal(result.strike.damage,4);
+ assert.match(Rules.settle(game,play,strike).error,/Channel requires/);
+ World.takeChannelAttack(game,hero,receipt,receipt.eventId);
+ assert.match(Rules.settle(game,play,boosted).error,/Channel requires/);
+ assert.equal(Rules.settle(game,play,strike).strike.damage,2);
+});
+
 for(const [label,alter,reason] of [
  ['declined choice',({play})=>play.receipt.optionId='decline',/accepted counterattack/],
  ['unchosen response',({play})=>play.receipt.optionId='stealth',/accepted counterattack/],
@@ -122,6 +139,40 @@ test('Heavy Crossbow Uncanny Reflexes verifies the ranged shot and unloads on pr
   game[Attack.explosiveCrossbowField]={[copy]:true};
   assert.match(Rules.settle(game,play,claim,{immediate}).error,/Reload the Heavy Crossbow/);
  }
+});
+
+test('EQ058 Uncanny Reflexes validates the exact ready Arcane Ballista and its Force shot',()=>{
+ const {game,play,strike}=fixture();
+ game.equipped.Lyra.Weapon='EQ058';
+ game.equippedInstances1061={Lyra:{Weapon:{id:'EQ058',instanceId:'lyra-uncanny-ballista'}}};
+ const copy=Attack.arcaneBallistaCopy(game,'Lyra'),barrier={name:'Barrier',remaining:2};
+ Object.assign(game.tiles['0,0'].enemies[0],{hp:20,max:20,armor:15,conditions:[barrier]});
+ const prior=structuredClone(game);
+ Object.assign(strike,{sourceKey:'1,0',enemyKey:'1,0',sourceConditions:[barrier],enemyConditions:[barrier],
+  enemyHpBefore:20,enemyHpAfter:10,incoming:10,afterDamage:10});
+ Object.assign(strike.attack,{weaponId:'EQ058',weaponAttack:true,ranged:true,damageType:'Force',
+  arcaneBallista1061:{copy,cardUid:play.receipt.cardUid}});
+ for(const immediate of [false,true]){
+  const resolved=Rules.settle(game,play,strike,{immediate});
+  assert.equal(resolved.error,undefined);
+  assert.equal(resolved.arcaneBallistaCopy,copy);
+  assert.equal(resolved.strike.damage,10);
+  const stopped={...strike,sourceConditions:[barrier,'Protected'],enemyConditions:[barrier,'Protected'],
+   incoming:1,enemyHpAfter:20,afterDamage:0};
+  assert.equal(Rules.settle(game,play,stopped,{immediate}).arcaneBallistaCopy,copy);
+ }
+ assert.deepEqual(game,prior);
+ assert.match(Rules.settle(game,play,{...strike,attack:{...strike.attack,damageType:'Physical'}}).error,/reported Attack/);
+ const wrongCopy={...strike,attack:{...strike.attack,arcaneBallista1061:{copy:'EQ058:copy:other',cardUid:play.receipt.cardUid}}};
+ assert.match(Rules.settle(game,play,wrongCopy).error,/exact equipped Arcane Ballista/);
+ const ordinary={...strike,attack:{...strike.attack,weaponId:undefined,arcaneBallista1061:undefined,damageType:'Physical',weaponAttack:false},
+  incoming:1,enemyHpAfter:20,afterDamage:0};
+ assert.match(Rules.settle(game,play,ordinary).error,/exact equipped Arcane Ballista/);
+ game[Attack.arcaneBallistaField]={[copy]:true};
+ assert.match(Rules.settle(game,play,strike).error,/Exhausted/);
+ delete game[Attack.arcaneBallistaField];
+ game.tiles['1,0'].edges.W=false;
+ assert.match(Rules.settle(game,play,strike).error,/legal Basic Attack target/);
 });
 
 test('Uncanny Reflexes can counter unarmed when disarmed and does not unload an unusable Heavy Crossbow',()=>{
@@ -251,4 +302,31 @@ test('Lyra’s paid Uncanny Reflexes applies Deep Wounds only from her Axe on th
  assert.equal(first.strike.damage,2);
  assert.equal(Rules.settle(game,play,{...strike,enemyConditions:['Bleeding']}).deepWounds,undefined);
  assert.equal(Rules.settle(game,play,{...strike,heroConditions:['Disarmed']}).deepWounds,undefined);
+});
+
+for(const weapon of ['EQ133','EQ134'])test(`${weapon} authenticates the bonus on Lyra’s paid original-attacker Basic`,()=>{
+ const {game,play,strike}=fixture(),hero='Lyra';
+ game.equipped[hero].Weapon=weapon;
+ const [target,other]=game.tiles['0,0'].enemies;
+ if(weapon==='EQ133')game.tiles['0,0'].enemies=[target];
+ const make=(bonus,quote={weapon,round:game.round,cardUid:play.receipt.cardUid,minimum:1,withoutBonus:2})=>({
+  ...strike,enemyHpAfter:6-Number(bonus),afterDamage:2+Number(bonus),
+  attack:{...strike.attack,weaponAttack:true,...(bonus?{starterRiposte1061:quote}:{})},
+ });
+ const boosted=make(true),proof={hero,scope:World.scope(game),weapon,receipt:{round:3,eventId:'strike'}};
+ assert.deepEqual(Rules.settle(game,play,boosted).starterRiposte1061,proof);
+ assert.equal(Rules.settle(game,play,boosted).strike.damage,3);
+ assert.match(Rules.settle(game,play,make(false)).error,/exact starter weapon/);
+ assert.match(Rules.settle(game,play,make(true,{...boosted.attack.starterRiposte1061,cardUid:'another'})).error,/exact starter weapon/);
+ const blocked=structuredClone(game);
+ if(weapon==='EQ133')blocked.tiles['0,0'].enemies.push(other);
+ else{
+  blocked.partyHeroes.push('Aldric');
+  Object.assign(blocked,{hero:{x:0,y:0},hp:12,conditions:[]});
+ }
+ assert.match(Rules.settle(blocked,play,boosted).error,/exact starter weapon/);
+ assert.equal(Rules.settle(blocked,play,make(false)).strike.damage,2);
+ World.recordStarterAttackBonuses(game,hero,[weapon],'previous');
+ assert.match(Rules.settle(game,play,boosted).error,/unused Round/);
+ assert.equal(Rules.settle(game,play,make(false)).starterRiposte1061,undefined);
 });

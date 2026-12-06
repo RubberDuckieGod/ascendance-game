@@ -23,8 +23,8 @@ test.afterAll(async()=>{
  if(cp.exitCode===null&&cp.signalCode===null){const finished=once(cp,'exit');cp.kill('SIGTERM');await finished;}
  fs.rmSync(host.dir,{recursive:true,force:true});
 });
-async function open(page){
- page.on('dialog',dialog=>dialog.dismiss());
+async function open(page,answer=dialog=>dialog.dismiss()){
+ page.on('dialog',answer);
  await page.goto(host.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascStatus33627?.ready());
 }
@@ -268,5 +268,165 @@ test('H001-005 two room clients verify the last-Action Attack and its optional E
   await drivingPanel(actor).getByRole('button',{name:'Move Enemy to Woodland Clearing'}).click();
   for(const page of [actor,peer])await drivingCheck(page,{...entered,targets:[null,5],stage:'finished',turn:null});
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.drivingAssault1061.stage).toBe('finished');
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function moveCardFixture({online,hero,cardId}){
+ const peer=hero==='Aldric'?'Lyra':'Aldric';
+ init('Q003',online?[hero,peer]:[hero]);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero=hero;g.turnHero=hero;
+ g.actions=3;g.lyra.actions=3;g.lyra.stealth=false;g.lyra.conditions=[];
+ const deck=hero==='Aldric'?buildAldricDeck():buildLyraDeck(),prefix=hero==='Aldric'?'hero':'lyra';
+ g[prefix+'Hand']=deck.filter(card=>card.id===cardId).sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g[prefix+'Hand'].length!==2)throw Error('Expected two physical copies of '+cardId);
+ g[prefix+'Deck']=deck.filter(card=>card.id!==cardId).slice(0,2);g[prefix+'Discard']=[];
+ const origin=g.tiles['0,0'];Object.assign(origin,{name:'Stonebrook',edges:{N:1,E:1,S:1},enc:false,visited:true,enemies:[]});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Forest Path',edges:{W:1},revealed:true},
+  '0,1':{...structuredClone(origin),id:'L004',name:'Unrevealed Location',edges:{N:1},revealed:false},
+  '0,-1':{...structuredClone(origin),id:'L007',name:'Disconnected Location',edges:{},revealed:true}};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
+  started:{[hero]:true,[peer]:false},startSeqByHero:{[hero]:1,[peer]:0},passed:{[hero]:false,[peer]:false},actions:{[hero]:3,[peer]:3}};
+ else lobbySetMultiplayerControls('local','PAID-MOVE-CARD',hero);
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function moveCardView({hero,cardId}){
+ const R=ascHealingSummonsRules33627,S=ascStatusRules33627,prefix=hero==='Aldric'?'hero':'lyra';
+ const pending=R.passiveChoices(g,hero).find(choice=>choice.type==='moveCardBenefit');
+ return {position:S.position(g,hero).x,actions:R.body(g,hero).actions,round:g.round,
+  hand:g[prefix+'Hand'].filter(card=>card.id===cardId).map(card=>card.uid),
+  otherHeld:g[prefix+'Hand'].filter(card=>card.id!==cardId).map(card=>card.uid),
+  discard:g[prefix+'Discard'].filter(card=>card.id===cardId).map(card=>card.uid),
+  top:g[prefix+'Deck'][0]?.uid||null,choice:pending?{id:pending.id,card:pending.card.uid}:null,
+  armor:S.tacticalAdvanceArmor1061(g,'Aldric'),totalArmor:aldricArmor(),stealth:S.has(g.lyra,'Stealth'),
+  targetable:S.canEnemyTarget(g,hero),turn:ascRoomTurn33618.state()?.turnHero||null};
+}
+for(const [hero,cardId,name] of [['Aldric','H001-015','Tactical Advance'],['Lyra','H002-015','Shadowstep']])
+for(const online of [false,true])test(`Native move card ${name} ${online?'room':'solo'} settles two exact choices across reload`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='MOVE-'+randomUUID().slice(0,8).toUpperCase(),contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const params={online,hero,cardId},observer=hero==='Aldric'?'Lyra':'Aldric',prompts=[];
+ let destination=null,benefit=null;
+ const onDialog=dialog=>{
+  const prompt=dialog.message();prompts.push(prompt);
+  const answer=prompt.startsWith(`${name}: choose a connected`)?destination:prompt.startsWith(`${name} — choose one`)?benefit:null;
+  return answer===null?dialog.dismiss():dialog.accept(answer);
+ };
+ const read=(actor=page)=>actor.evaluate(moveCardView,params);
+ const check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+ const play=()=>page.locator(hero==='Aldric'?'#hand':'#lyraHand').getByRole('button',{name:new RegExp('^'+name)}).first().click();
+ const resolve=page.getByRole('button',{name:'Resolve '+name,exact:true});
+ try{
+  if(peer)await open(peer);
+  await open(page,onDialog);
+  await page.waitForFunction(()=>window.ascHealingSummons33627&&window.ascRoomTurn33618);
+  const seed=await page.evaluate(moveCardFixture,params);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,hero);await connect(peer,room,observer);
+  }
+  const start=await read(),[first,second]=start.hand;
+  expect(start).toMatchObject({position:0,actions:3,choice:null,armor:0,stealth:false,otherHeld:[],discard:[]});
+  await play();
+  expect(await read()).toEqual(start);
+  expect(prompts.at(-1)).toContain('Forest Path');
+  expect(prompts.at(-1)).not.toMatch(/Unrevealed Location|Disconnected Location/);
+  destination='1';await play();
+  await check({position:1,actions:2,hand:[second],choice:{card:first},armor:0,stealth:false,discard:[]});
+  const staged=await read();
+  await expect(resolve).toBeVisible();
+  if(peer){
+   await check({position:1,actions:2,choice:staged.choice},peer);
+   await expect(peer.getByRole('button',{name:'Resolve '+name,exact:true})).toHaveCount(0);
+   await page.reload({waitUntil:'domcontentloaded'});await connect(page,room,hero);
+   await expect.poll(()=>read()).toEqual({...staged,turn:null});
+   await expect(resolve).toBeDisabled();
+   await page.locator('#startTurn33618').click();
+  }else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Prepared movement card choice')));
+  await expect.poll(()=>read()).toEqual(staged);
+  benefit='1';await resolve.click();
+  const gained={position:1,actions:2,hand:[second],otherHeld:[],choice:null,discard:[first],
+   armor:hero==='Aldric'?1:0,totalArmor:start.totalArmor+(hero==='Aldric'?1:0),stealth:hero==='Lyra'};
+  await check(gained);
+  if(hero==='Lyra')await check({targetable:false});
+  benefit='2';await play();
+  const completed={...gained,position:0,actions:1,hand:[],discard:[first,second],otherHeld:[start.top]};
+  await check(completed);
+  if(peer)await check(completed,peer);
+  const result=await read();
+  if(hero==='Aldric'){
+   if(peer){await closeTurn(page);await claim(peer,'Lyra',2);await check({armor:1});await closeTurn(peer);await claim(page,'Aldric',3)}
+   else await page.locator('#pass32521').click();
+   await check({round:3,armor:0});
+  }
+  await info.attach('paid-move-card-receipt',{body:JSON.stringify({start,staged,result,prompts,afterTurn:await read()}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function rallyFixture(online){
+ init('Q003',['Aldric','Lyra']);
+ g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.turnHero='Aldric';
+ g.actions=3;g.lyra.actions=3;g.lyra.conditions=['Stunned'];g.lyra.inspired=false;g.conditions=[];g.inspired=false;
+ ascStatusRules33627.recordApplication(g.lyra,'Stunned',{source:'Rally fixture',round:2});
+ g.hero.x=0;g.hero.y=0;g.lyra.x=0;g.lyra.y=0;
+ const deck=buildAldricDeck();
+ g.heroHand=deck.filter(card=>card.id==='H001-012').sort((a,b)=>a.uid.localeCompare(b.uid));
+ if(g.heroHand.length!==2)throw Error('Expected Rally’s two physical copies.');
+ g.heroDeck=deck.filter(card=>card.id!=='H001-012');g.heroDiscard=[];
+ for(const tile of Object.values(g.tiles))tile.enemies=[];
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+  started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},actions:{Aldric:3,Lyra:3}};
+ else lobbySetMultiplayerControls('local','NATIVE-RALLY','Aldric');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function rallyState(){
+ const S=ascStatusRules33627;
+ return {round:g.round,actions:g.actions,stunned:S.has(g.lyra,'Stunned'),stunReceipt:!!g.lyra.statusDurations33628?.Stunned,
+  lyraInspired:S.has(g.lyra,'Inspired'),aldricInspired:S.has(g,'Inspired'),
+  aldricAttackBonus:heroAttackDisplay('Aldric')-aldricBaseAttackValue(),
+  hand:g.heroHand.filter(c=>c.id==='H001-012').map(c=>c.uid),discard:g.heroDiscard.filter(c=>c.id==='H001-012').map(c=>c.uid)};
+}
+for(const online of [false,true])test(`Native Rally ${online?'room':'solo'} pays for two then one chosen Hero and expires its own Inspired on Aldric’s next turn`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='NATIVE-RALLY-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const prompts=[];let selection=[];
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{
+   const message=dialog.message();prompts.push(message);
+   const answer=message.startsWith('Rally:')?selection.shift():null;
+   return answer==null?dialog.dismiss():dialog.accept(answer);
+  });
+  await page.waitForFunction(()=>window.ascHealingSummons33627);
+  const seed=await page.evaluate(rallyFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Aldric');await connect(peer,room,'Lyra');
+  }
+  const play=()=>page.locator('#hand').getByRole('button',{name:/^Rally/}).first().click();
+  const read=(actor=page)=>actor.evaluate(rallyState),check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+  const before=await read(),[first,second]=before.hand;
+  expect(before).toMatchObject({actions:3,stunned:true,stunReceipt:true,lyraInspired:false,aldricInspired:false,discard:[]});
+  await play();expect(await read()).toEqual(before);
+  selection=['2','1'];await play();
+  const cleansed={...before,actions:2,stunned:false,stunReceipt:false,aldricInspired:true,aldricAttackBonus:1,hand:[second],discard:[first]};
+  await check(cleansed);
+  if(peer){await check(cleansed,peer);await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');await check(cleansed,peer)}
+  else {await page.evaluate(()=>applyLoadedSave(buildSaveFile('Rally cleansed')));await check(cleansed)}
+  selection=['2'];await play();
+  const applied={...cleansed,actions:1,lyraInspired:true,hand:[],discard:[first,second]};
+  await check(applied);
+  if(peer){
+   await check(applied,peer);await closeTurn(page);await claim(peer,'Lyra',2);
+   await check({lyraInspired:true,aldricInspired:true},peer);
+   await closeTurn(peer);await claim(peer,'Lyra',3);
+   await check({round:3,lyraInspired:true,aldricInspired:true,aldricAttackBonus:1},peer);
+   await closeTurn(peer);await claim(page,'Aldric',3);
+  }else await page.evaluate(()=>endTurn());
+  await check({round:3,stunned:false,lyraInspired:false,aldricInspired:false,aldricAttackBonus:0});
+  await info.attach('rally-receipt',{body:JSON.stringify({before,cleansed,applied,afterTurn:await read(),prompts}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

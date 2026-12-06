@@ -63,7 +63,8 @@
     if(has(h,'EQ056')&&!movedThisTurn(h)){
       if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}
     }
-    if(has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
+    const checkedChannel=opt.card?.speed==='Action'&&opt.card?.uid&&g.phase==='Hero Phase'&&window.ascEnemyRuntime1074;
+    if(!checkedChannel&&has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
       const b=arcaneHere(h)?2:1;c.bonus+=b;c.notes.push(`Channel +${b}${b===2?' (Arcane Location)':''}`);useRound(h+':EQ116:Channel');
     }
     const s=S(),le=s?.lastEmber?.[h];

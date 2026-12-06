@@ -333,12 +333,13 @@ const rootsName=tile=>tile?.id==='L045'?afterEncounterRewards.L045.name:null;
 const afterEncounterRewardName=tile=>afterEncounterReward(tile?.id)?.name??null;
 const ordinaryRewardRarities=['Common','Uncommon','Rare','Epic','Legendary'];
 const depositGold=75;
-function ordinaryRewardEquipment(g){
+function ordinaryRewardEquipment(g,ownsEquippedHero=()=>true){
  const carried=Object.values(g.inventory||{}).flat().map(row=>lootId(row));
- const equipped=[g.equipped,g[equipmentStock()?.field]].flatMap(heroes=>
-  Object.values(heroes||{}).flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row))));
+ const equipped=Object.entries(g.equipped||{}).filter(([hero])=>ownsEquippedHero(hero)).map(([,slots])=>slots);
+ const marked=Object.values(g[equipmentStock()?.field]||{});
+ const equippedIds=[...equipped,...marked].flatMap(slots=>Object.values(slots||{}).flat().map(row=>lootId(row)));
  const stashed=cards(g.campaign?.partyStash1061?.items).map(row=>lootId(row?.item));
- const used=new Set([...carried,...equipped,...stashed]);
+ const used=new Set([...carried,...equippedIds,...stashed]);
  const count=new Map();
  for(const row of Object.values(g.equipmentDecks||{}).flat()){
   const id=lootId(row);
@@ -352,7 +353,10 @@ function ordinaryRewardEquipment(g){
 function siteRewardLoot(g,tile,hero,exactId){
  const rules=materialStock(),defs=encounterEffects().LOOT,counts=new Map();
  const tags=new Set(encounterEffects().lootLocationTags(tile).map(tag=>String(tag).toLowerCase()));
- if(tile.id==='L024')tags.add('goblin ritual');
+ if(tile.id==='L024'){
+  // The printed Ritual Circle Story Entry is Goblin Shaman Ritual.
+  tags.add('goblin ritual');tags.add('goblin shaman');
+ }
  if(tile.id==='L050'&&g.campaign?.currentQuest==='Q034')tags.add('dragon hoard');
  for(const row of rules.lootStock(g)){
   const id=lootId(row),def=Object.hasOwn(defs,id)&&defs[id];
@@ -782,7 +786,48 @@ function altarReward(g,tile,hero,choice,{random=Math.random}={}){
 function altarRewardLog(reward){
  return reward.cleanse?`${altarName} — removed ${reward.cleanse.condition} from ${reward.cleanse.hero}.`:depositRewardLog(reward);
 }
+const ancientOfferingName='Ancient Offering';
+function offeringRecipients(g,tile,hero){
+ return tile?.id==='L011'&&siteRewardAt(g,tile,hero)?here(g,keyOf(g,hero)):[];
+}
+function offeringOptions(g,tile,hero){
+ const recipients=offeringRecipients(g,tile,hero);
+ if(!recipients.length)return [];
+ const cardRecipients=recipients.filter(target=>drawCount(g,target)>0);
+ const options=optionRows([
+  ['loot','Draw 1 source-matched Loot card',siteRewardLoot(g,tile,hero).length>0,'No source-matched Loot card remains.'],
+  ['hero-card','Draw 1 Hero card',cardRecipients.length>0,'No living Hero here has a Hero card to draw.'],
+  ['blessed','Gain Blessed until the end of their next turn',true],
+ ]);
+ options[1].eligibleRecipients=cardRecipients;
+ return options;
+}
+function offeringReward(g,tile,hero,choice,{random=Math.random,recipient}={}){
+ const option=offeringOptions(g,tile,hero).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Ancient Offering at the cleared Forgotten Shrine.'};
+ const reward={name:ancientOfferingName,choice,itemIds:[]};
+ if(choice==='loot'){
+  const result=drawRewardLoot(g,tile,hero,1,null,random,option.reason);
+  return result.error?result:{...reward,...result};
+ }
+ if(!offeringRecipients(g,tile,hero).includes(recipient))return {error:'Choose a living Hero at Forgotten Shrine.'};
+ if(choice==='hero-card'){
+  if(!option.eligibleRecipients.includes(recipient))return {error:'This Hero has no card to draw.'};
+  const count=healRules().draw(g,recipient,1,{actor:hero,random});
+  return {...reward,heroCard:{hero:recipient,count}};
+ }
+ if(!grant(g,recipient,'Blessed@n',{id:'L011',owner:hero},{random}))return {error:'This Hero cannot gain Blessed now.'};
+ return {...reward,blessed:{hero:recipient}};
+}
+function offeringRewardLog(reward){
+ if(reward.heroCard)return `${ancientOfferingName} — ${reward.heroCard.hero} drew 1 Hero card.`;
+ if(reward.blessed)return `${ancientOfferingName} — ${reward.blessed.hero} gained Blessed until the end of their next turn.`;
+ return workshopRewardLog(reward);
+}
 const afterEncounterRewards={
+ L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',
+  options:offeringOptions,award:offeringReward,log:offeringRewardLog,recipients:offeringRecipients,
+  targetChoices:['hero-card','blessed'],targetLabel:'Hero for the Offering'},
  L014:{action:'headstone',name:headstoneName,label:headstoneName,panel:'weatheredHeadstone1061',button:'weatheredHeadstoneReward',
   options:headstoneOptions,award:headstoneReward,log:headstoneRewardLog},
  L024:{action:'altar',name:altarName,label:altarName,panel:'desecratedAltar1061',button:'desecratedAltarReward',
@@ -868,13 +913,15 @@ function wisdomAvailable(g,h,pending){
  const origin=pending?.origin,tileKey=keyOf(g,h),roll=Number(pending?.baseRoll);
  return live(g,h)&&g.phase==='Hero Phase'&&openOak(g,tileKey)&&`${origin?.x},${origin?.y}`===tileKey&&
   (!pending?.kind||pending.kind==='encounter')&&pending?.severityMode==='rolled'&&Number.isInteger(roll)&&roll>=1&&roll<=6&&!pending.truePaths33621&&!pending.forewarned1058&&
-  !pending.ancientWisdom1061&&!oakState(g).wisdom;
+  !pending.ancientWisdom1061&&!pending.enemyScouts1061?.decision&&!oakState(g).wisdom;
 }
 function rerollOakWisdom(g,h,pending,{random=Math.random}={}){
  if(!wisdomAvailable(g,h,pending))return {error:'Ancient Wisdom needs an unresolved die rolled here and can be used once per Quest.'};
  const index=pickRewardIndex(6,random);
  if(index<0)return {error:'Could not reroll the Severity die.'};
- const original=Number(pending.baseRoll),rolled=index+1,severity=Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0)+Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0);
+ const original=Number(pending.baseRoll),rolled=index+1;
+ const severity=Math.max(1,Math.max(1,rolled+Number(pending.worldModifier||0))+Number(pending.ambush1061?.modifier||0)
+  +Number(pending.regionalPressure1070??pending.heatMirageSunfall1070??0)-Number(pending.villageScoutReduction1061||0));
  const result={hero:h,original,rolled,round:Number(g.round),tileKey:keyOf(g,h)};
  oakState(g,true).wisdom=result;
  Object.assign(pending,{baseRoll:rolled,severity,roll:severity,ancientWisdom1061:result,

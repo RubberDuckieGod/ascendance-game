@@ -65,7 +65,7 @@
  }
  function offer(g,h,{eventId,enemyId}= {},context={}){
   if(eligible(g,h,context)||!active(g)||pending(g,h)||typeof eventId!=='string'||!eventId||typeof enemyId!=='string'||!enemyId)return null;
-  if(attacks().reloadableCrossbow(g,h,'EQ054')&&attacks().crossbowUnloaded(g,h))return null;
+  if(world().wargHunterAttackBlocked(g,h)||attacks().reloadableCrossbow(g,h,'EQ054')&&attacks().crossbowUnloaded(g,h))return null;
   const state=receipt(g),W=world(),tileKey=W.key(W.pos(g,hero));
   if(state.attacks.some(hit=>hit.primaryId===eventId)||!basicTargets(g,enemyId,tileKey).length)return null;
   const gear=weapon(g);
@@ -75,7 +75,7 @@
  }
  function targets(g){
   const current=pending(g);
-  if(!current)return [];
+  if(!current||world().wargHunterAttackBlocked(g,hero))return [];
   return basicTargets(g,current.enemyId,current.tileKey).map(row=>({id:row.en.roomEnemyId3301||row.uid,name:row.en.name,hp:row.en.hp}));
  }
  function resolve(g,h,request={},context={}){
@@ -95,6 +95,7 @@
  }
  function resolveExtraBasic(g,h,current,targetId,context,ability){
   const W=world(),S=status(),A=attacks(),H=healing(),gear=weapon(g),log=context.log||(()=>{});
+  if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
   if(!gear||gear.id!==current.weapon.id||gear.instanceId!==current.weapon.instanceId)
    return {error:'Garruk’s Weapon changed. Decline this follow-up before continuing.'};
   if(W.key(W.pos(g,hero))!==current.tileKey||!basicTargets(g,current.enemyId,current.tileKey).some(row=>(row.en.roomEnemyId3301||row.uid)===targetId))
@@ -114,7 +115,7 @@
   if(physical&&gear.id==='EQ057'&&!bolt)return {error:'The Explosive Crossbow requires a legal shot.'};
   const exposed=S.has(target.en,'Exposed'),shadow=exposed&&g.shadowSignal;
   const value=A.resolve(g,h,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
-  const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,attack));
+  const armor=W.encounterPiercingArmor(g,target.en,attack,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,attack)));
   const marked=Number(S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round);
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;

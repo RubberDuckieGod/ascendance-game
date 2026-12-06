@@ -2,12 +2,48 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../public/blight-encounter-rules-33624.js'),O=require('../server/blight-outcome-rules-33624.js');
 function fixture(severity=4){
  const g={partyHeroes:['Rowan','Aldric'],activeHero:'Rowan',round:1,phase:'Hero Phase',hp:9,actions:3,conditions:[],hero:{x:1,y:0},heroDeck:[],heroHand:[],heroDiscard:[],heroRuntimeStates:{Rowan:{hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],hand:[{id:'H005-001',uid:'rowan-1',name:'Bow',cost:1}],discard:[],deck:[{id:'H005-002',uid:'rowan-2',name:'Step',cost:1}]}},campaign:{currentQuest:'Q037',day:1,c4Blight:2},tiles:{'0,0':{name:'Grove',terrain:'Forest',enemies:[],revealed:true},'1,0':{name:'Road',terrain:'Road',enemies:[],revealed:true}},inventory:{Rowan:[],Aldric:[]},equipped:{},gold:25,xp:{Rowan:0,Aldric:0},levels:{Rowan:1,Aldric:1}};
+ g.lootDeck=['LT001','LT055','LT056'];
  const p={card:{id:'EN061'},hero:'Rowan',origin:{x:0,y:0},severity,encounterSerial33621:1},choice=severity===2?{discardUid:'rowan-1'}:{};
  return {g,p,choice};
 }
 function stage({g,p,choice},damage){const game=structuredClone(g);const result=R.apply(game,p,choice,{damage:damage?((...args)=>damage(game,...args)):((h,n)=>{const st=R.heroState(game,h),hp=st.hp;st.hp=Math.max(0,hp-n);return hp-st.hp})});assert.equal(result.ok,true);return {game};}
 for(const severity of [2,4,6,7])test(`Blight outcome accepts the exact authored Severity ${severity} transition without mutating its input`,()=>{
  const f=fixture(severity),before=structuredClone(f.g),out=stage(f),result=O.validate(f.g,f.p,f.choice,out);assert.equal(result.error,undefined);assert.deepEqual(result.trial,out.game);assert.deepEqual(f.g,before);assert.notEqual(result.trial,out.game);
+});
+test('Blight outcome requires its one Moonleaf transfer from authoritative stock',()=>{
+ const f=fixture(),out=stage(f);
+ assert.deepEqual(out.game.lootDeck,['LT001','LT056']);
+ assert.equal(O.validate(f.g,f.p,f.choice,out).result.herbId,'LT055');
+ out.game.lootDeck=structuredClone(f.g.lootDeck);
+ assert.match(O.validate(f.g,f.p,f.choice,out).error,/lootDeck/);
+});
+test('Blight treats an omitted and an empty Search discard projection as equivalent',()=>{
+ for(const savedEmpty of [false,true]){
+  const f=fixture(2);
+  if(savedEmpty)f.g.partySearchDiscard1058=[];
+  const out=stage(f);
+  if(savedEmpty)delete out.game.partySearchDiscard1058;
+  else out.game.partySearchDiscard1058=[];
+  const accepted=O.validate(f.g,f.p,f.choice,out);
+  assert.equal(accepted.error,undefined);
+  assert.equal(Object.hasOwn(accepted.trial,'partySearchDiscard1058'),savedEmpty);
+  if(savedEmpty)assert.deepEqual(accepted.trial.partySearchDiscard1058,[]);
+ }
+});
+test('Blight preserves a nonempty canonical Search discard and rejects changes to its cards',()=>{
+ const f=fixture(2);
+ const original=[{id:'SD001',uid:'cache-1'},{id:'SD044',uid:'lucky-1'}];
+ f.g.partySearchDiscard1058=structuredClone(original);
+ const untouched=O.validate(f.g,f.p,f.choice,stage(f));
+ assert.equal(untouched.error,undefined);
+ assert.deepEqual(untouched.trial.partySearchDiscard1058,original);
+ for(const changed of [undefined,[],original.slice(1),[...original,{id:'SD001',uid:'cache-2'}],[...original].reverse()]){
+  const out=stage(f);
+  if(changed===undefined)delete out.game.partySearchDiscard1058;
+  else out.game.partySearchDiscard1058=changed;
+  assert.match(O.validate(f.g,f.p,f.choice,out).error,/partySearchDiscard1058/);
+ }
+ assert.deepEqual(f.g.partySearchDiscard1058,original);
 });
 test('Blight outcome accepts a consumed equipment Hazard protection with conserved resources',()=>{
  const f=fixture();f.g.equipped.Rowan={Armor:'EQ085'};

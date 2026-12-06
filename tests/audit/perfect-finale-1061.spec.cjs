@@ -37,7 +37,7 @@ async function connect(page,room,hero,fresh=false){
  },{room,hero,fresh});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected());
 }
-function arrange(){
+function arrange(tempo=false){
  const start=g.tiles['0,0'];
  Object.assign(start,{name:'Finale start',traits:[],special:'None.',reveal:'None.',ongoing:'None.',visited:true,enc:false,
   edges:{N:false,S:true,E:true,W:false},enemies:[]});
@@ -46,11 +46,12 @@ function arrange(){
  g.tiles['2,0']=tile('L003','Finale distant',{W:true});
  g.tiles['0,1']=tile('L005','Finale south',{N:true});
  const enemy=(id,name,hp)=>({...encounterEnemy320(id),name,hp,max:hp,maxHp:hp,armor:0,conditions:[],traits:[]});
- g.tiles['1,0'].enemies=[enemy('E001','East enemy',4),enemy('E004','Second East enemy',4)];
+ const eastHp=tempo?7:4;
+ g.tiles['1,0'].enemies=[enemy('E001','East enemy',eastHp),enemy('E004','Second East enemy',eastHp)];
  g.tiles['2,0'].enemies=[enemy('E002','Distant enemy',50),enemy('E005','Fourth enemy',50)];
  g.tiles['0,1'].enemies=[enemy('E003','South enemy',50)];
  g.levels.Lucien=1;g.xp.Lucien=0;
- g.equipped.Lucien={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ g.equipped.Lucien={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:tempo?['EQ143']:[]};
  const cards=HERO_RUNTIME_CARDS.Lucien,card=cards.find(c=>c.id==='H015-020'),other=cards.filter(c=>c.id!==card.id).slice(0,7);
  Object.assign(runtimeHeroState('Lucien'),{x:0,y:0,actions:3,conditions:[],discard:[],hand:[{...card,uid:'physical-finale'},
   ...other.slice(0,4).map((c,i)=>({...c,uid:'opening-'+i}))],deck:other.slice(4).map((c,i)=>({...c,uid:'deck-'+i}))});
@@ -61,10 +62,13 @@ function state(){
  return {actions:b.actions,x:b.x,y:b.y,hand:b.hand.some(c=>c.uid==='physical-finale'),
   discard:b.discard.filter(c=>c.uid==='physical-finale').length,used:g.asc329?.used?.['Q003:H015-020']===true,
   sequence:pending?{steps:pending.steps,attacked:pending.attacked.length}:null,
+  tempo:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lucien?.EQ143??null,
   hp:Object.fromEntries(Object.values(g.tiles).flatMap(t=>t.enemies.map(e=>[e.name,e.hp])))};
 }
 
-for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its exact paid sequence in ${mode}`,async({page,browser})=>{
+for(const mode of ['solo','room'])for(const tempo of [false,true])test(tempo?
+ `EQ143 Perfect Finale preserves Tempo across its three selected enemies in ${mode}`:
+ `H015-020 Perfect Finale preserves its exact paid sequence in ${mode}`,async({page,browser},info)=>{
  test.setTimeout(120000);
  const other=mode==='room'?await browser.newContext():null;
  const peer=other?await other.newPage():null;
@@ -77,10 +81,10 @@ for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its ex
  });
  try{
   await Promise.all([open(page),...(peer?[open(peer)]:[])]);
-  await page.evaluate(({arrange,room})=>{
-   if(room){const previous=init;init=function(){const out=previous.apply(this,arguments);(0,eval)('('+arrange+')')();return out};init('Q003',['Lucien'])}
-   else{init('Q003',['Lucien','Aldric']);(0,eval)('('+arrange+')')();lobbyClose();render()}
-  },{arrange:arrange.toString(),room:!!peer});
+  await page.evaluate(({arrange,room,tempo})=>{
+   if(room){const previous=init;init=function(){const out=previous.apply(this,arguments);(0,eval)('('+arrange+')')(tempo);return out};init('Q003',['Lucien'])}
+   else{init('Q003',['Lucien','Aldric']);(0,eval)('('+arrange+')')(tempo);lobbyClose();render()}
+  },{arrange:arrange.toString(),room:!!peer,tempo});
   if(peer){
    await connect(page,roomCode,'Lucien',true);await connect(peer,roomCode,'Aldric');
    peer.on('dialog',dialog=>dialog.dismiss());
@@ -98,27 +102,33 @@ for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its ex
   const read=client=>client.evaluate(state);
   const waitFor=async(client,partial)=>expect.poll(()=>read(client),{timeout:10000}).toMatchObject(partial);
   const start=await read(page);
-  expect(start).toMatchObject({actions:3,x:0,y:0,hand:true,discard:0,used:false,sequence:null});
+  expect(start).toMatchObject({actions:3,x:0,y:0,hand:true,discard:0,used:false,sequence:null,tempo:null});
   await play.click();
   expect(await read(page)).toEqual(start);
   if(peer)expect(await read(peer)).toEqual(start);
   chooseEast=true;
   await play.click();
-  const first={actions:0,x:1,y:0,hand:false,discard:1,used:true,sequence:{steps:1,attacked:0},hp:start.hp};
+  const first={actions:0,x:1,y:0,hand:false,discard:1,used:true,sequence:{steps:1,attacked:0},tempo:null,hp:start.hp};
   await waitFor(page,first);
   if(peer){await waitFor(peer,first);await expect(peer.locator('[data-perfect-finale-enemy]')).toHaveCount(0)}
   await expect(page.locator('[data-perfect-finale-move]')).toHaveCount(0);
   await page.getByRole('button',{name:'Attack East enemy',exact:true}).click();
   await waitFor(page,{sequence:{steps:1,attacked:1}});
   expect((await read(page)).hp['East enemy']).toBeUndefined();
+  const firstHit=await read(page),tempoReceipt=firstHit.tempo;
+  if(tempo){
+   const {id,round}=await page.evaluate(()=>ascHealingSummonsRules33627.perfectFinaleReceipt(g,'Lucien'));
+   expect(tempoReceipt).toEqual({round,eventId:expect.any(String),finaleId:id,cardUid:'physical-finale'});
+  }else expect(tempoReceipt).toBeNull();
   if(peer){
    await page.evaluate(()=>mpSocket.close());
    await page.waitForFunction(()=>!mpConnected());
    await open(page);await connect(page,roomCode,'Lucien');
-   await waitFor(page,{discard:1,used:true,sequence:{steps:1,attacked:1}});
+   await waitFor(page,{discard:1,used:true,sequence:{steps:1,attacked:1},tempo:tempoReceipt});
   }
   await page.getByRole('button',{name:'Attack Second East enemy',exact:true}).click();
-  await waitFor(page,{sequence:{steps:1,attacked:2}});
+  await waitFor(page,{sequence:{steps:1,attacked:2},tempo:tempoReceipt});
+  expect((await read(page)).hp['Second East enemy']).toBeUndefined();
   await page.locator('[data-perfect-finale-move="2,0"]').click();
   await waitFor(page,{x:2,sequence:{steps:2,attacked:2}});
   await expect(page.locator('[data-perfect-finale-move]')).toHaveCount(0);
@@ -127,7 +137,8 @@ for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its ex
   await waitFor(page,{sequence:{steps:2,attacked:3}});
   await expect(page.locator('[data-perfect-finale-enemy]')).toHaveCount(0);
   await page.getByRole('button',{name:'Finish Perfect Finale',exact:true}).click();
-  const final={actions:0,x:2,y:0,hand:false,discard:1,used:true,sequence:null,hp:{'Distant enemy':44,'Fourth enemy':50,'South enemy':50}};
+  const final={actions:0,x:2,y:0,hand:false,discard:1,used:true,sequence:null,tempo:tempoReceipt,
+   hp:{'Distant enemy':tempo?43:44,'Fourth enemy':50,'South enemy':50}};
   await expect.poll(()=>read(page),{timeout:10000}).toEqual(final);
   if(peer){
    await expect.poll(()=>read(peer),{timeout:10000}).toEqual(final);
@@ -136,7 +147,11 @@ for(const mode of ['solo','room'])test(`H015-020 Perfect Finale preserves its ex
    const b=saved.heroRuntimeStates.Lucien;
    expect(b.perfectFinale1061).toBeUndefined();
    expect(b.discard.filter(c=>c.uid==='physical-finale')).toHaveLength(1);
+   if(tempo)expect(saved.enemyRules1074.receipts.starterAttackBonuses1061.Lucien.EQ143).toEqual(tempoReceipt);
   }
+  if(tempo)await info.attach('perfect-finale-tempo',{
+   body:JSON.stringify({start,first,firstHit,final}),contentType:'application/json',
+  });
  }finally{await other?.close()}
 });
 

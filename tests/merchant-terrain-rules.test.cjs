@@ -11,6 +11,47 @@ test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchan
  assert.equal(R.eligibleEncounterIndex(deck.slice(0,2),{terrain:'Hills'}),-1);
  assert.deepEqual(deck.map(card=>card.id),['EN023','EN011','EN017','EN030']);
 });
+test('Ironspine Encounters match their printed terrain independently and keep skipped cards in order',()=>{
+ const deck=['EN046','EN049','EN059','EN030'].map(id=>({id}));
+ for(const card of deck.slice(0,2)){
+  for(const terrain of ['Mountain','Mine'])assert.equal(R.eligibleEncounterIndex([card],{terrain}),0);
+  assert.equal(R.eligibleEncounterIndex([card],{terrain:'Ruins'}),-1);
+ }
+ for(const location of [{traits:['Forge']},{keywords:['Ruins']},{type:'Deep Road'}]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),2);
+ }
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest',traits:['Outdoor']}),3);
+ assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
+});
+test('Verdant, Storm Coast and Sunscar resource caches each match only their printed terrain tags',()=>{
+ const deck=['EN072','EN086','EN098','EN030'].map(id=>({id}));
+ for(const terrain of ['Forest','Grove','River'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
+ for(const location of [{terrain:'Coast'},{terrain:'Sea',keywords:['Wreck']}]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),1);
+ }
+ for(const location of [{terrain:'Desert'},{terrain:'Urban',keywords:['Glass']}]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),2);
+ }
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Dock',traits:['Storm Coast']}),-1);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Urban',traits:['Glasswright']}),-1);
+ assert.deepEqual(deck.map(card=>card.id),['EN072','EN086','EN098','EN030']);
+});
+test('Quiet Road and four regional hazards use their printed terrain without blocking the next legal card',()=>{
+ const cases=[
+  {id:'EN030',allowed:[{terrain:'Cave',traits:['Outdoor']}],blocked:{terrain:'Crypt',traits:['Underground']}},
+  {id:'EN061',allowed:[{terrain:'Forest'},{terrain:'Grove'},{keywords:['Fungal']}],blocked:{terrain:'Urban',traits:['Verdant Reach']}},
+  {id:'EN076',allowed:[{terrain:'Coast'},{terrain:'Sea'},{keywords:['Storm']}],blocked:{terrain:'Dock',traits:['Storm Coast']}},
+  {id:'EN091',allowed:[{terrain:'Desert'},{terrain:'Road'}],blocked:{terrain:'Ruins',traits:['Sunscar','Royal Tomb']}},
+  {id:'EN104',allowed:[{terrain:'Desert'},{keywords:['Solar']}],blocked:{terrain:'Urban',keywords:['Glass']}},
+ ];
+ for(const {id,allowed,blocked} of cases){
+  const deck=[{id},{id:'EN017'}];
+  for(const tile of allowed)assert.equal(R.eligibleEncounterIndex(deck,tile),0,id);
+  assert.equal(R.eligibleEncounterIndex(deck,blocked),1,id);
+  assert.equal(R.eligibleEncounterIndex([deck[0]],blocked),-1,id);
+  assert.deepEqual(deck.map(card=>card.id),[id,'EN017']);
+ }
+});
 function fixture(h='Aldric'){
  const g={partyHeroes:[h],phase:'Hero Phase',round:4,gold:100,reputation:0,equipmentDecks:{Common:['EQ097']},hero:{x:0,y:0},hp:10,actions:3,lyra:{hp:8,actions:3,x:0,y:0},seraphine:{hp:11,actions:3,x:0,y:0},heroRuntimeStates:{},inventory:{[h]:[]},equipped:{[h]:{Accessory:['EQ098']}},campaign:{currentQuest:'Q002'},tiles:{'0,0':{id:'L001',traits:['Outdoor'],enemies:[]}}};
  for(const hero of heroes)g.heroRuntimeStates[hero]={hp:10,actions:3,x:0,y:0};
@@ -77,7 +118,7 @@ test('merchant module metadata matches final authored Equipment and Loot IDs/pri
 });
 test('canonical browser modules compile without duplicate root copies',()=>{const vm=require('node:vm');for(const name of ['merchant-terrain-rules-33627.js','merchant-terrain-runtime-33627.js']){const source=fs.readFileSync('public/'+name,'utf8');assert.equal(fs.existsSync(name),false);new vm.Script(source,{filename:name})}});
 
-test('Traveling Merchant free Item is a Consumable while Equipment remains paid',()=>{const g=fixture();R.encounterOffer(g,encounter('EN029',5));assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);assert.equal(g.gold,100);assert.equal(g.activeMerchant.freeUsed,true);assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.ok(R.quote(g,'Aldric','LT001','loot').error)});
+test('Traveling Merchant free Item is a Consumable while Equipment remains paid',()=>{const g=fixture();g.lootDeck=['LT001'];R.encounterOffer(g,encounter('EN029',5));assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);assert.equal(g.gold,100);assert.equal(g.activeMerchant.freeUsed,true);assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.ok(R.quote(g,'Aldric','LT001','loot').error)});
 test('a consumed one-purchase privilege falls back to an ordinary Settlement shop',()=>{const g=fixture();g.tiles['0,0'].traits=['Settlement'];R.encounterOffer(g,encounter('EN011',2));R.purchase(g,'Aldric','EQ097');assert.equal(g.activeMerchant.closed,true);assert.equal(R.access(g,'Aldric').source,'Settlement Shop');assert.equal(R.quote(g,'Aldric','EQ097').price,65)});
 test('zero-Action attempted movement preserves the equipped Charm privilege',()=>{const vm=require('node:vm'),source=fs.readFileSync('public/merchant-terrain-runtime-33627.js','utf8'),at=source.indexOf('function spendDifficultMove('),end=source.indexOf('\nfunction install(',at),g=fixture(),context={R,g,isDifficult:()=>true};g.actions=0;vm.createContext(context);vm.runInContext(source.slice(at,end),context);assert.equal(context.spendDifficultMove('Aldric',g.tiles['0,0']),false);assert.equal(g.travelersCharmRound,undefined)});
 
@@ -169,4 +210,90 @@ test('EN011 earns the Caravan offer from its own guard but cannot waive the Loca
  assert.ok(R.quote(g,'Aldric','EQ097').error);
  g.tiles['0,0'].enemies=[];
  assert.equal(R.quote(g,'Aldric','EQ097').price,65);
+});
+
+test('Traveling Merchant matches Road and Settlement, preserving the first skipped Encounter',()=>{
+ const cards=[{id:'EN029'},{id:'EN030'}];
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Road'}),0);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Village',traits:['Settlement']}),0);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Forest',traits:['Outdoor']}),1);
+ assert.equal(R.eligibleEncounterIndex(cards,{terrain:'Ruins'}),-1);
+ assert.deepEqual(cards.map(card=>card.id),['EN029','EN030']);
+});
+
+test('Traveling Merchant buys and sells only the printed Equipment rarities, and stocks a one-purchase discount',()=>{
+ const rarities={Common:'EQ001',Uncommon:'EQ004',Rare:'EQ005',Epic:'EQ011',Legendary:'EQ008'};
+ for(const [severity,allowed] of [[2,1],[4,2],[6,3],[7,5]]){
+  const g=fixture();
+  g.gold=2000;
+  g.equipmentDecks=Object.fromEntries(Object.entries(rarities).map(([rarity,id])=>[rarity,[id]]));
+  R.encounterOffer(g,encounter('EN029',severity));
+  const expected=Object.keys(rarities).slice(0,allowed);
+  assert.deepEqual(R.access(g,'Aldric').rarities,expected);
+  for(const [rarity,id] of Object.entries(rarities)){
+   const listed=R.definition(id);
+   assert.equal(listed.rarity,rarity);
+   const tradeable=expected.includes(rarity)&&rarity!=='Legendary'; // EQ008 is Priceless.
+   assert.equal(!R.quote(g,'Aldric',id).error,tradeable);
+   assert.equal(!!R.canSellAt(g,'Aldric',listed,'equipment'),tradeable);
+  }
+  assert.equal(R.canSellAt(g,'Aldric',R.definition('LT001','loot'),'loot'),false);
+  assert.equal(R.canSellAt(g,'Aldric',R.definition('EQ012'),'equipment'),false);
+  assert.ok(R.quote(g,'Aldric','EQ012').error);
+ }
+ const g=fixture();
+ g.gold=300;g.equipmentDecks={Common:['EQ001','EQ097']};
+ R.encounterOffer(g,encounter('EN029',7));
+ assert.equal(R.purchase(g,'Aldric','EQ001').price,0);
+ assert.equal(g.activeMerchant.discountUsed,true);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ097']);
+ assert.equal(R.purchase(g,'Aldric','EQ097').price,65);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.ok(R.quote(g,'Aldric','EQ097').error);
+ assert.equal(g.gold,235);
+});
+
+test('Traveling Merchant spends exactly one stocked Common Consumable with room in inventory',()=>{
+ const g=fixture();
+ const sealed={id:'LT001',qty:1,sealed:true};
+ g.lootDeck=[{id:'LT001',qty:2},sealed,'LT003'];
+ g.inventory.Aldric=[{key:'loot:LT001',kind:'loot',id:'LT001',qty:3}];
+ R.encounterOffer(g,encounter('EN029',5));
+ assert.ok(R.purchase(g,'Aldric','LT001','loot').error);
+ assert.ok(R.purchase(g,'Aldric','LT003','loot').error);
+ assert.equal(g.activeMerchant.freeUsed,false);
+ g.inventory.Aldric[0].qty=2;
+ assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);
+ assert.equal(g.inventory.Aldric[0].qty,3);
+ assert.deepEqual(g.lootDeck,[{id:'LT001',qty:1},sealed,'LT003']);
+ assert.equal(g.activeMerchant.freeUsed,true);
+ assert.ok(R.purchase(g,'Aldric','LT001','loot').error);
+ assert.equal(g.gold,100);
+});
+
+test('Traveling Merchant preserves spent privileges in saved offers with old stock entries',()=>{
+ const paid=fixture();
+ paid.equipmentDecks.Common=['EQ001','EQ097'];
+ paid.inventory.Aldric=[{key:'equipment:EQ001',kind:'equipment',id:'EQ001',qty:1}];
+ R.encounterOffer(paid,encounter('EN029',7));
+ paid.activeMerchant.discountUsed=true;
+ const restored=clone(paid);
+ restored.activeMerchant.discountUsed=false;
+ R.preserveOffers(paid,restored);
+ assert.equal(restored.activeMerchant.discountUsed,true);
+ assert.equal(R.quote(restored,'Aldric','EQ097').price,65);
+ assert.ok(R.quote(restored,'Aldric','EQ001').error);
+ assert.deepEqual(restored.equipmentDecks.Common,['EQ001','EQ097']);
+
+ const gift=fixture();
+ gift.lootDeck=['LT001'];
+ R.encounterOffer(gift,encounter('EN029',6));
+ gift.activeMerchant.freeUsed=true;
+ const next=clone(gift);
+ next.activeMerchant.freeUsed=false;
+ R.preserveOffers(gift,next);
+ assert.equal(next.activeMerchant.freeUsed,true);
+ assert.ok(R.purchase(next,'Aldric','LT001','loot').error);
+ assert.deepEqual(next.lootDeck,['LT001']);
+ assert.deepEqual(next.inventory.Aldric,[]);
 });

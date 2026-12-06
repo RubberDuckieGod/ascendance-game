@@ -23,26 +23,36 @@ test.afterAll(async()=>{
 });
 
 
-async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null}={}){
+async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q003',prior=null,actions=3}={}){
  page.on('dialog',dialog=>dialog.accept('1'));
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
- await page.evaluate(({id,severity,loot,carried,weapon,quest,prior})=>{
-  init(quest,['Aldric']);
-  const forest=g.pool.find(tile=>tile.id==='L001');
+ await page.evaluate(stageBeastEncounter,{id,severity,loot,carried,weapon,quest,prior,actions});
+ await enterBeastEncounter(page,id);
+}
+
+function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3}){
+  init(quest,hosted?['Aldric','Lyra']:['Aldric']);
+  const locationId=id==='EN007'?'L047':'L001',source=g.pool.find(tile=>tile.id===locationId);
   const printed=structuredClone(ENCS.find(card=>card.id===id));
-  if(!forest||!printed)throw Error('Expected the printed Forest Path and Encounter.');
+  if(!source||!printed)throw Error('Expected the printed Encounter Location and card.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
      g.lootDeck.filter(id=>id==='LT087').length!==2||g.lootDeck.filter(id=>id==='LT086').length!==2)throw Error('Wrong fresh beast material stock.');
   if(loot.includes('LT085')&&g.lootDeck.filter(card=>card==='LT085').length!==1)throw Error('Expected one printed Beast Heart.');
+  if(loot.includes('LT078')&&g.lootDeck.filter(card=>card==='LT078').length!==1)throw Error('Expected one printed Captain Crest.');
+  if(loot.includes('LT091')&&g.lootDeck.filter(card=>card==='LT091').length!==1)throw Error('Expected one printed Spider Matriarch Fang.');
+  if(id==='EN007'){
+   if(g.lootDeck.filter(card=>card==='LT077').length!==1)throw Error('Expected one printed Archer Bowstring.');
+   g.tiles['0,0'].enemies=[];
+  }
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
    throw Error('Expected one printed Wolf Pelt and Wolf Fang.');
-  if(id==='EN025'&&['LT075','LT056','LT065'].some(item=>!g.lootDeck.includes(item)))
+  if(id==='EN025'&&(g.lootDeck.filter(item=>item==='LT075').length!==1||['LT056','LT065'].some(item=>!g.lootDeck.includes(item))))
    throw Error('Expected physical Raider War Paint, Kingsroot, and Arcane Resin.');
-  const placement=legal(forest,heroPos('Aldric')).find(option=>option.dir==='E');
-  if(!placement)throw Error('Forest Path must have a printed route from Stonebrook.');
-  g.tiles['1,0']={...forest,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
-  g.pool=g.pool.filter(tile=>tile!==forest);
+  const placement=legal(source,heroPos('Aldric')).find(option=>option.dir==='E');
+  if(!placement)throw Error('The Encounter Location must have a printed route from Stonebrook.');
+  g.tiles['1,0']={...source,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==source);
   g.encDeck=[{...printed,fixedSeverity:severity}];g.encDiscard=[];
   g.lootDeck=prior?.stock??loot;g.lootDiscard=[];
   g.inventory.Aldric=prior?.items??carried.map(([item,qty])=>{
@@ -61,11 +71,15 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q
    addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
    g.equipped.Aldric.Weapon=weapon;
   }
-  g.gold=400;g.actions=3;
+  g.gold=400;g.actions=actions;
   g.campaign.instanceId32537='native-beast-'+id;
   g.adventureStarted32723=true;
-  lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');lobbyClose();render();
- },{id,severity,loot,carried,weapon,quest,prior});
+  if(!hosted)lobbySetMultiplayerControls('local','LOCAL-BEAST-'+id,'Aldric');
+  lobbyClose();render();
+  if(hosted)return serializableGameState();
+}
+
+async function enterBeastEncounter(page,id){
  await page.locator('.tile[data-key="1,0"] .tname').click();
  await page.waitForFunction(id=>pEnc?.card?.id===id,id);
  await page.locator('#resolveEnc').click();
@@ -261,6 +275,95 @@ test('Spider Webs draws both stocked Venom Sacs after its high-Severity battle a
  });
 });
 
+test('LT091 solo Spider Webs awards the stocked Spider Matriarch Fang for a 30-Gold Stonebrook sale',async({page},info)=>{
+ test.setTimeout(50000);
+ const item={id:'LT091',name:'Spider Matriarch Fang',price:30,encounterId:'EN012'};
+ const unrelated=['LT030','LT037','LT062','LT066','LT103'],stock=[...unrelated,'LT091','LT083'];
+ await openEncounter(page,'EN012',7,stock,[],'EQ008');
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E022','E022','E023']);
+ expect(await held(page,item.id)).toBe(0);
+ const round=await page.evaluate(()=>g.round);
+ await defeats(page,3,async left=>{
+  if(left!==1)return;
+  expect(await held(page,item.id)).toBe(0);
+  expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+  await expect.poll(async()=>{
+   const decline=page.locator('#reactionOverlay #declineReaction');
+   if(await decline.isVisible())await decline.click();
+   return page.evaluate(()=>g.phase==='Hero Phase'?g.round:0);
+  }).toBeGreaterThan(round);
+ });
+ const earned=await page.evaluate(()=>buildSaveFile('Earned the Spider Matriarch Fang'));
+ const observation=trophyState({game:earned.state.game,item});
+ expect(observation).toMatchObject({owner:1,stock:unrelated,reward:{choice:'loot',gold:0,lootIds:expect.arrayContaining([item.id,'LT083'])}});
+ const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+ const before=await page.evaluate(trophyState,{item});
+ await tradeBeastTrophy(page,item);
+ const sold={...before,owner:0,gold:before.gold+item.price};
+ await expect.poll(()=>page.evaluate(trophyState,{item})).toEqual(sold);
+ const saved=await page.evaluate(()=>buildSaveFile('Sold the earned Spider Matriarch Fang'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
+ expect(await page.evaluate(trophyState,{item})).toEqual(sold);
+ await info.attach('matriarch-fang-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
+});
+
+test('LT076 solo Scout Patrol awards its stocked Map through the normal Encounter and saves the copy',async({page},info)=>{
+ const stock=['LT066','LT076'];
+ await openEncounter(page,'EN003',3,stock,[],'EQ008');
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E004']);
+ expect(await held(page,'LT076')).toBe(0);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+ await defeats(page,1);
+ const read=()=>page.evaluate(()=>({held:countInventoryItem('Aldric','LT076'),stock:g.lootDeck,
+  gold:g.gold,discard:g.encDiscard.map(card=>card.id),lines:g.adventureLog.filter(line=>line.startsWith('Scout Patrol: The party recovers the Scout Tracking Map.'))}));
+ const won=await read();
+ expect(won).toMatchObject({held:1,stock:['LT066'],gold:410,discard:['EN003'],
+  lines:[expect.stringContaining('Scout Patrol: The party recovers the Scout Tracking Map.')]});
+ const saved=await page.evaluate(()=>buildSaveFile('Earned the Scout Tracking Map'));
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ expect(await read()).toEqual(won);
+ await page.locator('#inventoryBtn').click();
+ await expect(page.locator('#materialsList .invCard').filter({hasText:'Scout Tracking Map'})
+  .getByRole('button',{name:'Explore with Scout Tracking Map',exact:true})).toBeVisible();
+ await info.attach('scout-patrol-earned-map',{contentType:'application/json',body:JSON.stringify(won)});
+});
+
+test('LT077 solo Burning Cart awards the stocked Archer Bowstring for a 5-Gold Stonebrook sale',async({page},info)=>{
+ const item={id:'LT077',name:'Archer Bowstring',price:5,encounterId:'EN007'},stock=['LT066','LT077'];
+ await openEncounter(page,'EN007',7,stock,[],'EQ008',{quest:'Q001',actions:5});
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E014','E002']);
+ const firstVisit=page.locator('#firstVisitDialog1061');
+ if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:'Decline this feature'}).click();
+ const fires=page.getByRole('button',{name:'Extinguish Fire Token (1 Action)',exact:true});
+ await expect(fires).toHaveCount(2);
+ const beforeFire=await page.evaluate(()=>g.actions);
+ for(const remaining of [1,0]){
+  await fires.first().click();
+  await expect(fires).toHaveCount(remaining);
+  expect(await page.evaluate(()=>g.actions)).toBe(beforeFire-2+remaining);
+ }
+ await defeats(page,2,async left=>{
+  if(left===1){
+   expect(await held(page,item.id)).toBe(0);
+   expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+  }
+ });
+ const earned=await page.evaluate(()=>buildSaveFile('Earned the Archer Bowstring'));
+ const observation=trophyState({game:earned.state.game,item});
+ expect(observation).toMatchObject({owner:1,stock:['LT066'],gold:425});
+ const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+ const before=await page.evaluate(trophyState,{item});
+ await tradeBeastTrophy(page,item);
+ const sold={...before,owner:0,gold:430};
+ await expect.poll(()=>page.evaluate(trophyState,{item})).toEqual(sold);
+ const saved=await page.evaluate(()=>buildSaveFile('Sold the earned Archer Bowstring'));
+ await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
+ expect(await page.evaluate(trophyState,{item})).toEqual(sold);
+ await info.attach('archer-bowstring-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
+});
+
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{
  await openEncounter(page,'EN005',3,['LT084','LT082'],[['LT039',6],['LT100',2],['LT050',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);
@@ -277,6 +380,46 @@ test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate
  expect(await page.evaluate(()=>({
   gold:g.gold,actions:g.actions,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ093').length,discard:g.lootDiscard
  }))).toEqual({gold:225,actions:3,stock:0,discard:[...Array(6).fill('LT039'),'LT100','LT100','LT050','LT082']});
+});
+
+test('LT082 solo Beastmaster Hunt pays 35 Gold and one physical Hide only after all four enemies',async({page},info)=>{
+ const stock=['LT084','LT082','LT082'];
+ await openEncounter(page,'EN025',7,stock,[],null,{actions:6});
+ let target='Warg';
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(line=>line.includes(target));
+  const option=line?.match(/^\s*(\d+)/)?.[1];
+  return option?dialog.accept(option):dialog.dismiss();
+ });
+ const read=()=>page.evaluate(()=>{
+  const hunt=Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025');
+  return {stock:[...g.lootDeck],gold:g.gold,held:g.inventory.Aldric.filter(item=>item.id==='LT082'),
+   enemies:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),
+   actions:g.actions,stage:hunt.stage,reward:hunt.reward,active:g.activeEncounter320?.id??null};
+ });
+ const before=await read();
+ expect(before).toMatchObject({stock,gold:400,held:[],enemies:['E007','E029','E001','E001'],actions:5,stage:'combat',active:'EN025'});
+ let partial;
+ await defeats(page,4,async left=>{
+  if(left===3){
+   partial=await read();
+   expect(partial).toEqual({...before,enemies:['E007','E001','E001'],actions:4});
+   const saved=await page.evaluate(()=>buildSaveFile('Warg defeated, Hunt still active'));
+   await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+   expect(await read()).toEqual(partial);
+   target='Goblin';
+  }
+  if(left>0)expect(await read()).toMatchObject({stock,gold:400,held:[],stage:'combat'});
+ });
+ const expected={stock:['LT084','LT082'],gold:435,held:[{id:'LT082',kind:'loot',key:'loot:LT082',qty:1}],
+  enemies:[],stage:'resolved',active:null,actions:1,reward:{choice:'loot',gold:35,lootIds:['LT082']}};
+ await expect.poll(read).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('One stocked Thick Beast Hide'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await read()).toEqual(expected);
+ await info.attach('thick-hide-native-beastmaster',{body:JSON.stringify({before,partial,after:await read()},null,2),contentType:'application/json'});
 });
 
 test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both ordinary Hides',async({page})=>{
@@ -321,7 +464,44 @@ test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual W
  expect(await page.evaluate(()=>g.lootDeck)).toEqual(['LT084']);
 });
 
-test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page})=>{
+test('LT078 solo defeats the actual Elite Beastmaster and receives one source-matched Captain Crest',async({page},info)=>{
+ await openEncounter(page,'EN025',3,['LT075','LT078'],[],null,{actions:4});
+ let target='Wolf';
+ page.removeAllListeners('dialog');
+ page.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const line=dialog.message().split('\n').find(line=>line.includes(target));
+  const option=line?.match(/^\s*(\d+)/)?.[1];
+  return option?dialog.accept(option):dialog.dismiss();
+ });
+ const read=()=>page.evaluate(()=>{
+  const hunt=Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN025');
+  return {stock:[...g.lootDeck],gold:g.gold,held:g.inventory.Aldric.filter(item=>item.id==='LT078'),
+   enemies:g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.workbookId),
+   actions:g.actions,stage:hunt.stage,reward:hunt.reward,active:g.activeEncounter320?.id??null};
+ });
+ const before=await read();
+ expect(before).toMatchObject({stock:['LT075','LT078'],gold:400,held:[],enemies:['E007','E020'],actions:3,stage:'combat',active:'EN025'});
+ let partial;
+ await defeats(page,2,async left=>{
+  if(left!==1)return;
+  partial=await read();
+  expect(partial).toEqual({...before,enemies:['E007'],actions:before.actions-1});
+  const saved=await page.evaluate(()=>buildSaveFile('The Wolf fell and the Elite Goblin remains'));
+  await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+  expect(await read()).toEqual(partial);
+  target='Goblin Beastmaster';
+ });
+ const expected={stock:['LT075'],gold:435,held:[{id:'LT078',kind:'loot',key:'loot:LT078',qty:1}],enemies:[],
+  stage:'resolved',active:null,actions:before.actions-2,reward:{choice:'loot',gold:35,lootIds:['LT078']}};
+ await expect.poll(read).toEqual(expected);
+ const saved=await page.evaluate(()=>buildSaveFile('Earned the Captain Crest from its matched draw'));
+ await page.evaluate(state=>{lobbyClose();applyLoadedSave(state)},saved);
+ expect(await read()).toEqual(expected);
+ await info.attach('captain-crest-native-encounter',{body:JSON.stringify({before,partial,after:await read()},null,2),contentType:'application/json'});
+});
+
+test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Goblinbane Oil craft',async({page},info)=>{
  await openEncounter(page,'EN025',1,['LT075','LT074'],[['LT056',1],['LT065',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E020','E001']);
  expect(await page.evaluate(()=>g.gold)).toBe(400);
@@ -356,12 +536,42 @@ test('Beastmaster Hunt pays 35 Gold and earns Raider War Paint for a native Gobl
  await expect(recipe).toContainText('Tool: Alchemy Kit');
  expect(await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR176'))).toMatchObject({goldSpent:30});
  await recipe.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
- await expect.poll(()=>page.evaluate(()=>({
+ const craftState=()=>page.evaluate(()=>({
   gold:g.gold,actions:g.actions,stock:g.lootDeck,spent:g.lootDiscard,
   oil:g.inventory.Aldric.find(item=>item.id==='LT193')
- }))).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
+ }));
+ await expect.poll(craftState).toMatchObject({gold:405,actions:3,stock:['LT074'],spent:['LT075','LT056','LT065'],
   oil:{id:'LT193',kind:'loot',qty:1}});
  for(const id of ['LT075','LT056','LT065'])expect(await held(page,id)).toBe(0);
+ const crafted=await craftState();
+ await page.evaluate(()=>{
+  const {state:{game:crafted}}=buildSaveFile('Crafted from the Beastmaster’s War Paint');
+  closeInventory();init('Q003',['Aldric']);lobbyClose();
+  g.tiles['0,0'].enemies=[{...encounterEnemy320('E001'),hp:35,maxHp:35,armor:0}];
+  g.equipped.Aldric={Weapon:'EQ003',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ003');
+  Object.assign(g,{inventory:crafted.inventory,lootDeck:crafted.lootDeck,lootDiscard:crafted.lootDiscard,gold:crafted.gold,actions:3});
+  render();openInventory();
+ });
+ const combatState=()=>page.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,actions:g.actions,
+  oil:g.inventory.Aldric.find(item=>item.id==='LT193')?.qty||0,discard:g.lootDiscard,stock:g.lootDeck}));
+ const initial=await combatState();
+ await page.locator('#inventoryList .invCard').filter({hasText:'Goblinbane Oil'}).getByRole('button',{name:'Use',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>!!ascGoblinbaneOil1061.selection(g,'Aldric'))).toBe(true);
+ expect(await combatState()).toEqual(initial);
+ await page.evaluate(()=>closeInventory());
+ const attack=page.locator('#attack');
+ await expect(attack).toBeEnabled();await attack.click();
+ await expect.poll(combatState).toMatchObject({actions:2,oil:0,discard:['LT075','LT056','LT065','LT193'],stock:['LT074']});
+ const paid=await combatState();
+ await expect(attack).toBeEnabled();await attack.click();
+ await expect.poll(combatState).toMatchObject({actions:1,oil:0,discard:paid.discard,stock:paid.stock});
+ const ordinary=await combatState();
+ expect(initial.hp-paid.hp).toBe(paid.hp-ordinary.hp+2);
+ const saved=await page.evaluate(()=>buildSaveFile('Goblinbane Oil spent from the earned Paint'));
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ expect(await combatState()).toEqual(ordinary);
+ await info.attach('raider-war-paint-source-craft-and-use',{body:JSON.stringify({earned,crafted,initial,paid,ordinary}),contentType:'application/json'});
 });
 
 async function openBear(page){
@@ -418,14 +628,14 @@ async function bearAttack(page,witness=page){
  expect(await bearHealth(witness)).toBe(0);
 }
 const bearReceipt=page=>page.evaluate(()=>Object.values(g.beastEncounterRewards1061).find(row=>row.cardId==='EN014'));
-async function bearJoin(page,room,hero,{highForge=false}={}){
+async function bearJoin(page,room,hero,{highForge=false,downtimeAt=highForge?'L089':null}={}){
  await page.evaluate(({room,hero})=>{
   lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect();
  },{room,hero});
- await page.waitForFunction(highForge=>mpJoinReady&&mpConnected()&&mpRoomRevision>0&&(highForge
-  ?g.campaign.downtime===true&&g.tiles['0,0']?.id==='L089'
-  :document.body.dataset.ascAdventureActive==='1'),highForge,{timeout:15000});
- if(highForge)await page.evaluate(()=>lobbyClose());
+ await page.waitForFunction(downtimeAt=>mpJoinReady&&mpConnected()&&mpRoomRevision>0&&(downtimeAt
+  ?g.campaign.downtime===true&&g.tiles['0,0']?.id===downtimeAt
+  :document.body.dataset.ascAdventureActive==='1'),downtimeAt,{timeout:15000});
+ if(downtimeAt)await page.evaluate(()=>lobbyClose());
 }
 
 test('Bear Territory pays 30 Gold after a normal solo Cave Bear fight and restores the settled choice',async({page})=>{
@@ -546,7 +756,7 @@ function bearClawState(game=g){
   discard:game.lootDiscard,reward};
 }
 
-function beastMaterialSaleCheckpoint(state){
+function beastMaterialSaleCheckpoint({roomTrophySale=false,...state}){
  const game=state.game,c=game.campaign,town=game.tiles['0,0'];
  if(town?.id!=='L000'||!town.edges)throw Error('Expected existing Stonebrook.');
  const completed={quest:c.currentQuest,event:c.activeEvent,day:c.day,outcome:'Completed'};
@@ -556,6 +766,10 @@ function beastMaterialSaleCheckpoint(state){
  game.tiles={'0,0':{...town,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  game.hero={x:0,y:0};game.activeHero='Aldric';game.actions=3;game.passedHeroes32521={};
  if(game.lyra)game.lyra.actions=3;
+ if(roomTrophySale){
+  Object.assign(c,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:c.instanceId32537});
+  Object.assign(game.lyra,{x:0,y:0});
+ }
  return state;
 }
 
@@ -609,7 +823,8 @@ test('Bear Territory transfers the one stocked Bear Claw, which Stonebrook buys 
 });
 
 
-for(const {id,name,price} of [{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',name:'Wolf Fang',price:0}]){
+const wolfTrophies=[{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',name:'Wolf Fang',price:0}];
+for(const {id,name,price} of wolfTrophies){
  test(`Wolf Pack awards the physical ${name} over unrelated Forest stock and Stonebrook pays ${price} Gold`,async({page},info)=>{
   const otherStock=['LT041','LT001','LT084'];
   await openEncounter(page,'EN004',3,[...otherStock,id],[],'EQ008');
@@ -643,6 +858,113 @@ for(const {id,name,price} of [{id:'LT079',name:'Wolf Pelt',price:5},{id:'LT080',
   await info.attach('wolf-material-source-and-sale',{contentType:'application/json',body:JSON.stringify({id,price,earned:earned.state.game.beastEncounterRewards1061,goldBeforeSale:gold,goldAfterSale:gold+price})});
  });
 }
+
+function trophyState({item:{id,encounterId},game=g}){
+ const count=hero=>(game.inventory[hero]||[]).filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0);
+ const receipt=Object.values(game.beastEncounterRewards1061||{}).find(row=>row.cardId===encounterId);
+ return {gold:game.gold,actions:game.actions,owner:count('Aldric'),peer:count('Lyra'),stock:game.lootDeck,
+  reward:receipt?.reward||null};
+}
+
+async function tradeBeastTrophy(page,{name,price}){
+ await page.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabInventory').click();
+ const material=page.locator('#materialsList .invCard').filter({hasText:name});
+ await material.getByRole('button',{name:`Sell ${price}`,exact:true}).click();
+ await expect(material).toHaveCount(0);
+}
+
+const bearClaw={id:'LT081',name:'Bear Claw',price:10,encounterId:'EN014'};
+const roomTrophies=[...wolfTrophies.map(item=>({...item,encounterId:'EN004'})),bearClaw];
+for(const item of roomTrophies)test(`Finite beast trophy room: ${item.id} ${item.name} earns and sells one physical copy`,async({browser},info)=>{
+ test.setTimeout(70000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const stamp=Date.now().toString(36).toUpperCase(),room=`TROPHY-${item.id}-${stamp}`,market=`MARKET-${item.id}-${stamp}`;
+ const file=code=>path.join(server.dir,code+'.json');
+ const observe=page=>page.evaluate(trophyState,{item});
+ const isBear=item.encounterId==='EN014';
+ const stock=isBear?['LT084','LT001']:['LT041','LT001','LT084'];
+ try{
+  owner.on('dialog',dialog=>dialog.accept('1'));
+  await Promise.all([openBear(owner),openBear(peer)]);
+  const state=isBear?await owner.evaluate(stageBear,{online:true,lootId:item.id}):await owner.evaluate(stageBeastEncounter,{
+   id:item.encounterId,severity:3,loot:[...stock,item.id],carried:[],weapon:'EQ008',hosted:true});
+  fs.writeFileSync(file(room),JSON.stringify({room,state}));
+  await bearJoin(owner,room,'Aldric');
+  await bearJoin(peer,room,'Lyra');
+  await expect.poll(async()=>{
+   await owner.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+   return owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+  }).toBe('Aldric');
+  expect(await observe(peer)).toMatchObject({gold:400,owner:0,peer:0,reward:null});
+  if(isBear){
+   await bearDraw(owner);
+   await expect.poll(()=>bearHealth(peer)).toBe(18);
+   await bearAttack(owner,peer);
+   await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+   await owner.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+  }else{
+   await enterBeastEncounter(owner,'EN004');
+   const arrival=owner.locator('#firstVisitDialog1061');
+   await expect(arrival.getByRole('heading',{name:'Trailside Bearings'})).toBeVisible();
+   await arrival.getByRole('button',{name:'Decline this feature'}).click();
+   const pack=()=>peer.evaluate(()=>g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>[enemy.workbookId,enemy.hp]));
+   await expect.poll(pack).toEqual([['E020',7],['E020',7]]);
+   await owner.evaluate(()=>{window.savedTrophyRandom=Math.random;Math.random=()=>0});
+   try{
+    await owner.locator('#attack').click();
+    await expect.poll(pack).toEqual([['E020',7]]);
+    expect(await observe(peer)).toMatchObject({owner:0,peer:0,stock:[...stock,item.id],reward:null});
+    await owner.locator('#attack').click();
+    await expect.poll(pack).toEqual([]);
+   }finally{await owner.evaluate(()=>{Math.random=window.savedTrophyRandom})}
+  }
+  const won={gold:400,owner:1,peer:0,stock,reward:{choice:'loot',gold:0,lootIds:[item.id]}};
+  await expect.poll(()=>observe(peer)).toMatchObject(won);
+  await openBear(owner);await bearJoin(owner,room,'Aldric');
+  expect(await observe(owner)).toMatchObject(won);
+  const earned=JSON.parse(fs.readFileSync(file(room),'utf8')).state;
+  expect(trophyState({game:earned.game,item})).toMatchObject(won);
+
+  // Load the earned inventory at an ordinary completed-Quest Stonebrook Downtime in a second room.
+  const sale=await owner.evaluate(beastMaterialSaleCheckpoint,{...earned,roomTrophySale:true});
+  fs.writeFileSync(file(market),JSON.stringify({room:market,state:sale}));
+  await Promise.all([openBear(owner),openBear(peer)]);
+  await bearJoin(owner,market,'Aldric',{downtimeAt:'L000'});
+  await bearJoin(peer,market,'Lyra',{downtimeAt:'L000'});
+  const before=await observe(peer);
+  expect(before).toMatchObject({gold:400,owner:1,peer:0,stock});
+  await tradeBeastTrophy(owner,item);
+  const sold={...before,owner:0,gold:400+item.price};
+  await expect.poll(()=>observe(peer)).toEqual(sold);
+  await openBear(owner);await bearJoin(owner,market,'Aldric',{downtimeAt:'L000'});
+  await expect.poll(()=>observe(owner)).toEqual(sold);
+  expect(trophyState({game:JSON.parse(fs.readFileSync(file(market),'utf8')).state.game,item})).toEqual(sold);
+  await info.attach('finite-beast-trophy-room',{contentType:'application/json',body:JSON.stringify({item,won,before,sold})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('Finite beast trophy solo: LT081 Bear Claw earns and sells one physical copy',async({page},info)=>{
+ await openBear(page);await page.evaluate(stageBear,{lootId:bearClaw.id});
+ await bearDraw(page);await bearAttack(page);
+ const reward=page.locator('#beastEncounterReward1061');
+ await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+ await expect.poll(()=>held(page,bearClaw.id)).toBe(1);
+ expect((await bearReceipt(page)).reward).toEqual({choice:'loot',gold:0,lootIds:[bearClaw.id]});
+ const earned=await page.evaluate(()=>buildSaveFile('Earned the Cave Bear Claw in solo'));
+ const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
+ await tradeBeastTrophy(page,bearClaw);
+ const sold=await page.evaluate(()=>buildSaveFile('Sold the only Cave Bear Claw in solo'));
+ const receipt=trophyState({game:sold.state.game,item:bearClaw});
+ expect(receipt).toMatchObject({gold:410,actions:sale.game.actions,owner:0,stock:['LT084','LT001']});
+ await openBear(page);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},sold);
+ const restored=await page.evaluate(()=>buildSaveFile('Reloaded the sold Cave Bear Claw'));
+ expect(trophyState({game:restored.state.game,item:bearClaw})).toEqual(receipt);
+ await info.attach('finite-beast-trophy-solo',{contentType:'application/json',body:JSON.stringify(receipt)});
+});
 
 test('LT194 room Salve discards before rejoin and reduces one actual Warg Attack for its owner',async({browser})=>{
  test.setTimeout(70000);

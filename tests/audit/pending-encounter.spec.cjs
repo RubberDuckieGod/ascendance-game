@@ -10,12 +10,23 @@ async function isolatedServer(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server,errors,dialogChoice=()=> '1'){page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.type()==='prompt'?d.accept(dialogChoice(d.message())):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618);await page.evaluate(()=>{window.promptPackets=[];const prior=mpHandleMessage;mpHandleMessage=function(m){promptPackets.push(m);return prior.apply(this,arguments)}})}
-async function seed(page,server,room,{stale=false,quietRoad=null}={}){
- const snapshot=await page.evaluate(({stale,quietRoad})=>{
-  init('Q003',['Garruk','Rowan']);const tile=g.tiles['0,0'];tile.enemies=[];tile.searchCount=0;tile.searchLimit=2;tile.traits=[...(tile.traits||[]),'Settlement'];
+async function seed(page,server,room,{stale=false,quietRoad=null,worldFinale=false}={}){
+ const snapshot=await page.evaluate(({stale,quietRoad,worldFinale})=>{
+  init(worldFinale?'Q010':'Q003',['Garruk','Rowan']);
+  const tile=structuredClone(g.pool.find(location=>location.id==='L001'));
+  if(!tile?.traits?.includes('Outdoor'))throw Error('Forest Path must be Outdoor.');
+  Object.assign(tile,{enemies:[],searchCount:0,searchLimit:worldFinale?1:2,revealed:true,visited:!worldFinale});
+  g.tiles[worldFinale?'0,-1':'0,0']=tile;
+  g.pool=g.pool.filter(location=>location.id!==tile.id);
   g.round=10;g.phase='Hero Phase';g.activeHero='Garruk';g.turnHero='Garruk';g.encDeck=[structuredClone(ENCS.find(c=>c.id==='EN030'))];g.encDiscard=[];g.gold=23;
   g.searchDeck=[structuredClone(SEARCH.find(c=>c.id==='SD057'))];
   runtimeHeroState('Garruk').hp=heroMaxHp('Garruk')-2;runtimeHeroState('Garruk').actions=3;runtimeHeroState('Rowan').actions=0;
+  if(worldFinale){
+   g.campaign.activeEvent='WE004';
+   tile.enc=true;tile.revealResolved=true;
+   g.encDeck.push(structuredClone(ENCS.find(c=>c.id==='EN028')));
+   render();
+  }
   if(quietRoad){
    g.campaign.activeEvent='WE001';
    const card=(id,fixedSeverity)=>({...structuredClone(ENCS.find(row=>row.id===id)),...(fixedSeverity?{fixedSeverity}:{})});
@@ -40,7 +51,7 @@ async function seed(page,server,room,{stale=false,quietRoad=null}={}){
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};
   if(stale)save.pending.pEnc={roomWaiting3305:true,roomHero3300:'Garruk',source:'Search Card',origin:{hero:'Garruk',x:0,y:0},text:'Waiting for room Encounter draw…'};
   return save;
- },{stale,quietRoad});
+ },{stale,quietRoad,worldFinale});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -122,6 +133,42 @@ async function moveToQuietRoad(page,x,id){
 async function resolveQuietRoad(page){
  await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);
 }
+for(const online of [false,true])test(`WE004 ${online?'two clients':'solo'} pays the real Forest Path Move without drawing Quiet Road`,async({browser})=>{
+ const server=await isolatedServer(),contexts=[],errors=[],room=`FINALEVISIT${Date.now()}`;
+ const view=(game=g)=>{
+  const hero=game.heroRuntimeStates.Garruk;
+  return {event:game.campaign.activeEvent,at:[hero.x,hero.y],actions:hero.actions,health:hero.hp,
+   visited:game.tiles['0,-1'].visited,deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+ };
+ try{
+  const context=await browser.newContext();contexts.push(context);
+  let owner=await context.newPage();await open(owner,server,errors);
+  await seed(owner,server,room,{worldFinale:true});
+  let peer;
+  if(online){
+   const peerContext=await browser.newContext();contexts.push(peerContext);peer=await peerContext.newPage();
+   await open(peer,server,errors);await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','FINALE-VISIT','Garruk');lobbyClose()});
+  const before=await owner.evaluate(view);
+  expect(before).toMatchObject({event:'WE004',at:[0,0],actions:3,visited:false,deck:['EN030','EN028'],discard:[]});
+  await owner.locator('#board .tile[data-key="0,-1"] .tname').click();
+  const after={...before,at:[0,-1],actions:2,visited:true};
+  await expect.poll(()=>owner.evaluate(view)).toEqual(after);
+  expect(await owner.evaluate(()=>!!pEnc)).toBe(false);
+  if(peer){
+   await expect.poll(async()=>peer.evaluate(view,await canonical(peer))).toEqual(after);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,saved)).toEqual(after);
+   expect(await owner.evaluate(()=>promptPackets.some(m=>m.type==='EXPLORATION_COMMAND_ACK'&&m.data.op==='FIRST_VISIT'&&m.data.result?.skipped))).toBe(true);
+   await owner.close();owner=await context.newPage();await open(owner,server,errors);await join(owner,room,'Garruk');
+   expect(await owner.evaluate(view)).toEqual(after);
+   expect(await owner.evaluate(()=>!!pEnc)).toBe(false);
+  }
+  expect(errors).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 for(const online of [false,true])for(const scenario of [
  {severity:2,choice:null,label:'recovers one Health for each Hero at Severity 2'},
  {severity:6,choice:'Rowan',label:'recovers one Health each and cleanses the chosen Hero at Severity 6'},
@@ -824,6 +871,93 @@ for(const hosted of [false,true])test(`Supply Wagon Wreck native ${hosted?'hoste
  }finally{
   const debug=await owner.evaluate(()=>({search:pSearch?.card?.id,encounter:pEnc?.card?.id,turn:window.ascRoomTurn33618?.state?.(),log:g?.adventureLog?.slice(0,12)})).catch(()=>null);
   await info.attach('supply-wagon-wreck-diagnostic',{body:JSON.stringify({debug,errors,server:server.log()}),contentType:'application/json'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
+});
+
+for(const scenario of [
+ {severity:5,mode:'solo victory',hosted:false,retreat:false,roster:['E020'],reward:1},
+ {severity:7,mode:'hosted victory',hosted:true,retreat:false,roster:['E021','E020'],reward:2},
+ {severity:7,mode:'hosted Retreat',hosted:true,retreat:true,roster:['E021','E020'],reward:-1},
+])test(`Lost Child EN019 native ${scenario.mode} resolves its actual bound rescue`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await isolatedServer(),room='LOSTCHILDNATIVE'+Date.now(),errors=[];
+ const contexts=await Promise.all(Array.from({length:scenario.hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server,errors);if(peer)await open(peer,server,errors);
+  if(scenario.retreat){
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',d=>/^Retreat from Q001/.test(d.message())?d.accept():d.type()==='prompt'?d.accept('1'):d.dismiss());
+  }
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready()&&window.ascQuestTransition33626?.ready());
+  const save=await owner.evaluate(({hosted,severity,retreat})=>{
+   init('Q001',hosted?['Garruk','Rowan']:['Garruk']);
+   const path=LOCS.find(tile=>tile.id==='L001'),route=legal(path,heroPos('Garruk')).find(option=>option.dir==='E');
+   if(!route)throw Error('Expected the authored Stonebrook to Forest Path connection.');
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0']={...structuredClone(path),edges:route.edges,visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+   g.pool=g.pool.filter(tile=>tile.id!==path.id);
+   Object.assign(runtimeHeroState('Garruk'),{x:1,y:0,actions:6});
+   g.equipped.Garruk.Weapon='EQ017';
+   if(hosted)Object.assign(runtimeHeroState('Rowan'),{x:1,y:0,actions:0});
+   g.activeHero='Garruk';g.reputation=0;g.gold=37;
+   g.campaign.activeEvent='WE001';g.campaign.instanceId32537='lost-child-rescue-native';
+   if(retreat){
+    g.campaign.masterworksDowntime1061=true;
+    g.campaign.masterworksDowntimeAuthority1061=g.campaign.instanceId32537;
+   }
+   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD061'))];
+   g.encDeck=[{...structuredClone(ENCS.find(card=>card.id==='EN019')),fixedSeverity:severity}];
+   g.encDiscard=[];lobbyClose();render();
+   const checkpoint=serializableGameState();
+   checkpoint.adventureStarted32723=checkpoint.game.adventureStarted32723=true;
+   checkpoint.game.roomAuthority3300={version:'3.36.21',round:g.round,phase:'Hero Phase',turnHero:'Garruk',
+    started:{Garruk:true,Rowan:false},actions:{Garruk:6,Rowan:0},startSeqByHero:{Garruk:1,Rowan:0},activationSeq:1,seq:4};
+   return checkpoint;
+  },scenario);
+  if(peer){
+   fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:save}));
+   await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','LOST-CHILD-LOCAL','Garruk');lobbyClose()});
+  const observe=(game=g)=>({reputation:game.reputation,gold:game.gold,actions:game.heroRuntimeStates.Garruk.actions,
+   enemies:game.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemy.workbookId,hp:enemy.hp})),
+   discards:game.encDiscard.map(card=>card.id),active:game.activeEncounter320?.id||null,
+   resolved:game.campaign.lastQuestOutcome?.outcome||null});
+  const read=()=>owner.evaluate(observe);
+  await expect(owner.locator('#search')).toBeEnabled();
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD061');
+  await owner.locator('#resolveSearch').click();
+  await owner.waitForFunction(severity=>pEnc?.card?.id==='EN019'&&pEnc.severity===severity,scenario.severity);
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc);
+  const opened=await read();
+  expect(opened).toMatchObject({reputation:0,gold:37,actions:5,discards:[],active:'EN019'});
+  expect(opened.enemies.map(enemy=>enemy.id)).toEqual(scenario.roster);
+  if(scenario.retreat){
+   await owner.getByRole('button',{name:'Retreat Quest',exact:true}).click();
+   await expect.poll(read).toMatchObject({reputation:-1,gold:37,discards:['EN019'],active:null,resolved:'Retreated'});
+   expect((await read()).enemies).toEqual(opened.enemies);
+  }else{
+   const health=async()=>(await read()).enemies.reduce((total,enemy)=>total+enemy.hp,0);
+   for(let hp=await health(),strikes=0;hp>0&&strikes<5;strikes++){
+    await expect(owner.locator('#attack')).toBeEnabled();
+    await owner.locator('#attack').click();
+    await expect.poll(health).toBeLessThan(hp);
+    hp=await health();
+    if(hp>0)expect((await read()).reputation).toBe(0);
+   }
+   await expect.poll(read).toMatchObject({reputation:scenario.reward,gold:37,enemies:[],discards:['EN019'],active:null});
+  }
+  const settled=await read();
+  await info.attach('lost-child-native-rescue',{body:JSON.stringify({scenario,opened,settled}),contentType:'application/json'});
+  if(peer)await expect.poll(()=>peer.evaluate(observe),{timeout:8000}).toEqual(settled);
+  expect(errors).toEqual([]);
+ }finally{
+  const debug=await owner.evaluate(()=>({search:pSearch?.card?.id,encounter:pEnc?.card?.id,turn:window.ascRoomTurn33618?.state?.(),log:g?.adventureLog?.slice(0,16)})).catch(()=>null);
+  await info.attach('lost-child-native-diagnostic',{body:JSON.stringify({debug,errors,server:server.log()}),contentType:'application/json'});
   await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
  }
 });

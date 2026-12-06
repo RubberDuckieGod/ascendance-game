@@ -7,6 +7,7 @@
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,finaleRequest=null,failedResolutionDepth=0;
  const finales={
+  Q024:{name:'Veiled Crown',type:'Q024_VEILED_CROWN_CHOICE',key:'c2CrownOutcome',ready:'veiledCrownReady',finish:'finishVeiledCrown'},
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
   Q048:{name:'Hollow Bloom',type:'Q048_HOLLOW_BLOOM_CHOICE',key:'c4HollowBloomChoice',ready:'hollowBloomReady',finish:'finishHollowBloom'},
   Q060:{name:'Leviathan Heart',type:'Q060_DROWNED_TIDE_CHOICE',key:'c5LeviathanOutcome',ready:'drownedTideReady',finish:'finishDrownedTide'},
@@ -278,7 +279,12 @@
   if(result.changed||result.error)window.render?.();
  }
  function finalePending(quest){return !!finaleRequest&&finaleRequest.room===mpRoom&&finaleRequest.quest===quest&&!g?.campaign?.[finales[quest].key]}
- function showMountainHeartLoot(receipt){
+ function showFinaleLoot(receipt){
+  const fragment=receipt?.q024CrownFragment1061;
+  if(fragment?.status==='awarded'){
+   const recipient=window.heroDisplayName?.(fragment.hero)||fragment.hero;
+   window.showLootNotice?.('LT165 Veiled Crown Fragment',`${recipient} recovered the fragment by destroying the Veiled Crown.`);
+  }
   const gains=[
    {award:receipt?.mountainHeartEmber1061,name:'Eternal Forge Ember'},
    {award:receipt?.mountainHeartCrystal1061,name:'Crystal of Creation'},
@@ -302,7 +308,7 @@
    g=result.game;
    questResolutionEpoch3283++;
    window.render?.();
-   showMountainHeartLoot(result.receipt);
+   showFinaleLoot(result.receipt);
    return true;
   }
   if(!remote()||!mpJoinReady){log(`Reconnect to the room before choosing the ${finale.name} outcome.`);window.render?.();return false}
@@ -414,6 +420,8 @@
   installed=true;installStart();
   const resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
   window.resolveQuestAttempt=function(outcome){
+   const ambush=window.ascSearchPreparedAmbush1061;
+   if(outcome==='Retreated'&&ambush?.blocked(g)){log(ambush.error);window.render?.();return false}
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;
@@ -481,7 +489,7 @@
     if(message.from!=='SERVER'||finaleRequest.room!==mpRoom||message.data?.id!==finaleRequest.id)return;
     clearTimeout(finaleRequest.timer);finaleRequest=null;
     if(message.type===`${finale.type}_ACK`){
-     if(applyCanonical(message)&&!message.data.duplicate)showMountainHeartLoot(message.data.receipt);
+     if(applyCanonical(message)&&!message.data.duplicate)showFinaleLoot(message.data.receipt);
     }
     else{
      log(message.data.reason||`The room rejected the ${finale.name} choice.`);
@@ -542,6 +550,7 @@
   };
  }
  window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),
+  chooseVeiledCrown:choice=>chooseFinale('Q024',choice),veiledCrownPending:()=>finalePending('Q024'),
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
   chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),

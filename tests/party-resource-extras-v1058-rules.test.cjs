@@ -34,3 +34,105 @@ test('WE006 Encounter, paid suspect, and next Quest share a single testimony wai
  next.campaign.activeEvent='WE007';
  assert.equal(C.suspicion(next,'encounter','out-of-scope').changed,false);
 });
+
+test('Unnatural Silence draws only from the eligible owner’s deck or discard',()=>{
+ const g=fresh();
+ g.partyHeroes=['Aldric','Lyra','Rowan','Seraphine'];
+ g.heroHand=[{id:'H001-001',uid:'aldric-held'}];
+ g.heroDeck=[{id:'H001-002',uid:'aldric-draw'}];
+ g.lyra={hp:0};g.lyraDeck=[{id:'H002-001',uid:'lyra-downed'}];g.lyraHand=[];
+ g.heroRuntimeStates={Rowan:{hp:8,deck:[],hand:[],discard:[{id:'H005-001',uid:'rowan-reshuffled'}]}};
+ g.seraphine={hp:11};g.seraphineDeck=[];g.seraphineDiscard=[];g.seraphineHand=[];
+ eq(C.unnaturalSilence(g,()=>0.5),{Aldric:1,Rowan:1,Seraphine:0});
+ eq(g.heroHand.map(card=>card.uid),['aldric-held','aldric-draw']);
+ eq(g.heroDeck,[]);
+ eq(g.lyraDeck.map(card=>card.uid),['lyra-downed']);
+ eq(g.lyraHand,[]);
+ eq(g.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['rowan-reshuffled']);
+ eq(g.heroRuntimeStates.Rowan.discard,[]);
+ eq(g.seraphineHand,[]);
+});
+
+test('Old Kingdom Inscription draws from the searching Hero’s discard and honors recovery restrictions',()=>{
+ const g=fresh('Q003');
+ g.hp=10;
+ g.conditions=['Diseased'];
+ g.heroDiscard=[{id:'H001-002',uid:'inscription-recycled'}];
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'},()=>0.5),{drawn:1,recovered:0});
+ eq(g.heroHand.at(-1).uid,'inscription-recycled');
+ eq(g.heroDiscard,[]);
+ g.conditions=[];
+ g.noHealUntilTurnEnd=true;
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'}),{drawn:0,recovered:0});
+ g.noHealUntilTurnEnd=false;
+ eq(C.oldKingdomInscription(g,'Aldric',{id:'L005'}),{drawn:0,recovered:1});
+ eq(g.hp,11);
+ eq(g.heroHand.length,2);
+});
+
+test('Enemy Scouts uses the selected band and the actual living-party Scout roster',()=>{
+ const effects=require('../public/encounter-effects-v1070.js');
+ const g=fresh('Q003');
+ g.partyHeroes=['Aldric','Lyra','Seraphine','Rowan'];
+ g.lyra={hp:8};g.seraphine={hp:11};g.heroRuntimeStates={Rowan:{hp:9}};
+ const bands=[1,3,5,7];
+ const counts=(id,expressions=[])=>{
+  const [a,b,c,d]=expressions;
+  return bands.map(severity=>effects.scoutCount(g,{card:{id,a,b,c,d},severity}));
+ };
+ eq(counts('EN002',['1 E002','2 E002','2 E002 + 1 E004','1 E006 + 2 E002']),[0,0,1,0]);
+ eq(counts('EN006',['Lose an Action','1 E001','1 E012','Place 2 Snares; 1 E012 + 1 E004']),[0,0,0,1]);
+ eq(counts('EN008',['Draw Loot','Give Gold','Escort them through 1 E001 + 1 E004 to gain +1 Reputation','1 E006 + 2 E001']),[0,0,1,0]);
+ eq(counts('EN010'),[0,0,0,1]);
+ eq(counts('EN011'),[0,0,1,0]);
+ eq(counts('EN022'),[3,1,0,1]);
+ eq(counts('EN023'),[0,0,3,3]);
+ eq(counts('EN030'),[0,0,0,0]);
+ g.lyra.hp=0;g.seraphine.hp=0;g.heroRuntimeStates.Rowan.hp=0;
+ eq(counts('EN003'),[1,1,1,1]);
+ eq(counts('EN023'),[0,0,0,0]);
+ eq(counts('EN026'),[1,1,0,1]);
+});
+
+test('Enemy Scouts applies the optional reward once and reshuffles only the chosen Hero’s discard',()=>{
+ const g=fresh('Q003');
+ g.partyHeroes=['Aldric','Lyra','Rowan'];
+ g.lyra={hp:0};g.lyraHand=[];g.lyraDeck=[{id:'H002-001',uid:'unavailable'}];
+ g.heroDiscard=[{id:'H001-002',uid:'aldric-unrelated'}];
+ g.heroRuntimeStates={Rowan:{hp:8,deck:[],hand:[],discard:[{id:'H005-001',uid:'rowan-scautom'}]}};
+ const pending={card:{id:'EN003'},severity:1,enemyScouts1061:{owner:'Aldric',decision:null}};
+ eq(C.enemyScoutsOffer(g,pending),{owner:'Aldric',heroes:['Aldric','Rowan'],count:1,severity:1});
+ ok(C.chooseEnemyScouts(g,pending,'Rowan','Rowan','wrong-owner').error);
+ ok(C.chooseEnemyScouts(g,pending,'Aldric','Lyra','wrong-recipient').error);
+ const chosen=C.chooseEnemyScouts(g,pending,'Aldric','Rowan','choose',()=>0.5);
+ eq(chosen,{id:'choose',recipient:'Rowan',drawn:1,severity:1,scouts:1});
+ eq(g.heroRuntimeStates.Rowan.hand.map(card=>card.uid),['rowan-scautom']);
+ eq(g.heroRuntimeStates.Rowan.discard,[]);
+ eq(g.heroDiscard.map(card=>card.uid),['aldric-unrelated']);
+ eq(g.lyraHand,[]);
+ eq(C.chooseEnemyScouts(g,pending,'Aldric','Rowan','choose'),{duplicate:true,...chosen});
+ eq(C.enemyScoutsOffer(g,pending),null);
+});
+
+test('SD081 uses one saved same-Round receipt and leaves legacy Search modifiers alone',()=>{
+ const before=fresh(),after=structuredClone(before);
+ before.searchNextEncounterMod=after.searchNextEncounterMod=-1;
+ assert.equal(C.grantVillageScout(before).round,1);
+ assert.equal(C.villageScoutCount(before),1);
+ C.preserveVillageScout(before,after);
+ assert.equal(C.villageScoutCount(after),1);
+ const nextRound={...structuredClone(before),round:2};
+ const nextQuest={...structuredClone(before),campaign:{...before.campaign,currentQuest:'Q015'}};
+ for(const changed of [nextRound,nextQuest]){
+  assert.equal(C.villageScoutCount(changed),0);
+  C.preserveVillageScout(before,changed);
+  assert.equal(changed.villageScout1061,undefined);
+ }
+ const freshAttempt=structuredClone(before);
+ C.preserveVillageScout(before,freshAttempt,true);
+ assert.equal(freshAttempt.villageScout1061,undefined);
+ assert.equal(C.reduceVillageScoutSeverity(1,C.villageScoutCount(after)),1);
+ assert.equal(C.reduceVillageScoutSeverity(4,C.takeVillageScout(after)),3);
+ assert.equal(C.takeVillageScout(after),0);
+ assert.equal(after.searchNextEncounterMod,-1);
+});

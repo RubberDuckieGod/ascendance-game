@@ -20,6 +20,163 @@ function fixture(hero='Aldric'){
 }
 function b(g,h){return S.body(g,h)}
 
+test('Stormcleaver spends Chain Lightning on a different local Enemy once per active turn',()=>{
+ const g=fixture(),hero='Aldric',location=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ018';
+ const enemy=(id,uid)=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:12,conditions:[]});
+ const primary=enemy('E001','primary'),secondary=enemy('E002','secondary'),hidden=enemy('E004','hidden');
+ hidden.conditions.push('Hidden');
+ location.enemies=[primary,secondary,hidden];
+ g.tiles['1,0']={...location,enemies:[enemy('E001','neighbor')]};
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,damageType:'Slashing',eventId:'first-swing'};
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,0),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,4).map(unit=>unit.enemyUid1074),['secondary']);
+ assert.match(W.resolveArcLightning(g,'0,0',primary,attack,4,'neighbor').error,/different living Enemy/);
+ const first=W.resolveArcLightning(g,'0,0',primary,attack,4,'secondary');
+ assert.deepEqual({damage:first.damage,before:first.hpBefore,after:first.hpAfter},{damage:1,before:12,after:11});
+ assert.equal(primary.hp,12);
+ assert.equal(hidden.hp,12);
+ assert.equal(g.tiles['1,0'].enemies[0].hp,12);
+ const loaded=JSON.parse(JSON.stringify(g)),savedPrimary=loaded.tiles['0,0'].enemies[0];
+ assert.equal(W.resolveArcLightning(loaded,'0,0',savedPrimary,{...attack,eventId:'second-swing'},3),null);
+ loaded.roomAuthority3300={turnHero:hero,startSeqByHero:{[hero]:2}};
+ assert.equal(W.resolveArcLightning(loaded,'0,0',savedPrimary,{...attack,eventId:'another-turn'},4).hpAfter,10);
+ assert.equal(loaded.round,g.round);
+ const old=JSON.parse(JSON.stringify(g));
+ delete old.enemyRules1074.receipts.stormcleaverChain1061;
+ old.equipmentLoot33612={'eq018chain:round':old.round};
+ assert.deepEqual(W.arcLightningTargets(old,'0,0',old.tiles['0,0'].enemies[0],attack,4),[]);
+ old.roomAuthority3300={turnHero:hero,startSeqByHero:{[hero]:2}};
+ assert.equal(W.arcLightningTargets(old,'0,0',old.tiles['0,0'].enemies[0],attack,4).length,1);
+});
+
+test('EQ133 Single Combat waits for the only Enemy in the wearer’s own Location and resets next Round',()=>{
+ const hero='Lucien',g=fixture(hero),local=g.tiles['0,0'];
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const opponent={hp:20,enemyUid1074:'local-opponent'},other={hp:20,enemyUid1074:'other-opponent'},remote={hp:20,enemyUid1074:'remote-opponent'};
+ local.enemies.push(opponent,other);
+ g.tiles['1,0']={id:'L004',enemies:[remote],edges:{W:true}};
+ const weaponBonus=(game,enemy)=>A.resolve(game,hero,piece,{enemy}).breakdown.weapon;
+ assert.equal(weaponBonus(g,opponent),0,'two living Enemies prevent Single Combat');
+ other.hp=0;
+ assert.equal(weaponBonus(g,remote),0,'a remote target must preserve Single Combat');
+ assert.equal(weaponBonus(g,opponent),1);
+ const loaded=JSON.parse(JSON.stringify(g)),restored=loaded.tiles['0,0'].enemies[0];
+ assert.equal(weaponBonus(loaded,restored),0);
+ loaded.round++;
+ assert.equal(weaponBonus(loaded,restored),1);
+});
+
+test('EQ134 Opening Cut requires an Enemy with no other on-board Hero at its Location',()=>{
+ const hero='Lucien',g=fixture(hero),local=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ134';g.partyHeroes.push('Lyra');
+ const first={hp:20,enemyUid1074:'guarded-opponent'},second={hp:20,enemyUid1074:'other-opponent'};
+ local.enemies.push(first,second);
+ const weaponBonus=(game,enemy)=>A.resolve(game,hero,piece,{enemy}).breakdown.weapon;
+ assert.equal(weaponBonus(g,first),0,'an allied Hero shares the target Location');
+ g.lyra.x=1;
+ assert.equal(weaponBonus(g,first),1,'the other Enemy does not prevent Opening Cut');
+ const loaded=JSON.parse(JSON.stringify(g));
+ assert.equal(weaponBonus(loaded,loaded.tiles['0,0'].enemies[1]),0);
+ loaded.round++;
+ assert.equal(weaponBonus(loaded,loaded.tiles['0,0'].enemies[1]),1);
+});
+
+test('EQ143 Tempo requires a voluntary Move and melee Attack this turn and cannot rearm in the same Round',()=>{
+ const hero='Lucien',g=fixture(hero),unit=b(g,hero);
+ g.equipped[hero].Accessory=['EQ143'];
+ g.heroAbilityRuntime3362={counters:{['turn:'+hero]:1}};
+ g.tiles['1,0']={id:'L004',enemies:[],edges:{W:true}};
+ g.tiles['0,0'].edges.E=true;
+ const attack=()=>A.resolve(g,hero,piece).breakdown.weapon;
+ const move=(x,forced=false)=>{const from=W.key(S.position(g,hero));unit.x=x;W.heroMoved(g,hero,from,{forced});};
+ assert.equal(attack(),0);
+ move(1,true);assert.equal(attack(),0);
+ move(0);
+ g.heroAbilityRuntime3362.counters['turn:'+hero]++;
+ assert.equal(attack(),0,'an Extra Turn cannot spend the previous turn’s receipt');
+ move(1);
+ g.equipped[hero].Weapon='EQ045';assert.equal(attack(),0,'a ranged Attack preserves Tempo');
+ g.equipped[hero].Weapon=null;assert.equal(attack(),1);
+ move(0);assert.equal(attack(),0,'another Move does not refresh an already spent Round');
+ g.round++;assert.equal(attack(),0,'a new Round still requires a Move');
+ move(1);assert.equal(attack(),1);
+});
+
+test('EQ136 waits for the first damaging Hero card with printed Range, independently of EQ139',()=>{
+ const hero='Malachar',g=fixture(hero);
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const local={id:'H011-008',category:'Attack',range:'Your Location',traits:'Arcane; Fire; Spell; Evocation'};
+ const ranged={id:'H011-002',category:'Attack',range:'Within 3 Connections',traits:'Arcane; Lightning; Spell; Evocation'};
+ const support={id:'H011-016',category:'Support',range:'Within 3 Connections',traits:'Arcane; Lightning; Spell',
+  rules:"Choose one Enemy within 3 connections. Malachar's next Attack against that Enemy this turn gains +3 Attack."};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,support),[]);
+ assert.deepEqual(W.starterSpellBonuses(g,hero,local),['EQ139']);
+ W.recordStarterAttackBonuses(g,hero,['EQ139'],'flame-wave');
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,local),[]);
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),['EQ136']);
+ W.recordStarterAttackBonuses(saved,hero,['EQ136'],'lightning-lance');
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),[]);
+ saved.round++;
+ assert.deepEqual(W.starterSpellBonuses(saved,hero,ranged),['EQ136','EQ139']);
+});
+
+test('EQ139 requires the Arcane trait and respects a legacy already-spent Round',()=>{
+ const hero='Mordren',g=fixture(hero);
+ g.equipped[hero]=require('../public/quest-transition-rules-33626.js').starting(hero).equipment;
+ const equippedArcane={id:'H014-001',category:'Attack',range:'Within 2 Connections',traits:'Arcane; Shadow; Spell'};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,{...equippedArcane,traits:'Nature; Spell'}),[]);
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),['EQ139']);
+ b(g,hero).equipmentLoot33612={'eq139:round':g.round};
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),[]);
+ g.round++;
+ assert.deepEqual(W.starterSpellBonuses(g,hero,equippedArcane),['EQ139']);
+});
+
+test('Prepared Bolt is spent by an actual Armor-zero Attack and remembers each Encounter across save and reload',()=>{
+ const g=fixture('Lyra'),hero='Lyra',tile=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ128';
+ const enemy=(id,encounterToken)=>({...W.C.get(id),enemyId:id,enemyUid1074:id+encounterToken,encounterToken,conditions:[]});
+ const first=enemy('E002','encounter-a'),armored=enemy('E003','encounter-a'),elsewhere=enemy('E003','encounter-b');
+ tile.enemies.push(first,armored,elsewhere);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,eventId:'armor-zero'};
+ assert.equal(W.encounterPiercingPlan(g,hero,first,attack).armor,0);
+ assert.equal(W.damageEnemy(g,first,0,attack).damage,0);
+ const loaded=JSON.parse(JSON.stringify(g));
+ const original=W.find(loaded,armored.enemyUid1074).en,other=W.find(loaded,elsewhere.enemyUid1074).en;
+ assert.equal(W.encounterPiercingPlan(loaded,hero,original,attack),null);
+ const reset=W.encounterPiercingPlan(loaded,hero,other,attack);
+ assert.equal(reset.armor,2);
+ assert.equal(W.encounterPiercingMath(reset,1,{armor:2,withoutBonus:0,minimum:1}).ignored,1);
+ W.damageEnemy(loaded,other,1,{...attack,eventId:'different-encounter'});
+ assert.equal(W.encounterPiercingPlan(loaded,hero,original,attack),null);
+ assert.equal(Object.keys(W.state(loaded).receipts.encounterPiercing1061[hero].EQ128).length,2);
+});
+
+test('Prepared Bolt ignores hostile Object Armor, while Crushing Weight waits for an Enemy with effective Armor 2',()=>{
+ const g=fixture('Lyra'),hero='Lyra';
+ g.activeEncounter320={id:'EN001',token:'object-encounter'};
+ g.equipped[hero].Weapon='EQ128';
+ const target={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'armored-raider',hp:6,conditions:[],encounterToken:'object-encounter'};
+ g.tiles['0,0'].enemies=[target];
+ const obstacle={id:'hostile-totem',key:'0,0',kind:'Tribal Totem',armor:2,hp:5,hostile:true,destructible:true};
+ W.state(g).pieces.push(obstacle);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true};
+ const struck=W.interact(g,hero,{kind:'attackPiece',id:obstacle.id},{attackValue:()=>4,commandId:'prepared-object'});
+ assert.equal(struck.damage,3);assert.equal(obstacle.hp,2);
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+ g.equipped[hero].Weapon='EQ131';
+ assert.equal(W.encounterPiercingPlan(g,hero,obstacle,attack,{object:true}),null);
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+ target.conditions.push('Guarded');
+ const crushing=W.encounterPiercingPlan(g,hero,target,attack);
+ assert.equal(crushing.armor,2);
+ assert.equal(W.encounterPiercingMath(crushing,2,{armor:1,withoutBonus:2,minimum:1}).ignored,0,'another ignore is not added to the same Armor');
+ b(g,hero).conditions.push('Disarmed');
+ assert.equal(W.encounterPiercingPlan(g,hero,target,attack),null);
+});
+
 test('portable equipment values exactly match the final deployed EQ3280 catalog, including all 144 rows',()=>{
  const src=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
  const start=src.indexOf('const EQ3280=')+'const EQ3280='.length;
@@ -48,6 +205,241 @@ test('weapon, offhand and Disarmed use the same equipment-stat inclusion rules',
  assert.equal(A.attackValue(g,'Lyra',piece),6);
  g.lyra.conditions=['Disarmed'];assert.equal(A.attackValue(g,'Lyra',piece),4);
 });
+test('EQ126 only uses this Hero’s voluntary Move, across another activation in the same Round',()=>{
+ const g=fixture('Lyra');g.partyHeroes.push('Aldric');g.equipped.Lyra.Weapon='EQ126';
+ g.tiles['1,0']={id:'L007',name:'Campsite',edges:{W:1},revealed:true,enemies:[]};
+ g.tiles['0,0'].edges={E:1};
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Aldric',toKey:'1,0'}));
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'1,0',forced:true}));
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(g,{type:'moveHero',targetId:'Lyra',toKey:'0,0'}));
+ S.heroStart(g,'Lyra',{token:'same-round-extra-activation'});
+ assert.equal(g.lyra.statusActivation33627.voluntaryMove1061,false);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.preview(g,'Lyra',piece).breakdown.weapon,1);
+ g.lyra.conditions=['Disarmed'];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,0);
+ g.lyra.conditions=[];
+ assert.equal(A.resolve(g,'Lyra',piece).breakdown.weapon,1);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ saved.round++;
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.ok(W.moveUnit(saved,{type:'moveHero',targetId:'Lyra',toKey:'1,0'}));
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,1);
+ assert.equal(A.resolve(saved,'Lyra',piece).breakdown.weapon,0);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:0}),0);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:0},1),1);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:5}),null);
+});
+test('EQ123 Hex Focus uses a Harmful target once in the Round, without changing other Attack values',()=>{
+ const h='Mordren',g=fixture(h);
+ g.equipped[h].Weapon='EQ123';
+ const enemy={hp:8,conditions:['Ward','Guarded']};
+ assert.equal(A.basicDamageType(g,h),'Shadow');
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,0);
+ enemy.conditions.push({name:'Rooted'});
+ assert.equal(A.resolve(g,h,piece).breakdown.weapon,0);
+ assert.equal(W.hexFocusRound(g,h,enemy,{attackerKind:'hero',isAttack:false}),null);
+ assert.equal(W.hexFocusRound(g,h,enemy,{attackerKind:'hero',isAttack:true,equipmentRider1061:true}),null);
+ b(g,h).conditions=['Disarmed'];
+ assert.equal(A.basicDamageType(g,h),'Physical');
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,0);
+ b(g,h).conditions=[];
+ assert.equal(A.resolve(g,h,piece,{enemy}).breakdown.weapon,1);
+ const saved=JSON.parse(JSON.stringify(g));
+ S.heroStart(saved,h,{token:'same-round-hex-extra-turn'});
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,0);
+ saved.round++;
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,1);
+ assert.equal(A.resolve(saved,h,piece,{enemy}).breakdown.weapon,0);
+});
+test('EQ111 Brace follows the activating Enemy across a saved Round into the next Attack',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-direct-trial';
+ g.phase='World Phase';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),raider={...row,enemyId:'E001',enemyUid1074:'militia-brace-raider',
+  hp:row.hp,maxHp:row.hp,conditions:[],enemyState1074:{}};
+ const other={...raider,enemyUid1074:'different-raider',enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',name:'Abandoned Campsite',terrain:'Forest',edges:{W:1},
+  enemies:[raider,other],visited:true,revealed:true};
+ W.activationStart(g,raider);
+ assert.ok(W.moveUnit(g,{type:'moveEnemy',targetUid:raider.enemyUid1074,fromKey:'1,0',toKey:'0,0'}));
+ W.activationEnd(g,raider);
+ assert.equal(W.find(g,raider).key,'0,0');
+ g.round++;g.phase='Hero Phase';
+ const loaded=JSON.parse(JSON.stringify(g));
+ const target=W.find(loaded,'militia-brace-raider').en;
+ assert.equal(A.resolve(loaded,'Aldric',{key:'1,0'},{enemy:W.find(loaded,'different-raider').en}).breakdown.weapon,0);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,1);
+ assert.equal(A.resolve(loaded,'Aldric',piece,{enemy:target}).breakdown.weapon,0);
+});
+
+test('EQ111 ignores forced entry outside the Enemy activation and recovers an identifiable legacy saved target',()=>{
+ const g=fixture('Aldric'),tile=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ g.campaign.instanceId32537='militia-spear-legacy';
+ tile.edges={E:1};
+ const row=W.C.get('E001'),enemy={...row,enemyId:'E001',enemyUid1074:'legacy-brace-enemy',
+  conditions:[],enemyState1074:{}};
+ g.tiles['1,0']={id:'L007',edges:{W:1},enemies:[enemy]};
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:enemy.enemyUid1074,toKey:'0,0',forced:true}),true);
+ assert.equal(g[W.militiaSpearField],undefined);
+ g.equipmentLoot33612={braceEnemy:structuredClone(enemy),braceRound:1};
+ const saved=JSON.parse(JSON.stringify(g));
+ W.preserveMilitiaSpearBrace(saved,saved);
+ assert.deepEqual(saved[W.militiaSpearField].targetsByHero,{Aldric:[enemy.enemyUid1074]});
+ assert.equal(saved.equipmentLoot33612.braceEnemy,undefined);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),1);
+ assert.equal(W.takeMilitiaSpearBrace(saved,'Aldric',saved.tiles['0,0'].enemies[0]),0);
+});
+
+test('EQ111 Melee Reach extends to one open revealed connection and respects Disarmed',()=>{
+ const g=fixture('Aldric'),start=g.tiles['0,0'];
+ g.equipped.Aldric.Weapon='EQ111';
+ start.edges={E:1};
+ g.tiles['1,0']={edges:{W:1,E:1},enemies:[],revealed:true};
+ g.tiles['2,0']={edges:{W:1},enemies:[],revealed:true};
+ assert.equal(W.equipmentMeleeReachWeapon(g,'Aldric'),'EQ111');
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','0,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),true);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','2,0'),false);
+ start.edges.E={blocked:true};
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+ start.edges.E=1;g.conditions=['Disarmed'];
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
+});
+
+test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ070';
+ const row=W.C.get('E001');
+ const unit=id=>({...row,enemyId:'E001',enemyUid1074:id,hp:10,maxHp:10,conditions:[],enemyState1074:{}});
+ const primary=unit('primary'),second=unit('same-place'),other=unit('same-place-unselected'),distant=unit('distant');
+ g.tiles['0,0'].enemies=[primary,second,other];
+ g.tiles['1,0']={id:'L007',name:'Abandoned Campsite',terrain:'Forest',edges:{W:1},enemies:[distant]};
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Lightning'};
+ const got=W.damageEnemy(g,primary,3,attack);
+ assert.equal(got.damage,3);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,got.damage),[second,other]);
+ assert.ok(W.resolveArcLightning(g,'0,0',primary,attack,got.damage,distant.enemyUid1074).error);
+ assert.ok(W.resolveArcLightning(g,'0,0',primary,attack,got.damage,primary.enemyUid1074).error);
+ const arc=W.resolveArcLightning(g,'0,0',primary,attack,got.damage,second.enemyUid1074);
+ assert.deepEqual([arc.hpBefore,arc.hpAfter,arc.damage,other.hp,distant.hp],[10,9,1,10,10]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,0),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',second,{...attack,arcLightningRider1061:true},1),[]);
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,{...attack,damageType:'Arcane'},1),[]);
+ g.conditions=['Disarmed'];
+ assert.deepEqual(W.arcLightningTargets(g,'0,0',primary,attack,1),[]);
+});
+
+test('EQ116 Channel quotes the current Arcane Location and preserves a spent Round across reload',()=>{
+ const hero='Vaelis',g=fixture(hero),tile=g.tiles['0,0'];
+ g.equipped[hero].Weapon='EQ116';
+ const card={id:'H004-001',uid:'channel-bolt-1',speed:'Action',category:'Attack'};
+ const attack={attackerId:hero,isAttack:true,equipmentCard1061:card.id,eventId:'channel-bolt-hit'};
+ assert.deepEqual(W.channelAttack(g,hero,card,attack),{round:2,cardUid:card.uid,bonus:1});
+ assert.equal(W.channelAttack(g,hero,card,{...attack,equipmentCard1061:'BASIC'}),null);
+ assert.equal(W.channelAttack(g,hero,{...card,speed:'Reaction'},attack),null);
+ Object.assign(tile,{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+ const arcane=W.channelAttack(g,hero,card,attack);
+ assert.equal(arcane.bonus,2);
+ assert.equal(W.roundAttackBonusDamage(0,{minimum:0,withoutBonus:-1},0,arcane.bonus),1);
+ assert.equal(W.roundAttackBonusDamage(1,{minimum:1,withoutBonus:-1},0,arcane.bonus),0);
+ W.takeChannelAttack(g,hero,arcane,attack.eventId);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.equal(W.channelAttack(saved,hero,card,attack),null);
+ saved.round++;
+ saved.tiles['0,0'].traits=['Urban','Academic'];
+ saved.tiles['0,0'].arcaneUntilRound=saved.round-1;
+ assert.equal(W.channelAttack(saved,hero,card,attack).bonus,1);
+ saved.tiles['0,0'].arcaneUntilRound=saved.round;
+ assert.equal(W.channelAttack(saved,hero,card,attack).bonus,2);
+ saved.equipmentAutoHit33613={roundUsed:{'Vaelis:EQ116:Channel':saved.round}};
+ assert.equal(W.channelAttack(saved,hero,card,attack),null);
+});
+
+test('EQ121 Kindled Focus waits for positive Fire-card damage and stays with that cast’s eligible attacks',()=>{
+ const g=fixture('Malachar');
+ g.equipped.Malachar.Weapon='EQ121';
+ const unit=(id,uid)=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:15,maxHp:15,conditions:[],enemyState1074:{}});
+ const immune=unit('E061','immune'),first=unit('E001','first'),second=unit('E001','second');
+ g.tiles['0,0'].enemies=[immune,first,second];
+ const fire={attackerId:'Malachar',attackerKind:'hero',isAttack:true,damageType:'Fire'};
+ const claim={cardUid:'physical-scorching-ray',castId:'scorching-ray-first-cast'};
+ assert.equal(W.damageEnemy(g,immune,4,{...fire,kindledFocus1061:claim}).damage,0);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,2,fire).damage,2);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),true);
+ assert.equal(W.damageEnemy(g,first,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.damageEnemy(g,second,3,{...fire,kindledFocus1061:claim}).damage,4);
+ assert.equal(W.kindledFocusReady(g,'Malachar'),false);
+ const saved=JSON.parse(JSON.stringify(g)),again={...claim,castId:'separate-recovered-cast'};
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,3);
+ saved.round++;
+ assert.equal(W.kindledFocusReady(saved,'Malachar'),true);
+ assert.equal(W.damageEnemy(saved,W.find(saved,'second').en,3,{...fire,kindledFocus1061:again}).damage,4);
+});
+
+test('EQ122 Static Focus needs a Lightning card and resets at the next Round after a saved result',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ122';
+ const primary={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'static-primary',hp:10,conditions:[],enemyState1074:{}};
+ const secondary={...primary,enemyUid1074:'static-neighbor',conditions:[],enemyState1074:{}};
+ g.tiles['0,0'].enemies=[primary];
+ const lightning={attackerId:'Aldric',attackerKind:'hero',isAttack:true,damageType:'Lightning'};
+ const card={...lightning,arcLightningCardUid1061:'static-lightning-card'};
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2),null);
+ assert.equal(W.staticFocusUsed(g,'Aldric'),false);
+ g.tiles['0,0'].enemies.push(secondary);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,lightning,2),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,0),null);
+ assert.equal(W.resolveArcLightning(g,'0,0',primary,card,2).hpAfter,9);
+ const saved=JSON.parse(JSON.stringify(g)),[attacker,nearby]=saved.tiles['0,0'].enemies;
+ assert.equal(W.staticFocusUsed(saved,'Aldric'),true);
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2),null);
+ assert.equal(nearby.hp,9);
+ saved.round++;
+ assert.equal(W.resolveArcLightning(saved,'0,0',attacker,card,2).hpAfter,8);
+});
+
+test('EQ113 High Ground counts one Weapon Bonus from the equipped Longbow and the attacking Location',()=>{
+ const g=fixture('Rowan');
+ g.equipped.Rowan.Weapon='EQ113';
+ const tile=g.tiles['0,0'];
+ const locations=[
+  {id:'L017',name:'Fallen Watchtower',traits:['Outdoor','Ruins']},
+  {id:'L037',name:'Cliffside Trail',traits:['Outdoor','Cliffside']},
+  {id:'L074',name:'Bell Tower Square',traits:['Urban','Plaza']},
+  {id:'L176',name:'Sunken Bell Tower',traits:['Storm Coast','Bell Tower']},
+ ];
+ for(const location of locations){
+  Object.assign(tile,location);
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,location.id);
+  assert.equal(A.resolve(g,'Rowan',piece).breakdown.weapon,1,location.id);
+ }
+ for(const trait of ['Watchtower','Ridge','Cliff','Tower']){
+  Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:[trait]});
+  assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1,trait);
+ }
+ Object.assign(tile,{id:'fixture-exact-trait',name:'Test Location',traits:['Ridge','Tower']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,1);
+ Object.assign(tile,{id:'L013',name:'Ancient Stone Bridge',traits:['Outdoor','Structure']});
+ g.tiles['1,0']={...locations[0],enemies:[]};
+ assert.equal(A.preview(g,'Rowan',{key:'1,0'}).breakdown.weapon,0);
+ Object.assign(tile,{id:'fixture-display-only',name:'Watchtower',traits:['Outdoor']});
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ Object.assign(tile,locations[0]);
+ g.heroRuntimeStates.Rowan.conditions=['Disarmed'];
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+ g.heroRuntimeStates.Rowan.conditions=[];
+ g.equipped.Rowan.Weapon='EQ003';
+ assert.equal(A.preview(g,'Rowan',piece).breakdown.weapon,0);
+});
+
 test('Iron Dagger gives +2 on the first Attack of Quest Round 1 across Encounter changes and a JSON save',()=>{
  const g=fixture('Lyra');g.round=1;
  Object.assign(g.equipped.Lyra,{Weapon:'EQ037',Offhand:'EQ037'});

@@ -1,9 +1,11 @@
 // H004-007 — Arcane Barrier, Ascendance Hero Deck Cards row 70.
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
- const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074);
+ const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
+  node?require('./apprentice-staff-1061.js'):root.ascApprenticeStaff1061,
+  node?require('./apprentice-wand-1061.js'):root.ascApprenticeWand1061);
  if(node)module.exports=api;else root.ascArcaneBarrier1061=api;
-})(globalThis,world=>{
+})(globalThis,(world,staff,wand)=>{
  'use strict';
  const hero='Vaelis',cardId='H004-007',cost=1,armor=2,proofField='arcaneBarrierProof1061';
  function offer(game,defender,cardUid){
@@ -12,20 +14,29 @@
   if(!game?.partyHeroes?.includes(hero)||!game.partyHeroes.includes(defender)||game.campaign?.downtime||game.campaign?.campaignEnded||
      !(caster?.hp>0)||!(S.body(game,defender)?.hp>0)||S.actionError(caster,{duringTurn:false})||
      !origin||origin!==W.key(S.position(game,defender))||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
-     W.heroEffects(game,defender,'suppressDefense').length||
-     !(Number(caster.actions)-Number(caster.attackOnlyActions||0)>=cost))return null;
+     W.heroEffects(game,defender,'suppressDefense').length)return null;
   const cards=(caster.hand||[]).filter(card=>card?.id===cardId&&card.speed==='Reaction'&&card.cost===cost&&
    typeof card.uid==='string'&&card.uid&&(cardUid===undefined||card.uid===cardUid));
   const card=cardUid===undefined?cards[0]:cards.length===1?cards[0]:null;
-  return card?{cardUid:card.uid,defender,origin,arcane:W.arcaneMissileOrigin(game,hero)===origin}:null;
+  if(!card)return null;
+  const staffEncounter=staff.discount(game,hero),price=staffEncounter?0:cost;
+  if(price&&Number(caster.actions)-Number(caster.attackOnlyActions||0)<price)return null;
+  return {cardUid:card.uid,defender,origin,arcane:W.arcaneMissileOrigin(game,hero)===origin,
+   ...(staffEncounter?{staffEncounter,cost:price}:{})};
  }
  function play(game,defender,cardUid,{log}={}){
   const proof=offer(game,defender,cardUid);
   if(!proof)return null;
   const caster=world().S.body(game,hero),index=caster.hand.findIndex(card=>card.uid===cardUid);
-  caster.actions-=cost;
+  const price=proof.cost??cost;
+  const card=caster.hand[index];
+  caster.actions-=price;
+  if(proof.staffEncounter)caster[staff.field]=proof.staffEncounter;
   (caster.discard??=[]).push(caster.hand.splice(index,1)[0]);
-  log?.(`Arcane Barrier: Vaelis spends 1 saved Action. ${defender} gains +2 Armor against this Attack.`);
+  wand.record(game,hero,wand.firstCast(game,hero,card));
+  log?.(proof.staffEncounter?
+   `Arcane Barrier: Arcane Focus costs 0 Actions. ${defender} gains +2 Armor against this Attack.`:
+   `Arcane Barrier: Vaelis spends 1 saved Action. ${defender} gains +2 Armor against this Attack.`);
   return proof;
  }
  function retaliate(game,enemy,proof,context={}){

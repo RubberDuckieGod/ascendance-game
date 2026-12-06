@@ -17,14 +17,15 @@ const conditions=unit=>Array.isArray(unit?.conditions)?unit.conditions:[];
 const has=(unit,status)=>conditions(unit).some(c=>name(c)===name(status));
 // Preserve absent legacy flags during no-op cleanup; existing flags remain
 // explicit false so multiplayer Hero diffs can publish concealment removal.
-function remove(unit,status){if(!unit)return false;status=name(status);const before=conditions(unit),next=before.filter(c=>name(c)!==status),legacyStealth=status==='Stealth'&&!!unit.stealth;unit.conditions=next;if(status==='Inspired')unit.inspired=false;if(status==='Stealth'&&Object.prototype.hasOwnProperty.call(unit,'stealth'))unit.stealth=false;if(status==='Regenerating')delete unit.wildGrowthRegenerating33627;if(unit.statusDurations33628)for(const key of Object.keys(unit.statusDurations33628))if(name(key)===status)delete unit.statusDurations33628[key];return next.length!==before.length||legacyStealth}
+function remove(unit,status){if(!unit)return false;status=name(status);const before=conditions(unit),next=before.filter(c=>name(c)!==status),legacyFlag=status==='Stealth'&&!!unit.stealth||status==='Inspired'&&!!unit.inspired;unit.conditions=next;if(status==='Inspired')unit.inspired=false;if(status==='Stealth'&&Object.prototype.hasOwnProperty.call(unit,'stealth'))unit.stealth=false;if(status==='Regenerating')delete unit.wildGrowthRegenerating33627;if(unit.statusDurations33628)for(const key of Object.keys(unit.statusDurations33628))if(name(key)===status)delete unit.statusDurations33628[key];return next.length!==before.length||legacyFlag}
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g?.lyra:h==='Seraphine'?g?.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
 const position=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
 // v10.71: concealment is shared across every Hero storage layout and old saves.
 // Vanish's separate printed protection still ends at the next activation.
 const isConcealed=unit=>!!unit&&(!!unit.stealth||has(unit,'Stealth')||has(unit,'Hidden'));
 const ignoresEngagement=isConcealed;
-const canEnemyTarget=(g,h)=>{const unit=body(g,h);return !!unit&&Number(unit.hp)>0&&!isConcealed(unit)&&!unit.vanishUntargetable};
+const offBoard=unit=>!!unit?.temporalStasis33611;
+const canEnemyTarget=(g,h)=>{const unit=body(g,h);return !!unit&&Number(unit.hp)>0&&!offBoard(unit)&&!isConcealed(unit)&&!unit.vanishUntargetable};
 function breakConcealment(unit){if(!unit)return false;const hidden=remove(unit,'Hidden'),stealth=remove(unit,'Stealth');return hidden||stealth}
 
 // WE003's Wound is a Quest marker, never a Condition or damage event.
@@ -88,6 +89,7 @@ function receipt(unit,stage,token){
 function recordApplication(unit,status,options={}){
  const n=name(status),definition=definitions.byName[n];if(!unit||!definition)return false;
  const value={appliedToken:options.token??unit.statusActivation33627?.start??null,round:Number(options.round??0),duration:String(options.duration||definition.Duration||'')};
+ if(options.source)value.source=options.source;
  if(options.sourceHero)value.sourceHero=options.sourceHero;if(options.sourceToken!=null)value.sourceToken=options.sourceToken;
  const all=unit.statusDurations33628??={},changed=JSON.stringify(all[n])!==JSON.stringify(value);all[n]=value;return changed;
 }
@@ -104,6 +106,23 @@ function recordTemporaryApplication(unit,status,options={}){
  const sources=entries.filter(entry=>entry.source!==source).concat(next);
  all[n]={...(base||next),sources};return true;
 }
+function rallyInspiration(unit){
+ const inspired=unit?.statusDurations33628?.Inspired;
+ const sources=Array.isArray(inspired?.sources)?inspired.sources:[inspired];
+ return has(unit,'Inspired')&&sources.some(source=>source?.source==='H001-012');
+}
+const printedAttackStatuses=Object.freeze({
+ 'H004-006':'Burning','H005-003':'Rooted','H008-001':'Shaken','H008-003':'Weakened',
+ 'H009-002':'Stunned','H013-002':'Weakened','H016-003':'Rooted'
+});
+function printedAttackStatus(cardId){return Object.hasOwn(printedAttackStatuses,cardId)?printedAttackStatuses[cardId]:null}
+function recordPrintedAttackStatus(unit,cardId,{round,wasPresent}){
+ const status=printedAttackStatus(cardId);
+ if(cardId==='H004-006'&&has(unit,status))
+  return recordApplication(unit,status,{source:cardId,round,duration:'At the start of its next activation, it suffers 1 damage, then remove Burning.'});
+ return status&&recordTemporaryApplication(unit,status,{source:cardId,round,wasPresent,
+  duration:'Until the end of its next activation.'});
+}
 function ensureDurations(unit,options={}){
  for(const c of conditions(unit)){const n=name(c);if(!unit.statusDurations33628?.[n])recordApplication(unit,n,options)}
 }
@@ -118,7 +137,8 @@ function durationEnded(meta,stage,options){
 function expire(unit,stage,options={}){
  const removed=[];for(const c of [...conditions(unit)]){
   const n=name(c),meta=unit.statusDurations33628?.[n];if(!meta)continue;
-  const expires=entry=>(!options.source||entry.source===options.source)&&durationEnded(entry,stage,options);
+  const expires=entry=>stage==='source'?!!options.source&&entry.source===options.source:
+   (!options.source||entry.source===options.source)&&durationEnded(entry,stage,options);
   if(Array.isArray(meta.sources)){
    const active=meta.sources.filter(entry=>!expires(entry));
    if(active.length){if(active.length!==meta.sources.length)unit.statusDurations33628[n]={...active[active.length-1],sources:active};continue}
@@ -137,14 +157,56 @@ function withRecovery(unit,callback){
 }
 let recoveryInterceptor1074=null;
 function setRecoveryInterceptor1074(fn){recoveryInterceptor1074=typeof fn==='function'?fn:null}
+const eclipseRecoveryField='eclipseRecovery1061';
+function eclipseRecoveryScope(game){
+ const c=game?.campaign,quest=c?.currentQuest;
+ const event=quest==='Q072'?'WE024':['Q067','Q068','Q069'].includes(quest)?'WE023':null;
+ if(!event||c.activeEvent!==event||c.downtime||c.campaignEnded)return null;
+ return JSON.stringify([c.instanceId32537||'',event,quest,c.questAttempt??0,c.day??0,game.questTransitionAuthority33626?.epoch??0]);
+}
+function eclipseRecoveryReceipt(game){
+ const saved=game?.campaign?.[eclipseRecoveryField],scope=eclipseRecoveryScope(game);
+ return scope&&saved?.scope===scope&&saved.round===game.round?saved:null;
+}
+function eclipseRecovery(game,hero,amount,log){
+ const scope=eclipseRecoveryScope(game),c=game?.campaign,track=Number(c?.c6Sunfall??2);
+ if(!amount||!scope||![6,7].includes(track)||!game.partyHeroes?.includes(hero))return amount;
+ const p=position(game,hero),t=p&&game.tiles?.[`${p.x},${p.y}`];
+ if(!t||t.revealed===false||t.unrevealed||t.faceDown||!/\b(?:Desert|Solar)\b/i.test([t.name,t.terrain,t.type,t.traits,t.keywords].flat().join(' ')))return amount;
+ let receipt=eclipseRecoveryReceipt(game);
+ if(!receipt){
+  const legacy=!c[eclipseRecoveryField]&&c.activeEvent==='WE023'?c.parity3360?.round:null;
+  receipt=c[eclipseRecoveryField]={scope,round:game.round,
+   heroes:game.partyHeroes.filter(id=>legacy?.[`sunHeal:${game.round}:${id}`]===true),prism:legacy?.[`prism:${game.round}`]===true};
+ }
+ if(receipt.heroes.includes(hero))return amount;
+ receipt.heroes.push(hero);
+ const prism=(game.partyQuestItems||[]).some(item=>item==='LT188'||item?.id==='LT188'&&(item.qty==null||Number(item.qty)>0));
+ if(prism&&!receipt.prism){
+  receipt.prism=true;
+  log?.('First Dawn Prism cancels the Eclipse Pressure recovery reduction.');
+  return amount;
+ }
+ log?.('Eclipse Pressure reduces the first Desert or Solar recovery by 1.');
+ return amount-1;
+}
+function preserveEclipseRecovery(before,next){
+ const previous=eclipseRecoveryReceipt(before),incoming=eclipseRecoveryReceipt(next);
+ if(!previous||previous.scope!==eclipseRecoveryScope(next)||previous.round!==next.round)return;
+ next.campaign[eclipseRecoveryField]={scope:previous.scope,round:previous.round,
+  heroes:[...new Set([...previous.heroes,...(incoming?.heroes||[])])],prism:previous.prism||incoming?.prism===true};
+}
 function recoveryAmount(unit,amount,options={}){
+ if(offBoard(unit))return 0;
  let value=Math.max(0,Number(amount)||0),capacity=Math.max(0,Number(options.capacity??Infinity));
  const turnRestriction=options.outsideQuest!==true&&(unit?.noHealUntilTurnEnd||options.round!=null&&unit?.noHealUntilRound===options.round);
  if(!value||!capacity||turnRestriction)return 0;
  if(has(unit,'Diseased'))value=Math.max(0,value-1);
  if(has(unit,'Scorched')){value=Math.max(0,value-1);remove(unit,'Scorched')}
  const scope=recoveryScopes.get(unit);if(has(unit,'Withered'))value=Math.min(value,scope?.remaining??1);
- value=Math.min(value,capacity);if(value&&recoveryInterceptor1074)value=Math.max(0,Math.min(value,Number(recoveryInterceptor1074(unit,value,options))||0));if(scope&&has(unit,'Withered'))scope.remaining-=value;return value;
+ value=Math.min(value,capacity);if(value&&recoveryInterceptor1074)value=Math.max(0,Math.min(value,Number(recoveryInterceptor1074(unit,value,options))||0));
+ if(!options.outsideQuest)value=eclipseRecovery(options.game,options.hero,value,options.log);
+ if(scope&&has(unit,'Withered'))scope.remaining-=value;return value;
 }
 function additionalActions(unit,amount){
  const n=Math.max(0,Number(amount)||0);if(!n||has(unit,'Exhausted'))return 0;if(has(unit,'Shocked')){remove(unit,'Shocked');return 0}return n;
@@ -362,7 +424,7 @@ let damageInterceptor1074=null,heroDamageContext=null;
 function setDamageInterceptor1074(fn){damageInterceptor1074=typeof fn==='function'?fn:null}
 function heroDamage(g,hero,amount,options={},apply){
  const unit=body(g,hero);
- if(!unit||Number(unit.hp)<=0)return 0;
+ if(!unit||offBoard(unit)||Number(unit.hp)<=0)return 0;
  let pending=Math.max(0,Number(amount)||0);
  if(pending&&g.equipped?.[hero]?.Armor==='EQ090'&&String(options.damageType||'').toLowerCase()==='lightning'){
   const blocked=Math.min(pending,2);
@@ -387,6 +449,13 @@ function afterHeroDamage(unit,callback){
   heroDamageContext.deferred.push(callback);
  }else callback();
 }
+function lastCitadelHealthLoss1061(g,hero,before,after,source){
+ if(!g?.aldricLastCitadel1061?.active||after>=before)return;
+ const common=typeof module==='object'&&module.exports;
+ if(!common&&typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&mpRoom)return;
+ const rules=common?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
+ rules?.lastCitadel?.damage(g,hero,before,after,source||'Effect damage');
+}
 function deferLethalDamage(context,offer,loss){
  const callbacks=[];
  let settled=false;
@@ -403,12 +472,19 @@ function deferLethalDamage(context,offer,loss){
  return true;
 }
 function damage(unit,amount,options={}){
+ if(offBoard(unit))return 0;
  if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
   heroDamageContext.used=true;
   options={...heroDamageContext.options,...options,damageType:options.damageType??heroDamageContext.options.damageType};
  }
  if(!options.enemyRules1074&&damageInterceptor1074){const handled=damageInterceptor1074(unit,amount,options);if(handled!=null)return handled}
  if(!unit||Number(unit.hp)<=0)return 0;let value=Math.max(0,Number(amount)||0);if(!value)return 0;
+ if(options.preventDamage===false){
+  const before=Number(unit.hp),after=Math.max(0,before-value);
+  unit.hp=after;
+  if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
+  return before-after;
+ }
  if(options.game&&body(options.game,options.hero)===unit)value=damageArmor1061(options.game,options.hero,value,options);
  if(!value)return 0;
  const type=String(options.damageType||'').toLowerCase();
@@ -418,7 +494,7 @@ function damage(unit,amount,options={}){
  if(type==='fire'&&has(unit,'Fireproof'))value=Math.max(0,value-1);
  if(value&&['arcane','fire','cold','lightning'].includes(type)&&has(unit,'Arcane Shield')){value=Math.max(0,value-2);remove(unit,'Arcane Shield')}
  if(value&&has(unit,'Protected')){value=Math.max(0,value-1);remove(unit,'Protected')}
- if(value&&has(unit,'Barrier')){
+ if(value&&!options.ignoreMagicalBarriers1061&&has(unit,'Barrier')){
   const condition=conditions(unit).find(c=>name(c)==='Barrier'),remaining=Math.max(0,Math.min(2,Number(typeof condition==='object'?condition.remaining??2:2))),blocked=Math.min(value,remaining),left=remaining-blocked;value-=blocked;
   if(left===0)remove(unit,'Barrier');else unit.conditions=conditions(unit).map(c=>name(c)==='Barrier'?{name:'Barrier',remaining:left}:c);
  }
@@ -450,16 +526,22 @@ function damage(unit,amount,options={}){
  if(after===0&&options.unavoidable!==true){
   const loss={unit,before,damage:value};
   if(beforeDefeat?.(loss)===true)after=1;
-  else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness}))return 0;
+  else if(heroDamageContext?.unit===unit&&options.deferDefeat&&deferLethalDamage(heroDamageContext,options.deferDefeat,{...loss,witness})){
+   if(!options.isAttack)afterHeroDamage(unit,()=>lastCitadelHealthLoss1061(options.game,options.hero,before,Number(unit.hp),options.damageSource1061));
+   return 0;
+  }
  }
- unit.hp=after;return before-after;
+ unit.hp=after;
+ if(!options.isAttack)lastCitadelHealthLoss1061(options.game,options.hero,before,after,options.damageSource1061);
+ return before-after;
 }
 const periodicDamageTypes1061=new Set(['Physical','Poison','Fire']);
+const meteorBurning=unit=>unit.statusDurations33628?.Burning?.source==='H004-006';
 function tickDamage(unit,status,options,events){
  if(!has(unit,status)||Number(unit.hp)<=0)return;
  const keywords=definitions.byName[status]?.Keywords?.split(';').map(word=>word.trim())||[];
  const damageType=keywords.find(word=>periodicDamageTypes1061.has(word));
- const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,
+ const amount=damage(unit,1,{game:options.game,hero:options.hero,log:options.log,damageType,damageSource1061:status,
   beforeDefeat:options.beforeStatusDefeat?(loss)=>options.beforeStatusDefeat(status,loss,result(unit,options,[]).actions):undefined});
  events.push({status,kind:'damage',amount});
  if(unit.hp===0)options.onDefeat?.(unit,status);
@@ -477,16 +559,22 @@ function start(unit,options={}){
  unit.statusActivation33627.startActionDelta=options.startActionDelta;
  // Damage precedes recovery. Recovery never brings a figure back from 0 Health.
  tickDamage(unit,'Bleeding',options,events);tickDamage(unit,'Poisoned',options,events);
+ if(meteorBurning(unit)&&String(unit.statusDurations33628.Burning.appliedToken??'')!==String(options.token)){
+  tickDamage(unit,'Burning',options,events);
+  if(remove(unit,'Burning'))events.push({status:'Burning',kind:'remove'});
+ }
  if(has(unit,'Regenerating')&&Number(unit.hp)>0&&!options.noHeal){
   const cap=Math.max(0,Number(options.maxHp??unit.maxHp??unit.max??unit.hp)||0),before=Number(unit.hp);
-  let amount=recoveryAmount(unit,Number(options.regeneratingAmount||1),{capacity:cap-before,round:options.round});if(options.reduceHealing)amount=Math.max(0,Math.min(amount,Number(options.reduceHealing(amount))||0));
+  let amount=recoveryAmount(unit,Number(options.regeneratingAmount||1),{capacity:cap-before,round:options.round,
+   game:options.game,hero:options.hero,log:options.log});if(options.reduceHealing)amount=Math.max(0,Math.min(amount,Number(options.reduceHealing(amount))||0));
   unit.hp=before+amount;events.push({status:'Regenerating',kind:'heal',amount});
  }
  return result(unit,options,events);
 }
 function end(unit,options={}){
  if(!receipt(unit,'end',options.token))return result(unit,options,[],true);
- ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];tickDamage(unit,'Burning',options,events);
+ ensureDurations(unit,{token:unit?.statusActivation33627?.start||null,round:options.round});const events=[];
+ if(!meteorBurning(unit))tickDamage(unit,'Burning',options,events);
  if(has(unit,'Stunned')){if(options.removeStatus)options.removeStatus('Stunned');else remove(unit,'Stunned');events.push({status:'Stunned',kind:'remove'})}
  if(unit.rootedUntilActivation33627){
   delete unit.rootedUntilActivation33627;
@@ -647,11 +735,18 @@ function defensiveSlashArmor1061(g,h){
  if(h!=='Aldric')return 0;
  return defensiveSlashReceipt1061(g)?.attacks?.length||0;
 }
+function tacticalAdvanceArmor1061(g,h){
+ return h==='Aldric'?defensiveSlashReceipt1061(g)?.advances?.length||0:0;
+}
+function recordTacticalAdvance1061(g,cardUid,choiceId){
+ const current=defensiveSlashReceipt1061(g);
+ g[defensiveSlashField1061]={...current,scope:defensiveSlashScope1061(g),advances:[...(current?.advances||[]),{cardUid,choiceId}]};
+}
 function recordDefensiveSlash1061(g,cardUid,eventId){
  if(!g||typeof cardUid!=='string'||!cardUid||typeof eventId!=='string'||!eventId)return false;
  const current=defensiveSlashReceipt1061(g);
  if(current?.attacks?.some(attack=>attack.eventId===eventId))return false;
- g[defensiveSlashField1061]={scope:defensiveSlashScope1061(g),attacks:[...(current?.attacks||[]),{cardUid,eventId}]};
+ g[defensiveSlashField1061]={...current,scope:defensiveSlashScope1061(g),attacks:[...(current?.attacks||[]),{cardUid,eventId}]};
  return true;
 }
 function preserveDefensiveSlash1061(before,next){
@@ -661,12 +756,20 @@ function preserveDefensiveSlash1061(before,next){
 }
 function heroStart(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options),p=position(g,h),thorn=position(g,'Thorne'),stamp=`Thorne::Nature Renewal:${h}`;
+ if(offBoard(b))return {...result(b,opts,[],true),actions:0};
  const beganHidden=has(b,'Hidden');
  const renewal=(g.partyHeroes||[]).includes('Thorne')&&Number(body(g,'Thorne')?.hp)>0&&Number(g.levels?.Thorne||1)>=2&&p&&thorn&&p.x===thorn.x&&p.y===thorn.y&&b?.natureRenewalRound33627!==g.round&&g.heroAbilityRuntime3362?.round?.[stamp]!==g.round;
  if(renewal){opts.regeneratingAmount=2;if(!opts.reduceHealing){const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;if(blight)opts.reduceHealing=n=>blight.reduceHealing(g,h,n)}}
  const out=start(b,opts);
  if(!out.duplicate&&b){
-  if(h==='Aldric')delete g[defensiveSlashField1061];
+  if(h==='Aldric'){
+   for(const who of g.partyHeroes||[])expire(body(g,who),'source',{source:'H001-020'});
+   const rallyRecipients=new Set([...(g.partyHeroes||[]),...Object.keys(g.awayHeroes32534||{}).filter(who=>g.awayHeroes32534[who]?.away===true)]);
+   for(const who of rallyRecipients)expire(body(g,who),'source',{source:'H001-012'});
+   delete g[defensiveSlashField1061];
+   const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
+   bastion?.heroStart(g,h,opts.token);
+  }
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.moveActions1061=0;
@@ -686,7 +789,9 @@ function heroStart(g,h,options={}){
  return out;
 }
 function heroEnd(g,h,options={}){
- const b=body(g,h),opts=heroOptions(g,h,options),out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
+ const b=body(g,h),opts=heroOptions(g,h,options);
+ if(offBoard(b))return {...result(b,opts,[],true),actions:0};
+ const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
  expireSmoke(g,h,opts.token);
  if(!out.duplicate&&temp&&String(temp.appliedToken??'')!==String(opts.token)){remove(b,'Regenerating');out.events.push({status:'Regenerating',kind:'remove',source:'Wild Growth'})}
  return out;
@@ -791,7 +896,7 @@ function canGainArmorRelic(game,hero,id){
  return id!==heartOfTheMountain||carriedRelicArmor(game,hero)===0;
 }
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
-function movementError(unit){if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
-function actionError(unit,options={}){if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,expire,expireRound,withRecovery,recoveryAmount,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+function movementError(unit){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
+function actionError(unit,options={}){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
+return {TEXT,definitions,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,isHarmful,equipmentImmunity,application,recordApplication,recordTemporaryApplication,rallyInspiration,printedAttackStatus,recordPrintedAttackStatus,expire,expireRound,withRecovery,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,tacticalAdvanceArmor1061,recordTacticalAdvance1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,deferredHeroFate,afterHeroDamage,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

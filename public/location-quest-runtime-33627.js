@@ -2,7 +2,7 @@
 (()=>{
 'use strict';
 const R=window.ascLocationQuestRules33627;
-let installed=false,pending=false,q001Pending=false,q002Pending=false,tracked=null,lastGame=null;
+let installed=false,pending=false,q001Pending=false,q002Pending=false,beaconPending=false,tracked=null,lastGame=null;
 const portraitChoice=new Map();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
@@ -183,6 +183,38 @@ async function openArmory(){
   if(!result?.error){announce(result);render();mpScheduleState()}return result;
  }finally{pending=false;renderStatus()}
 }
+function beaconAvailability(){
+ const h=controlledHero(),allowed=R.beaconEligibility(g,h);
+ if(beaconPending)return {reason:'Waiting for the room to confirm the Beacon Action.'};
+ if(remote()){
+  const turn=window.ascRoomTurn33618?.state?.();
+  if(!roomReady()||!turn||!mpCanControl(h))return {reason:'Reconnect as your Hero to light the Beacon.'};
+  if(turn.turnHero!==h||turn.resolving||turn.passed?.[h])return {reason:'Start your own Hero turn to light the Beacon.'};
+  if(turn.pendingByHero?.[h])return {reason:'Resolve the pending prompt before lighting the Beacon.'};
+ }
+ if(pLoc||pSearch||pEnc)return {reason:'Resolve the pending prompt before lighting the Beacon.'};
+ return allowed;
+}
+function renderBeacon(){
+ const button=document.getElementById('lightBeacon');if(!button||!g)return;
+ const cost=R.beaconCost(g),allowed=beaconAvailability();
+ button.textContent=R.beaconLit(g)?'Beacon Lit':`Light Beacon · ${cost} Action${cost===1?'':'s'}`;
+ button.disabled=!!allowed.reason;button.title=allowed.reason||'Light the Watchtower Beacon to recover LT126 Beacon Crystal.';
+}
+async function lightBeacon(){
+ const h=controlledHero(),allowed=beaconAvailability();
+ if(allowed.reason){log(allowed.reason);return {error:allowed.reason}}
+ beaconPending=true;renderBeacon();
+ try{
+  const result=remote()?await window.ascMechanics33621.command(R.beaconOp,{},h):R.lightBeacon(g,h,crypto.randomUUID());
+  if(!result?.error){
+   if(!remote())checkQ003Objective();
+   if(result.item)showLootNotice('Quest Item Found · LT126 Beacon Crystal','The Beacon Crystal is in Party Quest Items.');
+   render();
+  }
+  return result;
+ }finally{beaconPending=false;renderBeacon()}
+}
 function defeated(h,en){
  if(remote())return {awarded:false,awaitingRoom:true};
  const result=R.awardRaiderKey(g,h,en);announce(result);return result;
@@ -239,7 +271,7 @@ function install(){
  };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){const out=receive.apply(this,arguments);if(m?.room===mpRoom){const meta=m.data?.locationQuest33627;if(meta?.quest==='Q003'&&g?.campaign?.currentQuest==='Q003'){g.campaign.q003??={};for(const field of ['vaultKeyClaimed3304','armoryOpened3304','vaultKeyReceipt33627','armoryReward33627'])if(Object.prototype.hasOwnProperty.call(meta,field))g.campaign.q003[field]=JSON.parse(JSON.stringify(meta[field]))}if(['STATE','ROOM_STATE','RESOURCE_STATE','COMBAT_STATE','MECHANICS_COMMAND_ACK','ADVENTURE_RESUME'].includes(m.type))renderStatus()}return out};
- window.ascLocationQuest33627={rules:R,openArmory,defeated,render:renderStatus,pending:()=>pending};capture();renderStatus();
+ window.ascLocationQuest33627={rules:R,openArmory,lightBeacon,renderBeacon,defeated,render:renderStatus,pending:()=>pending};capture();renderStatus();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();

@@ -23,11 +23,15 @@ function rangeAt(g,target,range){
  return target.t.revealed!==false&&!target.t.unrevealed&&!target.t.faceDown&&
   !S.isConcealed(target.en)&&W.B.distance(W.context(g,target.en),from,target.key)<=range;
 }
-function targets(g){
+function targets(g,card){
  if(!current(g))return [];
- return W.all(g).filter(target=>S.has(target.en,'Marked')&&rangeAt(g,target,3));
+ const ballista=Hero.arcaneBallistaCopy(g,hero);
+ const source=card||S.body(g,hero).hand?.find(row=>row.id===id);
+ return W.all(g).filter(target=>S.has(target.en,'Marked')&&rangeAt(g,target,3)&&
+  (!ballista||Hero.arcaneBallistaPlan(g,hero,{card:source,tileKey:target.key})));
 }
 function eligibleFollowUps(g,ignoredEnemy){
+ if(Hero.arcaneBallistaExhausted(g,hero))return [];
  return S.body(g,hero)?.hand?.filter(card=>followCard(card)&&W.all(g).some(target=>
   target.en!==ignoredEnemy&&rangeAt(g,target,followUps[card.id].range)))||[];
 }
@@ -49,6 +53,7 @@ function damage(g,enemy,{consume=false}={}){
 function begin(g,actor,claim,events){
  const rowan=current(g);
  if(actor!==hero||g.roomAuthority3300?.turnHero!==hero||!rowan)return fail('Master’s Hunt needs Rowan’s current Hero turn.');
+ if(Hero.arcaneBallistaExhausted(g,hero))return fail(Hero.arcaneBallistaError);
  const original=rowan.hand?.find(card=>card.uid===claim?.originalUid&&card.id===id&&card.speed==='Action');
  const follow=claim?.followUid==null?null:rowan.hand?.find(card=>card.uid===claim.followUid&&followCard(card));
  const paid=cost(rowan);
@@ -58,7 +63,7 @@ function begin(g,actor,claim,events){
  const [primary,...more]=tagged;
  const primaryAttack=primary?.event?.attack;
  const dealsDamage=event=>!event.kind||event.kind==='damage';
- const target=targets(g).find(({en})=>uid(g,en)===claim.selectedEnemyId);
+ const target=targets(g,original).find(({en})=>uid(g,en)===claim.selectedEnemyId);
  if(!target||!primaryAttack||!dealsDamage(primary.event)||primaryAttack.mastersHunt1061!==original.uid||primaryAttack.equipmentCard1061!==id||
     primaryAttack.attackerId!==hero||primaryAttack.isAttack!==true||primaryAttack.grant||primaryAttack.equipmentRider1061||
     !follow&&more.length||follow&&(!more.length||more.some(({event})=>!dealsDamage(event)||event.attack?.mastersHunt1061!==follow.uid||
@@ -80,6 +85,7 @@ function hit(g,plan,index,q,attack,incoming){
   return {};
  }
  if(!plan.followIndices.includes(index))return {};
+ if(Hero.arcaneBallistaExhausted(g,hero))return fail(Hero.arcaneBallistaError);
  if(!plan.defeated)return fail('Master’s Hunt cannot waive an Attack before its selected Enemy is Defeated.');
  const rule=followUps[plan.follow.id],target=W.find(g,q.enemy),first=plan.targets[0];
  const ricochet=rule.ricochet&&first;

@@ -22,7 +22,9 @@ test('all 102 status definitions are available by ID and retain the user Bleedin
 for(const id of ['H004-003','H004-006'])test(id+' makes actual Attacks against at most three selected Enemies',async({page})=>{
  await open(page);const out=await page.evaluate(id=>{
   init('Q003',['Vaelis']);lobbyClose();const b=runtimeHeroState('Vaelis');b.actions=3;b.playedSpellRound=g.round;g.equipped.Vaelis={Weapon:null,Armor:null,Accessory:[]};
-  const t=g.tiles['0,0'];t.traits=[];t.name='Ordinary clearing';t.ongoing=t.special='None.';delete t.arcaneUntilRound;
+  const origin=g.tiles['0,0'];origin.traits=[];origin.name='Ordinary clearing';origin.ongoing=origin.special='None.';delete origin.arcaneUntilRound;
+  const t=id==='H004-006'?{...structuredClone(origin),name:'Connected clearing',edges:{W:true},revealed:true}:origin;
+  if(t!==origin){origin.edges.E=true;g.tiles['1,0']=t;}
   t.enemies=Array.from({length:4},(_,i)=>({id:'ORACLE-'+i,name:'Target '+i,hp:100,max:100,armor:0,attack:0,conditions:[],traits:[]}));
   const card={...HERO_RUNTIME_CARDS.Vaelis.find(c=>c.id===id),uid:'target-cap'};b.hand=[card];playExtraCard(card);
   return {damaged:t.enemies.filter(en=>en.hp<100).length,last:t.enemies[3].hp,actions:b.actions,cost:card.cost,discard:b.discard.filter(c=>c.uid==='target-cap').length};

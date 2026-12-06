@@ -15,6 +15,30 @@ for(const status of ['Suppressed','Wet','Shocked','Electrified','Linked','Braced
 test('refreshing a next-turn duration during the next activation extends to the following activation',()=>{
  const b={hp:10,conditions:['Frozen'],statusActivation33627:{start:'first'}};R.recordApplication(b,'Frozen',{round:1});R.start(b,{token:'second'});R.recordApplication(b,'Frozen',{round:1});R.end(b,{token:'second'});assert.equal(R.has(b,'Frozen'),true);R.start(b,{token:'third'});R.end(b,{token:'third'});assert.equal(R.has(b,'Frozen'),false);
 });
+for(const [cardId,status] of [
+ ['H005-003','Rooted'],['H008-001','Shaken'],['H008-003','Weakened'],
+ ['H009-002','Stunned'],['H013-002','Weakened'],['H016-003','Rooted']
+])test(cardId+' keeps its printed Condition through the next activation and expires it at the end',()=>{
+ const enemy={hp:10,conditions:[status],statusActivation33627:{start:'previous',end:'previous'}};
+ assert.equal(R.printedAttackStatus(cardId),status);
+ assert.equal(R.recordPrintedAttackStatus(enemy,cardId,{round:2,wasPresent:false}),true);
+ R.expireRound({tiles:{'0,0':{enemies:[enemy]}}},2);
+ const saved=JSON.parse(JSON.stringify(enemy));
+ R.start(saved,{token:'next',round:3});
+ assert.equal(R.has(saved,status),true);
+ R.end(saved,{token:'next',round:3});
+ assert.equal(R.has(saved,status),false);
+ assert.equal(saved.statusDurations33628[status],undefined);
+});
+test('a printed next-activation Condition leaves a separately granted persistent Condition intact',()=>{
+ const enemy={hp:10,conditions:['Weakened']};
+ R.recordApplication(enemy,'Weakened',{round:1});
+ R.recordPrintedAttackStatus(enemy,'H013-002',{round:2,wasPresent:true});
+ R.start(enemy,{token:'next',round:2});
+ R.end(enemy,{token:'next',round:2});
+ assert.equal(R.has(enemy,'Weakened'),true);
+ assert.deepEqual(enemy.statusDurations33628.Weakened.sources.map(({duration})=>duration),['Until removed.']);
+});
 test('persistent statuses survive activation and round boundaries',()=>{
  const b={hp:10,maxHp:20,conditions:['Weakened','Vulnerable','Inspired','Rooted','Regenerating']};R.start(b,{token:'one',round:1});R.end(b,{token:'one',round:1});R.expireRound({partyHeroes:['Elara'],heroRuntimeStates:{Elara:b}},1);assert.deepEqual(b.conditions,['Weakened','Vulnerable','Inspired','Rooted','Regenerating']);
 });

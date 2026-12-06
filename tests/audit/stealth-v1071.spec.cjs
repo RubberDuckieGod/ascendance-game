@@ -43,6 +43,7 @@ function fixture(options={}){
  if(options.allHidden)for(const h of party.filter(h=>h!==actor))ascStatusRules33627.body(g,h).conditions=['Hidden'];
  const enemy={id:'AUDIT-STEALTH-ENEMY',type:'audit',name:'Concealment sentinel',hp:options.lethal?1:40,maxHp:40,max:40,armor:options.zeroDamage?999:0,attack:2,move:1,range:0,behavior:'Aggressive',conditions:options.zeroDamage?['Barrier']:[],activatedRound:3};
  origin.enemies=[enemy];
+ if(options.openingTargets)origin.enemies.push({...structuredClone(enemy),id:'AUDIT-OPENING-TARGET',name:'Opening target'});
  if(options.secondEnemy)g.tiles['1,0'].enemies=[{...structuredClone(enemy),id:'AUDIT-STEALTH-SECOND',name:'Second sentinel'}];
  if(actor==='Lyra'){
   const all=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard],ids=options.cards||[];
@@ -131,6 +132,52 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: a non-attac
   const page=room.pages[0],before=await read(page,'Lyra');await page.evaluate(()=>playLyraCard(g.lyraHand.find(c=>c.id==='H002-013')));
   for(const p of room.pages)await expect.poll(()=>read(p,'Lyra')).toEqual({...before,actions:2});
   expect(await page.evaluate(()=>hasCond(g.tiles['0,0'].enemies[0],'Exposed'))).toBe(true);
+ }finally{await room.close()}
+});
+
+function openingState(){
+ const S=ascStatusRules33627;
+ return {actions:heroActionCount('Lyra'),conditions:g.lyra.conditions.map(S.name).sort(),stealth:g.lyra.stealth,
+  hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.slice(0,2).map(card=>card.uid),
+  discarded:g.lyraDiscard.filter(card=>card.id==='H002-013').map(card=>card.uid),
+  targets:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(enemy=>
+   ({name:enemy.name,hp:enemy.hp,exposed:S.has(enemy,'Exposed'),source:enemy.statusDurations33628?.Exposed?.source||null}))),
+ };
+}
+for(const multi of [false,true])for(const conceal of ['hidden','both'])
+test(`Native Create Opening ${multi?'room':'solo'} pays one card, selects one Enemy and uses ${conceal==='both'?'Stealth':'Hidden only'}`,async({browser},info)=>{
+ const room=await setup(browser,{conceal,cards:['H002-013'],openingTargets:true,secondEnemy:true},multi);
+ try{
+  const [page,peer]=room.pages;
+  await page.waitForFunction(()=>window.ascHealingSummons33627);
+  const requests=[];let cancel=true;
+  page.removeAllListeners('dialog');page.on('dialog',dialog=>{
+   const message=dialog.message();requests.push(message);
+   return message.startsWith('Create Opening:')&&!cancel?dialog.accept('2'):dialog.dismiss();
+  });
+  const state=(p=page)=>p.evaluate(openingState),button=page.locator('#lyraHand').getByRole('button',{name:/^Create Opening/});
+  const before=await state();await button.click();
+  expect(requests.at(-1)).toContain('Opening target');expect(requests.at(-1)).not.toContain('Second sentinel');
+  expect(await state()).toEqual(before);
+  cancel=false;await button.click();
+  const drawn=conceal==='both',expected={...before,actions:2,hand:drawn?[before.deck[0]]:[],discarded:before.hand,
+   deck:drawn?before.deck.slice(1):before.deck,
+   targets:before.targets.map(row=>row.name==='Opening target'?{...row,exposed:true,source:'H002-013'}:row)};
+  const check=p=>expect.poll(async()=>{
+   const observed=await state(p);
+   return {...observed,deck:observed.deck.slice(0,1)};
+  }).toEqual({...expected,deck:expected.deck.slice(0,1)});
+  for(const p of room.pages)await check(p);
+  await expect(button).toHaveCount(0);
+  if(peer){
+   await peer.evaluate(()=>{stealthPackets=[];mpSocket.close()});await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected()&&stealthPackets.some(m=>m.type==='ROOM_STATE'));
+   await check(peer);
+  }else{
+   await page.evaluate(()=>applyLoadedSave(buildSaveFile('Create Opening save')));
+   await check(page);
+  }
+  await info.attach('create-opening-receipt',{body:JSON.stringify({before,after:await state(),requests}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

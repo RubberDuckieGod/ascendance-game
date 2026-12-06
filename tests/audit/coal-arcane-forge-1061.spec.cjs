@@ -43,10 +43,12 @@ const craftTest = test.extend({
 });
 
 async function seed(page, server, { completed = true, equipped = false, smelt = false, disabled = false,
-  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false, bloodletter = false, stormcleaver = false } = {}) {
+  stormwoven = false, stock = true, online = false, earnResin = false, flamingSword = false, arcaneBallista = false,
+  bloodletter = false, stormcleaver = false, goblinbreaker = false } = {}) {
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascFirstVisitRuntime1061?.ready?.());
-  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter, stormcleaver }) => {
+  return page.evaluate(({ completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista,
+    bloodletter, stormcleaver, goblinbreaker }) => {
     init('Q025', online ? ['Aldric', 'Lyra'] : ['Aldric']);
     g.campaign.instanceId32537 = 'coal-arcane-forge-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
@@ -63,6 +65,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       professionMastery3280: stormwoven || arcaneBallista ? { Enchanting: 7 } : { Blacksmithing: 7 }, factionReputation3342: {},
     });
     g.campaign.questStatus.Q025 = completed ? 'Completed' : 'Available';
+    if (goblinbreaker) g.campaign.defeatedEnemyNames = ['Goblin Captain'];
     if (disabled) g.campaign.facilityChanges = { L089: { disabled: stormwoven ? ['Arcane Forge'] : ['Forge', 'Master Forge'] } };
     const visits = ascFirstVisit1061.campaignState(g).used;
     visits.L088 = { hero: 'Aldric', quest: 'Q025', day: 1, declined: true };
@@ -73,6 +76,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const materials = flamingSword ? [['LT039', 3], ['LT103', 1], ['LT065', 1], ['LT034', 2]]
       : bloodletter ? [['LT039', 3], ['LT084', 1], ['LT085', 1], ['LT060', 1]]
       : stormcleaver ? [['LT039', 4], ['LT062', 1], ['LT103', 1], ['LT090', 1]]
+      : goblinbreaker ? [['LT039', 3], ['LT078', 1], ['LT073', 2]]
       : arcaneBallista ? [['LT062', 2], ['LT069', 2]]
       : stormwoven ? [['LT062', 1], ['LT064', 2], ['LT102', 1]]
       : smelt ? [['LT031', 2], ['LT034', 2]]
@@ -85,7 +89,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       }
       addInventoryItem('Aldric', id, 'loot', count);
     }
-    if (!smelt && !flamingSword && !bloodletter && !stormcleaver) {
+    if (!smelt && !flamingSword && !bloodletter && !stormcleaver && !goblinbreaker) {
       const copies = g.equipmentDecks.Uncommon;
       const base = stormwoven ? 'EQ087' : 'EQ054';
       const index = copies.indexOf(base);
@@ -95,8 +99,9 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
       else addInventoryItem('Aldric', base, 'equipment', 1);
     }
     if (!smelt) {
-      const result = flamingSword ? 'EQ006' : bloodletter ? 'EQ019' : stormcleaver ? 'EQ018' : arcaneBallista ? 'EQ058' : stormwoven ? 'EQ090' : 'EQ057';
-      const deck = g.equipmentDecks.Epic;
+      const result = flamingSword ? 'EQ006' : bloodletter ? 'EQ019' : stormcleaver ? 'EQ018' : arcaneBallista ? 'EQ058'
+        : stormwoven ? 'EQ090' : goblinbreaker ? 'EQ088' : 'EQ057';
+      const deck = g.equipmentDecks[goblinbreaker ? 'Rare' : 'Epic'];
       const startingGearIndex = g.inventory.Aldric.findIndex(row => row.id === result);
       // Advanced starts draw one random Epic card. If it is the test result,
       // return that physical copy to its deck before opening the Forge.
@@ -108,7 +113,7 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
         deck.push(result);
       }
       const index = deck.indexOf(result);
-      if (index < 0) throw Error('Missing printed Epic Equipment: ' + result);
+      if (index < 0) throw Error('Missing printed Equipment: ' + result);
       if (!stock) deck.splice(index, 1);
     }
     lobbySetMultiplayerControls('local', 'LOCAL-COAL-ARCANE-FORGE', 'Aldric');
@@ -119,7 +124,8 @@ async function seed(page, server, { completed = true, equipped = false, smelt = 
     const state = serializableGameState();
     state.adventureStarted32723 = true;
     return state;
-  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter, stormcleaver });
+  }, { completed, equipped, smelt, disabled, stormwoven, stock, online, earnResin, flamingSword, arcaneBallista, bloodletter,
+    stormcleaver, goblinbreaker });
 }
 
 async function openRecipe(page, id, name) {
@@ -182,6 +188,29 @@ craftTest('CR035 spends the printed materials for a stocked Flaming Longsword', 
   await expect(depleted).toContainText('requires its one available card in the Epic Equipment Deck');
   await expect(depleted.getByRole('button', { name: 'Craft', exact: true })).toBeDisabled();
   expect(await inspectSword()).toEqual(unavailable);
+});
+
+craftTest('CR054 crafts one stocked Goblinbreaker Mail at High Forge from the exact carried materials', async ({ page, server }, info) => {
+  const inspect = () => page.evaluate(() => ({
+    gold: g.gold, actions: g.actions, materials: ['LT039', 'LT078', 'LT073'].map(id => countInventoryItem('Aldric', id)),
+    stock: g.equipmentDecks.Rare.filter(id => id === 'EQ088').length,
+    result: g.inventory.Aldric.filter(row => row.id === 'EQ088'),
+    discard: [...g.lootDiscard],
+  }));
+  await seed(page, server, { goblinbreaker: true });
+  const recipe = await openRecipe(page, 'CR054', 'Goblinbreaker Mail');
+  await expect(recipe.locator('.craftMeta')).toContainText('Tool: Master Forge');
+  for (const label of ['Steel Ingot x3', 'Captain Crest x1', 'Goblin Banner Scrap x2']) await expect(recipe).toContainText(label);
+  const before = await inspect();
+  expect(before).toMatchObject({ gold: 300, materials: [3, 1, 2], stock: 1, result: [], discard: [] });
+  await recipe.getByRole('button', { name: 'Craft', exact: true }).click();
+  const expected = { ...before, gold: 225, materials: [0, 0, 0], stock: 0,
+    result: [{ key: 'equipment:EQ088', kind: 'equipment', id: 'EQ088', qty: 1 }],
+    discard: ['LT039', 'LT039', 'LT039', 'LT078', 'LT073', 'LT073'] };
+  await expect.poll(inspect).toEqual(expected);
+  await page.evaluate(() => { const save = buildSaveFile('Goblinbreaker Mail from the Master Forge'); applyLoadedSave(save); lobbyClose(); });
+  expect(await inspect()).toEqual(expected);
+  await info.attach('goblinbreaker-physical-craft', { body: JSON.stringify({ before, after: await inspect() }), contentType: 'application/json' });
 });
 
 craftTest('CR037 spends one physical Owlbear Talon for the stocked Stormcleaver at High Forge', async ({ page, server }, info) => {

@@ -89,6 +89,129 @@ test('A Basic counter works without an Ember or Weapon and cannot substitute a f
  }
 });
 
+for(const hero of ['Lucien','Kael','Garruk'])for(const weapon of ['EQ133','EQ134'])test(
+ `${weapon} applies its unused printed bonus to the legal ${Counter.rule(hero).name}`,()=>{
+ const game=state(hero,false),choice=request(game,hero),proof=strike(hero);
+ game.equipped[hero].Weapon=weapon;
+ const approved=Counter.offer(game,choice);
+ const quote={weapon,round:game.round,cardUid:choice.cardUid,minimum:0,withoutBonus:proof.incoming};
+ assert.match(Counter.settle(game,approved,proof).error,/unused Round bonus/);
+ const boosted={...proof,enemyHpAfter:2,afterDamage:4,attack:{...proof.attack,starterRiposte1061:quote}};
+ const settled=Counter.settle(game,approved,boosted);
+ assert.equal(settled.damage,4);
+ assert.deepEqual(settled.starterRiposte1061,{hero,scope:World.scope(game),weapon,receipt:{round:2,eventId:proof.attack.eventId}});
+ const wrongCard={...boosted,attack:{...boosted.attack,starterRiposte1061:{...quote,cardUid:'another-copy'}}};
+ assert.match(Counter.settle(game,approved,wrongCard).error,/unused Round bonus/);
+ const blocked=structuredClone(game);
+ if(weapon==='EQ133')blocked.tiles['0,0'].enemies.push({...raider,roomEnemyId3301:'other-raider'});
+ else{
+  const ally=hero==='Kael'?'Lucien':'Kael';
+  blocked.partyHeroes.push(ally);
+  blocked.heroRuntimeStates[ally]={x:0,y:0,hp:9,conditions:[]};
+ }
+ assert.match(Counter.settle(blocked,approved,boosted).error,/unused Round bonus/);
+ assert.equal(Counter.settle(blocked,approved,proof).damage,3);
+ World.recordStarterAttackBonuses(game,hero,[weapon],proof.attack.eventId);
+ const saved=JSON.parse(JSON.stringify(game));
+ assert.match(Counter.settle(saved,approved,boosted).error,/unused Round bonus/);
+ assert.equal(Counter.settle(saved,approved,proof).damage,3);
+});
+
+test('A counter Basic Attack with the equipped Hexwood Wand carries Shadow damage',()=>{
+ const hero='Lucien',game=state(hero,false),proof=strike(hero);
+ game.equipped[hero].Weapon='EQ123';
+ const approved=Counter.offer(game,request(game,hero));
+ proof.attack.weaponAttack=true;
+ assert.match(Counter.settle(game,approved,proof).error,/approved Basic Attack/);
+ proof.attack.damageType='Shadow';
+ assert.equal(Counter.settle(game,approved,proof).damage,3);
+});
+
+for(const immediate of [false,true])test(`EQ058 paid Riposte replays an exact local Force shot in the ${immediate?'immediate':'normal'} Enemy job`,()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',game=state(hero,false);
+ const enemy=game.tiles['0,0'].enemies[0],barrier={name:'Barrier',remaining:2};
+ Object.assign(enemy,{hp:24,max:24,armor:18,conditions:[barrier]});
+ game.equipped[hero].Weapon='EQ058';
+ const choice={...request(game,hero),immediate},approved=Counter.offer(game,choice);
+ const incoming=A.resolve(structuredClone(game),hero,{key:'0,0'},{primaryWeaponOnly:true,enemy}).attackValue;
+ const proof={...strike(hero),sourceEnemyId:'raider',enemyHpBefore:24,enemyHpAfter:24-incoming,incoming,afterDamage:incoming,enemyConditions:[barrier],
+  payment:{cardUid:choice.cardUid,before:1,after:0,attackOnly:0,discarded:true},
+  attack:{attackerId:hero,isAttack:true,ranged:false,weaponAttack:true,weaponId:'EQ058',damageType:'Force',eventId:'ballista-riposte',
+   arcaneBallista1061:{copy:'EQ058',cardUid:choice.cardUid}}};
+ const settled=Counter.settle(game,approved,proof);
+ assert.equal(settled.error,undefined,settled.error);
+ assert.equal(settled.arcaneBallistaCopy,'EQ058');
+ assert.equal(settled.damage,incoming);
+ for(const [change,message] of [
+  [shot=>{shot.payment.after=1},/spend one saved general Action/],
+  [shot=>{shot.attack.arcaneBallista1061.cardUid='wrong-card'},/exact ready Arcane Ballista/],
+  [shot=>{shot.attack.arcaneBallista1061.copy='wrong-copy'},/exact ready Arcane Ballista/],
+  [shot=>{shot.enemyId='unrelated-attacker'},/original Enemy or its legal Bodyguard/],
+  [shot=>{shot.attack.damageType='Physical'},/approved Basic Attack/],
+  [shot=>{shot.incoming++},/actual Arcane Ballista Attack value/],
+ ]){
+  const invalid=structuredClone(proof);change(invalid);
+  assert.match(Counter.settle(game,approved,invalid).error,message);
+ }
+ game[A.arcaneBallistaField]={EQ058:true};
+ assert.match(Counter.offer(game,choice).error,/Exhausted/);
+ assert.match(Counter.settle(game,approved,proof).error,/Exhausted/);
+});
+
+test('EQ058 paid Riposte accepts only the canonical Bodyguard redirect and exhausts on ordinary prevention',()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lucien',game=state(hero,false);
+ const enemy=game.tiles['0,0'].enemies[0],barrier={name:'Barrier',remaining:2};
+ Object.assign(enemy,{workbookId:'E010',hp:24,max:24,armor:18,conditions:[barrier]});
+ game.tiles['0,0'].enemies.push({...enemy,roomEnemyId3301:'bodyguard',workbookId:'E018'});
+ game.equipped[hero].Weapon='EQ058';
+ const choice=request(game,hero),approved=Counter.offer(game,choice);
+ const attack={attackerId:hero,isAttack:true,ranged:false,weaponAttack:true,weaponId:'EQ058',damageType:'Force',eventId:'ballista-riposte',
+  arcaneBallista1061:{copy:'EQ058',cardUid:choice.cardUid}};
+ const incoming=A.arcaneBallistaCounterValue(structuredClone(game),hero,'0,0',enemy,attack);
+ const proof={...strike(hero),sourceEnemyId:'raider',enemyId:'bodyguard',enemyHpBefore:24,enemyHpAfter:24-incoming,incoming,
+  afterDamage:incoming,enemyConditions:[barrier],payment:{cardUid:choice.cardUid,before:1,after:0,attackOnly:0,discarded:true},attack};
+ assert.equal(Counter.settle(game,approved,proof).enemyId,'bodyguard');
+ assert.match(Counter.settle(game,approved,{...proof,enemyId:'raider'}).error,/original Enemy or its legal Bodyguard/);
+ game.tiles['0,0'].enemies.pop();enemy.workbookId='E031';
+ const prevented=Counter.settle(game,Counter.offer(game,choice),{...proof,enemyId:'raider',enemyHpAfter:24,afterDamage:0});
+ assert.equal(prevented.arcaneBallistaCopy,'EQ058');
+ assert.equal(prevented.damage,0);
+});
+
+test('H015-005 Riposte preserves the separate loaded Heavy Crossbow path',()=>{
+ const hero='Lucien',game=state(hero,false),choice=request(game,hero),proof=strike(hero);
+ game.equipped[hero].Weapon='EQ054';
+ const approved=Counter.offer(game,choice);
+ proof.attack.weaponId='EQ054';
+ const result=Counter.settle(game,approved,proof);
+ assert.equal(result.heavyCrossbowCopy,'EQ054');
+ assert.equal(result.damage,3);
+});
+
+test('EQ116 Channel applies once to damage from each authenticated post-damage Reaction card',()=>{
+ for(const [hero,arcane,immediate] of [['Kael',false,false],['Garruk',true,false],['Lucien',true,true]]){
+  const game=state(hero,false);
+  game.equipped[hero].Weapon='EQ116';
+  if(arcane)Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+  const offered=Counter.offer(game,{...request(game,hero),immediate}),bonus=arcane?2:1;
+  const proof=strike(hero);
+  proof.attack.channelAttack1061={round:2,cardUid:offered.cardUid,minimum:0,withoutBonus:3};
+  proof.enemyHpAfter-=bonus;proof.afterDamage+=bonus;
+  const before=structuredClone(game),settled=Counter.settle(game,offered,proof);
+  const receipt={round:2,cardUid:offered.cardUid,eventId:proof.attack.eventId};
+  assert.equal(settled.error,undefined);
+  assert.equal(settled.afterHp,proof.enemyHpAfter);
+  assert.deepEqual(settled.channelAttack1061,{hero,scope:World.scope(game),receipt});
+  assert.deepEqual(game,before);
+  assert.match(Counter.settle(game,offered,strike(hero)).error,/Channel requires/);
+  const forged=structuredClone(proof);forged.attack.channelAttack1061.cardUid='other-copy';
+  assert.match(Counter.settle(game,offered,forged).error,/Channel requires/);
+  World.takeChannelAttack(game,hero,receipt,receipt.eventId);
+  assert.match(Counter.settle(game,offered,proof).error,/Channel requires/);
+  assert.equal(Counter.settle(game,offered,strike(hero)).afterHp,3);
+ }
+});
+
 test('No Ember receipt is created if the base counter deals zero or already defeats its Enemy',()=>{
  const hero='Lucien',game=state(hero),approved=Counter.offer(game,request(game,hero)),proof=strike(hero);
  for(const damage of [0,6]){
@@ -300,4 +423,31 @@ test('Bloodletter Static Reprisal verifies actual loss, three connections and di
  assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,heroHpAfter:8}}).error,/actual damage/);
  fixture.tiles['4,0'].enemies=fixture.tiles['3,0'].enemies.splice(0);
  assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,enemyKey:'4,0'}}).error,/within 3 connections/);
+});
+
+test('Sunhammer’s Static Reprisal keeps its direct Lightning packet and claims only positive Radiant Impact',()=>{
+ const fixture=state('Lucien',false),hero='Malachar',enemy=fixture.tiles['0,0'].enemies[0];
+ const card={id:'H011-018',uid:'sunhammer-physical-reprisal',cost:1,speed:'Reaction'};
+ fixture.partyHeroes=[hero];
+ fixture.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,actions:1,conditions:[],hand:[card],discard:[]}};
+ fixture.equipped={[hero]:{Weapon:'EQ115'}};
+ const command={hero,cardUid:card.uid,enemyId:'raider',hitId:World.phaseToken(fixture)+':raider:1/1',
+  hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:6,attackResolved:true}};
+ const approved=Counter.offer(fixture,command);
+ assert.equal(approved.sunhammerReprisal1061,true);
+ const bolt={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,enemyConditions:['Guarded'],
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning'}};
+ const impact={scope:World.scope(fixture),round:fixture.round,eventId:bolt.attack.eventId};
+ assert.deepEqual(Counter.settle(fixture,approved,bolt),{hero,enemyId:'raider',baseHp:4,afterHp:4,damage:2,radiantImpact1061:impact});
+ assert.equal(enemy.hp,6,'typed receipt settlement is a canonical replay and leaves the source checkpoint untouched');
+ assert.equal(Counter.settle(fixture,approved,{...bolt,afterDamage:0,enemyHpAfter:6,enemyConditions:['Guarded','Arcane Shield']}).radiantImpact1061,undefined);
+ fixture.tiles['0,0'].consecratedAuthority33627={owner:'Elara',cardId:'H003-004',active:true};
+ assert.match(Counter.settle(fixture,approved,bolt).error,/actual defenses/);
+ const consecrated={...bolt,afterDamage:3,enemyHpAfter:3};
+ assert.deepEqual(Counter.settle(fixture,approved,consecrated).radiantImpact1061,impact);
+ assert.match(Counter.settle(fixture,approved,{...consecrated,incoming:3}).error,/exactly 2 Lightning/);
+ (World.state(fixture).receipts.radiantImpact1061??={})[hero]={round:fixture.round,eventId:'earlier-paid-hit'};
+ assert.equal(Counter.settle(fixture,approved,consecrated).radiantImpact1061,undefined);
+ fixture.heroRuntimeStates[hero].conditions=['Disarmed'];
+ assert.match(Counter.settle(fixture,approved,consecrated).error,/living Hero and the current resolved Enemy Attack/);
 });

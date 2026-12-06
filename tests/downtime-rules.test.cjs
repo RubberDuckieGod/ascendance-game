@@ -8,7 +8,7 @@ const encounter=require('../public/encounter-effects-v1070.js');
 const encounterDeck=require('../public/encounter-deck-rules-33624.js');
 const firstVisitCaches=require('../server/first-visit-cache-1061.js');
 const downtimeResources=require('../public/downtime-resource-rules-33622.js');
-const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT155','LT160','LT191'];
+const directlySourcedLoot=['LT031','LT037','LT038','LT039','LT040','LT041','LT042','LT043','LT044','LT045','LT047','LT048','LT049','LT051','LT052','LT053','LT054','LT055','LT056','LT057','LT058','LT059','LT060','LT061','LT062','LT063','LT064','LT065','LT066','LT067','LT068','LT069','LT070','LT072','LT073','LT075','LT078','LT082','LT084','LT085','LT086','LT087','LT088','LT089','LT090','LT092','LT093','LT094','LT095','LT097','LT098','LT100','LT101','LT102','LT103','LT104','LT105','LT106','LT107','LT135','LT149','LT153','LT154','LT155','LT159','LT160','LT191'];
 
 function game(){
  return {gold:10,phase:'End Phase',partyHeroes:['Rowan','Lyra'],inventory:{Rowan:[]},campaign:{downtime:true,currentQuest:'Q003',day:4,lastQuestOutcome:{quest:'Q003',day:4,outcome:'Failed'}}};
@@ -193,13 +193,14 @@ test('Gather eligibility and weighting match final authored recipe order at ever
   const expected=recipes.filter(recipe=>{
    const core=Object.entries(disciplines).find(([,values])=>values.includes(recipe.profession))?.[0]||'Artificing';
    return core===profession&&tiers.indexOf(recipe.tier)<=tiers.indexOf(tier);
-  }).flatMap(recipe=>recipe.materials.map(material=>material.id)).filter(id=>!directlySourcedLoot.includes(id));
+  }).flatMap(recipe=>recipe.materials.map(material=>material.id))
+   .filter(id=>!encounter.LOOT[id]?.quest&&!directlySourcedLoot.includes(id));
   assert.equal(rules.tier(g,profession),tier);assert.deepEqual(rules.gatherPool(g,profession),expected);
  }
 });
 
-test('legacy Gather cannot create the named campaign rewards or finite refinement output',()=>{
- for(const profession of ['Blacksmithing','Enchanting','Artificing']){
+test('legacy Gather cannot create source-bound materials outside their finite Loot stock',()=>{
+ for(const profession of rules.professions){
   const g=game();g.campaign.professionMastery3280={[profession]:10};g.lootDeck=[...directlySourcedLoot];
   const pool=rules.gatherPool(g,profession);
   assert.ok(pool.length);assert.equal(directlySourcedLoot.some(id=>pool.includes(id)),false);
@@ -209,8 +210,24 @@ test('legacy Gather cannot create the named campaign rewards or finite refinemen
  }
 });
 
-test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing physical records',()=>{
- const ids=['LT066','LT098'];
+test('Blacksmithing and Alchemy Gather preserve a carried Raider War Paint and its ordinary Loot stock',()=>{
+ const paint={key:'loot:LT075',kind:'loot',id:'LT075',qty:1};
+ for(const profession of ['Blacksmithing','Alchemy']){
+  const g=game();
+  g.campaign.professionMastery3280={[profession]:4};
+  g.inventory.Rowan=[structuredClone(paint)];
+  g.lootDeck=['LT075'];
+  assert.ok(!rules.gatherPool(g,profession).includes('LT075'));
+  const gathered=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
+  assert.equal(gathered.materialIds.length,2);
+  assert.ok(!gathered.materialIds.includes('LT075'));
+  assert.deepEqual(g.inventory.Rowan.filter(row=>row.id==='LT075'),[paint]);
+  assert.deepEqual(g.lootDeck,['LT075']);
+ }
+});
+
+test('Gather preserves carried, stocked and discarded copies of finite Loot',()=>{
+ const ids=['LT066','LT090','LT098','LT119','LT120','LT126','LT130','LT134','LT149','LT153','LT154','LT159'];
  const holdings=ids.map(id=>({key:'loot:'+id,kind:'loot',id,qty:1}));
  for(const profession of rules.professions){
   const g=game();
@@ -218,6 +235,7 @@ test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing phy
   g.inventory.Rowan=structuredClone(holdings);
   g.lootDeck=[...ids];
   g.lootDiscard=[...ids];
+  g.partyQuestItems=['LT118','LT121'];
   assert.ok(rules.gatherPool(g,profession).every(id=>!ids.includes(id)));
   const result=rules.act(g,'Rowan','Gather',profession,{random:()=>0.999});
   assert.equal(result.materialIds.length,2);
@@ -225,6 +243,7 @@ test('Gather cannot mint Gold Ingots or Void Crystals and preserves existing phy
   assert.deepEqual(g.inventory.Rowan.filter(row=>ids.includes(row.id)),holdings);
   assert.deepEqual(g.lootDeck,ids);
   assert.deepEqual(g.lootDiscard,ids);
+  assert.deepEqual(g.partyQuestItems,['LT118','LT121']);
  }
 });
 
@@ -1044,9 +1063,24 @@ test('Ordinary Forge stock keeps legacy saves without a rarity deck and rejects 
  unchangedAfterError(broken,()=>rules.craft(broken,'Rowan','CR001'));
 });
 
+test('CR003 uses High Forge’s Blacksmithing discount at its operating Forge',()=>{
+ const g=crafter('CR003');
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:1}};
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,enemies:[]}};
+ g.equipmentDecks={Common:['EQ014']};
+ const result=rules.craft(g,'Rowan','CR003');
+ assert.equal(result.forgeDiscount,5);
+ assert.equal(result.goldSpent,7);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.deepEqual(g.inventory.Rowan,[{id:'EQ014',key:'equipment:EQ014',kind:'equipment',qty:1}]);
+});
+
 test('Ordinary Workbench stock preserves older missing-deck behavior and the authored starter loadout',()=>{
  for(const [id] of stockedWorkbenchRecipes){
   const g=crafter(id);
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:0}};
+  g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
   g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
   if(['CR043','CR046','CR049'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
   else assert.equal(rules.craft(g,'Rowan',id).error,undefined);

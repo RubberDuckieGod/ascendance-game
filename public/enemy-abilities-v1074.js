@@ -737,7 +737,11 @@
    const local=here(c,heroes(c)),h=strongest(local.length?local:heroes(c).filter(h=>near(c,c.enemy,h)));
    p.state.challengeTargetId=h?.id||null;
   }
-  if(id==='E048'&&objectiveList(c).some(o=>objectiveMatches(o,/ritual/)))for(const h of here(c,allHeroes(c)))damage(p,c,'RitualPulse',h,1,{unavoidable:true});
+  if(id==='E048'){
+   const foci=c.quest?.id==='Q021'?c.questState?.counters?.focus:undefined;
+   const ritualRemains=foci==null?objectiveList(c).some(o=>objectiveMatches(o,/ritual/)):num(foci)>0;
+   if(ritualRemains)for(const h of here(c,allHeroes(c)))damage(p,c,'RitualPulse',h,1,{unavoidable:true});
+  }
   if(id==='E049'){
    const ally=choose(c,'RoyalCommand',others(c).filter(e=>distance(c,c.enemy.key,e.key)===1&&tagged(e,/cult|corrupt.*guard|guard.*corrupt/)));
    if(ally){const h=heroes(c).slice().sort((a,b)=>distance(c,ally.key,a.key)-distance(c,ally.key,b.key)||order(a,b))[0],to=destination(c,ally.key,h);moveEnemy(p,c,'RoyalCommand',ally,to,{commanded:true});if(h&&to!=null&&distance(c,to,h.key)<=num(ally.range))emit(p,c,'RoyalCommand','immediateAttack',{attackerUid:uid(ally),targetId:h.id,attackBonus:0})}

@@ -8,9 +8,11 @@
 const field='searchTravelGold1061';
 const cards={
  SD064:{name:'Predator Signs',gold:10,beast:true,terrain:['forest','cave','hills']},
+ SD065:{name:'Goblin Campfire Smoke',gold:10,goblins:true,terrain:['forest','hills','road']},
  SD070:{name:'Ransacked Wagon',gold:15,terrain:['road','settlement']},
  SD090:{name:'Missing Patrol',gold:25,terrain:['forest','road','outpost']},
 };
+const enemyWorld=()=>typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
 const own=(object,key)=>Object.prototype.hasOwnProperty.call(object||{},key);
 const handles=id=>own(cards,id);
 function eligible(id,tile){
@@ -20,7 +22,7 @@ function eligible(id,tile){
  return cards[id].terrain.some(terrain=>tags.includes(terrain));
 }
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.questAttempt||0,g?.questTransitionAuthority33626?.epoch||0]);
-const beast=card=>/\bBeast\b/i.test(String(card?.type||''));
+const encounterDeck=()=>typeof module==='object'&&module.exports?require('./encounter-deck-rules-33624.js'):globalThis.ascEncounterDeckRules33624;
 const serial=p=>{const n=Number(p?.encounterSerial33621);return Number.isSafeInteger(n)&&n>0?String(n):null};
 const ledger=g=>g?.[field]?.scope===scope(g)&&g[field].entries?g[field]:null;
 const livingIds=g=>new Set(Object.values(g.tiles||{}).flatMap(tile=>(tile.enemies||[])
@@ -32,6 +34,8 @@ function unavailable(g){
 }
 function link(g,p,searchId){
  const id=serial(p);if(!handles(searchId)||!id||p.source!=='Search Card')return false;
+ // The empty Wagon Wreck has no Goblin participant. Its separate Encounter still resolves.
+ if(searchId==='SD065'&&p.card?.id==='EN027')return false;
  p[field]={scope:scope(g),searchId,serial:id};return true;
 }
 function linked(g,p){
@@ -69,15 +73,19 @@ function award(g,row){
  if(g.adventureLog.length>1000)g.adventureLog.length=1000;
  return {...row,enemyIds:row.enemyIds.slice()};
 }
-function bind(g,p,spawned=[],{standaloneWagon=false}={}){
+function bind(g,p,spawned=[],{standaloneWagon=false,tollPaid=0}={}){
  const source=linked(g,p)||(standaloneWagon&&wagonFollowUp(p)?{searchId:null,serial:serial(p),wagonWreck:true}:null);
  if(!source||unavailable(g))return {};
  const rule=cards[source.searchId],storage=ledger(g)||{scope:scope(g),entries:{}};
  const existing=storage.entries[source.serial];
  if(existing&&!existing.awaitingCard)return {duplicate:true};
- if(!existing&&rule?.beast&&!beast(p.card))return {};
+ if(!existing&&rule?.beast&&!encounterDeck().isBeastEncounter(p.card))return {};
  const ids=[...new Set(spawned.map(entry=>String(entry?.roomEnemyId||'')).filter(Boolean))],live=livingIds(g);
  if(ids.some(id=>!live.has(id)))return {};
+ if(!existing&&rule?.goblins&&!(p.card.id==='EN015'&&tollPaid>0)){
+  const world=enemyWorld();
+  if(!ids.some(id=>world.C.byId[world.enemyId(world.find(g,id)?.en)]?.type==='Goblin'))return {};
+ }
  const row=existing||{searchId:source.searchId,serial:source.serial,hero:p.hero||p.origin?.hero,
   encounterId:p.card.id,encounterName:p.card.name,amount:rule?.gold||0,enemyIds:[],defeatedIds:[],status:'combat',
   ...(source.wagonWreck?{wagonWreck:true}:{})};

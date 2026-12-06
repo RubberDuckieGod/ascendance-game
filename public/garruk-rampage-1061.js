@@ -33,7 +33,7 @@
   return {card,cost:2};
  }
  function moves(g,h,uid,context={}){
-  if(eligible(g,h,context)||current(g,h)||attacks().crossbowUnloaded(g,h))return [];
+  if(eligible(g,h,context)||current(g,h)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   const plan=cardPlan(g,uid);
   if(!plan)return [];
   return healing().perfectFinaleMoves(g,h,plan.cost).filter(move=>move.t.revealed!==false&&!move.t.unrevealed&&nearby(g,move.key).length);
@@ -41,6 +41,7 @@
  function move(g,h,request={},context={}){
   const error=eligible(g,h,context);
   if(error)return {error};
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const plan=cardPlan(g,request.cardUid),selected=moves(g,h,request.cardUid,context).find(row=>row.key===request.tileKey);
   if(!plan)return {error:'You must hold the submitted Rampage card.'};
   if(!selected||!context.commandId)return {error:'Rampage requires 2 Actions and a connected revealed Location with a visible Enemy.'};
@@ -68,7 +69,7 @@
  }
  function targets(g,h){
   const progress=current(g,h);
-  if(!progress||progress.tileKey!==position(g)||attacks().crossbowUnloaded(g,h))return [];
+  if(!progress||progress.tileKey!==position(g)||world().wargHunterAttackBlocked(g,h)||attacks().crossbowUnloaded(g,h))return [];
   return nearby(g,progress.tileKey).filter(row=>!progress.attacks.some(hit=>hit.enemyId===enemyId(row)));
  }
  function strike(g,h,request={},context={}){
@@ -80,6 +81,7 @@
   if(request.enemyId===null&&!options.length){
    progress.stage='finished';return {declined:true,rampage:progress};
   }
+  if(world().wargHunterAttackBlocked(g,h))return {error:world().wargHunterSlowReload};
   const selected=options.find(row=>enemyId(row)===request.enemyId);
   if(!selected)return {error:'Choose a different visible Enemy in Rampage’s destination.'};
   const W=world(),A=attacks(),S=status(),body=unit(g),basic=progress.stage==='bonus';
@@ -94,9 +96,16 @@
   if(!target)return {error:'Rampage’s redirect must target a different visible Enemy at the destination.'};
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:target.key,basic:true});
   if(etching)hit.etchedWeapon1061=etching;
+  const paidCard=!basic&&weaponId==='EQ116'&&body.discard?.find(card=>card.id===cardId&&card.uid===progress.cardUid);
+  const channel=paidCard&&W.channelAttack(g,h,{...paidCard,speed:'Action',category:'Attack'},hit);
+  if(channel){
+   W.takeChannelAttack(g,h,channel,hit.eventId);
+   context.log?.(`Arcane Channeling Staff — Channel: +${channel.bonus} Attack.`);
+  }
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
-  const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
-  const armor=Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit));
+  const value=A.resolve(g,h,{key:target.key},{enemy:target.en}).attackValue+(basic?0:2)+(channel?.bonus||0)+
+   Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
+  const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)));
   const hpBefore=Number(target.en.hp);
   const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,
    {...context,maulAttack:physical&&weaponId===maul().id});
