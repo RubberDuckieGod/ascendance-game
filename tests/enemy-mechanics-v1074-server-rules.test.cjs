@@ -90,15 +90,17 @@ for(const [enemyId,ability] of [['E021','E021.SavagePounce'],['E024','E024.BoarC
 });
 
 for(const use of [false,true])for(const [enemyId,ability] of [
- ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],
+ ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],['E081','E081.RootSnare'],
 ])test(`H006-018 authenticated ${ability} ${use?'spends the exact eligible Reaction':'can be declined'}`,async t=>{
- const hero='Seraphine',web=enemyId==='E022',beforeHp=11,afterHp=web?beforeHp:8;
+ const hero='Seraphine',web=enemyId==='E022',dryad=enemyId==='E081',replacement=web||dryad;
+ const beforeHp=11,afterHp=replacement?beforeHp:8,sourceKey=dryad?'1,0':'0,0';
  const card={id:'H006-018',uid:'H006-018-0',name:'Stand Firm',cost:0,speed:'Reaction'},other={...card,uid:'H006-018-1'};
- const {a:worker,b:owner,name}=await room(enemyId,{peer:hero,setup(g){
-  Object.assign(g.campaign,{currentQuest:web?'Q004':'Q042',activeEvent:'WE002',questStatus:{}});
+ const {a:worker,b:owner,name}=await room(enemyId,{peer:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:web?'Q004':dryad?'Q043':'Q042',activeEvent:'WE002',questStatus:{}});
   Object.assign(g,{partyHeroes:['Lyra',hero],seraphine:{hp:beforeHp,maxHp:beforeHp,actions:0,x:0,y:0,conditions:[]},
    seraphineHand:[card,other],seraphineDeck:[],seraphineDiscard:[]});
   g.tiles['-1,0']={id:'L011',name:'Isolated Grove',terrain:'Forest',traits:[],edges:{},visited:true,revealResolved:true,enemies:[]};
+  if(dryad){g.tiles['0,0'].enemies=[];g.tiles[sourceKey].enemies=[enemy];}
   g.lyra.x=-1;g.equipped[hero]={Weapon:'EQ001',Armor:'EQ082',Accessory:[]};g.inventory[hero]=[];
  }});
  assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
@@ -108,16 +110,18 @@ for(const use of [false,true])for(const [enemyId,ability] of [
  const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
  const state=(await worker.canonical()).data,game=state.game,source=one(game),id=source.roomEnemyId3301;
  const activationToken=`${W.phaseToken(game)}:${source.enemyUid1074}:${Number(source.enemyState1074.activationSerial||0)+1}`;
- const proof={enemyId:id,enemyKey:'0,0',cardUid:card.uid,ability,activationToken,
-  ...(web?{}:{hitId:activationToken+'/1',heroHpBefore:beforeHp,heroHpAfter:afterHp})};
+ const proof={enemyId:id,enemyKey:sourceKey,cardUid:card.uid,ability,activationToken,
+  ...(replacement?{}:{hitId:activationToken+'/1',heroHpBefore:beforeHp,heroHpAfter:afterHp})};
  const request=(idName,sent)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id:idName,sourceUid:id,targetId:hero,
   phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,standFirmEnemy1061:sent});
  const result=idName=>message=>message.data?.id===idName&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
  for(const [invalid,sent] of [
   ['wrong-copy',{...proof,cardUid:'H006-006-0'}],
   ['wrong-activation',{...proof,activationToken:activationToken+'-other'}],
+  ['wrong-ability',{...proof,ability:dryad?'E022.WebShot':'E081.RootSnare'}],
   ['off-board',{...proof,enemyKey:'-1,0'}],
-  ['wrong-timing',web?{...proof,hitId:activationToken+'/1'}:{...proof,heroHpAfter:beforeHp}],
+  ['wrong-timing',replacement?{...proof,hitId:activationToken+'/1'}:{...proof,heroHpAfter:beforeHp}],
+  ...(dryad?[['fabricated-damage',{...proof,heroHpBefore:beforeHp,heroHpAfter:afterHp-1}]]:[]),
  ]){
   assert.equal((await worker.wait(request(invalid,sent),result(invalid))).data.optionId,'decline');
  }
@@ -131,13 +135,14 @@ for(const use of [false,true])for(const [enemyId,ability] of [
  const approved=(await worker.wait(replyAt,result(decision))).data;
  assert.equal(approved.optionId,response.optionId);
  if(use)assert.deepEqual(approved.standFirmEnemy1061,{cardUid:card.uid,enemyId:id,
-  hitId:web?activationToken+'/web-shot':proof.hitId,activationToken,ability,from:'0,0',sourceUid:source.enemyUid1074,status:'Rooted'});
+  hitId:replacement?`${activationToken}/${web?'web-shot':'root-snare'}`:proof.hitId,activationToken,ability,from:'0,0',sourceUid:source.enemyUid1074,status:'Rooted'});
  else assert.equal(approved.standFirmEnemy1061,undefined);
  const combatState=copy(game);
  const attacker=one(combatState);W.activationStart(combatState,attacker);combatState.seraphine.hp=afterHp;
  const context=W.context(combatState,attacker),target=context.heroes.find(row=>row.id===hero);
- const plan=web?W.A.actionPlan(context,W.B.chooseTarget(context)):W.A.afterDamage(context,target,beforeHp-afterHp);
+ const plan=replacement?W.A.actionPlan(context,W.B.chooseTarget(context)):W.A.afterDamage(context,target,beforeHp-afterHp);
  assert.equal(plan.effects.some(row=>row.ability===ability&&row.targetId===hero&&row.status==='Rooted'),true);
+ if(replacement){assert.equal(plan.replaceBasic,true);assert.deepEqual(plan.attacks,[]);}
  function settle({ignoreRider}){
   const staged=copy(combatState),enemy=one(staged);
   W.applyPlan(staged,enemy,plan,{filterEffects:(_,effects)=>ignoreRider?effects.filter(row=>row.ability!==ability):effects});
@@ -164,8 +169,109 @@ for(const use of [false,true])for(const [enemyId,ability] of [
   assert.equal(granted.duration,'endNextHeroActivation');
   assert.equal(granted.removalActionCost,web?1:undefined);
  }
- if(!web)assert.equal(one(saved).enemyState1074.receipts.GraspingCrown,'1');
+ if(!replacement)assert.equal(one(saved).enemyState1074.receipts.GraspingCrown,'1');
+ if(dryad){
+  assert.equal(W.find(saved,id,false).key,sourceKey);
+  const advanced=copy(saved),token='seraphine-following-activation';
+  W.heroStart(advanced,hero,{token});assert.equal(S.has(advanced.seraphine,'Rooted'),!use);
+  W.heroEnd(advanced,hero,{token});assert.equal(S.has(advanced.seraphine,'Rooted'),false);
+ }
  t.diagnostic(JSON.stringify({ability,accepted:use,hp:[beforeHp,afterHp],rooted:!use,grant:granted,proof:approved.standFirmEnemy1061}));
+});
+
+for(const [terrain,use] of [['Forest',true],['Forest',false],['Meadow',false]])test(
+ `H006-018 authenticated E031 Nature's Wrath ${terrain==='Forest'?use?'spares only Seraphine’s Rooted':'keeps both Rooted recipients on decline':'damages the party without offering Stand Firm outside a Forest'}`,async t=>{
+ const hero='Seraphine',ability='E031.NaturesWrath',forest=terrain==='Forest';
+ const card={id:'H006-018',uid:'H006-018-0',name:'Stand Firm',cost:0,speed:'Reaction'},other={...card,uid:'H006-018-1'};
+ const {a:worker,b:owner,name}=await room('E031',{peer:hero,enemy:{move:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{}});
+  Object.assign(g.tiles['0,0'],{id:forest?'L003':'L043',terrain,name:terrain,enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];
+  Object.assign(g,{partyHeroes:['Lyra',hero],seraphine:{hp:11,maxHp:11,actions:0,x:0,y:0,conditions:[]},
+   seraphineHand:[card,other],seraphineDeck:[],seraphineDiscard:[]});
+  g.equipped[hero]={Weapon:'EQ001',Armor:'EQ082',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,source=one(game),id=source.roomEnemyId3301;
+ const combat=copy(game),enemy=one(combat);
+ await W.activationStart(combat,enemy);
+ const ctx=W.context(combat,enemy),plan=W.A.actionPlan(ctx,W.B.chooseTarget(ctx));
+ assert.equal(plan.replaceBasic,true);
+ assert.deepEqual(plan.attacks,[]);
+ const damage=plan.effects.filter(effect=>effect.type==='damage');
+ assert.deepEqual(damage.map(({ability,targetId,amount,damageType})=>[ability,targetId,amount,damageType]),
+  [[ability,'Lyra',3,'Nature'],[ability,hero,3,'Nature']]);
+ const rooted=plan.effects.filter(effect=>effect.type==='status');
+ assert.deepEqual(rooted.map(row=>[row.targetId,row.status,row.duration]),forest?[
+  ['Lyra','Rooted','endNextHeroActivation'],[hero,'Rooted','endNextHeroActivation'],
+ ]:[]);
+ W.applyPlan(combat,enemy,{...plan,effects:damage});
+ assert.deepEqual([combat.lyra.hp,combat.seraphine.hp],[game.lyra.hp-3,game.seraphine.hp-3]);
+ const activationToken=enemy.enemyState1074.activationToken;
+ const proof={enemyId:id,enemyKey:'1,0',cardUid:card.uid,ability,activationToken};
+ const request=(idName,sent)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id:idName,sourceUid:id,targetId:hero,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,standFirmEnemy1061:sent});
+ const result=idName=>message=>message.data?.id===idName&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ for(const [idName,bad] of [
+  ['wrong-copy',{...proof,cardUid:'unheld'}],['wrong-activation',{...proof,activationToken:activationToken+'-other'}],
+  ['wrong-ability',{...proof,ability:'E081.RootSnare'}],['untraversed-source',{...proof,enemyKey:'2,0'}],
+  ['fabricated-attack',{...proof,hitId:activationToken+'/1',heroHpBefore:game.seraphine.hp,heroHpAfter:combat.seraphine.hp}],
+ ])assert.equal((await worker.wait(request(idName,bad),result(idName))).data.optionId,'decline');
+ const decision='stand-firm-natures-wrath',ownerAt=owner.messages.length,workerAt=request(decision,proof);
+ let approval;
+ if(!forest){
+  assert.equal((await worker.wait(workerAt,result(decision))).data.optionId,'decline');
+  assert.equal(owner.messages.slice(ownerAt).some(message=>message.type==='ENEMY_CHOICE_OFFER1074'),false);
+ }else{
+  const offer=await Promise.race([owner.wait(ownerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===decision),
+   worker.wait(workerAt,result(decision))]);
+  assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offer.data));
+  assert.equal(offer.data.responderRole,hero);
+  const response={id:decision,optionId:use?'standFirm':'decline'};
+  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),result(decision))).type,'ENEMY_CHOICE_REJECTED1074');
+  const replyAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+  const answer=(await worker.wait(replyAt,result(decision))).data;
+  assert.equal(answer.optionId,response.optionId);
+  approval=answer.standFirmEnemy1061;
+  if(use)assert.deepEqual(approval,{cardUid:card.uid,enemyId:id,hitId:`${activationToken}/natures-wrath`,
+   activationToken,ability,from:'0,0',sourceUid:source.enemyUid1074,status:'Rooted'});
+  else assert.equal(approval,undefined);
+ }
+ function settle(cancel){
+  const staged=copy(combat);
+  for(const effect of rooted){if(!cancel||effect.targetId!==hero)W.apply(staged,effect);}
+  W.activationEnd(staged,one(staged));staged.round=2;staged.phase='Hero Phase';staged.passedHeroes32521={};
+  if(use){
+   staged.seraphineHand=[other];staged.seraphineDiscard=[card];staged.standFirmEnemyReceipts1061={[decision]:approval};
+  }
+  return staged;
+ }
+ const commit=cancel=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state:{...state,game:settle(cancel)}}),
+  message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ if(use)assert.match((await commit(false)).data.reason,/ignore the triggering Enemy effect/);
+ const done=await commit(use);assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.deepEqual(saved.seraphineHand,use?[other]:[card,other]);
+ assert.deepEqual(saved.seraphineDiscard,use?[card]:[]);
+ assert.deepEqual([saved.lyra.hp,saved.seraphine.hp],[game.lyra.hp-3,game.seraphine.hp-3]);
+ assert.equal(S.has(saved.lyra,'Rooted'),forest);
+ assert.equal(S.has(saved.seraphine,'Rooted'),forest&&!use);
+ assert.equal(W.find(saved,id,false).key,'1,0');
+ for(const target of ['Lyra',hero]){
+  const expected=forest&&(target==='Lyra'||!use),token=target+'-after-wrath';
+  W.heroStart(saved,target,{token});assert.equal(S.has(S.body(saved,target),'Rooted'),expected);
+  W.heroEnd(saved,target,{token});assert.equal(S.has(S.body(saved,target),'Rooted'),false);
+ }
+ t.diagnostic(JSON.stringify({terrain,use,damage,hp:[saved.lyra.hp,saved.seraphine.hp],approval}));
 });
 
 test('EQ068 authenticates the Worldheart stance for its wearer and current Encounter before spending an Action',async()=>{

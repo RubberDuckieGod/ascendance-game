@@ -1088,7 +1088,7 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
    const reflections=await prepareSpellReflection1061(gg,en,plan);
    const groups=await elaraProtection(en,'actionPlan',plan),attacks=plan.attacks||[];
    const effectOptions={...aegisEffectOptions(gg,groups),filterEffects:(source,effects)=>filterEffects(source,effects,reflections)};
-   if(W.enemyId(en)==='E022')await applyStandFirmEnemyPlan1061(gg,en,plan,effectOptions);
+   if(['E022','E031','E081'].includes(W.enemyId(en)))await applyStandFirmEnemyPlan1061(gg,en,plan,effectOptions,{groups});
    else W.applyPlan(gg,en,plan,effectOptions);
    settleSpellReflection1061(gg,en,reflections);await drain(groups);
    for(const ability of groups.keys())if(!attacks.some(attack=>attack.ability===ability))finishAegisGroups(gg,groups,ability);
@@ -1908,14 +1908,27 @@ async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  }
  return damage;
 }
-async function applyStandFirmEnemyPlan1061(game,en,plan,effectOptions,hit){
+async function applyStandFirmEnemyPlan1061(game,en,plan,effectOptions,{hit,groups}={}){
  const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
  const card=rules.standFirmCard(game,hero);
  if(!card||!plan.effects.some(effect=>rules.standFirmEnemyRider(game,effect,W)))return W.applyPlan(game,en,plan,effectOptions);
- const effects=effectOptions.filterEffects(en,plan.effects),rider=effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
- const cancel=rider&&await standFirmEnemyEffect1061(game,en,card,rider,hit);
- return W.applyPlan(game,en,{...plan,effects:cancel?effects.filter(effect=>effect!==rider):effects},
-  {...effectOptions,filterEffects:undefined});
+ const opts={...effectOptions,filterEffects:undefined};
+ let effects=effectOptions.filterEffects(en,plan.effects);
+ const natureDamage=effect=>effect.type==='damage'&&effect.ability==='E031.NaturesWrath';
+ const damage=effects.filter(natureDamage);
+ if(damage.length){
+  // The Reaction can prevent Seraphine's Rooted after the party takes Nature damage.
+  W.applyPlan(game,en,{...plan,effects:damage},opts);
+  await drain(groups);
+  if(G()!==game)return plan;
+  effects=effects.filter(effect=>!natureDamage(effect));
+ }
+ const held=rules.standFirmCard(game,hero,card.uid);
+ const rider=held&&effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
+ if(rider&&await standFirmEnemyEffect1061(game,en,held,rider,hit))effects=effects.filter(effect=>effect!==rider);
+ if(!damage.length)return W.applyPlan(game,en,{...plan,effects},opts);
+ if(G()===game)for(const effect of effects)W.apply(game,effect,opts);
+ return plan;
 }
 async function standFirmEnemyEffect1061(game,en,card,rider,hit){
  const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
@@ -1944,7 +1957,7 @@ async function standFirmEnemyDamage1061(game,en,target,before,after){
  if(target.id!==hero||after<=0||after>=before||!['E021','E024','E077'].includes(W.enemyId(en))||!rules.standFirmCard(game,hero))return false;
  const ctx=context(en,{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage:before-after}});
  const plan=A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),before-after);
- await applyStandFirmEnemyPlan1061(game,en,plan,options(),{hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after});
+ await applyStandFirmEnemyPlan1061(game,en,plan,options(),{hit:{hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after}});
  return true;
 }
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){

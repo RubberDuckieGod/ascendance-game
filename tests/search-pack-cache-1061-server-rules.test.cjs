@@ -12,7 +12,9 @@ const cardData={
  SD018:{id:'SD018',name:'Hidden Alcove',elig:['Cave','Ruins','Crypt'],
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
-  text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'}
+  text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
+  text:'Choose: gain 25 Gold for letting the deserter flee, or draw 1 Travel Encounter at -1 Severity and gain 1 Loot after resolving it.'},
 };
 const hand=[
  {id:'H001-001',uid:'same-first',name:'Strike'},
@@ -22,7 +24,7 @@ const stock={id:'LT002',qty:2},sealed={id:'LT002',qty:1,sealed:true};
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
- deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks}={}){
+ deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[]}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -32,7 +34,7 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L012:'Cave Entrance',L036:"Hunter's Lodge",
   L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
- g.tiles={'0,0':{id:location,name:locationNames[location],terrain,edges:{N:true},revealed:true,visited:true,enemies:[],
+ g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
   searchCount:0,searchLimit:2}};
  if(ancientReveal){
   g.tiles['1,0']={...g.tiles['0,0'],edges:{W:true},revealResolved:false,revealingHero33627:'Aldric',revealedRound33627:1};
@@ -64,6 +66,55 @@ function ack(reply){
  assert.equal(reply.type,'EXPLORATION_COMMAND_ACK',reply.data.reason);
  return reply.data;
 }
+for(const choice of ['gold','encounter'])test(`SD082 room validates the current named choice and settles ${choice} exactly once`,async t=>{
+ const travel=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:2,a:'Recover 1 Health each',b:'One Hero may Rest'}];
+ const r=await room(t,'SD082',{event:'WE002',deck:[stock],travel,locationTraits:['Outdoor']});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const first=ack(await r.draw()).result.pending;
+ assert.equal(first.card.id,'SD082');assert.ok(first.goblinDeserterToken1061);
+ assert.equal((await search(owner,'SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await search(owner,'SEARCH_RESOLVE',{goblinDeserterChoice1061:'cancel',
+  goblinDeserterToken1061:first.goblinDeserterToken1061})).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await search(peer,'SEARCH_RESOLVE',{goblinDeserterChoice1061:choice,
+  goblinDeserterToken1061:first.goblinDeserterToken1061})).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.deepEqual([r.read().gold,r.read().tiles['0,0'].searchCount,r.read().encDeck.length],[17,0,1]);
+ assert.deepEqual(r.read().lootDeck,[stock]);
+ assert.equal(ack(await search(owner,'SEARCH_CANCEL')).result.cancelled,true);
+ const pending=ack(await r.draw()).result.pending;
+ assert.notEqual(pending.goblinDeserterToken1061,first.goblinDeserterToken1061);
+ const resolve=token=>search(owner,'SEARCH_RESOLVE',{goblinDeserterChoice1061:choice,goblinDeserterToken1061:token});
+ assert.equal((await resolve(first.goblinDeserterToken1061)).type,'EXPLORATION_COMMAND_REJECTED');
+ const result=ack(await resolve(pending.goblinDeserterToken1061)).result;
+ assert.equal((await resolve(pending.goblinDeserterToken1061)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal(r.read().tiles['0,0'].searchCount,1);
+ assert.deepEqual(r.read().lootDeck,[stock]);
+ if(choice==='gold'){
+  assert.deepEqual(result.goblinDeserter1061,{gold:25,encounter:false});
+  assert.equal(r.read().gold,42);assert.equal(r.read().encDeck.length,1);
+  assert.equal(r.read().goldLedger1067.entries.at(-1).cardId,'SD082');
+ }else{
+  assert.deepEqual(result.goblinDeserter1061,{gold:0,encounter:true});
+  assert.equal(r.read().gold,17);assert.equal(r.read().encDeck.length,0);
+  const encounter=result.pending;
+  assert.equal(encounter.card.id,'EN030');assert.equal(encounter.severity,1);
+  assert.equal(encounter.searchTravelGold1061.searchId,'SD082');
+  const finish=serial=>search(owner,'ENCOUNTER_RESOLVE',{encounterSerial33621:serial,encounterChoices1070:{}});
+  assert.equal((await finish(encounter.encounterSerial33621+1)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual(r.read().lootDeck,[stock]);
+  ack(await finish(encounter.encounterSerial33621));
+  assert.equal((await finish(encounter.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual(r.read().lootDeck,[{id:'LT002',qty:1}]);
+  assert.deepEqual(r.read().inventory.Aldric,[loot('LT002',1)]);
+  assert.deepEqual(r.read().inventory.Rowan,[]);
+  assert.equal(r.read().gold,17);
+ }
+ await r.reset();
+ const rejoined=(await r.join('Aldric',r.owner.token)).socket;
+ const saved=(await rejoined.canonical()).data.game;
+ assert.equal(saved.gold,choice==='gold'?42:17);
+ assert.deepEqual(saved.inventory.Aldric,choice==='gold'?[]:[loot('LT002',1)]);
+ t.diagnostic(JSON.stringify({choice,searchCount:saved.tiles['0,0'].searchCount,gold:saved.gold,inventory:saved.inventory.Aldric}));
+});
 test('SD003 holds the last paid Action through restart, then discards the exact second copy before the cabin Loot',async t=>{
  const r=await room(t,'SD003',{location:'L036'});
  assert.equal(ack(await r.draw()).turn.actions.Aldric,0);
