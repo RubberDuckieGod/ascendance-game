@@ -4643,6 +4643,75 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E027 cannot
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const redirect of [true,false])test(
+ `${multi?'Two clients':'Solo'}: Unyielding Stand ${redirect?'redirects the declared E011 Attack to Aldric':'keeps the declared E011 Attack on Mira'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Mira','Aldric']:['Aldric','Mira'],cards:{Aldric:['H001-011']},
+  deckCards:{Aldric:['H001-001','H001-002','H001-003']},enemies:[{id:'E011',patch:{attack:6}}]},multi);
+ const [worker,owner=worker]=room.pages,nativePrompts=[];
+ try{
+  if(multi){await worker.evaluate(()=>ascRoomTurn33618.end());await claim(room,'Aldric');}
+  const played=await owner.evaluate(async()=>{
+   const card=g.heroHand.find(row=>row.id==='H001-011'),actions=heroActionCount('Aldric');
+   await playHandCard(card);
+   return {uid:card.uid,actions,after:heroActionCount('Aldric'),discarded:g.heroDiscard.some(row=>row.uid===card.uid)};
+  });
+  expect(played).toMatchObject({actions:3,after:1,discarded:true});
+  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{
+   if(dialog.message().includes('Unyielding Stand'))nativePrompts.push(dialog.message());
+   return dialog.dismiss();
+  });}
+  const health=page=>page.evaluate(()=>({Aldric:heroCurrentHp('Aldric'),Mira:heroCurrentHp('Mira')}));
+  const before=await health(owner),choice=owner.getByRole('dialog',{name:'Unyielding Stand',exact:true});
+  const advancing=finishRound(room);
+  await Promise.all([advancing,(async()=>{
+   await expect(choice).toContainText('Goblin Saboteur');
+   await expect(choice).toContainText('Mira');
+   if(multi)await expect(worker.getByRole('dialog',{name:'Unyielding Stand',exact:true})).toHaveCount(0);
+   await choice.getByRole('button',{name:redirect?'Redirect to Aldric':'Keep original target',exact:true}).click();
+   if(redirect){
+    // Aldric's ordinary defense window follows the redirect, even with an empty Reaction hand.
+    const defense=Promise.any(room.pages.map(async page=>{
+     const decline=page.locator('#reactionOverlay #declineReaction');
+     await decline.waitFor({state:'visible',timeout:12000});
+     return decline;
+    })).catch(()=>null);
+    const decline=await Promise.race([advancing.then(()=>null),defense]);
+    if(decline)await decline.click();
+   }
+  })()]).catch(async error=>{
+   const state=await Promise.all(room.pages.map(page=>page.evaluate(()=>({
+    sends:enemyAudit1074.sent.slice(-6).map(packet=>({type:packet.type,id:packet.data?.id})),
+    receives:enemyAudit1074.packets.slice(-20).map(packet=>({type:packet.type,reason:packet.data?.reason,ability:packet.data?.ability})),
+    round:g.round,phase:g.phase,log:g.adventureLog.slice(0,7),
+   })).catch(()=>null)));
+   await info.attach('unyielding-phase-diagnostic',{body:JSON.stringify(state,null,2),contentType:'application/json'});
+   throw error;
+  });
+  const harmed=redirect?'Aldric':'Mira',safe=redirect?'Mira':'Aldric';
+  for(const page of room.pages){
+   const after=await health(page);
+   expect(after[harmed]).toBeLessThan(before[harmed]);
+   expect(after[safe]).toBe(before[safe]);
+   expect(await page.evaluate(uid=>g.heroDiscard.filter(card=>card.uid===uid).length,played.uid)).toBe(1);
+  }
+  const receives=page=>page.evaluate(()=>enemyAudit1074.packets.filter(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&
+   message.data.ability==='H001-011.UnyieldingStand').map(message=>message.data));
+  const offers=await receives(owner);
+  if(multi){
+   expect(offers).toHaveLength(1);
+   expect(offers[0]).toMatchObject({resolverRole:'Mira',responderRole:'Aldric',options:[
+    {id:'redirect',label:'Redirect to Aldric'},{id:'decline',label:'Keep original target'},
+   ]});
+   expect(await receives(worker)).toEqual([]);
+  }
+  expect(nativePrompts).toEqual([]);
+  await info.attach('unyielding-declared-target-and-incoming-damage',{body:JSON.stringify({played,offers,redirect,before,after:await health(owner)},null,2),contentType:'application/json'});
+  await evidence(info,room,[{enemy:'E011',clauses:['paid physical Unyielding Stand opens its named decision on the declared Attack',
+   redirect?'the Attack is resolved against Aldric':'the Attack is resolved against Mira after declining']}]);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual damage suppresses later defensive Reactions until the Hero next activates`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},cards:{Lyra:['Evasive Maneuver']},enemies:[{id:'E011'},{id:'E001'}]},multi),prompts=[];
  try{

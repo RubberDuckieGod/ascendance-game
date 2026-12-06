@@ -87,21 +87,18 @@ function view(){
  return {attack:heroAttackValueFor('Lyra'),enemyHp:en.hp,armor:effArmor(en),heroHp:g.lyra.hp,
   weapon:equipment.Weapon,shield:equipment.Shield,actions:g.lyra.actions,
   carriedShield:heroInventory('Lyra').filter(row=>row.id==='EQ078').reduce((count,row)=>count+row.qty,0),
-  cards:g.lyraDiscard.filter(card=>card.id==='H002-001').map(card=>card.uid),log:g.adventureLog.slice(0,16)};
+  cards:g.lyraDiscard.filter(card=>card.id==='H002-001').map(card=>card.uid),
+  heldCards:g.lyraHand.filter(card=>card.id==='H002-001').map(card=>card.uid),log:g.adventureLog.slice(0,16)};
 }
 
 for(const hosted of [false,true])test(`EQ016 offers the Health cost before an Attack and excludes a Shield in ${hosted?'an authenticated room':'solo'}`,async({browser},info)=>{
  test.setTimeout(60000);
  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),pages=[actor,peer].filter(Boolean);
- const wire=[],errors=[],prompts=[];
- let accept=true;
+ const wire=[],errors=[],prompts=[],nativePrompts=[];
  try{
   actor.on('dialog',dialog=>{
-   if(dialog.message().includes('Reckless Assault')){
-    prompts.push({type:dialog.type(),text:dialog.message(),accepted:accept});
-    return accept?dialog.accept():dialog.dismiss();
-   }
+   if(dialog.message().includes('Reckless Assault'))nativePrompts.push(dialog.message());
    return dialog.dismiss();
   });
   actor.on('websocket',socket=>{
@@ -130,18 +127,32 @@ for(const hosted of [false,true])test(`EQ016 offers the Health cost before an At
   await actor.locator('#inventoryList .invCard').filter({hasText:'EQ078'}).getByRole('button',{name:'Equip',exact:true}).click();
   await actor.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
   const before=await actor.evaluate(view);
-  expect(before).toMatchObject({weapon:'EQ016',shield:null,carriedShield:1,actions:3,cards:[]});
+  expect(before).toMatchObject({weapon:'EQ016',shield:null,carriedShield:1,actions:3,cards:[],heldCards:[cardUid]});
   expect(before.log.some(line=>line.includes('cannot equip a Shield'))).toBe(true);
+  const title='Berserker’s Greataxe — Reckless Assault';
+  const choice=actor.getByRole('dialog',{name:title,exact:true});
+  const choose=async(label,expected)=>{
+   const sent=wire.filter(packet=>packet.side==='sent'&&packet.type==='COMBAT_COMMAND').length;
+   await actor.locator('#attack').click();
+   await expect(choice).toContainText('Suffer 1 damage to add 2 Damage to your Attack on Goblin Raider?');
+   if(peer)await expect(peer.getByRole('dialog',{name:title,exact:true})).toHaveCount(0);
+   expect(await actor.evaluate(view)).toMatchObject(expected);
+   expect(wire.filter(packet=>packet.side==='sent'&&packet.type==='COMBAT_COMMAND')).toHaveLength(sent);
+   await choice.getByRole('button',{name:label,exact:true}).click();
+   await expect(choice).toHaveCount(0);
+   prompts.push(label);
+  };
+  const initial={heroHp:before.heroHp,enemyHp:before.enemyHp,actions:3,cards:[],heldCards:[cardUid]};
+  await choose('Cancel Attack',initial);
+  for(const page of pages)expect(await page.evaluate(view)).toMatchObject(initial);
   const damage=Math.max(1,before.attack-before.armor),afterFirst={heroHp:before.heroHp-1,enemyHp:before.enemyHp-damage-2,
-   actions:2,cards:hosted?[cardUid]:[]};
-  if(hosted)await actor.locator('#lyraHand').getByRole('button',{name:/^Quick Strike/}).click();
-  else await actor.locator('#attack').click();
+   actions:2,cards:[],heldCards:[cardUid]};
+  await choose('Use Reckless Assault',initial);
   for(const page of pages)await expect.poll(()=>page.evaluate(view)).toMatchObject(afterFirst);
-  accept=false;
-  await actor.locator('#attack').click();
+  await choose('Keep normal Attack',afterFirst);
   const final={...afterFirst,enemyHp:afterFirst.enemyHp-damage,actions:1,weapon:'EQ016',shield:null,carriedShield:1};
   for(const page of pages)await expect.poll(()=>page.evaluate(view)).toMatchObject(final);
-  expect(prompts.map(prompt=>[prompt.type,prompt.accepted])).toEqual([['confirm',true],['confirm',false]]);
+  expect(nativePrompts).toEqual([]);
   if(peer){
    const attacks=()=>wire.filter(packet=>packet.type==='COMBAT_COMMAND'&&wire.some(
     reply=>reply.type==='COMBAT_COMMAND_ACK'&&reply.data.id===packet.data.id))
@@ -164,11 +175,11 @@ for(const hosted of [false,true])test(`EQ016 offers the Health cost before an At
   }
   expect(errors).toEqual([]);
   await info.attach('greataxe-attack-proof',{contentType:'application/json',
-   body:JSON.stringify({hosted,shieldBefore,before,afterFirst,final,prompts,wire})});
+  body:JSON.stringify({hosted,shieldBefore,before,afterFirst,final,prompts,nativePrompts,wire})});
  }catch(error){
   const state=await Promise.all(pages.map(page=>page.evaluate(view).catch(()=>null)));
   await info.attach('greataxe-fixture-failure',{contentType:'application/json',
-   body:JSON.stringify({state,prompts,errors,wire,server:server.output()})});
+   body:JSON.stringify({state,prompts,nativePrompts,errors,wire,server:server.output()})});
   throw error;
  }finally{await Promise.all(contexts.map(context=>context.close()));}
 });

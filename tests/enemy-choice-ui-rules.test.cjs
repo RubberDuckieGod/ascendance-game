@@ -8,6 +8,7 @@ const select=runtime.slice(runtime.indexOf('async function chooseEnemyOption1074
 const answer=runtime.slice(runtime.indexOf('async function answerRoomEnemyChoice1074('),runtime.indexOf('function installRoom('));
 const counterMelodyUI=runtime.slice(runtime.indexOf('const crudeHexAbility1061='),runtime.indexOf('async function counterCrudeHex1061('));
 const counterCrudeHex=runtime.slice(runtime.indexOf('async function counterCrudeHex1061('),runtime.indexOf('async function prepareSpellReflection1061('));
+const unyieldingStandUI=runtime.slice(runtime.indexOf('const unyieldingStandAbility1061='),runtime.indexOf('async function unyieldingStandRedirect1061('));
 const plain=value=>JSON.parse(JSON.stringify(value));
 const cards=[{uid:'H004-001-A',id:'H004-001',name:'Arcane Bolt'},{uid:'H004-001-B',id:'H004-001',name:'Arcane Bolt'}];
 const toll={id:'TOLL',hero:'Vaelis',ability:'E096.ResonantToll',prompt:'Choose a card discard or damage.',
@@ -19,7 +20,7 @@ function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
   AbortController,Coordinated:{},Charge:{},mpRoom:'room',log:reason=>{throw Error(reason);},
   mpSend:(type,packet)=>{assert.equal(type,'ENEMY_CHOICE_RESPONSE1074');sent.push(plain(packet));}};
  vm.createContext(scope);
- vm.runInContext(confirmReaction+counterMelodyUI+select+answer,scope);
+ vm.runInContext(confirmReaction+counterMelodyUI+unyieldingStandUI+select+answer,scope);
  return {scope,sent,enemyChoicePickers};
 }
 
@@ -261,6 +262,29 @@ test('Counter Melody offers named hosted responses and drops a canceled choice',
  const interrupted=scope.answerRoomEnemyChoice1074({...offer,id:'canceled'});
  enemyChoicePickers.get('canceled').abort();await interrupted;
  assert.deepEqual(sent,[{id:'counter',optionId:'counter'},{id:'keep',optionId:'decline'}]);
+});
+
+test('Unyielding Stand sends the hosted target choice and drops an aborted offer',async()=>{
+ const prompt='Goblin Raider targets Lyra. Redirect that Attack to Aldric?';
+ const offer={id:'redirect',hero:'Aldric',ability:'H001-011.UnyieldingStand',prompt};
+ let opened,complete;
+ const {scope,sent,enemyChoicePickers}=chooser(()=>{throw Error('Unexpected option list');},request=>{
+  opened=request;
+  return new Promise(resolve=>{
+   complete=resolve;
+   request.signal.addEventListener('abort',()=>resolve(false),{once:true});
+  });
+ });
+ const redirect=scope.answerRoomEnemyChoice1074(offer);
+ assert.deepEqual(plain(opened),{title:'Unyielding Stand',message:prompt,acceptLabel:'Redirect to Aldric',
+  declineLabel:'Keep original target',signal:{}});
+ complete(true);await redirect;
+ const keep=scope.answerRoomEnemyChoice1074({...offer,id:'keep'});
+ complete(false);await keep;
+ const replaced=scope.answerRoomEnemyChoice1074({...offer,id:'replaced'});
+ enemyChoicePickers.get('replaced').abort();await replaced;
+ assert.deepEqual(sent,[{id:'redirect',optionId:'redirect'},{id:'keep',optionId:'decline'}]);
+ assert.equal(enemyChoicePickers.size,0);
 });
 
 for(const branch of ['plays','keeps','changes the board','Spell Reflection goes first'])test(

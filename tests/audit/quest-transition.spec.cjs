@@ -4637,10 +4637,27 @@ test('Masterworks room Retreat button commits the final-day result before advanc
  });
  const {host}=connected;
  try{
+  const unexpected=[];
   host.removeAllListeners('dialog');
-  host.on('dialog',dialog=>/^Retreat from Q001/.test(dialog.message())?dialog.accept():dialog.dismiss());
-  await host.getByRole('button',{name:'Retreat Quest',exact:true}).click();
+  host.on('dialog',dialog=>{unexpected.push(dialog.message());return dialog.dismiss()});
+  const read=()=>host.evaluate(()=>({
+   event:g.campaign.activeEvent,day:g.campaign.day,history:g.campaign.history,downtime:g.campaign.downtime,
+   resolved:g.campaign.q001.resolved,acks:questPackets.filter(packet=>packet.type==='QUEST_RETREAT_1061_ACK').length,
+  }));
+  const before=await read();
+  const button=host.locator('#campaignRetreatTop');
+  const confirmation=host.getByRole('dialog',{name:'Retreat from Q001?',exact:true});
+  await button.click();
+  await expect(confirmation).toContainText('consumes the current Campaign Day');
+  expect(await read()).toEqual(before);
+  await confirmation.getByRole('button',{name:'Keep playing',exact:true}).click();
+  await expect(confirmation).toHaveCount(0);
+  expect(await read()).toEqual(before);
+  await button.click();
+  await confirmation.getByRole('button',{name:'Retreat Quest',exact:true}).click();
   await host.waitForFunction(()=>questPackets.some(packet=>packet.type==='QUEST_RETREAT_1061_ACK')&&g.campaign.activeEvent==='WE002');
+  expect((await read()).acks).toBe(before.acks+1);
+  expect(unexpected).toEqual([]);
   const next=await host.evaluate(()=>questPackets.find(packet=>packet.type==='WORLD_EVENT_ADVANCE_ACK_33627').data.state.game);
   expect(next.campaign).toMatchObject({day:1,currentQuest:'Q004',activeEvent:'WE002',downtime:true,
    lastQuestOutcome:{quest:'Q001',day:5,outcome:'Retreated'}});

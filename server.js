@@ -3706,7 +3706,7 @@ function offerEnemyChoice1074(r,rn,c){
  if(ownerOnly&&!owner)return true;
  if(c.finalObjectiveHoldTheLine1061&&!owner&&c.responderRole===c.hero)return true;
  if((c.phaseWandCurse1061||c.phaseMaulCounter1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061)&&!owner)return true;
- if(c.dodgeRoll1061&&!owner){
+ if((c.dodgeRoll1061||c.unyieldingStand1061)&&!owner){
   if(c.responderRole===c.hero)return true;
   c.result={id:c.id,hero:c.hero,optionId:'decline'};
   if(resolver)send(resolver,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:c.result});
@@ -6123,22 +6123,26 @@ function phaseArrowsMoves1061(job,{surchargedOnly=true}={}){
  return [...(job?.lyraPlays1061?.values()||[]),...(job?.sidestepPlays1061?.values()||[])]
   .map(play=>play.arrowsReaction).filter(proof=>proof?.option.to&&(!surchargedOnly||proof.option.arrows));
 }
-let reactionEquipmentArmor1061;
-function missingReactionHeroArmor1061(g,hero){
- if(!reactionEquipmentArmor1061){
-  // Use the same printed Equipment rows the browser installs at startup.
+let reactionEquipmentStats1061;
+function reactionHeroLoadout1061(g,hero){
+ if(!reactionEquipmentStats1061){
+  // Use the same Equipment and Hero rows the browser installs at startup.
   const html=fs.readFileSync(path.join(__dirname,'public','index.html'),'utf8');
   const declaration='const EQ3280=';
   const line=html.split('\n').map(row=>row.trim()).find(row=>row.startsWith(declaration));
   if(!line)throw Error('The shipped Equipment catalogue is missing its printed Armor values.');
   const rows=JSON.parse(line.slice(declaration.length,-1));
-  reactionEquipmentArmor1061=new Map(rows.filter(row=>Number(row.armor)>0).map(row=>[row.id,Number(row.armor)]));
+  reactionEquipmentStats1061=new Map(rows.map(row=>[row.id,{attack:Number(row.attack)||0,armor:Number(row.armor)||0}]));
  }
  const {Weapon,Offhand,Shield,Armor,Accessory}=g.equipped?.[hero]||{};
  const items=[Weapon,Offhand,Shield,Armor,...(Array.isArray(Accessory)?Accessory:[])];
- const equipped=items.reduce((armor,id)=>armor+(reactionEquipmentArmor1061.get(id)||0),0);
- return (heroStats33628.get(hero,g.levels?.[hero])?.armor||0)+equipped;
+ const base=heroStats33628.get(hero,g.levels?.[hero]);
+ return items.reduce((total,id)=>{
+  const equipped=reactionEquipmentStats1061.get(id);
+  return {attack:total.attack+(equipped?.attack||0),armor:total.armor+(equipped?.armor||0)};
+ },{attack:base?.attack||0,armor:base?.armor||0});
 }
+const missingReactionHeroArmor1061=(g,hero)=>reactionHeroLoadout1061(g,hero).armor;
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
  const smoke=stage==='smoke'||stage==='settle-smoke',escape=stage==='escape'||stage==='settle-escape';
@@ -6612,6 +6616,63 @@ function validateTooAngryToFall1061(job,before,next,{immediate=false}={}){
 function arcaneFocusReactionUsed1061(job,encounter){
  return !!encounter&&phaseArcaneReactions1061(job).some(play=>play.staffEncounter===encounter);
 }
+function unyieldingTargetStats1061(g,hero){
+ const S=statusRules33627,unit=S.body(g,hero),printed=reactionHeroLoadout1061(g,hero);
+ const guarded=Number(S.has(unit,hero==='Aldric'?'Guard':'Guarded'));
+ const locationBonus=Number(unit.locationArmorBuffExpiresRound>=g.round?unit.locationArmorBuff||0:0);
+ const aura=battlefield1071.standBonus(g,hero);
+ let armor=(unit.baseArmor??unit.armor??printed.armor)+guarded+aura+(hero==='Lyra'?0:locationBonus);
+ if(hero==='Aldric')armor+=Number(g.armorBuff||0)+S.defensiveSlashArmor1061(g,hero)+S.tacticalAdvanceArmor1061(g,hero)+
+  battlefield1071.holdLineArmor(g,hero)+2*Number(!!g.lastBastion)+Number(!!g.holdFast);
+ if(hero==='Lyra'||hero==='Seraphine'){
+  armor+=Number(!!g.holdFast&&g.holdFastHeroes?.includes(hero));
+  if(g.shieldEscort&&(hero==='Lyra'||g.shieldEscortHero===hero)&&enemyWorld1074.key(g.hero)===enemyWorld1074.key(S.position(g,hero)))armor++;
+ }
+ const inspired=Number(S.has(unit,'Inspired')||((hero==='Aldric'||hero==='Lyra')&&!!unit.inspired));
+ const weakened=Number(!['Aldric','Seraphine'].includes(hero)&&S.has(unit,'Weakened'));
+ return {attack:Math.max(0,(unit.baseAttack??unit.attack??printed.attack)+inspired-weakened),armor:Math.max(0,armor)};
+}
+function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
+ const W=enemyWorld1074,S=statusRules33627,hero='Aldric',request=cmd.unyieldingStand1061;
+ const job=equipmentReactionJob1061(r,ws,cmd,g);
+ if(!job||cmd.targetId!==hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Unyielding Stand requires the current Enemy Attack and its assigned rules worker.');return;
+ }
+ const {victim,witness,standUid}=request,position=W.key(S.position(g,victim));
+ const source=W.find(g,cmd.sourceUid,false),actualUid=g.unyieldingStand1071?.cardUid||null;
+ const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?W.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
+ if(!source||!position||!witness||witness.heroKey!==position||!S.canEnemyTarget(g,victim)||
+    !battlefield1071.canRedirect(g,victim)||actualUid!==standUid||immediate&&!immediateEnemy){decline();return;}
+ let declared;
+ if(request.legacy===true){
+  const attack=!immediate&&roomBrace1061.defenseAttack(g,cmd.sourceUid,undefined,{legacy:witness});
+  if(attack){
+   const ctx=W.context(g,source.en),threat=row=>['Aldric','Lyra','Seraphine'].includes(row.id)?0:row.threat;
+   const compare=(a,b)=>W.B.distance(ctx,source.key,a.key)-W.B.distance(ctx,source.key,b.key)||a.hp-b.hp||threat(b)-threat(a);
+   declared=W.B.legalHeroes(ctx).sort((a,b)=>source.en.behavior==='Skirmisher'&&a.hp!==b.hp?a.hp-b.hp:compare(a,b))[0]?.id===victim;
+  }
+ }else{
+  declared=dodgeRollRoom1061.attackWitness(g,{...witness,enemyId:cmd.sourceUid},victim,immediateEnemy,null,
+   {heroStats:hero=>unyieldingTargetStats1061(g,hero)});
+ }
+ const hitId=witness.hitId;
+ if(!declared||[...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.unyieldingStand1061?.hitId===hitId)){
+  decline();return;
+ }
+ const proof={enemyId:cmd.sourceUid,hitId,victim,standUid};
+ const choice={id,hero,ability:'H001-011.UnyieldingStand',hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+  unyieldingStand1061:proof,prompt:`${source.en.name} declared an Attack against ${victim}. Aldric may become the target.`,
+  options:[{id:'redirect',label:'Redirect to Aldric'},{id:'decline',label:'Keep original target'}]};
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+}
+function validateUnyieldingStand1061(job,next){
+ const approved=Object.fromEntries(job?.unyieldingStandRedirects1061||[]);
+ if(!isDeepStrictEqual(next.unyieldingStandRedirects1061||{},approved))
+  return 'Resolve only Aldric’s approved Unyielding Stand redirects.';
+ delete next.unyieldingStandRedirects1061;
+ return null;
+}
 function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=dodgeRoll1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.dodgeRoll1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
@@ -7047,6 +7108,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'phaseShift1061')){phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'soulShield1061')){soulShieldChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'dodgeRoll1061')){dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'unyieldingStand1061')){unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'temporalStasis1061')){temporalStasisChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'automaticCountermeasure1061')){automaticCountermeasureChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'commandTheFallen1061')){commandTheFallenChoice1061(r,rn,ws,id,cmd,g,reject);return}
@@ -7127,6 +7189,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Only Rowan may settle the current physical Dodge Roll Reaction.');return;
   }
   plays.set(id,proof);result.dodgeRoll1061=proof;
+ }
+ if(c.unyieldingStand1061&&option.id==='redirect'){
+  const activeJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.unyieldingStand1061;
+  if(ws.role!=='Aldric'||c.fallback||activeJob?.token!==c.jobToken||!battlefield1071.canRedirect(g,proof.victim)||
+     (g.unyieldingStand1071?.cardUid||null)!==proof.standUid){
+   reject('Only Aldric may redirect this current Attack using Unyielding Stand.');return;
+  }
+  (activeJob.unyieldingStandRedirects1061??=new Map()).set(id,proof);
+  result.unyieldingStand1061=proof;
  }
  if(c.soulShield1061&&option.id==='shield'){
   const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.soulShield1061,plays=job?.soulShieldPlays1061;
@@ -10545,7 +10616,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId)||
        pendingActivation&&turnHero===ws.role&&heroicCharge1061.deferred(resumedGame))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.unyieldingStand1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
     if(pendingGoblinTrapQuestDefeat1061(resumedGame))maybeRequestRoundResolution3300(r,rn,'goblin-trap-quest-defeat');
@@ -10605,7 +10676,7 @@ wss.on('connection',ws=>{
     }
    }
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
-   const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true});
+   const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true})||validateUnyieldingStand1061(job,next);
    if(dodgeError){reject(dodgeError);return;}
    const reactionDefeats=phaseEquipmentReactions1061(job).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(job));
    const reactionError=validateHoldTheLine1061(job,prior,next,{immediate:true})||validatePhaseHeavyCrossbow1061(job,prior,next,{immediate:true})||
@@ -13884,7 +13955,7 @@ wss.on('connection',ws=>{
     }
    }
    const phaseJob=r.phaseTxn3320,phaseReactions=failedQuestReset3302?null:phaseJob;
-   const dodgeError=!failedQuestReset3302&&validateDodgeRoll1061(phaseReactions,priorGame,resolvedGame);
+   const dodgeError=!failedQuestReset3302&&(validateDodgeRoll1061(phaseReactions,priorGame,resolvedGame)||validateUnyieldingStand1061(phaseReactions,resolvedGame));
    if(dodgeError){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:dodgeError,turn:turnPublic3300(r)}});return}
    const lyraError=validateLyraTiming1061(phaseReactions,resolvedGame)||validateSidestep1061(phaseReactions,resolvedGame)||validateMaleficEcho1061(phaseReactions,resolvedGame)||validatePhaseApprenticeReactions1061(phaseReactions,priorGame,resolvedGame)||validateWandReaction1061(phaseReactions,resolvedGame)||
     (!failedQuestReset3302&&validateStandFirmEnemy1061(phaseReactions,resolvedGame))||

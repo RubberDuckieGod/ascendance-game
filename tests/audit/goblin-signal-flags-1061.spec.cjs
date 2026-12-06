@@ -986,10 +986,7 @@ for(const online of [false,true])for(const fixed of [null,2]){
   page.on('dialog',dialog=>{
    if(dialog.type()==='alert'){errors.push(dialog.message());return dialog.dismiss()}
    if(dialog.type()==='prompt')return dialog.accept('1');
-   if(dialog.type()==='confirm'&&/^Retreat from Q003/.test(dialog.message())){
-    dialogs.push(dialog.message());
-    return dialog.accept();
-   }
+   if(dialog.type()==='confirm'&&/^Retreat from Q003/.test(dialog.message()))dialogs.push(dialog.message());
    return dialog.dismiss();
   });
   const initial=await seed(page,{search:'SD075',online,location:'L001',actions:4,ambushTarget:true,fixed});
@@ -1010,10 +1007,16 @@ for(const online of [false,true])for(const fixed of [null,2]){
    expect(linked).toMatchObject({card:'EN030',severity:(fixed??linked.base+linked.world)+1,
     ...(fixed?{base:null,mode:'fixed'}:{}),actions:3});
    await page.locator('#resolveEnc').click();
+   if(linked.severity>=3&&linked.severity<=4){
+    const respite=page.getByRole('dialog',{name:'Quiet Road',exact:true});
+    await respite.getByRole('button',{name:'Continue without Rest',exact:true}).click();
+   }
    await page.waitForFunction(()=>!pEnc&&ascSearchPreparedAmbush1061.blocked(g));
-   const retreat=page.getByRole('button',{name:'Retreat Quest',exact:true});
+   const retreat=page.locator('#campaignRetreatTop');
+   const confirmation=page.getByRole('dialog',{name:'Retreat from Q003?',exact:true});
    await retreat.click();
    await page.waitForFunction(()=>g.adventureLog.some(line=>line.includes(ascSearchPreparedAmbush1061.error)));
+   await expect(confirmation).toHaveCount(0);
    expect(dialogs).toEqual([]);
    expect(await page.evaluate(()=>[g.campaign.downtime,g.encDiscard.map(card=>card.id)])).toEqual([false,['EN030']]);
    if(peer)expect((await canonical(peer)).game.preparedAmbush1061?.attempt).toBeTruthy();
@@ -1027,8 +1030,9 @@ for(const online of [false,true])for(const fixed of [null,2]){
     return [game.tiles['1,0'].enemies.some(enemy=>enemy.hp>0),!!game.preparedAmbush1061];
    }).toEqual([false,false]);
    await retreat.click();
+   await confirmation.getByRole('button',{name:'Retreat Quest',exact:true}).click();
    await page.waitForFunction(()=>g.campaign.downtime&&g.campaign.lastQuestOutcome?.outcome==='Retreated');
-   expect(dialogs).toHaveLength(1);
+   expect(dialogs).toEqual([]);
    if(peer)await expect.poll(async()=>(await canonical(peer)).game.campaign.lastQuestOutcome?.outcome).toBe('Retreated');
    await info.attach('prepared-ambush-native', {contentType:'application/json',
     body:JSON.stringify({online,linked,peacefulRetreatBlocked:true,raiderDefeated:true,outcome:'Retreated'})});

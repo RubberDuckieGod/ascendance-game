@@ -621,7 +621,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   heroCanBeEnemyTarget:hero=>S.canEnemyTarget(game,hero),heroCurrentHp:hero=>S.body(game,hero).hp,heroDisplayName:hero=>hero,
   heroDefeated:hero=>S.body(game,hero).hp<=0,partyHeroes:()=>game.partyHeroes,isRuntimeHero:hero=>hero==='Rowan',
   runtimeHeroState:hero=>S.body(game,hero),heroHasCondition:(hero,condition)=>S.has(S.body(game,hero),condition),
-  heroTarget(hero){return {id:hero,...S.position(game,hero)};},HERO_RUNTIME_DATA:heroData,
+  heroTarget(hero){return {id:hero,hp:S.body(game,hero).hp,...S.position(game,hero)};},HERO_RUNTIME_DATA:heroData,
   equipmentArmor:hero=>Number(equipment.find(row=>row['Card ID']===game.equipped[hero]?.Armor)?.Armor||0),
   heroArmorValue:hero=>S.armorValue(S.body(game,hero),box.extraArmor(hero)),
   ascBattlefieldSupport1071:require('../public/battlefield-support-v1071.js'),
@@ -630,7 +630,9 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),ascSoulShield1061:require('../public/soul-shield-1061.js'),
   crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
-  mpMode:requestChoice?'remote':'local',roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
+  mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
+  roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',immediateWorker:false,immediateJobEnemy:null,
+  AbortController,setInterval,clearInterval,
   enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
   ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
    prompts.push({title,message,acceptLabel,declineLabel});return accept;
@@ -639,6 +641,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   async knightsLongswordRedirect1061(_game,enemy,victim,damage,range){
    if(redirect)return redirect({enemy,victim,damage,range,hitId:box.enemyHitId1061(enemy)});
   },async arcaneBarrierChoice1061(){},async settleShadowReactions(){},
+  async aldricDefenses1061(_enemy,_die,_attack,armor){return {armor:armor(0),picks:[]};},finishAldricDefenses1061(){},
   sanctuaryReduce:(_hero,damage)=>damage,seraphineIntercession:(_hero,damage)=>damage,
   resolvedHeroDamage(_enemy,_location,target,damage){return {dealt:S.heroDamage(game,target.id,damage,{isAttack:true,meleeAttack:true})};},
   sourceEffects:(enemy,hook,args,extra)=>W.run(game,enemy,hook,args,extra),
@@ -654,6 +657,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(runtime,'async function resolveAttack(', 'async function knightsLongswordRedirect1061('),
   take(runtime,'function confirmEnemyReaction1074(', 'async function arcaneBarrierChoice1061('),
   take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
+  take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
  if(ballistas){
@@ -19673,6 +19677,96 @@ test('A paid Shield Charge stages Command the Fallen on the actual surviving pus
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.equal(rules.pendingForced(saved),null);assert.equal(saved.hero.x,1);assert.equal(W.find(saved,enemyId).en.hp,5);
  assert.deepEqual(S.body(saved,hero).discard,[reaction]);assert.deepEqual(B.pieces(saved),[chosen,other]);
+});
+
+const standCard={id:'H001-011',uid:'unyielding-physical-copy',name:'Unyielding Stand',cost:2,speed:'Action'};
+function unyieldingFixture(g){
+ Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+ g.partyHeroes=['Mira','Aldric'];g.heroHand=[copy(standCard)];
+ g.heroRuntimeStates={Mira:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
+ g.equipped.Mira={Accessory:[]};g.inventory.Mira=[];
+}
+test('H001-011 solo Attack uses the named redirect and decline without paying for the card again',async()=>{
+ const rules=require('../public/battlefield-support-v1071.js');
+ for(const redirect of [true,false]){
+  const game=fixture('E011',{setup:unyieldingFixture});
+  game.activeHero='Aldric';game.actions=3;
+  assert.equal(rules.playStand(game,'Aldric',{cardUid:standCard.uid}).error,undefined);
+  game.phase='World Phase';
+  const observed=await resolvePrintedDodgeAttack(game,{target:'Mira',accept:redirect});
+  assert.deepEqual(observed.prompts,[{title:'Unyielding Stand',message:'Goblin Saboteur declared an Attack against Mira. Aldric may become the target.',
+   acceptLabel:'Redirect to Aldric',declineLabel:'Keep original target'}]);
+  const mira=S.body(game,'Mira');
+  assert.ok(redirect?game.hp<12:mira.hp<9,observed.log.join('\n'));
+  assert.equal(redirect?mira.hp:game.hp,redirect?9:12);
+  assert.equal(game.actions,1);
+  assert.deepEqual(game.heroDiscard,[standCard]);
+ }
+});
+for(const redirect of [true,false])test(`H001-011 accepts only Aldric’s ${redirect?'redirect':'decline'} on the actual declared E011 Attack`,async()=>{
+ const card=standCard;
+ const {a:worker,b:aldric}=await room('E011',{owner:'Mira',peer:'Aldric',setup:unyieldingFixture});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const played=await aldric.rpc('MECHANICS_COMMAND','PLAY_UNYIELDING_STAND_1071',{cardUid:card.uid});
+ assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+ const start=worker.messages.length;
+ assert.equal((await aldric.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,source=W.all(game)[0];
+ const enemyId=source.en.roomEnemyId3301;
+ const hitId=`${W.phaseToken(game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}/1`;
+ const proof={enemyId,victim:'Mira',standUid:card.uid,witness:{hitId,heroKey:'0,0',enemyKey:'0,0'}};
+ const reply=(id,client=worker)=>message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type)&&message.room===client.room;
+ const request=(id,offer,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:enemyId,targetId:'Aldric',
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,unyieldingStand1061:offer});
+ assert.deepEqual(game.heroDiscard,[card]);
+ assert.equal(game.actions,1);
+ for(const [id,invalid] of [['wrong-copy',{...proof,standUid:'other-stand'}],['self-target',{...proof,victim:'Aldric'}],
+  ['bad-hit',{...proof,witness:{...proof.witness,hitId:hitId+'/1'}}],['wrong-enemy-location',{...proof,witness:{...proof.witness,enemyKey:'1,0'}}]]){
+  assert.equal((await worker.wait(request(id,invalid),reply(id))).data.optionId,'decline');
+ }
+ assert.equal((await aldric.wait(request('unauthorized-worker',proof,aldric),reply('unauthorized-worker',aldric))).type,'ENEMY_CHOICE_REJECTED1074');
+ const id='UNYIELDING-DECLARED-E011',waiting=aldric.messages.length,at=request(id,proof);
+ const offer=(await aldric.wait(waiting,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id)).data;
+ assert.equal(offer.responderRole,'Aldric');assert.equal(offer.resolverRole,'Mira');
+ assert.deepEqual(offer.options,[{id:'redirect',label:'Redirect to Aldric'},{id:'decline',label:'Keep original target'}]);
+ assert.equal(worker.messages.slice(at).some(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id),false);
+ const response={id,optionId:redirect?'redirect':'decline'};
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),reply(id))).type,'ENEMY_CHOICE_REJECTED1074');
+ const answered=worker.messages.length;aldric.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const result=(await worker.wait(answered,reply(id))).data;
+ assert.equal(result.answeredBy,'Aldric');assert.equal(result.optionId,response.optionId);
+ const expected={enemyId,hitId,victim:'Mira',standUid:card.uid};
+ assert.deepEqual(result.unyieldingStand1061,redirect?expected:undefined);
+ const repeat=await aldric.wait(aldric.send('ENEMY_CHOICE_RESPONSE1074',response),message=>message.type==='ENEMY_CHOICE_RESPONSE_ACK1074'&&message.data.id===id);
+ assert.equal(repeat.data.duplicate,true);
+ assert.equal((await worker.wait(request('repeat-hit',proof),reply('repeat-hit'))).data.optionId,'decline');
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ game.phase='World Phase';
+ const applied=await resolvePrintedDodgeAttack(game,{target:'Mira',async requestChoice(owner,_phase,field,request){
+  assert.equal(owner,'Aldric');assert.equal(field,'unyieldingStand1061');
+  assert.deepEqual(copy(request),proof);
+  return result;
+ }});
+ assert.equal(applied.prompts.length,0);
+ assert.equal(applied.log.some(line=>line.includes('redirects Goblin Saboteur')),redirect);
+ assert.ok(redirect?game.hp<12:game.heroRuntimeStates.Mira.hp<9,applied.log.join('\n'));
+ const finalHealth={aldric:game.hp,mira:game.heroRuntimeStates.Mira.hp};
+ game.round=2;game.phase='Hero Phase';game.passedHeroes32521={};
+ if(redirect){
+  assert.deepEqual(copy(game.unyieldingStandRedirects1061[id]),expected);
+  delete game.unyieldingStandRedirects1061;
+  assert.match((await commit()).data.reason,/only Aldric’s approved Unyielding Stand redirects/);
+  game.unyieldingStandRedirects1061={[id]:expected};
+ }
+ const finished=await commit();assert.equal(finished.type,'ROUND_RESOLVE_ACK',finished.data.reason);
+ const saved=(await aldric.canonical()).data.game;
+ assert.equal(saved.unyieldingStandRedirects1061,undefined);
+ assert.deepEqual(saved.heroDiscard,[card]);
+ assert.equal(saved.hp,finalHealth.aldric);
+ assert.equal(saved.heroRuntimeStates.Mira.hp,finalHealth.mira);
 });
 
 for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the declared target with ${armored?'equipped':'missing saved'} Armor`,async()=>{

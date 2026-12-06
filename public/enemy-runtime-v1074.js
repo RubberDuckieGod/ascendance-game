@@ -289,6 +289,22 @@ const fletchingFrames=new WeakMap(),deepQuiverFrames=new WeakMap(),livingArrowFr
 const channelSelectedEnemies=new WeakMap();
 const pendingFletching=new Set(),pendingGoblinbaneOil=new Set(),goblinbaneSources=new WeakMap();
 const recklessAssaultOffered=new WeakSet();
+const basicRecklessAssaultFrames1061=new WeakMap();
+function basicRecklessAssaultPlan1061(hero,selected,redirectWeaponTarget){
+ const game=G();
+ if(!W.recklessAssaultReady(game,hero)||activeGrant||immediateWorker)return null;
+ const enemy=redirectWeaponTarget?redirect(selected,{isAttack:true},false):selected;
+ if(!enemy||S.isConcealed(enemy)||!handles(enemy))return null;
+ const target=W.find(game,enemy,false);
+ if(!target||boundObjectiveRoom()&&(!online()||!mpJoinReady||!enemy.roomEnemyId3301||
+    target.key!==W.key(S.position(game,hero))))return null;
+ return {enemy,key:target.key,id:enemy.roomEnemyId3301||target.uid,health:S.body(game,hero).hp,
+  copyId:window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId};
+}
+function stageBasicRecklessAssault1061(selection){
+ if(heroAttack?.attackerId===selection.hero&&heroAttack.owlbearBasic1061&&selection.game===G())
+  basicRecklessAssaultFrames1061.set(heroAttack,selection);
+}
 function chooseRecklessAssault(game,en,event){
  const frame=heroAttack,hero=event.attackerId;
  if(!frame?.isAttack||frame.attackerId!==hero||event.attackerKind!=='hero'||!event.isAttack||
@@ -301,8 +317,17 @@ function chooseRecklessAssault(game,en,event){
   }
   if((event.grant&&!W.recklessAssaultOwnGrant(hero,event.grant))||
      immediateWorker||game.phase!=='Hero Phase'||game.roomAuthority3300?.turnHero!==hero)return false;
+  if(frame.owlbearBasic1061&&(event.ranged||W.find(game,en,false)?.key!==W.key(S.position(game,hero))))return false;
  }
  recklessAssaultOffered.add(frame);
+ const selected=basicRecklessAssaultFrames1061.get(frame);
+ if(selected){
+  basicRecklessAssaultFrames1061.delete(frame);
+  const target=W.find(game,en,false);
+  return selected.use&&selected.game===game&&selected.hero===hero&&selected.enemy===en&&
+   selected.key===target?.key&&selected.id===(en.roomEnemyId3301||target?.uid)&&selected.health===S.body(game,hero).hp&&
+   selected.copyId===window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ }
  return confirm("Berserker's Greataxe — Reckless Assault: suffer 1 damage for +2 Damage?");
 }
 function noteOwlbearFletching(h,en,card){
@@ -1331,9 +1356,9 @@ async function resolveAttack(en,target,meta={}){
  const declaredHero=target.id;
  const ctx=context(en),from=key(p.x,p.y),inRange=(target,d)=>d<=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
  if(!inRange(target,d))return;
- if(ascBattlefieldSupport1071.canRedirect(gg,target.id)&&heroCanBeEnemyTarget('Aldric')&&confirm('Unyielding Stand: redirect '+en.name+'’s Attack to Aldric?'))target=heroTarget('Aldric');
  d=distance(p.x,p.y,target.x,target.y);const effectiveEnemyRange=B.attackRange(ctx,ctx.enemy,from,key(target.x,target.y),d,range);
- const h=ctx.heroes.find(h=>h.id===target.id),ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0;
+ let h=ctx.heroes.find(h=>h.id===target.id);
+ const ranged=B.attackKind?B.attackKind(ctx.enemy,d)==='ranged':range>0;
  const attack={...meta,isAttack:true,ranged,melee:!ranged,damageType:W.enemyAttackDamageType1061(en,meta)};
  const attackAgainst=defender=>{
   const mods=W.attackMods(gg,en,defender,attack,options());
@@ -1362,6 +1387,11 @@ async function resolveAttack(en,target,meta={}){
   if(shieldWall)log(`IRON SHIELD — Shield Wall: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
  };
  try{
+   if(await unyieldingStandRedirect1061(gg,en,declaredHero)){
+    target=heroTarget('Aldric');h=ctx.heroes.find(hero=>hero.id===target.id);
+    Object.assign(enemyAttack,{targetId:target.id,before:target.hp});
+   }
+   if(G()!==gg)return;
    const wardingCard=typedWardingHex1061&&d<=effectiveEnemyRange&&wardingHexOffer1061(gg,en);
    if(wardingCard)wardingHex=await wardingHexReaction1061(gg,en,declaredHero,wardingCard);
    if(G()!==gg)return;
@@ -1549,6 +1579,45 @@ async function resolveAttack(en,target,meta={}){
   if(resolvedAttack&&duelistRiposte)await offerDuelistRapierRiposte1061(gg,en,duelistRiposte);
   if(resolvedAttack)lavaVentAfterEnemyAttack(gg,en);
  }
+}
+const unyieldingStandAbility1061='H001-011.UnyieldingStand';
+function confirmUnyieldingStand1061(message,signal){
+ return window.ascGameChoice.confirm({title:'Unyielding Stand',message,acceptLabel:'Redirect to Aldric',
+  declineLabel:'Keep original target',signal});
+}
+async function unyieldingStandRedirect1061(game,en,victim,{legacy=false}={}){
+ const rules=window.ascBattlefieldSupport1071;
+ if(!rules.canRedirect(game,victim))return false;
+ const room=mpRoom,mode=mpMode,{round,phase}=game,from=W.key(S.position(game,victim));
+ const source=W.find(game,en,false),standUid=game.unyieldingStand1071?.cardUid||null;
+ if(!source)return false;
+ const current=()=>G()===game&&game.round===round&&game.phase===phase&&mpMode===mode&&mpRoom===room&&
+  rules.canRedirect(game,victim)&&heroCanBeEnemyTarget(victim)&&W.key(S.position(game,victim))===from&&
+  W.find(game,en,false)?.key===source.key&&(game.unyieldingStand1071?.cardUid||null)===standUid;
+ if(!current())return false;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId(),legacySpiderling=legacy&&window.ascKnightsLongsword1061.legacyEnemy(en);
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||legacy&&!legacySpiderling)return false;
+  const {attack,legacyBrace1061}=aldricDefenseWitness1061(game,en,legacySpiderling);
+  const witness=attack||legacyBrace1061;
+  if(!witness)return false;
+  const result=await roomEquipmentDamage('Aldric',phaseTxnId,'unyieldingStand1061',{
+   enemyId:en.roomEnemyId3301,victim,standUid,witness,...(legacySpiderling?{legacy:true}:{}),
+  });
+  if(result.optionId!=='redirect')return false;
+  const receipt=result.unyieldingStand1061;
+  if(!current()||receipt?.standUid!==standUid||receipt?.victim!==victim||receipt?.hitId!==witness.hitId)
+   throw Error('Aldric’s approved Unyielding Stand redirect is no longer current.');
+  (game.unyieldingStandRedirects1061??={})[result.id]=receipt;
+ }else{
+  const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   if(!await confirmUnyieldingStand1061(`${en.name} declared an Attack against ${heroDisplayName(victim)}. Aldric may become the target.`,controller.signal)||
+      controller.signal.aborted||!current())return false;
+  }finally{clearInterval(monitor);controller.abort()}
+ }
+ log(`PROTECTION: Aldric redirects ${en.name}’s Attack from ${heroDisplayName(victim)} using Unyielding Stand.`);
+ return true;
 }
 async function knightsLongswordRedirect1061(game,en,victim,damage,range,attack,{legacy=false}={}){
  const rules=window.ascKnightsLongsword1061;
@@ -2813,7 +2882,7 @@ async function pathfinderAfterReelIn1061(game,e){
  log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
 }
 async function drain(elaraGroups){
- if(draining||basicWandPending1061?.game===G())return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
+ if(draining||basicWandPending1061?.game===G()||window.ascEquipmentRapidShot1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
@@ -3664,6 +3733,24 @@ async function roomChoice(effect,choices){
 }
 
 function scheduleDrain(){if(!pending.length||draining||attackDepth)return;queueMicrotask(()=>{drain().catch(error=>{console.error(error);log('Enemy effect resolution stopped: '+error.message)})})}
+function retainBasicAttackFrame1061(resolve){
+ const game=G(),frame=heroAttack;
+ return (...args)=>{
+  if(G()!==game)return;
+  const prior=heroAttack;
+  heroAttack=frame;attackDepth++;
+  try{return resolve(...args)}finally{attackDepth--;heroAttack=prior}
+ };
+}
+function captureBasicAttackEffects1061(resolve,followUp){
+ const before=new Set(pending);
+ try{return resolve()}finally{
+  const own=new Set(pending.filter(effect=>!before.has(effect)));
+  followUp.discardBasicEffects=()=>{
+   for(let index=pending.length-1;index>=0;index--)if(own.has(pending[index]))pending.splice(index,1);
+  };
+ }
+}
 function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
  if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061){
@@ -5040,7 +5127,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning',
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
-  if(reaction)answer=await showEnemyReactionChoice(data);
+  if(data.ability===unyieldingStandAbility1061){
+   const accepted=await confirmUnyieldingStand1061(data.prompt,controller.signal);
+   answer={optionId:accepted?'redirect':'decline'};
+  }
+  else if(reaction)answer=await showEnemyReactionChoice(data);
   else if(data.lyraStage)answer=await lyraReactionDialog1061(data,{signal:controller.signal});
   else if(data.ability===counterMelodyAbility1061){
    const accepted=await confirmCounterMelody1061(data.prompt,controller.signal);
@@ -5901,6 +5992,9 @@ window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttac
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishBasicWandLightning1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
+window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
+Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
+Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

@@ -7,6 +7,7 @@ let installed=false;
 let equipmentCardCast1085=null;
 // Combat snapshots can replace the Hero body while a follow-up is resolving.
 const equipmentFollowupsInFlight=new Set();
+let basicRapidShot1061=null,waitingRapidShot1061=null;
 const HARMFUL=(globalThis.ascStatusDefinitions33628?.rows||[]).filter(row=>row.Type==='Harmful').map(row=>row.Name);
 function G(){try{return globalThis.__ascGetGame?.()||globalThis.g}catch(_){return globalThis.g||null}}
 function st(h){try{return globalThis.searchHeroState?.(h)||(h==='Aldric'?G():h==='Lyra'?G()?.lyra:h==='Seraphine'?G()?.seraphine:globalThis.runtimeHeroState?.(h))||null}catch(_){return null}}
@@ -86,6 +87,66 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
  if(!q?.en||q.en.hp<=0)return false;
  const resolve=etched=>resolveFreeBasic(h,q,label,finalDamageMod,etched);
  return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve)??resolve(false);
+}
+function rapidShotReady1061(hero){
+ const game=G();
+ return game?.phase==='Hero Phase'&&globalThis.ascGameChoice&&
+  globalThis.ascStatusRules33627?.wearWeapon(game,hero,'EQ048')&&!used(hero,'eq048','round');
+}
+function runRapidShotBasic1061(hero,resolve,followUp){
+ const prior=basicRapidShot1061;
+ basicRapidShot1061={game:G(),hero,followUp};
+ try{return resolve()}finally{basicRapidShot1061=prior}
+}
+function resolveRapidShot1061(hero,target,previous){
+ const inFlight=hero+':EQ048';
+ markOnce(hero,'eq048','round');
+ equipmentFollowupsInFlight.add(inFlight);
+ try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous)}
+ finally{equipmentFollowupsInFlight.delete(inFlight);markOnce(hero,'eq048','round')}
+}
+async function chooseBasicRapidShot1061(hero,primary,{game,followUp}){
+ const world=globalThis.ascEnemyWorld1074,status=globalThis.ascStatusRules33627;
+ const available=()=>enemiesInRange(hero,Number(globalThis.equipmentRange?.(hero)||0)).filter(({en,t})=>
+  en!==primary.en&&!status.isConcealed(en)&&t.revealed!==false&&!t.unrevealed&&!t.faceDown);
+ const targets=available();
+ if(!targets.length||!followUp.isCurrent())return;
+ const fire=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>resolveRapidShot1061(hero,target,primary.en));
+ const weaponCopy=()=>globalThis.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ const copyId=weaponCopy(),origin=world.key(pos(hero)),scope=world.scope(game);
+ const activation=status.activationToken(game,hero),actions=status.body(game,hero)?.actions,hp=primary.en.hp;
+ const primaryTile=tileRef(primary.t)?.k,current=followUp.isCurrent;
+ const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+ const isCurrent=()=>current()&&world.scope(game)===scope&&world.key(pos(hero))===origin&&
+  status.activationToken(game,hero)===activation&&status.body(game,hero)?.actions===actions&&
+  status.wearWeapon(game,hero,'EQ048')&&weaponCopy()===copyId&&!used(hero,'eq048','round')&&
+  !status.actionError(status.body(game,hero))&&(!hosted||globalThis.ascRoomTurn33618?.canTakeNormalAction(hero))&&
+  game.tiles[primaryTile]===primary.t&&primary.en.hp===hp&&
+  (hp<=0||world.find(game,primary.en,false)?.key===primaryTile);
+ if(!isCurrent())return;
+ followUp.isCurrent=isCurrent;
+ followUp.waiting=true;
+ followUp.abandoned=true;
+ waitingRapidShot1061=game;
+ const monitor=setInterval(()=>{if(!followUp.isCurrent())followUp.controller.abort()},100);
+ try{
+  const id=await globalThis.ascGameChoice.choose({title:'Recurve Bow — Rapid Shot',
+   message:'Choose a different Enemy for a second ranged Attack at −1 Damage.',cancelLabel:'Keep first Attack',
+   options:targets.map(({en,t},index)=>({id:String(index),label:en.name,description:`${t.name} · ${en.hp} Health`})),
+   signal:followUp.controller.signal});
+  if(!followUp.isCurrent()||followUp.controller.signal.aborted)return false;
+  if(id!==null){
+   const selected=targets[Number(id)];
+   const target=selected&&available().find(row=>row.en===selected.en&&row.t===selected.t);
+   if(!target)return false;
+   followUp.waiting=false;
+   fire(target);
+  }
+  followUp.abandoned=false;
+ }finally{
+  clearInterval(monitor);
+  if(followUp.abandoned)followUp.discardPayment?.();
+ }
 }
 function resolveFreeBasic(h,q,label,finalDamageMod,etched){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
@@ -400,12 +461,23 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
   logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`);
  if(damage>0&&en.hp>0&&eq(h,'EQ041')&&!equipmentFollowupsInFlight.has(h+':EQ041')&&!used(h,'eq041','round')&&confirm(`Twinfang Blades — Twin Strike: make a second Attack against ${en.name} for -1 Damage?`)){markOnce(h,'eq041','round');equipmentFollowupsInFlight.add(h+':EQ041');try{freeBasic33612(h,q,'Twin Strike',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ041');markOnce(h,'eq041','round')}if(confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(h,'Flurry',1)}
- if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){let opts=enemiesInRange(h,Number(globalThis.equipmentRange?.(h)||0)).filter(z=>z.en!==en);if(opts.length&&confirm('Recurve Bow — Rapid Shot: make a second ranged Attack against a different target for -1 Damage?')){let q2=opts.length===1?opts[0]:choose(opts,'Rapid Shot — choose a different target',z=>`${z.en.name} — ${z.t.name}`);if(q2){markOnce(h,'eq048','round');equipmentFollowupsInFlight.add(h+':EQ048');try{freeBasic33612(h,q2,'Rapid Shot',-1,en)}finally{equipmentFollowupsInFlight.delete(h+':EQ048');markOnce(h,'eq048','round')}}}}
+ if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){
+  const named=basicRapidShot1061;
+  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicRapidShot1061(h,q,named);
+  const targets=enemiesInRange(h,Number(globalThis.equipmentRange?.(h)||0)).filter(row=>row.en!==en);
+  if(targets.length&&confirm('Recurve Bow — Rapid Shot: make a second ranged Attack against a different target for -1 Damage?')){
+   const target=choose(targets,'Rapid Shot — choose a different target',row=>`${row.en.name} — ${row.t.name}`);
+   if(target)resolveRapidShot1061(h,target,en);
+  }
+ }
 }
 
 function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
+ globalThis.ascEquipmentRapidShot1061={ready:rapidShotReady1061,resolve:runRapidShotBasic1061,
+  waiting:game=>!!game&&waitingRapidShot1061===game,
+  release:game=>{if(waitingRapidShot1061===game)waitingRapidShot1061=null}};
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
  globalThis.equipmentBasicAttackMods33612=function(h,en,q){
   const ctx=baseExtraAttackMods(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,true);
@@ -419,7 +491,7 @@ function installAttackPipeline(){
   const damage=Math.max(0,rec.before-Number(en.hp||0));
   equipmentAttackRiders(h,q,rec.ctx);
   try{globalThis.equipmentAfterDamage321?.(h,en,Math.max(0,rec.before-Number(en.hp||0)),Number(en.hp||0)<=0)}catch(_){}
-  afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0,firebolt:false},true);
+  return afterExtraAttack(h,{id:'BASIC',name:'Basic Attack',category:'Attack'},q,damage,Number(en.hp||0)<=0,{...rec.ctx,post:0,firebolt:false},true);
  };
  if(typeof globalThis.runtimeHeroAttackEnemy==='function'){const old=globalThis.runtimeHeroAttackEnemy;globalThis.runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let ctx=baseExtraAttackMods(h,c,q,false),before=Number(q?.en?.hp||0),r=old.call(this,h,c,q,Number(b||0)+ctx.bonus,Math.max(Number(ig||0),ctx.ignore)),damage=Math.max(0,before-Number(q?.en?.hp||0));equipmentAttackRiders(h,q,ctx);afterExtraAttack(h,c,q,damage,Number(q?.en?.hp||0)<=0,{...ctx,post:0,firebolt:false},false);return Number(q?.en?.hp||0)<=0||r};}
  // Effective enemy Armor honors temporary equipment debuffs.

@@ -378,7 +378,6 @@ function inspectFetish(game=g){
 
 for(const use of ['craft','sale'])isolated(`LT092 solo takes an earned Goblin Shaman Fetish to Stonebrook for ${use==='craft'?'CR167':'ordinary sale'}`,async({page,serverURL},info)=>{
  test.setTimeout(50000);
- page.on('dialog',dialog=>/^Retreat from Q006/.test(dialog.message())?dialog.accept():dialog.dismiss());
  await open(page,serverURL);
  const {altarKey,position}=await page.evaluate(prepareRitualCircle,true);
  await page.evaluate(()=>{
@@ -428,6 +427,7 @@ for(const use of ['craft','sale'])isolated(`LT092 solo takes an earned Goblin Sh
   await page.waitForFunction(x=>g.hero.x===x&&g.hero.y===0,x,{timeout:5000});
  }
  await page.locator('#campaignRetreatTop').click({timeout:5000});
+ await page.getByRole('dialog',{name:'Retreat from Q006?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
  await page.waitForFunction(()=>g.campaign.downtime===true&&g.campaign.lastQuestOutcome?.outcome==='Retreated',null,{timeout:5000});
  await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  const before=await page.evaluate(inspectFetish);
