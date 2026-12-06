@@ -2040,29 +2040,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chain
    chain:receipts.stormcleaverChain1061??null,crash:receipts.stormcleaverCrash1061??[],
   };
  });
- let primary='First';
+ const browserDialogs=[];
  owner.removeAllListeners('dialog');
- owner.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const target=/Stormcleaver — choose another Enemy/.test(dialog.message())?'Second':primary;
-  const line=dialog.message().split(/\n|\\n/).find(option=>option.includes(`Stormcleaver ${target} Raider`));
-  return dialog.accept(line?.split('.')[0]||'1');
- });
- try{
-  expect(await read(owner)).toMatchObject({actions:4,weapon,hp:[1,25,25,25],chain:null,crash:[],ward:true});
+ owner.on('dialog',async dialog=>{browserDialogs.push(dialog.message());await dialog.dismiss()});
+ const attack=async name=>{
   await owner.locator('#attack').evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name:`Stormcleaver ${name} Raider`,exact:true}).click();
+ };
+ try{
+  const initial=await read(owner);
+  expect(initial).toMatchObject({actions:4,weapon,hp:[1,25,25,25],chain:null,crash:[],ward:true});
+  const boundary=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length,
+   secondaryId:ascEnemyWorld1074.arcLightningTargetId(g,ascEnemyWorld1074.all(g)
+    .find(({en})=>en.name==='Stormcleaver Second Raider').en)}));
+  await attack('First');
+  const chain=owner.getByRole('dialog',{name:'Stormcleaver — Chain Lightning',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(2);
+  await expect(chain.getByRole('button',{name:'Stormcleaver Warded Raider',exact:true})).toBeVisible();
+  if(peer){
+   expect(await read(peer)).toEqual(initial);
+   const unpaid=await owner.evaluate(({hero,start})=>({actions:ascRoomTurn33618.state()?.actions?.[hero],
+    sent:enemyAudit1074.commands.slice(start).filter(row=>row.message.type==='COMBAT_COMMAND').length}),{hero,start:boundary.commands});
+   expect(unpaid).toEqual({actions:4,sent:0});
+  }
+  await chain.getByRole('button',{name:'Stormcleaver Second Raider',exact:true}).click();
   await expect.poll(()=>read(owner)).toMatchObject({actions:3,hp:[0,24,25,25],
    staggered:[false,true,false,false],ward:false,chain:expect.any(String),crash:[expect.any(String)]});
   const first=await read(owner);
-  if(peer)await expect.poll(()=>read(peer)).toMatchObject({...first,actions:3});
+  if(peer){
+   await expect.poll(()=>read(peer)).toMatchObject({...first,actions:3});
+   const hits=()=>owner.evaluate(({commands,packets})=>enemyAudit1074.commands.slice(commands)
+    .map(({message})=>message).filter(message=>message.type==='COMBAT_COMMAND')
+    .flatMap(({data})=>(data.enemyEvents1074||[]).flatMap(event=>event.attack?.arcLightningTarget1061?[{
+     target:event.attack.arcLightningTarget1061,acknowledged:enemyAudit1074.packets.slice(packets)
+      .some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+    }]:[])),boundary);
+   await expect.poll(hits).toEqual([{target:boundary.secondaryId,acknowledged:true}]);
+  }
   await reload(room);
   await expect.poll(()=>read(owner)).toEqual(first);
-  primary='Second';
-  await owner.locator('#attack').evaluate(button=>button.click());
+  await attack('Second');
   await expect.poll(async()=>{
    const next=await read(owner);
    return {actions:next.actions,damaged:next.hp[1]<24,hp:next.hp.slice(2),chain:next.chain,crash:next.crash};
   }).toEqual({actions:2,damaged:true,hp:[25,25],chain:first.chain,crash:first.crash});
+  expect(browserDialogs).toEqual([]);
   await evidence(info,room,[{equipment:weapon,clauses:['one Action before the physical defeat','one Lightning damage to a different local Enemy','local Staggered and Ward protection','same-turn and encounter receipts survive reload or rejoin']}]);
  }finally{await room.close()}
 });

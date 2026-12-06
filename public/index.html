@@ -1951,7 +1951,7 @@ async function resolveBasicAttackFollowUp1061(hero,resolve){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks';
+   const restoreOnAbandon=!!weaponKind||kind==='wand-of-sparks'||kind==='stormcleaver';
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;

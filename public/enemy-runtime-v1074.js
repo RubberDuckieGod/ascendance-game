@@ -414,11 +414,15 @@ let basicWandCapture1061=null,basicWandPending1061=null;
 function namedBasicWandFollowUpType1061(hero){
  const game=G();
  if(!window.ascGameChoice||game?.phase!=='Hero Phase')return null;
- if(S.wearWeapon(game,hero,'EQ070'))return 'wand-of-sparks';
+ const weapon=W.secondaryLightningWeapon(game,hero);
+ if(weapon==='EQ070')return 'wand-of-sparks';
+ if(weapon==='EQ018'&&W.secondaryLightningAbility(game,{attackerId:hero})==='Chain Lightning')return 'stormcleaver';
  return W.wandCurseReady(game,hero)?'wand-of-curses':null;
 }
 async function namedBasicWandFollowUp1061(hero,resolve,followUp){
- const game=G(),capture={game,hero,followUp};
+ const game=G(),lightningWeapon=W.secondaryLightningWeapon(game,hero);
+ const copyId=window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId;
+ const capture={game,hero,followUp,lightningWeapon,copyId};
  let result;
  basicWandCapture1061=capture;
  try{result=resolve()}finally{basicWandCapture1061=null}
@@ -448,11 +452,13 @@ function finishBasicWandLightning1061(hero,finish){
  return settleBasicWandLightning1061(capture,finish);
 }
 async function settleBasicWandLightning1061(capture,finish){
- const {game,followUp,lightning,frame}=capture,{enemy,tileKey,event,damage}=lightning;
+ const {game,hero,followUp,lightning,frame,lightningWeapon,copyId}=capture,{enemy,tileKey,event,damage}=lightning;
+ const ability=W.secondaryLightningAbility(game,event),item=W.secondaryLightningItem(ability);
  const available=()=>W.arcLightningTargets(game,tileKey,enemy,event,damage);
  const targets=available(),hp=num(enemy.hp),primaryKey=W.find(game,enemy,true)?.key;
  const current=followUp.isCurrent;
- followUp.isCurrent=()=>current()&&S.wearWeapon(game,capture.hero,'EQ070')&&num(enemy.hp)===hp&&
+ followUp.isCurrent=()=>current()&&S.wearWeapon(game,hero,lightningWeapon)&&
+  window.ascEquipmentInstances1061?.equippedAt(game,hero,'Weapon')?.instanceId===copyId&&num(enemy.hp)===hp&&
   W.find(game,enemy,true)?.key===primaryKey&&available().length>0;
  followUp.waiting=true;
  followUp.abandoned=true;
@@ -461,7 +467,7 @@ async function settleBasicWandLightning1061(capture,finish){
  try{
   if(!followUp.isCurrent())return false;
   const choices=targets.map(target=>({id:W.arcLightningTargetId(game,target),label:target.name,description:`${target.hp} Health`}));
-  const id=choices.length===1?choices[0].id:await window.ascGameChoice.choose({title:'Wand of Sparks — Arc Lightning',
+  const id=choices.length===1?choices[0].id:await window.ascGameChoice.choose({title:`${item} — ${ability}`,
    message:'Choose another Enemy in this Location.',options:choices,cancelLabel:null,signal:followUp.controller.signal});
   if(!followUp.isCurrent()||!choices.some(choice=>choice.id===id))return false;
   const selected=available().find(target=>W.arcLightningTargetId(game,target)===id);
@@ -982,8 +988,9 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   const effect={game:gg,enemy:en,tileKey:bowTarget?.key,event,damage:result.primaryDamage??result.damage,
    defeated:result.defeated,recordStormcleaverRoll1061};
   if(deferSecondaryLightning)deferSecondaryLightning(effect);
-  else if(capture?.game===gg&&capture.hero===event.attackerId&&capture.followUp.kind==='wand-of-sparks'&&
-     heroAttack?.owlbearBasic1061&&event.isAttack&&event.weaponAttack&&!event.equipmentRider1061&&!event.grant&&
+  else if(capture?.game===gg&&capture.hero===event.attackerId&&capture.lightningWeapon&&
+     heroAttack?.owlbearBasic1061&&event.isAttack&&(event.weaponAttack||capture.lightningWeapon==='EQ018')&&
+     !event.equipmentRider1061&&!event.grant&&
      W.arcLightningTargets(gg,effect.tileKey,en,event,effect.damage).length>1){
    capture.lightning=effect;
    capture.frame=heroAttack;
