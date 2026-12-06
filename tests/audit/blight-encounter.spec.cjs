@@ -329,7 +329,23 @@ for(const mode of ['offline solo','online one Hero'])test(`Blight Spores: ${mode
  try{room=await setup(browser,server,mode,{blight:3,severity:2});const page=room.pages[0],before=await snapshot(page);measured.before=before;
   await draw(page,2);expect(await page.evaluate(()=>({mode:pEnc.severityMode,base:pEnc.baseRoll,severity:pEnc.severity}))).toEqual({mode:'fixed',base:null,severity:2});await expect(page.locator('#blightSeverityNote33624')).toContainText('Severity 3–4');await expect(page.locator('#blightSeverityNote33624')).toContainText('one band stronger');await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const first=room.online?await savedSnapshot(page):await snapshot(page);measured.first=first;expect(first.heroes.Rowan.hp).toBe(before.heroes.Rowan.hp-1);expect(first.heroes.Rowan.hand).toEqual(before.heroes.Rowan.hand);expect(first.herbCount).toBe(1);expect(first.discard).toBe(1);expect(room.dialogs).toEqual([]);
   // Its only EN061 naturally moves from the discard back into the empty deck.
-  await page.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:controlledHero(),fixedSeverity:2}));await page.waitForFunction(()=>pEnc?.card?.id==='EN061'&&pEnc.severity===2);await expect(page.locator('#blightSeverityNote33624')).toContainText('Severity 1–2');await expect(page.locator('#blightSeverityNote33624')).not.toContainText('one band stronger');await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);const second=room.online?await savedSnapshot(page):await snapshot(page);measured.second=second;expect(second.heroes.Rowan.hp).toBe(first.heroes.Rowan.hp);expect(second.heroes.Rowan.hand).toEqual(first.heroes.Rowan.hand.filter((_,i)=>i!==1));expect(second.heroes.Rowan.discard).toEqual([...first.heroes.Rowan.discard,first.heroes.Rowan.hand[1]]);expect(second.herbCount).toBe(2);expect(second.discard).toBe(1);expect(room.dialogs.map(d=>d.type)).toEqual(['prompt']);expect(room.errors).toEqual([]);
+  await page.evaluate(()=>startEncounter('Search Card',{x:0,y:0,hero:controlledHero(),fixedSeverity:2}));
+  await page.waitForFunction(()=>pEnc?.card?.id==='EN061'&&pEnc.severity===2);
+  await expect(page.locator('#blightSeverityNote33624')).toContainText('Severity 1–2');
+  await expect(page.locator('#blightSeverityNote33624')).not.toContainText('one band stronger');
+  await page.locator('#resolveEnc').click();
+  const discardUid=first.heroes.Rowan.hand[1];
+  await discardBlightCard(page,discardUid);
+  await page.waitForFunction(()=>!pEnc);
+  const second=room.online?await savedSnapshot(page):await snapshot(page);
+  measured.second=second;
+  expect(second.heroes.Rowan.hp).toBe(first.heroes.Rowan.hp);
+  expect(second.heroes.Rowan.hand).toEqual(first.heroes.Rowan.hand.filter(uid=>uid!==discardUid));
+  expect(second.heroes.Rowan.discard).toEqual([...first.heroes.Rowan.discard,discardUid]);
+  expect(second.herbCount).toBe(2);
+  expect(second.discard).toBe(1);
+  expect(room.dialogs).toEqual([]);
+  expect(room.errors).toEqual([]);
  }finally{await info.attach('blight-actual-effects',{body:JSON.stringify(measured),contentType:'application/json'});if(room)await room.close();await server.close()}
 });
 
