@@ -6811,7 +6811,7 @@ for(const weapon of ['EQ015','EQ022']){
 function spiritCourtSetup(){
  g.round=10;g.phase='Hero Phase';
  Object.assign(g.campaign,{currentQuest:'Q043',activeEvent:'WE015',day:2,downtime:true,c4Blight:2,
-  questStatus:{Q043:'Completed',Q044:'Available'},factionReputation3342:{spiritCourt:5},heroFates:{},
+  questStatus:{Q043:'Completed',Q044:'Available',Q045:'Available'},factionReputation3342:{spiritCourt:5},heroFates:{},
   afterQuestExplore32920:{active:false,quest:'Q043'},afterQuestExploreDismissed32920:{Q043:true},
   lastQuestOutcome:{quest:'Q043',outcome:'Completed',event:'WE015',day:1},history:[{quest:'Q043',outcome:'Completed',event:'WE015',day:1}]});
  g.tiles['0,0'].enemies=[];g.pool=[];render();
