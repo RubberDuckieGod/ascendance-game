@@ -196,10 +196,15 @@ for(const mode of ['accepted','declined','exactly two damage','invalid attacker'
  assert.deepEqual(g.heroDiscard,[card]);
 });
 
-for(const mode of ['accepted','exactly two damage','lethal','out of range','declined'])test(`Legacy Spiderling’s actual Attack resolves Brace with ${mode}`,async()=>{
+for(const mode of ['accepted','exactly two damage','lethal','out of range','declined','Interpose for Seraphine'])test(`Legacy Spiderling’s actual Attack resolves Brace with ${mode}`,async()=>{
  const g=game(),card={id:'H001-010',uid:'legacy-spiderling-brace',name:'Brace',speed:'Reaction',cost:2};
+ const redirect=mode==='Interpose for Seraphine',interpose={id:'H001-009',uid:'legacy-spiderling-interpose',name:'Interpose',speed:'Reaction',cost:1};
  Object.assign(g,{partyHeroes:['Aldric'],heroHand:[card],heroDiscard:[],reactionsUsed:0,actions:3,
   hp:mode==='lethal'?3:12,conditions:['Vulnerable','Cracked Armor'],seraphine:{}});
+ if(redirect){
+  g.partyHeroes=['Seraphine','Aldric'];g.heroHand.push(interpose);
+  g.seraphine={x:0,y:0,hp:8,maxHp:8,actions:0,conditions:[]};
+ }
  g.tiles['0,0'].id='L001';g.tiles['1,0'].id='L003';g.campaign.currentQuest='Q003';
  const mother={...W.C.byId.E023,enemyId:'E023',conditions:[]};
  g.tiles['1,0'].enemies=[mother];
@@ -216,8 +221,8 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
   q002EnemyWagonRaid:()=>false,q001GoblinAttacksVillager:()=>false,q003EnemyRange:()=>0,q003EnemyMovePenalty:()=>0,
   hasCond:S.has,isDifficult:()=>false,extraEnemyEntryReactionWindow:noop,lyraEnemyEntryReactionWindow:()=>false,
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),locationGrantsCover:()=>false,shieldWallRangedBonus:()=>0,
-  enemyArmorIgnore322:()=>0,enemyAttackValue322:enemy=>enemy.attack,aldricArmor:()=>S.armorValue(g,3),
-  heroCurrentHp:()=>g.hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
+  enemyArmorIgnore322:()=>0,enemyAttackValue322:enemy=>enemy.attack,aldricArmor:()=>S.armorValue(g,3),seraphineArmor:()=>3,
+  heroCurrentHp:hero=>S.body(g,hero).hp,controlledHero:()=> 'Aldric',effAttack:enemy=>enemy.attack,
   findHandCard:name=>g.heroHand.find(row=>row.name===name),setTimeout:callback=>callback(),
   sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
   parryEnemyDamage1061:(_hero,_source,amount)=>amount,
@@ -232,11 +237,11 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
   aldricCardAttack(enemy){shots.push(enemy);enemy.hp--},
   q002EndEnemyPhase:noop,checkQ001Objective:noop,q001EndWorldPhase:noop,checkQ003Objective:noop,q003EndWorldPhase:noop,
   genericQuestEndWorldPhase:noop,partyAllDefeated:()=>g.hp===0,isPartyHero:id=>g.partyHeroes.includes(id),isRuntimeHero:()=>false,
-  drawHeroCards:noop,
+  drawHeroCards:noop,drawSeraphineCards:noop,
   $(id){if(!elements.has(id))elements.set(id,{classList:{add(){},remove(){}}});return elements.get(id)},
  });
  c.document.readyState='loading';
- const index=source('index.html'),windowStart=index.indexOf('async function reactionWindow('),windowEnd=index.indexOf('function allyProtectionWindow(',windowStart),
+ const index=source('index.html'),windowStart=index.indexOf('async function reactionWindow('),windowEnd=index.indexOf('function lyraConnectedChoices(',windowStart),
   start=index.indexOf('async function endTurn()'),end=index.indexOf('// 3.14.3 — full Hero-card implementation audit',start);
  vm.runInContext(index.slice(windowStart,windowEnd)+index.slice(start,end),c);
  vm.runInContext(source('enemy-runtime-v1074.js'),c);
@@ -244,10 +249,16 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
  assert.equal(c.ascEnemyRuntime1074.handles(spider),false);
  const resolution=c.endTurn();
  await new Promise(resolve=>setImmediate(resolve));
+ if(redirect){
+  assert.equal(elements.get('#useReaction').textContent,'Use Interpose');
+  elements.get('#useReaction').onclick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(g.actions,2);assert.equal(g.seraphine.hp,8);
+ }
  assert.equal(elements.get('#useReaction').textContent,'Use Brace — 2 Actions');
  elements.get('#useReaction').onclick();
  await resolution;
- const dealt=mode==='exactly two damage'?2:3,offered=['accepted','declined'].includes(mode);
+ const dealt=mode==='exactly two damage'||redirect?2:3,offered=['accepted','declined'].includes(mode);
  assert.match(logs.join('\n'),/Spiderling moves to Origin/);
  assert.equal(attackWindows.length,Number(offered));
  if(offered){
@@ -258,7 +269,7 @@ for(const mode of ['accepted','exactly two damage','lethal','out of range','decl
  assert.deepEqual(shots,mode==='accepted'?[spider]:[]);
  assert.equal(spider.hp,mode==='accepted'?1:2);
  assert.deepEqual(g.heroHand,[]);
- assert.deepEqual(g.heroDiscard,[card]);
+ assert.deepEqual(g.heroDiscard,redirect?[interpose,card]:[card]);
 });
 
 test('Q010 Brace protects Aldric against one of two real ranged Ballista Attacks',async()=>{
@@ -301,15 +312,22 @@ test('Q010 Brace protects Aldric against one of two real ranged Ballista Attacks
  assert.deepEqual(attackWindows,[]);
 });
 
-for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Shield first','Brace first'])test(`Brace rechecks the same Attack after ${mode}`,async t=>{
+for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Shield first','Brace first','Interpose targeting Seraphine',
+ 'Interpose targeting Mira','Interpose declination targeting Mira'])test(`Brace rechecks the same Attack after ${mode}`,async t=>{
  const gameState=game(),brace={id:'H001-010',uid:'physical-brace',name:'Brace',speed:'Reaction',cost:2};
  const interpose={id:'H001-009',uid:'physical-interpose',name:'Interpose',speed:'Reaction',cost:1};
  const shield={id:'H001-007',uid:'physical-raise-shield',name:'Raise Shield',speed:'Reaction',cost:1};
  const redirect=mode.startsWith('Interpose'),lethal=mode==='Interpose lethal',survives=mode==='Interpose survives';
+ const otherHero=mode.includes('targeting ')?mode.split(' ').at(-1):null;
+ const victim=otherHero||(redirect?'Lyra':'Aldric');
  const first=redirect?interpose:mode==='Raise Shield first'?shield:brace,second=first===brace?shield:brace;
- Object.assign(gameState,{partyHeroes:['Aldric','Lyra'],actions:3,hp:lethal?3:12,reactionsUsed:0,conditions:lethal||survives?['Vulnerable']:[],
+ Object.assign(gameState,{partyHeroes:[...new Set(['Aldric',victim,'Lyra'])],actions:3,hp:lethal?3:12,reactionsUsed:0,conditions:lethal||survives?['Vulnerable']:[],
   heroHand:[brace,redirect?interpose:shield],heroDiscard:[]});
  gameState.lyra.conditions=[];gameState.lyra.stealth=false;gameState.lyra.hp=8;
+ const ally={actions:0,hp:8,maxHp:8,x:0,y:0,conditions:[],stealth:false};
+ if(otherHero==='Seraphine')gameState.seraphine=ally;
+ if(otherHero==='Mira')gameState.heroRuntimeStates.Mira=ally;
+ if(otherHero)gameState.lastBastion=true;
  const enemy={...W.C.byId.E001,enemyId:'E001',enemyUid1074:'real-ordinary-raider',conditions:[]};
  gameState.tiles['0,0'].enemies=[enemy];
  const {c,logs}=context(gameState),elements=new Map(),windows=[],hits=[],counters=[];
@@ -325,10 +343,11 @@ for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Sh
   pendingAldricDefenses1061:new WeakSet(),boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(gameState,id),heroCurrentHp:id=>S.body(gameState,id).hp,
   heroTarget:id=>({id,...S.position(gameState,id)}),effAttack:en=>en.attack,enemyAttackValue322:()=>c.enemyAttack.attack,
-  enemyArmorIgnore322:()=>c.enemyAttack.ignore,aldricArmor:()=>S.armorValue(gameState,3),lyraArmor:()=>1,
+  enemyArmorIgnore322:()=>c.enemyAttack.ignore,aldricArmor:()=>S.armorValue(gameState,3),lyraArmor:()=>1,seraphineArmor:()=>1,
   heroArmorValue:id=>id==='Aldric'?S.armorValue(gameState,3):1,
   knightsLongswordRedirect1061:()=>null,arcaneBarrierChoice1061:()=>null,sourceEffects(){},drain(){},lavaVentAfterEnemyAttack(){},
   lyraDeclaredReactionWindow:()=>({}),lyraUncannyAfter1061(){},findHandCard:name=>gameState.heroHand.find(card=>card.name===name),
+  runtimeHeroReactionWindow:()=>({}),settleShadowReactions(){},postDamageCounters1061:{},
   sanctuaryReduce:(_hero,amount)=>amount,seraphineIntercession:(_hero,amount)=>amount,
   resolvedHeroDamage(_en,_p,target,amount){
    const body=S.body(gameState,target.id),before=body.hp;
@@ -343,10 +362,20 @@ for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Sh
   [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
   [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
   vm.runInContext(input.slice(input.indexOf(start),input.indexOf(next,input.indexOf(start))),c);
- const result=c.resolveAttack(enemy,{id:redirect?'Lyra':'Aldric',x:0,y:0});
+ const result=c.resolveAttack(enemy,{id:victim,x:0,y:0});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(windows.length,1);
  assert.equal(windows[0].button,redirect?'Use Interpose':'Choose Defensive Reaction');
+ if(mode.includes('declination')){
+  element('#declineReaction').onclick();
+  await result;
+  assert.deepEqual(hits,[{hero:otherHero,amount:8,held:[brace.id,interpose.id]}]);
+  assert.equal(gameState.actions,3);
+  assert.deepEqual(gameState.heroDiscard,[]);
+  assert.equal(gameState.hp,12);
+  assert.equal(ally.hp,0);
+  return;
+ }
  element('#useReaction').onclick();
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(windows.length,2);
@@ -358,6 +387,7 @@ for(const mode of ['Interpose','Interpose survives','Interpose lethal','Raise Sh
  assert.deepEqual(hits,[{hero:'Aldric',amount:redirect?lethal||survives?3:2:1,held:redirect?[brace.id]:[brace.id,shield.id]}]);
  assert.deepEqual(gameState.heroDiscard,[first,second]);
  assert.equal(gameState.actions,0);assert.equal(gameState.lyra.hp,8);
+ if(otherHero)assert.equal(ally.hp,8);
  assert.deepEqual(counters,survives?[enemy.enemyUid1074]:[]);
  if(lethal)assert.equal(gameState.hp,0);
  t.diagnostic(JSON.stringify({mode,spent:[first.id,second.id],windows,hits,logs}));

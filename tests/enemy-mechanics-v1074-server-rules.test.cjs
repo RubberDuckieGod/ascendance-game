@@ -394,15 +394,23 @@ test('Q010 Brace offers only to the actual Ballista target and persists one paid
  assert.deepEqual(after.campaign.genericQuest.counters.ballistas,[0,8]);
 });
 
-for(const order of [['interpose','brace'],['raise-shield','brace'],['brace','raise-shield']])
-test(`Aldric’s room Brace rechecks the original Attack after ${order[0]} and pays both distinct defenses`,async()=>{
+for(const [order,victim] of [
+ [['interpose','brace'],'Lyra'],[['interpose','brace'],'Seraphine'],[['interpose','brace'],'Mira'],
+ [['raise-shield','brace'],'Lyra'],[['brace','raise-shield'],'Lyra'],
+])test(`Aldric’s room Brace rechecks the original Attack after ${order[0]}${victim==='Lyra'?'':` for ${victim}`} and pays both distinct defenses`,async()=>{
  const cards={interpose:{id:'H001-009',uid:'paid-interpose',name:'Interpose',cost:1,speed:'Reaction'},
   brace:{id:'H001-010',uid:'paid-brace-recheck',name:'Brace',cost:2,speed:'Reaction'},
   'raise-shield':{id:'H001-007',uid:'paid-raise-recheck',name:'Raise Shield',cost:1,speed:'Reaction'}};
  const redirect=order[0]==='interpose',extra={...cards[redirect?'interpose':'raise-shield'],uid:'separate-unused-copy'};
- const {a:worker,b:owner,name}=await room('E001',{setup(g){
+ const {a:worker,b:owner,name}=await room('E001',{owner:victim,setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.heroHand=[...order.map(type=>cards[type]),extra];
+  if(victim==='Lyra')return;
+  g.partyHeroes=[victim,'Aldric'];g.activeHero=victim;g.levels[victim]=1;
+  g.equipped[victim]={Accessory:[]};g.inventory[victim]=[];
+  const body={hp:8,maxHp:8,actions:0,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]};
+  if(victim==='Seraphine')g.seraphine=body;
+  else g.heroRuntimeStates={Mira:body};
  }});
  assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
@@ -417,7 +425,7 @@ test(`Aldric’s room Brace rechecks the original Attack after ${order[0]} and p
  const ask=(id,fields)=>worker.wait(send(id,fields),result(id));
  const play=(actions,fields={})=>({braceStage:'play',generalActions:actions,damage:6,attack,
   ...(redirect?{cardUid:cards.brace.uid,interposeHitId:attack.hitId}:{cardUid:cards.brace.uid,shieldUid:cards['raise-shield'].uid}),...fields});
- const interpose=uid=>({braceStage:'interpose',cardUid:uid,generalActions:3,attack,victim:'Lyra'});
+ const interpose=uid=>({braceStage:'interpose',cardUid:uid,generalActions:3,attack,victim});
  const choose=async(id,type,fields)=>{
   const ownerAt=owner.messages.length,workerAt=send(id,fields);
   const offered=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id),worker.wait(workerAt,result(id))]);
@@ -462,7 +470,7 @@ test(`Aldric’s room Brace rechecks the original Attack after ${order[0]} and p
  const ended=once(owner.ws,'close');owner.ws.terminate();await ended;
  const rejoined=await connect(name,'Aldric');await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  const after=(await rejoined.canonical()).data.game;
- assert.equal(after.hp,12-damage);assert.equal(after.lyra.hp,8);
+ assert.equal(after.hp,12-damage);assert.equal(S.body(after,victim).hp,8);
  assert.deepEqual(after.heroDiscard,discard);assert.deepEqual(after.heroHand,[extra]);
 });
 

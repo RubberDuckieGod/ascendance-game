@@ -6555,36 +6555,39 @@ for(const multi of [false,true])test(`Q010 ${multi?'Room':'Solo'} native Brace p
  }
 });
 
-for(const redirect of [true,false])test(`H001-010 Room native Brace rechecks after ${redirect?'Interpose':'Raise Shield'}`,async({browser},info)=>{
+for(const [redirect,victim] of [[true,'Lyra'],[false,'Lyra'],[true,'Seraphine'],[true,'Mira']])
+test(`H001-010 Room native Brace rechecks after ${redirect?'Interpose':'Raise Shield'}${victim==='Lyra'?'':` for ${victim}`}`,async({browser},info)=>{
  const priorId=redirect?'H001-009':'H001-007',enemyHP=40;
- const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Aldric',
+ const room=await setup(browser,{party:[victim,'Aldric'],actor:'Aldric',
   cards:{Aldric:[priorId,'H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
-  heroes:{Aldric:{hp:12,maxHp:12},Lyra:{key:redirect?'0,0':'3,0',hp:8,maxHp:8}},
+  heroes:{Aldric:{hp:12,maxHp:12},[victim]:{key:redirect?'0,0':'3,0',hp:8,maxHp:8}},
   equipped:redirect?{Aldric:{Weapon:'EQ054'}}:{},
   enemies:[{id:'E001',key:'0,0',patch:{attack:redirect?9:2,hp:enemyHP,max:enemyHP,maxHp:enemyHP}}]},true);
  const [worker,owner]=room.pages;
- const read=page=>page.evaluate(priorId=>{
+ const read=page=>page.evaluate(({priorId,victim})=>{
   const target=g.tiles['0,0'].enemies.find(enemy=>enemyId322(enemy)==='E001'),ids=new Set([priorId,'H001-010']);
   const zone=cards=>Object.fromEntries(cards.filter(card=>ids.has(card.id)).map(card=>[card.id,card.uid]));
-  return {round:g.round,hp:g.hp,lyra:g.lyra.hp,actions:g.actions,armor:heroArmorValue('Aldric'),
+  return {round:g.round,hp:g.hp,allyHp:ascStatusRules33627.body(g,victim).hp,actions:g.actions,armor:heroArmorValue('Aldric'),
    enemy:{uid:target?.roomEnemyId3301,hp:target?.hp},held:zone(g.heroHand),discarded:zone(g.heroDiscard),
    unloaded:ascEnemyHeroAttack1074.crossbowUnloaded(g,'Aldric')};
- },priorId);
+ },{priorId,victim});
  const waitOffer=(stage,ability)=>owner.waitForFunction(({stage,ability})=>enemyAudit1074.packets.find(packet=>
   packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data.ability===ability&&packet.data.options.some(option=>option.id===stage))?.data,
  {stage,ability}).then(handle=>handle.jsonValue());
  try{
   const before=await read(owner),overlay=owner.locator('#reactionOverlay');
-  expect(before).toMatchObject({hp:12,lyra:8,armor:3,actions:3,enemy:{hp:enemyHP},discarded:{},unloaded:false});
+  expect(before).toMatchObject({hp:12,allyHp:8,armor:3,actions:3,enemy:{hp:enemyHP},unloaded:false});
+  expect(before.discarded).toEqual({});
   const completion=finishRound(room);completion.catch(()=>{});
   const first=await (redirect?waitOffer('interpose','H001-009.Interpose'):waitOffer('raise-shield','H001-010.Brace'));
-  expect(first).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra'});
+  expect(first).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:victim});
+  if(redirect)expect(first.prompt).toContain(`targets ${victim}.`);
   await expect(worker.locator('#reactionOverlay')).toBeHidden();
   await overlay.getByRole('button',{name:redirect?'Use Interpose — 1 Action':'Choose Defensive Reaction',exact:true}).click();
   const second=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
   await expect(second).toBeVisible();
   const reserved=await read(worker);
-  expect(reserved).toMatchObject({hp:12,lyra:8,actions:2,enemy:before.enemy,
+  expect(reserved).toMatchObject({hp:12,allyHp:8,actions:2,enemy:before.enemy,
    held:redirect?{'H001-010':before.held['H001-010']}:before.held,
    discarded:redirect?{[priorId]:before.held[priorId]}:{}});
   if(redirect)expect(reserved.held).not.toHaveProperty(priorId);
@@ -6592,18 +6595,19 @@ for(const redirect of [true,false])test(`H001-010 Room native Brace rechecks aft
   let counter=null;
   if(redirect){
    counter=await waitOffer('counter','H001-010.Counter');
-   expect(counter).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:'Lyra'});
+   expect(counter).toMatchObject({hero:'Aldric',responderRole:'Aldric',resolverRole:victim});
    const hit=await read(worker);
    expect(12-hit.hp).toBeGreaterThan(2);
    expect(hit.hp).toBeGreaterThan(0);
-   expect(hit).toMatchObject({lyra:8,actions:0,held:{'H001-010':before.held['H001-010']},enemy:before.enemy,unloaded:false});
+   expect(hit).toMatchObject({allyHp:8,actions:0,held:{'H001-010':before.held['H001-010']},enemy:before.enemy,unloaded:false});
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
    await overlay.getByRole('button',{name:'Make basic Attack',exact:true}).click();
   }
   await completion;
   const after=await read(owner);
-  expect(after).toMatchObject({round:before.round+1,lyra:8,armor:3,actions:0,enemy:{uid:before.enemy.uid},
-   held:{},discarded:before.held,unloaded:redirect});
+  expect(after).toMatchObject({round:before.round+1,allyHp:8,armor:3,actions:0,enemy:{uid:before.enemy.uid},
+   discarded:before.held,unloaded:redirect});
+  expect(after.held).toEqual({});
   if(redirect)expect(after.enemy.hp).toBeLessThan(before.enemy.hp);
   else{
    expect(after).toMatchObject({hp:11,enemy:before.enemy});

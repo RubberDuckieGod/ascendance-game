@@ -4470,7 +4470,7 @@ async function reactionWindow(enemy,die,rawDamage,calculation){
 }
 
 
-function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false}={}){
+function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false,interposeOnly=false}={}){
  return new Promise(resolve=>{
   if(target.id==='Aldric'||!partyHeroes().includes('Aldric')||!heroCanBeEnemyTarget('Aldric')){resolve(null);return}
   let tp=heroPos(target.id),ap=heroPos('Aldric'),same=tp.x===ap.x&&tp.y===ap.y;
@@ -4478,9 +4478,9 @@ function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false}={}){
   if(!skipInterpose&&same&&ip&&g.actions-Number(g.attackOnlyActions||0)>=1&&
      !window.ascStatusRules33627?.actionError(g,{duringTurn:false}))choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
   // Unyielding Stand's redirect is handled in the common Enemy Attack path.
-  if(same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
+  if(!interposeOnly&&same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
   if(!choices.length){resolve(null);return}
-  let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction'),tArmor=target.id==='Seraphine'?seraphineArmor():lyraArmor();
+  let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction'),tArmor=heroArmorValue(target.id);
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is targeting ${target.id}.<br><br>Roll ${die} + Attack ${atk} − ${target.id} Armor ${tArmor}.<br><br>${choices.map(x=>`<b>${x.kind}</b>${x.cost?` — ${x.cost} saved Action`:''}${x.kind==='Interpose'?'; Aldric becomes target and gains +1 Armor for this Attack':''}`).join('<br>')}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].kind}`:'Choose Protection';use.disabled=false;ov.classList.remove('hidden');
   const finish=v=>{ov.classList.add('hidden');use.onclick=null;decline.onclick=null;resolve(v)};
@@ -4747,6 +4747,19 @@ async function endTurn(){
     armor=Math.max(0,heroArmorValue(redirect)+shieldWall-enemyArmorIgnore322(en,p));
     dmg=Math.max(1,die+atk-armor);
    }
+   const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+   const canRecheck=runtime?.aldricProtectionChoice1061&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling);
+   let interpose=null;
+   if(canRecheck&&!['Aldric','Lyra'].includes(target.id)&&g.heroHand?.some(card=>card.id==='H001-009')){
+    interpose=await runtime.aldricProtectionChoice1061(en,die,atk,target,{legacySpiderling,interposeOnly:true});
+    if(g!==dodgeGame)return;
+    if(interpose){
+     target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+     atk=enemyAttackValue322(en,p,target);shieldWall=shieldWallRangedBonus('Aldric',en);
+     armor=Math.max(0,aldricArmor()+interpose.bonus+shieldWall-enemyArmorIgnore322(en,p));
+     dmg=Math.max(1,die+atk-armor);
+    }
+   }
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await window.ascEnemyRuntime1074?.offerMaleficEcho(en,'Staggered');
@@ -4756,7 +4769,7 @@ async function endTurn(){
    if(target.id==='Aldric'){
     window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
-    const armorWithBonus=bonus=>aldricArmor()+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
+    const armorWithBonus=bonus=>aldricArmor()+(interpose?.bonus||0)+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
     const applyDamage=(amount,effectiveArmor)=>{
      const incoming=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',amount)),before=heroCurrentHp(target.id);
      damageHero(target,parryEnemyDamage1061(target.id,en,incoming));
@@ -4766,10 +4779,9 @@ async function endTurn(){
      log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor} = ${dealt} damage.`);
      return dealt;
     };
-    const defense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
-    const legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+    const defense=runtime?.scriptedAldricDefense1061;
     if(defense&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling)){
-     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage,legacySpiderling});
+     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage,legacySpiderling,interposeHitId:interpose?.hitId});
     }else{
      const reaction=await reactionWindow(en,die,dmg),effectiveArmor=reaction?armorWithBonus(reaction.bonus):armor;
      const dealt=applyDamage(reaction?Math.max(1,die+atk-effectiveArmor):dmg,effectiveArmor);
@@ -4793,8 +4805,6 @@ async function endTurn(){
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
-      const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
-      const canRecheck=runtime?.aldricProtectionChoice1061&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling);
       const protect=canRecheck?await runtime.aldricProtectionChoice1061(en,die,currentAtk,target,{legacySpiderling}):
        await allyProtectionWindow(en,die,currentAtk,target);
       if(protect?.kind==='Interpose'&&canRecheck){

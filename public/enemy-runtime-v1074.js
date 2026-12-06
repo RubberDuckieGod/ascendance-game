@@ -1021,6 +1021,18 @@ async function resolveAttack(en,target,meta={}){
     if(target.id==='Rowan'&&!dodgeRoll)dodgeRoll=await dodgeRollReaction1061(en,target);
     atk=enemyAttackValue322(en,p,target);incomingArmor=armorFor(target.id,heroArmorValue(target.id));
    }
+   let interpose=null;
+   if(!['Aldric','Lyra'].includes(target.id)&&gg.heroHand?.some(card=>card.id==='H001-009')){
+    interpose=await aldricProtectionChoice1061(en,die,atk,target,{interposeOnly:true});
+    if(G()!==gg)return;
+    if(interpose){
+     target=heroTarget('Aldric');
+     Object.assign(enemyAttack,attackAgainst(ctx.heroes.find(hero=>hero.id==='Aldric')),
+      {targetId:'Aldric',before:heroCurrentHp('Aldric')});
+     atk=enemyAttackValue322(en,p,target);
+     incomingArmor=armorFor('Aldric',aldricArmor()+interpose.bonus);
+    }
+   }
    const beforeBarrier=Math.max(1,die+atk-incomingArmor.armor);
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
@@ -1029,11 +1041,12 @@ async function resolveAttack(en,target,meta={}){
    log(`ENEMY ATTACK — ${en.name} → ${heroDisplayName(target.id)}: d6 ${die} · Enemy Attack ${atk} · Effective Armor ${incomingArmor.armor} · Pre-Reaction Damage ${beforeBarrier}.`);
    reportArmorSupport(target.id,incomingArmor);
    barrier=await arcaneBarrierChoice1061(gg,en,target.id);
-   const armor=barrier?armorFor(target.id,heroArmorValue(target.id)).armor:incomingArmor.armor;
+   const armor=barrier?armorFor(target.id,heroArmorValue(target.id)+(interpose?.bonus||0)).armor:incomingArmor.armor;
    let dmg=Math.max(1,die+atk-armor);
    if(target.id==='Aldric'){
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
-    const defense=await aldricDefenses1061(en,die,atk,bonus=>bonus?armorFor('Aldric',aldricArmor()+bonus).armor:armor);
+    const defense=await aldricDefenses1061(en,die,atk,bonus=>bonus?armorFor('Aldric',aldricArmor()+(interpose?.bonus||0)+bonus).armor:armor,
+     {interposeHitId:interpose?.hitId});
     try{
      if(G()!==gg)return;
      dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',Math.max(1,die+atk-defense.armor)));
@@ -2370,8 +2383,8 @@ function aldricDefenseWitness1061(game,en,legacySpiderling){
  const hit={...position,hitId:enemyHitId1061(en,turn),...(commander?{command:order.proof}:movement)};
  return {attack:hit,...(immediateWorker&&immediateJobEnemy===en?{immediate:hit}:{})};
 }
-async function aldricProtectionChoice1061(en,die,attack,target,{legacySpiderling=false}={}){
- if(!boundObjectiveRoom())return allyProtectionWindow(en,die,attack,target);
+async function aldricProtectionChoice1061(en,die,attack,target,{legacySpiderling=false,interposeOnly=false}={}){
+ if(!boundObjectiveRoom())return allyProtectionWindow(en,die,attack,target,{interposeOnly});
  const game=G(),card=game.heroHand.find(held=>held.id==='H001-009'&&held.uid);
  const generalActions=num(game.actions)-num(game.attackOnlyActions);
  const sameLocation=W.key(S.position(game,'Aldric'))===W.key(S.position(game,target.id));
@@ -2388,7 +2401,7 @@ async function aldricProtectionChoice1061(en,die,attack,target,{legacySpiderling
    }
   }
  }
- return allyProtectionWindow(en,die,attack,target,{skipInterpose:true});
+ return interposeOnly?null:allyProtectionWindow(en,die,attack,target,{skipInterpose:true});
 }
 async function aldricDefense(en,die,damage,calculation){
  const game=G(),generalActions=num(game.actions)-num(game.attackOnlyActions);
