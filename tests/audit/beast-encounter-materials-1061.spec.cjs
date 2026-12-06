@@ -540,28 +540,32 @@ test('EN004 solo Wolf defeat waits for Aldric to discard one named physical Cons
   g.equipped.Aldric.Armor=null;g.equipped.Aldric.Shield=null;
   g.heroDiscard.push(...g.heroHand.splice(0));g.lyraDiscard.push(...g.lyraHand.splice(0));
   g.passedHeroes32521={Lyra:true};
-  Math.random=()=>0;
+  Math.random=()=>0.25;
   render();
  });
  const state=()=>page.evaluate(()=>({hp:g.hp,round:g.round,fate:g.campaign.heroFates.Aldric?.status??null,stock:g.lootDeck,
   held:g.inventory.Aldric.map(({id,qty})=>[id,qty]),discard:g.lootDiscard,
   loss:Object.values(g.wolfPackDefeatLosses1061?.rows||{}),
-  log:g.adventureLog.filter(line=>/^Wolf Pack: .* discards /.test(line))}));
+  log:g.adventureLog.filter(line=>/^Wolf Pack: .* discards /.test(line)),
+  parry:g.adventureLog.find(line=>/^Iron Longsword — Parry:/.test(line))??null}));
  const fresh=await state();
  expect(fresh).toMatchObject({hp:1,stock:['LT080'],held:[['LT001',2],['LT002',1],['LT079',1]],discard:[],loss:[]});
  await expect(page.locator('#pass32521')).toBeEnabled();
  await page.locator('#pass32521').click();
  const defense=page.locator('#reactionOverlay');
  await expect(defense).toContainText('Wolf is attacking Aldric');
+ await expect(defense).toContainText('Roll 2 + Attack 3 − Armor 3 = 2 damage.');
  await defense.getByRole('button',{name:'Decline',exact:true}).click();
  const picker=page.getByRole('dialog',{name:'Wolf Pack — Discard a Consumable',exact:true});
+ await expect.poll(async()=>(await state()).hp).toBe(0);
  await expect(picker).toBeVisible();
  await expect(picker.getByRole('button')).toHaveCount(2);
  await expect(picker.getByRole('button',{name:'Healing Potion',exact:true})).toBeEnabled();
  await page.keyboard.press('Escape');
  await expect(picker).toBeVisible();
  const offered=await state();
- expect(offered).toMatchObject({hp:0,fate:'Downed',round:fresh.round,held:fresh.held,discard:[],loss:[{hero:'Aldric',stage:'pending'}]});
+ expect(offered).toMatchObject({hp:0,fate:'Downed',round:fresh.round,held:fresh.held,discard:[],loss:[{hero:'Aldric',stage:'pending'}],
+  parry:'Iron Longsword — Parry: reduced melee Attack damage by 1.'});
  await picker.getByRole('button',{name:'Minor Healing Potion',exact:true}).click();
  await expect.poll(async()=>(await state()).round).toBe(fresh.round+1);
  const settled=await state();

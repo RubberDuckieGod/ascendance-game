@@ -1908,6 +1908,7 @@ for(const scenario of [
     .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
    const chain=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning',exact:true});
    await expect(chain.getByRole('button')).toHaveCount(3);
+   await expect(chain.getByRole('button',{name:'Primary Raider',exact:true})).toHaveCount(0);
    await expect(chain.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
    const waiting=await read(owner);
    expect(waiting[primary].hp).toBeLessThan(before[primary].hp);
@@ -1928,7 +1929,9 @@ for(const scenario of [
    await expect(chain).toBeHidden();
    expect(await read(owner)).toEqual(before);
    await owner.getByRole('button',{name:'Resolve Shock Cartridge Attack',exact:true}).click();
-   await chain.getByRole('button',{name:'Second Other Raider',exact:true}).click();
+   const selected=chain.getByRole('button',{name:'Second Other Raider',exact:true});
+   await expect(selected).toBeEnabled();
+   await selected.click();
    await expect.poll(()=>owner.evaluate(()=>{
     const unit=runtimeHeroState('Mira');
     return {actions:unit.actions,discard:unit.discard.map(row=>row.uid),pending:!!unit.miraAttack1069};
@@ -1988,7 +1991,7 @@ for(const scenario of [
    expect(final[distant].hp).toBe(35);
    expect(final[third].hp).toBe(35);
   }
-  expect(choices).toHaveLength(1);
+  expect(choices).toHaveLength(multi?1:0);
   await expect.poll(()=>owner.evaluate(hero=>heroActionCount(hero),hero)).toBe(actionsBefore-1);
   if(peer)await expect.poll(()=>owner.evaluate(hero=>ascRoomTurn33618.state()?.actions?.[hero],hero)).toBe(actionsBefore-1);
   await info.attach('wand-of-sparks-native',{body:JSON.stringify({before,after,beforeArc,final:await read(owner),choices,primaryLabel,targetLabel,firstTyped},null,2),contentType:'application/json'});
