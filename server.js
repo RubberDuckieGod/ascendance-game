@@ -1083,6 +1083,11 @@ function settleAldricDefeat1061(g,resolutionId,fact){
 function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(amount<=0)return;const store=enemyStore1074(g),activation=enemyGrantActivation1074(g,h),entries=store.heroActionSpends??={},prior=entries[h];
  const row=prior?.activation===activation?prior:(entries[h]={activation,spent:0,claimed:0});row.spent+=amount;
+ if(enemyWorld1074.wearsVanguard(g,h)){
+  if(/^(?:move|(?:.+-)?move-payment)$/.test(command.reason||''))row.vanguardMovePaid1061=Number(row.vanguardMovePaid1061||0)+amount;
+  if(command.combatPending33621===true||/(?:^card-action-payment$|attack-payment$|^owlbear-fletching-payment:)/.test(command.reason||''))
+   row.vanguardAttackPaid1061=Number(row.vanguardAttackPaid1061||0)+amount;
+ }
  const shieldChargeUid=h==='Aldric'&&/^shield-charge-card:(.{1,140})$/.exec(String(command.reason||''))?.[1];
  if(amount===2&&shieldChargeUid&&heroCardZones3310(g,h).hand.some(card=>card.id==='H001-006'&&card.uid===shieldChargeUid))
   row.shieldCharge1061={cardUid:shieldChargeUid};
@@ -2442,7 +2447,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   whetstoneChanged1061=true;
  }
  for(const [eventIndex,ev] of events.entries()){
-  const id=String(ev?.enemyId||''),q=enemyMap3301(trial).get(id),incoming=ev?.incoming,afterDamage=ev?.afterDamage;
+  const id=String(ev?.enemyId||''),q=enemyMap3301(trial).get(id),afterDamage=ev?.afterDamage;
+  let incoming=ev?.incoming;
   if(!q||Number(q.enemy.hp)<=0)return {error:'The Enemy damage target is no longer available.'};
   if(!ev.beforeState||typeof ev.beforeState!=='object'||Array.isArray(ev.beforeState)||!isDeepStrictEqual(ev.beforeState,q.enemy.enemyState1074||{}))return {error:'Enemy ability state changed. Resolve against the current room state.'};
   const attack=ev.attack||{},eventId=String((ev.kind&&ev.kind!=='damage'?ev.eventId:attack.eventId)||'');
@@ -2513,6 +2519,19 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const sacrifice=settleSacrificialAttack1061(trial,hero,attack,incoming);
   if(sacrifice?.error)return sacrifice;
   if(sacrifice)sacrificialAttack1061=true;
+  const vanguard=attack.vanguard1061;
+  if(vanguard!==undefined){
+   const wearer=attack.attackerId,tileKey=enemyWorld1074.vanguardLocation(trial,wearer),paid=store.heroActionSpends?.[wearer];
+   const bonus=vanguard&&enemyWorld1074.roundAttackBonusDamage(incoming,vanguard,0,2);
+   if(!tileKey||!vanguard||!isDeepStrictEqual(vanguard,{tileKey,minimum:vanguard.minimum,withoutBonus:vanguard.withoutBonus})||
+      bonus===null||attack.isAttack!==true||attack.equipmentRider1061||trial.phase!=='Hero Phase'||
+      !attack.grant&&(wearer!==hero||paid?.activation!==enemyGrantActivation1074(trial,wearer)||!(paid.vanguardAttackPaid1061>0)))
+    return {error:'Vanguard requires the first Attack in the occupied Location the wearer Moved into.'};
+   if(!attack.grant)paid.vanguardAttackPaid1061--;
+   incoming+=bonus;
+   enemyWorld1074.takeVanguard(trial,wearer);
+   log('Belt of the Vanguard — Vanguard: +2 Attack.');
+  }
   if(overloadedReactor){
    const selected=nextOverloadedReactorTarget1061(trial,overloadedReactor);
    const redirect=selected&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(trial,selected.en),{isAttack:true}).redirectUid;
@@ -3440,9 +3459,14 @@ function prepareEnemyMoves1074(g,cmd,actor){
   // charge that ally's verified Enemy surcharge on this same detached trial.
   if(h!==actor&&cost.cost){const b=statusRules33627.body(trial,h);if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)return {error:h+' needs '+cost.cost+' general Action for this voluntary Move’s Enemy effects.'};b.actions-=cost.cost;actionChangedHeroes.add(h)}
   const hp=heroHpRead3303(trial,h),[x,y]=to.split(',').map(Number);
+  const movePayment=enemyStore1074(trial).heroActionSpends?.[h];
+  const vanguardPaid=h===actor&&ev.ordinaryPaid1061===true&&movePayment?.activation===enemyGrantActivation1074(trial,h)&&
+   movePayment.vanguardMovePaid1061>0;
+  if(vanguardPaid)movePayment.vanguardMovePaid1061--;
   const beforeEquipmentMove=statusRules33627.body(trial,h)?.statusActivation33627?.voluntaryMove1061;
   heroPosWrite3303(trial,h,x,y);withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{
    forced:!!ev.forced,arrowsMove:cost.arrows,scoutCompass:explicit.length>0,moveGrant1061:ev.moveGrant1061,
+   vanguardMove:ordinary&&!special&&(vanguardPaid||!!shortcut||ev.heavySwingFree1061===true),
   }));
   equipmentMoveChanged||=beforeEquipmentMove!==statusRules33627.body(trial,h)?.statusActivation33627?.voluntaryMove1061;
   const delta=heroHpRead3303(trial,h)-hp;if(explicit.length&&ev.entryHpDelta!==delta)return {error:'Enemy entry damage changed. Resolve this Move against the current state.'};
@@ -11773,7 +11797,8 @@ wss.on('connection',ws=>{
    const tracksShortcut=searchShortcut1061.available(g,hero)&&Array.isArray(cmd.enemyMoves1074)&&
     cmd.enemyMoves1074.some(event=>event?.hero===hero&&(event.moveGrant1061==='SD033'||event.moveGrant1061==='LT140'));
    const weatheredMapMovement=(cmd.changes||[]).some(change=>change?.to&&g.tiles?.[`${change.to.x},${change.to.y}`]?.weatheredMapReveal1061);
-   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||weatheredMapMovement||g.campaign?.currentQuest==='Q017')&&
+   const tracksVanguard=Array.isArray(cmd.changes)&&cmd.changes.some(change=>change?.to&&enemyWorld1074.wearsVanguard(g,change.hero));
+   const heroCommandBaseline=(settlesVolatile||tracksHollowPressure||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||weatheredMapMovement||g.campaign?.currentQuest==='Q017')&&
     {...scoutRoomBaseline1061(r),processedHero3303:new Map(r.processedHero3303)};
    const sequenceBefore=hero==='Kael'?kaelSequence1061.types(g,true).length:0;
    const enemyProof1074=prepareEnemyHero1074(g,cmd,hero);if(enemyProof1074.error){
@@ -11831,14 +11856,14 @@ wss.on('connection',ws=>{
     r.heroSeq3303=Number(r.heroSeq3303||0)+1;
     if(result.explorationChanged)bumpExplore3305(r);
     if(runeChapelUnlocked)r.revision=Number(r.revision||0)+1;
-    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||weatheredMapMovement||result.q017Escape)){
+    if(!saveRoomState(rn,r.latestState)&&heroCommandBaseline&&(settlesVolatile||result.pressureApplied||tracksArrows||tracksOasis||q047Movement||tracksPathfinder||tracksShortcut||tracksVanguard||weatheredMapMovement||result.q017Escape)){
      Object.assign(r,heroCommandBaseline);
      if((tracksArrows||tracksOasis)&&refundPendingRouteMove1061(r,hero)){
       if(!saveRoomState(rn,r.latestState))r.pendingRouteMoveRefund1061=true;
       broadcastTurn3300(r,rn,{reason:'paid-route-move-rejected'});
       if(tracksOasis)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
      }
-     const effect=result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':'The Volatile Magic protection';
+     const effect=result.q017Escape?'The Guildhall escape':tracksArrows?'Arrows of the Dead movement':tracksOasis?'The Mirage or Heat Move':q047Movement?'The Briar Path Move':result.pressureApplied?'Hollow Pressure':tracksPathfinder?'The Scout’s Compass entry':tracksShortcut?'The Useful Shortcut Move':tracksVanguard?'The Vanguard Move':'The Volatile Magic protection';
      send(ws,{type:'HERO_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:effect+' could not be saved.',heroState:heroPublic3303(r)}});
      return;
     }
@@ -12013,6 +12038,7 @@ wss.on('connection',ws=>{
    const dragonStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonStrike1061!==undefined);
    const preciseStrike=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.preciseStrike1061!==undefined);
    const skirmishShot=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.skirmishShot1061!==undefined);
+   const vanguardCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.vanguard1061!==undefined);
    const kindledCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.kindledFocus1061!==undefined);
    const meteorCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.equipmentCard1061==='H004-006');
    const channelCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.channelAttack1061!==undefined);
@@ -12046,7 +12072,7 @@ wss.on('connection',ws=>{
    const talismanCombat=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.goblinFangTalisman(g,h));
    const finaleTempoCombat=finaleTarget&&enemyWorld1074.duelistTempoFinale(g,hero,finale);
    const deathPatienceArmed=mechanics33621.activeDeathPatience(g,t.turnHero);
-   const perfectFormBaseline=deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -12350,6 +12376,7 @@ wss.on('connection',ws=>{
      if(consecratingAttack){rejectPerfectForm('The Consecrating Attack could not be saved. Try it again.');return}
      if(dragonStrike){rejectPerfectForm('The Dragon Strike could not be saved. Try it again.');return}
      if(skirmishShot){rejectPerfectForm('Skirmish Shot could not be saved. Try the same Attack.');return}
+     if(vanguardCombat){rejectPerfectForm('Vanguard could not be saved. Try the same Attack.');return}
      if(hexFocus){rejectPerfectForm('Hex Focus could not be saved. Try the same Attack.');return}
      if(enemyProof1074.sunderingChanged){rejectPerfectForm('The Steel Battle Axe damage could not be saved. Try it again.');return}
      if(enemyProof1074.wargHunterChanged){rejectPerfectForm('The Warg-Hunter Crossbow Attack could not be saved. Try it again.');return}

@@ -82,6 +82,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Accessory.includes('EQ107')){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ107');
+   if(index<0)throw Error('Missing the physical Belt of the Vanguard.');
+   stock.splice(index,1);
+  }
   if(g.equipped[hero].Weapon==='EQ016'){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
    if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
@@ -248,6 +253,49 @@ function state(){
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
+
+for(const multi of [false,true])test(`EQ107 ${multi?'room':'solo'} native Vanguard follows a paid Move and one Basic`,async({browser},info)=>{
+ const hero='Lyra',belt='EQ107';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,heroes:{Aldric:{key:'3,0'}},
+  equipped:{[hero]:{Accessory:[belt]}},enemies:[{id:'E001',key:'1,0',patch:{hp:30,max:30,move:0,armor:0}}]},multi);
+ const [owner,peer]=room.pages;
+ const view=page=>page.evaluate(()=>({x:g.lyra.x,actions:g.lyra.actions,hp:g.tiles['1,0'].enemies[0].hp,
+  ready:ascEnemyWorld1074.vanguardLocation(g,'Lyra'),wearing:g.equipped.Lyra.Accessory}));
+ try{
+  const start=await view(owner);
+  expect(start).toMatchObject({x:0,hp:30,ready:null,wearing:[belt]});
+  await owner.evaluate(()=>moveLyra(1,0));
+  const armed={...start,x:1,actions:start.actions-1,ready:'1,0'};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(armed);
+  const attack=owner.locator('#attack');
+  await expect(attack).toBeEnabled();
+  await attack.click();
+  const observer=peer||owner;
+  await expect.poll(()=>view(observer)).toMatchObject({x:1,actions:armed.actions-1,ready:null});
+  const first=await view(observer);
+  expect(first.hp).toBeLessThan(armed.hp);
+  await attack.click();
+  await expect.poll(()=>view(observer)).toMatchObject({x:1,actions:armed.actions-2,ready:null});
+  const second=await view(observer);
+  expect(armed.hp-first.hp).toBe(first.hp-second.hp+2);
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(second);
+  if(multi){
+   const sent=await owner.evaluate(()=>enemyAudit1074.commands.filter(entry=>entry.message.type==='COMBAT_COMMAND')
+    .flatMap(entry=>entry.message.data.enemyEvents1074||[]).filter(event=>event.attack?.isAttack));
+   expect(sent).toHaveLength(2);
+   expect(sent[0]).toMatchObject({incoming:first.hp-second.hp,afterDamage:armed.hp-first.hp,attack:{vanguard1061:{tileKey:'1,0',minimum:1}}});
+   expect(sent[1].attack.vanguard1061).toBeUndefined();
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>view(owner)).toEqual(second);
+  }else{
+   const savedActions=await owner.evaluate(()=>serializableGameState().game.lyra.actions);
+   expect(savedActions).toBe(second.actions);
+   await reload(room);
+   await expect.poll(()=>view(owner)).toMatchObject({x:second.x,hp:second.hp,ready:null,wearing:second.wearing});
+  }
+  await info.attach('belt-of-the-vanguard',{body:JSON.stringify({start,armed,first,second}),contentType:'application/json'});
+ }finally{await room.close();}
+});
 
 for(const [weapon,price,moveFirst] of [['EQ128',40,false],['EQ131',35,true]])
  test(`${weapon} native stocked purchase, paid Attack Armor and room rejoin`,async({browser},info)=>{

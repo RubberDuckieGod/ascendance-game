@@ -34,6 +34,67 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:null,Accessory:['EQ107']};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy];
+ }});
+ const view=async()=>{
+  const game=(await b.canonical()).data.game;
+  return {key:W.key(S.position(game,hero)),actions:S.body(game,hero).actions,
+   attack:A.preview(game,hero,{key:'1,0'},{enemy:one(game)}).attackValue,
+   ready:W.vanguardLocation(game,hero),health:one(game).hp};
+ };
+ const move=(id,from,to)=>{
+  const [x,y]=to.split(',').map(Number);
+  return a.rpc('HERO_COMMAND','',{id,changes:[{hero,to:{x,y}}],enemyMoves1074:[{
+   hero,fromKey:from,toKey:to,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+ };
+ const start=await view();
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await move('EQ107-ENTER','0,0','1,0')).data.reason,/Vanguard Move could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(await view(),{...start,actions:start.actions-1});
+ const moved=await move('EQ107-ENTER','0,0','1,0');assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ assert.equal((await move('EQ107-ENTER','0,0','1,0')).data.duplicate,true);
+ const armed={key:'1,0',actions:start.actions-1,attack:start.attack+2,ready:'1,0',health:28};
+ assert.deepEqual(await view(),armed);
+ assert.deepEqual(await view(),armed);
+ const pay=()=>a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'vanguard-attack-payment',combatPending33621:true});
+ assert.equal((await pay()).type,'TURN_COMMAND_ACK');
+ const canonical=(await a.canonical()).data.game,enemy=one(canonical),enemyId=enemy.roomEnemyId3301;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:false,melee:true,damageType:'Physical',
+  eventId:'EQ107-EXACT-ATTACK',vanguard1061:{tileKey:'1,0',minimum:1,withoutBonus:start.attack}};
+ const send=(id,frame=attack,beforeState=enemy.enemyState1074)=>a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-armed.attack}],enemyEvents1074:[{
+  enemyId,incoming:start.attack,afterDamage:armed.attack,beforeState,attack:frame}]});
+ assert.match((await send('EQ107-OTHER-SITE',{...attack,vanguard1061:{...attack.vanguard1061,tileKey:'2,0'}})).data.reason,/first Attack in the occupied Location/);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await send('EQ107-EXACT')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(await view(),{...armed,actions:armed.actions-1});
+ const hit=await send('EQ107-EXACT');assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const used={...armed,actions:armed.actions-1,attack:start.attack,ready:null,health:28-armed.attack};
+ assert.deepEqual(await view(),used);
+ assert.equal((await send('EQ107-EXACT')).data.duplicate,true);
+ assert.equal((await pay()).type,'TURN_COMMAND_ACK');
+ const afterFirst=one((await a.canonical()).data.game);
+ assert.match((await send('EQ107-SECOND',{...attack,eventId:'EQ107-SECOND-EVENT'},afterFirst.enemyState1074)).data.reason,/first Attack in the occupied Location/);
+ const ordinary=await a.rpc('COMBAT_COMMAND','',{id:'EQ107-ORDINARY-SECOND',changes:[{enemyId,hpDelta:-start.attack}],enemyEvents1074:[{
+  enemyId,incoming:start.attack,afterDamage:start.attack,beforeState:afterFirst.enemyState1074,
+  attack:{...attack,vanguard1061:undefined,eventId:'EQ107-ORDINARY-EVENT'}}]});
+ assert.equal(ordinary.type,'COMBAT_COMMAND_ACK',ordinary.data.reason);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const saved=(await rejoined.canonical()).data.game;
+ assert.equal(W.vanguardLocation(saved,hero),null);assert.equal(one(saved).hp,used.health-start.attack);
+});
+
 test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
  const battlefield=require('../public/battlefield-support-v1071.js');
  const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
@@ -9425,6 +9486,31 @@ test('EQ116 Channel recognizes Aldric’s own authorized Heroic Charge Attack',a
  const after=await readCoordinated(lyra);
  assert.equal(one(after).hp,16);assert.equal(after.actions,1);assert.deepEqual(after.heroDiscard,[card]);
  assert.deepEqual(after.enemyRules1074.receipts.channelAttack1061.Aldric,{round:before.round,cardUid:card.uid,eventId});
+});
+
+test('EQ107 Vanguard follows the wearer’s signed Heroic Charge Move and approved granted Basic',async()=>{
+ const hero='Lyra',card=grantCard('H001-020','charge-vanguard-belt');
+ const {sponsor,lyra}=await savedChargeRoom(card,(game,enemy)=>{
+  game.equipped[hero]={Weapon:null,Accessory:['EQ107']};
+  Object.assign(enemy,C.get('E001'),{workbookId:'E001',enemyId:'E001',hp:20,max:20,conditions:[]});
+ });
+ const grant=chargeGrant(card.uid,'HEROIC-CHARGE-VANGUARD'),payment=await payCharge(sponsor,grant,[hero]);
+ assert.equal(payment.type,'MECHANICS_COMMAND_ACK',payment.data.reason);
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+ await chooseCharge(lyra,HeroicCharge.allyAttackAbility);
+ const before=await readCoordinated(lyra),target=one(before),enemyId=target.roomEnemyId3301;
+ assert.equal(W.vanguardLocation(before,'Aldric'),null);assert.equal(W.vanguardLocation(before,hero),'1,0');
+ const eventId='HEROIC-VANGUARD-BASIC',attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,
+  equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId,grant,
+  vanguard1061:{tileKey:'1,0',minimum:1,withoutBonus:3}};
+ const hit=await sponsor.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-5}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:5,beforeState:target.enemyState1074,attack}]});
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ const after=await readCoordinated(lyra);
+ assert.equal(one(after).hp,15);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(W.vanguardLocation(after,hero),null);
+ assert.equal(HeroicCharge.current(after),null);
 });
 
 test('Heroic Charge keeps an allied EQ123 Basic Attack Shadow and spends Hex Focus once',async()=>{

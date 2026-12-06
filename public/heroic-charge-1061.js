@@ -137,7 +137,7 @@
   }
   const enemyEntries1074=[];
   for(const [index,mover] of movers.entries()){
-   W.heroMoved(game,mover,origin,{arrowsMove:quotes[index].arrows,log});
+   W.heroMoved(game,mover,origin,{arrowsMove:quotes[index].arrows,vanguardMove:true,log});
    enemyEntries1074.push({hero:mover,fromKey:origin,toKey:destination});
   }
   entry?.(movers,origin,destination);

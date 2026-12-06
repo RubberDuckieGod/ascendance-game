@@ -343,6 +343,21 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
   if(quiverDamage)quiverDamage={...quiverDamage,minimum:1,withoutBonus:quiverDamage.withoutBonus+4};
   if(online())event.sacrificialPower1061=sacrifice;
  }
+ const rawAmount=amount,vanguardTile=event.isAttack&&!event.equipmentRider1061&&W.vanguardLocation(gg,event.attackerId);
+ const vanguardBasis=weaponBasis??event.vanguardAttackBasis1061;
+ delete event.vanguardAttackBasis1061;
+ if(vanguardTile&&vanguardBasis&&(!boundObjectiveRoom()||gg.phase==='Hero Phase'&&!immediateWorker)){
+  const {minimum,withoutBonus}=vanguardBasis;
+  const bonus=W.roundAttackBonusDamage(rawAmount,vanguardBasis,0,2);
+  if(bonus!==null){
+   amount+=bonus;
+   if(weaponBasis)weaponBasis={...weaponBasis,withoutBonus:withoutBonus+2};
+   if(quiverDamage)quiverDamage={...quiverDamage,withoutBonus:quiverDamage.withoutBonus+2};
+   W.takeVanguard(gg,event.attackerId);
+   if(online())event.vanguard1061={tileKey:vanguardTile,minimum,withoutBonus};
+   log('Belt of the Vanguard — Vanguard: +2 Attack.');
+  }
+ }
  const baseAmount=amount;
  delete event.deepQuiverDamage1061;
  delete event.weaponAttackDamage1061;
@@ -747,7 +762,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
  }
  if(!opts.authoritativePhaseArc1061)settleSecondaryLightning(gg,en,bowTarget?.key,event,result.primaryDamage??result.damage,recordStormcleaverRoll1061);
  if(Object.keys(stormcleaverRolls).length)event.stormcleaverRolls1061=stormcleaverRolls;
- if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(baseAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
+ if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){(gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming:num(rawAmount),attack:event,beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});for(const [h,hp]of Object.entries(heroHpBefore)){const delta=num(S.body(gg,h)?.hp)-hp;if(delta)(gg.pendingEnemyHeroEffects1074??=[]).push({eventId:event.eventId,hero:h,hpDelta:delta})}}
  // The Health change can flush Combat while the card is still finishing its local play.
  if(online()&&event.recklessAssault1061&&/^H\d{3}-\d{3}$/.test(event.equipmentCard1061||''))queueMicrotask(()=>{
   if(G()===gg&&online())mpScheduleState();
@@ -3703,7 +3718,8 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  const ordinary=source.ordinaryPaid||source.freeMoveAction;
  if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0));}
  if(h==='Kael'&&ordinary&&!forced&&!online())window.ascKaelPerfectSequence1061?.recordLocal(gg,h,'Move');
- const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061});
+ const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061,
+  vanguardMove:!!ordinary&&!source.specialMove1061});
  if(online()&&gg.phase==='Hero Phase'){
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
   if(free&&['Q047','Q055','Q059','Q071'].includes(gg.campaign?.currentQuest))event.free=true;
