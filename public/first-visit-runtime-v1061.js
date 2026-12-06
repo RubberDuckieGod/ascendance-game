@@ -378,6 +378,14 @@ function ritualCirclePanel(gg){
  }
  host.append(box);
 }
+function automaticOffer(gg,offer){
+ return offer.stage==='steps'||offer.stage==='ready'&&offer.id!=='L035'&&
+  (offer.id!=='L129'||globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft'&&postponedCourtOffer!==courtOfferKey(gg,offer));
+}
+function holdsEntry(gg,actor,tileKey){
+ return gg===game()&&gg?.phase==='Hero Phase'&&actor===hero()&&
+  (R.blocking(gg,actor)||options().some(offer=>offer.key===tileKey&&automaticOffer(gg,offer)));
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(encounterChoicePending(gg))close();
@@ -388,9 +396,7 @@ function tick(){
  }
  panel(gg);oakPanel(gg);owlbearPanel(gg);ritualCirclePanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
- const craftChosen=globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft';
- const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035'&&
-  (x.id!=='L129'||craftChosen&&postponedCourtOffer!==courtOfferKey(gg,x)));
+ const offer=available.find(row=>automaticOffer(gg,row));
  const manualOffer=['L035','L129'].includes(currentOffer?.id)&&available.find(x=>
   x.id===currentOffer.id&&x.stage==='ready'&&x.options?.length);
  if(offer||manualOffer)show(offer||manualOffer);else if(dialog&&currentOffer?.stage!=='reserved')close()
@@ -459,7 +465,7 @@ function install(){
   const before=window[name];if(typeof before!=='function')continue;
   window[name]=function(){if(['move','moveLyra','moveSeraphine','runtimeHeroMove'].includes(name)&&game()){const gg=game(),h=hero(),p=globalThis.ascStatusRules33627.position(gg,h),t=p&&gg.tiles?.[p.x+','+p.y];if(t?.id==='L029'&&R.gateNeeded(t)){msg('Clear Blocked Passage before voluntarily leaving.');return false}}if(!online()&&!pending()&&R.blocking(game(),hero())){msg('Resolve the current First Visit selection first.');schedule();return false}if(!online()&&(name==='endTurn'||name==='passHero32521'))R.expireReserved(game(),hero());return before.apply(this,arguments)}
  }
- globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule};
+ globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule,holdsEntry};
  schedule()
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();

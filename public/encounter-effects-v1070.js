@@ -434,7 +434,7 @@ const arrowsReactions={
 };
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const hiddenTrailRules=()=>typeof module==='object'&&module.exports?require('./hotfix-rules-v1067.js'):globalThis.ascHotfix1067;
-function smokeTrailFirstVisit(g,key){
+function lyraTrailFirstVisit(g,key){
  const t=g.tiles?.[key],F=firstVisitRules(),trail=hiddenTrailRules();
  // Woodland Clearing has no mandatory entry effect or follow-up reward. Its named feature waits until clear.
  if(t?.id!=='L003'||t.visited||t.enc!==true||t.revealed===false||t.unrevealed||t.faceDown||
@@ -443,7 +443,7 @@ function smokeTrailFirstVisit(g,key){
  const trial={...g,lyra:{...g.lyra,x,y},firstVisit1061:g.firstVisit1061?copy(g.firstVisit1061):null};
  return F.entry(trial,key,'Lyra',{roomEntry:true})?{scope:F.scope(g),entry:F.rows(trial)[t.id]}:null;
 }
-function settleSmokeTrailFirstVisit(g,proof,{log}={}){
+function settleLyraTrailFirstVisit(g,proof,{log}={}){
  const F=firstVisitRules(),trail=hiddenTrailRules(),entry=proof?.entry,t=g.tiles?.[entry?.key];
  if(!entry||proof.scope!==F.scope(g)||entry.id!=='L003'||t?.id!==entry.id||F.rows(g)[entry.id]||
     !trail.consumeHiddenTrail(g,'First Visit'))return false;
@@ -459,6 +459,7 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  const unit=body(g,hero),hand=hero==='Lyra'?g.lyraHand:unit?.hand;
  const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
  const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra';
+ const canUseTrail=smoke||card?.id==='H002-011';
  if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!lyraChoice&&!armedArrows(g).length)return [];
  const W=enemyRules(),from=at(pos(g,hero));
@@ -467,7 +468,7 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  const options=rule.stay?[{...rule.stay,cost:1}]:[];
  for(const move of H.perfectFinaleMoves(movementGame,hero,1+spent,lyraChoice?{freeAbilityMove:true}:{})){
   if(!W.openRevealedConnection(g,from,move.key))continue;
-  const firstVisit=smoke&&!includeUnvisited&&!move.t.visited?smokeTrailFirstVisit(g,move.key):null;
+  const firstVisit=canUseTrail&&!includeUnvisited&&!move.t.visited?lyraTrailFirstVisit(g,move.key):null;
   if(!move.t.visited&&!(lyraChoice&&includeUnvisited)&&!firstVisit)continue;
   options.push({id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Action${move.cost?'s':''})`,from,to:move.key,cost:1+move.cost,
    arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,
@@ -506,7 +507,7 @@ function applyArrowsReaction(g,hero,cardUid,option,{log,includeUnvisited=false,h
   settleMoveTax(g,selected.hazards);
   W.heroMoved(g,hero,selected.from,{arrowsMove:selected.arrows,log});
   H.entryPassives(g,[hero],selected.to,{}, {actor:hero,log},hero);
-  if(selected.firstVisit&&!settleSmokeTrailFirstVisit(g,selected.firstVisit,{log}))return null;
+  if(selected.firstVisit&&!settleLyraTrailFirstVisit(g,selected.firstVisit,{log}))return null;
   log?.(`${rule.name}: ${hero} moves to ${g.tiles[selected.to].name} for ${selected.cost} Actions.`);
  }else if(selected.id==='armor')log?.('Evasive Maneuver: Lyra gains +2 Armor against this Attack.');
  return {beforeActions,afterActions:Number(unit.actions),to:selected.to||null,...(selected.firstVisit?{firstVisit:selected.firstVisit}:{}),...(escape?{reduced:1,beforeHealth:hit.before,afterHealth:hit.after+1}:{})};
@@ -1315,5 +1316,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleSmokeTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

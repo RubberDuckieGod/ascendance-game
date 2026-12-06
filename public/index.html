@@ -2921,7 +2921,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -4974,8 +4974,14 @@ async function lyraUncannyDeclared1061(enemy){
 async function lyraUncannyAfter1061(enemy,reaction){
  if(!reaction?.counter||heroDefeated('Lyra')||window.ascStatusRules33627?.actionError(g.lyra,{duringTurn:false})||
     !enemiesInWeaponRange('Lyra').some(target=>target.en===enemy&&!window.ascStatusRules33627?.isConcealed(enemy)))return;
- if(window.ascEnemyRuntime1074)return window.ascEnemyRuntime1074.uncannyReflexesStrike(enemy,reaction);
- if(mpMode!=='remote'||!mpRoom)lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
+ const game=g;
+ try{
+  if(window.ascEnemyRuntime1074)return await window.ascEnemyRuntime1074.uncannyReflexesStrike(enemy,reaction);
+  if(mpMode!=='remote'||!mpRoom)lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
+ }finally{
+  const followUp=window.ascLevel3360?.waitForLocalNoWitnesses?.(game);
+  if(followUp)await followUp;
+ }
 }
 function lyraFeintDraw1061(card){
  let deck=[...g.lyraDeck],discard=[...g.lyraDiscard];const hand=g.lyraHand.filter(held=>held.uid!==card.uid),drawn=[];

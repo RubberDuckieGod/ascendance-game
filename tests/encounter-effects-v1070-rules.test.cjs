@@ -1512,34 +1512,44 @@ test('Smoke Bomb applies Stealth before quoting its optional paid route and leav
  assert.equal(E.applyArrowsReaction(fight,hero,physical.uid,move),null);
 });
 
-test('Smoke Bomb qualifies Woodland Clearing’s First Visit only with earned Hidden Trail and no prior Enemy',()=>{
+for(const [id,name] of [['H002-008','Smoke Bomb'],['H002-011','Acrobatic Escape']])
+test(`${name} qualifies Woodland Clearing’s First Visit only with earned Hidden Trail and no prior Enemy`,()=>{
  const Trail=require('../public/hotfix-rules-v1067.js'),F=require('../public/first-visit-rules-v1061.js');
- const game=fixture(card('EN028')),physical={id:'H002-008',uid:'trail-smoke',cost:1,speed:'Reaction',name:'Smoke Bomb'};
+ const escape=id==='H002-011',hit={before:8,after:5};
+ const game=fixture(card('EN028')),physical={id,uid:'trail-lyra-reaction',cost:1,speed:'Reaction',name};
  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
- game.partyHeroes.push('Lyra');game.lyra={x:0,y:0,hp:8,maxHp:8,actions:2,conditions:[],stealth:false};
+ game.partyHeroes.push('Lyra');game.lyra={x:0,y:0,hp:escape?hit.after:8,maxHp:8,actions:2,conditions:[],stealth:false};
  game.lyraHand=[physical];game.lyraDiscard=[];
  Object.assign(game.tiles['0,0'],{id:'L001',name:'Forest Path',visited:true,revealed:true});
  Object.assign(game.tiles['1,0'],{id:'L003',name:'Woodland Clearing',visited:false,revealed:true,enc:true});
  game.encDeck=[card('EN002')];game.encDiscard=[card('EN028')];
  game.forceNextEncounterSeverity320=1;
  const quote=()=>E.arrowsReactionChoices(game,'Lyra',physical.uid);
- assert.deepEqual(quote().map(row=>row.id),['stay']);
+ const noMove=[escape?'stealth':'stay'];
+ assert.deepEqual(quote().map(row=>row.id),noMove);
  assert.equal(Trail.hiddenTrail(game,7,null).changed,true);
  game.tiles['1,0'].enemies.push({hp:1});
- assert.deepEqual(quote().map(row=>row.id),['stay']);
+ assert.deepEqual(quote().map(row=>row.id),noMove);
  game.tiles['1,0'].enemies=[];
  const options=quote(),move=options.find(row=>row.id==='move:1,0'),before=structuredClone(game);
+ assert.ok(move?.firstVisit,'the legal connected Move may spend the earned Trail');
  assert.equal(Trail.hiddenTrailPending(game),true);assert.equal(game.tiles['1,0'].visited,false);assert.deepEqual(F.rows(game),{});
- assert.equal(E.applyArrowsReaction(game,'Lyra',physical.uid,{...move,firstVisit:undefined}),null);
+ assert.equal(E.applyArrowsReaction(game,'Lyra',physical.uid,{...move,firstVisit:undefined},{hit}),null);
+ if(escape){
+  assert.equal(E.applyArrowsReaction(game,'Lyra',physical.uid,move,{hit:{before:5,after:5}}),null);
+  assert.equal(E.applyArrowsReaction(game,'Lyra',physical.uid,move,{hit:{before:5,after:0}}),null);
+ }
  assert.deepEqual(game,before);
- const paid=E.applyArrowsReaction(game,'Lyra',physical.uid,move);
- assert.deepEqual(paid,{beforeActions:2,afterActions:1,to:'1,0',firstVisit:move.firstVisit});
+ const paid=E.applyArrowsReaction(game,'Lyra',physical.uid,move,{hit});
+ assert.deepEqual(paid,{beforeActions:2,afterActions:1,to:'1,0',firstVisit:move.firstVisit,
+  ...(escape?{reduced:1,beforeHealth:8,afterHealth:6}:{})});
  assert.equal(Trail.hiddenTrailPending(game),false);assert.equal(game.forceNextEncounterSeverity320,undefined);
- assert.equal(game.tiles['1,0'].visited,true);assert.equal(game.lyra.x,1);assert.equal(game.lyra.stealth,true);
+ assert.equal(game.tiles['1,0'].visited,true);assert.equal(game.lyra.x,1);assert.equal(game.lyra.stealth,!escape);
+ assert.equal(game.lyra.hp,escape?6:8);
  assert.deepEqual(F.rows(game).L003,{id:'L003',key:'1,0',hero:'Lyra',stage:'ready',round:1,starting:false,arrived:true});
  assert.deepEqual(game.encDeck,before.encDeck);assert.deepEqual(game.encDiscard,before.encDiscard);
  assert.deepEqual(game.lyraDiscard,[physical]);
- assert.equal(E.settleSmokeTrailFirstVisit(game,paid.firstVisit),false);
+ assert.equal(E.settleLyraTrailFirstVisit(game,paid.firstVisit),false);
 });
 
 test('Acrobatic Escape reduces an actual positive Health loss by one and chooses exactly one legal benefit',()=>{

@@ -5830,7 +5830,7 @@ function commitPhaseReactions1061(game,job){
  for(const proof of phaseArrowsMoves1061(job,{surchargedOnly:false}))if(proof.confirmed){
   const {option,hero,round}=proof;
   if(option.arrows)encounterEffects1070.recordArrowsMove(game,hero,option.from,option.arrows,round);
-  if(option.firstVisit)encounterEffects1070.settleSmokeTrailFirstVisit(game,option.firstVisit);
+  if(option.firstVisit)encounterEffects1070.settleLyraTrailFirstVisit(game,option.firstVisit);
  }
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  const steelRiposte=job.steelLongswordRiposte1061,rapierRipostes=duelistRapierRipostes1061(job);
@@ -6285,7 +6285,8 @@ function validateArrowsReaction1061(next,proof){
   return `${encounterEffects1070.arrowsReactions[card.id].name} must pay, discard and settle the approved Reaction.`;
  const firstVisit=option.firstVisit;
  if(firstVisit&&(next.tiles?.[firstVisit.entry.key]?.visited!==true||hotfix1067.hiddenTrailPending(next)||
-    !isDeepStrictEqual(firstVisit1061.rows(next)[firstVisit.entry.id],firstVisit.entry)))return 'Smoke Bomb must settle the approved First Visit and use Hidden Trail.';
+    !isDeepStrictEqual(firstVisit1061.rows(next)[firstVisit.entry.id],firstVisit.entry)))
+  return `${encounterEffects1070.arrowsReactions[card.id].name} must settle the approved First Visit and use Hidden Trail.`;
  return null;
 }
 function validateSidestep1061(job,next){

@@ -9500,11 +9500,14 @@ test('LT142 Room native progression applies the Banner to Kael’s Perfect Seque
 
 for(const [multi,tempo] of [[false,false],[true,false],[false,true],[true,true]])
 test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser},info)=>{
- const openingActions=multi?1:3,paidActions=openingActions-1;
+ const openingActions=1,paidActions=openingActions-1,firstVisit=!multi&&!tempo;
  const room=await setup(browser,{party:['Lyra','Aldric'],heroLevels:{Lyra:15},heroXp:{Lyra:11900},turnActions:{Lyra:openingActions},
   ...(tempo?{equipped:{Lyra:{Accessory:['EQ143']}}}:{}),
-  tiles:{'0,0':{id:'L001',name:'Origin'},'1,0':{id:'L001',name:'Scout Road'},'2,0':{id:'L001',name:'Overlook'}},
-  enemies:[{id:'E001',patch:{hp:1,max:1,armor:0}},{id:'E002',key:'2,0',patch:{hp:20,max:20,armor:0}}]},multi);
+  tiles:{'0,0':{id:'L001',name:'Origin'},'1,0':{id:firstVisit?'L002':'L001',name:'Scout Road',
+   ...(firstVisit?{visited:false,firstVisitUsed:false,firstVisitTriggered:false}:{})},'2,0':{id:'L001',name:'Overlook'}},
+  enemies:[{id:'E001',patch:{hp:1,max:1,armor:0}},
+   ...(!multi?[{id:'E003',key:'2,0',patch:{name:'Spare Goblin',hp:20,max:20,armor:0}}]:[]),
+   {id:'E002',key:'2,0',patch:{hp:20,max:20,armor:0}}]},multi);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>({
   actions:heroActionCount('Lyra'),tile:ascEnemyWorld1074.key(heroPos('Lyra')),
@@ -9515,26 +9518,20 @@ test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knoc
  const receipt=page=>page.evaluate(()=>g.enemyRules1074.receipts.starterAttackBonuses1061?.Lyra?.EQ143??null);
  const button=page=>page.locator('#heroAbilities3360')
   .getByRole('button',{name:'Resolve No Witnesses',exact:true});
- function dialogs(page,resolve){
-  page.removeAllListeners('dialog');
-  page.on('dialog',dialog=>{
-   if(dialog.type()==='confirm')return dialog.message().startsWith('No Witnesses:')?dialog.accept():dialog.dismiss();
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const label=resolve(dialog.message());
-   const selected=label&&dialog.message().split('\n').find(row=>row.includes(label));
-   return dialog.accept(selected?.match(/^\s*(\d+)\./)?.[1]||'1');
-  });
- }
+ const hostedChoice=owner.getByRole('dialog',{name:'No Witnesses — Move or make a free Basic Attack',exact:true});
  try{
-  const before={actions:openingActions,tile:'0,0',foes:[['E001',1],['E002',20]],hostedPending:null,used:false};
+  const spare=multi?[]:[['E003',20]],survivors=[...spare,['E002',20]];
+  const before={actions:openingActions,tile:'0,0',foes:[['E001',1],...survivors],hostedPending:null,used:false};
   expect(await read(owner)).toEqual(before);
   expect(await receipt(owner)).toBeNull();
-  let desired='Scout Road';
   const seen=[];
-  dialogs(owner,message=>{
-   seen.push(message);
-   return /choose free Move 2/.test(message)?'Overlook':desired;
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   const message=dialog.message();
+   seen.push({kind:dialog.type(),message});
+   return dialog.dismiss();
   });
+  const targetName=await owner.evaluate(()=>g.tiles['2,0'].enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E002').name);
   if(peer){
    await expect(button(peer)).toHaveCount(0);
    await owner.evaluate(()=>{
@@ -9557,20 +9554,40 @@ test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knoc
    expect(source[1]?.type).toBe('COMBAT_COMMAND');
    await expect(button(owner)).toBeVisible();await expect(button(peer)).toHaveCount(0);
    await button(owner).click();
+   await hostedChoice.getByRole('button',{name:'Move to Scout Road',exact:true}).click();
    await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,tile:'1,0',foes:[['E002',20]],hostedPending:['1,0'],used:true});
    await reload(room,0);
-   desired='Overlook';
-   dialogs(owner,message=>{seen.push(message);return desired;});
    await button(owner).click();
+   await hostedChoice.getByRole('button',{name:'Move to Overlook',exact:true}).click();
    await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,tile:'2,0',foes:[['E002',20]],hostedPending:['1,0','2,0'],used:true});
-   desired='Basic Attack';
    await button(owner).click();
+   await expect(hostedChoice.getByRole('button',{name:/^Move to /})).toHaveCount(0);
+   await hostedChoice.getByRole('button',{name:`Basic Attack ${targetName} · Overlook`,exact:true}).click();
    await expect(button(owner)).toHaveCount(0);
    await expect(button(peer)).toHaveCount(0);
-   expect(seen.at(-1)).not.toMatch(/\. Move to /);
+  }else{
+   await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,foes:survivors});
+   const offer=owner.getByRole('dialog',{name:'No Witnesses',exact:true});
+   await offer.getByRole('button',{name:'Take No Witnesses',exact:true}).click();
+   const moveOne=owner.getByRole('dialog',{name:'No Witnesses — Move 1 of up to 2',exact:true});
+   const moveTwo=owner.getByRole('dialog',{name:'No Witnesses — Move 2 of up to 2',exact:true});
+   await expect(moveOne.getByRole('button',{name:'Stop Moving',exact:true})).toBeVisible();
+   await moveOne.getByRole('button',{name:'Move to Scout Road',exact:true}).click();
+   if(firstVisit){
+    const arrival=owner.locator('#firstVisitDialog1061');
+    await expect(arrival.getByRole('heading',{name:'An Opening in the Brush',exact:true})).toBeVisible();
+    await expect(moveTwo).toHaveCount(0);
+    await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+   }
+   await expect(moveTwo.getByRole('button',{name:'Stop Moving',exact:true})).toBeVisible();
+   await moveTwo.getByRole('button',{name:'Move to Overlook',exact:true}).click();
+   const chooser=owner.getByRole('dialog',{name:'No Witnesses — choose target',exact:true});
+   await expect(chooser.getByRole('button',{name:'Spare Goblin',exact:true})).toBeVisible();
+   await chooser.getByRole('button',{name:targetName,exact:true}).click();
   }
-  const expected={actions:paidActions,tile:'2,0',foes:[['E002',16-Number(tempo)]],hostedPending:null,used:true};
+  const expected={actions:paidActions,tile:'2,0',foes:[...spare,['E002',16-Number(tempo)]],hostedPending:null,used:true};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(seen).toEqual([]);
   const spent=await receipt(owner);
   const round=await owner.evaluate(()=>g.round);
   expect(spent).toEqual(tempo?{round,eventId:multi?null:expect.any(String)}:null);

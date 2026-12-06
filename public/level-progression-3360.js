@@ -209,19 +209,88 @@ async function beyondMotion1061(){
  if(result?.error)logL(result.error);
  return result;
 }
+let localNoWitnessesChoice=null;
+function localNoWitnessesPending(game,hero){
+ return !!(localNoWitnessesChoice&&localNoWitnessesChoice.game===game&&(!hero||hero===localNoWitnessesChoice.hero));
+}
+function waitForLocalNoWitnesses(game){
+ if(localNoWitnessesPending(game))return localNoWitnessesChoice.done;
+}
+function localNoWitnessesMoves(hero){
+ const status=window.ascStatusRules33627,runtime=window.ascEnemyRuntime1074;
+ if(status?.movementError(status.body(g,hero))||window.heroMayMoveFree33621?.(hero)===false)return [];
+ const {x,y}=pos(hero);
+ return neighbors(x,y).flatMap(point=>{
+  const id=key(point.x,point.y),tile=g.tiles[id];
+  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
+  const quote=runtime?.localFreeMoveQuote1061?runtime.localFreeMoveQuote1061(g,hero,id):{cost:0};
+  return quote?[{...point,id,tile,cost:quote.cost}]:[];
+ });
+}
+function localNoWitnessesEntryPending(hero,tileKey){
+ return !!(pLoc||pSearch||pEnc||window.ascFirstVisitRuntime1061?.holdsEntry?.(g,hero,tileKey));
+}
+async function moveForLocalNoWitnesses(hero,current,signal){
+ for(let step=1;step<=2;step++){
+  const moves=localNoWitnessesMoves(hero);
+  if(!moves.length)return true;
+  const {x,y}=pos(hero);
+  const selection=await window.ascGameChoice.choose({title:`No Witnesses — Move ${step} of up to 2`,
+   cancelLabel:'Stop Moving',signal,options:moves.map(({id,tile,cost})=>({id,label:`Move to ${tile.name}`,
+    description:cost?`${cost} additional Action${cost===1?'':'s'}`:''}))});
+  if(!current()||pos(hero).x!==x||pos(hero).y!==y)return false;
+  if(selection===null)return true;
+  const picked=moves.find(move=>move.id===selection);
+  const move=picked&&localNoWitnessesMoves(hero).find(row=>row.id===picked.id&&row.tile===picked.tile);
+  if(!move)return false;
+  enterHeroLocation(hero,move.x,move.y,'No Witnesses',{freeMoveAction:true});
+  if(!current())return false;
+  if(pos(hero).x===x&&pos(hero).y===y)return true;
+  sync();
+  while(current()&&localNoWitnessesEntryPending(hero,move.id))await new Promise(resolve=>setTimeout(resolve,40));
+  if(!current())return false;
+ }
+ return true;
+}
 function afterLocalKill(hero,enemy){
  if(hero!=='Lyra'||!(Number(enemy?.hp)<=0)||enemy._killOwner32521!==hero||lvl(hero)<15||
+    (mpMode==='remote'&&mpRoom)||localNoWitnessesPending(g)||!window.ascGameChoice||!mpCanControl(hero)||
     !isPartyHero(hero)||heroDefeated(hero)||g.campaign?.downtime||g.campaign?.campaignEnded||used(hero,'noWitnesses'))return false;
- const status=window.ascStatusRules33627,unit=status?.body(g,hero);
- if(status?.actionError(unit,{duringTurn:g.phase==='Hero Phase'&&g.activeHero===hero}))return false;
- if(!confirm('No Witnesses: move up to 2 connections and make a free Basic Attack?'))return false;
- if(!use(hero,'noWitnesses'))return false;
- const game=g,quest=qid();
- freeMove(hero,2,'No Witnesses');
- if(g===game&&qid()===quest&&!heroDefeated(hero)){
-  const target=chooseWeaponTarget(hero,'No Witnesses — choose target');
+ const status=window.ascStatusRules33627,world=window.ascEnemyWorld1074;
+ const canAct=()=>!heroDefeated(hero)&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
+  !status?.actionError(status.body(g,hero),{duringTurn:g.phase==='Hero Phase'&&g.activeHero===hero});
+ if(!canAct())return false;
+ const game=g,quest=qid(),scope=world?.scope(g),round=g.round,phase=g.phase,active=g.activeHero;
+ const mode=mpMode,room=mpRoom,owner=controlledHero(),activation=status?.activationToken(g,hero);
+ const passed=!!g.passedHeroes32521?.[hero];
+ const current=()=>g===game&&qid()===quest&&world?.scope(g)===scope&&g.round===round&&g.phase===phase&&
+  g.activeHero===active&&status?.activationToken(g,hero)===activation&&mpMode===mode&&mpRoom===room&&
+  controlledHero()===owner&&mpCanControl(hero)&&!!g.passedHeroes32521?.[hero]===passed&&canAct();
+ const controller=new AbortController(),pending={game,hero};
+ localNoWitnessesChoice=pending;
+ const watch=setInterval(()=>{if(!current())controller.abort()},100);
+ pending.done=(async()=>{
+  const accepted=await window.ascGameChoice.confirm({title:'No Witnesses',
+   message:'Move up to two connections and make a free Basic Attack.',
+   acceptLabel:'Take No Witnesses',declineLabel:'Decline No Witnesses',signal:controller.signal});
+  if(!accepted||!current()||!use(hero,'noWitnesses'))return;
+  if(!await moveForLocalNoWitnesses(hero,current,controller.signal)||!current())return;
+  const options=enemiesInWeaponRange(hero);
+  if(!options.length)return;
+  const {x,y}=pos(hero);
+  const id=options.length===1?'0':await window.ascGameChoice.choose({title:'No Witnesses — choose target',
+   cancelLabel:'Skip Attack',signal:controller.signal,
+   options:options.map((target,index)=>({id:String(index),label:target.en.name,
+    description:`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`}))});
+  if(id===null||!current()||pos(hero).x!==x||pos(hero).y!==y)return;
+  const picked=options[Number(id)];
+  const target=picked&&enemiesInWeaponRange(hero).find(row=>row.en===picked.en&&row.t===picked.t);
   if(target)directAttack(hero,target,'No Witnesses',0,0,{tempoForBasic:true});
- }
+ })().catch(error=>logL(`No Witnesses: ${error.message}`)).finally(()=>{
+  clearInterval(watch);
+  if(localNoWitnessesChoice===pending)localNoWitnessesChoice=null;
+  if(g===game)sync();
+ });
  return true;
 }
 function onKill(h,q,label){
@@ -596,6 +665,6 @@ function roundStart(){let r=root();if(r.round===g.round)return;
  r.round=g.round;r.roundStart={};for(const h of partyHeroes()){r.roundStart[h]={...pos(h)};let x=hs(h);x.round={};x.turnStart=x.turnStart||{};x.turnStart[h]={...pos(h)};if(h==='Mira'&&lvl(h)>=14&&!x.buff.blueprint){let ch=prompt('Adaptive Blueprint — choose offense, defense, or support for this Quest.','offense')||'offense';x.buff.blueprint=/def/i.test(ch)?'defense':/sup/i.test(ch)?'support':'offense';logL('Adaptive Blueprint: '+x.buff.blueprint+'.')}if(h==='Seraphine'&&lvl(h)>=13){setTimeout(()=>{if(isPartyHero(h)&&!heroDefeated(h)&&g?.phase==='Hero Phase'&&hs(h).round.banner!==g.round){}},0)}if(h==='Asha'&&lvl(h)>=16&&x.buff.voiceRound===g.round)for(const k of totemKeys())triggerTotem(k,'Voice Beyond Veil — round start')}
 }
 function installRender(){if(typeof window.render==='function'&&!String(window.render).includes('LV3360_RENDER')){let base=window.render;window.render=function(){/* LV3360_RENDER */let r=base.apply(this,arguments);try{roundStart();renderPanel();renderPieces()}catch(e){console.warn('3360 level render',e)}return r}}}
-function install(){installPassives();installActionTracking();installRender();window.ascLevel3360={version:V,abilities:AB,meta:META,use:useAbility,afterLocalKill,state:()=>root(),level:lvl,status:abilityState,renderPanel,reconnectEnemyArmor:installEnemyArmorHook};window.ASCENDANCE_LEVEL_RUNTIME_VERSION=V;try{roundStart();renderPanel()}catch(_){} }
+function install(){installPassives();installActionTracking();installRender();window.ascLevel3360={version:V,abilities:AB,meta:META,use:useAbility,afterLocalKill,localNoWitnessesPending,waitForLocalNoWitnesses,state:()=>root(),level:lvl,status:abilityState,renderPanel,reconnectEnemyArmor:installEnemyArmorHook};window.ASCENDANCE_LEVEL_RUNTIME_VERSION=V;try{roundStart();renderPanel()}catch(_){} }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,40));else setTimeout(install,40);setTimeout(install,900);setTimeout(install,2200);
 })();

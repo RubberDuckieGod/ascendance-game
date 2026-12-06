@@ -12393,11 +12393,13 @@ for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms L
  }
 });
 
-test('Smoke Bomb authenticates paid Q003 First Visit with an earned Hidden Trail before committing Round 2',async()=>{
+for(const [id,name] of [['H002-008','Smoke Bomb'],['H002-011','Acrobatic Escape']])
+test(`${name} authenticates paid Q003 First Visit with an earned Hidden Trail before committing Round 2`,async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const Trail=require('../public/hotfix-rules-v1067.js'),F=require('../public/first-visit-rules-v1061.js');
- const physical={id:'H002-008',uid:'woods-smoke-copy',name:'Smoke Bomb',cost:1,speed:'Reaction'};
- const {a,b,name}=await room('E002',{owner:'Aldric',peer:'Lyra',setup(g){
+ const escape=id==='H002-011',stage=escape?'escape':'smoke',hit={before:6,after:4};
+ const physical={id,uid:'woods-lyra-reaction-copy',name,cost:1,speed:'Reaction'};
+ const {a,b,name:roomName}=await room('E002',{owner:'Aldric',peer:'Lyra',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',revealed:true});
   Object.assign(g.tiles['1,0'],{id:'L009',name:'Rocky Pass',revealed:true});
@@ -12423,37 +12425,52 @@ test('Smoke Bomb authenticates paid Q003 First Visit with an earned Hidden Trail
  assert.equal(F.rows(prior.game).L003,undefined);
  const activation=`${W.phaseToken(prior.game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
  const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
- const smokeProof={activation,hitId:activation+'/1',from:'1,0',enemyKey:'0,0',actions:3};
+ const witness={activation,hitId:activation+'/1',from:'1,0',enemyKey:'0,0',actions:3,...(escape?{hit}:{})};
+ const request=(id,proof=witness)=>a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:stage,[stage+'Proof']:proof});
+ if(escape){
+  for(const [id,invalid] of [['no-loss',{before:6,after:6}],['defeated',{before:6,after:0}]]){
+   const refused=await a.wait(request(id,{...witness,hit:invalid}),m=>m.data?.id===id);
+   assert.equal(refused.data.optionId,'decline');
+  }
+ }
  const listening=b.messages.length;
- const requested=a.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'TRAIL-SMOKE',lyraStage:'smoke',smokeProof});
- const offer=await b.wait(listening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='TRAIL-SMOKE');
+ const requested=request('TRAIL-REACTION');
+ const offer=await b.wait(listening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id==='TRAIL-REACTION');
  assert.equal(offer.data.responderRole,'Lyra');assert.ok(offer.data.options.some(o=>o.id==='move:2,0'&&o.label==='Move to Woodland Clearing (1 Action)'));
+ if(escape)assert.match(offer.data.prompt,/dealt 2 damage to Lyra/);
  const answer={id:offer.data.id,optionId:'move:2,0'};
  assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,offer.data.id);
  b.send('ENEMY_CHOICE_RESPONSE1074',answer);
- const approved=(await a.wait(requested,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data.smokeOption;
+ const approved=(await a.wait(requested,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===offer.data.id)).data[stage+'Option'];
  assert.equal(approved.firstVisit.entry.key,'2,0');
- const state=copy(prior),receipt=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved);
- assert.deepEqual(receipt,{beforeActions:3,afterActions:2,to:'2,0',firstVisit:approved.firstVisit});
- const settle=(id,smokeResult)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'settle-smoke',priorId:offer.data.id,smokeResult}),m=>m.data?.id===id);
+ const state=copy(prior);
+ if(escape)state.game.lyra.hp=hit.after;
+ const receipt=E.applyArrowsReaction(state.game,'Lyra',physical.uid,approved,{hit});
+ assert.deepEqual(receipt,{beforeActions:3,afterActions:2,to:'2,0',firstVisit:approved.firstVisit,
+  ...(escape?{reduced:1,beforeHealth:6,afterHealth:5}:{})});
+ const settle=(id,result)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'settle-'+stage,priorId:offer.data.id,
+  [stage+'Result']:result}),m=>m.data?.id===id);
  assert.equal((await settle('TRAIL-SKIPPED-RECEIPT',{...receipt,firstVisit:undefined})).type,'ENEMY_CHOICE_REJECTED1074');
- assert.equal((await settle('TRAIL-APPLIED',receipt)).data.smokeSettled,true);
+ if(escape)assert.equal((await settle('TRAIL-UNREDUCED-DAMAGE',{...receipt,afterHealth:hit.after})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await settle('TRAIL-APPLIED',receipt)).data[stage+'Settled'],true);
  state.game.lyraTimingReceipts1061={[offer.data.id]:{cardUid:physical.uid,optionId:answer.optionId,discardUid:null}};
  Object.assign(state.game,{phase:'Hero Phase',round:2});
  const commit=(snapshot=state)=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:snapshot}),
   m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  const incomplete=copy(state);delete incomplete.game.firstVisit1061.entries.L003;
  assert.match((await commit(incomplete)).data.reason,/approved First Visit/);
- const diskPath=path.join(dir,name+'.json'),blocker=diskPath+'.tmp';
+ const diskPath=path.join(dir,roomName+'.json'),blocker=diskPath+'.tmp';
  fs.mkdirSync(blocker);
  try{assert.match((await commit()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
  const rolledBack=(await a.canonical()).data.game;
  assert.equal(Trail.hiddenTrailPending(rolledBack),true);assert.equal(rolledBack.tiles['2,0'].visited,false);
  assert.deepEqual(rolledBack.lyraHand,[physical]);
+ assert.equal(rolledBack.lyra.hp,6);
  const result=await commit();assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
  const disk=JSON.parse(fs.readFileSync(diskPath,'utf8')).state.game,peer=(await b.canonical()).data.game;
  for(const game of [disk,peer]){
-  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,true);assert.equal(game.tiles['2,0'].visited,true);
+  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,!escape);assert.equal(game.tiles['2,0'].visited,true);
+  assert.equal(game.lyra.hp,escape?5:6);
   assert.equal(Trail.hiddenTrailPending(game),false);assert.deepEqual(F.rows(game).L003,approved.firstVisit.entry);
   assert.deepEqual(game.encDeck,prior.game.encDeck);assert.deepEqual(game.encDiscard,prior.game.encDiscard);
   assert.deepEqual(game.lyraHand,[]);assert.deepEqual(game.lyraDiscard,[physical]);
@@ -12461,10 +12478,17 @@ test('Smoke Bomb authenticates paid Q003 First Visit with an earned Hidden Trail
  const choice={round:2,feature:'L003',action:'choose',option:0,target:'Lyra'};
  assert.equal((await a.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal((await b.canonical()).data.game.roomAuthority3300.turnHero,null);
- const recovered=await b.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.close();await closed;
+ const resumed=await connect(roomName,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ assert.equal(restored.lyra.hp,escape?5:6);assert.deepEqual(restored.lyraDiscard,[physical]);
+ assert.deepEqual(F.rows(restored).L003,approved.firstVisit.entry);
+ const recovered=await resumed.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice);
  assert.equal(recovered.type,'MECHANICS_COMMAND_ACK',recovered.data.reason);
  const after=(await a.canonical()).data.game;
- assert.equal(after.lyra.hp,7);assert.equal(F.rows(after).L003.stage,'used');
+ assert.equal(after.lyra.hp,escape?6:7);assert.equal(F.rows(after).L003.stage,'used');
 });
 
 for(const optionId of ['stealth','move:3,0'])test(`Ordinary Acrobatic Escape confirms Lyra’s ${optionId} choice after actual Health loss`,async()=>{
