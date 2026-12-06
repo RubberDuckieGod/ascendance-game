@@ -7,8 +7,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mechanics-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # A deliberately dispatched audit must survive automatic checks on newer commits.
+  group: mechanics-${{ github.event_name == 'workflow_dispatch' && format('pinned-{0}', github.run_id) || format('auto-{0}', github.head_ref || github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   foundation:
     name: Foundation simulator
