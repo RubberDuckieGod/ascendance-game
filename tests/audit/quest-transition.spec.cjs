@@ -4770,10 +4770,17 @@ for(const scenario of [{quest:'Q011',online:false},{quest:'Q012',online:false},{
    if(!connected){await open(host);await host.evaluate(prepareGoblinUprisingDefeat,scenario)}
    const before=await host.evaluate(goblinUprisingDefeatView);
    expect(before).toMatchObject({round:4,hp:1,ended:false,status:'Available',fallCount:0});
-   if(!connected)await host.evaluate(()=>{Math.random=()=>0.9});
-   const pass=host.locator('#pass32521');
-   await expect(pass).toBeEnabled();
-   await pass.click();
+   if(connected){
+    const pass=host.locator('#pass32521');
+    await expect(pass).toBeEnabled();
+    await pass.click();
+   }else{
+    await host.evaluate(async()=>{
+     const random=Math.random;
+     Math.random=()=>0.9;
+     try{await endTurn()}finally{Math.random=random}
+    });
+   }
    const expected={round:4,hp:0,quest:scenario.quest,day:2,ended:true,status:'Failed',fallCount:scenario.quest==='Q012'?1:0,
     last:{quest:scenario.quest,day:2,outcome:'Failed',goblinUprisingDefeat1061:true},continuation:null,
     history:[...before.history,{quest:scenario.quest,day:2,outcome:'Failed'}],xp:before.xp,gold:before.gold,items:before.items,loot:before.loot};
@@ -4781,7 +4788,12 @@ for(const scenario of [{quest:'Q011',online:false},{quest:'Q012',online:false},{
     if(connected)for(const client of [host,peer])await declineEnemyReaction(client);
     return host.evaluate(goblinUprisingDefeatView);
    };
-   await expect.poll(read,{timeout:18000}).toMatchObject(expected);
+   await expect.poll(read,{timeout:18000}).toMatchObject(expected).catch(async error=>{
+    const state=await host.evaluate(()=>({phase:g.phase,enemies:g.tiles['0,0']?.enemies.map(enemy=>[enemyId322(enemy),enemy.hp]),
+     reports:g.adventureLog?.slice(0,10),turn:ascendancePassAudit32748(),busy:busy(),
+     packets:questPackets.filter(packet=>/REJECTED|ROUND_RESOLVE/.test(packet.type)).slice(-6).map(packet=>[packet.type,packet.data?.reason])}));
+    throw Error(error.message+' '+JSON.stringify(state));
+   });
    let rejoined=null;
    if(peer){
     const saved=await canonical(peer);
