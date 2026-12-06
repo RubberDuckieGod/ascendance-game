@@ -14353,3 +14353,50 @@ for(const weapon of ['EQ133','EQ134'])test(`${weapon} verifies the original ${la
  assert.equal(one(restored).hp,15);
  assert.deepEqual(starterUsed(restored,hero,weapon),receipt);
 });
+
+test('H014-014 Grave Recall moves the exact wounded Servant and saves one paid card',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-014',name:'Grave Recall',uid:'mordren-exact-grave-recall',cost:1,speed:'Action',
+  category:'Utility',target:'One Bone Servant',range:'Within 2 Connections'};
+ const {a,b,name}=await room('E001',{owner:'Mordren',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=4;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),name:'Far road',edges:{W:true}};
+  for(const loc of ['2,0','2,0','3,0'])assert.ok(battlefield.place(g,loc));
+  battlefield.damage(g,battlefield.pieces(g)[1].id,1);
+ }});
+ const before=(await a.canonical()).data.game;
+ const [healthy,wounded,distant]=battlefield.pieces(before);
+ const view=game=>({actions:S.body(game,'Mordren').actions,hand:S.body(game,'Mordren').hand.map(row=>row.uid),
+  discard:S.body(game,'Mordren').discard.map(row=>row.uid),bySite:game.asc329.bone,
+  pieces:battlefield.pieces(game).map(({id,locationKey,hp})=>[id,locationKey,hp])});
+ const args={id:'grave-recall-once',cardUid:card.uid,pieceId:wounded.id};
+ for(const [player,patch] of [[b,{}],[a,{cardUid:'other-copy'}],[a,{pieceId:distant.id}]]){
+  const refused=await player.rpc('MECHANICS_COMMAND','PLAY_GRAVE_RECALL_1071',{...args,...patch,id:`invalid-grave-${++commandSerial}`});
+  assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }
+ const file=path.join(dir,name+'.json'),blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const refused=await a.rpc('MECHANICS_COMMAND','PLAY_GRAVE_RECALL_1071',args);
+  assert.match(refused.data.reason,/could not be saved/);
+  assert.deepEqual(view((await b.canonical()).data.game),view(before));
+ }finally{fs.rmdirSync(blocker)}
+ const commit=await a.rpc('MECHANICS_COMMAND','PLAY_GRAVE_RECALL_1071',args);
+ assert.equal(commit.type,'MECHANICS_COMMAND_ACK',commit.data.reason);
+ assert.deepEqual(commit.data.result,{cardId:card.id,cost:1,pieceId:wounded.id,from:'2,0',to:'0,0'});
+ const expected={actions:2,hand:[],discard:[card.uid],bySite:{'0,0':1,'2,0':1,'3,0':1},
+  pieces:[[healthy.id,'2,0',2],[wounded.id,'0,0',1],[distant.id,'3,0',2]]};
+ assert.deepEqual(view((await b.canonical()).data.game),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_GRAVE_RECALL_1071',args)).data.duplicate,true);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,'Mordren');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
