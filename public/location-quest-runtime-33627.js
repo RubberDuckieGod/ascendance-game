@@ -2,25 +2,71 @@
 (()=>{
 'use strict';
 const R=window.ascLocationQuestRules33627;
-let installed=false,pending=false,q001Pending=false,q002Pending=false,tracked=null,lastGame=null;
+let installed=false,pending=false,q001Pending=false,q002Pending=false,beaconPending=false,tracked=null,lastGame=null;
 const portraitChoice=new Map();
 const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
+const q001Actions=[['q001Villager','villager'],['q001Fire','fire']];
 function itemText(q){const reward=q?.armoryReward33627,def=reward&&equipmentById(reward.item);return reward?`${reward.item} — ${def?.name||reward.name||reward.item}`:''}
+function q001RoomAvailability(h,kind){
+ const turn=window.ascRoomTurn33618?.state?.();
+ if(q001Pending)return {reason:'Waiting for the room to confirm your Action.'};
+ if(!R.q001Active(g))return {reason:'This Stonebrook objective is unavailable.'};
+ if(!roomReady()||!turn||!mpCanControl(h))return {reason:'Reconnect as your Hero to help Stonebrook.'};
+ if(turn.resolving||turn.phase!=='Hero Phase')return {reason:'Wait for the next Hero Phase.'};
+ if(heroDefeated(h))return {reason:'Your Hero must be standing to take this Action.'};
+ if(turn.passed?.[h])return {reason:'Your turn is complete. Held Actions are reserved for Reactions.'};
+ if(turn.turnHero!==h)return {reason:turn.turnHero?`Wait for ${heroDisplayName(turn.turnHero)} to finish their turn.`:'Choose Start My Turn to help Stonebrook.'};
+ if(pLoc)return {reason:'Place the revealed Location first.'};
+ if(pSearch)return {reason:'Finish the pending Search first.'};
+ if(pEnc)return {reason:'Resolve the pending Travel Encounter first.'};
+ const resources=g.partyResourceSources1058;
+ const witness=resources?.scope===window.ascPartyResources1058?.scope(g)&&resources?.witness;
+ if(turn.pendingByHero?.[h]||window.ascPartyResourceExtras1058?.pending(g)||witness&&!witness.resolved)
+  return {reason:'Resolve the pending effect first.'};
+ return R.q001ObjectiveEligibility(g,h,kind);
+}
 function renderQ001Controls(){
- if(typeof g==='undefined'||!g||g.campaign?.currentQuest!=='Q001'||!remote())return;
- const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.();
- for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){
-  const b=document.getElementById(id);if(!b)continue;
-  const a=R.q001ObjectiveEligibility(g,h,kind);
-  b.disabled=q001Pending||!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||!!turn.pendingByHero?.[h];
-  b.title=a.ok?'Spend 1 Action; the room commits the shared objective.':a.reason;
+ const current=typeof g!=='undefined'&&g?.campaign?.currentQuest==='Q001'&&remote();
+ let help=document.getElementById('q001ObjectiveHelp33627');
+ if(!current){
+  if(help&&!help.hidden){
+   help.hidden=true;
+   for(const [id] of q001Actions){const b=document.getElementById(id);b?.removeAttribute('aria-describedby');b?.removeAttribute('title')}
+  }
+  return;
+ }
+ const h=controlledHero(),buttons=q001Actions.map(([id,kind])=>({b:document.getElementById(id),kind,a:q001RoomAvailability(h,kind)}));
+ if(buttons.some(({b})=>!b))return;
+ if(!help){
+  help=document.createElement('div');help.id='q001ObjectiveHelp33627';help.className='muted';help.setAttribute('role','status');
+  for(const {kind} of buttons){
+   const line=document.createElement('p');line.id=`q001ObjectiveHelp-${kind}`;line.hidden=true;help.append(line);
+  }
+  buttons[0].b.parentElement.before(help);
+ }
+ help.hidden=false;
+ const descriptions=new Map();
+ for(const {b,kind,a} of buttons){
+  b.disabled=!a.ok;
+  const title=a.ok?(kind==='fire'?'Spend 1 Action to remove one Fire Token.':'Spend 1 Action to rescue one Villager.'):a.reason;
+  if(b.title!==title)b.title=title;
+  const line=document.getElementById(`q001ObjectiveHelp-${kind}`);
+  const shared=descriptions.get(a.reason);
+  line.hidden=!!a.ok||!!shared;
+  if(a.ok)b.removeAttribute('aria-describedby');
+  else{
+   if(!shared){
+    descriptions.set(a.reason,line.id);
+    if(line.textContent!==a.reason)line.textContent=a.reason;
+   }
+   b.setAttribute('aria-describedby',shared||line.id);
+  }
  }
 }
 async function roomQ001Objective(kind){
- if(q001Pending)return false;
- const h=controlledHero(),a=R.q001ObjectiveEligibility(g,h,kind),turn=window.ascRoomTurn33618?.state?.();
- if(!roomReady()||!a.ok||!turn||turn.turnHero!==h||turn.resolving||turn.passed?.[h]||turn.pendingByHero?.[h]){log(a.reason||'Start your turn or finish the pending effect first.');renderQ001Controls();return false}
+ const h=controlledHero(),a=q001RoomAvailability(h,kind);
+ if(!a.ok){if(!q001Pending)log(a.reason);renderQ001Controls();return false}
  q001Pending=true;renderQ001Controls();
  try{
   const result=await window.ascMechanics33621.command('Q001_OBJECTIVE_1065',{kind},h);
@@ -29,9 +75,9 @@ async function roomQ001Objective(kind){
   window.checkQ001Objective?.();render();return true;
  }finally{q001Pending=false;renderQ001Controls()}
 }
-function q002EscortAvailability(){
+function q002EscortAvailability(allowPending=false){
  const h=controlledHero(),turn=window.ascRoomTurn33618?.state?.(),online=remote();
- if(q002Pending)return {reason:'Waiting for the Wagon move to finish.'};
+ if(q002Pending&&!allowPending)return {reason:'Waiting for the Wagon move to finish.'};
  if(!R.q002Active(g))return {reason:'The Merchant Caravan objective is unavailable.'};
  if(pLoc)return {reason:'Place the revealed Location before escorting a Wagon.'};
  if(pSearch)return {reason:'Finish the pending Search before escorting a Wagon.'};
@@ -64,13 +110,24 @@ function renderQ002Control(){
 async function moveQ002(){
  const a=q002EscortAvailability();
  if(!a.ok){log(a.reason);renderQ002Control();return false}
- const {h,online}=a;
- const choose=(title,rows,format)=>{if(rows.length===1)return rows[0];const raw=prompt(title+'\n'+rows.map((x,i)=>(i+1)+'. '+format(x)).join('\n'));if(raw===null)return null;const n=Number(raw);return Number.isInteger(n)?rows[n-1]:null};
- const wagon=choose('Choose Wagon to escort (1 Action)',a.wagons,w=>'Wagon '+w.id+' — '+w.supply+' Supply');if(!wagon)return false;
- const dest=choose('Choose connected Location',a.destinations,d=>d.name);if(!dest)return false;
+ const {h,online,from}=a,round=g.round,room=mpRoom,scope=window.ascPartyResources1058.scope(g);
  q002Pending=true;renderQ002Control();
  try{
-  const args={wagonId:wagon.id,from:a.from,to:dest.key};
+  const wagonId=a.wagons.length===1?String(a.wagons[0].id):await window.ascGameChoice.choose({
+   title:'Choose a Wagon to escort',message:'Escorting a Wagon costs 1 general Action.',cancelLabel:'Cancel',
+   options:a.wagons.map(w=>({id:String(w.id),label:`Wagon ${w.id}`,description:`${w.supply} Supply`}))});
+  if(wagonId===null)return false;
+  const to=a.destinations.length===1?a.destinations[0].key:await window.ascGameChoice.choose({
+   title:'Choose a connected Location',cancelLabel:'Cancel',options:a.destinations.map(d=>({id:d.key,label:d.name}))});
+  if(to===null)return false;
+  const current=q002EscortAvailability(true);
+  const wagon=current.wagons?.find(w=>String(w.id)===wagonId);
+  if(!current.ok||current.h!==h||current.online!==online||current.from!==from||g.round!==round||mpRoom!==room||
+     window.ascPartyResources1058.scope(g)!==scope||
+     !wagon||!current.destinations.some(d=>d.key===to)){
+   log(current.reason||'Wagon escort options changed. Choose again.');return false;
+  }
+  const args={wagonId:wagon.id,from,to};
   const result=online?await window.ascMechanics33621.command('Q002_MOVE_WAGON_1080',args,h):R.moveQ002Wagon(g,h,args,{turnHero:h});
   if(!result||result.error){if(!online&&result?.error)log(result.error);return false}
   if(!online){window.checkQ002Objective?.();render();mpScheduleState()}else render();
@@ -137,6 +194,38 @@ async function openArmory(){
   if(!result?.error){announce(result);render();mpScheduleState()}return result;
  }finally{pending=false;renderStatus()}
 }
+function beaconAvailability(){
+ const h=controlledHero(),allowed=R.beaconEligibility(g,h);
+ if(beaconPending)return {reason:'Waiting for the room to confirm the Beacon Action.'};
+ if(remote()){
+  const turn=window.ascRoomTurn33618?.state?.();
+  if(!roomReady()||!turn||!mpCanControl(h))return {reason:'Reconnect as your Hero to light the Beacon.'};
+  if(turn.turnHero!==h||turn.resolving||turn.passed?.[h])return {reason:'Start your own Hero turn to light the Beacon.'};
+  if(turn.pendingByHero?.[h])return {reason:'Resolve the pending prompt before lighting the Beacon.'};
+ }
+ if(pLoc||pSearch||pEnc)return {reason:'Resolve the pending prompt before lighting the Beacon.'};
+ return allowed;
+}
+function renderBeacon(){
+ const button=document.getElementById('lightBeacon');if(!button||!g)return;
+ const cost=R.beaconCost(g),allowed=beaconAvailability();
+ button.textContent=R.beaconLit(g)?'Beacon Lit':`Light Beacon · ${cost} Action${cost===1?'':'s'}`;
+ button.disabled=!!allowed.reason;button.title=allowed.reason||'Light the Watchtower Beacon to recover LT126 Beacon Crystal.';
+}
+async function lightBeacon(){
+ const h=controlledHero(),allowed=beaconAvailability();
+ if(allowed.reason){log(allowed.reason);return {error:allowed.reason}}
+ beaconPending=true;renderBeacon();
+ try{
+  const result=remote()?await window.ascMechanics33621.command(R.beaconOp,{},h):R.lightBeacon(g,h,crypto.randomUUID());
+  if(!result?.error){
+   if(!remote())checkQ003Objective();
+   if(result.item)showLootNotice('Quest Item Found · LT126 Beacon Crystal','The Beacon Crystal is in Party Quest Items.');
+   render();
+  }
+  return result;
+ }finally{beaconPending=false;renderBeacon()}
+}
 function defeated(h,en){
  if(remote())return {awarded:false,awaitingRoom:true};
  const result=R.awardRaiderKey(g,h,en);announce(result);return result;
@@ -163,7 +252,7 @@ function install(){
  const encounterButton=document.getElementById('resolveEnc');if(encounterButton)encounterButton.onclick=()=>window.resolveEnc();
  const legacyQ001=window.q001SpendAction;
  if(typeof legacyQ001==='function')window.q001SpendAction=function(kind){return remote()?roomQ001Objective(kind):legacyQ001.apply(this,arguments)};
- for(const [id,kind] of [['q001Villager','villager'],['q001Fire','fire']]){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
+ for(const [id,kind] of q001Actions){const button=document.getElementById(id);if(button)button.onclick=()=>window.q001SpendAction(kind)}
  window.q002MoveWagon=moveQ002;
  const wagonButton=document.getElementById('q002MoveWagon');if(wagonButton)wagonButton.onclick=()=>window.q002MoveWagon();
  const q001World=window.q001EndWorldPhase;
@@ -193,7 +282,9 @@ function install(){
  };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){const out=receive.apply(this,arguments);if(m?.room===mpRoom){const meta=m.data?.locationQuest33627;if(meta?.quest==='Q003'&&g?.campaign?.currentQuest==='Q003'){g.campaign.q003??={};for(const field of ['vaultKeyClaimed3304','armoryOpened3304','vaultKeyReceipt33627','armoryReward33627'])if(Object.prototype.hasOwnProperty.call(meta,field))g.campaign.q003[field]=JSON.parse(JSON.stringify(meta[field]))}if(['STATE','ROOM_STATE','RESOURCE_STATE','COMBAT_STATE','MECHANICS_COMMAND_ACK','ADVENTURE_RESUME'].includes(m.type))renderStatus()}return out};
- window.ascLocationQuest33627={rules:R,openArmory,defeated,render:renderStatus,pending:()=>pending};capture();renderStatus();
+ window.ascLocationQuest33627={rules:R,openArmory,lightBeacon,renderBeacon,defeated,render:renderStatus,pending:()=>pending};
+ capture();renderStatus();
+ if(typeof g!=='undefined'&&g?.campaign?.currentQuest==='Q003')renderBeacon();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();
 })();

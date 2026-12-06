@@ -123,8 +123,11 @@ function crafted(before, recipe) {
     [recipe.material]: before.inventory[recipe.material] - 1,
     [caltrops]: before.inventory[caltrops] + 1,
   };
+  const deck = [...before.deck];
+  expect(deck).toContain(caltrops);
+  deck.splice(deck.indexOf(caltrops), 1);
   return {
-    ...before, inventory, gold: before.gold - 5, crafted: true,
+    ...before, inventory, deck, gold: before.gold - 5, crafted: true,
     discard: [...before.discard, copper, recipe.material],
     caltrops: [{ kind: 'loot', qty: inventory[caltrops] }],
   };

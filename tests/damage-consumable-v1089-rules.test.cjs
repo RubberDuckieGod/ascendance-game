@@ -68,6 +68,37 @@ test('Heavy Throwing Axe deals its printed three damage in the Hero’s Location
  assert.deepEqual(g.inventory.Aldric,[]);
 });
 
+test('Local Throwing Knives credit their wielder only after positive damage and resolve one defeat',()=>{
+ const {g,enemy}=fixture('LT019',{hp:8,actions:3,qty:3,conditions:[{name:'Barrier',remaining:2}]});
+ delete enemy.roomEnemyId3301;
+ Object.assign(g,{hp:6,equipped:{Aldric:{Weapon:'EQ007'}}});
+ const weak={...enemy,hp:1,conditions:[]},events=[];
+ g.tiles['0,0'].enemies.push(weak);
+ const throwAt=localEnemy=>use(g,'LT019',{
+  enemyId:undefined,localEnemy,creditDefeat:target=>events.push(['credit',target]),
+  afterDefeat:()=>events.push(['defeat',g.tiles['0,0'].enemies.includes(localEnemy)]),
+ });
+ const before=structuredClone(g);
+ assert.match(throwAt({...enemy}).error,/living Enemy/);
+ assert.deepEqual(g,before);
+ assert.equal(throwAt(enemy).damage,0);
+ assert.equal(g.hp,6);
+ assert.equal(g.enemyRules1074.receipts.lifeDrain1061,undefined);
+ assert.equal(throwAt(enemy).damage,2);
+ const drain=g.enemyRules1074.receipts.lifeDrain1061.Aldric;
+ assert.equal(typeof drain,'string');
+ assert.equal(g.hp,7);
+ assert.equal(throwAt(weak).killed,true);
+ assert.equal(g.hp,7);
+ assert.equal(g.enemyRules1074.receipts.lifeDrain1061.Aldric,drain);
+ assert.equal(g.enemyRules1074.effects.filter(effect=>effect.sourceId==='EQ007'&&effect.amount===1).length,1);
+ assert.equal(g.heroKills3259.Aldric,1);
+ assert.deepEqual(events,[['credit',weak],['defeat',false]]);
+ assert.equal(g.actions,0);
+ assert.deepEqual(g.inventory.Aldric,[]);
+ assert.deepEqual(g.lootDiscard,['LT019','LT019','LT019']);
+});
+
 test('invalid range, ownership, turn, or Action balance preserves all state',()=>{
  const adjacentAxe=fixture('LT020',{targetKey:'1,0'}).g;
  const blockedKnife=fixture('LT019',{targetKey:'1,0'}).g;

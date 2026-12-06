@@ -43,6 +43,39 @@ test('Q059 counts distinct face-up route cards including the start and releases 
  assert.equal(L.releaseQ059Deepheart(g).changed,false);assert.deepEqual(g.pool,[]);
 });
 
+for(const hasPennant of [true,false])test(`Q059 resolves the actual Deepheart placement ${hasPennant?'with':'without'} the Ghost Fleet Pennant`,()=>{
+ const {g,flags}=fixture();
+ g.partyQuestItems=hasPennant?['LT181']:[];
+ g.campaign.c5GhostFleetReleased=true;
+ W.apply(g,{type:'spawn',sourceId:'WE019',sourceUid:'WE019:Chainwarden',enemyId:'E103',key:'0,0'});
+ assert.deepEqual(g.tiles['0,0'].enemies.map(W.enemyId),['E103']);
+ g.campaign.c56Quest.counters.descent=1;
+ g.phase='Enemy Phase';W.phaseEnd(g);
+ assert.equal(W.q059EndEnemyPhase(g).descent,2);
+ g.phase='Hero Phase';
+ assert.equal(flags.ghostCancelUsed,undefined);
+ place(g,'L195',0,-1);
+ assert.equal(L.releaseQ059Deepheart(g).released,false);
+ place(g,'L196',1,0);
+ assert.equal(L.releaseQ059Deepheart(g).released,true);
+ assert.equal(flags.ghostCancelUsed,undefined);
+ const gate=g.pool.find(location=>location.id==='L197');
+ const choice=browserLegal(g)(gate).find(row=>row.dir==='S');
+ assert.ok(choice);
+ assert.equal(L.q059RoutePlacementIssue(g,'Aldric',gate,choice.x,choice.y,choice.edges),'');
+ gate.edges=choice.edges;place(g,'L197',choice.x,choice.y);
+ const tileKey=`${choice.x},${choice.y}`,expected=hasPennant?['E103']:['E104','E103'];
+ const outcome=W.q059RevealDeepheart(g,tileKey);
+ assert.deepEqual(outcome.enemyIds,expected);
+ assert.equal(outcome.ghostFleetCancelled,hasPennant);
+ assert.equal(flags.ghostCancelUsed===true,hasPennant);
+ assert.deepEqual(g.tiles['0,0'].enemies.map(W.enemyId),['E103']);
+ const saved=JSON.parse(JSON.stringify(g));
+ assert.deepEqual(saved.partyQuestItems,hasPennant?['LT181']:[]);
+ assert.equal(W.q059RevealDeepheart(saved,tileKey).changed,false);
+ assert.deepEqual(saved.tiles[tileKey].enemies.map(W.enemyId),expected);
+});
+
 test('Q059 earned and legacy LT183 open Deepheart after two route tiles without changing ordinary terrain',()=>{
  const {g,flags}=fixture(true),legal=browserLegal(g),gate=tile('L197');
  assert.equal(legal(gate).length,0);

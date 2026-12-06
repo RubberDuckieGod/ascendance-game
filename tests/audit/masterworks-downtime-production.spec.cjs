@@ -1,4 +1,4 @@
-const {test,expect}=require('@playwright/test');
+const {test,expect,devices}=require('@playwright/test');
 const fs=require('node:fs');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
@@ -33,8 +33,8 @@ async function load(page,server){
  await page.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
 }
 
-async function preparationFixture(page,party=['Aldric','Lyra']){
- return page.evaluate(party=>{
+async function preparationFixture(page,party=['Aldric','Lyra'],{preserveLoot=false}={}){
+ return page.evaluate(({party,preserveLoot})=>{
   init('Q027',party);
   const tile=id=>({...structuredClone(LOCS.find(t=>t.id===id)),revealed:true,enemies:[],revealResolved:true});
   g.tiles={'0,0':tile('L088'),'1,0':tile('L094')};
@@ -47,13 +47,13 @@ async function preparationFixture(page,party=['Aldric','Lyra']){
   g.campaign.questStatus.Q027='Completed';
   g.campaign.afterQuestExplore32920={active:false};
   g.campaign.afterQuestExploreDismissed32920={Q027:true};
-  g.lootDeck=['LT031','LT031','LT032'];
+  if(!preserveLoot)g.lootDeck=['LT031','LT031','LT032'];
   g.partyLore1058=1;
   lobbyClose();render();
   const save=serializableGameState();
   save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   return save;
- },party);
+ },{party,preserveLoot});
 }
 
 async function join(page,code,hero,enabled=true){
@@ -243,6 +243,137 @@ test('Friendly room Q034 visit supplies the second Dust for a stocked Stormwoven
 });
 
 const activityCard=(page,hero)=>page.locator(`[data-downtime-hero33622="${hero}"]`);
+
+function gatheringForAlchemy({quest,party,hero,materials,output,onlyOne}){
+ init('Q003',party);
+ const stonebrook=structuredClone(g.tiles['0,0']);
+ if(stonebrook?.id!=='L000')throw Error('Expected the printed Stonebrook hub.');
+ init(quest,party);
+ g.campaign.instanceId32537=`gather-for-alchemy-${quest}-${output}`;
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Masterworks Gathering must be available.');
+ const ready=tile=>({...tile,revealed:true,revealResolved:true,visited:true,enemies:[],edges:tile.edges||{}});
+ const hub=ready(stonebrook);
+ const sites=['L001','L056','L127'].map(id=>{
+  const tile=LOCS.find(row=>row.id===id);
+  if(!tile)throw Error(`Missing authored Gathering site ${id}.`);
+  return ready(structuredClone(tile));
+ });
+ g.tiles={'0,0':hub,'1,0':sites[0],'2,0':sites[1],'3,0':sites[2]};
+ g.hero={x:0,y:0};
+ if(party.includes('Lyra'))Object.assign(g.lyra,{x:0,y:0});
+ const outcome={quest,day:1,outcome:'Completed'};
+ Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{[quest]:true},serviceAccess:{L000:true,L001:true,L056:true,L127:true},
+  professionMastery3280:{Alchemy:2}});
+ g.campaign.questStatus[quest]='Completed';
+ if(quest==='Q003')q003State().resolved=true;
+ g.gold=100;
+ g.lootDiscard=[];
+ for(const [id,quantity] of materials){
+  for(let copy=0;copy<quantity;copy++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error(`Missing printed ${id} from ordinary Loot stock.`);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem(hero,id,'loot',quantity);
+ }
+ if(output&&!g.lootDeck.includes(output))throw Error(`Expected ${output} in the ordinary Loot Deck.`);
+ if(onlyOne){
+  while(g.lootDeck.filter(id=>id===output).length>1)g.lootDiscard.push(g.lootDeck.splice(g.lootDeck.indexOf(output),1)[0]);
+ }
+ g.activeHero='Aldric';
+ closeInventory();lobbyClose();render();
+ const save=serializableGameState();
+ save.adventureStarted32723=save.game.adventureStarted32723=true;
+ return save;
+}
+
+function alchemyStock({hero,id,output},game=g){
+ const held=card=>game.inventory[hero].filter(row=>row.id===card).reduce((total,row)=>total+Number(row.qty),0);
+ return {herbs:held(id),herbDeck:game.lootDeck.filter(card=>card===id).length,
+  output:held(output),outputDeck:game.lootDeck.filter(card=>card===output).length,
+  discarded:[...game.lootDiscard],gold:game.gold,actions:hero==='Aldric'?game.actions:game.lyra.actions};
+}
+
+async function gatherAlchemyMaterial(page,hero,{site,id,name}){
+ await openActivities(page);
+ const activity=activityCard(page,hero);
+ const choice=activity.getByLabel('Material and source');
+ await expect(choice.locator(`option[value="${site}:${id}"]`)).toContainText(name);
+ await choice.selectOption(`${site}:${id}`);
+ await activity.getByLabel('Quantity',{exact:true}).selectOption('1');
+ await activity.getByRole('button',{name:`Gather 1 × ${name}`,exact:true}).evaluate(button=>button.click());
+ await expect(activity).toContainText('Preparation completed: Gathering.');
+}
+
+async function showAlchemyRecipe(page,hero,id){
+ const activity=activityCard(page,hero);
+ await activity.getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
+ await expect(activity).toContainText('Chosen: Craft');
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill(id);
+ const card=page.locator('#craftingList .craftRecipe').filter({hasText:id});
+ await expect(card).toContainText('Tool: Alchemy Kit');
+ return {card,craft:card.getByRole('button',{name:'Craft',exact:true})};
+}
+
+test('Mapped herbs use physical stock and a solo potion stops at its last available copy',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  const proof={hero:'Aldric',id:'LT055',name:'Moonleaf',site:'GS01',output:'LT001'};
+  await page.evaluate(gatheringForAlchemy,{...proof,quest:'Q003',party:['Aldric'],
+   materials:[['LT055',1],['LT056',2]],onlyOne:true});
+  const before=await page.evaluate(alchemyStock,proof);
+  expect(before).toMatchObject({herbs:1,herbDeck:1,output:0,outputDeck:1,gold:100});
+  await gatherAlchemyMaterial(page,'Aldric',proof);
+  const gathered={...before,herbs:2,herbDeck:0};
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(gathered);
+  const {card,craft}=await showAlchemyRecipe(page,'Aldric','CR062');
+  await expect(card).toContainText('Moonleaf x1');
+  await expect(card).toContainText('Kingsroot x1');
+  await craft.click();
+  const finished={...gathered,herbs:1,output:1,outputDeck:0,gold:95,discarded:[...before.discarded,'LT055','LT056']};
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(finished);
+  await expect(craft).toBeDisabled();
+  await expect(card).toContainText('requires one available card in the Loot Deck');
+  const saved=await page.evaluate(()=>buildSaveFile('Last stocked Minor Healing Potion'));
+  expect(alchemyStock(proof,saved.state.game)).toEqual(finished);
+  await page.reload({waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascMasterworksDowntimeCapability1061);
+  await page.evaluate(file=>{applyLoadedSave(file);lobbyClose()},saved);
+  expect(await page.evaluate(alchemyStock,proof)).toEqual(finished);
+ }finally{await server.close()}
+});
+
+test('Two clients gather Bloodflower and spend it on one stocked Smelling Salts',async({browser})=>{
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,actor]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([load(owner,server),load(actor,server)]);
+  const proof={hero:'Lyra',id:'LT058',name:'Bloodflower',site:'GS05',output:'LT008'};
+  const saved=await owner.evaluate(gatheringForAlchemy,{...proof,quest:'Q013',party:['Aldric','Lyra'],materials:[['LT057',1]]});
+  const room=`BREWSTOCK${Date.now()}`,file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state:saved}));
+  await join(owner,room,'Aldric');
+  await join(actor,room,'Lyra');
+  const before=await actor.evaluate(alchemyStock,proof);
+  expect(before).toMatchObject({herbs:0,herbDeck:2,output:0,gold:100});
+  await gatherAlchemyMaterial(actor,'Lyra',proof);
+  const gathered={...before,herbs:1,herbDeck:1};
+  await expect.poll(()=>owner.evaluate(alchemyStock,proof)).toEqual(gathered);
+  const {card,craft}=await showAlchemyRecipe(actor,'Lyra','CR068');
+  await expect(card).toContainText('Bloodflower x1');
+  await expect(card).toContainText('Glow Moss x1');
+  await craft.click();
+  const finished={...gathered,herbs:0,output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']};
+  for(const client of [actor,owner])await expect.poll(()=>client.evaluate(alchemyStock,proof)).toEqual(finished);
+  expect(alchemyStock(proof,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(finished);
+  await actor.close();
+  const rejoined=await contexts[1].newPage();await load(rejoined,server);await join(rejoined,room,'Lyra');
+  expect(await rejoined.evaluate(alchemyStock,proof)).toEqual(finished);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
 const spentState=page=>page.evaluate(()=>({
  copies:g.lootDeck.filter(id=>id==='LT031').length,
  owned:g.inventory.Aldric.filter(row=>row.kind==='loot'&&row.id==='LT031').reduce((total,row)=>total+row.qty,0),
@@ -256,6 +387,43 @@ const professionState=page=>page.evaluate(()=>{
  const {activities,research}=ascDowntimeRules33622.state(g);
  return {choices:Object.fromEntries(Object.entries(activities).map(([hero,{type,profession}])=>[hero,{type,profession}])),research,
   materials:g.inventory.Aldric.filter(row=>row.kind==='loot').reduce((total,row)=>total+row.qty,0),gold:g.gold,xp:g.xp,day:g.campaign.day};
+});
+
+test('Solo Bloodflower Gathering supplies one stocked Smelling Salts craft',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  const proof={hero:'Aldric',id:'LT058',name:'Bloodflower',site:'GS05',output:'LT008'};
+  await page.evaluate(gatheringForAlchemy,{...proof,quest:'Q013',party:['Aldric'],materials:[['LT057',1]]});
+  const before=await page.evaluate(alchemyStock,proof);
+  await gatherAlchemyMaterial(page,'Aldric',proof);
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbs:1,herbDeck:before.herbDeck-1});
+  const {craft}=await showAlchemyRecipe(page,'Aldric','CR068');
+  await craft.click();
+  await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual({...before,herbDeck:before.herbDeck-1,
+   output:1,outputDeck:before.outputDeck-1,gold:90,discarded:['LT057','LT058']});
+ }finally{await server.close()}
+});
+
+test('Solo Kingsroot, Sun Blossom and Nightshade Gathering transfer one physical copy each',async({page})=>{
+ const server=await isolatedServer();
+ try{
+  await load(page,server);
+  for(const [id,name,site,quest] of [['LT056','Kingsroot','GS01','Q003'],
+   ['LT059','Sun Blossom','GS08','Q038'],['LT060','Nightshade','GS08','Q038']]){
+   await test.step(name,async()=>{
+    const proof={hero:'Aldric',id,name,site};
+    await page.evaluate(gatheringForAlchemy,{...proof,quest,party:['Aldric'],materials:[]});
+    const before=await page.evaluate(alchemyStock,proof);
+    expect(before).toMatchObject({herbs:0,herbDeck:2,gold:100});
+    await gatherAlchemyMaterial(page,'Aldric',proof);
+    const expected={...before,herbs:1,herbDeck:1};
+    await expect.poll(()=>page.evaluate(alchemyStock,proof)).toEqual(expected);
+    const saved=await page.evaluate(()=>buildSaveFile('Gathering physical herb stock'));
+    expect(alchemyStock(proof,saved.state.game)).toEqual(expected);
+   });
+  }
+ }finally{await server.close()}
 });
 
 async function chooseProfession(page,hero,type,profession){
@@ -386,11 +554,12 @@ test('Eternal Steel is researched, forged and installed through authenticated Do
   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());await join(peer,room,'Lyra');
   await expect.poll(()=>state(peer)).toEqual(expected);
   const strip=activityCard(owner,'Aldric').getByRole('button',{name:/Remove Eternal Steel from/});
-  owner.once('dialog',dialog=>dialog.dismiss());
   await strip.click();
+  await expect(owner.getByText(/Destroy Eternal Steel and keep .* There is no refund\./)).toBeVisible();
+  await owner.getByRole('button',{name:'Keep enhancement',exact:true}).click();
   expect(await state(owner)).toEqual(expected);
-  owner.once('dialog',dialog=>dialog.accept());
   await strip.click();
+  await owner.getByRole('button',{name:'Destroy enhancement',exact:true}).click();
   const stripped={...expected,attachment:undefined,ledger:['forge','install','strip']};
   for(const page of [owner,peer])await expect.poll(()=>state(page)).toEqual(stripped);
   expect(await owner.evaluate(()=>({armor:equipmentArmor('Aldric'),equipped:g.equipped.Aldric.Armor}))).toEqual({armor:baseArmor,equipped:'EQ086'});
@@ -763,14 +932,18 @@ test('Masterworks room Salvaging transfers an exact Stash copy, synchronizes and
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
-test('A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
+for(const {weapon,name,material,materialName,rarity} of [
+ {weapon:'EQ003',name:'Iron Longsword',material:'LT031',materialName:'Iron Ore',rarity:'Common'},
+ {weapon:'EQ074',name:'Wand of Time',material:'LT067',materialName:'Aether Bloom',rarity:'Epic'},
+])test(weapon==='EQ074'?'EQ074 Wand of Time salvages the unequipped physical copy for one Aether Bloom':
+ 'A carried weapon can be salvaged after a real Unequip and a peer inventory change',async({browser})=>{
  test.slow();
  const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const room=`MWSALVAGEWEAPON${Date.now()}`,file=path.join(server.dir,room+'.json');
  try{
   const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
   await Promise.all([load(owner,server),load(peer,server)]);
-  const saved=await owner.evaluate(()=>{
+  const saved=await owner.evaluate(({weapon,material,rarity})=>{
    init('Q001',['Aldric','Lyra']);
    g.campaign.instanceId32537='salvage-restored-room';
    if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Could not activate fixture.');
@@ -779,19 +952,25 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
    g.campaign.questStatus.Q001='Completed';
    g.tiles['0,0'].enemies=[];
    g.inventory.Aldric=[{key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'}];
-   g.equipped.Aldric={Weapon:'EQ003',Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
-   g.lootDeck=['LT031'];g.lootDiscard=[];
-   g.equipmentDecks.Common=g.equipmentDecks.Common.filter(id=>id!=='EQ003');
+   g.equipped.Aldric={Weapon:null,Accessory:[]};g.equipped.Lyra={Weapon:'EQ037',Accessory:[]};
+   g.lootDeck=[material];g.lootDiscard=[];
+   const stock=g.equipmentDecks[rarity],index=stock.indexOf(weapon);
+   if(index<0&&weapon!=='EQ003')throw Error(`Missing the stocked ${weapon} copy.`);
+   if(index>=0)stock.splice(index,1);
+   g.equipmentDecks[rarity]=stock.filter(id=>id!==weapon);
+   addInventoryItem('Aldric',weapon,'equipment',1);equipInventoryItem('Aldric',`equipment:${weapon}`);
+   if(g.equipped.Aldric.Weapon!==weapon)throw Error(`Failed to equip ${weapon}.`);
    lobbyClose();render();
    const save=serializableGameState();
    save.adventureStarted32723=true;save.game.adventureStarted32723=true;
    return save;
-  });
+  },{weapon,material,rarity});
   fs.writeFileSync(file,JSON.stringify({room,state:saved}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await Promise.all([openActivities(owner),openActivities(peer)]);
   const card=activityCard(owner,'Aldric'),picker=card.getByLabel('Item to salvage');
   await expect(card).toContainText('Unequip eligible gear first.');
+  await expect(picker.getByRole('option',{name:new RegExp(name)})).toHaveCount(0);
   const unequip=async page=>{
    await page.locator('#invTabInventory').click();
    await page.locator('#equippedList .invCard').filter({hasText:/^Weapon:/}).getByRole('button',{name:'Unequip',exact:true}).click();
@@ -799,8 +978,8 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await unequip(owner);
   await owner.locator('#invTabDowntime').click();
   await expect.poll(()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game.equipped.Aldric.Weapon).toBeNull();
-  const search=card.getByRole('searchbox',{name:'Find salvage item'}),label='Iron Longsword · Inventory → 1 × Iron Ore';
-  await search.fill('EQ003');
+  const search=card.getByRole('searchbox',{name:'Find salvage item'}),label=`${name} · Inventory → 1 × ${materialName}`;
+  await search.fill(weapon);
   await expect(picker.locator('option')).toHaveText(['Choose an item',label]);
   await picker.selectOption({label});
   const oldSequence=JSON.parse(await picker.inputValue()).at(-1);
@@ -813,21 +992,23 @@ test('A carried weapon can be salvaged after a real Unequip and a peer inventory
   await owner.waitForFunction(()=>window.ascDowntime33622&&window.ascMasterworksResearch1061);
   await join(owner,room,'Aldric');
   await openActivities(owner);
-  await expect(search).toHaveValue('EQ003');
+  await expect(search).toHaveValue(weapon);
   await expect(picker.locator('option:checked')).toHaveText(label);
   await card.getByRole('button',{name:'Salvage item',exact:true}).click();
   await expect(card).toContainText('Preparation completed: Salvaging.');
 
   const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(persisted.inventory.Aldric).toEqual([
-   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:'loot:LT031',kind:'loot',id:'LT031',qty:1},
+   {key:'loot:LT002',kind:'loot',id:'LT002',qty:'1'},{key:`loot:${material}`,kind:'loot',id:material,qty:1},
   ]);
   expect(persisted.equipped.Aldric.Weapon).toBeNull();
   expect(persisted.equipped.Lyra.Weapon).toBeNull();
-  expect(persisted.equipmentDecks.Common.at(-1)).toBe('EQ003');
+  expect(persisted.equipmentDecks[rarity].at(-1)).toBe(weapon);
   expect(persisted.lootDeck).toEqual([]);
   expect(persisted.gold).toBe(saved.game.gold);
   expect(persisted.campaign.masterworksPreparation1061.receipts).toHaveLength(1);
+  expect(persisted.campaign.masterworksPreparation1061.receipts[0]).toMatchObject({hero:'Aldric',activity:'DT09',
+   details:{source:'inventory',itemId:weapon,materialId:material,quantity:1}});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
 });
 
@@ -866,6 +1047,56 @@ test('Salvaging filters eligible Equipment, including a newly listed accessory, 
  }finally{await context.close();await server.close()}
 });
 
+test('iPhone Salvaging keeps controls inside Downtime and returns Refined Iron from a Light Crossbow',async({browser},info)=>{
+ const server=await isolatedServer(),context=await browser.newContext({...devices['iPhone 13']});
+ try{
+  const page=await context.newPage();await load(page,server);await salvageFixture(page,true);
+  await page.evaluate(()=>{
+   const rarity=equipmentById('EQ053').rarity,deck=g.equipmentDecks[rarity];
+   const index=deck.indexOf('EQ053');if(index<0)throw Error('Light Crossbow is missing from its physical equipment supply.');
+   deck.splice(index,1);
+   g.inventory.Aldric.push({key:'equipment:EQ053',kind:'equipment',id:'EQ053',qty:1});
+   g.lootDeck.push('LT038');render();
+  });
+  await page.locator('[data-phone-command="more"]').click({timeout:10000});
+  await page.locator('#phoneMore1074').getByRole('button',{name:'Inventory',exact:true}).click();
+  await page.locator('#invTabDowntime').click();
+  const card=activityCard(page,'Aldric'),picker=card.getByLabel('Item to salvage');
+  const search=card.getByRole('searchbox',{name:'Find salvage item'});
+  const source=card.getByLabel('Item source');
+  await source.selectOption('inventory');await search.fill('Light Crossbow');
+  await picker.selectOption({label:'Light Crossbow · Inventory → 1 × Refined Iron'});
+  const readLayout=()=>card.evaluate(card=>{
+   const box=card.closest('.inventoryBox'),bounds=box.getBoundingClientRect();
+   const controls=Array.from(card.querySelectorAll('[data-salvage-control]:not([data-salvage-control="submit"])'));
+   return {boxFits:bounds.left>=-1&&bounds.right<=innerWidth+1,horizontalOverflow:box.scrollWidth-box.clientWidth,
+    controls:controls.map(control=>{
+     const field=control.closest('fieldset').getBoundingClientRect(),rect=control.getBoundingClientRect();
+     const labelText=document.createRange();labelText.selectNodeContents(control.parentElement.firstChild);
+     return {kind:control.dataset.salvageControl,inside:rect.left>=field.left&&rect.right<=field.right,
+      belowLabel:rect.top>=labelText.getBoundingClientRect().bottom};
+    })};
+  });
+  const measurements=[];
+  for(const width of [390,320]){
+   await page.setViewportSize({width,height:744});
+   const layout=await readLayout();measurements.push({width,...layout});
+   expect.soft(layout.boxFits,`inventory box at ${width}px`).toBe(true);
+   expect.soft(layout.horizontalOverflow,`horizontal overflow at ${width}px`).toBeLessThanOrEqual(1);
+   expect.soft(layout.controls,`salvage fields at ${width}px`).toEqual(['search','source','item'].map(kind=>({kind,inside:true,belowLabel:true})));
+   await expect(card.getByText('Returns 1 × Refined Iron',{exact:true})).toBeVisible();
+  }
+  await info.attach('iphone-salvage-layout',{body:JSON.stringify(measurements,null,2),contentType:'application/json'});
+  await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+  await expect(card).toContainText('Preparation completed: Salvaging.');
+  expect(await page.evaluate(()=>({
+   refined:g.inventory.Aldric.find(row=>row.id==='LT038')?.qty,
+   remaining:g.inventory.Aldric.some(row=>row.id==='EQ053'),
+   returned:g.equipmentDecks[equipmentById('EQ053').rarity].at(-1),
+  }))).toEqual({refined:1,remaining:false,returned:'EQ053'});
+ }finally{await context.close();await server.close()}
+});
+
 test('Salvaging excludes an installed enhancement and the equipped base Equipment',async({browser})=>{
  const server=await isolatedServer(),context=await browser.newContext();
  try{
@@ -901,4 +1132,85 @@ test('Salvaging excludes an installed enhancement and the equipped base Equipmen
   expect(await page.evaluate(()=>({gold:g.gold,armor:g.equipped.Aldric.Armor,
    attached:g.equippedInstances1061.Aldric.Armor.attachment.id,stock:g.lootDeck}))).toEqual({...base,attached:'XR017',stock:['LT039']});
  }finally{await context.close();await server.close()}
+});
+
+const arcaneSalvageCases=[
+ {materialId:'LT064',materialName:'Enchanted Dust',itemId:'EQ102',itemName:'Ring of Guarding'},
+ {materialId:'LT069',materialName:'Runic Ink',itemId:'EQ096',itemName:'Runed Battlerobes'},
+];
+async function prepareArcaneSalvage(page,fixture,remaining){
+ await preparationFixture(page,['Aldric','Lyra'],{preserveLoot:true});
+ return page.evaluate(({fixture,remaining})=>{
+  const {itemId,materialId}=fixture;
+  g.campaign.day=2;
+  g.campaign.history=[structuredClone(g.campaign.lastQuestOutcome)];
+  g.tiles['0,0'].visited=true;
+  const rarity=equipmentById(itemId).rarity,deck=g.equipmentDecks[rarity],index=deck.indexOf(itemId);
+  const fresh=g.lootDeck.filter(id=>id===materialId).length;
+  if(index<0||fresh!==2)throw Error('The donor and both printed material cards must start in the physical supplies.');
+  deck.splice(index,1);
+  g.inventory.Aldric=[{key:`equipment:${itemId}`,kind:'equipment',id:itemId,qty:1}];
+  g.inventory.Lyra=[];
+  for(let i=remaining;i<fresh;i++)g.lootDiscard.push(...g.lootDeck.splice(g.lootDeck.indexOf(materialId),1));
+  render();
+  const save=serializableGameState();
+  save.adventureStarted32723=save.game.adventureStarted32723=true;
+  return {save,rarity,fresh};
+ },{fixture,remaining});
+}
+
+function inspectArcaneSalvage({fixture,rarity},game=g){
+ const {itemId,materialId}=fixture;
+ const held=id=>game.inventory.Aldric.filter(row=>row.id===id).reduce((qty,row)=>qty+Number(row.qty),0);
+ return {donor:held(itemId),stockedDonor:game.equipmentDecks[rarity].filter(id=>id===itemId).length,
+  material:held(materialId),stockedMaterial:game.lootDeck.filter(id=>id===materialId).length,
+  discardedMaterial:game.lootDiscard.filter(id=>id===materialId).length,
+  receipts:game.campaign.masterworksPreparation1061?.receipts||[],gold:game.gold,actions:game.actions};
+}
+
+test('LT064 and LT069 System 039 Salvaging transfers its last physical supply and blocks exhausted supply in authenticated rooms',async({browser},info)=>{
+ test.setTimeout(150000);
+ const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const proof=[];
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  for(const page of [owner,peer])page.on('dialog',dialog=>dialog.dismiss());
+  for(const fixture of arcaneSalvageCases)for(const remaining of [1,0])await test.step(`${fixture.materialName}, ${remaining} available`,async()=>{
+   await Promise.all([load(owner,server),load(peer,server)]);
+   const {save,rarity,fresh}=await prepareArcaneSalvage(owner,fixture,remaining),room=`MWSALVAGE${fixture.materialId}${remaining}${Date.now()}`;
+   const file=path.join(server.dir,`${room}.json`),inspect={fixture,rarity};
+   fs.writeFileSync(file,JSON.stringify({room,state:save}));
+   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
+   await openActivities(owner);
+   const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   const before=inspectArcaneSalvage(inspect,persisted());
+   expect(before).toMatchObject({donor:1,stockedDonor:0,material:0,stockedMaterial:remaining,discardedMaterial:fresh-remaining,receipts:[]});
+   const card=activityCard(owner,'Aldric');
+   const label=`${fixture.itemName} · Inventory → 1 × ${fixture.materialName}`;
+   if(remaining){
+    await card.getByRole('searchbox',{name:'Find salvage item'}).fill(fixture.itemName);
+    await card.getByLabel('Item to salvage').selectOption({label});
+    await card.getByRole('button',{name:'Salvage item',exact:true}).click();
+    await expect(card).toContainText('Preparation completed: Salvaging.');
+    const expected={...before,donor:0,stockedDonor:1,material:1,stockedMaterial:0,receipts:[{
+     hero:'Aldric',activity:'DT09',details:{source:'inventory',itemId:fixture.itemId,materialId:fixture.materialId,quantity:1},
+    }]};
+    await expect.poll(()=>inspectArcaneSalvage(inspect,persisted())).toEqual(expected);
+    await expect.poll(()=>peer.evaluate(inspectArcaneSalvage,inspect)).toEqual(expected);
+   }else{
+    const unavailable=card.locator('details').filter({hasText:'Unavailable items'});
+    await unavailable.locator('summary').click();
+    await expect(unavailable).toContainText(fixture.itemName);
+    await expect(unavailable).toContainText(fixture.materialName);
+    await expect(unavailable).toContainText('available Loot supply');
+    await expect(card.getByLabel('Item to salvage').locator('option').filter({hasText:label})).toHaveCount(0);
+    expect(inspectArcaneSalvage(inspect,persisted())).toEqual(before);
+    expect(await peer.evaluate(inspectArcaneSalvage,inspect)).toEqual(before);
+   }
+   proof.push({fixture,fresh,before,after:inspectArcaneSalvage(inspect,persisted())});
+  });
+ }finally{
+  await info.attach('arcane-material-salvage',{body:JSON.stringify(proof),contentType:'application/json'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
 });

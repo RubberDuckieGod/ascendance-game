@@ -20,7 +20,7 @@ async function load(page){
  await page.waitForFunction(()=>window.ascLightingLoot1061?.searchAmbush&&window.ascEnemyRuntime1074?.ready());
 }
 
-function prepareLantern(present){
+function prepareLantern({present,encounterId}){
  init('Q003',['Aldric','Lyra']);
  lobbySetMultiplayerControls('local','LANTERN-PREP','Aldric');lobbyClose();
  g.campaign.instanceId32537='lantern-first-watch';g.campaign.activeEvent='WE001';
@@ -34,9 +34,9 @@ function prepareLantern(present){
  const stock=g.lootDeck.indexOf('LT137');if(stock<0)throw Error('LT137 missing from normal stock.');
  g.lootDeck.splice(stock,1);addInventoryItem('Lyra','LT137','loot',1);
  const search=g.searchDeck.find(row=>row.id==='SD062');
- const ambush=g.encDeck.find(row=>row.id==='EN002');
- if(!search||!ambush)throw Error('Authored SD062/EN002 missing.');
- g.searchDeck=[search];g.encDeck=[ambush];g.encDiscard=[];render();
+ const encounter=g.encDeck.find(row=>row.id===encounterId);
+ if(!search||!encounter)throw Error('Missing authored SD062 or '+encounterId+'.');
+ g.searchDeck=[search];g.encDeck=[encounter];g.encDiscard=[];render();
  const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
  return state;
 }
@@ -47,51 +47,81 @@ async function join(page,code,hero){
 }
 
 const encounter=page=>page.evaluate(()=>({id:pEnc?.card?.id,base:pEnc?.baseRoll,world:pEnc?.worldModifier,severity:pEnc?.severity,ambush:pEnc?.ambush1061}));
-function expectModifier(state,ambush){
- expect(state.id).toBe('EN002');expect(state.ambush).toEqual(ambush);expect(state.world).toBe(1);
- expect(state.severity).toBe(Math.max(1,state.base+state.world)+ambush.modifier);
+const ambushCases=[
+ {solo:'LT137 native Arrows in the Bark ignores the first colocated Ambush modifier, preserving the World Event',
+  room:'LT137 canonical two-client Arrows in the Bark persists its compensated Ambush and survives rejoin',
+  present:true,encounterId:'EN002',ambush:{modifier:0,bearer:'Lyra'},label:'ignores +1 Ambush Severity'},
+ {solo:'LT137 native Arrows in the Bark adds the Ambush modifier with no colocated bearer, preserving the World Event',
+  room:'SD062 two-client Arrows in the Bark adds +1 for an Ambush with no colocated Lantern bearer',
+  present:false,encounterId:'EN002',ambush:{modifier:1},label:'+1 Ambush Severity from Arrows in the Bark'},
+ {solo:'SD062 solo Arrows in the Bark leaves a non-Ambush roll unchanged',
+  room:'SD062 two-client Arrows in the Bark leaves a non-Ambush roll unchanged and preserves it on rejoin',
+  present:false,encounterId:'EN030',ambush:undefined,label:null}
+];
+async function expectAmbush(page,scenario){
+ const state=await encounter(page);
+ expect(state.id).toBe(scenario.encounterId);
+ expect(state.base).toBeGreaterThanOrEqual(1);
+ expect(state.base).toBeLessThanOrEqual(6);
+ expect(state.ambush).toEqual(scenario.ambush);
+ expect(state.world).toBe(1);
+ expect(state.severity).toBe(Math.max(1,state.base+state.world)+(scenario.ambush?.modifier??0));
+ if(scenario.label)await expect(page.locator('#severity')).toContainText(scenario.label);
+ else await expect(page.locator('#severity')).not.toContainText('Ambush Severity');
+ return state;
 }
-
-for(const present of [true,false])test(`LT137 native Arrows in the Bark ${present?'ignores the first colocated Ambush modifier':'adds the Ambush modifier with no colocated bearer'}, preserving the World Event`,async({page})=>{
- await load(page);await page.evaluate(prepareLantern,present);
+async function drawArrowsInTheBark(page){
+ const before=await page.evaluate(()=>g.actions);
  await page.locator('#search').click();
  await page.waitForFunction(()=>pSearch?.card?.id==='SD062');
+ await expect.poll(()=>page.evaluate(()=>g.actions)).toBe(before-1);
+}
+
+for(const scenario of ambushCases)test(scenario.solo,async({page})=>{
+ await load(page);await page.evaluate(prepareLantern,scenario);
+ await drawArrowsInTheBark(page);
  await page.locator('#resolveSearch').click();
- await page.waitForFunction(()=>pEnc?.card?.id==='EN002');
- expectModifier(await encounter(page),present?{modifier:0,bearer:'Lyra'}:{modifier:1});
- await expect(page.locator('#severity')).toContainText(present?'ignores +1 Ambush Severity':'+1 Ambush Severity from Arrows in the Bark');
- expect(await page.evaluate(()=>g.lanternAmbush1061?.locations)).toEqual(['0,0']);
+ await page.waitForFunction(id=>pEnc?.card?.id===id,scenario.encounterId);
+ await expectAmbush(page,scenario);
+ expect(await page.evaluate(()=>g.lanternAmbush1061?.locations)).toEqual(scenario.ambush?['0,0']:undefined);
+ expect(await page.evaluate(()=>[g.tiles['0,0'].searchCount,g.encDeck.length])).toEqual([1,0]);
 });
 
-test('LT137 canonical two-client Arrows in the Bark persists its compensated Ambush and survives rejoin',async({browser})=>{
+for(const scenario of ambushCases)test(scenario.room,async({browser})=>{
  const owner=await browser.newPage(),peer=await browser.newPage();
  const code='LANTERN'+Date.now(),file=`${server.dir}/${code}.json`;
  try{
   await Promise.all([load(owner),load(peer)]);
-  const state=await owner.evaluate(prepareLantern,true);
+  const state=await owner.evaluate(prepareLantern,scenario);
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
   await owner.evaluate(()=>ascRoomTurn33618.claim());
   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
-  await owner.locator('#search').click();
-  await owner.waitForFunction(()=>pSearch?.card?.id==='SD062');
-  fs.mkdirSync(file+'.tmp');
+  await drawArrowsInTheBark(owner);
+  if(scenario.ambush?.bearer){
+   await expect.poll(()=>{
+    try{fs.mkdirSync(file+'.tmp');return true}catch(error){if(error.code!=='EEXIST')throw error;return false}
+   }).toBe(true);
+   await owner.locator('#resolveSearch').click();
+   await owner.waitForFunction(()=>g.adventureLog.some(message=>message.includes('Arrows in the Bark Search could not be saved')));
+   expect(await owner.evaluate(()=>[pSearch?.card?.id,pEnc?.card?.id,g.lanternAmbush1061])).toEqual(['SD062',undefined,undefined]);
+   expect(await peer.evaluate(()=>[g.tiles['0,0'].searchCount,g.encDeck.map(card=>card.id)])).toEqual([0,[scenario.encounterId]]);
+   fs.rmdirSync(file+'.tmp');
+  }
   await owner.locator('#resolveSearch').click();
-  await owner.waitForFunction(()=>g.adventureLog.some(message=>message.includes('Arrows in the Bark Search could not be saved')));
-  expect(await owner.evaluate(()=>[pSearch?.card?.id,pEnc?.card?.id,g.lanternAmbush1061])).toEqual(['SD062',undefined,undefined]);
-  expect(await peer.evaluate(()=>[g.tiles['0,0'].searchCount,g.encDeck.map(card=>card.id)])).toEqual([0,['EN002']]);
-  fs.rmdirSync(file+'.tmp');
-  await owner.locator('#resolveSearch').click();
-  await owner.waitForFunction(()=>pEnc?.card?.id==='EN002');
-  const expected=await encounter(owner);expectModifier(expected,{modifier:0,bearer:'Lyra'});
+  await owner.waitForFunction(id=>pEnc?.card?.id===id,scenario.encounterId);
+  const expected=await expectAmbush(owner,scenario);
   await expect.poll(()=>peer.evaluate(()=>[g.tiles['0,0'].searchCount,g.encDeck.length])).toEqual([1,0]);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
-  expect(saved.game.lanternAmbush1061?.locations).toEqual(['0,0']);
-  expect(saved.explorationAuthority3305.pendingByHero.Aldric).toMatchObject({severity:expected.severity,ambush1061:expected.ambush});
+  expect(saved.game.lanternAmbush1061?.locations).toEqual(scenario.ambush?['0,0']:undefined);
+  const pending=saved.explorationAuthority3305.pendingByHero.Aldric;
+  expect(pending).toMatchObject({kind:'encounter',source:'Search Card',card:{id:scenario.encounterId},severity:expected.severity,baseRoll:expected.base,worldModifier:1});
+  expect(pending.ambush1061).toEqual(expected.ambush);
   await load(owner);
   await join(owner,code,'Aldric');
-  await owner.waitForFunction(()=>pEnc?.card?.id==='EN002');
+  await owner.waitForFunction(id=>pEnc?.card?.id===id,scenario.encounterId);
   expect(await encounter(owner)).toEqual(expected);
+  expect(await owner.evaluate(()=>g.lanternAmbush1061?.locations)).toEqual(scenario.ambush?['0,0']:undefined);
  }finally{await owner.close();await peer.close();fs.rmSync(file,{force:true});fs.rmSync(file+'.tmp',{recursive:true,force:true});}
 });
 

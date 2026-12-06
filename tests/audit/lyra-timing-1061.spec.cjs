@@ -13,19 +13,25 @@ async function open(page, choose = () => null) {
   return prompts;
 }
 
-function seedLyra({ cardId, prevented, distant = false, openingHand = false }) {
+function seedLyra({ cardId, prevented, distant = false, openingHand = false, thickHide = false, ember = false, targetProtected = false, lateHeal = false, unprovenHeal = false, channel=false }) {
   const origin = g.tiles['0,0'];
   Object.assign(origin, { special: 'None.', ongoing: 'None.', traits: [], enemies: [],
     edges: { N: false, S: false, E: true, W: false }, visited: true, enc: false });
-  const enemy = encounterEnemy320('E001');
+  const enemy = encounterEnemy320(thickHide ? 'E024' : 'E001');
   Object.assign(enemy, { name: 'Lyra timing attacker', attack: 0, range: distant ? 1 : 0, move: 0,
-    hp: 20, max: 20, armor: 0, conditions: [] });
+    hp: 20, max: 20, armor: targetProtected ? 99 : 0, conditions: targetProtected ? ['Protected'] : [] });
   if (distant) g.tiles['1,0'] = { ...structuredClone(origin), id: 'L001', name: 'Connected target',
     enemies: [enemy], edges: { N: false, S: false, E: false, W: true } };
   else origin.enemies.push(enemy);
+  if(lateHeal){
+    const healer=encounterEnemy320('E005');
+    Object.assign(healer,{name:'Goblin Shaman',hp:12,max:12,move:0,attack:0,conditions:[]});
+    if(unprovenHeal)origin.enemies.unshift(healer);
+    else origin.enemies.push(healer);
+  }
   const card = LYRA_CARDS.find(card => card.id === cardId);
   const source = LYRA_CARDS.filter(card => !['H002-009', 'H002-010'].includes(card.id));
-  Object.assign(g.lyra, { x: 0, y: 0, hp: 8, actions: 3, conditions: prevented ? ['Protected'] : [], stealth: false });
+  Object.assign(g.lyra, { x: 0, y: 0, hp: lateHeal ? 20 : 8, actions: 3, conditions: prevented ? ['Protected'] : [], stealth: false });
   g.lyraHand = [{ ...card, uid: 'reaction-card' }, { ...source[0], uid: 'original-hand' }];
   g.lyraDeck = [{ ...source[1], uid: 'draw-a' }, { ...source[2], uid: 'draw-b' }, { ...source[3], uid: 'left-in-deck' }];
   g.lyraDiscard = [];
@@ -34,6 +40,21 @@ function seedLyra({ cardId, prevented, distant = false, openingHand = false }) {
     g.lyraDeck.unshift(...source.slice(7, 9).map((card, index) => ({ ...card, uid: `turn-draw-${index}` })));
   }
   g.equipped.Lyra = { Weapon: null, Armor: null, Shield: null, Offhand: null, Accessory: [] };
+  if(channel){
+    const weapon='EQ116',stock=g.equipmentDecks.Rare,index=stock.indexOf(weapon);
+    if(index<0)throw Error('Missing the physical Arcane Channeling Staff.');
+    stock.splice(index,1);g.equipped.Lyra.Weapon=weapon;
+    if(channel==='arcane'){
+      const tile=LOCS.find(location=>location.id==='L068');
+      Object.assign(origin,{id:tile.id,name:tile.name,terrain:tile.terrain,traits:tile.traits});
+    }
+  }
+  if (ember) {
+    const index=g.lootDeck.indexOf('LT147');
+    if(index<0)throw Error('Missing the physical Dragonfire Ember.');
+    g.lootDeck.splice(index,1);
+    addInventoryItem('Lyra','LT147','loot',1);
+  }
   if (g.partyHeroes.includes('Aldric')) {
     g.tiles['1,0'] ??= { ...structuredClone(origin), id: 'L001', name: 'Aldric’s Location', enemies: [],
       edges: { N: false, S: false, E: false, W: true } };
@@ -51,12 +72,14 @@ function lyraState() {
   const target = Object.values(g.tiles).flatMap(tile => tile.enemies || []).find(enemy => enemy.name === 'Lyra timing attacker');
   return { hp: g.lyra.hp, actions: g.lyra.actions, stealth: g.lyra.stealth, conditions: g.lyra.conditions,
     hand: g.lyraHand.map(card => card.uid), deck: g.lyraDeck.map(card => card.uid), discard: g.lyraDiscard.map(card => card.uid),
-    enemyHp: target?.hp, enemyConditions: target?.conditions, damageAtCounter: window.damageAtLyraCounter };
+    enemyHp: target?.hp, enemyUid: target?.enemyUid1074, enemyConditions: target?.conditions, damageAtCounter: window.damageAtLyraCounter,
+    ...(g.enemyRules1074?.receipts?.channelAttack1061?.Lyra?{channel:g.enemyRules1074.receipts.channelAttack1061.Lyra}:{}),
+    ...(g.dragonfireEmber1061?.Lyra?{ember:g.dragonfireEmber1061.Lyra}:{}) };
 }
 
 async function soloAttack(page, fixture) {
   await page.evaluate(async ({ fixture, source }) => {
-    init('Q003', ['Lyra']);
+    init(fixture.channel==='arcane'?'Q014':'Q003', ['Lyra']);
     lobbyClose();
     g.round = 2;
     g.phase = 'Enemy Phase';
@@ -106,35 +129,84 @@ for (const scenario of [
   } else expect(actual.enemyHp).toBe(20);
 });
 
+test('H002-010 solo LT147 adds one damage only after the counterattack', async ({page})=>{
+  await open(page,()=> '2');
+  const basic=await soloAttack(page,{cardId:'H002-010'});
+  const actual=await soloAttack(page,{cardId:'H002-010',ember:true});
+  expect(actual).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
+    enemyHp:basic.enemyHp-1,ember:{round:2,eventId:expect.any(String)}});
+});
+
+test('EQ116 Channel applies to Lyra’s actual solo Reaction at both Location types',async({page},info)=>{
+  await open(page,()=> '2');
+  const ordinary=await soloAttack(page,{cardId:'H002-010',channel:'ordinary'});
+  const arcane=await soloAttack(page,{cardId:'H002-010',channel:'arcane'});
+  expect(ordinary).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
+    channel:{round:2,cardUid:'reaction-card',eventId:expect.any(String)}});
+  expect(arcane).toMatchObject({hp:7,actions:2,damageAtCounter:1,discard:['reaction-card'],
+    enemyHp:ordinary.enemyHp-1,channel:{round:2,cardUid:'reaction-card',eventId:expect.any(String)}});
+  await info.attach('channel-solo-reaction',{body:JSON.stringify({ordinary,arcane}),contentType:'application/json'});
+});
+
 for (const scenario of [
   { cardId: 'H002-009', name: 'Feint', prevented: true, stage: 'feint', finalStage: 'feint-discard' },
   { cardId: 'H002-009', name: 'Feint cancellation', prevented: true, stage: 'feint', finalStage: 'feint-discard', cancelDiscard: true },
   { cardId: 'H002-010', name: 'Uncanny Reflexes', prevented: false, stage: 'declare' },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes replays Thick Hide', prevented: false, stage: 'declare', thickHide: true },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes with LT147 Dragonfire Ember', prevented: false, stage: 'declare', ember: true },
+  { cardId: 'H002-010', name: 'LT147 commits the later Tribal Blessing heal', prevented: false, stage: 'declare', ember:true, lateHeal:true },
+  { cardId: 'H002-010', name: 'EQ116 Channel commits the later Tribal Blessing heal', prevented: false, stage: 'declare', channel:'arcane', lateHeal:true },
+  { cardId: 'H002-010', name: 'LT147 rejects unproven Health with Tribal Blessing present', prevented: false, stage: 'declare', ember:true, lateHeal:true, unprovenHeal:true },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes with LT147 after Thick Hide', prevented: false, stage: 'declare', ember: true, thickHide: true },
+  { cardId: 'H002-010', name: 'Uncanny Reflexes does not use LT147 after a prevented counterattack', prevented: false, stage: 'declare', ember: true, targetProtected: true },
 ]) test(`${scenario.cardId} ${scenario.name} is chosen by Lyra while Aldric resolves the room Attack`, async ({ browser }, info) => {
   test.setTimeout(120000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [worker, owner] = await Promise.all(contexts.map(context => context.newPage()));
-  const offers = [];
+  const offers = [], strikes = [], submissions = [], results = [], recoveries = [], errors = [];
   const room = `LYRA-${randomUUID()}`;
   try {
     for (const [page, recipient] of [[worker, 'Aldric'], [owner, 'Lyra']]) {
-      page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
-        const message = JSON.parse(String(payload));
-        if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
-      }));
+      page.on('websocket', socket => {
+        socket.on('framereceived', ({ payload }) => {
+          const message = JSON.parse(String(payload));
+          if (message.type === 'ENEMY_CHOICE_OFFER1074' && message.data.lyraStage) offers.push({ recipient, ...message.data });
+          if (message.type === 'ENEMY_CHOICE_RESULT1074' && message.data.strike) strikes.push({ recipient, ...message.data.strike, dragonfire: message.data.dragonfire,
+            ...(message.data.channelAttack1061?{channel:message.data.channelAttack1061}:{}) });
+          if(message.type==='ROUND_RESOLVE_REJECTED')errors.push(message.data.reason);
+          if(message.type==='ENEMY_CHOICE_RESULT1074'&&message.data.recovery)recoveries.push(message.data.recovery);
+        });
+        if(scenario.thickHide||scenario.lateHeal)socket.on('framesent', ({ payload }) => {
+          const message=JSON.parse(String(payload));
+          if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.lyraStage==='settle-counter')submissions.push(message.data.strike);
+          if(message.type==='ROUND_RESOLVE_RESULT')results.push(message.data.state.game);
+        });
+      });
     }
     await Promise.all([open(worker), open(owner, prompt => {
       if (prompt.startsWith('Feint: choose a card to discard')) return scenario.cancelDiscard ? null : '8';
       return scenario.prevented ? '1' : '2';
     })]);
     await worker.evaluate(({ room, scenario, source }) => {
+      if(scenario.unprovenHeal){
+        const send=WebSocket.prototype.send;
+        WebSocket.prototype.send=function(text){
+          const message=JSON.parse(text),game=message.data?.state?.game;
+          const receipt=game?.dragonfireEmber1061?.Lyra;
+          if(message.type!=='ROUND_RESOLVE_RESULT'||!receipt)return send.call(this,text);
+          const target=Object.values(game.tiles).flatMap(tile=>tile.enemies).find(enemy=>
+            enemy.enemyUid1074===receipt.enemyUid||enemy.roomEnemyId3301===receipt.enemyUid);
+          target.hp+=1;
+          return send.call(this,JSON.stringify(message));
+        };
+      }
       const previous = init;
       init = function () {
         const result = previous.apply(this, arguments);
         (0, eval)(`(${source})`)({ ...scenario, openingHand: true });
         return result;
       };
-      init('Q003', ['Aldric', 'Lyra']);
+      init(scenario.channel==='arcane'?'Q014':'Q003', ['Aldric', 'Lyra']);
       lobbySetMultiplayerControls('remote', room, 'Aldric');
       mpFreshNewGame32529 = true;
       mpConnect();
@@ -157,6 +229,40 @@ for (const scenario of [
     await worker.evaluate(() => ascRoomTurn33618.end());
     await expect.poll(() => offers.map(offer => offer.lyraStage), { timeout: 25000 }).toEqual(scenario.finalStage ? [scenario.stage, scenario.finalStage] : [scenario.stage]);
     for (const offer of offers) expect(offer).toMatchObject({ hero: 'Lyra', recipient: 'Lyra', responderRole: 'Lyra', resolverRole: 'Aldric' });
+    if(scenario.unprovenHeal){
+      await expect.poll(()=>errors.length,{timeout:15000}).toBeGreaterThan(0);
+      expect(errors).toContain('The Dragonfire Ember target still has the unadjusted Health.');
+      expect(recoveries).toEqual([]);
+      const strike=strikes[0],target=Object.values(results[0].tiles).flatMap(tile=>tile.enemies)
+        .find(enemy=>enemy.roomEnemyId3301===strike.targetId);
+      expect(target.hp).toBe(strike.dragonfire.afterHp+1);
+      await info.attach('unproven-health',{body:JSON.stringify({strike,errors,targetHp:target.hp}),contentType:'application/json'});
+      return;
+    }
+    if(scenario.lateHeal){
+      await expect.poll(()=>recoveries.length,{timeout:15000}).toBe(1);
+      for(const page of [worker,owner])await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
+      expect(errors).toEqual([]);
+      const strike=strikes[0],result=results[0];
+      const target=Object.values(result.tiles).flatMap(tile=>tile.enemies).find(enemy=>enemy.roomEnemyId3301===strike.targetId);
+      if(scenario.channel){
+        expect(strike.channel).toMatchObject({hero:'Lyra',receipt:{round:1,cardUid:'reaction-card',eventId:strike.eventId}});
+        expect(strike.damage).toBe(submissions[0].incoming+2);
+        expect(recoveries[0]).toMatchObject({eventId:strike.eventId,targetId:strike.targetId,beforeHp:strike.afterHp,afterHp:strike.afterHp+1});
+        expect(target.hp).toBe(recoveries[0].afterHp);
+        for(const page of [worker,owner])expect(await page.evaluate(lyraState)).toMatchObject({enemyHp:target.hp,channel:strike.channel.receipt,discard:['reaction-card']});
+        await info.attach('channel-with-late-heal',{body:JSON.stringify({strike,recoveries,targetHp:target.hp}),contentType:'application/json'});
+        return;
+      }
+      expect(strike.dragonfire.damage).toBe(1);
+      expect(recoveries[0]).toMatchObject({eventId:strike.eventId,targetId:strike.targetId,
+        beforeHp:strike.dragonfire.afterHp,afterHp:strike.dragonfire.afterHp+1});
+      expect(target.hp).toBe(recoveries[0].afterHp);
+      expect(result.adventureLog.some(text=>String(text).includes('TribalBlessing'))).toBe(true);
+      for(const page of [worker,owner])expect(await page.evaluate(lyraState)).toMatchObject({enemyHp:target.hp,ember:strike.dragonfire.receipt});
+      await info.attach('late-heal',{body:JSON.stringify({strike,recoveries,targetHp:target.hp}),contentType:'application/json'});
+      return;
+    }
     for (const page of [worker, owner]) await page.waitForFunction(() => g.round === 2 && g.phase === 'Hero Phase');
     const committed = await worker.evaluate(lyraState);
     expect(await owner.evaluate(lyraState)).toEqual(committed);
@@ -170,8 +276,30 @@ for (const scenario of [
     if (scenario.prevented && !scenario.cancelDiscard) {
       expect(committed).toMatchObject({ hp: 8, enemyHp: 20, deck: ['left-in-deck'], discard: ['draw-b', 'reaction-card'] });
       expect(committed.hand).toContain('draw-a');
-    } else if (!scenario.prevented) expect(committed.enemyHp).toBeLessThan(20);
-    await info.attach('room-reaction', { body: JSON.stringify({ offers, committed }), contentType: 'application/json' });
+    } else if (!scenario.prevented) {
+      if(scenario.targetProtected)expect(committed.enemyHp).toBe(20);
+      else expect(committed.enemyHp).toBeLessThan(20);
+      const usesEmber=scenario.ember&&!scenario.targetProtected;
+      const emberDamage=Number(Boolean(usesEmber&&!scenario.thickHide));
+      const basicAfter=committed.enemyHp+emberDamage;
+      expect(strikes).toEqual([expect.objectContaining({recipient:'Aldric',hero:'Lyra',cardUid:'reaction-card',
+        beforeHp:20,afterHp:basicAfter,damage:20-basicAfter})]);
+      const strike=strikes[0];
+      expect(strike.sourceEnemyId).toBe(strike.targetId);
+      if(scenario.thickHide){
+        expect(submissions).toHaveLength(1);
+        expect(strike.damage).toBe(submissions[0].incoming-1);
+      }
+      if(usesEmber){
+        expect(strike.dragonfire).toMatchObject({hero:'Lyra',targetId:strike.targetId,baseHp:basicAfter,
+          afterHp:committed.enemyHp,damage:emberDamage,receipt:{round:1,eventId:strike.eventId,enemyUid:committed.enemyUid}});
+        expect(committed.ember).toEqual(strike.dragonfire.receipt);
+      }else{
+        expect(strike.dragonfire).toBeUndefined();
+        expect(committed.ember).toBeUndefined();
+      }
+    } else expect(strikes).toEqual([]);
+    await info.attach('room-reaction', { body: JSON.stringify({ offers, strikes, submissions, committed }), contentType: 'application/json' });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }

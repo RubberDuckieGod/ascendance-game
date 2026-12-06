@@ -3,6 +3,57 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const R=require('../public/location-quest-rules-33627.js');
 const relics=R.explorationRelics1061;
 
+test('Q003 Beacon costs general Actions at the revealed Watchtower and awards its one Crystal even while contested',()=>{
+ const g=game(),rowan=g.heroRuntimeStates.Rowan,tower=g.tiles['1,0'];
+ tower.enemies=[{hp:1}];g.lootDeck=['LT031',{id:'LT126',quest:true,qty:1},'LT034'];
+ rowan.actions=2;rowan.attackOnlyActions=1;
+ assert.match(R.lightBeacon(g,'Rowan','too-few').error,/2 general Actions/);
+ assert.equal(rowan.actions,2);assert.equal(R.beaconLit(g),false);assert.deepEqual(g.partyQuestItems,[]);
+ rowan.attackOnlyActions=0;rowan.x=0;
+ assert.match(R.lightBeacon(g,'Rowan','elsewhere').error,/Move to Fallen Watchtower/);
+ rowan.x=1;tower.revealed=false;
+ assert.match(R.lightBeacon(g,'Rowan','hidden').error,/not been revealed/);
+ tower.revealed=true;
+ const result=R.lightBeacon(g,'Rowan','paid-beacon');
+ assert.equal(result.cost,2);assert.equal(result.item,'LT126');assert.equal(rowan.actions,0);
+ assert.equal(tower.beaconLit,true);assert.equal(R.beaconVictory(g),false);
+ assert.deepEqual(g.partyQuestItems,['LT126']);assert.deepEqual(g.lootDeck,['LT031','LT034']);
+ assert.equal(g.campaign.q003BeaconCrystal1061.source,'deck');
+ tower.enemies[0].hp=0;assert.equal(R.beaconVictory(g),true);
+ assert.match(R.lightBeacon(g,'Aldric','second-light').error,/already lit/);assert.equal(g.actions,3);
+ const stale=structuredClone(g);
+ delete stale.campaign.q003BeaconCrystal1061;delete stale.campaign.q003.beaconReceipt1061;
+ stale.campaign.q003.beaconLit=false;stale.tiles['1,0'].beaconLit=false;
+ stale.partyQuestItems=[];stale.inventory.Rowan.push({id:'LT126',qty:1});
+ R.preserve(g,stale);
+ assert.equal(R.beaconLit(stale),true);assert.deepEqual(stale.partyQuestItems,['LT126']);
+ assert.deepEqual(stale.inventory.Rowan,[]);assert.equal(R.beaconLightReceipt(stale).commandId,'paid-beacon');
+ const retry=structuredClone(g);
+ R.preserve(g,retry,{freshAttempt:true});assert.equal(R.beaconLit(retry),false);
+ assert.equal(R.beaconLightReceipt(retry),null);
+ assert.equal(R.lightBeacon(retry,'Aldric','new-attempt').item,null);
+ assert.deepEqual(retry.partyQuestItems,['LT126']);
+});
+
+test('Q003 Beacon Instructions reduce the Action payment in the current Round; old Crystal custody and lit saves survive',()=>{
+ const g=game(),rowan=g.heroRuntimeStates.Rowan;
+ rowan.actions=1;assert.equal(R.grantBeaconInstructions(g),true);
+ const next=structuredClone(g);next.round++;
+ assert.match(R.lightBeacon(next,'Rowan','expired').error,/2 general Actions/);
+ assert.equal(R.lightBeacon(g,'Rowan','discounted').cost,1);assert.equal(rowan.actions,0);
+ assert.equal(g.campaign.q003BeaconCrystal1061.source,'reserved');
+ const legacy=game();legacy.inventory.Aldric=[{id:'LT126',kind:'loot',qty:1}];
+ assert.equal(R.lightBeacon(legacy,'Rowan','held').item,null);
+ assert.equal(legacy.inventory.Aldric[0].id,'LT126');assert.deepEqual(legacy.partyQuestItems,[]);
+ const lit=game();lit.tiles['1,0'].beaconLit=true;
+ assert.equal(R.beaconVictory(lit),true);
+ assert.match(R.lightBeacon(lit,'Rowan','legacy-lit').error,/already lit/);assert.deepEqual(lit.partyQuestItems,[]);
+ assert.equal(lit.heroRuntimeStates.Rowan.actions,3);
+ const protectedDeck=game();protectedDeck.lootDeck=[{id:'LT126',qty:1,scripted:true}];
+ assert.equal(R.lightBeacon(protectedDeck,'Rowan','protected').item,null);
+ assert.equal(protectedDeck.lootDeck[0].id,'LT126');
+});
+
 test('Cartographer’s Journal pays the party ten Gold on the first actual reveal of each Scenario',()=>{
  const g=game();
  g.gold=0;g.inventory.Aldric=[{kind:'loot',id:'LT138',qty:1}];

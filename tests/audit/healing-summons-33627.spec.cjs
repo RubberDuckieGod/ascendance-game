@@ -57,10 +57,10 @@ test('Spirit Wolf: remains at its placed Location through owner movement, render
  await page.evaluate(()=>{const saved=serializableGameState();applySerializedGameState(saved);render();render()});
  expect(await page.evaluate(()=>({legacy:!!runtimeHeroState('Thorne').spiritWolf32526,pieces:g.heroCreatedPieces3294.filter(p=>p.type==='wolf').length}))).toEqual({legacy:false,pieces:0});expect(page.healSummonErrors).toEqual([]);
 });
-async function nativeRoom(browser,hero,id,configure=null){
+async function nativeRoom(browser,hero,id,configure=null,configuration=null){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage())),code='HEALSUMMON'+Date.now()+Math.floor(Math.random()*10000);
  for(const p of pages)await open(p);
- await pages[0].evaluate(({code,hero,id,prepare,configure})=>{const old=init;init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')({hero,id});if(configure)(0,eval)('('+configure+')')();return result};init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect()},{code,hero,id,prepare:prepare.toString(),configure:configure?.toString()||null});
+ await pages[0].evaluate(({code,hero,id,prepare,configure,configuration})=>{const old=init;init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')({hero,id});if(configure)(0,eval)('('+configure+')')(configuration);return result};init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect()},{code,hero,id,prepare:prepare.toString(),configure:configure?.toString()||null,configuration});
  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
  await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpConnect()},code);
  await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
@@ -74,6 +74,63 @@ test('Shepherd the Faithful: two native clients share only the acting Hero’s c
  test.setTimeout(45000);const room=await nativeRoom(browser,'Elara','H003-016'),[a,b]=room.pages,actingPrompts=[],otherPrompts=[];
  a.on('dialog',d=>{actingPrompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?'2':'1')});b.on('dialog',d=>{otherPrompts.push(d.message());return d.dismiss()});
  try{const result=await play(a);expect(result?.error).toBeFalsy();for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({elaraX:runtimeHeroState('Elara').x,allyX:g.hero.x,elaraHp:runtimeHeroState('Elara').hp,allyHp:g.hp,actions:heroActionCount('Elara'),discard:runtimeHeroState('Elara').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({elaraX:1,allyX:1,elaraHp:5,allyHp:6,actions:2,discard:1});expect(page.healSummonErrors).toEqual([])}expect(otherPrompts).toEqual([]);expect(actingPrompts.some(p=>p.includes('recovers 1 Health'))).toBe(true);await info.attach('two-client-healing',{body:JSON.stringify({result,actingPrompts,otherPrompts}),contentType:'application/json'})}finally{await room.close()}
+});
+function preparePrayerSearch(){
+ const tile=g.tiles['1,0'];
+ Object.assign(tile,{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins'],searchLimit:1,searchCount:0});
+ g.searchDeck=[{...SEARCH.find(card=>card.id==='SD051')}];
+ ensureLootState();
+ const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ142');
+ if(index<0)throw Error('The fixture needs the stocked Pilgrim’s Holy Symbol.');
+ stock.splice(index,1);
+ addInventoryItem('Elara','EQ142','equipment',1);
+ equipInventoryItem('Elara','equipment:EQ142');
+ if(!g.equipped.Elara.Accessory.includes('EQ142'))throw Error('Elara could not equip the physical Holy Symbol.');
+ render();
+}
+for(const hosted of [false,true])test(`${hosted?'Two clients':'Solo'}: EQ142 Steadfast Prayer protects only the healed ally from Falling Debris`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ let room;
+ if(hosted)room=await nativeRoom(browser,'Elara','H003-016',preparePrayerSearch);
+ else{
+  await solo(page,'Elara','H003-016');
+  await page.evaluate(preparePrayerSearch);
+ }
+ const [owner,peer]=room?.pages??[page],pages=room?.pages??[page];
+ owner.on('dialog',dialog=>dialog.accept(dialog.message().includes('recovers 1 Health')?'2':'1'));
+ peer?.on('dialog',dialog=>dialog.dismiss());
+ const snapshot=()=>({aldric:g.hp,elara:runtimeHeroState('Elara').hp,
+  defense:g.equipmentLoot33612?.steadfastPrayerRound??null,
+  symbolUse:runtimeHeroState('Elara').equipmentLoot33612?.['eq142:round']??null,
+  searchCount:g.tiles['1,0'].searchCount});
+ async function reopen(){
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+ }
+ try{
+  const healed=await play(owner);expect(healed.error).toBeFalsy();
+  const armed={aldric:6,elara:5,defense:1,symbolUse:1,searchCount:0};
+  for(const member of pages)await expect.poll(()=>member.evaluate(snapshot)).toEqual(armed);
+  await reopen();
+  if(hosted){
+   await owner.evaluate(()=>ascRoomTurn33618.adjust(-1,{reason:'prayer-search-last-action'}));
+   await expect.poll(()=>owner.evaluate(()=>heroActionCount('Elara'))).toBe(1);
+  }
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD051');
+  await owner.locator('#resolveSearch').click();
+  await owner.waitForFunction(()=>!pSearch);
+  const settled={aldric:6,elara:4,defense:null,symbolUse:1,searchCount:1};
+  for(const member of pages)await expect.poll(()=>member.evaluate(snapshot)).toEqual(settled);
+  await reopen();
+  for(const member of pages){
+   await expect.poll(()=>member.evaluate(snapshot)).toEqual(settled);
+   expect(member.healSummonErrors).toEqual([]);
+  }
+  await info.attach('physical-symbol-protection',{body:JSON.stringify({hosted,armed,settled}),contentType:'application/json'});
+ }finally{await room?.close()}
 });
 test('Spirit Wolf: two native clients share placement and exact damage, and removal cannot revive after save/load',async({browser},info)=>{
  test.setTimeout(45000);const room=await nativeRoom(browser,'Thorne','H007-006'),[a,b]=room.pages;
@@ -314,7 +371,7 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
   if(id==='H010-002')expect(cycleIndex).toBeGreaterThanOrEqual(0);
   const actorPrompts=[];actor.on('dialog',d=>{actorPrompts.push({type:d.type(),message:d.message()});if(d.type()==='confirm')return d.accept();if(d.message().startsWith('Repeating Shot: choose card to discard'))return d.accept(String(cycleIndex+1));return d.accept('1')});
   const result=await play(actor);expect(result?.error).toBeFalsy();
-  const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[49,50-base-3]:[50,50];
+  const base=before.base,expected=id==='H010-001'?[50-base-1,50]:id==='H010-002'||id==='H010-003'?[50-base,50]:id==='H010-004'?[50-base,50-base]:id==='H010-005'?[50-base-2,50]:id==='H010-006'?[50-base,50]:id==='H010-007'?[50-base-2,48]:id==='H010-008'?[48,50-base-3]:[50,50];
   for(const p of pages){
    await expect.poll(async()=>{const v=await miraResult(p);return {pending:v.pending,actions:v.actions,discard:v.discard,x:v.x,hp:[v.primaryHp,v.secondaryHp],adjacent:v.adjacentHp}}).toEqual({pending:false,actions:before.actions-before.cost,discard:1,x:id==='H010-015'?1:0,hp:expected,adjacent:50});
    const v=await miraResult(p);
@@ -326,6 +383,41 @@ for(const mode of ['solo','multiplayer'])for(const id of ['H010-001','H010-002',
   }
   expect(otherPrompts).toEqual([]);
  }finally{await room?.close()}
+});
+test('H010-008 room applies its one Burning Attack bonus before prevention with a stocked Sunhammer',async({browser})=>{
+ const configure=()=>{
+  const make=(id,armor,conditions)=>({...encounterEnemy320(id),hp:20,max:20,maxHp:20,armor,conditions});
+  g.tiles['0,0'].enemies=[make('E031',0,['Burning','Guarded']),make('E002',99,['Burning','Protected','Guarded']),
+   make('E001',99,['Guarded'])];
+  g.tiles['1,0'].enemies=[make('E003',0,['Burning'])];
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ115');
+  if(index<0)throw Error('Expected one stocked Sunhammer.');
+  stock.splice(index,1);g.equipped.Mira.Weapon='EQ115';
+ };
+ const room=await nativeRoom(browser,'Mira','H010-008',configure),[actor,peer]=room.pages;
+ try{
+  await actor.evaluate(()=>{
+   window.reactorEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')reactorEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Overloaded Reactor/}).click();
+  await expect.poll(()=>peer.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]))).toEqual([
+   [20,['Burning','Guarded']],[19,['Burning']],[19,['Guarded']],
+  ]);
+  const events=await actor.evaluate(()=>reactorEvents);
+  expect(events.map(event=>event.afterDamage)).toEqual([0,1,1]);
+  for(const event of events)expect(event.attack).toMatchObject({equipmentCard1061:'H010-008',isAttack:true,
+   overloadedReactor1061:{cardUid:'healing-summon-card',selectedEnemyId:event.enemyId}});
+  const saved=await summonRoomSave(peer);
+  expect(saved.tiles['1,0'].enemies[0].hp).toBe(20);
+  expect(saved.heroRuntimeStates.Mira.discard.filter(card=>card.uid==='healing-summon-card')).toHaveLength(1);
+  expect(saved.enemyRules1074.receipts.radiantImpact1061.Mira).toEqual({round:saved.round,eventId:events[1].attack.eventId});
+ }finally{await room.close()}
 });
 test('Rocket Boots single-player: two connected moves on final Action and one discard',async({page})=>{
  await solo(page,'Mira','H010-016');await page.evaluate(()=>{const t=structuredClone(g.tiles['1,0']);t.name='Rocket Boots End';g.tiles['2,0']=t;runtimeHeroState('Mira').actions=1;render()});
@@ -346,5 +438,604 @@ test('Encounter batch: deterministic RNG and clock cannot collapse two identical
   await a.waitForFunction(()=>pEnc?.card?.id==='EN001'&&pEnc.roomAuthority3305);
   await a.evaluate(()=>{const now=Date.now();const oldNow=Date.now,oldRandom=Math.random;Date.now=()=>now;Math.random=()=>0.31;return Promise.resolve(resolveEnc()).finally(()=>{Date.now=oldNow;Math.random=oldRandom})});
   for(const p of [a,b])await expect.poll(()=>p.evaluate(()=>({enemies:g.tiles['0,0'].enemies.map(e=>e.workbookId||e.enemyId||e.type).sort(),unique:new Set(g.tiles['0,0'].enemies.map(e=>e.roomEnemyId3301)).size,discard:g.encDiscard.filter(c=>c.id==='EN001').length}))).toEqual({enemies:['E001','E001','E003'],unique:3,discard:1});
+ }finally{await room.close()}
+});
+
+for(const weapon of ['EQ006','EQ019','EQ115'])test(`${weapon} room applies its effect to Mira’s actual Arc Cannon secondary damage after an absorbed primary Attack`,async({browser})=>{
+ test.setTimeout(75000);
+ const bloodletter=weapon==='EQ019',sunhammer=weapon==='EQ115',damage=weapon==='EQ006'?3:2;
+ const configure=weapon=>{
+  const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Arc Cannon protected primary',hp:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Arc Cannon secondary',hp:10,maxHp:10,armor:0});
+  if(weapon==='EQ115'){
+   primary.conditions=['Guarded'];secondary.conditions=['Guarded'];
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf(weapon);
+   if(index<0)throw Error('Expected one stocked Sunhammer.');
+   stock.splice(index,1);
+  }else g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!==weapon);
+  g.tiles['0,0'].enemies=[primary,secondary];
+  g.equipped.Mira.Weapon=weapon;
+ };
+ const room=await nativeRoom(browser,'Mira','H010-007',configure,weapon),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  await actor.evaluate(()=>{
+   window.arcCannonCombatEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')arcCannonCombatEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(()=>peer.evaluate(()=>({
+   hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
+   burning:g.tiles['0,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
+   actions:heroActionCount('Mira'),conditions:g.tiles['0,0'].enemies.map(enemy=>enemy.conditions),
+  }))).toEqual({hp:[20,10-damage],burning:false,actions:1,conditions:[sunhammer?['Guarded']:[],bloodletter?['Bleeding']:[]]});
+  const events=await actor.evaluate(()=>arcCannonCombatEvents);
+  expect(events).toContainEqual(expect.objectContaining({incoming:2,afterDamage:damage,attack:expect.objectContaining({
+   attackerId:'Mira',attackerKind:'hero',isAttack:false,weaponAttack:false,
+  })}));
+  const canonical=await summonRoomSave(peer);
+  if(bloodletter)expect(canonical.tiles['0,0'].enemies[1].statusDurations33628.Bleeding.duration).toBe('Until removed.');
+  else if(sunhammer){
+   const secondary=canonical.tiles['0,0'].enemies[1],unit=canonical.heroRuntimeStates.Mira;
+   const receipt=events.find(event=>event.attack.miraArcCannon1061);
+   expect(receipt).toMatchObject({enemyId:secondary.roomEnemyId3301,incoming:2,afterDamage:2,
+    attack:{equipmentCard1061:'H010-007',miraArcCannon1061:{receiptId:expect.any(String),cardUid:'healing-summon-card'}}});
+   expect(unit.miraAttack1069).toBeUndefined();
+   expect(unit.discard.filter(card=>card.uid==='healing-summon-card')).toHaveLength(1);
+   expect(canonical.enemyRules1074.receipts.radiantImpact1061.Mira).toEqual({round:canonical.round,eventId:receipt.attack.eventId});
+  }
+  else expect(canonical.enemyRules1074.receipts.flamingLongsword1061).toMatchObject({blazing:['EQ006'],ignite:{}});
+ }finally{await room.close()}
+});
+
+for(const lethal of [false,true])test(`EQ115 Arc Cannon keeps its chosen different Enemy after ${lethal?'lethal':'surviving'} Bodyguard interception`,async({browser},info)=>{
+ const room=await nativeRoom(browser,'Mira','H010-007',lethal=>{
+  const leader=encounterEnemy320('E032'),guard=encounterEnemy320('E018'),second=encounterEnemy320('E002');
+  Object.assign(leader,{name:'Arc Cannon original leader',hp:25,max:25,maxHp:25});
+  Object.assign(guard,{name:'Arc Cannon actual interceptor',hp:lethal?1:25,max:25,maxHp:25,conditions:['Guarded']});
+  Object.assign(second,{name:'Arc Cannon chosen secondary',hp:10,max:10,maxHp:10,conditions:['Guarded']});
+  g.tiles['0,0'].enemies=[leader,guard,second];
+  const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ115');
+  if(index<0)throw new Error('Sunhammer stock missing.');
+  deck.splice(index,1);addInventoryItem('Mira','EQ115','equipment',1);equipInventoryItem('Mira','equipment:EQ115');
+ },lethal),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=dialog.message().includes('second Enemy')?'Arc Cannon chosen secondary':'Arc Cannon original leader';
+  const option=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ const read=async()=>{
+  const game=await summonRoomSave(peer),unit=game.heroRuntimeStates.Mira;
+  return {enemies:Object.fromEntries(game.tiles['0,0'].enemies.map(enemy=>[enemy.name,{hp:enemy.hp,conditions:enemy.conditions}])),
+   discard:unit.discard.filter(card=>card.uid==='healing-summon-card').length,actions:unit.actions,pending:unit.miraAttack1069??null};
+ };
+ try{
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(read).toMatchObject({actions:1,discard:1,pending:null,enemies:{
+   'Arc Cannon original leader':{hp:25,conditions:[]},'Arc Cannon chosen secondary':{hp:8,conditions:['Guarded']},
+  }});
+  const result=await read(),guard=result.enemies['Arc Cannon actual interceptor'];
+  if(lethal)expect(guard).toBeUndefined();
+  else{expect(guard.hp).toBeLessThan(25);expect(guard.conditions).toEqual([]);}
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+  await expect.poll(read).toEqual(result);
+  await info.attach('arc-cannon-bodyguard-outcome',{body:JSON.stringify({lethal,result},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('EQ006 solo Blazing Strike can follow Arcane Missile’s direct second hit',async({page})=>{
+ await solo(page,'Vaelis','H004-002',['Vaelis']);
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.evaluate(()=>{
+  const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Arcane Missile protected primary',hp:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Arcane Missile secondary',hp:10,maxHp:10,armor:0});
+  Object.assign(g.tiles['0,0'],{enemies:[],traits:['Arcane']});
+  g.tiles['1,0'].enemies=[primary,secondary];
+  g.equipped.Vaelis.Weapon='EQ006';
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ006');
+  render();
+ });
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+ await expect.poll(()=>page.evaluate(()=>({
+  hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),
+  burning:g.tiles['1,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
+  receipt:g.enemyRules1074.receipts.flamingLongsword1061,
+ }))).toMatchObject({hp:[20,8],burning:false,receipt:{blazing:['EQ006'],ignite:{}}});
+
+});
+
+
+test('EQ019 room Arcane Missile wounds the distinct surviving Enemy after the primary Attack is absorbed',async({browser})=>{
+ test.setTimeout(45000);
+ const configure=()=>{
+  const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Arcane Missile protected primary',hp:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Arcane Missile secondary',hp:10,maxHp:10,armor:0});
+  Object.assign(g.tiles['0,0'],{enemies:[],traits:['Arcane']});
+  g.tiles['1,0'].enemies=[primary,secondary];
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ019');
+  if(index<0)throw Error('Bloodletter Axe stock missing.');
+  deck.splice(index,1);addInventoryItem('Vaelis','EQ019','equipment',1);equipInventoryItem('Vaelis','equipment:EQ019');
+ };
+ const room=await nativeRoom(browser,'Vaelis','H004-002',configure),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  await actor.evaluate(()=>{
+   window.missileCombatProof=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')missileCombatProof.push({events:message.data.enemyEvents1074,claim:message.data.weaponAttack33621?.arcaneMissile1061});
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
+  await expect.poll(()=>peer.evaluate(()=>({
+   hp:g.tiles['1,0'].enemies.map(enemy=>enemy.hp),conditions:g.tiles['1,0'].enemies.map(enemy=>enemy.conditions),
+   discard:runtimeHeroState('Vaelis').discard.filter(card=>card.uid==='healing-summon-card').length,
+  }))).toEqual({hp:[20,9],conditions:[[],['Bleeding']],discard:1});
+  const history=await actor.evaluate(()=>missileCombatProof);
+  const paid=history.find(entry=>entry.claim);
+  expect(paid?.events).toEqual(expect.arrayContaining([
+   expect.objectContaining({afterDamage:0,attack:expect.objectContaining({eventId:paid?.claim.primaryEventId,isAttack:true})}),
+   expect.objectContaining({incoming:1,afterDamage:1,attack:expect.objectContaining({
+    eventId:paid?.claim.secondaryEventId,attackerId:'Vaelis',isAttack:false,arcaneMissileSecond1061:true})}),
+  ]));
+  const canonical=await summonRoomSave(peer);
+  expect(canonical.tiles['1,0'].enemies[1].statusDurations33628.Bleeding.duration).toBe('Until removed.');
+ }finally{await room.close()}
+});
+
+const sunhammerSecondaries=[
+ {hero:'Vaelis',card:'H004-002',name:'Arcane Missile'},
+ {hero:'Vaelis',card:'H004-004',name:'Arcane Surge'},
+ {hero:'Malachar',card:'H011-009',name:'Combustion'},
+];
+for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attributes the native ${name} secondary in a hosted room`,async({browser},info)=>{
+ const missile=card==='H004-002',combustion=card==='H011-009';
+ const room=await nativeRoom(browser,hero,card,({hero,missile,combustion})=>{
+  const primary=encounterEnemy320(missile?'E031':'E001'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Sunhammer primary',hp:combustion?1:20,max:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Sunhammer secondary',hp:10,max:10,maxHp:10,armor:0,conditions:['Guarded']});
+  const other=encounterEnemy320('E002');Object.assign(other,{name:'Sunhammer other Location',hp:10,max:10,maxHp:10});
+  Object.assign(g.tiles['0,0'],{enemies:[other],traits:combustion?[]:['Arcane'],consecratedUntilRound:g.round+1});
+  g.tiles['1,0'].enemies=[primary,secondary];
+  const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ115');
+  if(index<0)throw Error('Sunhammer stock missing.');
+  deck.splice(index,1);addInventoryItem(hero,'EQ115','equipment',1);equipInventoryItem(hero,'equipment:EQ115');
+ },{hero,missile,combustion}),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=dialog.message().includes('another Enemy')?'Sunhammer secondary':'Sunhammer primary';
+  const option=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  await actor.evaluate(()=>{
+   window.sunhammerDirectEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')sunhammerDirectEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)}).click();
+  const result=async()=>{
+   const game=await summonRoomSave(peer),body=game.heroRuntimeStates[hero];
+   return {actions:body.actions,discard:body.discard.filter(card=>card.uid==='healing-summon-card').length,
+    hp:game.tiles['1,0'].enemies.map(enemy=>[enemy.name,enemy.hp,enemy.conditions]),other:game.tiles['0,0'].enemies[0].hp,
+    used:game.enemyRules1074.receipts.radiantImpact1061?.[hero]?.eventId};
+  };
+  const survivors=combustion?[['Sunhammer secondary',7,['Guarded']]]:
+   [['Sunhammer primary',missile?20:expect.any(Number),[]],['Sunhammer secondary',8,missile?[]:['Guarded']]];
+  await expect.poll(result).toMatchObject({actions:combustion?1:2,discard:1,other:10,used:expect.any(String),hp:survivors});
+  const measured=await result(),events=await actor.evaluate(()=>sunhammerDirectEvents);
+  const primary=events.find(event=>event.attack?.isAttack),secondary=events.find(event=>event.attack?.isAttack===false);
+  expect(secondary).toMatchObject({incoming:combustion?2:1,afterDamage:combustion?3:2,attack:{attackerId:hero,isAttack:false,weaponAttack:false}});
+  expect(measured.used).toBe(missile?secondary.attack.eventId:primary.attack.eventId);
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+  await expect.poll(result).toEqual(measured);
+  await info.attach('sunhammer-direct-hero-card-source',{body:JSON.stringify({hero,card,measured,primary,secondary},null,2),contentType:'application/json'});
+ }finally{
+  const wire=await actor.evaluate(()=>window.sunhammerDirectEvents||[]);
+  await info.attach('sunhammer-owned-wire-damage',{body:JSON.stringify(wire),contentType:'application/json'});
+  await room.close();
+ }
+});
+
+test('H003-015 Guided Path heals Elara and does not draw on ordinary ground in a rejoined room',async({browser})=>{
+ const room=await nativeRoom(browser,'Elara','H003-015',()=>{
+  const actor=g.heroRuntimeStates.Elara;
+  actor.hp=4;
+  actor.deck=HERO_RUNTIME_CARDS.Elara.slice(0,4).map((card,index)=>({...card,uid:'guided-unholy-draw-'+index}));
+ });
+ const [actor,peer]=room.pages;
+ const choose=dialog=>dialog.accept('1');
+ actor.on('dialog',choose);
+ try{
+  const view=()=>{const h=runtimeHeroState('Elara');return {x:h.x,hp:h.hp,actions:h.actions,hand:h.hand.map(card=>card.uid),
+   deck:h.deck.map(card=>card.uid),discard:h.discard.map(card=>card.uid)}};
+  const before=await actor.evaluate(view);
+  expect(before.deck.length).toBeGreaterThan(0);
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
+  const expected={...before,x:1,hp:before.hp+1,actions:before.actions-1,
+   hand:before.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...before.discard,'healing-summon-card']};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(view)).toEqual(expected);
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await expect.poll(()=>peer.evaluate(view)).toEqual(expected);
+ }finally{await room.close()}
+});
+
+test('H003-017 Wings of Mercy cleanses every eligible destination ally and consecrates until Elara’s next turn',async({page})=>{
+ await solo(page,'Elara','H003-017',['Elara','Aldric','Lyra','Thorne']);
+ await page.evaluate(()=>{
+  g.hero.x=1;g.conditions=['Bleeding','Poisoned'];g.lyra.x=1;g.lyra.conditions=['Burning','Rooted'];
+  g.heroRuntimeStates.Thorne.conditions=['Poisoned'];
+  g.tiles['0,0'].enemies=[encounterEnemy320('E001')];
+ });
+ page.on('dialog',dialog=>dialog.accept(dialog.message().includes('effect after moving')?'2':'1'));
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Wings of Mercy/}).click();
+ await expect.poll(()=>page.evaluate(()=>({
+  x:runtimeHeroState('Elara').x,actions:runtimeHeroState('Elara').actions,
+  discard:runtimeHeroState('Elara').discard.map(card=>card.uid),aldric:g.conditions,lyra:g.lyra.conditions,
+  other:g.heroRuntimeStates.Thorne.conditions,holy:g.tiles['1,0'].consecratedAuthority33627,
+ }))).toMatchObject({x:1,actions:1,discard:['healing-summon-card'],aldric:['Poisoned'],lyra:['Rooted'],
+  other:['Poisoned'],holy:{owner:'Elara',cardId:'H003-017',active:true}});
+});
+
+test('H007-006 Spirit Wolf replaces an existing Wolf and only hits the chosen Enemy in Thorne’s Location',async({page})=>{
+ await solo(page,'Thorne','H007-006');
+ await page.evaluate(()=>{
+  const creature=g.tiles['0,0'].enemies[0],other=encounterEnemy320('E002');
+  Object.assign(other,{name:'Selected goblin',hp:10,maxHp:10,armor:99});
+  g.tiles['0,0'].enemies.push(other);
+  g.tiles['1,0'].enemies=[{...structuredClone(creature),name:'Remote goblin'}];
+  const old={id:'previous-wolf',type:'wolf',name:'Spirit Wolf',owner:'Thorne',locationKey:'1,0',hp:1,maxHp:3,armor:0,data:{}};
+  g.heroCreatedPieces3294=[old];
+  const body=runtimeHeroState('Thorne');
+  body.spiritWolf32526={x:1,y:0,hp:1,damage:2,pieceId33627:old.id};
+  render();
+ });
+ page.on('dialog',dialog=>dialog.accept('2'));
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Spirit Wolf/}).click();
+ const after=await page.evaluate(()=>({wolf:g.heroCreatedPieces3294.filter(piece=>piece.type==='wolf'),
+  enemyHp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),remote:g.tiles['1,0'].enemies[0].hp,
+  discard:runtimeHeroState('Thorne').discard.map(card=>card.uid),actions:runtimeHeroState('Thorne').actions}));
+ expect(after).toMatchObject({wolf:[{owner:'Thorne',locationKey:'0,0',hp:3,maxHp:3,armor:0}],
+  enemyHp:[6,8],remote:6,discard:['healing-summon-card'],actions:1});
+ expect(after.wolf[0].id).not.toBe('previous-wolf');
+});
+
+test('H010-009 cannot deploy a second Turret, and the existing Turret fires on a same-Round extra turn',async({browser})=>{
+ const room=await nativeRoom(browser,'Mira','H010-009',()=>{
+  const e=encounterEnemy320('E001');
+  Object.assign(e,{hp:14,maxHp:14,armor:99});g.tiles['0,0'].enemies=[e];
+  const actor=g.heroRuntimeStates.Mira,held=actor.hand[0];
+  actor.hand.push({...held,uid:'second-physical-turret'});
+  addInventoryItem('Mira','LT150');
+ });
+ const [actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.accept('1'));
+ try{
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Deploy Turret/}).first().click();
+  await expect(actor.locator('#fireTurret33628')).toBeEnabled();await actor.locator('#fireTurret33628').click();
+  await expect(actor.locator('#fireTurret33628')).toBeDisabled();
+  const snapshot=()=>({round:g.round,hp:g.tiles['0,0'].enemies[0].hp,actor:runtimeHeroState('Mira').actions,
+   turret:g.heroCreatedPieces3294.filter(piece=>piece.type==='turret').map(piece=>piece.id),
+   token:g.heroCreatedPieces3294.find(piece=>piece.type==='turret')?.data.firedToken,
+   second:runtimeHeroState('Mira').hand.some(card=>card.uid==='second-physical-turret')});
+  await expect.poll(()=>peer.evaluate(snapshot)).toMatchObject({hp:12,actor:1,second:true});
+  const initial=await peer.evaluate(snapshot);
+  await actor.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+  await expect.poll(()=>peer.evaluate(snapshot)).toMatchObject({round:initial.round,hp:12,actor:3,turret:initial.turret,second:true});
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Deploy Turret/}).first().click();
+  await expect.poll(()=>actor.evaluate(snapshot)).toMatchObject({hp:12,actor:3,turret:initial.turret,second:true});
+  await expect(actor.locator('#fireTurret33628')).toBeEnabled();await actor.locator('#fireTurret33628').click();
+  await expect.poll(()=>peer.evaluate(snapshot)).toMatchObject({round:initial.round,hp:10,actor:3,turret:initial.turret,second:true});
+  expect((await peer.evaluate(snapshot)).token).not.toBe(initial.token);
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H010-011 Emergency Repair restores exactly two Health to only the selected ${hosted?'room Construct':'solo Hero'}`,async({browser,page})=>{
+ let room,actor=page;
+ const configure=()=>{
+  g.hp=3;
+  const turret={id:'repair-turret',type:'turret',owner:'Mira',name:'Repairable Turret',locationKey:'0,0',hp:1,maxHp:4,armor:1,data:{}};
+  g.heroCreatedPieces3294=[turret];
+  g.heroRuntimeStates.Mira.turret={x:0,y:0,hp:1,damage:2,pieceId33628:turret.id};
+  render();
+ };
+ if(hosted){room=await nativeRoom(browser,'Mira','H010-011',configure);[actor]=room.pages}
+ else{await solo(actor,'Mira','H010-011');await actor.evaluate(configure)}
+ try{
+  const options=[];
+  actor.on('dialog',dialog=>{
+   options.push(dialog.message());
+   const line=dialog.message().split('\n').find(choice=>choice.includes(hosted?'Repairable Turret':'Aldric'));
+   return dialog.accept(line?.match(/^\s*(\d+)/)?.[1]||'0');
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Emergency Repair/}).click();
+  const result=()=>({actions:runtimeHeroState('Mira').actions,hero:g.hp,ownHp:runtimeHeroState('Mira').hp,
+   turret:g.heroCreatedPieces3294.find(piece=>piece.id==='repair-turret')?.hp,discard:runtimeHeroState('Mira').discard.map(card=>card.uid)});
+  for(const observer of room?.pages||[actor])await expect.poll(()=>observer.evaluate(result)).toEqual({
+   actions:2,hero:hosted?3:5,ownHp:5,turret:hosted?3:1,discard:['healing-summon-card']
+  });
+  expect(options).toHaveLength(1);
+ }finally{await room?.close()}
+});
+
+function restorationView(){
+ const elara=runtimeHeroState('Elara');
+ return {actions:elara.actions,elaraHp:elara.hp,elaraConditions:elara.conditions,allyHp:g.hp,allyConditions:g.conditions,
+  held:elara.hand.some(card=>card.uid==='healing-summon-card'),
+  discarded:elara.discard.filter(card=>card.uid==='healing-summon-card').length,draft:g.restorationChoice1061??null};
+}
+function consecratedRestorationFixture(){
+ const elara=g.heroRuntimeStates.Elara;
+ elara.supportInnateRound=g.round;
+ elara.conditions=['Poisoned'];
+ g.conditions=['Bleeding','Burning'];
+ g.tiles['0,0'].consecratedUntilRound=g.round+1;
+}
+async function reconnectRestorationRecipient(page){
+ await page.evaluate(()=>mpSocket.close());await page.waitForFunction(()=>!mpConnected());
+ await page.evaluate(()=>mpConnect());
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected());
+}
+
+test('H003-013 Prayer of Restoration waits for a disconnected recipient and lets only one owner select both benefits',async({browser})=>{
+ const room=await nativeRoom(browser,'Elara','H003-013',consecratedRestorationFixture),[elara,aldric]=room.pages;
+ const prompts={Elara:[],Aldric:[]};
+ let elaraCombined=false;
+ elara.on('dialog',dialog=>{
+  const message=dialog.message();prompts.Elara.push(message);
+  if(message.includes('choose Hero 1'))return dialog.accept('2');
+  if(message.includes('choose Hero 2'))return dialog.accept('1');
+  if(message.includes('second different')){elaraCombined=true;return dialog.accept('0')}
+  return dialog.accept('1');
+ });
+ aldric.on('dialog',dialog=>{
+  const message=dialog.message();prompts.Aldric.push(message);
+  return dialog.accept(message.includes('choose Condition')?'2':'1');
+ });
+ try{
+  const initial=await elara.evaluate(restorationView);
+  await aldric.evaluate(()=>mpSocket.close());await aldric.waitForFunction(()=>!mpConnected());
+  await elara.locator('#runtimeHeroHand').getByRole('button',{name:/Prayer of Restoration/}).click();
+  await expect(elara.getByRole('status').filter({hasText:/Prayer of Restoration: waiting for .*Aldric/})).toBeVisible();
+  const first=await elara.evaluate(restorationView);
+  expect(first).toEqual({...initial,draft:expect.objectContaining({recipients:['Aldric','Elara'],selections:[]})});
+  await expect(elara.locator('#restorationAnswer1061')).toHaveCount(0);
+  await aldric.evaluate(()=>mpConnect());
+  await aldric.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await aldric.locator('#restorationAnswer1061').click();
+  await expect(elara.locator('#restorationAnswer1061')).toBeVisible();
+  expect(await aldric.evaluate(restorationView)).toEqual({
+   ...initial,draft:expect.objectContaining({selections:[{hero:'Aldric',options:['heal','cleanse'],condition:'Burning'}]})
+  });
+  await elara.locator('#restorationAnswer1061').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(restorationView)).toEqual({
+   ...initial,actions:initial.actions-1,elaraHp:initial.elaraHp+2,allyHp:initial.allyHp+2,allyConditions:['Bleeding'],
+   held:false,discarded:1,draft:null
+  });
+  expect(prompts.Aldric.every(message=>!message.includes('Elara'))).toBe(true);
+  expect(elaraCombined).toBe(false);
+ }finally{await room.close()}
+});
+
+test('H003-014 Divine Communion survives rejoin with one answer and pays once after both Hero owners choose',async({browser})=>{
+ const room=await nativeRoom(browser,'Elara','H003-014',consecratedRestorationFixture),[elara,aldric]=room.pages;
+ elara.on('dialog',dialog=>dialog.accept(dialog.message().includes('second different')?'2':'1'));
+ aldric.on('dialog',dialog=>dialog.accept('2'));
+ try{
+  const initial=await elara.evaluate(restorationView);
+  const card=elara.locator('#runtimeHeroHand').getByRole('button',{name:/Divine Communion/});
+  await card.click();
+  await expect(elara.locator('#restorationAnswer1061')).toBeVisible();
+  await elara.locator('#restorationCancel1061').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(restorationView)).toEqual(initial);
+  await card.click();
+  await elara.locator('#restorationAnswer1061').click();
+  await expect(aldric.locator('#restorationAnswer1061')).toBeVisible();
+  const staged=await aldric.evaluate(restorationView);
+  expect(staged).toEqual({...initial,draft:expect.objectContaining({selections:[{hero:'Elara',options:['heal','inspired']}]})});
+  await reconnectRestorationRecipient(aldric);
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(staged);
+  await elara.evaluate(()=>mpSocket.close());await elara.waitForFunction(()=>!mpConnected());
+  await expect.poll(()=>aldric.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Elara');
+  await aldric.locator('#restorationAnswer1061').click();
+  const final={...initial,actions:initial.actions-2,elaraHp:initial.elaraHp+3,elaraConditions:['Poisoned','Inspired'],
+   allyConditions:['Bleeding','Inspired'],held:false,discarded:1,draft:null};
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(final);
+  await elara.evaluate(()=>mpConnect());await elara.waitForFunction(()=>mpJoinReady&&mpConnected());
+  await expect.poll(()=>elara.evaluate(restorationView)).toEqual(final);
+  await reconnectRestorationRecipient(aldric);
+  await expect.poll(()=>aldric.evaluate(restorationView)).toEqual(final);
+ }finally{await room.close()}
+});
+
+function configureWolfEnemyPhase(){
+ const origin=g.tiles['0,0'],other=g.tiles['1,0'];
+ origin.enemies[0].hp=2;
+ other.revealed=true;
+ other.edges={W:true};
+ other.enemies=[encounterEnemy320('E003')];
+ runtimeHeroState('Thorne').conditions=['Hidden'];
+ if(g.partyHeroes.includes('Aldric'))g.conditions=['Hidden'];
+ render();
+}
+for(const hosted of [false,true])test(`H007-006 Spirit Wolf takes the legal Enemy Reach Attack in ${hosted?'multiplayer':'solo play'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ let room,pages=[page],actor=page;
+ if(hosted){
+  room=await nativeRoom(browser,'Thorne','H007-006',configureWolfEnemyPhase);
+  pages=room.pages;
+  [actor]=pages;
+ }else{
+  await solo(page,'Thorne','H007-006',['Thorne']);
+  await page.evaluate(configureWolfEnemyPhase);
+ }
+ const state=()=>({
+  round:g.round,phase:g.phase,
+  wolf:g.heroCreatedPieces3294.filter(piece=>piece.type==='wolf'),
+  legacy:!!runtimeHeroState('Thorne').spiritWolf32526,
+  heroes:partyHeroes().map(hero=>[hero,ascStatusRules33627.body(g,hero).hp]),
+  spearmen:g.tiles['1,0'].enemies.filter(enemy=>enemyId322(enemy)==='E003').length,
+  hit:document.querySelector('#log')?.textContent.includes('attacks Spirit Wolf: 3 damage'),
+ });
+ try{
+  const result=await play(actor);
+  expect(result?.error).toBeFalsy();
+  await expect(actor.locator('.ascSpiritWolfMarker33627')).toHaveCount(1);
+  const before=await actor.evaluate(state);
+  expect(before.wolf).toMatchObject([{owner:'Thorne',locationKey:'0,0',hp:3,armor:0}]);
+  expect(before.spearmen).toBe(1);
+  if(hosted){
+   const peer=pages[1];
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject({wolf:before.wolf});
+   await actor.evaluate(()=>ascRoomTurn33618.end());
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+   await peer.evaluate(()=>ascRoomTurn33618.end());
+  }else await actor.evaluate(()=>endTurn());
+
+  const after={round:before.round+1,phase:'Hero Phase',wolf:[],legacy:false,spearmen:1,heroes:before.heroes};
+  for(const client of pages){
+   await expect.poll(()=>client.evaluate(state),{timeout:20000}).toMatchObject(after);
+   await expect(client.locator('.ascSpiritWolfMarker33627')).toHaveCount(0);
+   expect(client.healSummonErrors).toEqual([]);
+  }
+  expect((await actor.evaluate(state)).hit).toBe(true);
+  if(hosted){
+   const peer=pages[1];
+   await peer.evaluate(()=>mpSocket.close());
+   await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());
+   await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await expect.poll(()=>peer.evaluate(state)).toMatchObject(after);
+  }else{
+   await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   expect(await actor.evaluate(state)).toMatchObject(after);
+  }
+  await info.attach('spirit-wolf-printed-targeting',{body:JSON.stringify({hosted,before,after:await actor.evaluate(state)}),contentType:'application/json'});
+ }finally{if(room)await room.close()}
+});
+function configureMiraBallista(cannon){
+ const primary=encounterEnemy320('E004');
+ Object.assign(primary,{name:'Armored Ballista target',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+ const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={E:true};
+ const road=g.tiles['1,0'];road.edges={W:true,E:true};road.enemies=[];
+ g.tiles['2,0']={...structuredClone(road),name:'Far Road',edges:{W:true,E:true}};
+ g.tiles['3,0']={...structuredClone(road),name:'Cannon Range',edges:{W:true},enemies:[primary]};
+ if(cannon){
+  const secondary=encounterEnemy320('E002');
+  Object.assign(secondary,{name:'Arc Cannon direct target',hp:40,maxHp:40,armor:8,conditions:[{name:'Barrier',remaining:1}]});
+  g.tiles['3,0'].enemies.push(secondary);
+  if(cannon==='bodyguard'||cannon==='lethal-bodyguard'){
+   const leader=encounterEnemy320('E006'),guard=encounterEnemy320('E018');
+   Object.assign(leader,{name:'Cannon selected leader',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+   Object.assign(guard,{name:'Cannon intercepting Bodyguard',hp:40,maxHp:40,armor:8,conditions:['Barrier']});
+   g.tiles['3,0'].enemies[0]=leader;
+   if(cannon==='lethal-bodyguard'){guard.hp=1;g.tiles['3,0'].enemies[1]=guard}
+   else g.tiles['3,0'].enemies.push(guard);
+  }
+ }
+ g.equipped.Mira.Weapon='EQ058';
+ g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ058');
+ const unit=runtimeHeroState('Mira');
+ unit.hand.push({...HERO_RUNTIME_CARDS.Mira.find(card=>card.id==='H010-003'),uid:'exhausted-mira-ballista-control'});
+ unit.deck=unit.deck.filter(card=>card.id!=='H010-003');
+}
+async function miraBallistaBrowserState(page){
+ return page.evaluate(()=>({hp:g.tiles['3,0'].enemies.map(enemy=>enemy.hp),conditions:g.tiles['3,0'].enemies.map(enemy=>enemy.conditions),
+  actions:heroActionCount('Mira'),exhausted:g.arcaneBallistaExhausted1061,pending:!!runtimeHeroState('Mira').miraAttack1069,
+  discards:runtimeHeroState('Mira').discard.filter(card=>card.uid==='healing-summon-card').length}));
+}
+for(const [id,title,price,bonus] of [['H010-001','Precision Bolt',1,1],['H010-002','Repeating Shot',1,0],['H010-007','Arc Cannon',2,2]]){
+ test(`EQ058 Mira ${title} uses the native paid card and one physical shot in a room`,async({browser})=>{
+  test.setTimeout(55000);
+  const cannon=id==='H010-007';
+  const room=await nativeRoom(browser,'Mira',id,configureMiraBallista,cannon),[actor,peer]=room.pages;
+  actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+  peer.on('dialog',dialog=>dialog.dismiss());
+  try{
+   const before=await miraBallistaBrowserState(peer),baseAttack=await actor.evaluate(()=>extraAttack('Mira'));
+   await actor.evaluate(()=>{
+    window.miraBallistaCommands=[];
+    const send=mpSocket.send;
+    mpSocket.send=function(payload){
+     const message=JSON.parse(payload);
+     if(['COMBAT_COMMAND','MECHANICS_COMMAND','TURN_COMMAND'].includes(message.type))miraBallistaCommands.push(message);
+     return send.apply(this,arguments);
+    };
+   });
+   await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(title)}).click();
+   const expected={hp:[40-baseAttack-bonus,...(cannon?[39]:[])],conditions:[['Barrier'],...(cannon?[[]]:[])],
+    actions:before.actions-price,exhausted:{EQ058:true},pending:false,discards:1};
+   await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual(expected);
+   const sent=await actor.evaluate(()=>miraBallistaCommands);
+   const paid=sent.find(message=>message.type==='MECHANICS_COMMAND'&&message.data.op==='PLAY_HEAL_SUMMON');
+   expect(paid?.data).toMatchObject({cardId:id,cardUid:'healing-summon-card'});
+   expect(sent.filter(message=>message.type==='TURN_COMMAND'&&message.data.reason==='arcane-ballista-attack-payment')).toHaveLength(0);
+   const combat=sent.find(message=>message.type==='COMBAT_COMMAND');
+   expect(combat?.data.weaponAttack33621.grandInventionId).toBe(paid.data.id);
+   const [primary,secondary]=combat.data.enemyEvents1074;
+   expect(primary.attack).toMatchObject({isAttack:true,weaponId:'EQ058',weaponAttack:true,damageType:'Force',
+    arcaneBallista1061:{copy:'EQ058',cardUid:'healing-summon-card'}});
+   if(cannon){
+    expect(secondary).toMatchObject({incoming:2,afterDamage:1,attack:{attackerId:'Mira',isAttack:false,weaponAttack:false,
+     arcCannonSecondary1061:paid.data.id}});
+    expect(secondary.attack.arcaneBallista1061).toBeUndefined();
+   }else expect(secondary).toBeUndefined();
+   const canonical=await summonRoomSave(peer);
+   expect(canonical.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   expect(canonical.heroRuntimeStates.Mira.miraAttack1069).toBeUndefined();
+   expect(actor.healSummonErrors).toEqual([]);expect(peer.healSummonErrors).toEqual([]);
+  }finally{await room.close()}
+ });
+}
+
+test('EQ058 solo Arc Cannon fires once, resolves its direct rider, and persists the exhausted copy',async({page})=>{
+ await solo(page,'Mira','H010-007',['Mira']);
+ page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ await page.evaluate(source=>(0,eval)('('+source+')')(true),configureMiraBallista.toString());
+ const before=await miraBallistaBrowserState(page),baseAttack=await page.evaluate(()=>extraAttack('Mira'));
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+ const expected={hp:[40-baseAttack-2,39],conditions:[['Barrier'],[]],actions:before.actions-2,exhausted:{EQ058:true},pending:false,discards:1};
+ await expect.poll(()=>miraBallistaBrowserState(page)).toEqual(expected);
+ await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+ expect(await miraBallistaBrowserState(page)).toEqual(expected);
+ expect(page.healSummonErrors).toEqual([]);
+});
+
+
+for(const lethal of [false,true])test(`EQ058 native Arc Cannon follows Bodyguard interception and ${lethal?'skips the defeated secondary':'damages the selected second Enemy'}`,async({browser})=>{
+ test.setTimeout(55000);
+ const room=await nativeRoom(browser,'Mira','H010-007',configureMiraBallista,lethal?'lethal-bodyguard':'bodyguard'),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  const before=await miraBallistaBrowserState(peer),baseAttack=await actor.evaluate(()=>extraAttack('Mira'));
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(()=>miraBallistaBrowserState(peer)).toEqual({hp:lethal?[40]:[40,39,40-baseAttack-2],
+   conditions:lethal?[['Barrier']]:[['Barrier'],[],['Barrier']],
+   actions:before.actions-2,exhausted:{EQ058:true},pending:false,discards:1});
+  expect(actor.healSummonErrors).toEqual([]);expect(peer.healSummonErrors).toEqual([]);
  }finally{await room.close()}
 });

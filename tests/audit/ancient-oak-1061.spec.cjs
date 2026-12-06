@@ -28,18 +28,27 @@ function prepare({online=false,branch,ironwoodRecipe,fullStock=false}){
  g.campaign.instanceId32537=`ancient-oak-${online?'room':'solo'}-${branch}`;
  const base=['L001','L002','L003','L006','L007','L010','L019','L022','L043'];
  const pool=g.pool.map(tile=>tile.id),woods=g.pool.find(tile=>tile.id==='L001'),oak=g.pool.find(tile=>tile.id==='L045');
- if(pool.length!==10||![...base,'L045'].every(id=>pool.filter(candidate=>candidate===id).length===1)){
-  throw Error(`Fresh Q004 should contain nine base cards and one optional Ancient Oak: ${pool.join(', ')}`);
+ const quest=genericQuestState(),heldCamp=quest.flags.q004HeldWarCamp1061?.id;
+ const locations=heldCamp?[...pool,heldCamp]:pool;
+ if(locations.length!==10||![...base,'L045'].every(id=>locations.filter(candidate=>candidate===id).length===1)){
+  throw Error(`Fresh Q004 should contain nine base cards and one optional Ancient Oak: ${locations.join(', ')}`);
  }
- // Prepare a cleared Forest approach after the opening patrols, and move the
- // actual optional card to the top for an ordinary deterministic Explore.
+ // Prepare a checkpoint after all three Forest trail patrols.
  g.tiles={'0,0':{...woods,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  g.hero={x:0,y:0};
- const route=legal(oak,g.hero)[0];
- if(!route)throw Error('Expected the Ancient Oak to have a legal Forest connection.');
+ const oakRoute=legal(oak,g.hero)[0];
+ if(!oakRoute)throw Error('Expected the Ancient Oak to have a legal Forest connection.');
+ for(const id of ['L003','L007']){
+  const forest=g.pool.find(tile=>tile.id===id);
+  const route=legal(forest,g.hero).find(row=>row.x!==oakRoute.x||row.y!==oakRoute.y);
+  if(!route)throw Error(`Expected a cleared Forest connection for ${id}.`);
+  g.tiles[key(route.x,route.y)]={...forest,edges:route.edges,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ }
  if(online)Object.assign(g.lyra,{x:0,y:0});
- g.pool=[oak,...g.pool.filter(tile=>tile.id!=='L001'&&tile.id!=='L045')];
- const quest=genericQuestState();quest.counters.trails=3;quest.flags.startingScouts3304=true;quest.revealed.L001=true;
+ const cleared=Object.values(g.tiles).map(tile=>tile.id);
+ g.pool=[oak,...g.pool.filter(tile=>!cleared.includes(tile.id)&&tile.id!=='L045')];
+ quest.counters.trails=cleared.length;quest.flags.startingScouts3304=true;
+ for(const id of cleared)quest.revealed[id]=true;
  const encounter=g.encDeck.find(card=>card.id==='EN017');
  if(!encounter)throw Error('Expected the normal Q004 Saboteur’s Cache card.');
  // Freeze this fixture's Encounter result, never the authored Encounter Level.
@@ -87,6 +96,89 @@ async function join(page,code,hero){
 }
 
 async function activate(button){await expect(button).toBeEnabled();await button.evaluate(element=>element.click())}
+
+function prepareShrine(online=false){
+ init('Q003',online?['Aldric','Lyra']:['Aldric']);
+ g.campaign.instanceId32537=`shrine-offering-${online?'hosted':'solo'}`;
+ const start=LOCS.find(tile=>tile.id==='L005'),shrine=LOCS.find(tile=>tile.id==='L011');
+ g.tiles={'0,0':{...start,revealed:true,revealResolved:true,visited:true,enemies:[]}};
+ g.hero={x:0,y:0};g.activeHero='Aldric';g.actions=3;g.conditions=['Frightened'];
+ const route=legal(shrine,g.hero)[0];
+ if(!route)throw Error('The prepared Forgotten Shrine needs a valid Ancient Ruins connection.');
+ g.tiles[key(route.x,route.y)]={...shrine,edges:route.edges,revealed:true,revealResolved:true,visited:false,enemies:[]};
+ if(online)Object.assign(g.lyra,{x:route.x,y:route.y});
+ const encounter=ENCS.find(card=>card.id==='EN020');
+ g.encDeck=[{...encounter,fixedSeverity:1}];g.encDiscard=[];
+ g.lootDeck=['LT129','LT105'];g.lootDiscard=[];g.partyQuestItems=[];
+ const sourceCard={...g.heroDeck[0],uid:'native-shrine-hero-card'};
+ g.heroDeck=[sourceCard];g.heroDiscard=[];
+ lobbyClose();render();
+ const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
+ return state;
+}
+function shrineView(){
+ const key=Object.keys(g.tiles).find(id=>g.tiles[id].id==='L011');
+ const receipt=g.firstVisitCacheSolo1061?.entries?.L011??g.firstVisitCaches1061?.entries?.L011;
+ return {key,receipt,stock:g.lootDeck,actions:g.actions,items:g.partyQuestItems,
+  moonstones:g.inventory.Aldric.filter(row=>row.id==='LT105').reduce((sum,row)=>sum+row.qty,0),
+  heroCard:g.heroHand.some(card=>card.uid==='native-shrine-hero-card'),
+  frightened:ascStatusRules33627.has(g,'Frightened'),blessed:!!g.lyra&&ascStatusRules33627.has(g.lyra,'Blessed')};
+}
+async function enterShrine(page){
+ const before=await page.evaluate(shrineView);
+ await page.locator(`.tile[data-key="${before.key}"] .tname`).click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN020'&&
+  (!(mpMode==='remote'&&mpConnected())||pEnc.roomAuthority3305&&pEnc.roomHero3300===mpRole));
+ const panel=page.locator('#forgottenShrineOffering1061');
+ await expect(panel).toContainText('Finish the First Visit Encounter');
+ await expect(panel.locator('button')).toHaveCount(0);
+ await activate(page.locator('#resolveEnc'));
+ const quietVow=page.locator('#firstVisitDialog1061');
+ await expect(quietVow.getByRole('heading',{name:'A Quiet Vow'})).toBeVisible();
+ await activate(quietVow.getByRole('button',{name:/Remove Frightened/}));
+ await expect.poll(()=>page.evaluate(shrineView)).toMatchObject({actions:before.actions-1,frightened:false,receipt:{stage:'ready'}});
+ await expect(panel).toContainText('Choose one reward.');
+ return panel;
+}
+test('Solo Forgotten Shrine Ancient Offering pays one stocked Moonstone or draws one Hero card after the Encounter',async({page})=>{
+ test.setTimeout(60000);await open(page);
+ for(const branch of ['loot','hero-card'])await test.step(branch,async()=>{
+  await page.evaluate(prepareShrine,false);
+  const panel=await enterShrine(page),before=await page.evaluate(shrineView);
+  await expect(panel.locator('[data-forgotten-shrine-reward]')).toHaveCount(3);
+  await activate(panel.locator(`[data-forgotten-shrine-reward="${branch}"]`));
+  const expected={actions:before.actions,items:[],stock:branch==='loot'?['LT129']:['LT129','LT105'],
+   moonstones:Number(branch==='loot'),heroCard:branch==='hero-card',receipt:{stage:'resolved',reward:{choice:branch}}};
+  await expect.poll(()=>page.evaluate(shrineView)).toMatchObject(expected);
+  await expect(panel).toContainText('Reward claimed.');
+  const save=await page.evaluate(()=>buildSaveFile('Forgotten Shrine Offering'));
+  await page.evaluate(file=>applyLoadedSave(file),save);
+  await expect.poll(()=>page.evaluate(shrineView)).toMatchObject(expected);
+ });
+});
+
+test('Two-client Forgotten Shrine Ancient Offering gives Blessed to the selected Hero and survives rejoin',async({browser})=>{
+ test.setTimeout(75000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await Promise.all([open(actor),open(peer)]);
+  const state=await actor.evaluate(prepareShrine,true),code=`SHRINE${Date.now()}`,file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(actor,code,'Aldric');await join(peer,code,'Lyra');
+  await actor.evaluate(()=>ascRoomTurn33618.claim());
+  await actor.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  const panel=await enterShrine(actor),before=await actor.evaluate(shrineView);
+  await expect(peer.locator('[data-forgotten-shrine-reward]')).toHaveCount(0);
+  await panel.getByLabel('Hero for the Offering').selectOption('Lyra');
+  await activate(panel.getByRole('button',{name:'Gain Blessed until the end of their next turn',exact:true}));
+  const expected={actions:before.actions,stock:['LT129','LT105'],items:[],moonstones:0,blessed:true,
+   receipt:{stage:'resolved',reward:{choice:'blessed',blessed:{hero:'Lyra'}}}};
+  for(const page of [actor,peer])await expect.poll(()=>page.evaluate(shrineView)).toMatchObject(expected);
+  await peer.reload({waitUntil:'domcontentloaded'});await join(peer,code,'Lyra');
+  await expect.poll(()=>peer.evaluate(shrineView)).toMatchObject(expected);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
 
 async function arriveAtOak(page,{blessingAction='Decline',guardian=false}={}){
  await activate(page.locator('#explore'));
@@ -162,6 +254,42 @@ test('Solo Ancient Oak waits for its first Encounter and offers Equipment, stock
  });
 });
 
+test('Ancient Oak Roots and its ordinary Search can transfer both stocked Ancient Bark',async({page})=>{
+ test.setTimeout(65000);
+ await open(page);
+ await page.evaluate(prepare,{branch:'bark',fullStock:true});
+ const read=()=>page.evaluate(()=>{
+  const view=g.tiles[key(g.hero.x,g.hero.y)];
+  const rows=g.inventory.Aldric.filter(item=>item.id==='LT045');
+  return {bark:rows.reduce((total,item)=>total+item.qty,0),stock:g.lootDeck.filter(id=>id==='LT045').length,
+   marks:g.campaign.ancientBarkStock1061,actions:g.actions,location:view?.id,searches:view?.searchCount||0};
+ });
+ expect(await read()).toMatchObject({bark:0,stock:2,marks:2,actions:3});
+ await encounter(page);
+ await activate(page.locator('[data-ancient-oak-reward="bark"]'));
+ await expect.poll(read).toMatchObject({bark:1,stock:1,actions:1,location:'L045',searches:0});
+ await page.evaluate(()=>{
+  const hidden=g.searchDeck.find(card=>card.id==='SD001');
+  if(!hidden)throw Error('The normal Search Deck must contain Hidden Cache.');
+  g.searchDeck=[hidden];
+  g.lootDeck=[...g.lootDeck.filter(id=>id==='LT045'),...g.lootDeck.filter(id=>id!=='LT045')];
+  window.ancientBarkSearchRandom=Math.random;
+  Math.random=()=>0;
+ });
+ await activate(page.locator('#search'));
+ await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+ await activate(page.locator('#resolveSearch'));
+ const both={bark:2,stock:0,marks:2,actions:0,location:'L045',searches:1};
+ await expect.poll(read).toEqual(both);
+ await page.evaluate(()=>{Math.random=window.ancientBarkSearchRandom;delete window.ancientBarkSearchRandom});
+ // The Search spent the last Action; save once the next activation begins.
+ const nextActivation={...both,actions:3};
+ await expect.poll(read).toEqual(nextActivation);
+ const saved=await page.evaluate(()=>buildSaveFile('Both natural pieces of Ancient Bark'));
+ await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+ expect(await read()).toEqual(nextActivation);
+});
+
 test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering Hero and persists the choice',async({browser})=>{
  test.setTimeout(120000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
@@ -169,6 +297,7 @@ test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering He
   const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage()));
   await Promise.all([open(actor),open(peer)]);
   const state=await actor.evaluate(prepare,{online:true,branch:'bark'});
+  expect(state.game.lootDeck.filter(id=>id==='LT045')).toHaveLength(2);
   const code=`ANCIENTOAK${Date.now()}`,file=path.join(server.dir,code+'.json');
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(actor,code,'Aldric');await join(peer,code,'Lyra');
@@ -181,7 +310,7 @@ test('Two-client Ancient Oak grants one ordinary stocked Bark to the entering He
   for(const page of [actor,peer])await expect.poll(()=>page.evaluate(inspect)).toMatchObject(expected);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(inspect(saved)).toMatchObject(expected);
-  expect(saved.lootDeck).not.toContain('LT045');
+  expect(saved.lootDeck.filter(id=>id==='LT045')).toHaveLength(1);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

@@ -8,6 +8,9 @@ const workbook = require('../audit/workbook-reference-v10.52.json');
 const recipes = workbook.sheets['Crafting Recipes'].filter(row => row['Required Materials'].includes('LT034'));
 const highForgeTools = new Set(['Master Forge', 'Arcane Forge']);
 const ingots = {CR148: 'LT097', CR149: 'LT098'};
+const stockedConsumables = new Set(['CR075', 'CR076', 'CR141']);
+const stockedEpics = new Set(['CR035', 'CR123']);
+const stockedGear = {CR001: 'Common', CR002: 'Common', CR035: 'Epic', CR123: 'Epic'};
 
 function fixture(recipe) {
  const highForge = highForgeTools.has(recipe.tool);
@@ -29,8 +32,10 @@ function fixture(recipe) {
    '0,1': {id: 'L031', name: 'Goblin Mines', enemies: []},
   },
   inventory: {Aldric: inventory}, partyQuestItems: [], lootDiscard: ['LT015'],
-  lootDeck: ingots[recipe.id] ? ['LT004', ingots[recipe.id]] : ['LT004'],
+  lootDeck: ['LT004', ...(ingots[recipe.id] || stockedConsumables.has(recipe.id) ? [recipe.resultId] : [])],
  };
+ const rarity=stockedGear[recipe.id];
+ if (rarity) g.equipmentDecks = {[rarity]: [recipe.resultId]};
  assert.equal(crafting.act(g, 'Aldric', 'Craft').error, undefined);
  return g;
 }
@@ -63,6 +68,7 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
   assert.equal(g.gold, 500 - gold, recipe.id);
   assert.equal(g.actions, 3, recipe.id);
   assert.deepEqual(g.lootDeck, ['LT004'], recipe.id);
+  if (stockedGear[recipe.id]) assert.deepEqual(g.equipmentDecks[stockedGear[recipe.id]], [], recipe.id);
   assert.deepEqual(g.lootDiscard, ['LT015', ...recipe.materials.filter(({id}) => id.startsWith('LT'))
    .flatMap(({id, qty}) => Array(qty).fill(id))], recipe.id);
   if (recipe.resultId === 'Quest Item') {
@@ -73,6 +79,17 @@ test('All eleven Coal recipes consume the exact inventory, leave Hero Actions al
    assert.deepEqual(g.inventory.Aldric, [{key: `${kind}:${recipe.resultId}`, kind, id: recipe.resultId, qty: 1}], recipe.id);
    assert.deepEqual(g.partyQuestItems, [], recipe.id);
   }
+ }
+});
+
+test('CR035 and CR123 preserve all materials and Gold when their Epic stock is empty',()=>{
+ for(const id of stockedEpics){
+  const recipe=crafting.recipe(id),g=fixture(recipe);
+  g.equipmentDecks.Epic=[];
+  const before=structuredClone(g);
+  assert.match(crafting.craftState(g,'Aldric',id).error,/available card in the Epic Equipment Deck/);
+  assert.match(crafting.craft(g,'Aldric',id).error,/available card in the Epic Equipment Deck/);
+  assert.deepEqual(g,before);
  }
 });
 

@@ -8,7 +8,17 @@ const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=
 const connected=()=>!online()||typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const waiting=new Map();let busy=false,scheduled=false,installed=false,dialog=null,lastSignature='',currentOffer=null;
-function pending(){const gg=game();return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||globalThis.ascHealingSummonsRules33627?.hasPending?.(gg,hero())||gg?.autoRoundResolving3259||globalThis.ascRoomPhaseWorker33625?.executing?.())}
+let postponedCourtOffer=null;
+const encounterChoicePending=gg=>globalThis.ascEncounterEffects1070?.pendingWolfRiderSweep?.(gg)||
+ globalThis.ascScoutPatrol1061?.watchtowerPending?.(gg);
+function pending(){
+ const gg=game(),h=hero(),entry=globalThis.ascEncounterEffects1070?.undertow(gg)?.entry;
+ // A paused Undertow is waiting for this very First Visit. Other pending effects still take priority.
+ const pendingHeroEffect=gg&&globalThis.ascHealingSummonsRules33627?.hasPending(gg,h,{includeUndertow:entry?.hero!==h});
+ return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||
+  encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||gg?.autoRoundResolving3259||
+  globalThis.ascRoomPhaseWorker33625?.executing?.());
+}
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
 function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
 function msg(x){if(typeof log==='function')log(String(x))}
@@ -93,9 +103,11 @@ function rewardNames(reward){
  const names=(reward?.itemIds||[]).map(id=>lootById(id)?.name||equipmentById(id)?.name||id);
  if(reward?.gold)names.push(`${reward.gold} Gold`);
  if(reward?.recovery)names.push(`${heroDisplayName(reward.recovery.hero)} recovered ${reward.recovery.healed} Health`);
+ if(reward?.heroCard)names.push(`${heroDisplayName(reward.heroCard.hero)} drew 1 Hero card`);
+ if(reward?.blessed)names.push(`${heroDisplayName(reward.blessed.hero)} gained Blessed`);
  return names;
 }
-function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
+async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
  const pos=globalThis.ascStatusRules33627?.position(gg,h),k=pos&&`${pos.x},${pos.y}`,tile=gg.tiles?.[k];
  const row=rewardAt(gg,k,feature),choice=R.afterEncounterReward(feature);
  if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
@@ -103,6 +115,13 @@ function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target}){
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
  const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
  if(reward.error)return reward;
+ if(reward.search){
+  if(!gg.searchDeck.length&&gg.partySearchDiscard1058?.length){
+   gg.searchDeck=shuffle(gg.partySearchDiscard1058);gg.partySearchDiscard1058=[];
+  }
+  await window.startFreeLocationSearch(h,pos.x,pos.y,{...reward.search,consumeSearch:false});
+  if(pSearch?.source!==reward.search.source)return {error:'No eligible Search card is available here.'};
+ }
  row.reward=reward;
  row.stage='resolved';
  msg(choice.log(reward));
@@ -157,18 +176,21 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
   const options=choice.options(gg,tile,h);
   const recipients=choice.recipients?.(gg,tile,h)||[];
+  const needsTarget=option=>(choice.targetChoices||['loot']).includes(option.id);
   let recipient;
-  if(recipients.length&&options.some(option=>option.id==='loot'&&option.available)){
-   const label=make('label','Hero to recover');
+  if(recipients.length&&options.some(option=>needsTarget(option)&&option.available)){
+   const label=make('label',choice.targetLabel||'Hero to recover');
    recipient=make('select');recipient.disabled=!available;
    for(const hero of recipients){const option=make('option',heroDisplayName(hero));option.value=hero;recipient.append(option)}
    recipient.value=recipients.includes(priorRecipient)?priorRecipient:h;
    label.append(recipient);list.append(label);
   }
   for(const option of options){
-   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,option.id==='loot'?recipient?.value:null));
+   const button=btn(option.label,()=>void claimReward(tile.id,choice,record,option.id,box,needsTarget(option)?recipient?.value:null));
    button.dataset[choice.button]=option.id;
-   button.disabled=!available||!option.available;
+   const update=()=>{button.disabled=!available||!option.available||
+    !!option.eligibleRecipients&&!option.eligibleRecipients.includes(recipient?.value)};
+   update();if(option.eligibleRecipients)recipient?.addEventListener('change',update);
    if(option.reason){
     const explanation=make('div',option.reason);explanation.className='muted';
     list.append(button,explanation);
@@ -182,18 +204,21 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  return box;
 }
 function close(){if(dialog?.open)try{dialog.close()}catch(_){}dialog?.remove();dialog=null;currentOffer=null;lastSignature=''}
+const courtOfferKey=(gg,offer)=>JSON.stringify([R.scope(gg),hero(),offer.key]);
+function postponeCourt(o){postponedCourtOffer=courtOfferKey(game(),o);close();schedule()}
 async function commit(o,action,extra={}){if(busy)return;busy=true;try{const out=await send({feature:o.id,action,...extra});if(out?.error){msg(out.error);if(dialog?.open){const e=dialog.querySelector('[data-fv-error]');if(e)e.textContent=out.error}return}close()}finally{busy=false;schedule()}}
 function show(o){
  const signature=JSON.stringify([o.id,o.stage,o.target,o.options,o.pending]);
  if(dialog?.open&&lastSignature===signature)return;
  close();currentOffer=o;lastSignature=signature;
- const d=make('dialog');dialog=d;d.id='firstVisitDialog1061';d.style.cssText='color:#efe7d5;background:#171b1d;border:1px solid #9d8150;border-radius:12px;width:min(600px,92vw);max-height:85dvh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0009';
+ const d=make('dialog');dialog=d;d.id='firstVisitDialog1061';d.dataset.firstVisitFeature1061=o.id;d.style.cssText='color:#efe7d5;background:#171b1d;border:1px solid #9d8150;border-radius:12px;width:min(600px,92vw);max-height:85dvh;overflow:auto;padding:20px;box-shadow:0 15px 70px #0009';
  const f=R.catalog[o.id],title=make('h2',o.title),meta=make('p',f.name+' · '+(f.campaign?'First Campaign Visit':f.timing==='arrival'?'Arrival':'Once Clear')+' · '+o.id);title.style.color='#e1be7d';
  const description=make('p',o.description);description.style.lineHeight='1.5';d.append(title,meta,description);
  const error=make('p');error.dataset.fvError='1';error.style.color='#e9a68c';d.append(error);
  const actions=make('div');actions.style.cssText='display:grid;gap:8px;margin-top:14px';
  if(o.stage==='ready'){
   for(const opt of o.options||[])actions.append(btn(opt.target+' — '+opt.label,()=>commit(o,'choose',{option:opt.index,target:opt.target})));
+  if(o.id==='L129')actions.append(btn('Keep available',()=>postponeCourt(o)));
   actions.append(btn((o.options||[]).length?'Decline this feature':'No eligible option — continue',()=>commit(o,'decline')));
  }else if(o.stage==='reserved'){
   actions.append(btn('Resolve reserved feature',()=>commit(o,'resume')),btn('Keep reserved until eligible',close));
@@ -210,12 +235,13 @@ function show(o){
    actions.append(confirmBtn);refresh()
   }
  }
- d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready')void commit(o,'decline');else if(o.stage==='reserved')close()});
+ d.append(actions);d.addEventListener('cancel',e=>{e.preventDefault();if(o.stage==='ready'&&o.id==='L129')postponeCourt(o);else if(o.stage==='ready')void commit(o,'decline');else if(o.stage==='reserved')close()});
  document.body.appendChild(d);try{d.showModal()}catch(_){d.setAttribute('open','')}
 }
 function menuOpen(){const e=document.getElementById('gameLobby');return !!e&&!e.hidden&&!e.classList.contains('hidden')&&getComputedStyle(e).display!=='none'}
 function panel(gg){
- const h=hero(),pos=typeof heroPos==='function'?heroPos(h):null,t=pos&&gg?.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
+ const h=hero(),courtHub=gg.campaign?.downtime&&gg.tiles?.['0,0']?.id==='L129';
+ const pos=courtHub?{x:0,y:0}:typeof heroPos==='function'?heroPos(h):null,t=pos&&gg.tiles?.[pos.x+','+pos.y],f=R.catalog[t?.id],host=document.getElementById('locPanel');if(!host)return;
  const previousReward=host.querySelector('[data-first-visit-encounter-reward1061]'),priorRecipient=previousReward?.querySelector('select')?.value;
  host.querySelector('#firstVisitPanel1061')?.remove();previousReward?.remove();
  const reward=t&&encounterRewardPanel(gg,h,t,`${pos.x},${pos.y}`,priorRecipient);if(reward)host.append(reward);
@@ -258,11 +284,15 @@ function owlbearPanel(gg){
  if(!gg.tiles[tileKey].visited&&!entry&&!receipt)return;
  const box=make('section');box.id='owlbearHunt1061';box.style.cssText='padding:9px;margin:8px 0;border:1px solid #7a6945;border-radius:7px';
  box.append(make('strong','Owlbear Hunt'));
- if(receipt)box.append(make('div',`Hunt complete. ${receipt.quantity} Owlbear Feather${receipt.quantity===1?'':'s'} recovered.`));
+ if(receipt){
+  box.append(make('div','Hunt complete.'));
+  if(receipt.quantity)box.append(make('div',`${receipt.quantity} Owlbear Feather${receipt.quantity===1?'':'s'} recovered.`));
+  if(receipt.talon)box.append(make('div','1 Owlbear Talon recovered.'));
+ }
  else if(entry?.stage==='hunting')box.append(make('div','Defeat the Owlbear from this hunt.'));
- else if(entry?.stage==='defeated')box.append(make('div','The Owlbear is defeated. The reward requires available feather stock and space in Inventory.'));
+ else if(entry?.stage==='defeated')box.append(make('div','The Owlbear is defeated. The reward requires available Loot stock and space in Inventory.'));
  else{
-  box.append(make('div','Optional: Defeat the Owlbear to recover the stocked Owlbear Feathers.'));
+  box.append(make('div','Optional: Defeat the Owlbear to recover the stocked Owlbear Feathers and Owlbear Talon.'));
   const error=hunt().eligibility(gg,h,tileKey,{turnHero:currentTurn(),pending:pending()||R.blocking(gg,h)||!!dialog?.open});
   const button=btn('Begin Owlbear Hunt',()=>void startOwlbearHunt(tileKey));button.disabled=busy||!connected()||!!error;box.append(button);
  }
@@ -314,18 +344,56 @@ function oakPanel(gg){
  }
  host.append(box);
 }
+function ritualCirclePanel(gg){
+ document.getElementById('ritualCircle1061')?.remove();
+ const player=hero(),at=window.ascStatusRules33627?.position(gg,player);
+ const tile=at&&gg.tiles?.[`${at.x},${at.y}`],reveal=R.ritualRevealChoice(gg,player);
+ if(!reveal&&!R.ritualCircle(tile))return;
+ const host=document.getElementById('locPanel');if(!host)return;
+ const box=make('section');box.id='ritualCircle1061';
+ const canUse=!busy&&connected()&&!pending()&&currentTurn()===player;
+ const action=async args=>{
+  if(busy)return;
+  busy=true;
+  try{
+   const result=await send({feature:'L024',...args});
+   if(result.error)msg(result.error);
+  }finally{busy=false;window.render?.();schedule()}
+ };
+ if(reveal){
+  const prompt=make('div','Unstable Magic — remove one Ritual Token from the revealed Ritual Circle?');
+  prompt.dataset.ritualRevealPrompt='';box.append(prompt);
+  for(const [text,remove] of [['Remove Ritual Token',true],['Leave Ritual Token',false]]){
+   const button=btn(text,()=>void action({action:'unstable-magic',tileKey:reveal,remove}));
+   button.disabled=!canUse;box.append(button);
+  }
+ }
+ if(R.ritualCircle(tile)){
+  box.append(make('div',`Ritual Tokens: ${R.ritualTokens(tile)}/3`));
+  if(R.ritualSearchBlocked(tile)){
+   const button=btn('Disrupt Ritual · 1 Action',()=>void action({action:'disrupt-ritual'}));
+   button.disabled=!canUse||R.blocking(gg,player)||!!R.ritualDisruptError(gg,player,currentTurn());box.append(button);
+   const search=document.getElementById('search');if(search)search.disabled=true;
+  }
+ }
+ host.append(box);
+}
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
+ if(encounterChoicePending(gg))close();
  if(!online()){
   const huntReward=hunt()?.settle(gg);
   if(settleLocalCaches(gg)||huntReward){window.render?.();window.mpScheduleState?.()}
   R.reconcile(gg);
  }
- panel(gg);oakPanel(gg);owlbearPanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
+ panel(gg);oakPanel(gg);owlbearPanel(gg);ritualCirclePanel(gg);if(busy||pending()||!connected()||R.oakOffers(gg,hero()).length)return;
  const available=options();
- const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035');
- const openRepair=currentOffer?.id==='L035'&&available.some(x=>x.id==='L035'&&x.stage==='ready'&&x.options?.length);
- if(offer)show(offer);else if(dialog&&currentOffer?.stage!=='reserved'&&!openRepair)close()
+ const craftChosen=globalThis.ascDowntimeRules33622?.state(gg)?.activities?.[hero()]?.type==='Craft';
+ const offer=available.find(x=>x.stage==='steps'||x.stage==='ready'&&x.id!=='L035'&&
+  (x.id!=='L129'||craftChosen&&postponedCourtOffer!==courtOfferKey(gg,x)));
+ const manualOffer=['L035','L129'].includes(currentOffer?.id)&&available.find(x=>
+  x.id===currentOffer.id&&x.stage==='ready'&&x.options?.length);
+ if(offer||manualOffer)show(offer||manualOffer);else if(dialog&&currentOffer?.stage!=='reserved')close()
 }
 function schedule(){if(!scheduled){scheduled=true;setTimeout(tick,30)}}
 function install(){
@@ -339,7 +407,12 @@ function install(){
  };
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
-  const gg=game(),k=x+','+y,qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
+  const gg=game(),k=x+','+y;
+  if(t?.id==='L014'&&!online()){
+   const entry=R.headstoneEntry(gg,k,h,{makeEnemy:window.encounterEnemy320});
+   if(entry?.spawned){msg('Disturbed Graves — First Visit remains unused until a later qualifying entry.');schedule();return false;}
+  }
+  const qualifies=!online()&&(!t?.visited||R.catalog[t?.id]?.campaign)&&R.clear(t);
   if(!online()&&t?.id==='L092')window.ascMasterworksDowntime1061?.rememberRuneChapelVisit(gg,h,k);
   if(qualifies)R.entry(gg,k,h,{waiting:!t.visited});
   const out=beforeEntry.apply(this,arguments);
@@ -371,7 +444,10 @@ function install(){
  const beforeRender=window.render;window.render=function(){
   const gg=game();
   if(gg&&!online()&&!R.sacredForgeDiscovered(gg))Object.keys(gg.tiles||{}).some(key=>R.rememberSacredForge(gg,key));
-  const result=beforeRender.apply(this,arguments);schedule();return result
+  const result=beforeRender.apply(this,arguments);
+  const cancelSearch=document.getElementById('cancelSearch');
+  if(cancelSearch)cancelSearch.hidden=typeof pSearch!=='undefined'&&pSearch?.source==='Weathered Headstone';
+  schedule();return result
  };
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(m){

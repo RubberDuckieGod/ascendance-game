@@ -1,0 +1,358 @@
+'use strict';
+const {test,expect}=require('@playwright/test');
+const fs=require('node:fs');
+const path=require('node:path');
+const os=require('node:os');
+const net=require('node:net');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+
+const gameTest=test.extend({server:async({},use)=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-regional-hazard-'));
+ const listener=net.createServer().listen(0,'127.0.0.1');
+ await once(listener,'listening');
+ const port=listener.address().port;
+ await new Promise(resolve=>listener.close(resolve));
+ const url=`http://127.0.0.1:${port}/`;
+ const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'../..'),
+  env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
+ let output='';
+ for(const stream of [child.stdout,child.stderr])stream.on('data',bytes=>{output=(output+bytes).slice(-6000)});
+ try{
+  await expect.poll(async()=>{
+   if(child.exitCode!==null)throw Error(output);
+   try{return (await fetch(url+'health')).ok}catch(_){return false}
+  }).toBe(true);
+  await use({url,dir});
+ }finally{
+  if(child.exitCode===null){const done=once(child,'exit');child.kill('SIGTERM');await done}
+  fs.rmSync(dir,{force:true,recursive:true});
+ }
+}});
+
+async function open(page,server){
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascEncounterEffectsRuntime1070?.ready());
+}
+async function join(page,room,hero){
+ await page.evaluate(({room,hero})=>{
+  lobbySetMultiplayerControls('remote',room,hero);
+  mpFreshNewGame32529=false;
+  mpConnect();
+ },{room,hero});
+ await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+}
+function setup({id,severity,online=false,third=false,track=3,phoenixHeart=false}){
+ const coastal=['EN076','EN084'].includes(id),party=third?['Aldric','Lyra','Rowan']:['Aldric','Lyra'];
+ init(coastal?'Q050':'Q062',party);lobbyClose();
+ const source=coastal?'L173':'L208',other=coastal?'L172':'L207';
+ const from=structuredClone(LOCS.find(row=>row.id===source)),to=structuredClone(LOCS.find(row=>row.id===other));
+ if(!from||!to)throw Error('Missing the printed Encounter Location.');
+ Object.assign(from,{edges:{E:true},enemies:[],visited:false,revealed:true,revealResolved:true,enc:true});
+ Object.assign(to,{edges:{W:true},enemies:[],visited:true,revealed:true,revealResolved:true,enc:false});
+ g.tiles={'0,0':from,'1,0':to};
+ g.hero={x:0,y:0};g.lyra.x=1;g.lyra.y=0;
+ if(third){const rowan=runtimeHeroState('Rowan');rowan.x=1;rowan.y=0;rowan.hp=8}
+ Object.assign(g,{round:3,phase:'Hero Phase',activeHero:'Aldric',actions:3,hp:8,adventureStarted32723:true});
+ g.lyra.hp=8;g.conditions=[];g.lyra.conditions=['Protected'];
+ g.campaign.instanceId32537='regional-hazard-native';
+ g.campaign[coastal?'c5Doomtide':'c6Sunfall']=track;
+ if(phoenixHeart){
+  const stock=g.lootDeck.indexOf('LT157');
+  if(stock<0)throw Error('Missing the physical Phoenix Heart.');
+  g.lootDeck.splice(stock,1);
+  addInventoryItem('Lyra','LT157','loot',1);
+  g.hp=1;g.conditions=['Weakened'];
+ }else{
+  const deck=g.equipmentDecks.Epic,index=deck.indexOf('EQ085');
+  if(index<0)throw Error('Missing the physical Warden’s Hide.');
+  deck.splice(index,1);
+  if(g.equipped.Aldric.Armor)addInventoryItem('Aldric',g.equipped.Aldric.Armor,'equipment',1);
+  g.equipped.Aldric.Armor='EQ085';
+ }
+ const card=ENCS.find(row=>row.id===id);
+ if(!card)throw Error('Missing authored '+id+'.');
+ g.encDeck=[structuredClone(card)];
+ if(severity!=null)g.encDeck[0].fixedSeverity=severity;
+ g.encDiscard=[];
+ if(!online)lobbySetMultiplayerControls('local','LOCALHAZARD','Aldric');
+ render();
+ const state=serializableGameState();
+ state.adventureStarted32723=true;
+ return state;
+}
+function evidence(game=g){
+ const origin=game.tiles['0,0'],conditions=game.lyra.conditions;
+ return {
+  hp:game.hp,lyra:game.lyra.hp,rowan:game.partyHeroes.includes('Rowan')?game.heroRuntimeStates.Rowan.hp:null,
+  protected:conditions.includes('Protected'),actions:game.actions,position:game.hero.x,spent:game.equipmentLoot33612?.eq085Enc||null,
+  gale:!!origin.c56Gale,heat:!!origin.c56Heat,visited:origin.visited,
+  markers:(game.enemyRules1074?.pieces||[]).filter(row=>['EN076','EN104'].includes(row.sourceId))
+   .map(row=>({kind:row.kind,key:row.key,source:row.sourceId})),
+  discard:game.encDiscard.map(card=>card.id),
+ };
+}
+async function draw(page,name,severity){
+ await page.evaluate(()=>startEncounter('First Visit',{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'}));
+ await expect(page.locator('#encName')).toHaveText(name,{timeout:12000});
+ if(severity!=null)await expect(page.locator('#severity')).toContainText(`${severity} (Fixed`);
+}
+async function resolve(page){
+ await page.locator('#resolveEnc').click();
+}
+async function claim(page){
+ await expect.poll(async()=>{
+  await page.evaluate(()=>{if(!ascRoomTurn33618.state()?.turnHero)ascRoomTurn33618.claim()});
+  return page.evaluate(()=>ascRoomTurn33618.state()?.turnHero);
+ },{timeout:14000}).toBe('Aldric');
+}
+
+gameTest('EN076 actual solo Black Squall at Severity 4 uses ordinary Trailwise and places no Gale',async({page,server})=>{
+ await open(page,server);await page.evaluate(setup,{id:'EN076',severity:4});
+ const before=await page.evaluate(evidence);
+ await draw(page,'Black Squall',4);await resolve(page);
+ await expect.poll(()=>page.evaluate(evidence)).toEqual({
+  ...before,spent:expect.stringMatching(/^ENC1070-/),visited:true,discard:['EN076'],
+ });
+});
+
+function activeHeroHeartState(game=g){
+ return {hp:game.hp,max:window.ascStatusRules33627.maxHp(game,'Aldric'),actions:game.actions,lyraHp:game.lyra.hp,
+  weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
+  held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((total,row)=>total+Number(row.qty),0),
+  receipt:game.campaign.blackSquallPhoenixHeart1061||game.campaign.fallingStarfirePhoenixHeart1061||null,
+  gale:!!game.tiles['0,0'].c56Gale,heat:!!game.tiles['0,0'].c56Heat,
+  discard:game.encDiscard.map(row=>row.id)};
+}
+
+const activeHeroPhoenixHazards=[
+ {id:'EN076',name:'Black Squall',severity:4,quest:'Q050',receipt:'blackSquallPhoenixHeart1061'},
+ {id:'EN104',name:'Falling Starfire',severity:1,quest:'Q062',receipt:'fallingStarfirePhoenixHeart1061'},
+];
+for(const hazard of activeHeroPhoenixHazards)gameTest(`LT157 solo ${hazard.name} uses the carried Heart at Severity ${hazard.severity} and restores the saved Hero`,async({page,server})=>{
+ await open(page,server);
+ const prompts=[];
+ page.on('dialog',dialog=>{
+  const prompt=dialog.message(),use=prompt.match(/^(\d+)\. Use Phoenix Heart$/m);
+  if(!use)return dialog.dismiss();
+  prompts.push(prompt);return dialog.accept(use[1]);
+ });
+ await page.evaluate(setup,{id:hazard.id,severity:hazard.severity,phoenixHeart:true});
+ await draw(page,hazard.name,hazard.severity);
+ const before=await page.evaluate(activeHeroHeartState);
+ expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,heat:false,discard:[]});
+ await resolve(page);
+ const expected={...before,hp:before.max,spent:true,discard:[hazard.id],
+  receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:hazard.quest,health:before.max})};
+ await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
+ expect(prompts).toHaveLength(1);expect(prompts[0]).toContain('Lyra may prevent Aldric');
+ const saved=await page.evaluate(name=>buildSaveFile(name+' Phoenix Heart'),hazard.name);
+ await open(page,server);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
+ await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
+});
+
+for(const hazard of activeHeroPhoenixHazards)gameTest(`LT157 room ${hazard.name} restores the holder’s Severity ${hazard.severity} choice through rejoin and saves the Hero`,async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,holder]=await Promise.all(contexts.map(context=>context.newPage())),room=hazard.id+'HEART'+Date.now();
+ const file=path.join(server.dir,room+'.json');
+ try{
+  for(const page of [actor,holder])page.on('dialog',dialog=>dialog.dismiss());
+  await Promise.all([open(actor,server),open(holder,server)]);
+  const state=await actor.evaluate(setup,{id:hazard.id,severity:hazard.severity,online:true,phoenixHeart:true});
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(holder,room,'Lyra');await claim(actor);
+  await draw(actor,hazard.name,hazard.severity);
+  const button=page=>page.getByRole('button',{name:'Use Phoenix Heart',exact:true});
+  await expect(button(actor)).toHaveCount(0);
+  await expect(button(holder)).toBeEnabled();
+  const before=await actor.evaluate(activeHeroHeartState);
+  expect(before).toMatchObject({hp:1,held:1,weakened:true,spent:false,gale:false,heat:false,discard:[]});
+  await button(holder).click();
+  const holderChoice=page=>page.evaluate(()=>ascHazardEncounterPending1070().find(p=>p.hero==='Aldric')?.hazardChoices1070?.Lyra);
+  await expect.poll(()=>holderChoice(actor)).toBe('use-phoenix-heart');
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe('use-phoenix-heart');
+  await open(holder,server);await join(holder,room,'Lyra');
+  await expect(button(holder)).toBeDisabled();
+  await expect.poll(()=>holder.evaluate(activeHeroHeartState)).toEqual(before);
+  await resolve(actor);
+  const expected={...before,hp:before.max,spent:true,discard:[hazard.id],
+   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:hazard.quest,health:before.max})};
+  for(const page of [actor,holder])await expect.poll(()=>page.evaluate(activeHeroHeartState)).toEqual(expected);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(saved.campaign[hazard.receipt]).toEqual(expected.receipt);
+  expect(saved.hp).toBe(before.max);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const [id,name,marker,field] of [['EN076','Black Squall','Gale','gale'],['EN104','Falling Starfire','Heat','heat']]){
+ gameTest(id+' actual room Severity 7 reaches separated Heroes, bypasses Trailwise and restores its single route marker',async({browser,server})=>{
+  test.setTimeout(65000);
+  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room=id+Date.now();
+  const file=path.join(server.dir,room+'.json');
+  const packets=[], replies=[];
+  owner.on('websocket',socket=>{
+   socket.on('framesent',({payload})=>{const m=JSON.parse(String(payload));if(m.type==='EXPLORATION_COMMAND')packets.push(m.data)});
+   socket.on('framereceived',({payload})=>{const m=JSON.parse(String(payload));if(m.type.startsWith('EXPLORATION_COMMAND_'))replies.push(m)});
+  });
+  try{
+   await Promise.all([open(owner,server),open(peer,server)]);
+   const state=await owner.evaluate(setup,{id,severity:7,online:true});
+   fs.writeFileSync(file,JSON.stringify({room,state}));
+   await join(owner,room,'Aldric');await join(peer,room,'Lyra');await claim(owner);
+   await expect.poll(()=>peer.evaluate(()=>g.actions)).toBe(3);
+   const before=await peer.evaluate(evidence);
+   await draw(owner,name,7);await resolve(owner);
+   const expected={...before,hp:before.hp-1,lyra:before.lyra-1,[field]:true,visited:true,
+    markers:[{kind:marker,key:'0,0',source:id}],discard:[id]};
+   for(const page of [owner,peer])await expect.poll(()=>page.evaluate(evidence)).toEqual(expected);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(saved.enemyRules1074.pieces.filter(row=>row.sourceId===id)).toHaveLength(1);
+   expect(saved.equipmentLoot33612?.eq085Enc).toBeUndefined();
+   await open(owner,server);await join(owner,room,'Aldric');
+   await expect.poll(()=>owner.evaluate(evidence)).toEqual(expected);
+   const command=packets.find(p=>p.op==='ENCOUNTER_RESOLVE');
+   expect(command?.encounterSerial33621).toEqual(expect.any(Number));
+   await owner.evaluate(packet=>mpSend('EXPLORATION_COMMAND',packet),command);
+   await expect.poll(()=>replies.some(m=>m.type==='EXPLORATION_COMMAND_ACK'&&m.data.id===command.id&&m.data.duplicate)).toBe(true);
+   await expect.poll(()=>peer.evaluate(evidence)).toEqual(expected);
+   await claim(owner);
+   const feature=owner.locator('#firstVisitDialog1061[open]');
+   if(id==='EN076')await expect(feature).toBeVisible();
+   if(await feature.isVisible()){
+    await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
+    await expect(feature).toHaveCount(0);
+   }
+   await owner.locator('.tile[data-key="1,0"] .tname').click({timeout:10000});
+   await expect.poll(()=>peer.evaluate(evidence)).toEqual({...expected,position:1,actions:expected.actions-2});
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
+gameTest('EN104 actual room Severity 4 lets the acting player choose two distinct party Heroes at distant Locations',async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='STARFIRECHOICE'+Date.now();
+ let selections=0;
+ owner.on('dialog',dialog=>{
+  const desired=selections++===0?'Rowan':'Lyra';
+  const option=dialog.message().match(new RegExp('^([0-9]+)\\. '+desired+'$','m'));
+  return option?dialog.accept(option[1]):dialog.dismiss();
+ });
+ try{
+  await Promise.all([open(owner,server),open(peer,server)]);
+  const state=await owner.evaluate(setup,{id:'EN104',severity:4,online:true,third:true});
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');await claim(owner);
+  await expect.poll(()=>peer.evaluate(()=>g.actions)).toBe(3);
+  const before=await peer.evaluate(evidence);
+  await draw(owner,'Falling Starfire',4);await resolve(owner);
+  const expected={...before,rowan:before.rowan-1,protected:false,visited:true,discard:['EN104']};
+  await expect.poll(()=>peer.evaluate(evidence)).toEqual(expected);
+  expect(selections).toBe(2);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+gameTest('EN084 native two-client Undertow moves both Heroes for no Actions and its selected Hazard damage uses Trailwise',async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='UNDERTOW'+Date.now();
+ owner.on('dialog',dialog=>{
+  const option=dialog.message().match(/^([0-9]+)\. Aldric$/m);
+  return option?dialog.accept(option[1]):dialog.dismiss();
+ });
+ try{
+  await Promise.all([open(owner,server),open(peer,server)]);
+  const state=await owner.evaluate(setup,{id:'EN084',severity:7,online:true,track:2});
+  state.game.tiles['0,0'].visited=true;
+  const file=path.join(server.dir,room+'.json');
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');await claim(owner);
+  await expect.poll(()=>peer.evaluate(()=>g.actions)).toBe(3);
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(owner.locator('#encName')).toHaveText('Undertow');
+  await owner.locator('#resolveEnc').click();
+  const examine=page=>page.evaluate(()=>({owner:g.hero.x,peer:g.lyra.x,hp:g.hp,lyra:g.lyra.hp,
+   actions:g.actions,peerActions:g.lyra.actions,spent:g.equipmentLoot33612?.eq085Enc,discard:g.encDiscard.map(c=>c.id)}));
+  const expected={owner:1,peer:0,hp:8,lyra:8,actions:3,peerActions:0,spent:expect.stringMatching(/^ENC1070-/),discard:['EN084']};
+  await expect.poll(()=>examine(peer)).toEqual(expected);
+  const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  expect(disk.hero.x).toBe(1);expect(disk.lyra.x).toBe(0);
+  await open(owner,server);await join(owner,room,'Aldric');
+  await expect.poll(()=>examine(owner)).toEqual(expected);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+gameTest('EN084 native Undertow resolves the intermediate First Visit before resuming without spending Actions',async({page,server})=>{
+ await open(page,server);
+ page.on('dialog',dialog=>{
+  const option=dialog.message().match(/^([0-9]+)\. Final coast$/m);
+  return option?dialog.accept(option[1]):dialog.dismiss();
+ });
+ await page.evaluate(setup,{id:'EN084',severity:1,track:6});
+ await page.evaluate(()=>{
+  g.tiles['0,0'].visited=true;
+  const middle=g.tiles['1,0'];
+  Object.assign(middle,{id:'L180',name:'Intermediate caves',visited:false,enc:true,edges:{W:true,E:true}});
+  g.tiles['2,0']={...structuredClone(middle),id:'L173',name:'Final coast',visited:true,enc:false,edges:{W:true}};
+  g.encDeck.push({...structuredClone(ENCS.find(row=>row.id==='EN080')),fixedSeverity:1});
+  render();
+  startEncounter('Travel',{x:0,y:0,hero:'Aldric'});
+ });
+ await expect(page.locator('#encName')).toHaveText('Undertow');
+ await page.locator('#resolveEnc').click();
+ await expect.poll(()=>page.evaluate(()=>({x:g.hero.x,actions:g.actions,waiting:!!g.undertow1070,
+  discard:g.encDiscard.map(c=>c.id),next:pEnc?.card.id}))).toEqual({x:1,actions:3,waiting:true,discard:[],next:'EN080'});
+ const resume=page.getByRole('button',{name:'Continue Undertow',exact:true});
+ await expect(resume).toBeDisabled();
+ await page.locator('#resolveEnc').click();
+ const feature=page.locator('#firstVisitDialog1061[open]');
+ if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
+ await expect(resume).toBeEnabled();
+ await resume.click();
+ await expect.poll(()=>page.evaluate(()=>({x:g.hero.x,actions:g.actions,waiting:!!g.undertow1070,
+  discard:g.encDiscard.map(c=>c.id)}))).toEqual({x:2,actions:3,waiting:false,discard:['EN080','EN084']});
+});
+
+gameTest('EN084 room Undertow resumes after a separated Hero resolves the forced-entry Encounter',async({browser,server})=>{
+ test.setTimeout(65000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='UNDERTOWENTRY'+Date.now();
+ owner.on('dialog',dialog=>{
+  const desired=dialog.message().includes('legal forced connection')?'Off-turn caves':'Aldric';
+  const option=dialog.message().match(new RegExp('^([0-9]+)\\. '+desired+'$','m'));
+  return option?dialog.accept(option[1]):dialog.dismiss();
+ });
+ try{
+  await Promise.all([open(owner,server),open(peer,server)]);
+  const state=await owner.evaluate(setup,{id:'EN084',severity:7,online:true,track:2});
+  const g=state.game;
+  g.tiles['0,0'].visited=true;
+  const middle=g.tiles['1,0'];
+  middle.edges.E=true;
+  g.tiles['2,0']={...structuredClone(middle),id:'L180',name:'Off-turn caves',visited:false,enc:true,edges:{W:true}};
+  const next=await owner.evaluate(()=>({...structuredClone(ENCS.find(row=>row.id==='EN080')),fixedSeverity:1}));
+  g.encDeck.push(next);
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(owner,room,'Aldric');await join(peer,room,'Lyra');await claim(owner);
+  await owner.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(owner.locator('#encName')).toHaveText('Undertow');
+  await owner.locator('#resolveEnc').click();
+  await expect(peer.locator('#encName')).toHaveText('Ghost Signal',{timeout:15000});
+  const nextMove=owner.getByRole('button',{name:'Continue Undertow',exact:true});
+  await expect(nextMove).toBeDisabled();
+  await open(owner,server);await join(owner,room,'Aldric');
+  await expect(nextMove).toBeDisabled();
+  await peer.locator('#resolveEnc').click();
+  const feature=peer.locator('#firstVisitDialog1061[open]');
+  if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
+  await expect(nextMove).toBeEnabled();
+  await nextMove.click();
+  await expect.poll(()=>peer.evaluate(()=>({actor:g.hero.x,ally:g.lyra.x,actions:g.actions,undertow:!!g.undertow1070,
+   discard:g.encDiscard.map(c=>c.id),spent:g.equipmentLoot33612?.eq085Enc}))).toEqual({
+   actor:1,ally:2,actions:3,undertow:false,discard:['EN080','EN084'],spent:expect.stringMatching(/^ENC1070-/),
+  });
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

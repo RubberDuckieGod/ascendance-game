@@ -14,9 +14,31 @@ function ledger(g,prior=null,context={}){
  const seq=Number(old.sequence||old.entries.length)+1;
  g.goldLedger1067={scope:scope(g),sequence:seq,balance,entries:[...old.entries,row(old.balance,balance,seq,context.source||'Committed gold adjustment (source unclassified)')]};return g.goldLedger1067
 }
+const hiddenTrailChapter=g=>g?.campaign?.activeEvent||'WE001';
+const hiddenTrailTravelSource=source=>['travel','first visit','first visit follow-up','flooded crossing follow-up'].includes(String(source).toLowerCase());
+function hiddenTrailPending(g){
+ const saved=g?.campaign?.hiddenTrail1067;
+ return saved?saved.chapter===hiddenTrailChapter(g):g?.skipNextTravelEncounter320===true;
+}
+function preserveHiddenTrail(before,next){
+ if(!next?.campaign)return;
+ const chapter=hiddenTrailChapter(next),keep=before&&scope(before)===scope(next)&&
+  hiddenTrailChapter(before)===chapter&&hiddenTrailPending(before);
+ delete next.skipNextTravelEncounter320;
+ if(keep)next.campaign.hiddenTrail1067={chapter};
+ else delete next.campaign.hiddenTrail1067;
+}
+function consumeHiddenTrail(g,source){
+ if(!hiddenTrailTravelSource(source)||!hiddenTrailPending(g))return false;
+ preserveHiddenTrail(null,g);
+ return true;
+}
 function hiddenTrail(g,severity,choice){
  const n=severity>=3&&severity<=4?2:severity>=5&&severity<=6?3:0;
- if(!n){if(severity>=7)g.skipNextTravelEncounter320=true;return {changed:severity>=7}}
+ if(!n){
+  if(severity>=7){(g.campaign??={}).hiddenTrail1067={chapter:hiddenTrailChapter(g)};delete g.skipNextTravelEncounter320}
+  return {changed:severity>=7};
+ }
  const deck=g.encDeck||[],a=deck.slice(0,n),len=a.length,expected=a.map(cardKey);
  if(!choice||!Array.isArray(choice.expected)||choice.expected.length!==len||choice.expected.some((id,i)=>id!==expected[i]))return {error:'The top Encounter cards changed. Review the current cards and try again.'};
  if(!len)return {changed:false};
@@ -127,5 +149,6 @@ function preserveCaravan(before,next){
  if(!b||!b.wagons?.length){next.campaign.q002=clone(a);return}
  b.caravanSetup1067=true;b.caravanRevealed=true;
 }
-return {ledger,hiddenTrail,caravan,preserveCaravan,q002EndEnemyPhase,q002CaptainInPlay,cardKey,scope};
+return {ledger,hiddenTrail,hiddenTrailPending,hiddenTrailTravelSource,preserveHiddenTrail,consumeHiddenTrail,
+ caravan,preserveCaravan,q002EndEnemyPhase,q002CaptainInPlay,cardKey,scope};
 });

@@ -37,6 +37,12 @@ function addStatus(h,n){try{addHeroCondition(h,n)}catch(_){} }
 function removeHarm(h,all=false){let s=St(h),arr=(s?.conditions||[]).map(globalThis.ascStatusRules33627.name),xs=arr.filter(x=>HARMFUL.includes(x));if(!xs.length)return 0;let list=all?xs:[xs[0]];for(const n of list)removeHeroCondition(h,n);return list.length}
 function enemyStatus(en,n){try{if(typeof addEnemyStatus==='function')addEnemyStatus(en,n);else addCond(en,n)}catch(_){try{addCond(en,n)}catch(__){}}}
 function sync(){try{render()}catch(_){};try{mpScheduleState()}catch(_){} }
+function spellweaverDiscount(card){
+ const canonical=globalThis.ascEnemyRuntime1074?.runicVaelisProgression1061?.('Vaelis',card);
+ if(canonical!==undefined)return !!canonical;
+ const state=root(),round=Number(G()?.round),flag=state.flags[k('Vaelis','Spellweaver Discount')];
+ return flag===round||flag===true&&['Spellweaver','Arcane Cascade'].some(name=>state.round[k('Vaelis',name)]===round);
+}
 function spend(h,n){try{let b=heroActionCount(h);let r=spendHeroActions(h,n);return r!==false&&heroActionCount(h)<=b-n}catch(_){return false}}
 function basic(h,q,label,bonus=0,ignore=0){if(!q)return false;let en=q.en,b=en.hp;try{if(typeof runtimeHeroAttackEnemy==='function'&&isRuntimeHero(h))runtimeHeroAttackEnemy(h,{name:label,rules:'',traits:'',keywords:'',id:'ABILITY'},q,bonus,ignore);else {let old=root().buffs[k(h,'tempAttack')];root().buffs[k(h,'tempAttack')]=Number(old||0)+bonus;heroBasicAttackFor(h,en,label);root().buffs[k(h,'tempAttack')]=old}}catch(e){try{heroBasicAttackFor(h,en,label)}catch(_){}}return en.hp<b}
 function logA(h,n,msg=''){log(`HERO ABILITY — ${display(h)} · ${n}${msg?`: ${msg}`:''}`)}
@@ -63,7 +69,7 @@ const ACT={
  'Aldric':{
   'Living Bulwark':()=>timedDefense('Aldric','Living Bulwark',1,{enemyReduce:2,noForced:true},'nextTurn'),
   'Unbreakable Line':()=>timedDefense('Aldric','Unbreakable Line',1,{armor:2,noForced:true,floorOnce:true},'nextTurn'),
-  'Last Citadel':()=>timedDefense('Aldric','Last Citadel',1,{allyArmor:3,noForced:true,lastCitadel:true},'nextTurn')
+  'Last Citadel':()=>startLastCitadel()
  },
  'Elara':{
   'Radiant Salvation':()=>{if(!consumeQuestAction('Elara','Radiant Salvation',1))return false;let hs=party().filter(h=>same(h,'Elara')).slice(0,2);for(const h of hs){healHeroBy(h,3,'Radiant Salvation');removeHarm(h,false)}logA('Elara','Radiant Salvation',`${hs.map(display).join(', ')} are restored.`);sync();return true},
@@ -133,6 +139,15 @@ const ACT={
 };
 function consumeQuestAction(h,n,cost){if(usedQ(h,n))return false;if(cost&&!spend(h,cost))return false;markQ(h,n);return true}
 function timedDefense(h,n,cost,data){if(!consumeQuestAction(h,n,cost))return false;root().buffs[k(h,n)]={...data,round:G().round,active:true};logA(h,n,'active until the start of the next turn.');sync();return true}
+function startLastCitadel(){
+ const hero='Aldric',rules=globalThis.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(!rules||controlledHero()!==hero||!mpCanControl(hero))return false;
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom)return globalThis.ascMechanics33621?.command(rules.op,{},hero);
+ const game=G(),result=rules.start(game,hero,{turnHero:game.activeHero,
+  pending:busy()||globalThis.ascFirstVisit1061?.blocking(game,hero)||globalThis.ascPartyResourceExtras1058?.pending(game),log});
+ if(result.error){log(result.error);return false}
+ return result;
+}
 function tempMoves(h,n,steps){if(usedQ(h,n)||!freeMove(h,steps,n,true))return false;markQ(h,n);sync();return true}
 function natureDominion(){if(usedQ('Thorne',"Nature's Dominion"))return false;markQ('Thorne',"Nature's Dominion");for(const kk of connectedKeys('Thorne')){let t=G().tiles[kk];t.vineTerrain32526=true;for(const e of livingEnemies(t))enemyStatus(e,'Rooted');for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne',"Nature's Dominion",'Nature surges through Thorne and connected Locations.');sync();return true}
 function worldrootBurst(){if(usedQ('Thorne','Worldroot'))return false;markQ('Thorne','Worldroot');for(const kk of connectedKeys('Thorne').slice(0,3)){G().tiles[kk].vineTerrain32526=true;for(const h of heroesAtKey(kk))addStatus(h,'Regenerating')}logA('Thorne','Worldroot','places Vine Terrain in up to three Locations.');sync();return true}
@@ -159,7 +174,7 @@ function incomingDamage(h,n,label){let amount=Number(n||0),L=lvl(h),enemy=isEnem
  }
  // Aldric defensive actives / Last Bastion
  if(enemy&&same(h,'Aldric')){
-  for(const nme of ['Living Bulwark','Unbreakable Line','Last Citadel']){let b=r.buffs[k('Aldric',nme)];if(b?.active){amount=Math.max(0,amount-Number(b.enemyReduce||0))}}
+  for(const nme of ['Living Bulwark','Unbreakable Line']){let b=r.buffs[k('Aldric',nme)];if(b?.active){amount=Math.max(0,amount-Number(b.enemyReduce||0))}}
   if(L>=6&&!usedQ('Aldric','Last Bastion')&&heroCurrentHp(h)-amount<=0&&confirm(`Last Bastion: keep ${display(h)} at 1 Health?`)){markQ('Aldric','Last Bastion');amount=Math.max(0,heroCurrentHp(h)-1);logA('Aldric','Last Bastion',`${display(h)} remains at 1 Health.`);if(L>=7){let x=chooseHero(party().filter(x=>x!==h&&same(x,'Aldric')),'Fortress Commander: choose Hero to gain Guarded');if(x){addStatus(x,'Guarded');markR('Aldric','Fortress Commander')}}}
  }
  // Elara Miracle
@@ -226,10 +241,15 @@ function maestroAfter(h){
  if(!isPartyHero('Cassian')||heroDefeated('Cassian')||lvl('Cassian')<5||!same(h,'Cassian')||!heroHasCondition(h,'Inspired')||usedR('Cassian','Maestro Draw'))return;
  if(confirm(`Maestro: ${display(h)} resolved an Attack or ability while Inspired. Cassian may draw 1 card. Resolve?`)){markR('Cassian','Maestro Draw');drawCardsForHero('Cassian',1)}
 }
-function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
+function typedRelentlessFury1061(h,card){
+ const rules=globalThis.ascGarrukRelentlessFury1061,g=G();
+ return rules?.activeTurn(g,h)&&(!!rules.receipt(g)||card?.id==='BASIC'||
+  card?.uid&&card.id?.startsWith('H012-')&&card.category==='Attack'&&card.speed==='Action');
+}
+function afterAttack(h,en,dead,c,defeatPosition){let L=lvl(h),r=root();
  maestroAfter(h);
  if(h==='Rowan'&&quarry()===en&&L>=7&&!usedR(h,'Relentless Hunter')&&en.hp<=(en.maxHp||999)){markR(h,'Relentless Hunter');if(confirm('Relentless Hunter: move 1 connection without spending an Action?'))freeMove(h,1,'Relentless Hunter',true)}
- if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
+ if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!typedRelentlessFury1061(h,c)&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
  if(h==='Veyra'&&dead&&L>=3&&(en?.conditions||[]).some(globalThis.ascStatusRules33627.isHarmful)&&!usedR(h,'Soul Siphon')){markR(h,'Soul Siphon');if(confirm('Soul Siphon: OK = recover 1 Health; Cancel = draw 1 card'))healHeroBy(h,1,'Soul Siphon');else drawCardsForHero(h,1)}
  if(h==='Lucien'){
   if(L>=2&&!window.ascHealingSummons33627?.playingPerfectFinaleAttack?.()&&!usedR(h,'Fancy Footwork')&&confirm("Fancy Footwork: free Move after dealing damage?")){markR(h,'Fancy Footwork');freeMove(h,1,'Fancy Footwork',true)}
@@ -239,7 +259,15 @@ function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
  if(h==='Kael'){
   let s=St(h);let max=lvl(h)>=4?2:1;let n=Number(r.counters[k(h,'Perfect Flow')]+0);if(n<max&&!livingEnemies(tileAt(h)).length&&confirm('Perfect Flow: free Move after Attack?')){r.counters[k(h,'Perfect Flow')]=n+1;freeMove(h,1,'Perfect Flow',true);s.nextAttackBonus=(s.nextAttackBonus||0)+1}
  }
- if(h==='Mordren'&&dead){let p=findE(en),kk=p?key(p.x,p.y):key(pos(h).x,pos(h).y),ms=St(h);if(ms?.raiseRound!==G().round&&!usedR(h,'Raise Servant')){markR(h,'Raise Servant');ms.raiseRound=G().round;placeBoneParity(kk,'Raise Servant')}if(L>=11&&pieceCount('bone')>0){let t=G().tiles[kk],q=livingEnemies(t)[0];if(q){q.hp=Math.max(0,q.hp-1);logA(h,'Grave Sovereign',`${q.name} suffers 1 damage.`)}}}
+ if(h==='Mordren'&&dead){
+  const current=findE(en),where=defeatPosition||current,origin=pos(h),site=where&&key(where.x,where.y),here=key(origin.x,origin.y),ms=St(h);
+  if(site===here&&ms?.raiseRound!==G().round&&!usedR(h,'Raise Servant')){
+   markR(h,'Raise Servant');ms.raiseRound=G().round;placeBoneParity(here,'Raise Servant');
+  }
+  if(L>=11&&pieceCount('bone')>0){let t=G().tiles[current?key(current.x,current.y):here],q=livingEnemies(t)[0];if(q){q.hp=Math.max(0,q.hp-1);logA(h,'Grave Sovereign',`${q.name} suffers 1 damage.`)}}
+ }
+ if(dead&&defeatPosition&&!(mpMode==='remote'&&mpRoom))
+  globalThis.ascMechanicsRules33621?.resolveDeathPatience?.(G(),key(defeatPosition.x,defeatPosition.y));
 }
 function onEnter(h,from,to,label){let L=lvl(h),r=root(),kk=key(to.x,to.y);
  if(h==='Kael'||h==='Lucien'){let s=St(h);if(s){s.movedTurn=true;r.counters[k(h,'movesTurn')]=Number(r.counters[k(h,'movesTurn')]||0)+1;if(h==='Lucien'){let max=L>=4?2:1,n=Number(r.counters[k(h,'Tempo')]+0);if(n<max){r.counters[k(h,'Tempo')]=n+1;s.nextAttackBonus=(s.nextAttackBonus||0)+1}}}}
@@ -341,16 +369,16 @@ function install(){
  }
  // Shared runtime hero attack modifiers/kill triggers.
  if(typeof runtimeHeroAttackEnemy==='function'){
-  const old=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let en=q?.en,alive=en?.hp>0,m=attackMods(h,en,c);let out=old.call(this,h,c,q,Number(b||0)+m.bonus,Math.max(Number(ig||0),m.ignore));let dead=alive&&en?.hp<=0;afterAttack(h,en,dead,c);return out};try{globalThis.runtimeHeroAttackEnemy=runtimeHeroAttackEnemy}catch(_){}
+  const old=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let en=q?.en,alive=en?.hp>0,m=attackMods(h,en,c);const where=en&&findE(en);let out=old.call(this,h,c,q,Number(b||0)+m.bonus,Math.max(Number(ig||0),m.ignore));let dead=alive&&en?.hp<=0;afterAttack(h,en,dead,c,where);return out};try{globalThis.runtimeHeroAttackEnemy=runtimeHeroAttackEnemy}catch(_){}
  }
  // Original-hero basic/card attack paths: lightweight post hooks and temporary bonuses.
  if(typeof heroBasicAttackFor==='function'){
-  const old=heroBasicAttackFor;heroBasicAttackFor=function(h,en,label='Basic Attack'){let alive=en?.hp>0,m=attackMods(h,en,{name:label});root().buffs[k(h,'tempAttack')]=m.bonus;let out=old.apply(this,arguments);delete root().buffs[k(h,'tempAttack')];afterAttack(h,en,alive&&en?.hp<=0,{name:label});return out};
+  const old=heroBasicAttackFor;heroBasicAttackFor=function(h,en,label='Basic Attack'){let alive=en?.hp>0,m=attackMods(h,en,{name:label});const where=en&&findE(en);root().buffs[k(h,'tempAttack')]=m.bonus;let out=old.apply(this,arguments);delete root().buffs[k(h,'tempAttack')];afterAttack(h,en,alive&&en?.hp<=0,{name:label},where);return out};
  }
  // Runtime card lifecycle: support/spell progression.
  if(typeof playExtraCard==='function'){
   const old=playExtraCard;playExtraCard=function(c){
-    let h=controlledHero(),s=St(h),beforeA=s?.actions,wasIn=s?.hand?.includes(c),spell=/Spell/i.test(String(c?.traits||'')),support=String(c?.category||'')==='Support',verseAvailable=h==='Cassian'&&support&&s?.supportInnateRound!==G()?.round,verseTarget=null,verseOffered=false,out;
+    let h=controlledHero(),s=St(h),beforeA=s?.actions,wasIn=s?.hand?.includes(c),spell=/Spell/i.test(String(c?.traits||'')),discount=h==='Vaelis'&&spell&&spellweaverDiscount(c),support=String(c?.category||'')==='Support',verseAvailable=h==='Cassian'&&support&&s?.supportInnateRound!==G()?.round,verseTarget=null,verseOffered=false,out;
     const chooseBefore=globalThis.choosePartyHero;
     if(verseAvailable&&typeof chooseBefore==='function')globalThis.choosePartyHero=function(list,label){const who=chooseBefore.apply(this,arguments);if(String(label).startsWith('Rousing Verse:')){verseOffered=true;verseTarget=who}return who};
     try{out=old.apply(this,arguments)}finally{if(verseAvailable&&typeof chooseBefore==='function')globalThis.choosePartyHero=chooseBefore}
@@ -359,12 +387,12 @@ function install(){
       const who=verseOffered?verseTarget:chooseHero(party().filter(x=>x!==h&&same(x,h)),'Improved Rousing Verse: choose Hero');
       if(who){markR(h,'Improved Rousing Verse');if(!heroHasCondition(who,'Inspired'))addStatus(who,'Inspired');if(confirm(`Improved Rousing Verse: ${display(who)} may draw 2 cards, then discard 1 card. Resolve?`))drawDiscard(who,2)}
     }
-    if(resolved&&h==='Vaelis'&&spell){let r=root(),count=Number(r.counters[k(h,'Spells') ]||0)+1;r.counters[k(h,'Spells')]=count;if(lvl(h)>=7&&!usedR(h,'Spellweaver')){markR(h,'Spellweaver');r.flags[k(h,'Spellweaver Discount')]=true}if(lvl(h)>=9&&count===2&&!usedR(h,'Arcane Cascade')){markR(h,'Arcane Cascade');drawDiscard(h,2);r.flags[k(h,'Spellweaver Discount')]=true}if(lvl(h)>=11&&count===3&&!usedR(h,'Spell Sovereign')){markR(h,'Spell Sovereign');let d=s.discard||[],i=[...d].reverse().findIndex(x=>/Spell/i.test(String(x.traits||'')));if(i>=0){i=d.length-1-i;let x=d.splice(i,1)[0];s.hand.push(x);try{discardOne(h)}catch(_){}}}}
+    if(resolved&&h==='Vaelis'&&spell&&!c._free3360){let r=root(),count=Number(r.counters[k(h,'Spells') ]||0)+1;r.counters[k(h,'Spells')]=count;if(discount)delete r.flags[k(h,'Spellweaver Discount')];if(lvl(h)>=7&&!usedR(h,'Spellweaver')){markR(h,'Spellweaver');r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=9&&count===2&&!usedR(h,'Arcane Cascade')){markR(h,'Arcane Cascade');drawDiscard(h,2);r.flags[k(h,'Spellweaver Discount')]=Number(G().round)}if(lvl(h)>=11&&count===3&&!usedR(h,'Spell Sovereign')){markR(h,'Spell Sovereign');let d=s.discard||[],i=[...d].reverse().findIndex(x=>/Spell/i.test(String(x.traits||'')));if(i>=0){i=d.length-1-i;let x=d.splice(i,1)[0];s.hand.push(x);try{discardOne(h)}catch(_){}}}}
     if(resolved)maestroAfter(h);sync();return out};try{globalThis.playExtraCard=playExtraCard}catch(_){}
  }
  // Vaelis progression spell-cost reductions.
  if(typeof extraCardActionCost32611==='function'){
-  const old=extraCardActionCost32611;extraCardActionCost32611=function(h,c,s){let cost=old.apply(this,arguments);if(h==='Vaelis'&&/Spell/i.test(String(c?.traits||''))&&root().flags[k(h,'Spellweaver Discount')])cost=Math.max(0,cost-1);return cost};
+  const old=extraCardActionCost32611;extraCardActionCost32611=function(h,c,s){let cost=old.apply(this,arguments);if(h==='Vaelis'&&cost>0&&/Spell/i.test(String(c?.traits||''))&&spellweaverDiscount(c))cost=Math.max(1,cost-1);return cost};
  }
  // Enemy status direct addCond may be used by card engine even with addEnemyStatus present.
  if(typeof addCond==='function'&&!String(addCond).includes('PARITY3362_STATUS')){
@@ -389,11 +417,12 @@ function install(){
  window.ASCENDANCE_BUILD=V;try{let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}
  try{log('3.36.2 HERO RUNTIME PARITY: Level 1–12 progression trigger layer loaded.')}catch(_){}
 }
-function canUse(h,n){if(!ACT[h]?.[n])return false;if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
+function canUse(h,n){if(!ACT[h]?.[n])return false;if(h==='Aldric'&&n==='Last Citadel'){const rules=globalThis.ascAldricLegendaryBastion1061?.lastCitadel;return !!rules&&!rules.error(G(),h)}if(usedQ(h,n))return false;let text=abilityText(h,n);let cost=/spend 1 Action/i.test(text)?1:0;return !heroDefeated(h)&&G()?.phase==='Hero Phase'&&heroActionCount(h)>=cost}
 function use(h,n){if(!ACT[h]?.[n]){logA(h,n,'this ability is trigger/passive and resolves at its printed timing.');return false}if(!canUse(h,n)){logA(h,n,'is not currently available.');return false}let out=ACT[h][n]();if(out!==false)maestroAfter(h);sync();return out}
 function abilityText(h,n){try{let L=Math.min(12,lvl(h)),rows=globalThis.ascHeroAbilityPanel3360?.legacy?.(h)||[];return rows.find(a=>a.name===n)?.text||''}catch(_){return''}}
 function status(h,n){
  const quarryState=h==='Rowan'&&globalThis.ascHealingSummonsRules33627?.rowanQuarry(G());
+ if(h==='Aldric'&&n==='Last Citadel'&&globalThis.ascAldricLegendaryBastion1061?.lastCitadel?.used(G()))return{status:'USED THIS QUEST',used:true,ready:false};
  if(quarryState&&(['Perfect Quarry','Legendary Quarry'].includes(n)||n==='The Last Arrow'&&quarryState.lastArrow))return{status:'USED THIS QUEST',used:true,ready:false};
  if(usedQ(h,n))return{status:'USED THIS QUEST',used:true,ready:false};if(usedR(h,n))return{status:'USED THIS ROUND',used:true,ready:false};if(ACT[h]?.[n])return{status:canUse(h,n)?'READY':'NOT READY',used:false,ready:canUse(h,n)};return null}
 function coverage(){let out={};for(const h of Object.keys(ACT))out[h]=Object.keys(ACT[h]);return out}

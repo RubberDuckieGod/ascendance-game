@@ -263,7 +263,8 @@ treeTest('LT082 links all four optional uses and crafts real Fortress Plate with
   await expect(alternative).toContainText('If needed, use up to 2');
   await item(alternative,'LT082').click();
   await expect(currentHeading(dialog,'Thick Beast Hide')).toBeFocused();
-  await expect(dialog).toContainText(/Bear.*Warg.*Large Beast/);
+  await expect(dialog).toContainText('Warg · Cave Bear');
+  await expect(dialog).not.toContainText('Large Beast');
   for(const [id,qty] of [['CR020',1],['CR022',1],['CR048',2],['CR093',2]]){
     const use=dialog.locator(`[data-crafting-tree-use="${id}"]`);
     await expect(use).toHaveAttribute('data-quantity',String(qty));

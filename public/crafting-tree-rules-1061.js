@@ -17,8 +17,16 @@
   CR151: ['Transfers the single available Blessed Silver from the Loot Deck. Salvage draws from the same supply.'],
   CR173: ['Draws one eligible Merchant or Caravan Loot card.'],
   CR187: [fragmentCost, 'CR200 also requires that copy.'],
-  CR199: ['Ancient Banner can be spent from Party Quest Items.'],
-  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.'],
+  CR191: ['Records the Phoenix Heart Reliquary in Campaign Trophies.'],
+  CR192: ['Records the Protected Codex of Eternity in Campaign Trophies.'],
+  CR194: ['Records the World Tree Reliquary in Campaign Trophies.'],
+  CR196: ['Records the Cataloged Dragonlord Hoard in Campaign Trophies.'],
+  CR197: ['Records the Focused Crystal of Creation in Campaign Trophies.'],
+  CR198: ['Records the Eternal Forge Crucible in Campaign Trophies.'],
+  CR195: ['Records the Restored Crown of the First King in Campaign Trophies.'],
+  CR199: ['Records the Stonebrook Hero Monument in Campaign Trophies.', 'Ancient Banner can be spent from Party Quest Items.'],
+  CR200: [fragmentCost, 'CR187 also requires that copy.', "Hero's Writ can be spent from Party Quest Items.", 'Complete all nine Goblin Uprising main quests through Q012.',
+   'Records the Goblin Uprising Commemorative Relic in Campaign Trophies.'],
  };
 
  function itemKey(value) {

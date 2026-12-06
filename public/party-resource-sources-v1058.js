@@ -10,6 +10,373 @@ const living=g=> (g.partyHeroes||[]).filter(h=>Number(h==='Aldric'?g.hp:pos(g,h)
 const key=p=>p?Number(p.x)+','+Number(p.y):'';
 const tileAt=(g,h)=>g.tiles?.[key(pos(g,h))];
 const id=e=>String(e?.workbookId||e?.enemyId||e?.type||'');
+const caravanSealId='LT161',testimonyId='LT162';
+const questItemId=item=>typeof item==='string'?item:item?.id;
+const testimony=item=>questItemId(item)===testimonyId&&
+ (typeof item==='string'||item.qty==null||Number(item.qty)>0);
+const hasTestimony=g=>Array.isArray(g?.partyQuestItems)&&g.partyQuestItems.some(testimony);
+const isRevealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
+function preserveTestimony(before,next,{award=false}={}){
+ const previous=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
+ const proposed=Array.isArray(next?.partyQuestItems)?next.partyQuestItems:[];
+ const retained=previous.find(testimony)??(award?testimonyId:null);
+ if(!retained&&!proposed.some(item=>questItemId(item)===testimonyId))return;
+ next.partyQuestItems=proposed.filter(item=>questItemId(item)!==testimonyId);
+ if(retained){
+  const index=previous.findIndex(testimony);
+  next.partyQuestItems.splice(index<0?next.partyQuestItems.length:index,0,clone(retained));
+ }
+}
+const ledgerId='LT163';
+const cellarEntrances=['L076','L078'];
+const suppliesActive=g=>quest(g)==='Q017'&&g.campaign.activeEvent==='WE006'&&active(g)&&q(g)&&!q(g).resolved;
+const hasQuietLedger=g=>(Array.isArray(g?.partyQuestItems)?g.partyQuestItems:[]).some(item=>questItemId(item)===ledgerId);
+const underground=tile=>tile?.terrain==='Underground'||(tile?.traits||[]).includes('Underground');
+const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+const openConnection=(g,from,to)=>(typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074).openRevealedConnection(g,from,to);
+const cacheGoal=g=>(g.partyHeroes||[]).length===1?2:3;
+const supplyMarker='quietCrownSupplyNetworkDestroyed1061';
+const supplyInstance=g=>String(g?.campaign?.instanceId32537||'legacy');
+const logSupply=(g,line)=>{const log=g.adventureLog??=[];log.unshift(line);log.length=Math.min(log.length,250);};
+
+const caravanActive=g=>quest(g)==='Q013'&&g.campaign.activeEvent==='WE005'&&active(g)&&q(g)&&!q(g).resolved;
+function revealCaravanCoachHouse(g,tileKey,makeEnemy){
+ const progress=q(g),tile=g?.tiles?.[tileKey];
+ if(!caravanActive(g)||!isRevealed(tile)||tile.id!=='L055'||progress.flags?.coachSetup) return false;
+ const size=(g.partyHeroes||[]).length;
+ const roster=[...Array(Math.min(size,3)).fill('E033'),...Array(size>=4?2:1).fill('E034')];
+ const defenders=roster.map(enemyId=>makeEnemy?.(enemyId));
+ if(defenders.some((enemy,i)=>id(enemy)!==roster[i]||!(Number(enemy.hp)>0)))return false;
+ (tile.enemies??=[]).push(...defenders);
+ (progress.flags??={}).coachSetup=true;
+ return true;
+}
+
+function rescueCaravanSurvivor(g,hero,{tileKey}={},options={}){
+ const progress=q(g),tile=g?.tiles?.[tileKey],heroBody=statusRules().body(g,hero);
+ if(!caravanActive(g)||g.phase!=='Hero Phase'||hero!==(options.turnHero??g.activeHero)||
+    !living(g).includes(hero)||key(pos(g,hero))!==tileKey||!isRevealed(tile)||tile.id!=='L055'||!progress.flags?.coachSetup)
+  return {error:'The living active Hero must be at the Abandoned Coach House.'};
+ if(options.pending) return {error:'Finish the current effect before rescuing a Survivor.'};
+ const blocked=statusRules().actionError(heroBody);
+ if(blocked) return {error:blocked};
+ if(!(Number(heroBody.actions||0)-Number(heroBody.attackOnlyActions||0)>=1))
+  return {error:'Rescuing a Survivor requires 1 general Action.'};
+ if(R.balances(g).evidence<2) return {error:'Collect 2 Evidence before freeing the Survivors.'};
+ const count=Number(progress.counters?.survivorsFreed||0);
+ if(!Number.isSafeInteger(count)||count<0||count>=2) return {error:'There are no remaining Survivors to free.'};
+ const flags=progress.flags;
+ let spawn=null;
+ if(count===1){
+  const arrival=Object.entries(g.tiles).find(([candidate,next])=>candidate!==tileKey&&isRevealed(next)&&openConnection(g,tileKey,candidate));
+  if(!arrival) return {error:'The Veiled Agent needs a legal connected Location to arrive.'};
+  const enemy=options.makeEnemy?.('E036');
+  if(id(enemy)!=='E036'||!(Number(enemy.hp)>0)) return {error:'The Veiled Agent is unavailable.'};
+  const source='Q013:'+R.scope(g);
+  enemy.caravanAmbush1061=source;
+  (arrival[1].enemies??=[]).push(enemy);
+  flags.caravanAmbush1061={source,origin:arrival[0],round:g.round,defeated:false};
+  spawn=arrival[0];
+ }
+ heroBody.actions--;
+ progress.counters.survivorsFreed=count+1;
+ (flags.survivorCarriers??=[]).push(hero);
+ logSupply(g,'Survivor freed '+(count+1)+'/2.');
+ if(spawn)logSupply(g,'The Veiled Agent ambushes the Heroes at '+g.tiles[spawn].name+'.');
+ return {changed:true,cost:1,rescued:count+1,enemyChanged1074:!!spawn,spawn};
+}
+
+function recoverLegacyCaravanAmbush(g){
+ const progress=q(g);
+ if(!caravanActive(g)||progress.counters?.survivorsFreed!==2||progress.flags?.caravanAmbush1061||
+    progress.flags?.survivorCarriers?.length!==2||!progress.flags.coachSetup)return false;
+ const agents=Object.entries(g.tiles||{}).flatMap(([tileKey,tile])=>isRevealed(tile)?
+  (tile.enemies||[]).filter(enemy=>id(enemy)==='E036'&&Number(enemy.hp)>0).map(enemy=>({tileKey,enemy})):[]);
+ if(agents.length!==1)return false;
+ const [{tileKey,enemy}]=agents,source='Q013:'+R.scope(g);
+ enemy.caravanAmbush1061=source;
+ progress.flags.caravanAmbush1061={source,origin:tileKey,round:g.round,defeated:false};
+ return true;
+}
+
+function caravanEndPhase(g,{log=true}={}){
+ const progress=q(g);
+ if(!caravanActive(g))return false;
+ const flags=progress.flags,counters=progress.counters,lost=flags.survivorLost??={};
+ for(const [i,hero] of (flags.survivorCarriers||[]).entries()){
+  const tile=tileAt(g,hero),heroBody=statusRules().body(g,hero);
+  if(lost[i]||!heroBody||Number(heroBody.hp)>0||!tile?.enemies?.some(enemy=>Number(enemy.hp)>0))continue;
+  lost[i]=true;
+  counters.survivorsLost=Number(counters.survivorsLost||0)+1;
+  if(log)logSupply(g,'A rescued Survivor is lost ('+counters.survivorsLost+'/2).');
+ }
+ return Number(counters.survivorsLost||0)>=2;
+}
+
+function recordCaravanAmbushDefeat(g,enemy,hpBefore){
+ const original=q(g)?.flags?.caravanAmbush1061;
+ if(!caravanActive(g)||!original||original.defeated||id(enemy)!=='E036'||enemy.caravanAmbush1061!==original.source||
+    !Number.isFinite(Number(hpBefore))||!(Number(hpBefore)>0)||Number(enemy.hp)!==0) return false;
+ original.defeated=true;
+ return true;
+}
+
+function caravanAmbushVictory(g){
+ const progress=q(g);
+ return !!(caravanActive(g)&&progress.counters?.survivorsFreed===2&&!progress.counters?.survivorsLost&&
+  R.balances(g).evidence>=2&&progress.flags?.caravanAmbush1061?.defeated===true);
+}
+
+function preserveCaravanSeal(before,next){
+ const previous=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
+ const proposed=Array.isArray(next?.partyQuestItems)?next.partyQuestItems:[];
+ const index=previous.findIndex(item=>questItemId(item)===caravanSealId);
+ if(index<0&&!proposed.some(item=>questItemId(item)===caravanSealId))return;
+ next.partyQuestItems=proposed.filter(item=>questItemId(item)!==caravanSealId);
+ if(index>=0)next.partyQuestItems.splice(Math.min(index,next.partyQuestItems.length),0,clone(previous[index]));
+}
+
+function preserveCaravanProgress(before,next,{phaseResult=false}={}){
+ const old=q(before),current=q(next);
+ if(quest(before)!=='Q013'||quest(next)!=='Q013'||R.scope(before)!==R.scope(next)||!old||!current)return;
+ const original=old.flags||{},flags=current.flags??={},counters=current.counters??={};
+ for(const field of ['coachSetup','survivorCarriers','survivorLost','caravanAmbush1061']){
+  if(own(original,field))flags[field]=clone(original[field]);
+  else delete flags[field];
+ }
+ counters.survivorsFreed=Number(old.counters?.survivorsFreed||0);
+ counters.survivorsLost=Number(old.counters?.survivorsLost||0);
+ if(phaseResult)caravanEndPhase(next,{log:false});
+}
+
+function questLedgerSearch(g,hero,tileKey) {
+ if(!suppliesActive(g)||!living(g).includes(hero)||key(pos(g,hero))!==tileKey) return false;
+ const tile=g.tiles?.[tileKey],flags=q(g).flags??={};
+ if(!isRevealed(tile)||tile.id!=='L075'||flags.cellarSearched) return false;
+ flags.cellarSearched=true;
+ logSupply(g,'Hidden Cellar found at Guildhall. Use Quest Interaction to open an Underground entrance.');
+ return true;
+}
+
+function questLedgerLocationAvailable(g,tile) {
+ if(!suppliesActive(g)||!underground(tile)) return true;
+ const flags=q(g).flags||{};
+ if(!flags.cellarUnlocked) return false;
+ if(!flags.cellarEntrance1061||flags.cacheLocs?.length) return true;
+ return tile.id===flags.cellarEntrance1061;
+}
+
+function questLedgerPlacementIssue(g,tile,x,y,edges) {
+ if(!questLedgerLocationAvailable(g,tile)) return 'Open and reveal the chosen Guildhall cellar entrance first.';
+ const flags=q(g)?.flags,tileKey=key({x,y});
+ if(!suppliesActive(g)||!underground(tile)||!flags?.cellarEntrance1061||flags.cacheLocs?.length) return null;
+ const guild=Object.entries(g.tiles||{}).find(([,t])=>t.id==='L075'&&isRevealed(t));
+ if(guild&&openConnection({...g,tiles:{...g.tiles,[tileKey]:{...tile,edges,revealed:true,unrevealed:false,faceDown:false}}},guild[0],tileKey)) return null;
+ return 'Place the chosen Underground entrance on an open connection from Guildhall.';
+}
+
+function questLedgerReveal(g,tileKey) {
+ const tile=g?.tiles?.[tileKey];
+ if(!suppliesActive(g)||!isRevealed(tile)||!underground(tile)||!questLedgerLocationAvailable(g,tile)) return false;
+ const a=q(g), locations=(a.flags.cacheLocs??=[]);
+ if(locations.includes(tile.id)||locations.length>=cacheGoal(g)) return false;
+ locations.push(tile.id);
+ tile.c2SupplyCache=true;
+ logSupply(g,'Supply Cache revealed at '+tile.name+'.');
+ return true;
+}
+
+function useQuestLedgerAction(g,hero,{tileKey,action,entranceId}={},options={}) {
+ const a=q(g), tile=g?.tiles?.[tileKey], body=statusRules().body(g,hero);
+ if(!suppliesActive(g)||g.phase!=='Hero Phase'||hero!==(options.turnHero??g.activeHero)||
+    !living(g).includes(hero)||key(pos(g,hero))!==tileKey||!isRevealed(tile)) return {error:'Only the living active Hero at this Location can use the Q017 objective.'};
+ if(options.pending) return {error:'Resolve the current effect before taking this Action.'};
+ const blocked=statusRules().actionError(body);
+ if(blocked) return {error:blocked};
+ if(!(Number(body.actions||0)-Number(body.attackOnlyActions||0)>=1)) return {error:'This objective requires 1 general Action.'};
+ const flags=a.flags??={},counters=a.counters??={},cost=1;
+ if(action==='cellar') {
+  if(tile.id!=='L075'||!flags.cellarSearched||flags.cellarUnlocked) return {error:'Complete a Search at Guildhall to open the Hidden Cellar.'};
+  if(!cellarEntrances.includes(entranceId)||(g.pool||[]).every(t=>t.id!==entranceId)) return {error:'Choose Sewer Junction or Smuggler Tunnel from the available Locations.'};
+  flags.cellarUnlocked=true;
+  flags.cellarEntrance1061=entranceId;
+  body.actions-=cost;
+  logSupply(g,'Guildhall cellar opened toward '+(g.pool||[]).find(t=>t.id===entranceId).name+'.');
+  return {changed:true,cost,entranceId};
+ }
+ const destroyed=Number(counters.caches||0)+1;
+ if(action!=='cache'||!flags.cellarUnlocked||tile.c2SupplyCache!==true||
+    !flags.cacheLocs?.includes(tile.id)||destroyed>cacheGoal(g)) return {error:'There is no remaining Supply Cache at this Location.'};
+ const destination=Object.entries(g.tiles||{}).find(([k,t])=>isRevealed(t)&&openConnection(g,tileKey,k));
+ if(!destination) return {error:'The Supply Cache needs a legal connected reinforcement Location.'};
+ const spawned=[destroyed%2?'E035':'E039'], size=(g.partyHeroes||[]).length;
+ if(size===3&&destroyed===2) spawned.push('E035');
+ if(size>=4&&destroyed===3) spawned.push('E037');
+ const enemies=spawned.map(enemyId=>options.makeEnemy?.(enemyId));
+ if(enemies.some(enemy=>!enemy||!(enemy.hp>0))) return {error:'The Supply Cache defenders are unavailable.'};
+ const loot=destroyed===cacheGoal(g)&&!hasQuietLedger(g);
+ (destination[1].enemies??=[]).push(...enemies);
+ body.actions-=cost;
+ tile.c2SupplyCache=false;
+ counters.caches=destroyed;
+ counters.roundsSinceCache=0;
+ flags.lastCacheDestroyedRound1061=Number(g.round);
+ if(loot) {
+  (g.partyQuestItems??=[]).push(ledgerId);
+  logSupply(g,'The last Supply Cache contains LT163 — Quiet Crown Ledger.');
+ }
+ logSupply(g,'Supply Cache destroyed '+destroyed+'/'+cacheGoal(g)+'.');
+ return {changed:true,cost,destroyed,spawned,enemyChanged1074:true,ledger:loot?ledgerId:null};
+}
+
+function questLedgerEscape(g,hero,from,to) {
+ if(!suppliesActive(g)||q(g).counters?.caches!==cacheGoal(g)||!hasQuietLedger(g)||!living(g).includes(hero)) return null;
+ const fromKey=key(from),toKey=key(to),origin=g.tiles?.[fromKey],arrival=g.tiles?.[toKey];
+ if(fromKey===toKey||key(pos(g,hero))!==toKey||!isRevealed(origin)||!underground(origin)||!isRevealed(arrival)||
+    !(arrival.terrain==='Urban'||(arrival.traits||[]).includes('Urban'))||!openConnection(g,fromKey,toKey)) return null;
+ const flags=q(g).flags??={};
+ return flags.ledgerEscape1061??={hero,fromKey,toKey,round:Number(g.round)};
+}
+
+function questLedgerVictory(g) {
+ const a=q(g),escape=a?.flags?.ledgerEscape1061,arrival=g?.tiles?.[escape?.toKey];
+ return !!(suppliesActive(g)&&a.counters?.caches===cacheGoal(g)&&hasQuietLedger(g)&&escape&&
+  living(g).includes(escape.hero)&&key(pos(g,escape.hero))===escape.toKey&&isRevealed(arrival));
+}
+
+function questLedgerEndPhase(g) {
+ if(!suppliesActive(g)) return false;
+ const a=q(g),flags=a.flags||{},counters=a.counters,round=Number(g.round);
+ if(!flags.cacheLocs?.length||counters.caches>=cacheGoal(g)||flags.lastCacheRound1061===round||flags.lastCacheDestroyedRound1061===round) return false;
+ flags.lastCacheRound1061=round;
+ counters.roundsSinceCache=Number(counters.roundsSinceCache||0)+1;
+ return counters.roundsSinceCache>=4;
+}
+
+function rememberQuietNetwork(g) {
+ g.campaign[supplyMarker]={quest:'Q017',instance:supplyInstance(g)};
+}
+
+function migrateQuietNetwork(g) {
+ if(g?.campaign?.[supplyMarker]||!hasQuietLedger(g)||g?.campaign?.questStatus?.Q017!=='Completed'||
+    !(g.campaign.history||[]).some(row=>row?.quest==='Q017'&&row.event==='WE006'&&row.outcome==='Completed')) return false;
+ rememberQuietNetwork(g);
+ return true;
+}
+
+function quietNetworkDestroyed(g) {
+ const c=g?.campaign, receipt=c?.[supplyMarker], instance=supplyInstance(g);
+ const worldEvent=g?.worldEventAuthority33627?.settlements?.[instance+'|WE006'];
+ const completionist=g?.roomAuthority3300?worldEvent?.all===true:c?.c2WE006All===true;
+ return !!(completionist||receipt?.quest==='Q017'&&receipt.instance===instance&&c.questStatus?.Q017==='Completed');
+}
+
+function quietCathedralReveal(g,tileKey,makeEnemy) {
+ const a=q(g),tile=g?.tiles?.[tileKey], size=(g?.partyHeroes||[]).length;
+ if(!active(g)||quest(g)!=='Q021'||g.campaign.activeEvent!=='WE007'||!a||a.resolved||
+    a.flags?.cathedralSetup||tile?.id!=='L086'||!isRevealed(tile)) return false;
+ const acolytes=(size===1?1:2)-Number(quietNetworkDestroyed(g));
+ const enemies=['E048',...Array(acolytes).fill('E035'),'E044'];
+ if(size>=3) enemies.push('E040');
+ if(size>=4) enemies.push('E041');
+ const figures=enemies.map(makeEnemy);
+ if(figures.some(enemy=>!enemy)) return false;
+ (a.flags??={}).cathedralSetup=true;
+ a.flags.quietCrownAcolyteSkipped1061=quietNetworkDestroyed(g);
+ (tile.enemies??=[]).push(...figures);
+ logSupply(g,'Black Cathedral revealed — Ysara and 3 Ritual Foci.'+
+  (a.flags.quietCrownAcolyteSkipped1061?' The disrupted Quiet Crown network removes one Masked Acolyte.':''));
+ return true;
+}
+
+function resetQuestLedger(g){
+ const id=quest(g);
+ if(!['Q017','Q021'].includes(id)) return;
+ const campaign=g.campaign, progress=q(g)||{id,flags:{},counters:{},revealed:{},resolved:false};
+ progress.flags??={};
+ progress.counters??={};
+ if(id==='Q017') {
+  Object.assign(progress.flags,{cellarSearched:false,cellarUnlocked:false,cacheLocs:[]});
+  for(const field of ['cellarEntrance1061','ledgerEscape1061','lastCacheRound1061','lastCacheDestroyedRound1061']) delete progress.flags[field];
+  Object.assign(progress.counters,{caches:0,cacheTarget:cacheGoal(g),roundsSinceCache:0});
+  for(const tile of Object.values(g.tiles||{})) if(tile) delete tile.c2SupplyCache;
+ } else {
+  Object.assign(progress.flags,{cathedralSetup:false,q017ReinforcementSkipped:false});
+  delete progress.flags.quietCrownAcolyteSkipped1061;
+  progress.counters.focus=3;
+ }
+ progress.resolved=false;
+ campaign.genericQuest=progress;
+}
+
+function preserveQuestLedger(before,next,{freshAttempt=false,roundEnd=false}={}) {
+ if(!next?.campaign&& !Array.isArray(next?.partyQuestItems)) return;
+ const old=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
+ const incoming=Array.isArray(next?.partyQuestItems)?next.partyQuestItems:[];
+ const carried=old.find(item=>questItemId(item)===ledgerId);
+ if(carried||hasQuietLedger(next)) {
+  next.partyQuestItems=incoming.filter(item=>questItemId(item)!==ledgerId);
+  if(carried) next.partyQuestItems.push(clone(carried));
+ }
+ if(!next.campaign) return;
+ if(before?.campaign?.[supplyMarker]&&supplyInstance(before)===supplyInstance(next)) {
+  next.campaign[supplyMarker]=clone(before.campaign[supplyMarker]);
+ } else delete next.campaign[supplyMarker];
+ if(freshAttempt||!before||R.scope(before)!==R.scope(next)) return;
+ const prior=q(before),proposed=q(next);
+ if(!prior||!proposed) return;
+ if(quest(before)==='Q021') {
+  for(const field of ['cathedralSetup','quietCrownAcolyteSkipped1061']){
+   if(own(prior.flags,field)) (proposed.flags??={})[field]=prior.flags[field];
+   else delete proposed.flags?.[field];
+  }
+ }
+ if(quest(before)!=='Q017') return;
+ const counters=proposed.counters??={}, flags=proposed.flags??={};
+ for(const field of ['caches','cacheTarget','roundsSinceCache']) counters[field]=prior.counters?.[field];
+ for(const field of ['cellarSearched','cellarUnlocked','cellarEntrance1061','cacheLocs','ledgerEscape1061','lastCacheRound1061','lastCacheDestroyedRound1061']){
+  if(own(prior.flags,field)) flags[field]=clone(prior.flags[field]);
+  else delete flags[field];
+ }
+ for(const [tileKey,tile] of Object.entries(next.tiles||{})){
+  if(before.tiles?.[tileKey]?.id===tile.id&&own(before.tiles[tileKey],'c2SupplyCache')) tile.c2SupplyCache=before.tiles[tileKey].c2SupplyCache;
+  else delete tile.c2SupplyCache;
+ }
+ if(roundEnd&&suppliesActive(before)){
+  const clock=clone(before);
+  questLedgerEndPhase(clock);
+  counters.roundsSinceCache=q(clock).counters.roundsSinceCache;
+  if(own(q(clock).flags,'lastCacheRound1061')) flags.lastCacheRound1061=q(clock).flags.lastCacheRound1061;
+ }
+}
+
+function placeSuspicion(g){
+ const progress=q(g);
+ if(!active(g)||g.campaign.activeEvent!=='WE006'||!progress)return {changed:false};
+ const flags=progress.flags??={},counters=progress.counters??={};
+ const suspicion=Number(counters.suspicion||0);
+ if(!flags.testimonyIgnored&&hasTestimony(g)){
+  flags.testimonyIgnored=true;
+  return {changed:true,ignored:true,suspicion};
+ }
+ counters.suspicion=suspicion+1;
+ return {changed:true,suspicion:counters.suspicion};
+}
+function revealedWitnessDistricts(g){
+ return new Set(Object.values(g?.tiles||{}).filter(tile=>isRevealed(tile)&&tile.terrain==='Urban'&&
+  tile.id&&tile.id!=='L069'&&tile.id!=='L073').map(tile=>tile.id)).size;
+}
+function witnessVictory(g){
+ const progress=q(g),carrier=progress?.flags?.witnessCarrier;
+ if(!active(g)||quest(g)!=='Q015'||g.campaign.activeEvent!=='WE005'||!living(g).includes(carrier))return null;
+ const tileKey=key(pos(g,carrier)),tile=g.tiles?.[tileKey],harm=Number(progress.counters?.harm||0);
+ if(tile?.id!=='L073'||!isRevealed(tile)||revealedWitnessDistricts(g)<3||
+    !Number.isSafeInteger(harm)||harm<0||harm>=((g.partyHeroes||[]).length===1?4:3))return null;
+ const sources=g.partyResourceSources1058;
+ if(sources?.scope===R.scope(g)&&sources.witness&&!sources.witness.resolved)return null;
+ return {carrier,tileKey,harm};
+}
+
 function store(g){if(g.partyResourceSources1058?.scope!==R.scope(g))g.partyResourceSources1058={scope:R.scope(g),battles:{},witness:null};return g.partyResourceSources1058;}
 function sync(g){const a=q(g);if(a&&['Q013','Q014','Q015','Q016'].includes(quest(g))){a.counters??={};a.counters.evidence=R.balances(g).evidence;}}
 // Import a legacy Quest-only counter once, not from a client resource snapshot.
@@ -32,9 +399,9 @@ function exposeKiller(g){const a=q(g);if(!active(g)||quest(g)!=='Q014'||!a||R.ba
 function witnessStart(g,actor,from,to,roll){const a=q(g);if(!active(g)||quest(g)!=='Q015'||!a||a.flags?.witnessCarrier!==actor||!living(g).includes(actor)||key(from)===key(to)||!g.tiles?.[key(to)]||!connected(g,key(from)).includes(g.tiles[key(to)]))return null;const s=store(g);if(s.witness?.round===Number(g.round)||s.witness&&!s.witness.resolved)return null;const result=roll(6);if(!Number.isInteger(result)||result<1||result>6)return null;s.witness={kind:'quest-roll',source:'Q015_HUNTERS',actor,round:Number(g.round),tileKey:key(to),sides:6,result,resolved:false,scope:R.scope(g)};return s.witness;}
 function witnessResolve(g,actor){const p=store(g).witness;if(!active(g)||quest(g)!=='Q015'||!p||p.resolved||p.actor!==actor||p.round!==Number(g.round)||p.scope!==R.scope(g))return {error:'No unresolved Witness roll for this Hero.'};let spawned=0,granted=0;if(p.result<=2){const a=q(g);a.flags??={};const count=Number(a.flags.hunterSpawns1058||0),n=(g.partyHeroes||[]).length,extra=(n===3&&count===0||n>=4&&count<2)?1:0;const target=connected(g,p.tileKey)[0];if(!target)return {error:'No connected revealed Location for Hunters.'};spawned=spawn(target,'E033',1+extra);a.flags.hunterSpawns1058=count+1;}else if(p.result>=5)granted=award(g,'evidence','witness',p.round).granted||0;p.resolved=true;return {result:p.result,spawned,granted};}
 function suspectCount(g){return Object.values(q(g)?.flags?.suspects||{}).filter(s=>s?.type==='Cult'&&s.revealed).length;}
-function question(g,actor){const a=q(g),tile=tileAt(g,actor),suspect=a?.flags?.suspects?.[tile?.id];if(!active(g)||quest(g)!=='Q016'||!living(g).includes(actor)||!suspect||suspect.revealed||!['Cult','Innocent'].includes(suspect.type))return {error:'No unrevealed Suspect at your Location.'};const c=a.counters,f=a.flags;let spawned=0,granted=0;const expose=(loc,s)=>{s.revealed=true;granted+=award(g,'evidence','suspect',loc).granted||0;const t=Object.values(g.tiles||{}).find(x=>x.id===loc);if(t){spawned+=spawn(t,'E035');if((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!f.enforcer1058){f.enforcer1058=true;spawned+=spawn(t,'E037');}}else s.spawnPending1058=true;};if(suspect.type==='Cult')expose(tile.id,suspect);else{suspect.revealed=true;if((g.partyQuestItems||[]).includes('LT162')&&!f.testimonyIgnored)f.testimonyIgnored=true;else c.suspicion=Number(c.suspicion||0)+1;}if(granted&&g.campaign.activeEvent==='WE006'&&!f.we006Evidence1058){f.we006Evidence1058=true;if((g.partyQuestItems||[]).includes('LT162')&&!f.testimonyIgnored)f.testimonyIgnored=true;else c.suspicion=Number(c.suspicion||0)+1;}if(c.suspicion>=3&&!f.suspicion3Spawned){const target=farthestUrban(g);if(target){spawned+=spawn(target,'E036');f.suspicion3Spawned=true;}}if(c.suspicion>=5&&!f.suspicion5Resolved){f.suspicion5Resolved=true;for(const [loc,s] of Object.entries(f.suspects))if(s.type==='Cult'&&!s.revealed)expose(loc,s);}sync(g);return {spawned,granted,exposed:suspectCount(g),suspicion:c.suspicion};}
+function question(g,actor){const a=q(g),tile=tileAt(g,actor),suspect=a?.flags?.suspects?.[tile?.id];if(!active(g)||quest(g)!=='Q016'||!living(g).includes(actor)||!suspect||suspect.revealed||!['Cult','Innocent'].includes(suspect.type))return {error:'No unrevealed Suspect at your Location.'};const c=a.counters,f=a.flags;let spawned=0,granted=0;const expose=(loc,s)=>{s.revealed=true;granted+=award(g,'evidence','suspect',loc).granted||0;const t=Object.values(g.tiles||{}).find(x=>x.id===loc);if(t){spawned+=spawn(t,'E035');if((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!f.enforcer1058){f.enforcer1058=true;spawned+=spawn(t,'E037');}}else s.spawnPending1058=true;};if(suspect.type==='Cult')expose(tile.id,suspect);else{suspect.revealed=true;placeSuspicion(g);}if(granted&&g.campaign.activeEvent==='WE006'&&!f.we006Evidence1058){f.we006Evidence1058=true;placeSuspicion(g);}if(c.suspicion>=3&&!f.suspicion3Spawned){const target=farthestUrban(g);if(target){spawned+=spawn(target,'E036');f.suspicion3Spawned=true;}}if(c.suspicion>=5&&!f.suspicion5Resolved){f.suspicion5Resolved=true;for(const [loc,s] of Object.entries(f.suspects))if(s.type==='Cult'&&!s.revealed)expose(loc,s);}sync(g);return {spawned,granted,exposed:suspectCount(g),suspicion:c.suspicion};}
 const barracks={id:'L073',name:'Watch Barracks',terrain:'Urban',can:['Urban','Road'],traits:['Urban','Military'],type:'Military',edges:{N:1,E:0,S:1,W:1},required:null,special:'Secure Courtyard — If the Crown Watch is allied and the Quest permits it, Heroes here gain +1 Armor against the first Enemy Attack each Round.',reveal:'Resupply — Gain 1 Supply or recover 1 Health.',ongoing:'Secure Courtyard.',encounterLevel:2,searchLimit:1,enc:true,region:'Valewatch',keywords:['Guarded','Safe Room'],searchCount:0,visited:false,enemies:[]};
-function onRevealQuest(g,tile){if(!active(g))return 0;const a=q(g);if(!a)return 0;if(quest(g)==='Q015'&&tile.terrain==='Urban'&&tile.id!=='L069'){a.flags??={};const f=a.flags;f.urbanEntered=Object.values(g.tiles||{}).filter(t=>t.id!=='L069'&&t.id!=='L073'&&t.terrain==='Urban').length;if(f.urbanEntered>=3&&!Object.values(g.tiles||{}).some(t=>t.id==='L073')&&!(g.pool||[]).some(t=>t.id==='L073'))(g.pool??=[]).unshift(clone(barracks));if(!f.firstHunters1058){f.firstHunters1058=true;return spawn(tile,'E033',2);}}if(quest(g)==='Q016'){const s=a.flags?.suspects?.[tile.id];if(s?.spawnPending1058){delete s.spawnPending1058;return spawn(tile,'E035')+((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!a.flags.enforcer1058?(a.flags.enforcer1058=true,spawn(tile,'E037')):0);}}return 0;}
+function onRevealQuest(g,tile){if(!active(g))return 0;const a=q(g);if(!a)return 0;if(quest(g)==='Q015'&&tile.terrain==='Urban'&&tile.id!=='L069'){a.flags??={};const f=a.flags;f.urbanEntered=revealedWitnessDistricts(g);if(f.urbanEntered>=3&&!Object.values(g.tiles||{}).some(t=>t.id==='L073')&&!(g.pool||[]).some(t=>t.id==='L073'))(g.pool??=[]).unshift(clone(barracks));if(!f.firstHunters1058){f.firstHunters1058=true;return spawn(tile,'E033',2);}}if(quest(g)==='Q016'){const s=a.flags?.suspects?.[tile.id];if(s?.spawnPending1058){delete s.spawnPending1058;return spawn(tile,'E035')+((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!a.flags.enforcer1058?(a.flags.enforcer1058=true,spawn(tile,'E037')):0);}}return 0;}
 function preserve(prior,next){if(!prior||!next||R.scope(prior)!==R.scope(next))return; if(prior.partyResourceSources1058)next.partyResourceSources1058=clone(prior.partyResourceSources1058);else delete next.partyResourceSources1058;const p=q(prior),n=q(next);if(p&&n&&quest(prior)==='Q014'&&p.flags?.bossSpawned){n.flags??={};n.flags.bossSpawned=true;}if(p&&n&&quest(prior)==='Q016'){n.flags??={};n.counters??={};for(const k of ['suspects','testimonyIgnored','we006Evidence1058','suspicion3Spawned','suspicion5Resolved','enforcer1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);else delete n.flags[k];n.counters.suspicion=p.counters.suspicion;}if(p&&n&&['Q017','Q018'].includes(quest(prior))){n.flags??={};n.counters??={};for(const k of ['testimonyIgnored','we006Evidence1058','suspicion3Spawned'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);if(own(p.counters,'suspicion'))n.counters.suspicion=p.counters.suspicion;}if(p&&n&&quest(prior)==='Q015'){n.flags??={};for(const k of ['hunterSpawns1058','urbanEntered','witnessCarrier','firstHunters1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);}sync(next);}
-return {store,migrate,sync,objective,search,reveal,encounterSpec,encounter,combat,witnessStart,witnessResolve,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
+return {revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,search,reveal,encounterSpec,encounter,combat,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
 });

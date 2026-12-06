@@ -6,12 +6,13 @@ const same=require('node:util').isDeepStrictEqual;
 const PartyResources=require('../public/party-resources-v1058.js');
 const Status=require('../public/status-rules-33627.js');
 const TooAngry=require('../public/too-angry-to-fall-1061.js');
+const RageBeyondDeath=require('../public/garruk-rage-beyond-death-1061.js');
 const clone=v=>JSON.parse(JSON.stringify(v)),own=(x,k)=>Object.prototype.hasOwnProperty.call(x||{},k);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g.heroRuntimeStates?.[h]||g.extraHeroes?.[h];
 const pos=(g,h)=>h==='Aldric'?g.hero:body(g,h);
 const zones=(g,h)=>h==='Aldric'?{deck:g.heroDeck||[],hand:g.heroHand||[],discard:g.heroDiscard||[]}:h==='Lyra'?{deck:g.lyraDeck||[],hand:g.lyraHand||[],discard:g.lyraDiscard||[]}:h==='Seraphine'?{deck:g.seraphineDeck||[],hand:g.seraphineHand||[],discard:g.seraphineDiscard||[]}:{deck:body(g,h)?.deck||[],hand:body(g,h)?.hand||[],discard:body(g,h)?.discard||[]};
 const reactionIds=new Set(['H003-008','H003-010','H003-020','H004-011','H010-017','H012-013','H012-014','H013-015','H014-012','H014-013','H015-018','H016-015']);
-const bodyFields=['hp','actions','conditions','equipmentLoot33612','attackedSinceTurn','bloodrageBonus','bloodrageRound','lastEnemyAttacker329','noHealEnemyTurn33611','temporalStasis33611'];
+const bodyFields=['hp','actions','conditions','equipmentLoot33612','armorDefense1061','attackedSinceTurn','bloodrageBonus','bloodrageRound','lastEnemyAttacker329','noHealEnemyTurn33611','temporalStasis33611'];
 function bounded(v,d=0){if(d>9)return false;if(v===null||typeof v==='boolean')return true;if(typeof v==='number')return Number.isFinite(v)&&Math.abs(v)<=1e13;if(typeof v==='string')return v.length<=500&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(v);if(Array.isArray(v))return v.length<=128&&v.every(x=>bounded(x,d+1));return !!v&&typeof v==='object'&&Object.keys(v).length<=256&&Object.entries(v).every(([k,x])=>!['__proto__','constructor','prototype'].includes(k)&&k.length<=180&&bounded(x,d+1))}
 function copyField(to,from,k){if(own(from,k))to[k]=clone(from[k]);else delete to[k]}
 // RESOURCE_STATE expands default limits/balances and an empty extras map on
@@ -24,10 +25,9 @@ function normalizeViewDefaults(expected,out){
   if((!own(a,k)||same(a[k],value))&&(!own(b,k)||same(b[k],value)))copyField(b,a,k);
  };
  for(const k of ['partyLore1058','partyEvidence1058','partySupplies33615'])equivalentDefault(expected,out,k,0);
- // Scout's Kit publishes the authoritative Location discard list even when
- // empty. An older room may omit that field. Only the empty representation
- // is equivalent; additions, removals and reordering still fail validation.
- equivalentDefault(expected,out,'explorationDiscard3304',[]);
+ // Exploration packets project empty Location and Search discard lists.
+ // Preserve the saved representation when a room omits either list.
+ for(const key of ['explorationDiscard3304','partySearchDiscard1058'])equivalentDefault(expected,out,key,[]);
  // EXPLORATION_STATE projects an empty Compass-use map on older room saves.
  const priorRelics=expected.relicQuest3304,clientRelics=out.relicQuest3304;
  if(priorRelics===undefined&&same(clientRelics,{compassUsed:{}}))delete out.relicQuest3304;
@@ -67,13 +67,10 @@ function canonicalTooAngry(g,plan){
  if(!plan?.targets?.includes(hero)||plan.unavoidable||plan.damage!==1||Number(prior?.hp)!==1||!option)
   return {error:'Too Angry to Fall requires an available physical Reaction for a preventable lethal Blight hit.'};
  const round=Number(g.round||0),progress=g.heroAbilityRuntime3362||{},equipment=prior.equipmentLoot33612||{};
- const levelRuntime=g.campaign?.levelRuntime3360;
  // Campaign V/VI adds Level 15 at 11,900 XP to the native progression table.
- const rageBeyondDeath=Number(g.xp?.[hero]||0)>=11900&&(
-  levelRuntime?.quest!==(g.campaign?.currentQuest||'NONE')||!levelRuntime?.hero?.[hero]?.used?.rageBeyondDeath
- );
+ const rageBeyondDeath=Number(g.xp?.[hero]||0)>=11900&&!RageBeyondDeath.used(g);
  const encounter=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
- const immediateProtection=equip(g,hero,'EQ083')&&equipment['eq083:round']!==round||
+ const immediateProtection=Status.armorDefenseReady1061(g,hero,'EQ083')||
   Status.trailwiseReady(g,hero,{encounter:plan.token,unavoidable:plan.unavoidable})||
   equip(g,hero,'EQ137')&&equipment['eq137:round']!==round||
   ['EQ012','EQ050','EQ094'].some(id=>equip(g,hero,id)&&equipment[`${id}death:enc`]!==encounter)||
@@ -152,7 +149,8 @@ function validate(g,p,choice,outcome,{authorizedBystander}={}){
   }
   if(result.plan.cureIgnored&&(
    !same(expected.equipped,out.equipped)||
-   party.some(h=>spent.get(h).cards.length||!same(body(expected,h)?.equipmentLoot33612,body(out,h)?.equipmentLoot33612))
+   party.some(h=>spent.get(h).cards.length||!same(body(expected,h)?.equipmentLoot33612,body(out,h)?.equipmentLoot33612)||
+    !same(body(expected,h)?.armorDefense1061,body(out,h)?.armorDefense1061))
   ))return {error:'An ignored Bloomward Hazard cannot spend damage Reactions or Equipment.'};
   const tooAngryError=settleTooAngry(g,out,accepted,result.plan,spent,authorizedBystander);
   if(tooAngryError)return {error:tooAngryError};
@@ -210,6 +208,12 @@ function validate(g,p,choice,outcome,{authorizedBystander}={}){
    const oath=h==='Seraphine'&&Number(g.levels?.Seraphine||1)>=12&&out.heroAbilityRuntime3362?.quest?.['Seraphine::Immortal Oath'];
    if(after<floor&&!(oath&&after>=Math.max(0,before-3)))return {error:'Blight dealt damage to an unrelated Hero or exceeded its authored damage.'};
    if(hit?.unavoidable&&after!==Math.max(0,before-1))return {error:'Unavoidable Blight damage cannot be reduced or prevented.'};
+   const armorBefore=body(expected,h)?.armorDefense1061,armorAfter=body(out,h)?.armorDefense1061;
+   if(!same(armorBefore,armorAfter)){
+    const trial=clone(expected);
+    if(hit&&!hit.unavoidable&&hit.n===1&&after===before)Status.heroDamage(trial,h,hit.n);
+    if(!same(armorAfter,body(trial,h)?.armorDefense1061))return {error:'The armor receipt did not match the preventable Blight hit.'};
+   }
    for(const field of ['eq085Enc','eq085CombatEnc'])
     if(!same(body(expected,h)?.equipmentLoot33612?.[field],body(out,h)?.equipmentLoot33612?.[field]))return {error:'Trailwise does not match the current Blight damage and Equipment.'};
    if(after>before){

@@ -64,9 +64,9 @@
    const legacyGale=Number(!!here.c56Gale&&!here.enemyGale1074);
    const legacyCrushed=Number(!!here.c56Crushed&&!here.enemyCrushed1074)+Number(!!there.c56Crushed&&!there.enemyCrushed1074);
    const mirageKey=`${game.round}:${hero}:${to}`;
-   const legacyMirage=!!there.c56Mirage&&!there.enemyMirage1074&&!game.campaign?.parity3360?.miragePaid?.[mirageKey];
+   const legacyMirage=game.campaign?.currentQuest!=='Q071'&&!!there.c56Mirage&&!there.enemyMirage1074&&!game.campaign?.parity3360?.miragePaid?.[mirageKey];
    const cost=step.cost+Number(unprepared&&!terrainFree)+hazard.cost+legacyFlood+legacyGale+legacyCrushed+Number(legacyMirage);
-   return cost<=available?[{tileKey:to,name:there.name||to,cost,terrainFree,legacyMirage,hazard,moveActions}]:[];
+   return cost<=available?[{tileKey:to,name:there.name||to,cost,terrainFree,legacyMirage,hazard,moveActions,...(step.arrows?{arrows:step.arrows}:{})}]:[];
   });
  }
  function arm(game,hero,enemyId){
@@ -101,7 +101,7 @@
   if(move.legacyMirage){game.campaign.parity3360??={};(game.campaign.parity3360.miragePaid??={})[`${game.round}:${hero}:${tileKey}`]=true;}
   encounter().settleMoveTax(game,move.hazard.tokens);
   Object.assign(S.position(game,hero),{x,y});
-  W.heroMoved(game,hero,fromKey,{...context,noMovementReactions:true});
+  W.heroMoved(game,hero,fromKey,{...context,noMovementReactions:true,arrowsMove:move.arrows});
   H.entryPassives(game,[hero],tileKey,{entryChoices},{...context,actor:hero},hero);
   const entryReceipt=H.makeEntryReceipt(game,hero,tileKey,context);
   (game.adventureLog??=[]).unshift(`Iron Shortsword — Quick Strike: ${hero} enters ${move.name}${move.cost?` for ${move.cost} additional Action${move.cost===1?'':'s'}`:''}.`);

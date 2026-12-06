@@ -58,8 +58,81 @@ function place(g,k,maximum=maxBones(g)){if(!g?.tiles?.[k]||!alive(g,'Mordren')||
 function move(g,from,to,id){if(!g?.tiles?.[to]||!Number(g?.asc329?.bone?.[from]))return null;reconcile(g);const p=at(g,from).find(q=>!id||q.id===id);if(!p)return null;if(from===to)return p;const m=bucket(g);decrement(m,from);m[to]=Number(m[to]||0)+1;p.locationKey=to;return p}
 function drop(g,p){const m=bucket(g);decrement(m,p.locationKey);g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(q=>q!==p);retire(g,p.id);return p}
 function remove(g,k,id){if(!Number(g?.asc329?.bone?.[k]))return null;reconcile(g);const p=at(g,k).find(q=>!id||q.id===id);return p?drop(g,p):null}
+const boneProtectionCards={
+ 'H014-012':{name:'Bone Shield',reduction:4,selfOnly:true},
+ 'H014-013':{name:'Dead Interpose',reduction:3,selfOnly:false},
+};
+function boneProtectionOptions(g,victim,damage,used=[]){
+ const h='Mordren',mordren=body(g,h),locationKey=key(pos(g,h)),tile=g.tiles?.[locationKey];
+ const status=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(!active(g)||!Number.isSafeInteger(damage)||damage<=0||!alive(g,h)||!alive(g,victim)||
+    !locationKey||locationKey!==key(pos(g,victim))||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+    status.actionError(mordren,{duringTurn:false})||status.offBoard(body(g,victim))||
+    Number(mordren.actions||0)-Number(mordren.attackOnlyActions||0)<1)return [];
+ const servants=at(g,locationKey).filter(piece=>Number(g.asc329?.bone?.[piece.locationKey])>0);
+ if(!servants.length)return [];
+ return (mordren.hand||[]).flatMap(card=>{
+  const rule=boneProtectionCards[card.id];
+  if(!rule||rule.selfOnly&&victim!==h||used.includes(card.id)||!card.uid||card.speed!=='Reaction'||Number(card.cost)!==1)return [];
+  if(mordren.hand.filter(held=>held.uid===card.uid).length!==1)return [];
+  return [{card,rule,servants,locationKey}];
+ });
+}
+function boneProtectionChoices(g,victim,damage,used=[]){
+ return boneProtectionOptions(g,victim,damage,used).flatMap(({card,rule,servants},cardIndex)=>
+  servants.map((piece,pieceIndex)=>({id:`${cardIndex+1}.${pieceIndex+1}`,cardUid:card.uid,pieceId:piece.id,
+   label:`${rule.name} · card ${cardIndex+1} · Bone Servant ${pieceIndex+1} (${piece.hp}/${piece.maxHp} Health)`})));
+}
+function useBoneProtection(g,{victim,damage,cardUid,pieceId,used=[]}){
+ const selected=boneProtectionOptions(g,victim,damage,used).find(option=>option.card.uid===cardUid);
+ if(!selected||!selected.servants.some(piece=>piece.id===pieceId))return {error:'Choose a legal Reaction card and a living Bone Servant in the damaged Hero’s Location.'};
+ const {card,rule,locationKey}=selected,hero='Mordren',mordren=body(g,hero);
+ const removed=remove(g,locationKey,pieceId);
+ if(!removed)return {error:'That Bone Servant is no longer available.'};
+ const prevented=Math.min(damage,rule.reduction);
+ mordren.actions--;mordren.hand.splice(mordren.hand.indexOf(card),1);(mordren.discard??=[]).push(card);
+ (g.adventureLog??=[]).unshift(`${rule.name}: Mordren sacrifices a Bone Servant to prevent ${prevented} damage to ${victim}.`);
+ return {hero,victim,cardId:card.id,cardUid,pieceId,locationKey,cost:1,prevented,damage:damage-prevented};
+}
+function boneStatusReaction(g,victim,choose){
+ let spent=0;
+ function beforeStatusDamage(status,damage){
+  const choices=boneProtectionChoices(g,victim,damage);
+  if(!choices.length)return damage;
+  const id=choose({victim,status,damage,choices});
+  const selected=choices.find(choice=>choice.id===id);
+  if(!selected)return damage;
+  const result=useBoneProtection(g,{victim,damage,cardUid:selected.cardUid,pieceId:selected.pieceId});
+  if(result.error)return damage;
+  spent+=result.cost;
+  return result.damage;
+ }
+ return {beforeStatusDamage,spent:()=>spent};
+}
 function target(g,x,y){if(!active(g)||!(g.partyHeroes||[]).includes('Mordren')||!Number(g.asc329?.bone?.[x+','+y]))return null;reconcile(g);const p=at(g,x+','+y)[0];return p?{id:p.id,name:p.name,x,y,hp:p.hp,armor:ARMOR,boneServant1071:true}:null}
 function engaged(g,x,y){return !!target(g,x,y)}
+function spiritWolfTarget(g){
+ if(!active(g)||!Array.isArray(g.heroCreatedPieces3294))return null;
+ const wolf=g.heroCreatedPieces3294.find(p=>p.type==='wolf'&&p.owner==='Thorne'&&Number(p.hp)>0);
+ const tile=g.tiles?.[wolf?.locationKey];
+ if(!tile||tile.revealed===false||tile.faceDown||tile.unrevealed||
+    wolf.data?.encounterToken&&g.activeEncounter320?.token!==wolf.data.encounterToken)return null;
+ return {id:wolf.id,key:wolf.locationKey,hp:Number(wolf.hp),armor:0,kind:'spiritWolf'};
+}
+function damageSpiritWolf(g,id,amount){
+ const target=spiritWolfTarget(g);
+ if(!target||target.id!==id||!Number.isSafeInteger(amount)||amount<1)return null;
+ const hp=Math.max(0,target.hp-amount),owner=body(g,'Thorne');
+ const wolf=g.heroCreatedPieces3294.find(p=>p.id===id&&p.type==='wolf'&&p.owner==='Thorne');
+ if(hp){
+  wolf.hp=hp;
+  if(owner?.spiritWolf32526)Object.assign(owner.spiritWolf32526,{pieceId33627:id,hp});
+ }else{
+  g.heroCreatedPieces3294=g.heroCreatedPieces3294.filter(piece=>piece!==wolf);
+  if(owner)delete owner.spiritWolf32526;
+ }
+ return {id,key:target.key,before:target.hp,after:hp,damage:target.hp-hp};
+}
 function damage(g,id,n){if(!Number.isSafeInteger(n)||n<=0)return {error:'Invalid Servant damage.'};reconcile(g);const p=pieces(g).find(q=>q.id===id);if(!p)return {error:'Bone Servant is no longer in play.'};const before=p.hp,dealt=Math.min(before,n);p.hp=before-dealt;const defeated=p.hp===0,locationKey=p.locationKey;if(defeated)drop(g,p);return {id,damage:dealt,hp:before-dealt,defeated,locationKey}}
 function preserveBones(before,next){
  if(!before||!next||scope(before)!==scope(next))return;
@@ -113,6 +186,56 @@ function playStand(g,h,args={}){
  g.heroHand.splice(i,1);(g.heroDiscard??=[]).push(card);g.unyielding=true;g.unyieldingStand1071={scope:scope(g),round:Number(g.round||1),cardUid:card.uid};delete g.unyieldingHeroes;
  (g.adventureLog??=[]).unshift('CARD Unyielding Stand: Aldric gains +2 Armor; allied Heroes sharing his Location gain +1 Armor and he may redirect attacks targeting them until the start of his next turn.');
  return {cardId:'H001-011',cost,armor:2,allyArmor:1};
+}
+
+const holdLineOp='PLAY_ALDRIC_HOLD_LINE_1061';
+function holdLineReceipt(g){
+ const receipt=g?.aldricHoldLine1061,start=g?.statusActivation33627?.start;
+ const startedLater=Number(g?.round)>receipt?.round&&g.roomAuthority3300?.round===g.round&&g.roomAuthority3300?.started?.Aldric===true;
+ return receipt?.scope===scope(g)&&!startedLater&&(!receipt.start||!start||receipt.start===start)?receipt:null;
+}
+function holdLineToken(g){
+ if(!active(g)||!alive(g,'Aldric'))return null;
+ const receipt=holdLineReceipt(g);
+ if(g.aldricHoldLine1061)return receipt?JSON.stringify([receipt.scope,receipt.round,receipt.cardUid]):null;
+ return g.holdLine===true?JSON.stringify([scope(g),'legacy']):null;
+}
+function holdLineArmor(g,h){return h==='Aldric'&&holdLineToken(g)?1:0}
+function expireHoldLine(g){if(g){g.holdLine=false;delete g.aldricHoldLine1061}}
+function preserveHoldLine(from,to,{freshAttempt=false}={}){
+ if(freshAttempt||!active(to)||scope(from)!==scope(to)){expireHoldLine(to);return}
+ for(const field of ['holdLine','aldricHoldLine1061']){
+  if(own(from,field))to[field]=clone(from[field]);else delete to[field];
+ }
+}
+function clearExpiredHoldLine(g){if(g?.aldricHoldLine1061&&!holdLineReceipt(g))expireHoldLine(g)}
+function noteHoldLineAttack(g,enemy,target){
+ const token=target==='Aldric'&&holdLineToken(g);
+ if(token&&enemy)(enemy.enemyState1074??={}).holdLineAttacked1061=token;
+}
+function holdLineAllowsDeparture(g,enemy,from,{forced=false,cardAllowsDeparture=false}={}){
+ if(forced||cardAllowsDeparture||key(pos(g,'Aldric'))!==from)return true;
+ const token=holdLineToken(g);
+ return !token||enemy.enemyState1074?.holdLineAttacked1061===token;
+}
+function playHoldLine(g,h,{cardUid,turnHero=g.activeHero,pending=false}={}){
+ if(h!=='Aldric'||!alive(g,h)||!active(g)||g.phase!=='Hero Phase'||turnHero!==h||g.passedHeroes32521?.[h])
+  return {error:'Only Aldric may play Hold the Line on his active Hero turn.'};
+ const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ const blocked=S?.actionError(g);if(blocked)return {error:blocked};
+ if(pending)return {error:'Resolve the current prompt first.'};
+ const index=(g.heroHand||[]).findIndex(card=>card.uid===cardUid&&card.id==='H001-008'&&card.speed!=='Reaction');
+ if(index<0||!cardUid)return {error:'Hold the Line is not in Aldric’s hand.'};
+ if(Number(g.actions||0)-Number(g.attackOnlyActions||0)<1)return {error:'Hold the Line needs 1 general Action.'};
+ const [card]=g.heroHand.splice(index,1);
+ g.actions--;g.difficultPrepared=false;
+ if(g.leylineDiscount32517||g.nextCardDiscount){g.leylineDiscount32517=false;g.nextCardDiscount=0}
+ (g.heroDiscard??=[]).push(card);
+ const prior=holdLineReceipt(g),start=g.statusActivation33627?.start;
+ g.holdLine=true;g.aldricHoldLine1061={scope:scope(g),round:Number(g.round||1),cardUid,
+  ...(start?{start}:{}),departures:prior?.departures||{},pending:prior?.pending||[],answers:prior?.answers||[]};
+ (g.adventureLog??=[]).unshift('Hold the Line: Aldric gains +1 Armor until his next turn. An Enemy sharing his Location must attack him before voluntarily leaving unless another card permits that departure.');
+ return {cardId:'H001-008',cost:1,armor:1};
 }
 
 const isTotem=p=>p?.type==='totem'&&p.owner==='Asha';
@@ -174,5 +297,6 @@ function playTotem(g,h,args={},context={}){
 }
 function adoptPhaseBones(before,next){if(!before||!next||scope(before)!==scope(next))return;const gone=new Set([...retired(before),...retired(next)]);for(const p of pieces(before))if(!pieces(next).some(q=>q.id===p.id))gone.add(p.id);if(gone.size)next.boneRetired1071=[...gone].slice(-500);if(Number.isSafeInteger(before.boneServantSequence1071))next.boneServantSequence1071=Math.max(before.boneServantSequence1071,Number(next.boneServantSequence1071||0))}
 
-return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,target,engaged,damage,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand};
+return {totems,totemMax,totemCount,reconcileTotems,recallOptions,preserveTotems,playTotem,adoptPhaseBones,HP,ARMOR,maxBones,isBone,pieces,total,reconcile,place,move,remove,boneProtectionOptions,boneProtectionChoices,useBoneProtection,boneStatusReaction,target,engaged,damage,spiritWolfTarget,damageSpiritWolf,preserveBones,validatePhaseBones,standActive,standBonus,canRedirect,expireStand,copyStand,preserveStand,playStand,
+ holdLineOp,holdLineReceipt,holdLineArmor,expireHoldLine,clearExpiredHoldLine,preserveHoldLine,noteHoldLineAttack,holdLineAllowsDeparture,playHoldLine};
 });

@@ -44,6 +44,21 @@ test('legacy absence of a Consecrated authority or Blight stamp cannot erase a l
  const ctx=harness(),source=clone(ctx.g),tile=clone(ctx.g.tiles['0,0']);delete source.tiles['0,0'].consecratedAuthority33627;delete source.tiles['0,0'].consecratedUntilRound;delete source.tiles['0,0'].consecratedBy;delete source.tiles['0,0'].blightHealingSuppressedRound33624;
  ctx.mpHandleMessage(packet(ctx,{source}));assert.deepEqual(clone(ctx.g.tiles['0,0']),tile);
 });
+test('status metadata expires only Lyra’s authoritative Expose Weakness source on the same Enemy',()=>{
+ const ctx=harness(),enemy=ctx.g.tiles['0,0'].enemies[0];
+ Object.assign(enemy,{roomEnemyId3301:'same-enemy',conditions:['Exposed','Protected']});
+ rules.recordTemporaryApplication(enemy,'Exposed',{source:'H002-003',token:'lyra-first',duration:'Until the end of Lyra’s next turn.'});
+ rules.recordTemporaryApplication(enemy,'Exposed',{source:'H002-013',duration:'Until triggered or removed.',wasPresent:true});
+ const source=clone(ctx.g),canonical=source.tiles['0,0'].enemies[0];
+ rules.expire(canonical,'source',{source:'H002-003'});
+ canonical.hp=1;canonical.conditions=['Exposed'];
+ const after=()=>enemy.statusDurations33628.Exposed.sources.map(row=>row.source);
+ ctx.mpHandleMessage(packet(ctx,{source,revision:9}));assert.deepEqual(after(),['H002-003','H002-013']);
+ const mismatch=clone(source);mismatch.tiles['0,0'].enemies[0].roomEnemyId3301='other-enemy';
+ ctx.mpHandleMessage(packet(ctx,{source:mismatch}));assert.deepEqual(after(),['H002-003','H002-013']);
+ ctx.mpHandleMessage(packet(ctx,{source,revision:13}));assert.deepEqual(after(),['H002-013']);
+ assert.equal(rules.has(enemy,'Exposed'),true);assert.equal(rules.has(enemy,'Protected'),true);assert.equal(enemy.hp,3);
+});
 test('a closure-only STATE copies scoped tombstones and clears only the exact local active token',()=>{
  const ctx=harness(),before=protectedState(ctx.g),source=clone(ctx.g);source.gold=0;source.heroKills3259.Aldric=0;source.activeEncounter320=null;source.encounterCompletionAuthority33627={version:'3.36.27',scope:scope(source),closed:{'ENC-ACTIVE':{token:'ENC-ACTIVE',id:'EN008'}}};
  ctx.mpHandleMessage(packet(ctx,{tag:'encounterClosedOnly33627',source}));assert.equal(ctx.delegated.length,0);assert.equal(ctx.g.activeEncounter320,null);assert.deepEqual(clone(ctx.g.encounterCompletionAuthority33627),source.encounterCompletionAuthority33627);assert.deepEqual(protectedState(ctx.g),before);

@@ -125,6 +125,38 @@ test('Constrict depends on a successful Restrained application; releasing preser
  const before=g.hp;W.heroStart(g,'Aldric',{token:'turn2'});assert.equal(g.hp,before-1);
  W.apply(g,fx('releaseTether',{sourceId:'E027',targetUid:'source',targetId:'Aldric'}));assert.equal(S.has(g,'Restrained'),false);assert.equal(S.has(g,'Poisoned'),true);
 });
+test('EQ137 Weathered uses the printed Beast for Constrict and only one damage source each Round',()=>{
+ const {g,source}=fixture('E027');
+ g.equipped={Aldric:{Armor:'EQ137'}};
+ W.run(g,source,'afterDamage',[hero(g),1]);
+ const before=g.hp;
+ W.heroStart(g,'Aldric',{token:'weathered-first'});
+ assert.equal(g.hp,before);
+ assert.equal(g.armorDefense1061?.rounds.EQ137,g.round);
+ const saved=structuredClone(g);
+ W.heroStart(saved,'Aldric',{token:'weathered-extra-turn'});
+ assert.equal(saved.hp,before-1);
+ saved.round++;
+ W.heroStart(saved,'Aldric',{token:'weathered-new-round'});
+ assert.equal(saved.hp,before-1);
+ assert.equal(saved.armorDefense1061.rounds.EQ137,saved.round);
+});
+test('EQ137 Weathered respects an older spent receipt and exact source rather than an Enemy name',()=>{
+ const {g,source}=fixture('E027');
+ g.equipped={Aldric:{Armor:'EQ137'}};
+ g.equipmentLoot33612={'eq137:round':g.round};
+ W.run(g,source,'afterDamage',[hero(g),1]);
+ const before=g.hp;
+ W.heroStart(g,'Aldric',{token:'weathered-legacy'});
+ assert.equal(g.hp,before-1);
+ const misnamed=fixture('E001');
+ misnamed.g.equipped={Aldric:{Armor:'EQ137'}};
+ misnamed.source.name='Wolf-like Goblin';
+ const startingHealth=misnamed.g.hp;
+ W.apply(misnamed.g,fx('damage',{sourceUid:'source',sourceId:'E001',ability:'Wolf-like Goblin',targetId:'Aldric',amount:1}));
+ assert.equal(misnamed.g.hp,startingHealth-1);
+ assert.equal(misnamed.g.armorDefense1061,undefined);
+});
 test('condition IDs are normalized before Paralyzing Venom checks preexisting Poisoned',()=>{
  const {g,source}=fixture('E023');g.conditions=['SE001'];W.run(g,source,'afterDamage',[hero(g),1]);assert.equal(S.has(g,'Stunned'),true);
 });

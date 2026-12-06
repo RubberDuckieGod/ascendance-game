@@ -8,13 +8,34 @@ const boundRoom=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoo
 const roomReady=()=>typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const owned=(h,id)=>R.owns(G(),h,id),eq=(h,id)=>R.equipped(G(),h,id),S=h=>R.hero(G(),h);
 function fail(message){log(message);return {error:message}}
+let mechanicChoiceInFlight=false;
+function mechanicChoiceScope(h){
+ const game=G(),campaign=game?.campaign,position=heroPos(h),turn=remote()?window.ascRoomTurn33618?.state():null;
+ return JSON.stringify([boundRoom()?mpRoom:null,campaign?.instanceId32537,campaign?.currentQuest,campaign?.day,
+  game?.questTransitionAuthority33626?.epoch,game?.phase,game?.round,R.encounter(game),R.turn(game,h),turn?.activationSeq,position?.x,position?.y]);
+}
+async function askMechanic(h,method,data){
+ if(mechanicChoiceInFlight||!canAct(h))return null;
+ const choice=window.ascGameChoice;
+ if(!choice?.[method]){fail('Choices are still loading. Try again.');return null}
+ const scope=mechanicChoiceScope(h);
+ mechanicChoiceInFlight=true;
+ try{
+  const answer=await choice[method](data);
+  return canAct(h)&&mechanicChoiceScope(h)===scope?answer:null;
+ }finally{mechanicChoiceInFlight=false}
+}
+const actionCostLabel=cost=>cost===0?'0 Actions':`${cost} Action${cost===1?'':'s'}`;
+const heroChoice=h=>({id:h,label:heroDisplayName(h),description:`${R.body(G(),h).hp}/${heroMaxHp(h)} HP`});
 async function useRope1061(h,key){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using Rope & Grapnel.');
  if(pLoc||pSearch||pEnc)return fail('Resolve the current prompt before using Rope & Grapnel.');
  const offer=R.ropeMoves1061(G(),h,key);if(offer.error)return fail(offer.error);
- const raw=prompt('Rope & Grapnel — choose a connected revealed Location:\n'+offer.moves.map((move,i)=>`${i+1}. ${move.name} · ${move.cost} Action${move.cost===1?'':'s'}`).join('\n'));
- if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
- const move=offer.moves[Number(raw)-1];if(!move)return {cancelled:true};
+ const tileKey=await askMechanic(h,'choose',{title:'Rope & Grapnel',message:'Choose a connected revealed Location.',
+  options:offer.moves.map(move=>({id:move.tileKey,label:move.name,description:actionCostLabel(move.cost)})),cancelLabel:'Cancel'});
+ const move=offer.moves.find(option=>option.tileKey===tileKey);if(!move)return {cancelled:true};
+ const current=R.ropeMoves1061(G(),h,key);
+ if(!current.moves?.some(option=>option.tileKey===tileKey&&option.cost===move.cost))return fail('That Rope & Grapnel move changed. Choose it again.');
  const result=await command('ROPE_GRAPNEL_1061',{itemKey:key,tileKey:move.tileKey},h);
  if(!result?.error){renderInventory();await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
  return result;
@@ -27,10 +48,13 @@ async function useLightingLoot(h,itemKey){
  const quote=window.ascLightingLoot1061?.options(G(),h,itemKey);
  if(!quote||quote.error)return fail(quote?.error||'Torch and Lantern Oil are unavailable.');
  const item=lootById(quote.itemId);
- const raw=prompt(`${item.name} — choose an effect (Cancel keeps the item):\n`+quote.options.map((choice,i)=>`${i+1}. ${choice.label}`).join('\n'));
- if(raw===null||!/^\d+$/.test(raw.trim()))return {cancelled:true};
- const choice=quote.options[Number(raw)-1];
+ const choiceId=await askMechanic(h,'choose',{title:item.name,message:`Choose an effect. ${actionCostLabel(quote.cost)}.`,
+  options:quote.options.map(({id,label})=>({id,label})),cancelLabel:'Keep item'});
+ const choice=quote.options.find(option=>option.id===choiceId);
  if(!choice)return {cancelled:true};
+ const current=window.ascLightingLoot1061.options(G(),h,itemKey);
+ if(current.cost!==quote.cost||!current.options?.some(option=>option.id===choice.id&&option.restrictionId===choice.restrictionId))
+  return fail('That lighting choice changed. Choose it again.');
  lightingPending1061=true;
  try{
   const result=await command('USE_LIGHTING_LOOT_1061',{itemKey,choiceId:choice.id},h);
@@ -50,7 +74,11 @@ async function useWhetstone(h,itemKey){
   return fail('Resolve the current effect before using Whetstone.');
  const quote=window.ascWhetstone1061?.options(G(),h,itemKey);
  if(!quote||quote.error)return fail(quote?.error||'Whetstone is unavailable.');
- if(!confirm(`Use Whetstone on ${quote.weaponName}?`))return {cancelled:true};
+ if(!await askMechanic(h,'confirm',{title:'Whetstone',message:`Sharpen ${quote.weaponName} for your next Weapon Attack. ${actionCostLabel(quote.cost)}.`,
+  acceptLabel:'Use Whetstone',declineLabel:'Keep Whetstone'}))return {cancelled:true};
+ const current=window.ascWhetstone1061.options(G(),h,itemKey);
+ if(current.cost!==quote.cost||current.weaponId!==quote.weaponId||current.instanceId!==quote.instanceId)
+  return fail('The Whetstone target or cost changed. Choose it again.');
  const result=await command('USE_WHETSTONE_1061',{itemKey,weaponId:quote.weaponId},h);
  if(!result?.error){renderInventory();renderAdventureLog()}
  return result;
@@ -75,9 +103,12 @@ async function useHealingPotion1082(h,key){
  const quote=R.healingPotionOptions1082(G(),h,key);if(quote.error)return fail(quote.error);
  let target=quote.targets[0];
  if(quote.targets.length>1){
-  const raw=prompt(quote.name+' — '+(quote.free?'Free consumable':'1 Action')+'\nChoose a Hero:\n'+quote.targets.map((who,i)=>(i+1)+'. '+heroDisplayName(who)+' — '+R.body(G(),who).hp+'/'+heroMaxHp(who)+' HP').join('\n'));
-  if(raw===null)return {cancelled:true};const n=Number(raw);target=Number.isInteger(n)?quote.targets[n-1]:null;if(!target)return {cancelled:true};
+  target=await askMechanic(h,'choose',{title:quote.name,message:`Choose a Hero. ${actionCostLabel(quote.cost)}.`,
+   options:quote.targets.map(heroChoice),cancelLabel:'Keep potion'});
  }
+ if(!quote.targets.includes(target))return {cancelled:true};
+ const current=R.healingPotionOptions1082(G(),h,key);
+ if(current.cost!==quote.cost||!current.targets?.includes(target))return fail('The potion target or cost changed. Choose it again.');
  potionPending1082=true;
  try{
   const out=await command('HEALING_POTION_1082',{itemKey:key,targetHero:target},h);
@@ -93,12 +124,12 @@ async function useRecoveryConsumable(h,itemKey){
  const quote=R.recoveryLootOptions(G(),h,itemKey);if(quote.error)return fail(quote.error);
  let targetHero=quote.targets[0];
  if(quote.targets.length>1){
-  const raw=prompt(quote.name+' — choose a Hero at this Location:\n'+quote.targets.map((hero,i)=>
-   (i+1)+'. '+heroDisplayName(hero)+' — '+R.body(G(),hero).hp+'/'+heroMaxHp(hero)+' HP').join('\n'));
-  if(raw===null)return {cancelled:true};
-  const index=Number(raw)-1;if(!Number.isInteger(index)||!quote.targets[index])return {cancelled:true};
-  targetHero=quote.targets[index];
+  targetHero=await askMechanic(h,'choose',{title:quote.name,message:`Choose a Hero at this Location. ${actionCostLabel(quote.cost)}.`,
+   options:quote.targets.map(heroChoice),cancelLabel:'Keep item'});
  }
+ if(!quote.targets.includes(targetHero))return {cancelled:true};
+ const current=R.recoveryLootOptions(G(),h,itemKey);
+ if(current.cost!==quote.cost||!current.targets?.includes(targetHero))return fail('The consumable target or cost changed. Choose it again.');
  recoveryLootPending=true;
  try{
   const result=await command('RECOVERY_CONSUMABLE',{itemKey,targetHero},h);
@@ -109,12 +140,23 @@ async function useRecoveryConsumable(h,itemKey){
 async function useDamageConsumable1089(h,key,itemId){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using a Consumable.');
  if(pLoc||pSearch||pEnc||requests.size)return fail('Resolve the current action before using a Consumable.');
- const item=lootById(itemId),target=chooseItemEnemy(h,item.name,itemId!=='LT018'&&itemId!=='LT020');
+ const item=lootById(itemId),connected=itemId!=='LT018'&&itemId!=='LT020',targets=itemEnemyTargets(h,connected);
+ if(!targets.length)return fail(`ITEM: ${item.name} has no legal Enemy target.`);
+ let target=targets[0];
+ if(targets.length>1){
+  const byId=new Map(targets.map((row,index)=>[row.en.roomEnemyId3301||`local:${index}`,row]));
+  const chosen=await askMechanic(h,'choose',{title:item.name,message:'Choose an Enemy.',
+   options:[...byId].map(([id,row])=>({id,label:row.en.name,description:`${row.t.name} · ${row.en.hp} HP`})),cancelLabel:'Keep item'});
+  const selected=byId.get(chosen);
+  target=selected&&itemEnemyTargets(h,connected).find(row=>row.en===selected.en||
+   !!selected.en.roomEnemyId3301&&row.en.roomEnemyId3301===selected.en.roomEnemyId3301);
+ }
  if(!target)return {cancelled:true};
  const enemyId=target.en.roomEnemyId3301;
- const localTarget=!boundRoom()&&['LT017','LT018'].includes(itemId);
+ const localTarget=!boundRoom();
  if(!enemyId&&!localTarget)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');
- const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en}:{})},h);
+ const result=await command('DAMAGE_CONSUMABLE_1089',{itemKey:key,enemyId,...(localTarget?{localEnemy:target.en,
+  log,creditDefeat:enemy=>window.creditKill3259?.(h,enemy,item.name),afterDefeat:()=>window.q001AfterEnemyDefeat?.()}:{})},h);
  if(!result?.error&&typeof renderInventory==='function')renderInventory();
  return result;
 }
@@ -123,8 +165,9 @@ async function useSaintIcon(h,itemKey){
   return fail('Resolve the current effect before using Saint’s Icon.');
  const quote=R.saintIconOptions(G(),h,itemKey);
  if(quote.error)return fail(quote.error);
- const choices=quote.targets.map(row=>row.hero),targetHero=choices.length===1?choices[0]:chooseHeroFromList(choices,'Saint’s Icon — choose Hero');
- if(!targetHero)return {cancelled:true};
+ const choices=quote.targets.map(row=>row.hero),targetHero=choices.length===1?choices[0]:await askMechanic(h,'choose',{
+  title:'Saint’s Icon',message:'Choose a Hero.',options:choices.map(heroChoice),cancelLabel:'Keep item'});
+ if(!choices.includes(targetHero))return {cancelled:true};
  const result=await command('USE_SAINT_ICON_1061',{itemKey,targetHero},h);
  if(!result?.error)renderInventory();
  return result;
@@ -138,10 +181,11 @@ async function useWorldTreeHeart(h,itemKey){
  for(const {hero,conditions} of quote.targets){
   if(!conditions.length)continue;
   if(conditions.length===1){cleanses[hero]=conditions[0];continue}
-  const choice=prompt(`Heart of the World Tree — choose a Condition to remove from ${heroDisplayName(hero)}:\n`+
-   conditions.map((condition,index)=>`${index+1}. ${condition}`).join('\n'));
-  if(choice===null||!/^\d+$/.test(choice.trim())||!conditions[Number(choice)-1])return {cancelled:true};
-  cleanses[hero]=conditions[Number(choice)-1];
+  const condition=await askMechanic(h,'choose',{title:'Heart of the World Tree',
+   message:`Choose a Condition to remove from ${heroDisplayName(hero)}.`,
+   options:conditions.map(name=>({id:name,label:name})),cancelLabel:'Keep item'});
+  if(!conditions.includes(condition))return {cancelled:true};
+  cleanses[hero]=condition;
  }
  const result=await command('USE_WORLD_TREE_HEART_1061',{itemKey,cleanses},h);
  if(!result?.error){await window.ascHealingSummons33627?.resolvePassives(h);renderInventory()}
@@ -153,6 +197,13 @@ async function useOwlbearFletching(h,itemKey){
  if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
   return fail('Resolve the current effect before preparing Owlbear Fletching.');
  const result=await command('USE_OWLBEAR_FLETCHING_1061',{itemKey,weaponId:weapon.id},h);
+ if(result?.message){log(result.message);renderInventory()}
+ return result;
+}
+async function useWargHunterSalve(h,itemKey){
+ if(busy()||requests.size||window.ascFirstVisit1061?.blocking(G(),h)||window.ascPartyResourceExtras1058?.pending(G()))
+  return fail('Resolve the current effect before using Warg-Hunter Salve.');
+ const result=await command('USE_WARG_HUNTER_SALVE_1061',{itemKey},h);
  if(result?.message){log(result.message);renderInventory()}
  return result;
 }
@@ -173,10 +224,56 @@ async function useWorldrootSeed(h,itemKey){
  return result;
 }
 async function command(op,args={},h=controlledHero()){
- if(op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
+ const enemies=window.ascEnemyWorld1074;
+ const timeShift=window.ascWandTimeShift1061;
+ if(op===timeShift?.op){
+  if(!remote()||!roomReady()||!mpCanControl(h)||!timeShift.pending(G(),h))return fail('That Temporal Shift choice has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,{...args,hero:h});
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+ if(op===enemies?.arcLightningChoiceOp){
+  if(!remote()||!roomReady()||!mpCanControl(h)||!enemies.pendingArcLightning(G(),h).some(offer=>offer.id===args.offerId))
+   return fail('That Arc Lightning choice has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,{...args,hero:h});
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+ const citadel=window.ascAldricLegendaryBastion1061?.lastCitadel;
+ if(op===citadel?.damageOp){
+  if(!remote()||!roomReady()||!mpCanControl(h)||citadel.pending(G(),h)?.hit.hitId!==args.hitId)
+   return fail('That Last Citadel Reaction has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+ if(['BEGIN_RESTORATION_1061','ANSWER_RESTORATION_1061','CANCEL_RESTORATION_1061'].includes(op)){
+  if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as your Hero to resolve Restoration.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
+
+ const earthbreaker=op==='MAUL_PUSH_1061';
+ const trident=window.ascTridentOfTheTides1061,tidalPull=op===trident?.op;
+ const equipmentMovement=earthbreaker||tidalPull;
+ const countermeasure=window.ascAutomaticCountermeasure1061,fallen=window.ascCommandTheFallen1061;
+ const entryRule=op===countermeasure?.forcedChoice?countermeasure:op===fallen?.forcedChoice?fallen:null;
+ const entryReaction=!!entryRule;
+ if(!equipmentMovement&&!entryReaction&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
- if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
+ if(entryReaction){
+  if(!remote()||h!==entryRule.hero||!mpCanControl(h)||entryRule.pendingForced(G())?.entryId!==args.entryId)
+   return fail(`That ${entryRule.name||'Automatic Countermeasure'} entry has expired.`);
+ }else if(equipmentMovement){
+  const rules=tidalPull?trident:window.ascMaulOfTheMountain1061;
+  if(!remote()||!mpCanControl(h)||!rules?.pending(G(),h).some(offer=>offer.id===args.offerId))
+   return fail(`That ${tidalPull?'Tidal Pull':'Earthbreaker'} choice has expired.`);
+ }else if(op==='MERCHANT_BUY'||op==='CLAIM_BEAST_ENCOUNTER_1061'){const t=remote()?ascRoomTurn33618.state():null;if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail(`A living controlled Hero must be available during Hero Phase to ${op==='MERCHANT_BUY'?'shop':'claim the Warg Hunt reward'}.`);}
+ else if(op==='DECLINE_LOST_MERCHANT'){
+  if(!remote()||h!==controlledHero()||!mpCanControl(h)||window.ascMerchantTerrainRules33627?.offer(G(),h)?.sourceCard!=='SD080')return fail('The Lost Merchant offer has expired.');
+ }
  else if(op==='Q048_HEARTSEED_RECOVER_1074'){
   const t=remote()?ascRoomTurn33618.state():null;
   if(!G()||G().phase!=='Hero Phase'||h!==controlledHero()||!partyHeroes().includes(h)||heroDefeated(h)||!mpCanControl(h)||t?.resolving)return fail('A living controlled Hero must be available during Hero Phase to use the Heartseed Core.');
@@ -185,33 +282,42 @@ async function command(op,args={},h=controlledHero()){
   if(!t||t.resolving||t.passed?.[h]||h!==controlledHero()||heroDefeated(h)||!mpCanControl(h)||G()?.phase!=='Hero Phase'||
      !window.ascEnemyWorld1074?.q058NeedsChoice(G()))return fail('The living solo Hero must choose the Sites before the city defense begins.');
  }else if(!canAct(h))return fail('Start your own living Hero’s turn before using this action.');
- if((pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
+ if(!equipmentMovement&&!entryReaction&&(pLoc||pSearch||pEnc)&&!['STANCE','REFRESH'].includes(op))return fail('Resolve the current prompt before taking another Action.');
  if(op==='COMMAND_BONE_SERVANT'&&(bonePending1059(h)||boundRoom()&&(!roomReady()||typeof mpSocket==='undefined'||mpSocket?.readyState!==1)))return fail('Resolve the pending effect or reconnect before commanding a Servant.');
+ if(['PLAY_RAISE_BONE_SERVANT_1071','PLAY_DEATHS_PATIENCE_1061','PLAY_HARVEST_ESSENCE_1071','PLAY_GRASPING_DEAD_1061','PLAY_SACRIFICIAL_POWER_1061'].includes(op)&&bonePending1059(h))
+  return fail('Resolve the pending effect before playing this Servant card.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
- const result=R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
+ const ward=window.ascArcaneWard1061;
+ const result=op===ward?.op?ward.place(g,h,args,{turnHero:h,commandId:crypto.randomUUID(),free:args.localTimeStop===true,log}):
+  op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
- if((op==='ROPE_GRAPNEL_1061'||op==='QUICK_STRIKE_1061')&&result.enemyEntries1074?.length){
+ if(op==='PLAY_SERVANT_ASSAULT_1071'&&result.killed){window.encounterCompletion320?.();window.q001AfterEnemyDefeat?.();window.checkGenericQuestObjective?.()}
+ if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(!['QUICK_STRIKE_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(op!==ward?.op&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
-function localExtra(h,source){
+function localExtra(h,source,encounter=R.encounter(g)){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
   return fail('Finish the current Living Arrow choice before ending this turn.');
  if(!canAct(h)||pLoc||pSearch||pEnc)return fail('Only the current living Hero without a pending prompt can start an extra turn.');const extra=g.extraTurns33621??={used:{},active:{}};
- const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${R.encounter(g)}`;
+ const orb=source==='LT150',key=orb?R.orbScenarioKey(g):`${h}:${source}:${encounter}`;
  if(orb?!R.orbAvailable(g,h):extra.used[key])return fail('This extra turn is not available.');
  window.ascStatus33627?.heroEnd(h);if(heroDefeated(h)){render();return {ended:true,fatal:true}}
  extra.used[key]=true;extra.active[h]=source;const b=R.body(g,h);b.actions=3;b.difficultPrepared=false;for(const n of ['turnAttackBonus','nextAttackBonus','movedTurn','connectedAttackThisTurn'])b[n]=0;
  const root=window.ascHeroRuntime3362?.root()||(g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}});if(root){root.counters['turn:'+h]=Math.max(1,Number(root.counters['turn:'+h]||0))+1;for(const key of Object.keys(root.turn))if(key.startsWith(h+'::'))delete root.turn[key]}
  window.ascStatus33627?.heroStart(h,{extra:true});if(!heroDefeated(h))drawCardsForHero(h,2);if(!heroDefeated(h)&&!heroHasCondition(h,'Stunned'))delete g.passedHeroes32521?.[h];log(`${heroDisplayName(h)} starts a full extra turn from ${source}: 3 Actions and 2 cards.`);render();return {extraTurn:source};
 }
-function localPendingExtra(h){if(S(h).pendingNight){delete S(h).pendingNight;localExtra(h,'EQ044')}}
-function attackMods(h,c,q){
+function localPendingExtra(h){
+ if(window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRelentlessFury1061?.pending(g,h))return;
+ const pending=S(h).pendingNight;if(!pending)return;
+ delete S(h).pendingNight;localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
+}
+function attackMods(h,c,q,{preserveConcealment=false}={}){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
  const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061,priorFletching=g.pendingWeaponAttack33621?.owlbearFletching1061,priorOil=g.pendingWeaponAttack33621?.goblinbaneOil1061;
  s.lastAttackData={weaponAttack:true,traits};
@@ -225,17 +331,20 @@ function attackMods(h,c,q){
   log('Whetstone: '+heroDisplayName(h)+' gains +1 Weapon for this Attack.');
  }
  if(window.ascEnemyRuntime1074?.noteOwlbearFletching(h,q.en,c))mods.bonus++;
- const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
+ const statusRules=globalThis.ascStatusRules33627;if(statusRules){const p=heroPos(h),token=statusRules.body(g,h)?.statusActivation33627?.start||R.turn(g,h),effects=statusRules.attackEffects(statusRules.body(g,h),{round:g.round,token,preserveConcealment,alliedHere:partyHeroes().some(w=>w!==h&&!heroDefeated(w)&&heroPos(w).x===p.x&&heroPos(w).y===p.y),targetTraits:[q.en.traits,q.en.enemyType,q.en.type,q.en.name].flat().join(' ')});mods.bonus+=effects.bonus;mods.post+=effects.post}
  if(heroHasCondition(h,'Staggered')){mods.bonus--;removeHeroCondition(h,'Staggered')}
  if(eq(h,'EQ013')&&R.nearFeature(g,q.t))mods.post++;
- if(eq(h,'EQ044')&&s.nightFirstEncounter!==enc){mods.bonus+=2;s.nightFirstEncounter=enc}
+ if(eq(h,'EQ044')){
+  mods.nightEncounter=enc;
+  if(s.nightFirstEncounter!==enc){mods.bonus+=2;s.nightFirstEncounter=enc}
+ }
  if(eq(h,'EQ068')){
   if(s.stanceEncounter!==enc){s.stance=prompt('Worldheart Staff: Flame, Frost, Storm, or Life?', 'Flame')||'Flame';if(!['Flame','Frost','Storm','Life'].includes(s.stance))s.stance='Flame';s.stanceEncounter=enc;if(remote())rpc('MECHANICS_COMMAND','STANCE',{stance:s.stance}).then(r=>{if(r.error)fail(r.error)})}
   if(s.stance==='Flame'&&/fire|flame|ember/i.test([c?.traits,c?.rules].join(' ')))mods.post+=2;
  }
  return mods;
 }
-function afterAttack(h,c,q,damage,dead){
+function afterAttack(h,c,q,damage,dead,attackEncounter){
  R.markAttack(g,h);
  if(dead&&globalThis.ascStatusRules33627){const rules=ascStatusRules33627,effect=rules.killEffects(rules.body(g,h),{round:g.round,token:rules.body(g,h)?.statusActivation33627?.start||R.turn(g,h)});if(effect.heal)healHeroBy(h,effect.heal,'Bloodthirsty')}
  if(damage<=0)return;const s=S(h),enc=R.encounter(g);
@@ -247,29 +356,85 @@ function afterAttack(h,c,q,damage,dead){
   if(s.stance==='Frost'&&/cold|frost|ice/i.test([c?.traits,c?.rules].join(' '))&&q.en.hp>0){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
   if(s.stance==='Storm'&&/lightning|storm|thunder/i.test([c?.traits,c?.rules].join(' '))){const other=(q.t.enemies||[]).find(en=>en!==q.en&&en.hp>0);if(other){other.hp=Math.max(0,other.hp-1);log(`Worldheart Storm: ${other.name} suffers 1 Lightning chain damage.`);if(!other.hp){q.t.enemies=q.t.enemies.filter(en=>en!==other);recordKill32521?.(h,other,'Worldheart Storm')}}}
  }
- if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${enc}`])s.pendingNight=true;
+ const nightEncounter=attackEncounter??enc;
+ if(dead&&eq(h,'EQ044')&&!remote()&&!g.extraTurns33621?.used?.[`${h}:EQ044:${nightEncounter}`])s.pendingNight=nightEncounter;
 }
 function freeMoveAllowed(h){const allowed=R.freeMoveAllowed(g,h);if(!allowed)log('Skullcrusher — Heavy Swing: make an Attack before taking a free Move.');return allowed}
 async function rapidFire(h=controlledHero()){
  if(!canAct(h)||!eq(h,'EQ055'))return fail('Equip Repeating Crossbow and start your turn.');const s=S(h);
  if((s.rapidUses||0)>=3)return fail('Reload before using Rapid Fire again.');if(heroActionCount(h)<1)return fail('Rapid Fire needs 1 Action.');
- let q=chooseWeaponTarget(h);if(!q)return {cancelled:true};
- if(remote()){const targetId=q.en.roomEnemyId3301,r=await command('RAPID_FIRE',{},h);if(r.error)return r;let refreshed=null;for(const t of Object.values(g.tiles||{})){const en=(t.enemies||[]).find(en=>en.roomEnemyId3301===targetId&&en.hp>0);if(en){refreshed={...q,en,t};break}}q=refreshed||chooseWeaponTarget(h)}else{spendHeroActions(h,1);s.rapidUses=(s.rapidUses||0)+1}
- try{const fire=ref=>window.equipmentGrantedAttack33621(h,ref,'Rapid Fire',-1);if(q)fire(q);const next=chooseWeaponTarget(h);if(next)fire(next);render();mpScheduleState();return {shots:2}}finally{if(remote()){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}}
+ const pick=title=>window.chooseClickableAttackTarget(h,title);
+ let first=await pick('Rapid Fire — first target');
+ if(!first||!canAct(h)||!eq(h,'EQ055')||heroActionCount(h)<1||(S(h).rapidUses||0)>=3)return {cancelled:true};
+ const hosted=remote(),targetId=first.en.roomEnemyId3301;
+ if(hosted){
+  const result=await command('RAPID_FIRE',{},h);
+  if(result.error)return result;
+ }else{
+  spendHeroActions(h,1);
+  s.rapidUses=(s.rapidUses||0)+1;
+ }
+ try{
+  const fire=target=>window.equipmentGrantedAttack33621(h,target,'Rapid Fire',-1);
+  if(hosted)first=enemiesInWeaponRange(h).find(target=>target.en.roomEnemyId3301===targetId)??await pick('Rapid Fire — first target');
+  if(first)fire(first);
+  const second=await pick('Rapid Fire — second target');
+  if(second)fire(second);
+  render();mpScheduleState();return {shots:2};
+ }finally{
+  if(hosted){window.ascCombat33621?.flush('rapid-fire-finished');mpScheduleState();await command('FINISH_RAPID',{},h)}
+ }
 }
 function craftPlan(recipe,h){return R.craftPlan(recipe,heroInventory(h),lootById,owned(h,'LT159'))}
 function encounterUI(p){if(!pEnc)return;Object.assign(pEnc,p);pEnc.roll=p.severity;pEnc.roomAuthority3305=remote();document.querySelector('#severity').textContent=`${p.severity} (d6 ${p.baseRoll})`;document.querySelector('#encEffect').textContent=p.text||''}
+let truePathsInFlight=false;
 async function truePaths(){
  const h=controlledHero();if(!canAct(h)||!eq(h,'EQ103')||!pEnc||pEnc.severityMode!=='rolled'||pEnc.ancientWisdom1061)return fail('True Paths needs an eligible rolled Travel Encounter.');
- let offer=pEnc.truePaths33621;
+ if(truePathsInFlight)return {cancelled:true};
+ const encounter=pEnc,scope=mechanicChoiceScope(h),serial=encounter.encounterSerial33621,cardId=encounter.card?.id;
+ const sameEncounter=()=>pEnc===encounter||boundRoom()&&serial!=null&&pEnc?.encounterSerial33621===serial&&pEnc.card?.id===cardId;
+ let offer=encounter.truePaths33621;
  if(offer&&offer.chosen!==null)return fail('True Paths was already used for this Encounter.');
- if(offer){}
- else if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_REROLL');if(a.error)return fail(a.error);offer=a.result.pending.truePaths33621;encounterUI(a.result.pending)}
- else{offer=pEnc.truePaths33621={original:pEnc.baseRoll,reroll:1+Math.floor(Math.random()*6),chosen:null}}
- const keep=confirm(`True Paths: original ${offer.original}, reroll ${offer.reroll}. OK keeps the reroll; Cancel keeps the original.`)?'reroll':'original';
- if(remote()){const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);encounterUI(a.result.pending)}else{offer.chosen=keep;pEnc.baseRoll=offer[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc)}render();return {keep};
+ truePathsInFlight=true;
+ try{
+  if(!offer&&remote()){
+   const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_REROLL');if(a.error)return fail(a.error);
+   if(!canAct(h)||!sameEncounter()||mechanicChoiceScope(h)!==scope)return {cancelled:true};
+   encounterUI(a.result.pending);offer=pEnc.truePaths33621;
+  }else if(!offer)offer=pEnc.truePaths33621={original:pEnc.baseRoll,reroll:1+Math.floor(Math.random()*6),chosen:null};
+  const reroll=await askMechanic(h,'confirm',{title:'True Paths',message:'Choose which Travel Encounter roll to keep.',
+   acceptLabel:`Keep reroll (${offer.reroll})`,declineLabel:`Keep original (${offer.original})`});
+  const current=pEnc?.truePaths33621;
+  if(reroll===null||!sameEncounter()||mechanicChoiceScope(h)!==scope||current?.chosen!==null||
+     current.original!==offer.original||current.reroll!==offer.reroll)return {cancelled:true};
+  const keep=reroll?'reroll':'original';
+  if(remote()){
+   const a=await rpc('EXPLORATION_COMMAND','ENCOUNTER_KEEP',{keep});if(a.error)return fail(a.error);
+   if(sameEncounter()&&mechanicChoiceScope(h)===scope)encounterUI(a.result.pending);
+  }else{
+   current.chosen=keep;pEnc.baseRoll=current[keep];pEnc.severity=Math.max(1,pEnc.baseRoll+(pEnc.worldModifier||0));
+   const reduction=window.ascPartyResourceExtras1058.travelReductionTotal(pEnc);
+   if(reduction)pEnc.severity=window.ascPartyResourceExtras1058.reduceVillageScoutSeverity(pEnc.severity+(pEnc.ambush1061?.modifier||0)+(pEnc.regionalPressure1070||0),reduction);
+   pEnc.text=encResult(pEnc.card,pEnc.severity);encounterUI(pEnc);
+  }
+  render();return {keep};
+ }finally{truePathsInFlight=false}
 }
-function refreshWorldheart(){const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');const i=options.length===1?0:Number(prompt('Refresh which Ability?\n'+options.map((q,i)=>`${i+1}. ${q.name}`).join('\n')))-1;return options[i]?command('REFRESH',options[i]):{cancelled:true}}
+async function chooseWorldheartStance(h){
+ const stances=['Flame','Frost','Storm','Life'];
+ const stance=await askMechanic(h,'choose',{title:'Worldheart Staff',message:'Choose your stance for this Encounter.',
+  options:stances.map(label=>({id:label,label})),cancelLabel:'Cancel'});
+ if(!stances.includes(stance)||S(h).stanceEncounter===R.encounter(g))return {cancelled:true};
+ return command('STANCE',{stance},h);
+}
+async function refreshWorldheart(){
+ const h=controlledHero(),options=R.cooldowns(g,h);if(!options.length)return fail('No Ability is on cooldown.');
+ const byId=new Map(options.map(row=>[`${row.kind}:${row.key}`,row]));
+ const selected=options.length===1?options[0]:byId.get(await askMechanic(h,'choose',{title:'Worldheart’s Gift',
+  message:'Choose which Ability to refresh.',options:[...byId].map(([id,row])=>({id,label:row.name})),cancelLabel:'Cancel'}));
+ if(!selected||!R.cooldowns(g,h).some(row=>row.kind===selected.kind&&row.key===selected.key))return {cancelled:true};
+ return command('REFRESH',selected,h);
+}
 
 function bonePending1059(h){
  const p=globalThis.ascPartyResourceExtras1058?.pending?.(g),w=g.partyResourceSources1058?.scope===globalThis.ascPartyResources1058?.scope(g)?g.partyResourceSources1058?.witness:null;
@@ -281,15 +446,22 @@ function boneOptions1059(h){
  if(!canAct(h)||requests.size||t?.pendingByHero?.[h])return {error:'Start or finish the current Hero action first.'};
  return R.boneCommandOptions(g,h,{turnHero:remote()?t?.turnHero:h,requireRoomId:remote(),pending:bonePending1059(h)});
 }
-function boneChoose1059(title,rows){
- if(!rows.length)return null;if(rows.length===1)return rows[0];
- const answer=prompt(title+'\n'+rows.map((r,i)=>(i+1)+'. '+r.label).join('\n')+'\nCancel to leave the Action unspent.','1');
- if(answer===null||!/^\d+$/.test(answer.trim()))return null;return rows[Number(answer)-1]||null;
+async function boneChoose1059(h,title,rows){
+ if(rows.length<2)return rows[0]||null;
+ const selected=await askMechanic(h,'choose',{title,options:rows.map(({id,label,description})=>({id,label,description})),cancelLabel:'Cancel'});
+ return rows.find(row=>row.id===selected)||null;
 }
 async function commandBone1059(){
  const h=controlledHero(),q=boneOptions1059(h);if(q.error)return fail(q.error);
- const from=boneChoose1059('Choose Bone Servant',q.locations.map(x=>({...x,label:x.name+' · '+x.count+' Servant'+(x.count===1?'':'s')})));if(!from)return {cancelled:true};
- const picked=boneChoose1059('Command Bone Servant · 1 Action',[...from.targets.map(x=>({label:'Deal damage to '+x.name+' ('+x.hp+' HP)',mode:'damage',enemyId:x.id})),...from.moves.map(x=>({label:'Move to '+x.name,mode:'move',to:x.key}))]);if(!picked)return {cancelled:true};
+ const from=await boneChoose1059(h,'Choose a Bone Servant Location',q.locations.map(x=>({...x,id:x.key,label:x.name,
+  description:`${x.count} Servant${x.count===1?'':'s'}`})));if(!from)return {cancelled:true};
+ const picked=await boneChoose1059(h,'Command Bone Servant · 1 Action',[
+  ...from.targets.map(x=>({id:`damage:${x.id}`,label:`Deal damage to ${x.name}`,description:`${x.hp} HP`,mode:'damage',enemyId:x.id})),
+  ...from.moves.map(x=>({id:`move:${x.key}`,label:`Move to ${x.name}`,mode:'move',to:x.key})),
+ ]);if(!picked)return {cancelled:true};
+ const current=boneOptions1059(h).locations?.find(location=>location.key===from.key);
+ if(!current||(picked.mode==='damage'?!current.targets.some(enemy=>enemy.id===picked.enemyId):!current.moves.some(move=>move.key===picked.to)))
+  return fail('The Bone Servant choice changed. Choose it again.');
  const result=await command('COMMAND_BONE_SERVANT',{from:from.key,mode:picked.mode,enemyId:picked.enemyId,to:picked.to},h);
  if(!result||result.error||result.duplicate)return result;
  if(result.mode==='move')log('Command Bone Servant: moves from '+result.fromName+' to '+result.toName+'.');
@@ -298,18 +470,68 @@ async function commandBone1059(){
  render();mpScheduleState();return result;
 }
 
+let shadowCastFrame=null,waitingShadowCast=null;
+function findShadowCast(h,cards){
+ const cast=shadowCastFrame||waitingShadowCast;
+ if(!cast||cast.game!==G()||cast.hero!==h||cast.sent||!Array.isArray(cards?.discard)||
+    cards.hand?.some(c=>c.uid===cast.claim.cardUid)||
+    !cards.discard.some(c=>c.uid===cast.claim.cardUid&&c.id===cast.claim.cardId))return null;
+ return cast;
+}
+function beginShadowSpellCast(old,receiver,args){
+ const g=G(),h=controlledHero(),card=args[0],wand=window.ascWandShadows1061,unit=window.ascStatusRules33627.body(g,h);
+ if(shadowCastFrame||window.isTimeStopFreeCard32525?.(card)||!wand?.available(g,h)||!wand.ownsCard(h,card)||
+    !unit?.hand?.some(row=>row.uid===card.uid&&row.id===card.id))return old.apply(receiver,args);
+ const cost=extraCardActionCost32611(h,card,unit);
+ if(!Number.isSafeInteger(cost)||cost<1)return old.apply(receiver,args);
+ const claim={cardId:card.id,cardUid:card.uid,cost};
+ const cast=shadowCastFrame={game:g,hero:h,claim};
+ const finish=out=>{
+  if(findShadowCast(h,unit)===cast){
+   if(remote()){waitingShadowCast=cast;mpScheduleState();}
+   else if(wand.arm(g,h,claim,crypto.randomUUID()))render();
+  }
+  if(shadowCastFrame===cast)shadowCastFrame=null;
+  return out;
+ };
+ try{
+  const out=old.apply(receiver,args);
+  if(out?.then)return out.then(finish,error=>{shadowCastFrame=null;throw error;});
+  return finish(out);
+ }catch(error){shadowCastFrame=null;throw error;}
+}
+window.ascWandSpellClaim1061=(h,cards)=>{
+ const cast=findShadowCast(h,cards);
+ if(!cast)return null;
+ if(!ascRoomTurn33618.commitSpent(h,'shadow-step-spell:'+cast.claim.cardUid))return null;
+ cast.sent=true;
+ if(waitingShadowCast===cast)waitingShadowCast=null;
+ return cast.claim;
+};
+async function chooseMovementEntry(h,entry){
+ const choices={};
+ if(entry.fog){
+  const hidden=await askMechanic(h,'confirm',{title:'Foggy Meadow — Hidden Movement',message:'Choose the benefit of entering Foggy Meadow.',
+   acceptLabel:'Gain Hidden',declineLabel:'Gain +1 Armor'});
+  if(hidden===null)return null;
+  choices.fog=hidden?'Hidden':'Armor';
+ }
+ if(entry.wildGrowth){
+  const regrow=await askMechanic(h,'confirm',{title:'Wild Growth',message:`Give ${heroDisplayName(h)} Regenerating?`,
+   acceptLabel:'Give Regenerating',declineLabel:'Skip Wild Growth'});
+  if(regrow===null)return null;
+  choices.wildGrowth=regrow;
+ }
+ return choices;
+}
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  const h=controlledHero(),add=(label,fn,allowPending=false)=>{const b=document.createElement('button');b.textContent=label;b.disabled=!canAct(h)||(!allowPending&&!!(pLoc||pSearch||pEnc))||!!(S(h).rapidPendingId&&label!=='Finish Rapid Fire');b.onclick=()=>Promise.resolve(fn()).catch(e=>fail(e.message));panel.appendChild(b)};
  const quick=window.ascQuickStrike1061,offer=quick?.offer(g,h),moves=offer?quick.moves(g,h):[];
  if(moves.length){
   const chooseQuickStrike=async(tileKey)=>{
-   const choices={};
-   if(tileKey!==null){
-    const entry=quick.entryOptions(g,h,tileKey);
-    if(entry.fog)choices.fog=confirm('Foggy Meadow — Hidden Movement: OK to gain Hidden, or Cancel to gain +1 Armor.')?'Hidden':'Armor';
-    if(entry.wildGrowth)choices.wildGrowth=confirm(`Wild Growth: give ${heroDisplayName(h)} Regenerating?`);
-   }
+   const choices=tileKey===null?{}:await chooseMovementEntry(h,quick.entryOptions(g,h,tileKey));
+   if(!choices)return {cancelled:true};
    const result=await command('QUICK_STRIKE_1061',{enemyId:offer.enemyId,tileKey,decline:tileKey===null,choices},h);
    if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
    return result;
@@ -321,6 +543,21 @@ function renderControls(){
   add('Decline Quick Strike',()=>chooseQuickStrike(null));
   panel.lastElementChild.dataset.quickStrike='decline';
  }
+ const wand=window.ascWandShadows1061,shadow=wand?.offer(g,h);
+ if(shadow){
+  const chooseShadow=async tileKey=>{
+   const choices=tileKey===null?{}:await chooseMovementEntry(h,quick.entryOptions(g,h,tileKey));
+   if(!choices)return {cancelled:true};
+   const result=await command('SHADOW_STEP_1061',{offerId:shadow.id,tileKey,choices},h);
+   if(result?.enemyEntries1074?.length){await window.ascHealingSummons33627?.resolvePassives(h);await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);}
+  };
+  for(const move of wand.moves(g,h)){
+   add(`Shadow Step → ${move.name}`,()=>chooseShadow(move.tileKey));
+   panel.lastElementChild.dataset.shadowStep=move.tileKey;
+  }
+  add('Decline Shadow Step',()=>chooseShadow(null));
+  panel.lastElementChild.dataset.shadowStep='decline';
+ }
  if(heroHasCondition(h,'Knocked Down'))add('Stand · 1 Action',()=>command('STAND',{},h));
  if(!G().campaign?.downtime||!window.ascMasterworksDowntimeCapability1061?.enabled(G()))add('Rest · 2 Actions',()=>window.restHero33621(h));
  if(h==='Mordren'){const q=boneOptions1059(h),b=document.createElement('button');b.id='commandBoneServant1059';b.textContent='Command Bone Servant · 1 Action';b.disabled=!!q.error;b.title=q.error||'Once per Round: one Servant within 2 connections moves or deals 1 direct damage.';b.onclick=()=>Promise.resolve(commandBone1059()).catch(e=>fail(e.message));panel.appendChild(b);}
@@ -329,7 +566,18 @@ function renderControls(){
  if(owned(h,'LT026')&&R.restriction(R.tile(g,h)))add('Use Lockpick Set',()=>command('LOCKPICK',{},h));
  if(S(h).rapidPendingId)add('Finish Rapid Fire',()=>command('FINISH_RAPID'));
  if(eq(h,'EQ055')){add('Rapid Fire · 1 Action',()=>window.rapidFire33621(h));add('Reload · 1 Action',()=>command('RELOAD',{},h))}
- if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>{const stance=prompt('Flame, Frost, Storm, or Life?','Flame');return stance?command('STANCE',{stance}):null},true);add('Worldheart’s Gift',refreshWorldheart,true)}
+ const crossbow=window.ascEnemyHeroAttack1074;
+ const reloadableCrossbow=crossbow?.reloadableCrossbow(g,h);
+ if(crossbow?.arcaneBallistaExhausted(g,h)){
+  const exhausted=document.createElement('div');exhausted.className='muted';
+  exhausted.textContent=crossbow.arcaneBallistaError;panel.appendChild(exhausted);
+ }
+ if(reloadableCrossbow){
+  const heavy=reloadableCrossbow.id==='EQ054';
+  if(crossbow.crossbowUnloaded(g,h))add(`Reload ${reloadableCrossbow.name} · 1 Action`,()=>command(heavy?'RELOAD_HEAVY_CROSSBOW_1061':'RELOAD_EXPLOSIVE_CROSSBOW_1061',{},h));
+  else if(!heavy)add('Explosive Bolt · 1 Action',()=>window.ascEnemyRuntime1074?.fireExplosiveBolt());
+ }
+ if(eq(h,'EQ068')){if(S(h).stanceEncounter!==R.encounter(g))add('Choose Worldheart Stance',()=>chooseWorldheartStance(h),true);add('Worldheart’s Gift',refreshWorldheart,true)}
  if(eq(h,'EQ103')&&pEnc?.severityMode==='rolled'&&!pEnc.ancientWisdom1061&&(!pEnc.truePaths33621||pEnc.truePaths33621.chosen===null))add(pEnc.truePaths33621?'Choose True Paths Roll':'True Paths · Reroll',truePaths,true);
  if(R.orbAvailable(g,h))add('End turn / Orb of Ages',()=>window.extraTurn33621(h));
  globalThis.ascBlightPatch33624?.render?.();
@@ -341,7 +589,7 @@ function install(){
  window.commandBoneServant1059=commandBone1059;
  window.restHero33621=h=>command('REST',{},h||controlledHero());window.rapidFire33621=rapidFire;window.extraTurn33621=(h=controlledHero())=>remote()?command('EXTRA_TURN',{},h):localExtra(h,'LT150');
  window.craftingMaterialPlan33621=craftPlan;window.consumeCraftingCrystal33621=h=>R.consume(g,h,'LT159');window.heroMayMoveFree33621=freeMoveAllowed;
- window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
+ window.ascMechanics33621={commandPending:()=>requests.size>0,extraTurnAwaitingReaction1061,command,useLightingLoot,placeEntryLoot,useWhetstone,useWorldrootSeed,useSaintIcon,useWorldTreeHeart,useOwlbearFletching,useGoblinbaneOil,useWargHunterSalve,attackMods,afterAttack,freeMoveAllowed,localPendingExtra,truePaths,refreshWorldheart,craftPlan,rapidFire,render:renderControls,rules:R};
  const search0=window.search;window.search=function(){if(R.restriction(R.tile(g,controlledHero())))return fail('Unlock this Location or use a Lockpick Set before Searching.');return search0.apply(this,arguments)};
  const use=window.useConsumable;
  window.useConsumable=function(h,key){
@@ -351,9 +599,11 @@ function install(){
   if(['LT023','LT024'].includes(row?.id))return useLightingLoot(h,key);
   if(['LT021','LT022'].includes(row?.id))return placeEntryLoot(h,key,row.id);
   if(row?.id==='LT193')return useGoblinbaneOil(h,key);
+  if(row?.id==='LT194')return useWargHunterSalve(h,key);
   if(row?.id==='LT192')return useOwlbearFletching(h,key);
   if(row?.id==='LT028')return useWhetstone(h,key);
   if(['LT017','LT018'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
+ if(row?.id==='LT019'&&!boundRoom())return useDamageConsumable1089(h,key,row.id);
   if(boundRoom()&&window.ascRoomTurn33618?.state()?.damageConsumables1089===true&&['LT016','LT019','LT020'].includes(row?.id))return useDamageConsumable1089(h,key,row.id);
   if(row?.id==='LT015')return command('SMOKE_BOMB_1061',{itemKey:key},h).then(result=>{if(!result?.error)renderInventory();return result});
   if(row?.id==='LT025')return useRope1061(h,key);
@@ -364,18 +614,28 @@ function install(){
   return use.apply(this,arguments);
  };
  const heal=window.healHeroBy;window.healHeroBy=function(h,n,label){const healer=G()?.equipmentLootActingHero33612||controlledHero();if(n>0&&eq(healer,'EQ068')&&S(healer).stanceEncounter===R.encounter(g)&&S(healer).stance==='Life')n+=2;return heal.call(this,h,n,label)};
- const draw=window.startEncounter;window.startEncounter=function(){if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;const r=draw.apply(this,arguments);for(const h of partyHeroes())if(eq(h,'EQ068')){delete S(h).stanceEncounter;delete S(h).giftEncounter}return r};
+ const draw=window.startEncounter;
+ window.startEncounter=function(source){
+  if(!remote()&&window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
+  if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
+  const result=draw.apply(this,arguments);
+  for(const hero of partyHeroes())if(eq(hero,'EQ068')){delete S(hero).stanceEncounter;delete S(hero).giftEncounter}
+  return result;
+ };
  for(const name of ['attack','playHandCard','playLyraCard','playSeraphineCard','playExtraCard','heroBasicAttackFor']){const old=window[name];if(typeof old!=='function')continue;window[name]=function(){const out=old.apply(this,arguments);if(out&&typeof out.then==='function')return out.then(r=>{if(!remote())localPendingExtra(controlledHero());return r});if(!remote())localPendingExtra(controlledHero());return out}}
  let legacyDepth=0;
  for(const [name,h,bonusIndex]of [['aldricCardAttack','Aldric',null],['lyraAttackEnemy','Lyra',2],['seraphineAttackEnemy','Seraphine',2],['playCard','Aldric',null]]){
   const old=window[name];if(typeof old!=='function')continue;window[name]=function(){
    if(legacyDepth)return old.apply(this,arguments);const args=[...arguments],en=name==='playCard'?args[1]:args[0],ref=en&&findE(en);if(!ref||en.hp<=0)return old.apply(this,arguments);
    if(name==='playCard'&&(g.phase!=='Hero Phase'||g.actions<(args[2]?.cost??1)||!livingEnemies(cur()).includes(en)))return old.apply(this,arguments);
-   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t},mods=attackMods(h,card,q),before=en.hp,base=window.aldricBaseAttackValue;
+   const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t};
+   const preserveConcealment=name==='lyraAttackEnemy'&&args[3]?.roomStrike&&
+    !!globalThis.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(args[3].card?.id);
+   const mods=attackMods(h,card,q,{preserveConcealment}),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}
    if(mods.post&&en.hp>0){en.hp=Math.max(0,en.hp-mods.post);if(!en.hp){q.t.enemies=q.t.enemies.filter(e=>e!==en);recordKill32521?.(h,en,'Weapon damage');q001AfterEnemyDefeat?.()}}
-   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0);return out;
+   afterAttack(h,card,q,Math.max(0,before-en.hp),en.hp<=0,mods.nightEncounter);return out;
   };
  }
  const end=window.endTurn;window.endTurn=function(){if(!boundRoom()&&g?.extraTurns33621)g.extraTurns33621.active={};return end.apply(this,arguments)};
@@ -385,6 +645,8 @@ function install(){
   if(m?.room===mpRoom&&/^(MECHANICS|EXPLORATION)_COMMAND_(ACK|REJECTED)$/.test(m.type)){const out=before.apply(this,arguments);const resolve=requests.get(m.data?.id);if(resolve){requests.delete(m.data.id);if(m.type==='MECHANICS_COMMAND_ACK')window.ascActionGuard33621?.reconcileServer(controlledHero());resolve(m.type.endsWith('REJECTED')?{error:m.data.reason,code:m.data.code,resourceSeq:m.data.resourceSeq}:m.data)}return out}
   let out;const snapshot=m?.room===mpRoom&&['ROOM_STATE','STATE','STATE_REJECTED','ADVENTURE_START','ADVENTURE_RESUME','ROUND_RESOLVE_ACK'].includes(m.type);if(snapshot){window.ascApplyingRoom33621=true;try{out=before.apply(this,arguments)}finally{window.ascCombat33621?.rebase('authoritative-snapshot');window.ascHeroLedger33621?.rebase('authoritative-snapshot');window.ascResourceLedger33621?.rebase();window.ascApplyingRoom33621=false}}else out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='RESOURCE_STATE'&&g){if(m.data?.resources?.mechanics33621)g.mechanics33621=structuredClone(m.data.resources.mechanics33621);if(m.data?.resources?.extraTurns33621)g.extraTurns33621=structuredClone(m.data.resources.extraTurns33621);renderControls()}return out;
  };
+ const spellCard=window.playExtraCard;
+ if(typeof spellCard==='function')window.playExtraCard=function(...args){return beginShadowSpellCast(spellCard,this,args)};
  const render0=window.render;window.render=function(){const r=render0.apply(this,arguments);renderControls();return r};
  renderControls();
  // Load the small v10.58 party-resource HUD after the existing controls are installed.

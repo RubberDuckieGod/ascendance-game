@@ -71,6 +71,8 @@ for(const count of [1,2])test(`Quest chain: ${count===1?'one online Hero':'two n
   await advanceAndBegin(host);
   const after=await canonical(host);
   expect(after.campaign).toMatchObject({activeEvent:'WE002',currentQuest:'Q004',day:1,downtime:false});
+  expect(after.campaign.genericQuest.flags.q004HeldWarCamp1061?.id).toBe('L019');
+  expect(after.pool.some(tile=>tile.id==='L019')).toBe(false);
   expect(after.round).toBe(1);expect(Object.keys(after.tiles)).toEqual(['0,0']);expect(after.xp.Rowan).toBe(before.xp.Rowan+50);expect(after.gold).toBe(before.gold);expect(after.reputation).toBe(before.reputation);expect(after.campaign.history).toEqual(before.campaign.history);
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({event:g.campaign.activeEvent,quest:g.campaign.currentQuest,round:g.round,xp:g.xp.Rowan,tiles:Object.keys(g.tiles)}))).toEqual({event:'WE002',quest:'Q004',round:1,xp:250,tiles:['0,0']});expect(page.chainErrors).toEqual([])}
   const rejected=await host.evaluate(()=>chainPackets.filter(message=>message.type==='QUEST_TRANSITION_REJECTED_33626').map(message=>message.data.reason));expect(rejected).toEqual([]);

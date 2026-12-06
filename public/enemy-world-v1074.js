@@ -12,17 +12,176 @@
 const clone=x=>x==null?x:JSON.parse(JSON.stringify(x)),num=(x,d=0)=>Number.isFinite(Number(x))?Number(x):d;
 const originalDamage=S.damage,body=S.body,pos=S.position;
 const owlbearHunt=()=>typeof module==='object'&&module.exports?require('./q004-owlbear-hunt-1061.js'):globalThis.ascQ004OwlbearHunt1061;
+const legendaryBastion=()=>typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
+const titanUnbound=()=>typeof module==='object'&&module.exports?require('./garruk-titan-unbound-1061.js'):globalThis.ascGarrukTitan1061;
 const towerShield=()=>typeof module==='object'&&module.exports?require('./tower-shield-1061.js'):globalThis.ascTowerShield1061;
 const q005Rules=()=>typeof module==='object'&&module.exports?require('./q005-supply-rules-1061.js'):globalThis.ascQ005Supply1061;
+const q004Journal=()=>typeof module==='object'&&module.exports?require('./q004-scout-journal-1061.js'):globalThis.ascQ004ScoutJournal1061;
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
+const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
+const wandShadows=()=>typeof module==='object'&&module.exports?require('./wand-shadows-1061.js'):globalThis.ascWandShadows1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.day||0,g?.campaign?.questAttempt||'',g?.questTransitionAuthority33626?.epoch??g?.partyResourceEpoch1058??0]);
 const phaseToken=g=>scope(g)+':round:'+num(g.round,1)+':Enemy';
+const activeEnemyActivations=new WeakSet();
+const militiaSpearField='militiaSpearBrace1061';
+const militiaEnemyId=en=>en?.enemyUid1074||en?.roomEnemyId3301;
+const militiaReceipt=g=>g?.[militiaSpearField]?.scope===scope(g)?g[militiaSpearField]:null;
+function legacyMilitiaTarget(g,h){
+ const state=body(g,h)?.equipmentLoot33612;
+ const round=state?.braceRound;
+ return Number.isSafeInteger(round)&&round>=1&&round<=Number(g.round)?militiaEnemyId(state.braceEnemy):null;
+}
+function clearLegacyMilitiaBrace(g,h){
+ const state=body(g,h)?.equipmentLoot33612;
+ if(state){delete state.braceEnemy;delete state.braceRound;}
+}
+function militiaSpearEntry(g,en,tileKey){
+ if(!activeEnemyActivations.has(en)||num(en.hp)<=0)return;
+ const enemy=uid(g,en);
+ for(const hero of party(g)){
+  if(num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ111')||key(pos(g,hero))!==tileKey)continue;
+  const receipt=militiaReceipt(g)||(g[militiaSpearField]={scope:scope(g),targetsByHero:{}});
+  const targets=receipt.targetsByHero[hero]??=[];
+  if(!targets.includes(enemy))targets.push(enemy);
+ }
+}
+function takeMilitiaSpearBrace(g,h,en){
+ const enemy=militiaEnemyId(en);
+ if(!enemy||!S.wearWeapon(g,h,'EQ111'))return 0;
+ const receipt=militiaReceipt(g),targets=receipt?.targetsByHero?.[h];
+ const ready=Array.isArray(targets)&&targets.includes(enemy),legacy=legacyMilitiaTarget(g,h)===enemy;
+ if(!ready&&!legacy)return 0;
+ if(legacy)clearLegacyMilitiaBrace(g,h);
+ if(ready){
+  const left=targets.filter(id=>id!==enemy);
+  if(left.length)receipt.targetsByHero[h]=left;
+  else delete receipt.targetsByHero[h];
+  if(!Object.keys(receipt.targetsByHero).length)delete g[militiaSpearField];
+ }
+ return 1;
+}
+function preserveMilitiaSpearBrace(before,next,{phaseResult=false,freshAttempt=false}={}){
+ const currentScope=scope(next),keep=!freshAttempt&&scope(before)===currentScope;
+ const source=phaseResult?next:before,saved=keep?militiaReceipt(source):null;
+ const targetsByHero={};
+ let enemies;
+ delete next[militiaSpearField];
+ for(const hero of party(next)){
+  const targets=saved?.targetsByHero?.[hero],legacy=keep?legacyMilitiaTarget(source,hero):null;
+  clearLegacyMilitiaBrace(next,hero);
+  if(!legacy&&(!Array.isArray(targets)||!targets.length))continue;
+  enemies??=new Set(all(next).map(entry=>militiaEnemyId(entry.en)));
+  const living=[...new Set([...(Array.isArray(targets)?targets:[]),legacy].filter(id=>id&&enemies.has(id)))];
+  if(living.length)targetsByHero[hero]=living;
+ }
+ if(Object.keys(targetsByHero).length)next[militiaSpearField]={scope:currentScope,targetsByHero};
+}
+
+const closeGuardField='brigandineCloseGuard1061';
+const closeGuardArmorId='EQ138';
+const closeGuardEncounter=(g,en)=>JSON.stringify([en&&damageEncounterToken(en)||g.activeEncounter320?.token||scope(g)]);
+const closeGuardLedger=g=>g?.[closeGuardField]?.scope===scope(g)?g[closeGuardField].byHero:null;
+function legacyCloseGuard(g,hero){
+ const gear=body(g,hero)?.equipmentLoot33612,c=g.campaign;
+ const legacyEncounter=g.activeEncounter320?.token||`${c?.currentQuest||'QUEST'}:${c?.day??0}:${c?.questAttempt??c?.attempt??0}`;
+ if(gear?.['eq138:enc']!==legacyEncounter)return null;
+ const enemyId=militiaEnemyId(gear.closeGuardEnemy),round=gear.closeGuardRound;
+ const pending=enemyId&&Number.isSafeInteger(round)&&round>0&&round<=Number(g.round);
+ return pending?{enemy:String(enemyId),round,spent:false}:{enemy:null,round:Number(g.round),spent:true};
+}
+function saveLegacyCloseGuard(g,byEncounter,legacy){
+ if(!legacy)return;
+ const enemy=legacy.enemy&&find(g,legacy.enemy)?.en;
+ byEncounter[closeGuardEncounter(g,enemy)]??=legacy;
+}
+function clearLegacyCloseGuard(g,hero){
+ const gear=body(g,hero)?.equipmentLoot33612;
+ if(!gear)return;
+ delete gear['eq138:enc'];delete gear.closeGuardEnemy;delete gear.closeGuardRound;
+}
+function closeGuardEntry(g,en,tileKey){
+ if(num(en?.hp)<=0)return;
+ const round=Number(g.round);
+ if(!Number.isSafeInteger(round)||round<1)return;
+ for(const hero of party(g)){
+  const unit=body(g,hero);
+  if(g.equipped?.[hero]?.Armor!==closeGuardArmorId||num(unit?.hp)<=0||S.offBoard(unit)||key(pos(g,hero))!==tileKey)continue;
+  const byHero=closeGuardLedger(g)||(g[closeGuardField]={scope:scope(g),byHero:{}}).byHero;
+  const byEncounter=byHero[hero]??={};
+  saveLegacyCloseGuard(g,byEncounter,legacyCloseGuard(g,hero));
+  clearLegacyCloseGuard(g,hero);
+  byEncounter[closeGuardEncounter(g,en)]??={enemy:uid(g,en),round,spent:false};
+ }
+}
+function readyCloseGuard(g,h,en){
+ const enemy=militiaEnemyId(en);
+ if(!enemy||g.equipped?.[h]?.Armor!==closeGuardArmorId||num(body(g,h)?.hp)<=0)return null;
+ const saved=closeGuardLedger(g)?.[h]?.[closeGuardEncounter(g,en)]||legacyCloseGuard(g,h);
+ return saved&&!saved.spent&&saved.enemy===String(enemy)&&saved.round===Number(g.round)?saved:null;
+}
+function closeGuardArmor(g,h,en,{armorSuppressed=false}={}){
+ return Number(!armorSuppressed&&!!readyCloseGuard(g,h,en));
+}
+function spendCloseGuard(g,h,en){
+ const saved=readyCloseGuard(g,h,en);if(!saved)return false;
+ const byHero=closeGuardLedger(g)||(g[closeGuardField]={scope:scope(g),byHero:{}}).byHero;
+ const byEncounter=byHero[h]??={};
+ byEncounter[closeGuardEncounter(g,en)]={...saved,spent:true};
+ clearLegacyCloseGuard(g,h);
+ return true;
+}
+function preserveCloseGuard(before,next,{phaseResult=false,freshAttempt=false}={}){
+ const keep=before&&!freshAttempt&&scope(before)===scope(next);
+ const source=phaseResult?next:before,saved=keep?closeGuardLedger(source):null,byHero={};
+ for(const hero of party(next)){
+  const byEncounter=saved?.[hero]?clone(saved[hero]):{};
+  saveLegacyCloseGuard(next,byEncounter,keep?legacyCloseGuard(source,hero):null);
+  clearLegacyCloseGuard(next,hero);
+  if(Object.keys(byEncounter).length)byHero[hero]=byEncounter;
+ }
+ if(Object.keys(byHero).length)next[closeGuardField]={scope:scope(next),byHero};else delete next[closeGuardField];
+}
+
 const stormwovenScope=g=>JSON.stringify([g.campaign?.instanceId32537||'',g.campaign?.currentQuest||'',g.campaign?.questAttempt||'',g.questTransitionAuthority33626?.epoch??g.partyResourceEpoch1058??0]);
+const dragonfireField='dragonfireEmber1061';
+function carriesDragonfire(g,hero){
+ return party(g).includes(hero)&&(g.inventory?.[hero]||[]).some(row=>row?.kind==='loot'&&row.id==='LT147'&&Number(row.qty)>0);
+}
+function dragonfireAvailable(g,hero){
+ const round=Number(g.round),scope=stormwovenScope(g);
+ return carriesDragonfire(g,hero)&&Number(body(g,hero)?.hp)>0&&Number.isSafeInteger(round)&&round>0&&
+  !Object.values(g[dragonfireField]||{}).some(prior=>prior?.scope===scope&&prior.round===round)&&
+  !party(g).some(h=>Number(body(g,h)?.lt147r)===round);
+}
+function spendDragonfire(g,hero,enemyUid,eventId){
+ if(!dragonfireAvailable(g,hero))return false;
+ (g[dragonfireField]??={})[hero]={scope:stormwovenScope(g),round:Number(g.round),enemyUid,eventId:eventId||null};
+ return true;
+}
+function resolveDragonfire(g,en,hero,attackDamage,eventId,options={}){
+ const target=attackDamage>0&&num(en.hp)>0&&find(g,en,false);
+ if(!target||!spendDragonfire(g,hero,target.uid,eventId))return null;
+ const result=damageEnemy(g,en,1,{attackerId:hero,attackerKind:'hero',isAttack:false,equipmentRider1061:true},{...options,deepWounds:false});
+ log(options,`Dragonfire Ember: ${hero} deals ${result.damage} additional damage to ${en.name}.`);
+ return result;
+}
+function preserveDragonfire(before,after,{freshAttempt=false}={}){
+ const saved={},scope=stormwovenScope(after);
+ if(!freshAttempt&&before&&scope===stormwovenScope(before)){
+  for(const [h,receipt] of Object.entries(before[dragonfireField]||{}))if(receipt?.scope===scope)saved[h]=clone(receipt);
+  for(const h of party(before)){
+   const legacy=Number(body(before,h)?.lt147r);
+   if(!saved[h]&&Number.isSafeInteger(legacy)&&legacy>0)saved[h]={scope,round:legacy};
+  }
+ }
+ if(Object.keys(saved).length)after[dragonfireField]=saved;else delete after[dragonfireField];
+ for(const hero of party(after)){const unit=body(after,hero);if(unit)delete unit.lt147r;}
+}
 function stormwovenUsed(g,hero){
  const mark=g.stormwovenReprisal1061,round=Number(g.round);
  return mark?.scope===stormwovenScope(g)&&mark.round===round&&Array.isArray(mark.heroes)&&mark.heroes.includes(hero)||
@@ -76,6 +235,11 @@ function state(g){
  const current=scope(g),s=g.enemyRules1074;
  if(!s||s.scope!==current)g.enemyRules1074={version:'10.74',scope:current,sourceHash:C.source.sha256,sequence:0,pieces:[],effects:[],receipts:{},heroTokens:{},pending:[]};
  const out=g.enemyRules1074;out.pieces??=[];out.effects??=[];out.receipts??={};out.heroTokens??={};out.pending??=[];if(M)out.pieces=M.reconcile(g,out.pieces);
+ if(s?.scope===current&&!out.receipts.stormcleaverChain1061&&party(g).some(hero=>
+  body(g,hero)?.equipmentLoot33612?.['eq018chain:round']===Number(g.round))){
+  const turn=activeHeroTurn(g);
+  if(turn)out.receipts.stormcleaverChain1061=turn;
+ }
  return out;
 }
 function uid(g,en){if(en.enemyUid1074)return String(en.enemyUid1074);if(en.roomEnemyId3301)return String(en.roomEnemyId3301);if(!en.enemyUid1074)en.enemyUid1074='EN1074-'+(++state(g).sequence);return String(en.enemyUid1074)}
@@ -88,23 +252,205 @@ function caveEnemyRevealed(g,tile,en){
 }
 function all(g,includeDead=false){const out=[];for(const [k,t] of Object.entries(g?.tiles||{}))for(const en of t?.enemies||[])if(includeDead||num(en.hp)>0)out.push({en,key:k,t,uid:uid(g,en)});return out}
 function find(g,value,includeDead=true){return all(g,includeDead).find(q=>q.en===value||q.uid===String(value)||q.en.enemyUid1074===String(value)||q.en.roomEnemyId3301===String(value))||null}
+function arcaneLocation(g,origin){
+ const tile=g.tiles?.[origin];
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
+ const ward=typeof module==='object'&&module.exports?require('./arcane-ward-1061.js'):globalThis.ascArcaneWard1061;
+ const traits=Array.isArray(tile.traits)?tile.traits:[tile.traits];
+ const legacyWard=g.arcaneWard3259;
+ const arcane=traits.some(trait=>/arcane/i.test(String(trait)))||Number(tile.arcaneUntilRound||0)>=Number(g.round||1)||
+  tile.arcaneSources32521?.length||ward?.active(g)?.locationKey===origin||
+  legacyWard?.locationKey===origin&&Number(legacyWard.triggers)<3;
+ return Boolean(arcane);
+}
+function arcaneMissileOrigin(g,hero,origin=key(pos(g,hero))){
+ return hero==='Vaelis'&&arcaneLocation(g,origin)?origin:null;
+}
+function arcaneMissileTarget(g,origin,enemy){
+ const target=find(g,enemy,false);
+ return !!target&&target.t.revealed!==false&&!target.t.unrevealed&&!target.t.faceDown&&!S.isConcealed(target.en)&&
+  (target.key===origin||openRevealedConnection(g,origin,target.key));
+}
 function party(g){return (g.partyHeroes||['Aldric','Lyra','Seraphine']).filter(h=>body(g,h))}
-function buffs(g,target,stat,versusHeroId){const byName=new Map();for(const e of state(g).effects){if(e.type!=='buff'||e.stat!==stat||e.targetId!==target&&e.targetUid!==target||e.versusHeroId&&e.versusHeroId!==versusHeroId)continue;byName.set(e.stackingKey||e.ability,num(e.amount))}return [...byName.values()].reduce((a,b)=>a+b,0)}
+function buffs(g,target,stat,versusHeroId){const byName=new Map();for(const e of state(g).effects){if(e.type!=='buff'||e.stat!==stat||e.targetId!==target&&e.targetUid!==target||e.versusHeroId&&e.versusHeroId!==versusHeroId)continue;byName.set(e.stackingKey||e.ability,num(e.amount))}return [...byName.values()].reduce((a,b)=>a+b,stat==='armor'?legendaryBastion()?.armor(g,target)||0:0)}
 function heroEffects(g,h,type){return state(g).effects.filter(e=>e.targetId===h&&(!type||e.type===type))}
 function edges(g,k){const t=g.tiles[k],[x,y]=k.split(',').map(Number),out=[];for(const [d,[dx,dy,op]] of Object.entries(directions)){const to=(x+dx)+','+(y+dy),dest=g.tiles[to];if(!dest)continue;const left=t.edges?.[d],right=dest.edges?.[op];const blocked=!left||!right||left?.blocked||right?.blocked;out.push({key:to,blocked:!!blocked,fractured:!!(left?.fractured||right?.fractured),flooded:!!(dest.c56Flood||left?.flooded),mirage:!!(dest.c56Mirage||left?.mirage)});}return out}
-function oakQuarterstaffTarget(g,h,to){
- const from=key(pos(g,h)),origin=g.tiles?.[from],destination=g.tiles?.[to];
- if(!S.wearWeapon(g,h,'EQ124')||!origin||!destination||destination.revealed===false||destination.unrevealed||destination.faceDown)return false;
- if(from===to)return true;
- if(destination.sealed||destination.gateLocked||!edges(g,from).some(edge=>edge.key===to&&!edge.blocked&&!edge.fractured))return false;
+function steelDaggerEquipped(g,hero){
+ const slots=g?.equipped?.[hero];
+ return (slots?.Weapon==='EQ038'||slots?.Offhand==='EQ038')&&!S.has(body(g,hero),'Disarmed');
+}
+function equipmentMeleeReachWeapon(g,h){
+ const id=g.equipped?.[h]?.Weapon;
+ return (id==='EQ029'||id==='EQ111'||id==='EQ124')&&S.wearWeapon(g,h,id)?id:null;
+}
+function openRevealedConnection(g,from,to){
+ const origin=g.tiles?.[from],destination=g.tiles?.[to];
+ if(!origin||!destination||destination.revealed===false||destination.unrevealed||destination.faceDown||
+    destination.sealed||destination.gateLocked||!edges(g,from).some(edge=>edge.key===to&&!edge.blocked&&!edge.fractured))return false;
  const [x,y]=from.split(',').map(Number);
  const [direction,[,,opposite]]=Object.entries(directions).find(([, [dx,dy]])=>key({x:x+dx,y:y+dy})===to);
  const pair=[`${from}>${to}`,`${to}>${from}`,`${from}|${to}`,`${to}|${from}`];
  return origin.edges?.[direction]?.open!==false&&destination.edges?.[opposite]?.open!==false&&
   !pair.some(edge=>g.blockedConnections?.[edge]||g.campaign?.blockedConnections?.[edge]);
 }
+function throwingKnifeTargets1061(g){
+ const hero='Lyra',origin=key(pos(g,hero)),tile=g.tiles?.[origin];
+ if(!tile)return [];
+ const light=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
+ return all(g,false).filter(row=>openRevealedConnection(g,origin,row.key)&&!S.isConcealed(row.en)&&
+  light.attackRange(g,hero,1,tile,row.t)>=1);
+}
+function corpseExplosionSite1061(g,hero,site){
+ const selected=g.tiles?.[site],origin=key(pos(g,hero));
+ if(hero!=='Mordren'||!g.tiles?.[origin]||!selected||selected.revealed===false||selected.unrevealed||selected.faceDown)return false;
+ return site===origin||openRevealedConnection(g,origin,site)||edges(g,origin).some(({key:through})=>
+  openRevealedConnection(g,origin,through)&&openRevealedConnection(g,through,site));
+}
+function combustionDistances1061(g,hero,maxDistance=3){
+ const origin=key(pos(g,hero));
+ if(!g.tiles?.[origin])return new Map();
+ const distances=new Map([[origin,0]]);
+ for(const [location,distance] of distances){
+  if(distance>=maxDistance)continue;
+  for(const edge of edges(g,location)){
+   if(!distances.has(edge.key)&&openRevealedConnection(g,location,edge.key))distances.set(edge.key,distance+1);
+  }
+ }
+ return distances;
+}
+function graveBurstSites1061(g,hero){
+ const origin=key(pos(g,hero)),site=g.tiles?.[origin];
+ return hero==='Mordren'&&site&&site.revealed!==false&&!site.unrevealed&&!site.faceDown?
+  combustionDistances1061(g,hero,2):new Map();
+}
+function equipmentMeleeReachTarget(g,h,to){
+ const from=key(pos(g,h)),destination=g.tiles?.[to];
+ if(!equipmentMeleeReachWeapon(g,h)||!destination||destination.revealed===false||destination.unrevealed||destination.faceDown)return false;
+ return from===to||openRevealedConnection(g,from,to);
+}
+function oakQuarterstaffTarget(g,h,to){
+ return equipmentMeleeReachWeapon(g,h)==='EQ124'&&equipmentMeleeReachTarget(g,h,to);
+}
 const objectiveKinds={Q012:'Ritual',Q015:'Ritual',Q018:'Ritual',Q021:'Ritual',Q024:'Crown Ward',Q025:'Relay',Q027:'Relay Anchor',Q030:'Chain Lock',Q031:'Assembly Line',Q033:'Forge Node',Q036:'Mountain Ward',Q039:'Root Vein',Q042:'Thorn Ward',Q045:'Feeding Root',Q048:'Bloom Root',Q051:'Bell Lock',Q054:'Choir Bell',Q057:'Chain Anchor',Q060:'Deep Chain',Q063:'Solar Seal',Q066:'Mirror Ward',Q069:'Eclipse Anchor',Q072:'Solar Crown Ward'};
 function questState(g){const c=g.campaign||{},id=c.currentQuest;return [c.c56Quest,c.c34Quest,c.c2Quest,c.genericQuest,c.questRuntime,c.questState,g.questRuntime,g.questState].find(x=>x&&(!x.id||x.id===id))||{}}
+function q010BallistaShot(g,index){
+ const q=g?.campaign?.genericQuest,hp=Number(q?.counters?.ballistas?.[index]);
+ if(g?.campaign?.currentQuest!=='Q010'||g.campaign.downtime||q?.resolved||!q?.flags?.q010Setup||
+    ![0,1].includes(index)||!Number.isFinite(hp)||hp<=0)return null;
+ const revealed=Object.entries(g.tiles||{}).filter(([,tile])=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown);
+ const sourceKey=revealed.find(([,tile])=>tile.id==='L020')?.[0];
+ if(!sourceKey)return null;
+ const tiles=Object.fromEntries(revealed.map(([tileKey])=>[tileKey,{edges:edges(g,tileKey)}]));
+ const heroes=party(g).map(hero=>normalHero(g,hero));
+ const targets=B.legalHeroes({tiles,heroes}).map(({id:victim})=>{
+  const victimKey=key(pos(g,victim));
+  return {victim,victimKey,distance:B.distance({tiles},sourceKey,victimKey)};
+ }).sort((a,b)=>a.distance-b.distance);
+ const target=targets[0];
+ if(!target||target.distance>3)return null;
+ const sourceId=`Q010.FortressGate.Ballista.${index+1}`;
+ return {...target,index,sourceId,sourceKey,hitId:`${phaseToken(g)}:${sourceId}`};
+}
+const q010FortressAttackOp='Q010_ATTACK_FORTRESS_1061';
+function q010FortressTargets(g){
+ const c=g?.campaign,q=c?.genericQuest;
+ if(c?.currentQuest!=='Q010'||c.downtime||c.campaignEnded||(c.questStatus?.Q010??'Available')!=='Available'||
+    q?.id!=='Q010'||q.resolved||!q.flags?.q010Setup)return [];
+ const {ballistas,gateHp,gateDefense}=q.counters||{};
+ if(!Array.isArray(ballistas)||ballistas.length!==2||
+    ballistas.some(hp=>!Number.isSafeInteger(hp)||hp<0||hp>8)||
+    !Number.isSafeInteger(gateHp)||gateHp<0||gateHp>12)return [];
+ const targets=ballistas.map((hp,index)=>({id:'ballista-'+(index+1),name:'Ballista '+(index+1),hp,armor:2,index}));
+ targets.push({id:'gate',name:'Fortress Gate',hp:gateHp,armor:ballistas.every(hp=>!hp)||gateDefense===2?2:4});
+ return targets.filter(target=>target.hp>0);
+}
+function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
+ const {turnHero=g?.activeHero,pending=false,commandId}=options,unit=body(g,hero);
+ if(g?.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||num(unit?.hp)<=0||g.passedHeroes32521?.[hero])
+  return {error:'Attack the Fortress defenses during your active Hero turn.'};
+ if(pending)return {error:'Resolve the current effect before attacking the Fortress defenses.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {error:blocked};
+ const site=revealedLocationKey(g,'L020');
+ if(!site||tileKey!==site||key(pos(g,hero))!==site)return {error:'Go to the revealed Goblin Fortress Gate to attack its defenses.'};
+ const target=q010FortressTargets(g).find(target=>target.id===targetId);
+ if(!target)return {error:'Choose a standing Fortress Gate or Ballista.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {error:'Attacking the Fortress defenses requires 1 general Action.'};
+
+ const gear=heroAttacks(),weaponId=g.equipped?.[hero]?.Weapon;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId};
+ if(gear.crossbowUnloaded(g,hero))return {error:gear.reloadError(g,hero)};
+ const arcaneBallista=gear.usesArcaneBallista(g,hero,attack);
+ if(arcaneBallista&&gear.arcaneBallistaExhausted(g,hero))return {error:gear.arcaneBallistaError};
+ const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
+ if(bow?.pending(g,hero))return {error:'Choose a Living Arrow mode before taking an Action.'};
+ if(!recordWargHunterAttack(g,attack,commandId))return {error:wargHunterSlowReload};
+ const wasConcealed=S.isConcealed(unit);
+ const {attackValue,breakdown}=gear.resolve(g,hero,{key:site});
+ if(!Number.isFinite(attackValue))return {error:'The current Hero Attack value is unavailable.'};
+ gear.fireHeavyCrossbow(g,hero,attack);
+ if(arcaneBallista)gear.exhaustArcaneBallista(g,hero);
+ if(wasConcealed)log(options,`CONCEALMENT: ${hero} attacks and loses Hidden and Stealth.`);
+ const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
+ if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+ const attackAfterTotem=attackValue-Number(!!totem);
+ const armor=arcaneBallista?0:target.armor;
+ const damage=Math.min(target.hp,Math.max(1,attackAfterTotem-armor)),afterHp=target.hp-damage;
+ const q=g.campaign.genericQuest,c=q.counters;
+ unit.actions--;
+ q.flags.q010AttackScope1061=scope(g);
+ if(target.index==null)c.gateHp=afterHp;
+ else c.ballistas[target.index]=afterHp;
+ log(options,`Q010: ${hero} attacks ${target.name}: ${attackAfterTotem} Attack against ${armor} Armor${arcaneBallista?' (Arcane Bolt)':''} deals ${damage} damage (${afterHp} Health remains).`);
+ let enemyChanged1074=false;
+ const spawn=(enemyId,count)=>{
+  if(apply(g,{type:'spawn',enemyId,count,key:site,sourceId:'Q010'},options))enemyChanged1074=true;
+ };
+ if(target.index!=null&&afterHp===0){
+  spawn('E002',1);
+  if(!c.ballistaRepairUsed&&all(g).some(row=>enemyId(row.en)==='E016')){
+   c.ballistaRepairUsed=true;
+   c.ballistaRepairPending=target.index;
+   log(options,'Q010 FIELD REPAIRS: the Siege Engineer may restore the first destroyed Ballista after the next Enemy Phase.');
+  }
+  if(c.ballistas.every(hp=>!hp)){
+   c.gateDefense=2;
+   log(options,'Q010: both Ballistas are destroyed. Fortress Gate Armor drops to 2.');
+  }
+ }else if(target.id==='gate'){
+  if(afterHp<=6&&!q.flags.gateReinforced){
+   q.flags.gateReinforced=true;
+   spawn('E015',1);
+   spawn('E018',2);
+   log(options,'Q010 FORTRESS REINFORCEMENTS: the Goblin Champion and two Bodyguards spawn.');
+  }
+  if(afterHp===0)log(options,'Q010: the Fortress Gate is destroyed. Gate Reinforcements stop.');
+ }
+ return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor,bannerBonus:breakdown.relic,
+  beforeHp:target.hp,afterHp,damage,enemyChanged1074};
+}
+function preserveQ010Fortress(before,next,{freshAttempt=false,phaseResult=false}={}){
+ if(next?.campaign?.currentQuest!=='Q010')return;
+ const prior=before?.campaign?.genericQuest,proposed=next.campaign.genericQuest;
+ if(freshAttempt||scope(before)!==scope(next)||prior?.flags?.q010AttackScope1061!==scope(before)){
+  if(proposed?.flags)delete proposed.flags.q010AttackScope1061;
+  return;
+ }
+ const after=proposed?.id==='Q010'?proposed:next.campaign.genericQuest=clone(prior);
+ const flags=after.flags??={};
+ flags.q010Setup=true;
+ flags.q010AttackScope1061=prior.flags.q010AttackScope1061;
+ flags.gateReinforced=prior.flags.gateReinforced;
+ const c=after.counters??={},saved=prior.counters,repair=saved.ballistaRepairPending;
+ const repairDue=phaseResult&&next.round>before.round&&[0,1].includes(repair);
+ const restores=repairDue&&all(next).some(row=>enemyId(row.en)==='E016');
+ c.gateHp=saved.gateHp;
+ c.ballistaRepairUsed=saved.ballistaRepairUsed;
+ c.ballistas=[...saved.ballistas];
+ c.gateDefense=saved.gateDefense;
+ c.ballistaRepairPending=repairDue?-1:repair;
+ if(restores){c.ballistas[repair]=8;c.gateDefense=4;}
+}
 function objectives(g){
  const c=g.campaign||{},id=c.currentQuest,rows=[],seen=new Set(),byLoc={};for(const [k,t] of Object.entries(g.tiles||{}))byLoc[t.id]=k;
  const add=(o,k,rawId)=>{if(!o||typeof o!=='object')return;const ident=String(rawId||o.id||o.loc||k);if(seen.has(ident))return;seen.add(ident);rows.push({...o,id:ident,key:k||byLoc[o.loc||o.locationId]||o.key||o.loc,kind:o.kind||o.name||objectiveKinds[id]||'Quest objective',active:o.active!==false&&!o.completed&&!o.destroyed&&(o.hp==null||num(o.hp)>0),remaining:o.hp==null?num(o.remaining,1):num(o.hp)})};
@@ -112,19 +458,44 @@ function objectives(g){
  for(const q of [c.c56Quest,c.c34Quest,c.c2Quest,c.genericQuest,c.questRuntime,c.questState,g.questRuntime,g.questState])if(q&&(!q.id||q.id===id))for(const [i,o] of Object.entries(q.objectives||{}))add(o,byLoc[o.loc||o.locationId]||o.key,i);
  return rows;
 }
-function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,b?.baseArmor??b?.armor??0)+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
+function knightsLongswordArmor(g,h){
+ const rules=typeof module==='object'&&module.exports?require('./knights-longsword-1061.js'):globalThis.ascKnightsLongsword1061;
+ return rules?.armor(g,h)||0;
+}
+const wearsFortressPlate=(g,hero)=>g.equipped?.[hero]?.Armor==='EQ093';
+function fortressPlateArmor(g,hero){
+ if(!wearsFortressPlate(g,hero)||num(body(g,hero)?.hp)<=0||g.campaign?.downtime)return 0;
+ const enemies=g.tiles?.[key(pos(g,hero))]?.enemies||[];
+ return Number(enemies.filter(enemy=>num(enemy.hp)>0).length>=2);
+}
+function fortressPlatePreventsMove(g,hero,kind){
+ return wearsFortressPlate(g,hero)&&/\b(?:push(?:ed)?|pull(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b|(?:^|\.)(?:Boar\s*Charge|Crushing\s*Blow|Crushing\s*Command|Reel\s*In|Chain\s*Lash)$/i.test(String(kind||''));
+}
+const fortressPlateMoveBlocked='Fortress Plate — Immovable prevents the Push or Pull.';
+const wearsGoblinbreakerMail=(g,hero)=>g.equipped?.[hero]?.Armor==='EQ088';
+const printedGoblin=enemy=>C.byId[enemyId(enemy)]?.type==='Goblin';
+function goblinbreakerPreventsPush(g,e){
+ if(e.type!=='moveHero'||!e.forced||!wearsGoblinbreakerMail(g,e.targetId)||
+    !/\b(?:push(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b/i.test(String(e.ability||'')))return false;
+ const source=e.sourceUid&&find(g,e.sourceUid,true)?.en;
+ return !!source&&printedGoblin(source)&&C.byId[enemyId(source)].difficulty==='Common'&&
+  source.variant1074!=='Elite';
+}
+const goblinbreakerPushBlocked='Goblinbreaker Mail — Stand Firm prevents the Common Goblin’s Push.';
+function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor)+S.carriedRelicArmor(g,h)+S.defensiveSlashArmor1061(g,h)+S.tacticalAdvanceArmor1061(g,h)+Support.holdLineArmor(g,h)+knightsLongswordArmor(g,h)+fortressPlateArmor(g,h))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
 function beastmasterMovement(g,en,printed){
  if(printed.type!=='Beast'||!en.roomEnemyId3301)return 0;
  const pack=Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN025'&&row.stage==='combat'&&
   row.round===g.round&&Array.isArray(row.enemyIds)&&row.enemyIds.includes(en.roomEnemyId3301));
  return Number(!!pack);
 }
-function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyState1074??={};if(r.id==='E049'&&g.campaign?.currentQuest==='Q024'){const quest=questState(g);s.crownStrain=Math.max(num(s.crownStrain),num(quest.counters?.haleStrain));if(quest.flags?.haleStrainRound===g.round)(s.receipts??={}).UnwillingVessel=String(g.round)}return {id:r.id||enemyId(en),uid:q.uid,key:q.key,hp:num(en.hp),maxHp:num(en.max||en.maxHp,r.hp),attack:num(en.attack,num(String(r.attack).split('/')[0])),attackText:String(r.attack||en.attack),armor:num(en.armor,r.armor),range:num(en.range,r.range),move:num(en.move,r.move)+beastmasterMovement(g,en,r),rangeText:r.rangeText||en.rangeText,type:r.type||en.enemyType||en.type,role:r.role,difficulty:r.difficulty,traits:r.traits||en.traits,keywords:r.keywords||en.keywords,conditions:(en.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),state:clone(s),movedThisActivation:num(s.movedThisActivation,en.movedThisActivation322),summoned:!!en.summoned1074,noXp:!!en.noXp1074,noLoot:!!en.noLoot1074,duration:en.summonDuration1074,sourceUid:en.summonSource1074}}
+function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyState1074??={};if(r.id==='E049'&&g.campaign?.currentQuest==='Q024'){const quest=questState(g);s.crownStrain=Math.max(num(s.crownStrain),num(quest.counters?.haleStrain));if(quest.flags?.haleStrainRound===g.round)(s.receipts??={}).UnwillingVessel=String(g.round)}return {id:r.id||enemyId(en),uid:q.uid,key:q.key,hp:num(en.hp),maxHp:num(en.max||en.maxHp,r.hp),attack:num(en.attack,num(String(r.attack).split('/')[0])),attackText:String(r.attack||en.attack),armor:num(r.id==='E123'&&g.campaign?.currentQuest==='Q069'?(en.__c56BaseArmor??en.armor):en.armor,r.armor),range:num(en.range,r.range),move:num(en.move,r.move)+beastmasterMovement(g,en,r),rangeText:r.rangeText||en.rangeText,type:r.type||en.enemyType||en.type,role:r.role,difficulty:r.difficulty,traits:r.traits||en.traits,keywords:r.keywords||en.keywords,conditions:(en.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),state:clone(s),movedThisActivation:num(s.movedThisActivation,en.movedThisActivation322),summoned:!!en.summoned1074,noXp:!!en.noXp1074,noLoot:!!en.noLoot1074,duration:en.summonDuration1074,sourceUid:en.summonSource1074}}
 function context(g,source,options={}){
  const store=state(g),list=all(g,true),q=find(g,source)||{en:source||{hp:1,enemyState1074:{}},key:source?.key||Object.keys(g.tiles||{})[0],uid:source?.uid||'PIECES'},ens=list.map(x=>normalEnemy(g,x)),e=ens.find(x=>x.uid===q.uid)||normalEnemy(g,q),obs=objectives(g),tiles={};
  for(const [k,t] of Object.entries(g.tiles||{})){const traits=Array.isArray(t.traits)?t.traits:[t.traits].filter(Boolean);tiles[k]={id:t.id,name:t.name,terrain:t.terrain||t.type||traits.join(' '),traits:[...traits,...(t.c56Flood?['Flooded']:[]),...(t.c56Gale?['Storm']:[]),...(t.c56Mirage?['Mirage']:[])],revealed:t.revealed!==false,edges:edges(g,k),objectives:obs.filter(o=>o.key===k),pieces:store.pieces.filter(p=>p.key===k&&p.active!==false),difficult:traits.includes('Difficult Terrain'),blightPatches33624:num(t.blightPatches33624),c34Choked:!!t.c34Choked,c56Flood:!!t.c56Flood,c56Gale:!!t.c56Gale,c56Mirage:!!t.c56Mirage,c56Crushed:!!t.c56Crushed,directions:clone(t.edges||{})}}
- const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
- return {enemy:e,enemies:ens,heroes:party(g).map(h=>normalHero(g,h,options)),tiles,attackRange:(enemy,from,to,distance)=>B.attackRange({tiles},enemy,from,to,distance),blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
+ const quest=questState(g),text=String(options.questText||quest.rules||'');const allowedPieces=['Cave-In','Fracture','Gale','Flood','Mirage','Shard'].filter(k=>g.campaign?.currentQuest==='Q051'&&k==='Flood'||
+  text.toLowerCase().includes(k.toLowerCase())||Object.values(g.tiles||{}).some(t=>t['c56'+k]||t['c34'+k]));
+ return {enemy:e,enemies:ens,heroes:party(g).filter(h=>!S.offBoard(body(g,h))).map(h=>normalHero(g,h,options)),spiritWolf:Support.spiritWolfTarget(g),tiles,attackRange:(enemy,from,to,distance)=>B.attackRange({tiles},enemy,from,to,distance),blockers:Support.pieces(g).filter(p=>num(p.hp)>0).map(p=>({key:p.locationKey,hp:p.hp,blocksMovement:true})),scope:store.scope,encounter:encounter(g),round:num(g.round,1),phase:g.phase,phaseToken:phaseToken(g),activationToken:e.state.activationToken||e.state.activationSerial||0,quest:{id:g.campaign?.currentQuest||'',objectives:obs,allowedPieces,...options.quest},questState:clone(quest),questFlags:clone(quest.flags||{}),...options};
 }
 function remember(g,en,result){if(en&&result?.state)en.enemyState1074=clone(result.state)}
 function effectKey(e){return [e.type,e.targetId||e.targetUid||e.key||'',e.stackingKey||e.ability,e.stat||e.status||''].join('|')}
@@ -140,16 +511,26 @@ function expire(g,event,{hero,sourceUid,token}={}){
 function log(options,text){options.log?.(text)}
 function queue(g,e,options){if(options.defer)options.defer(e);else state(g).pending.push(clone(e))}
 function apply(g,e,options={}){
- if(!e)return false;const store=state(g),q=e.targetUid?find(g,e.targetUid):null,unit=e.targetId?body(g,e.targetId):q?.en,source=find(g,e.sourceUid)?.en;
+ if(!e||e.targetId&&S.offBoard(body(g,e.targetId)))return false;
+ if(e.type==='damage'&&options.holdTheLineDamage){
+  const interrupt=options.holdTheLineDamage(e,{minimumHealth:options.healthFloor?.(e),rotCloudDefeat:options.rotCloudDefeat});
+  if(interrupt?.pending)return true;
+  if(interrupt?.effect)e=interrupt.effect;
+ }
+ const store=state(g),q=e.targetUid?find(g,e.targetUid):null,unit=e.targetId?body(g,e.targetId):q?.en,source=find(g,e.sourceUid)?.en;
  switch(e.type){
  case 'expire':for(const old of [...store.effects])if((!e.duration||old.duration===e.duration)&&(!e.targetUid||old.targetUid===e.targetUid)&&(!e.stackingKey||/Expiry$/.test(e.ability||'')||old.stackingKey===e.stackingKey)&&(!['startNextSourceActivation','endSourceActivation'].includes(e.duration)||old.sourceUid===e.sourceUid))retire(g,old);return true;
  case 'status':{
   if(!unit||num(unit.hp)<=0)return false;const wasPresent=S.has(unit,e.status),n=S.name(e.status);
   if(e.targetId){for(const a of all(g)){const r=A.statusApplication?.(context(g,a.en,options),normalHero(g,e.targetId,options),n);if(r?.prevented||r?.allowed===false||r?.effects?.some(x=>x.type==='preventStatus')){remember(g,a.en,r);return false}}}
-  if(q){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
-  const permit=S.application(unit,n,{game:g,hero:e.targetId});if(!permit.allowed)return false;if(!S.has(unit,n))(unit.conditions??=[]).push(n);
+  const lingering=!e.targetId&&q&&lingeringWandCurse(g,q.en,e.sourceHero,n);
+  if(q&&!lingering){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
+  if(!lingering&&!S.application(unit,n,{game:g,hero:e.targetId}).allowed)return false;
+  if(!S.has(unit,n))(unit.conditions??=[]).push(n);
   const granted=grant(g,{...e,status:n});S.recordTemporaryApplication(unit,n,{wasPresent,source:'enemy1074:'+effectKey(granted),round:g.round,token:unit.statusActivation33627?.start??null,duration:e.duration==='endNextHeroActivation'?'Until the end of your next activation.':e.duration==='startNextHeroActivation'?'Until the start of your next activation.':'Until removed.'});
-  if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');return true;
+  if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');
+  if(e.targetId&&!wasPresent&&S.hollowPressure(g,e.targetId,n,{random:options.random,log:options.log})?.lost)retire(g,granted);
+  return true;
  }
  case 'removeStatus':{
   if(!unit)return false;let names=e.statuses||[];if(e.beneficial)names=(unit.conditions||[]).filter(c=>/Beneficial/i.test(S.definitions.byName[S.name(c)]?.Type||S.definitions.byName[S.name(c)]?.Category||'')).slice(0,e.count||99).map(S.name);for(const n of names)S.remove(unit,n);return true;
@@ -157,10 +538,19 @@ function apply(g,e,options={}){
  case 'mark':case 'buff':case 'movePenalty':case 'suppressDefense':case 'suppressFreeMove':case 'endMovement':grant(g,e);return true;
  case 'actionLoss':if(e.timing==='now'){if(!unit||num(unit.actions)<num(e.amount))return false;unit.actions=Math.max(0,num(unit.actions)-num(e.amount));return true}grant(g,e);return true;
  case 'removeEnemy':if(q){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);return true}return false;
- case 'heal':if(q&&num(q.en.hp)>0){q.en.hp=Math.min(num(q.en.max||q.en.maxHp,q.en.hp),num(q.en.hp)+num(e.amount));log(options,q.en.name+' recovers '+e.amount+' Health ('+e.ability+').');return true}return false;
+ case 'heal':{
+  const beforeHp=num(q?.en.hp);
+  if(!q||beforeHp<=0)return false;
+  const afterHp=Math.min(num(q.en.max||q.en.maxHp,beforeHp),beforeHp+num(e.amount));
+  q.en.hp=afterHp;
+  if(afterHp>beforeHp)options.afterEnemyHeal?.({effect:e,source,target:q.en,tileKey:q.key,beforeHp,afterHp});
+  log(options,q.en.name+' recovers '+e.amount+' Health ('+e.ability+').');return true;
+ }
  case 'damage':{
   if(!unit||num(unit.hp)<=0)return false;
-  const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable};
+  const before=num(unit.hp),amount=num(e.amount),damageOptions={damageType:e.damageType,unavoidable:!!e.unavoidable,
+   minimumHealth:options.healthFloor?.(e),enemyEffect1061:e,weatheredSource1061:e.hazard===true||printedBeast(source)};
+  if(e.sourceId==='E048'&&e.ability==='E048.RitualPulse'&&e.unavoidable===true)damageOptions.preventDamage=false;
   if(e.deferHeroFate)damageOptions.deferHeroFate=true;
   if(e.targetId){
    const pending=e.hazard===true?S.trailwiseDamage(g,e.targetId,amount,{encounter:encounter(g),...damageOptions,log:options.log}):amount;
@@ -169,7 +559,7 @@ function apply(g,e,options={}){
     else S.heroDamage(g,e.targetId,pending,{...damageOptions,log:options.log});
    }
    const after=num(unit.hp);
-   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after);
+   if(source&&after<before)options.afterHeroDamage?.(g,source,e.targetId,before,after,e);
    if(after<=0&&!e.deferHeroFate)for(const en of all(g))run(g,en.en,'heroDefeat',[normalHero(g,e.targetId,options)],options);
   }else originalDamage(unit,amount,damageOptions);
   return before>num(unit.hp);
@@ -177,17 +567,24 @@ function apply(g,e,options={}){
  case 'discard':{const hand=e.targetId==='Aldric'?g.heroHand:e.targetId==='Lyra'?g.lyraHand:e.targetId==='Seraphine'?g.seraphineHand:body(g,e.targetId)?.hand,discard=e.targetId==='Aldric'?g.heroDiscard:e.targetId==='Lyra'?g.lyraDiscard:e.targetId==='Seraphine'?g.seraphineDiscard:body(g,e.targetId)?.discard;if(!hand?.length)return false;const index=Number.isInteger(options.discardIndex)?options.discardIndex:0;for(let n=0;n<num(e.count,1)&&hand.length;n++){const removed=hand.splice(Math.min(index,hand.length-1),1)[0];if(discard)discard.push(removed)}body(g,e.targetId).enemyDiscardedRound1074=g.round;return true}
  case 'choice':case 'immediateAttack':case 'immediateActivation':case 'pendingStatusRoll':queue(g,e,options);return true;
  case 'moveHero':case 'moveEnemy':{
+  if(e.type==='moveHero'&&e.forced&&fortressPlatePreventsMove(g,e.targetId,e.ability)){log(options,fortressPlateMoveBlocked);return false}
+  if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
   if(options.move){queue(g,e,options);return true}return moveUnit(g,e,options);
  }
  case 'setState':if(q){Object.assign(q.en.enemyState1074??={},clone(e.values||{}));return true}return false;
  case 'piece':{
-  if(!g.tiles?.[e.key])return false;const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
+  if(!g.tiles?.[e.key]||M?.cancelRouteAidMarker(g,e,options.log))return false;
+  const id=e.id||'EP1074-'+(++store.sequence),piece={...clone(e),id,active:true,createdRound:num(g.round),createdPhase:phaseToken(g)};
   if(e.maxPerSource||e.replaceExisting)removePieces(g,p=>p.sourceUid===e.sourceUid&&p.kind===e.kind);
   if(!store.pieces.some(p=>p.id===id)){store.pieces.push(piece);M?.placed(g,piece)}return true;
  }
  case 'removePiece':return removePieces(g,p=>e.pieceId?p.id===e.pieceId:(!e.key||p.key===e.key)&&(!e.kind||p.kind===e.kind)&&(!e.sourceUid||p.sourceUid===e.sourceUid))>0;
  case 'spawn':{
-  if(!g.tiles?.[e.key])return false;const row=C.byId[e.enemyId],d=e.definition||row;if(!d)return false;for(let n=0;n<Math.min(10,num(e.count,1));n++){const en=options.spawn?.(e.enemyId,e.key,e)||{...clone(d),enemyId:e.enemyId||d.id,name:d.name||e.enemyId,hp:num(d.hp??d.health,2),max:num(d.maxHp??d.hp??d.health,2),attack:num(d.attack,1),armor:num(d.armor),range:num(d.range),move:num(d.move??d.movement,1),conditions:[]};if(!en)continue;if(e.variant)en.variant1074=e.variant;if(e.printedName)en.name=e.printedName;en.summoned1074=!!e.summoned;en.noXp1074=!!e.noXp;en.noLoot1074=!!e.noLoot;en.summonSource1074=e.sourceUid;en.summonEncounter1074=encounter(g);en.summonDuration1074=e.duration;uid(g,en);const arr=g.tiles[e.key].enemies??=[];if(!arr.includes(en))arr.push(en)}return true;
+  if(!g.tiles?.[e.key])return false;
+  const hadEnemy=(g.tiles[e.key].enemies||[]).some(enemy=>num(enemy.hp)>0);
+  const row=C.byId[e.enemyId],d=e.definition||row;if(!d)return false;for(let n=0;n<Math.min(10,num(e.count,1));n++){const en=options.spawn?.(e.enemyId,e.key,e)||{...clone(d),enemyId:e.enemyId||d.id,name:d.name||e.enemyId,hp:num(d.hp??d.health,2),max:num(d.maxHp??d.hp??d.health,2),attack:num(d.attack,1),armor:num(d.armor),range:num(d.range),move:num(d.move??d.movement,1),conditions:[]};if(!en)continue;if(e.variant)en.variant1074=e.variant;if(e.printedName)en.name=e.printedName;en.summoned1074=!!e.summoned;en.noXp1074=!!e.noXp;en.noLoot1074=!!e.noLoot;en.summonSource1074=e.sourceUid;en.summonEncounter1074=encounter(g);en.summonDuration1074=e.duration;uid(g,en);const arr=g.tiles[e.key].enemies??=[];if(!arr.includes(en))arr.push(en)}
+  if(!hadEnemy&&(g.tiles[e.key].enemies||[]).some(enemy=>num(enemy.hp)>0))shadowleatherEngagement(g,e.key);
+  return true;
  }
  case 'tether':{
   const snake=find(g,e.targetUid||e.sourceUid)?.en;if(!snake||!e.targetId||!S.has(body(g,e.targetId),e.status||'Restrained'))return false;
@@ -219,7 +616,7 @@ function applyPlan(g,en,result,options={}){if(!result)return result;remember(g,e
 function run(g,en,hook,args=[],options={}){if(typeof A[hook]!=='function')return {effects:[],state:clone(en?.enemyState1074||{})};return applyPlan(g,en,A[hook](context(g,en,options),...args),options)}
 function pieceEvent(g,event,hero,options={}){if(typeof A.pieceEvent!=='function')return;const ctx=context(g,null,options),h=typeof hero==='string'?normalHero(g,hero,options):hero;const r=A.pieceEvent(ctx,event,h);for(const e of r?.effects||[])apply(g,e,options)}
 function phaseStart(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseStart===token)return false;s.receipts.phaseStart=token;for(const e of [...s.effects])if(e.duration==='phase'&&e.phaseToken!==token)retire(g,e);pieceEvent(g,'phaseStart',null,options);for(const q of all(g))run(g,q.en,'phaseStart',[],options);return true}
-function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');q057EndEnemyPhase(g);const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;blight?.finishRites(g,Number(g.round),options.log);return true}
+function phaseEnd(g,options={}){const s=state(g),token=phaseToken(g);if(s.receipts.phaseEnd===token)return false;s.receipts.phaseEnd=token;pieceEvent(g,'phaseEnd',null,options);pieceEvent(g,'roundEnd',null,options);for(const q of all(g))run(g,q.en,'phaseEnd',[],options);expire(g,'phaseEnd');expire(g,'roundEnd');q057EndEnemyPhase(g);q047EndEnemyPhase(g,options);const blight=typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;blight?.finishRites(g,Number(g.round),options.log);return true}
 function lavaVent(tile){
  return tile?.id==='L033'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
 }
@@ -310,7 +707,7 @@ function lavaVentRoundEnd(g,options={}){
  }
  return receipt;
 }
-function lavaVentRoundError(before,next,{roundEnd=true}={}){
+function lavaVentRoundError(before,next,{roundEnd=true,spiritWolf=null}={}){
  if(scope(before)!==scope(next))return null;
  const prior=before.enemyRules1074?.receipts?.lavaVent1061;
  const received=next.enemyRules1074?.receipts?.lavaVent1061;
@@ -336,57 +733,456 @@ function lavaVentRoundError(before,next,{roundEnd=true}={}){
    healingRules()?.reconcile(figures);
   }
   const wolf=(figures.heroCreatedPieces3294||[]).find(piece=>piece.type==='wolf'&&piece.id===id);
-  if(!wolf||!tiles.includes(wolf.locationKey)||locationKey!==wolf.locationKey||hp!==Number(wolf.hp)||
+  const expectedHp=spiritWolf?.id===id?spiritWolf.after:Number(wolf?.hp);
+  if(!wolf||!tiles.includes(wolf.locationKey)||locationKey!==wolf.locationKey||hp!==expectedHp||
      hp<=0||![hp,hp-1].includes(after))return 'Scorching Heat cannot alter an unrelated Spirit Wolf.';
  }
  return null;
 }
-function activationStart(g,en,options={}){const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});return run(g,en,'activationStart',[],options)}
-function activationEnd(g,en,options={}){const r=run(g,en,'activationEnd',[],options);expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});return r}
-function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
-function heroEnd(g,h,options={}){const s=state(g),token=options.token??body(g,h)?.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.end===token)return false;(s.heroTokens[h]??={}).end=token;expire(g,'heroEnd',{hero:h,token});return true}
+function activationStart(g,en,options={}){activeEnemyActivations.add(en);const s=en.enemyState1074??={};s.activationToken=phaseToken(g)+':'+uid(g,en)+':'+(num(s.activationSerial)+1);s.movedThisActivation=0;en.movedThisActivation322=0;expire(g,'activationStart',{sourceUid:uid(g,en),token:s.activationToken});const plan=A.activationStart(context(g,en,options));return options.activationPlan?options.activationPlan(plan):applyPlan(g,en,plan,options)}
+function activationEnd(g,en,options={}){
+ try{
+  const r=run(g,en,'activationEnd',[],options);
+  expire(g,'activationEnd',{sourceUid:uid(g,en),token:en.enemyState1074?.activationToken});
+  expireWandCurseHex(g,en);
+  S.expire(en,'end',{source:'LT022',token:en.statusActivation33627?.start});
+  return r;
+ }finally{activeEnemyActivations.delete(en)}
+}
+function heroStart(g,h,options={}){const b=body(g,h);if(!b)return false;const s=state(g),token=options.token??b.statusActivation33627?.start??S.activationToken(g,h);if(s.heroTokens[h]?.start===token)return false;s.heroTokens[h]={start:token};heroAttacks()?.readyArcaneBallista(g,h);titanUnbound()?.heroStart(g,h,token);wandShadows()?.forfeit(g,h);for(const e of [...heroEffects(g,h,'actionLoss')]){b.actions=Math.max(0,num(b.actions)-num(e.amount));retire(g,e)}expire(g,'heroStart',{hero:h,token});for(const effect of [...s.effects])if(effect.duration==='nextDarkHexHeroStart'&&effect.sourceHero===h)retire(g,effect);pieceEvent(g,'heroActivationStart',h,options);for(const q of all(g))run(g,q.en,'heroActivationStart',[normalHero(g,h,options)],options);reconcileTethers(g);return true}
+function heroEnd(g,h,options={}){
+ const s=state(g),unit=body(g,h),token=options.token??unit?.statusActivation33627?.start??S.activationToken(g,h);
+ if(s.heroTokens[h]?.end===token)return false;
+ const startingToken=s.heroTokens[h]?.start??unit?.statusActivation33627?.start;
+ (s.heroTokens[h]??={}).end=token;
+ titanUnbound()?.heroEnd(g,h,token);expire(g,'heroEnd',{hero:h,token});
+ const location=g.tiles?.[key(pos(g,h))];
+ if(g.phase==='Hero Phase'&&startingToken===token&&num(unit?.hp)>0&&location&&S.wearWeapon(g,h,'EQ034')&&
+    !(location.enemies||[]).some(enemy=>num(enemy.hp)>0)){
+  const effect=grant(g,{type:'buff',sourceId:'EQ034',ability:'Flowing Armor',targetId:h,
+   stat:'armor',amount:1,duration:'startNextHeroActivation'});
+  effect.appliedHeroToken=token;
+  log(options,`Trident of the Tides — Flowing Armor: ${h} gains +1 Armor until their next turn.`);
+ }
+ return true;
+}
+function preserveFlowingArmor(before,next){
+ if(!next||scope(before)!==scope(next))return;
+ const isFlowingArmor=effect=>effect.sourceId==='EQ034'&&effect.ability==='Flowing Armor'&&effect.stat==='armor';
+ const prior=before.enemyRules1074?.scope===scope(before)?before.enemyRules1074.effects||[]:[];
+ const current=state(next);
+ current.effects=[...current.effects.filter(effect=>!isFlowingArmor(effect)),...prior.filter(isFlowingArmor).map(clone)];
+}
 function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='tether'){const q=find(g,e.targetUid),b=body(g,e.targetId);if(!q||num(q.en.hp)<=0||num(b?.hp)<=0||q.key!==key(pos(g,e.targetId))||!S.has(b,'Restrained')){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}}}
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);
+function wearsVanguard(g,hero){return g.equipped?.[hero]?.Accessory?.includes('EQ107')===true}
+function vanguardLocation(g,hero){
+ const store=g.enemyRules1074,tileKey=key(pos(g,hero));
+ return wearsVanguard(g,hero)&&num(body(g,hero)?.hp)>0&&store?.scope===scope(g)&&store.receipts?.vanguard1061?.[hero]===tileKey?tileKey:null;
+}
+function vanguardMove(g,hero,from,to,qualifies){
+ const current=g.enemyRules1074?.receipts?.vanguard1061;
+ if(current)delete current[hero];
+ if(qualifies&&wearsVanguard(g,hero)&&num(body(g,hero)?.hp)>0&&openRevealedConnection(g,from,to)&&
+    (g.tiles[to]?.enemies||[]).some(enemy=>num(enemy.hp)>0)){
+  (state(g).receipts.vanguard1061??={})[hero]=to;
+ }
+}
+function takeVanguard(g,hero){
+ if(!vanguardLocation(g,hero))return 0;
+ delete g.enemyRules1074.receipts.vanguard1061[hero];
+ return 2;
+}
+const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
+const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
+ vanguardMove(g,h,fromKey,to,!forced&&options.vanguardMove===true);
+ const entered=g.tiles?.[to];
+ if(entered?.weatheredMapReveal1061){
+  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+  const started=locations?.activateWeatheredMapReveal(g,h,fromKey,to);
+  if(started&&forced&&['Enemy Phase','World Phase'].includes(g.phase)&&entered.id==='L043'&&locations.grantRevealArmor(g,h,entered.id)){
+   locations.markReveal(g,to,h);
+   log(options,`Blanketing Fog: ${h} gains +1 Armor until the start of their next turn.`);
+  }
+ }
+ // Both grants cover the same next Move Action.
+ if(!forced&&(options.moveGrant1061==='SD033'||options.moveGrant1061==='LT140'))movementRules()?.consume(g,h);
+ if(!forced&&options.arrowsMove)encounterEffects()?.settleArrowsMove(g,h,fromKey,to,options.arrowsMove);
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
   (g.campaign.c34Quest.flags??={}).q035CoreReached=to;
  }
- if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced})||[])apply(g,effect,options);for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}reconcileTethers(g);return true}
-function moveCost(g,h,toKey,{forced=false,free=false,moveAction=false}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced)return {allowed:true,cost:0};if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,key(pos(g,h)),toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;return {allowed:true,cost:penalties+barricade+markers.cost+tower,penalties,barricade,markers,tower}}
+ if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});if(!forced){S.recordEquipmentMove(g,h);recordDuelistTempo(g,h);movementRules()?.recordVoluntaryMove(g,h);for(const e of [...heroEffects(g,h,'movePenalty')])if(e.nextMoveOnly)retire(g,e)}pieceEvent(g,'heroEntry',h,options);for(const effect of M?.entry(g,h,fromKey,to,state(g).pieces,{forced,log:options.log})||[])apply(g,effect,options);q047ReleasePendingChokes(g,options);
+ if(g.tiles?.[to]?.id==='L159'){
+  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+  locations?.q047RecordGateEntry?.(g,h,to);
+ }
+ if((g.tiles[to]?.enemies||[]).some(enemy=>num(enemy.hp)>0))removeShadowleatherHidden(g,h);
+ for(const q of all(g)){const hero=normalHero(g,h,options);run(g,q.en,'unitMoved',[hero,fromKey],options);if(q.key===to)run(g,q.en,'heroEntry',[hero],options)}
+ healingRules()?.prayerOfShelter(g,h,to,options);
+ if(options.scoutCompass!==false&&openRevealedConnection(g,fromKey,to))scoutCompass()?.record(g,h,fromKey,to);
+ reconcileTethers(g);return true}
+function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced){if(fortressPlatePreventsMove(g,h,forcedKind))return {allowed:false,cost:0,error:fortressPlateMoveBlocked};return {allowed:true,cost:0}}if(heroEffects(g,h,'endMovement').length)return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
+ const arrows=arrowsMove&&encounterEffects()?.arrowsMove(g,fromKey,toKey);
+ return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0),penalties,barricade,markers,tower,...(arrows?{arrows}:{})}}
+function holdLineAllowsEnemyMove(g,enemy,ctx,move){
+ if(!Support.holdLineArmor(g,'Aldric')||move.forced)return true;
+ const cardAllowsDeparture=A.movement(ctx).ignoreEngagement||
+  move.ignoreEngagement&&(!!move.ability||B.strategyFor(ctx.enemy).repositionEngaged||enemyId(enemy)==='E045'&&move.specialStep);
+ return Support.holdLineAllowsDeparture(g,enemy,ctx.enemy.key,{cardAllowsDeparture});
+}
+const holdLineChoiceOp='ANSWER_ALDRIC_HOLD_LINE_1061';
+function holdLineHeroTurn(g){
+ return g.phase==='Hero Phase'&&(g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero)==='Aldric'&&
+  !g.passedHeroes32521?.Aldric&&Support.holdLineArmor(g,'Aldric')>0;
+}
+function pendingHoldLineDeparture(g,h='Aldric'){
+ return h==='Aldric'&&g?.phase==='Hero Phase'&&Support.holdLineArmor(g,h)>0?
+  Support.holdLineReceipt(g)?.pending?.[0]??null:null;
+}
+function deferHoldLineDeparture(g,en,move,options={}){
+ const stance=Support.holdLineReceipt(g);
+ if(!stance||stance.round!==g.round||!holdLineHeroTurn(g)||options.preview)return false;
+ const source=find(g,en,false);
+ if(!source||source.key!==key(pos(g,'Aldric'))||!openRevealedConnection(g,source.key,move.toKey))return false;
+ const enemyId=String(en.roomEnemyId3301||source.uid),departures=stance.departures??={};
+ const waiting=stance.pending?.find(offer=>offer.enemyId===enemyId);
+ if(waiting){options.onHoldLineDeparture?.(waiting);return true}
+ if(Object.hasOwn(departures,enemyId))return false;
+ const id=`H001-008:${stance.cardUid}:${enemyId}`;
+ departures[enemyId]=id;
+ if(move.noReactions||num(g.actions)-num(g.attackOnlyActions)<1||!legendaryBastion()?.basicAttackPlan(g,'Aldric',enemyId))return false;
+ const pending={id,cardUid:stance.cardUid,enemyId,fromKey:source.key,toKey:move.toKey,move:clone(move),
+  ...(options.trapRolls?{trapRolls:clone(options.trapRolls)}:{})};
+ (stance.pending??=[]).push(pending);
+ options.onHoldLineDeparture?.(pending);
+ return true;
+}
+function answerHoldLineDeparture(g,h,{offerId,accept}={},options={}){
+ const pending=pendingHoldLineDeparture(g,h),stance=Support.holdLineReceipt(g);
+ if(!pending||!holdLineHeroTurn(g)||pending.id!==offerId||typeof accept!=='boolean')return {error:'That Hold the Line departure is no longer pending.'};
+ const source=find(g,pending.enemyId,false);
+ const waiting=source?.key===pending.fromKey&&openRevealedConnection(g,pending.fromKey,pending.toKey);
+ const ready=accept&&waiting&&legendaryBastion()?.basicAttackPlan(g,h,pending.enemyId);
+ if(accept&&waiting&&(!ready||num(g.actions)-num(g.attackOnlyActions)<1))return {error:'The departure strike needs one saved Action and a legal Basic Attack.'};
+ stance.pending.shift();
+ const enemyDamage=[];
+ let moved=false;
+ if(ready){
+  g.actions--;
+  const card={id:'H001-008',uid:pending.cardUid,speed:'Action'};
+  const channel=channelAttack(g,h,card,ready.attack,{holdLineDeparture:true});
+  if(channel){takeChannelAttack(g,h,channel,pending.id);log(options,`Arcane Channeling Staff — Channel: +${channel.bonus} Attack.`)}
+  const hit=legendaryBastion().settleBasicAttack(g,h,ready,pending.id,'Hold the Line',{
+   ...options,extraAttack:channel?.bonus||0,
+  });
+  enemyDamage.push({enemyId:hit.enemyId,hpBefore:hit.before,hpAfter:hit.after,tileBefore:ready.target.key,
+   tileAfter:ready.target.key,removed:!!hit.defeated});
+ }else if(waiting)log(options,'Aldric declines the Hold the Line strike.');
+ const afterStrike=find(g,pending.enemyId,false);
+ if(waiting&&afterStrike?.key===pending.fromKey){
+  const hpBefore=num(afterStrike.en.hp);
+  moved=moveUnit(g,{...pending.move,targetUid:pending.enemyId},
+   {...options,trapRolls:pending.trapRolls,forcedMove:{byHero:!!pending.move.forced,attackerId:h}});
+  if(moved){
+   log(options,`${afterStrike.en.name} moves to ${g.tiles[pending.toKey].name}.`);
+   enemyDamage.push({enemyId:pending.enemyId,hpBefore,hpAfter:num(afterStrike.en.hp),tileBefore:pending.fromKey,
+    tileAfter:pending.toKey,removed:num(afterStrike.en.hp)<=0});
+  }
+ }
+ const result={cost:Number(!!ready),holdLineDeparture:{id:pending.id,accepted:!!ready,moved},enemyDamage,enemyChanged1074:true,
+  ...(moved&&pending.move.forced?{forcedEnemyEntry:{enemyId:pending.enemyId,from:pending.fromKey,to:pending.toKey}}:{})};
+ if(options.commandId)(stance.answers??=[]).push({commandId:options.commandId,offerId,accept,result:clone(result)});
+ return result;
+}
 function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
- if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&towerShield()?.protectsPush(g,e.targetId,e.ability))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
+ if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
+ if(e.type==='moveHero'&&e.forced&&e.sourceUid&&find(g,e.sourceUid,true)&&legendaryBastion()?.lastCitadel?.active(g,e.targetId))return false;
+ if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
  const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
  const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);
+ if(!holdLineAllowsEnemyMove(g,q.en,ctx,e)){log(options,'Hold the Line prevents '+q.en.name+' from voluntarily leaving Aldric’s Location.');return false}
  if(e.forced){const permitted=A.forcedMoveAllowed(ctx);applyPlan(g,q.en,permitted,options);if(!permitted.allowed)return false}
  else if(!e.ignoreEngagement&&engaged)return false;
- if(!e.forced&&S.movementError(q.en))return false;q.t.enemies=q.t.enemies.filter(x=>x!==q.en);(g.tiles[to].enemies??=[]).push(q.en);(q.en.enemyState1074??={}).movedThisActivation=num(q.en.enemyState1074.movedThisActivation)+1;q.en.movedThisActivation322=q.en.enemyState1074.movedThisActivation;
+ if(!e.forced&&S.movementError(q.en))return false;
+ if(deferHoldLineDeparture(g,q.en,e,options))return false;
+ const hadEnemy=(g.tiles[to].enemies||[]).some(enemy=>num(enemy.hp)>0);
+ q.t.enemies=q.t.enemies.filter(x=>x!==q.en);(g.tiles[to].enemies??=[]).push(q.en);(q.en.enemyState1074??={}).movedThisActivation=num(q.en.enemyState1074.movedThisActivation)+1;q.en.movedThisActivation322=q.en.enemyState1074.movedThisActivation;
+ militiaSpearEntry(g,q.en,to);
+ if(!e.noReactions)closeGuardEntry(g,q.en,to);
  const entry=entryLoot1061(g,q.en,options);
  if(entry){options.entryLoot?.(entry,q.en);if(entry.defeated)g.tiles[to].enemies=g.tiles[to].enemies.filter(en=>en!==q.en)}
+ if(q.en.hp>0&&!hadEnemy)shadowleatherEngagement(g,to);
  if(q.en.hp>0&&(!entry||g.tiles[to].enemies.includes(q.en)))run(g,q.en,'unitMoved',[context(g,q.en,options).enemy,from,e],options);
  reconcileTethers(g);return true;
 }
 function partyHoldsQuestItem(g,id){
  return (g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item?.id)===id&&(typeof item==='string'||item.qty==null||num(item.qty)>0));
 }
+const wargHunterSlowReload='Warg-Hunter Crossbow — Slow Reload prevents a third Attack this turn.';
+function printedBeast(enemy){
+ const printed=C.byId[enemyId(enemy)];
+ return printed?.type==='Beast'||String(printed?.traits||'').split(';').some(trait=>trait.trim()==='Beast');
+}
+function wargHunterAttack(g,attack){
+ const hero=attack?.attackerId;
+ return attack?.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+  party(g).includes(hero)&&S.wearWeapon(g,hero,'EQ114');
+}
+function activeHeroTurn(g){
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ if(g.phase!=='Hero Phase'||!party(g).includes(owner)||
+    g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ return heroTurnToken(g,owner);
+}
+function wargHunterShots(g,hero,turn=activeHeroTurn(g)){
+ const entry=g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074.receipts?.wargHunter1061?.[hero];
+ return turn&&entry?.turn===turn?entry.attacks:[];
+}
+function wargHunterAttacksRemaining(g,hero){
+ return S.wearWeapon(g,hero,'EQ114')?Math.max(0,2-wargHunterShots(g,hero).length):Infinity;
+}
+function wargHunterAttackBlocked(g,hero,frameId){
+ if(!S.wearWeapon(g,hero,'EQ114'))return false;
+ const attacks=wargHunterShots(g,hero);
+ return attacks.length>=2&&(!frameId||!attacks.includes(frameId));
+}
+function recordWargHunterAttack(g,attack,frameId){
+ if(!wargHunterAttack(g,attack))return true;
+ const hero=attack.attackerId,turn=activeHeroTurn(g);
+ if(!turn)return true;
+ const id=frameId??attack.eventId??null,prior=wargHunterShots(g,hero,turn);
+ if(id&&prior.includes(id))return true;
+ if(prior.length>=2)return false;
+ (state(g).receipts.wargHunter1061??={})[hero]={turn,attacks:[...prior,id]};
+ return true;
+}
+function lightningHeroCard(card){
+ return [card?.traits,card?.keywords,card?.Traits,card?.Keywords].flat()
+  .some(value=>String(value||'').split(/[;,]/).some(tag=>tag.trim().toLowerCase()==='lightning'));
+}
+function fireHeroCard(card){
+ return [card?.traits,card?.keywords,card?.Traits,card?.Keywords].flat()
+  .some(value=>String(value||'').split(/[;,]/).some(tag=>tag.trim().toLowerCase()==='fire'));
+}
+function kindledFocusReceipt(g,hero){
+ const store=g.enemyRules1074,receipt=store?.receipts?.kindledFocus1061?.[hero];
+ return store?.scope===scope(g)&&receipt?.round===Number(g.round)?receipt:null;
+}
+function kindledFocusReady(g,hero){
+ return S.wearWeapon(g,hero,'EQ121')&&!kindledFocusReceipt(g,hero)&&
+  body(g,hero)?.equipmentLoot33612?.['eq121:round']!==Number(g.round);
+}
+function kindledFocusCast(g,attack){
+ const hero=attack.attackerId,claim=attack.kindledFocus1061;
+ if(!claim||attack.isAttack!==true||attack.equipmentRider1061||['enemy','environment'].includes(attack.attackerKind)||
+    !party(g).includes(hero)||num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ121'))return null;
+ const used=kindledFocusReceipt(g,hero);
+ if(used)return used.cardUid===claim.cardUid&&used.castId===claim.castId?used:null;
+ return kindledFocusReady(g,hero)?claim:null;
+}
+function staticFocusUsed(g,hero){
+ const round=Number(g.round),store=g.enemyRules1074,used=store?.receipts?.staticFocus1061;
+ return store?.scope===scope(g)&&used?.round===round&&Array.isArray(used.heroes)&&used.heroes.includes(hero)||
+  body(g,hero)?.equipmentLoot33612?.['eq122:round']===round;
+}
+function markStaticFocus(g,hero,round=Number(g.round)){
+ const receipts=state(g).receipts,used=receipts.staticFocus1061;
+ const heroes=used?.round===round&&Array.isArray(used.heroes)?used.heroes:[];
+ receipts.staticFocus1061={round,heroes:[...new Set([...heroes,hero])]};
+}
+function secondaryLightningWeapon(g,hero){
+ const weapon=g.equipped?.[hero]?.Weapon;
+ return ['EQ018','EQ070','EQ122'].includes(weapon)&&S.wearWeapon(g,hero,weapon)?weapon:null;
+}
+function secondaryLightningItem(ability){
+ if(ability==='Chain Lightning')return 'Stormcleaver';
+ return ability==='Static Focus'?'Storm Wand':'Wand of Sparks';
+}
+function secondaryLightningAbility(g,attack){
+ const hero=attack?.attackerId,weapon=secondaryLightningWeapon(g,hero);
+ if(weapon==='EQ018'){
+  const turn=activeHeroTurn(g);
+  if(turn&&state(g).receipts.stormcleaverChain1061!==turn)
+   return 'Chain Lightning';
+ }
+ if(weapon==='EQ070')return 'Arc Lightning';
+ if(weapon==='EQ122'&&attack?.arcLightningCardUid1061&&!staticFocusUsed(g,hero))return 'Static Focus';
+ return null;
+}
+function arcLightningTargets(g,tileKey,primary,attack,damage){
+ const hero=attack?.attackerId,ability=secondaryLightningAbility(g,attack);
+ const chain=ability==='Chain Lightning';
+ if(!(Number(damage)>0)||!ability||!chain&&String(attack?.damageType||'').toLowerCase()!=='lightning'||
+    ['enemy','environment'].includes(attack.attackerKind)||attack.arcLightningRider1061||
+    !party(g).includes(hero)||num(body(g,hero)?.hp)<=0)return [];
+ return (g.tiles?.[tileKey]?.enemies||[]).filter(enemy=>
+  enemy!==primary&&num(enemy.hp)>0&&(!chain||!S.isConcealed(enemy)));
+}
+function arcLightningTargetId(g,enemy){return enemy.roomEnemyId3301||uid(g,enemy);}
+function resolveArcLightning(g,tileKey,primary,attack,damage,chosen,options={}){
+ const targets=arcLightningTargets(g,tileKey,primary,attack,damage);
+ if(!targets.length&&chosen===undefined)return null;
+ const target=chosen===undefined?(targets.length===1?targets[0]:null):
+  targets.find(enemy=>arcLightningTargetId(g,enemy)===chosen);
+ const ability=secondaryLightningAbility(g,attack);
+ if(!target)return {error:`${ability||'The Lightning effect'} needs one different living Enemy in the damaged Enemy’s Location.`};
+ if(ability==='Static Focus')markStaticFocus(g,attack.attackerId);
+ if(ability==='Chain Lightning')state(g).receipts.stormcleaverChain1061=activeHeroTurn(g);
+ return arcLightningDamage(g,tileKey,target,attack.attackerId,attack.eventId,options,ability);
+}
+function arcLightningDamage(g,tileKey,target,hero,eventId,options,ability='Arc Lightning'){
+ const enemyId=arcLightningTargetId(g,target),hpBefore=num(target.hp);
+ const arc=damageEnemy(g,target,1,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
+  damageType:'Lightning',arcLightningRider1061:true,eventId:eventId&&eventId+':arc-lightning'},options);
+ const hpAfter=num(target.hp);
+ if(arc.damage){
+  log(options,`${secondaryLightningItem(ability)} — ${ability}: ${target.name} suffers ${arc.damage} Lightning Damage.`);
+ }
+ return {enemyId,tileKey,hpBefore,hpAfter,damage:arc.damage,defeated:arc.defeated,
+  ...(arc.thunderCrash?{thunderCrash:arc.thunderCrash}:{})};
+}
+const arcLightningChoiceField='stormwovenArcLightning1061';
+const arcLightningChoiceOp='ARC_LIGHTNING_CHOOSE_1061';
+const arcLightningPhaseField='arcLightningPhaseReceipts1061';
+function pendingArcLightning(g,hero){
+ const saved=g?.[arcLightningChoiceField];
+ if(!Array.isArray(saved))return [];
+ const current=scope(g);
+ return saved.filter(offer=>offer?.scope===current&&Array.isArray(offer.candidates)&&(!hero||offer.hero===hero)&&
+  num(body(g,offer.hero)?.hp)>0&&(g.tiles?.[offer.tileKey]?.enemies||[]).some(enemy=>
+   num(enemy.hp)>0&&offer.candidates.includes(arcLightningTargetId(g,enemy))));
+}
+function stormwovenArcLightning(g,tileKey,primary,hero,damage,eventId,options={}){
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId};
+ const targets=arcLightningTargets(g,tileKey,primary,attack,damage);
+ if(targets.length<2)return resolveArcLightning(g,tileKey,primary,attack,damage,undefined,options);
+ const id=eventId+':choose-arc';
+ const offer={id,scope:scope(g),hero,tileKey,eventId,candidates:targets.map(enemy=>arcLightningTargetId(g,enemy))};
+ g[arcLightningChoiceField]=[...pendingArcLightning(g),offer];
+ return {offer};
+}
+function chooseArcLightning(g,hero,{offerId,targetId}={},options={}){
+ const offer=pendingArcLightning(g,hero).find(choice=>choice.id===offerId);
+ if(!offer||typeof targetId!=='string'||!offer.candidates.includes(targetId))
+  return {error:'Choose one of the current Arc Lightning targets for your Hero.'};
+ const target=(g.tiles[offer.tileKey]?.enemies||[]).find(enemy=>num(enemy.hp)>0&&arcLightningTargetId(g,enemy)===targetId);
+ if(!target)return {error:'The Arc Lightning target is no longer available.'};
+ const result=arcLightningDamage(g,offer.tileKey,target,hero,offer.eventId,options);
+ const remaining=pendingArcLightning(g).filter(choice=>choice.id!==offer.id);
+ if(remaining.length)g[arcLightningChoiceField]=remaining;
+ else delete g[arcLightningChoiceField];
+ return result;
+}
+function preserveArcLightningChoices(before,next,{freshAttempt=false}={}){
+ const pending=!freshAttempt&&scope(before)===scope(next)?pendingArcLightning(before):[];
+ if(pending.length)next[arcLightningChoiceField]=clone(pending);
+ else delete next[arcLightningChoiceField];
+}
+function crossbowArmorPiercer(g,attack){
+ const hero=attack.attackerId;
+ const weapon=g.equipped?.[hero]?.Weapon,armorBypass=weapon==='EQ053'?1:weapon==='EQ054'?2:0;
+ return armorBypass&&attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+  (attack.weaponId===weapon||attack.weaponId==null&&attack.weaponAttack===true)&&
+  S.wearWeapon(g,hero,weapon)&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0?armorBypass:0;
+}
 function enemyArmor(g,en,attack={},options={}){
  const ctx=context(g,en,{...options,attack});
  const namesOfEmberdeep=ctx.enemy.id==='E065'&&ctx.tiles[ctx.enemy.key]?.id==='L108'&&!partyHoldsQuestItem(g,'LT169')?-1:0;
- return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep;
+ const beastBolt=Number(wargHunterAttack(g,attack)&&printedBeast(en));
+ return num(A.armor?.(ctx,attack))+buffs(g,uid(g,en),'armor')+namesOfEmberdeep-sunderingArmorLoss(g,en)-crossbowArmorPiercer(g,attack)-beastBolt;
+}
+function effectiveEnemyArmor(g,en,attack={},options={}){
+ if(heroAttacks()?.usesArcaneBallista(g,attack.attackerId,attack))return 0;
+ const printed=C.byId[enemyId(en)];
+ const base=num(en.__c34BaseArmor??en.__c56BaseArmor??en.armor,printed?.armor);
+ return Math.max(0,S.armorValue(en,base+Number(S.has(en,'Guarded')))+enemyArmor(g,en,attack,options));
 }
 function enemyAttackPenalty(g,en,attack={},options={}){return num(A.attackPenalty?.(context(g,en,{...options,attack}),attack))}
+const elementalEnemyKeywords1061=new Set(['Arcane','Cold','Fire','Lightning','Nature','Poison','Radiant','Shadow']);
+function enemyAttackDamageType1061(source,attack={}){
+ if(attack.damageType!=null)return attack.damageType;
+ const id=enemyId(source),keywords=String(C.byId[id]?.keywords||'').split(/[;,]/).map(value=>value.trim());
+ if(keywords.includes('Lightning'))return 'Lightning';
+ if(attack.ability===id+'.BasicAttack'&&!keywords.some(keyword=>elementalEnemyKeywords1061.has(keyword)))return 'Physical';
+ return undefined;
+}
 function attackMods(g,en,target,attack={},options={}){
  const ctx=context(g,en,{...options,attack,preview:!!attack.preview}),h=typeof target==='string'?ctx.heroes.find(x=>x.id===target):target;
  const r=A.attackMods(ctx,h);
  if(!attack.preview)applyPlan(g,en,r,options);
  const echo=state(g).caveEcho1061,enemyUid=uid(g,en);
  let attackBonus=num(r.attackBonus)+buffs(g,enemyUid,'attack',h?.id);
+ if(wearsGoblinbreakerMail(g,h?.id)&&printedGoblin(en))attackBonus--;
  if(echo?.uid===enemyUid&&echo.round===num(g.round,1))attackBonus++;
  if(ctx.tiles[ctx.enemy.key]?.id==='L011'){
   const classifications=[ctx.enemy.type,ctx.enemy.traits].flat().flatMap(value=>String(value??'').split(';'));
   if(classifications.some(value=>/^(Undead|Demonic)$/i.test(value.trim())))attackBonus--;
  }
  return {...r,attackBonus};
+}
+const spiritWolfHitsField='spiritWolfHits1061';
+const dieIsLegal=die=>Number.isSafeInteger(die)&&die>=1&&die<=6;
+function resolveSpiritWolfAttack(g,en,wolfId,die,options={}){
+ const ctx=context(g,en,options),wolf=ctx.spiritWolf,source=find(g,en,false),activation=en.enemyState1074?.activationToken;
+ if(!source||en.hp<=0||!activation?.startsWith(`${phaseToken(g)}:${source.uid}:`)||num(en.enemyState1074.attackCount)||
+    !wolf||wolf.id!==wolfId||!dieIsLegal(die)||Support.target(g,...source.key.split(',').map(Number))||
+    !A.actionPlan(ctx,B.chooseTarget(ctx)).attacks.some(attack=>attack.targetKind==='spiritWolf'&&attack.targetId===wolfId))return null;
+ const distance=B.distance(ctx,source.key,wolf.key);
+ if(distance>B.attackRange(ctx,ctx.enemy,source.key,wolf.key,distance))return null;
+ const ranged=B.attackKind(ctx.enemy,distance)==='ranged';
+ const base=Math.max(0,ctx.enemy.attack-Number(S.has(en,'Staggered'))-Number(S.has(en,'Weakened'))+
+  Number(S.has(en,'Inspired'))+S.attackModifier(en)+num(en.encounterFirstAttack1070));
+ const mods=attackMods(g,en,wolf,{isAttack:true,ranged,melee:!ranged},options);
+ const attack=Math.max(0,base+mods.attackBonus),beforeArmor=die+attack;
+ S.breakConcealment(en);
+ S.remove(en,'Staggered');
+ const hit=Support.damageSpiritWolf(g,wolfId,Math.max(1,beforeArmor-wolf.armor));
+ const proof={enemyId:source.uid,enemyKey:source.key,activation,wolfId,wolfKey:wolf.key,before:hit.before,after:hit.after,die,attack};
+ if(options.recordSpiritWolfHit!==false){
+  if(g[spiritWolfHitsField]?.round!==g.round)g[spiritWolfHitsField]={round:g.round,hits:[]};
+  g[spiritWolfHitsField].hits.push(proof);
+ }
+ log(options,`${en.name} attacks Spirit Wolf: ${hit.damage} damage${hit.after===0?' — defeated.':'.'}`);
+ run(g,en,'afterAttack',[wolf],{...options,attack:{isAttack:true,ranged,melee:!ranged,damage:hit.damage,beforeArmor}});
+ return proof;
+}
+function spiritWolfPhase(before,next,{immediateEnemy}={}){
+ const proof=next[spiritWolfHitsField];
+ if(!proof)return null;
+ const error={error:'Spirit Wolf damage requires a legal Enemy Attack in the current phase.'};
+ const wolf=Support.spiritWolfTarget(before);
+ if(!wolf||proof.round!==before.round||scope(before)!==scope(next)||!Array.isArray(proof.hits)||
+    !proof.hits.length||proof.hits.length>wolf.hp)return error;
+ let hp=wolf.hp;
+ const activations=new Set();
+ for(const hit of proof.hits){
+  const source=find(before,hit?.enemyId,false),resolved=find(next,hit?.enemyId);
+  if(!source||source.en.hp<=0||immediateEnemy&&source.en!==find(before,immediateEnemy,false)?.en||
+     typeof hit.activation!=='string'||typeof hit.enemyKey!=='string'||activations.has(hit.activation)||
+     hit.wolfId!==wolf.id||hit.wolfKey!==wolf.key||!hp||hit.before!==hp||!dieIsLegal(hit.die)||
+     !Number.isSafeInteger(hit.attack)||hit.attack<0||hit.after!==Math.max(0,hp-hit.die-hit.attack))return error;
+  const prefix=`${phaseToken(before)}:${source.uid}:`,serial=Number(hit.activation?.slice(prefix.length));
+  const ctx=context(before,source.en),priorSerial=num(source.en.enemyState1074?.activationSerial);
+  const resolvedSerial=num(resolved?.en?.enemyState1074?.activationSerial);
+  if(!hit.activation.startsWith(prefix)||!Number.isSafeInteger(serial)||serial<=priorSerial||
+     serial>priorSerial+A.extraActivations(ctx)||
+     resolved&&(serial>resolvedSerial||serial===resolvedSerial&&num(resolved.en.enemyState1074?.attackCount)<1))return error;
+  const distance=B.distance(ctx,hit.enemyKey,wolf.key);
+  const heroStillInRange=ctx.heroes.some(hero=>{
+   if(!hero.targetable||hero.conditions.some(status=>S.name(status)==='Invisible')||!S.canEnemyTarget(next,hero.id)||
+      key(pos(next,hero.id))!==hero.key||S.has(body(next,hero.id),'Invisible'))return false;
+   const steps=B.distance(ctx,hit.enemyKey,hero.key);
+   return steps<=B.attackRange(ctx,ctx.enemy,hit.enemyKey,hero.key,steps);
+  });
+  if(distance>B.attackRange(ctx,ctx.enemy,hit.enemyKey,wolf.key,distance)||heroStillInRange||
+     !Number.isFinite(B.distance(ctx,source.key,hit.enemyKey,A.movement(ctx)))||
+     Support.target(before,...hit.enemyKey.split(',').map(Number)))return error;
+  activations.add(hit.activation);
+  hp=hit.after;
+ }
+ return {id:wolf.id,before:wolf.hp,after:hp};
 }
 const finalePhases={
  Q036:{opening:'E067',openingThreshold:14,final:'E068',surgeThreshold:18,reinforcement:'E063',stage:'HeartforgedStage',surge:'HeartforgedSurge',surgeFlag:'heartforgedSurge',defeatedFlag:'heartforgedDefeated',message:'Kharvek transforms into the Heartforged King.'},
@@ -432,15 +1228,35 @@ function nightglassFade(g,hero,tile,target,{isAttack=false,random,deferNightglas
  const wearer=body(g,hero);
  if(!tile||!target||num(target.hp)!==0||!party(g).includes(hero)||!(num(wearer?.hp)>0)||
     !S.nightglassEquipped(g,hero)||(tile.enemies||[]).some(enemy=>enemy!==target&&num(enemy.hp)>0))return false;
- if(S.pendingEclipseTile(g,hero,'Hidden')){
+ if(S.pendingEclipseTile(g,hero,'Hidden')||S.pendingHollowPressure(g,hero,'Hidden')){
   if(deferNightglassEclipse){deferNightglassEclipse(wearer);return false}
   // Room Attacks still have their previous concealment until the Hero ledger arrives.
   if(isAttack)S.remove(wearer,'Hidden');
  }
  if(S.has(wearer,'Hidden')||!S.application(wearer,'Hidden',{game:g,hero}).allowed)return false;
  (wearer.conditions??=[]).push('Hidden');
- if(!S.eclipseCheck(g,hero,'Hidden',random))return false;
+ if(!S.eclipseCheck(g,hero,'Hidden',random)||S.hollowPressure(g,hero,'Hidden',{random})?.lost)return false;
  S.recordApplication(wearer,'Hidden',{round:g.round});
+ return true;
+}
+const shadowleatherHidden=condition=>S.name(condition)==='Hidden'&&condition?.sourceId==='EQ084';
+function removeShadowleatherHidden(g,hero){
+ const unit=body(g,hero);
+ if(!S.conditions(unit).some(shadowleatherHidden))return false;
+ S.remove(unit,'Hidden');
+ return true;
+}
+function shadowleatherEngagement(g,tileKey){
+ for(const hero of party(g))if(key(pos(g,hero))===tileKey)removeShadowleatherHidden(g,hero);
+}
+function shadowleatherFade(g,hero,target,{random,deferNightglassEclipse}={}){
+ const unit=body(g,hero);
+ if(g.equipped?.[hero]?.Armor!=='EQ084'||!target||num(target.hp)!==0||!party(g).includes(hero)||!(num(unit?.hp)>0)||
+    S.has(unit,'Hidden')||!S.application(unit,'Hidden',{game:g,hero}).allowed)return false;
+ if(deferNightglassEclipse&&(S.pendingEclipseTile(g,hero,'Hidden')||S.pendingHollowPressure(g,hero,'Hidden')))return false;
+ (unit.conditions??=[]).push({name:'Hidden',sourceId:'EQ084'});
+ if(!S.eclipseCheck(g,hero,'Hidden',random)||S.hollowPressure(g,hero,'Hidden',{random})?.lost)return false;
+ S.recordApplication(unit,'Hidden',{round:g.round});
  return true;
 }
 function priestReliquaryDamage(g,hero,target,attack){
@@ -448,50 +1264,1042 @@ function priestReliquaryDamage(g,hero,target,attack){
  if(!(g.inventory?.[hero]||[]).some(item=>item.kind==='loot'&&item.id==='LT143'&&num(item.qty)>0))return 0;
  return /\b(?:Undead|Corrupted)\b/i.test([target.type,target.traits].join(';'))?1:0;
 }
+function darkHex(g,hero,target,damage,attack,options){
+ if(damage<=0||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
+    !party(g).includes(hero)||!S.wearWeapon(g,hero,'EQ072'))return false;
+ const rounds=state(g).receipts.darkHex1061??={},round=num(g.round,1);
+ if(rounds[hero]===round)return false;
+ rounds[hero]=round;
+ if(num(target.en.hp)>0){
+  grant(g,{type:'buff',targetUid:target.uid,sourceId:'EQ072',sourceHero:hero,
+   ability:'Wand of Shadows — Dark Hex',stackingKey:'darkHex1061:'+hero,
+   stat:'armor',amount:-1,duration:'nextDarkHexHeroStart'});
+  log(options,`Wand of Shadows — Dark Hex: ${target.en.name} suffers −1 Armor until the start of ${hero}’s next turn.`);
+ }
+ return true;
+}
+const wandCurseStats=Object.freeze(['attack','armor','movement']);
+const enemyActivationSerial=en=>Math.max(num(en.enemyState1074?.activationSerial),num(en.statusEnemySerial33627));
+function expireWandCurseHex(g,en){
+ const targetUid=uid(g,en),serial=enemyActivationSerial(en);
+ for(const e of [...state(g).effects]){
+  if(e.duration==='endNextEnemyActivation'&&e.targetUid===targetUid&&e.endActivation<=serial)retire(g,e);
+ }
+}
+function wandCurseReady(g,hero){
+ const round=num(g.round,1),unit=body(g,hero);
+ return party(g).includes(hero)&&num(unit?.hp)>0&&S.wearWeapon(g,hero,'EQ073')&&
+  state(g).receipts.wandCurseHex1061?.[hero]!==round&&unit.equipmentLoot33612?.eq073Round!==round;
+}
+function wandCurseEffect(receipt){
+ const {hero,targetUid,stat,endActivation}=receipt;
+ return {type:'buff',targetUid,sourceId:'EQ073',sourceHero:hero,ability:'Wand of Curses — Hex',
+  stackingKey:'wandCurseHex1061:'+hero,stat,amount:-2,duration:'endNextEnemyActivation',endActivation};
+}
+function settleWandCurseHex(g,receipt,options={}){
+ const {hero,round,targetUid,stat}=receipt,store=state(g);
+ (store.receipts.wandCurseHex1061??={})[hero]=round;
+ const target=stat&&find(g,targetUid,false);
+ if(target&&enemyActivationSerial(target.en)<receipt.endActivation){
+  grant(g,wandCurseEffect(receipt));
+  log(options,`Wand of Curses — Hex: ${target.en.name} suffers −2 ${stat} until the end of its next activation.`);
+ }
+}
+function wandCurseCounterProof(g,trial,enemy,hero,{eventId,damage,enemyStatusSerial}){
+ if(damage<=0||!wandCurseReady(trial,hero))return null;
+ const source=find(g,enemy.roomEnemyId3301,false),afterHp=num(enemy.hp);
+ const activation=enemyActivationSerial(enemy);
+ const prior=source&&enemyActivationSerial(source.en),limit=enemyId(enemy)==='E032'?2:1;
+ if(!source||!Number.isSafeInteger(enemyStatusSerial)||enemyStatusSerial<0||
+    activation<prior||activation>prior+limit||typeof eventId!=='string'||!eventId||eventId.length>200){
+  return {error:'Wand of Curses needs the current counterattack and Enemy activation.'};
+ }
+ return {hero,round:num(g.round,1),targetId:enemy.roomEnemyId3301,targetUid:uid(trial,enemy),eventId,
+  endActivation:activation+1,afterHp};
+}
+function wandCurseHex(g,target,damage,attack,options){
+ const hero=attack.attackerId,round=num(g.round,1);
+ if(damage<=0||attack.attackerKind!=='hero'||attack.equipmentRider1061||
+    !options.chooseWandCurseHex||!wandCurseReady(g,hero))return null;
+ const survivor=num(target.en.hp)>0,stat=survivor?options.chooseWandCurseHex(target.en,hero):null;
+ if(survivor&&!wandCurseStats.includes(stat))return {error:'Choose the Wand of Curses Hex for the first Enemy damaged this round.'};
+ settleWandCurseHex(g,{hero,round,targetUid:target.uid,stat,endActivation:enemyActivationSerial(target.en)+1},options);
+ return {hero,round,targetId:target.en.roomEnemyId3301||target.uid,stat};
+}
+function lingeringWandCurse(g,en,hero,status){
+ const difficulty=C.byId[enemyId(en)]?.difficulty;
+ return (difficulty==='Boss'||difficulty==='Elite')&&S.isHarmful(status)&&party(g).includes(hero)&&
+  num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ073');
+}
+function flamingLongswordCopy(g,hero){
+ if(!S.wearWeapon(g,hero,'EQ006'))return null;
+ const instance=g.equippedInstances1061?.[hero]?.Weapon;
+ return instance?.id==='EQ006'&&typeof instance.instanceId==='string'?'copy:'+instance.instanceId:'EQ006';
+}
+function flamingLongswordTurn(g){
+ const hero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ if(g.phase!=='Hero Phase'||!hero||!party(g).includes(hero)||g.passedHeroes32521?.[hero])return null;
+ return S.activationToken(g,hero);
+}
+const preciseStrikeField='duelistRapier1061';
+const preciseStrikeMessage="Duelist's Rapier — Precise Strike: +1 Attack.";
+function preciseStrikeTurn(g,en,attack){
+ const hero=attack.attackerId;
+ const active=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ if(hero!==active||attack.isAttack!==true||attack.weaponAttack!==true||attack.ranged||
+    attack.grant||attack.equipmentRider1061||num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ010'))return null;
+ const turn=flamingLongswordTurn(g),q=find(g,en,false);
+ if(!turn||!q||q.key!==key(pos(g,hero))||
+    g[preciseStrikeField]?.[hero]===turn||(q.t.enemies||[]).some(other=>other!==en&&num(other.hp)>0))return null;
+ return turn;
+}
+function preciseStrikeDamage(base,minimum,withoutBonus){
+ if(!Number.isSafeInteger(withoutBonus)||(minimum!==0&&minimum!==1)||base!==Math.max(minimum,withoutBonus))return null;
+ return Math.max(minimum,withoutBonus+1);
+}
+const skirmishShotMessage='Hunter’s Shortbow — Skirmish Shot: +1 Attack.';
+const hexFocusMessage='Hexwood Wand — Hex Focus: +1 Attack.';
+function roundWeaponAttack(g,hero,attack,weapon,receipt,legacy){
+ const unit=body(g,hero),round=Number(g.round),store=g.enemyRules1074;
+ if(!Number.isSafeInteger(round)||round<1||attack.isAttack!==true||attack.equipmentRider1061||attack.attackerKind&&attack.attackerKind!=='hero'||
+    !party(g).includes(hero)||num(unit?.hp)<=0||!S.wearWeapon(g,hero,weapon)||unit.equipmentLoot33612?.[legacy]===round||
+    store?.scope===scope(g)&&store.receipts?.[receipt]?.[hero]?.round===round)return null;
+ return round;
+}
+function skirmishShotRound(g,hero,attack){
+ return movementRules()?.movedVoluntarilyThisRound(g,hero)?roundWeaponAttack(g,hero,attack,'EQ126','skirmishShot1061','eq126:round'):null;
+}
+function hexFocusRound(g,hero,enemy,attack){
+ return num(enemy?.hp)>0&&enemy.conditions?.some(S.isHarmful)?roundWeaponAttack(g,hero,attack,'EQ123','hexFocus1061','eq123:round'):null;
+}
+function roundAttackBonusDamage(base,{minimum,withoutBonus},priorBonus=0,bonus=1){
+ if(preciseStrikeDamage(base,minimum,withoutBonus)===null)return null;
+ return Math.max(minimum,withoutBonus+priorBonus+bonus)-Math.max(minimum,withoutBonus+priorBonus);
+}
+function takeRoundWeaponAttack(g,hero,attack,receipt,round){
+ if(round===null)return 0;
+ (state(g).receipts[receipt]??={})[hero]={round,eventId:attack.eventId??null};
+ return 1;
+}
+function takeSkirmishShot(g,hero,attack){
+ return takeRoundWeaponAttack(g,hero,attack,'skirmishShot1061',skirmishShotRound(g,hero,attack));
+}
+function takeHexFocus(g,hero,enemy,attack){
+ return takeRoundWeaponAttack(g,hero,attack,'hexFocus1061',hexFocusRound(g,hero,enemy,attack));
+}
+const starterAttackMessages=Object.freeze({
+ EQ133:"Duelist's Foil — Single Combat: +1 Attack.",
+ EQ134:'Balanced Daggers — Opening Cut: +1 Attack.',
+ EQ136:"Channeler's Robes — Open Channel: +1 Attack.",
+ EQ139:'Apprentice Focus — Focused Casting: +1 Attack.',
+ EQ143:"Duelist's Token — Tempo: +1 Attack.",
+});
+function duelistTempoTurn(g,hero){
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ if(g.phase!=='Hero Phase'||owner!==hero||g.passedHeroes32521?.[hero])return null;
+ return S.activationToken(g,hero);
+}
+function recordDuelistTempo(g,hero){
+ const turn=duelistTempoTurn(g,hero);
+ if(turn&&g.equipped?.[hero]?.Accessory?.includes('EQ143')){
+  (state(g).receipts.duelistTempoMoves1061??={})[hero]=turn;
+ }
+}
+function starterAttackBonusUsed(g,hero,id){
+ const round=Number(g.round),store=g.enemyRules1074;
+ return store?.scope===scope(g)&&store.receipts?.starterAttackBonuses1061?.[hero]?.[id]?.round===round||
+  body(g,hero)?.equipmentLoot33612?.[`${id.toLowerCase()}:round`]===round;
+}
+const localAttacksAfterMove=new Set(['H012-007','H012-009','H015-002','H015-009','H015-020']);
+function starterMeleeCard(card,local){
+ return local&&localAttacksAfterMove.has(card?.id)||S.meleeAttackSource(card,!local);
+}
+const duelistTempoGroupedCards=Object.freeze({Garruk:'H012-004',Lucien:'H015-004'});
+function duelistTempoGroupedCard(hero,card){
+ return typeof card?.uid==='string'&&!!card.uid&&duelistTempoGroupedCards[hero]===card.id&&
+  card.cost===2&&card.speed==='Action';
+}
+function starterAttackBonuses(g,hero,enemy,attack){
+ const unit=body(g,hero),round=Number(g.round),store=g.enemyRules1074;
+ const slots=g.equipped?.[hero],foil=slots?.Weapon==='EQ133',daggers=slots?.Weapon==='EQ134';
+ const token=slots?.Accessory?.includes('EQ143');
+ if(!foil&&!daggers&&!token)return [];
+ if(!Number.isSafeInteger(round)||round<1||attack?.isAttack!==true||attack.equipmentRider1061||
+    attack.attackerKind&&attack.attackerKind!=='hero'||!party(g).includes(hero)||num(unit?.hp)<=0||S.offBoard(unit))return [];
+ const used=id=>starterAttackBonusUsed(g,hero,id);
+ const target=enemy&&(foil||daggers)&&find(g,enemy,false),origin=key(pos(g,hero)),bonus=[];
+ if(foil&&target&&S.wearWeapon(g,hero,'EQ133')&&!used('EQ133')&&target.key===origin&&
+    !(target.t.enemies||[]).some(other=>other!==enemy&&num(other.hp)>0))bonus.push('EQ133');
+ if(daggers&&target&&S.wearWeapon(g,hero,'EQ134')&&!used('EQ134')&&!party(g).some(other=>
+    other!==hero&&num(body(g,other)?.hp)>0&&!S.offBoard(body(g,other))&&key(pos(g,other))===target.key))bonus.push('EQ134');
+ const turn=token&&attack.melee&&duelistTempoTurn(g,hero);
+ if(turn&&!used('EQ143')&&
+    (store?.scope===scope(g)&&store.receipts?.duelistTempoMoves1061?.[hero]===turn||
+     unit.equipmentLoot33612?.tempoRound===round&&S.movedThisActivation(g,hero)))bonus.push('EQ143');
+ return bonus;
+}
+function starterSpellBonuses(g,hero,card){
+ const unit=body(g,hero),slots=g.equipped?.[hero];
+ if(!slots||!/^H\d{3}-\d{3}$/.test(card?.id||'')||num(unit?.hp)<=0||S.offBoard(unit))return [];
+ const rule=String(card.rules||'');
+ if(card.category!=='Attack'&&!/\b(?:make|makes)\b[^.]*\battacks?\b|\b(?:deal|deals)\b[^.]*\bdamage\b/i.test(rule))return [];
+ const bonus=[];
+ if(slots?.Armor==='EQ136'&&!starterAttackBonusUsed(g,hero,'EQ136')&&
+    /\b(?:ranged|connected|connections?|[1-9]\d*)\b/i.test(card.range||''))bonus.push('EQ136');
+ if(slots?.Accessory?.includes('EQ139')&&!starterAttackBonusUsed(g,hero,'EQ139')&&
+    String(card.traits||'').split(/[;,]/).some(value=>value.trim().toLowerCase()==='arcane'))bonus.push('EQ139');
+ return bonus;
+}
+function starterCounterWeapon(g,hero){
+ const weapon=g.equipped?.[hero]?.Weapon;
+ return ['Lucien','Kael','Garruk','Aldric','Lyra'].includes(hero)&&['EQ133','EQ134'].includes(weapon)&&S.wearWeapon(g,hero,weapon)?weapon:null;
+}
+function starterCounterBonus(g,hero,enemy,attack){
+ const weapon=starterCounterWeapon(g,hero);
+ return weapon&&starterAttackBonuses(g,hero,enemy,{...attack,melee:false}).includes(weapon)?weapon:null;
+}
+function openChannelOverwatch(g,hero,card){
+ const unit=body(g,hero);
+ return hero==='Rowan'&&card?.id==='H005-017'&&card.speed==='Reaction'&&card.cost===1&&!!card.uid&&
+  num(unit?.hp)>0&&!S.offBoard(unit)&&g.equipped?.[hero]?.Armor==='EQ136'&&!starterAttackBonusUsed(g,hero,'EQ136');
+}
+function recordStarterAttackBonuses(g,hero,ids,eventId,round=Number(g.round)){
+ if(!ids.length)return;
+ const uses=state(g).receipts.starterAttackBonuses1061??={};
+ const unit=uses[hero]??={};
+ for(const id of ids)unit[id]={round,eventId:eventId??null};
+}
+function duelistTempoFinale(g,hero,finale){
+ const card=finale?.card;
+ if(hero!=='Lucien'||card?.id!=='H015-020'||card.cost!==3||card.speed!=='Action'||!card.uid||
+    !finale.id||!g.equipped?.[hero]?.Accessory?.includes('EQ143')||!duelistTempoTurn(g,hero))return null;
+ const round=Number(g.round),store=g.enemyRules1074,used=store?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143;
+ const continuation=store?.scope===scope(g)&&used?.round===round&&used.finaleId===finale.id&&used.cardUid===card.uid;
+ if(!continuation&&!starterAttackBonuses(g,hero,null,{isAttack:true,melee:true}).includes('EQ143'))return null;
+ return {finaleId:finale.id,cardUid:card.uid,continuation};
+}
+function recordDuelistTempoFinale(g,hero,plan,eventId){
+ if(plan.continuation)return false;
+ recordStarterAttackBonuses(g,hero,['EQ143'],eventId);
+ Object.assign(state(g).receipts.starterAttackBonuses1061[hero].EQ143,{finaleId:plan.finaleId,cardUid:plan.cardUid});
+ return true;
+}
+const channelSingleAttacks=Object.freeze({
+ 'H011-007':Object.freeze({targets:3,range:3}),
+ 'H012-004':Object.freeze({targets:2,range:0}),
+ 'H013-006':Object.freeze({targets:2,range:2}),
+ 'H015-004':Object.freeze({targets:2,range:0}),
+});
+function channelSingleAttack(cardId){return Object.hasOwn(channelSingleAttacks,cardId)?channelSingleAttacks[cardId]:null}
+function channelAttack(g,hero,card,attack,{ownCharge=false,holdLineDeparture=false,finaleId,groupId}={}){
+ if(g.phase!=='Hero Phase'||card?.speed!=='Action'||typeof card.uid!=='string'||!card.uid||
+    !/^H\d{3}-\d{3}$/.test(card.id)||attack.attackerId!==hero)return null;
+ if(ownCharge||holdLineDeparture){
+  if(hero!=='Aldric'||card.id!==(ownCharge?'H001-020':'H001-008'))return null;
+ }else if(card.id!==attack.equipmentCard1061||attack.grant||
+    card.category!=='Attack'&&!['H001-005','H001-006','H005-019','H015-020'].includes(card.id)&&
+    !/\b(?:make|makes|suffers?) (?:a |an |one |up to |two |three )?(?:basic |weapon )?attacks?\b/i.test(card.rules||''))return null;
+ const round=Number(g.round),used=g.enemyRules1074?.receipts?.channelAttack1061?.[hero];
+ const sameFrame=finaleId&&card.id==='H015-020'&&used?.finaleId===finaleId||
+  groupId&&channelSingleAttack(card.id)&&used?.groupId===groupId;
+ const continuation=!!sameFrame&&used.round===round&&used.cardUid===card.uid&&
+  g.enemyRules1074.scope===scope(g)&&S.wearWeapon(g,hero,'EQ116')&&attack.isAttack===true&&!attack.equipmentRider1061;
+ const bonus=continuation?used.bonus:channelBonus(g,hero,attack);
+ return bonus?{round,cardUid:card.uid,bonus,...(continuation?{continuation}:{}),
+  ...(finaleId?{finaleId}:{}),...(groupId?{groupId}:{})}:null;
+}
+function channelBonus(g,hero,attack){
+ const round=roundWeaponAttack(g,hero,attack,'EQ116','channelAttack1061','eq116:round');
+ if(round===null||g.equipmentAutoHit33613?.roundUsed?.[hero+':EQ116:Channel']===round)return 0;
+ return arcaneLocation(g,key(pos(g,hero)))?2:1;
+}
+const channelReactionCards=new Set(['H001-010','H002-010','H005-017','H009-018','H012-018','H015-005']);
+function channelReactionAttack(g,hero,card,attack){
+ const speed=card?.speed??(card?.id==='H001-010'?'Reaction':null);
+ if(speed!=='Reaction'||typeof card.uid!=='string'||!card.uid||
+    !channelReactionCards.has(card.id)||attack.attackerId!==hero||attack.grant)return null;
+ const bonus=channelBonus(g,hero,attack);
+ return bonus?{round:Number(g.round),cardUid:card.uid,bonus}:null;
+}
+function takeChannelAttack(g,hero,quote,eventId){
+ if(quote.continuation)return;
+ const used=state(g).receipts.channelAttack1061??={};
+ used[hero]={round:quote.round,eventId,cardUid:quote.cardUid,
+  ...(quote.finaleId?{finaleId:quote.finaleId,bonus:quote.bonus}:{}),
+  ...(quote.groupId?{groupId:quote.groupId,bonus:quote.bonus}:{})};
+}
+function recordPreciseStrike(g,hero,turn){
+ (g[preciseStrikeField]??={})[hero]=turn;
+}
+function preservePreciseStrike(before,next,{freshAttempt=false}={}){
+ if(!freshAttempt&&before?.[preciseStrikeField]&&scope(before)===scope(next))next[preciseStrikeField]=clone(before[preciseStrikeField]);
+ else delete next[preciseStrikeField];
+}
+function vampiricLongsword(g,hero){
+ return party(g).includes(hero)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ007');
+}
+const vampiricBraceField='vampiricBraceReceipts1061';
+function vampiricSwordCopy(g,hero){
+ if(!vampiricLongsword(g,hero))return null;
+ const copy=g.equippedInstances1061?.[hero]?.Weapon;
+ return copy?.id==='EQ007'&&typeof copy.instanceId==='string'?copy.instanceId:'EQ007';
+}
+function heroTurnToken(g,hero){
+ const room=g.roomAuthority3300;
+ if(room?.version==='3.36.21'&&room.started?.[hero]){
+  const lighting=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
+  return lighting.roomActivationToken(g,hero,room);
+ }
+ return body(g,hero)?.statusActivation33627?.start||S.activationToken(g,hero);
+}
+function grantVampiricBloodHunger(g,hero,options){
+ const blood=grant(g,{type:'buff',sourceId:'EQ007',ability:'Blood Hunger',targetId:hero,
+  stat:'attack',amount:1,duration:'endNextHeroActivation'});
+ blood.appliedHeroToken=heroTurnToken(g,hero);
+ log(options,`Vampiric Longsword — Blood Hunger: ${hero} gains +1 Attack until the end of their next turn.`);
+ return blood;
+}
+function vampiricLongswordDefeatCredit(g,hero,options={}){
+ const weapon=vampiricSwordCopy(g,hero);
+ if(!weapon||options.vampiricLongsword===false||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ return {weapon,blood:grantVampiricBloodHunger(g,hero,options)};
+}
+function vampiricLongswordFollowThrough(g,en,hero,damage,attack,options){
+ if(options.vampiricLongsword===false||damage<=0||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
+    !vampiricLongsword(g,hero)||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const actingHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ const enemyTurn=en.enemyState1074?.activationToken;
+ const turn=options.vampiricTurn??(flamingLongswordTurn(g)?heroTurnToken(g,actingHero):
+  ['World Phase','Enemy Phase'].includes(g.phase)&&typeof enemyTurn==='string'&&enemyTurn.startsWith(phaseToken(g)+':')?enemyTurn:null);
+ let lifeDrain=null,blood=null;
+ if(turn){
+  const receipts=state(g).receipts;
+  const uses=receipts.lifeDrain1061??={};
+  if(uses[hero]!==turn){
+   const legacyUsed=!uses[hero]&&body(g,hero)?.['eq007r'+g.round]===g.round;
+   uses[hero]=turn;
+   const healed=legacyUsed||options.vampiricRecovery===false?0:healingRules()?.heal(g,hero,1,options,hero)||0;
+   if(healed)log(options,`Vampiric Longsword — Life Drain: ${hero} recovers ${healed} Health.`);
+   lifeDrain={turn,healed};
+  }
+ }
+ if(num(en.hp)<=0)blood=grantVampiricBloodHunger(g,hero,options);
+ return lifeDrain||blood?{lifeDrain,blood}:null;
+}
+function rememberVampiricBrace(g,proof){
+ const effects=proof?.effects;
+ if(effects?.lifeDrain)(state(g).receipts.lifeDrain1061??={})[proof.hero]=effects.lifeDrain.turn;
+}
+function damageEncounterToken(en){
+ return Object.hasOwn(en,'roomDivineResolveEncounter1061')?en.roomDivineResolveEncounter1061:en.encounterToken;
+}
+function damageEncounter(g,en){return healingRules()?.divineResolveEncounter(g,{encounterToken:damageEncounterToken(en)})}
+const encounterPiercingWeapons={
+ EQ128:{name:'Prepared Bolt',minimumArmor:0,legacy:'eq128Enc'},
+ EQ131:{name:'Crushing Weight',minimumArmor:2,legacy:'eq131Enc'},
+};
+function encounterPiercingPlan(g,hero,target,attack,{object=false}={}){
+ const weapon=g.equipped?.[hero]?.Weapon,rule=encounterPiercingWeapons[weapon],unit=body(g,hero);
+ if(!rule||!target||object&&weapon!=='EQ128'||!party(g).includes(hero)||!(num(unit?.hp)>0)||
+    !S.wearWeapon(g,hero,weapon)||attack.isAttack!==true||attack.equipmentRider1061||
+    attack.attackerKind&&attack.attackerKind!=='hero')return null;
+ const encounter=object?healingRules()?.divineResolveEncounter(g,{encounterToken:target.encounterToken||g.activeEncounter320?.token}):damageEncounter(g,target);
+ const legacy=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
+ if(!encounter||unit.equipmentLoot33612?.[rule.legacy]===legacy||
+    g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074.receipts?.encounterPiercing1061?.[hero]?.[weapon]?.[encounter])return null;
+ const armor=object?num(target.armor):effectiveEnemyArmor(g,target,attack);
+ return armor>=rule.minimumArmor?{weapon,encounter,armor}:null;
+}
+function encounterPiercingMath(plan,incoming,math){
+ if(!plan)return null;
+ const {armor:remainingArmor,withoutBonus,minimum}=math||{};
+ if(!Number.isSafeInteger(remainingArmor)||remainingArmor<0||remainingArmor>plan.armor||
+    !Number.isSafeInteger(withoutBonus)||![0,1].includes(minimum)||Math.max(minimum,withoutBonus)!==incoming)return null;
+ const ignored=remainingArmor===plan.armor&&remainingArmor>0?1:0;
+ return {...plan,remainingArmor,withoutBonus,minimum,ignored};
+}
+// Trusted attacks that calculate their own Armor use this before their damage floor.
+function encounterPiercingArmor(g,en,attack,armor,previousIgnore=0){
+ const plan=encounterPiercingPlan(g,attack.attackerId,en,attack);
+ if(!plan)return armor;
+ const ignored=armor>0&&previousIgnore<1?1:0;
+ attack.encounterPiercing1061={...plan,scope:scope(g),ignored};
+ return armor-ignored;
+}
+function rememberEncounterPiercing(g,hero,plan,eventId){
+ if(!plan||plan.scope&&plan.scope!==scope(g))return false;
+ const receipts=state(g).receipts.encounterPiercing1061??={};
+ const uses=(receipts[hero]??={})[plan.weapon]??={};
+ uses[plan.encounter]={eventId:eventId??null};
+ return true;
+}
+function recordEncounterPiercing(g,hero,plan,eventId,ignored,options){
+ if(!rememberEncounterPiercing(g,hero,plan,eventId))return;
+ const name=encounterPiercingWeapons[plan.weapon].name;
+ log(options,ignored?`${name}: ${hero} ignores 1 Armor on this Attack.`:`${name}: ${hero} spends the first qualifying Attack this Encounter.`);
+}
+const trophyHunterField='trophyHunter1061';
+function goblinFangTalisman(g,hero){
+ const accessories=g.equipped?.[hero]?.Accessory;
+ return party(g).includes(hero)&&Array.isArray(accessories)&&accessories.includes('EQ101');
+}
+function trophyHunter(g,hero,en,options={}){
+ if(options.trophyHunter===false||(g.roomAuthority3300&&options.trophyHunter!==true)||
+    !goblinFangTalisman(g,hero)||g.campaign?.downtime||g.campaign?.campaignEnded||
+    en?.hp!==0||C.byId[enemyId(en)]?.type!=='Goblin')return false;
+ const encounter=damageEncounter(g,en),current=stormwovenScope(g),saved=g[trophyHunterField];
+ if(!encounter||saved?.scope===current&&Object.hasOwn(saved.defeats||{},encounter))return false;
+ const ledger=saved?.scope===current?saved:(g[trophyHunterField]={scope:current,defeats:{}});
+ ledger.defeats[encounter]={hero,enemyId:en.roomEnemyId3301||en.enemyUid1074||enemyId(en)};
+ g.gold=num(g.gold)+5;
+ log(options,'Goblin Fang Talisman — Trophy Hunter: +5 Gold.');
+ return true;
+}
+function preserveTrophyHunter(before,next,{freshAttempt=false}={}){
+ const ledger=before?.[trophyHunterField];
+ if(!freshAttempt&&ledger?.scope===stormwovenScope(next))next[trophyHunterField]=clone(ledger);
+ else delete next[trophyHunterField];
+}
+function defenderSwordGrip(g,hero){
+ const hands=g?.equipped?.[hero];
+ if(hands?.Weapon!=='EQ009'||!S.wearWeapon(g,hero,'EQ009'))return null;
+ if(hands.Shield)return 'shield';
+ return hands.Offhand?null:'two-handed';
+}
+const dragonsteelField='dragonsteelLongsword1061';
+function dragonsteelLongsword(g,hero){
+ return g?.equipped?.[hero]?.Weapon==='EQ008'&&party(g).includes(hero)&&
+  num(body(g,hero)?.hp)>0&&!S.has(body(g,hero),'Disarmed');
+}
+function dragonsteelEncounter(g,hero,en){
+ if(!dragonsteelLongsword(g,hero)||!en||num(en.hp)<=0)return null;
+ const current=damageEncounter(g,en);
+ if(!current)return null;
+ const used=g[dragonsteelField];
+ if(used?.scope===scope(g)&&used.uses?.includes(current))return null;
+ const legacy=body(g,hero)?.equipmentLoot33612?.eq008Enc;
+ const active=damageEncounterToken(en)||g.activeEncounter320?.token||
+  `${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
+ if(legacy===active)return null;
+ const oldKey=hero+':EQ008:DragonStrike',oldUses=g.equipmentAutoHit33613?.encounterUsed;
+ if(!legacy&&oldUses?.[oldKey]){
+  recordDragonStrike(g,current);
+  delete oldUses[oldKey];
+  return null;
+ }
+ return current;
+}
+function recordDragonStrike(g,current){
+ const existing=g[dragonsteelField],currentScope=scope(g);
+ const ledger=existing?.scope===currentScope?existing:(g[dragonsteelField]={scope:currentScope,uses:[]});
+ if(!ledger.uses.includes(current))ledger.uses.push(current);
+}
+function preserveDragonsteel(before,next,{freshAttempt=false}={}){
+ const prior=before?.[dragonsteelField];
+ if(!freshAttempt&&prior?.scope===scope(next))next[dragonsteelField]=clone(prior);
+ else delete next[dragonsteelField];
+}
+function flamingLongswordReceipt(g){
+ const receipts=state(g).receipts;
+ return receipts.flamingLongsword1061??={turn:null,blazing:[],ignite:{}};
+}
+function rememberFlamingLongsword(g,record){
+ const receipt=flamingLongswordReceipt(g);
+ const {blazingReceipt:blazing,igniteReceipt:ignite}=record;
+ if(blazing){
+  if(receipt.turn!==blazing.turn){receipt.turn=blazing.turn;receipt.blazing=[]}
+  if(!receipt.blazing.includes(blazing.sword))receipt.blazing.push(blazing.sword);
+ }
+ if(ignite){
+  const spent=receipt.ignite[ignite.sword]??=[];
+  if(!spent.includes(ignite.encounter))spent.push(ignite.encounter);
+ }
+}
+function flamingLongswordBurning(g,en,options){
+ const roll=kind=>{
+  const supplied=options.flamingLongswordRolls?.[kind];
+  const face=Number.isInteger(supplied)&&supplied>=1&&supplied<=6?supplied:1+Math.floor((options.random||Math.random)()*6);
+  options.recordFlamingLongswordRolls?.(kind,face);
+  return face;
+ };
+ return damageCondition(g,en,'Burning',options,roll);
+}
+function damageCondition(g,en,status,options,roll,duration){
+ let ctx=context(g,en,{...options,statusHarmful:true,randomRoll:null});
+ let permit=A.statusApplication(ctx,ctx.enemy,status);
+ if(permit.needsRoll){
+  ctx=context(g,en,{...options,statusHarmful:true,randomRoll:roll('zeal')});
+  permit=A.statusApplication(ctx,ctx.enemy,status);
+ }
+ applyPlan(g,en,permit,options);
+ if(permit.allowed===false||!S.application(en,status,{random:()=> (roll('sanctified')-1)/6}).allowed)return false;
+ if(!S.has(en,status))(en.conditions??=[]).push(status);
+ S.recordApplication(en,status,{round:g.round,duration});
+ return true;
+}
+function thunderCrash(g,q,hero,attack,options){
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    ['enemy','environment'].includes(attack.attackerKind)||!party(g).includes(hero)||
+    num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ018'))return null;
+ const active=damageEncounter(g,q.en);
+ if(!active)return null;
+ const used=state(g).receipts.stormcleaverCrash1061??=[];
+ const legacy=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
+ if(used.includes(active)||body(g,hero)?.equipmentLoot33612?.eq018CrashEnc===legacy)return null;
+ used.push(active);
+ const targets=[];
+ for(const unit of q.t.enemies||[]){
+  if(unit===q.en||num(unit.hp)<=0)continue;
+  const enemyId=arcLightningTargetId(g,unit);
+  const roll=kind=>{
+   const supplied=options.stormcleaverRolls1061?.[enemyId]?.[kind];
+   const face=Number.isInteger(supplied)&&supplied>=1&&supplied<=6?supplied:1+Math.floor((options.random||Math.random)()*6);
+   options.recordStormcleaverRoll1061?.(enemyId,kind,face);
+   return face;
+  };
+  const applied=S.has(unit,'Staggered')||damageCondition(g,unit,'Staggered',options,roll);
+  targets.push({enemyId,applied});
+  log(options,applied?`Stormcleaver — Thunder Crash: ${unit.name} is Staggered.`:
+   `Stormcleaver — Thunder Crash: ${unit.name} resists Staggered.`);
+ }
+ return {encounter:active,targets};
+}
+function bloodletterAxe(g,hero){
+ const hands=g?.equipped?.[hero],wearer=body(g,hero);
+ return (hands?.Weapon==='EQ019'||hands?.Offhand==='EQ019')&&party(g).includes(hero)&&
+  num(wearer?.hp)>0&&!S.has(wearer,'Disarmed');
+}
+function bloodFrenzy(g,hero,enemy){
+ return Number(num(enemy?.hp)>0&&bloodletterAxe(g,hero)&&S.has(enemy,'Bleeding'));
+}
+function deepWounds(g,enemy,damage,attack,options){
+ // The printed Bleed Token represents SE003, which neither stacks nor refreshes.
+ if(damage<=0||options.deepWounds===false||num(enemy.hp)<=0||S.has(enemy,'Bleeding')||
+    g.roomAuthority3300&&g.phase!=='Hero Phase'&&options.deepWounds!==true||
+    attack.attackerKind!=null&&attack.attackerKind!=='hero'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !bloodletterAxe(g,attack.attackerId)||!find(g,enemy,false))return undefined;
+ const roll=kind=>{
+  const supplied=options.deepWoundsRolls1061?.[kind];
+  const face=Number.isInteger(supplied)&&supplied>=1&&supplied<=6?supplied:1+Math.floor((options.random||Math.random)()*6);
+  options.recordDeepWoundsRoll1061?.(kind,face);
+  return face;
+ };
+ const applied=damageCondition(g,enemy,'Bleeding',options,roll);
+ log(options,applied?`Bloodletter Axe — Deep Wounds: ${enemy.name} gains Bleeding.`:
+  `Bloodletter Axe — Deep Wounds: ${enemy.name} resists Bleeding.`);
+ return applied;
+}
+function pommelStrike1061(g,en,damage,options={}){
+ const target=damage>0&&Number(en?.hp)>0?find(g,en,false):null;
+ if(!target||target.key!==key(pos(g,'Aldric')))return false;
+ const roll=()=>1+Math.floor((options.random||Math.random)()*6);
+ const applied=damageCondition(g,en,'Stunned',options,roll,'Until the end of its next activation.');
+ log(options,applied?`Pommel Strike: ${en.name} gains Stunned.`:`Pommel Strike: ${en.name} resists Stunned.`);
+ return applied;
+}
+function exposeWeakness1061(g,en,damage,options={}){
+ if(!(damage>0)||!(en?.hp>0))return false;
+ const random=options.random||Math.random,wasPresent=S.has(en,'Exposed');
+ const ctx=context(g,en,{...options,statusHarmful:S.isHarmful('Exposed'),randomRoll:1+Math.floor(random()*6)});
+ const permit=A.statusApplication(ctx,ctx.enemy,'Exposed');
+ applyPlan(g,en,permit,options);
+ if(permit.allowed===false||!S.application(en,'Exposed',{random}).allowed)return false;
+ if(!wasPresent)(en.conditions??=[]).push('Exposed');
+ const light=typeof module==='object'&&module.exports?require('./lighting-loot-rules-1061.js'):globalThis.ascLightingLoot1061;
+ const room=g.roomAuthority3300,token=room?.turnHero==='Lyra'?light.roomActivationToken(g,'Lyra',room):
+  body(g,'Lyra')?.statusActivation33627?.start||S.activationToken(g,'Lyra');
+ S.recordTemporaryApplication(en,'Exposed',{source:'H002-003',duration:'Until the end of Lyra’s next turn.',token,round:g.round,wasPresent});
+ log(options,`Expose Weakness: ${en.name} gains Exposed until the end of Lyra’s next turn.`);
+ return true;
+}
+function useFlamingLongswordBlazing(g,hero,sword,options){
+ const turn=options.flamingLongswordTurn??flamingLongswordTurn(g);
+ if(!turn)return null;
+ const ledger=flamingLongswordReceipt(g);
+ if(ledger.turn!==turn){ledger.turn=turn;ledger.blazing=[]}
+ const oldUses=g.equipmentAutoHit33613?.roundUsed,oldTurn=hero+':EQ006:Blazing';
+ if(oldUses?.[oldTurn]===Number(g.round)){
+  const legacy=ledger.legacyBlazing??={};
+  if(legacy[hero]!==Number(g.round)&&!ledger.blazing.includes(sword))ledger.blazing.push(sword);
+  legacy[hero]=Number(g.round);
+  delete oldUses[oldTurn];
+ }
+ if(ledger.blazing.includes(sword))return null;
+ const blazingReceipt={turn,sword};
+ rememberFlamingLongsword(g,{blazingReceipt});
+ return blazingReceipt;
+}
+function flamingLongswordFollowThrough(g,q,hero,primary,attack,options){
+ if(primary<=0||attack.flamingLongswordRider1061||attack.attackerKind==='enemy'||attack.attackerKind==='environment'||
+    !party(g).includes(hero)||num(body(g,hero)?.hp)<=0||g.campaign?.downtime||g.campaign?.campaignEnded)return {};
+ const sword=flamingLongswordCopy(g,hero);
+ if(!sword)return {};
+ const result={},en=q.en,blazingReceipt=useFlamingLongswordBlazing(g,hero,sword,options);
+ if(blazingReceipt){
+  result.blazingReceipt=blazingReceipt;
+  if(num(en.hp)>0&&find(g,en,false)){
+   const fire=damageEnemy(g,en,1,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
+    damageType:'Fire',equipmentRider1061:true,flamingLongswordRider1061:true},options);
+   result.blazingDamage=fire.damage;
+   log(options,`Flaming Longsword — Blazing Strike: ${en.name} suffers ${fire.damage} Fire Damage.`);
+  }
+ }
+ if(primary>=4&&attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&num(en.hp)>0&&find(g,en,false)){
+  const encounter=damageEncounter(g,en),spent=flamingLongswordReceipt(g).ignite[sword]??=[];
+  const oldEncounter=body(g,hero)?.equipmentLoot33612?.eq006IgniteEnc,quest=g.campaign||{};
+  const legacy=en.encounterToken||`${quest.currentQuest||'QUEST'}:${quest.day??0}:${quest.questAttempt??quest.attempt??0}`;
+  if(encounter&&oldEncounter===legacy&&!spent.includes(encounter))spent.push(encounter);
+  if(encounter&&!spent.includes(encounter)){
+   result.igniteReceipt={sword,encounter};
+   rememberFlamingLongsword(g,result);
+   result.ignite=flamingLongswordBurning(g,en,options);
+   log(options,result.ignite?`Flaming Longsword — Ignite: ${en.name} gains Burning.`:
+    `Flaming Longsword — Ignite: ${en.name} resists Burning.`);
+  }
+ }
+ return result;
+}
+const steelWarhammerField='steelWarhammer1061';
+function steelWarhammer(g,hero){
+ const slots=g.equipped?.[hero],wearer=body(g,hero);
+ return (slots?.Weapon==='EQ022'||slots?.Offhand==='EQ022')&&party(g).includes(hero)&&
+  num(wearer?.hp)>0&&!S.has(wearer,'Disarmed');
+}
+function preserveSteelWarhammer(before,next,{freshAttempt=false}={}){
+ const receipt=before?.[steelWarhammerField];
+ if(!freshAttempt&&receipt?.scope===stormwovenScope(next))next[steelWarhammerField]=clone(receipt);
+ else delete next[steelWarhammerField];
+}
+function concussiveStrike(g,q,damage,attack,options){
+ const hero=attack.attackerId,enemy=q.en;
+ if(damage<=0||options.concussiveStrike===false||
+    g.roomAuthority3300&&g.phase!=='Hero Phase'&&options.concussiveStrike!==true||
+    attack.attackerKind!=null&&attack.attackerKind!=='hero'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !steelWarhammer(g,hero))return null;
+ const encounter=damageEncounter(g,enemy),current=stormwovenScope(g);
+ if(!encounter)return null;
+ const campaign=g.campaign,legacy=damageEncounterToken(enemy)||
+  `${campaign.currentQuest}:${campaign.day??0}:${campaign.questAttempt??campaign.attempt??0}`;
+ const saved=g[steelWarhammerField];
+ if(saved?.scope===current&&Object.hasOwn(saved.uses||{},encounter)||
+    party(g).some(h=>body(g,h)?.equipmentLoot33612?.eq022Enc===legacy))return null;
+ const receipt={hero,enemyId:enemy.roomEnemyId3301||q.uid,eventId:attack.eventId??null,applied:false};
+ const ledger=saved?.scope===current?saved:(g[steelWarhammerField]={scope:current,uses:{}});
+ (ledger.uses??={})[encounter]=receipt;
+ if(num(enemy.hp)>0&&find(g,enemy,false)){
+  const roll=kind=>{
+   const supplied=options.concussiveRolls1061?.[kind];
+   const face=Number.isInteger(supplied)&&supplied>=1&&supplied<=6?supplied:1+Math.floor((options.random||Math.random)()*6);
+   options.recordConcussiveRoll1061?.(kind,face);
+   return face;
+  };
+  receipt.applied=damageCondition(g,enemy,'Staggered',options,roll);
+  log(options,receipt.applied?`Steel Warhammer — Concussive Strike: ${enemy.name} becomes Staggered.`:
+   `Steel Warhammer — Concussive Strike: ${enemy.name} resists Staggered.`);
+ }
+ return {...receipt,encounter};
+}
+const steelBattleAxeField='steelBattleAxe1061';
+const sunderingTargetId=en=>en.roomEnemyId3301||en.enemyUid1074;
+function rememberSteelDamage(g,{concussiveStrike,sunderingBlow}){
+ const scope=stormwovenScope(g);
+ for(const [field,use] of [[steelWarhammerField,concussiveStrike],[steelBattleAxeField,sunderingBlow]]){
+  if(!use)continue;
+  const {encounter,...receipt}=use,current=g[field];
+  const ledger=current?.scope===scope?current:(g[field]={scope,uses:{}});
+  (ledger.uses??={})[encounter]??=receipt;
+ }
+}
+function steelBattleAxe(g,hero){
+ const hands=g.equipped?.[hero],wearer=body(g,hero);
+ return (hands?.Weapon==='EQ015'||hands?.Offhand==='EQ015')&&party(g).includes(hero)&&
+  num(wearer?.hp)>0&&!S.has(wearer,'Disarmed');
+}
+function preserveSteelBattleAxe(before,next,{freshAttempt=false}={}){
+ const same=!freshAttempt&&before&&stormwovenScope(before)===stormwovenScope(next);
+ const prior=before?.[steelBattleAxeField];
+ if(same&&prior?.scope===stormwovenScope(next))next[steelBattleAxeField]=clone(prior);
+ else delete next[steelBattleAxeField];
+ // Old trusted saves can already have lowered the raw Armor value. Keep
+ // that prior use without lowering Armor again or trusting a new marker.
+ const legacy=new Set(same?Object.values(before.tiles||{}).flatMap(tile=>(tile.enemies||[])
+  .filter(en=>en.eq015Sundered===true).map(sunderingTargetId)).filter(Boolean):[]);
+ for(const tile of Object.values(next.tiles||{}))for(const en of tile.enemies||[]){
+  if(legacy.has(sunderingTargetId(en)))en.eq015Sundered=true;
+  else if(en.eq015Sundered!==undefined)delete en.eq015Sundered;
+ }
+}
+function sunderingArmorLoss(g,en){
+ const store=g[steelBattleAxeField];
+ if(!store||store.scope!==stormwovenScope(g))return 0;
+ const receipt=store.uses?.[damageEncounter(g,en)];
+ return Number(receipt?.applied===true&&receipt.enemyId===sunderingTargetId(en));
+}
+function sunderingBlow(g,q,damage,attack,options){
+ const hero=attack.attackerId,enemy=q.en;
+ if(damage<=0||options.sunderingBlow===false||
+    g.roomAuthority3300&&g.phase!=='Hero Phase'&&options.sunderingBlow!==true||
+    attack.attackerKind!=null&&attack.attackerKind!=='hero'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    !steelBattleAxe(g,hero))return null;
+ const encounter=damageEncounter(g,enemy),current=stormwovenScope(g);
+ if(!encounter)return null;
+ const saved=g[steelBattleAxeField];
+ if(saved?.scope===current&&Object.hasOwn(saved.uses||{},encounter)||
+    Object.values(g.tiles||{}).some(tile=>(tile.enemies||[]).some(en=>
+     en.eq015Sundered===true&&damageEncounter(g,en)===encounter)))return null;
+ const receipt={hero,enemyId:sunderingTargetId(enemy)||q.uid,eventId:attack.eventId??null,
+  applied:num(enemy.hp)>0&&!!find(g,enemy,false)};
+ const ledger=saved?.scope===current?saved:(g[steelBattleAxeField]={scope:current,uses:{}});
+ (ledger.uses??={})[encounter]=receipt;
+ if(receipt.applied)log(options,`Steel Battle Axe — Sundering Blow: ${enemy.name} suffers −1 Armor for the rest of this encounter.`);
+ return {...receipt,encounter};
+}
+const steelLongswordRiposteField='steelLongswordRiposte1061';
+function steelLongswordRiposteWeapon(g,hero){
+ const unit=body(g,hero);
+ if(!party(g).includes(hero)||num(unit?.hp)<=0||!S.wearWeapon(g,hero,'EQ004')||S.actionError(unit,{duringTurn:false}))return null;
+ const slot='Weapon';
+ const gear=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+ const item=gear?.equippedAt(g,hero,slot);
+ return {id:'EQ004',slot,instanceId:item?.id==='EQ004'?item.instanceId:null};
+}
+function steelLongswordRiposteReady(g,hero,en,{immediate=false}={}){
+ const weapon=steelLongswordRiposteWeapon(g,hero),target=find(g,en,false),round=Number(g.round);
+ const scope=stormwovenScope(g),prior=g[steelLongswordRiposteField];
+ const enemyPhase=g.phase==='World Phase'||g.phase==='Enemy Phase'||immediate&&g.phase==='Hero Phase';
+ if(!weapon||!target||!enemyPhase||S.isConcealed(en)||
+    target.key!==key(pos(g,hero))||target.t.revealed===false||
+    target.t.unrevealed||target.t.faceDown||g.campaign?.downtime||g.campaign?.campaignEnded||
+    prior?.scope===scope&&prior.round===round||party(g).some(h=>body(g,h)?.equipmentLoot33612?.['eq004:round']===round))return null;
+ return {weapon,target,scope,round};
+}
+function preserveSteelLongswordRiposte(before,next,{freshAttempt=false}={}){
+ const prior=before?.[steelLongswordRiposteField];
+ if(!freshAttempt&&prior?.scope===stormwovenScope(next))next[steelLongswordRiposteField]=clone(prior);
+ else delete next[steelLongswordRiposteField];
+ for(const hero of party(next)){
+  const priorRound=!freshAttempt&&before&&stormwovenScope(before)===stormwovenScope(next)&&body(before,hero)?.equipmentLoot33612?.['eq004:round'];
+  const unit=body(next,hero);
+  if(Number.isSafeInteger(priorRound))(unit.equipmentLoot33612??={})['eq004:round']=priorRound;
+  else if(unit.equipmentLoot33612)delete unit.equipmentLoot33612['eq004:round'];
+ }
+}
+function meleeRiposteBasic(g,hero,en,weapon,target,eventId,options){
+ const basic=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
+ const gear=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:weapon.id,
+  ranged:false,melee:true,equipmentCard1061:'BASIC',damageType:'Physical',eventId};
+ if(weapon.instanceId&&gear?.weaponEtchingDamage(g,hero,weapon.id,weapon.slot))frame.etchedWeapon1061={
+  weaponId:weapon.id,slot:weapon.slot,instanceId:weapon.instanceId};
+ const value=basic.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,starterEventId:eventId});
+ const used=g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143;
+ const tempo=eventId&&used?.eventId===eventId&&used.round===Number(g.round)?{scope:scope(g),receipt:{...used}}:null;
+ const exposed=S.has(en,'Exposed'),armor=Math.max(0,S.armorValue(en,num(en.armor)+Number(S.has(en,'Guarded')))+enemyArmor(g,en,frame,options));
+ const attackValue=Math.max(0,value.attackValue+Number(exposed)+Number(exposed&&!!g.shadowSignal)-enemyAttackPenalty(g,en,frame,options));
+ const hpBefore=num(en.hp);
+ const result=damageEnemy(g,en,Math.max(1,attackValue-armor),frame,options);
+ if(exposed){S.remove(en,'Exposed');delete en.exposedExpiresRound}
+ const dragonfire=result.dragonfire?clone(g[dragonfireField][hero]):null;
+ return {hpBefore,damage:result.damage-(result.dragonfire?.damage||0),defeated:result.defeated,
+  etched:!!frame.etchedWeapon1061,tempo,dragonfire};
+}
+function steelLongswordRiposte(g,hero,en,hit,options={}){
+ const plan=hit?.melee===true&&hit.heroHpBefore>0&&hit.heroHpBefore===hit.heroHpAfter&&
+  hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
+ if(!plan)return null;
+ const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
+ const {hpBefore,damage,defeated,etched,tempo,dragonfire}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
+ const receipt={scope,round,hero,enemyId,weapon,hitId:eventId,hpBefore,hpAfter:num(en.hp),damage,etched,
+  ...(dragonfire?{dragonfire}:{}),
+  ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
+ g[steelLongswordRiposteField]=receipt;
+ log(options,`Steel Longsword — Riposte: ${hero} makes a free melee Attack against ${en.name} for ${damage} damage.`);
+ return {receipt,defeated,...(tempo?{tempo}:{})};
+}
+const duelistRapierRiposteField='duelistRapierRiposte1061';
+function duelistRapierRiposteReady(g,hero,en,{immediate=false}={}){
+ const unit=body(g,hero),target=find(g,en,false),round=Number(g.round),scope=stormwovenScope(g);
+ const phase=g.phase==='World Phase'||g.phase==='Enemy Phase'||immediate&&g.phase==='Hero Phase';
+ const prior=g[duelistRapierRiposteField]?.[hero];
+ const actions=Number(unit?.actions||0),attackOnly=Number(unit?.attackOnlyActions||0);
+ if(!phase||!party(g).includes(hero)||num(unit?.hp)<=0||!S.wearWeapon(g,hero,'EQ010')||
+    S.actionError(unit,{duringTurn:false})||!target||S.isConcealed(en)||target.key!==key(pos(g,hero))||
+    target.t.revealed===false||target.t.unrevealed||target.t.faceDown||g.campaign?.downtime||
+    g.campaign?.campaignEnded||!Number.isSafeInteger(actions)||!Number.isSafeInteger(attackOnly)||attackOnly<0||
+    actions-attackOnly<1||prior?.scope===scope&&prior.round===round||
+    g.equipmentAutoHit33613?.roundUsed?.[hero+':EQ010:Riposte']===round)return null;
+ const gear=typeof module==='object'&&module.exports?require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+ const item=gear?.equippedAt(g,hero,'Weapon');
+ return {weapon:{id:'EQ010',slot:'Weapon',instanceId:item?.id==='EQ010'?item.instanceId:null},target,unit,scope,round};
+}
+function duelistRapierRiposte(g,hero,en,hit,options={}){
+ const plan=hit?.melee===true&&hit.attackResolved===true&&hit.heroHpAfter>0&&hit.heroHpBefore>=hit.heroHpAfter&&
+  hit.heroHpAfter===num(body(g,hero)?.hp)&&hit.heroActionsBefore===Number(body(g,hero)?.actions)&&
+  hit.attackOnlyActions===Number(body(g,hero)?.attackOnlyActions||0)&&duelistRapierRiposteReady(g,hero,en,options);
+ if(!plan)return null;
+ const {weapon,target,unit,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid;
+ const {heroActionsBefore,attackOnlyActions,hitId}=hit;
+ unit.actions--;
+ const {hpBefore,damage,defeated,etched,tempo,dragonfire}=meleeRiposteBasic(g,hero,en,weapon,target,hitId,options);
+ const receipt={scope,round,hero,enemyId,weapon,hitId,heroActionsBefore,heroActionsAfter:unit.actions,attackOnlyActions,
+  hpBefore,hpAfter:num(en.hp),damage,etched,
+  ...(dragonfire?{dragonfire}:{}),
+  ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
+ (g[duelistRapierRiposteField]??={})[hero]=receipt;
+ log(options,`Duelist's Rapier — Riposte Master: ${hero} spends 1 Action for a Basic Attack against ${en.name}, dealing ${damage} damage.`);
+ return {receipt,defeated,...(tempo?{tempo}:{})};
+}
+function preserveDuelistRapierRiposte(before,next,{freshAttempt=false}={}){
+ if(!freshAttempt&&before?.[duelistRapierRiposteField]&&stormwovenScope(before)===stormwovenScope(next))
+  next[duelistRapierRiposteField]=clone(before[duelistRapierRiposteField]);
+ else delete next[duelistRapierRiposteField];
+}
+function bannerAttackBonus(g,hero){
+ const round=Number(g?.round),location=key(pos(g,hero)),store=g?.enemyRules1074;
+ if(!Number.isSafeInteger(round)||round<1||!location||!party(g).includes(hero)||!(Number(body(g,hero)?.hp)>0))return 0;
+ if((!store?.scope||store.scope===scope(g))&&store?.receipts?.bannerAttacks1061?.[hero]===round||
+    Number(g.relicQuest3304?.bannerUsed?.[hero])===round)return 0;
+ return Number(party(g).some(bearer=>Number(body(g,bearer)?.hp)>0&&key(pos(g,bearer))===location&&
+  (g.inventory?.[bearer]||[]).some(item=>item.kind==='loot'&&item.id==='LT142'&&Number(item.qty)>0)));
+}
+function recordBannerAttack(g,hero){
+ const round=Number(g?.round);
+ if(!Number.isSafeInteger(round)||round<1||!party(g).includes(hero)||!(Number(body(g,hero)?.hp)>0))return;
+ const store=g.enemyRules1074&&!g.enemyRules1074.scope?g.enemyRules1074:state(g);
+ ((store.receipts??={}).bannerAttacks1061??={})[hero]=round;
+}
+function preserveBannerAttacks(before,next){
+ if(scope(before)!==scope(next))return;
+ const previous=before.enemyRules1074?.receipts?.bannerAttacks1061,received=next.enemyRules1074?.receipts?.bannerAttacks1061;
+ if(!previous&&!received)return;
+ const round=Number(before.round),marks={};
+ for(const hero of party(next)){
+  if(received?.[hero]===round)marks[hero]=round;
+  else if(Number.isSafeInteger(previous?.[hero])&&previous[hero]<=round)marks[hero]=previous[hero];
+ }
+ state(next).receipts.bannerAttacks1061=marks;
+}
+function recklessAssaultOwnGrant(hero,grant){
+ return hero==='Aldric'&&grant?.cardId==='H001-020'&&grant.byHero===hero;
+}
+function recklessAssaultReady(g,hero){
+ const unit=body(g,hero);
+ return party(g).includes(hero)&&num(unit?.hp)>1&&!g.campaign?.downtime&&
+  !g.campaign?.campaignEnded&&S.wearWeapon(g,hero,'EQ016')&&!S.actionError(unit,{duringTurn:false});
+}
+function recklessAssaultDamage(g,hero,options){
+ if(!recklessAssaultReady(g,hero))return 0;
+ if(S.heatSinkReduction1061(g,hero,1,hero)===0){
+  log(options,'Ember Charm — Heat Sink prevents the Reckless Assault damage.');
+  return 0;
+ }
+ if(S.steadfastPrayerDamage1061(g,hero,1,{log:options.log})===0)return 0;
+ const paid=S.heroDamage(g,hero,1,{log:options.log});
+ if(paid!==1)return 0;
+ log(options,`Reckless Assault — ${hero} suffers 1 damage and adds 2 Damage to the Attack.`);
+ return 2;
+}
+function sunhammerWielder(g,attack){
+ const hero=attack?.attackerId;
+ return (attack?.attackerKind==null||attack.attackerKind==='hero')&&party(g).includes(hero)&&
+  num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ115');
+}
+function takeRadiantImpact(g,hero,enemy,attack,options){
+ const round=Number(g.round);
+ if(!Number.isSafeInteger(round)||round<1||body(g,hero)?.equipmentLoot33612?.['eq115:round']===round)return;
+ const uses=state(g).receipts.radiantImpact1061??={};
+ if(uses[hero]?.round===round)return;
+ uses[hero]={round,eventId:attack.eventId??null};
+ if(S.remove(enemy,'Guarded'))log(options,'Sunhammer — Radiant Impact removes Guarded from '+enemy.name+'.');
+}
 function damageEnemy(g,en,amount,attack={},options={}){
  const q=find(g,en);if(!q||num(en.hp)<=0)return {damage:0,defeated:false};
- const hit=Math.max(0,num(amount)),hero=attack.attackerId,target=C.byId[enemyId(en)];
+ const arcaneBallista=heroAttacks()?.usesArcaneBallista(g,attack.attackerId,attack);
+ if(arcaneBallista&&heroAttacks().arcaneBallistaExhausted(g,attack.attackerId))
+  return {damage:0,defeated:false,error:heroAttacks().arcaneBallistaError};
+ if(arcaneBallista){
+  heroAttacks().exhaustArcaneBallista(g,attack.attackerId);
+  attack={...attack,damageType:'Force'};
+ }
+ if(!recordWargHunterAttack(g,attack,options.wargHunterAttackId??options.equipmentAttackId))
+  return {damage:0,defeated:false,error:wargHunterSlowReload};
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero'))
+  takeMilitiaSpearBrace(g,attack.attackerId,en);
+ const hero=attack.attackerId,target=C.byId[enemyId(en)];
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&attack.attackerKind==='hero'){
+  if(g.equipped?.[hero]?.Armor==='EQ084')S.breakConcealment(body(g,hero));
+  else removeShadowleatherHidden(g,hero);
+ }
+ const reactorAttack=hero==='Mira'&&attack.attackerKind==='hero'&&attack.isAttack===true&&!attack.equipmentRider1061&&
+  attack.equipmentCard1061==='H010-008';
+ const hit=Math.max(reactorAttack?1:0,num(amount)),reactorBonus=reactorAttack&&S.has(en,'Burning')?1:0;
+ if(reactorBonus)log(options,`Overloaded Reactor: +1 damage after Armor against ${en.name}.`);
+ const sunhammer=sunhammerWielder(g,attack);
+ const consecratedBlow=sunhammer&&(attack.isAttack===true||hit>0)&&healingRules()?.consecrated(g,key(pos(g,hero)))?1:0;
+ if(heroAttacks()?.fireHeavyCrossbow(g,hero,attack)===false)
+  return {damage:0,defeated:false,error:heroAttacks().reloadError(g,hero)};
+ recordEncounterPiercing(g,hero,encounterPiercingPlan(g,hero,en,attack),attack.eventId,attack.encounterPiercing1061?.ignored,options);
+ const reckless=attack.recklessAssault1061===true&&attack.isAttack===true&&attack.attackerKind==='hero'&&
+  !attack.equipmentRider1061?recklessAssaultDamage(g,hero,options):0;
+ const q024Proof=enemyId(en)==='E050'&&q024BindSovereign(g,q);
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)){
+  recordBannerAttack(g,hero);
+  if(party(g).includes(hero)){
+   S.takeIronDaggerQuickDraw(g,hero);
+   if(encounterEffects()?.markShamanicTotemAttack?.(g))
+    log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+  }
+ }
  const holyStrike=hit>0&&attack.isAttack===true&&attack.weaponAttack===true&&g.equipped?.[hero]?.Weapon==='EQ024'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&!S.has(body(g,hero),'Disarmed')&&
   healingRules()?.morningstarTarget(target||en);
+ const twoHandedGrip=attack.isAttack===true&&attack.weaponAttack===true&&attack.ranged!==true&&
+  !attack.equipmentRider1061&&defenderSwordGrip(g,hero)==='two-handed'&&q.key===key(pos(g,hero));
+ if(twoHandedGrip)log(options,"Defender's Bastard Sword — Versatile Grip: +1 melee damage.");
  const reliquary=priestReliquaryDamage(g,hero,target,attack);
  if(reliquary)log(options,`PRIEST'S RELIQUARY: +1 damage after Armor against ${en.name}.`);
- const beast=target?.type==='Beast'||String(target?.traits||'').split(';').some(trait=>trait.trim()==='Beast');
+ const beast=printedBeast(en);
+ const huntersEye=hit>0&&beast&&attack.isAttack===true&&!attack.equipmentRider1061&&
+  (attack.attackerKind==null||attack.attackerKind==='hero')&&party(g).includes(hero)&&
+  num(body(g,hero).hp)>0&&S.wearWeapon(g,hero,'EQ045');
+ if(huntersEye)log(options,`Hunting Bow — Hunter’s Eye: adds 1 damage against ${en.name}.`);
  const beastTouched=hit>0&&beast&&!attack.equipmentRider1061&&attack.attackerKind!=='enemy'&&attack.attackerKind!=='environment'&&
   party(g).includes(hero)&&num(body(g,hero).hp)>0&&g.equipped?.[hero]?.Armor==='EQ085';
- const incoming=hit+(holyStrike?2:0)+reliquary+(beastTouched?1:0),ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
+ const backstab=attack.isAttack===true&&attack.weaponAttack===true&&!attack.equipmentRider1061&&
+  party(g).includes(hero)&&num(body(g,hero).hp)>0&&steelDaggerEquipped(g,hero)&&
+  party(g).some(ally=>ally!==hero&&num(body(g,ally).hp)>0&&key(pos(g,ally))===q.key);
+ if(backstab)log(options,`Steel Dagger — Backstab: +2 damage against ${en.name}.`);
+ const etched=attack.etchedWeapon1061,gear=typeof module==='object'&&module.exports?
+  require('./equipment-instances-1061.js'):globalThis.ascEquipmentInstances1061;
+ const runicDamage=attack.isAttack===true&&!attack.equipmentRider1061&&etched&&
+  gear?.equippedAt(g,hero,etched.slot)?.instanceId===etched.instanceId&&
+  !S.has(body(g,hero),'Disarmed')?gear.weaponEtchingDamage(g,hero,etched.weaponId,etched.slot):0;
+ const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
  const finale=finalePhases[g.campaign?.currentQuest];
  const transformedLegacyDuplicate=finale?.replaceDuplicateOpening&&g.campaign.c34Quest?.flags?.transformed===true;
  if(finale?.opening===enemyId(en)&&!transformedLegacyDuplicate)r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),finale.openingThreshold));
  const q060Stage=q060BossStage(g,en);
  if(q060Stage)r.minimumHp=Math.max(num(r.minimumHp),q060BossHealthFloor(g,en));
+ const q072Stage=q072Boss(g,en);
+ if(q072Stage?.stage==='E124')r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),18));
+ if(q072Stage?.stage==='E125'&&q072WardHealth(g).some(hp=>hp>0))r.minimumHp=Math.max(num(r.minimumHp),Math.min(num(en.hp),24));
  const goblinKing=q012GoblinKing(g,en);
  if(goblinKing?.remaining>=2)r.minimumHp=num(en.hp);
- const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-num(r.damageReduction)),before=num(en.hp);const actual=originalDamage(en,Math.min(adjusted,Math.max(0,before-num(r.minimumHp))),{...attack,enemyRules1074:true});const damage=Math.max(0,before-num(en.hp));
+ const reduction=options.ignoreDamageReduction===true?0:num(r.damageReduction);
+ const adjusted=r.damageOverride!=null?num(r.damageOverride):Math.max(0,incoming-reduction),before=num(en.hp);
+ const ceiling=Math.max(0,before-num(r.minimumHp)),ordinary=Math.min(adjusted,ceiling),
+  damageOptions={...attack,enemyRules1074:true,ignoreMagicalBarriers1061:arcaneBallista===true};
+ const Maul=options.maulAttack&&attack.isAttack===true&&attack.weaponAttack===true&&
+  (typeof module==='object'&&module.exports?require('./maul-of-the-mountain-1061.js'):globalThis.ascMaulOfTheMountain1061);
+ const cleaver=attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061&&
+  target?.type==='Goblin'&&party(g).includes(hero)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ112');
+ const kindled=kindledFocusCast(g,attack);
+ const preview=(Maul||cleaver||kindled)&&ordinary>0?clone(en):null;
+ const baseDamage=preview?originalDamage(preview,ordinary,{enemyRules1074:true,damageType:attack.damageType}):0;
+ const maul=Maul&&preview?.hp>0?Maul.assess(g,hero,en,{weaponId:Maul.id,damage:baseDamage,attackId:attack.eventId,rider:attack.equipmentRider1061}):null;
+ const cleaverBonus=cleaver&&baseDamage>0?1:0;
+ const kindledBonus=kindled&&baseDamage>0?1:0;
+ if(kindledBonus&&!kindledFocusReceipt(g,hero))
+  (state(g).receipts.kindledFocus1061??={})[hero]={...kindled,round:Number(g.round)};
+ const actual=originalDamage(en,Math.min(ceiling,ordinary+(maul?.bonus||0)+cleaverBonus+kindledBonus),damageOptions);
+ if(kindledBonus&&actual>baseDamage)log(options,`Ember Wand — Kindled Focus: ${en.name} suffers 1 additional damage.`);
+ if(maul?.bonus&&actual>baseDamage)log(options,`Maul of the Mountain — Heavy Impact: ${en.name} suffers 1 additional damage.`);
+ if(cleaverBonus&&actual>baseDamage)log(options,`Goblin Cleaver: ${en.name} suffers 1 additional damage.`);
+ const damage=Math.max(0,before-num(en.hp));
+ if(sunhammer&&damage>0)takeRadiantImpact(g,hero,en,attack,options);
+ const concussive=concussiveStrike(g,q,damage,attack,options),sundering=sunderingBlow(g,q,damage,attack,options);
+ const bleeding=deepWounds(g,en,damage,attack,options);
  run(g,en,'receivedDamage',[{...attack,amount:incoming,afterDamage:damage}],options);
+ darkHex(g,hero,q,damage,attack,options);
+ const curseHex=wandCurseHex(g,q,damage,attack,options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
  if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
+ if(q072Stage)q072BossAfterDamage(g,q,q072Stage,before,options);
  if(goblinKing&&before>0&&en.hp===0&&!g.q012GoblinKingDefeat1061){
   g.q012GoblinKingDefeat1061={uid:String(en.roomEnemyId3301||q.uid),tileKey:goblinKing.tileKey,round:Number(g.round||1)};
  }
- if(before>0&&en.hp===0&&enemyId(en)==='E010')q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
+ if(before>0&&en.hp===0&&enemyId(en)==='E036'&&g.campaign?.currentQuest==='Q013'){
+  const source=typeof module==='object'&&module.exports?
+   require('./party-resource-sources-v1058.js'):globalThis.ascPartyResourceSources1058;
+  source?.recordCaravanAmbushDefeat(g,en,before);
+ }
+ if(before>0&&en.hp===0&&q024Proof)q024RecordSovereign(g,q024Proof);
+ if(before>0&&en.hp===0&&enemyId(en)==='E010'){
+  q004Journal()?.recordChiefDefeat(g,en,{hpBefore:before});
+  q005Rules()?.recordWarChiefDefeat(g,en,en.roomEnemyId3301||q.uid);
+ }
+ if(before>0&&en.hp===0&&options.suppressQ004Journal!==true)q004Journal()?.award(g,en,en.roomEnemyId3301||q.uid,hero,
+  {beforeHp:before,log:message=>log(options,message)});
  if(before>0&&en.hp===0&&enemyId(en)==='E100'&&!en.summoned1074)q054RecordBossDefeat(g,q);
  if(before>0&&en.hp===0&&q039IsMatron(g,en))q039Quest(g).flags.q039MatronDefeat={uid:q.uid,round:g.round};
- if(before>0&&en.hp===0){recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero)}
+ if(before>0&&en.hp===0&&q045Treant(g,en))state(g).q045TreantDefeat={uid:q.uid,round:g.round};
+ if(before>0&&en.hp===0){
+  const award=bossRewardSpec(g);
+  if(isRewardBoss(award,en))state(g)[award.defeat]={uid:q.uid,round:g.round};
+ }
+ if(before>0&&en.hp===0&&enemyId(en)==='E006'){
+  const orders=typeof module==='object'&&module.exports?require('./captains-orders-1061.js'):globalThis.ascCaptainsOrders1061;
+  orders?.recordDefeat(g,en,{hpBefore:before,actor:hero,eventId:attack.eventId});
+ }
+ if(before>0&&en.hp===0){
+  recordCraftingDefeat(g,en);q055RecordGuardDefeat(g,en);q059RecordDefeat(g,en);owlbearHunt()?.recordDefeat(g,en,hero);
+  if(attack.attackerKind==='hero'||attack.attackerKind==null)trophyHunter(g,hero,en,options);
+  const hit={enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,hpAfter:0};
+  if(g.preparedAmbush1061){
+   const ambush=typeof module==='object'&&module.exports?require('./search-prepared-ambush-1061.js'):globalThis.ascSearchPreparedAmbush1061;
+   ambush?.recordDefeats(g,[hit]);
+  }
+  if(g.searchTravelGold1061){
+   const searchGold=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
+   searchGold?.recordDefeats(g,[hit]);
+  }
+  if(g.scoutPatrol1061){
+   const scout=typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
+   scout?.recordDefeats(g,[hit]);
+  }
+  if(g.pendingMerchant320?.sourceCard==='EN011'){
+   const merchant=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
+   merchant?.recordGuardDefeats(g,[hit]);
+  }
+ }
  if(before>0&&en.hp===0&&q057IsBoss(g,en))q057RecordBossDefeat(g,q);
- if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
+ if(g.campaign?.currentQuest==='Q024'&&num(en.hp)>0){const id=enemyId(en),quest=questState(g);quest.flags??={};if(id==='E049'&&(num(en.hp)<=13||num(quest.counters?.haleStrain)>=3)){const followsHale=!en.summoned1074&&!en.encounterToken;q.t.enemies=q.t.enemies.filter(e=>e!==en);apply(g,{type:'spawn',enemyId:'E050',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);if(party(g).length>=4)apply(g,{type:'spawn',enemyId:'E045',key:q.key,count:1,sourceId:'Q024',sourceUid:q.uid,ability:'Q024.SovereignStage'},options);q024BindSovereign(g,null,{followsHale});log(options,'Q024: Hale transforms into the Veiled Sovereign after the current damage effect.')}if(id==='E050'&&num(en.hp)<=15&&!quest.flags.sovereignSurge){quest.flags.sovereignSurge=true;apply(g,{type:'immediateActivation',sourceId:'Q024',sourceUid:q.uid,targetUid:q.uid,ability:'Q024.SovereignSurge',round:g.round},options)}}
+ let shadowleather=false;
  if(num(en.hp)<=0&&!en.enemyState1074?.defeatProcessed){
   (en.enemyState1074??={}).defeatProcessed=true;
   if(attack.attackerKind!=='enemy')S.armCleavingEdge(g,hero,options.equipmentAttackId);
   if(attack.attackerKind!=='enemy'&&nightglassFade(g,hero,q.t,en,{...options,isAttack:attack.isAttack===true}))log(options,"Nightglass Daggers — Fade: gains Hidden.");
-  run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],options);
+  shadowleather=before>0&&attack.attackerKind==='hero'&&shadowleatherFade(g,hero,en,options);
+  if(shadowleather)log(options,`Shadowleather Coat — Fade Away: ${hero} gains Hidden.`);
+  const rotCloudDefeat=before>0&&enemyId(en)==='E069'&&attack.isAttack===true&&attack.attackerKind==='hero'&&party(g).includes(hero)&&attack.eventId?
+   {en,key:q.key,attacker:hero,eventId:attack.eventId}:null;
+  run(g,en,'enemyDefeat',[hero?normalHero(g,hero,options):null],rotCloudDefeat?{...options,rotCloudDefeat}:options);
   reconcileTethers(g);
   if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
  }
- return {damage,defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074)};
+ const consecrated=damage>0&&attack.isAttack&&hero==='Elara'&&options.consecrationCard33627&&
+  healingRules()?.createConsecratedGround(g,hero,key(pos(g,hero)),options.consecrationCard33627,options);
+ const flamingLongsword=flamingLongswordFollowThrough(g,q,hero,damage,attack,options);
+ vampiricLongswordFollowThrough(g,en,hero,damage,attack,options);
+ if(options.mordrenLifeDrain1061===true&&hero==='Mordren'&&attack.equipmentCard1061==='H014-008'&&
+    attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061&&actual>0){
+  const healed=healingRules()?.heal(g,hero,1,options,hero)||0;
+  if(healed)log(options,`Life Drain: Mordren recovers ${healed} Health.`);
+ }
+ const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
+  options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
+ const crash=before>0&&num(en.hp)<=0?thunderCrash(g,q,hero,attack,options):null;
+ if(maul?.id&&num(en.hp)>0&&actual>0&&options.recordMaul!==false&&find(g,en,false))Maul.record(g,maul);
+ return {damage:damage+num(flamingLongsword.blazingDamage)+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
+  ...(shadowleather?{shadowleatherFade:true}:{}),
+  ...(curseHex?{curseHex}:{}),...(ember?{dragonfire:{damage:ember.damage}}:{}),
+  ...(bleeding===undefined?{}:{deepWounds:bleeding}),
+  ...(consecrated?{consecrated:true}:{}),...(concussive?{concussiveStrike:concussive}:{}),...(sundering?{sunderingBlow:sundering}:{}),
+  ...(crash?{thunderCrash:crash}:{}),
+  ...(Object.keys(flamingLongsword).length?{primaryDamage:damage,flamingLongsword}:{})};
 }
 const entryTokenCount1061=(location,field)=>{
  const count=Number(location?.[field]||0);
@@ -526,7 +2334,8 @@ function applyRooted1061(g,en,source,options={}){
  if(!existing)(en.conditions??=[]).push(status);
  delete en.rootedUntilActivation33627;
  const activation=en.statusActivation33627,token=activation?.start!==activation?.end?activation?.start||'':'';
- S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration:'Until the end of its activation.'});
+ const duration=options.nextActivation?'Until the end of its next activation.':'Until the end of its activation.';
+ S.recordTemporaryApplication(en,status,{source,wasPresent,round:g.round,token,duration});
  return {status,applied:true,rolls};
 }
 function entryLoot1061(g,en,options={}){
@@ -666,6 +2475,218 @@ function q052EndEnemyPhase(g,options={}){
  return {advanced:true,outcome,hold:round,sectionCount:sections.length,alive,destroyed:zero.length,receipt:clone(receipt)};
 }
 
+const q053Sites={'L181#0':'L181','L181#1':'L181','L182#0':'L182'};
+function q053Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q053'&&c.activeEvent==='WE018'&&c.c56Quest?.id==='Q053'?c.c56Quest:null;
+}
+function q053Active(g,{settled=false}={}){
+ const q=q053Quest(g),c=g?.campaign;
+ return !!q&&(!q.resolved||settled)&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q053??'Available')==='Available';
+}
+function q053Anchors(g){
+ const objectives=q053Quest(g)?.objectives||{};
+ const ids=party(g).length===1?['L181#0',Object.hasOwn(objectives,'L181#1')?'L181#1':'L182#0']:Object.keys(q053Sites);
+ return ids.every(id=>{
+  const anchor=objectives[id];
+  return anchor?.loc===q053Sites[id]&&anchor.max===1&&(anchor.hp===0||anchor.hp===1);
+ })?ids:null;
+}
+function q053Victory(g,options){
+ if(!q053Active(g,options)||!party(g).some(hero=>num(body(g,hero)?.hp)>0))return false;
+ const anchors=q053Anchors(g),objectives=q053Quest(g).objectives;
+ return !!anchors&&anchors.every(id=>objectives[id].hp===0&&revealedLocationKey(g,objectives[id].loc)!=null);
+}
+function q053AnchorEligibility(g,hero,{tileKey,anchorId}={},options={}){
+ const fail=reason=>({ok:false,reason}),unit=body(g,hero);
+ if(!q053Active(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return fail('Resolve a Memory Anchor during your active living Hero turn in Q053.');
+ const error=S.actionError(unit);if(error)return fail(error);
+ const anchor=q053Quest(g).objectives?.[anchorId],here=key(pos(g,hero));
+ if(!here||tileKey!==here||!q053Anchors(g)?.includes(anchorId)||revealedLocationKey(g,anchor.loc)!==here)
+  return fail('Choose a revealed Memory Anchor in your current Location.');
+ if(anchor.hp===0)return fail('That Memory Anchor has already been resolved.');
+ if((g.tiles[here].enemies||[]).some(enemy=>num(enemy.hp)>0))return fail('Clear this Location of Enemies before resolving its Memory Anchor.');
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return fail('Resolving a Memory Anchor needs 1 general Action.');
+ return {ok:true,tileKey:here,anchorId};
+}
+function resolveQ053Anchor(g,hero,args={},options={}){
+ const eligible=q053AnchorEligibility(g,hero,args,options);if(!eligible.ok)return {error:eligible.reason};
+ const quest=q053Quest(g),unit=body(g,hero),anchorId=eligible.anchorId;
+ unit.actions--;quest.objectives[anchorId].hp=0;
+ const ordinal=q053Anchors(g).filter(id=>quest.objectives[id].hp===0).length;
+ let drawn=0,pacified=null;
+ log(options,hero+' spends 1 Action to resolve a Memory Anchor.');
+ if(ordinal===1)drawn=healingRules()?.draw(g,hero,1,options)||0;
+ if(ordinal===2){
+  const ghost=all(g).find(({en})=>enemyId(en)==='E094');
+  if(ghost){
+   ghost.t.enemies=ghost.t.enemies.filter(enemy=>enemy!==ghost.en);
+   pacified=ghost.en.roomEnemyId3301||ghost.uid;
+   log(options,'Q053: one Ghost Sailor is pacified.');
+  }
+  log(options,'Q053: the Ghost Fleet Pennant appears. Resolve every placed Memory Anchor to recover it.');
+ }
+ return {cost:1,anchorId,ordinal,drawn,pacified,completed:q053Victory(g),patchChanged:true,enemyChanged1074:!!pacified};
+}
+function q053ValidatePhase(before,after){
+ if(!q053Active(before)||scope(before)!==scope(after))return null;
+ const prior=q053Quest(before),next=q053Quest(after);
+ return next&&JSON.stringify(prior.objectives)===JSON.stringify(next.objectives)?
+  null:'Q053 Memory Anchors must be resolved by the paid Hero Action.';
+}
+
+const covenantObjectives={
+ Q065:{event:'WE022',label:'Echo Shrine',size:1,solo:2,sites:['L220#0','L220#1','L220#2'],clear:true},
+ Q068:{event:'WE023',label:'Dawn Prism',size:1,solo:2,sites:['L204#0','L221#0','L226#0'],clear:true},
+ Q069:{event:'WE023',label:'Eclipse Anchor',size:2,solo:3,sites:['L227#0','L227#1','L229#0','L229#1']},
+};
+function covenantQuest(g){
+ const c=g?.campaign,definition=covenantObjectives[c?.currentQuest];
+ return definition&&c.activeEvent===definition.event&&c.c56Quest?.id===c.currentQuest?c.c56Quest:null;
+}
+function covenantActive(g,{settled=false}={}){
+ const q=covenantQuest(g),c=g?.campaign;
+ return !!q&&(!q.resolved||settled)&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.[q.id]??'Available')==='Available';
+}
+function covenantHealth(g){
+ const q=covenantQuest(g),definition=covenantObjectives[q?.id];
+ if(!definition)return null;
+ const ids=party(g).length===1?definition.sites.slice(0,definition.solo):definition.sites;
+ if(Object.keys(q.objectives||{}).length!==ids.length||!ids.every(id=>{
+  const objective=q.objectives[id];
+  return objective?.loc===id.split('#')[0]&&objective.max===definition.size&&
+   Number.isInteger(objective.hp)&&objective.hp>=0&&objective.hp<=objective.max;
+ }))return null;
+ return Object.fromEntries(ids.map(id=>[id,q.objectives[id].hp]));
+}
+function q065Victory(g,options){
+ const q=covenantQuest(g),health=covenantHealth(g);
+ return q?.id==='Q065'&&covenantActive(g,options)&&!!health&&revealedLocationKey(g,'L220')!=null&&
+  Object.values(health).every(hp=>hp===0)&&party(g).some(hero=>num(body(g,hero)?.hp)>0);
+}
+function q068Victory(g,options){
+ const q=covenantQuest(g),health=covenantHealth(g);
+ return q?.id==='Q068'&&covenantActive(g,options)&&!!health&&
+  Object.entries(health).every(([id,hp])=>hp===0&&revealedLocationKey(g,q.objectives[id].loc)!=null)&&
+  party(g).some(hero=>num(body(g,hero)?.hp)>0);
+}
+function covenantObjectiveEligibility(g,hero,{tileKey,objectiveId}={},options={}){
+ const q=covenantQuest(g),definition=covenantObjectives[q?.id],unit=body(g,hero);
+ if(!covenantActive(g)||g.phase!=='Hero Phase'||!party(g).includes(hero)||num(unit?.hp)<=0||
+    (options.turnHero??g.activeHero)!==hero||g.passedHeroes32521?.[hero])return {ok:false,reason:'Use this objective during your active living Hero turn.'};
+ const blocked=S.actionError(unit);if(blocked)return {ok:false,reason:blocked};
+ const here=key(pos(g,hero)),health=covenantHealth(g);
+ if(!here||tileKey!==here||!(health?.[objectiveId]>0)||revealedLocationKey(g,q.objectives[objectiveId].loc)!==here)
+  return {ok:false,reason:'Choose a living '+definition.label+' at your current revealed Location.'};
+ if(definition.clear&&(g.tiles[here].enemies||[]).some(enemy=>num(enemy.hp)>0))
+  return {ok:false,reason:`Clear this Location of Enemies before using its ${definition.label}.`};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {ok:false,reason:'This objective needs 1 general Action.'};
+ return {ok:true,tileKey:here,objectiveId,beforeHp:health[objectiveId]};
+}
+function resolveEchoShrine(g,hero,ordinal,options,result){
+ if(ordinal===1){
+  const condition=S.conditions(body(g,hero)).find(S.isHarmful);
+  if(condition){
+   result.removedStatus=S.name(condition);
+   result.enemyChanged1074=removeHeroStatus(g,hero,result.removedStatus).enemyChanged;
+   log(options,'Q065: the first Echo Shrine removes '+result.removedStatus+' from '+hero+'.');
+  }
+ }else if(ordinal===2){
+  const spirit=all(g).find(({en})=>C.byId[enemyId(en)]?.type==='Spirit');
+  if(spirit){
+   spirit.t.enemies=spirit.t.enemies.filter(enemy=>enemy!==spirit.en);
+   result.pacified=spirit.en.roomEnemyId3301||spirit.uid;
+   result.enemyChanged1074=true;
+   log(options,'Q065: one Spirit is pacified.');
+  }
+ }
+ result.completed=q065Victory(g);
+}
+function resolveEclipseAnchor(g,quest,tileKey,objectiveId,ordinal,options,result){
+ const source={sourceId:'Q069',sourceUid:'Q069:EclipseAnchor:'+objectiveId,key:tileKey,round:g.round};
+ if(ordinal===1&&hasQuestItem(g,'LT187')){
+  (quest.flags??={}).oasisCancelUsed=true;
+  result.oasisCancelled=true;
+  log(options,'Q069: the Oasis Covenant Seal cancels the first Eclipse Anchor reinforcement.');
+ }else if(ordinal===1||ordinal===3){
+  if(apply(g,{...source,type:'spawn',enemyId:'E119',count:1,ability:'Q069.AnchorReinforcement'},options)){
+   result.spawnedEnemyId='E119';result.enemyChanged1074=true;
+  }
+ }else if(ordinal===2){
+  const affected=party(g).filter(hero=>num(body(g,hero)?.hp)>0&&key(pos(g,hero))===tileKey);
+  for(const hero of affected)if(removeHeroStatus(g,hero,'Inspired').enemyChanged)result.enemyChanged1074=true;
+  log(options,'Q069: the second Eclipse Anchor removes Inspired from Heroes here.');
+ }else if(ordinal===4){
+  const boss=all(g).find(({en})=>enemyId(en)==='E123'&&!en.summoned1074);
+  if(boss){
+   const activation={...source,id:source.sourceUid+':activation',type:'immediateActivation',targetUid:boss.uid,ability:'Q069.AnchorBreak'};
+   queue(g,activation,options);
+   result.activationUid=boss.uid;
+  }
+ }
+}
+function restoreDawnPrism(g,quest,tileKey,ordinal,options,result){
+ if(ordinal===1){
+  for(const hero of party(g))if(key(pos(g,hero))===tileKey){
+   const granted=apply(g,{type:'status',sourceId:'Q068',sourceUid:'Q068:DawnPrism',targetId:hero,
+    status:'Inspired',ability:'Q068.DawnPrism',round:g.round},options);
+   if(granted)result.enemyChanged1074=true;
+  }
+ }else if(ordinal===2){
+  const marker=state(g).pieces.find(piece=>piece.active!==false&&M.kind(piece)==='Mirage');
+  if(marker){
+   removePieces(g,piece=>piece===marker);
+   result.enemyChanged1074=true;
+   log(options,'Q068: A Mirage Marker is removed.');
+  }else{
+   const tile=Object.values(g.tiles).find(tile=>tile.c56Mirage);
+   if(tile){delete tile.c56Mirage;log(options,'Q068: A Mirage Marker is removed.');}
+  }
+ }
+ result.completed=q068Victory(g);
+ if(result.completed&&!quest.flags?.dawnTrackApplied){
+  (quest.flags??={}).dawnTrackApplied=true;
+  g.campaign.c6DawnBeaconRestored=true;
+  g.campaign.c6Sunfall=Math.max(0,Math.min(8,num(g.campaign.c6Sunfall,2))-1);
+  log(options,'Q068: The Dawn Beacon is restored. Sunfall decreases by 1.');
+ }
+}
+function resolveCovenantObjective(g,hero,args={},options={}){
+ const eligible=covenantObjectiveEligibility(g,hero,args,options);
+ if(!eligible.ok)return {error:eligible.reason};
+ const {tileKey,objectiveId,beforeHp}=eligible,quest=covenantQuest(g),afterHp=beforeHp-1;
+ body(g,hero).actions--;quest.objectives[objectiveId].hp=afterHp;
+ const result={cost:1,objectiveId,beforeHp,afterHp,patchChanged:true};
+ log(options,hero+' spends 1 Action on '+covenantObjectives[quest.id].label+' '+objectiveId+'.');
+ if(afterHp>0)return result;
+ const ordinal=Object.values(covenantHealth(g)).filter(hp=>hp===0).length;
+ result.ordinal=ordinal;
+ if(quest.id==='Q065')resolveEchoShrine(g,hero,ordinal,options,result);
+ else if(quest.id==='Q068')restoreDawnPrism(g,quest,tileKey,ordinal,options,result);
+ else resolveEclipseAnchor(g,quest,tileKey,objectiveId,ordinal,options,result);
+ return result;
+}
+function covenantValidatePhase(before,after){
+ if(!covenantActive(before)||scope(before)!==scope(after))return null;
+ const prior=covenantQuest(before),next=covenantQuest(after);
+ if(prior.id==='Q068'&&(!next||JSON.stringify(prior.objectives)!==JSON.stringify(next.objectives)||
+    prior.flags?.dawnTrackApplied!==next.flags?.dawnTrackApplied))return 'Dawn Prisms require their paid Hero Actions.';
+ return next&&JSON.stringify(prior.objectives)===JSON.stringify(next.objectives)&&
+  prior.flags?.oasisCancelUsed===next.flags?.oasisCancelUsed?null:'Echo Shrines and Eclipse Anchors require their paid Hero Actions.';
+}
+function q066WardAid(g){
+ const c=g?.campaign,q=c?.c56Quest,ward=q?.objectives?.['L223#0'];
+ if(c?.currentQuest!=='Q066'||c.activeEvent!=='WE022'||q?.id!=='Q066'||q.resolved||ward?.loc!=='L223'||
+    ward.max!==2||ward.hp!==2||!hasQuestItem(g,'LT187'))return false;
+ ward.hp=0;ward.removedByLT187=true;return true;
+}
+function q066WardRemoved(g){
+ const ward=g?.campaign?.c56Quest?.objectives?.['L223#0'];
+ return g?.campaign?.currentQuest==='Q066'&&ward?.loc==='L223'&&ward.hp===0&&
+  (ward.removedByLT187===true||hasQuestItem(g,'LT187'));
+}
+
 const q054Sites={'L183#0':'L183','L183#1':'L183','L184#0':'L184'};
 function q054Quest(g){const c=g?.campaign;return c?.currentQuest==='Q054'&&c.c56Quest?.id==='Q054'?c.c56Quest:null}
 function q054Active(g){
@@ -684,15 +2705,15 @@ function q054BellHealth(g){
  if(health['L183#0']==null||health['L183#1']==null||party(g).length>1&&health['L184#0']==null)return null;
  return health;
 }
-function q054HasQuestItem(g,id){
- return (g.partyQuestItems||[]).some(item=>item===id||item?.id===id)||
+function hasQuestItem(g,id){
+ return M.hasPartyQuestItem(g,id)||
   party(g).some(hero=>(g.inventory?.[hero]||[]).some(item=>item.id===id&&item.kind==='loot'&&num(item.qty)>0));
 }
 function q054RemovedBellId(g,bells=q054Bells(g)){
  const first=bells.find(bell=>bell.id==='L183#0'&&bell.row.hp===0)?.row;
  if(!first)return null;
  const legacy=q054Quest(g)?.counters?.bellsDestroyed==null;
- return first.removedByLT180===true||legacy&&q054HasQuestItem(g,'LT180')?'L183#0':null;
+ return first.removedByLT180===true||legacy&&hasQuestItem(g,'LT180')?'L183#0':null;
 }
 function q054Pending(g){
  const store=g?.enemyRules1074;
@@ -755,7 +2776,7 @@ function resolveQ054Bell(g,hero,args={},options={}){
  log(options,hero+' spends 1 Action: Choir Bell '+bellId+' has '+afterHp+'/2 Health.');
  if(!destroyed)return result;
  if(ordinal%2===0){result.affectedHeroes=q054Backlash(g,hero,bellId,ordinal,options);return result}
- const ghost=flags.ghostFleetReleased??(g.campaign.c5GhostFleetReleased===true||q054HasQuestItem(g,'LT181'));
+ const ghost=flags.ghostFleetReleased??(g.campaign.c5GhostFleetReleased===true||hasQuestItem(g,'LT181'));
  if(ghost&&!flags.ghostCancelUsed){
   flags.ghostCancelUsed=true;result.ghostFleetCancelled=true;
   log(options,'Ghost Fleet Released cancels the first Choir Bell reinforcement.');
@@ -1103,7 +3124,7 @@ function resolveQ057Anchor(g,hero,args={},options={}){
  q057SetArmor(g);
  const source={sourceId:'Q057',sourceUid:'Q057:ChainAnchor:'+anchorId,key:tileKey,round:g.round};
  if(count===1||count===3){
-  if(!flags.ghostCancelUsed&&q054HasQuestItem(g,'LT181')){
+  if(!flags.ghostCancelUsed&&hasQuestItem(g,'LT181')){
    flags.ghostCancelUsed=true;result.ghostFleetCancelled=true;
    log(options,'The Ghost Fleet Pennant cancels the first Chain Anchor reinforcement.');
   }else{
@@ -1554,7 +3575,7 @@ function q059RevealDeepheart(g,tileKey,options={}){
  if(!q059Active(g)||!flags||!tileKey||revealedLocationKey(g,'L197')!==tileKey||flags.q059Deepheart||descent===null||descent>=8||size<1||size>4)return {changed:false};
  const tile=g.tiles[tileKey];
  if((tile.enemies||[]).some(en=>!en.summoned1074&&['E102','E103','E104'].includes(enemyId(en))))return {changed:false};
- const cancelled=!flags.ghostCancelUsed&&q054HasQuestItem(g,'LT181'),enemyIds=q059Roster(size,cancelled),first=(tile.enemies||[]).length;
+ const cancelled=!flags.ghostCancelUsed&&hasQuestItem(g,'LT181'),enemyIds=q059Roster(size,cancelled),first=(tile.enemies||[]).length;
  const base={type:'spawn',sourceId:'Q059',sourceUid:'Q059:Deepheart',key:tileKey,count:1,ability:'Q059.DeepheartGuard'};
  for(const id of enemyIds)apply(g,{...base,enemyId:id},options);
  const guardIds=tile.enemies.slice(first).map(en=>uid(g,en));
@@ -1597,7 +3618,7 @@ function q059RecoverCrushed(g){
  }
  return changed;
 }
-function q059Distances(g,start){
+function revealedDistances(g,start){
  const distance=new Map(),queue=[];
  if(g.tiles?.[start]){distance.set(start,0);queue.push(start)}
  for(let i=0;i<queue.length;i++)for(const edge of edges(g,queue[i])){
@@ -1607,11 +3628,376 @@ function q059Distances(g,start){
  }
  return distance;
 }
+const q047RouteIds=['L156','L157','L158','L159'];
+function q045Treant(g,en){
+ const c=g.campaign;
+ return c?.currentQuest==='Q045'&&c.activeEvent==='WE015'&&c.c34Quest?.flags?.revealed?.L155===true&&
+  enemyId(en)==='E084'&&!en.summoned1074;
+}
+function q045Victory(g,{settled=false}={}){
+ const c=g?.campaign,q=c?.c34Quest;
+ if(c?.currentQuest!=='Q045'||c.activeEvent!=='WE015'||q?.id!=='Q045'||!q.flags?.revealed?.L155||!revealedLocationKey(g,'L155')||
+    !settled&&(c.downtime||c.campaignEnded||(c.questStatus?.Q045??'Available')!=='Available')||
+    !party(g).some(h=>num(body(g,h)?.hp)>0))return false;
+ const roots=Object.values(q.objectives||{}),enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(en=>q045Treant(g,en));
+ const defeat=g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074.q045TreantDefeat;
+ const recordedDefeat=defeat||enemies.some(en=>en.hp===0)||c.defeatedEnemyNames?.includes('Cathedral Treant');
+ return roots.length===(party(g).length===1?3:4)&&roots.every(root=>root.loc==='L155'&&root.hp===0)&&
+  !!recordedDefeat&&!enemies.some(en=>num(en.hp)>0);
+}
+function q024Quest(g){
+ const c=g?.campaign,q=c?.genericQuest;
+ return c?.currentQuest==='Q024'&&c.activeEvent==='WE008'&&q?.id==='Q024'?q:null;
+}
+function q024Active(g){
+ const q=q024Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q024??'Available')==='Available';
+}
+function q024WardHealth(g){
+ const q=q024Quest(g),counters=q?.counters;
+ if(!counters||!Number.isSafeInteger(counters.wardHp)||counters.wardHp<0||counters.wardHp>8)return null;
+ if(Array.isArray(counters.wardHealth)){
+  const wards=counters.wardHealth;
+  if(wards.length>4||wards.some(hp=>!Number.isSafeInteger(hp)||hp<0||hp>2)||
+     wards.reduce((total,hp)=>total+hp,0)!==counters.wardHp||
+     wards.filter(hp=>hp>0).length!==counters.wards)return null;
+  return wards;
+ }
+ // Early Campaign II saves recorded only total Health. Reconstruct the first
+ // damaged Ward and the remaining full Wards from the same printed maximum.
+ const max=g.campaign.c2SavedDistricts?.["Scholar's Row"]===true?1:2;
+ const total=counters.wardHp, count=Math.ceil(total/max);
+ if(count>4||counters.wards!=null&&counters.wards!==count)return null;
+ return Array.from({length:count},(_,i)=>i===0&&total%max?total%max:max);
+}
+function q024DamageWard(g,hero,{tileKey,turnHero=g?.activeHero,pending=false,commandId,...options}={}){
+ const q=q024Quest(g),wards=q024WardHealth(g),unit=body(g,hero),site=revealedLocationKey(g,'L087');
+ if(!q024Active(g)||g.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||!(num(unit?.hp)>0))
+  return {error:'Only the living active Hero can damage a Crown Ward.'};
+ if(pending)return {error:'Resolve the current effect before damaging a Crown Ward.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {error:blocked};
+ if(!site||tileKey!==site||key(pos(g,hero))!==site)return {error:'Go to the revealed Veiled Sanctum to damage a Crown Ward.'};
+ const index=wards?.findIndex(hp=>hp>0);
+ if(index==null||index<0)return {error:'There is no remaining Crown Ward at this Location.'};
+ if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<1)return {error:'Damaging a Crown Ward requires 1 general Action.'};
+ const health=[...wards];health[index]--;
+ const wardHp=health.reduce((total,hp)=>total+hp,0);
+ Object.assign(q.counters,{wardHp,wardHealth:health,wards:health.filter(hp=>hp>0).length});
+ unit.actions--;
+ const applied=[];
+ if(!wardHp){
+  for(const row of all(g).filter(row=>enemyId(row.en)==='E045')){
+   const enemy=row.en,before=enemy.hp;
+   const hit=damageEnemy(g,enemy,3,{attackerId:hero,attackerKind:'hero',eventId:commandId?commandId+':'+row.uid:null,
+    isAttack:false,damageType:'True',equipmentRider1061:true},{...options,deepWounds:false});
+   applied.push({enemyId:enemy.roomEnemyId3301||row.uid,hpBefore:before,hpAfter:enemy.hp,damage:hit.damage,removed:hit.defeated});
+   if(hit.defeated&&g.roomAuthority3300)row.t.enemies=row.t.enemies.filter(figure=>figure!==enemy);
+  }
+  log(options,'Last Crown Ward destroyed: all Veilspawn suffer 3 damage.');
+ }else log(options,'Crown Ward damaged; '+wardHp+' total Health remains.');
+ return {changed:true,cost:1,wardHp,wards:q.counters.wards,enemyDamage:applied,enemyChanged1074:applied.length>0};
+}
+function q024SovereignFigures(g){
+ return Object.entries(g.tiles||{}).flatMap(([key,t])=>(t.enemies||[]).filter(en=>enemyId(en)==='E050'&&
+  !en.summoned1074&&!en.encounterToken).map(en=>({key,t,en,uid:uid(g,en)})));
+}
+function q024SovereignTarget(g,enemy,{followsHale=false}={}){
+ const q=q024Quest(g),site=revealedLocationKey(g,'L087');
+ if(!q024Active(g)||!site)return null;
+ const figures=q024SovereignFigures(g).filter(row=>num(row.en.hp)>0);
+ if(figures.length!==1||enemy&&figures[0].en!==enemy)return null;
+ const found=figures[0],proof=q.flags?.q024Sovereign1061;
+ if(proof)return proof.uid===found.uid&&proof.site===site?proof:null;
+ if(!followsHale&&found.key!==site||all(g).some(figure=>enemyId(figure.en)==='E049'&&!figure.en.summoned1074))return null;
+ return {uid:found.uid,site};
+}
+function q024BindSovereign(g,row,options){
+ const proof=q024SovereignTarget(g,row?.en,options);
+ if(!proof)return null;
+ return (q024Quest(g).flags??={}).q024Sovereign1061=proof;
+}
+function q024RecordSovereign(g,proof){
+ if(!proof||!q024WardHealth(g)?.every(hp=>hp===0))return;
+ const q=q024Quest(g);
+ if(q&&q.counters.wardHp===0&&!q.flags.q024SovereignDefeat1061){
+  q.flags.q024SovereignDefeat1061={...proof,round:Number(g.round||1)};
+ }
+}
+function q024SovereignVictory(g,{settled=false}={}){
+ const q=q024Quest(g),proof=q?.flags?.q024SovereignDefeat1061,site=revealedLocationKey(g,'L087');
+ return !!(q&&(settled||q024Active(g))&&site&&proof?.site===site&&Number.isSafeInteger(proof.round)&&proof.round>0&&
+  proof.uid===q.flags.q024Sovereign1061?.uid&&q024WardHealth(g)?.every(hp=>hp===0)&&
+  !q024SovereignFigures(g).some(row=>num(row.en.hp)>0)&&
+  !all(g).some(row=>enemyId(row.en)==='E049'&&!row.en.summoned1074)&&party(g).some(h=>num(body(g,h)?.hp)>0));
+}
+function q024LegacySovereign(g){
+ const q=q024Quest(g),site=revealedLocationKey(g,'L087');
+ if(!q024Active(g)||!site||q.flags?.q024SovereignDefeat1061)return false;
+ const figures=q024SovereignFigures(g);
+ if(figures.length===1&&figures[0].key===site&&figures[0].en.hp===0&&q.flags?.sovereignSurge===true&&
+    q024WardHealth(g)?.every(hp=>hp===0)){
+  q.flags.q024Sovereign1061={uid:figures[0].uid,site};
+  q024RecordSovereign(g,q.flags.q024Sovereign1061);
+  return true;
+ }
+ return !!q024BindSovereign(g);
+}
+function q024ClearSeed(g){
+ const flags=q024Quest(g)?.flags;
+ if(flags){delete flags.q024Sovereign1061;delete flags.q024SovereignDefeat1061;}
+}
+function q024Preserve(before,after,{freshAttempt=false,phaseResult=false}={}){
+ const prior=q024Quest(before);
+ if(freshAttempt||!prior||after?.campaign?.currentQuest!=='Q024'||after.campaign.activeEvent!=='WE008'||
+    stormwovenScope(before)!==stormwovenScope(after))return;
+ if(!q024Quest(after))after.campaign.genericQuest=clone(prior);
+ const next=q024Quest(after);
+ next.counters??={}; next.flags??={};
+ for(const field of ['wardHp','wardHealth','wards']){
+  if(Object.hasOwn(prior.counters||{},field))next.counters[field]=clone(prior.counters[field]);
+  else delete next.counters[field];
+ }
+ for(const field of ['q024Sovereign1061','q024SovereignDefeat1061']){
+  const from=prior.flags?.[field];
+  if(from)next.flags[field]=clone(from);
+  else if(!phaseResult)delete next.flags[field];
+ }
+}
+function q024ValidatePhase(before,after,confirmedDefeat){
+ const prior=q024Quest(before),next=q024Quest(after);
+ if(!q024Active(before))return null;
+ if(!next)return 'Keep the active Veiled Sanctum objectives through this phase.';
+ if(!q024WardHealth(after)||JSON.stringify(q024WardHealth(before))!==JSON.stringify(q024WardHealth(after)))
+  return 'Only the paid Crown Ward action may change Crown Ward Health.';
+ const priorProof=prior.flags?.q024SovereignDefeat1061,proof=next.flags?.q024SovereignDefeat1061;
+ if(priorProof)return JSON.stringify(priorProof)===JSON.stringify(proof)?null:'Retain the confirmed Veiled Sovereign defeat.';
+ if(!proof){
+  const active=q024SovereignFigures(before).find(row=>num(row.en.hp)>0);
+  if(active&&!q024SovereignFigures(after).some(row=>row.uid===active.uid&&num(row.en.hp)>0))
+   return 'The phase must retain the living Veiled Sovereign or record its verified defeat.';
+  return null;
+ }
+ const known=q024SovereignFigures(before).find(row=>row.uid===proof.uid&&num(row.en.hp)>0);
+ if(!known||confirmedDefeat?.uid!==known.uid||confirmedDefeat.hpBefore!==Number(known.en.hp)||
+    proof.site!==revealedLocationKey(before,'L087')||proof.round!==Number(before.round)||
+    (prior.flags?.q024Sovereign1061?.uid??(known.key===proof.site?known.uid:null))!==proof.uid||
+    !q024SovereignVictory(after,{settled:true}))return 'The phase did not establish the actual Veiled Sovereign defeat.';
+ return null;
+}
+
+const bossRewardSpecs={
+ Q051:{event:'WE017',location:'L176',boss:'E097',defeat:'q051BellKeeperDefeat'},
+ Q063:{event:'WE021',location:'L215',boss:'E115',defeat:'q063SeerDefeat'},
+ Q069:{event:'WE023',location:'L227',boss:'E123',defeat:'q069ColossusDefeat'}
+};
+function bossRewardSpec(g){
+ const c=g?.campaign,quest=c?.currentQuest,q=c?.c56Quest,spec=bossRewardSpecs[quest];
+ return spec&&c.activeEvent===spec.event&&q?.id===quest&&q.flags?.revealed?.[spec.location]===true?spec:null;
+}
+function isRewardBoss(spec,en){return !!spec&&enemyId(en)===spec.boss&&!en.summoned1074}
+function bossRewardVictory(g,quest,{settled=false}={}){
+ const c=g?.campaign,q=c?.c56Quest,spec=bossRewardSpec(g);
+ if(c?.currentQuest!==quest||!spec||!revealedLocationKey(g,spec.location)||
+    !settled&&(c.downtime||c.campaignEnded||(c.questStatus?.[quest]??'Available')!=='Available')||
+    !party(g).some(h=>num(body(g,h)?.hp)>0))return false;
+ const objectives=Object.values(q.objectives||{});
+ const enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(en=>isRewardBoss(spec,en));
+ const proof=g.enemyRules1074?.scope===scope(g)&&g.enemyRules1074[spec.defeat];
+ const defeated=proof||enemies.some(en=>en.hp===0)||c.defeatedEnemyNames?.includes(C.byId[spec.boss].name);
+ if(!defeated||enemies.some(en=>num(en.hp)>0))return false;
+ if(quest==='Q069'){
+  const health=covenantHealth(g);
+  return !!health&&Object.entries(health).every(([id,hp])=>hp===0&&revealedLocationKey(g,id.split('#')[0])!=null);
+ }
+ return objectives.length===(party(g).length===1?2:3)&&objectives.every(objective=>objective.loc===spec.location&&objective.hp===0);
+}
+const q051Victory=(g,options)=>bossRewardVictory(g,'Q051',options);
+const q063Victory=(g,options)=>bossRewardVictory(g,'Q063',options);
+const q069Victory=(g,options)=>bossRewardVictory(g,'Q069',options);
+const finalObjectiveAttackSpecs={
+ Q051:{...bossRewardSpecs.Q051,op:'Q051_FINAL_BELL_LOCK_1074',ability:'Q051.FinalBellLock',field:'q051FinalBell1061',
+  objectiveField:'lockId',label:'Bell Lock',site:'Bell Vault',attacker:'Bell-Keeper'},
+ Q063:{...bossRewardSpecs.Q063,op:'Q063_FINAL_SOLAR_SEAL_1074',ability:'Q063.FinalSolarSeal',field:'q063FinalSeal1061',
+  objectiveField:'sealId',label:'Solar Seal',site:'Tomb of Kings',attacker:'Cinder Seer'},
+ Q066:{event:'WE022',location:'L223',boss:'E120',op:'Q066_FINAL_MIRROR_WARD_1074',ability:'Q066.FinalMirrorWard',field:'q066FinalWard1061',
+  objectiveField:'wardId',label:'Mirror Ward',site:'Palace of Noon or Hall of Mirrors',attacker:'Vizier',
+  objectives:{'L223#0':'L223','L223#1':'L223','L224#0':'L224'}},
+};
+function finalObjectiveAttackSpec(g){return finalObjectiveAttackSpecs[g?.campaign?.currentQuest]||null}
+function isFinalObjectiveAttack(effect){
+ const spec=finalObjectiveAttackSpecs[effect?.sourceId];
+ return !!spec&&effect.type==='immediateActivation'&&effect.ability===spec.ability;
+}
+function finalObjectiveAttackTarget(g,{tileKey,objectiveId}={}){
+ const campaign=g?.campaign,quest=campaign?.c56Quest,spec=finalObjectiveAttackSpec(g),id=campaign?.currentQuest;
+ if(!spec||campaign.activeEvent!==spec.event||quest?.id!==id||quest.resolved||
+    campaign.downtime||campaign.campaignEnded||(campaign.questStatus?.[id]??'Available')!=='Available')return null;
+ const objectives=quest.objectives,authored=spec.objectives||Object.fromEntries([0,1,2].map(index=>[spec.location+'#'+index,spec.location]));
+ const bossKey=revealedLocationKey(g,spec.location),objectiveLocation=authored[objectiveId];
+ if(!Object.hasOwn(authored,objectiveId)||!quest.flags?.revealed?.[spec.location]||!bossKey||
+    !quest.flags?.revealed?.[objectiveLocation]||!tileKey||tileKey!==revealedLocationKey(g,objectiveLocation)||
+    Object.keys(objectives||{}).length!==3||!Object.entries(authored).every(([key,location])=>
+     objectives[key]?.loc===location&&objectives[key].max===2&&objectives[key].hp===(key===objectiveId?1:0)))return null;
+ // The legacy ordinal counts paid Wards. Project removal for an older save with the aid still on a standing first Ward.
+ if(id==='Q066'&&(q066WardRemoved(g)||objectiveId==='L223#0'&&
+    (objectives[objectiveId].removedByLT187===true||hasQuestItem(g,'LT187'))))return null;
+ const live=all(g),bosses=live.filter(row=>row.key===bossKey&&isRewardBoss(spec,row.en));
+ return bosses.length===1&&live.every(row=>row.key!==tileKey||row===bosses[0])?bosses[0]:null;
+}
+function finalObjectiveAttackReceipt(g){
+ const spec=finalObjectiveAttackSpec(g),store=g?.enemyRules1074;
+ return spec&&store?.scope===scope(g)?store[spec.field]:null;
+}
+function payFinalObjectiveAttack(g,hero,args={},{commandId,op,turnHero=g.activeHero,log:logger}={}){
+ const spec=finalObjectiveAttackSpec(g),bodyHero=body(g,hero);
+ if(spec?.op!==op||!spec)return {error:'Choose the final objective for the current Quest.'};
+ const {tileKey}=args,objectiveId=args[spec.objectiveField];
+ const target=finalObjectiveAttackTarget(g,{tileKey,objectiveId});
+ if(g.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||num(bodyHero?.hp)<=0||g.passedHeroes32521?.[hero])
+  return {error:`Use the active living Hero’s turn to damage the final ${spec.label}.`};
+ const blocked=S.actionError(bodyHero);
+ if(blocked)return {error:blocked};
+ if(!target?.en.roomEnemyId3301||key(pos(g,hero))!==tileKey||!commandId||finalObjectiveAttackReceipt(g))
+  return {error:`Choose the final ${spec.label} at the revealed ${spec.site} with the living ${spec.attacker}.`};
+ if(num(bodyHero.actions)-num(bodyHero.attackOnlyActions)<1)return {error:`Damaging the final ${spec.label} needs 1 general Action.`};
+ const store=state(g),enemyId=target.en.roomEnemyId3301;
+ const result={cost:1,tileKey,[spec.objectiveField]:objectiveId,beforeHp:1,afterHp:0,enemyId,patchChanged:true,
+  ...(target.key!==tileKey?{attackTileKey:target.key}:{})};
+ bodyHero.actions--;
+ g.campaign.c56Quest.objectives[objectiveId].hp=0;
+ store[spec.field]={commandId,hero,round:g.round,result:clone(result)};
+ store.pending.push({id:spec.ability+':'+enemyId,type:'immediateActivation',sourceId:g.campaign.currentQuest,ability:spec.ability,
+  sourceUid:enemyId,targetUid:enemyId,key:target.key,round:g.round,actor:hero});
+ logger?.(`${hero} spends 1 Action to destroy the final ${spec.label}. ${target.en.name} attacks immediately.`);
+ return result;
+}
+function finalObjectiveAttackPhaseError(before,next,effect){
+ if(!isFinalObjectiveAttack(effect))return null;
+ const spec=finalObjectiveAttackSpecs[effect.sourceId],stored=finalObjectiveAttackReceipt(before),after=finalObjectiveAttackReceipt(next);
+ if(!stored||JSON.stringify(stored)!==JSON.stringify(after)||
+    JSON.stringify(before.campaign.c56Quest?.objectives)!==JSON.stringify(next.campaign.c56Quest?.objectives))
+  return `Keep the exact paid final ${spec.label} and its receipt through the Attack.`;
+ const boss=find(next,effect.targetUid,false);
+ if(boss&&boss.key!==effect.key)return `The ${spec.attacker} does not move during the final ${spec.label} Attack.`;
+ return null;
+}
+const isQ051FinalBellAttack=effect=>effect?.sourceId==='Q051'&&isFinalObjectiveAttack(effect);
+const q051FinalBellTarget=(g,{tileKey,lockId}={})=>g?.campaign?.currentQuest==='Q051'?finalObjectiveAttackTarget(g,{tileKey,objectiveId:lockId}):null;
+const q051FinalBellReceipt=g=>g?.campaign?.currentQuest==='Q051'?finalObjectiveAttackReceipt(g):null;
+const q051PayFinalBell=(g,hero,args,options)=>payFinalObjectiveAttack(g,hero,args,{...options,op:finalObjectiveAttackSpecs.Q051.op});
+const q051FinalBellPhaseError=(before,next,effect)=>isQ051FinalBellAttack(effect)?finalObjectiveAttackPhaseError(before,next,effect):null;
+function q047Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q047'&&c.activeEvent==='WE016'&&c.c34Quest?.id==='Q047'?c.c34Quest:null;
+}
+function q047Active(g){
+ const q=q047Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q047??'Available')==='Available';
+}
+function q047Store(g){
+ const store=g?.enemyRules1074;
+ return store?.scope===scope(g)?store:null;
+}
+function q047PursuitReceipt(g){return clone(q047Store(g)?.q047Pursuit?.phase)||null}
+function q047Chokes(g){
+ return (q047Store(g)?.pieces||[]).filter(p=>p.sourceId==='Q047'&&p.kind==='Choked'&&p.active!==false);
+}
+function q047Occupied(g,tileKey){return party(g).some(h=>num(body(g,h)?.hp)>0&&key(pos(g,h))===tileKey)}
+function q047TrailingSite(g,used){
+ const depth=revealedDistances(g,revealedLocationKey(g,'L156'));
+ const lead=party(g).filter(h=>num(body(g,h)?.hp)>0).map(h=>key(pos(g,h)))
+  .filter(k=>depth.has(k)).sort((a,b)=>depth.get(b)-depth.get(a)||a.localeCompare(b))[0];
+ if(!lead)return null;
+ const backwards=revealedDistances(g,lead),leadingDepth=depth.get(lead);
+ return [...depth].filter(([k,d])=>q047RouteIds.includes(g.tiles[k].id)&&!used.has(k)&&d<leadingDepth&&
+  d+backwards.get(k)===leadingDepth).sort((a,b)=>a[1]-b[1]||a[0].localeCompare(b[0]))[0]?.[0]??null;
+}
+function q047Waiting(g){return clone(q047Store(g)?.q047Pursuit?.waiting)||{}}
+function q047Plan(before,board,roundEnd){
+ const round=Number(before.round),prior=Math.max(0,Math.min(8,Math.trunc(num(q047Quest(before).counters?.pursuit))));
+ const advanced=roundEnd&&prior<8&&(party(before).length!==1||round%2===1),pursuit=prior+Number(advanced);
+ const waiting=q047Waiting(before),chokes=q047Chokes(before);
+ const used=new Set([...chokes.map(p=>p.key),...Object.values(waiting).map(p=>p.key)]);
+ const tileKey=advanced&&[2,4,6].includes(pursuit)?q047TrailingSite(board,used):null;
+ if(tileKey!==null)waiting[pursuit]={key:tileKey,loc:board.tiles[tileKey].id};
+ const ready=Object.entries(waiting).flatMap(([threshold,route])=>{
+  if(revealedLocationKey(board,route.loc)!==route.key||q047Occupied(board,route.key))return [];
+  delete waiting[threshold];return [{...route,id:'Q047-Pursuit-Choked-'+threshold}];
+ });
+ return {waiting,ready,phase:roundEnd?{round,prior,pursuit,advanced,tileKey,
+  failure:pursuit===8&&!revealedLocationKey(board,'L160')}:q047PursuitReceipt(before)};
+}
+function q047CommitPlan(g,plan,options){
+ const store=state(g);
+ store.q047Pursuit={waiting:plan.waiting,phase:plan.phase};
+ for(const route of plan.ready){
+  apply(g,{type:'piece',kind:'Choked',...route,sourceId:'Q047',sourceUid:route.id,ability:'Q047.BriarPursuit'});
+  log(options,'Q047: '+g.tiles[route.key].name+' becomes Choked. Entering or leaving costs 1 additional Action.');
+ }
+}
+function q047ReleasePendingChokes(g,options){
+ if(!q047Active(g)||!Object.keys(q047Store(g)?.q047Pursuit?.waiting||{}).length)return;
+ const plan=q047Plan(g,g,false);
+ if(plan.ready.length)q047CommitPlan(g,plan,options);
+}
+function q047EndEnemyPhase(g,options={}){
+ const round=g?.round;
+ if(!q047Active(g)||!['Enemy Phase','World Phase'].includes(g.phase)||!Number.isSafeInteger(round)||round<1||
+    q047Store(g)?.receipts.phaseEnd!==phaseToken(g)||q047PursuitReceipt(g)?.round>=round)return null;
+ const plan=q047Plan(g,g,true);
+ (q047Quest(g).counters??={}).pursuit=plan.phase.pursuit;
+ if(plan.phase.advanced)log(options,'Q047 Pursuit rises to '+plan.phase.pursuit+'/8.');
+ q047CommitPlan(g,plan,options);
+ return plan.phase;
+}
+function q047ValidatePhase(before,after,{roundEnd=true}={}){
+ if(!q047Active(before))return null;
+ const end=(after?.campaign?.history||[]).findLast(row=>row.quest==='Q047'&&row.day===before.campaign.day);
+ if(end?.outcome==='Failed'&&!party(after).some(h=>num(body(after,h)?.hp)>0)&&!end.q047Pursuit)return null;
+ const plan=q047Plan(before,after,roundEnd),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ if(roundEnd&&end?.outcome==='Failed'&&end.q047Pursuit){
+  const expected=q047Plan(before,before,true).phase;
+  return expected.failure&&same(end.q047Pursuit,expected)?null:'Q047 failure requires reaching Pursuit 8 before revealing the Hollow Rootheart.';
+ }
+ if(roundEnd&&plan.phase.failure)return 'Q047 must fail at Pursuit 8 before the Hollow Rootheart is revealed.';
+ if(end?.outcome==='Completed'&&revealedLocationKey(after,'L160')&&q047Occupied(after,revealedLocationKey(after,'L160'))&&
+    !(after.tiles[revealedLocationKey(after,'L160')].enemies||[]).some(en=>num(en.hp)>0))return null;
+ if(end||!q047Active(after)||scope(before)!==scope(after)||!same(q047PursuitReceipt(after),plan.phase)||
+    q047Quest(after).counters?.pursuit!==(roundEnd?plan.phase.pursuit:q047Quest(before).counters?.pursuit))
+  return 'Q047 Pursuit must match the completed Enemy Phase.';
+ const expected=[...q047Chokes(before),...plan.ready].map(({id,key,loc})=>[id,key,loc]);
+ const actual=q047Chokes(after).map(({id,key,loc})=>[id,key,loc]);
+ if(!same(q047Waiting(after),plan.waiting)||!same(expected,actual)||expected.some(([,key,loc])=>
+  after.tiles?.[key]?.id!==loc||after.tiles[key].c34Choked!==true||after.tiles[key].enemyChoked1074!==true))
+  return 'Q047 Choked Locations must match the Pursuit milestones and the trailing route.';
+ const waivedBefore=q047Store(before)?.markerReceipts?.heartseedCoreRoute;
+ const waivedAfter=q047Store(after)?.markerReceipts?.heartseedCoreRoute;
+ if(!same(waivedBefore,waivedAfter)){
+  const {hero,from,to}=waivedAfter||{};
+  const waiver=M.movementCost(before,hero,from,to,q047Chokes(before)).waiver;
+  if(!waiver||!same(waiver,waivedAfter)||key(pos(before,hero))!==from||key(pos(after,hero))!==to||
+     !openRevealedConnection(before,from,to))return 'The Heartseed Core can waive only the first Choked route penalty on an actual voluntary Move.';
+ }
+ return null;
+}
+function q047Preserve(before,next){
+ const prior=q047Quest(before);
+ if(!prior)return;
+ if(!q047Quest(next))next.campaign.c34Quest=clone(prior);
+ const quest=q047Quest(next);
+ (quest.counters??={}).pursuit=prior.counters?.pursuit??0;
+ const byKey=new Map(q047Chokes(before).map(p=>[p.key,p.loc]));
+ for(const [tileKey,tile] of Object.entries(next.tiles||{})){
+  if(byKey.get(tileKey)===tile.id){tile.c34Choked=true;tile.enemyChoked1074=true;}
+  else{delete tile.c34Choked;delete tile.enemyChoked1074;}
+ }
+}
 function q059CrushedSite(g,prior=g){
- const fromStart=q059Distances(g,revealedLocationKey(g,'L194'));
+ const fromStart=revealedDistances(g,revealedLocationKey(g,'L194'));
  const heroes=party(g).filter(h=>num(body(g,h)?.hp)>0).map(h=>key(pos(g,h)));
  if(!heroes.length||heroes.some(k=>!fromStart.has(k)))return null;
- const paths=heroes.map(hero=>({depth:fromStart.get(hero),distance:q059Distances(g,hero)}));
+ const paths=heroes.map(hero=>({depth:fromStart.get(hero),distance:revealedDistances(g,hero)}));
  const marked=new Set(q059CrushedPieces(prior).map(p=>p.key));
  return [...fromStart].flatMap(([key,depth])=>{
   if(!q059Routes.includes(g.tiles[key].id)||marked.has(key)||q059GateOccupied(g,key)||
@@ -1714,6 +4100,179 @@ const q060ChainIds=['L198#0','L198#1','L198#2'];
 const q060OpeningFloor=16,q060HeartFloor=22;
 const q060Flags=['q060ChainCount','q060PartySize','q060Boss','q060Transformation','q060Surge','q060LegacySurgeUsed',
  'q060BossDefeated','q060LastChain','transformed','phase2Immediate','effectiveFinalTrack','q060Aids','finalSetupApplied'];
+function q072Quest(g){
+ const c=g?.campaign;
+ return c?.currentQuest==='Q072'&&c.activeEvent==='WE024'&&c.c56Quest?.id==='Q072'?c.c56Quest:null;
+}
+function q072Active(g){
+ const q=q072Quest(g),c=g?.campaign;
+ return !!q&&!q.resolved&&!c.downtime&&!c.campaignEnded&&(c.questStatus?.Q072??'Available')==='Available';
+}
+function q072WardHealth(g){
+ const q=q072Quest(g),size=q?.flags?.q072PartySize,count=size===1?2:3;
+ const actual=Object.keys(q?.objectives||{}).length;
+ // A pre-receipt save may already have spent Actions on its original layout.
+ if(!q||(size?actual!==count:![2,3].includes(actual)))return null;
+ const rows=Array.from({length:actual},(_,i)=>q.objectives['L235#'+i]);
+ return rows.every(o=>o?.loc==='L235'&&o.max===2&&[0,1,2].includes(o.hp))?rows.map(o=>o.hp):null;
+}
+function q072Stages(g){
+ return all(g,true).filter(({en})=>['E124','E125'].includes(enemyId(en))&&!en.summoned1074&&!en.encounterToken);
+}
+function q072RecoverOpening(g){
+ const q=q072Quest(g),site=revealedLocationKey(g,'L235'),wards=q072WardHealth(g);
+ if(!q072Active(g)||!site||!wards||!q.flags?.revealed?.L235||q.flags.q072Boss)return false;
+ const stages=q072Stages(g).filter(({en})=>num(en.hp)>0);
+ if(stages.length!==1)return false;
+ const [active]=stages;
+ if(q.flags.transformed===true&&enemyId(active.en)==='E125'){
+  q.flags.q072Boss={site,openingId:null,activeId:active.uid,stage:'E125',legacy:true};
+  return true;
+ }
+ if(!q.flags.transformed&&enemyId(active.en)==='E124'){
+  q.flags.q072Boss={site,openingId:active.uid,activeId:active.uid,stage:'E124'};
+  return true;
+ }
+ return false;
+}
+function q072Boss(g,en){
+ const q=q072Quest(g),stamp=q?.flags?.q072Boss;
+ if(!q072Active(g)||!q072WardHealth(g)||stamp?.site!==revealedLocationKey(g,'L235')||
+    !stamp?.activeId||en?.summoned1074||en?.encounterToken||stamp.stage!==enemyId(en))return null;
+ return uid(g,en)===stamp.activeId?stamp:null;
+}
+function q072BossAfterDamage(g,entry,stamp,before,options){
+ const {en,t,key:tileKey}=entry,flags=q072Quest(g).flags,health=num(en.hp);
+ if(stamp.stage==='E124'&&health>0&&health<=18&&!flags.transformed&&t.enemies.includes(en)){
+  t.enemies=t.enemies.filter(other=>other!==en);
+  const index=t.enemies.length,source={type:'spawn',sourceId:'Q072',sourceUid:stamp.openingId,
+   key:tileKey,count:1,ability:'Q072.FallenSunStage'};
+  apply(g,{...source,enemyId:'E125'},options);
+  const replacement=t.enemies[index];
+  if(!replacement)return;
+  replacement.enemyUid1074='Q072:FallenSun:'+stamp.openingId;
+  replacement.hp=Number(C.byId.E125.hp);replacement.max=replacement.hp;
+  if((flags.q072PartySize??party(g).length)===4){
+   apply(g,{...source,enemyId:'E121'},options);
+   t.enemies[index+1].enemyUid1074='Q072:FallenSunReinforcement:'+stamp.openingId;
+  }
+  flags.q072Boss={...stamp,stage:'E125',activeId:replacement.enemyUid1074};
+  flags.transformed=true;
+  reconcileTethers(g);
+  log(options,'Q072: Aurelian gives way to the Fallen Sun at full Health.');
+  return;
+ }
+ if(stamp.stage!=='E125')return;
+ if(health===0&&q072WardHealth(g)?.every(hp=>hp===0)){
+  flags.q072Defeat??={uid:stamp.activeId,tileKey,locationId:t.id,round:g.round,hp:0};
+  state(g).pending=state(g).pending.filter(e=>!(e.sourceId==='Q072'&&e.targetUid===stamp.activeId&&e.type==='immediateActivation'));
+ }else if(before>24&&health>0&&health<=24&&!flags.phase2Immediate){
+  flags.phase2Immediate=true;
+  const activation={id:'Q072:FallenSunSurge:'+stamp.activeId,type:'immediateActivation',sourceId:'Q072',
+   sourceUid:stamp.activeId,targetUid:stamp.activeId,ability:'Q072.FallenSunSurge',key:tileKey,round:g.round};
+  state(g).pending.push(activation);options.defer?.(clone(activation));
+  log(options,'Q072: The Fallen Sun immediately activates.');
+ }
+}
+function q072Pending(g){
+ return !!g.enemyRules1074?.pending?.some(e=>e.sourceId==='Q072'&&e.type==='immediateActivation');
+}
+function q072WardEligibility(g,hero,{tileKey,wardId}={},{turnHero=g.activeHero}={}){
+ const unit=body(g,hero);
+ if(!q072Active(g)||g.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||
+    num(unit?.hp)<=0||g.passedHeroes32521?.[hero])return {ok:false,reason:'Use the active living Hero’s turn.'};
+ const blocked=S.actionError(unit);
+ if(blocked)return {ok:false,reason:blocked};
+ if(q072Pending(g))return {ok:false,reason:'Resolve the Fallen Sun’s immediate activation first.'};
+ if(!tileKey||tileKey!==revealedLocationKey(g,'L235')||tileKey!==key(pos(g,hero))||!q072WardHealth(g)||
+    !(q072Quest(g).objectives[wardId]?.hp>0))return {ok:false,reason:'Choose a standing Solar Crown Ward at the revealed Zenith Throne.'};
+ if(num(unit.actions)-num(unit.attackOnlyActions)<1)return {ok:false,reason:'Damaging a Solar Crown Ward needs 1 general Action.'};
+ return {ok:true};
+}
+function q072DamageWard(g,hero,args={},options={}){
+ const vote=q072WardEligibility(g,hero,args,options);
+ if(!vote.ok)return {error:vote.reason};
+ const q=q072Quest(g),row=q.objectives[args.wardId],unit=body(g,hero),beforeHp=row.hp;
+ const heroes=party(g).filter(h=>num(body(g,h)?.hp)>0),beforeHeroes=Object.fromEntries(heroes.map(h=>[h,body(g,h).hp]));
+ const objective={...row,id:args.wardId,key:args.tileKey,kind:'Solar Crown Ward'};
+ unit.actions--;
+ row.hp=Math.max(0,beforeHp-Math.min(objectiveDamage(g,objective,1,hero,options),1));
+ const damage=beforeHp-row.hp,lastWard=row.hp===0&&q072WardHealth(g).every(hp=>hp===0),enemyDamage=[];
+ objectiveAfterDamage(g,objective,damage,hero,options);
+ if(lastWard){
+  for(const {en,key:tileKey,t,uid:sourceUid} of all(g)){
+   const card=C.byId[enemyId(en)];
+   const tags=[card?.role,card?.difficulty,card?.type,card?.traits].flat().join(' ');
+   if(/\bboss\b/i.test(tags)||['E124','E125'].includes(enemyId(en))||!/\b(?:solar|construct)\b/i.test(tags))continue;
+   const hpBefore=en.hp,hit=damageEnemy(g,en,3,{isAttack:false,attackerKind:'quest',source:'Q072.SolarCrownWard'},options);
+   if(hit.defeated)t.enemies=t.enemies.filter(other=>other!==en);
+   if(hit.damage)enemyDamage.push({enemyId:en.roomEnemyId3301||sourceUid,enemyCardId:enemyId(en),tileKey,
+    hpBefore,hpAfter:en.hp,tileBefore:tileKey,tileAfter:tileKey,damage:hit.damage,removed:hit.defeated});
+  }
+  log(options,'Q072: The last Solar Crown Ward breaks. Every non-Boss Solar or Construct Enemy suffers 3 damage.');
+ }
+ const affectedHeroes=heroes.filter(h=>num(body(g,h)?.hp)<beforeHeroes[h]);
+ for(const h of affectedHeroes)if(num(body(g,h)?.hp)<=0)S.markHeroDefeated(g,h);
+ log(options,hero+' spends 1 Action: Solar Crown Ward has '+row.hp+'/2 Health.');
+ return {cost:1,wardId:args.wardId,tileKey:args.tileKey,beforeHp,afterHp:row.hp,damage,lastWard,enemyDamage,
+  affectedHeroes,enemyChanged1074:true,patchChanged:true};
+}
+function q072VictoryEvidence(g){
+ const q=q072Quest(g),stamp=q?.flags?.q072Boss,defeat=q?.flags?.q072Defeat,health=q072WardHealth(g);
+ if(!q072Active(g)||!health?.every(hp=>hp===0)||q072Pending(g)||q.flags.transformed!==true||
+    stamp?.stage!=='E125'||stamp.site!==revealedLocationKey(g,'L235')||!defeat||defeat.uid!==stamp.activeId||
+    defeat.hp!==0||!Number.isSafeInteger(defeat.round)||defeat.round<1||defeat.round>g.round||g.tiles?.[defeat.tileKey]?.id!==defeat.locationId||
+    q072Stages(g).some(({en})=>num(en.hp)>0)||!party(g).some(h=>num(body(g,h)?.hp)>0))return null;
+ return {wards:health,fallenSun:clone(defeat)};
+}
+function q072Preserve(before,after,{phaseResult=false,freshAttempt=false}={}){
+ const prior=q072Quest(before),campaign=after?.campaign;
+ if(freshAttempt||!prior||campaign?.currentQuest!=='Q072'||campaign.activeEvent!=='WE024'||scope(before)!==scope(after))return;
+ if(!q072Quest(after))campaign.c56Quest=clone(prior);
+ const next=campaign.c56Quest;
+ next.objectives=clone(prior.objectives);
+ for(const field of ['q072PartySize','effectiveFinalTrack','finalSetupApplied']){
+  if(Object.hasOwn(prior.flags||{},field))(next.flags??={})[field]=clone(prior.flags[field]);
+  else delete next.flags?.[field];
+ }
+ if(phaseResult){
+  if(prior.flags?.phase2Immediate===true)(next.flags??={}).phase2Immediate=true;
+  return;
+ }
+ for(const field of ['q072Boss','q072Defeat','transformed','phase2Immediate']){
+  if(Object.hasOwn(prior.flags||{},field))(next.flags??={})[field]=clone(prior.flags[field]);
+  else delete next.flags?.[field];
+ }
+}
+function q072ValidatePhase(before,after,confirmedDefeat){
+ if(!q072Active(before))return null;
+ const terminal=after?.campaign?.lastQuestOutcome;
+ if(terminal?.quest==='Q072'&&terminal.day===before.campaign.day&&['Completed','Failed'].includes(terminal.outcome)){
+  if(terminal.outcome==='Failed'&&terminal.q072Defeat===true&&party(before).every(h=>body(after,h)?.hp===0))return null;
+  return 'Q072 requires its exact finale choice or a genuine defeat of every Hero.';
+ }
+ const prior=q072Quest(before),next=q072Quest(after),boss=prior.flags?.q072Boss,stage=next?.flags?.q072Boss;
+ if(!next||scope(before)!==scope(after)||JSON.stringify(prior.objectives)!==JSON.stringify(next.objectives)||
+    ['q072PartySize','effectiveFinalTrack','finalSetupApplied'].some(field=>prior.flags?.[field]!==next.flags?.[field]))
+  return 'The phase must retain the paid Solar Crown Ward state.';
+ const defeat=next.flags?.q072Defeat,existing=prior.flags?.q072Defeat;
+ if(existing)return JSON.stringify(existing)===JSON.stringify(defeat)?null:'Keep the confirmed Fallen Sun defeat.';
+ if(defeat){
+  return boss?.stage==='E125'&&q072VictoryEvidence(after)&&confirmedDefeat?.uid===boss.activeId&&
+   defeat.uid===boss.activeId&&defeat.round===before.round?null:'The phase did not verify the actual Fallen Sun defeat.';
+ }
+ if(boss?.stage==='E125'&&(JSON.stringify(stage)!==JSON.stringify(boss)||
+    !q072Stages(after).some(({en,uid})=>uid===boss.activeId&&enemyId(en)==='E125'&&num(en.hp)>0)))return 'Keep the living Fallen Sun in play.';
+ if(boss?.stage==='E124'){
+  const same=JSON.stringify(stage)===JSON.stringify(boss)&&!next.flags.transformed;
+  const replaced=stage?.stage==='E125'&&stage.site===boss.site&&next.flags.transformed===true&&stage.openingId===boss.openingId&&
+   stage.activeId==='Q072:FallenSun:'+boss.openingId&&!q072Stages(after).some(({en,uid})=>uid===boss.activeId&&num(en.hp)>0);
+  if((!same&&!replaced)||!q072Stages(after).some(({en,uid})=>uid===stage.activeId&&enemyId(en)===stage.stage&&num(en.hp)>0))
+   return 'Keep Aurelian or his confirmed Fallen Sun replacement in play.';
+ }
+ return null;
+}
+
 function q060Quest(g){
  const c=g?.campaign;
  return c?.currentQuest==='Q060'&&c.activeEvent==='WE020'&&c.c56Quest?.id==='Q060'?c.c56Quest:null;
@@ -2279,13 +4838,38 @@ function interactionOptions(g,h){const here=key(pos(g,h)),out=(M?.removalOptions
 function interact(g,h,args={},options={}){
  const b=body(g,h);if(!b||num(b.hp)<=0||g.phase!=='Hero Phase'||g.campaign?.downtime||g.passedHeroes32521?.[h]||(options.turnHero??g.activeHero)!==h)return {error:'Use this interaction during your active Hero turn.'};const error=S.actionError(b);if(error)return {error};const choice=interactionOptions(g,h).find(o=>o.id===args.id&&o.kind===args.kind);if(!choice)return {error:'That Enemy interaction is no longer available here.'};if(choice.allowed===false)return {error:choice.reason||'This marker cannot be removed while an Enemy is present.'};const e=state(g).effects.find(x=>effectKey(x)===args.id),cost=num(choice.cost??e?.removalActionCost,1);if(num(b.actions)-num(b.attackOnlyActions)<cost)return {error:'This interaction needs '+cost+' general Action.'};
  if(args.kind==='attackPiece'){
+  const gear=heroAttacks();
+  if(gear?.crossbowUnloaded(g,h))return {error:gear.reloadError(g,h)};
+  const attack={attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:g.equipped?.[h]?.Weapon};
+  const arcaneBallista=gear?.usesArcaneBallista(g,h,attack);
+  if(arcaneBallista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
   const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
   if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
+  if(!recordWargHunterAttack(g,attack,options.commandId))return {error:wargHunterSlowReload};
+  gear?.fireHeavyCrossbow(g,h,attack);
+  if(arcaneBallista)gear.exhaustArcaneBallista(g,h);
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
-  const base=Math.max(0,value-num(p.armor)),damage=arrow?bow.damage(base,arrow):base;
-  b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,num(p.hp)-damage);
+  const etched=gear?.etchedWeaponAttack(g,h,{tileKey:p.key,basic:true});
+  const totem=encounterEffects()?.markShamanicTotemAttack?.(g);
+  if(totem)log(options,'Shamanic Totem: the party’s first Hero Attack this Round suffers −1 Attack.');
+  const pierce=encounterPiercingPlan(g,h,p,attack,{object:true});
+  const armor=arcaneBallista?0:Math.max(0,num(p.armor)-crossbowArmorPiercer(g,attack)-Number(!!pierce));
+  const base=Math.max(0,value-Number(!!totem)-armor),before=num(p.hp);
+  let damage=(arrow?bow.damage(base,arrow):base)+Number(!!etched);
+  b.actions-=cost;S.breakConcealment(b);p.hp=Math.max(0,before-damage);
+  recordEncounterPiercing(g,h,pierce,options.commandId,pierce?.armor>0,options);
+  const sword=before>p.hp&&flamingLongswordCopy(g,h);
+  if(sword&&useFlamingLongswordBlazing(g,h,sword,options)&&p.hp>0){
+   const fire=Math.min(1,p.hp);
+   p.hp-=fire;damage+=fire;
+   log(options,`Flaming Longsword — Blazing Strike: ${p.name||p.kind} suffers ${fire} Fire Damage.`);
+  }
+  if(damage>0&&p.hp>0&&spendDragonfire(g,h,p.id,options.commandId)){
+   p.hp--;damage++;
+   log(options,`Dragonfire Ember: ${h} deals 1 additional damage to ${p.name||p.kind}.`);
+  }
   if(!p.hp)state(g).pieces=state(g).pieces.filter(x=>x!==p);
   if(arrow)bow.settle(g,h,arrow,{tileKey:p.key,eventId:options.commandId||globalThis.crypto?.randomUUID?.(),log:options.log});
   return {cost,damage,defeated:!p.hp,pieceId:p.id,...(arrow?{livingArrow:arrow.mode}:{})};
@@ -2296,7 +4880,35 @@ function encounterEnd(g,options={}){pieceEvent(g,'encounterEnd',null,options);fo
 function preserve(before,next){
  if(!before||!next||scope(before)!==scope(next))return;
  if(before.enemyRules1074)next.enemyRules1074=clone(before.enemyRules1074);
+ const priorObjectiveQuest=before.campaign?.currentQuest;
+ if(finalObjectiveAttackReceipt(before)&&before.campaign?.c56Quest?.id===priorObjectiveQuest){
+  if(next.campaign?.c56Quest?.id!==priorObjectiveQuest)next.campaign.c56Quest=clone(before.campaign.c56Quest);
+  next.campaign.c56Quest.objectives=clone(before.campaign.c56Quest.objectives);
+ }
  if(q030Quest(before)&&before.enemyRules1074?.q030){next.campaign.c34Quest??={id:'Q030'};next.campaign.c34Quest.objectives=clone(before.campaign.c34Quest.objectives)}
+ const q053=q053Quest(before);
+ if(q053Active(before)&&q053Quest(next)){
+  next.campaign.c56Quest.objectives=clone(q053.objectives);
+  if((next.campaign.questStatus?.Q053??'Available')==='Available')next.campaign.c56Quest.resolved=q053.resolved;
+ }
+ const covenant=covenantQuest(before);
+ if(covenantActive(before)&&covenantQuest(next)){
+  const current=covenantQuest(next);
+  current.objectives=clone(covenant.objectives);
+  if((next.campaign.questStatus?.[covenant.id]??'Available')==='Available')current.resolved=covenant.resolved;
+  const flags=current.flags??={};
+  if(covenant.id==='Q068'){
+   if(covenant.flags?.dawnTrackApplied===true){
+    flags.dawnTrackApplied=true;
+    next.campaign.c6DawnBeaconRestored=true;
+   }else{
+    delete flags.dawnTrackApplied;
+    if(before.campaign.c6DawnBeaconRestored!==true)delete next.campaign.c6DawnBeaconRestored;
+   }
+  }
+  if(Object.hasOwn(covenant.flags||{},'oasisCancelUsed'))flags.oasisCancelUsed=covenant.flags.oasisCancelUsed;
+  else delete flags.oasisCancelUsed;
+ }
  const q033=q033Quest(before);
  if(q033){
   if(!q033Quest(next))next.campaign.c34Quest=clone(q033);
@@ -2360,6 +4972,7 @@ function preserve(before,next){
    else delete flags[field];
   }
  }
+ q047Preserve(before,next);
  q055PreserveStorm(before,next);
  q057Preserve(before,next);
  q059Preserve(before,next);
@@ -2378,5 +4991,5 @@ function preserve(before,next){
   }
  }
 }
-return {version:'10.74',C,A,B,S,M,scope,phaseToken,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,encounter,enemyId,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,heroMoved,removeHeroStatus,moveCost,moveUnit,enemyArmor,enemyAttackPenalty,attackMods,damageEnemy,nightglassFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
+return {version:'10.74',C,A,B,S,M,scope,phaseToken,secondaryLightningWeapon,secondaryLightningItem,markStaticFocus,secondaryLightningAbility,staticFocusUsed,lightningHeroCard,fireHeroCard,kindledFocusReady,kindledFocusReceipt,arcLightningTargets,arcLightningTargetId,resolveArcLightning,stormwovenArcLightning,chooseArcLightning,pendingArcLightning,preserveArcLightningChoices,arcLightningChoiceOp,arcLightningPhaseField,encounterPiercingPlan,encounterPiercingMath,effectiveEnemyArmor,encounterPiercingArmor,rememberEncounterPiercing,wargHunterSlowReload,wargHunterAttacksRemaining,wargHunterAttackBlocked,militiaSpearField,militiaSpearEntry,takeMilitiaSpearBrace,preserveMilitiaSpearBrace,closeGuardField,closeGuardEntry,closeGuardArmor,spendCloseGuard,preserveCloseGuard,fortressPlateArmor,stormwovenUsed,markStormwoven,preserveStormwoven,preserveTrailwise,trophyHunterField,goblinFangTalisman,trophyHunter,preserveTrophyHunter,dragonfireField,carriesDragonfire,dragonfireAvailable,resolveDragonfire,spiritWolfHitsField,resolveSpiritWolfAttack,spiritWolfPhase,preserveDragonfire,encounter,enemyId,printedBeast,recordCraftingDefeat,state,uid,caveEnemyRevealed,all,find,body,pos,key,party,edges,q010BallistaShot,q010FortressAttackOp,q010FortressTargets,q010AttackFortress,preserveQ010Fortress,openRevealedConnection,throwingKnifeTargets1061,corpseExplosionSite1061,graveBurstSites1061,arcaneLocation,combustionDistances1061,pommelStrike1061,exposeWeakness1061,steelDaggerEquipped,equipmentMeleeReachWeapon,equipmentMeleeReachTarget,oakQuarterstaffTarget,objectives,context,normalHero,normalEnemy,heroEffects,buffs,apply,applyPlan,run,pieceEvent,phaseStart,phaseEnd,lavaVentReveal,lavaVentHeroReactionBurst,lavaVentEnemyBurst,lavaVentRoundEnd,lavaVentRoundError,lavaVentRoundApplied,activationStart,activationEnd,heroStart,heroEnd,preserveFlowingArmor,heroMoved,wearsVanguard,vanguardLocation,takeVanguard,removeHeroStatus,moveCost,holdLineAllowsEnemyMove,deferHoldLineDeparture,pendingHoldLineDeparture,answerHoldLineDeparture,holdLineChoiceOp,moveUnit,enemyArmor,enemyAttackPenalty,enemyAttackDamageType1061,attackMods,recklessAssaultReady,recklessAssaultOwnGrant,damageEnemy,sunhammerWielder,steelWarhammerField,steelWarhammer,preserveSteelWarhammer,steelBattleAxeField,steelBattleAxe,preserveSteelBattleAxe,rememberSteelDamage,steelLongswordRiposteField,steelLongswordRiposteReady,steelLongswordRiposte,preserveSteelLongswordRiposte,bannerAttackBonus,recordBannerAttack,preserveBannerAttacks,flamingLongswordCopy,flamingLongswordTurn,rememberFlamingLongsword,bloodletterAxe,bloodFrenzy,vampiricLongsword,defenderSwordGrip,duelistRapierRiposteField,duelistRapierRiposteReady,duelistRapierRiposte,preserveDuelistRapierRiposte,preciseStrikeField,preciseStrikeTurn,preciseStrikeDamage,recordPreciseStrike,preciseStrikeMessage,starterAttackMessages,starterMeleeCard,duelistTempoGroupedCard,duelistTempoFinale,recordDuelistTempoFinale,starterAttackBonuses,starterSpellBonuses,starterCounterWeapon,starterCounterBonus,openChannelOverwatch,recordStarterAttackBonuses,skirmishShotRound,takeSkirmishShot,skirmishShotMessage,hexFocusRound,takeHexFocus,hexFocusMessage,roundAttackBonusDamage,channelSingleAttack,channelAttack,channelReactionAttack,takeChannelAttack,preservePreciseStrike,arcaneMissileOrigin,arcaneMissileTarget,dragonsteelField,dragonsteelLongsword,dragonsteelEncounter,recordDragonStrike,preserveDragonsteel,vampiricSwordCopy,vampiricLongswordFollowThrough,vampiricLongswordDefeatCredit,vampiricBraceField,rememberVampiricBrace,wandCurseStats,enemyActivationSerial,expireWandCurseHex,settleWandCurseHex,wandCurseCounterProof,lingeringWandCurse,nightglassFade,shadowleatherFade,caltropsEntry,entryLoot1061,applyRooted1061,recover,objectiveArmor,objectiveDamage,objectiveAfterDamage,q052RevealSection,q052RepairEligibility,resolveQ052Repair,q052SectionTarget,q052AttackSection,q052PhaseOutcome,q052EndEnemyPhase,q053AnchorEligibility,resolveQ053Anchor,q053Victory,q053ValidatePhase,q065Victory,q068Victory,covenantObjectiveEligibility,resolveCovenantObjective,covenantValidatePhase,q066WardAid,q066WardRemoved,q054BellHealth,q054BellEligibility,resolveQ054Bell,q054Pending,q054ResolveChoice,q054EndEnemyPhase,q054VictoryEvidence,q054VerifyPhaseVictory,q054ValidatePhase,q055EndEnemyPhase,q055StormReceipt,q055ValidateStormPhase,q055RevealChainworks,q055IsGuard,q055RecordGuardDefeat,q055RecoverChainworksGuards,q055ValidateGuardPhase,q057AnchorHealth,q057RecoverTrench,q057RevealTrench,q057AnchorEligibility,resolveQ057Anchor,q057IsBoss,q057EndEnemyPhase,q057VictoryEvidence,q057VerifyPhaseVictory,q057ValidatePhase,q059IsGuard,q059RevealDeepheart,q059RecoverDeepheart,q059RecoverCrushed,q059DeepheartClear,q059VictoryEvidence,q059VerifyPhaseVictory,q059EndEnemyPhase,q059DescentReceipt,q059ValidatePhase,q060ChainHealth,q060BindOpening,q060RecoverOpening,q060IsBoss,q060DeepChainEligibility,resolveQ060DeepChain,q060VictoryEvidence,q060VerifyPhaseVictory,q060ValidatePhase,q056SegmentIds,q056NormalizeSegments,q056RestoreEligibility,resolveQ056Segment,q056RevealBeaconVault,q056VictoryEvidence,q056ValidatePhase,q058SiteStatus,q058NeedsChoice,q058NormalizeSites,q058ChooseSites,q058SaveSiteEligibility,resolveQ058Site,q058VictoryEvidence,q058CrisisReceipt,q058EndEnemyPhase,q058ValidatePhase,resolveQ048Root,q048RecoveryEligibility,recoverQ048Trinket,q045Victory,q051Victory,q063Victory,q051FinalBellTarget,q051FinalBellReceipt,q051PayFinalBell,isQ051FinalBellAttack,q051FinalBellPhaseError,finalObjectiveAttackSpec,isFinalObjectiveAttack,finalObjectiveAttackTarget,finalObjectiveAttackReceipt,payFinalObjectiveAttack,finalObjectiveAttackPhaseError,q072Boss,q072RecoverOpening,q072WardHealth,q072WardEligibility,q072DamageWard,q072VictoryEvidence,q072Preserve,q072ValidatePhase,q069Victory,q047PursuitReceipt,q047ValidatePhase,resolveQ033Node,q035LiftOptions,moveQ035Lift,q038Ready,q038Choices,resolveQ038Action,q024DamageWard,q024SovereignTarget,q024BindSovereign,q024LegacySovereign,q024SovereignVictory,q024ClearSeed,q024Preserve,q024ValidatePhase,q039RevealDen,q039RecoverDen,q039IsMatron,q039Victory,q039ValidatePhase,q039RootChoices,q039DamageVein,q039ResolveChoice,q030Setup,q030RevealEnemies,q030DamageLock,q030ResolveChoice,q030Pending,interactionOptions,interact,encounterEnd,reconcileTethers,preserve,expire,effectKey};
 });

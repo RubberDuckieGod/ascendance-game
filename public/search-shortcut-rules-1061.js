@@ -4,12 +4,17 @@
  else root.ascSearchShortcut1061=api;
 })(globalThis,()=>{
 'use strict';
+const cardId='SD033';
+const printedTerrain={elig:['Road','Forest','Hills']};
+const footpathTerrain={elig:['Forest','Hills','Meadow']};
 const field='searchShortcut1061';
 const pathfinderField='pathfinderMoves1061';
 const dep=(path,global)=>typeof module==='object'&&module.exports?require(path):globalThis[global];
 const mechanics=()=>dep('./mechanics-rules-33621.js','ascMechanicsRules33621');
 const enemyWorld=()=>dep('./enemy-world-v1074.js','ascEnemyWorld1074');
 const statuses=()=>dep('./status-rules-33627.js','ascStatusRules33627');
+function eligible(tile){return !!tile&&dep('./party-resource-extras-v1058.js','ascPartyResourceExtras1058').eligible(printedTerrain,tile)}
+function footpathEligible(tile){return !!tile&&dep('./party-resource-extras-v1058.js','ascPartyResourceExtras1058').eligible(footpathTerrain,tile)}
 function scope(g,h){
  const c=g.campaign||{};
  return JSON.stringify([c.instanceId32537,c.currentQuest,c.day,c.questAttempt,g.questTransitionAuthority33626?.epoch,mechanics()?.turn(g,h)]);
@@ -35,6 +40,12 @@ function freeMovePlan(g,h,to){
  if(S.heavyMoveError(g,h,1+terrainCost))return null;
  return {base:0,surcharge:movement.cost,terrainCost,sureFooting,total:movement.cost+terrainCost,from};
 }
+function footpathPlan(g,h,to){
+ const W=enemyWorld(),S=statuses(),tile=g.tiles?.[W.key(S.position(g,h))];
+ if(!footpathEligible(tile)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||mechanics()?.freeMoveAllowed(g,h)===false)return null;
+ const quote=freeMovePlan(g,h,to),unit=S.body(g,h);
+ return quote&&quote.total<=Number(unit.actions||0)-Number(unit.attackOnlyActions||0)?quote:null;
+}
 function plan(g,h,to){return canUse(g,h)?freeMovePlan(g,h,to):null}
 function hasFreeDestination(g,h,quote){
  const W=enemyWorld(),S=statuses();
@@ -47,14 +58,15 @@ function hasFreeDestination(g,h,quote){
 function canMove(g,h){return canUse(g,h)&&hasFreeDestination(g,h,plan)}
 const movementRound=g=>JSON.stringify([enemyWorld().scope(g),Number(g.round||1)]);
 function recordVoluntaryMove(g,h){(g[pathfinderField]??={})[h]=movementRound(g)}
+function movedVoluntarilyThisRound(g,h){return g[pathfinderField]?.[h]===movementRound(g)}
 function pathfinderAvailable(g,h){
  if(!g?.partyHeroes?.includes(h)||g.campaign?.downtime||g.campaign?.campaignEnded||mechanics()?.freeMoveAllowed(g,h)===false||
     !(g.inventory?.[h]||[]).some(row=>row.kind==='loot'&&row.id==='LT140'&&Number(row.qty)>0)||
-    g[pathfinderField]?.[h]===movementRound(g)||g.relicQuest3304?.ringUsed?.[h]===Number(g.round||1))return false;
+    movedVoluntarilyThisRound(g,h)||g.relicQuest3304?.ringUsed?.[h]===Number(g.round||1))return false;
  const W=enemyWorld(),tile=g.tiles?.[W.key(statuses().position(g,h))];
  return !!tile&&!(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0);
 }
 function pathfinderPlan(g,h,to){return pathfinderAvailable(g,h)?freeMovePlan(g,h,to):null}
 function pathfinderCanMove(g,h){return pathfinderAvailable(g,h)&&hasFreeDestination(g,h,pathfinderPlan)}
-return {field,grant,available,consume,canMove,plan,pathfinderField,recordVoluntaryMove,pathfinderPlan,pathfinderCanMove};
+return {cardId,eligible,footpathEligible,footpathPlan,field,grant,available,consume,canMove,plan,pathfinderField,recordVoluntaryMove,movedVoluntarilyThisRound,pathfinderPlan,pathfinderCanMove};
 });

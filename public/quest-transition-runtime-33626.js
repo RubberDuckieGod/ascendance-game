@@ -7,9 +7,11 @@
  let installed=false,preparing=false,applying=false,pending=null,recoveryError=null,retryTimer=null,lastResult=null,lastTransitionEpoch=0;
  let retreatPending=null,finaleRequest=null,failedResolutionDepth=0;
  const finales={
+  Q024:{name:'Veiled Crown',type:'Q024_VEILED_CROWN_CHOICE',key:'c2CrownOutcome',ready:'veiledCrownReady',finish:'finishVeiledCrown'},
   Q036:{name:'Mountain Heart',type:'Q036_MOUNTAIN_HEART_CHOICE',key:'c3MountainHeartChoice',ready:'mountainHeartReady',finish:'finishMountainHeart'},
   Q048:{name:'Hollow Bloom',type:'Q048_HOLLOW_BLOOM_CHOICE',key:'c4HollowBloomChoice',ready:'hollowBloomReady',finish:'finishHollowBloom'},
   Q060:{name:'Leviathan Heart',type:'Q060_DROWNED_TIDE_CHOICE',key:'c5LeviathanOutcome',ready:'drownedTideReady',finish:'finishDrownedTide'},
+  Q072:{name:'Fallen Crown',type:'Q072_FALLEN_CROWN_CHOICE',key:'c6CrownOutcome',ready:'fallenSunReady',finish:'finishFallenSun'},
  };
  let soloQuestAward=null;
  let reconPending=null,reconOffer=null,reconError='',reconScope='',reconDelegate=null;
@@ -56,6 +58,7 @@
   const rules=window.ascQuestTransitionRules33626,carry=rules.canonicalResources(before,quest);
   if(carry.error)throw new Error(carry.error);
   rules.applyChapterContinuation(before,g,quest);
+  window.ascHotfix1067.preserveHiddenTrail(before,g);
   window.ascLocationQuestRules33627?.repairLocationPool(g);
   for(const name of rules.persistent){if(Object.prototype.hasOwnProperty.call(carry.values,name))g[name]=clone(carry.values[name]);else delete g[name]}
   g.partyEvidence1058=0;g.partyResourceSpent1058={};g.partySupplySetupSpent1058=0;g.partyResourceSetupOpen1058=false;
@@ -98,7 +101,10 @@
   const propagation=rules.applySetupPropagation(before,g,quest,choices);if(propagation.error)throw new Error(propagation.error);
   window.ascStatusRules33627?.woundSetup(before,g,quest);
   rules.applyOpeningStatuses(before,g);
-  if(!remote()){window.ascPartyResourceExtras1058?.setupLostChild(before,g);window.ascFirstVisit1061?.setupDeferred(before,g);window.ascFirstVisit1061?.seed(g);}
+  if(!remote()){
+   window.ascEncounterEffects1070?.setupForestShrine?.(before,g,carry.replacements);
+   window.ascPartyResourceExtras1058?.setupLostChild(before,g);window.ascFirstVisit1061?.setupDeferred(before,g);window.ascFirstVisit1061?.seed(g);
+  }
   return carry;
  }
  function runSetup(delegate,receiver,args,choices){
@@ -241,13 +247,15 @@
  function renderChapterContinuation(){
   const section=document.getElementById('questTransition');
   if(!section)return;
-  section.querySelector('[data-continue-to-eldergrove1061]')?.remove();
+  section.querySelector('[data-continue-to-eldergrove1061],[data-continue-to-ironhaven1061]')?.remove();
   const opening=window.ascQuestTransitionRules33626?.chapterContinuation(g);
   const box=section.querySelector('.downtimeBox');
   if(!opening||!box)return;
   const button=document.createElement('button');
-  button.dataset.continueToEldergrove1061='';button.type='button';button.className='primary';
-  button.textContent='Continue to Eldergrove · Q037';
+  const ironhaven=opening.quest==='Q025';
+  button.dataset[ironhaven?'continueToIronhaven1061':'continueToEldergrove1061']='';
+  button.type='button';button.className='primary';
+  button.textContent=ironhaven?'Continue to Ironhaven · Q025':'Continue to Eldergrove · Q037';
   const player=roomMode()&&window.ascendancePartyLobby32759?.().players?.find(row=>row.hero===mpRole);
   button.disabled=!!(pending||recoveryError||pLoc||pSearch||pEnc||roomMode()&&(!remote()||!mpJoinReady||player?.isHost!==true));
   button.onclick=()=>window.startCampaignQuest(opening.quest);
@@ -271,7 +279,12 @@
   if(result.changed||result.error)window.render?.();
  }
  function finalePending(quest){return !!finaleRequest&&finaleRequest.room===mpRoom&&finaleRequest.quest===quest&&!g?.campaign?.[finales[quest].key]}
- function showMountainHeartLoot(receipt){
+ function showFinaleLoot(receipt){
+  const fragment=receipt?.q024CrownFragment1061;
+  if(fragment?.status==='awarded'){
+   const recipient=window.heroDisplayName?.(fragment.hero)||fragment.hero;
+   window.showLootNotice?.('LT165 Veiled Crown Fragment',`${recipient} recovered the fragment by destroying the Veiled Crown.`);
+  }
   const gains=[
    {award:receipt?.mountainHeartEmber1061,name:'Eternal Forge Ember'},
    {award:receipt?.mountainHeartCrystal1061,name:'Crystal of Creation'},
@@ -295,7 +308,7 @@
    g=result.game;
    questResolutionEpoch3283++;
    window.render?.();
-   showMountainHeartLoot(result.receipt);
+   showFinaleLoot(result.receipt);
    return true;
   }
   if(!remote()||!mpJoinReady){log(`Reconnect to the room before choosing the ${finale.name} outcome.`);window.render?.();return false}
@@ -335,11 +348,12 @@
    if(window.ascQuestTransitionRules33626?.deadlineSpent(g)){log('Final Campaign Day spent. Advance the World Event before starting another Quest.');window.render?.();return false}
    if(window.ascWorldEventChain33627?.pending?.()){log('Wait for the room to confirm World Event advancement before beginning a Quest.');window.render?.();return false}
    const campaign=g?.campaign,rules=window.ascQuestTransitionRules33626;
-   const chapterExit=rules.ironhavenChapterExit(g),opening=chapterExit&&rules.chapterContinuation(g,qid);
-   if(chapterExit&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
-   if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing to Eldergrove.');window.render?.();return false}
+   const opening=rules.chapterContinuation(g,qid);
+   if(rules.ironhavenChapterExit(g)&&!opening){log('Only a completed Mountain Heart victory can continue to Q037.');window.render?.();return false}
+   if(opening&&(pLoc||pSearch||pEnc)){log('Resolve the current prompt before continuing.');window.render?.();return false}
    if(optedIn(g)&&failedResolutionDepth>0&&campaign.downtime&&campaign.lastQuestOutcome?.outcome==='Failed'&&campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=runSetup(delegate,this,arguments,{});
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(window.ascQuestTransitionRules33626.stageFailedAttemptReset(before,g)&&before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
@@ -348,6 +362,7 @@
    // atomic result. Keep that established path, including its room epoch.
    if(remote()&&window.ascRoomPhaseWorker33625?.executing?.()&&g?.campaign?.downtime&&g.campaign.lastQuestOutcome?.outcome==='Failed'&&g.campaign.lastQuestOutcome.quest===qid){
     const before=clone(g),out=delegate.apply(this,arguments);
+    window.ascHotfix1067.preserveHiddenTrail(before,g);
     if(before.questTransitionAuthority33626)g.questTransitionAuthority33626=before.questTransitionAuthority33626;
     retryShardStart(before,qid);
     return out;
@@ -405,6 +420,8 @@
   installed=true;installStart();
   const resolveBefore=window.resolveQuestAttempt,proceedBefore=window.proceedAfterQuest32920;
   window.resolveQuestAttempt=function(outcome){
+   const ambush=window.ascSearchPreparedAmbush1061;
+   if(outcome==='Retreated'&&ambush?.blocked(g)){log(ambush.error);window.render?.();return false}
    if(!optedIn(g))return resolveBefore.apply(this,arguments);
    if(outcome==='Retreated'&&roomMode())return requestRetreat();
    const previousLength=g.campaign.history?.length||0;
@@ -472,7 +489,7 @@
     if(message.from!=='SERVER'||finaleRequest.room!==mpRoom||message.data?.id!==finaleRequest.id)return;
     clearTimeout(finaleRequest.timer);finaleRequest=null;
     if(message.type===`${finale.type}_ACK`){
-     if(applyCanonical(message)&&!message.data.duplicate)showMountainHeartLoot(message.data.receipt);
+     if(applyCanonical(message)&&!message.data.duplicate)showFinaleLoot(message.data.receipt);
     }
     else{
      log(message.data.reason||`The room rejected the ${finale.name} choice.`);
@@ -533,9 +550,11 @@
   };
  }
  window.ascQuestTransition33626={build:'atomic-next-quest-33626',ready:()=>installed,pending:()=>pending?{id:pending.id,quest:pending.quest,fromQuest:pending.fromQuest,attempts:pending.attempts}:null,result:()=>clone(lastResult),
+  chooseVeiledCrown:choice=>chooseFinale('Q024',choice),veiledCrownPending:()=>finalePending('Q024'),
   chooseMountainHeart:choice=>chooseFinale('Q036',choice),mountainHeartPending:()=>finalePending('Q036'),
   chooseHollowBloom:choice=>chooseFinale('Q048',choice),hollowBloomPending:()=>finalePending('Q048'),
   chooseDrownedTide:choice=>chooseFinale('Q060',choice),drownedTidePending:()=>finalePending('Q060'),
+  chooseFallenSun:choice=>chooseFinale('Q072',choice),fallenSunPending:()=>finalePending('Q072'),
   suppressesWire:type=>preparing||applying||!!(pending||recoveryError)&&mutating.has(type),
   captureQuestXP(quest,heroes){
    if(soloQuestAward?.quest===quest&&soloQuestAward.campaignId===g.campaign.instanceId32537){

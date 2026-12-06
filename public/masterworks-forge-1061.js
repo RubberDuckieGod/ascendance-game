@@ -16,12 +16,21 @@
 
  const field = 'masterworksForge1061';
  const playerRecipes = Object.freeze(['XR017']);
+ const craftedAttachments = Object.freeze({
+  CR181: Object.freeze({id:'CR181', name:'Bear-Hide Armor Padding', slot:'Enhancement / armor',
+   effect:'The first damaging melee Enemy Attack each Round against its wearer deals 1 less damage.'}),
+  CR183: Object.freeze({id:'CR183', name:'Runic Weapon Etching', slot:'Enhancement / weapon',
+   effect:'+1 damage to every Weapon Attack made with this Weapon.'}),
+  CR184: Object.freeze({id:'CR184', name:'Protective Armor Rune', slot:'Enhancement / armor',
+   effect:'+1 Armor against Enemy Attacks while this Armor is worn.'}),
+ });
+ const craftedAttachment = id => Object.hasOwn(craftedAttachments,id) ? craftedAttachments[id] : null;
  const clone = value => JSON.parse(JSON.stringify(value));
  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
  const list = value => Array.isArray(value) ? value : [];
  const identifier = value => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,120}$/.test(value);
  const fail = error => ({error});
- const recipeFor = id => catalog()?.recipes.find(recipe => recipe.id === id);
+ const recipeFor = id => craftedAttachment(id) || catalog()?.recipes.find(recipe => recipe.id === id);
  const slotFor = recipe => recipe?.slot.split(' / ')[0];
  const types = {Consumable: 'consumable', Enhancement: 'enhancement', Weapon: 'equipment', Armor: 'equipment',
   Shield: 'equipment', Accessory: 'equipment'};
@@ -196,7 +205,10 @@
   const addOrdinary = (row, target) => {
    if (!['key', 'kind', 'id', 'qty'].every(field => Object.hasOwn(row || {}, field)) || Object.keys(row).length !== 4 ||
        list(game.partyQuestItems).includes(row.id)) return;
-   const mounted = {...row, instanceId, attachment: {id: enhancement.id}};
+   const split = !!craftedAttachment(enhancement.id) && target.source === 'inventory';
+   const quantity = split ? Number(row.qty) : row.qty;
+   if (!Number.isSafeInteger(quantity) || quantity < 1 || !split && quantity !== 1) return;
+   const mounted = {...row, qty: 1, instanceId, attachment: {id: enhancement.id}};
    if (!instances().validCopy(mounted)) return;
    if (target.source === 'equipped') {
     const preview = {...game};
@@ -204,7 +216,7 @@
     instances().storeEquipped(preview, hero, target.slot, target.index, mounted);
     if (!instances().collect(preview)) return;
    }
-   aims.push({...target, itemId: row.id, mounted});
+   aims.push({...target, itemId: row.id, mounted, quantity});
   };
   const rows = list(game.inventory?.[hero]), equipped = game.equipped?.[hero];
   rows.forEach((row, index) => addOrdinary(row, {source: 'inventory', index}));
@@ -338,10 +350,59 @@
   return {recipeId, receipt: mounted.receipt, goldSpent: forged.receipt.goldSpent};
  }
 
+ function craftedAccess(game, hero) {
+  if (!game?.campaign?.instanceId32537) return 'A current campaign is required.';
+  return crafting().accessError(game, hero);
+ }
+
+ function craftedTargets(game, hero, recipeId) {
+  const upgrade = craftedAttachment(recipeId), error = craftedAccess(game, hero);
+  if (!upgrade || error) return fail(error || 'Choose an Equipment enhancement recipe.');
+  const forge = state(game);
+  if (!forge) return fail('Equipment attachment ownership is unavailable.');
+  const issuing = {...forge, receipts: [...forge.receipts, null]};
+  const enhancementId = `${recipeId}:${issuing.receipts.length}`;
+  const targets = attachmentTargets(game, hero, issuing, upgrade)?.filter(target => target.source !== 'masterworks');
+  if (!targets?.length) return fail('Choose matching unenhanced Equipment carried or worn by this Hero.');
+  return {forge, enhancementId, upgrade, targets: targets.map(target => ({...target,
+   reference: installReference(game, hero, issuing, enhancementId, target)}))};
+ }
+
+ function craftedQuote(game, hero, recipeId) {
+  const plan = craftedTargets(game, hero, recipeId);
+  if (plan.error) return plan;
+  return {upgrade: plan.upgrade, targets: plan.targets.map(({mounted, ...target}) => target)};
+ }
+
+ // The standard Craft reducer calls this on its detached trial before spending materials.
+ function mountCrafted(game, hero, {recipeId, targetReference, commandId}) {
+  if (!identifier(commandId) || commandId.length > 112) return fail('Choose a valid Equipment upgrade confirmation.');
+  const plan = craftedTargets(game, hero, recipeId);
+  if (plan.error) return plan;
+  const {forge, enhancementId} = plan, target = plan.targets.find(option => option.reference === targetReference);
+  if (!target) return fail('The selected Equipment changed. Choose the current copy again.');
+  if (forge.receipts.some(row => [`${commandId}:forge`, `${commandId}:install`].includes(row.commandId))) return fail('This confirmation was already used.');
+  const issued = {sequence: forge.receipts.length + 1, commandId: `${commandId}:forge`, reference: targetReference,
+   operation:'forge', hero, recipeId, useCrystal:false, copyId: enhancementId};
+  const mount = {sequence:issued.sequence+1, commandId:`${commandId}:install`, reference:targetReference,
+   operation:'install', hero, recipeId, enhancementId, targetId:target.mounted.instanceId, itemId:target.itemId};
+  if (target.source === 'equipped') instances().storeEquipped(game, hero, target.slot, target.index, target.mounted);
+  else {
+   const rows = game.inventory[hero], row = rows[target.index];
+   if (target.quantity === 1) rows[target.index] = target.mounted;
+   else rows.splice(target.index, 1, {...row, qty:target.quantity-1}, target.mounted);
+  }
+  forge.receipts.push(issued, mount);
+  game.campaign[field] = forge;
+  return {receipt: clone(mount)};
+ }
+
  function preserve(current, next) {
   if (!next?.campaign) return;
-  const before = current?.campaign;
-  if (capability()?.enabled(current) && before.instanceId32537 === next.campaign.instanceId32537 && before[field]) next.campaign[field] = clone(before[field]);
+  const before = current?.campaign, ledger = before?.[field];
+  const standardUpgrade = list(ledger?.receipts).some(receipt => craftedAttachment(receipt.recipeId));
+  if (ledger && (capability()?.enabled(current) || standardUpgrade) &&
+      before.instanceId32537 === next.campaign.instanceId32537) next.campaign[field] = clone(ledger);
   else delete next.campaign[field];
  }
 
@@ -365,6 +426,33 @@
   if (prior) return prior;
   const target = playerStripChoices(game, hero).find(row => row.targetId === targetId);
   if (!target) return fail('Choose an enhanced item owned by this Hero.');
+  return stripMounted(game, hero, forge, target, commandId);
+ }
+
+ function craftedStripChoices(game, hero) {
+  if (craftedAccess(game, hero)) return [];
+  const forge = state(game), copies = instances().collect(game);
+  if (!forge || !copies) return [];
+  return [...copies.values()].flatMap(({row, hero: owner, placement}) =>
+   owner === hero && craftedAttachment(row.attachment.id) && instances().activeMountReceipt(forge,row)
+    ? [{targetId:row.instanceId,itemId:row.id,recipeId:row.attachment.id,placement}] : []);
+ }
+
+ function stripCrafted(game, hero, {commandId, targetId} = {}) {
+  const error = craftedAccess(game, hero);
+  if (error) return fail(error);
+  if (!identifier(targetId)) return fail('Choose a runic item owned by this Hero.');
+  const forge = state(game);
+  if (!forge) return fail('Equipment attachment ownership is unavailable.');
+  const prior = repeat(forge, hero, 'strip', commandId, targetId);
+  if (prior) return prior;
+  const target = craftedStripChoices(game, hero).find(row => row.targetId === targetId);
+  if (!target) return fail('Choose a runic item owned by this Hero.');
+  return stripMounted(game, hero, forge, target, commandId);
+ }
+
+ function stripMounted(game, hero, forge, target, commandId) {
+  const targetId = target.targetId;
   if (target.placement === 'Inventory') {
    game.inventory[hero] = game.inventory[hero].map(row => row.instanceId === targetId ?
     {key: row.key, kind: 'equipment', id: row.id, qty: 1} : row);
@@ -382,5 +470,5 @@
  }
 
  return {field, playerRecipes, previewCraft, craft, installationOptions, install, playerQuote, playerCraftAndInstall,
-  playerStripChoices, playerStrip, preserve};
+  playerStripChoices, playerStrip, craftedAttachment, craftedQuote, mountCrafted, craftedStripChoices, stripCrafted, preserve};
 });

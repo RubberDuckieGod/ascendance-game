@@ -30,9 +30,15 @@ function fixture({online}){
  g.campaign.instanceId32537='native-q004-owlbear';
  const tile=g.pool.find(tile=>tile.id==='L022');
  if(!tile||g.lootDeck.filter(id=>id==='LT089').length!==3)throw Error('Expected fresh Q004 Hidden Grove and three printed physical feathers.');
+ if(g.lootDeck.filter(id=>id==='LT090').length!==1)throw Error('Expected one printed physical Owlbear Talon.');
  // Resume at the cleared Grove after its ordinary First Visit, using a prepared strong weapon.
  g.tiles['1,0']={...tile,revealed:true,revealResolved:true,visited:true,enemies:[]};
- g.pool=g.pool.filter(tile=>tile.id!=='L022');
+ for(const [key,id] of [['0,-1','L003'],['0,1','L006']]){
+  const previous=g.pool.find(candidate=>candidate.id===id);
+  if(!previous)throw Error('Expected the previously revealed Forest Location '+id);
+  g.tiles[key]={...previous,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ }
+ g.pool=g.pool.filter(tile=>!['L022','L003','L006'].includes(tile.id));
  Object.assign(g.hero,{x:1,y:0});g.actions=3;g.round=5;g.gold=150;
  g.equipped.Aldric={Weapon:'EQ008',Armor:null,Shield:null,Offhand:null,Accessory:[]};
  g.equipmentDecks.Legendary=g.equipmentDecks.Legendary.filter(id=>id!=='EQ008');
@@ -50,7 +56,8 @@ function inspect(game=g){
  const entry=game.owlbearHunt1061,enemy=Object.values(game.tiles).flatMap(tile=>tile.enemies||[])
   .find(enemy=>entry&&enemy.enemyUid1074===entry.uid&&enemy.hp>0);
  const qty=id=>game.inventory.Aldric.filter(item=>item.id===id).reduce((sum,row)=>sum+Number(row.qty),0);
- return {feathers:qty('LT089'),stock:game.lootDeck.filter(id=>id==='LT089').length,stage:entry?.stage??null,
+ return {feathers:qty('LT089'),stock:game.lootDeck.filter(id=>id==='LT089').length,
+  talon:qty('LT090'),talonStock:game.lootDeck.filter(id=>id==='LT090').length,stage:entry?.stage??null,
   hp:enemy?.hp??0,armor:enemy?.armor??0,actions:game.roomAuthority3300?.actions?.Aldric??game.actions,
   q004:game.campaign.questStatus?.Q004??'Available',trail:game.campaign.genericQuest?.counters?.trails,
   receipt:game.campaign.owlbearHuntVictory1061??null,discard:game.lootDiscard.filter(id=>id==='LT089'),gold:game.gold,
@@ -64,17 +71,18 @@ async function join(page,code,hero){
 }
 async function win(owner,observer=owner){
  await act(huntButton(owner));
- await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({hp:18,armor:2,actions:3,stock:3,stage:'hunting',q004:'Available',trail:3});
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({hp:18,armor:2,actions:3,stock:3,talon:0,talonStock:1,stage:'hunting',q004:'Available',trail:3});
  await expect(huntButton(owner)).toHaveCount(0);
  for(let attempt=0;attempt<3;attempt++){
   const before=await observer.evaluate(inspect);if(before.hp===0)break;
   await act(owner.locator('#attack'));
   await expect.poll(async()=>(await observer.evaluate(inspect)).hp).toBeLessThan(before.hp);
  }
- await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',q004:'Available',trail:3,
-  receipt:{hero:'Aldric',tileKey:'1,0',itemId:'LT089',quantity:3}});
+ await expect.poll(()=>observer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,talon:1,talonStock:0,hp:0,stage:'won',q004:'Available',trail:3,
+  receipt:{hero:'Aldric',tileKey:'1,0',itemId:'LT089',quantity:3,talon:{hero:'Aldric',itemId:'LT090',quantity:1}}});
  const result=await observer.evaluate(inspect);
  await expect(owner.locator('#owlbearHunt1061')).toContainText('3 Owlbear Feathers recovered');
+ await expect(owner.locator('#owlbearHunt1061')).toContainText('1 Owlbear Talon recovered');
  return result;
 }
 function prepareStonebrook(){
@@ -113,7 +121,7 @@ test('Solo Hidden Grove hunt gives three stocked feathers and native Recurve Bow
   receipt:won.receipt,bow:1,bowStock:0,discard:['LT089','LT089']});
  const saved=await page.evaluate(()=>buildSaveFile('Recurve Bow'));
  await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
- await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,receipt:won.receipt,bow:1,bowStock:0});
+ await expect.poll(()=>page.evaluate(inspect)).toMatchObject({feathers:1,stock:0,talon:1,talonStock:0,receipt:won.receipt,bow:1,bowStock:0});
 });
 
 test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Owlbear reward survives rejoin',async({browser})=>{
@@ -127,21 +135,23 @@ test('Room Hidden Grove hunt only starts on the owner’s turn and the actual Ow
   fs.mkdirSync(file+'.tmp');
   await act(huntButton(owner));
   await expect.poll(()=>owner.evaluate(()=>g.adventureLog.some(line=>String(line).includes('The Owlbear Hunt could not be saved')))).toBe(true);
-  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({stage:null,feathers:0,stock:3,actions:3});
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({stage:null,feathers:0,stock:3,talon:0,talonStock:1,actions:3});
   fs.rmdirSync(file+'.tmp');
   const won=await win(owner,peer);
   const persisted=await owner.evaluate(inspect);
   expect(persisted.receipt).toEqual(won.receipt);
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.campaign.owlbearHuntVictory1061).toEqual(won.receipt);
   await open(peer);await join(peer,code,'Lyra');
-  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,hp:0,stage:'won',receipt:won.receipt});
+  await expect.poll(()=>peer.evaluate(inspect)).toMatchObject({feathers:3,stock:0,talon:1,talonStock:0,hp:0,stage:'won',receipt:won.receipt});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
 function prepareIronhavenWorkbench(){
  const previous=structuredClone(serializableGameState().game),earned=previous.campaign.owlbearHuntVictory1061;
  const feathers=previous.inventory.Aldric.find(row=>row.id==='LT089');
+ const talon=previous.inventory.Aldric.find(row=>row.id==='LT090');
  if(earned?.quantity!==3||feathers?.qty!==3)throw Error('The party must actually win three Owlbear Feathers.');
+ if(earned.talon?.quantity!==1||talon?.qty!==1)throw Error('The party must actually win the Owlbear Talon.');
  init('Q025',['Aldric','Lyra']);
  g.campaign.instanceId32537=previous.campaign.instanceId32537;
  if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Enable the normal Campaign Downtime activities.');
@@ -155,7 +165,7 @@ function prepareIronhavenWorkbench(){
  g.tiles['1,0']={...shaft,enemies:[],revealed:true,revealResolved:true,visited:true};
  g.campaign.c34Quest.objectives['L095#0'].hp=0;
  g.campaign.c34Quest.flags.revealed={L088:true,L095:true,L096:true};
- const materials=[feathers,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
+ const materials=[feathers,talon,...[['LT051',2],['LT054',1]].map(([id,qty])=>({id,qty,kind:'loot',key:`loot:${id}`}))];
  for(const row of materials){
   for(let copy=0;copy<row.qty;copy++){
    const stock=g.lootDeck.indexOf(row.id);
@@ -393,5 +403,99 @@ test('CR179 room stores the crafted bundle and spends it once across an authenti
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(saved.lootDiscard.filter(id=>id==='LT192')).toEqual(['LT192']);
   expect(saved.inventory.Aldric.filter(row=>row.id==='LT192')).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('Q004 native Explorer and Attack award one Journal while the War Camp still needs three real Forest reveals',async({page})=>{
+ test.setTimeout(75000);
+ await open(page);
+ await page.evaluate(()=>{
+  closeInventory();lobbySetMultiplayerControls('local','JOURNAL-SOLO','Aldric');lobbyClose();init('Q004',['Aldric']);
+  g.campaign.instanceId32537='native-q004-journal';
+  const byId=new Map(g.pool.map(tile=>[tile.id,tile]));
+  g.pool=['L010','L003','L007'].map(id=>byId.get(id));
+  if(g.pool.some(tile=>!tile)||!g.campaign.genericQuest.flags.q004HeldWarCamp1061)throw Error('Expected actual authored Q004 Locations.');
+  g.encDeck=[];
+  g.equipped.Aldric={Weapon:'EQ056',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  g.equipmentDecks.Rare=g.equipmentDecks.Rare.filter(id=>id!=='EQ056');
+  render();
+ });
+ const status=()=>page.evaluate(()=>({
+  trail:g.campaign.genericQuest.counters.trails,
+  camp:g.pool.some(tile=>tile.id==='L019'),
+  placed:Object.values(g.tiles).some(tile=>tile.id==='L019'),
+  journal:g.partyQuestItems.filter(id=>id==='LT121').length,
+  scouts:Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>ascQ004ScoutJournal1061.isOpeningScout(g,enemy)&&enemy.hp>0).length,
+  proof:g.campaign.q004ScoutJournal1061?.sourceTileKey??null,
+  round:g.round,phase:g.phase,pos:[g.hero.x,g.hero.y],actions:g.actions
+ }));
+ async function explore(name,direction){
+  await act(page.locator('#explore'));
+  await expect(page.locator('#locName')).toContainText(name);
+  await act(page.locator('#placements').getByRole('button',{name:new RegExp('^Place '+direction+' ·')}).first());
+ }
+ expect(await status()).toMatchObject({trail:0,camp:false,journal:0});
+ await explore('Goblin Encampment','E');
+ expect(await status()).toMatchObject({trail:1,camp:false,journal:0,scouts:2});
+ await act(page.locator('#attack'));
+ await expect.poll(status).toMatchObject({trail:1,camp:false,journal:1,proof:'1,0',scouts:1});
+ await act(page.locator('#attack'));
+ await expect.poll(status).toMatchObject({trail:1,camp:false,journal:1,scouts:0});
+ await expect.poll(async()=>{const current=await status();return current.round>1&&current.phase==='Hero Phase'&&current.actions>0}).toBe(true);
+ await page.locator('#board .tile[data-key="1,0"] .tname').click();
+ await expect.poll(status).toMatchObject({pos:[1,0]});
+ const travel=page.locator('#resolveEnc');
+ if(await travel.isVisible())await act(travel);
+ await explore('Woodland Clearing','N');
+ expect(await status()).toMatchObject({trail:2,camp:false,journal:1});
+ await explore('Abandoned Campsite','E');
+ await expect.poll(status).toMatchObject({trail:3,camp:true,journal:1,placed:false});
+ const save=await page.evaluate(()=>buildSaveFile('Journal Ready'));
+ await page.evaluate(value=>{closeInventory();lobbyClose();applyLoadedSave(value)},save);
+ await expect.poll(status).toMatchObject({trail:3,camp:true,journal:1,proof:'1,0'});
+});
+
+test('Q004 native room placement keeps the actual War Camp Chief alive and the held Journal through acknowledgement and rejoin',async({browser})=>{
+ test.setTimeout(75000);
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));await Promise.all([open(owner),open(peer)]);
+  const state=await owner.evaluate(()=>{
+   closeInventory();init('Q004',['Aldric','Lyra']);
+   g.campaign.instanceId32537='native-q004-camp';
+   for(const [key,id] of [['1,0','L010'],['0,-1','L003'],['0,1','L006']]){
+    const tile=g.pool.find(candidate=>candidate.id===id);if(!tile)throw Error('Missing authored '+id);
+    g.tiles[key]={...tile,revealed:true,revealResolved:true,visited:true,enemies:[]};
+   }
+   const q=g.campaign.genericQuest;
+   ascQ004ScoutJournal1061.reveal(g,'1,0',{makeEnemy:encounterEnemy320});
+   const scout=g.tiles['1,0'].enemies.find(enemy=>ascQ004ScoutJournal1061.isOpeningScout(g,enemy));
+   if(!scout)throw Error('Expected actual opening Scout source.');
+   ascEnemyWorld1074.damageEnemy(g,scout,99,{isAttack:true,attackerId:'Aldric',attackerKind:'hero'});
+   for(const tile of Object.values(g.tiles))tile.enemies=[];
+   Object.assign(q.revealed,{L003:true,L006:true});
+   g.pool=g.pool.filter(tile=>tile.id==='L019');
+   Object.assign(g.hero,{x:1,y:0});g.activeHero=g.turnHero='Aldric';g.phase='Hero Phase';g.actions=3;g.round=5;
+   const state=serializableGameState();state.adventureStarted32723=state.game.adventureStarted32723=true;
+   state.game.roomAuthority3300={version:'3.36.21',round:5,phase:'Hero Phase',turnHero:'Aldric',
+    started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+   return state;
+  });
+  const code=`Q004JOURNAL${Date.now()}`,file=path.join(server.dir,`${code}.json`);
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  await act(owner.locator('#explore'));
+  await expect(owner.locator('#locName')).toContainText('Goblin War Camp');
+  await act(owner.locator('#placements').getByRole('button',{name:/^Place E ·/}).first());
+  const observed=(game=g)=>{
+   const camp=game.tiles['2,0'];
+   return {camp:camp?.id,chief:Number(camp?.enemies?.find(enemy=>enemy.enemyId==='E010'||enemy.workbookId==='E010')?.hp||0)>0,
+    status:game.campaign.questStatus.Q004??'Available',finished:game.campaign.lastQuestOutcome?.quest==='Q004',
+    journal:game.partyQuestItems.filter(id=>id==='LT121').length};
+  };
+  const expected={camp:'L019',chief:true,status:'Available',finished:false,journal:1};
+  for(const page of [owner,peer])await expect.poll(()=>page.evaluate(observed)).toEqual(expected);
+  expect(observed(JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+  await open(peer);await join(peer,code,'Lyra');
+  await expect.poll(()=>peer.evaluate(observed)).toEqual(expected);
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

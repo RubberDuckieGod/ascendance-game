@@ -6,11 +6,9 @@ const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
+const masterForgeRecipes = require('../master-forge-equipment-proof-data.cjs');
 
-const crossbow = {
-  id: 'CR031', name: 'Repeating Crossbow', result: 'EQ055', kind: 'equipment', tool: 'Master Forge', gold: 85, mastery: 4,
-  materials: [['LT039', 'Steel Ingot', 2], ['LT043', 'Hardwood Plank', 2], ['LT032', 'Copper Ore', 2]],
-};
+const crossbow = masterForgeRecipes.find(recipe => recipe.id === 'CR031');
 const compass = {
   id: 'CR051', name: "Scout's Compass", result: 'EQ100', kind: 'equipment', tool: 'Workbench', gold: 35, mastery: 2,
   materials: [['LT032', 'Copper Ore', 1], ['LT051', 'Fine Leather', 1], ['LT069', 'Runic Ink', 1]],
@@ -100,6 +98,7 @@ function snapshotWeb({ recipe, hero }) {
     materials: Object.fromEntries(recipe.materials.map(([id]) => [id, rows.filter(row => row.id === id).reduce((sum, row) => sum + Number(row.qty), 0)])),
     result: rows.filter(row => row.id === recipe.result).map(row => ({ id: row.id, qty: row.qty, kind: row.kind })),
     discard: [...g.lootDiscard], deck: [...g.lootDeck], equipped: g.equipped[hero],
+    ...(recipe.rarity ? { outputDeck: [...g.equipmentDecks[recipe.rarity]] } : {}),
   };
 }
 
@@ -108,7 +107,14 @@ const inspect = (page, recipe, hero = 'Aldric') => page.evaluate(snapshotWeb, { 
 function afterCraft(before, recipe) {
   const materials = { ...before.materials };
   for (const [id,, quantity] of recipe.materials) materials[id] -= quantity;
-  return { ...before, gold: before.gold - recipe.gold, materials,
+  const deck = [...before.deck];
+  if (recipe.kind === 'loot') {
+    expect(deck).toContain(recipe.result);
+    deck.splice(deck.indexOf(recipe.result), 1);
+  }
+  if (before.outputDeck) expect(before.outputDeck.filter(id=>id===recipe.result)).toHaveLength(1);
+  return { ...before, gold: before.gold - recipe.gold, materials, deck,
+    ...(before.outputDeck ? { outputDeck:before.outputDeck.filter(id=>id!==recipe.result) } : {}),
     result: [{ id: recipe.result, qty: 1, kind: recipe.kind }],
     discard: [...before.discard, ...recipe.materials.flatMap(([id,, quantity]) => Array(quantity).fill(id))],
   };
@@ -141,6 +147,60 @@ craftingTest('LT032 Repeating Crossbow consumes exact Copper Ore at the High For
   await button.click();
   await expect.poll(() => inspect(page, crossbow)).toEqual(afterCraft(before, crossbow));
   await expect(button).toBeDisabled();
+});
+
+for (const recipe of masterForgeRecipes) craftingTest(`${recipe.id} ${recipe.name} pays the printed Tier III Master Forge craft and persists in solo`, async ({page,server},info)=>{
+  await loadGame(page,server);
+  await seed(page,recipe,'L089');
+  const {card,button} = await chooseRecipe(page,recipe);
+  await expect(card).toContainText(`Tier III · ${recipe.time} Actions · ${recipe.baseGold} Gold · Tool: Master Forge`);
+  const before=await inspect(page,recipe);
+  await page.evaluate(()=>{
+    g.campaign.professionMastery3280.Blacksmithing=3;
+    renderInventory();
+  });
+  await expect(card).toContainText('Tier III required');
+  await expect(button).toBeDisabled();
+  expect(await inspect(page,recipe)).toEqual(before);
+  await page.evaluate(()=>{
+    g.campaign.professionMastery3280.Blacksmithing=4;
+    g.campaign.facilityChanges={L089:{disabled:['Master Forge']}};
+    renderInventory();
+  });
+  await expect(card).toContainText('Requires Master Forge');
+  await expect(button).toBeDisabled();
+  expect(await inspect(page,recipe)).toEqual(before);
+  await page.evaluate(({rarity,result})=>{
+    delete g.campaign.facilityChanges.L089;
+    const deck=g.equipmentDecks[rarity],index=deck.indexOf(result);
+    if(index<0)throw Error('No physical Equipment copy to move into Inventory.');
+    addInventoryItem('Aldric',deck.splice(index,1)[0],'equipment',1);
+    renderInventory();
+  },recipe);
+  const alreadyHeld=await inspect(page,recipe);
+  expect(alreadyHeld).toMatchObject({gold:before.gold,actions:before.actions,materials:before.materials,
+    result:[{id:recipe.result,qty:1,kind:'equipment'}],discard:before.discard});
+  await expect(button).toBeDisabled();
+  await expect(card).toContainText(/already has the only printed|available card in the Rare Equipment Deck/);
+  expect(await inspect(page,recipe)).toEqual(alreadyHeld);
+  await page.evaluate(({rarity,result,stockPosition})=>{
+    const inventory=g.inventory.Aldric,index=inventory.findIndex(row=>row.kind==='equipment'&&row.id===result);
+    if(index<0)throw Error('No physical Equipment copy in Inventory to return.');
+    g.equipmentDecks[rarity].splice(stockPosition,0,inventory.splice(index,1)[0].id);
+    renderInventory();
+  },{rarity:recipe.rarity,result:recipe.result,stockPosition:before.outputDeck.indexOf(recipe.result)});
+  const ready=await inspect(page,recipe);
+  expect(ready).toEqual(before);
+  const expected=afterCraft(ready,recipe);
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect.poll(()=>inspect(page,recipe)).toEqual(expected);
+  await expect(button).toBeDisabled();
+  const saved=await page.evaluate(()=>buildSaveFile('Early Master Forge recipe'));
+  await loadGame(page,server);
+  await page.evaluate(payload=>{lobbyClose();applyLoadedSave(payload)},saved);
+  expect(await inspect(page,recipe)).toEqual(expected);
+  await info.attach('master-forge-exact-payment',{contentType:'application/json',body:JSON.stringify({recipe,before,alreadyHeld,expected})});
 });
 
 craftingTest('LT032 Scout’s Compass requires an available Workbench', async ({ page, server }) => {

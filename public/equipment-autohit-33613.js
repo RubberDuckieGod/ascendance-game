@@ -49,26 +49,22 @@
   function tile(h){const p=pos(h);try{return p&&g.tiles&&g.tiles[key(p.x,p.y)]}catch(_){return null}}
   function arcaneHere(h){const t=tile(h);if(!t)return false;return !!((t.traits||[]).some(x=>/arcane/i.test(String(x)))||(t.arcaneSources32521||[]).length||Number(t.arcaneUntilRound||0)>=Number(g.round||0)||(g.arcaneWard3259&&g.arcaneWard3259.locationKey===key(pos(h).x,pos(h).y)))}
   function cardUsesWeapon(card){if(!card)return false;const cat=String(card.category||''),rules=String(card.rules||'');return /^Attack$/i.test(cat)||/\bmake (?:a|an|one|up to|two|three)?\s*Attack/i.test(rules)||/\bAttack with\b/i.test(rules)}
-  function onlyEnemyInLocation(h,en){const t=tile(h);if(!t)return false;const live=typeof livingEnemies==='function'?livingEnemies(t):(t.enemies||[]).filter(x=>x.hp>0);return live.length===1&&live[0]===en}
-  function removeEnemy(en){try{const q=findE(en);if(q){q.t.enemies=(q.t.enemies||[]).filter(x=>x!==en);return q.t}}catch(_){}return null}
-  function credit(h,en,label){try{if(typeof creditKill3259==='function')creditKill3259(h,en,label)}catch(_){}try{q001AfterEnemyDefeat&&q001AfterEnemyDefeat()}catch(_){} }
 
   function prepare(h,en,opt={}){
     const c={bonus:0,ignore:0,notes:[],postBaseDamage:0};
     if(!h||!en)return c;
-    if(has(h,'EQ008')){
-      c.ignore=Math.max(c.ignore,2);c.notes.push("Dragon's Might: ignore 2 Armor");
-      if(!encounterUsed(h+':EQ008:DragonStrike')&&confirm('Dragonsteel Longsword — declare Dragon Strike for this Attack? (+3 Attack, ignore all Armor; once per encounter)')){
-        c.bonus+=3;c.ignore=99;c.notes.push('Dragon Strike +3 / ignore all Armor');useEncounter(h+':EQ008:DragonStrike');
+    if(opt.legacy){
+      const dragonsteel=window.equipmentDragonsteelAttack1061?.(h,en);
+      if(dragonsteel){
+        c.bonus+=dragonsteel.bonus;c.ignore=Math.max(c.ignore,dragonsteel.ignore);
+        c.notes.push(...dragonsteel.notes);
       }
-    }
-    if(has(h,'EQ010')&&onlyEnemyInLocation(h,en)&&!roundUsed(h+':EQ010:Precise')){
-      c.bonus+=1;c.notes.push('Precise Strike +1');useRound(h+':EQ010:Precise');
     }
     if(has(h,'EQ056')&&!movedThisTurn(h)){
       if(!roundUsed(h+':EQ056:Heartseeker')){c.ignore+=2;c.notes.push('Heartseeker: ignore 2 Armor');useRound(h+':EQ056:Heartseeker')}
     }
-    if(has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
+    const checkedChannel=opt.card?.speed==='Action'&&opt.card?.uid&&g.phase==='Hero Phase'&&window.ascEnemyRuntime1074;
+    if(!checkedChannel&&has(h,'EQ116')&&opt.isHeroCard&&cardUsesWeapon(opt.card)&&!roundUsed(h+':EQ116:Channel')){
       const b=arcaneHere(h)?2:1;c.bonus+=b;c.notes.push(`Channel +${b}${b===2?' (Arcane Location)':''}`);useRound(h+':EQ116:Channel');
     }
     const s=S(),le=s?.lastEmber?.[h];
@@ -82,13 +78,6 @@
     if(!en||beforeHp==null)return;
     const mainDamage=Math.max(0,Number(beforeHp)-Number(en.hp||0));
     if(mainDamage<=0)return;
-    if(has(h,'EQ006')){
-      if(!roundUsed(h+':EQ006:Blazing')){
-        useRound(h+':EQ006:Blazing');
-        if(en.hp>0){en.hp=Math.max(0,en.hp-1);log(`Flaming Longsword — Blazing Strike: ${en.name} suffers +1 Fire Damage.`);if(en.hp<=0){credit(h,en,'Blazing Strike');removeEnemy(en)}}
-      }
-      if(mainDamage>=4&&!encounterUsed(h+':EQ006:Ignite')&&en.hp>0){useEncounter(h+':EQ006:Ignite');try{addCond(en,'Burning')}catch(_){}log(`Flaming Longsword — Ignite: ${en.name} gains Burning.`)}
-    }
     if(ctx?.notes?.length)log(`EQUIPMENT — ${label}: ${ctx.notes.join(' · ')}.`);
   }
 
@@ -125,13 +114,8 @@
   }
 
   // Legacy card attack helpers. The transient flag distinguishes Hero Cards from granted Basic Attacks.
-  function wrapLegacyAttack(name,h,bonusIndex){const old=window[name];if(typeof old!=='function')return;window[name]=function(en){if(!en)return old.apply(this,arguments);const flag=window.__eqHeroCard33613,card=flag?.hero===h?flag.card:null,before=en.hp,ctx=prepare(h,en,{isHeroCard:!!card,card});const args=[...arguments];if(typeof bonusIndex==='number')args[bonusIndex]=Number(args[bonusIndex]||0)+ctx.bonus;const oe=window.effArmor;if(typeof oe==='function')window.effArmor=function(x){return Math.max(0,oe.apply(this,arguments)-(x===en?ctx.ignore:0))};let r;try{if(bonusIndex==null){const baseName=h==='Aldric'?'aldricBaseAttackValue':h==='Lyra'?'lyraBaseAttackValue':'seraphineBaseAttackValue';const ob=window[baseName];if(typeof ob==='function')window[baseName]=function(){return ob.apply(this,arguments)+ctx.bonus};try{r=old.apply(this,args)}finally{window[baseName]=ob}}else r=old.apply(this,args)}finally{window.effArmor=oe}post(h,en,before,ctx,card?.name||args[1]||'Attack');return r};}
+  function wrapLegacyAttack(name,h,bonusIndex){const old=window[name];if(typeof old!=='function')return;window[name]=function(en){if(!en)return old.apply(this,arguments);const flag=window.__eqHeroCard33613,card=flag?.hero===h?flag.card:null,before=en.hp,ctx=prepare(h,en,{isHeroCard:!!card,card,legacy:true});const args=[...arguments];if(typeof bonusIndex==='number')args[bonusIndex]=Number(args[bonusIndex]||0)+ctx.bonus;const oe=window.effArmor;if(typeof oe==='function')window.effArmor=function(x){return Math.max(0,oe.apply(this,arguments)-(x===en?ctx.ignore:0))};let r;try{if(bonusIndex==null){const baseName=h==='Aldric'?'aldricBaseAttackValue':h==='Lyra'?'lyraBaseAttackValue':'seraphineBaseAttackValue';const ob=window[baseName];if(typeof ob==='function')window[baseName]=function(){return ob.apply(this,arguments)+ctx.bonus};try{r=old.apply(this,args)}finally{window[baseName]=ob}}else r=old.apply(this,args)}finally{window.effArmor=oe}post(h,en,before,ctx,card?.name||args[1]||'Attack');return r};}
   wrapLegacyAttack('aldricCardAttack','Aldric',null);wrapLegacyAttack('lyraAttackEnemy','Lyra',2);wrapLegacyAttack('seraphineAttackEnemy','Seraphine',2);
-
-  // Duelist's Rapier — Riposte Master. enemyAfterDamage322 is called after each resolved Enemy attack.
-  if(typeof window.enemyAfterDamage322==='function'){
-    const old=window.enemyAfterDamage322;window.enemyAfterDamage322=function(en,p,target,dmg){const r=old.apply(this,arguments);try{const h=target?.id;if(!h||!has(h,'EQ010')||!en||en.hp<=0||roundUsed(h+':EQ010:Riposte'))return r;const hp=pos(h),ep=typeof findE==='function'?findE(en):null;if(!hp||!ep||hp.x!==ep.x||hp.y!==ep.y)return r;if(heroActionCount(h)<1)return r;if(confirm(`Duelist's Rapier — Riposte Master: spend 1 Action for a Basic Attack against ${en.name}?`)){spendHeroActions(h,1);useRound(h+':EQ010:Riposte');heroBasicAttackFor(h,en,"Duelist's Rapier — Riposte Master");log(`Duelist's Rapier — ${heroDisplayName(h)} ripostes ${en.name}.`)}}catch(e){console.warn('Riposte Master',e)}return r};
-  }
 
   // Ashen Wardblade — arm Last Ember when real damage leaves the wielder at half Health or less.
   if(typeof window.damageHeroBy==='function'){

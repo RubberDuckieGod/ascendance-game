@@ -69,25 +69,42 @@ function reachable(g,from,to,range){
  }
  return false;
 }
-function attack(g,h,{enemy,tileKey,card,basic=false}={}){
- const selected=selection(g,h),W=world();
- if(!selected||Number(enemy?.hp)<=0||W.C.byId[W.enemyId(enemy)]?.type!=='Goblin'||
-    status().isConcealed(enemy)||W.find(g,enemy)?.key!==tileKey||!basic&&!weaponCard(card))return null;
+function equippedWeaponAttack(g,h,{tileKey,card,basic=false,overwatchUid}={},options={}){
+ const {isWeaponCard=weaponCard,cardRange:rangeOverride,connectedOnly=false,explicitBasic=false}=options;
+ const held=weapon(g,h),W=world();
+ if(!held||!W.party(g).includes(h)||Number(status().body(g,h)?.hp)<=0)return null;
+ if(overwatchUid){
+  const reaction=status().body(g,h)?.discard?.find(row=>row.id==='H005-017'&&row.uid===overwatchUid&&row.speed==='Reaction');
+  return h==='Rowan'&&reaction&&common().rangedAttack(g,h,{tileKey,card:reaction,allowOverwatch:true})
+   ? {...held,cardId:reaction.id,cardUid:reaction.uid} : null;
+ }
+ if(!basic&&!isWeaponCard(card))return null;
  const from=W.key(status().position(g,h)),origin=g.tiles?.[from],target=g.tiles?.[tileKey];
- if(!origin||!target||target.revealed===false||target.unrevealed||target.faceDown)return null;
- const weaponRange=weaponRules().equipment[selected.weaponId].range||'';
+ if(!origin||!target||connectedOnly&&from===tileKey||target.revealed===false||target.unrevealed||target.faceDown)return null;
+ const weaponRange=weaponRules().equipment[held.weaponId].range||'';
  const ranged=/ranged|long range/i.test(weaponRange);
  const reach=/long reach/i.test(weaponRange)?2:/reach/i.test(weaponRange)?1:0;
- const cardRange=String(card?.range||'');
- const explicitlyRanged=/\b(?:bow|ranged)\b/i.test(String(card?.traits||''))&&!/\bmelee\b/i.test(cardRange);
+ const cardRange=String(rangeOverride??card?.range??'');
+ const rangedTrait=explicitBasic?/\bbow\b/i:/\b(?:bow|ranged)\b/i;
+ const explicitlyRanged=rangedTrait.test(String(card?.traits||''))&&!/\bmelee\b/i.test(cardRange);
+ const connected=/\bconnected location/i.test(cardRange);
  if(!basic&&explicitlyRanged&&!ranged)return null;
  const printed=Number(cardRange.match(/\b(\d+)\s+Connections?\b/i)?.[1]);
  const standardRange=ranged?(/long range/i.test(weaponRange)?2:1)+Number(origin.id==='L017')+(worldTreeBow()?.wisdom(g,h)||0):reach;
  const range=basic?standardRange:
   /^your location$/i.test(cardRange)?0:
-  printed||(/\bmelee\b/i.test(cardRange)?reach:standardRange);
+  printed||(rangeOverride!==undefined&&connected?1:/\bmelee\b/i.test(cardRange)?reach:standardRange);
  if(!reachable(g,from,tileKey,lighting().attackRange(g,h,range,origin,target)))return null;
- return {id:selected.id,weaponId:selected.weaponId,...(!basic?{cardId:card.id,cardUid:card.uid}:{})};
+ return {...held,...(!basic?{cardId:card.id,cardUid:card.uid}:{})};
+}
+function attack(g,h,{enemy,tileKey,card,basic=false}={}){
+ const selected=selection(g,h),W=world();
+ if(!selected||Number(enemy?.hp)<=0||W.C.byId[W.enemyId(enemy)]?.type!=='Goblin'||
+    status().isConcealed(enemy)||W.find(g,enemy)?.key!==tileKey)return null;
+ const source=equippedWeaponAttack(g,h,{tileKey,card,basic});
+ if(!source)return null;
+ const {weaponId,cardId,cardUid}=source;
+ return {id:selected.id,weaponId,...(cardId?{cardId,cardUid}:{})};
 }
 function spend(g,h,id){
  const selected=selection(g,h);
@@ -125,5 +142,5 @@ function restoreLocalCrafts(g){
  }
  return restored;
 }
-return {itemId,field,recipeId,definition,message,weapon,selection,prepare,clear,attack,spend,preserve,preserveStock,restoreLocalCrafts};
+return {itemId,field,recipeId,definition,message,weapon,equippedWeaponAttack,reachable,selection,prepare,clear,attack,spend,preserve,preserveStock,restoreLocalCrafts};
 });

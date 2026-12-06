@@ -80,6 +80,44 @@ test('canonical phases require the exact Crisis tick, purchased Site state and e
  assert.equal(altered.campaign.c56Quest.objectives['L164#0'].hp,1);
 });
 
+test('Arcane Ward affects the first authored Crisis arrival, across all three thresholds and party scaling',()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ for(const [crisis,id,expected] of [[2,'E090',[12,14]],[4,'E096',[10,12]],[6,'E104',[17]]]){
+  const g=game(4,{round:crisis,crisis:crisis-1});
+  const setupFigure={...structuredClone(W.C.get(id)),enemyId:id,enemyUid1074:'existing-'+id,conditions:[]};
+  g.tiles['0,0'].enemies.push(setupFigure);
+  g.activeHero=g.partyHeroes[0]='Vaelis';
+  g.heroRuntimeStates.Vaelis={hp:4,x:0,y:0,actions:3,conditions:[],hand:[{id:Ward.cardId,uid:'ward',cost:2,speed:'Action'}]};
+  g.equipped={Vaelis:{Weapon:'EQ024'}};
+  assert.equal(Ward.place(g,'Vaelis',{tileKey:'0,0',cardUid:'ward'},{commandId:'crisis-ward'}).cost,2);
+  assert.equal(Ward.enterQ058CrisisWave(g),null);
+  assert.equal(finishPhase(g).crisis,crisis);
+  const hit=Ward.enterQ058CrisisWave(g);
+  assert.equal(hit.damage,2);assert.equal(hit.killed,false);assert.equal(hit.credited,false);
+  assert.equal(setupFigure.hp,W.C.get(id).hp);
+  assert.deepEqual(Ward.q058CrisisArrivals(g).enemies.map(enemy=>enemy.hp),expected);
+  assert.equal(Ward.active(g).triggers,1);
+  assert.equal(Ward.active(g).roundTriggered,crisis);
+  assert.equal(Ward.enterQ058CrisisWave(g),null);
+  assert.equal(g.divineResolve1061,undefined);
+ }
+});
+
+test('A Ward already triggered by movement stays spent for the subsequent Crisis arrival',()=>{
+ const Ward=require('../public/arcane-ward-1061.js');
+ const g=game(3,{round:2,crisis:1});
+ g.activeHero=g.partyHeroes[0]='Vaelis';
+ g.heroRuntimeStates.Vaelis={hp:4,x:0,y:0,actions:3,conditions:[],hand:[{id:Ward.cardId,uid:'ward',cost:2,speed:'Action'}]};
+ assert.equal(Ward.place(g,'Vaelis',{tileKey:'0,0',cardUid:'ward'},{commandId:'crisis-ward'}).cost,2);
+ const moved={...structuredClone(W.C.get('E090')),enemyId:'E090',enemyUid1074:'moved-foe',conditions:[]};
+ g.tiles['0,0'].enemies.push(moved);
+ assert.equal(Ward.enter(g,moved,'1,0','0,0').damage,2);
+ finishPhase(g);g.round=3;g.phase='Hero Phase';
+ assert.equal(Ward.enterQ058CrisisWave(g),null);
+ assert.equal(Ward.active(g).roundTriggered,2);
+ assert.deepEqual(Ward.q058CrisisArrivals(g).enemies.map(enemy=>enemy.hp),[14,14]);
+});
+
 test('Crisis 7 requires durable terminal evidence, unless a genuine wipe ended the phase first',()=>{
  const before=game(2,{round:7,crisis:6});save(before,0);
  const phase=structuredClone(before);const result=finishPhase(phase);
@@ -104,4 +142,41 @@ test('legacy solo Q058 preserves already selected and paid Site progress on save
  assert.match(W.q058ChooseSites(two,'Aldric','L163').error,/unsaved Site/);
  assert.equal(W.q058ChooseSites(two,'Aldric','L166').cost,0);
  assert.equal(save(two,1).completed,true);
+});
+
+test('Q058 Crisis Ward keeps Sundering in its own Encounter after the fresh arrival and Set Snare',()=>{
+ const Ward=require('../public/arcane-ward-1061.js'),Snare=require('../public/snare-rules-33622.js');
+ for(const [earlier,withSnare] of [['quest',false],['travel',false],[null,true]]){
+  const g=game(4,{round:2,crisis:1});
+  g.activeHero=g.partyHeroes[0]='Vaelis';
+  g.heroRuntimeStates.Vaelis={hp:4,x:0,y:0,actions:3,conditions:[],hand:[{id:Ward.cardId,uid:'ward',cost:2,speed:'Action'}]};
+  g.equipped={Vaelis:{Weapon:'EQ015'}};
+  if(earlier){
+   const enemy={...structuredClone(W.C.get('E001')),enemyId:'E001',enemyUid1074:'earlier-goblin',conditions:[],
+    ...(earlier==='travel'?{encounterToken:'earlier-travel-encounter'}:{})};
+   g.tiles['1,0'].enemies.push(enemy);
+   const hit=W.damageEnemy(g,enemy,1,{attackerId:'Vaelis',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'});
+   assert.equal(hit.sunderingBlow?.enemyId,'earlier-goblin');
+  }
+  g.tiles['0,0'].caltrops=1;
+  if(withSnare)assert.equal(Snare.arm(g,'0,0','Rowan','prior-wave-snare').placed,true);
+  assert.equal(Ward.place(g,'Vaelis',{tileKey:'0,0',cardUid:'ward'},{commandId:'axe-crisis-ward'}).cost,2);
+  finishPhase(g);
+  const [first,second]=Ward.q058CrisisArrivals(g).enemies;
+  if(withSnare)assert.equal(Snare.enter(g,'0,0',first).afterHp,12);
+  const strike=Ward.enterQ058CrisisWave(g);
+  assert.equal(strike.credited,false);assert.equal(strike.damage,2);
+  assert.equal(first.hp,withSnare?10:12);assert.equal(second.hp,14);
+  assert.equal(g.tiles['0,0'].caltrops,1);
+  assert.equal(Ward.active(g).roundTriggered,2);
+  assert.equal(Ward.enterQ058CrisisWave(g),null);
+  if(earlier==='quest'){
+   assert.equal(strike.sunderingBlow,undefined);
+   assert.equal(W.effectiveEnemyArmor(g,first),2);
+  }else{
+   assert.equal(strike.sunderingBlow?.enemyId,first.enemyUid1074);
+   assert.equal(strike.sunderingBlow?.applied,true);
+   assert.equal(W.effectiveEnemyArmor(g,first),1);
+  }
+ }
 });

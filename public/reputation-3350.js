@@ -31,7 +31,8 @@ function qid(){return g?.campaign?.currentQuest||''}
 function questText(id){try{return QUEST_RUNTIME_DATA?.[id]?.rewardText||WORKBOOK_DATABASE?.Quests?.find(r=>r?.['Card ID']===id)?.Rewards||''}catch(_){return''}}
 function eventText(ev){return String(ev?.allReward||ev?.['Campaign Rewards']||'')}
 function conditionalOkay(id,key){let c=g?.campaign||{};if(id==='Q026'&&key==='deepdelver')return !!c.c34Quest?.flags?.optional?.survivor;if(id==='Q038'&&key==='lanternApothecary')return !!c.c34Quest?.flags?.optional?.nemi;if(id==='Q050'&&key==='freewake')return !!c.c56Quest?.flags?.optional?.survivor;if(id==='Q062'&&key==='glasswrights')return !!c.c56Quest?.flags?.optional?.survivor;return true}
-function awardQuest(id){let c=g.campaign||(g.campaign={}),mark='rep3350Quest_'+id;if(c[mark])return;c[mark]=true;let n=Number(String(id).slice(1))||0,arr=parse(questText(id),{allowBareGeneral:n>=25});for(const [k,d] of arr)if(conditionalOkay(id,k))add(k,d,id)}
+// Q024's finale reward pays its General Reputation through the Campaign II settlement.
+function awardQuest(id){if(id==='Q024')return;let c=g.campaign||(g.campaign={}),mark='rep3350Quest_'+id;if(c[mark])return;c[mark]=true;let n=Number(String(id).slice(1))||0,arr=parse(questText(id),{allowBareGeneral:n>=25});for(const [k,d] of arr)if(conditionalOkay(id,k))add(k,d,id)}
 function awardEvent(ev){if(!ev?.id)return;let c=g.campaign||(g.campaign={}),mark='rep3350Event_'+ev.id;if(c[mark])return;c[mark]=true;for(const [k,d] of parse(eventText(ev),{allowBareGeneral:true}))add(k,d,ev.id)}
 function regionForQuest(id=qid()){let n=Number(String(id).slice(1))||0;if(n<=12)return'stonebrook';if(n<=24)return'crownlands';if(n<=36)return'ironspine';if(n<=48)return'verdant';if(n<=60)return'stormcoast';if(n<=72)return'sunscar';return''}
 function uses(){let c=g?.campaign||(g.campaign={});let id=qid()||'NONE';c.repUses3350=c.repUses3350||{};return c.repUses3350[id]||(c.repUses3350[id]={})}

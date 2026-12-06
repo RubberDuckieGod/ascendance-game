@@ -47,7 +47,8 @@ function inspectBlight(game){
  }
  const herbs=Object.values(game.inventory||{}).flat().filter(x=>x.id==='LT055');
  const tile=game.tiles['0,0'];
- return {heroes,herbs:herbs.map(x=>({id:x.id,qty:x.qty})),herbCount:herbs.reduce((n,x)=>n+Number(x.qty||0),0),discard:(game.encDiscard||[]).filter(c=>c.id==='EN061').length,visited:tile.visited,patches:tile.blightPatches33624??0};
+ const herbStock=(game.lootDeck||[]).filter(id=>id==='LT055').length;
+ return {heroes,herbs:herbs.map(x=>({id:x.id,qty:x.qty})),herbCount:herbs.reduce((n,x)=>n+Number(x.qty||0),0),herbStock,discard:(game.encDiscard||[]).filter(c=>c.id==='EN061').length,visited:tile.visited,patches:tile.blightPatches33624??0};
 }
 async function isolatedServer(){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-blight-'));
@@ -145,6 +146,8 @@ test('Bloomward Formula: room EN061 suppression skips damage, Patch and lethal R
   expect(after.heroes.Rowan).toEqual(before.heroes.Rowan);
   expect(after.patches).toBe(0);
   expect(after.herbCount).toBe(1);
+  expect(before.herbStock).toBeGreaterThan(0);
+  expect(after.herbStock).toBe(before.herbStock-1);
   expect(game.partyQuestItems).toEqual(['LT173']);
   expect(game.campaign.c34Quest.flags.firstCureHazard33624).toMatch(/^Q039:/);
   expect(room.dialogs).toEqual([]);
@@ -159,11 +162,13 @@ for(const mode of ['offline solo','online one Hero','online two clients'])for(co
   // Native room activation draws its normal two start-turn cards before the
   // Encounter. The offline in-progress fixture already represents that turn.
   expect(before.heroes.Rowan.hand).toHaveLength(room.online?7:5);expect(before.herbCount).toBe(0);
+  expect(before.herbStock).toBeGreaterThan(0);
   await drawAndResolve(page,severity);
   const expected=structuredClone(before);if(severity<=2){expected.heroes.Rowan.hand.splice(1,1);expected.heroes.Rowan.discard.push(before.heroes.Rowan.hand[1])}else{expected.heroes.Rowan.hp--;if(severity>=5&&expected.heroes.Aldric)expected.heroes.Aldric.hp--}
   expected.herbCount=1;expected.discard=1;expected.visited=true;expected.patches=severity>=5?1:0;
   for(const client of room.pages){await expect.poll(async()=>{const s=await snapshot(client);return {heroes:s.heroes,herbCount:s.herbCount,discard:s.discard,visited:s.visited,patches:s.patches}}).toEqual({heroes:expected.heroes,herbCount:1,discard:1,visited:true,patches:expected.patches})}
   measured.after=await snapshot(page);expect(measured.after.herbs).toEqual([{id:'LT055',qty:1}]);
+  for(const client of room.pages)await expect.poll(async()=> (await snapshot(client)).herbStock).toBe(before.herbStock-1);
   expect(room.dialogs.filter(d=>d.type==='confirm'||/not automated|manually/i.test(d.message))).toEqual([]);
   if(severity<=2)expect(room.dialogs.filter(d=>d.type==='prompt')).toHaveLength(1);
   if(room.online){

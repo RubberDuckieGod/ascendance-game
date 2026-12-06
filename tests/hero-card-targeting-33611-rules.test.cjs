@@ -60,7 +60,7 @@ function finaleGame({tiles,links,answers=[],beforeChoice}){
   }
  }
  finaleWorld.state(g);
- const prompts=[],attacks=[],commands=[];
+ const choices=[],attacks=[],commands=[];
  function element(){
   return {children:[],dataset:{},style:{},appendChild(child){child.parentElement=this;this.children.push(child);return child},
    replaceChildren(){this.children=[]},remove(){const children=this.parentElement.children;children.splice(children.indexOf(this),1)},
@@ -72,7 +72,7 @@ function finaleGame({tiles,links,answers=[],beforeChoice}){
  const layout=element(),attack=element();attack.id='attack';layout.appendChild(attack);
  const document={readyState:'complete',querySelectorAll:()=>[],createElement:element,getElementById:id=>layout.querySelector('#'+id)};
  const context=vm.createContext({
-  g,document,ascHealingSummonsRules33627:finaleRules,
+  g,document,AbortController,setInterval,clearInterval,ascHealingSummonsRules33627:finaleRules,
   ascMechanicsRules33621:{action(){throw Error('The wrong mechanics branch was used.')}},
   ascMechanics33621:{async command(op,args,h){
    const choice=JSON.parse(JSON.stringify(args));commands.push({op,choice,h});
@@ -81,13 +81,22 @@ function finaleGame({tiles,links,answers=[],beforeChoice}){
   controlledHero:()=> 'Lucien',mpCanControl:()=>true,mpMode:'local',mpRoom:'',pLoc:null,pSearch:null,pEnc:null,
   setTimeout:fn=>fn(),render(){},mpScheduleState(){},mpHandleMessage(){},busy:()=>false,passHero32521(){},log(){},
   playExtraCard(){throw Error('The wrong card branch was used.')},
-  prompt:text=>{prompts.push(text);beforeChoice?.(body);return answers.shift()??null},
+  ascGameChoice:{async choose({title,options,signal}){
+   assert.equal(signal.aborted,false);
+   choices.push(title);
+   beforeChoice?.(body);
+   const label=answers.shift();
+   if(label==null)return null;
+   const option=options.find(entry=>entry.label===label);
+   assert.ok(option,`Expected a choice labeled ${label}`);
+   return option.id;
+  }},
   runtimeHeroAttackEnemy:(_hero,_card,{en},bonus)=>{attacks.push({target:en.name,bonus});return false}
  });
  context.window=context;
  const filename=path.join(__dirname,'../public/healing-summons-runtime-33627.js');
  vm.runInContext(fs.readFileSync(filename,'utf8'),context,{filename});
- return {card,body,g,prompts,attacks,commands,
+ return {card,body,g,choices,attacks,commands,
   play:(physical=card)=>context.playExtraCard(physical),
   control:predicate=>find(layout,predicate)};
 }
@@ -130,12 +139,12 @@ for(const pathState of ['canceled','missing','blocked']){
  test('Perfect Finale '+pathState+' first movement preserves the physical card, Actions and Quest use',async()=>{
   const tiles={'0,0':makeTile('Origin',0),'1,0':makeTile('East'),'0,1':makeTile('South')};
   const links=pathState==='missing'?{}:{'0,0':['1,0','0,1'],'1,0':['0,0'],'0,1':['0,0']};
-  const p=finaleGame({tiles,links,answers:[pathState==='blocked'?'1':null],
+  const p=finaleGame({tiles,links,answers:[pathState==='blocked'?'East':null],
    beforeChoice:pathState==='blocked'?body=>body.conditions.push('Rooted'):undefined});
   const result=await p.play();
   if(pathState==='canceled')assert.equal(result.cancelled,true);
   else assert.match(result.error,/legal connected revealed Location|No eligible Perfect Finale Move/);
-  assert.equal(p.prompts.length,pathState==='missing'?0:1);
+  assert.equal(p.choices.length,pathState==='missing'?0:1);
   assert.equal(p.commands.length,pathState==='blocked'?1:0);
   assert.deepEqual([p.body.x,p.body.y,p.body.actions],[0,0,3]);
   assert.deepEqual(p.body.hand,[p.card]);
@@ -148,7 +157,7 @@ for(const pathState of ['canceled','missing','blocked']){
 
 test('Perfect Finale commits one paid use after first movement and permits stopping before the optional second move',async()=>{
  const tiles={'0,0':makeTile('Origin',0),'1,0':makeTile('East'),'2,0':makeTile('East again')};
- const p=finaleGame({tiles,links:line,answers:['1']});
+ const p=finaleGame({tiles,links:line,answers:['East']});
  const paid=await p.play();
  assert.equal(paid.cost,3);
  assert.deepEqual([p.body.x,p.body.y,p.body.actions],[1,0,0]);

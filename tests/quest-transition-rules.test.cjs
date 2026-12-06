@@ -295,6 +295,62 @@ test('Q060 applies earned Ashenport and prior-route aids, uses finite stock, and
  assert.deepEqual(hallOpened.state.game.tiles['0,0'].enemies.map(e=>e.enemyId),['E105','E104','E103']);
 });
 
+for(const quest of ['Q010','Q011','Q012']){
+ test(`${quest} total party defeat closes WE004 once without advancing, resetting or granting victory`,()=>{
+  const {before}=fixture();
+  Object.assign(before.campaign,{currentQuest:quest,activeEvent:'WE004',day:3,downtime:false,history:[],
+   questStatus:{Q010:'Available',Q011:'Available',Q012:'Available'},heroFates:{},
+   genericQuest:{id:quest,resolved:false,counters:{}}});
+  delete before.campaign.lastQuestOutcome;
+  before.tiles={'1,0':{id:'L020',enemies:[]}};before.pool=[{id:'L017'}];
+  assert.equal(rules.finishGoblinUprisingDefeat(before),false);
+  const defeated=clone(before);
+  for(const hero of defeated.partyHeroes)defeated.heroRuntimeStates[hero].hp=0;
+  assert.equal(rules.validateGoblinUprisingDefeat(before,defeated,{phaseResult:true,allowPendingDefeat:true}),null);
+  assert.match(rules.validateGoblinUprisingDefeat(before,defeated,{phaseResult:true}),/after every party Hero/);
+  assert.equal(rules.finishGoblinUprisingDefeat(defeated,{now:()=> '2026-12-06T01:00:00Z'}),true);
+  const result=clone(defeated);
+  assert.equal(rules.finishGoblinUprisingDefeat(defeated),false);
+  assert.deepEqual(defeated,result);
+  assert.equal(result.campaign.campaignEnded,true);
+  assert.equal(result.campaign.questStatus[quest],'Failed');
+  assert.equal(result.campaign.history.length,1);
+  assert.deepEqual(result.campaign.lastQuestOutcome,{quest,outcome:'Failed',day:3,goblinUprisingDefeat1061:true});
+  assert.equal(result.campaign.downtime,true);
+  assert.equal(result.campaign.day,3);
+  assert.equal(result.round,10);
+  assert.deepEqual(result.tiles,before.tiles);
+  assert.deepEqual(result.pool,before.pool);
+  assert.deepEqual(result.xp,before.xp);
+  assert.equal(result.gold,before.gold);
+  assert.deepEqual(result.partyQuestItems,before.partyQuestItems);
+  assert.deepEqual(result.campaign.effects??[],quest==='Q012'?['Stonebrook Falls']:[]);
+  assert.equal(rules.available(result,'Q010'),false);
+  assert.equal(rules.chapterContinuation(result,'Q025'),null);
+  assert.equal(rules.validateGoblinUprisingDefeat(before,result,{phaseResult:true}),null);
+  assert.match(rules.validateGoblinUprisingDefeat(before,result),/The room confirms/);
+  const forged=clone(result);forged.heroRuntimeStates.Garruk.hp=1;
+  assert.match(rules.validateGoblinUprisingDefeat(before,forged,{phaseResult:true}),/after every party Hero/);
+  const stale=clone(before);
+  rules.preserveGoblinUprisingDefeat(result,stale);
+  assert.equal(stale.campaign.campaignEnded,true);
+  assert.equal(stale.campaign.questStatus[quest],'Failed');
+  assert.deepEqual(result.campaign.history,stale.campaign.history);
+ });
+}
+test('a surviving Hero may still have an ordinary failed Q010 attempt',()=>{
+ const {before}=fixture();
+ Object.assign(before.campaign,{currentQuest:'Q010',activeEvent:'WE004',day:3,downtime:false,
+  questStatus:{Q010:'Available'},history:[]});
+ const ordinary=clone(before);
+ ordinary.round=1;
+ Object.assign(ordinary.campaign,{day:4,downtime:true,lastQuestOutcome:{quest:'Q010',outcome:'Failed',day:3}});
+ assert.equal(rules.finishGoblinUprisingDefeat(ordinary),false);
+ assert.equal(rules.validateGoblinUprisingDefeat(before,ordinary,{phaseResult:true}),null);
+ assert.equal(ordinary.campaign.campaignEnded,undefined);
+ assert.equal(rules.available(ordinary,'Q010'),true);
+});
+
 test('Q060 records a final defeat once without rebuilding the board or accepting a retreat',()=>{
  const {before,state,cmd}=drownedTideFixture(2,before=>{
   before.campaign.c5Doomtide=6;before.campaign.c5SavedSites=['L164','L166'];
@@ -782,7 +838,18 @@ test('Q054 applies earned Bellbreaker and Ghost Fleet aids and rejects an altere
 test('Exalted opening blessings use canonical faction score, region and exact Quest gates',()=>{
  for(const [quest,faction,score,expected]of [['Q050','beaconOrder',5,'Guarded'],['Q050','beaconOrder',4,null],['Q044','beaconOrder',6,null],['Q068','firstDawn',5,'Inspired'],['Q065','firstDawn',6,null],['Q050','firstDawn',6,null]]){
   const {before,state,cmd}=regionalFixture(quest);before.campaign.factionReputation3342={[faction]:score};state.game.campaign.factionReputation3342=clone(before.campaign.factionReputation3342);state.game.heroRuntimeStates.Rowan.conditions=['Poisoned','Inspired'];
+  if(quest==='Q065')state.game.campaign.c56Quest={id:quest,resolved:false,
+   objectives:Object.fromEntries([0,1,2].map(i=>['L220#'+i,{loc:'L220',hp:1,max:1}]))};
+  if(quest==='Q068'){
+   state.game.campaign.c56Quest={id:quest,resolved:false,
+    objectives:Object.fromEntries(['L204','L221','L226'].map(loc=>[loc+'#0',{loc,hp:1,max:1}]))};
+   state.game.pool=['L218','L221','L225','L226','L227'].map(id=>({id}));
+  }
   const out=rules.validate(before,state,cmd);assert.equal(out.error,undefined);assert.deepEqual(out.state.game.heroRuntimeStates.Rowan.conditions,expected?[expected]:[],`${quest} ${faction} ${score}`);assert.deepEqual(out.state.game.heroRuntimeStates.Garruk.conditions,[]);assert.equal(out.state.game.campaign.repPerks3360.quest[quest].startPerks3360,true);
+  if(quest==='Q068'){
+   const altered=clone(state);altered.game.campaign.c56Quest.objectives['L204#0'].hp=0;
+   assert.match(rules.validate(before,altered,cmd).error,/Dawn Prism still unrestored/);
+  }
  }
 });
 
@@ -876,4 +943,154 @@ test('only a same-instance settled Mountain Heart victory can continue to the au
  for(const change of [g=>g.campaign.day++,g=>g.campaign.c4Blight=0,g=>g.campaign.campaignEnded=true,g=>g.gold++,g=>g.inventory.Rowan=[],g=>g.pool.pop(),g=>g.campaign.c34Quest.objectives['L134#1'].hp=0]){
   const invalid=clone(next);change(invalid);assert.ok(rules.validate(old,{game:invalid},cmd).error);
  }
+});
+
+test('only an earned same-campaign Goblin King victory can continue to the authored Q025 opening',()=>{
+ const {before}=fixture(),c=before.campaign;
+ const victory={quest:'Q012',event:'WE004',outcome:'Completed',day:3};
+ Object.assign(c,{currentQuest:'Q012',activeEvent:'WE004',day:4,downtime:true,campaignEnded:true,
+  questStatus:{Q012:'Completed'},history:[victory],lastQuestOutcome:victory,heroFates:{},
+  q012Trophies1061:{quest:'Q012',event:'WE004',instance:c.instanceId32537,day:3,source:'Q012-victory',
+   items:{LT094:{status:'awarded',hero:'Garruk'}}}});
+ before.inventory.Garruk=[{key:'loot:LT094',id:'LT094',kind:'loot',qty:1}];
+ before.partyQuestItems=['LT134','LT135'];
+ before.equipped.Garruk={Weapon:'EQ057',Accessory:[]};
+ before.explosiveCrossbow1061={EQ057:true};
+ for(const quest of ['Q001','Q013','Q024','Q026','Q036','Q037'])assert.equal(rules.available(before,quest),false,quest);
+ assert.equal(rules.available(before,'Q025'),true);
+ for(const change of [g=>delete g.campaign.q012Trophies1061,g=>g.campaign.instanceId32537='DIFFERENT',
+  g=>g.campaign.questStatus.Q012='Failed',g=>g.campaign.afterQuestExplore32920={active:true},g=>g.campaign.downtime=false]){
+  const ineligible=clone(before);change(ineligible);assert.equal(rules.available(ineligible,'Q025'),false);
+ }
+ const next=clone(before);Object.assign(next,rules.canonicalResources(before,'Q025').values);
+ next.round=1;next.tiles={'0,0':{id:'L088',name:'Ironhaven',enemies:[]}};
+ const mineIds=['L095','L096','L097'];
+ next.pool=['L089','L090','L091','L093','L094',...mineIds,'L098'].map(id=>({id}));
+ Object.assign(next.campaign,{currentQuest:'Q025',downtime:false,c34Quest:{id:'Q025',resolved:false,
+  counters:{collapse:0},flags:{optional:{},transformed:false,revealed:{L088:true}},
+  objectives:Object.fromEntries(mineIds.map(loc=>[`${loc}#0`,{loc,hp:1,max:1}]))}});
+ for(const st of Object.values(next.heroRuntimeStates))Object.assign(st,{x:0,y:0,hp:5});
+ rules.applyChapterContinuation(before,next,'Q025');
+ const command={fromQuest:'Q012',quest:'Q025'};
+ const accepted=rules.validate(before,{game:next},command);
+ assert.equal(accepted.error,undefined);
+ const game=accepted.state.game;
+ for(const field of ['partyHeroes','inventory','equipped','explosiveCrossbow1061','gold','levels','xp',
+  'equipmentDecks','lootDeck','lootDiscard','partyQuestItems'])assert.deepEqual(game[field],before[field],field);
+ assert.deepEqual(game.campaign.questStatus,{Q012:'Completed',Q025:'Available',Q026:'Available',Q027:'Available'});
+ assert.equal(game.campaign.c3Instability,2);
+ assert.equal(game.campaign.campaignEnded,false);
+ assert.deepEqual(game.campaign.q012Trophies1061,before.campaign.q012Trophies1061);
+ for(const change of [g=>g.pool.pop(),g=>g.campaign.c3Instability=0,g=>g.campaign.c34Quest.counters.collapse=1,
+  g=>g.campaign.c34Quest.objectives['L095#0'].hp=0,g=>g.inventory.Garruk=[]]){
+  const invalid=clone(next);change(invalid);assert.ok(rules.validate(before,{game:invalid},command).error);
+ }
+ const stale=clone(next);delete stale.explosiveCrossbow1061;
+ assert.deepEqual(rules.validate(before,{game:stale},command).state.game.explosiveCrossbow1061,{EQ057:true});
+});
+
+test('Q041 uses one fewer solo Anchor and Q042 removes a Ward only for the exact held Thornsigil',()=>{
+ for(const partySize of [1,2,3,4]){
+  const expected=partySize===1?2:3;
+  const anchors=tempestQuestFixture('Q041',partySize);
+  const first=rules.validate(anchors.before,anchors.state,anchors.cmd);
+  assert.equal(first.error,undefined);
+  assert.equal(Object.keys(first.state.game.campaign.c34Quest.objectives).length,expected);
+  assert.ok(Object.values(first.state.game.campaign.c34Quest.objectives).every(row=>row.loc==='L145'&&row.hp===1&&row.max===1));
+  for(const [items,discount] of [[[],0],[['LT175'],1],[[{id:'LT175',qty:0}],0],[[{id:'LT175',qty:1}],1]]){
+   const {before,state,cmd}=tempestQuestFixture('Q042',partySize);
+   before.partyQuestItems=items;
+   state.game.partyQuestItems=clone(items);
+   state.game.campaign.c34Quest={id:'Q042',resolved:false,objectives:{forged:{loc:'L146',hp:0,max:2}},
+    flags:{wardSurges:99}};
+   const opened=rules.validate(before,state,cmd);
+   assert.equal(opened.error,undefined);
+   const next=opened.state.game,story=next.campaign.c34Quest;
+   assert.deepEqual(next.partyQuestItems,items);
+   assert.equal(Object.keys(story.objectives).length,expected-discount);
+   assert.ok(Object.values(story.objectives).every(row=>row.loc==='L146'&&row.hp===2&&row.max===2));
+   assert.deepEqual(story.flags,{optional:{},transformed:false,revealed:{L143:true}});
+   assert.deepEqual(story.counters,{});
+  }
+ }
+});
+
+test('Q042 never removes the last Thorn Ward from the physical boss gate',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const {before,state,cmd}=tempestQuestFixture('Q042',1);
+ before.partyQuestItems=['LT175'];state.game.partyQuestItems=['LT175'];
+ const opened=rules.validate(before,state,cmd);
+ assert.equal(opened.error,undefined);
+ const g=opened.state.game;
+ g.tiles['0,0'].id='L146';
+ const boss={...clone(W.C.get('E077')),enemyId:'E077',hp:23,max:23,conditions:[]};
+ g.tiles['0,0'].enemies=[boss];
+ assert.equal(Object.keys(g.campaign.c34Quest.objectives).length,1);
+ assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).damage,10);
+ assert.equal(boss.hp,13);
+ g.campaign.c34Quest.objectives['L146#0'].hp=0;
+ assert.equal(W.damageEnemy(g,boss,20,{attackerId:'Rowan',isAttack:true}).defeated,true);
+ assert.deepEqual(g.partyQuestItems,['LT175']);
+});
+
+test('Heartseed uses the printed solo and party Binding Totems and keeps the marked Feeding Root active',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ for(const count of [1,2,3,4]){
+  const binding=tempestQuestFixture('Q044',count);
+  const origin=rules.validate(binding.before,binding.state,binding.cmd).state.game;
+  const totems=Object.values(origin.campaign.c34Quest.objectives);
+  assert.equal(totems.length,count===1?2:3);assert.ok(totems.every(row=>row.loc==='L154'&&row.hp===2));
+  for(const [items,marked] of [[[],false],[['LT176'],true],[[{id:'LT176',qty:0}],false]]){
+   const cat=tempestQuestFixture('Q045',count);cat.before.partyQuestItems=items;cat.state.game.partyQuestItems=clone(items);
+   const game=rules.validate(cat.before,cat.state,cat.cmd).state.game;
+   const roots=Object.values(game.campaign.c34Quest.objectives);
+   assert.equal(roots.length,count===1?3:4);
+   assert.equal(roots.every(row=>row.loc==='L155'&&row.hp===1&&row.max===1),true);
+   assert.equal(roots.filter(row=>row.heartseedDamage1061===1).length,Number(marked));
+   const enemy={...clone(W.C.get('E084')),enemyId:'E084',hp:21,conditions:[]};
+   game.tiles['0,0'].id='L155';game.tiles['0,0'].enemies=[enemy];
+   const base=W.enemyArmor(game,enemy);
+   game.campaign.c34Quest.objectives['L155#0'].hp=0;
+   assert.equal(W.enemyArmor(game,enemy),base-1);
+   assert.deepEqual(game.partyQuestItems,items);
+  }
+ }
+});
+
+test('Q048 reduces exactly one Bloom Root for a held Heartseed Ward or the distinct earned alliance',()=>{
+ const source={partyHeroes:['Aldric','Lyra'],campaign:{c4Blight:4},partyQuestItems:[]};
+ const roots=g=>Object.values(rules.hollowBloomSetup(g).quest.objectives).map(row=>row.hp);
+ assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:0}];assert.deepEqual(roots(source),[2,2,2]);
+ source.partyQuestItems=[{id:'LT176',qty:1}];assert.deepEqual(roots(source),[1,2,2]);
+ source.campaign.c4FreeSpiritsAllied=true;assert.deepEqual(roots(source),[1,2,2]);
+ source.partyQuestItems=[];assert.deepEqual(roots(source),[1,2,2]);
+});
+
+test('Q026 uses the printed solo Cache count and only a physically held Map damages one Q027 Relay Anchor',()=>{
+ const source={partyHeroes:['Aldric'],campaign:{c3SurveyNetworkRestored:true},partyQuestItems:[]};
+ const objectives=quest=>Object.values(rules.ironspineSurveyObjectives(source,quest)).map(row=>[row.loc,row.hp,row.max]);
+ assert.deepEqual(objectives('Q026'),[['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=[{id:'LT167',qty:0}];
+ assert.deepEqual(objectives('Q027'),[['L100',2,2],['L100',2,2]]);
+ source.partyQuestItems=['LT167'];
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2]]);
+ source.partyHeroes.push('Lyra');
+ assert.deepEqual(objectives('Q026'),[['L098',1,1],['L098',1,1]]);
+ assert.deepEqual(objectives('Q027'),[['L100',1,2],['L100',2,2],['L100',2,2]]);
+ assert.deepEqual(source.partyQuestItems,['LT167']);
+});
+
+test('EN028 same-chapter Quest setup carries canonical earned skips and rejects stale replacements',()=>{
+ const hotfix=require('../public/hotfix-rules-v1067.js');
+ const {before,state,cmd}=fixture();
+ hotfix.hiddenTrail(before,7,null);
+ const first=rules.validate(before,state,cmd);
+ assert.equal(first.error,undefined);
+ assert.deepEqual(first.state.game.campaign.hiddenTrail1067,{chapter:'WE001'});
+ assert.equal(hotfix.consumeHiddenTrail(before,'First Visit'),true);
+ const next=rules.validate(before,first.state,cmd);
+ assert.equal(next.error,undefined);
+ assert.equal(next.state.game.campaign.hiddenTrail1067,undefined);
 });

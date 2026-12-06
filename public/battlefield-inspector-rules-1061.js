@@ -12,7 +12,7 @@
 
 const enemyNames=Object.freeze({
  Barricade:'Barricade', BurningTrail:'Burning Trail', CaveIn:'Cave-In', Charge:'Charge', Fire:'Fire',
- Flood:'Flood', Fracture:'Fracture', Gale:'Gale', Mirage:'Mirage', Shard:'Shard Hazard',
+ Flood:'Flood', Fracture:'Fracture', Gale:'Gale', Heat:'Heat Hazard', Mirage:'Mirage', Shard:'Shard Hazard',
  Snare:'Enemy Snare', TribalTotem:'Tribal Totem', WebZone:'Web Zone',
 });
 const heroDefinitions=Object.freeze({
@@ -76,7 +76,9 @@ function enemyAbility(p){
 }
 
 function enemyPiece(p){
- const details=enemyAbility(p);
+ const routeRules=p.sourceId==='EN076'?{source:'Black Squall · EN076',rules:'Leaving this Location costs 1 additional Action.'}:
+  p.sourceId==='EN104'?{source:'Falling Starfire · EN104',rules:'At Scorched Road, the first Move through each Round costs 1 additional Action at Sunfall 3 or higher. Leaving Sandstorm Pass costs 1 additional Action.'}:null;
+ const details=routeRules||enemyAbility(p);
  let duration={encounter:'Until encounter end',round:'Through the end of this Round',phase:'Through the end of this phase'}[p.duration];
  if(p.kind==='Charge'&&Number.isSafeInteger(p.dueRound))duration=`Through the end of the Enemy Phase in Round ${p.dueRound}`;
  if(p.consumeOnEntry===true&&duration)duration+=', or until it triggers';
@@ -170,11 +172,16 @@ function project(game){
     source:game.campaign?.activeEvent||tile.id,rules,note:'The original placing effect was not recorded.'});
   }
   const consecration=tile.consecratedAuthority33627;
-  if(consecration?.active===true&&publicRecord(consecration)&&consecration.id&&consecration.owner==='Elara')add(key,{
-   id:`consecration:${consecration.id}`,definition:'H003-017',name:'Consecrated Ground',source:'Wings of Mercy · H003-017',owner:consecration.owner,quantity:1,
-   duration:'Until the start of Elara’s next turn',rules:'The first time each Hero here recovers Health each Round, they recover 1 additional Health.',
-   note:'This ground records a healing bonus. The separate Consecrated status (SE053) prevents gaining Cursed or Hexed while its source grants it.',
-  });
+  if(consecration?.active===true&&publicRecord(consecration)&&consecration.id&&consecration.owner==='Elara'){
+   const sources={'H003-004':'Consecrated Blow','H003-006':'Beacon of Hope','H003-009':'Sanctuary','H003-011':'Aegis of the Dawn','H003-017':'Wings of Mercy'};
+   const source=Object.hasOwn(sources,consecration.cardId)?consecration.cardId:'H003-017';
+   add(key,{id:`consecration:${consecration.id}`,definition:source,name:'Consecrated Ground',
+    source:`${sources[source]} · ${source}`,owner:consecration.owner,quantity:1,
+    duration:'Until the start of Elara’s next turn',
+    rules:'The first time each Hero here recovers Health each Round, they recover 1 additional Health.',
+    note:'This ground records a healing bonus. The separate Consecrated status (SE053) prevents gaining Cursed or Hexed while its source grants it.',
+   });
+  }
   const smoke=tile.smokeBombTurn1061;
   if(publicRecord(smoke)&&Statuses?.smokeAllowsMove(game,tile))add(key,{
    id:`smoke:${smoke.token}:${key}`,definition:'LT015',name:'Smoke Bomb',source:'Smoke Bomb · LT015',owner:smoke.hero,quantity:1,
