@@ -792,9 +792,14 @@ const encounterEffects=()=>typeof module==='object'&&module.exports?require('./e
 const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
  vanguardMove(g,h,fromKey,to,!forced&&options.vanguardMove===true);
- if(g.tiles?.[to]?.weatheredMapReveal1061){
+ const entered=g.tiles?.[to];
+ if(entered?.weatheredMapReveal1061){
   const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
-  locations?.activateWeatheredMapReveal(g,h,fromKey,to);
+  const started=locations?.activateWeatheredMapReveal(g,h,fromKey,to);
+  if(started&&forced&&['Enemy Phase','World Phase'].includes(g.phase)&&entered.id==='L043'&&locations.grantRevealArmor(g,h,entered.id)){
+   locations.markReveal(g,to,h);
+   log(options,`Blanketing Fog: ${h} gains +1 Armor until the start of their next turn.`);
+  }
  }
  // Both grants cover the same next Move Action.
  if(!forced&&(options.moveGrant1061==='SD033'||options.moveGrant1061==='LT140'))movementRules()?.consume(g,h);

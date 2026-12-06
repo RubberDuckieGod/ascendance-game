@@ -379,6 +379,78 @@ function configureTravelSearch(g,expected,quest,event){
  if(expected.lootBeforeTravel)g.lootDeck=['LT118','LT001'];
  if(expected.damageBeforeTravel)g.conditions=['Guarded'];
 }
+test('SD005 hosted forced Blanketing Fog saves the phase movement and Reveal together', {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-weathered-map-forced-')),port=await freePort(),g=fixture(),clients=[];
+ const room='WEATHERED-MAP-FORCED',file=path.join(dir,room+'.json'),peek=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const W=require('../public/enemy-world-v1074.js'),C=require('../public/enemy-catalog-v1074.js');
+ let child;
+ const join=async hero=>{
+  const client=await connect(port,room,hero);clients.push(client);
+  await client.wait(client.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+  return client;
+ };
+ const armor=game=>W.heroEffects(game,'Lyra').filter(effect=>effect.stackingKey==='locationReveal:L043');
+ try{
+  Object.assign(g.campaign,{currentQuest:'Q005',activeEvent:'WE002',questStatus:{Q005:'Available'}});
+  Object.assign(g,{round:3,actions:3,hero:{x:-2,y:0},lyra:{...g.lyra,actions:3},activeEncounter320:null});
+  const chief={...C.get('E010'),enemyId:'E010',hp:20,max:20,conditions:[],roomEnemyId3301:'weathered-map-war-chief'};
+  g.tiles={
+   '-2,0':{id:'L000',name:'Stonebrook',visited:true,edges:{},enemies:[]},
+   '0,0':{id:'L003',name:'Woodland Clearing',visited:true,edges:{E:true},enemies:[chief]},
+   '1,0':{id:'L043',name:'Foggy Meadow',visited:false,edges:{W:true},enc:true,enemies:[],
+    weatheredMapReveal1061:true,revealResolved:false},
+  };
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const host=await join('Aldric'),owner=await join('Lyra');
+  const turn=async(client,op)=>{
+   const settled=await client.rpc('TURN_COMMAND',op,{round:3});
+   assert.equal(settled.type,'TURN_COMMAND_ACK',settled.data.reason);
+  };
+  await turn(host,'CLAIM_TURN');await turn(host,'PASS');await turn(owner,'CLAIM_TURN');
+  const hostMark=host.messages.length,ownerMark=owner.messages.length;
+  await turn(owner,'PASS');
+  const job=(await Promise.race([host.wait(hostMark,event=>event.type==='ROUND_RESOLVE'),
+   owner.wait(ownerMark,event=>event.type==='ROUND_RESOLVE')])).data;
+  const worker=job.resolverRole==='Lyra'?owner:host;
+  const state=structuredClone((await worker.canonical()).data);
+  const game=state.game,held=game.tiles['1,0'];
+  game.phase='World Phase';
+  const target=W.normalHero(game,'Lyra'),warChief=game.tiles['0,0'].enemies[0];
+  W.S.body(game,'Lyra').hp-=1;
+  W.run(game,warChief,'afterDamage',[target,1],{attack:{melee:true,range:0}});
+  assert.equal(W.key(W.S.position(game,'Lyra')),'1,0');
+  assert.equal(held.revealResolved,true);assert.equal(held.firstReveal33627.hero,'Lyra');
+  assert.equal(armor(game).length,1);
+  Object.assign(game,{round:4,phase:'Hero Phase',passedHeroes32521:{}});
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const submit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',result),event=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(event.type));
+  const before=peek();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const blocked=await submit();assert.equal(blocked.type,'ROUND_RESOLVE_REJECTED');
+   assert.match(blocked.data.reason,/Weathered Map Reveal could not be saved/);
+   assert.deepEqual(peek(),before);
+   const live=(await owner.canonical()).data.game;
+   assert.equal(W.key(W.S.position(live,'Lyra')),'0,0');assert.equal(armor(live).length,0);
+   assert.equal(live.tiles['1,0'].weatheredMapReveal1061,true);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const received=await submit();assert.equal(received.type,'ROUND_RESOLVE_ACK',received.data.reason);
+  assert.equal((await submit()).type,'ROUND_RESOLVE_REJECTED');
+  owner.close();
+  const restored=await join('Lyra');
+  for(const saved of [peek().game,(await restored.canonical()).data.game]){
+   assert.equal(W.key(W.S.position(saved,'Lyra')),'1,0');assert.equal(saved.lyra.hp,g.lyra.hp-1);
+   assert.equal(saved.round,4);assert.equal(saved.tiles['1,0'].weatheredMapReveal1061,undefined);
+   assert.equal(saved.tiles['1,0'].visited,false);
+   assert.deepEqual(saved.tiles['1,0'].firstReveal33627,{location:'L043',hero:'Lyra',round:3,weatheredMap1061:true});
+   assert.equal(armor(saved).length,1);assert.equal(armor(saved)[0].amount,1);
+   assert.deepEqual(saved.encDeck,before.game.encDeck);
+  }
+  t.diagnostic(JSON.stringify({quest:'Q005',forcedSource:'E010.CrushingBlow',hero:'Lyra',position:['0,0','1,0'],
+   armor:[0,1],revealRound:3,firstVisitUntouched:true,rollback:true,rejoined:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
 const stashLoot={key:'loot:LT001',kind:'loot',id:'LT001',qty:1};
 function seedUnfinishedSearchReward(g,catalogue){
  const enemyId='older-search-scout';

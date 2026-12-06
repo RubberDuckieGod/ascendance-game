@@ -8,6 +8,50 @@ function fixture(id,quest='Q024'){
  return {g,enemy};
 }
 
+test('SD005 Weathered Map grants Blanketing Fog after the real forced Crushing Blow, until Lyra starts her next turn',()=>{
+ const {g,enemy}=fixture('E010','Q005');
+ g.phase='World Phase';
+ g.round=3;
+ g.hero.x=-2;
+ g.lyra.x=0;
+ g.lyra.statusActivation33627={start:'lyra-round-3'};
+ Object.assign(g.tiles['0,0'],{id:'L003',name:'Woodland Clearing'});
+ const meadow=g.tiles['1,0'];
+ Object.assign(meadow,{id:'L043',name:'Foggy Meadow',weatheredMapReveal1061:true,revealResolved:false,visited:false});
+ const armor=game=>W.heroEffects(game,'Lyra').filter(effect=>effect.stackingKey==='locationReveal:L043');
+ assert.deepEqual(armor(g),[]);
+ const prior=structuredClone(g);
+ W.run(g,enemy,'afterDamage',[W.normalHero(g,'Lyra'),1],{attack:{melee:true,range:0}});
+ assert.equal(W.key(W.S.position(g,'Lyra')),'1,0');
+ assert.equal(meadow.weatheredMapReveal1061,undefined);
+ assert.equal(meadow.revealResolved,true);
+ assert.deepEqual(meadow.firstReveal33627,{location:'L043',hero:'Lyra',round:3,weatheredMap1061:true});
+ assert.equal(meadow.visited,false);
+ assert.deepEqual(armor(g).map(effect=>[effect.stat,effect.amount,effect.appliedHeroToken]),[['armor',1,'lyra-round-3']]);
+ assert.equal(W.heroEffects(g,'Aldric').length,0);
+ assert.equal(W.heroMoved(g,'Lyra','0,0',{forced:true}),true);
+ assert.equal(armor(g).length,1);
+
+ const restored=JSON.parse(JSON.stringify(g));
+ W.heroStart(restored,'Aldric',{token:'aldric-round-4'});
+ assert.equal(armor(restored).length,1);
+ W.heroStart(restored,'Lyra',{token:'lyra-round-4'});
+ assert.equal(armor(restored).length,0);
+ assert.deepEqual(restored.tiles['1,0'].firstReveal33627,meadow.firstReveal33627);
+
+ for(const [phase,tile] of [['Hero Phase','L043'],['World Phase','L005']]){
+  const hold=structuredClone(prior);
+  hold.phase=phase;hold.tiles['1,0'].id=tile;
+  W.run(hold,hold.tiles['0,0'].enemies[0],'afterDamage',[W.normalHero(hold,'Lyra'),1],{attack:{melee:true,range:0}});
+  const entered=hold.tiles['1,0'];
+  assert.equal(W.key(W.S.position(hold,'Lyra')),'1,0');
+  assert.equal(entered.weatheredMapReveal1061,true);
+  assert.equal(entered.revealResolved,false);
+  assert.equal(entered.revealingHero33627,'Lyra');
+  assert.deepEqual(armor(hold),[]);
+ }
+});
+
 test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{
  const {g,enemy:spirit}=fixture('E031','Q003');
  g.equipped={Aldric:{Weapon:'EQ115'}};

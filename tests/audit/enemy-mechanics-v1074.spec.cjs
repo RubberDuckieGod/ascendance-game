@@ -9470,3 +9470,43 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
   await info.attach('command-the-fallen-native-entry',{contentType:'application/json',body:JSON.stringify({before,result,receipt})});
  }finally{await room.close();await completion?.catch(()=>{})}
 });
+
+for(const multi of [false,true])test(
+ `SD005 ${multi?'hosted':'solo'} Weathered Map resolves Blanketing Fog on actual E010 Crushing Blow entry`,async({browser},info)=>{
+ const quest='Q005',target='Lyra';
+ const room=await setup(browser,{quest,party:['Aldric',target],heroes:{Aldric:{key:'-2,0'},Lyra:{key:'0,0'}},
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  tiles:{'-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:false,E:true}},
+   '1,0':{id:'L043',name:'Foggy Meadow',terrain:'Meadow',traits:['Outdoor','Meadow','Fog','Low Visibility'],
+    edges:{W:true,E:false},visited:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Blanketing Fog — The revealing Hero gains +1 Armor until the start of their next turn.'},'2,0':{edges:{W:false,E:false}}},
+  enemies:[{id:'E010',key:'0,0',patch:{hp:20,max:20,move:0,range:0}}]},multi);
+ const page=room.pages[0];
+ const snapshot=client=>client.evaluate(hero=>{
+  const tile=g.tiles['1,0'],body=ascStatusRules33627.body(g,hero);
+  return {round:g.round,phase:g.phase,waiting:!!tile.weatheredMapReveal1061,resolved:!!tile.revealResolved,
+   position:[body.x,body.y],hp:body.hp,firstReveal:tile.firstReveal33627??null,
+   armor:ascEnemyWorld1074.heroEffects(g,hero).filter(row=>row.stackingKey==='locationReveal:L043'),
+   phaseEvidence:enemyAudit1074.packets.filter(message=>message.type==='ROUND_RESOLVE_ACK').map(message=>message.data?.toRound),
+  };
+ },target);
+ try{
+  const before=await snapshot(page);
+  expect(before).toMatchObject({waiting:true,resolved:false,position:[0,0],firstReveal:null,armor:[]});
+  await finishRound(room);
+  const after=await snapshot(page);
+  await info.attach('weathered-map-crushing-blow-entry',{contentType:'application/json',body:JSON.stringify({multi,before,after})});
+  expect(after.position).toEqual([1,0]);expect(after.hp).toBeLessThan(before.hp);
+  const settled={waiting:false,resolved:true,firstReveal:{hero:target,round:3,weatheredMap1061:true},
+   armor:[{amount:1,stat:'armor',duration:'startNextHeroActivation'}]};
+  expect(after).toMatchObject(settled);
+  if(multi){
+   const owner=room.pages[1];
+   await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+   await reload(room,1);
+   await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+   await info.attach('saved-forced-entry-rejoin',{contentType:'application/json',body:JSON.stringify(await snapshot(owner))});
+  }
+ }finally{await room.close()}
+});
