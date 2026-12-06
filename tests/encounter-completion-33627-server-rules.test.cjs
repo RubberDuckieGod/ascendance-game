@@ -751,6 +751,85 @@ for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}
  });
 }
 
+const beastTerritoryEarlierCases=[
+ {title:'uses an initial printed Beast directly',stock:['EN013','EN030','EN004'],expected:'EN013',remaining:['EN030','EN004']},
+ {title:'bottoms initial printed Combat and draws the next printed Beast',stock:['EN025','EN004','EN030'],expected:'EN004',remaining:['EN030','EN025']},
+ {title:'resolves a single non-Beast replacement normally',stock:['EN025','EN030','EN004'],expected:'EN030',
+  expectedType:'Respite',remaining:['EN004','EN025'],rolled:true},
+];
+for(const scenario of beastTerritoryEarlierCases)test(`SD073 earlier paid Search ${scenario.title}`,async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-sd073-earlier-')),port=await freePort(),g=fixture();
+ const room='BEAST-TERRITORY-EARLIER',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const stored=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function join(hero){
+  const socket=await connect(port,room,hero);
+  await socket.wait(socket.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  return socket;
+ }
+ try{
+  configureTravelSearch(g,{id:'SD073',site:lookoutSearchSite},'Q004','WE002');
+  const catalogue=regionalEncounterCards.catalog(g);
+  g.encDeck=scenario.stock.map(id=>({...catalogue.find(card=>card.id===id),uid:`beast-territory-${id}`,
+   ...(!scenario.rolled||id!==scenario.expected?{fixedSeverity:1}:{})}));
+  g.encDiscard=[catalogue.find(card=>card.id==='EN012')];g.searchNextEncounterMod=2;
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await join('Aldric');peer=await join('Lyra');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const search=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD073']});
+  assert.equal(search.data.result.pending.card.id,'SD073');
+  assert.equal(search.data.turn.actions.Aldric,2);
+  const reserved=stored(),resolve=()=>actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'resolve-beast-territory'});
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await resolve();
+   assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(refused.data.reason,/could not be saved/i);
+   assert.deepEqual(stored(),reserved);
+   const afterRefusal=(await peer.canonical()).data;
+   assert.deepEqual(afterRefusal.game.encDeck,reserved.game.encDeck);
+   assert.equal(afterRefusal.explorationAuthority3305.pendingByHero.Aldric.card.id,'SD073');
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const resolved=await resolve();
+  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  assert.equal(resolved.data.result.directTravelSearch,'SD073');
+  const pending=resolved.data.result.pending,saved=stored();
+  const check=state=>{
+   assert.deepEqual(state.explorationAuthority3305.pendingByHero.Aldric,pending);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Lyra,undefined);
+   assert.equal(state.game.searchNextEncounterMod,scenario.rolled?0:2);
+   assert.equal(state.game.tiles['0,0'].searchCount,1);
+   assert.equal(state.game.actions,2);
+   assert.deepEqual(state.game.encDeck,scenario.remaining.map(id=>g.encDeck.find(card=>card.id===id)));
+   assert.deepEqual(state.game.encDiscard,g.encDiscard);
+   assert.deepEqual(state.game.lootDeck,g.lootDeck);
+  };
+  assert.equal(pending.card.id,scenario.expected);
+  assert.equal(pending.card.type,scenario.expectedType??'Beast');
+  assert.equal(pending.encounterSerial33621,1);
+  assert.equal(pending.severityMode,scenario.rolled?'rolled':'fixed');
+  if(scenario.rolled){
+   assert.ok(Number.isInteger(pending.baseRoll)&&pending.baseRoll>=1&&pending.baseRoll<=6);
+   assert.equal(pending.worldModifier,2);
+   assert.equal(pending.severity,pending.baseRoll+2);
+  }else{
+   assert.equal(pending.severity,1);
+   assert.equal(pending.baseRoll,null);
+  }
+  check(saved);check((await peer.canonical()).data);
+  assert.equal((await resolve()).data.duplicate,true);
+  actor.close();peer.close();await stop(child);
+  child=await start(dir,port);actor=await join('Aldric');
+  check((await actor.canonical()).data);
+  t.diagnostic(JSON.stringify({quest:'Q004',event:'WE002',site:'L006',initialStock:scenario.stock,
+   encounter:pending.card.id,type:pending.card.type,severity:pending.severity,serial:pending.encounterSerial33621,
+   baseRoll:pending.baseRoll,remaining:saved.game.encDeck.map(card=>card.id),discard:saved.game.encDiscard.map(card=>card.id),
+   modifier:saved.game.searchNextEncounterMod,searchCount:saved.game.tiles['0,0'].searchCount,actions:saved.game.actions,
+   savedRollbackAndRetry:true,persistedAfterRestart:true}));
+ }finally{actor?.close();peer?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 const goblinCampfireCases=[
  {id:'EN003',label:'after the Scout Patrol choice',quest:'Q003',event:'WE001',site:regionalEncounterSites.FOREST,followUp:'EN028'},
  {id:'EN015',label:'after paying the Goblin toll',quest:'Q007',event:'WE003',site:caravanSearchSite},

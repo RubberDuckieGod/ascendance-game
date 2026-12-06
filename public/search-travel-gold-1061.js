@@ -22,7 +22,7 @@ function eligible(id,tile){
  return cards[id].terrain.some(terrain=>tags.includes(terrain));
 }
 const scope=g=>JSON.stringify([g?.campaign?.instanceId32537||'',g?.campaign?.currentQuest||'',g?.campaign?.questAttempt||0,g?.questTransitionAuthority33626?.epoch||0]);
-const beast=card=>/\bBeast\b/i.test(String(card?.type||''));
+const encounterDeck=()=>typeof module==='object'&&module.exports?require('./encounter-deck-rules-33624.js'):globalThis.ascEncounterDeckRules33624;
 const serial=p=>{const n=Number(p?.encounterSerial33621);return Number.isSafeInteger(n)&&n>0?String(n):null};
 const ledger=g=>g?.[field]?.scope===scope(g)&&g[field].entries?g[field]:null;
 const livingIds=g=>new Set(Object.values(g.tiles||{}).flatMap(tile=>(tile.enemies||[])
@@ -79,7 +79,7 @@ function bind(g,p,spawned=[],{standaloneWagon=false,tollPaid=0}={}){
  const rule=cards[source.searchId],storage=ledger(g)||{scope:scope(g),entries:{}};
  const existing=storage.entries[source.serial];
  if(existing&&!existing.awaitingCard)return {duplicate:true};
- if(!existing&&rule?.beast&&!beast(p.card))return {};
+ if(!existing&&rule?.beast&&!encounterDeck().isBeastEncounter(p.card))return {};
  const ids=[...new Set(spawned.map(entry=>String(entry?.roomEnemyId||'')).filter(Boolean))],live=livingIds(g);
  if(ids.some(id=>!live.has(id)))return {};
  if(!existing&&rule?.goblins&&!(p.card.id==='EN015'&&tollPaid>0)){

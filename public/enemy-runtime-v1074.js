@@ -112,6 +112,43 @@ let arcaneMissileSettlement1061=null;
 function reserveArcaneMissile1061(id){
  arcaneMissileSettlement1061={game:G(),id};
 }
+let corpseExplosionPlay1061=null,corpseExplosionPending1061=null;
+function reserveCorpseExplosionServant1061(game,card,servant){
+ const play=corpseExplosionPlay1061;
+ if(play?.game!==game||play.cardUid!==card.uid)return;
+ play.servantId=servant.id;
+ play.locationKey=servant.locationKey;
+ play.targets=game.tiles[servant.locationKey].enemies.filter(enemy=>enemy.hp>0).map(enemy=>enemy.roomEnemyId3301);
+}
+function reserveCorpseExplosionCombat1061(id){if(corpseExplosionPending1061)corpseExplosionPending1061.id=id}
+function playRoomCorpseExplosion1061(card,dispatch){
+ const game=G(),hero='Mordren',body=S.body(game,hero),turn=window.ascRoomTurn33618;
+ if(!online()||!mpJoinReady||corpseExplosionPending1061||!turn?.canTakeNormalAction(hero)||
+    !body?.hand.includes(card)||globalThis.busy?.())return false;
+ const prior=window.ascApplyingRoom33621;
+ // The normal Attack resolver still emits Enemy and Equipment receipts.
+ // The room settles the predicted card and Action changes with the damage.
+ const before={...body,hand:[...body.hand],deck:[...body.deck],discard:[...body.discard]};
+ const play={game,cardUid:card.uid};
+ corpseExplosionPlay1061=play;
+ window.ascApplyingRoom33621=true;
+ let result;
+ try{result=dispatch()}
+ finally{
+  window.ascApplyingRoom33621=prior;
+  corpseExplosionPlay1061=null;
+  if(play.servantId)Object.assign(body,before);
+ }
+ if(!play.servantId)return result;
+ const {cardUid,servantId,locationKey,targets}=play;
+ (game.pendingWeaponAttack33621??={}).corpseExplosion1061={cardUid,servantId,locationKey,targets};
+ corpseExplosionPending1061={game,id:null};
+ if(window.ascCombat33621?.flush('corpse-explosion'))return true;
+ corpseExplosionPending1061=null;
+ delete game.pendingWeaponAttack33621.corpseExplosion1061;
+ mpSend('REQUEST_STATE',{});
+ return false;
+}
 function withEtchedEquipmentAttack(h,label,en,previous,resolve){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
@@ -3045,6 +3082,8 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   if(printedId==='H014-007'&&corpseExplosionPlay1061?.game===G())
+    frame.corpseExplosionTarget1061=selectedEnemy.roomEnemyId3301;
    const en=redirect(info.enemy,frame);if(!en)return false;
    if(overwatchStrike?.enemy===selectedEnemy&&overwatchUid&&frame.arcaneBallista1061)overwatchStrike.enemy=en;
    if(online()&&info.hero==='Mira'&&printedId==='H010-008'&&selectedEnemy.roomEnemyId3301){
@@ -3975,6 +4014,14 @@ function installRoom(){
    arcaneMissileSettlement1061=null;
    if(message.type==='COMBAT_COMMAND_REJECTED'&&data.reason)log(data.reason);
   }
+  if(message.type==='ADVENTURE_RESUME'||corpseExplosionPending1061?.id&&data.id===corpseExplosionPending1061.id&&
+     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
+   corpseExplosionPending1061=null;
+   if(message.type==='COMBAT_COMMAND_REJECTED'){
+    log(data.reason);
+    if(online())mpSend('REQUEST_STATE',{});
+   }
+  }
  const out=receive.apply(this,arguments);
  if(['COMBAT_STATE','HERO_STATE','COMBAT_COMMAND_ACK','HERO_COMMAND_ACK','ROOM_STATE','STATE','TURN_STATE','ADVENTURE_RESUME'].includes(message.type)){
   ensure();
@@ -4151,6 +4198,12 @@ function install(){
   if(result&&typeof result.finally==='function')return result.finally(finish);
   finish();
   return result;
+ };
+ const playWithAttackReceipts=window.playExtraCard;
+ if(playWithAttackReceipts)window.playExtraCard=function(card){
+  if(boundObjectiveRoom()&&controlledHero()==='Mordren'&&card?.id==='H014-007')
+   return playRoomCorpseExplosion1061(card,()=>playWithAttackReceipts.apply(this,arguments));
+  return playWithAttackReceipts.apply(this,arguments);
  };
  wrapAttack('heroBasicAttackFor',a=>({hero:a[0],enemy:a[1],weaponAttack:true,replace:e=>{a[1]=e}}));
  wrapAttack('playCard',a=>({hero:'Aldric',card:a[2],label:a[0],enemy:a[1],replace:e=>{a[1]=e}}));
@@ -4569,5 +4622,6 @@ window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeR
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reserveAldricLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||aldricLocalStrikePending1061?.enemy===enemy&&aldricLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
+Object.assign(window.ascEnemyRuntime1074,{reserveCorpseExplosionServant1061,reserveCorpseExplosionCombat1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

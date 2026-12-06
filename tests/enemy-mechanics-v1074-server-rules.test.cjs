@@ -34,6 +34,56 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('H014-007 Corpse Explosion saves the exact Servant, card cost and both Attack hits together',async()=>{
+ const battlefield=require('../public/battlefield-support-v1071.js');
+ const card={id:'H014-007',name:'Corpse Explosion',uid:'mordren-physical-corpse-explosion',cost:2,
+  speed:'Action',category:'Attack',target:'One Location',range:'Within 2 Connections',traits:'Arcane; Necromancy; Spell'};
+ const {a,b,name}=await room('E001',{owner:'Mordren',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Mordren','Aldric'];g.activeHero='Mordren';g.levels.Mordren=2;
+  g.heroRuntimeStates={Mordren:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],hand:[copy(card)],deck:[],discard:[]}};
+  g.equipped.Mordren={Weapon:null,Accessory:[]};g.inventory.Mordren=[];
+  g.tiles['0,0'].enemies=[];
+  const other={...copy(enemy),enemyUid1074:'corpse-explosion-other',armor:2,hp:20,max:20};
+  Object.assign(enemy,{armor:1,hp:20,max:20});
+  g.tiles['2,0'].enemies=[enemy,other];
+  assert.ok(battlefield.place(g,'2,0'));
+  assert.ok(battlefield.place(g,'1,0'));
+ }});
+ const before=(await a.canonical()).data.game;
+ const [chosen,remaining]=battlefield.pieces(before);
+ const targets=before.tiles['2,0'].enemies.map(enemy=>enemy.roomEnemyId3301);
+ const snapshot=game=>({actions:S.body(game,'Mordren').actions,hand:S.body(game,'Mordren').hand.map(row=>row.uid),
+  discard:S.body(game,'Mordren').discard.map(row=>row.uid),hp:game.tiles['2,0'].enemies.map(enemy=>enemy.hp),
+  bones:battlefield.pieces(game).map(piece=>piece.id),retired:game.boneRetired1071||[]});
+ const payload={id:'corpse-explosion-commit',weaponAttack33621:{corpseExplosion1061:{cardUid:card.uid,servantId:chosen.id,locationKey:'2,0',targets}},
+  enemyEvents1074:targets.map((enemyId,index)=>({enemyId,incoming:4-index,afterDamage:4-index,
+   beforeState:before.tiles['2,0'].enemies[index].enemyState1074||{},sourceHash1074:C.source.sha256,
+   attack:{attackerId:'Mordren',attackerKind:'hero',eventId:`corpse-explosion-hit-${index}`,damageType:'Physical',
+    isAttack:true,ranged:true,melee:false,equipmentCard1061:card.id,corpseExplosionTarget1061:enemyId}})),
+  changes:targets.map((enemyId,index)=>({enemyId,hpDelta:-(4-index)}))};
+ for(const fields of [{servantId:remaining.id},{targets:targets.slice(0,1)},{cardUid:'other-copy'}]){
+  const rejected=await a.rpc('COMBAT_COMMAND',undefined,{...payload,id:`corpse-refused-${Object.keys(fields)[0]}`,
+   weaponAttack33621:{corpseExplosion1061:{...payload.weaponAttack33621.corpseExplosion1061,...fields}}});
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(snapshot((await b.canonical()).data.game),snapshot(before));
+ }
+ const file=path.join(dir,name+'.json');
+ const blocker=file+'.tmp';fs.mkdirSync(blocker);
+ try{
+  const rejected=await a.rpc('COMBAT_COMMAND',undefined,payload);
+  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/);
+  assert.deepEqual(snapshot((await b.canonical()).data.game),snapshot(before));
+ }finally{fs.rmdirSync(blocker)}
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,payload)).type,'COMBAT_COMMAND_ACK');
+ const expected={actions:snapshot(before).actions-2,hand:[],discard:[card.uid],hp:[16,17],
+  bones:[remaining.id],retired:[chosen.id]};
+ assert.deepEqual(snapshot((await b.canonical()).data.game),expected);
+ assert.deepEqual(snapshot(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ assert.equal((await a.rpc('COMBAT_COMMAND',undefined,payload)).data.duplicate,true);
+ assert.deepEqual(snapshot((await b.canonical()).data.game),expected);
+});
+
 const dodgeRollCard={id:'H005-018',uid:'rowan-dodge-roll-physical-copy',name:'Dodge Roll',cost:0,speed:'Reaction',category:'Protection'};
 
 function rowanDodgeFixture(g){
@@ -3049,7 +3099,7 @@ test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through
  assert.equal(W.kindledFocusReceipt((await b.canonical()).data.game,'Malachar').cardUid,owned.uid);
 });
 
-async function survivingCombustionRoom(label){
+async function survivingCombustionRoom(label,{lethal=false}={}){
  const hero='Malachar',card={id:'H011-009',uid:'combustion-at-the-boundary',name:'Combustion',cost:2,speed:'Action',
   category:'Attack',traits:'Arcane; Fire; Spell; Evocation',keywords:'Fire'};
  const enemy=(name)=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,armor:1,conditions:[],enemyState1074:{}});
@@ -3059,6 +3109,10 @@ async function survivingCombustionRoom(label){
   const template=copy(g.tiles['1,0']);
   for(let x=0;x<=4;x++)g.tiles[x+',0']={...copy(template),edges:{W:x>0,E:x<4},enemies:[]};
   g.tiles['3,0'].enemies=[enemy('Surviving primary'),enemy('Same-site alternate')];
+  if(lethal){
+   g.tiles['3,0'].enemies[0].hp=7;
+   g.tiles['3,0'].enemies[1].conditions=[{name:'Barrier',remaining:2}];
+  }
   g.tiles['4,0'].enemies=[enemy('Fourth connection')];
   g.tiles['0,0'].edges.S={open:false};
   g.tiles['0,1']={...copy(template),edges:{N:{open:false}},enemies:[enemy('Closed connection')]};
@@ -3103,6 +3157,29 @@ test('the paid Combustion room saves one hit and one physical discard when the t
   health:{...view(opening).health,'Surviving primary':13}};
  for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
   assert.deepEqual(view(game),expected);
+});
+
+test('the paid Combustion room commits the exact two direct damage against a different Enemy’s Barrier',async()=>{
+ const {a,b,canonical,restored,opening,card}=await survivingCombustionRoom('RIDER-BARRIER',{lethal:true});
+ const [primary,alternate]=opening.tiles['3,0'].enemies;
+ const attack={attackerId:'Malachar',attackerKind:'hero',ranged:true,melee:false,damageType:'Fire',
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,kindledFocus1061:{cardUid:card.uid,castId:'one-combustion'}};
+ const first=damagePacket(opening,6,attack,primary.roomEnemyId3301);
+ const followUp=damagePacket(first.trial,2,{attackerId:attack.attackerId,attackerKind:'hero',isAttack:false,
+  ranged:true,melee:false,damageType:'Physical',equipmentCard1061:card.id,equipmentCardUid1061:card.uid},alternate.roomEnemyId3301);
+ assert.deepEqual([first.event.afterDamage,followUp.event.afterDamage],[7,0]);
+ const resolve=()=>a.rpc('COMBAT_COMMAND','',{id:'COMBUSTION-RIDER-BARRIER',
+  changes:[...first.changes,{enemyId:alternate.roomEnemyId3301,removeConditions:alternate.conditions}],
+  enemyEvents1074:[first.event,followUp.event]});
+ const answer=await resolve();
+ assert.equal(answer.type,'COMBAT_COMMAND_ACK',answer.data.reason);
+ assert.equal((await resolve()).data.duplicate,true);
+ for(const game of [await canonical(b),await restored()]){
+  assert.deepEqual(game.tiles['3,0'].enemies.map(en=>({name:en.name,hp:en.hp,conditions:en.conditions})),
+   [{name:alternate.name,hp:20,conditions:[]}]);
+  assert.equal(game.tiles['4,0'].enemies[0].hp,20);
+  assert.equal(W.kindledFocusReceipt(game,'Malachar').cardUid,card.uid);
+ }
 });
 
 test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal hit across connected Locations',async t=>{

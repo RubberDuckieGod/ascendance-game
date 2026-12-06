@@ -4246,6 +4246,8 @@ function startEncounter(source,origin=null){
   g.encDeck=[...g.encDeck,...shuffle(g.encDiscard)];g.encDiscard=[];
   index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):0;
  }
+ if(source==='Search Card'&&ctx.beastTerritory1061)index=window.ascEncounterDeckRules33624.beastTerritoryDrawIndex(g.encDeck,index,
+  deck=>merchant?merchant.eligibleEncounterIndex(deck,location):0);
  let [card]=g.encDeck.splice(index,1),sr=encounterSeverityResolution(source,ctx,card);
  if(sr.mode!=='fixed'&&!(mpMode==='remote'&&mpRoom)){
   const bonus=window.ascScoutPatrol1061?.takeRollBonus(g)||0;
@@ -5142,9 +5144,12 @@ function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
 function extraDealDirect(q,n,label,card){
  const hero=q.attackerId,W=window.ascEnemyWorld1074,E=window.ascEnemyRuntime1074;
+ const combustion=card?.id==='H011-009';
  const sunhammer=['H004-002','H004-004','H011-009'].includes(card?.id)&&window.ascStatusRules33627?.wearWeapon(g,hero,'EQ115');
- const damage=hero&&(W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero)||sunhammer)?
-  E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
+ const resolved=hero&&(combustion||W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero)||sunhammer)?
+  E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
+   ...(combustion?{equipmentCard1061:card.id,equipmentCardUid1061:card.uid}:{})}):null;
+ const damage=resolved??(combustion?window.ascStatusRules33627?.damage(q.en,n):null);
  if(damage==null)q.en.hp=Math.max(0,q.en.hp-n);
  log(damage==null?`${label}: ${q.en.name} suffers ${n} damage.`:`${label}: ${q.en.name} loses ${damage} Health after damage effects.`);
  if(q.en.hp<=0){
@@ -5274,6 +5279,7 @@ function searchStartEncounter(state,c,mod=0,after=null){
  if(c.id==='SD062')origin.ambushSearch1061=c.id;
  if(window.ascSearchTravelGold1061?.handles(c.id))origin.searchTravelGoldCard1061=c.id;
  if(c.id==='SD066')origin.brokenBarricade=true;
+ if(c.id==='SD073')origin.beastTerritory1061=true;
  if(c.id==='SD071'||c.id==='SD075')origin.directSearchSeverityIncrease1061=1;
  if(c.id==='SD069'){
    if(scoutKitRoomMode1061())return;
@@ -5344,11 +5350,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
- case'SD073':
-  trigger={mod:0};
-  if(!window.ascEncounterDeckRules33624?.suppressedSearchTravel(g,id))
-   log('Beast Territory: if the drawn Encounter is not Beast, use the Encounter deck controls to bottom it and draw again.');
-  break;
+ case'SD073':trigger={mod:0};break;
  case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};break;
  case'SD077':if(g.gold>=15&&confirm('Traveling Tinker: pay 15 Gold to draw 2 Loot cards?')){g.gold-=15;drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Traveling Tinker: keep one of the two Loot cards; discard the other manually if needed.')}break;
  case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
@@ -8596,7 +8598,9 @@ if(typeof addHeroCondition==='function'){
          const selected=prompt('Corpse Explosion: choose a Bone Servant (Cancel keeps the card)\n'+sites.map(({t},i)=>`${i+1}. ${t.name}`).join('\n'));
          site=sites[Number(selected)-1];
        }
-       if(!site||!window.ascBattlefieldSupport1071.remove(g,site.k))return false;
+       const servant=site&&window.ascBattlefieldSupport1071.remove(g,site.k);
+       if(!servant)return false;
+       window.ascEnemyRuntime1074?.reserveCorpseExplosionServant1061(g,c,servant);
        area(h,c,livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.d})),3);
        return true;
      }
@@ -8616,10 +8620,7 @@ if(typeof addHeroCondition==='function'){
      }
      if(id==='H011-009'&&ar.dead){
       const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en,combustionLocations);
-      if(q2){
-       if(window.ascEnemyWorld1074?.bloodletterAxe(g,h)||window.ascStatusRules33627?.wearWeapon(g,h,'EQ115'))extraDealDirect({...q2,attackerId:h},2,c.name,c);
-       else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}
-      }
+      if(q2)extraDealDirect({...q2,attackerId:h},2,c.name,c);
      }
      if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
@@ -10642,6 +10643,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
+     if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reserveAldricLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
@@ -11475,7 +11477,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     }finally{resolvingSearchGold1061=false}
    }
    if(window.ascEncounterDeckRules33624?.suppressedSearchTravel(g,searchId)||
-     searchRewards?.beforeTravel(searchId)||['SD050','SD060','SD061','SD062','SD063','SD066','SD067','SD068','SD071','SD072','SD074','SD075'].includes(searchId)||
+     searchRewards?.beforeTravel(searchId)||['SD050','SD060','SD061','SD062','SD063','SD066','SD067','SD068','SD071','SD072','SD073','SD074','SD075'].includes(searchId)||
      window.ascSearchTravelGold1061?.handles(searchId))return resolveEncounterSearch1061(searchId);
    if(searchId==='SD048'&&(g.campaign?.currentQuest==='Q039'||heroActionCount(pSearch.hero)===0)){
     const ack=await sendCommand('SEARCH_RESOLVE',{},true);

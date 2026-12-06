@@ -705,6 +705,70 @@ for(const scenario of [{quest:'Q004',event:'WE002'},{quest:'Q010',event:'WE004'}
   });
 }
 
+const beastTerritoryEarlierNative=[
+  {label:'keeps the first printed Beast',stock:['EN013','EN030','EN004'],picked:'EN013',name:'Boar Charge',remaining:['EN030','EN004']},
+  {label:'bottoms Combat for the next printed Beast',stock:['EN025','EN004','EN030'],picked:'EN004',name:'Wolf Pack',remaining:['EN030','EN025']},
+  {label:'resolves a non-Beast replacement without a second redraw',stock:['EN025','EN030','EN004'],
+   picked:'EN030',name:'Quiet Road',remaining:['EN004','EN025'],peaceful:true},
+];
+for(const scenario of beastTerritoryEarlierNative)for(const online of [false,true]){
+  signalTest(`SD073 earlier paid Search ${scenario.label} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+    const errors=[],encounterCommands=[];
+    page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+      const packet=JSON.parse(String(payload));
+      if(packet.type==='EXPLORATION_COMMAND'&&packet.data?.op==='ENCOUNTER_DRAW')encounterCommands.push(packet.data.op);
+    }));
+    await open(page,server.url,errors);
+    const canonicalSeed=await seed(page,{search:'SD073',encounter:scenario.stock[0],location:'L006',
+      quest:'Q004',event:'WE002',actions:3,searchLimit:1,online});
+    canonicalSeed.game.encDeck=await page.evaluate(stock=>{
+      g.encDeck=stock.map(id=>({...structuredClone(ENCS.find(card=>card.id===id)),fixedSeverity:1,uid:`beast-territory-${id}`}));
+      return structuredClone(g.encDeck);
+    },scenario.stock);
+    const peer=online?await browser.newPage():null;
+    const file=path.join(server.dir,`${room}.json`);
+    try{
+      if(peer){
+        fs.writeFileSync(file,JSON.stringify({room,state:canonicalSeed}));
+        await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+        await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+      }
+      const view=(game=g)=>({stock:game.encDeck.map(card=>[card.id,card.uid]),discard:game.encDiscard.map(card=>card.id),
+        hp:game.heroRuntimeStates.Garruk.hp,loot:game.lootDeck,site:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount});
+      const before=await page.evaluate(view);
+      expect(before).toMatchObject({stock:scenario.stock.map(id=>[id,`beast-territory-${id}`]),discard:[],site:'L006',searches:0});
+      expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(3);
+      await drawSearch(page,'SD073','Beast Territory');
+      await page.locator('#resolveSearch').click();
+      await encounterPending(page,scenario.picked,scenario.name);
+      const selection=await page.evaluate(()=>({id:pEnc.card.id,uid:pEnc.card.uid,base:pEnc.baseRoll,
+        severity:pEnc.severity,actions:heroActionCount('Garruk')}));
+      expect(selection).toEqual({id:scenario.picked,uid:`beast-territory-${scenario.picked}`,base:null,severity:1,actions:2});
+      const expected={...before,stock:scenario.remaining.map(id=>[id,`beast-territory-${id}`]),searches:1};
+      expect(await page.evaluate(view)).toEqual(expected);
+      let savedView=null;
+      if(peer){
+        const state=await canonical(peer);
+        expect(state.explorationAuthority3305.pendingByHero.Garruk.card.id).toBe(scenario.picked);
+        savedView=await peer.evaluate(view,JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+        expect(savedView).toEqual(expected);
+      }
+      let peaceful=null;
+      if(scenario.peaceful){
+        await page.locator('#resolveEnc').click();
+        await page.waitForFunction(()=>!pEnc);
+        peaceful={...expected,hp:expected.hp+1,discard:['EN030']};
+        await expect.poll(()=>page.evaluate(view)).toEqual(peaceful);
+        if(peer)await expect.poll(()=>peer.evaluate(view)).toEqual(peaceful);
+      }
+      expect(encounterCommands).toEqual([]);
+      expect(errors).toEqual([]);
+      await info.attach('beast-territory-earlier-receipt',{body:JSON.stringify({before,selection,
+       afterSelection:expected,savedView,peaceful,encounterCommands}),contentType:'application/json'});
+    }finally{if(peer)await peer.close()}
+  });
+}
+
 for(const online of [false,true])for(const beast of [false,true]){
   const encounter=beast?'EN004':'EN030',name=beast?'Wolf Pack':'Quiet Road';
   signalTest(`SD068 Scattered Bones applies Guarded before ${name} setup only for Beast in ${online?'two clients':'solo'}`,
