@@ -1270,7 +1270,7 @@ for(const scenario of [
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Cartridge pays for the real interceptor and expires at Round end`,async({browser},info)=>{
  test.setTimeout(65000);
  const hero='Mira',card='H010-003';
- const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:2},cards:{[hero]:[card,card]},
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{[hero]:3},cards:{[hero]:[card,card]},
   deckCards:{[hero]:['H010-001','H010-002','H010-004','H010-005','H010-006','H010-007','H010-008']},
   enemies:[
    {id:'E031',key:'1,0',patch:{name:'Ethereal Forest Spirit',hp:20,max:20,armor:0,move:0}},
@@ -1303,11 +1303,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Car
   expect(before.hand).toHaveLength(2);
   expect(new Set(before.hand).size).toBe(2);
   await play(/^Ethereal Forest Spirit/);
-  const paidOnce={actions:1,discard:[before.hand[0]],hand:[before.hand[1]],foes:before.foes};
+  const paidOnce={actions:2,discard:[before.hand[0]],hand:[before.hand[1]],foes:before.foes};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paidOnce);
   await play(/^Shielded War Chief/);
   const bodyguard='Intercepting Bodyguard',grant={source:card,round:before.round,duration:'Until triggered or end of round.'};
-  const paidTwice={actions:0,discard:before.hand,hand:[],foes:{
+  const paidTwice={actions:1,discard:before.hand,hand:[],foes:{
    'Ethereal Forest Spirit':before.foes['Ethereal Forest Spirit'],
    'Shielded War Chief':before.foes['Shielded War Chief'],
    'Three-Connection Raider':before.foes['Three-Connection Raider'],
