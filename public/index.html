@@ -1070,14 +1070,16 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  if(heroName==='Lyra')drawLyraCards(1);else drawHeroCards(1);
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
-function lyraAttackEnemy(e,label,bonus=0){clearHiddenOnAttack('Lyra');bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
- triggerLyraOpportunist(e);
+function lyraAttackEnemy(e,label,bonus=0,source){clearHiddenOnAttack('Lyra');bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
+ if(!source?.roomStrike)triggerLyraOpportunist(e);
  let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Lyra.`)}
- shadowSignalDefeatDraw('Lyra',exposed,dead);
- if(dead)q001AfterEnemyDefeat();
+ if(!source?.roomStrike){
+  shadowSignalDefeatDraw('Lyra',exposed,dead);
+  if(dead)q001AfterEnemyDefeat();
+ }
  return {dmg,dead,wasExposed:exposed};
 }
 function lyraEnemyHere(label){return chooseEnemyAtTile(g.tiles[key(g.lyra.x,g.lyra.y)],label)}
@@ -1131,6 +1133,12 @@ function chooseTwinBladesTargets(enemies){
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
+ const paidBasic=c.id==='H002-001';
+ const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
+ if(paidBasic){
+  c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
+  if(!c||g.lyra.actions<1||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
+ }
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
   if(c.name==='Twin Blades'){
@@ -1147,11 +1155,15 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    if(distinct){for(const en of targets)if(en.hp>0)lyraAttackEnemy(en,'Twin Blades')}
    else{e=targets[0];lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
   }else{
-   e=lyraEnemyHere(c.name);if(!e)return;
+   e=lyraEnemyHere(c.name);if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())return;
-   g.lyra.actions-=c.cost;let startedExposed=hasCond(e,'Exposed');let bonus=c.name==='Backstab'&&lyraStealth()?2:c.name==='Shadow Ambush'?3:c.name==='Death from the Shadows'?(4+(startedExposed?1:0)):0;
-   res=lyraAttackEnemy(e,c.name,bonus);
-   if(c.name==='Quick Strike'&&res.dead)drawLyraCards(1);
+   if(!roomStrike)g.lyra.actions-=c.cost;
+   if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-1)}
+   const strike=paidBasic?{card:c,roomStrike}:undefined;
+   let startedExposed=hasCond(e,'Exposed');let bonus=c.name==='Backstab'&&lyraStealth()?2:c.name==='Shadow Ambush'?3:c.name==='Death from the Shadows'?(4+(startedExposed?1:0)):0;
+   res=lyraAttackEnemy(e,c.name,bonus,strike);
+   if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
+   if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
    if(c.name==='Expose Weakness'&&res.dmg>0&&!res.dead)addExposed(e,g.round+1);
    if(c.name==='Backstab')g.lyra.stealth=false;
    if(c.name==='Shadow Ambush'){if(res.dead){drawLyraCards(1);if(confirm('Shadow Ambush: move to a connected Location?'))lyraMoveChoice('Shadow Ambush',1,true)}g.lyra.stealth=false}
@@ -4470,16 +4482,17 @@ async function reactionWindow(enemy,die,rawDamage,calculation){
 }
 
 
-function allyProtectionWindow(enemy,die,atk,target){
+function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false,interposeOnly=false}={}){
  return new Promise(resolve=>{
   if(target.id==='Aldric'||!partyHeroes().includes('Aldric')||!heroCanBeEnemyTarget('Aldric')){resolve(null);return}
   let tp=heroPos(target.id),ap=heroPos('Aldric'),same=tp.x===ap.x&&tp.y===ap.y;
   let ip=findHandCard('Interpose'),choices=[];
-  if(same&&ip&&g.actions>=1)choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
+  if(!skipInterpose&&same&&ip&&g.actions-Number(g.attackOnlyActions||0)>=1&&
+     !window.ascStatusRules33627?.actionError(g,{duringTurn:false}))choices.push({kind:'Interpose',card:ip,cost:1,bonus:1});
   // Unyielding Stand's redirect is handled in the common Enemy Attack path.
-  if(same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
+  if(!interposeOnly&&same&&g.lastBastion)choices.push({kind:'Last Bastion',card:null,cost:0,bonus:0});
   if(!choices.length){resolve(null);return}
-  let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction'),tArmor=target.id==='Seraphine'?seraphineArmor():lyraArmor();
+  let ov=$('#reactionOverlay'),use=$('#useReaction'),decline=$('#declineReaction'),tArmor=heroArmorValue(target.id);
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is targeting ${target.id}.<br><br>Roll ${die} + Attack ${atk} − ${target.id} Armor ${tArmor}.<br><br>${choices.map(x=>`<b>${x.kind}</b>${x.cost?` — ${x.cost} saved Action`:''}${x.kind==='Interpose'?'; Aldric becomes target and gains +1 Armor for this Attack':''}`).join('<br>')}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].kind}`:'Choose Protection';use.disabled=false;ov.classList.remove('hidden');
   const finish=v=>{ov.classList.add('hidden');use.onclick=null;decline.onclick=null;resolve(v)};
@@ -4746,6 +4759,19 @@ async function endTurn(){
     armor=Math.max(0,heroArmorValue(redirect)+shieldWall-enemyArmorIgnore322(en,p));
     dmg=Math.max(1,die+atk-armor);
    }
+   const runtime=window.ascEnemyRuntime1074,legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+   const canRecheck=runtime?.aldricProtectionChoice1061&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling);
+   let interpose=null;
+   if(canRecheck&&!['Aldric','Lyra'].includes(target.id)&&g.heroHand?.some(card=>card.id==='H001-009')){
+    interpose=await runtime.aldricProtectionChoice1061(en,die,atk,target,{legacySpiderling,interposeOnly:true});
+    if(g!==dodgeGame)return;
+    if(interpose){
+     target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+     atk=enemyAttackValue322(en,p,target);shieldWall=shieldWallRangedBonus('Aldric',en);
+     armor=Math.max(0,aldricArmor()+interpose.bonus+shieldWall-enemyArmorIgnore322(en,p));
+     dmg=Math.max(1,die+atk-armor);
+    }
+   }
    if(hasCond(en,'Staggered')){
     removeCond(en,'Staggered');
     await window.ascEnemyRuntime1074?.offerMaleficEcho(en,'Staggered');
@@ -4755,7 +4781,7 @@ async function endTurn(){
    if(target.id==='Aldric'){
     window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
     log(`${en.name} targets Aldric. Reaction window: Before Damage is applied.`);
-    const armorWithBonus=bonus=>aldricArmor()+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
+    const armorWithBonus=bonus=>aldricArmor()+(interpose?.bonus||0)+bonus+shieldWallRangedBonus('Aldric',en)-enemyArmorIgnore322(en,p);
     const applyDamage=(amount,effectiveArmor)=>{
      const incoming=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',amount)),before=heroCurrentHp(target.id);
      damageHero(target,parryEnemyDamage1061(target.id,en,incoming));
@@ -4765,10 +4791,9 @@ async function endTurn(){
      log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${effectiveArmor} = ${dealt} damage.`);
      return dealt;
     };
-    const defense=window.ascEnemyRuntime1074?.scriptedAldricDefense1061;
-    const legacySpiderling=window.ascKnightsLongsword1061?.legacyEnemy(en)===true;
+    const defense=runtime?.scriptedAldricDefense1061;
     if(defense&&(!(mpMode==='remote'&&mpRoom)||legacySpiderling)){
-     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage,legacySpiderling});
+     await defense(en,die,dmg,{armor,attack:atk,armorWithBonus,applyDamage,legacySpiderling,interposeHitId:interpose?.hitId});
     }else{
      const reaction=await reactionWindow(en,die,dmg),effectiveArmor=reaction?armorWithBonus(reaction.bonus):armor;
      const dealt=applyDamage(reaction?Math.max(1,die+atk-effectiveArmor):dmg,effectiveArmor);
@@ -4792,8 +4817,21 @@ async function endTurn(){
       let currentAtk=Math.max(0,atk-(lr.attackPenalty||0)),lArmor=lyraArmor()+(lr.armorBonus||0)+shieldWallRangedBonus('Lyra',en);
       // Current combat system is automatic-hit; "miss" reactions are retained but cannot naturally trigger until a miss/Accuracy rule exists.
       let lyraDmg=Math.max(1,die+currentAtk-lArmor);
-      let protect=await allyProtectionWindow(en,die,currentAtk,target);
-      if(protect){
+      const protect=canRecheck?await runtime.aldricProtectionChoice1061(en,die,currentAtk,target,{legacySpiderling}):
+       await allyProtectionWindow(en,die,currentAtk,target);
+      if(protect?.kind==='Interpose'&&canRecheck){
+        target={id:'Aldric',name:heroDisplayName('Aldric'),...heroPos('Aldric')};
+        window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
+        const armorWithBonus=bonus=>aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en)+bonus;
+        const armor=armorWithBonus(0);
+        await runtime.scriptedAldricDefense1061(en,die,Math.max(1,die+currentAtk-armor),{
+         armor,attack:currentAtk,armorWithBonus,legacySpiderling,interposeHitId:protect.hitId,
+         applyDamage(amount,effectiveArmor){
+          const before=heroCurrentHp('Aldric');damageHero(target,parryEnemyDamage1061('Aldric',en,amount));
+          log(`${en.name}: redirected to Aldric by Interpose. ${die} + Attack ${currentAtk} − Aldric Armor ${effectiveArmor} = ${before-heroCurrentHp('Aldric')} damage.`);
+         },
+        });
+      }else if(protect){
         let aArmor=aldricArmor()+protect.bonus+shieldWallRangedBonus('Aldric',en),d2=Math.max(1,die+currentAtk-aArmor);
         if(protect.kind!=='Last Bastion')window.ascBattlefieldSupport1071.noteHoldLineAttack(g,en,'Aldric');
         d2=parryEnemyDamage1061('Aldric',en,d2);damageHero({id:'Aldric'},d2);
@@ -5333,9 +5371,9 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD082':if(confirm('Goblin Deserter: OK = let flee for 25 Gold; Cancel = Encounter at -1 Severity + Loot after.'))g.gold+=25;else trigger={mod:-1,after:{loot:1,hero:h}};break;
  case'SD083':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Herbalist: choose Hero');if(who){let a=searchConditions(who),cnd=['Poisoned','Bleeding','Burning'].find(x=>a.includes(x));if(cnd)searchRemoveCond(who,cnd);else searchHeal(who,2,c.name)}}break;
- case'SD084':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Old Soldier: choose Hero');if(who)searchAddCond(who,'Inspired')}break;case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
+ case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD086':g.gold+=10;if(['WE001','WE002'].includes(g.campaign?.activeEvent))searchLookEncounter(1);break;case'SD087':if(q001Active())g.gold+=20;else searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));break;
- case'SD088':drawSearchLootForHero(h,t);searchAddCond(h,'Inspired');break;case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
+ case'SD089':g.searchWarPlans=(g.searchWarPlans||0)+1;log('Goblin War Plans kept: may reduce one Travel Encounter Severity by 2.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
@@ -5470,7 +5508,8 @@ function resolveLocalWoundedHunter1061(state,rules){
 }
 function chooseSearchRecovery1061(state){
  const id=state.card.id,choices=window.ascSearchRecovery1061.choices(g,state.hero,id);
- if(id==='SD015'||id==='SD024')return choices[0];
+ if(id==='SD015'||id==='SD024'||id==='SD088')return choices[0];
+ if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
  if(pick===null)return 'decline';
@@ -5485,12 +5524,15 @@ function describeSearchRecovery1061(state,reward){
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
- if(reward.cabinLoot){
-  const card=lootById(reward.cabinLoot.itemId);
-  if(!card){log('Well-Stocked Cabin: no eligible Loot card remains.');return}
-  log(`Well-Stocked Cabin: ${actor} gains ${card.name}.`);
-  showLootNotice(`${actor} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
- }
+ if(reward.loot)describeSearchRecoveryLoot1061(actor,name,reward.loot);
+ if(reward.inspired)log(`${name}: ${heroDisplayName(reward.recipient)} gains Inspired until the end of their next turn.`);
+ if(reward.cabinLoot)describeSearchRecoveryLoot1061(actor,'Well-Stocked Cabin',reward.cabinLoot);
+}
+function describeSearchRecoveryLoot1061(hero,source,reward){
+ const card=lootById(reward.itemId);
+ if(!card){log(`${source}: no eligible Loot card remains.`);return}
+ log(`${source}: ${hero} gains ${card.name}.`);
+ showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
 }
 resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
@@ -5508,9 +5550,11 @@ resolveSearch=function(packChoice){
   const recovery=window.ascSearchRecovery1061;
   const answers=choice==='share'?Object.fromEntries(recovery.rationsRecipients(g,key(state.x,state.y)).map(hero=>
    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline'])):null;
-  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):recovery.settle(g,state.hero,c.id,choice);
+  const roll=count=>Math.floor(Math.random()*count);
+  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):
+   recovery.settle(g,state.hero,c.id,choice,{drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
-  const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,count=>Math.floor(Math.random()*count));
+  const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
   describeSearchRecovery1061(state,{...reward,cabinLoot});
  }else if(rules?.handles(c.id)){
   const hero=state.hero,roll=count=>Math.floor(Math.random()*count);
@@ -6164,9 +6208,9 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
   const _runtimeHeroAttackEnemy3259=runtimeHeroAttackEnemy;
   runtimeHeroAttackEnemy=function(h,c,q,bonus=0,ignoreArmor=0){let alive=!!q?.en&&q.en.hp>0,r=_runtimeHeroAttackEnemy3259(h,c,q,bonus,ignoreArmor);if(alive&&q.en.hp<=0)creditKill3259(h,q.en,c?.name);return r};
   const _lyraAttackEnemy3259=lyraAttackEnemy;
-  lyraAttackEnemy=function(e,label,bonus=0){
-    const alive=e?.hp>0,r=_lyraAttackEnemy3259(e,label,bonus);
-    if(alive&&e.hp<=0)(window.creditKill3259||creditKill3259)('Lyra',e,label);
+  lyraAttackEnemy=function(e,label,bonus=0,source){
+    const alive=e?.hp>0,r=_lyraAttackEnemy3259(e,label,bonus,source);
+    if(alive&&e.hp<=0&&!source?.roomStrike)(window.creditKill3259||creditKill3259)('Lyra',e,label);
     return r;
   };
   const _seraphineAttackEnemy3259=seraphineAttackEnemy;
@@ -7253,8 +7297,8 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  };
 
  const _lyraAttackEnemy32532=lyraAttackEnemy;
- lyraAttackEnemy=function(e,label,bonus=0){
-   let mark=markedBonus32532(e);return _lyraAttackEnemy32532(e,label,bonus+mark+(window.ascBeastLoreBonus1061?.(e)||0));
+ lyraAttackEnemy=function(e,label,bonus=0,source){
+   let mark=markedBonus32532(e);return _lyraAttackEnemy32532(e,label,bonus+mark+(window.ascBeastLoreBonus1061?.(e)||0),source);
  };
  const _seraphineAttackEnemy32532=seraphineAttackEnemy;
  seraphineAttackEnemy=function(e,label,bonus=0,ignoreArmor=false){
@@ -10629,8 +10673,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
      if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
-     const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||event.attack?.drivingAssault1061);
-     if(localStrike)window.ascEnemyRuntime1074?.reserveAldricLocalStrike1061(data.id,localStrike.attack.eventId);
+     const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
+       event.attack?.quickStrikeCard1061||event.attack?.drivingAssault1061);
+     if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot

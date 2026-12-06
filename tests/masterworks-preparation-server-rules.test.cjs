@@ -609,6 +609,108 @@ test('CR151 room discovers Forge-Shrine through paid Explore, then refines stock
  }
 });
 
+function blessedSilverCatalogueFixture() {
+ const game=fixture(),completed={quest:'Q031',event:'WE011',day:1,outcome:'Completed'};
+ Object.assign(game.campaign,{currentQuest:'Q031',activeEvent:'WE011',day:2,downtime:true,
+  history:[completed],lastQuestOutcome:completed,questStatus:{Q031:'Completed',Q032:'Available'},
+  professionMastery3280:{Enchanting:4},sacredForgeLegacyChecked1061:true,
+  spiritEssenceStock1061:2,blessedSilverStock1061:3});
+ game.tiles={'0,0':{id:'L110',name:'Molten Works',revealed:true,visited:true,enemies:[]}};
+ game.lyra.x=0;
+ game.gold=45;
+ game.inventory.Aldric=[item('LT097',1),item('LT059',1),item('LT068',1)];
+ game.lootDeck=['LT039','LT070','LT015','LT068','LT070','LT070'];
+ game.lootDiscard=[];
+ return game;
+}
+
+test('CR151 room discovers the starting Forge-Shrine in Q032 and refines after returning to Downtime',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr151-q032-start-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),file=path.join(dir,room+'.json'),game=blessedSilverCatalogueFixture();
+  const transition=require('../public/quest-transition-rules-33626.js');
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=await owner.state(),state=structuredClone(before.data),next=state.game;
+  assert.equal(firstVisit.sacredForgeDiscovered(next),false);
+  const recipe=legacy.recipe('CR151');
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   ['Sacred Crafting','III','Sacred Forge',3,30,'LT070']);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),[['LT097',1],['LT059',1],['LT068',1]]);
+  Object.assign(next,transition.canonicalResources(next,'Q032').values);
+  Object.assign(next,{round:1,phase:'Hero Phase',hero:{x:0,y:0}});
+  Object.assign(next.lyra,{x:0,y:0});
+  Object.assign(next.campaign,{currentQuest:'Q032',downtime:false});
+  next.tiles={'0,0':{id:'L107',name:'Forge-Shrine',revealed:true,visited:true,enemies:[],edges:{N:1,E:0,S:1,W:1}}};
+  next.pool=['L108','L110','L113','L114'].map(id=>({id}));
+  const opened=await owner.wait(owner.send('QUEST_TRANSITION_33626',{id:'start-q032-shrine',
+   baseRevision:before.revision,fromQuest:'Q031',quest:'Q032',questEpoch33626:epoch,state}),
+   p=>p.data?.id==='start-q032-shrine'&&p.type.startsWith('QUEST_TRANSITION_'));
+  assert.equal(opened.type,'QUEST_TRANSITION_ACK_33626',opened.data.reason);
+  const starting=await owner.state(),campaign=starting.data.game.campaign;
+  assert.equal(firstVisit.sacredForgeDiscovered(starting.data.game),true);
+  assert.equal(firstVisit.sacredForgeDiscovered((await peer.state()).data.game),true);
+  const attempt=starting.data.game.questTransitionAuthority33626.epoch;
+  const retreated=await owner.wait(owner.send('QUEST_RETREAT_1061',{id:'q032-retreat',baseRevision:starting.revision,
+   questEpoch33626:attempt,campaignId:campaign.instanceId32537,event:campaign.activeEvent,quest:campaign.currentQuest,day:campaign.day}),
+   p=>p.data?.id==='q032-retreat'&&p.type.startsWith('QUEST_RETREAT_1061_'));
+  assert.equal(retreated.type,'QUEST_RETREAT_1061_ACK',retreated.data.reason);
+  const token=legacy.token((await owner.state()).data.game);
+  const craftActivity=await owner.command({id:'choose-sacred-craft',token,questEpoch33626:attempt,op:'ACTIVITY',type:'Craft'});
+  assert.equal(craftActivity.type,'DOWNTIME_COMMAND_ACK',craftActivity.data.reason);
+  const ready=(await owner.state()).data.game;
+  const command={id:'q032-stocked-blessed-silver',token,questEpoch33626:attempt,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR151',craftSite:'L107'};
+  const paid=await owner.command(command);
+  assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.goldSpent,30);
+  assert.deepEqual(paid.data.result.materials.map(({id,qty})=>[id,qty]),[['LT097',1],['LT059',1],['LT068',1]]);
+  for(const after of [(await peer.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(firstVisit.sacredForgeDiscovered(after),true);
+   assert.equal(after.gold,ready.gold-30);
+   assert.equal(after.actions,ready.actions);
+   assert.deepEqual(after.inventory.Aldric,[item('LT070',1)]);
+   assert.deepEqual(after.lootDeck,['LT039','LT015','LT068','LT070','LT070']);
+   assert.deepEqual(after.lootDiscard,['LT097','LT059','LT068']);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+for(const [label,configure,error] of [
+ ['a disabled Sacred Forge',game=>{game.campaign.facilityChanges={L107:{disabled:['Sacred Forge']}}},/functioning Sacred Forge/],
+ ['Enchanting Tier II at an operating Sacred Forge',game=>{game.campaign.professionMastery3280.Enchanting=3},/Enchanting Tier III/],
+])test(`CR151 room refuses ${label} without spending`,{timeout:12000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr151-operating-gate-'));
+ let host,owner;
+ try{
+  const port=await reservePort(),file=path.join(dir,room+'.json'),game=blessedSilverCatalogueFixture();
+  game.tiles['1,0']={id:'L107',name:'Forge-Shrine',revealed:true,enemies:[]};
+  assert.equal(firstVisit.rememberSacredForge(game,'1,0'),true);
+  configure(game);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  owner=await connect(port,'Aldric');
+  const original=(await owner.state()).data.game,token=legacy.token(original);
+  const choice=await owner.command({id:'choose-sacred-craft',token,op:'ACTIVITY',type:'Craft'});
+  assert.equal(choice.type,'DOWNTIME_COMMAND_ACK',choice.data.reason);
+  const ready=(await owner.state()).data.game;
+  const denied=await owner.command({id:'denied-blessed-silver',token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR151',craftSite:'L107'});
+  assert.equal(denied.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(denied.data.reason,error);
+  assert.deepEqual((await owner.state()).data.game,ready);
+  assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game,ready);
+ }finally{
+  owner?.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 for (const [label,shrine,expected] of [
  ['revealed Forge-Shrine',{id:'L107',revealed:true,enemies:[]},true],
  ['face-down Forge-Shrine',{id:'L107',faceDown:true,enemies:[]},false],
@@ -1041,9 +1143,11 @@ const catalogueCrafting=[
   unlock:'None',materials:[['LT041',2],['LT057',1]],result:'EQ061',gold:10,discount:0},
  {id:'CR149',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',
   unlock:'Crafting Tier III',materials:[['LT036',2],['LT034',1]],result:'LT098',gold:18,discount:5},
+ {id:'CR150',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'IV',time:5,
+  unlock:'Crafting Tier IV',materials:[['LT039',2],['LT037',1],['LT064',1]],result:'LT100',gold:90,discount:5,mastery:7},
 ];
 
-function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false}={}){
+function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,mastery=spec.mastery,disabled=false}={}){
  const game=fixture(),[siteId,siteName]=spec.site;
  if(spec.id==='CR003'){
   const completed={quest:'Q003',day:1,outcome:'Completed'};
@@ -1055,15 +1159,23 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false}
   delete game.campaign.masterworksDowntimeAuthority1061;
  }
  game.campaign.serviceAccess={[siteId]:true,L094:true};
- game.campaign.professionMastery3280=spec.tier==='III'?{Blacksmithing:4}:{};
+ game.campaign.professionMastery3280=mastery!=null?{Blacksmithing:mastery}:spec.tier==='III'?{Blacksmithing:4}:{};
+ if(disabled)game.campaign.facilityChanges={[siteId]:{disabled:[spec.tool]}};
+ game.gold=Math.max(game.gold,2*(spec.gold-spec.discount)+5);
  game.tiles={'0,0':{id:offsite?'L094':siteId,name:offsite?'Stonegate Pass':siteName,revealed:true,enemies:[]}};
  game.actions=1;
  Object.assign(game.lyra,{x:0,actions:1});
  const materials=spec.materials.map(([id,qty])=>item(id,qty));
  game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials)};
  game.lootDiscard=['LT015'];
- game.lootDeck=spec.id==='CR149'?['LT039','LT098','LT015']:['LT039'];
- game.equipmentDecks=spec.id==='CR149'?{Common:['EQ001']}:
+ const refinement=spec.result.startsWith('LT');
+ game.lootDeck=refinement?['LT039',spec.result,'LT015']:['LT039'];
+ if(spec.id==='CR150'){
+  game.campaign.dwarvenSteelStock1061=3;
+  game.lootDiscard.push('LT100');
+  game.inventory.Lyra.push(item('LT100',1));
+ }
+ game.equipmentDecks=refinement?{Common:['EQ001']}:
   noStock?{Uncommon:['EQ089']}:{Common:['EQ001',spec.result],Uncommon:['EQ089']};
  return game;
 }
@@ -1080,7 +1192,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   players.push(aldric,lyra);
   const recipe=legacy.recipe(spec.id),opening=(await lyra.state()).data.game;
   assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId,recipe.unlock],
-   [spec.profession,spec.tier,spec.tool,2,spec.gold,spec.result,spec.unlock]);
+   [spec.profession,spec.tier,spec.tool,spec.time??2,spec.gold,spec.result,spec.unlock]);
   assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
   const token=legacy.token(opening);
   const command={id:`ordinary-craft-${spec.id}`,token,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id};
@@ -1122,6 +1234,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const empty=await lyra.command({...command,id:'second-hero-no-stock'});
   assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
   assert.match(empty.data.reason,spec.id==='CR149'?/party already has the only printed Gold Ingot/:/available/);
+  assert.deepEqual((await lyra.state()).data.game,peer.data.game);
   for(const player of players)player.socket.terminate();
   await stopHost(host);
   host=await startHost(dir,port);
@@ -1130,7 +1243,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
   const retry=await rejoined.command(command);
   assert.equal(retry.data.duplicate,true);
   assert.deepEqual(retry.data.result,accepted.data.result);
-  const availableKind=spec.id==='CR149'?'loot':'equipment';
+  const availableKind=spec.result.startsWith('LT')?'loot':'equipment';
   const output={key:availableKind+':'+spec.result,kind:availableKind,id:spec.result,qty:1};
   for(const after of [peer.data.game,(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
    assert.equal(after.gold,before.gold-price);
@@ -1139,7 +1252,7 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
    assert.deepEqual(after.equipped,before.equipped);
    assert.deepEqual(after.inventory.Aldric,[output]);
    assert.deepEqual(after.inventory.Lyra,before.inventory.Lyra);
-   assert.deepEqual(after.lootDiscard,['LT015',...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+   assert.deepEqual(after.lootDiscard,[...before.lootDiscard,...spec.materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
    assert.deepEqual(after.lootDeck,before.lootDeck.filter(id=>id!==spec.result));
    assert.deepEqual(after.equipmentDecks.Common,before.equipmentDecks.Common.filter(id=>id!==spec.result));
    assert.deepEqual(after.equipmentDecks.Uncommon,before.equipmentDecks.Uncommon);
@@ -1151,10 +1264,17 @@ for(const spec of catalogueCrafting)test(`${spec.id} catalogue ordinary room cra
  }
 });
 
-for(const spec of catalogueCrafting.slice(0,2))for(const [label,conditions,error] of [
- ['legacy off-site',{modern:false,offsite:true},/Requires (Forge|Workbench)/],
- ['modern missing rarity stock',{noStock:true},/available/],
-])test(`${spec.id} catalogue room refuses ${label} without spending`,{timeout:20000},async()=>{
+const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
+ [spec,'legacy off-site',{modern:false,offsite:true},/Requires (Forge|Workbench)/],
+ [spec,'modern missing rarity stock',{noStock:true},/available/],
+]);
+const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
+deniedCatalogueCrafts.push(
+ [dwarvenSteel,'Blacksmithing Tier III at an operating Master Forge',{mastery:6},/Blacksmithing Tier IV/],
+ [dwarvenSteel,'Blacksmithing Tier IV at a disabled Master Forge',{disabled:true},/Requires Master Forge/],
+ [dwarvenSteel,'Blacksmithing Tier IV away from a Master Forge',{offsite:true},/Requires Master Forge/],
+);
+for(const [spec,label,conditions,error] of deniedCatalogueCrafts)test(`${spec.id} catalogue room refuses ${label} without spending`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-catalogue-craft-denied-'));
  let host,actor;
  try{

@@ -1217,33 +1217,46 @@ function recordEnemyCardRecovery1074(g,beforeCards,afterCards){
  const wasDiscarded=new Set((beforeCards?.discard||[]).filter(c=>enemyGrantedAttacks1074[c.id]).map(c=>c.uid));
  for(const card of afterCards?.hand||[]){if(!enemyGrantedAttacks1074[card.id]||!card.uid||!wasDiscarded.has(card.uid))continue;const cycles=enemyStore1074(g).grantPlayCycles??={},key=JSON.stringify(card.uid);cycles[key]=Number(cycles[key]||0)+1}
 }
-const aldricLocalStrikes1061={
- 'H001-003':{name:'Defensive Slash',claim:'defensiveSlash1061'},
- 'H001-004':{name:'Pommel Strike',claim:'pommelStrike1061'},
+const paidLocalStrikes1061={
+ 'H001-003':{hero:'Aldric',name:'Defensive Slash',claim:'defensiveSlash1061'},
+ 'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
+ 'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
 };
-function planAldricLocalStrike1061(r,g,t,hero,command){
+const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
+function planPaidLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
- const rows=events.filter(event=>event?.attack?.defensiveSlash1061!==undefined||event?.attack?.pommelStrike1061!==undefined||
-  aldricLocalStrikes1061[event?.attack?.equipmentCard1061]);
+ const rows=events.filter(event=>{const attack=event?.attack;return attack&&(localStrikeClaims1061.some(claim=>attack[claim]!==undefined)||
+  typeof attack.equipmentCard1061==='string'&&Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
  if(!rows.length)return null;
- const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061,card=aldricLocalStrikes1061[cardId],uid=card&&attack[card.claim]?.cardUid;
+ const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
+ const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
+ const claim=card&&attack[card.claim],uid=claim?.cardUid;
  const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in your Location.`};
- if(rows.length!==1||hero!=='Aldric'||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
+ if(rows.length!==1||card?.hero!==hero||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=1)||
     firstVisit1061.blocking(g,hero)||r.explorePending3305?.[hero]||resourceRollPending1058(g)||
     typeof uid!=='string'||!uid||uid.length>200||attack.attackerId!==hero||
-    attack.defensiveSlash1061!==undefined&&cardId!=='H001-003'||attack.pommelStrike1061!==undefined&&cardId!=='H001-004'||
-    attack.isAttack!==true||attack.attackerKind!=='hero'||attack.ranged||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
+    localStrikeClaims1061.some(key=>key!==card.claim&&attack[key]!==undefined)||
+    attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
  if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===1))return refuse;
- const target=enemyMap3301(g).get(String(hit.enemyId));
- if(!target||target.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
-    target.tile.revealed===false||target.tile.unrevealed||target.tile.faceDown||
-    !(target.enemy.hp>0)||statusRules33627.isConcealed(target.enemy))return refuse;
+ const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
+ const lyra=hero==='Lyra',chosen=lyra?map.get(claim.selectedEnemyId):target;
+ if(!target||!chosen||chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
+    chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
+    !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy))return refuse;
+ if(lyra){
+  const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
+  const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
+  if(expected!==target.enemy||attack.ranged&&expected===chosen.enemy||
+     statusRules33627.actionError(statusRules33627.body(g,hero))||
+     events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061).length!==1)return refuse;
+ }else if(attack.ranged)return refuse;
  if(cardId==='H001-004'&&Array.isArray(command.changes)&&command.changes.some(row=>
     Array.isArray(row?.addConditions)&&row.addConditions.some(status=>statusRules33627.name(status)==='Stunned')))
   return {error:'Pommel Strike’s Stunned must come from the verified Attack damage.'};
- return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId};
+ return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,
+  ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
 function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
  if(!attack.grant){if(attack.attackerId&&attack.attackerId!==actor||attack.isAttack&&attack.attackerId!==actor)return 'An Enemy damage receipt must belong to your current resolution.';return null}
@@ -4744,14 +4757,23 @@ function validatePhaseSunhammerReprisal1061(play,before,next,enemy){
  return reapplied?null:'Radiant Impact must remove the original Enemy’s Guarded condition.';
 }
 function validateScopedBrace1061(job,before,next){
+ const paid=new Map(job?.aldricDefenseCards1061||[]);
  for(const play of job?.bracePlays?.values()||[]){
-  if(!play.legacyBrace1061&&!play.q010BallistaBrace1061)continue;
+  if(play.legacyBrace1061||play.q010BallistaBrace1061)paid.set(play.cardUid,'H001-010');
+ }
+ if(paid.size){
   const zones=heroCardZones3310(next,'Aldric');
-  if(zones.discard.filter(card=>card.uid===play.cardUid&&card.id==='H001-010').length!==1||
-     [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return 'Aldric’s played Brace must enter his discard pile.';
+  for(const [uid,id] of paid){
+   if(zones.discard.filter(card=>card.uid===uid&&card.id===id).length!==1||
+      [...zones.hand,...zones.deck].some(card=>card.uid===uid))
+    return id==='H001-010'?'Aldric’s played Brace must enter his discard pile.':'Aldric must discard the approved defensive Reaction.';
+  }
   if(getHeroActions3300(next,'Aldric')>getHeroActions3300(before,'Aldric')-job.braceActionsSpent)
-   return 'Aldric must pay the two saved general Actions for Brace.';
-  if(play.counter){
+   return [...paid.values()].includes('H001-010')?'Aldric must pay the two saved general Actions for Brace and any other approved defensive costs.':
+    'Aldric must pay the saved general Actions for the approved defensive Reaction.';
+ }
+ for(const play of job?.bracePlays?.values()||[]){
+  if(play.legacyBrace1061&&play.counter){
    const hit=play.settled?.legacyBrace1061,enemy=hit&&enemyMap3301(next).get(hit.targetId)?.enemy;
    if(!hit||enemy&&Number(enemy.hp)>hit.afterHp)return 'The result must include the approved Brace damage.';
   }
@@ -5134,17 +5156,18 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  const immediate=job&&job===r.enemyActivation1074;
  const immediateEnemyId=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  if(!job||immediate&&(!immediateEnemyId||immediateEnemyId!==cmd.sourceUid&&
-    (stage!=='play'||cmd.attack?.command?.sourceId!==immediateEnemyId))){
+    (!['play','interpose'].includes(stage)||cmd.attack?.command?.sourceId!==immediateEnemyId))){
   reject('Aldric’s defensive Reaction requires the current Enemy job and its original attacker.');return;
  }
  const answer=data=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,...data}});
  const plays=job.bracePlays??=new Map();
  const declines={id:'decline',label:'Decline Reaction'};
- const offer=(proof,options,prompt,ability)=>{
-  const choice={id,hero:'Aldric',ability,prompt,options:[...options,declines],hand:[],jobToken:job.token,resolverRole:job.resolverRole,braceStage:stage,braceProof:proof};
+ const offer=(proof,options,prompt,ability,defenseHitId)=>{
+  const choice={id,hero:'Aldric',ability,prompt,options:[...options,declines],hand:[],jobToken:job.token,resolverRole:job.resolverRole,
+   braceStage:stage,braceProof:proof,defenseHitId};
   rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
  };
- if(stage==='play'){
+ if(stage==='play'||stage==='interpose'){
   const legacy=cmd.legacyBrace1061,ballista=cmd.q010BallistaBrace1061;
   if(immediate&&(legacy!==undefined||ballista!==undefined)||legacy!==undefined&&ballista!==undefined){answer({optionId:'decline'});return}
   const finalObjective=immediate&&enemyWorld1074.isFinalObjectiveAttack(job.effect);
@@ -5152,30 +5175,42 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const validFinalBrace=!finalObjective||typeof finalAttack?.hitId==='string'&&finalAttack.hitId.endsWith('/1')&&finalAttack.route===undefined;
   const heldActions=Number(r.turnAuthority3300.actions.Aldric||0)-Number(job.braceActionsSpent||0)-holdTheLinePaid1061(job,'Aldric')-Number(g.attackOnlyActions||0);
   const generalActions=Number.isSafeInteger(cmd.generalActions)?Math.min(heldActions,cmd.generalActions):0;
-  if(generalActions<1||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&c.braceStage==='play'&&!c.result)){answer({optionId:'decline'});return}
+  if(generalActions<1||[...r.enemyChoices1074.values()].some(c=>c.jobToken===job.token&&['play','interpose'].includes(c.braceStage)&&!c.result)){answer({optionId:'decline'});return}
   // Enemy range checks initialize runtime fields. Keep them off the frozen immediate-job state.
   const defenseGame=immediate?clone3301(g):g;
+  const attack=cmd.attack===undefined?null:roomBrace1061.defenseAttack(defenseGame,cmd.sourceUid,cmd.attack,{immediateEnemyId,legacy});
+  if(cmd.attack!==undefined&&!attack){answer({optionId:'decline'});return}
+  const uses=job.aldricDefenseHits1061??=new Map();
+  if(stage==='interpose'){
+   const proof=ballista===undefined&&roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy});
+   if(!proof||job.aldricDefenseCards1061?.has(cmd.cardUid)||uses.get(proof.hitId)?.has('interpose')){answer({optionId:'decline'});return}
+   offer(proof,[{id:'interpose',label:'Use Interpose — 1 Action'}],
+    `${proof.enemyName} targets ${proof.victim}. Aldric may become the target and gain 1 Armor against this Attack.`,
+    'H001-009.Interpose',proof.hitId);
+   return;
+  }
+  if(cmd.interposeHitId!==undefined&&!uses.get(cmd.interposeHitId)?.has('interpose')){answer({optionId:'decline'});return}
   let held=null;
   if(validFinalBrace&&generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)){
    held=ballista===undefined?roomBrace1061.play(defenseGame,cmd.sourceUid,cmd.cardUid,legacy):
     roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,job.holdTheLine1061?.get(ballista?.hitId));
   }
   const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(defenseGame,held,cmd.immediate):held);
-  const canBrace=brace&&!brace.error;
   const shield=ballista===undefined&&cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId,legacy});
-  if(!canBrace&&!shield){answer({optionId:'decline'});return}
-  const hitId=shield?.hitId??brace?.immediate?.hitId??brace?.legacyBrace1061?.hitId??brace?.q010BallistaBrace1061?.hitId;
-  const hits=job.aldricDefenseHits1061??=new Set();
-  if(hitId&&hits.has(hitId)){answer({optionId:'decline'});return}
-  if(hitId)hits.add(hitId);
+  const hitId=attack?.hitId??shield?.hitId??brace?.immediate?.hitId??brace?.legacyBrace1061?.hitId??brace?.q010BallistaBrace1061?.hitId;
+  const used=uses.get(hitId);
+  if(used?.has('decline')||cmd.interposeHitId!==undefined&&hitId!==cmd.interposeHitId){answer({optionId:'decline'});return}
+  const canBrace=brace&&!brace.error&&!used?.has('brace');
+  const canShield=shield&&!used?.has('raise-shield');
+  if(!canBrace&&!canShield){answer({optionId:'decline'});return}
   const options=[];
-  if(shield)options.push({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
+  if(canShield)options.push({id:'raise-shield',label:'Use Raise Shield — 1 Action'});
   if(canBrace)options.push({id:'brace',label:'Use Brace — 2 Actions'});
-  const play={...(canBrace?brace:shield),...(shield?{shieldUid:shield.shieldUid}:{})};
+  const play={...(canBrace?brace:shield),...(canShield?{shieldUid:shield.shieldUid}:{}),...(hitId?{defenseHitId:hitId}:{})};
   const quotedDamage=ballista===undefined?cmd.damage:Math.max(1,ballista.die+4-ballista.armor);
   const damage=Number.isSafeInteger(quotedDamage)&&quotedDamage>=0&&quotedDamage<=100?` It would deal ${quotedDamage} damage before Reactions.`:'';
-  const protection=[...(shield?['Raise Shield adds 2 Armor']:[]),...(canBrace?['Brace adds 3 Armor']:[])].join(' and ');
-  offer(play,options,`${play.enemyName} targets Aldric.${damage} ${protection} against this Attack.`,canBrace?'H001-010.Brace':'H001-007.RaiseShield');
+  const protection=[...(canShield?['Raise Shield adds 2 Armor']:[]),...(canBrace?['Brace adds 3 Armor']:[])].join(' and ');
+  offer(play,options,`${play.enemyName} targets Aldric.${damage} ${protection} against this Attack.`,canBrace?'H001-010.Brace':'H001-007.RaiseShield',hitId);
   return;
  }
  const play=plays.get(cmd.cardUid);
@@ -5267,7 +5302,8 @@ function validatePhaseRecklessBrace1061(job,before,next){
 function validateImmediateBrace1061(job,before,next){
  if(!job.braceActionsSpent)return null;
  const paid=[...Array.from(job.bracePlays?.keys()||[],uid=>({uid,id:'H001-010'})),
-  ...Array.from(job.braceShieldCards||[],uid=>({uid,id:'H001-007'}))];
+  ...Array.from(job.braceShieldCards||[],uid=>({uid,id:'H001-007'})),
+  ...[...(job.aldricDefenseCards1061||[])].filter(([,id])=>id==='H001-009').map(([uid,id])=>({uid,id}))];
  const zones=heroCardZones3310(next,'Aldric');
  if(getHeroActions3300(next,'Aldric')>getHeroActions3300(before,'Aldric')-job.braceActionsSpent||
     paid.some(({uid,id})=>zones.discard.filter(card=>card.uid===uid&&card.id===id).length!==1||
@@ -6268,8 +6304,17 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    if(ws.role!=='Aldric'){reject('Only Aldric may choose his Brace counterattack.');return}
    plays.get(c.braceProof.cardUid).counter={...c.braceProof,...(option.id==='reckless-counter'?{recklessAssault1061:true}:{})};
   }
-  if(option.id==='brace'||option.id==='raise-shield'){
+  if(option.id==='brace'||option.id==='raise-shield'||option.id==='interpose'){
    phase.braceActionsSpent=Number(phase.braceActionsSpent||0)+(option.id==='brace'?2:1);
+   const uid=option.id==='raise-shield'?c.braceProof.shieldUid:c.braceProof.cardUid;
+   const cardId=option.id==='brace'?'H001-010':option.id==='raise-shield'?'H001-007':'H001-009';
+   (phase.aldricDefenseCards1061??=new Map()).set(uid,cardId);
+   if(option.id==='interpose')result.interpose1061=c.braceProof;
+  }
+  if(c.defenseHitId&&(c.braceStage==='play'||c.braceStage==='interpose'&&option.id==='interpose')){
+   const uses=phase.aldricDefenseHits1061;
+   if(!uses.has(c.defenseHitId))uses.set(c.defenseHitId,new Set());
+   uses.get(c.defenseHitId).add(option.id);
   }
  }
  if(c.canonical){
@@ -8302,12 +8347,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
  const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>rations?
   searchRecovery1061.shareRations(g,p.tileKey,p.discardedRations1061.answers):
-  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
+  searchRecovery1061.settle(g,hero,searchId,recoveryChoice,{
+   random:()=>crypto.randomInt(0,0x100000000)/0x100000000,
+   drawLoot:()=>searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)),
+  })):null;
  if(recoveryReward?.error)return recoveryReward;
  if(recoveryReward){
   const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
   if(cabinLoot)recoveryReward.cabinLoot=cabinLoot;
-  if(cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+  if(recoveryReward.loot?.dragonlordsHoard1061||cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  }
  const crateReward=crateChoice==='manifest'?{kind:'manifest'}:crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
  const hiddenCacheReward=!cancel&&!manifest&&cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(p.card)==='SD001'?
@@ -8406,7 +8454,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
-  ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!recoveryReward.cabinLoot}:{}),
+  ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!recoveryReward.loot||!!recoveryReward.cabinLoot}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
@@ -10864,7 +10912,7 @@ wss.on('connection',ws=>{
    const combatReaction33621=t?.pendingByHero?.[hero]===true;
    if(t&&!t.resolving&&String(g.phase||'')==='Hero Phase'&&t.turnHero!==hero&&!combatReaction33621){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:t.turnHero?`It is ${t.turnHero}'s turn.`:"Start this Hero's turn before committing combat.",combat:combatPublic3301(r)}});return}
    ensureEnemyIds3301(g,r);const encounterBefore33627=encounterCompletion33627.capture(g),strongboxBefore1061=q002Strongbox1061.capture(g);
-   const localStrike=planAldricLocalStrike1061(r,g,t,hero,cmd);
+   const localStrike=planPaidLocalStrike1061(r,g,t,hero,cmd);
    if(localStrike?.error){rejectPerfectForm(localStrike.error);return}
    const drivingHits=Array.isArray(cmd.enemyEvents1074)?cmd.enemyEvents1074.filter(event=>
     event?.attack?.drivingAssault1061!==undefined||event?.attack?.equipmentCard1061==='H001-005'):[];
@@ -10971,8 +11019,9 @@ wss.on('connection',ws=>{
    if(localStrike){
     setHeroActions3300(combatInput,hero,Number(t.actions[hero])-1);
     recordEnemyActionSpend1074(combatInput,hero,1,{combatPending33621:true});
-    combatInput.difficultPrepared=false;
-    combatInput.divineBlessing_Aldric=0;
+    const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
+    if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-1);
+    combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});
     combatInput.divineBlessing_Aldric=0;
@@ -11014,7 +11063,18 @@ wss.on('connection',ws=>{
     if(!applied||index<0){
      rejectPerfectForm(`${localStrike.cardName} needs the confirmed Attack from the exact held card.`);return;
     }
-    zones.discard.push(zones.hand.splice(index,1)[0]);writeHeroCardZones3310(settled,hero,zones);
+    const [card]=zones.hand.splice(index,1);writeHeroCardZones3310(settled,hero,zones);
+    if(localStrike.lyra){
+     const defeated=applied.hpBefore>0&&applied.hpAfter===0;
+     if(!localStrike.activated&&!settled.lyra.opportunistUsedThisTurn){
+      settled.lyra.opportunistUsedThisTurn=true;drawHeroStartCards33621(settled,hero,1);
+     }
+     if(defeated&&localStrike.wasExposed&&settled.shadowSignal&&!settled.shadowSignalDefeatDrawUsed){
+      settled.shadowSignalDefeatDrawUsed=true;drawHeroStartCards33621(settled,hero,1);
+     }
+     if(defeated&&localStrike.cardId==='H002-001')drawHeroStartCards33621(settled,hero,1);
+    }
+    const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
      enemy._killOwner32521=enemy._heroKillCredited32519=hero;
@@ -11025,7 +11085,7 @@ wss.on('connection',ws=>{
       rejectPerfectForm('Defensive Slash has already resolved.');return;
      }
      (settled.adventureLog??=[]).unshift('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
-    }else withEnemyRules1074(settled,()=>enemyWorld1074.pommelStrike1061(settled,enemy,applied.hpBefore-applied.hpAfter,
+    }else if(localStrike.cardId==='H001-004')withEnemyRules1074(settled,()=>enemyWorld1074.pommelStrike1061(settled,enemy,applied.hpBefore-applied.hpAfter,
      {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
     enemyProof1074.verifiedAttackers.add(hero);
    }
@@ -11269,7 +11329,7 @@ wss.on('connection',ws=>{
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    }
    if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed){
-    const reason=localStrike?localStrike.cardId==='H001-003'?'defensive-slash':'pommel-strike':enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
+    const reason=localStrike?localStrike.cardName.toLowerCase().replaceAll(' ','-'):enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
     broadcastTurn3300(r,rn,{reason});broadcastResources3310(r,rn,{reason,by:hero});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
@@ -12105,13 +12165,15 @@ wss.on('connection',ws=>{
    const lavaPhase=!failedQuestReset3302&&enemyWorld1074.lavaVentRoundApplied(priorGame,resolvedGame);
    const ritualRound=!failedQuestReset3302&&resolvedGame.round>t.round;
    const ritualPhase=ritualRound&&Object.values(priorGame.tiles||{}).some(firstVisit1061.ritualCircle);
+   const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseSaveSource=(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||(phaseWandReprisals1061(phaseReactions).length||phaseSunhammerReprisals1061(phaseReactions).length?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||
     phaseArcaneBallistaSaveLabel1061(phaseReactions)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.phaseShiftPlays1061?.size?'Phase Shift':phaseReactions?.temporalStasisPlays1061?.size?'Temporal Stasis':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
-    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null));
+    reactionDefeats[0]?.reaction||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null))||
+    (defenseCards.includes('H001-010')?'Brace':defenseCards.includes('H001-007')?'Raise Shield':defenseCards.includes('H001-009')?'Interpose':null);
    const phaseSaveBaseline=trapDefeat||resolvedGame.campaign?.goblinUprisingDefeat1061||phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}

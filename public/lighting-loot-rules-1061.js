@@ -183,5 +183,5 @@ function preserve(before,next){
   for(const flag of ['burning','extinguishableBurning'])if(Object.hasOwn(prior,flag))tile[flag]=prior[flag];else delete tile[flag];
  }
 }
-return {field,ambushField,restrictions,options,use,ignores,attackRange,denseWoodsPenalty,roomActivationToken,expireHeroEnd,searchAmbush,preserve};
+return {field,ambushField,restrictions,options,use,ignores,attackRange,denseWoodsPenalty,roomActivationToken,ownerActivationToken,expireHeroEnd,searchAmbush,preserve};
 });
