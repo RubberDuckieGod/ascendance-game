@@ -6850,7 +6850,11 @@ for(const online of [false,true])test(`Spirit Court ${online?'hosted':'solo'} us
   await expect(court).toBeVisible();
   expect((await view(host)).quest).toBe('Q043');
   await court.getByRole('button',{name:`Begin ${choice}`,exact:true}).click();
-  await expect.poll(()=>view(host)).toEqual(expected);
+  await expect.poll(()=>view(host)).toEqual(expected).catch(async error=>{
+   const transition=await host.evaluate(()=>({result:ascQuestTransition33626.result(),pending:ascQuestTransition33626.pending(),
+    messages:g.adventureLog.slice(-6),packets:questPackets.slice(-8).map(packet=>packet.type)}));
+   throw new Error(`${error.message}\nQuest transition: ${JSON.stringify(transition)}`);
+  });
   expect(native).toEqual([]);
   if(peer){
    await expect.poll(()=>view(peer)).toEqual(expected);
