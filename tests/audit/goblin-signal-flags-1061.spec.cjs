@@ -10,6 +10,7 @@ const { once } = require('node:events');
 
 const room = 'GOBLINSIGNAL1061';
 const reward = 'LT002';
+const phoneSearchPeer1061={viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true};
 
 const signalTest = test.extend({
   server: async ({}, use) => {
@@ -1731,12 +1732,17 @@ for(const scenario of [
  });
 }
 
-for(const garrukAccepts of [false,true])for(const online of [false,true]){
+for(const {garrukAccepts,online,phone=false} of [
+ {garrukAccepts:false,online:false},{garrukAccepts:false,online:true},
+ {garrukAccepts:true,online:false},{garrukAccepts:true,online:true},
+ {garrukAccepts:false,online:true,phone:true},
+]){
  signalTest('SD015 actual paid Search Garruk '+(garrukAccepts?'opts in':'declines')+' and Rowan '+
-  (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo'),
+  (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo')+(phone?' with a phone peer':''),
  async({browser,server},info)=>{
   const party=['Garruk','Rowan','Elara'],errors=[],prompts=[];
-  const contexts=await Promise.all(Array.from({length:online?3:1},()=>browser.newContext()));
+  const contexts=await Promise.all(Array.from({length:online?3:1},(_,index)=>
+   browser.newContext(phone&&index===1?phoneSearchPeer1061:undefined)));
   const [owner,originalPeer,outsider]=await Promise.all(contexts.map(context=>context.newPage()));
   let peer=originalPeer;
   const file=path.join(server.dir,room+'.json');
@@ -1790,7 +1796,8 @@ for(const garrukAccepts of [false,true])for(const online of [false,true]){
     expect(savedBeforeReply.discardedRations1061).toEqual({recipients:['Garruk','Rowan'],
      answers:{Garruk:garrukAccepts?'recover':'decline'}});
     await peer.close();peer=await contexts[1].newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
-    const peerOffer=peer.locator('#partyRationsOffer1061');
+    const peerOffer=peer.locator(phone?'#phoneSearchOffers1061 #partyRationsOffer1061':'#partyRationsOffer1061');
+    await expect(peerOffer).toBeVisible();
     await expect(peerOffer).toContainText('Discarded Rations');
     await peerOffer.getByRole('button',{name:garrukAccepts?'Decline Rations':'Recover 1 Health'}).click();
     await expect(ownerOffer).toContainText('All participating Heroes have chosen.');
@@ -1812,7 +1819,7 @@ for(const garrukAccepts of [false,true])for(const online of [false,true]){
    }
    expect(errors).toEqual([]);
    await info.attach('discarded-rations-native-receipt',{contentType:'application/json',
-    body:JSON.stringify({online,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
+    body:JSON.stringify({online,phone,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
   }finally{await Promise.all(contexts.map(context=>context.close()))}
  });
 }
@@ -2026,5 +2033,101 @@ for(const cure of [false,true])for(const online of [false,true]){
    await info.attach('herbalist-native-receipt',{contentType:'application/json',
     body:JSON.stringify({online,cure,before,after:await page.evaluate(read),prompts})});
   }finally{if(peer)await peer.close()}
+ });
+}
+
+for(const {online,phone=false} of [{online:false},{online:true},{online:true,phone:true}]){
+ signalTest('SD100 actual paid Search recovers the party and removes only each chosen eligible Condition in '+
+ (online?'two clients':'solo')+(phone?' with a phone peer':''),async({page,browser,server},info)=>{
+ const errors=[],prompts=[],peerContext=online?await browser.newContext(phone?phoneSearchPeer1061:undefined):null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ const view=(game=g)=>({
+  actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=game.heroRuntimeStates[hero];
+   return [hero,{hp:unit.hp,conditions:(unit.conditions||[]).map(ascStatusRules33627.name),x:unit.x}];
+  })),loot:game.lootDeck,
+ });
+ try{
+  await open(page,server.url,errors);
+  if(!online){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(dialog.type()==='alert')errors.push(message);
+    if(!message.startsWith('Hope Endures:'))return dialog.dismiss();
+    prompts.push(message);
+    const condition=message.includes('Garruk')?'Rooted':'Poisoned';
+    const option=message.split('\n').find(line=>line.includes('Remove '+condition))?.match(/^(\d+)\./)?.[1];
+    return option?dialog.accept(option):dialog.dismiss();
+   });
+  }
+  const initial=await seed(page,{search:'SD100',location:'L012',actions:2,searchLimit:1,online,party:['Garruk','Rowan','Elara']});
+  const staged=await page.evaluate(()=>{
+   const site=structuredClone(LOCS.find(loc=>loc.id==='L003'));
+   Object.assign(site,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+   g.tiles['1,0']=site;
+   const conditions={
+    Garruk:['Scorched','Rooted','Weakened','Inspired'],
+    Rowan:['Diseased','Poisoned','Rooted','Crippled'],
+    Elara:['Cursed','Disarmed','Infected'],
+   };
+   for(const hero of g.partyHeroes){
+    const unit=runtimeHeroState(hero);
+    Object.assign(unit,{x:hero==='Garruk'?0:1,y:0,hp:heroMaxHp(hero)-3,conditions:conditions[hero]});
+    for(const condition of unit.conditions)ascStatusRules33627.recordApplication(unit,condition,{
+     source:'hope-native-fixture',round:g.round,duration:'Until the end of your next turn.',
+    });
+   }
+   render();return structuredClone({heroes:g.heroRuntimeStates,site});
+  });
+  initial.game.heroRuntimeStates=staged.heroes;initial.game.tiles['1,0']=staged.site;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(view),during={...before,actions:1},expected=structuredClone(during);
+  expect(before).toMatchObject({actions:2,searches:0,heroes:{Garruk:{x:0},Rowan:{x:1},Elara:{x:1}}});
+  Object.assign(expected.heroes.Garruk,{hp:before.heroes.Garruk.hp+1,conditions:['Weakened','Inspired']});
+  Object.assign(expected.heroes.Rowan,{hp:before.heroes.Rowan.hp+1,conditions:['Diseased','Rooted','Crippled']});
+  expected.heroes.Elara.hp+=2;expected.searches=1;
+  await drawSearch(page,'SD100','Hope Endures');
+  await expect.poll(()=>page.evaluate(view)).toEqual(during);
+  await page.locator('#resolveSearch').click();
+  if(peer){
+   const ownerOffer=page.locator('#ownerHopeOffer1061');
+   await expect(ownerOffer).toContainText('Waiting for Rowan');
+   await expect(ownerOffer.getByRole('button',{name:'Remove Scorched'})).toHaveCount(0);
+   await ownerOffer.getByRole('button',{name:'Remove Rooted'}).click();
+   await expect(ownerOffer.getByRole('button',{name:'Remove Rooted'})).toHaveCount(0);
+   expect(await page.evaluate(view)).toEqual(during);
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   const panel=peer.locator(phone?'#phoneSearchOffers1061 #partyHopeOffer1061':'#partyHopeOffer1061');
+   await expect(panel).toBeVisible();
+   await expect(panel).toContainText('Hope Endures');
+   await expect(panel.getByRole('button',{name:'Remove Diseased'})).toHaveCount(0);
+   await expect(panel.getByRole('button',{name:'Remove Crippled'})).toHaveCount(0);
+   await panel.getByRole('button',{name:'Remove Poisoned'}).click();
+   await expect(ownerOffer).toContainText('All affected Heroes have chosen.');
+   expect(await page.evaluate(view)).toEqual(during);
+   await page.locator('#resolveSearch').click();
+  }else{
+   expect(prompts).toHaveLength(2);
+   expect(prompts[0]).not.toContain('Scorched');
+   expect(prompts[1]).not.toContain('Diseased');
+  }
+  await page.waitForFunction(()=>!pSearch&&!pEnc);
+  await expect.poll(()=>page.evaluate(view)).toEqual(expected);
+  if(peer){
+   await expect(peer.locator('#partyHopeOffer1061')).toBeHidden();
+   const state=JSON.parse(fs.readFileSync(file,'utf8')).state;
+   expect(await peer.evaluate(view,state.game)).toEqual(expected);
+   expect((await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(errors).toEqual([]);
+  await info.attach('hope-endures-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,phone,before,after:await page.evaluate(view),prompts,paidSearch:true})});
+  }finally{if(peerContext)await peerContext.close()}
  });
 }

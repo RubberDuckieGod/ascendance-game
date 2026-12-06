@@ -11,6 +11,8 @@ const G=()=>typeof g==='undefined'?null:g,online=()=>typeof mpMode!=='undefined'
 let installed=false,damageDepth=0,heroAttack=null,enemyAttack=null,moving=null,draining=false,rendering=false,sequence=0,attackDepth=0,immediatePending=false,immediateWorker=false,activeGrant=null;
 let q048Pending=false,q052Pending=false,q054BellPending=false,q056LensPending=false;
 let braceStrike=null,overwatchStrike=null,postDamageStrike=null,enemyReactionPrompt=null,immediateJobId=null,immediateJobEnemy=null,explosiveBoltAttempt=null;
+let immediatePatienceDefeat=null;
+let soloDeathPatienceAttack=false;
 const enemyEntryRoutes1074=new WeakMap(),commandedAttacks1061=new WeakMap();
 const pendingAldricDefenses1061=new WeakSet();
 const dragonfirePhaseHits1061=new WeakMap();
@@ -23,6 +25,14 @@ let heroicChargeBasicActor=null;
 const choiceWaiters=new Map(),choiceAnswers=new Map(),questChoicesQueued=new Set();
 const pending=[],openActivations=new WeakSet(),hpGuards=new WeakMap(),objectiveGuards=new WeakMap(),baseArmor={},baseAttack={};
 const enemyTurns=[],enemyTurnHistory1061=new WeakMap();
+function recordImmediatePatienceDefeat(enemy,locationKey,hpBefore,source){
+ const game=G(),turnHero=game?.roomAuthority3300?.turnHero;
+ if(!immediateWorker||enemy!==immediateJobEnemy||!window.ascMechanicsRules33621?.activeDeathPatience?.(game,turnHero))return;
+ const route=enemyEntryRoutes1074.get(enemy);
+ immediatePatienceDefeat={enemyId:enemy.roomEnemyId3301,locationKey,hpBefore,source,
+  ...(route?.token===immediateJobId?{route:route.keys}: {})};
+}
+const soloDeathPatienceAttackPending=hero=>hero==='Mordren'&&soloDeathPatienceAttack;
 function heroStats(h){const gg=G(),b=S.body(gg,h),row=globalThis.ascHeroStats33628?.get(h,num(gg.levels?.[h],1))||{};return {attack:baseAttack[h]?num(baseAttack[h](),row.attack):num(row.attack)+num(window.equipmentAttack?.(h)),armor:baseArmor[h]?num(baseArmor[h](),row.armor):num(row.armor)+num(window.equipmentArmor?.(h)),maxHp:window.heroMaxHp?.(h)||S.maxHp(gg,h),range:num(window.heroWeaponRange?.(h),h==='Rowan'?2:0),role:typeof HERO_RUNTIME_DATA!=='undefined'?HERO_RUNTIME_DATA[h]?.class||h:h}}
 let kindledCast1061=null;
 let meteorShardGame1061=null;
@@ -67,7 +77,7 @@ const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 const paidLocalStrikeClaims1061={
  'H001-003':'defensiveSlash1061','H001-004':'pommelStrike1061',
- 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061',
+ 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061','H002-006':'throwingKnifeCard1061',
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;
@@ -900,7 +910,13 @@ async function moveEnemy(en,to,opts={}){
  if(!opts.forced)await settleSnareEntry1061(gg,en,route);
  const loot=entryLoot(en);
  if(loot?.stopMovement)en.enemyMovementEnded1074=true;
- if(loot?.defeated){gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true}
+ if(loot?.defeated){
+  if(loot.caltrops?.hpBefore>0){
+   if(boundObjectiveRoom())recordImmediatePatienceDefeat(en,to,loot.caltrops.hpBefore,'Caltrops');
+   else window.ascMechanicsRules33621?.resolveDeathPatience?.(gg,to);
+  }
+  gg.tiles[to].enemies=gg.tiles[to].enemies.filter(e=>e!==en);return true;
+ }
  if(en.hp<=0)return true;
  const ward=await moveArcaneWard1061(gg,en,q.key,to,route,{forced:!!opts.forced});
  if(ward?.killed)return true;
@@ -1098,13 +1114,10 @@ async function resolveAttack(en,target,meta={}){
          if(defense.brace&&blocked.dealt>2&&blocked.after>0&&en.hp>0)await braceCounter(en,defense.brace,blocked.before,blocked.after);
         }finally{finishAldricDefenses1061(gg,defense.picks);}
       }else if(protect){
-        const baseArmor=aldricArmor()+protect.bonus,priorArmor=armorFor('Aldric',baseArmor).armor;
-        const raise=await aldricDefense(en,die,Math.max(1,die+currentAtk-priorArmor),{armor:priorArmor,attack:currentAtk,shieldOnly:true});
-        const redirected=armorFor('Aldric',baseArmor+num(raise?.bonus));
+        const redirected=armorFor('Aldric',aldricArmor()+protect.bonus);
         reportArmorSupport('Aldric',redirected);
         let d2=Math.max(1,die+currentAtk-redirected.armor);
-        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:protect.kind!=='Last Bastion'})).dealt;
-        finishAldricDefense1061(raise);
+        d2=(await resolvedHeroDamage(en,p,heroTarget('Aldric'),d2,{mark:false,actualTarget:false})).dealt;
         log(`${en.name}: redirected to Aldric by ${protect.kind}. ${die} + Attack ${currentAtk} − Aldric Armor ${redirected.armor} = ${d2} damage.`);
         if(protect.kind==='Last Bastion'){drawHeroCards(1);log('Last Bastion: Aldric prevented damage to Lyra and draws 1 card.')}
       }else{
@@ -3267,8 +3280,14 @@ function wrapAttack(name,identify){
    basic||namedBasic||name==='heroBasicAttackFor'?{basic:true}:
    equippedCard?.uid?{card:equippedCard,wandCast,staffCast,spellweaverCast:spellweaver,progressionCast,parallelCast}:priorEtching;
   if(etchedSource)etchedWeaponFrames.set(frame,etchedSource);
+  const holdDeathPatienceEnd=!attackDepth&&!online()&&info.hero==='Mordren'&&window.ascMechanicsRules33621?.activeDeathPatience?.(G());
+  if(holdDeathPatienceEnd)soloDeathPatienceAttack=true;
   heroAttack=frame;attackDepth++;
-  try{return before.apply(this,args)}finally{attackDepth--;heroAttack=prior;if(!attackDepth)scheduleDrain()}
+  try{return before.apply(this,args)}finally{
+   attackDepth--;heroAttack=prior;
+   if(holdDeathPatienceEnd){soloDeathPatienceAttack=false;window.ascStatus33627?.syncSolo?.()}
+   if(!attackDepth)scheduleDrain();
+  }
  };
 }
 
@@ -4122,8 +4141,9 @@ function installRoom(){
      window.ascHeroLedger33621?.rebase('immediate-enemy-result');
      window.ascResourceLedger33621?.rebase();
      mpSend('ENEMY_ACTIVATION_RESULT1074',{token:data.token,beforeDigest:data.beforeDigest,enemyId:data.enemyId,sourceHash1074:C.source.sha256,
+      ...(immediatePatienceDefeat?{patienceDefeat1061:immediatePatienceDefeat}:{}),
       ...(sweep?{wolfRiderActivationSerial:en.statusEnemySerial33627}:{}),state:serializableGameState()});
-    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;immediateJobEnemy=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
+    }catch(error){mpSend('ENEMY_ACTIVATION_ERROR1074',{token:data.token,error:String(error?.stack||error)})}finally{Math.random=oldRandom;immediateWorker=false;immediateJobId=null;immediateJobEnemy=null;immediatePatienceDefeat=null;window.ascEnemyImmediateWorker1074=false;delete G()?.enemyImmediateWorker1074;}
    });return;
   }
   if(['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074','ENEMY_ACTIVATION_ERROR1074'].includes(message.type)){immediatePending=false;document.body.classList.remove('roomResolving3300');const out=receive.apply(this,arguments);if(data.state){window.ascApplyingRoom33621=true;try{applySerializedGameState(copy(data.state))}finally{window.ascApplyingRoom33621=false}}ensure();render();return out}
@@ -4745,7 +4765,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};

@@ -7333,6 +7333,89 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an
  }finally{await room.close()}
 });
 
+test('H001-007 Solo native Last Bastion transfers the hit without a Raise Shield trigger',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',heroLevels:{Aldric:2},
+  cards:{Aldric:['H001-019','H001-007']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{hp:12,maxHp:12},Lyra:{hp:8,maxHp:8}},enemies:[{id:'E001'}]});
+ const [page]=room.pages;
+ const read=()=>page.evaluate(()=>{
+  const byId=(cards,id)=>cards.filter(card=>card.id===id).map(card=>card.uid);
+  return {hp:g.hp,lyra:g.lyra.hp,actions:g.actions,shield:byId(g.heroHand,'H001-007'),shieldDiscard:byId(g.heroDiscard,'H001-007'),
+   bastion:byId(g.heroHand,'H001-019'),bastionDiscard:byId(g.heroDiscard,'H001-019')};
+ });
+ try{
+  const before=await read();
+  expect(before).toMatchObject({hp:12,lyra:8,actions:3,shield:[expect.any(String)],bastion:[expect.any(String)]});
+  await page.evaluate(()=>{
+   Math.random=()=>0.95;
+   enemyAudit1074.lastBastion=[];
+   const damage=window.damageHero;
+   window.damageHero=function(target,amount){
+    if(target.id==='Aldric'&&g.lastBastion)enemyAudit1074.lastBastion.push({amount,actions:g.actions,
+     shield:g.heroHand.find(card=>card.id==='H001-007')?.uid});
+    return damage.apply(this,arguments);
+   };
+   playHandCard(g.heroHand.find(card=>card.id==='H001-019'));
+  });
+  expect(await read()).toMatchObject({actions:1,shield:before.shield,bastion:[],bastionDiscard:before.bastion});
+  const completion=finishRound(room);completion.catch(()=>{});
+  const overlay=page.locator('#reactionOverlay');
+  await expect(overlay.locator('#reactionText')).toContainText('targeting Lyra');
+  await overlay.getByRole('button',{name:'Use Last Bastion',exact:true}).click();
+  await completion;
+  const hits=await page.evaluate(()=>enemyAudit1074.lastBastion),after=await read();
+  expect(hits).toEqual([{amount:4,actions:1,shield:before.shield[0]}]);
+  expect(after).toMatchObject({hp:8,lyra:8,shield:before.shield,shieldDiscard:[],bastionDiscard:before.bastion});
+  await reload(room,0);expect(await read()).toEqual(after);
+  await info.attach('last-bastion-target-only',{contentType:'application/json',body:JSON.stringify({before,hits,after},null,2)});
+ }finally{await room.close()}
+});
+
+for(const [quest,event,site,bossId] of [['Q051','WE017','L176','E097'],['Q063','WE021','L215','E115'],['Q066','WE022','L224','E120']])
+test(`H001-010 ${quest} Solo native Interpose and Brace after the paid final objective`,async({browser},info)=>{
+ const distant=quest==='Q066',tile=distant?'0,2':'0,0',bossTile=distant?'0,1':tile;
+ const objectiveIds=distant?['L223#0','L223#1','L224#0']:[0,1,2].map(i=>site+'#'+i);
+ const tiles=distant?{'0,0':{id:'L219',edges:{S:1}},'0,1':{id:'L223',edges:{N:1,S:1}},'0,2':{id:site,edges:{N:1}}}:{[tile]:{id:site}};
+ const room=await setup(browser,{quest,party:['Lyra','Aldric'],actor:'Lyra',turnActions:{Lyra:2,Aldric:3},
+  cards:{Aldric:['H001-009','H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Lyra:{key:tile,hp:8,maxHp:8},Aldric:{key:tile,hp:12,maxHp:12}},tiles,enemies:[{id:bossId,key:bossTile}],
+  questState:{activeEvent:event,questStatus:{[quest]:'Available'},c56Quest:{id:quest,resolved:false,counters:{},
+   flags:{revealed:{[site]:true,...(distant?{L223:true}:{})},optional:{}},
+   objectives:Object.fromEntries(objectiveIds.map((id,i)=>[id,{loc:id.split('#')[0],hp:Number(i===2),max:2}]))}}});
+ const [page]=room.pages,dialogs=[];
+ const read=()=>page.evaluate(({bossId,bossTile})=>{
+  const boss=g.tiles[bossTile].enemies.find(enemy=>enemyId322(enemy)===bossId),ids=new Set(['H001-009','H001-010']);
+  const zone=cards=>Object.fromEntries(cards.filter(card=>ids.has(card.id)).map(card=>[card.id,card.uid]));
+  return {objectives:Object.values(g.campaign.c56Quest.objectives).map(row=>row.hp),round:g.round,hp:g.hp,lyra:g.lyra.hp,
+   lyraActions:g.lyra.actions,actions:g.actions,held:zone(g.heroHand),discarded:zone(g.heroDiscard),enemy:{name:boss.name,hp:boss.hp,
+    activatedRound:boss.activatedRound??null}};
+ },{bossId,bossTile});
+ try{
+  const before=await read();
+  expect(before).toMatchObject({objectives:[0,0,1],hp:12,lyra:8,lyraActions:2,actions:3});
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.message().includes('Brace: the Attack dealt')?dialog.accept():dialog.dismiss()});
+  await page.evaluate(()=>{Math.random=()=>0.55;});
+  await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const overlay=page.locator('#reactionOverlay');
+  await expect(overlay.locator('#reactionText')).toContainText('targeting Lyra');
+  await overlay.getByRole('button',{name:'Use Interpose',exact:true}).click();
+  const brace=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(brace).toBeVisible();
+  expect(await read()).toMatchObject({objectives:[0,0,0],hp:12,lyra:8,lyraActions:1,actions:2,
+   held:{'H001-010':before.held['H001-010']},discarded:{'H001-009':before.held['H001-009']}});
+  await brace.click();
+  await expect.poll(read).toMatchObject({objectives:[0,0,0],round:before.round,hp:9,lyra:8,lyraActions:1,actions:0,
+   discarded:before.held,enemy:{activatedRound:before.round}});
+  const after=await read(),counters=dialogs.filter(message=>message.includes('Brace: the Attack dealt'));
+  expect(after.held).toEqual({});
+  if(distant){expect(counters).toEqual([]);expect(after.enemy.hp).toBe(before.enemy.hp);}
+  else{expect(counters).toEqual([expect.stringContaining(before.enemy.name)]);expect(after.enemy.hp).toBeLessThan(before.enemy.hp);}
+  await reload(room,0);expect(await read()).toEqual(after);
+  await info.attach('finale-actual-target',{contentType:'application/json',body:JSON.stringify({before,after,counters},null,2)});
+ }finally{await room.close()}
+});
+
 test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-Keeper',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Aldric','Lyra'],cards:{Aldric:['H001-010']},
   deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},

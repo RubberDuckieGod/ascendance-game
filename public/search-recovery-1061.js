@@ -19,6 +19,7 @@ const cards={
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
  SD088:{elig:['Plains','Road','Forest']},
+ SD100:{elig:['Any']},
 };
 const tokenKey='searchRecoveryToken1061';
 const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
@@ -28,6 +29,7 @@ const eligible=(id,tile)=>!!tile&&handles(id)&&searchRules().eligible(cards[id],
 function choices(game,hero,id,tileKey){
  if(id===herbalistId)return herbalistChoices(game,tileKey);
  if(id===rationsId)return ['share'];
+ if(id==='SD100')return ['hope'];
  if(id==='SD024')return ['draw'];
  if(id==='SD031')return ['draw','recover','decline'];
  if(id==='SD088')return [hero];
@@ -68,6 +70,7 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
  if(choice==='cure')return {...result,cured:S.remove(unit,'Poisoned')};
  if(choice==='decline')return result;
  if(choice==='share')return {error:'Each participating Hero must choose their own share.'};
+ if(choice==='hope')return {error:'Resolve Hope Endures for all affected Heroes.'};
  return {...result,recovered:recover(game,hero,cards[id].recovery)};
 }
 function recover(game,hero,amount){
@@ -114,5 +117,5 @@ function shareRations(game,tileKey,answers){
   .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
  return {cardId:rationsId,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,choices,selectedChoice,settle,rationsId,rationsOp,rationsRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });

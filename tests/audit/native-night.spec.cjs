@@ -708,14 +708,17 @@ test('EQ124 room a ranged Throwing Knife does not spend the first melee Attack',
  try{
   const {owner,pages,frames}=room,hero='Lyra';
   const since=frames.length;
+  expect(await owner.evaluate(()=>g.tiles[`${g.lyra.x},${g.lyra.y}`].id)).toBe('L003');
   await owner.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/}).first().click();
-  await expectBoth(pages,{actions:2,enemyHp:[26]},hero,15000);
+  // The ranged Knife gains Woodland Clearing's +1. Deadly Aim is still available for melee.
+  await expectBoth(pages,{actions:2,enemyHp:[25]},hero,15000);
   await expect.poll(()=>frames.slice(since).filter(frame=>frame.client===0&&frame.type==='COMBAT_COMMAND'&&frame.dir==='sent')
-   .some(frame=>frame.data.enemyEvents1074?.some(event=>event.attack.equipmentCard1061==='H002-006'&&event.attack.equipmentMelee1061===false))).toBe(true);
+   .some(frame=>frame.data.enemyEvents1074?.some(event=>event.attack.equipmentCard1061==='H002-006'&&
+    event.attack.equipmentMelee1061===false&&event.incoming===5))).toBe(true);
   await basicAttack(owner);
-  await expectBoth(pages,{actions:1,enemyHp:[21]},hero,15000);
+  await expectBoth(pages,{actions:1,enemyHp:[20]},hero,15000);
   await basicAttack(owner);
-  await expectBoth(pages,{actions:0,enemyHp:[17]},hero,15000);
+  await expectBoth(pages,{actions:0,enemyHp:[16]},hero,15000);
  }finally{await attach(room,info)}
 });
 

@@ -231,8 +231,8 @@ body.remoteOwned.remoteSeraphine #seraphineDeckPanel{display:block!important}
 .leftGameRail{min-width:0}
 #exploreDrawRail{margin-top:10px}
 #eventDrawRail{margin-top:10px}
-#eventDrawRail #searchDraw,#eventDrawRail #encPanel,#eventDrawRail #partyRationsOffer1061{width:100%;box-sizing:border-box;margin:0 0 10px 0}
-#eventDrawRail #searchDraw button,#eventDrawRail #encPanel button,#eventDrawRail #partyRationsOffer1061 button{width:100%;margin-top:5px}
+#eventDrawRail #searchDraw,#eventDrawRail #encPanel,#eventDrawRail #partyRationsOffer1061,#eventDrawRail #partyHopeOffer1061{width:100%;box-sizing:border-box;margin:0 0 10px 0}
+#eventDrawRail #searchDraw button,#eventDrawRail #encPanel button,#eventDrawRail #partyRationsOffer1061 button,#eventDrawRail #partyHopeOffer1061 button{width:100%;margin-top:5px}
 #exploreDrawRail #locDraw{width:100%;box-sizing:border-box;margin:0}
 #exploreDrawRail #locDraw button{width:100%;margin-top:5px}
 @media(min-width:1100px){
@@ -945,7 +945,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="muted" id="campaignNote" style="margin-top:7px">Quest objectives resolve automatically. Success, failure, or retreat consumes one Campaign Day.</div>
 </div>
 <div class="grid">
-<div class="leftGameRail"><div class="heroDeckRail" id="heroDeckRail"></div><div id="exploreDrawRail"></div><div id="eventDrawRail"><div class="panel modalish hidden" id="partyRationsOffer1061"></div></div></div>
+<div class="leftGameRail"><div class="heroDeckRail" id="heroDeckRail"></div><div id="exploreDrawRail"></div><div id="eventDrawRail"><div class="panel modalish hidden" id="partyRationsOffer1061"></div><div class="panel modalish hidden" id="partyHopeOffer1061"></div></div></div>
 <main>
 <div class="panel boardwrap"><div class="muted">QUEST MAP</div>
 <div class="board" id="board"></div></div>
@@ -957,7 +957,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <div class="panel"><b id="heroSummaryName">Sir Aldric</b><div class="stats" style="margin-top:8px"><div>Health <b id="hp"></b></div><div>Armor <b id="armorStat"></b></div><div>Attack <b id="attackStat"></b></div><div>Range <b id="rangeStat"></b></div><div id="weaponStatRow">Weapon <b id="weaponStat">+2</b></div></div><div style="margin-top:8px">Actions <b id="acts"></b></div><div style="margin-top:6px"><span class="muted">STATUS:</span> <span id="heroSummaryStatuses"></span></div><div>Party Gold <b id="gold"></b></div><div>Kills <b id="kills"></b></div><div class="quickAccessBtns"><button id="inventoryBtn" onclick="openInventoryScreen('inventory')">Inventory</button><button onclick="openInventoryScreen('merchant')">Merchant</button><button onclick="openInventoryScreen('crafting')">Crafting</button><button onclick="openInventoryScreen('downtime')">Downtime</button></div></div>
 <div class="panel" id="locPanel"></div>
 <div class="panel modalish hidden" id="locDraw"><div class="muted">RANDOM LOCATION DRAW</div><h3 id="locName"></h3><div id="placeInfo"></div><div class="choices" id="placements"></div><button type="button" id="explorerCompass1061" hidden>Use Explorer’s Compass</button><div class="muted" id="locSkipped"></div></div>
-<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><div id="ownerRationsOffer1061" class="hidden" style="margin-top:9px"></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
+<div class="panel modalish hidden" id="searchDraw"><div class="muted">SEARCH DECK — PROTOTYPE CARD</div><h3 id="searchName"></h3><div>Eligibility: <b id="elig"></b></div><div class="panel" id="searchEffect" style="margin-top:9px"></div><div class="muted" id="searchSkipped"></div><div id="scatteredDebrisOptions1061" class="hidden" style="margin-top:9px"></div><div id="packSearchChoice1061" class="hidden" style="margin-top:9px"><div id="packSearchLoot1061" class="muted" style="margin-bottom:7px"></div><label for="packSearchPayment1061">Choose one hand card to discard or lose 5 Gold</label><select id="packSearchPayment1061" style="display:block;width:100%;margin-top:6px"></select><button type="button" id="packSearchConfirm1061" class="primary" style="width:100%;margin-top:8px" disabled>Confirm Choice</button></div><div id="ownerRationsOffer1061" class="hidden" style="margin-top:9px"></div><div id="ownerHopeOffer1061" class="hidden" style="margin-top:9px"></div><button class="primary" id="resolveSearch" style="width:100%;margin-top:8px">Resolve Search Card</button><button id="cancelSearch" style="width:100%;margin-top:6px">Cancel Search (refund Action)</button></div>
 <div class="panel modalish hidden" id="encPanel"><div class="muted">TRAVEL ENCOUNTER</div><h3 id="encName"></h3><div>Severity: <b id="severity"></b></div><div class="panel" id="encEffect" style="margin-top:9px"></div><button class="primary" id="resolveEnc" style="width:100%">Resolve Encounter</button></div>
 <div class="panel modalish hidden" id="enemyPanel" role="dialog" aria-labelledby="enemyName" tabindex="-1"><button id="closeEnemy" aria-label="Close enemy details" style="float:right">×</button><div class="muted">ENEMY DETAILS</div><h3 id="enemyName"></h3><div class="stats" id="enemyStats"></div></div>
 <div class="panel"><div>Location Pool <b id="pool"></b></div><div>Search Deck <b id="searchCount"></b></div><div>Encounter Deck <b id="encCount"></b></div></div>
@@ -1072,6 +1072,10 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
 }
 function lyraAttackEnemy(e,label,bonus=0,source){clearHiddenOnAttack('Lyra');bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
  if(!source?.roomStrike)triggerLyraOpportunist(e);
+ if(source?.card?.id==='H002-006'){
+  const from=g.tiles[key(g.lyra.x,g.lyra.y)],to=findE(e)?.t;
+  bonus+=Number(hasCond(e,'Exposed'))+locationRangedAttackModifier(from,to,'Lyra').mod;
+ }
  let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
@@ -1133,7 +1137,7 @@ function chooseTwinBladesTargets(enemies){
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
- const paidBasic=c.id==='H002-001'||c.id==='H002-003';
+ const paidBasic=c.id==='H002-001'||c.id==='H002-003'||c.id==='H002-006';
  const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
  if(paidBasic){
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
@@ -1171,8 +1175,18 @@ function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot
    if(c.name==='Hit and Run'){if(res.dead)g.lyra.stealth=true;if(confirm('Hit and Run: move to a connected Location?'))lyraMoveChoice('Hit and Run',1,true)}
    if(c.name==='Death from the Shadows'){let regained=false;if(res.dead){drawLyraCards(1);g.lyra.stealth=true;regained=true;if(confirm('Death from the Shadows: move to a connected Location?'))lyraMoveChoice('Death from the Shadows',1,true)}if(!regained)g.lyra.stealth=false}
   }
- }else if(c.name==='Throwing Knife'){
-   let from=g.tiles[key(g.lyra.x,g.lyra.y)],opts=neighbors(g.lyra.x,g.lyra.y).flatMap(n=>{let tile=g.tiles[key(n.x,n.y)];return locationRangedAttackRange('Lyra',1,from,tile)>=1?livingEnemies(tile).map(e=>({e,n})):[]});if(!opts.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}let raw=prompt('Throwing Knife: choose Enemy\n'+opts.map((o,i)=>`${i+1}. ${o.e.name} — ${g.tiles[key(o.n.x,o.n.y)].name}`).join('\n'));if(raw===null)return;let o=opts[parseInt(raw,10)-1];if(!o)return;g.lyra.actions-=c.cost;let wasExposed=hasCond(o.e,'Exposed');lyraAttackEnemy(o.e,'Throwing Knife',wasExposed?1:0);
+ }else if(c.id==='H002-006'){
+   const options=window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
+   if(!options.length){log('Throwing Knife: no legal Enemy in a connected Location.');return}
+   const answer=prompt('Throwing Knife: choose Enemy\n'+options.map((row,i)=>`${i+1}. ${row.en.name} — ${row.t.name}`).join('\n'));
+   const target=options[Number(answer)-1];if(!target||roomStrike&&!target.en.roomEnemyId3301)return;
+   if(!roomStrike){
+    g.lyra.actions-=c.cost;
+    g.lyra.difficultPrepared=false;
+    g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-1);
+   }
+   lyraAttackEnemy(target.en,c.name,0,{card:c,roomStrike});
+   if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
  }else if(c.name==='Scout Ahead'){
@@ -4497,7 +4511,19 @@ function allyProtectionWindow(enemy,die,atk,target,{skipInterpose=false,interpos
   $('#reactionText').innerHTML=`<b>${enemy.name}</b> is targeting ${target.id}.<br><br>Roll ${die} + Attack ${atk} − ${target.id} Armor ${tArmor}.<br><br>${choices.map(x=>`<b>${x.kind}</b>${x.cost?` — ${x.cost} saved Action`:''}${x.kind==='Interpose'?'; Aldric becomes target and gains +1 Armor for this Attack':''}`).join('<br>')}<br><br>Aldric has <b>${g.actions} Action(s)</b> remaining.`;
   use.textContent=choices.length===1?`Use ${choices[0].kind}`:'Choose Protection';use.disabled=false;ov.classList.remove('hidden');
   const finish=v=>{ov.classList.add('hidden');use.onclick=null;decline.onclick=null;resolve(v)};
-  use.onclick=()=>{let pick=choices[0];if(choices.length>1){let raw=prompt(choices.map((x,i)=>`${i+1}. ${x.kind}`).join('\n'));if(raw===null)return;let n=parseInt(raw,10)-1;if(!choices[n])return;pick=choices[n]}if(pick.cost){g.actions-=pick.cost;g.reactionsUsed++;discardHeroCard(pick.card)}log(`PROTECTION: Aldric uses ${pick.kind} and becomes the target of ${enemy.name}'s Attack targeting ${target.id}.`);render();finish(pick)};
+  use.onclick=()=>{
+   let pick=choices[0];
+   if(choices.length>1){
+    const raw=prompt(choices.map((choice,i)=>`${i+1}. ${choice.kind}`).join('\n'));
+    const index=parseInt(raw,10)-1;
+    if(!choices[index])return;
+    pick=choices[index];
+   }
+   if(pick.cost){g.actions-=pick.cost;g.reactionsUsed++;discardHeroCard(pick.card)}
+   if(pick.kind==='Interpose')log(`PROTECTION: Aldric uses Interpose and becomes the target of ${enemy.name}'s Attack targeting ${target.id}.`);
+   else log(`PROTECTION: Aldric uses Last Bastion to take the damage from ${enemy.name}'s Attack on ${target.id}.`);
+   render();finish(pick);
+  };
   decline.onclick=()=>finish(null)
  })
 }
@@ -5377,7 +5403,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD090':trigger={mod:0};break;case'SD091':if(/captive/i.test(String(g.campaign?.effects||'')))searchActions(h,1);else drawSearchLootForHero(h,t);break;
  case'SD092':g.searchConditionWardRound=g.round;break;case'SD093':g.gold+=20;g.searchNextGoblinEncounterMod=-1;break;case'SD094':searchLookEncounter(3,true);g.gold+=10;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
- case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;case'SD100':partyHeroes().filter(x=>!heroDefeated(x)).forEach(x=>{searchHeal(x,2,c.name);searchRemoveNegative(x)});break;
+ case'SD099':g.gold+=30;drawSearchLootForHero(h,t);if(g.campaign?.activeEvent==='WE004')partyHeroes().forEach(x=>searchDrawHero(x,1));break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
  }
  return trigger
@@ -5519,7 +5545,7 @@ function chooseSearchRecovery1061(state){
 `+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
- if(id==='SD015'||id==='SD024'||id==='SD088')return choices[0];
+ if(id==='SD015'||id==='SD024'||id==='SD088'||id==='SD100')return choices[0];
  if(id==='SD084')return choosePartyHero(choices,'Old Soldier: choose one Hero');
  if(id==='SD034')return choices.includes('cure')&&confirm('Fresh Water: OK = remove Poisoned. Cancel = recover 2 Health.')?'cure':'recover';
  const pick=prompt('Moment of Calm\n1. Draw 1 Hero card\n2. Recover 1 Health\nCancel to decline the benefit.','1');
@@ -5540,6 +5566,11 @@ function describeSearchRecovery1061(state,reward){
  }
  if(reward.choice==='share')for(const result of reward.recovered)
   log(`${name}: ${heroDisplayName(result.hero)} recovers ${result.recovered} Health.`);
+ if(reward.choice==='hope')for(const result of reward.results){
+  const recipient=heroDisplayName(result.hero);
+  log(`${name}: ${recipient} recovers ${result.recovered} Health.`);
+  if(result.removed)log(`${name}: ${recipient} removes ${result.removed}.`);
+ }
  if(reward.loot)describeSearchRecoveryLoot1061(actor,name,reward.loot);
  if(reward.inspired)log(`${name}: ${heroDisplayName(reward.recipient)} gains Inspired until the end of their next turn.`);
  if(reward.cabinLoot)describeSearchRecoveryLoot1061(actor,'Well-Stocked Cabin',reward.cabinLoot);
@@ -5549,6 +5580,18 @@ function describeSearchRecoveryLoot1061(hero,source,reward){
  if(!card){log(`${source}: no eligible Loot card remains.`);return}
  log(`${source}: ${hero} gains ${card.name}.`);
  showLootNotice(`${hero} gained ${card.name}`,`${card.category} · ${card.rarity}<br>${card.effect||''}`);
+}
+function chooseLocalHope1061(){
+ const hope=window.ascSearchHope1061,answers={};
+ for(const [hero,options] of Object.entries(hope.optionsAfterRecovery(g))){
+  if(options.length<2)continue;
+  const label=`Hope Endures: choose one Condition for ${heroDisplayName(hero)}`;
+  const menu=options.map((name,index)=>`${index+1}. Remove ${name}`).join('\n');
+  const choice=options[Number(prompt(label+'\n'+menu))-1];
+  if(!choice)return null;
+  answers[hero]=choice;
+ }
+ return answers;
 }
 resolveSearch=function(packChoice){
  if(!pSearch||pSearch.scatteredDebris1061?.cards)return false;
@@ -5564,11 +5607,17 @@ resolveSearch=function(packChoice){
   const choice=chooseSearchRecovery1061(state);
   if(!choice)return false;
   const recovery=window.ascSearchRecovery1061;
-  const answers=choice==='share'?Object.fromEntries(recovery.rationsRecipients(g,key(state.x,state.y)).map(hero=>
-   [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline'])):null;
-  const roll=count=>Math.floor(Math.random()*count);
-  const reward=answers?recovery.shareRations(g,key(state.x,state.y),answers):
-   recovery.settle(g,state.hero,c.id,choice,{tileKey:key(state.x,state.y),drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
+  const roll=count=>Math.floor(Math.random()*count),tileKey=key(state.x,state.y);
+  let reward;
+  if(choice==='hope'){
+   const answers=chooseLocalHope1061();
+   if(!answers)return false;
+   reward=window.ascSearchHope1061.resolve(g,answers);
+  }else if(choice==='share'){
+   const answers=Object.fromEntries(recovery.rationsRecipients(g,tileKey).map(hero=>
+    [hero,confirm(`Discarded Rations: should ${heroDisplayName(hero)} recover 1 Health?`)?'recover':'decline']));
+   reward=recovery.shareRations(g,tileKey,answers);
+  }else reward=recovery.settle(g,state.hero,c.id,choice,{tileKey,drawLoot:()=>rules.drawLoot(g,state.hero,t,roll)});
   if(reward.error){log(reward.error);return false}
   const cabinLoot=rules.cabinLoot(g,state.hero,t,state.consumeSearch,roll);
   describeSearchRecovery1061(state,{...reward,cabinLoot});
@@ -8689,7 +8738,7 @@ if(typeof addHeroCondition==='function'){
      if(!livingEnemies(tileAtHero(h)).some(hasHarmful))discardOneHeroRuntime(h,c);
      return true;
     case'H013-018':q=chooseEnemy(h,2,c.name);if(!q||!hasHarmful(q.en))return false;healHeroBy(h,1,c.name);x.conduitTarget=q.en;x.conduitBonus=1;return true;case'H013-019':t=chooseLocation(h,2,c.name,true);if(!t)return false;for(const en of livingEnemies(t.t)){addEnemyStatus(en,'Weakened');addEnemyStatus(en,'Marked')}return true;
-    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){window.ascBattlefieldSupport1071.move(g,old,neu)}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-016':x.deathPatience=true;return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
+    case'H014-009':return placeBone(locKey(h),c.name);case'H014-010':{let old=locKey(h);if(!moveOne(h,false,c.name))return false;let neu=locKey(h);if((S().bone[old]||0)>0&&confirm('Grave March: move a Bone Servant with Mordren?')){window.ascBattlefieldSupport1071.move(g,old,neu)}return true}case'H014-011':if(!removeBone())return false;x.nextAttackBonus=(x.nextAttackBonus||0)+4;return true;case'H014-014':{let ks=Object.keys(S().bone).filter(k=>S().bone[k]>0&&graphDistance(...k.split(',').map(Number),heroPos(h).x,heroPos(h).y)<=2);if(!ks.length)return false;return !!window.ascBattlefieldSupport1071.move(g,ks[0],locKey(h))}case'H014-015':if(!removeBone())return false;drawCardsForHero(h,2);healHeroBy(h,1,c.name);return true;case'H014-017':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H014-019':placeBone(locKey(h),c.name);for(const z of locationsWithin(h,1,false))placeBone(z.k,c.name);return true;
     case'H015-011':return moveOne(h,true,c.name);case'H015-012':{let start=locKey(h);if(!moveOne(h,true,c.name))return false;moveOne(h,true,c.name);if(locKey(h)===start){log('Vault cannot end in the starting Location.');return false}return true}case'H015-015':q=chooseEnemy(h,0,c.name);if(!q)return false;addEnemyStatus(q.en,'Marked');x.tauntTarget=q.en;x.tauntBonus=1;return true;case'H015-016':x.nextAttackBonus=(x.nextAttackBonus||0)+2;x.openingDraw=true;return true;case'H015-017':healHeroBy(h,2,c.name);return true;case'H015-019':q=chooseEnemy(h,0,c.name);if(!q)return false;x.duelTarget=q.en;return true;
     case'H016-009':return placeTotem(locKey(h));case'H016-010':{let w=chooseHeroSame(h,c.name);if(!w)return false;healHeroBy(w,2,c.name);return true}case'H016-011':{let w=chooseHeroSame(h,c.name);if(!w)return false;addHeroStatus(w,'Inspired');return true}case'H016-013':if(!moveOne(h,false,c.name))return false;if((S().totem[locKey(h)]||0)>0)drawCardsForHero(h,1);return true;case'H016-014':{let ks=Object.keys(S().totem).filter(k=>S().totem[k]>0&&graphDistance(heroPos(h).x,heroPos(h).y,...k.split(',').map(Number))<=2);if(!ks.length)return false;let k=ks[0];S().totem[k]--;S().totem[locKey(h)]=(S().totem[locKey(h)]||0)+1;return true}case'H016-017':for(const w of partyHeroes()){let k=locKey(w);if(w===h||(S().totem[k]||0)>0)healHeroBy(w,1,c.name)}return true;case'H016-018':q=chooseEnemy(h,2,c.name);if(!q)return false;addEnemyStatus(q.en,'Rooted');return true;case'H016-019':if(!placeTotem(locKey(h),true))return false;for(const w of heroesAt(h,true))addHeroStatus(w,'Inspired');return true;case'H016-020':if(usedOnce(c))return false;for(const w of partyHeroes()){let p=heroPos(w),a=heroPos(h);if(graphDistance(a.x,a.y,p.x,p.y)<=1){healHeroBy(w,2,c.name);addHeroStatus(w,'Inspired')}}for(const z of locationsWithin(h,1,true))for(const en of livingEnemies(z.t))addEnemyStatus(en,'Weakened');return true;
    }return false;
@@ -8698,7 +8747,7 @@ if(typeof addHeroCondition==='function'){
  // Persistent attack bonuses from Support/Signature cards.
  const atk0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let x=st(h);if(x){b+=Number(x.turnAttackBonus||0);if(h==='Garruk'&&x.bloodrageBonus)b+=0}return atk0.call(this,h,c,q,b,ig)};
  // Mordren defeat triggers.
- const kill0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let alive=q?.en?.hp>0,r=kill0.call(this,h,c,q,b,ig);if(alive&&q?.en?.hp<=0&&isPartyHero('Mordren')){let m=st('Mordren');if(m){let mk=Object.entries(g.tiles).find(([k,t])=>t===q.t)?.[0];let mp=heroPos('Mordren'),[ex,ey]=(mk||'999,999').split(',').map(Number);if(graphDistance(mp.x,mp.y,ex,ey)<=2){if(m.raiseRound!==g.round&&locKey('Mordren')===mk){m.raiseRound=g.round;placeBone(mk,'Raise Servant')}if(m.deathPatience){m.deathPatience=false;placeBone(mk,"Death's Patience")}}}}return r};
+ const kill0=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let alive=q?.en?.hp>0,r=kill0.call(this,h,c,q,b,ig);if(alive&&q?.en?.hp<=0&&isPartyHero('Mordren')){let m=st('Mordren');if(m){let mk=Object.entries(g.tiles).find(([k,t])=>t===q.t)?.[0];let mp=heroPos('Mordren'),[ex,ey]=(mk||'999,999').split(',').map(Number);if(graphDistance(mp.x,mp.y,ex,ey)<=2){if(m.raiseRound!==g.round&&locKey('Mordren')===mk){m.raiseRound=g.round;placeBone(mk,'Raise Servant')}}}}return r};
  // New-Hero reactions integrate into the existing enemy attack reaction window.
  const rw0=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw0.apply(this,arguments)||{},h=target.id,c,x=st(h);out.armor=out.armor||0;out.reduce=out.reduce||0;if(!x)return out;x.lastEnemyAttacker329=en;function offer(id,msg){let c=extraReactionOffer(h,id,msg);if(c&&spendExtraReaction(h,c))return c;return null}
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
@@ -8742,7 +8791,7 @@ if(typeof addHeroCondition==='function'){
  // Enemy-entry reaction: Mordren Command the Fallen.
  const entry0=extraEnemyEntryReactionWindow;extraEnemyEntryReactionWindow=async function(en,p){if(isPartyHero('Mordren')&&!heroDefeated('Mordren')){let k=key(p.x,p.y);if((S().bone[k]||0)>0){let c=extraReactionOffer('Mordren','H014-018',`${en.name} enters a Location containing a Bone Servant.`);if(c&&spendExtraReaction('Mordren',c)){en.hp=Math.max(0,en.hp-2);log(`Command the Fallen: ${en.name} suffers 2 damage.`);if(en.hp<=0)p.t.enemies=p.t.enemies.filter(x=>x!==en)}}}if(en.hp>0)return entry0.apply(this,arguments)};
  // Reset turn-scoped effects as each round begins.
- const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false;x.deathPatience=false}}}return r};
+ const end0=endTurn;endTurn=async function(){let before=g?.round,r=await end0.apply(this,arguments);if(g&&g.round!==before){for(const h of NEW_HEROES){let x=st(h);if(x){x.turnAttackBonus=0;x.nextAttackBonus=0;x.conduitTarget=null;x.tauntTarget=null;x.duelTarget=null;x.movedTurn=false}}}return r};
  window.ascendance3290=()=>({version:V,coverage:{newHeroCardIds:ids.length,registered:ids.length},tokens:g?.asc329||null,party:[...(g?.partyHeroes||[])]});
  log('3.29.1 HERO MECHANICS: H011–H016 action/reaction mechanics layer loaded.');
 })();
@@ -8785,7 +8834,6 @@ if(typeof addHeroCondition==='function'){
  };
  function boneState(){g.asc329=g.asc329||{bone:{},totem:{},used:{},turn:{},round:{}};g.asc329.bone=g.asc329.bone||{};return g.asc329.bone}
  function tileKeyForEnemy(en){for(const [k,t] of Object.entries(g?.tiles||{}))if((t.enemies||[]).includes(en))return k;return null}
- function distKeys(a,b){if(!a||!b)return 999;let [ax,ay]=a.split(',').map(Number),[bx,by]=b.split(',').map(Number);return typeof graphDistance==='function'?graphDistance(ax,ay,bx,by):Math.abs(ax-bx)+Math.abs(ay-by)}
  function mordrenKey(){if(!isPartyHero('Mordren'))return null;let p=heroPos('Mordren');return key(p.x,p.y)}
  function placeBone3292(k,label){
    const bones=boneState(),total=Object.values(bones).reduce((n,v)=>n+Number(v||0),0);
@@ -8799,7 +8847,7 @@ if(typeof addHeroCondition==='function'){
    // Innate: once/Round, Enemy defeated in Mordren's Location -> Bone Servant, max 1.
    if(ek===mk&&m.raiseRound!==g.round){m.raiseRound=g.round;placeBone3292(ek,'Raise Servant')}
    // Death's Patience: first defeat within 2 connections this turn -> Bone Servant, max 1.
-   if(m.deathPatience&&distKeys(mk,ek)<=2){m.deathPatience=false;placeBone3292(ek,"Death's Patience")}
+   if(!(mpMode==='remote'&&mpRoom))window.ascMechanicsRules33621?.resolveDeathPatience?.(g,ek);
  }
  // Basic Attack credits the kill BEFORE removing the Enemy from its tile, making this a shared defeat hook
  // for the exact path shown in the diagnostic. Card attacks already have their own 3.29 defeat hook.
@@ -8822,7 +8870,7 @@ if(typeof addHeroCondition==='function'){
    }
  }
  const render3292=render;render=function(){const r=render3292.apply(this,arguments);renderTokens3292();return r};
- window.ascendance3292=()=>({build:V,party:liveParty(),bones:{...(g?.asc329?.bone||{})},mordrenDeathPatience:runtimeHeroState('Mordren')?.deathPatience||false});
+ window.ascendance3292=()=>({build:V,party:liveParty(),bones:{...(g?.asc329?.bone||{})},mordrenDeathPatience:!!(g&&window.ascMechanicsRules33621?.activeDeathPatience?.(g))});
  window.ASCENDANCE_BUILD=V;document.addEventListener('DOMContentLoaded',()=>{window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V});
 })();
 </script>
@@ -10693,7 +10741,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
      if(weaponAttack33621?.corpseExplosion1061)window.ascEnemyRuntime1074?.reserveCorpseExplosionCombat1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
-       event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.drivingAssault1061);
+       event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
@@ -11234,7 +11282,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      for(const [k,src] of Object.entries(authoritative)){if(!g.tiles[k]){g.tiles[k]=clone(src);g.tiles[k].enemies=[]}else tileCoreApply(g.tiles[k],src)}
      scoutKitRoomScope1061=mpRoom;
      window.ascScoutCompassRuntime1061?.sync(data.pathfinder1061,data.round);
-     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
+     roomPending=clone(data.pendingByHero||{});if(Object.hasOwn(data,'firstVisit1061')){if(data.firstVisit1061)g.firstVisit1061=clone(data.firstVisit1061);else delete g.firstVisit1061}clearOwnedUiIfServerCleared();restorePendingUi();paintScatteredDebris1061();paintPackSearchChoice1061();paintRationsOffer1061();paintHopeOffer1061();diag('EXPLORATION_STATE_APPLIED_3305',{reason,seq:exploreSeq,round:data.round,pool:g.pool.length,search:g.searchDeck.length,enc:g.encDeck.length,pending:Object.keys(roomPending)});try{render()}catch(_){}return true;
    }catch(e){diag('EXPLORATION_STATE_ERROR_3305',{reason,error:String(e?.stack||e)});return false}
  }
  globalThis.ascExplorationCommand33615=sendCommand;
@@ -11528,6 +11576,40 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    panel.classList.toggle('hidden',!panel.childElementCount);
  }
+ let answeringHope1061=false;
+ function paintHopeOffer1061(){
+   const ownerPanel=$('#ownerHopeOffer1061'),partyPanel=$('#partyHopeOffer1061');
+   for(const panel of [ownerPanel,partyPanel]){panel.replaceChildren();panel.classList.add('hidden')}
+   if(!remote())return;
+   const hope=window.ascSearchHope1061,rules=window.ascSearchRecovery1061;
+   const pending=Object.values(roomPending).find(prompt=>prompt?.[hope.offerKey]&&
+    (prompt.hero===mpRole||hope.outstanding(prompt[hope.offerKey],g).includes(mpRole)));
+   if(!pending)return;
+   const offer=pending[hope.offerKey],outstanding=hope.outstanding(offer,g),owner=pending.hero===mpRole,panel=owner?ownerPanel:partyPanel;
+   if(outstanding.includes(mpRole)){
+    const label=document.createElement('p');label.textContent=`Hope Endures · ${heroDisplayName(mpRole)}`;panel.appendChild(label);
+    for(const choice of offer.options[mpRole]){
+     const button=document.createElement('button');button.type='button';button.textContent=`Remove ${choice}`;
+     button.disabled=answeringHope1061;button.dataset.hopeAnswer1061=choice;
+     button.onclick=async()=>{
+      answeringHope1061=true;paintHopeOffer1061();
+      try{
+       const ack=await sendCommand(hope.answerOp,{searchActor:pending.hero,[rules.tokenKey]:pending[rules.tokenKey],choice},true);
+       if(ack?.rejected)log(ack.reason);
+       else if(ack?.exploration)apply(ack.exploration,'hope-endures-answer');
+      }finally{answeringHope1061=false;paintHopeOffer1061()}
+     };
+     panel.appendChild(button);
+    }
+   }
+   if(owner){
+    const other=outstanding.filter(hero=>hero!==mpRole),waiting=document.createElement('p');
+    if(other.length)waiting.textContent=`Waiting for ${other.map(heroDisplayName).join(', ')}.`;
+    else if(!outstanding.length)waiting.textContent='All affected Heroes have chosen. Resolve the Search.';
+    if(waiting.textContent)panel.appendChild(waiting);
+   }
+   panel.classList.toggle('hidden',!panel.childElementCount);
+ }
  let resolvingSearchRecovery1061=false;
  async function resolveRoomSearchRecovery1061(){
    const pending=ownPending(),rules=window.ascSearchRecovery1061;
@@ -11546,6 +11628,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
     if(applyManifestSearch1061(ack))return true;
     if(ack.result?.discardedRationsOffered1061)return apply(ack.exploration,'search-rations-offer');
+    if(ack.result?.hopeEnduresOffered1061)return apply(ack.exploration,'hope-endures-offer');
     const reward=ack.result?.searchRecovery1061;
     if(!reward)return false;
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
@@ -12082,6 +12165,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="party-resource-sources-v1058.js"></script>
 <script src="party-resource-extras-v1058.js"></script>
 <script src="search-recovery-1061.js"></script>
+<script src="search-hope-1061.js"></script>
 <script src="party-resource-controls-v1058.js"></script>
 <script src="first-visit-catalog-v1061.js"></script>
 <script src="first-visit-rules-v1061.js"></script>

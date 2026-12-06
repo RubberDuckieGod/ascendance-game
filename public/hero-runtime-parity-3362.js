@@ -246,7 +246,7 @@ function typedRelentlessFury1061(h,card){
  return rules?.activeTurn(g,h)&&(!!rules.receipt(g)||card?.id==='BASIC'||
   card?.uid&&card.id?.startsWith('H012-')&&card.category==='Attack'&&card.speed==='Action');
 }
-function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
+function afterAttack(h,en,dead,c,defeatPosition){let L=lvl(h),r=root();
  maestroAfter(h);
  if(h==='Rowan'&&quarry()===en&&L>=7&&!usedR(h,'Relentless Hunter')&&en.hp<=(en.maxHp||999)){markR(h,'Relentless Hunter');if(confirm('Relentless Hunter: move 1 connection without spending an Action?'))freeMove(h,1,'Relentless Hunter',true)}
  if(h==='Garruk'&&dead){if(L>=2&&!usedR(h,'Reckless Momentum')){markR(h,'Reckless Momentum');if(confirm('Reckless Momentum: free Move?'))freeMove(h,1,'Reckless Momentum',true)}if(L>=9&&!typedRelentlessFury1061(h,c)&&!usedR(h,'Relentless Fury')&&half(h)){markR(h,'Relentless Fury');let q=chooseEnemy(enemyOpts(h,0),'Relentless Fury: choose another Enemy');if(q)basic(h,q,'Relentless Fury')}if(L>=11&&!usedR(h,'Warpath Eternal')){markR(h,'Warpath Eternal');healHeroBy(h,1,'Warpath Eternal');r.buffs[k(h,'Warpath Attack')]=1}}
@@ -259,7 +259,15 @@ function afterAttack(h,en,dead,c){let L=lvl(h),r=root();
  if(h==='Kael'){
   let s=St(h);let max=lvl(h)>=4?2:1;let n=Number(r.counters[k(h,'Perfect Flow')]+0);if(n<max&&!livingEnemies(tileAt(h)).length&&confirm('Perfect Flow: free Move after Attack?')){r.counters[k(h,'Perfect Flow')]=n+1;freeMove(h,1,'Perfect Flow',true);s.nextAttackBonus=(s.nextAttackBonus||0)+1}
  }
- if(h==='Mordren'&&dead){let p=findE(en),kk=p?key(p.x,p.y):key(pos(h).x,pos(h).y),ms=St(h);if(ms?.raiseRound!==G().round&&!usedR(h,'Raise Servant')){markR(h,'Raise Servant');ms.raiseRound=G().round;placeBoneParity(kk,'Raise Servant')}if(L>=11&&pieceCount('bone')>0){let t=G().tiles[kk],q=livingEnemies(t)[0];if(q){q.hp=Math.max(0,q.hp-1);logA(h,'Grave Sovereign',`${q.name} suffers 1 damage.`)}}}
+ if(h==='Mordren'&&dead){
+  const current=findE(en),where=defeatPosition||current,origin=pos(h),site=where&&key(where.x,where.y),here=key(origin.x,origin.y),ms=St(h);
+  if(site===here&&ms?.raiseRound!==G().round&&!usedR(h,'Raise Servant')){
+   markR(h,'Raise Servant');ms.raiseRound=G().round;placeBoneParity(here,'Raise Servant');
+  }
+  if(L>=11&&pieceCount('bone')>0){let t=G().tiles[current?key(current.x,current.y):here],q=livingEnemies(t)[0];if(q){q.hp=Math.max(0,q.hp-1);logA(h,'Grave Sovereign',`${q.name} suffers 1 damage.`)}}
+ }
+ if(dead&&defeatPosition&&!(mpMode==='remote'&&mpRoom))
+  globalThis.ascMechanicsRules33621?.resolveDeathPatience?.(G(),key(defeatPosition.x,defeatPosition.y));
 }
 function onEnter(h,from,to,label){let L=lvl(h),r=root(),kk=key(to.x,to.y);
  if(h==='Kael'||h==='Lucien'){let s=St(h);if(s){s.movedTurn=true;r.counters[k(h,'movesTurn')]=Number(r.counters[k(h,'movesTurn')]||0)+1;if(h==='Lucien'){let max=L>=4?2:1,n=Number(r.counters[k(h,'Tempo')]+0);if(n<max){r.counters[k(h,'Tempo')]=n+1;s.nextAttackBonus=(s.nextAttackBonus||0)+1}}}}
@@ -361,11 +369,11 @@ function install(){
  }
  // Shared runtime hero attack modifiers/kill triggers.
  if(typeof runtimeHeroAttackEnemy==='function'){
-  const old=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let en=q?.en,alive=en?.hp>0,m=attackMods(h,en,c);let out=old.call(this,h,c,q,Number(b||0)+m.bonus,Math.max(Number(ig||0),m.ignore));let dead=alive&&en?.hp<=0;afterAttack(h,en,dead,c);return out};try{globalThis.runtimeHeroAttackEnemy=runtimeHeroAttackEnemy}catch(_){}
+  const old=runtimeHeroAttackEnemy;runtimeHeroAttackEnemy=function(h,c,q,b=0,ig=0){let en=q?.en,alive=en?.hp>0,m=attackMods(h,en,c);const where=en&&findE(en);let out=old.call(this,h,c,q,Number(b||0)+m.bonus,Math.max(Number(ig||0),m.ignore));let dead=alive&&en?.hp<=0;afterAttack(h,en,dead,c,where);return out};try{globalThis.runtimeHeroAttackEnemy=runtimeHeroAttackEnemy}catch(_){}
  }
  // Original-hero basic/card attack paths: lightweight post hooks and temporary bonuses.
  if(typeof heroBasicAttackFor==='function'){
-  const old=heroBasicAttackFor;heroBasicAttackFor=function(h,en,label='Basic Attack'){let alive=en?.hp>0,m=attackMods(h,en,{name:label});root().buffs[k(h,'tempAttack')]=m.bonus;let out=old.apply(this,arguments);delete root().buffs[k(h,'tempAttack')];afterAttack(h,en,alive&&en?.hp<=0,{name:label});return out};
+  const old=heroBasicAttackFor;heroBasicAttackFor=function(h,en,label='Basic Attack'){let alive=en?.hp>0,m=attackMods(h,en,{name:label});const where=en&&findE(en);root().buffs[k(h,'tempAttack')]=m.bonus;let out=old.apply(this,arguments);delete root().buffs[k(h,'tempAttack')];afterAttack(h,en,alive&&en?.hp<=0,{name:label},where);return out};
  }
  // Runtime card lifecycle: support/spell progression.
  if(typeof playExtraCard==='function'){

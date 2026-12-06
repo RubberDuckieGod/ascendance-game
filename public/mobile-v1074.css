@@ -19,6 +19,10 @@
  .phoneTurn1074>span{display:flex;align-items:center;gap:7px;min-width:0}.phoneTurn1074>b{font-size:11px;white-space:nowrap;color:#e6ce8b}
  #ascPhone1074 .phonePathfinder1061{flex:0 0 auto;max-height:38vh;overflow:auto;pointer-events:auto;margin:6px 10px!important;padding:8px 10px;background:#172522;border:1px solid #6c6045;border-radius:8px}
  #ascPhone1074 .phonePathfinder1061 details{width:100%}
+ #phoneSearchOffers1061{flex:0 0 auto;max-height:34vh;overflow:auto;pointer-events:auto}
+ #phoneSearchOffers1061>.panel{margin:6px 10px;padding:8px 10px}
+ #phoneSearchOffers1061 p{margin:0 0 6px}
+ #phoneSearchOffers1061 button{width:100%;margin-top:4px}
  .phoneViewing1074{display:block;margin-top:4px;font-size:10px;color:#adc7d4}
  .phoneTurnDot1074{display:inline-block;width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:#9ec88c;box-shadow:0 0 9px #8cba7655}.phoneTurnDot1074.resolving{background:#d6ae66}
  #ascPhone1074 #phoneReturn1074{min-height:44px;font-size:11px;padding:6px 8px;background:#2b3540;border-color:#7e94a1}

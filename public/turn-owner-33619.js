@@ -235,6 +235,7 @@
     const id=String(el.id||'').toLowerCase(),txt=String(el.textContent||'').toLowerCase();
     if(el.closest?.('#reactionOverlay'))return true;
     if(el.matches?.('button[data-discarded-rations-choice1061]')&&el.closest?.('#partyRationsOffer1061'))return true;
+    if(el.matches?.('button[data-hope-answer1061]')&&el.closest?.('#partyHopeOffer1061'))return true;
     const countermeasure=window.ascAutomaticCountermeasure1061;
     if(el.closest?.('#automaticCountermeasureChoice1061')&&me()===countermeasure?.hero&&countermeasure.pendingForced(g))return true;
     if(el.closest?.('.enemy,.enemy32920'))return true; // inspection only

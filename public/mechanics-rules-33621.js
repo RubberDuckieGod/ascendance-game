@@ -338,6 +338,67 @@ function playRaiseBoneServant(g,h,args={}){
  (g.adventureLog??=[]).unshift(`Raise Bone Servant: Mordren places one Bone Servant at ${location.name||locationKey}.`);
  return {cardId:payment.card.id,cost:1,pieceId:placed.id,locationKey};
 }
+const deathPatienceField='deathsPatience1061';
+function deathPatienceActivation(g,turnHero){
+ if(!g)return null;
+ const unit=body(g,'Mordren');
+ if((turnHero===undefined?g.activeHero:turnHero)!=='Mordren'||!unit||!(Number(unit.hp)>0)||
+    g.phase!=='Hero Phase'||g.passedHeroes32521?.Mordren||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const status=unit.statusActivation33627;
+ const token=status?.start||boneStatuses1059().activationToken(g,'Mordren');
+ return status?.end===token?null:token;
+}
+function deathPatienceReceipt(g,turnHero){
+ const receipt=g?.[deathPatienceField],legacy=body(g||{},'Mordren');
+ if(!receipt&&legacy?.deathPatience!==true)return null;
+ const token=deathPatienceActivation(g,turnHero);
+ if(!token)return null;
+ const scope=boneCommandScope(g);
+ if(receipt)return receipt.token===token&&receipt.scope===scope?receipt:null;
+ const card=legacy.discard?.find(copy=>copy.id==='H014-016'&&copy.uid);
+ return card&&legacy.statusActivation33627?.start?{token,scope,cardUid:card.uid}:null;
+}
+const activeDeathPatience=(g,turnHero)=>!!deathPatienceReceipt(g,turnHero);
+function playDeathPatience(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-016','Death’s Patience');
+ if(payment.error)return payment;
+ const token=deathPatienceActivation(g,args.turnHero);
+ if(!token||activeDeathPatience(g,args.turnHero))return {error:'Death’s Patience can be prepared once during Mordren’s active turn.'};
+ finishBoneCard(payment);
+ g[deathPatienceField]={token,scope:boneCommandScope(g),cardUid:payment.card.uid};
+ delete payment.unit.deathPatience;
+ (g.adventureLog??=[]).unshift('Death’s Patience: Raise a Bone Servant where the first Enemy is defeated within 2 connections this turn, up to Mordren’s maximum.');
+ return {cardId:payment.card.id,cost:1};
+}
+function expireDeathPatience(g,hero){
+ if(hero!=='Mordren')return;
+ delete g[deathPatienceField];
+ const unit=body(g,hero);if(unit)delete unit.deathPatience;
+}
+function preserveDeathPatience(prior,next,{freshAttempt=false,turnHero}={}){
+ const receipt=!freshAttempt&&deathPatienceReceipt(prior,turnHero);
+ expireDeathPatience(next,'Mordren');
+ if(receipt&&deathPatienceActivation(next,turnHero)===receipt.token&&boneCommandScope(next)===receipt.scope)
+  next[deathPatienceField]={...receipt};
+}
+function resolveDeathPatience(g,locationKey,turnHero){
+ if(!activeDeathPatience(g,turnHero))return null;
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const within=boneRange1059(g,'Mordren',(from,to)=>world.openRevealedConnection(g,from,to));
+ if(!within.has(locationKey))return null;
+ expireDeathPatience(g,'Mordren');
+ const placed=battlefield1071().place(g,locationKey);
+ if(placed)(g.adventureLog??=[]).unshift(`Death’s Patience: Bone Servant placed at ${g.tiles[locationKey].name||locationKey}.`);
+ return {locationKey,placed};
+}
+function resolveDeathPatienceDefeats(g,hits,turnHero){
+ for(const hit of hits){
+  if(!(hit.hpBefore>0&&hit.hpAfter===0))continue;
+  const summoned=resolveDeathPatience(g,hit.tileAfter,turnHero);
+  if(summoned)return summoned;
+ }
+ return null;
+}
 function playGraveRecall(g,h,args={}){
  const payment=boneCardPayment(g,h,args,'H014-014','Grave Recall');
  if(payment.error)return payment;
@@ -378,7 +439,7 @@ function playServantAssault(g,h,args={}){
   {attackerKind:'summon',isAttack:false,weaponAttack:false,damageType:'Physical',eventId:args.commandId});
  const killed=Number(enemy.hp)===0;
  if(killed){
-  const raised=boneDefeat1059(g,enemy,payment.locationKey);
+  const raised=boneDefeat1059(g,enemy,payment.locationKey,args.turnHero??h);
   location.enemies=location.enemies.filter(row=>row!==enemy);
   if(raised)battlefield1071().reconcile(g);
  }
@@ -399,7 +460,7 @@ function boneCommandOptions(g,h,opts={}){
  }return locations.length?{locations}:{error:'No Bone Servant within 2 connections has a legal Move or target.',locations:[]};
 }
 function boneMax1059(g){const L=Number(g.levels?.Mordren||1);return L>=11?6:L>=9?5:L>=7?4:L>=4?3:L>=2?2:1}
-function boneDefeat1059(g,en,from){
+function boneDefeat1059(g,en,from,turnHero){
  if(!en._killOwner32521){en._killOwner32521='Mordren';en._heroKillCredited32519='Mordren';g.heroKills3259??={};g.heroKills3259.Mordren=Number(g.heroKills3259.Mordren||0)+1;}
  const b=body(g,'Mordren'),round=Number(g.round),origin=k(b.x,b.y),map=g.asc329.bone;
  const root=g.heroAbilityRuntime3362??={round:{},quest:{},turn:{},buffs:{},counters:{},flags:{}};root.round??={};
@@ -407,7 +468,7 @@ function boneDefeat1059(g,en,from){
  let raised=0;if(!en._mordrenDefeat3292){
   en._mordrenDefeat3292=true;
   if(from===origin&&Number(b.raiseRound)!==round&&root.round['Mordren::Raise Servant']!==round){b.raiseRound=round;root.round['Mordren::Raise Servant']=round;raised+=Number(place())}
-  if(b.deathPatience&&boneRange1059(g,'Mordren').has(from)){b.deathPatience=false;raised+=Number(place())}
+  raised+=Number(resolveDeathPatience(g,from,turnHero)?.placed||false);
  }return raised;
 }
 function commandBoneServant(g,h,args={}){
@@ -424,7 +485,7 @@ function commandBoneServant(g,h,args={}){
  const t=g.tiles[source.key],en=t.enemies[target.index],before=Number(en.hp),status=boneStatuses1059();
  const amount=activeBoneDamage1059(g,1);
  const damage=status.damage(en,amount),killed=Number(en.hp)===0;
- let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key);t.enemies=t.enemies.filter(x=>x!==en);if(raised)battlefield1071().reconcile(g)}
+ let raised=0;if(killed){raised=boneDefeat1059(g,en,source.key,args.turnHero??h);t.enemies=t.enemies.filter(x=>x!==en);if(raised)battlefield1071().reconcile(g)}
  return {cost:1,mode:'damage',from:source.key,enemyId:target.id,enemyName:target.name,hpBefore:before,hpAfter:Number(en.hp),damage,killed,raised};
 }
 
@@ -699,6 +760,7 @@ function action(g,h,op,args={}){
  }
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
  if(op==='PLAY_RAISE_BONE_SERVANT_1071')return playRaiseBoneServant(g,h,args);
+ if(op==='PLAY_DEATHS_PATIENCE_1061')return playDeathPatience(g,h,args);
  if(op==='PLAY_GRAVE_RECALL_1071')return playGraveRecall(g,h,args);
  if(op==='PLAY_SERVANT_ASSAULT_1071')return playServantAssault(g,h,args);
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
@@ -875,5 +937,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,servantAssaultOptions,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,graveRecallOptions,servantAssaultOptions,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });
