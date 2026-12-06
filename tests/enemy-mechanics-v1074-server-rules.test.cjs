@@ -12883,10 +12883,12 @@ test('Banner of Unity records an authenticated progression Attack for its Hero a
  check((await joined.canonical()).data.game);
 });
 
-test('No Witnesses uses the authenticated paid Lyra defeat and preserves owner-controlled moves and a free Attack across rejoin',async()=>{
+for(const tempo of [false,true])test(tempo?'EQ143 No Witnesses applies Tempo after the paid room defeat and voluntary move':
+ 'No Witnesses uses the authenticated paid Lyra defeat and preserves owner-controlled moves and a free Attack across rejoin',async()=>{
  const NoWitnesses=require('../public/lyra-no-witnesses-1061.js');
  const {a,b,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(g){
   g.xp.Lyra=11900;g.levels.Lyra=15;
+  if(tempo)g.equipped.Lyra.Accessory=['EQ143'];
   const champion=C.get('E015');
   g.tiles['2,0'].enemies.push({...copy(champion),enemyId:'E015',name:champion.name,hp:12,max:12,armor:0,conditions:[]});
  }});
@@ -12904,6 +12906,7 @@ test('No Witnesses uses the authenticated paid Lyra defeat and preserves owner-c
  let canonical=(await b.canonical()).data.game;
  assert.equal(W.find(canonical,sourceId,false),null);
  assert.equal(NoWitnesses.pending(canonical)?.eventId,eventId);
+ assert.equal(starterUsed(canonical,'Lyra','EQ143'),undefined);
  assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
  assert.equal((await choice(b,{hero:'Lyra',choice:'move',tileKey:'1,0'})).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal((await choice(a,{choice:'move',tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
@@ -12951,8 +12954,10 @@ test('No Witnesses uses the authenticated paid Lyra defeat and preserves owner-c
  assert.equal(complete.data.result.cost,0);
  assert.equal((await choice(owner,strike)).data.duplicate,true);
  canonical=(await b.canonical()).data.game;
- assert.equal(W.find(canonical,target.roomEnemyId3301,false).en.hp,10);
- assert.deepEqual([NoWitnesses.receipt(canonical).attack.attackValue,NoWitnesses.receipt(canonical).attack.armor,NoWitnesses.receipt(canonical).attack.damage],[4,0,2]);
+ assert.equal(W.find(canonical,target.roomEnemyId3301,false).en.hp,10-Number(tempo));
+ assert.deepEqual([NoWitnesses.receipt(canonical).attack.attackValue,NoWitnesses.receipt(canonical).attack.armor,NoWitnesses.receipt(canonical).attack.damage],
+  [4+Number(tempo),0,2+Number(tempo)]);
+ if(tempo)assert.deepEqual(starterUsed(canonical,'Lyra','EQ143'),{round:canonical.round,eventId:null});
  assert.equal(canonical.lyra.actions,baseline.lyra.actions-1);
  assert.equal(NoWitnesses.used(canonical),true);
  assert.equal(NoWitnesses.pending(canonical),null);
