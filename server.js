@@ -365,14 +365,14 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
 
 function eagleEyeCommand1061(r,rn,ws,cmd){
  const rules=healingSummons33627,hero='Rowan',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
- const {id,op,round,cardUid,token,order}=cmd,claim=ws.rejoinToken3321&&hashRejoin3321(ws.rejoinToken3321);
- const start=op===rules.eagleEyeStart1061;
+ const {id,op,round,cardUid,token,order,accept}=cmd,claim=ws.rejoinToken3321&&hashRejoin3321(ws.rejoinToken3321);
+ const start=op===rules.eagleEyeStart1061,maestro=op===rules.eagleEyeMaestroOp1061,owner=maestro?'Cassian':hero;
  const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,op,...data}});
  const reject=reason=>publish('EXPLORATION_COMMAND_REJECTED',{reason});
- if(!game||typeof id!=='string'||!id.trim()||id.length>200||cmd.hero!==hero||ws.role!==hero||!claim){
-  reject('Only the connected Rowan owner can play Eagle Eye.');return;
+ if(!game||typeof id!=='string'||!id.trim()||id.length>200||cmd.hero!==owner||ws.role!==owner||!claim||!party3300(game).includes(owner)){
+  reject(maestro?'Only the connected Cassian owner can answer Maestro.':'Only the connected Rowan owner can play Eagle Eye.');return;
  }
- const signature=JSON.stringify([op,round,cardUid,token,order]);
+ const signature=JSON.stringify([op,round,cardUid,token,order,accept]);
  const ledger=game[rules.eagleEyeReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
  if(prior){
   if(prior.signature!==signature||prior.claim!==claim){reject('That Eagle Eye command id belongs to a different choice.');return}
@@ -384,7 +384,7 @@ function eagleEyeCommand1061(r,rn,ws,cmd){
   reject('Finish the current effect or other card benefit before using the Eagle Eye deck choice.');return;
  }
  const active=rules.currentEagleEye1061(game)?.[rules.eagleEyePrivateKey1061];
- if(!start&&active?.claim!==claim){reject('Reconnect as the Rowan owner who opened this Eagle Eye choice.');return;}
+ if(!start&&!maestro&&active?.claim!==claim){reject('Reconnect as the Rowan owner who opened this Eagle Eye choice.');return;}
  const next=clone3301(r.latestState),trial=next.game;
  let result;
  if(start){
@@ -400,13 +400,15 @@ function eagleEyeCommand1061(r,rn,ws,cmd){
    quickStrike1061.forfeit(trial,hero);
    if(unit.leylineDiscount32517){unit.leylineDiscount32517=false;unit.nextCardDiscount=0}
   }
- }else result=rules.orderEagleEye1061(trial,hero,{token,order});
+ }else if(maestro)result=rules.answerEagleEyeMaestro1061(trial,owner,{token,accept},
+  {random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
+ else result=rules.orderEagleEye1061(trial,hero,{token,order});
  if(result.error){reject(result.error);return}
  const before=scoutRoomBaseline1061(r);
  trial[rules.eagleEyeReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{claim,signature,result}]].slice(-60));
  r.latestState=next;turn.actions[hero]=getHeroActions3300(trial,hero);
  turn.pendingByHero[hero]=rules.hasPending(trial,hero);turn.seq++;r.revision++;
- if(start){
+ if(start||result.cardsDrawn){
   r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
   trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
  }
@@ -417,7 +419,7 @@ function eagleEyeCommand1061(r,rn,ws,cmd){
   Object.assign(r,before);reject('The Eagle Eye choice could not be saved. Retry the same choice.');return;
  }
  for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
- if(start)broadcastResources3310(r,rn,{reason:'eagle-eye',by:hero});
+ if(start||result.cardsDrawn)broadcastResources3310(r,rn,{reason:'eagle-eye',by:owner});
  broadcastExploration3305(r,rn,{reason:'eagle-eye',by:hero});
  broadcastTurn3300(r,rn,{reason:'eagle-eye',by:hero});
  publish('EXPLORATION_COMMAND_ACK',{result,exploration:explorationPublic3305(r),turn:turnPublic3300(r)});
@@ -11089,7 +11091,7 @@ wss.on('connection',ws=>{
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The chosen Hero must finish the Arcane Intellect discard first.'}});return;
   }
-  if(m.type==='EXPLORATION_COMMAND'&&[healingSummons33627.eagleEyeStart1061,healingSummons33627.eagleEyeOrder1061].includes(m.data?.op)){
+  if(m.type==='EXPLORATION_COMMAND'&&[healingSummons33627.eagleEyeStart1061,healingSummons33627.eagleEyeOrder1061,healingSummons33627.eagleEyeMaestroOp1061].includes(m.data?.op)){
    eagleEyeCommand1061(r,rn,ws,m.data);return;
   }
   if(healingSummons33627.currentEagleEye1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){

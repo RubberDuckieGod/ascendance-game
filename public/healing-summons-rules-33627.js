@@ -737,8 +737,10 @@ function draw(g,h,n=1,context={}){
  if(drawn)log(g,`${h} draws ${drawn} card${drawn===1?'':'s'}.`,context);return drawn;
 }
 const eagleEyeStart1061='EAGLE_EYE_START_1061',eagleEyeOrder1061='EAGLE_EYE_ORDER_1061';
+const eagleEyeMaestroOp1061='EAGLE_EYE_MAESTRO_1061';
 const eagleEyePrivateKey1061='eagleEyePrivate1061';
 const eagleEyeField1061='eagleEyeOffer1061',eagleEyeReceipts1061='eagleEyeReceipts1061';
+const eagleEyeMaestroUsed1061='eagleEyeMaestroUsed1061';
 function eagleEyeScope1061(g){
  const c=g.campaign,t=g.roomAuthority3300;
  return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt,g.round,
@@ -754,10 +756,37 @@ function preserveEagleEye1061(current,incoming){
   if(same&&current[field])incoming[field]=structuredClone(current[field]);
   else delete incoming[field];
  }
+ if(current&&current[eagleEyeMaestroUsed1061]===incoming.round&&current.round===incoming.round&&
+    current.campaign?.instanceId32537===incoming.campaign?.instanceId32537&&
+    current.campaign?.currentQuest===incoming.campaign?.currentQuest&&current.campaign?.questAttempt===incoming.campaign?.questAttempt){
+  incoming[eagleEyeMaestroUsed1061]=current[eagleEyeMaestroUsed1061];
+  ((incoming.heroAbilityRuntime3362??={}).round??={})['Cassian::Maestro Draw']=incoming.round;
+ }else delete incoming[eagleEyeMaestroUsed1061];
+}
+function eagleEyeCassianLevel1061(g){
+ return named(conditions(g,'Rowan'),'Inspired')&&here(g,key(position(g,'Rowan'))).includes('Cassian')?
+  Number(g.levels?.Cassian||1):0;
 }
 function eagleEyeHasLegacyFollowUp1061(g){
- return Number(g.levels?.Cassian||0)>=5&&named(conditions(g,'Rowan'),'Inspired')&&
-  here(g,key(position(g,'Rowan'))).includes('Cassian');
+ return eagleEyeCassianLevel1061(g)>=7;
+}
+function queueEagleEyeMaestro1061(g,token){
+ const level=eagleEyeCassianLevel1061(g),round=g.round;
+ if(level<5||level>=7||g[eagleEyeMaestroUsed1061]===round||
+    g.heroAbilityRuntime3362?.round?.['Cassian::Maestro Draw']===round)return false;
+ g[eagleEyeField1061]={scope:eagleEyeScope1061(g),maestro:{token}};
+ return true;
+}
+function answerEagleEyeMaestro1061(g,hero,{token,accept},context={}){
+ const offer=currentEagleEye1061(g)?.maestro;
+ if(hero!=='Cassian'||!offer||offer.token!==token||typeof accept!=='boolean')
+  return {error:'Only Cassian can answer the current Maestro draw.'};
+ delete g[eagleEyeField1061];
+ if(!accept)return {declined:true};
+ const round=g.round;
+ g[eagleEyeMaestroUsed1061]=round;
+ ((g.heroAbilityRuntime3362??={}).round??={})['Cassian::Maestro Draw']=round;
+ return {cardsDrawn:draw(g,hero,1,context)};
 }
 function eagleEyeTop1061(g){
  return (g.pool||[]).slice(0,3).map(({id,name},index)=>({id,name,index}));
@@ -769,7 +798,7 @@ function startEagleEye1061(g,hero,cardUid,{token=cardUid,claim}={}){
  const options=eagleEyeTop1061(g);
  if(options.length){
   g[eagleEyeField1061]={scope:eagleEyeScope1061(g),[eagleEyePrivateKey1061]:{token,hero,claim,options}};
- }
+ }else if(queueEagleEyeMaestro1061(g,token))return {awaitingOrder:false,awaitingMaestro:true};
  return {awaitingOrder:options.length>0};
 }
 function orderEagleEye1061(g,hero,{token,order},context={}){
@@ -783,7 +812,7 @@ function orderEagleEye1061(g,hero,{token,order},context={}){
  g.pool.splice(0,cards.length,...order.map(index=>cards[index]));
  delete g[eagleEyeField1061];
  log(g,'Eagle Eye: Rowan returns the inspected cards to the Exploration Deck.',context);
- return {ordered:true};
+ return queueEagleEyeMaestro1061(g,token)?{ordered:true,awaitingMaestro:true}:{ordered:true};
 }
 function arcaneIntellectTargets1061(g){
  const h='Vaelis',tileKey=key(position(g,h)),tile=g.tiles?.[tileKey],S=enemyRules1074().S;
@@ -1925,5 +1954,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

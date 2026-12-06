@@ -63,8 +63,10 @@ function markers(){
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
  const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
  const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
- const eagleEye=h==='Rowan'&&R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061];
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||eagleEye||verse&&(verseAnswer||h==='Cassian');
+ const eagleEffect=R.currentEagleEye1061(g),eagleEye=h==='Rowan'&&eagleEffect?.[R.eagleEyePrivateKey1061];
+ const maestro=eagleEffect?.maestro,maestroOwner=remote()?'Cassian':'Rowan';
+ const maestroControls=maestro&&(h==='Rowan'||h===maestroOwner);
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||eagleEye||maestroControls||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -113,11 +115,20 @@ function markers(){
    const control=document.getElementById(id);if(control)control.disabled=true;
   }
  }
- if(panel&&eagleEye){
+ if(panel&&(eagleEye||maestroControls)){
+  if(eagleEye){
   const button=document.createElement('button');button.type='button';button.id='orderEagleEye1061';
   button.textContent='Order Eagle Eye cards';button.disabled=pending;button.onclick=()=>answerEagleEye1061(eagleEye);
   panel.appendChild(button);
-  for(const id of ['pass32521','end','attack']){
+  }else if(h===maestroOwner){
+   const button=document.createElement('button');button.type='button';button.id='eagleEyeMaestro1061';
+   button.textContent='Answer Cassian’s Maestro';button.disabled=pending;button.onclick=()=>answerEagleEyeMaestro1061(maestro);
+   panel.appendChild(button);
+  }else{
+   const status=document.createElement('span');status.setAttribute('role','status');
+   status.textContent='Maestro: waiting for Cassian’s draw choice.';panel.appendChild(status);
+  }
+  if(h==='Rowan')for(const id of ['pass32521','end','attack']){
    const control=document.getElementById(id);if(control)control.disabled=true;
   }
  }
@@ -380,7 +391,7 @@ async function eagleEyeCommand1061(op,args){
  window.ascExplorationApply33615(ack.exploration,'eagle-eye');
  return true;
 }
-async function answerEagleEye1061(offer){
+async function chooseEagleEyeOrder1061(offer){
  const hero='Rowan',online=remote();
  const current=()=>R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061]?.token===offer.token;
  if(pending||controlledHero()!==hero||!current())return false;
@@ -401,6 +412,31 @@ async function answerEagleEye1061(offer){
   return !result.error;
  }finally{choices.close();pending=false;render();mpScheduleState()}
 }
+async function answerEagleEye1061(offer){
+ const done=await chooseEagleEyeOrder1061(offer);
+ if(done&&!remote()){
+  const maestro=R.currentEagleEye1061(g)?.maestro;
+  if(maestro)await answerEagleEyeMaestro1061(maestro);
+  else if(R.eagleEyeHasLegacyFollowUp1061(g))window.ascHeroRuntime3362?.maestroAfter?.('Rowan');
+ }
+ return done;
+}
+async function answerEagleEyeMaestro1061(offer){
+ const online=remote(),owner=online?'Cassian':'Rowan';
+ const current=()=>R.currentEagleEye1061(g)?.maestro?.token===offer.token;
+ if(pending||controlledHero()!==owner||!current())return false;
+ const choices=actionChoices(owner,current);
+ pending=true;
+ try{
+  const accept=await choices.choose([true,false],'Maestro: Cassian may draw 1 card',
+   yes=>yes?'Draw 1 card':'Decline draw',true,'Choose later');
+  if(accept===null||!current())return false;
+  if(online)return await eagleEyeCommand1061(R.eagleEyeMaestroOp1061,{token:offer.token,accept});
+  const result=R.answerEagleEyeMaestro1061(g,'Cassian',{token:offer.token,accept},{log});
+  if(result.error)log(result.error);
+  return !result.error;
+ }finally{choices.close();pending=false;render();mpScheduleState()}
+}
 async function playEagleEye1061(card,legacyPlay){
  const hero='Rowan',game=g,unit=R.body(game,hero);
  if(pending||!permitted(hero)||window.busy()||R.hasPending(game,hero)||
@@ -413,6 +449,8 @@ async function playEagleEye1061(card,legacyPlay){
  }finally{pending=false;render()}
  const offer=R.currentEagleEye1061(g)?.[R.eagleEyePrivateKey1061];
  if(offer)return answerEagleEye1061(offer);
+ const maestro=R.currentEagleEye1061(g)?.maestro;
+ if(maestro&&!remote())return answerEagleEyeMaestro1061(maestro);
  return true;
 }
 let grandInFlight=null;

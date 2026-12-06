@@ -371,6 +371,40 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native Maestro waits for the Eagle Eye order`,async({browser})=>{
+ const room=await setup(browser,{party:['Rowan','Cassian'],actor:'Rowan',cards:{Rowan:['H005-012'],Cassian:[]},
+  deckCards:{Cassian:['H008-001','H008-002']},heroLevels:{Cassian:5},heroXp:{Cassian:1400},
+  heroes:{Rowan:{conditions:['Inspired']}},poolCards:['L004','L005','L006','L007']},multi);
+ const [owner,cassian=owner]=room.pages,dialogs=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  deck:runtimeHeroState('Cassian').deck.map(card=>card.uid),hand:runtimeHeroState('Cassian').hand.map(card=>card.uid),
+  actions:heroActionCount('Cassian'),inspired:ascStatusRules33627.has(runtimeHeroState('Rowan'),'Inspired'),
+ }));
+ try{
+  const before=await read(owner);
+  expect(before.inspired).toBe(true);expect(before.deck).toHaveLength(2);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Eagle Eye/}).click();
+  const maestro=cassian.getByRole('dialog',{name:'Maestro: Cassian may draw 1 card',exact:true});
+  const answer=cassian.getByRole('button',{name:'Answer Cassian’s Maestro',exact:true});
+  await expect(maestro).toBeHidden();await expect(answer).toBeHidden();
+  await owner.getByRole('dialog',{name:'Eagle Eye: Choose the top Location',exact:true})
+   .getByRole('button',{name:'Goblin Lookout · L006',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Eagle Eye: Choose the next Location',exact:true})
+   .getByRole('button',{name:'River Crossing · L004',exact:true}).click();
+  if(multi){
+   await expect(owner.getByText('Maestro: waiting for Cassian’s draw choice.',{exact:true})).toBeVisible();
+   await answer.click();
+  }
+  await expect(maestro.getByRole('button',{name:'Draw 1 card',exact:true})).toBeVisible();
+  expect(await read(cassian)).toEqual(before);
+  await maestro.getByRole('button',{name:'Draw 1 card',exact:true}).click();
+  const after={...before,deck:before.deck.slice(1),hand:[...before.hand,before.deck[0]]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(dialogs).toEqual([]);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
  async({browser})=>{
   const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',cards:{Vaelis:['H004-012'],Mira:['H010-001']},
