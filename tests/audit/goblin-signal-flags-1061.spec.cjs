@@ -2388,9 +2388,19 @@ for(const online of [false,true])signalTest('SD084 actual paid Search gives the 
  }finally{if(peerContext)await peerContext.close()}
 });
 
-for(const cure of [false,true])for(const online of [false,true]){
- signalTest('SD083 actual paid Search '+(cure?'chooses a local Hero and exact Condition':'uses local recovery fallback')+' in '+
-  (online?'two clients':'solo'),async({page,browser,server},info)=>{
+for(const treatment of [
+ {id:'SD083',name:'Herbalist',branch:'uses local recovery fallback',site:'L043',heal:2,recipient:'Rowan',prompts:1},
+ {id:'SD083',name:'Herbalist',branch:'chooses a local Hero and exact Condition',site:'L006',recipient:'Rowan',
+  starting:['Poisoned','Bleeding','Burning','Inspired'],condition:'Burning',prompts:2},
+ {id:'SD035',name:'Medicinal Herbs',branch:'removes only Poisoned',site:'L006',recipient:'Rowan',
+  starting:['Poisoned','Burning','Inspired'],condition:'Poisoned',prompts:1},
+ {id:'SD035',name:'Medicinal Herbs',branch:'removes only Bleeding',site:'L043',recipient:'Rowan',
+  starting:['Bleeding','Burning','Inspired'],condition:'Bleeding',prompts:1},
+ {id:'SD035',name:'Medicinal Herbs',branch:'chooses Bleeding with both present',site:'L006',recipient:'Rowan',
+  starting:['Poisoned','Bleeding','Burning','Inspired'],condition:'Bleeding',prompts:2},
+ {id:'SD035',name:'Medicinal Herbs',branch:'recovers 1 Health with only one local Hero',site:'L043',heal:1,recipient:'Garruk',prompts:0},
+])for(const online of [false,true]){
+ signalTest(`${treatment.id} actual paid Search ${treatment.branch} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
   const errors=[],prompts=[],peer=online?await browser.newPage():null;
   const file=path.join(server.dir,room+'.json');
   try{
@@ -2399,38 +2409,43 @@ for(const cure of [false,true])for(const online of [false,true]){
    page.on('dialog',dialog=>{
     const message=dialog.message();
     if(dialog.type()==='alert')errors.push(message);
-    if(!message.startsWith('Herbalist:'))return dialog.dismiss();
+    if(!message.startsWith(treatment.name+':'))return dialog.dismiss();
     prompts.push(message);
-    const option=message.split('\n').find(line=>line.includes(message.includes('choose a Condition')?'Remove Burning':'Rowan'))?.match(/^(\d+)\./)?.[1];
+    const option=message.split('\n').find(line=>line.includes(message.includes('choose a Condition')?'Remove '+treatment.condition:treatment.recipient))?.match(/^(\d+)\./)?.[1];
     return option?dialog.accept(option):dialog.dismiss();
    });
-   const initial=await seed(page,{search:'SD083',location:cure?'L006':'L043',actions:2,searchLimit:1,online,party:['Garruk','Rowan','Elara']});
-   const staged=await page.evaluate(cure=>{
+   const original=treatment.id==='SD083';
+   const initial=await seed(page,{search:treatment.id,location:treatment.site,actions:2,searchLimit:1,online,
+    quest:original?'Q003':'Q004',event:original?'WE001':'WE002',party:['Garruk','Rowan','Elara']});
+   const staged=await page.evaluate(({condition,starting,recipient,id})=>{
     const site=structuredClone(LOCS.find(loc=>loc.id==='L003'));
     Object.assign(site,{revealed:true,visited:true,revealResolved:true,enemies:[]});g.tiles['1,0']=site;
     const A=runtimeHeroState('Garruk'),B=runtimeHeroState('Rowan'),C=runtimeHeroState('Elara');
-    A.conditions=cure?['Poisoned']:[];
-    Object.assign(B,{x:0,y:0,hp:heroMaxHp('Rowan')-2,conditions:cure?['Poisoned','Bleeding','Burning','Inspired']:['Rooted']});
+    A.conditions=condition?['Poisoned']:id==='SD035'?['Rooted']:[];
+    Object.assign(B,{x:recipient==='Rowan'?0:1,y:0,hp:heroMaxHp('Rowan')-2,conditions:starting??['Rooted']});
     Object.assign(C,{x:1,y:0,hp:heroMaxHp('Elara')-2,conditions:['Poisoned']});
     for(const status of B.conditions)ascStatusRules33627.recordApplication(B,status,{source:'herbalist-fixture',round:g.round,duration:'Until removed.'});
     render();return structuredClone({heroes:g.heroRuntimeStates,site});
-   },cure);
+   },treatment);
    initial.game.heroRuntimeStates=staged.heroes;initial.game.tiles['1,0']=staged.site;
    if(peer){
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
     await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
    }
    const read=(game=g)=>({actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,loot:game.lootDeck,
+    discarded:(game.partySearchDiscard1058??[]).map(card=>card.id),
     heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
      const u=game.heroRuntimeStates[hero];
      return [hero,{hp:u.hp,conditions:(u.conditions||[]).map(ascStatusRules33627.name),x:u.x}];
     }))});
    const before=await page.evaluate(read),expected=structuredClone(before);
-   expect(before).toMatchObject({actions:2,searches:0,heroes:{Rowan:{x:0},Elara:{x:1,conditions:['Poisoned']}}});
+   expect(before).toMatchObject({actions:2,searches:0,heroes:{Rowan:{x:treatment.recipient==='Rowan'?0:1},Elara:{x:1,conditions:['Poisoned']}}});
    expected.actions=1;expected.searches=1;
-   if(cure)expected.heroes.Rowan.conditions=expected.heroes.Rowan.conditions.filter(name=>name!=='Burning');
-   else expected.heroes.Rowan.hp+=2;
-   await drawSearch(page,'SD083','Herbalist');
+   const recipient=expected.heroes[treatment.recipient];
+   if(treatment.condition)recipient.conditions=recipient.conditions.filter(name=>name!==treatment.condition);
+   else recipient.hp+=treatment.heal;
+   if(!original)expected.discarded.push(treatment.id);
+   await drawSearch(page,treatment.id,treatment.name);
    await page.locator('#resolveSearch').click();
    await page.waitForFunction(()=>!pSearch&&!pEnc);
    await expect.poll(()=>page.evaluate(read)).toEqual(expected);
@@ -2439,10 +2454,11 @@ for(const cure of [false,true])for(const online of [false,true]){
     expect(await peer.evaluate(read,saved.game)).toEqual(expected);
     expect((await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
    }
-   expect(prompts).toHaveLength(cure?2:1);expect(prompts[0]).not.toContain('Elara');
+   expect(prompts).toHaveLength(treatment.prompts);
+   if(prompts.length)expect(prompts[0]).not.toContain('Elara');
    expect(errors).toEqual([]);
-   await info.attach('herbalist-native-receipt',{contentType:'application/json',
-    body:JSON.stringify({online,cure,before,after:await page.evaluate(read),prompts})});
+   await info.attach(original?'herbalist-native-receipt':'medicinal-herbs-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,card:treatment.id,recipient:treatment.recipient,condition:treatment.condition,before,after:await page.evaluate(read),prompts})});
   }finally{if(peer)await peer.close()}
  });
 }
