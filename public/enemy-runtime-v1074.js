@@ -5305,31 +5305,38 @@ function rampageStageReady1061(game,rules){
   (!boundObjectiveRoom()||online()&&mpJoinReady&&window.ascRoomTurn33618?.canTakeNormalAction(hero)===true);
 }
 async function chooseRampageAttack1061(game,rules,id,stage,hero){
- const controller=new AbortController(),room=mpRoom,mode=mpMode,turn=S.activationToken(game,hero);
+ const controller=new AbortController(),room=mpRoom,mode=mpMode,hosted=boundObjectiveRoom();
+ const scope=W.scope(game),turn=S.activationToken(game,hero),activation=window.ascRoomTurn33618?.state()?.activationSeq;
+ const paid=rules.current(game,hero),cardUid=paid?.cardUid,tileKey=paid?.tileKey;
  const current=()=>{
-  const receipt=rules.current(game,hero);
-  return !controller.signal.aborted&&rampageStageReady1061(game,rules)&&mpRoom===room&&mpMode===mode&&S.activationToken(game,hero)===turn&&
-   receipt?.id===id&&receipt.stage===stage;
+  const live=G();if(!live)return null;
+  const receipt=rules.current(live,hero);
+  // Room state packets can replace the board while preserving the very same paid attack.
+  if(controller.signal.aborted||!rampageStageReady1061(live,rules)||mpRoom!==room||mpMode!==mode||W.scope(live)!==scope||
+   S.activationToken(live,hero)!==turn||receipt?.id!==id||receipt.stage!==stage||receipt.cardUid!==cardUid||receipt.tileKey!==tileKey||
+   W.key(S.position(live,hero))!==tileKey||
+   (hosted?mpRole!==hero||window.ascRoomTurn33618?.state()?.activationSeq!==activation:live!==game))return null;
+  return live;
  };
  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
  try{
-  if(!current())return;
+  const offered=current();if(!offered)return;
   const enemyId=row=>row.en.roomEnemyId3301||row.uid;
-  const targets=rules.targets(game,hero);
+  const targets=rules.targets(offered,hero);
   const title=stage==='primary'?'Rampage: Choose an Enemy for the +2 Attack':'Rampage: Choose another Enemy for the Basic Attack';
   const choice=targets.length?await window.ascGameChoice.choose({title,signal:controller.signal,
    options:targets.map(row=>({id:enemyId(row),label:row.en.name,description:`${row.en.hp} Health`}))}):null;
-  if(!current())return;
+  const live=current();if(!live)return;
   const selected=targets.find(row=>enemyId(row)===choice);
-  const available=rules.targets(game,hero);
+  const available=rules.targets(live,hero);
   const reviewed=choice===null?targets.length===0&&available.length===0:
-   selected&&available.some(row=>row.en===selected.en&&enemyId(row)===choice);
+   selected&&available.some(row=>row.key===selected.key&&enemyId(row)===choice&&(hosted||row.en===selected.en));
   if(!reviewed){
    rampageManual1061=`${id}:${stage}`;return;
   }
   const request={moveId:id,enemyId:choice};
   rampageBusy1061=true;
-  if(online()){
+  if(hosted){
    const result=await window.ascMechanics33621?.command('GARRUK_RAMPAGE_STRIKE_1061',request,hero);
    if(result?.error)rampageManual1061=`${id}:${stage}`;
   }else{
