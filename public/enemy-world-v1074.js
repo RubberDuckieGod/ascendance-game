@@ -618,11 +618,7 @@ function apply(g,e,options={}){
    en.summoned1074=!!e.summoned;en.noXp1074=!!e.noXp;en.noLoot1074=!!e.noLoot;
    en.summonSource1074=e.sourceUid;en.summonEncounter1074=encounter(g);en.summonDuration1074=e.duration;
    uid(g,en);
-   const arr=g.tiles[e.key].enemies??=[];
-   if(!arr.includes(en)){
-    placeEnemy1061(g,e.key,en);
-    if(!e.noReactions)closeGuardEntry(g,en,e.key);
-   }
+   placeEnemy1061(g,e.key,en,{triggerCloseGuard:!e.noReactions});
   }
   return true;
  }
@@ -1324,14 +1320,16 @@ function shadowleatherEngagement(g,tileKey){
  for(const hero of party(g))if(key(pos(g,hero))===tileKey&&removeShadowleatherHidden(g,hero))changed=true;
  return changed;
 }
-function placeEnemy1061(g,tileKey,enemy){
+function placeEnemy1061(g,tileKey,enemy,{triggerCloseGuard=false}={}){
  const tile=g.tiles?.[tileKey];
  if(!tile||!enemy)return false;
  const board=tile.enemies??=[];
  if(board.includes(enemy))return false;
  const engaged=board.some(existing=>num(existing.hp)>0);
  board.push(enemy);
- return !engaged&&num(enemy.hp)>0&&shadowleatherEngagement(g,tileKey);
+ const engagementChanged=!engaged&&num(enemy.hp)>0&&shadowleatherEngagement(g,tileKey);
+ if(triggerCloseGuard)closeGuardEntry(g,enemy,tileKey);
+ return engagementChanged;
 }
 function shadowleatherFade(g,hero,target,{random,deferNightglassEclipse}={}){
  const unit=body(g,hero);

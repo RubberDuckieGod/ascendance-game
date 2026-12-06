@@ -598,6 +598,70 @@ test('EQ084 Fade Away grants the wearer Hidden after a paid Enemy defeat and end
  assert.equal(W.key(S.position(engaged,hero)),'1,0');assert.equal(S.has(S.body(engaged,hero),'Hidden'),false);
 });
 
+test('EQ084 and EQ138 Q001 Stonebrook reinforcement uses the exact hosted round for both Armors',async t=>{
+ const vm=require('node:vm'),R=require('../public/location-quest-rules-33627.js');
+ const coat={name:'Hidden',sourceId:'EQ084'},hero='Lyra';
+ const {a:worker,b:peer,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q001',questStatus:{Q001:'Available'},
+   q001:{setupDone:true,villagers:4,rescued:0,lost:0,fires:0,captainSpawned:false,resolved:false}});
+  Object.assign(game.tiles['0,0'],{id:'L000',name:'Stonebrook'});
+  game.conditions=['Hidden'];
+  game.equipped.Aldric.Armor='EQ138';
+  game.equipped[hero].Armor='EQ084';
+ }});
+ const spent=await worker.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1});
+ assert.equal(spent.type,'TURN_COMMAND_ACK',spent.data.reason);
+ const before=(await worker.canonical()).data.game,target=one(before);
+ const packet=damagePacket(before,1,{attackerKind:'hero',weaponAttack:true},target.roomEnemyId3301);
+ const kill=await worker.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+ assert.equal(kill.type,'COMBAT_COMMAND_ACK',kill.data.reason);
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const at=worker.messages.length;
+ assert.equal((await peer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ assert.deepEqual(game.lyra.conditions,[coat]);
+ assert.deepEqual(game.tiles['0,0'].enemies,[]);
+ game.phase='World Phase';
+
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8'),logs=[];
+ const browser=vm.createContext({g:game,window:{ascEnemyWorld1074:W},key:(x,y)=>`${x},${y}`,ensureCampaign(){},
+  campaignDowntimeActive:()=>false,checkQ001Objective(){},log:line=>logs.push(line)});
+ for(const [start,end] of [
+  ['function enemy(type)','function neighbors('],
+  ['function questStatus(','function campaignRequiredComplete('],
+  ['function placeQuestEnemy1061(','function q001Setup('],
+  ['function q001CaptainAlive(','function q001AfterEnemyDefeat('],
+  ['function q001EndWorldPhase(','function checkQ001Objective('],
+ ]){
+  const first=html.indexOf(start),last=html.indexOf(end,first+1);
+  assert.ok(first>=0&&last>first);
+  vm.runInContext(html.slice(first,last),browser);
+ }
+ assert.equal(R.claimQ001WorldPhase(game),true);
+ browser.q001EndWorldPhase();
+ assert.equal(R.claimQ001WorldPhase(game),false);
+ assert.match(logs[0],/spawn 1 Goblin Raider in Stonebrook and add 1 Fire Token/);
+ assert.equal(W.closeGuardArmor(game,'Aldric',one(game)),1);
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const sent=peer=>peer.wait(peer.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ const ack=await sent(worker);
+ assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const committed=(await peer.canonical()).data.game;
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const view=board=>({round:board.round,fires:board.campaign.q001.fires,spawnedRound:board.campaign.q001.lastWorldRound1064,
+  foes:board.tiles['0,0'].enemies.map(W.enemyId),wearer:board.lyra.conditions,ally:board.conditions,
+  targetable:S.canEnemyTarget(board,hero),currentArmor:W.closeGuardArmor(board,'Aldric',one(board)),
+  guardRounds:Object.values(board[W.closeGuardField]?.byHero?.Aldric??{}).map(entry=>entry.round)});
+ const expected={round:2,fires:1,spawnedRound:1,foes:['E001'],wearer:[],ally:['Hidden'],targetable:true,
+  currentArmor:0,guardRounds:[1]};
+ assert.deepEqual(view(committed),expected);
+ assert.deepEqual(view(saved),expected);
+ t.diagnostic(JSON.stringify({before:{wearer:[coat],foes:[]},after:view(committed),logs}));
+});
+
 for(const scenario of [
  {hero:'Mira',cardId:'H010-009',name:'Deploy Turret',kind:'Turret'},
  {hero:'Thorne',cardId:'H007-006',name:'Spirit Wolf',kind:'Spirit Wolf'},

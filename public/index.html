@@ -3791,6 +3791,11 @@ function recordCampaignEffect(text){ensureCampaign();if(text&&!g.campaign.effect
 // 3.27.44 — Initial encounter spawn scaling: +1 ordinary enemy per Hero beyond the first.
 // Recurring reinforcements and named/Elite/Boss spawns remain exactly as printed.
 function scaledInitialSpawnExtras32744(){let live=(typeof partyHeroes==='function'?partyHeroes():[])||[],roster=Array.isArray(g?.campaignRoster32534)?g.campaignRoster32534:[];return Math.max(0,Math.max(live.length,roster.length)-2)}
+function placeQuestEnemy1061(tile,tileKey,foe){
+ const world=window.ascEnemyWorld1074;
+ if(tileKey&&world?.placeEnemy1061)world.placeEnemy1061(g,tileKey,foe,{triggerCloseGuard:true});
+ else (tile.enemies??=[]).push(foe);
+}
 function q001State(){ensureCampaign();return g.campaign.q001}
 function q001Stonebrook(){return {x:0,y:0,t:g.tiles[key(0,0)]}}
 function q001Active(){return g?.campaign?.currentQuest==='Q001'&&questStatus('Q001')==='Available'&&!campaignDowntimeActive()&&!q001State().resolved}
@@ -3836,14 +3841,15 @@ function q001GoblinAttacksVillager(en,p){
  let q=q001State();q.villagers--;q.lost++;log(`Q001 — VILLAGER PRIORITY: ${en.name} attacks a Villager in Stonebrook. 1 Villager is lost. ${q.villagers} unrescued remain.`);checkQ001Objective();return true
 }
 function q001EndWorldPhase(){
- if(!q001Active())return;let q=q001State(),st=q001Stonebrook().t;
+ if(!q001Active())return;
+ const q=q001State(),{x,y,t:stonebrook}=q001Stonebrook();
  // 3.36.20 regression guard: the revealed map is authoritative. If Goblin Lookout (L006)
  // is already in play after a multiplayer restore/sync, reconcile the Q001 reveal flag and
  // Captain spawn before evaluating pre-Captain reinforcements.
  let lookoutEntry=Object.entries(g.tiles||{}).find(([,t])=>t?.id==='L006');
  if(lookoutEntry){let [lk,lookout]=lookoutEntry,[lx,ly]=lk.split(',').map(Number);setupQ001Lookout(lookout,lx,ly)}
  q001RefreshCaptain();
- if(!q.captainSpawned){st.enemies.push(enemy('Raider'));q.fires++;log(`Q001 REINFORCEMENTS: Goblin Captain is not yet in play — spawn 1 Goblin Raider in Stonebrook and add 1 Fire Token (${q.fires}/5).`)}
+ if(!q.captainSpawned){placeQuestEnemy1061(stonebrook,key(x,y),enemy('Raider'));q.fires++;log(`Q001 REINFORCEMENTS: Goblin Captain is not yet in play — spawn 1 Goblin Raider in Stonebrook and add 1 Fire Token (${q.fires}/5).`)}
  else {log('Q001: Goblin Captain has entered play — Stonebrook pre-Captain reinforcements remain stopped.')}
  checkQ001Objective()
 }
@@ -3972,7 +3978,13 @@ function q003EndWorldPhase(){
 
 function genericQuestState(){ensureCampaign();let qid=g.campaign.currentQuest;if(!g.campaign.genericQuest||g.campaign.genericQuest.id!==qid)g.campaign.genericQuest={id:qid,resolved:false,revealed:{},counters:{},flags:{}};return g.campaign.genericQuest}
 function questTileEntry(id){for(let [k,t] of Object.entries(g.tiles||{}))if(t.id===id){let [x,y]=k.split(',').map(Number);return {x,y,t}}return null}
-function spawnQuestEnemies(t,list){if(!t)return;list.forEach(([id,n])=>{for(let i=0;i<n;i++)t.enemies.push(encounterEnemy320(id))})}
+function spawnQuestEnemies(tile,list){
+ if(!tile)return;
+ const tileKey=Object.keys(g.tiles||{}).find(key=>g.tiles[key]===tile);
+ for(const [id,count] of list){
+  for(let copy=0;copy<count;copy++)placeQuestEnemy1061(tile,tileKey,encounterEnemy320(id));
+ }
+}
 function genericQuestReveal(t,x,y){let qid=g?.campaign?.currentQuest,d=QUEST_RUNTIME_DATA[qid];if(!d||campaignDowntimeActive())return;let q=genericQuestState();
  if(qid==='Q004'){
   if(!(mpMode==='remote'&&mpRoom)){

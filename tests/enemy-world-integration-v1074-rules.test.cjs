@@ -132,6 +132,65 @@ test('EQ084 placed Enemy opens a new Engagement and keeps independently sourced 
  assert.deepEqual(g.conditions,[coat]);
 });
 
+test('EQ084 and EQ138 Q006 first Prisoner reinforcement opens the exact local defenses',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const {g}=fixture('E001','Q006'),coat={name:'Hidden',sourceId:'EQ084'};
+ const pens=Object.assign(g.tiles['0,0'],{id:'L023',name:'Prison Pens',enemies:[]});
+ Object.assign(g.tiles['1,0'],{id:'L023',name:'Other Prison Pens copy'});
+ g.equipped={Aldric:{Armor:'EQ084'},Lyra:{Armor:'EQ138'}};
+ g.hero.x=1;
+ g.lyra.conditions=['Hidden'];
+ g.campaign.genericQuest={id:'Q006',revealed:{},flags:{},counters:{}};
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const excerpt=(start,end)=>{
+  const first=html.indexOf(start),last=html.indexOf(end,first+1);
+  assert.ok(first>=0&&last>first);
+  return html.slice(first,last);
+ };
+ const browser=vm.createContext({g,window:{ascEnemyWorld1074:W},key:(x,y)=>`${x},${y}`,
+  ENEMY_WORKBOOK_320:Object.fromEntries(['E001','E002','E006','E011'].map(id=>[id,C.get(id)])),
+  controlledHero:()=> 'Aldric',heroPos:hero=>W.pos(g,hero),ensureCampaign(){},
+  campaignDowntimeActive:()=>false,checkGenericQuestObjective(){},log(){},render(){},mpScheduleState(){},
+ });
+ for(const [start,end] of [
+  ['const QUEST_RUNTIME_DATA=','\n'],
+  ['function placeQuestEnemy1061(','function q001State('],
+  ['function heroActionCount(','function q001SpendAction('],
+  ['function genericQuestState(','let questChargePending1061='],
+  ['function genericQuestAction(','function genericQuestEndWorldPhase('],
+  ['function encounterEnemy320(','\n'],
+ ])vm.runInContext(excerpt(start,end),browser);
+ browser.genericQuestReveal(pens,0,0);
+ assert.deepEqual(pens.enemies.map(W.enemyId),['E001','E001','E002','E006']);
+ assert.equal(g.campaign.genericQuest.counters.captive,6);
+ assert.deepEqual(g.tiles['1,0'].enemies,[]);
+ assert.deepEqual(g.lyra.conditions,['Hidden']);
+ assert.equal(g[W.closeGuardField],undefined);
+ browser.genericQuestReveal(pens,0,0);
+ assert.equal(pens.enemies.length,4);
+
+ pens.enemies=[];
+ g.hero.x=0;
+ g.lyra.x=0;
+ g.conditions=[coat,'Hidden'];
+ browser.genericQuestAction('primary');
+ assert.equal(g.actions,2);
+ assert.deepEqual(pens.enemies.map(W.enemyId),['E011']);
+ assert.equal(g.campaign.genericQuest.counters.captive,5);
+ assert.equal(g.campaign.genericQuest.counters.rescued,1);
+ assert.deepEqual(g.conditions,['Hidden']);
+ assert.deepEqual(g.lyra.conditions,['Hidden']);
+ const [saboteur]=pens.enemies;
+ assert.equal(W.closeGuardArmor(g,'Lyra',saboteur),1);
+ assert.equal(W.closeGuardArmor(g,'Aldric',saboteur),0);
+ assert.equal(W.spendCloseGuard(g,'Lyra',saboteur),true);
+ assert.equal(W.closeGuardArmor(g,'Lyra',saboteur),0);
+ const unplaced={enemies:[]};
+ browser.spawnQuestEnemies(unplaced,[['E001',1]]);
+ assert.deepEqual(unplaced.enemies.map(W.enemyId),['E001']);
+ assert.deepEqual(g.conditions,['Hidden']);
+});
+
 test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{
  const {g,enemy:spirit}=fixture('E031','Q003');
  g.equipped={Aldric:{Weapon:'EQ115'}};
