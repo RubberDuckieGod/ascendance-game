@@ -53,6 +53,27 @@ test('Ironspine Encounters match their printed terrain independently and keep sk
  assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest',traits:['Outdoor']}),3);
  assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
 });
+test('EN021 draws at River, Swamp or Road and leaves its physical copy at a generic Water Location',()=>{
+ const crossing={id:'EN021',uid:'flooded-crossing-physical'},backup={id:'EN017',uid:'backup'};
+ const deck=[crossing,backup];
+ for(const location of [
+  {id:'L004',terrain:'Forest',traits:['Outdoor','Water']},
+  {id:'L027',terrain:'Cave',keywords:['River','Slippery']},
+  {id:'L057',terrain:'River'},
+  {id:'L047',terrain:'Road'},
+  {terrain:'Swamp'},
+ ])assert.equal(R.eligibleEncounterIndex(deck,location),0,location.id||location.terrain);
+ for(const location of [
+  {id:'L016',terrain:'Forest',traits:['Outdoor','Water'],keywords:['Waterfall','Mist']},
+  {id:'L048',terrain:'Cave',keywords:['Waterfall','Secret']},
+  {id:'L038',terrain:'Marsh',traits:['Outdoor','Wetlands'],keywords:['Mud']},
+  {id:'L018',terrain:'Mine'},
+ ]){
+  assert.equal(R.eligibleEncounterIndex(deck,location),1,location.id);
+  assert.equal(R.eligibleEncounterIndex([crossing],location),-1,location.id);
+  assert.deepEqual(deck,[crossing,backup]);
+ }
+});
 test('Verdant, Storm Coast and Sunscar resource caches each match only their printed terrain tags',()=>{
  const deck=['EN072','EN086','EN098','EN030'].map(id=>({id}));
  for(const terrain of ['Forest','Grove','River'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
@@ -228,6 +249,26 @@ test('SD080 expires without an affordable physical copy and the owner can declin
  assert.equal(R.declineLostMerchant(poor,'Aldric').declined,true);assert.equal(poor.gold,8);assert.deepEqual(poor.lootDeck,['LT096']);
  assert.equal(R.searchOffer(poor,lostMerchant).opened,true);poor.round++;
  assert.ok(R.purchase(poor,'Aldric','LT096','loot').error);
+});
+test('SD080 applies the WE002 Equipment price before its discount and floors a legal Loot price at zero',()=>{
+ const g=fixture();
+ g.campaign.activeEvent='WE002';
+ g.lootDeck=['LT004','LT096'];
+ assert.equal(R.searchOffer(g,lostMerchant).opened,true);
+ assert.equal(R.quote(g,'Aldric','EQ097').price,72);
+ assert.equal(R.quote(g,'Aldric','LT096','loot').price,8);
+ const equipment=clone(g);
+ assert.equal(R.purchase(equipment,'Aldric','EQ097').price,72);
+ assert.equal(equipment.gold,28);
+ assert.deepEqual(equipment.equipmentDecks.Common,[]);
+ assert.deepEqual(equipment.lootDeck,['LT004','LT096']);
+ const loot=clone(g);
+ loot.gold=0;loot.reputation=8;
+ assert.equal(R.purchase(loot,'Aldric','LT004','loot').price,0);
+ assert.equal(loot.gold,0);
+ assert.deepEqual(loot.lootDeck,['LT096']);
+ assert.deepEqual(loot.inventory.Aldric,[{key:'loot:LT004',kind:'loot',id:'LT004',qty:1}]);
+ assert.deepEqual(loot.equipmentDecks.Common,['EQ097']);
 });
 test('Traveling Merchant Severity 7+ includes purchasable Legendary non-Unique stock',()=>{
  const g=fixture();R.encounterOffer(g,encounter('EN029',7));assert.ok(R.access(g,'Aldric').rarities.includes('Legendary'));assert.equal(g.activeMerchant.discount,25);

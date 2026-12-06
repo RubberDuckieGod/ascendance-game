@@ -63,6 +63,11 @@ function setup({id,severity,online=false,rope=false,followUp=false}){
   if(g.equipped.Aldric.Weapon)addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
   g.equipped.Aldric.Weapon=weapon;
  }
+ if(followUp){
+  // This encounter exercises the round boundary without an unrelated randomly dealt Reaction.
+  g.heroDeck.unshift(...g.heroHand.splice(0));
+  g.lyraDeck.unshift(...g.lyraHand.splice(0));
+ }
  const card=ENCS.find(row=>row.id===id);
  if(!card)throw Error('Missing authored '+id+'.');
  g.encDeck=[{...structuredClone(card),fixedSeverity:severity}];
@@ -278,7 +283,6 @@ for(const useRope of [true,false]){
  gameTest('EN021 room Flooded Crossing '+pathName+' and persists once',async({browser,server})=>{
   test.setTimeout(80000);
   await room(browser,server,{id:'EN021',severity:5,rope:true},async(owner,peer,{code,file,packets,replies})=>{
-   owner.on('dialog',dialog=>choose(dialog,useRope?/discard.*Lyra.*Rope & Grapnel/i:/damage/i));
    const before=await peer.evaluate(snapshot);
    expect(before.rope).toBe(1);
    await draw(owner,'Flooded Crossing',5);
@@ -290,6 +294,9 @@ for(const useRope of [true,false]){
     await expect.poll(()=>lyraChoice(owner)).toBe('offer');
    }
    await owner.locator('#resolveEnc').click();
+   const choice=owner.getByRole('dialog',{name:'Flooded Crossing',exact:true});
+   const option=useRope?'Discard Lyra’s Rope & Grapnel':'Each Hero suffers 1 damage';
+   await choice.getByRole('button',{name:option,exact:true}).click();
    const expected={...before,discard:['EN021'],...(useRope?{rope:0,ropeDiscard:1}:
     {lyraHp:before.lyraHp-1,warden:expect.stringMatching(/^ENC1070-/)})};
    for(const client of [owner,peer])await expect.poll(()=>client.evaluate(snapshot)).toEqual(expected);
@@ -348,7 +355,7 @@ for(const extinguish of [false,true]){
  });
 }
 
-gameTest('EN021 room Flooded Crossing draws one follow-up only after the surviving Giant Snake is defeated',async({browser,server})=>{
+gameTest('EN021 room Flooded Crossing draws one follow-up only after the surviving Giant Snake is defeated',async({browser,server},info)=>{
  test.setTimeout(95000);
  await room(browser,server,{id:'EN021',severity:7,followUp:true},async(owner,peer,{code,file,packets})=>{
   for(const client of [owner,peer]){
@@ -366,16 +373,36 @@ gameTest('EN021 room Flooded Crossing draws one follow-up only after the survivi
   const before={round:1,phase:'Hero Phase',snake:expect.any(Number),deck:['EN020'],discard:[]};
   await expect.poll(crossing).toEqual(before);
   await expect(owner.locator('#encPanel')).toBeHidden();
-  await owner.locator('#pass32521').click();
-  await claim(peer,'Lyra');
-  await peer.locator('#pass32521').click();
-  await expect.poll(crossing,{timeout:25000}).toEqual({...before,round:2});
+  try{
+   await owner.locator('#pass32521').click();
+   await expect.poll(()=>owner.evaluate(()=>ascRoomTurn33618.state()?.passed?.Aldric)).toBe(true);
+   await claim(peer,'Lyra');
+   await peer.locator('#pass32521').click();
+   await expect.poll(()=>peer.evaluate(()=>{
+    const turn=ascRoomTurn33618.state();
+    return !!turn&&(turn.round>1||turn.passed?.Lyra===true);
+   })).toBe(true);
+   await expect.poll(crossing,{timeout:25000}).toEqual({...before,round:2});
+  }catch(error){
+   const phase=await Promise.all([owner,peer].map(page=>page.evaluate(()=>({
+    role:mpRole,round:g.round,phase:g.phase,turn:ascRoomTurn33618.state(),
+    dialogs:[...document.querySelectorAll('dialog[open]')].map(dialog=>dialog.innerText.slice(0,400)),
+    reaction:document.querySelector('#reactionOverlay:not(.hidden) #reactionText')?.textContent,
+    log:g.adventureLog.slice(0,8),
+   })).catch(()=>null)));
+   await info.attach('flooded-crossing-round-transition',{contentType:'application/json',body:JSON.stringify(phase,null,2)});
+   throw error;
+  }
   expect((await crossing()).snake).toBeGreaterThan(0);
   await expect(owner.locator('#encPanel')).toBeHidden();
   await claim(owner,'Aldric');
   for(let attempt=0;attempt<3&&(await crossing()).snake>0;attempt++){
    const hp=(await crossing()).snake;
    await owner.locator('#attack').click();
+   const normalAttack=owner.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true})
+    .getByRole('button',{name:'Keep normal Attack',exact:true});
+   await expect.poll(async()=>await normalAttack.isVisible()||(await crossing()).snake<hp).toBe(true);
+   if(await normalAttack.isVisible())await normalAttack.click();
    await expect.poll(async()=>(await crossing()).snake).toBeLessThan(hp);
   }
   await expect(owner.locator('#encName')).toHaveText('Forest Shrine',{timeout:15000});

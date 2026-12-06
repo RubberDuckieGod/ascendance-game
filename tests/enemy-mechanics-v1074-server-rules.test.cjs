@@ -15107,13 +15107,15 @@ test('SD064 waits for the printed EN005 choice after its Wolf is defeated',{time
  assert.equal(Object.values(settled.searchTravelGold1061.entries)[0].amount,10);
 });
 
-test('SD090 holds across the authenticated round transition and late Flooded Crossing child',{timeout:20000},async()=>{
+for(const hasChild of [true,false])test(hasChild?'SD090 holds across the authenticated round transition and late Flooded Crossing child':
+ 'EN021 clears the authentic late follow-up and releases SD090 when only ineligible stock remains',{timeout:20000},async()=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L004',name:'River Crossing',terrain:'Forest',traits:['Outdoor','Water'],searchLimit:1,searchCount:0,enemies:[],revealed:true});
   g.searchDeck=[{id:'SD090',name:'Missing Patrol',elig:['Forest','Road','Outpost']}];
   g.encDeck=[{id:'EN021',name:'Flooded Crossing',type:'Hazard',d:'1 E027 appears during crossing; all Heroes begin Slowed',fixedSeverity:7},
-   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'}];g.gold=100;
+   hasChild?{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:1,a:'Recover 1 Health each'}:
+    {id:'EN015',name:'Goblin Toll Collectors',type:'Choice / Combat',terrain:'Road',uid:'road-only-stock'}];g.gold=100;
  }});
  const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD090']});
  assert.equal(draw.data.result.pending.card.id,'SD090');
@@ -15144,9 +15146,22 @@ test('SD090 holds across the authenticated round transition and late Flooded Cro
  assert.equal(game.gold,100);
  const crossing=require('../public/encounter-effects-v1070.js').hazardFollowUp(game);
  assert.ok(crossing);assert.equal(crossing.serial,pending.encounterSerial33621);
- const next=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{round:2,source:'Flooded Crossing Follow-up',
-  origin:{crossingFollowUp1070:crossing.id}});
+ const request={id:'late-flooded-crossing-follow-up',round:2,source:'Flooded Crossing Follow-up',origin:{crossingFollowUp1070:crossing.id}};
+ const next=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',request);
  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ if(!hasChild){
+  assert.equal(next.data.result.pending,undefined);
+  assert.equal((await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',request)).data.duplicate,true);
+  const roomGame=(await b.canonical()).data.game;
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+  for(const after of [roomGame,saved]){
+   assert.equal(after.gold,125);
+   assert.deepEqual(after.encDeck.map(card=>card.uid),['road-only-stock']);
+   assert.deepEqual(after.encDiscard.map(card=>card.id),['EN021']);
+   assert.equal(require('../public/encounter-effects-v1070.js').hazardFollowUp(after),undefined);
+  }
+  return;
+ }
  assert.equal(next.data.result.pending.card.id,'EN030');
  assert.equal((await b.canonical()).data.game.gold,100);
  const follow={round:2,encounterSerial33621:next.data.result.pending.encounterSerial33621,id:'LATE-CROSSING-QUIET-ROAD'};

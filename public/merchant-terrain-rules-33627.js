@@ -104,7 +104,9 @@ function quote(g,h,id,kind='equipment'){
   if(kind==='equipment'?!ordinaryMerchantEquipment(g,id):!def.consumable||!lootForSale(g,h,id,def))
    return {error:'This item is not available from the Caravan’s stock.'};
  }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||active?.sourceCard==='EN038')))return {error:'This merchant does not offer that Item.'};
- const multiplier=active?.sourceCard==='EN011'?(g.campaign?.activeEvent==='WE002'?1.25:1):reputation(g).buy;
+ const guardedMerchant=active?.sourceCard==='EN011';
+ const eventMarkup=g.campaign?.activeEvent==='WE002'&&(guardedMerchant||active?.sourceCard==='SD080'&&kind==='equipment')?1.25:1;
+ const multiplier=(guardedMerchant?1:reputation(g).buy)*eventMarkup;
  let price=Math.ceil(value(def.value)*multiplier),travelMark=null;
  if(active){if(active.freeItem&&!active.freeUsed&&kind==='loot'){price=0;travelMark='freeUsed'}else if(Number(active.discount)>0&&!active.discountUsed){price=Math.max(0,price-Number(active.discount));travelMark='discountUsed'}}
  return {id,kind,name:def.name,price,travelMark,listed:value(def.value)};
@@ -166,6 +168,8 @@ function eligibleEncounterIndex(deck,location){
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
   if(card.id==='EN015')return printedTerrain==='road';
   if(card.id==='EN019')return permitsMerchant||printedTerrain==='forest';
+  // River Crossing and Underground River can be present in older saves without their River keyword.
+  if(card.id==='EN021')return ['river','swamp','road'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   if(card.id==='EN027')return ['road','plains'].includes(printedTerrain);

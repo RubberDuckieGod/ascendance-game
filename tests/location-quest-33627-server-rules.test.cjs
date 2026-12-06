@@ -340,10 +340,14 @@ for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'
   }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
  });
 
-test('actual room: SD080 holds the final Search for one stocked purchase and rolls back a failed write',{timeout:20000},async()=>{
+for(const {kind,itemId,price,event} of [
+ {kind:'loot',itemId:'LT096',price:8,event:'WE001'},
+ {kind:'equipment',itemId:'EQ097',price:72,event:'WE002'},
+])test(`actual room: SD080 holds the final Search for one stocked purchase and rolls back a failed write (${itemId}, ${event})`,{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lost-merchant-room-')),p=await port(),sockets=[];
  const room='SD080-LOST-MERCHANT',file=path.join(dir,room+'.json'),g=game(false);
  g.activeHero='Aldric';g.gold=100;g.actions=1;
+ if(event==='WE002')Object.assign(g.campaign,{activeEvent:event,currentQuest:'Q004',questStatus:{Q004:'Available'}});
  g.tiles['1,0']={id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1};
  g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
  g.lootDeck=['LT096'];g.equipmentDecks={Common:['EQ097']};
@@ -365,10 +369,15 @@ test('actual room: SD080 holds the final Search for one stocked purchase and rol
   assert.equal(resolved.data.result.lostMerchant1061.opened,true);
   const before=(await peer.canonical()).data.game;
   assert.equal(before.roomAuthority3300.turnHero,'Aldric');
-  const buy={id:'buy-stocked-copper',itemId:'LT096',kind:'loot',baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:8};
+  const buy={id:'buy-stocked-item',itemId,kind,baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:price};
   assert.equal((await peer.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy)).type,'MECHANICS_COMMAND_REJECTED');
-  const absent=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{...buy,id:'absent-potion',itemId:'LT001',quotedPrice:10});
+  const absent=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{...buy,id:'absent-potion',kind:'loot',itemId:'LT001',quotedPrice:10});
   assert.equal(absent.type,'MECHANICS_COMMAND_REJECTED');
+  if(event==='WE002'){
+   const stale=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{...buy,id:'outdated-world-event-price',quotedPrice:55});
+   assert.equal(stale.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(stale.data.reason,/merchant price changed/);
+  }
   fs.mkdirSync(file+'.tmp');
   const failed=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy);
   assert.match(failed.data.reason,/Lost Merchant transaction could not be saved/);
@@ -376,16 +385,17 @@ test('actual room: SD080 holds the final Search for one stocked purchase and rol
   fs.rmdirSync(file+'.tmp');
   const accepted=await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy);
   assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
-  assert.equal(accepted.data.result.price,8);
+  assert.equal(accepted.data.result.price,price);
   assert.equal((await actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',buy)).data.duplicate,true);
   for(const socket of sockets)socket.close();
   await stop(child);child=await start(dir,p);
   const resumed=await client(p,room,'Aldric');sockets.push(resumed);
   const joined=await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),packet=>packet.type==='ROOM_STATE');
   for(const settled of [joined.data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
-   assert.equal(settled.gold,92);assert.equal(settled.actions,0);assert.equal(settled.activeMerchant.closed,true);
-   assert.deepEqual(settled.lootDeck,[]);assert.deepEqual(settled.equipmentDecks.Common,['EQ097']);
-   assert.deepEqual(settled.inventory.Aldric,[{key:'loot:LT096',kind:'loot',id:'LT096',qty:1}]);
+   assert.equal(settled.gold,100-price);assert.equal(settled.actions,0);assert.equal(settled.activeMerchant.closed,true);
+   assert.deepEqual(settled.lootDeck,kind==='loot'?[]:['LT096']);
+   assert.deepEqual(settled.equipmentDecks.Common,kind==='equipment'?[]:['EQ097']);
+   assert.deepEqual(settled.inventory.Aldric,[{key:`${kind}:${itemId}`,kind,id:itemId,qty:1}]);
    assert.equal(settled.tiles['1,0'].searchCount,1);
   }
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
