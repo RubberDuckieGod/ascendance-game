@@ -6496,32 +6496,43 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
  }
 });
 
-for(const multi of [false,true])test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fortress Ballista Attack`,async({browser},info)=>{
- const room=await setup(browser,{quest:'Q010',party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
-  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
-  heroes:{Aldric:{key:'1,0',hp:12,maxHp:14},Lyra:{key:'3,0'}},tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate'}},
+for(const [multi,first] of [[false,'Brace'],[true,'Brace'],[false,'Interpose'],[true,'Interpose'],[true,'Raise Shield']])
+test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fortress Ballista Attack${first==='Brace'?'':` after ${first}`}`,async({browser},info)=>{
+ const redirect=first==='Interpose',stack=first==='Raise Shield',priorId=redirect?'H001-009':stack?'H001-007':null;
+ const room=await setup(browser,{quest:'Q010',party:multi||redirect?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:priorId?[priorId,'H001-010']:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{key:'1,0',hp:12,maxHp:14},Lyra:{key:redirect?'1,0':'3,0',hp:12,maxHp:12}},tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate'}},
   questState:{activeEvent:'WE004',questStatus:{Q010:'Available'},genericQuest:{id:'Q010',flags:{q010Setup:true},
    counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
  const [worker,owner=worker]=room.pages,dialogs=[];
  let completion;
  try{
-  const before=await owner.evaluate(()=>({round:g.round,hp:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
-   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,structures:g.campaign.genericQuest.counters.ballistas}));
+  const before=await owner.evaluate(priorId=>({round:g.round,hp:g.hp,lyra:g.lyra.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,priorUid:g.heroHand.find(card=>card.id===priorId)?.uid||null,
+   structures:g.campaign.genericQuest.counters.ballistas}),priorId);
   expect(before).toMatchObject({hp:12,armor:3,actions:3,structures:[8,8]});
   owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.type()==='prompt'&&stack?dialog.accept('1'):dialog.dismiss()});
   await worker.evaluate(({uid,multi})=>{
    if(!multi)Math.random=()=>0.95;
    enemyAudit1074.ballistaBrace=[];
    const apply=window.damageHeroBy;
    window.damageHeroBy=function(hero,damage,label){
-    if(hero==='Aldric'&&label.startsWith('Q010 Ballista'))enemyAudit1074.ballistaBrace.push({damage,label,
+    if(label.startsWith('Q010 Ballista'))enemyAudit1074.ballistaBrace.push({hero,damage,label,
      held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),hp:g.hp,actions:g.actions});
     return apply.apply(this,arguments);
    };
   },{uid:before.uid,multi});
   completion=finishRound(room);completion.catch(()=>{});
   const overlay=owner.locator('#reactionOverlay'),use=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  if(priorId){
+   const name=redirect?(multi?'Use Interpose — 1 Action':'Use Interpose'):'Choose Defensive Reaction';
+   const firstReaction=overlay.getByRole('button',{name,exact:true});
+   await expect(firstReaction).toBeVisible();
+   if(redirect)await expect(overlay.locator('#reactionText')).toContainText('Lyra');
+   await firstReaction.click();
+   await expect.poll(()=>worker.evaluate(()=>g.actions)).toBe(2);
+  }
   await expect(use).toBeVisible();
   await expect(overlay.locator('#reactionText')).toContainText('Fortress Gate Ballista 1');
   if(multi)await expect(worker.locator('#reactionOverlay')).toBeHidden();
@@ -6529,23 +6540,26 @@ for(const multi of [false,true])test(`Q010 ${multi?'Room':'Solo'} native Brace p
   await completion;
   const hits=await worker.evaluate(()=>enemyAudit1074.ballistaBrace);
   expect(hits).toHaveLength(2);
-  expect(hits[0]).toMatchObject({held:true,discarded:false,hp:12,actions:1});
-  expect(hits[1]).toMatchObject({held:false,discarded:true,hp:12-hits[0].damage,actions:1});
-  for(const [index,armor] of [6,3].entries()){
+  const actions=priorId?0:1,firstArmor=redirect?7:stack?8:6;
+  expect(hits[0]).toMatchObject({hero:'Aldric',held:true,discarded:false,hp:12,actions});
+  expect(hits[1]).toMatchObject({hero:redirect?'Lyra':'Aldric',held:false,discarded:true,hp:12-hits[0].damage,actions});
+  const secondArmor=redirect?await owner.evaluate(()=>heroArmorValue('Lyra')):3;
+  for(const [index,armor] of [firstArmor,secondArmor].entries()){
    const die=Number(hits[index].label.match(new RegExp(`^Q010 Ballista ${index+1} \\(([1-6])\\+4 vs Armor ${armor}\\)$`))?.[1]);
    expect(die).toBeGreaterThan(0);
    expect(hits[index].damage).toBe(Math.max(1,die+4-armor));
   }
-  if(!multi)expect(hits.map(hit=>hit.damage)).toEqual([4,7]);
+  if(!multi)expect(hits.map(hit=>hit.damage)).toEqual([10-firstArmor,10-secondArmor]);
   expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([]);
   if(multi)expect(await owner.evaluate(()=>enemyAudit1074.packets.some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&
    packet.data.ability==='H001-010.Counter'))).toBe(false);
-  const read=page=>page.evaluate(uid=>({hp:g.hp,armor:heroArmorValue('Aldric'),round:g.round,actions:g.actions,
+  const read=page=>page.evaluate(({uid,priorUid})=>({hp:g.hp,lyra:g.lyra.hp,armor:heroArmorValue('Aldric'),round:g.round,actions:g.actions,
    held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.filter(card=>card.uid===uid).length,
-   structures:g.campaign.genericQuest.counters.ballistas}),before.uid);
+   priorDiscarded:g.heroDiscard.filter(card=>card.uid===priorUid).length,structures:g.campaign.genericQuest.counters.ballistas}),before);
   const after=await read(owner);
-  expect(after).toMatchObject({hp:before.hp-hits[0].damage-hits[1].damage,armor:3,round:before.round+1,
-   actions:multi?0:3,held:false,discarded:1,structures:[8,8]});
+  expect(after).toMatchObject({hp:before.hp-hits[0].damage-(redirect?0:hits[1].damage),
+   lyra:before.lyra-(redirect?hits[1].damage:0),armor:3,round:before.round+1,
+   actions:multi?0:3,held:false,discarded:1,priorDiscarded:priorId?1:0,structures:[8,8]});
   await reload(room,multi?1:0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toEqual(after);
   await info.attach('q010-ballista-brace',{contentType:'application/json',body:JSON.stringify({before,hits,after,dialogs},null,2)});

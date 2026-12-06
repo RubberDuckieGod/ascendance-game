@@ -5880,10 +5880,13 @@ async function q010BallistaFire3231(){
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
    if(redirected==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,redirected);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   const recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   let recipient=redirected||target.id,armor=redirected?heroArmorValue(redirected):originalArmor;
+   const interpose=await runtime?.q010BallistaInterpose1061?.(game,i,recipient,die,armor);
+   if(g!==game||game.campaign?.currentQuest!=='Q010')return;
+   if(interpose){recipient='Aldric';armor=heroArmorValue(recipient)+interpose.bonus;}
    const applyDamage=(damage,effectiveArmor)=>damageHeroBy(recipient,damage,
     `Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${effectiveArmor})`);
-   if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage);
+   if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage,interpose);
    else applyDamage(Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor),armor);
   }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
  }

@@ -5181,8 +5181,10 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const attack=cmd.attack===undefined?null:roomBrace1061.defenseAttack(defenseGame,cmd.sourceUid,cmd.attack,{immediateEnemyId,legacy});
   if(cmd.attack!==undefined&&!attack){answer({optionId:'decline'});return}
   const uses=job.aldricDefenseHits1061??=new Map();
+  const ballistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
   if(stage==='interpose'){
-   const proof=ballista===undefined&&roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy});
+   const proof=ballista===undefined?roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy}):
+    roomBrace1061.interposeBallista(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,ballista,ballistaRedirect);
    if(!proof||job.aldricDefenseCards1061?.has(cmd.cardUid)||uses.get(proof.hitId)?.has('interpose')){answer({optionId:'decline'});return}
    offer(proof,[{id:'interpose',label:'Use Interpose — 1 Action'}],
     `${proof.enemyName} targets ${proof.victim}. Aldric may become the target and gain 1 Armor against this Attack.`,
@@ -5190,13 +5192,16 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
    return;
   }
   if(cmd.interposeHitId!==undefined&&!uses.get(cmd.interposeHitId)?.has('interpose')){answer({optionId:'decline'});return}
+  const interposed=cmd.interposeHitId!==undefined&&cmd.interposeHitId===ballista?.hitId;
   let held=null;
   if(validFinalBrace&&generalActions>=2&&cmd.cardUid&&!plays.has(cmd.cardUid)&&(!immediate||immediateEnemyId===cmd.sourceUid)){
    held=ballista===undefined?roomBrace1061.play(defenseGame,cmd.sourceUid,cmd.cardUid,legacy):
-    roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,job.holdTheLine1061?.get(ballista?.hitId));
+    roomBrace1061.playBallista(defenseGame,cmd.sourceUid,cmd.cardUid,ballista,ballistaRedirect,interposed);
   }
   const brace=held&&!held.error&&(immediate?roomBrace1061.immediatePlay(defenseGame,held,cmd.immediate):held);
-  const shield=ballista===undefined&&cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId,legacy});
+  const shield=cmd.shieldUid&&!job.braceShieldCards?.has(cmd.shieldUid)&&(ballista===undefined?
+   roomBrace1061.raiseShield(defenseGame,cmd.sourceUid,cmd.shieldUid,cmd.attack,{immediateEnemyId,legacy}):
+   roomBrace1061.raiseShieldBallista(defenseGame,cmd.sourceUid,cmd.shieldUid,ballista,ballistaRedirect,interposed));
   const hitId=attack?.hitId??shield?.hitId??brace?.immediate?.hitId??brace?.legacyBrace1061?.hitId??brace?.q010BallistaBrace1061?.hitId;
   const used=uses.get(hitId);
   if(used?.has('decline')||cmd.interposeHitId!==undefined&&hitId!==cmd.interposeHitId){answer({optionId:'decline'});return}
