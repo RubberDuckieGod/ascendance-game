@@ -83,25 +83,26 @@ const read=page=>page.evaluate(()=>{
  return {used:ascNightSovereign1061.used(g),actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
   hitList,receipt:g.nightSovereign1061||null,gold:g.gold,trophies:Object.values(g.trophyHunter1061?.defeats||{})};
 });
-function prompts(page,answers){
+async function chooseTargets(page,choices){
  const seen=[];
- page.on('dialog',dialog=>{
-  if(!dialog.message().startsWith('Night Sovereign —'))return dialog.dismiss();
-  seen.push(dialog.message());const value=answers.shift();
-  return value===null||value===undefined?dialog.dismiss():dialog.accept(value);
- });
+ const dialog=page.getByRole('dialog',{name:/^Night Sovereign — target/});
+ for(const choice of choices){
+  await expect(dialog).toBeVisible();
+  seen.push(await dialog.innerText());
+  await dialog.getByRole('button',{name:choice,exact:true}).click();
+ }
  return seen;
 }
 
 test('Night Sovereign native solo cancels without use and then makes three free distinct melee Attacks',async({page})=>{
  await open(page);await page.evaluate(arena,{});
- const answers=[null,'1','1','1'],seen=prompts(page,answers);
  await expect(control(page)).toBeEnabled();await control(page).click();
- await expect.poll(()=>seen.length).toBe(1);
+ const seen=await chooseTargets(page,['Cancel']);
  await expect.poll(()=>read(page)).toMatchObject({used:false,actions:2,hitList:{'First guard':30}});
  expect(seen[0]).not.toContain('Visible lookout');
  expect(seen[0]).not.toContain('Concealed lookout');
  await control(page).click();
+ await chooseTargets(page,['First guard','Second guard','Third guard']);
  await expect.poll(()=>read(page)).toMatchObject({used:true,actions:2,stealth:false,
   hitList:{'First guard':22,'Second guard':22,'Third guard':22,'Visible lookout':30,'Concealed lookout':30}});
  await expect(control(page)).toBeDisabled();
@@ -123,8 +124,8 @@ for(const etch of [false,true])test(etch?'Night Sovereign native room adds the R
    {'First guard':30,'Second guard':30,'Third guard':30,'Visible lookout':21,'Concealed lookout':30};
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Lyra');await join(peer,code,'Aldric');
-  const seen=prompts(owner,etch?['4','1','1']:['4','0']);
   await expect(control(owner)).toBeEnabled();await control(owner).click();
+  const seen=await chooseTargets(owner,etch?['Visible lookout','First guard','Second guard']:['Visible lookout','Finish and activate']);
   await expect.poll(()=>replies.find(reply=>requests.some(request=>request.id===reply.data.id))?.type).toBe('MECHANICS_COMMAND_ACK');
   expect(seen[0]).toContain('Visible lookout');expect(seen[0]).not.toContain('Concealed lookout');
   expect(requests[0].weapon).toEqual({id:'EQ045',instanceId});
@@ -152,8 +153,8 @@ test('Night Sovereign native room pays Trophy Hunter once for two Goblin defeats
   await join(owner,code,'Lyra');await join(peer,code,'Aldric');
   const before=await read(peer);
   expect(before).toMatchObject({gold:40,trophies:[],hitList:{'Goblin-named Wolf':1,'Goblin Raider':1,'Goblin Spearman':1}});
-  const seen=prompts(owner,['1','1','1']);
   await expect(control(owner)).toBeEnabled();await control(owner).click();
+  const seen=await chooseTargets(owner,['Goblin-named Wolf','Goblin Raider','Goblin Spearman']);
   await expect.poll(()=>read(peer)).toMatchObject({used:true,actions:2,gold:45,trophies:[{hero:'Lyra'}]});
   const after=await read(peer);
   expect(after.hitList).toEqual({});

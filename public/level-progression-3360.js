@@ -129,6 +129,15 @@ function markNature(k,type='Nature'){let r=root();r.nature=r.nature||{};r.nature
 function isNatureTile(t){let k0=Object.entries(g.tiles||{}).find(([k,v])=>v===t)?.[0];return !!(k0&&root().nature?.[k0])}
 function onceRound(h,k){let x=hs(h);if(x.round[k]===g.round)return false;x.round[k]=g.round;return true}
 
+function levelChoiceCurrent(hero,hosted){
+ const game=g,round=g.round,phase=g.phase,room=hosted?mpRoom:null,turn=window.ascRoomTurn33618?.state();
+ return ()=>{
+  const current=window.ascRoomTurn33618?.state();
+  return g===game&&g.round===round&&g.phase===phase&&controlledHero()===hero&&mpCanControl(hero)&&
+   (!hosted||mpRoom===room&&mpJoinReady&&current?.turnHero===turn?.turnHero&&current?.activationSeq===turn?.activationSeq);
+ };
+}
+
 async function perfectSequenceAttack1061(h){
  const rules=window.ascKaelPerfectSequence1061,remote=mpMode==='remote'&&!!mpRoom;
  const turn=remote?window.ascRoomTurn33618?.state():null;
@@ -138,11 +147,11 @@ async function perfectSequenceAttack1061(h){
   actions:remote?turn.kaelSequenceActions1061||[]:undefined,
   pending:busy()||turn?.pendingByHero?.[h]||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)});
  if(offer.error)return logL(offer.error);
- const targets=offer.targets;
- const selection=targets.length===1?1:Number(prompt('Perfect Sequence — choose a Basic Attack target\n'+
-  targets.map((row,index)=>`${index+1}. ${row.en.name} — ${row.t.name}`).join('\n')));
- const target=targets[selection-1];
- if(!target)return;
+ const targets=offer.targets,current=levelChoiceCurrent(h,remote);
+ const selection=targets.length===1?0:await window.ascGameChoice.choose({title:'Perfect Sequence — choose a Basic Attack target',
+  options:targets.map((row,id)=>({id,label:row.en.name,description:row.t.name}))});
+ const target=selection===null?null:targets[selection];
+ if(!target||!current())return;
  const request={targetId:String(target.en.roomEnemyId3301||target.uid),copy:offer.copy};
  if(remote)return window.ascMechanics33621?.command(rules.op,request,h);
  const result=window.ascEnemyRuntime1074?.localPerfectSequence1061(request);
@@ -158,37 +167,40 @@ async function beyondMotion1061(){
  const offer=rules.options(g,h,{turnHero:turn?.turnHero??g.activeHero,passed:turn?.passed?.[h],
   pendingEffect:busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)});
  if(offer.error)return logL(offer.error);
+ const current=levelChoiceCurrent(h,connected);
  let request;
  if(offer.entry){
-  const lines=offer.targets.map((target,index)=>`${index+1}. ${target.name} (${target.hp} Health)`);
-  const input=lines.length?prompt('Beyond Motion — choose a Basic Attack target\n'+lines.join('\n')+'\n0. Skip this Attack'):'0';
-  if(input===null)return;
-  if(input.trim()==='0')request={choice:'skip'};
+  const choices=offer.targets.map((target,id)=>({id,label:target.name,description:`${target.hp} Health`}));
+  const input=choices.length?await window.ascGameChoice.choose({title:'Beyond Motion — choose a Basic Attack target',
+   options:[...choices,{id:'skip',label:'Skip this Attack'}]}):'skip';
+  if(input===null||!current())return;
+  if(input==='skip')request={choice:'skip'};
   else{
-   const target=offer.targets[Number(input)-1];
+   const target=offer.targets[input];
    if(!target)return logL('Choose a listed Enemy or skip.');
    request={choice:'strike',targetId:target.id,weapon:offer.weapon};
   }
  }else{
   if(!offer.moves.length&&!offer.continuing)return logL('Beyond Motion needs a legal connected Move.');
-  const options=offer.moves.map((move,index)=>`${index+1}. ${move.name}${move.cost?' · '+move.cost+' additional Action(s)':''}`);
-  const input=prompt('Beyond Motion — choose Move '+(offer.steps+1)+' of 5\n'+options.join('\n')+
-   (offer.continuing?'\n0. Finish Beyond Motion':''));
-  if(input===null)return;
-  if(input.trim()==='0'&&offer.continuing)request={choice:'finish'};
+  const options=offer.moves.map((move,id)=>({id,label:move.name,description:move.cost?`${move.cost} additional Actions`:''}));
+  if(offer.continuing)options.push({id:'finish',label:'Finish Beyond Motion'});
+  const input=await window.ascGameChoice.choose({title:`Beyond Motion — Move ${offer.steps+1} of 5`,options});
+  if(input===null||!current())return;
+  if(input==='finish'&&offer.continuing)request={choice:'finish'};
   else{
-   const move=offer.moves[Number(input)-1];
+   const move=offer.moves[input];
    if(!move)return logL('Choose a listed Location.');
    const tile=g.tiles[move.key],entry={};
    if(tile.id==='L043'&&tile.hiddenMovementByHero33627?.[h]!==g.round){
-    const benefit=prompt('Foggy Meadow: choose Hidden Movement benefit\n1. Gain Hidden\n2. Gain +1 Armor');
-    if(benefit!=='1'&&benefit!=='2')return;
-    entry.fog=benefit==='1'?'Hidden':'Armor';
+    entry.fog=await window.ascGameChoice.choose({title:'Foggy Meadow — Hidden Movement',
+     options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}]});
+    if(!entry.fog||!current())return;
    }
    if(window.ascStatusRules33627.body(g,'Thorne')?.hp>0&&
       move.key===window.ascEnemyWorld1074.key(window.ascStatusRules33627.position(g,'Thorne'))&&
       g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)
-    entry.wildGrowth=confirm('Wild Growth: give Kael Regenerating?');
+    entry.wildGrowth=await window.ascGameChoice.confirm({title:'Wild Growth',acceptLabel:'Give Kael Regenerating',declineLabel:'Decline Wild Growth'});
+   if(!current())return;
    request={choice:'move',tileKey:move.key,entryChoices:{[h]:entry}};
   }
  }
@@ -230,14 +242,21 @@ async function chooseRoomNoWitnesses(){
  ];
  if(plan.canDecline)rows.push({choice:'decline',label:'Decline No Witnesses'});
  else if(!plan.targets.length)rows.push({choice:'finish',label:'Finish No Witnesses'});
- const selection=prompt('No Witnesses — choose a Move or make one free Basic Attack.\n'+rows.map((row,i)=>`${i+1}. ${row.label}`).join('\n'));
- const picked=selection===null?null:rows[Number(selection)-1];
- if(!picked)return;
- const {choice,tileKey,targetId,terrain}=picked;
- const request={choice,tileKey,targetId,eventId:state.eventId};
- if(choice==='move'&&terrain==='L043')request.entryChoices={[hero]:{fog:confirm('Foggy Meadow: gain Hidden? Cancel for +1 Armor.')?'Hidden':'Armor'}};
+ const current=levelChoiceCurrent(hero,true);
  choosingNoWitnesses=true;
  try{
+  const selection=await window.ascGameChoice.choose({title:'No Witnesses — Move or make a free Basic Attack',
+   options:rows.map((row,id)=>({id,label:row.label}))});
+  const picked=selection===null?null:rows[selection];
+  if(!picked||!current()||rules.pending(g,hero)?.eventId!==state.eventId)return;
+  const {choice,tileKey,targetId,terrain}=picked;
+  const request={choice,tileKey,targetId,eventId:state.eventId};
+  if(choice==='move'&&terrain==='L043'){
+   const fog=await window.ascGameChoice.choose({title:'Foggy Meadow — Hidden Movement',
+    options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain +1 Armor'}]});
+   if(!fog||!current()||rules.pending(g,hero)?.eventId!==state.eventId)return;
+   request.entryChoices={[hero]:{fog}};
+  }
   const result=await window.ascMechanics33621?.command(rules.op,request,hero);
   if(result?.error)return logL(result.error);
   if(result?.entryReceipt){
@@ -261,19 +280,17 @@ async function nightSovereign(){
   pending:busy()||window.ascFirstVisit1061?.blocking(g,h)||window.ascPartyResourceExtras1058?.pending(g)};
  const offer=rules.options(g,h,context);
  if(offer.error)return logL(offer.error);
- const targets=[...offer.targets],targetIds=[];
+ const targets=[...offer.targets],targetIds=[],current=levelChoiceCurrent(h,room);
  while(targets.length&&targetIds.length<offer.maxTargets){
-  const lines=targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
-  const selected=prompt(`Night Sovereign — choose target ${targetIds.length+1} of up to ${['','one','two','three'][offer.maxTargets]}.
-0. Finish and activate
-`+lines.join('\n'));
-  if(selected===null)return;
-  if(selected.trim()==='0')break;
-  const index=Number(selected)-1;
-  if(!Number.isInteger(index)||index<0||index>=targets.length)return logL('Night Sovereign: choose a listed target or finish with 0.');
-  targetIds.push(targets.splice(index,1)[0].id);
+  const options=targets.map((target,id)=>({id,label:target.name,description:`${target.location} · ${target.hp} Health`}));
+  options.push({id:'finish',label:'Finish and activate'});
+  const selected=await window.ascGameChoice.choose({title:`Night Sovereign — target ${targetIds.length+1} of up to ${offer.maxTargets}`,options});
+  if(selected===null||!current())return;
+  if(selected==='finish')break;
+  targetIds.push(targets.splice(selected,1)[0].id);
  }
- if(!offer.targets.length&&!confirm('Activate Night Sovereign for Stealth without making an Attack?'))return;
+ if(!offer.targets.length&&!await window.ascGameChoice.confirm({title:'Night Sovereign',acceptLabel:'Activate for Stealth',declineLabel:'Cancel'}))return;
+ if(!current())return;
  const request={weapon:offer.weapon,targetIds};
  if(room){
   await window.ascMechanics33621?.command('NIGHT_SOVEREIGN_1061',request,h);
@@ -294,12 +311,14 @@ async function stormBlades1061(){
  const offer=rules.options(g,h,{turnHero:turn?.turnHero??g.activeHero,passed:turn?.passed?.[h],prompts:busy()});
  if(offer.error)return logL(offer.error);
  if(!offer.targets.length&&!offer.continuing)return logL('Storm of Blades: no legal Enemy is available.');
- const choices=offer.targets.map((target,index)=>`${index+1}. ${target.name} — ${target.location} (${target.hp} Health)`);
- const raw=!choices.length&&window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h)?'0':prompt('Storm of Blades — choose an Enemy\n'+choices.join('\n')+
-  (offer.continuing?'\n0. Finish Storm of Blades':''));
- if(raw===null)return;
- const choice=raw.trim()==='0'&&offer.continuing?'finish':'strike';
- const target=offer.targets[Number(raw)-1];
+ const current=levelChoiceCurrent(h,connected);
+ const options=offer.targets.map((target,id)=>({id,label:target.name,description:`${target.location} · ${target.hp} Health`}));
+ const finishAutomatically=!options.length&&window.ascEnemyWorld1074?.wargHunterAttackBlocked(g,h);
+ if(offer.continuing)options.push({id:'finish',label:'Finish Storm of Blades'});
+ const selected=finishAutomatically?'finish':await window.ascGameChoice.choose({title:'Storm of Blades — choose an Enemy',options});
+ if(selected===null||!current())return;
+ const choice=selected==='finish'&&offer.continuing?'finish':'strike';
+ const target=offer.targets[selected];
  if(choice==='strike'&&!target)return logL('Choose an eligible Enemy for Storm of Blades.');
  const request={choice,targetId:target?.id,weapon:offer.weapon};
  if(connected)return window.ascMechanics33621?.command('LUCIEN_STORM_1061',request,h);
