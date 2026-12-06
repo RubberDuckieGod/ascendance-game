@@ -9214,7 +9214,7 @@ wss.on('connection',ws=>{
    const runicFirstVisit=spiritCourtChoice.startsWith('craft-rune:'),rosaryFirstVisit=spiritCourtChoice==='craft:CR061';
    const mechanicsBaseline1061=ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedCountermeasure||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
-     ...(forcedCountermeasure||tidalPullChoice||arcLightningChoice?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
+     ...(forcedCountermeasure||tidalPullChoice||arcLightningChoice||nightSovereign?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
     result=beginExtraTurn33621(r,hero,extraTurnSource,extraReaction?.sourceOptions);
@@ -9434,8 +9434,12 @@ wss.on('connection',ws=>{
       const encounterBefore=encounterCompletion33627.capture(g),battles=C1058.battleBefore(trial),evidence=partyResources1058.balances(trial).evidence;
       for(const hit of result.enemyDamage){
        if(!hit.removed)continue;
-       const defeated=enemyMap3301(g).get(hit.enemyId)?.enemy;
-       if(defeated)locationQuest33627.awardRaiderKey(trial,hero,{...defeated,hp:0},{beforeHp:hit.hpBefore,removed:true});
+       const prior=enemyMap3301(g).get(hit.enemyId)?.enemy;
+       if(!prior)continue;
+       const defeated={...prior,hp:0};
+       if(hit.hpBefore>0&&hit.hpAfter===0&&enemyWorld1074.trophyHunter(trial,hero,defeated,{log,trophyHunter:true}))
+        r.goldContext1067={source:'Equipment',hero,cardId:'EQ101',detail:'Goblin Fang Talisman — Trophy Hunter'};
+       locationQuest33627.awardRaiderKey(trial,hero,defeated,{beforeHp:hit.hpBefore,removed:true});
       }
       partyResourceSources1058.combat(trial,result.enemyDamage);
       C1058.evidenceGain(trial,evidence,'combat');C1058.afterCombat(trial,battles);partyResourceSources1058.exposeKiller(trial);

@@ -1496,6 +1496,53 @@ test('Light Crossbow reduces real Armor in the owner-only Night Sovereign Attack
  assert.deepEqual(resumed.nightSovereign1061,after.nightSovereign1061);
 });
 
+test('Trophy Hunter pays once for Night Sovereign’s two room Goblin defeats and rolls back with the Attack',async()=>{
+ const Night=require('../public/night-sovereign-1061.js');
+ const {a,b,name}=await room('E020',{enemy:{hp:1,name:'Goblin-named Wolf'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.xp.Lyra=13500;g.levels.Lyra=16;g.equipped.Lyra.Accessory=['EQ101'];g.gold=40;
+  for(const enemyId of ['E001','E003']){
+   g.tiles['0,0'].enemies.push({...copy(C.get(enemyId)),enemyId,enemyUid1074:'night-'+enemyId,
+    hp:1,conditions:[],enemyState1074:{}});
+  }
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),targets=before.tiles['0,0'].enemies;
+ const command={id:'TROPHY-HUNTER-NIGHT-SOVEREIGN',weapon:Night.weapon(before),targetIds:targets.map(enemy=>enemy.roomEnemyId3301)};
+ const attack=client=>client.rpc('MECHANICS_COMMAND','NIGHT_SOVEREIGN_1061',command);
+ assert.equal((await attack(b)).type,'MECHANICS_COMMAND_REJECTED');
+ const roomFile=path.join(dir,name+'.json'),blocked=roomFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failed=await attack(a);
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  const rejected=await read(b);
+  assert.equal(rejected.gold,40);
+  assert.equal(rejected.trophyHunter1061,undefined);
+  assert.equal(rejected.nightSovereign1061,undefined);
+  assert.deepEqual(rejected.tiles['0,0'].enemies.map(enemy=>enemy.hp),[1,1,1]);
+ }finally{fs.rmdirSync(blocked)}
+ const completed=await attack(a);
+ assert.equal(completed.type,'MECHANICS_COMMAND_ACK',completed.data.reason);
+ assert.deepEqual(completed.data.result.enemyDamage.map(hit=>hit.hpAfter),[0,0,0]);
+ assert.equal((await attack(a)).data.duplicate,true);
+ const after=await read(b);
+ assert.equal(after.gold,45);
+ assert.deepEqual(Object.values(after.trophyHunter1061.defeats),[{hero:'Lyra',enemyId:targets[1].roomEnemyId3301}]);
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const resumed=await read(owner),saved=JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game;
+ for(const state of [resumed,saved]){
+  assert.equal(state.gold,45);
+  assert.deepEqual(state.trophyHunter1061,after.trophyHunter1061);
+  assert.deepEqual(state.nightSovereign1061,after.nightSovereign1061);
+ }
+});
+
 test('EQ114 Night Sovereign rejects two targets before any cost or use when one Attack remains in the room',async()=>{
  const Night=require('../public/night-sovereign-1061.js');
  const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
