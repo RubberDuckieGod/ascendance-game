@@ -3600,12 +3600,19 @@ test('Quest transition: Q056 solo clears and restores the Beacon, then starts Q0
  await expect(first).toHaveText(/1 Action/);
  await first.click();
  await expect.poll(()=>page.evaluate(()=>({actions:heroActionCount('Aldric'),hp:g.campaign.c56Quest.objectives['L187#0'].hp}))).toEqual({actions:2,hp:0});
+ // EQ079 adds one Action to the first paid Move of each activation. Finish
+ // the cleared Lighthouse segment first, then Explore and Move on a fresh turn.
+ expect(await page.evaluate(()=>({shield:g.equipped.Aldric.Shield,cost:window.ascTowerShield1061.cost(g,'Aldric')}))).toEqual({shield:'EQ079',cost:1});
+ await page.locator('#pass32521').click();
+ await page.waitForFunction(()=>g.round===3&&g.phase==='Hero Phase');
+ expect(await page.evaluate(()=>heroActionCount('Aldric'))).toBe(3);
  await page.locator('#explore').click();
  await page.waitForFunction(()=>pLoc?.id==='L188');
  await page.locator('#placements').getByRole('button',{name:/^Place N ·/}).first().click();
  await expect.poll(()=>page.evaluate(inspectBeaconOrChains)).toMatchObject({enemies:[{id:'E103',hp:22,location:'L188'}]});
+ expect(await page.evaluate(()=>({actions:heroActionCount('Aldric'),surcharge:window.ascTowerShield1061.cost(g,'Aldric')}))).toEqual({actions:2,surcharge:1});
  await page.locator('#board .tile[data-key="0,-1"] .tname').click();
- await page.waitForFunction(()=>heroPos('Aldric').y===-1);
+ await page.waitForFunction(()=>{const pos=heroPos('Aldric');return pos.x===0&&pos.y===-1});
  await soloBeaconTurn(page);
  const vault=beaconSegment(page,'L188#0');
  await expect(vault).toBeDisabled();
