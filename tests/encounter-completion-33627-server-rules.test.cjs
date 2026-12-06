@@ -2190,6 +2190,112 @@ test('LT077 room clears both Burning Cart fires and earns one stocked Bowstring 
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+const prisonRouteCave={...caveSearchSite,can:['Forest','Hills','Mountain','Cave','Mine'],edges:{N:1,E:0,S:0,W:1}};
+const prisonRouteMines={id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine'],
+ can:['Mine','Cave','Underground','Goblin Stronghold'],edges:{N:1,E:1,S:1,W:0}};
+const prisonRoutePens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+ can:['Fortress','Goblin Stronghold'],edges:{N:1,E:1,S:0,W:1}};
+const prisonRouteCrystal={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],
+ can:['Cave','Mine','Underground'],edges:{N:1,E:1,S:1,W:1}};
+const prisonRouteGate={...fortressSearchSite,can:['Road','Goblin Stronghold','Fortress'],edges:{N:1,E:0,S:1,W:0}};
+const prisonRouteVault={id:'L025',name:'Treasure Vault',terrain:'Fortress',traits:['Indoor','Vault'],
+ can:['Fortress','Goblin Stronghold'],edges:{N:0,E:0,S:1,W:0}};
+for(const scenario of [
+ {site:prisonRouteCave,quest:'Q009',event:'WE003',pool:[prisonRoutePens,prisonRouteMines,prisonRouteCrystal],direction:'N',target:'L031',gain:true,rejoin:true},
+ {site:prisonRouteMines,quest:'Q009',event:'WE003',pool:[prisonRoutePens],direction:'E',target:'L023',gain:true},
+ {site:prisonRouteGate,quest:'Q011',event:'WE004',pool:[prisonRouteVault],direction:'N',target:'L025',gain:true},
+ {site:prisonRouteCave,quest:'Q009',event:'WE003',pool:[prisonRouteCrystal],direction:'N',target:'L026'},
+ {site:prisonRouteCave,quest:'Q009',event:'WE003',pool:[prisonRoutePens],direction:'N',unavailable:true},
+ {site:lookoutSearchSite,quest:'Q009',event:'WE003',pool:[prisonRouteCrystal],ineligible:true},
+])test(`SD096 paid Hidden Prison Route from ${scenario.site.name} to ${scenario.target??'no eligible Location'}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-hidden-prison-route-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-HIDDEN-PRISON-ROUTE',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD096',site:scenario.site},scenario.quest,scenario.event);
+  g.pool=scenario.pool;g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
+  g.campaign.questStatus.Q010='Completed';
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD096']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  if(scenario.ineligible){
+   assert.equal(draw.data.result.noEligible,true);assert.equal(read().game.tiles['0,0'].searchCount,0);
+   assert.deepEqual(read().game.pool.map(tile=>tile.id),scenario.pool.map(tile=>tile.id));
+   return;
+  }
+  assert.equal(draw.data.result.pending.card.id,'SD096');assert.equal(draw.data.turn.actions.Aldric,0);
+  const before=read(),command={id:'hidden-route-resolve',hiddenPrisonDirection1061:scenario.direction};
+  const opened=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  if(scenario.unavailable){
+   assert.equal(opened.data.result.hiddenPrisonRoute1061,'unavailable');
+   const {game}=read();assert.equal(game.actions,0);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(Object.keys(game.tiles),['0,0']);assert.deepEqual(game.pool.map(tile=>tile.id),scenario.pool.map(tile=>tile.id));
+   t.diagnostic(JSON.stringify({site:scenario.site.id,unavailable:true,actions:[1,0,0],mapUnchanged:true}));
+   return;
+  }
+  assert.equal(opened.data.result.hiddenPrisonRoute1061,'place');
+  assert.equal(opened.data.result.pending.tile.id,scenario.target);
+  assert.equal(opened.data.turn.actions.Aldric,0);assert.deepEqual(Object.keys(read().game.tiles),['0,0']);
+  assert.equal(read().game.tiles['0,0'].searchCount,1);
+  const staged=read();
+  assert.deepEqual(staged.explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),scenario.rejoin?['L023']:[]);
+  if(scenario.rejoin){
+   actor.close();peer.close();await stop(child);await open();
+   const restored=(await actor.canonical()).data;
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.tile.id,scenario.target);
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.hiddenPrisonRoute1061,scenario.direction);
+  }
+  const rules=require('../server/scout-kit-explore-1061.js');
+  const place=rules.legalPlacements(staged.game,'Aldric',opened.data.result.pending.tile,scenario.direction)[0];
+  assert.ok(place);
+  const finish={id:'hidden-route-place',tileId:scenario.target,...place};
+  if(scenario.rejoin){
+   const wrong=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{...finish,id:'hidden-route-wrong-edge',x:1,y:0});
+   assert.equal(wrong.type,'EXPLORATION_COMMAND_REJECTED');
+   const direct=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DIRECT_PLACE',{...finish,id:'hidden-route-skip-draw',tileId:'L026'});
+   assert.equal(direct.type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',finish);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.equal((await peer.canonical()).data.game.actions,0);assert.deepEqual(Object.keys(read().game.tiles),['0,0']);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',finish);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal(done.data.result.placed.tile.id,scenario.target);
+  const actualGain=Number(!!scenario.gain);
+  assert.deepEqual(done.data.result.searchStats1061,{name:'Hidden Prison Route',damage:[],actions:actualGain});
+  assert.equal(done.data.turn.actions.Aldric,actualGain);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',finish)).data.duplicate,true);
+  const tileKey=`${place.x},${place.y}`;
+  const reveal=await actor.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey});
+  assert.equal(reveal.type,'EXPLORATION_COMMAND_ACK',reveal.data.reason);
+  const {game}=read();
+  assert.equal(game.actions,actualGain);assert.equal(game.tiles[tileKey].revealResolved,true);
+  assert.notEqual(game.tiles[tileKey].visited,true);assert.equal(game.tiles[tileKey].revealingHero33627,'Aldric');
+  assert.deepEqual(game.hero,{x:0,y:0});assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.deepEqual(game.searchDeck.map(card=>card.id),['SD096']);
+  assert.deepEqual(game.encDeck,before.game.encDeck);assert.deepEqual(game.encDiscard,before.game.encDiscard);
+  assert.deepEqual(game.pool.map(tile=>tile.id).sort(),scenario.pool.filter(tile=>tile.id!==scenario.target).map(tile=>tile.id).sort());
+  assert.equal(read().explorationAuthority3305.pendingByHero.Aldric,undefined);
+  t.diagnostic(JSON.stringify({site:scenario.site.id,placed:scenario.target,rotation:place.edges,direction:scenario.direction,
+   actions:[1,0,0,actualGain],searches:1,visited:false,originUnchanged:true,encounterDeckUnchanged:true,
+   skipped:staged.explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),
+   ...(scenario.rejoin?{restoredDraw:true,invalidEdgeRejected:true,alternateDirectPlacementRejected:true,rollback:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('Wolf Pack room awards the one physical Wolf Fang after both spawned Wolves and keeps the result across rejoin',{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-wolf-pack-')),port=await freePort(),room='WOLF-PACK-LOOT',sockets=[];
  const save=fixture();
@@ -2710,6 +2816,88 @@ for(const site of [
   assert.deepEqual(game.encDeck.map(card=>card.id),expected);
   assert.deepEqual(game.encDiscard,[]);
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+const goblinKingEvidenceStronghold={id:'L019',name:'Goblin War Camp',terrain:'Camp',traits:['Outdoor','Goblin Stronghold']};
+for(const scenario of [
+ {site:fortressSearchSite,quest:'Q010',event:'WE004',finale:true},
+ {site:goblinKingEvidenceStronghold,quest:'Q005',event:'WE002'},
+ {site:caveSearchSite,quest:'Q010',event:'WE004',ineligible:true},
+])test(`SD099 paid Evidence of the Goblin King at ${scenario.site.name} in ${scenario.event}`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-king-evidence-')),port=await freePort(),g=fixture(),clients=[];
+ const room='SEARCH-KING-EVIDENCE',file=path.join(dir,room+'.json');
+ let child,actor,peer;
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');peer=await connect(port,room,'Lyra');
+  clients.push(actor,peer);
+  for(const client of [actor,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:'SD099',site:scenario.site},scenario.quest,scenario.event);
+  g.heroDeck.push(...[2,3,4].map(number=>({id:`H001-00${number}`,uid:`king-evidence-owner-${number}`,name:`Aldric card ${number}`})));
+  g.lyra.x=1;g.tiles['1,0']={...stonebrookSearchSite,revealed:true,visited:true,enemies:[]};
+  g.partyHeroes.push('Rowan');
+  g.heroRuntimeStates={Rowan:{hp:0,maxHp:9,actions:0,x:0,y:0,conditions:[],hand:[],
+   deck:[{id:'H005-001',uid:'king-evidence-rowan-card',name:'Rowan’s own card'}],discard:[]}};
+  g.campaign.heroFates.Rowan={status:'Downed',quest:scenario.quest,day:1};
+  g.lootDeck=['LT034','LT002','LT117'];g.lootDiscard=[];
+  g.encDeck=regionalEncounterCards.catalog(g).filter(card=>card.id==='EN001');g.encDiscard=[];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD099']});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  if(scenario.ineligible){
+   assert.equal(paid.data.result.noEligible,true);assert.equal(paid.data.result.pending,undefined);
+   const {game}=read();assert.equal(game.gold,100);assert.equal(game.tiles['0,0'].searchCount,0);
+   assert.deepEqual(game.lootDeck,g.lootDeck);assert.deepEqual(game.searchDeck.map(card=>card.id),['SD099']);
+   t.diagnostic(JSON.stringify({site:scenario.site.id,eligible:false,searches:0,gold:100,physicalLootUnchanged:true}));
+   return;
+  }
+  assert.equal(paid.data.result.pending.card.id,'SD099');assert.equal(paid.data.turn.actions.Aldric,2);
+  const before=read(),command={id:'evidence-goblin-king-resolve'};
+  if(scenario.finale){
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'goblin-king-evidence-wrong-owner'})).type,'EXPLORATION_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const rejected=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+    assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
+    assert.deepEqual(read(),before);assert.equal((await peer.canonical()).data.game.gold,100);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  const {searchGoldReward}=done.data.result;
+  const heroDraws=scenario.finale?g.partyHeroes.map(hero=>({hero,drawn:1})):undefined;
+  assert.deepEqual(searchGoldReward,{cardId:'SD099',name:'Evidence of the Goblin King',gold:30,loot:['LT002'],
+   ...(heroDraws?{heroDraws}:{})});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',command)).data.duplicate,true);
+  const assertState=state=>{
+   const {game}=state;
+   assert.equal(game.gold,130);assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].searchCount,1);
+   assert.deepEqual(game.lootDeck,['LT034','LT117']);assert.deepEqual(game.lootDiscard,[]);
+   assert.deepEqual(game.inventory.Aldric,[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}]);
+   assert.deepEqual(game.inventory.Lyra,[]);assert.deepEqual(game.encDeck,before.game.encDeck);
+   assert.deepEqual(game.encDiscard,before.game.encDiscard);assert.deepEqual(game.searchDeck.map(card=>card.id),['SD099']);
+   const drawCount=Number(!!scenario.finale);
+   for(const [hand,deck,oldHand,oldDeck] of [
+    [game.heroHand,game.heroDeck,before.game.heroHand,before.game.heroDeck],
+    [game.lyraHand,game.lyraDeck,before.game.lyraHand,before.game.lyraDeck],
+    [game.heroRuntimeStates.Rowan.hand,game.heroRuntimeStates.Rowan.deck,before.game.heroRuntimeStates.Rowan.hand,before.game.heroRuntimeStates.Rowan.deck],
+   ]){
+    assert.deepEqual(hand,[...oldHand,...oldDeck.slice(0,drawCount)]);assert.deepEqual(deck,oldDeck.slice(drawCount));
+   }
+   assert.equal(game.heroRuntimeStates.Rowan.hp,0);assert.equal(game.lyra.x,1);
+   assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
+   assert.deepEqual(game.goldLedger1067.entries.filter(entry=>entry.cardId==='SD099').map(entry=>entry.delta),[30]);
+  };
+  assertState(read());assertState((await peer.canonical()).data);
+  if(scenario.finale){actor.close();peer.close();await stop(child);await open();assertState((await peer.canonical()).data)}
+  t.diagnostic(JSON.stringify({site:scenario.site.id,quest:scenario.quest,event:scenario.event,actions:[3,2],searches:1,
+   gold:[100,130],loot:['LT002'],reservedStock:['LT034','LT117'],heroDraws:heroDraws??[],offsiteLyra:true,downedRowan:true,
+   ...(scenario.finale?{wrongOwnerRejected:true,rollback:true,rejoined:true}:{})}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
 test('Watchtower Patrol earns 25 Gold and the owner reorders only the next two physical Encounter cards across restart',{timeout:30000},async()=>{
