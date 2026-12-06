@@ -26,6 +26,8 @@ function prepareEncounter(config){
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
  const origin=g.tiles['0,0'];origin.enemies=[];origin.special='None';origin.ongoing='None';origin.edges={N:true,E:true,S:true,W:true};
+ if(config.id==='EN008'&&config.severity>=3&&config.severity<=4)
+  Object.assign(origin,{id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Road']});
  const token='AUTHORED-REPUTATION-FIXTURE';
  // Restore a legitimate almost-finished combat: every authored enemy remains
  // alive at one Health. Actual Basic Attack callbacks must defeat each one.
@@ -61,6 +63,38 @@ const cases=[
  {id:'EN004',severity:1,reputation:0,gold:0,loot:1,enemies:['E020']},
  {id:'EN019',severity:1,reputation:1,gold:0,loot:0,enemies:[]}
 ];
+for(const [online,pay,severity] of [[false,true,3],[false,false,4],[true,true,4],[true,false,3]])test(
+ `EN008 Fleeing Refugees named ${online?'room':'solo'} ${pay?'donation':'continue'} at Severity ${severity}`,async({browser})=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN008',severity,enemies:[]});
+  const [actor,peer]=room.pages,native=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+  }
+  await actor.evaluate(severity=>startEncounter('Travel',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),severity);
+  await actor.waitForFunction(severity=>pEnc?.card?.id==='EN008'&&pEnc.severity===severity,severity);
+  const read=page=>page.evaluate(()=>({gold:g.gold,reputation:g.reputation,pending:pEnc?.card?.id??null,
+   physicalDiscard:g.encDiscard.filter(card=>card.id==='EN008').length,loot:g.lootDeck.length,targets:g.tiles['0,0'].enemies.length}));
+  const before={gold:37,reputation:0,pending:'EN008',physicalDiscard:0,loot:1,targets:0};
+  expect(await read(actor)).toEqual(before);
+  await actor.locator('#resolveEnc').click();
+  const chooser=actor.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
+  await expect(chooser.getByRole('button',{name:'Give 10 Gold for +1 Reputation',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Fleeing Refugees',exact:true})).toHaveCount(0);
+  expect(await read(actor)).toEqual(before);
+  await chooser.getByRole('button',{name:pay?'Give 10 Gold for +1 Reputation':'Continue without giving Gold',exact:true}).click();
+  const expected={...before,pending:null,physicalDiscard:1,gold:pay?27:37,reputation:pay?1:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(peer){
+   const saved=await canonical(actor);
+   expect(saved).toMatchObject({gold:expected.gold,reputation:expected.reputation});
+   expect(saved.encDiscard.filter(card=>card.id==='EN008')).toHaveLength(1);
+  }
+  expect(native).toEqual([]);expect(room.errors).toEqual([]);
+ }finally{if(room)await room.close();await server.close();}
+});
 for(const online of [false,true])for(const config of cases)test(`Encounter Reputation: ${online?'two native clients':'offline solo'} ${config.id} Severity ${config.severity} awards authored ${config.reputation} Reputation once`,async({browser},info)=>{
  test.setTimeout(90000);const server=await isolatedServer();let room;const measured={expected:{reputation:config.reputation,gold:37+config.gold,loot:config.loot},config};
  try{
