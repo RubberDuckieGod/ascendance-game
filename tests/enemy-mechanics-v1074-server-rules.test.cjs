@@ -22485,3 +22485,87 @@ for(const activated of [false,true])test(`EQ042 Strike from Darkness settles the
  assert.deepEqual(rules.offer(saved,hero),offer);
  assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
 });
+
+for(const snares of [0,1,2,3])test(`EQ094 Dragonhide authenticates Fire against ${snares} physical Snare ${snares===1?'hit':'hits'} and saves Ancient Scales`,{timeout:20000},async()=>{
+ const {a,b,name}=await room('E014',{setup(g,firestarter){
+  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
+  g.mechanics33621={encounterSerial:1,heroes:{}};
+  g.activeEncounter320={id:'EN052',token:'dragonhide-encounter-one',origin:{x:2,y:0}};
+  g.equipped.Lyra={Armor:'EQ094',Accessory:[]};
+  g.inventory.Lyra=[{key:'equipment:EQ094',kind:'equipment',id:'EQ094',qty:1}];
+  g.equipmentDecks={Legendary:[]};
+  Object.assign(g.lyra,{hp:2,conditions:['Protected']});
+  Object.assign(g.tiles['0,0'],{id:'L106',name:'Crystal Fault',enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L107',name:'Forge-Shrine',visited:!snares,enc:snares===2,encounterLevel:1});
+  g.tiles['2,0'].enemies=[firestarter];
+  W.apply(g,{type:'piece',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:firestarter.enemyUid1074,
+   ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'});
+  for(let i=0;i<snares;i++){
+   const trapper={...copy(C.get('E012')),enemyId:'E012',enemyUid1074:'dragonhide-trapper-'+i,hp:C.get('E012').hp};
+   g.tiles['2,0'].enemies.push(trapper);
+   W.apply(g,{type:'piece',kind:'Snare',key:'1,0',sourceId:'E012',sourceUid:trapper.enemyUid1074,
+    ability:'E012.SetSnare',entryDamage:2,consumeOnEntry:true,endMovement:true,duration:'encounter'});
+  }
+  const vent=require('../public/encounter-deck-rules-33624.js').catalog(g).find(card=>card.id==='EN056');
+  g.encDeck=[{...vent,fixedSeverity:1}];
+ }});
+ const file=path.join(dir,name+'.json'),canonical=async socket=>(await socket.canonical()).data.game;
+ const initial=await canonical(a);
+ assert.equal(initial.lyra.hp,2);
+ assert.equal(S.has(initial.lyra,'Protected'),true);
+ assert.equal(initial.lyra.ancientScales1061,undefined);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ const move=entryHpDelta=>a.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:1,y:0},hpDelta:entryHpDelta}],
+  enemyMoves1074:[{hero:'Lyra',fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta}]});
+ const health=[2,1,1,0][snares];
+ const rejected=await move(-3);assert.match(rejected.data.reason,/Enemy entry damage changed/);
+ assert.equal((await canonical(b)).lyra.x,0);
+ const accepted=await move(health-2);assert.equal(accepted.type,'HERO_COMMAND_ACK',accepted.data.reason);
+ const persisted=game=>{
+  assert.equal(game.lyra.hp,health);assert.equal(game.lyra.x,1);
+  assert.equal(S.has(game.lyra,'Protected'),snares===0);
+  assert.equal(game.equipped.Lyra.Armor,'EQ094');
+  assert.equal(game.lyra.ancientScales1061?.encounter,snares>=2?'Q029:1:1':undefined);
+  if(snares===3)assert.equal(game.campaign.heroFates.Lyra?.status,'Lost');
+  else assert.equal(game.campaign.heroFates.Lyra,undefined);
+ };
+ persisted(await canonical(b));persisted(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ if(snares!==2)return;
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ persisted(await canonical(resumed));
+ const reclaimed=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(reclaimed.type,'TURN_COMMAND_ACK',reclaimed.data.reason);
+ const draw=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const pending=draw.data.result.pending;
+ assert.equal(pending.card.id,'EN056');assert.equal(pending.encounterSerial33621,2);
+ const resolved=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+ assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+ const after=await canonical(b);
+ assert.equal(after.lyra.hp,1);
+ assert.equal(after.lyra.ancientScales1061.encounter,'Q029:1:2');
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.lyra.ancientScales1061,after.lyra.ancientScales1061);
+});
+
+test('EQ094 reduces only typed preventable Fire and honors old Ancient Scales saves through the next Encounter',()=>{
+ const g=fixture('E014',{setup(game){
+  game.equipped.Lyra.Armor='EQ094';
+  game.mechanics33621={encounterSerial:2,heroes:{}};
+  game.activeEncounter320={token:'old-saved-encounter'};
+  game.lyra.equipmentLoot33612={'EQ094death:enc':'old-saved-encounter'};
+ }});
+ assert.equal(S.heroDamage(g,'Lyra',2,{damageType:'Physical',damageSource1061:'Firestarter Attack'}),2);
+ assert.equal(S.heroDamage(g,'Lyra',3,{damageType:'Fire'}),1);
+ assert.equal(S.heroDamage(g,'Lyra',2,{damageType:'Fire',unavoidable:true,preventDamage:false}),2);
+ assert.equal(S.ancientScalesReady1061(g,'Lyra'),false);
+ S.migrateAncientScales1061(g);
+ assert.equal(g.lyra.equipmentLoot33612['EQ094death:enc'],undefined);
+ assert.equal(S.ancientScalesReady1061(structuredClone(g),'Lyra'),false);
+ g.mechanics33621.encounterSerial++;
+ assert.equal(S.ancientScalesReady1061(g,'Lyra'),true);
+ assert.equal(S.heroDamage(g,'Lyra',3,{damageType:'Physical'}),2);
+ assert.equal(g.lyra.hp,1);
+ assert.equal(S.ancientScalesReady1061(g,'Lyra'),false);
+});

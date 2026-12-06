@@ -1198,3 +1198,88 @@ for(const branch of ['stay','in range','out of range']){
   }finally{await Promise.all(contexts.map(context=>context.close()))}
  });
 }
+
+function seedDragonhide(room){
+ init('Q013',room?['Lyra','Aldric']:['Lyra']);lobbyClose();
+ lobbySetMultiplayerControls('local','DRAGONHIDE-SOLO','Lyra');
+ Object.assign(g,{activeHero:'Lyra',phase:'Hero Phase',round:1,hero:{x:0,y:0},adventureLog:[]});
+ Object.assign(g.lyra,{x:0,y:0,hp:2,actions:3,conditions:['Protected'],stealth:false});
+ g.levels.Lyra=1;g.xp.Lyra=0;
+ const ids=['L052','L053','L054'];
+ g.tiles=Object.fromEntries(ids.map((id,x)=>{
+  const definition=LOCS.find(tile=>tile.id===id);
+  if(!definition)throw Error(`Missing authored Location ${id}.`);
+  return [`${x},0`,{...definition,edges:{W:x>0,E:x<2},enemies:[],visited:true,enc:false,revealed:true,revealResolved:true}];
+ }));
+ g.pool=g.pool.filter(tile=>!ids.includes(tile.id));
+ const id='EQ094',equipment=equipmentById(id),stock=g.equipmentDecks[equipment.rarity];
+ if(!heroInventory('Lyra').some(row=>row.id===id)){
+  const index=stock.indexOf(id);
+  if(index>=0)stock.splice(index,1);
+  else if(!room||!removeInventoryEntry('Aldric','equipment:'+id))throw Error('Missing the stocked Dragonhide Cuirass.');
+  addInventoryItem('Lyra',id,'equipment',1);
+ }
+ g.equipped.Lyra.Armor=null;
+ const baseline=heroArmorValue('Lyra');
+ equipInventoryItem('Lyra','equipment:'+id);
+ if(g.equipped.Lyra.Armor!==id||heroArmorValue('Lyra')!==baseline+5)throw Error('Dragonhide Armor did not increase by the printed five.');
+ const token='dragonhide-native-encounter';
+ g.activeEncounter320={id:'EN035',token,origin:{x:2,y:0}};
+ g.mechanics33621??={heroes:{}};
+ g.mechanics33621.encounterSerial=1;
+ const world=ascEnemyWorld1074;
+ const foe=(id,key)=>({...encounterEnemy320(id),enemyUid1074:key,encounterToken:token});
+ const firestarter=foe('E014','dragonhide-native-firestarter');
+ const trappers=[foe('E012','dragonhide-native-trapper-1'),foe('E012','dragonhide-native-trapper-2')];
+ g.tiles['2,0'].enemies=[firestarter,...trappers];
+ world.apply(g,{type:'piece',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:firestarter.enemyUid1074,
+  ability:'E014.FireBomb',entryDamage:2,activationDamage:2,damageType:'Fire',duration:'encounter'});
+ for(const trapper of trappers)world.apply(g,{type:'piece',kind:'Snare',key:'1,0',sourceId:'E012',sourceUid:trapper.enemyUid1074,
+  ability:'E012.SetSnare',entryDamage:2,consumeOnEntry:true,endMovement:true,duration:'encounter'});
+ if(room){
+  g.adventureStarted32723=true;
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Lyra',started:{Lyra:true},
+   actions:{Lyra:3,Aldric:0},startSeqByHero:{Lyra:1,Aldric:0},passed:{Lyra:false,Aldric:false},activationSeq:1,seq:4};
+ }
+ render();
+ const state=serializableGameState();if(room)state.adventureStarted32723=true;
+ return state;
+}
+function dragonhideView(game){
+ const lyra=game.lyra;
+ return {hp:lyra.hp,x:lyra.x,armor:game.equipped.Lyra.Armor,protected:lyra.conditions.some(row=>(row.name||row)==='Protected'),
+  scales:lyra.ancientScales1061?.encounter??null};
+}
+for(const online of [false,true])test(`EQ094 Dragonhide ${online?'hosted':'solo'} handles Fire, Protected and Ancient Scales through save restore`,async({browser},info)=>{
+ test.setTimeout(40000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),room=`DRAGONHIDE${Date.now()}`,wire=[];
+ const view=page=>page.evaluate(source=>(0,eval)('('+source+')')(g),dragonhideView.toString());
+ try{
+  await Promise.all([owner,peer].filter(Boolean).map(page=>open(page,wire)));
+  const state=await owner.evaluate(seedDragonhide,online),saveFile=path.join(server.dir,room+'.json');
+  if(peer){
+   await fs.writeFile(saveFile,JSON.stringify({room,state}));await join(owner,room,'Lyra');await join(peer,room,'Aldric');
+   await owner.evaluate(()=>ascRoomTurn33618.claim());
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+  }
+  const before={hp:2,x:0,armor:'EQ094',protected:true,scales:null};
+  expect(await view(owner)).toEqual(before);
+  await owner.evaluate(()=>moveLyra(1,0));
+  const observable={hp:1,x:1,armor:'EQ094',protected:false};
+  const after={...observable,scales:'Q013:1:1'};
+  await expect.poll(()=>view(owner)).toEqual(after);
+  if(peer){
+   await expect.poll(()=>view(peer)).toMatchObject(observable);
+   await expect.poll(async()=>dragonhideView(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game)).toEqual(after);
+   await owner.reload({waitUntil:'domcontentloaded'});await join(owner,room,'Lyra');
+  }else{
+   const saved=await owner.evaluate(()=>buildSaveFile('Dragonhide Ancient Scales'));
+   await owner.reload({waitUntil:'domcontentloaded'});
+   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+   await owner.evaluate(save=>applyLoadedSave(save),saved);
+  }
+  await expect.poll(()=>view(owner)).toEqual(after);
+  await info.attach('Dragonhide before and restored',{contentType:'application/json',body:JSON.stringify({before,after,restored:await view(owner)})});
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
+});

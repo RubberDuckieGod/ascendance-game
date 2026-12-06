@@ -10710,6 +10710,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   (fixed===null?Math.max(1,base+mod):Math.max(1,fixed+fixedSearchModifier))+regionalPressure+(ambush?.modifier||0),
   villageScoutReduction+patrolScheduleReduction+supplyRouteReduction);
  const text=severity<=2?card.a:severity<=4?card.b:severity<=6?card.c:card.d;
+ statusRules33627.migrateAncientScales1061(g);
  const mechanics=mechanics33621.state(g);mechanics.encounterSerial=Number(mechanics.encounterSerial||0)+1;
  const pending={kind:'encounter',hero,effectSeed1070:crypto.randomBytes(12).toString('hex'),encounterSerial33621:mechanics.encounterSerial,round:Number(g.round||1),card:clone3301(card),source,origin,severity,baseRoll:base,worldModifier:mod,fixedSeverity:fixed,severityMode,text};
  if(villageScoutReduction)pending.villageScoutReduction1061=villageScoutReduction;

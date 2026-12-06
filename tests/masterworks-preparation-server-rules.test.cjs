@@ -4655,3 +4655,35 @@ test('EQ134 DT09 returns the physical Balanced Daggers and transfers one stocked
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('EQ094 DT09 preserves the Dragonhide Cuirass as an unmapped Artifact-valued copy',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-eq094-dt09-')),players=[];
+ let host;
+ try{
+  const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  game.equipmentDecks.Legendary=[];
+  game.inventory.Aldric=[{key:'equipment:EQ094',kind:'equipment',id:'EQ094',qty:1}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await owner.state()).data.game,token=prep.token(before);
+  const available=salvage.availability(before,'Aldric');
+  assert.equal(available.error,undefined);
+  assert.deepEqual(available.options,[]);
+  assert.deepEqual(available.unavailable,[]);
+  const itemRef=JSON.stringify(['inventory',0,'equipment:EQ094',null,1,1,before.resourceAuthority3310?.seq??null]);
+  const refused=await owner.command({id:'eq094-keeps-stock',type:'DT09',token,itemRef});
+  assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(refused.data.reason,/salvage copy or its material is unavailable/);
+  for(const state of [(await peer.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.deepEqual(state.inventory.Aldric,before.inventory.Aldric);
+   assert.deepEqual(state.equipmentDecks.Legendary,[]);
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(prep.state(state),prep.state(before));
+  }
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

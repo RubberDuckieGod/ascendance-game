@@ -776,7 +776,10 @@ function install(){
  const draw=window.startEncounter;
  window.startEncounter=function(source){
   if(!remote()&&window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
-  if(!remote())R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
+  if(!remote()){
+   globalThis.ascStatusRules33627?.migrateAncientScales1061(g);
+   R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
+  }
   const result=draw.apply(this,arguments);
   for(const hero of partyHeroes())if(eq(hero,'EQ068')){delete S(hero).stanceEncounter;delete S(hero).giftEncounter}
   return result;
