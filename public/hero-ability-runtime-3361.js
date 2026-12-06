@@ -33,6 +33,11 @@ async function triggerTrailblazer(){
   const L=heroLevel('Rowan'),name=L>=5?'Master Trailblazer':L>=3?'Improved Trailblazer':'Trailblazer';
   let used=false;
   try{
+    const revealInspection=window.pendingCommandingViewInspection1061?.(game);
+    if(revealInspection){
+      await revealInspection;
+      if(!current()||!pool()?.length||usedThisRound())return false;
+    }
     const use=await picker.confirm({title:name,message:'Rowan may inspect the top of the Exploration Deck after revealing a Location.',
       acceptLabel:L>=3?'Inspect top Locations':'Inspect top Location',declineLabel:'Skip inspection'});
     const deck=pool();

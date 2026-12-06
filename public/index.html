@@ -1317,7 +1317,7 @@ const legacyHandAttacks1061={
 };
 let legacyHandChoicePending1061=false;
 let legacyAttackFollowUp1061=null;
-let commandingViewInspectionGame1061=null;
+let commandingViewInspection1061=null;
 function legacyAttackFollowUpHeld1061(hero){
  return !!legacyAttackFollowUp1061&&legacyAttackFollowUp1061.hero===hero&&legacyAttackFollowUp1061.game===g;
 }
@@ -3067,7 +3067,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||commandingViewInspectionGame1061&&commandingViewInspectionGame1061===g||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -4402,14 +4402,21 @@ function chooseConnectedEnemyForReveal(x,y,label){
  if(!opts.length){log(`${label}: no Enemy in a connected revealed Location.`);return null}
  let raw=prompt(`${label}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return opts[parseInt(raw,10)-1]||null
 }
+function pendingCommandingViewInspection1061(game){
+ const inspection=commandingViewInspection1061;
+ return inspection&&inspection.game===game?inspection.done:null;
+}
 async function inspectQuestPoolTile(siteKey){
  if(!g.pool?.length){log('Commanding View: no unrevealed Location remains in the Quest Location Pool.');return}
  const picker=window.ascGameChoice;
  const game=g;
- if(!picker||commandingViewInspectionGame1061===game)return;
+ if(!picker||pendingCommandingViewInspection1061(game))return;
  const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.round,g?.phase,g?.tiles?.[siteKey]?.id]);
  const opening=scope();
- commandingViewInspectionGame1061=game;
+ let finish;
+ const done=new Promise(resolve=>{finish=resolve;});
+ const inspection={game,done};
+ commandingViewInspection1061=inspection;
  try{
   const id=await picker.choose({title:'Commanding View',message:'Choose one unrevealed Location to inspect.',
    options:g.pool.map(tile=>({id:tile.id,label:tile.name,description:tile.id})),cancelLabel:'Cancel'});
@@ -4424,7 +4431,9 @@ async function inspectQuestPoolTile(siteKey){
   log(`Commanding View: inspected ${tile.id} ${tile.name}; it remains unrevealed in the Quest Location Pool.`);
   mpScheduleState();
  }finally{
-  if(commandingViewInspectionGame1061===game){commandingViewInspectionGame1061=null;if(g===game)render();}
+  if(commandingViewInspection1061===inspection)commandingViewInspection1061=null;
+  finish();
+  if(g===game)render();
  }
 }
 function drawRevealConsumable3232(hero){
