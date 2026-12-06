@@ -5495,7 +5495,10 @@ for(const ally of [false,true])test(`EQ069 solo Warding Hex weakens ${ally?'an A
   await expect(choice).toContainText(`declares an Attack against ${targetName}`);
   expect(await page.evaluate(()=>enemyAudit1074.wardingHex)).toEqual([]);
   await choice.getByRole('button',{name:'Play Warding Hex (1 Action)',exact:true}).click();
-  if(phase)await phase;
+  if(phase){
+   await page.locator('#reactionOverlay').getByRole('button',{name:'Decline',exact:true}).click();
+   await phase;
+  }
   const receipt={cardId:'H013-014',cardUid:uid,round:3};
   await expect.poll(read).toMatchObject({hand:expect.not.arrayContaining([uid]),discard:[uid],weakened:false,receipt});
   const measured=await page.evaluate(()=>({hits:enemyAudit1074.wardingHex,
