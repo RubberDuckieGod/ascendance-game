@@ -2422,6 +2422,7 @@ for(const {id,product,materials,craftTime,unlock,needsEmber,shortfall} of [
  assert.match(rules.craftState(g,'Rowan',id).error,/functioning High Forge after completing Q036/);
  unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
  for(const [mutate,reason] of [
+  [game=>game.campaign.downtime=false,/Craft during Campaign Downtime/],
   [game=>delete game.campaign.questStatus.Q036,/functioning High Forge/],
   [game=>game.campaign.serviceAccess.L089=false,/functioning High Forge/],
   [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
