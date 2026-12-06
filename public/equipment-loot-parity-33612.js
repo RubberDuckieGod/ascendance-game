@@ -671,7 +671,7 @@ function installDefenseHealing(){
   };
  }
  // Enemy post-damage riders.
- if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg){let r=old.apply(this,arguments),h=target?.id;if(h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
+ if(typeof globalThis.enemyAfterDamage322==='function'){const old=globalThis.enemyAfterDamage322;globalThis.enemyAfterDamage322=function(en,p,target,dmg,context){let r=old.apply(this,arguments),h=target?.id;if(!context?.vanishManaged1061&&h&&dmg>0&&eq(h,'EQ108')&&!used(h,'eq108','enc')&&!globalThis.ascCloakVanish1061?.spent(G(),h,en)){markOnce(h,'eq108','enc');globalThis.addHeroCondition?.(h,'Hidden');if(confirm('Cloak of Vanishing — Vanish: move to a connected revealed Location?'))freeMove(h,'Vanish',1)}return r}}
 }
 
 const activeEquipmentAbilities33612={

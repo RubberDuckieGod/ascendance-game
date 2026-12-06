@@ -2366,6 +2366,31 @@ function settleCloseGuardAttack1061(game,enemy,defender){
  for(const hero of game.partyHeroes||[])W.spendCloseGuard(game,hero,enemy);
  if(bonus)log('Brigandine Vest — Close Guard: +1 Armor against this Enemy Attack.');
 }
+async function ordinarySoloCloakVanish1061(game,enemy,hero,before,after){
+ const rule=window.ascCloakVanish1061,picker=window.ascGameChoice;
+ const pending=rule?.begin(game,hero,enemy,before,after);
+ if(!pending)return;
+ log(`${rule.label}: ${heroDisplayName(hero)} gains Hidden.`);
+ const moves=rule.moves(game,pending);
+ if(!picker||!moves.length)return;
+ const place=await picker.choose({title:rule.label,message:`Choose where ${heroDisplayName(hero)} moves.`,
+  options:[{id:'stay',label:'Stay here'},...moves.map(move=>({id:move.tileKey,label:move.name}))],cancelLabel:null});
+ if(G()!==game||!rule.moves(game,pending).some(move=>move.tileKey===place))return;
+ const entry=window.ascQuickStrike1061.entryOptions(game,hero,place),choices={};
+ if(entry.fog){
+  choices.fog=await picker.choose({title:'Foggy Meadow — Hidden Movement',message:'Choose the Location entry effect.',
+   options:[{id:'Hidden',label:'Gain Hidden'},{id:'Armor',label:'Gain 1 Armor'}],cancelLabel:null});
+  if(!choices.fog)return;
+ }
+ if(entry.wildGrowth)choices.wildGrowth=await picker.choose({title:'Wild Growth',message:'Grant Regenerating at this Location?',
+  options:[{id:'grow',label:'Grant Regenerating'},{id:'decline',label:'Decline'}],cancelLabel:null})==='grow';
+ if(G()!==game)return;
+ const outcome=rule.decide(game,pending,place,choices,options({actor:hero}));
+ if(outcome.error)return;
+ const arrived=game.tiles[place],{x,y}=S.position(game,hero);
+ log(`${rule.label}: ${heroDisplayName(hero)} enters ${arrived.name}.`);
+ triggerFirstVisitIfEligible(arrived,x,y,hero);
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
@@ -2441,6 +2466,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
  const reflectClaws=dealt>0&&after>0&&handles(en)&&W.enemyId(en)==='E028'&&
   online()&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&
   window.ascSpellReflection1061.offer(game,[target.id]);
+ const vanishManaged1061=!boundObjectiveRoom()&&actualTarget&&enemyAttack?.en===en&&enemyAttack.targetId===target.id;
  const hitId=reflectClaws&&enemyHitId1061(en);
  if(hitId){
   const ctx=context(en,{attack:{...enemyAttack.meta,damage:dealt}}),defender=ctx.heroes.find(hero=>hero.id===target.id);
@@ -2449,7 +2475,8 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
    {id:hitId,defender:target.id,before,after,heroKey:defender?.key,sourceHp:num(en.hp)});
   W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects,reflections)}));
   settleSpellReflection1061(game,en,reflections);
- }else if(!await standFirmEnemyDamage1061(game,en,target,before,after))enemyAfterDamage322(en,p,target,dealt);
+ }else if(!await standFirmEnemyDamage1061(game,en,target,before,after))enemyAfterDamage322(en,p,target,dealt,{vanishManaged1061});
+ if(vanishManaged1061&&dealt>0)await ordinarySoloCloakVanish1061(game,en,target.id,before,after);
  if(equipmentReprisal)await stormwovenReprisal(equipmentReprisal);
  if(dealt===0)await steelLongswordRiposte1061(game,en,target.id,before,after);
  if(dealt===0&&G().equipped?.[target.id]?.Shield==='EQ080')await spikedShield(en,target.id,before,after);
