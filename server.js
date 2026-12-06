@@ -985,8 +985,9 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  const twinBladesUid=h==='Lyra'&&/^twin-blades-attack-payment:(.{1,140})$/.exec(String(command.reason||''))?.[1];
  const paidTwinBlades=amount===2&&twinBladesUid&&heroCardZones3310(g,h).hand.some(card=>card.id==='H002-004'&&card.uid===twinBladesUid);
  if(paidTwinBlades)row.twinBladesPaid1061=twinBladesUid;
- const tempoUid=h==='Lucien'&&/^duelist-tempo-card:(.{1,140})$/.exec(String(command.reason||''))?.[1];
- if(amount===2&&tempoUid&&flashingTempoCard1061(g,h,tempoUid))row.flashingTempoPaid1061=tempoUid;
+ const tempoUid=/^duelist-tempo-card:(.{1,140})$/.exec(String(command.reason||''))?.[1];
+ // Keep the saved payment field so a pending Flashing Blades can still settle after reload.
+ if(amount===2&&tempoUid&&duelistTempoCard1061(g,h,tempoUid))row.flashingTempoPaid1061=tempoUid;
  const resolutionId=h==='Aldric'&&/^aldric-defeat-payment:([a-f0-9-]{36})$/.exec(String(command.reason||''))?.[1];
  if(garrukFury1061.qualifies(g,h)&&
     (command.combatPending33621===true||command.reason==='relentless-fury-attack-payment')){
@@ -1993,23 +1994,22 @@ function nextTwinBladesTarget1061(game,plan){
  }
  return null;
 }
-const flashingTempoError1061='Tempo needs Lucien’s paid Flashing Blades and different legal targets in his Location.';
-function flashingTempoCard1061(game,hero,uid){
- return hero==='Lucien'&&heroCardZones3310(game,hero).hand.find(card=>
-  card.id==='H015-004'&&card.uid===uid&&card.cost===2&&card.speed==='Action');
+const duelistTempoError1061='Tempo needs the Hero’s paid melee card and different legal targets in their Location.';
+function duelistTempoCard1061(game,hero,uid){
+ return heroCardZones3310(game,hero).hand.find(card=>card.uid===uid&&enemyWorld1074.duelistTempoGroupedCard(hero,card));
 }
-function planFlashingTempo1061(game,cmd,hero,events){
+function planDuelistTempo1061(game,cmd,hero,events){
  const claim=cmd.weaponAttack33621?.duelistTempoAttack1061;
  const hits=events.filter(event=>event?.attack?.duelistTempoAttack1061!==undefined);
  if(claim===undefined&&!hits.length)return null;
- const card=flashingTempoCard1061(game,hero,claim?.cardUid);
+ const card=duelistTempoCard1061(game,hero,claim?.cardUid);
  const paid=enemyStore1074(game).heroActionSpends?.[hero];
  if(!card||!hits.length||hits.length>2||
     paid?.activation!==enemyGrantActivation1074(game,hero)||paid.flashingTempoPaid1061!==card.uid||
     !enemyWorld1074.starterAttackBonuses(game,hero,null,{isAttack:true,melee:true}).includes('EQ143')||
     events.some(event=>event?.attack?.attackerId===hero&&event.attack.isAttack===true&&
      !event.attack.equipmentRider1061&&!hits.includes(event)))
-  return {error:flashingTempoError1061};
+  return {error:duelistTempoError1061};
  return {card,selected:new Set(),hits};
 }
 function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
@@ -2026,8 +2026,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
  if(overloadedReactor?.error)return overloadedReactor;
  const twinBlades=planTwinBlades1061(g,hero,cmd.weaponAttack33621?.twinBlades1061,events);
  if(twinBlades?.error)return twinBlades;
- const flashingTempo=planFlashingTempo1061(g,cmd,hero,events);
- if(flashingTempo?.error)return flashingTempo;
+ const duelistTempo=planDuelistTempo1061(g,cmd,hero,events);
+ if(duelistTempo?.error)return duelistTempo;
  let arcaneMissile1061;
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
  for(const ev of events){
@@ -2545,22 +2545,22 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    enemyWorld1074.takeChannelAttack(trial,hero,plan,eventId);
    if(!plan.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
   }
-  if(flashingTempo?.hits.includes(ev)){
+  if(duelistTempo?.hits.includes(ev)){
    const quote=attack.duelistTempoAttack1061,selectedId=quote?.selectedEnemyId??id;
    const selected=enemyMap3301(trial).get(selectedId);
    const origin=enemyWorld1074.key(statusRules33627.position(trial,hero));
    const redirect=selected&&enemyWorld1074.A.redirectTarget(enemyWorld1074.context(trial,selected.enemy),attack).redirectUid;
    const target=redirect?enemyWorld1074.find(trial,redirect,false)?.en:selected?.enemy;
    if(attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.ranged||
-      attack.grant||attack.equipmentRider1061||attack.equipmentCard1061!==flashingTempo.card.id||
-      quote?.cardUid!==flashingTempo.card.uid||quote.minimum!==0||!frameId||target!==q.enemy||
+      attack.grant||attack.equipmentRider1061||attack.equipmentCard1061!==duelistTempo.card.id||
+      quote?.cardUid!==duelistTempo.card.uid||quote.minimum!==0||!frameId||target!==q.enemy||
       selected?.tileKey!==origin||Number(selected.enemy.hp)<=0||statusRules33627.isConcealed(selected.enemy)||
-      flashingTempo.selected.has(selectedId))return {error:flashingTempoError1061};
+      duelistTempo.selected.has(selectedId))return {error:duelistTempoError1061};
    const extra=enemyWorld1074.roundAttackBonusDamage(incoming,quote,channelBonus);
-   if(extra===null)return {error:flashingTempoError1061};
+   if(extra===null)return {error:duelistTempoError1061};
    damage+=extra;
-   if(!flashingTempo.selected.size)log(enemyWorld1074.starterAttackMessages.EQ143);
-   flashingTempo.selected.add(selectedId);
+   if(!duelistTempo.selected.size)log(enemyWorld1074.starterAttackMessages.EQ143);
+   duelistTempo.selected.add(selectedId);
   }
   const claimedBow=attack.livingArrow1061;
   let bow=null;
@@ -2886,10 +2886,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   }
   applied.push({enemyId:id,hpBefore:hp,hpAfter:Number(q.enemy.hp),tileBefore:q.tileKey,tileAfter:enemyMap3301(trial).get(id)?.tileKey||q.tileKey,removed:Number(q.enemy.hp)<=0});
  }
- if(flashingTempo){
-  if(flashingTempo.selected.size!==flashingTempo.hits.length)return {error:flashingTempoError1061};
-  const zones=heroCardZones3310(trial,hero),uid=flashingTempo.card.uid;
-  writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(card=>card.uid!==uid),discard:[...zones.discard,flashingTempo.card]});
+ if(duelistTempo){
+  if(duelistTempo.selected.size!==duelistTempo.hits.length)return {error:duelistTempoError1061};
+  const zones=heroCardZones3310(trial,hero),uid=duelistTempo.card.uid;
+  writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(card=>card.uid!==uid),discard:[...zones.discard,duelistTempo.card]});
   delete store.heroActionSpends[hero].flashingTempoPaid1061;
   verifiedAttackers.add(hero);
  }
@@ -3008,7 +3008,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   concussiveChanged:!isDeepStrictEqual(g[enemyWorld1074.steelWarhammerField],trial[enemyWorld1074.steelWarhammerField]),
   sunderingChanged:!isDeepStrictEqual(g[enemyWorld1074.steelBattleAxeField],trial[enemyWorld1074.steelBattleAxeField]),
   trophyHunterAwarded:!isDeepStrictEqual(g[enemyWorld1074.trophyHunterField],trial[enemyWorld1074.trophyHunterField]),
-  wargHunterChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.wargHunter1061,trial.enemyRules1074?.receipts?.wargHunter1061),timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,shieldChargePlayed,twinBladesPlayed:!!twinBlades,flashingTempoPlayed:!!flashingTempo,stormwovenChanged1061:stormwovenReprisals.length>0};
+  wargHunterChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.wargHunter1061,trial.enemyRules1074?.receipts?.wargHunter1061),timeStopSpent:!!timeStopCard,vaelisCardsPlayed,reprisalDefeats,resolvedVolatileAttack1061,overloadAttackCardId1061,consecratedChanged33627,consecratingCardPlayed33627,shieldChargePlayed,twinBladesPlayed:!!twinBlades,duelistTempoPlayed:duelistTempo&&(duelistTempo.card.name||"The Tempo Attack"),stormwovenChanged1061:stormwovenReprisals.length>0};
 }
 function prepareEnemyHero1074(g,cmd,actor){
  const events=cmd.enemyDamageEvents1074||[];if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy retaliation receipts.'};
@@ -10292,9 +10292,9 @@ wss.on('connection',ws=>{
      if(t.passed[hero]&&delta<0&&!reactionSpend){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Passed Heroes may only spend held Actions during a Reaction window.',turn:turnPublic3300(r)}});return}
      if(delta>0&&t.turnHero!==hero){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Only the Hero taking the current turn may gain Hero Phase Actions.',turn:turnPublic3300(r)}});return}
      const tempoPayment=/^duelist-tempo-card:(.{1,140})$/.exec(String(cmd.reason||''));
-     if(tempoPayment&&(delta!==-2||reactionSpend||!flashingTempoCard1061(g,hero,tempoPayment[1])||
+     if(tempoPayment&&(delta!==-2||reactionSpend||!duelistTempoCard1061(g,hero,tempoPayment[1])||
         !enemyWorld1074.starterAttackBonuses(g,hero,null,{isAttack:true,melee:true}).includes('EQ143'))){
-      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:flashingTempoError1061,turn:turnPublic3300(r)}});return;
+      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:duelistTempoError1061,turn:turnPublic3300(r)}});return;
      }
      const twinBladesPayment=/^twin-blades-attack-payment:(.{1,140})$/.exec(String(cmd.reason||''));
      if(twinBladesPayment){
@@ -10920,7 +10920,7 @@ wss.on('connection',ws=>{
    const beastAwards=settleBeastRewards1061(r,g);
    const cacheAwards=settleFirstVisitCaches1061(r,g),huntAward=owlbearHunt1061.settle(g);
    if(enemyProof1074.trophyHunterAwarded&&!gold1065.granted)r.goldContext1067={source:'Equipment',hero,detail:'Goblin Fang Talisman — Trophy Hunter'};
-   if(enemyProof1074.trophyHunterAwarded||gold1065.granted||signalAwards.length||cacheAwards.length||beastAwards.length||strongboxKeyAward1061||huntAward||journalAward||ordersAward1061||rowanArrow?.cardPlayed||rowanArrow?.drawn||enemyProof1074.consecratingCardPlayed33627||enemyProof1074.shieldChargePlayed||enemyProof1074.twinBladesPlayed||enemyProof1074.flashingTempoPlayed){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
+   if(enemyProof1074.trophyHunterAwarded||gold1065.granted||signalAwards.length||cacheAwards.length||beastAwards.length||strongboxKeyAward1061||huntAward||journalAward||ordersAward1061||rowanArrow?.cardPlayed||rowanArrow?.drawn||enemyProof1074.consecratingCardPlayed33627||enemyProof1074.shieldChargePlayed||enemyProof1074.twinBladesPlayed||enemyProof1074.duelistTempoPlayed){result.changed=true;ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;}
    if(encounterClosed33627.closed){result.changed=true;r.revision=Number(r.revision||0)+1;debugEvent('ROOM_ENCOUNTER_CLOSED_33627',{room:rn,hero,token:encounterClosed33627.token,id:encounterClosed33627.id})}
    if(Number(r.resourceSeq3310||0)>combatResourceBefore1075.baseSeq&&enemyWorld1074.scope(g)===combatResourceBefore1075.scope)r.combatResourceRebase1075={...combatResourceBefore1075,afterSeq:Number(r.resourceSeq3310)};
    const beacon=result.changed&&locationQuest33627.releaseQ056BeaconVault(g,{pendingByHero:r.explorePending3305});
@@ -10947,7 +10947,7 @@ wss.on('connection',ws=>{
      if(holdLineCombat){rejectPerfectForm('Hold the Line departure could not be saved. Try the same move.');return}
      if(shieldChargeCombat){rejectPerfectForm('Shield Charge could not be saved. Try the same card.');return}
      if(enemyProof1074.twinBladesPlayed){rejectPerfectForm('Twin Blades could not be saved. Try the same card.');return}
-     if(enemyProof1074.flashingTempoPlayed){rejectPerfectForm('Flashing Blades could not be saved. Try the same card.');return}
+     if(enemyProof1074.duelistTempoPlayed){rejectPerfectForm(`${enemyProof1074.duelistTempoPlayed} could not be saved. Try the same card.`);return}
      if(witnessOffer){rejectPerfectForm('The No Witnesses defeat could not be saved. Retry the same Attack.');return}
      if(reactorCombat){rejectPerfectForm('Overloaded Reactor could not be saved. Retry the same Attack.');return}
      if(sunhammerCombat){rejectPerfectForm('Sunhammer damage could not be saved. Retry the same action.');return}
@@ -11011,7 +11011,7 @@ wss.on('connection',ws=>{
    if(enemyProof1074.consecratingCardPlayed33627)broadcastResources3310(r,rn,{reason:'consecrating-attack',by:hero});
    if(enemyProof1074.shieldChargePlayed)broadcastResources3310(r,rn,{reason:'shield-charge-card',by:hero});
    if(enemyProof1074.twinBladesPlayed)broadcastResources3310(r,rn,{reason:'twin-blades-card',by:hero});
-   if(enemyProof1074.flashingTempoPlayed)broadcastResources3310(r,rn,{reason:'duelist-tempo-card',by:hero});
+   if(enemyProof1074.duelistTempoPlayed)broadcastResources3310(r,rn,{reason:'duelist-tempo-card',by:hero});
    if(journalAward)broadcastResources3310(r,rn,{reason:'scout-journal',by:hero});
    if(witnessOffer){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});

@@ -10504,7 +10504,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const skullcrusher=window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&enemyEvents1074.some(event=>event.attack?.isAttack&&event.attack.attackerId===mpRole&&!event.attack.grant);
      const maulAttack=enemyEvents1074.some(event=>event.attack?.maulAttack1061&&event.attack.attackerId===mpRole&&!event.attack.grant);
      const quickStrike=window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ002')&&enemyEvents1074.some(event=>event.attack?.attackerId===mpRole);
-     if(weaponAttack33621?.duelistTempoAttack1061&&mpRole==='Lucien')
+     if(weaponAttack33621?.duelistTempoAttack1061)
        window.ascRoomTurn33618?.commitSpent(mpRole,'duelist-tempo-card:'+weaponAttack33621.duelistTempoAttack1061.cardUid);
      else if(weaponAttack33621?.owlbearFletching1061?.hero===mpRole)
        window.ascRoomTurn33618?.commitSpent(mpRole,`owlbear-fletching-payment:${weaponAttack33621.owlbearFletching1061.id}`);

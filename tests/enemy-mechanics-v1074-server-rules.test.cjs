@@ -638,22 +638,32 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  }
 });
 
-test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same Attack',async()=>{
- const hero='Lucien',card={id:'H015-004',uid:'physical-tempo-flashing-blades',name:'Flashing Blades',category:'Attack',
-  cost:2,speed:'Action',traits:'Martial; Finesse',range:'Your Location'};
- const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-GROUP',(g,enemy)=>{
-  g.heroRuntimeStates[hero].hand=[card];
+for(const [hero,cardId,title,trait] of [
+ ['Lucien','H015-004','Flashing Blades','Finesse'],
+ ['Garruk','H012-004','Sweeping Cleave','Heavy'],
+])test(`EQ143 ${title} pays once and adds Tempo to both targets of the same Attack`,async()=>{
+ const card={id:cardId,uid:'physical-tempo-'+cardId,name:title,category:'Attack',
+  cost:2,speed:'Action',traits:'Martial; '+trait,range:'Your Location'};
+ const wrongSource={...card,id:hero==='Garruk'?'H015-004':'H012-004',uid:'other-hero-tempo-card'};
+ const hand=[card,wrongSource];
+ const {a,b,canonical,restored,move,attack,file}=await starterAttackRoom('TEMPO-'+hero.toUpperCase(),(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=hand;
+  if(hero==='Garruk')g.equipped[hero].Accessory.push('EQ143');
   g.heroRuntimeStates[hero].actions=4;
   g.roomAuthority3300.actions[hero]=4;
   g.tiles['0,0'].enemies=[];
-  g.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'tempo-second-target'}];
+  g.tiles['1,0'].enemies=[enemy,...['tempo-second-target','tempo-spare-target'].map(enemyUid1074=>({...copy(enemy),enemyUid1074}))];
   g.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'tempo-distant-target'}];
+ },hero);
+ const pay=(client,delta,uid=card.uid)=>client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta,reason:'duelist-tempo-card:'+uid,combatPending33621:true,
  });
+ assert.equal((await pay(a,-2)).type,'TURN_COMMAND_REJECTED');
  await move('0,0','1,0');
  const opening=await canonical();
- assert.deepEqual(opening.equipped[hero].Accessory,['EQ143']);
- assert.deepEqual(opening.heroRuntimeStates[hero].hand,[card]);
- const targets=opening.tiles['1,0'].enemies,remote=opening.tiles['2,0'].enemies[0];
+ assert.ok(opening.equipped[hero].Accessory.includes('EQ143'));
+ assert.deepEqual(opening.heroRuntimeStates[hero].hand,hand);
+ const [first,second,spare]=opening.tiles['1,0'].enemies,targets=[first,second],remote=opening.tiles['2,0'].enemies[0];
  const cast={cardUid:card.uid};
  const events=(targets,cardUid=card.uid)=>targets.map((enemy,index)=>({
   enemyId:enemy.roomEnemyId3301,beforeState:enemy.enemyState1074,incoming:5,afterDamage:6,
@@ -667,21 +677,27 @@ test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same
  });
  assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(b)).type,'COMBAT_COMMAND_REJECTED');
- const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'duelist-tempo-card:'+card.uid,combatPending33621:true});
+ assert.equal((await pay(a,-1)).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await pay(a,-2,wrongSource.uid)).type,'TURN_COMMAND_REJECTED');
+ assert.equal((await pay(b,-2)).type,'TURN_COMMAND_REJECTED');
+ const paid=await pay(a,-2);
  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
  assert.equal((await settle(a,events(targets,'wrong-physical-copy'))).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(a,events([targets[0],targets[0]]))).type,'COMBAT_COMMAND_REJECTED');
  assert.equal((await settle(a,events([targets[0],remote]))).type,'COMBAT_COMMAND_REJECTED');
- assert.equal((await settle(a,events([...targets,remote]))).type,'COMBAT_COMMAND_REJECTED');
- const id='tempo-flashing-settlement';
+ assert.equal((await settle(a,events([...targets,spare]))).type,'COMBAT_COMMAND_REJECTED');
+ const split=events(targets);
+ delete split[1].attack.duelistTempoAttack1061;
+ assert.equal((await settle(a,split)).type,'COMBAT_COMMAND_REJECTED');
+ const id='tempo-grouped-settlement';
  fs.mkdirSync(file+'.tmp');
  try{
   const failed=await settle(a,events(targets),{id});
   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
-  assert.match(failed.data.reason,/Flashing Blades could not be saved/);
+  assert.ok(failed.data.reason.includes(title+' could not be saved'),failed.data.reason);
   const unchanged=await canonical();
-  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35]);
-  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,[card]);
+  assert.deepEqual(unchanged.tiles['1,0'].enemies.map(enemy=>enemy.hp),[35,35,35]);
+  assert.deepEqual(unchanged.heroRuntimeStates[hero].hand,hand);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
  }finally{fs.rmdirSync(file+'.tmp')}
  const resolved=await settle(a,events(targets),{id});
@@ -689,15 +705,16 @@ test('EQ143 Flashing Blades pays once and adds Tempo to both targets of the same
  assert.equal((await settle(a,events(targets),{id})).type,'COMBAT_COMMAND_ACK');
  assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
  const after=await canonical();
- assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29]);
- assert.deepEqual(after.heroRuntimeStates[hero].hand,[]);
+ assert.deepEqual(after.tiles['1,0'].enemies.map(enemy=>enemy.hp),[29,29,35]);
+ assert.deepEqual(after.heroRuntimeStates[hero].hand,[wrongSource]);
  assert.deepEqual(after.heroRuntimeStates[hero].discard,[card]);
  assert.equal(after.heroRuntimeStates[hero].actions,1);
  const receipt={round:1,eventId:'flashing-tempo-0'};
+ assert.equal(after.tiles['2,0'].enemies[0].hp,35);
  assert.deepEqual(starterUsed(after,hero,'EQ143'),receipt);
  await attack('1,0',5);
  const rejoined=await restored();
- assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29]);
+ assert.deepEqual(rejoined.tiles['1,0'].enemies.map(enemy=>enemy.hp),[24,29,35]);
  assert.equal(rejoined.heroRuntimeStates[hero].actions,0);
  assert.deepEqual(rejoined.heroRuntimeStates[hero].discard,[card]);
  assert.deepEqual(starterUsed(rejoined,hero,'EQ143'),receipt);
