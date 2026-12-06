@@ -462,7 +462,9 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
  if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
- if(damage>0&&eq(h,'EQ042')){logx('Shadowfang — Fade Away: may move up to 2 connected Locations.');if(confirm('Fade Away: move?'))freeMove(h,'Fade Away',2)}
+ if(damage>0&&eq(h,'EQ042')&&!globalThis.ascEnemyRuntime1074?.handles(en)&&
+    (typeof mpMode==='undefined'||mpMode!=='remote'||!mpRoom)&&globalThis.ascShadowfangFadeAway1061)
+  globalThis.ascShadowfangFadeAway1061.arm(G(),h,{eventId:crypto.randomUUID(),damage});
  if(damage>0&&eq(h,'EQ049')){if(markOnce(h,'eq049chain','round')){let other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Storm Bow — Chain Shot','Lightning')}if(s.eq049LastEnemy===en&&s.eq049LastRound===G().round-1){globalThis.addCond?.(en,'Staggered');logx('Storm Bow — Static Charge: Staggered recorded.')}s.eq049LastEnemy=en;s.eq049LastRound=G().round}
  if(damage>0&&eq(h,'EQ059')&&s.eq059Enc!==enc&&en.hp>0){s.eq059Enc=enc;globalThis.addCond?.(en,'Rooted');logx('Dragonkiller Crossbow — Crippling Shot: Movement becomes 0 through next activation (represented by Rooted).')}
  if(damage>0&&eq(h,'EQ060')&&s.eq060Enc!==enc&&confirm("Heaven's Judgment — use once-per-encounter Judgment for +3 Radiant damage and suppress Reactions?")){s.eq060Enc=enc;directEnemy(h,q,3,"Heaven's Judgment",'Radiant');en.noReactionsUntilActivation33612=true}

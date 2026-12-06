@@ -21,6 +21,7 @@ const healingRules=()=>typeof module==='object'&&module.exports?require('./heali
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
+const shadowfangFadeAway=()=>typeof module==='object'&&module.exports?require('./shadowfang-fade-away-1061.js'):globalThis.ascShadowfangFadeAway1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
 const firstForgeMasterCraft1061=()=>typeof module==='object'&&module.exports?require('./first-forge-master-craft-1061.js'):globalThis.ascFirstForgeMasterCraft1061;
@@ -823,7 +824,10 @@ function takeVanguard(g,hero){
 }
 const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
 const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
-function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
+function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+ if(!options.quickStrike1061)quickStrikeRules()?.forfeit(g,h);
+ if(!options.shadowfangFadeAway1061)shadowfangFadeAway()?.forfeit(g,h);
+ wandShadows()?.forfeit(g,h);
  vanguardMove(g,h,fromKey,to,!forced&&options.vanguardMove===true);
  const entered=g.tiles?.[to];
  if(entered?.weatheredMapReveal1061){
@@ -2367,6 +2371,8 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const ember=attack.isAttack===true&&!attack.equipmentRider1061&&!['enemy','environment'].includes(attack.attackerKind)&&
   options.dragonfireAttack!==false?resolveDragonfire(g,en,hero,damage,attack.eventId,options):null;
  const crash=before>0&&num(en.hp)<=0?thunderCrash(g,q,hero,attack,options):null;
+ if(options.recordFadeAway1061!==false&&attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061)
+  shadowfangFadeAway()?.arm(g,hero,{eventId:attack.eventId,damage});
  if(maul?.id&&num(en.hp)>0&&actual>0&&options.recordMaul!==false&&find(g,en,false))Maul.record(g,maul);
  return {damage:damage+num(flamingLongsword.blazingDamage)+(ember?.damage||0),defeated:num(en.hp)<=0,incoming,adjusted,actual,state:clone(en.enemyState1074),
   ...(shadowleather?{shadowleatherFade:true}:{}),

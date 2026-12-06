@@ -320,18 +320,20 @@ async function command(op,args={},h=controlledHero()){
   return fail('Resolve the pending effect before playing this Servant card.');
  if(remote()){if(op==='LOCKPICK')args={...args,eligibleCardIds:g.searchDeck.filter(c=>valid(c,R.tile(g,h))).map(c=>String(c.id||c.uid||c.name))};const ack=await rpc('MECHANICS_COMMAND',op,args);if(ack.error)return ack.code==='STALE_MERCHANT_RESOURCE'?ack:fail(ack.error);render();return ack.result||ack}
  if(op==='LOCKPICK'&&R.restriction(R.tile(g,h))?.action!=='interact'){const t=R.tile(g,h);if(pSearch||pEnc||pLoc||t.searchCount>=t.searchLimit||!g.searchDeck.some(c=>valid(c,t)))return fail('No legal Search is available.');}
- const ward=window.ascArcaneWard1061;
+ const ward=window.ascArcaneWard1061,fadeAway=window.ascShadowfangFadeAway1061;
  const result=op===ward?.op?ward.place(g,h,args,{turnHero:h,commandId:crypto.randomUUID(),free:args.localTimeStop===true,log}):
+  op===fadeAway?.op?fadeAway.decide(g,h,args,{log,random:Math.random}):
   op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
  if(op==='PLAY_SERVANT_ASSAULT_1071'&&result.killed){window.encounterCompletion320?.();window.q001AfterEnemyDefeat?.();window.checkGenericQuestObjective?.()}
- if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
+ if((op===fadeAway?.op||['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op))&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);
+  if(op===fadeAway?.op&&h==='Kael')window.ascKaelPerfectSequence1061?.recordLocal(g,h,'Move');
   window.ascPartyResourceEntry1058?.(h,{x,y},{x:tx,y:ty});
  }
  if(result.search){const p=heroPos(h),ok=await startFreeLocationSearch(h,p.x,p.y,{source:'Lockpick Set',consumeSearch:true});if(ok===false)return fail('The Search could not start.');}
- if(op!==ward?.op&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
+ if(op!==ward?.op&&op!==fadeAway?.op&&!['QUICK_STRIKE_1061','SHADOW_STEP_1061','SMOKE_BOMB_1061','RECOVERY_CONSUMABLE','USE_LIGHTING_LOOT_1061','PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061','USE_WHETSTONE_1061','USE_OWLBEAR_FLETCHING_1061','CHOOSE_LIVING_ARROW_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061','RALLYING_PRESENCE','USE_WORLDROOT_SEED_1061','USE_SAINT_ICON_1061','USE_WORLD_TREE_HEART_1061'].includes(op))log(`${heroDisplayName(h)}: ${op==='HEALING_POTION_1082'?result.message:op==='REST'?`Rest — recovered ${result.heal} Health${result.rations?' using Traveler’s Rations':''}`:op.toLowerCase().replaceAll('_',' ')}.`);render();mpScheduleState();return result;
 }
 function localExtra(h,source,encounter=R.encounter(g)){
  if(window.ascWorldTreeBow1061?.pending(G(),h)||window.ascHealingSummonsRules33627?.passiveChoices(G(),h)[0]?.type==='livingArrowBloom')
@@ -627,6 +629,34 @@ function renderFirstForgeMasterCraft1061(){
   panel.appendChild(button);
  }
 }
+let fadeAwayInFlight=false;
+function renderFadeAway1061(h,add,panel){
+ const rules=window.ascShadowfangFadeAway1061,offer=rules?.offer(g,h);
+ if(!offer||!canAct(h)||fadeAwayInFlight||pLoc||pSearch||pEnc||
+    window.ascHealingSummonsRules33627?.hasPending(g,h)||window.ascPartyResourceExtras1058?.pending(g))return;
+ const select=async tileKey=>{
+  if(fadeAwayInFlight||!canAct(h)||pLoc||pSearch||pEnc)return;
+  const scope=mechanicChoiceScope(h),hosted=remote(),room=hosted?mpRoom:null,socket=hosted?mpSocket:null,game=G();
+  fadeAwayInFlight=true;
+  renderControls();
+  try{
+   const choices=tileKey===null?{}:await chooseMovementEntry(h,window.ascQuickStrike1061.entryOptions(g,h,tileKey));
+   const current=rules.offer(g,h);
+   if(!choices||!canAct(h)||mechanicChoiceScope(h)!==scope||current?.eventId!==offer.eventId||current.steps!==offer.steps||
+      (hosted?mpRoom!==room||mpSocket!==socket:G()!==game)||pLoc||pSearch||pEnc)return;
+   const result=await command(rules.op,{eventId:offer.eventId,step:offer.steps,tileKey,choices},h);
+   if(!result?.enemyEntries1074?.length||(hosted?mpRoom!==room||mpSocket!==socket:G()!==game))return;
+   await window.ascHealingSummons33627?.resolvePassives(h);
+   await window.ascHealingSummons33627?.processEntry(g.healingEntries33627?.[h]);
+  }finally{fadeAwayInFlight=false;render();mpScheduleState()}
+ };
+ for(const move of rules.moves(g,h)){
+  add(`Fade Away → ${move.name} · ${actionCostLabel(move.cost)}`,()=>select(move.tileKey));
+  panel.lastElementChild.dataset.fadeAway=move.tileKey;
+ }
+ add('Finish Fade Away',()=>select(null));
+ panel.lastElementChild.dataset.fadeAway='finish';
+}
 function renderControls(){
  const attack=document.querySelector('#attack');if(!attack||!G())return;let panel=document.querySelector('#mechanicsActions33621');if(!panel){panel=document.createElement('div');panel.id='mechanicsActions33621';panel.className='mechanicsActions';attack.parentElement.appendChild(panel)}panel.replaceChildren();
  renderFirstForgeMasterCraft1061();
@@ -671,6 +701,7 @@ function renderControls(){
   add('Decline Quick Strike',()=>chooseQuickStrike(null));
   panel.lastElementChild.dataset.quickStrike='decline';
  }
+ renderFadeAway1061(h,add,panel);
  const wand=window.ascWandShadows1061,shadow=wand?.offer(g,h);
  if(shadow){
   const chooseShadow=async tileKey=>{

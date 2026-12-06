@@ -22237,3 +22237,81 @@ test('EN004 authenticated Wolf defeat survives reconnect and accepts only the de
  assert.deepEqual([final.hp,final.lyra.actions,final.lootDiscard,final.lootDeck],[4,beforeHeal.lyra.actions-1,['LT001','LT002'],['LT080']]);
  assert.equal(E.pendingWolfPackLoss(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'Aldric'),null);
 });
+
+for(const route of ['two named Moves','Finish after one','no qualifying payment'])test(`EQ042 paid Shadowfang keeps Fade Away canonical (${route})`,async t=>{
+ const rules=require('../public/shadowfang-fade-away-1061.js'),hero='Lyra';
+ const {a,b,name}=await room('E001',{enemy:{hp:1,max:1,armor:0},setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped[hero].Weapon='EQ042';
+  game.tiles['1,0'].name='Crossing';
+  game.tiles['1,0'].visited=false;
+  game.tiles['2,0'].name='Exit';
+ }});
+ let before=(await a.canonical()).data.game;
+ const actions=S.body(before,hero).actions;
+ assert.ok(actions>=2);
+ const prePayment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-actions,reason:'audit-actions-already-used'});
+ assert.equal(prePayment.type,'TURN_COMMAND_ACK',prePayment.data.reason);
+ const qualified=route!=='no qualifying payment';
+ if(qualified){
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'shadowfang-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ }
+ before=(await a.canonical()).data.game;
+ const target=one(before),hit=damagePacket(before,1,{attackerKind:'hero',weaponAttack:true},target.roomEnemyId3301);
+ const combat=await a.rpc('COMBAT_COMMAND','',{changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+ const waiting=(await b.canonical()).data.game,offer=rules.offer(waiting,hero);
+ if(!qualified){assert.equal(offer,null);return;}
+ assert.equal(waiting.roomAuthority3300.turnHero,hero);
+ assert.equal(S.body(waiting,hero).actions,0);
+ assert.deepEqual({eventId:offer?.eventId,steps:offer?.steps,fromKey:offer?.fromKey},{eventId:hit.eventId,steps:0,fromKey:'0,0'});
+ const first={eventId:offer.eventId,step:0,tileKey:'1,0'};
+ assert.equal((await b.rpc('MECHANICS_COMMAND',rules.op,first)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await a.rpc('MECHANICS_COMMAND',rules.op,{...first,tileKey:'2,0'})).data.reason,/legal connected/);
+ const roomPath=path.join(dir,name+'.json');
+ const backup=roomPath+'.bak';
+ fs.renameSync(roomPath,backup);
+ fs.mkdirSync(roomPath);
+ try{
+  assert.match((await a.rpc('MECHANICS_COMMAND',rules.op,first)).data.reason,/could not be saved/);
+  const rolledBack=(await b.canonical()).data.game;
+  assert.equal(S.position(rolledBack,hero).x,0);
+  assert.deepEqual(rules.offer(rolledBack,hero),offer);
+ }finally{fs.rmdirSync(roomPath);fs.renameSync(backup,roomPath);}
+ const firstMove=await a.rpc('MECHANICS_COMMAND',rules.op,{...first,id:'exact-first-step'});
+ assert.equal(firstMove.type,'MECHANICS_COMMAND_ACK',firstMove.data.reason);
+ assert.equal(firstMove.data.result.cost,0);
+ const between=(await b.canonical()).data.game;
+ assert.equal(S.position(between,hero).x,1);
+ assert.equal(S.body(between,hero).actions,0);
+ assert.equal(rules.offer(between,hero)?.steps,1);
+ assert.equal(between.healingEntries33627[hero].tileKey,'1,0');
+ const second={eventId:offer.eventId,step:1,tileKey:route==='Finish after one'?null:'2,0'};
+ assert.match((await a.rpc('MECHANICS_COMMAND',rules.op,second)).data.reason,/card movement First Visit/);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const reconnected=(await resumed.canonical()).data.game;
+ assert.deepEqual(rules.offer(reconnected,hero),rules.offer(between,hero));
+ assert.equal((await resumed.rpc('MECHANICS_COMMAND',rules.op,{...first,id:'exact-first-step'})).data.duplicate,true);
+ const entry=between.healingEntries33627[hero];
+ const completed=await resumed.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:entry.tileKey});
+ assert.equal(completed.type,'MECHANICS_COMMAND_ACK',completed.data.reason);
+ assert.match((await resumed.rpc('MECHANICS_COMMAND',rules.op,first)).data.reason,/expired/);
+ const settled=await resumed.rpc('MECHANICS_COMMAND',rules.op,{...second,id:'exact-last-step'});
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ assert.equal(settled.data.result.cost,0);
+ const after=(await b.canonical()).data.game,saved=JSON.parse(fs.readFileSync(roomPath,'utf8')).state.game;
+ const view=game=>({x:S.position(game,hero).x,actions:S.body(game,hero).actions,offer:rules.offer(game,hero),
+  firstVisit:game.tiles['1,0'].visited,moves:S.body(game,hero).statusActivation33627.moveActions1061});
+ const x=route==='Finish after one'?1:2;
+ const observed=view(after);
+ assert.deepEqual(observed,{x,actions:0,offer:null,firstVisit:true,moves:x});
+ assert.deepEqual(view(saved),observed);
+ const replay=await resumed.rpc('MECHANICS_COMMAND',rules.op,{...second,id:'exact-last-step'});
+ assert.ok(replay.data.duplicate||replay.type==='MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(view((await resumed.canonical()).data.game),observed);
+ t.diagnostic(JSON.stringify({eventId:hit.eventId,first:firstMove.data.result,finished:settled.data.result,after:observed}));
+});

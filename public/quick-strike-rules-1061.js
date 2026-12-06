@@ -34,22 +34,24 @@
   delete turn[field];
   return true;
  }
- function bounds(game,hero,arrival,departure){
+ function bounds(game,hero,arrival,departure,allowEngagementExceptions){
   if(!arrival||!departure||arrival.revealed===false||arrival.unrevealed||arrival.faceDown||arrival.sealed||arrival.gateLocked)return false;
   const H=healing(),b=statuses().body(game,hero);
-  return !engaged(departure)&&!H.moveError(game,hero)&&!H.hasPending(game,hero)&&!statuses().has(b,'Suppressed')&&
+  return (allowEngagementExceptions?!statuses().movementError(b):!engaged(departure))&&!H.moveError(game,hero)&&!H.hasPending(game,hero)&&!statuses().has(b,'Suppressed')&&
    !extras().pending(game)&&!extras().moveBlocked(game,hero)&&!firstVisit().blocking(game,hero)&&
    !(departure.id==='L029'&&firstVisit().gateNeeded(departure));
  }
  function moves(game,hero){
   const current=offer(game,hero);
-  if(!current)return [];
-  const W=world(),b=statuses().body(game,hero),from=current.fromKey,here=game.tiles?.[from];
+  return current?connectedMoves(game,hero,current.fromKey):[];
+ }
+ function connectedMoves(game,hero,from,{allowEngagementExceptions=false}={}){
+  const W=world(),b=statuses().body(game,hero),here=game.tiles?.[from];
   const available=Number(b.actions||0)-Number(b.attackOnlyActions||0),{x,y}=statuses().position(game,hero),M=terrain();
   const difficult=(here?.traits||[]).includes('Difficult Terrain')||here?.id==='L038';
   return directions.flatMap(([direction,opposite,dx,dy])=>{
    const to=W.key({x:Number(x)+dx,y:Number(y)+dy}),there=game.tiles?.[to];
-   if(!bounds(game,hero,there,here))return [];
+   if(!bounds(game,hero,there,here,allowEngagementExceptions))return [];
    const edge=here.edges?.[direction],back=there.edges?.[opposite];
    if(!edge||!back||[edge,back].some(side=>side.open===false||side.blocked||side.fractured))return [];
    if([`${from}>${to}`,`${to}>${from}`,`${from}|${to}`,`${to}|${from}`].some(pair=>game.blockedConnections?.[pair]||game.campaign?.blockedConnections?.[pair]))return [];
@@ -89,13 +91,20 @@
   if(decline){forfeit(game,hero);return {declined:true,cost:0};}
   const move=moves(game,hero).find(candidate=>candidate.tileKey===tileKey);
   if(!move)return {error:'Choose an eligible Quick Strike destination and pay its additional movement costs.'};
-  const print=entryOptions(game,hero,tileKey);
+  const result=moveWithoutReactions(game,hero,move,choices,{...context,quickStrike1061:true});
+  if(result.error)return result;
+  current.used=true;
+  (game.adventureLog??=[]).unshift(`Iron Shortsword — Quick Strike: ${hero} enters ${move.name}${move.cost?` for ${move.cost} additional Action${move.cost===1?'':'s'}`:''}.`);
+  return result;
+ }
+ function moveWithoutReactions(game,hero,move,choices={},context={}){
+  const {tileKey}=move,print=entryOptions(game,hero,tileKey);
   if(print.fog&&!['Hidden','Armor'].includes(choices?.fog))return {error:'Choose a Foggy Meadow entry benefit.'};
   const entryChoices={[hero]:{fog:print.fog?choices.fog:undefined,wildGrowth:print.wildGrowth&&choices?.wildGrowth===true}};
-  const S=statuses(),W=world(),H=healing(),b=S.body(game,hero),fromKey=current.fromKey;
+  const S=statuses(),W=world(),H=healing(),b=S.body(game,hero),fromKey=origin(game,hero);
   const [x,y]=tileKey.split(',').map(Number);
   if(move.terrainFree)terrain().terrainFree(game,hero,game.tiles[fromKey],true);
-  b.actions-=move.cost;b.difficultPrepared=false;current.used=true;
+  b.actions-=move.cost;b.difficultPrepared=false;
   towerShield().record(game,hero);
   S.recordMoveActions(game,hero,move.moveActions);
   if(move.legacyMirage){game.campaign.parity3360??={};(game.campaign.parity3360.miragePaid??={})[`${game.round}:${hero}:${tileKey}`]=true;}
@@ -104,9 +113,8 @@
   W.heroMoved(game,hero,fromKey,{...context,noMovementReactions:true,arrowsMove:move.arrows});
   H.entryPassives(game,[hero],tileKey,{entryChoices},{...context,actor:hero},hero);
   const entryReceipt=H.makeEntryReceipt(game,hero,tileKey,context);
-  (game.adventureLog??=[]).unshift(`Iron Shortsword — Quick Strike: ${hero} enters ${move.name}${move.cost?` for ${move.cost} additional Action${move.cost===1?'':'s'}`:''}.`);
   return {cost:move.cost,entryReceipt,enemyEntries1074:[{hero,fromKey,toKey:tileKey}]};
  }
- const api={field,offer,moves,arm,forfeit,entryOptions,decide};
+ const api={field,activation,offer,moves,arm,forfeit,entryOptions,connectedMoves,moveWithoutReactions,decide};
  if(node)module.exports=api;else root.ascQuickStrike1061=api;
 })(globalThis);
