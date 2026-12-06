@@ -2723,9 +2723,11 @@ function wrapAttack(name,identify){
    log(gear.reloadError(G(),info.hero));return false;
   }
   const prior=heroAttack,printed=printedHeroAttackCard(info.hero,info.card,info.label);
-  const trackedSword=['EQ006','EQ008','EQ010'].includes(G()?.equipped?.[info.hero]?.Weapon);
+  const slots=G()?.equipped?.[info.hero];
+  const trackedSword=['EQ006','EQ008','EQ010'].includes(slots?.Weapon);
+  const trackedStarterCard=slots?.Armor==='EQ136'||slots?.Accessory?.includes('EQ139');
   const printedId=printed?.['Card ID']??info.card?.id;
-  const held=trackedSword&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
+  const held=(trackedSword||trackedStarterCard)&&printedId?cardHand(info.hero).filter(card=>card.id===printedId):[];
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
@@ -2748,7 +2750,7 @@ function wrapAttack(name,identify){
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
     (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
    ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
-   ...(trackedSword||S.printedAttackStatus(printedId)?{equipmentCardUid1061:cardUid}:{}),
+   ...(trackedSword||trackedStarterCard||S.printedAttackStatus(printedId)?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),

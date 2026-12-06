@@ -283,7 +283,6 @@
   values.weapon+=S.takeOpeningCut(g,h);
   values.weapon+=S.takeRootedStance(g,h,!ranged);
   values.weapon+=S.takeFirstAttackWeaponBonus(g,h);
-  if(eq('EQ143')&&es.tempoRound===R&&!ranged){values.weapon++;delete es.tempoRound}
   if(eq('EQ119')){const ember=g.equipmentAutoHit33613?.lastEmber?.[h];if(ember&&R<=num(ember.expiresRound)){values.weapon+=3;delete g.equipmentAutoHit33613.lastEmber[h]}}
   if(eq('EQ044')){const m=M.hero(g,h),encounter=M.encounter(g);if(m.nightFirstEncounter!==encounter){values.weapon+=2;m.nightFirstEncounter=encounter}}
   const rt=runtime(g),k=name=>h+'::'+name,turn=String(R)+':'+h+':'+num(rt.counters['turn:'+h]);
@@ -317,6 +316,9 @@
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
   if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
   const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+  const starterBonuses=world.starterAttackBonuses(g,h,enemy,{isAttack:true,melee:!ranged});
+  world.recordStarterAttackBonuses(g,h,starterBonuses);
+  values.weapon+=starterBonuses.length;
   values.weapon+=world.takeSkirmishShot(g,h,{isAttack:true});
   values.weapon+=world.takeHexFocus(g,h,enemy,{isAttack:true});
   // Typed Hero Attacks pass an actual Enemy. Destructible terrain does not receive Blood Frenzy.

@@ -34,6 +34,120 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+async function starterAttackRoom(id,setup,hero='Lucien'){
+ const name='STARTER-ATTACK-'+id,file=path.join(dir,name+'.json');
+ const start=require('../public/quest-transition-rules-33626.js').starting(hero);
+ const seed=fixture('E025',{enemy:{hp:35,max:35},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.hero.x=2;
+  g.heroRuntimeStates={[hero]:{hp:start.maxHp,maxHp:start.maxHp,x:0,y:0,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
+  g.equipped[hero]=start.equipment;
+  g.inventory[hero]=[];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,
+   actions:{[hero]:3,Aldric:0},passed:{},started:{[hero]:true,Aldric:false},startSeqByHero:{[hero]:1,Aldric:0},activationSeq:1,seq:1};
+  setup(g,enemy);
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game:seed}}));
+ const a=await connect(name,hero),b=await connect(name,'Aldric');
+ for(const client of [a,b])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const canonical=async(client=b)=>(await client.canonical()).data.game;
+ const restored=async()=>{
+  const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+  a.ws.terminate();await closed;
+  const client=await connect(name,hero);
+  await client.wait(client.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+  return canonical(client);
+ };
+ const pay=async(reason='basic-attack-payment',cost=1)=>{
+  const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason,combatPending33621:reason==='basic-attack-payment'});
+  assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
+ };
+ const attack=async(tileKey,damage,card)=>{
+  if(card)await pay('card-action-payment',card.cost);else await pay();
+  const state=await canonical(),target=state.tiles[tileKey].enemies[0],enemyId=target.roomEnemyId3301;
+  const ranged=W.key(S.position(state,hero))!==tileKey,id='starter-attack-'+(++eventSerial);
+  const result=await a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+   enemyId,incoming:damage,afterDamage:damage,beforeState:target.enemyState1074,
+   attack:{attackerId:hero,attackerKind:'hero',isAttack:true,ranged,melee:!ranged,eventId:id,
+    ...(card?{equipmentCard1061:card.id,equipmentCardUid1061:card.uid,damageType:card.keywords}:{})}}]});
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  return id;
+ };
+ const move=async(fromKey,toKey)=>{
+  await pay('move');
+  const [x,y]=toKey.split(',').map(Number);
+  const result=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x,y}}],enemyMoves1074:[{
+   hero,fromKey,toKey,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+  assert.equal(result.type,'HERO_COMMAND_ACK',result.data.reason);
+ };
+ return {a,b,hero,file,canonical,restored,attack,move};
+}
+const starterUsed=(g,h,id)=>g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[h]?.[id];
+
+test('EQ133 and EQ143 publish independent paid Attack receipts from real starter equipment and preserve them on reconnect',async()=>{
+ const {hero,file,canonical,restored,attack,move}=await starterAttackRoom('FOIL-TEMPO',(g,enemy)=>{
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy];
+ });
+ const opening=await canonical();assert.equal(opening.equipped[hero].Weapon,'EQ133');assert.deepEqual(opening.equipped[hero].Accessory,['EQ143']);
+ await move('0,0','1,0');
+ const first=await attack('1,0',7);
+ const paid=await canonical();assert.equal(one(paid).hp,28);
+ for(const id of ['EQ133','EQ143'])assert.deepEqual(starterUsed(paid,hero,id),{round:1,eventId:first});
+ await attack('1,0',5);
+ for(const save of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(one(save).hp,23);assert.equal(S.body(save,hero).actions,0);
+  for(const id of ['EQ133','EQ143'])assert.deepEqual(starterUsed(save,hero,id),{round:1,eventId:first});
+ }
+});
+
+test('EQ134 Lost Merchant sells the physical copy later used for Opening Cut against an unattended Enemy',async()=>{
+ const id='EQ134',price=40;
+ const {a,hero,canonical,restored,attack,move}=await starterAttackRoom('DAGGERS',(g,enemy)=>{
+  g.gold=80;g.hero.x=0;g.tiles['0,0'].terrain='Forest';
+  Object.assign(g.tiles['0,0'],{searchCount:0,searchLimit:1});
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  g.equipmentDecks={Common:[id]};g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+ });
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD080'],free:false,source:'Search'});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ const found=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(found.data.result?.lostMerchant1061?.opened,true,found.data.reason);
+ const stock=await canonical();
+ const purchase=await a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{itemId:id,kind:'equipment',baseResourceSeq:stock.resourceAuthority3310.seq,quotedPrice:price});
+ assert.equal(purchase.type,'MECHANICS_COMMAND_ACK',purchase.data.reason);
+ const sold=(await a.wait(a.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE')).data;
+ assert.deepEqual(sold.resources.equipmentDecks.Common,[]);assert.equal(sold.resources.gold,40);
+ const items=sold.resources.inventory[hero];assert.equal(items.find(row=>row.id===id)?.qty,1);
+ sold.resources.inventory[hero]=items.filter(row=>row.id!==id);sold.resources.equipped[hero].Weapon=id;
+ sold.resources.equipped[hero].Accessory=[];
+ const equipped=await a.rpc('RESOURCE_COMMAND','',{baseSeq:sold.seq,resources:sold.resources});
+ assert.equal(equipped.type,'RESOURCE_COMMAND_ACK',equipped.data.reason);
+ await move('0,0','1,0');const first=await attack('1,0',6);
+ for(const save of [await canonical(),await restored()]){
+  assert.equal(save.equipped[hero].Weapon,id);assert.equal(S.body(save,hero).actions,0);
+  assert.equal(save.tiles['1,0'].enemies[0].hp,29);assert.deepEqual(starterUsed(save,hero,id),{round:1,eventId:first});
+ }
+});
+
+test('EQ136 and EQ139 preserve the first paid Lightning Lance’s receipts across room rejoin',async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const [lance]=JSON.parse(line.slice(header.length,-1))[hero].filter(card=>card.id==='H011-002');
+ const card={...lance,uid:'malachar-original-lightning-lance'};
+ const {canonical,restored,attack,file}=await starterAttackRoom('ROBE-FOCUS',(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=[card];g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+ },hero);
+ const opening=await canonical();
+ assert.equal(opening.equipped[hero].Armor,'EQ136');assert.ok(opening.equipped[hero].Accessory.includes('EQ139'));
+ assert.equal(S.body(opening,hero).hand[0].uid,card.uid);
+ const hit=await attack('1,0',8,card);
+ for(const save of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(one(save).hp,27);assert.equal(S.body(save,hero).actions,1);
+  for(const id of ['EQ136','EQ139'])assert.deepEqual(starterUsed(save,hero,id),{round:1,eventId:hit});
+ }
+});
+
 test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero moves and remembers it on rejoin',async()=>{
  const hero='Lyra',weapon='EQ126',price=35;
  const name='EQ126-SKIRMISH-SHORTBOW',file=path.join(dir,name+'.json');

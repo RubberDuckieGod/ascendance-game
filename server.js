@@ -2171,6 +2171,13 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const local=enemyWorld1074.key(statusRules33627.position(trial,attacker))===q.tileKey;
    const melee=!!paidWeapon||(attackCard?statusRules33627.meleeAttackSource(attackCard,!local):attack.melee===true&&local);
    statusRules33627.takeRootedStance(trial,attacker,melee);
+   const range=heroAttackValue1074.equipment[trial.equipped?.[attacker]?.Weapon]?.range;
+   const starterMelee=!!paidWeapon||(attackCard?enemyWorld1074.starterMeleeCard(attackCard,local):melee&&!/ranged|long range/i.test(range||''));
+   const starterBonuses=enemyWorld1074.starterAttackBonuses(trial,attacker,q.enemy,{...attack,melee:starterMelee});
+   const starterCard=attack.equipmentCardUid1061&&zones&&[...zones.hand,...zones.discard].find(row=>
+    row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);
+   if(!attack.equipmentRider1061)starterBonuses.push(...enemyWorld1074.starterSpellBonuses(trial,attacker,starterCard));
+   enemyWorld1074.recordStarterAttackBonuses(trial,attacker,starterBonuses,eventId);
    statusRules33627.takeWornEdge(trial,attack.attackerId);
    statusRules33627.takeCleavingEdge(trial,attack.attackerId,equipmentAttackId);
   }

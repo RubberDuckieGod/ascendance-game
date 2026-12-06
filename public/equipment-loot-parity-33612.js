@@ -32,13 +32,11 @@ function enemyRef(en){try{return globalThis.findE?.(en)||null}catch(_){return nu
 function dist(a,b){try{return globalThis.graphDistance?.(a.x,a.y,b.x,b.y)??globalThis.distance?.(a.x,a.y,b.x,b.y)??999}catch(_){return999}}
 function curTile(h){let p=pos(h);return G()?.tiles?.[kxy(p.x,p.y)]||null}
 function sameLoc(a,b){let p=pos(a),q=pos(b);return p.x===q.x&&p.y===q.y}
-function sameLocEnemyCount(h){return (globalThis.livingEnemies?.(curTile(h))||[]).length}
-function noOtherHeroAtEnemy(h,en){let q=enemyRef(en);if(!q)return true;return !(globalThis.partyHeroes?.()||[]).some(x=>x!==h&&!globalThis.heroDefeated?.(x)&&pos(x).x===q.x&&pos(x).y===q.y)}
 function isArcaneTile(h){let t=curTile(h);return /arcane/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.arcaneWard32527||!!t?.tempArcane32521||Number(t?.tempArcane33612UntilRound||-1)>=Number(G()?.round||0)}
 function isConsecratedTile(h){let t=curTile(h);return /consecrated/i.test(String([t?.name,...(t?.traits||[])].join(' ')))||!!t?.consecrated32526}
 function naturalTile(h){let t=curTile(h);return /(forest|woods|grove|swamp|plains|river|nature)/i.test(String([t?.name,t?.terrain,...(t?.traits||[])].join(' ')))}
 function encKey(){let gg=G();return gg?.activeEncounter320?.token||`${gg?.campaign?.currentQuest||'QUEST'}:${gg?.campaign?.day??0}:${gg?.campaign?.questAttempt??gg?.campaign?.attempt??0}`}
-function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
+function markOnce(h,key,scope='round'){if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.markEquipmentRound1086)return globalThis.ascMechanicsRules33621.markEquipmentRound1086(G(),h,key);let s=es(h),v=scope==='round'?Number(G()?.round||0):encKey(),k=`${key}:${scope}`;if(s[k]===v||key==='eq069'&&used(h,key,scope))return false;s[k]=v;return true}
 function markCardOnce1085(h,c,key){
  const frame=equipmentCardCast1085;
  if(!frame||frame.hero!==h||!c||!frame.card||String(frame.card.id||'')!==String(c.id||''))return markOnce(h,key,'round');
@@ -46,7 +44,7 @@ function markCardOnce1085(h,c,key){
  return frame.uses.get(key);
 }
 function used(h,key,scope='round'){
- if(scope==='round'&&['eq121','eq136','eq139','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
+ if(scope==='round'&&['eq121','eq140'].includes(key)&&globalThis.ascMechanicsRules33621?.equipmentRoundUsed1086)return globalThis.ascMechanicsRules33621.equipmentRoundUsed1086(G(),h,key);
  const game=G(),v=scope==='round'?Number(game?.round||0):encKey();
  if(key==='eq069'&&scope==='round'&&game&&globalThis.ascApprenticeWand1061.used(game,h,v))return true;
  return es(h)[`${key}:${scope}`]===v;
@@ -205,7 +203,7 @@ function installMovementAndStats(){
    return armor;
   };
  }
- if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ143'))s.tempoRound=G().round;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
+ if(typeof globalThis.enterHeroLocation==='function'){const old=globalThis.enterHeroLocation;globalThis.enterHeroLocation=function(h,x,y,label='Move'){let forced=/push|pull|forced|knock/i.test(String(label));if(forced&&eq(h,'EQ027')){logx(`${globalThis.equipmentById?.(G()?.equipped?.[h]?.Weapon)?.name||globalThis.equipmentById?.(G()?.equipped?.[h]?.Armor)?.name||'Equipment'}: ${globalThis.heroDisplayName?.(h)||h} cannot be Pushed/Pulled/Knocked Down.`);return false}let before=pos(h),r=old.apply(this,arguments),after=pos(h);if(before.x!==after.x||before.y!==after.y){let s=es(h);if(s.moveRound!==G().round){s.moveRound=G().round;s.moveCount=0}s.moveCount=(s.moveCount||0)+1;if(eq(h,'EQ107')&&(globalThis.livingEnemies?.(curTile(h))||[]).length)s.vanguardRound=G().round}return r}}
 }
 
 function dragonsteelAttack(hero,enemy){
@@ -270,12 +268,28 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  const firstAttackBonus=globalThis.ascStatusRules33627?.takeFirstAttackWeaponBonus(G(),h)||0;
  if(firstAttackBonus){bonus+=firstAttackBonus;notes.push(wdef(h)?.id==='EQ127'?'Steady Aim +1':'Desperate Swing +1')}
  if(!typedEnemy&&eq(h,'EQ131')&&enemyArmor(en)>=2&&s.eq131Enc!==enc){ignore=Math.max(ignore,1);s.eq131Enc=enc}
- if(eq(h,'EQ133')&&sameLocEnemyCount(h)===1&&markOnce(h,'eq133','round'))bonus+=1
- if(eq(h,'EQ134')&&noOtherHeroAtEnemy(h,en)&&markOnce(h,'eq134','round'))bonus+=1
- if(eq(h,'EQ136')&&!forBasic&&damagingCard(c)&&ranged&&markCardOnce1085(h,c,'eq136'))bonus+=1
- if(eq(h,'EQ139')&&!forBasic&&damagingCard(c)&&arcaneCard(c)&&markCardOnce1085(h,c,'eq139'))bonus+=1
+ const world=globalThis.ascEnemyWorld1074;
+ const basicSource=forBasic||['BASIC','BASIC-EQ'].includes(c?.id);
+ const starterMelee=basicSource?melee:world?.starterMeleeCard(c,q.t===curTile(h));
+ const starterBonuses=world?.starterAttackBonuses(G(),h,en,{isAttack:true,melee:starterMelee})||[];
+ if(starterBonuses.length){
+  world.recordStarterAttackBonuses(G(),h,starterBonuses,attackId);
+  bonus+=starterBonuses.length;
+  for(const id of starterBonuses)notes.push(world.starterAttackMessages[id]);
+ }
+ if(!forBasic&&world){
+  const frame=equipmentCardCast1085;
+  const sameCast=frame?.hero===h&&frame.card?.id===c?.id&&(!frame.card.uid||!c.uid||frame.card.uid===c.uid);
+  let spellBonuses=sameCast?frame.starterSpellBonuses:undefined;
+  if(!spellBonuses){
+   spellBonuses=world.starterSpellBonuses(G(),h,c);
+   world.recordStarterAttackBonuses(G(),h,spellBonuses,attackId);
+   if(sameCast)frame.starterSpellBonuses=spellBonuses;
+  }
+  bonus+=spellBonuses.length;
+  for(const id of spellBonuses)notes.push(world.starterAttackMessages[id]);
+ }
  if(eq(h,'EQ141')&&s.spiritMarkTarget===en&&s.spiritMarkRound===G().round){bonus+=1;delete s.spiritMarkTarget;delete s.spiritMarkRound}
- if(eq(h,'EQ143')&&s.tempoRound===G().round&&melee){bonus+=1;delete s.tempoRound}
  const added=globalThis.ascMechanics33621?.attackMods(h,c,q);if(added){bonus+=added.bonus;post+=added.post}
  return{bonus,ignore,post,firebolt,notes,melee,ranged,before:en.hp,whetstoneWeaponId:added?.whetstoneWeaponId,nightEncounter:added?.nightEncounter};
 }
