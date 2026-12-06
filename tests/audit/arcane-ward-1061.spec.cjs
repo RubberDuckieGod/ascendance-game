@@ -406,7 +406,12 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
  deck.sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));
  Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
  if(ordinary)Object.assign(unit,{hp:20,maxHp:20});
- if(prevent){archer.attack=0;unit.conditions=['Protected'];}
+ if(prevent){
+  archer.attack=0;
+  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!=='EQ094');
+  g.equipped.Lyra.Armor='EQ094';
+  unit.conditions=['Protected'];
+ }
  if(isLyra){g.lyraHand=hand;g.lyraDeck=deck;g.lyraDiscard=[]}
  else Object.assign(unit,{hand:[action],deck,discard:[]});
  g.hero={x:3,y:-1};g.heroDeck.unshift(...g.heroHand);g.heroHand=[];
@@ -498,7 +503,6 @@ for(const solo of [true,false])for(const branch of ['stealth','move','prevented'
   });
   const seed=await owner.evaluate(seedArrowsReactionAmbush,{cardId:'H002-011',ordinary:true,solo,prevent});cardUid=seed.cardUid;
   if(!solo){await fs.writeFile(file,JSON.stringify({room,state:seed.state}));await join(owner,room,'Aldric');await join(actor,room,'Lyra')}
-  if(prevent)await owner.evaluate(()=>{Math.random=()=>0.01});
   const before=await actor.evaluate(evasiveState,cardUid);
   expect(before).toMatchObject({phase:'Hero Phase',round:1,position:[2,0],inHand:true,discarded:0,lyraHp:20,stealth:false,stage:null});
   await pass(owner);
@@ -520,6 +524,7 @@ for(const solo of [true,false])for(const branch of ['stealth','move','prevented'
   const hit=after.lastLog.map(line=>line.match(/Crypt Archer: (\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/)).find(Boolean);
   expect(hit).toBeTruthy();
   if(prevent){
+   expect(Number(hit[3])).toBeGreaterThanOrEqual(6);
    expect(Number(hit[4])).toBe(0);expect(after.lyraHp).toBe(before.lyraHp);
    expect(decisions).toEqual([]);
    expect(wire.some(packet=>packet.data?.lyraStage==='escape'||packet.data?.ability==='H002-011.AcrobaticEscape')).toBe(false);
