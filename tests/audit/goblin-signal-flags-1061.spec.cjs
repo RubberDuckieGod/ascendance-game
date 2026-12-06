@@ -1549,3 +1549,125 @@ for(const online of [false,true]){
   }finally{if(peer)await peer.close()}
  });
 }
+
+for(const scenario of [
+ {id:'SD031',name:'Moment of Calm',location:'L006',choice:'draw',answer:'1'},
+ {id:'SD031',name:'Moment of Calm',location:'L017',choice:'recover',answer:'2',health:1},
+ {id:'SD031',name:'Moment of Calm',location:'L006',choice:'decline',answer:null},
+ {id:'SD031',name:'Moment of Calm',location:'L036',choice:'decline',answer:null,cabin:'LT002'},
+ {id:'SD034',name:'Fresh Water',location:'L012',choice:'cure',answer:'',poisoned:true,rejoin:true},
+ {id:'SD034',name:'Fresh Water',location:'L004',choice:'recover',answer:null,poisoned:true,health:2},
+])for(const online of [false,true]){
+ signalTest(scenario.id+' actual paid Search '+scenario.choice+' at '+scenario.location+' in '+(online?'two clients':'solo'),
+ async({browser,server},info)=>{
+  const ownerContext=await browser.newContext(),peerContext=online?await browser.newContext():null;
+  let owner=await ownerContext.newPage();
+  const peer=peerContext?await peerContext.newPage():null;
+  const errors=[],dialogs=[],receipts=[];
+  const file=path.join(server.dir,room+'.json');
+  const conditions=scenario.poisoned?['Bleeding','Poisoned']:[];
+  const view=(game=g)=>{
+   const heroes=Object.fromEntries(game.partyHeroes.map(hero=>{
+    const unit=game.heroRuntimeStates[hero];
+    const ids=cards=>cards.map(card=>card.uid||card.id);
+    return [hero,{health:unit.hp,conditions:(unit.conditions||[]).map(ascStatusRules33627.name),
+     deck:ids(unit.deck),hand:ids(unit.hand),discard:ids(unit.discard)}];
+   }));
+   const cabin=game.tiles['0,0'].id==='L036'?{used:!!game.tiles['0,0'].wellStockedCabinUsed,stock:game.lootDeck,
+    held:(game.inventory.Garruk||[]).filter(item=>item.id==='LT002').reduce((total,item)=>total+item.qty,0)}:null;
+   return {heroes,actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,cabin,
+    searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+    travelDeck:game.encDeck.map(card=>card.id),travelDiscard:game.encDiscard.map(card=>card.id)};
+  };
+  async function openOwner(){
+   owner.on('websocket',socket=>socket.on('framereceived',frame=>{
+    const msg=JSON.parse(String(frame.payload));
+    if(msg.type==='EXPLORATION_COMMAND_ACK'&&msg.data.result?.searchRecovery1061)receipts.push(msg.data.result.searchRecovery1061);
+   }));
+   await open(owner,server.url,errors);
+   owner.removeAllListeners('dialog');
+   owner.on('dialog',dialog=>{
+    const message=dialog.message();
+    if(message.startsWith(scenario.name)){
+     dialogs.push({type:dialog.type(),message});
+     return scenario.answer===null?dialog.dismiss():dialog.accept(scenario.answer);
+    }
+    if(dialog.type()==='alert')errors.push(message);
+    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+   });
+  }
+  try{
+   await openOwner();
+   const initial=await seed(owner,{search:scenario.id,location:scenario.location,online,actions:2,searchLimit:1});
+   initial.game.heroRuntimeStates.Garruk.conditions=conditions;
+   const stock=scenario.cabin?['LT031',scenario.cabin]:null;
+   if(stock)initial.game.lootDeck=stock;
+   await owner.evaluate(({conditions,stock})=>{
+    runtimeHeroState('Garruk').conditions=conditions;
+    if(stock)g.lootDeck=stock;
+    render();
+   },{conditions,stock});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);
+    await join(owner,'Garruk');await join(peer,'Rowan');
+    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   const before=await owner.evaluate(view);
+   expect(before).toMatchObject({actions:2,searches:0,searchDeck:[scenario.id],searchDiscard:[],heroes:{Garruk:{conditions}}});
+   await drawSearch(owner,scenario.id,scenario.name);
+   await expect.poll(()=>owner.evaluate(view)).toMatchObject({actions:1,searches:0,heroes:before.heroes});
+   if(scenario.rejoin){
+    if(peer){
+     const pending=(await canonical(peer)).explorationAuthority3305.pendingByHero.Garruk;
+     expect(pending.card.id).toBe(scenario.id);
+     expect(pending.searchRecoveryToken1061).toEqual(expect.any(String));
+     await owner.close();owner=await ownerContext.newPage();await openOwner();await join(owner,'Garruk');
+    }else{
+     const pendingFile=path.join(server.dir,'recovery-pending.ascendance.json');
+     const saved=await saveFile(owner,pendingFile);
+     expect(saved.pending.pSearch.card.id).toBe(scenario.id);
+     await loadFileAfterReload(owner,pendingFile);
+    }
+    await owner.waitForFunction(id=>pSearch?.card?.id===id,scenario.id);
+    await expect.poll(()=>owner.evaluate(view)).toMatchObject({actions:1,searches:0,heroes:before.heroes});
+   }
+   const expected=structuredClone(before),hero=expected.heroes.Garruk;
+   Object.assign(expected,{actions:1,searches:1,searchDeck:[scenario.id],searchDiscard:[]});
+   if(scenario.choice==='draw'){
+    expect(hero.deck.length).toBeGreaterThan(0);
+    hero.hand.push(hero.deck.shift());
+   }
+   if(scenario.health)hero.health+=scenario.health;
+   if(scenario.choice==='cure')hero.conditions=hero.conditions.filter(status=>status!=='Poisoned');
+   if(scenario.cabin){
+    expect(before.cabin).toMatchObject({used:false,stock});
+    expected.cabin={used:true,stock:['LT031'],held:before.cabin.held+1};
+   }
+   await owner.locator('#resolveSearch').click();
+   await owner.waitForFunction(()=>!pSearch&&!pEnc);
+   await expect.poll(()=>owner.evaluate(view)).toEqual(expected);
+   await expect(owner.locator('#search')).toBeDisabled();
+   expect(dialogs).toEqual([scenario.id==='SD031'?{type:'prompt',message:expect.stringContaining('2. Recover 1 Health')}:
+    {type:'confirm',message:expect.stringContaining('remove Poisoned. Cancel = recover 2 Health.')}]);
+   if(peer){
+    const final=await canonical(peer);
+    expect(await peer.evaluate(view,final.game)).toEqual(expected);
+    expect(final.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+    expect(await peer.evaluate(view,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+    const effect=scenario.choice==='draw'?{drawn:1}:scenario.choice==='cure'?{cured:true}:scenario.health?{recovered:scenario.health}:{};
+    expect(receipts).toEqual([{cardId:scenario.id,choice:scenario.choice,...effect,
+     ...(scenario.cabin?{cabinLoot:{itemId:scenario.cabin}}:{})}]);
+   }else if(scenario.rejoin){
+    const settledFile=path.join(server.dir,'recovery-settled.ascendance.json');
+    const settled=await saveFile(owner,settledFile);
+    expect(settled.pending.pSearch).toBeFalsy();
+    await loadFileAfterReload(owner,settledFile);
+    await expect.poll(()=>owner.evaluate(view)).toEqual(expected);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('search-recovery-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({scenario,online,before,after:await owner.evaluate(view),dialogs,receipts,persisted:!!peer||!!scenario.rejoin})});
+  }finally{await ownerContext.close();if(peerContext)await peerContext.close()}
+ });
+}

@@ -91,6 +91,7 @@ const scoutPatrol1061=require('./public/scout-patrol-1061.js');
 const goblinSignal1061=require('./server/goblin-signal-1061.js');
 const encounterEffects1070=require('./public/encounter-effects-v1070.js');
 const searchGoldRewards1061=require('./public/search-gold-rewards-1061.js');
+const searchRecovery1061=require('./public/search-recovery-1061.js');
 const searchPackCache1061=require('./public/search-pack-cache-1061.js');
 const woundedHunter1061=require('./public/search-wounded-hunter-1061.js');
 const scatteredDebris1061=require('./public/scattered-debris-1061.js');
@@ -7586,6 +7587,7 @@ function ensureExploreStore3305(r){
   }else if(!r.explorePending3305||typeof r.explorePending3305!=='object')r.explorePending3305={};
   for(const p of Object.values(r.explorePending3305)){
     if(p?.kind==='search'&&exploreCardKey3305(p.card)===goblinSignal1061.searchCardId)p[goblinSignal1061.tokenKey]??=crypto.randomUUID();
+    if(p?.kind==='search'&&searchRecovery1061.handles(exploreCardKey3305(p.card)))p[searchRecovery1061.tokenKey]??=crypto.randomUUID();
     if(p?.kind!=='search'||exploreCardKey3305(p.card)!=='SD004')continue;
     p.oldSupplyCrateToken??=crypto.randomUUID();
     const g=gameFromRoom3300(r);
@@ -7923,6 +7925,7 @@ function drawSearch3305(r,hero,cmd){
    (!searchGoldRewards1061.handles(card.id)||searchGoldRewards1061.eligible(card.id,site))&&
    (!searchTravelGold1061.handles(card.id)||searchTravelGold1061.eligible(card.id,site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
+   (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (card.id!==searchShortcut1061.cardId||searchShortcut1061.eligible(site))&&
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
@@ -7941,6 +7944,7 @@ function drawSearch3305(r,hero,cmd){
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||local&&searchPackCache1061.eligible(id,tile))&&
+     (!searchRecovery1061.handles(id)||local&&searchRecovery1061.eligible(id,tile))&&
      (id!==searchShortcut1061.cardId||revealed&&(cmd.free===true||local)&&searchShortcut1061.eligible(tile))&&
      (id!==woundedHunter1061.cardId||local&&C1058.eligible({elig:woundedHunter1061.terrain},tile))&&
      (id!=='SD081'||local&&C1058.eligible({elig:['Any Outdoor']},tile))){card=c;break}
@@ -7949,6 +7953,7 @@ function drawSearch3305(r,hero,cmd){
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
+ if(searchRecovery1061.handles(exploreCardKey3305(card)))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
  r.explorePending3305[hero]=pending;return {changed:true,pending:clone3301(pending)};
 }
 // Quest Evidence is awarded by completed Search, never by a client-supplied resource total.
@@ -8107,6 +8112,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const recoverySearch=!cancel&&!manifest&&searchRecovery1061.handles(searchId);
+ if(recoverySearch&&(p.hero!==hero||p.round!==Number(g.round||1)||!p[searchRecovery1061.tokenKey]||
+    cmd[searchRecovery1061.tokenKey]!==p[searchRecovery1061.tokenKey]||!searchRecovery1061.eligible(searchId,searchSite)||
+    !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
+    (p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))
+  return {error:'Use the current recovery Search at an eligible Location.'};
+ const recoveryChoice=cmd.searchRecoveryChoice1061;
+ if(recoverySearch&&!searchRecovery1061.choices(g,hero,searchId).includes(recoveryChoice))
+  return {error:'Choose an available benefit for the searching Hero.'};
  const grantsShortcut=!cancel&&!manifest&&searchId===searchShortcut1061.cardId;
  if(grantsShortcut&&(p.hero!==hero||p.round!==Number(g.round||1)||!searchShortcut1061.eligible(searchSite)||
     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
@@ -8278,6 +8292,14 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
+ const recoveryReward=recoverySearch?withEnemyRules1074(g,()=>searchRecovery1061.settle(g,hero,searchId,recoveryChoice,
+  {random:()=>crypto.randomInt(0,0x100000000)/0x100000000})):null;
+ if(recoveryReward?.error)return recoveryReward;
+ if(recoveryReward){
+  const cabinLoot=searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count));
+  if(cabinLoot)recoveryReward.cabinLoot=cabinLoot;
+  if(cabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ }
  const crateReward=crateChoice==='manifest'?{kind:'manifest'}:crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
  const hiddenCacheReward=!cancel&&!manifest&&cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(p.card)==='SD001'?
   drawSearchLoot3305(g,hero,tile,{cache:true,sourceTag:'Hidden Cache'}):null;
@@ -8375,6 +8397,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
+  ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!recoveryReward.cabinLoot}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
@@ -11661,7 +11684,8 @@ wss.on('connection',ws=>{
    const searchRewardTransaction=op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     ['SD004',searchShortcut1061.cardId,'SD045','SD076','SD080','SD081','SD095','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
-    searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
+    searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
+    searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
     locationQuest33627.q002ManifestAvailable(g,g.tiles?.[pending.tileKey]));
