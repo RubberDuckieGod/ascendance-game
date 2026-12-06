@@ -251,12 +251,13 @@ function syncSolo(){
   if(heroStart(h)?.waiting)return;
   const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
+  else if(window.ascTwinfangFlurry1061?.pending(gg,h))return;
   else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.legacyAttackFollowUpHeld1061?.(h)&&!window.ascLevel3360?.localNoWitnessesPending?.(gg,h)&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukRecklessMomentum1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){
  if(online()||G()?.phase!=='Hero Phase')return;
- if(boneStartPending())return true;
+ if(boneStartPending()||partyHeroes().some(hero=>window.ascTwinfangFlurry1061?.pending(G(),hero)))return true;
  const timeShiftWaiting=()=>partyHeroes().some(owner=>window.ascWandTimeShift1061?.pending(G(),owner));
  if(timeShiftWaiting())return true;
  if(boneEndCurrent(soloBoneEndChoice)){
@@ -406,7 +407,7 @@ function install(){
   if(online())return pass0.apply(this,arguments);
   if(boneStartPending())return false;
   const game=G(),hero=controlledHero(),shift=window.ascWandTimeShift1061;
-  if(window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukRecklessMomentum1061?.pending(game,hero)||window.ascGarrukTitan1061?.pending(game,hero)||
+  if(window.ascTwinfangFlurry1061?.pending(game,hero)||window.ascTridentOfTheTides1061?.pending(game).length||window.ascGarrukRecklessMomentum1061?.pending(game,hero)||window.ascGarrukTitan1061?.pending(game,hero)||
      window.ascGarrukRampage1061?.current(game,hero)||partyHeroes().some(owner=>shift?.pending(game,owner)))return;
   const wasPassed=game?.passedHeroes32521?.[hero],end=heroEnd(hero,false);
   if(end?.waiting){

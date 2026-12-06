@@ -1237,7 +1237,7 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
   if(!c||g.lyra.actions<c.cost||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
  }
- let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
+ let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res,twinfangHit;
  if(legacyHandAttacks1061.Lyra.has(c.name)&&c.id!=='H002-006'){
   if(c.name==='Twin Blades'){
    const world=window.ascEnemyWorld1074;
@@ -1262,10 +1262,15 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if(!roomStrike)g.lyra.actions-=c.cost;
    if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
-   const strike=paidBasic?{card:c,roomStrike}:undefined;
+   const strike=paidBasic?{card:c,roomStrike,twinfangReady:window.ascTwinfangFlurry1061?.quickStrikeReady(g,'Lyra',c)}:undefined;
    const bonus=c.name==='Backstab'&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
-   if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
+   twinfangHit=strike?.twinfangHit;
+   if(roomStrike){
+    if(twinfangHit&&g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack?.eventId===twinfangHit.eventId)
+     (g.pendingWeaponAttack33621??={}).twinfangQuickStrike1061={cardUid:c.uid};
+    window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
+   }
    if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
    if(c.id==='H002-003'&&res?.dmg>0&&!res.dead)
     window.ascEnemyWorld1074?.exposeWeakness1061(g,strike.target||e,res.dmg,{log});
@@ -1309,7 +1314,9 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
  }else if(c.id==='H002-019'){
    return caseAreaResolve1061(c);
  }else return;
- discardLyraCard(c);log(`${c.name} resolves and enters Lyra's discard pile.`);render();
+ discardLyraCard(c);
+ if(twinfangHit)window.ascTwinfangFlurry1061.armCard(g,'Lyra',{...twinfangHit,receiptId:twinfangHit.eventId,cardUid:c.uid},twinfangHit);
+ log(`${c.name} resolves and enters Lyra's discard pile.`);render();
 }
 function buildAldricDeck(){let d=[];ALDRIC_CARDS.forEach(c=>{for(let i=0;i<c.copies;i++)d.push({...c,uid:c.id+'-'+i})});return shuffle(d)}
 function findHandCard(n){return (g.heroHand||[]).find(c=>c.name===n)}
@@ -9822,7 +9829,8 @@ if(typeof addHeroCondition==='function'){
    const live=partyHeroes().filter(h=>!heroDefeated(h));
    return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??
     (!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
-     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
+     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+      !window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h))));
  }
  function reconcile(){
