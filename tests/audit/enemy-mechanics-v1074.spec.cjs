@@ -5406,6 +5406,53 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: E096 Resonant Toll
  }finally{await room.close();}
 });
 
+test('E097 native Soul Shield prevents Drowning Toll before Health loss and preserves the exact first Spell',async({browser},info)=>{
+ test.setTimeout(65000);
+ const room=await setup(browser,{quest:'Q051',party:['Aldric','Veyra'],actor:'Aldric',turnActions:{Aldric:2,Veyra:1},
+  heroes:{Aldric:{key:'3,0'},Veyra:{key:'0,0',hp:5,maxHp:7}},equipped:{Veyra:{Weapon:'EQ069'}},
+  cards:{Veyra:['H013-015']},activeEncounterToken:'native-soul-shield-toll',
+  tiles:{'0,0':{id:'L176',name:'Sunken Road',revealed:true}},
+  enemies:[{id:'E097',patch:{attack:0,move:0,range:0}}],questState:{c56Quest:{id:'Q051',resolved:false,
+   flags:{revealed:{L176:true},optional:{}},counters:{},objectives:{'L176#0':{loc:'L176',kind:'Bell Lock',hp:1,max:2}}}}},true);
+ const [worker,owner]=room.pages,ability='E097.DrowningToll';
+ try{
+  for(const page of room.pages)await page.evaluate(()=>{Math.random=()=>0.05;});
+  await worker.evaluate(ability=>{
+   const world=ascEnemyWorld1074,apply=world.apply,rule=ascSoulShield1061,play=rule.play;
+   enemyAudit1074.soulShieldToll={applied:[],played:[]};
+   world.apply=function(game,effect){
+    if(effect?.ability===ability&&effect.type==='damage')enemyAudit1074.soulShieldToll.applied.push(effect.amount);
+    return apply.apply(this,arguments);
+   };
+   rule.play=function(game,source,receipt){
+    const before=heroCurrentHp('Veyra'),result=play.apply(this,arguments);
+    enemyAudit1074.soulShieldToll.played.push({before,after:heroCurrentHp('Veyra'),actions:heroActionCount('Veyra'),result,
+     ability:receipt.directAbility});
+    return result;
+   };
+  },ability);
+  const uid=await owner.evaluate(()=>runtimeHeroState('Veyra').hand.find(card=>card.id==='H013-015').uid);
+  const phase=finishRound(room),picker=owner.locator('#reactionOverlay');
+  await expect(picker).toContainText('Bell-Keeper would damage Veyra. Play Soul Shield?');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await picker.getByRole('button',{name:'Prevent up to 2 damage (1 Action)'}).click();
+  await phase;
+  const measured=await worker.evaluate(()=>enemyAudit1074.soulShieldToll);
+  expect(measured).toEqual({applied:[],played:[{before:5,after:5,actions:0,ability,
+   result:{cardUid:uid,cost:1,damage:1,reduction:2,remaining:0}}]});
+  const sent=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>
+   message.type==='ROUND_RESOLVE_RESULT'&&message.data.state.game.soulShieldProof1061));
+  const [proof]=Object.values(sent.data.state.game.soulShieldProof1061);
+  expect(proof).toMatchObject({cardUid:uid,directAbility:ability,cost:1,damage:1,remaining:0});
+  await reload(room,1);
+  const game=await canonical(owner);
+  expect(game.heroRuntimeStates.Veyra.discard.filter(card=>card.uid===uid)).toHaveLength(1);
+  expect(game.enemyRules1074.apprenticeWandCasts1061?.Veyra).toEqual({cardId:'H013-015',cardUid:uid,round:3});
+  expect(game.soulShieldProof1061).toBeUndefined();
+  await info.attach('soul-shield-approved-toll',{body:JSON.stringify({proof,measured},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Wand of Shadows follows Static Reprisal and credits Dark Hex to the defending spellcaster',async({browser})=>{
  test.setTimeout(90000);
  const room=await setup(browser,{

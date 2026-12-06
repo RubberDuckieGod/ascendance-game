@@ -6580,36 +6580,58 @@ function validateDodgeRoll1061(job,before,next,{immediate=false}={}){
  delete next[rule.proofField];
  return null;
 }
-function soulShieldChoice1061(r,rn,ws,id,cmd,g,reject){
- const rule=soulShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.soulShield1061;
- if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
-  reject('Soul Shield requires Veyra’s choice during the current Enemy Attack.');return;
- }
- const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
- const plays=job.soulShieldPlays1061??=new Map();
- const immediate=job===r.enemyActivation1074;
- const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
- if(immediate&&!immediateEnemy||!Number.isSafeInteger(request.roll)||request.roll<1||request.roll>6||
-    typeof request.cardUid!=='string'||[...plays.values()].some(play=>play.cardUid===request.cardUid)||
-    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.soulShield1061?.hitId===request.hitId)){
-  decline();return;
- }
+function soulShieldAttackOffer1061(g,job,request,immediateEnemy,spent){
+ const rule=soulShield1061;
+ if(!Number.isSafeInteger(request.roll)||request.roll<1||request.roll>6)return null;
  const witness=dodgeRollRoom1061.attackWitness(g,request,rule.hero,immediateEnemy,job.holdTheLine1061?.get(request.hitId));
- if(!witness){decline();return;}
+ if(!witness)return null;
  const {trial,enemy,context,distance,attacks}=witness,W=enemyWorld1074,S=statusRules33627;
  const ranged=W.B.attackKind(context.enemy,distance)==='ranged';
  const statusAttack=Number(S.has(enemy,'Inspired'))-Number(S.has(enemy,'Staggered'))-Number(S.has(enemy,'Weakened'));
  const highestAttack=Math.max(0,...attacks.map(attack=>Number(context.enemy.attack)+statusAttack+S.attackModifier(enemy)+
   Number(enemy.encounterFirstAttack1070||0)+Number(W.attackMods(trial,enemy,rule.hero,{...attack,preview:true,isAttack:true,
    ranged,melee:!ranged}).attackBonus||0)+Number(attack.attackBonus||0)));
- const offer=rule.offer(trial,enemy,request.damage,request.cardUid,{spent:plays.size*rule.cost});
- if(!offer||request.damage>request.roll+highestAttack||request.reduction!==offer.reduction){
+ const offer=rule.offer(trial,enemy,request.damage,request.cardUid,{spent});
+ if(!offer||request.damage>request.roll+highestAttack||request.reduction!==offer.reduction)return null;
+ return {...offer,enemyId:request.enemyId,hitId:request.hitId};
+}
+function soulShieldTollOffer1061(g,job,request,immediateEnemy,spent){
+ const rule=soulShield1061,W=enemyWorld1074,S=statusRules33627,direct=request.directEffect;
+ if(direct?.ability!=='E097.DrowningToll'||direct.type!=='damage'||direct.unavoidable||
+    W.isFinalObjectiveAttack(job.effect))return null;
+ const heroHp=S.body(g,rule.hero)?.hp;
+ const fingerprint=JSON.stringify(['H003-011',request.enemyId,direct.activationToken,direct.ability]);
+ const aegis=[...(job.elaraDefensePlays1061?.values()||[])].some(accepted=>accepted.fingerprint===fingerprint);
+ const toll=phaseShiftRoom1061.verifyTollDamage(g,{...request,heroHp},{hero:rule.hero,immediateEnemy,
+  redirect:job.holdTheLine1061?.get(request.hitId),redirectCost:holdTheLinePaid1061(job,rule.hero),aegis,useAuthoredTarget:true});
+ if(!toll||request.damage!==toll.damage)return null;
+ const offer=rule.offer(toll.trial,toll.enemy,toll.damage,request.cardUid,{spent});
+ if(!offer||request.reduction!==offer.reduction||
+    !withEnemyRules1074(toll.trial,()=>S.heroDamage(toll.trial,rule.hero,toll.damage,toll.damageOptions)))return null;
+ return {...offer,...toll.receipt};
+}
+function soulShieldChoice1061(r,rn,ws,id,cmd,g,reject){
+ const rule=soulShield1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.soulShield1061;
+ if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
+  reject('Soul Shield requires Veyra’s choice during the current Enemy damage.');return;
+ }
+ const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});
+ const plays=job.soulShieldPlays1061??=new Map();
+ const immediate=job===r.enemyActivation1074;
+ const immediateEnemy=immediate?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
+ if(immediate&&!immediateEnemy||typeof request.cardUid!=='string'||[...plays.values()].some(play=>play.cardUid===request.cardUid)||
+    [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.soulShield1061?.hitId===request.hitId)){
   decline();return;
  }
- const proof={...offer,enemyId:request.enemyId,hitId:request.hitId};
+ const direct=Object.hasOwn(request,'directEffect');
+ const verify=direct?soulShieldTollOffer1061:soulShieldAttackOffer1061;
+ const proof=verify(g,job,request,immediateEnemy,plays.size*rule.cost);
+ if(!proof){decline();return;}
+ const enemy=enemyWorld1074.find(g,proof.enemyId,false).en;
  const choice={id,hero:rule.hero,ability:rule.ability,prompt:`${enemy.name} would damage Veyra. Play Soul Shield?`,
-  options:[{id:'shield',label:`Prevent up to ${offer.reduction} damage (1 Action)`},{id:'decline',label:'Decline Reaction'}],
-  hand:[],jobToken:job.token,resolverRole:job.resolverRole,soulShield1061:proof};
+  options:[{id:'shield',label:`Prevent up to ${proof.reduction} damage (1 Action)`},{id:'decline',label:'Decline Reaction'}],
+  hand:[],jobToken:job.token,resolverRole:job.resolverRole,soulShield1061:proof,
+  ...(direct?{soulShieldToll1061:{request:clone3301(request),immediateEnemy}}:{})};
  rememberEnemyChoice1074(r,choice);
  if(!offerEnemyChoice1074(r,rn,choice)){r.enemyChoices1074.delete(id);decline();}
 }
@@ -6628,7 +6650,8 @@ function validateSoulShield1061(job,before,next,{immediate=false}={}){
      !mayReshuffle&&[...zones.hand,...zones.deck].some(card=>card.uid===cardUid))
    return 'Veyra must discard the approved physical Soul Shield.';
  }
- if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-plays.size*rule.cost)
+ const totalCost=plays.size*rule.cost+holdTheLinePaid1061(job,rule.hero);
+ if(immediate&&getHeroActions3300(next,rule.hero)>getHeroActions3300(before,rule.hero)-totalCost)
   return 'Veyra must pay the approved Soul Shield Actions.';
  delete next[rule.proofField];
  return null;
@@ -6979,10 +7002,11 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  }
  if(c.soulShield1061&&option.id==='shield'){
   const job=r.enemyActivation1074||r.phaseTxn3320,proof=c.soulShield1061,plays=job?.soulShieldPlays1061;
+  const toll=c.soulShieldToll1061,spent=(plays?.size||0)*soulShield1061.cost;
   if(c.fallback||ws.role!==soulShield1061.hero||job?.token!==c.jobToken||!plays||
      [...plays.values()].some(play=>play.cardUid===proof.cardUid||play.hitId===proof.hitId)||
-     !soulShield1061.offer(g,enemyWorld1074.find(g,proof.enemyId,false)?.en,proof.damage,proof.cardUid,
-      {spent:plays.size*soulShield1061.cost})){
+     (toll?!isDeepStrictEqual(proof,soulShieldTollOffer1061(g,job,toll.request,toll.immediateEnemy,spent)):
+      !soulShield1061.offer(g,enemyWorld1074.find(g,proof.enemyId,false)?.en,proof.damage,proof.cardUid,{spent}))){
    reject('Only Veyra may settle this current paid Soul Shield.');return;
   }
   plays.set(id,proof);

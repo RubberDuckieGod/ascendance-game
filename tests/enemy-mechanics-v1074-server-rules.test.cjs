@@ -7697,6 +7697,111 @@ for(const {weapon,startX,destination,ap,endsAttack,blinkFirst=false} of [
  verify((await resumed.canonical()).data.game);
 });
 
+for(const mode of ['damage','inspired','protected','no-actions','other-hero'])test(
+ `E097 Soul Shield ${mode==='damage'?'prevents the authentic Drowning Toll and saves Quick Cast':'leaves the card held for '+mode}`,async()=>{
+ const rule=require('../public/soul-shield-1061.js'),wand=require('../public/apprentice-wand-1061.js');
+ const sword=require('../public/knights-longsword-1061.js'),vm=require('node:vm'),hero=rule.hero;
+ const card={id:rule.cardId,uid:'veyra-drowning-toll-shield',name:'Soul Shield',speed:'Reaction',category:'Protection',cost:1,
+  traits:'Arcane; Shadow; Spell'};
+ const {a,b,name}=await room('E097',{owner:'Aldric',peer:hero,enemy:{encounterToken:'soul-toll'},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q051',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{'L176#0':{id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2}}}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=mode==='other-hero'?0:2;
+  g.tiles['0,0'].id='L176';g.activeEncounter320={token:'soul-toll',id:'EN001'};
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:7,x:0,y:0,actions:0,
+   conditions:mode==='inspired'?['Inspired']:mode==='protected'?['Protected']:[],hand:[card],deck:[],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const actions=mode==='no-actions'?0:1;
+ assert.equal((await b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:actions-3})).type,'TURN_COMMAND_ACK');
+ if(actions)assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(0,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,unit=S.body(game,hero),enemy=one(game);
+ const round=game.round,aldricHp=game.hp;
+ game.phase='World Phase';
+ const plan=W.activationStart(game,enemy,{activationPlan:result=>result});
+ const original=plan.effects.find(effect=>effect.ability==='E097.DrowningToll');
+ assert.equal(original.targetId,mode==='other-hero'?'Aldric':hero);
+ assert.equal(original.type,mode==='inspired'?'removeStatus':'damage');
+ const ask=(id,request)=>a.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,targetId:hero,
+  sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,soulShield1061:request});
+ const result=id=>message=>message.data?.id===id&&message.type==='ENEMY_CHOICE_RESULT1074';
+ const forged={enemyId:enemy.roomEnemyId3301,enemyKey:'0,0',from:'0,0',hitId:sword.directHitId(original),
+  cardUid:card.uid,reduction:2,directEffect:original,damage:1};
+ if(mode!=='damage'){
+  assert.equal((await a.wait(ask('TOLL-NO-LEGAL-SHIELD',forged),result('TOLL-NO-LEGAL-SHIELD'))).data.optionId,'decline');
+ }
+ if(mode==='other-hero'){
+  const wrongTarget={...original,targetId:hero};
+  const invalid=await a.wait(ask('TOLL-WRONG-LEGAL-HERO',{...forged,directEffect:wrongTarget,
+   hitId:sword.directHitId(wrongTarget)}),result('TOLL-WRONG-LEGAL-HERO'));
+  assert.equal(invalid.data.optionId,'decline');
+ }
+ let approval,requests=0;
+ const box={W,S,copy,G:()=>game,enemyEntryRoutes1074:new WeakMap(),equipmentPhaseId:()=>job.phaseTxnId,
+  boundObjectiveRoom:()=>true,online:()=>true,log(){},
+  window:{ascSoulShield1061:rule,ascKnightsLongsword1061:sword},
+  async roomEquipmentDamage(owner,phase,field,request){
+   requests++;
+   assert.deepEqual([owner,phase,field],[hero,job.phaseTxnId,'soulShield1061']);
+   for(const [id,bad] of [['toll-wrong-amount',{damage:2}],['toll-wrong-card',{cardUid:'unheld-card'}],
+    ['toll-wrong-proof',{directEffect:{...original,sourceUid:'not-the-source'}}]]){
+    assert.equal((await a.wait(ask(id,{...request,...bad}),result(id))).data.optionId,'decline');
+   }
+   const id='TOLL-REAL-SHIELD',offerAt=b.messages.length,requestAt=ask(id,request);
+   await b.wait(offerAt,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+   const answer={id,optionId:'shield'};
+   assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',answer),
+    message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id)).type,'ENEMY_CHOICE_REJECTED1074');
+   b.send('ENEMY_CHOICE_RESPONSE1074',answer);
+   approval=(await a.wait(requestAt,result(id))).data;
+   return approval;
+  },
+ };
+ const runtime=fs.readFileSync(path.resolve(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+ vm.runInContext(runtime.slice(runtime.indexOf('async function soulShieldTollDamage1061('),
+  runtime.indexOf('async function blinkReaction1061(')),vm.createContext(box));
+ const pending=await box.soulShieldTollDamage1061(game,enemy,original,original,{});
+ const accepted=mode==='damage';
+ assert.equal(requests,Number(accepted));
+ if(accepted){
+  assert.equal(pending,null);
+  assert.equal(approval.answeredBy,hero);
+  assert.deepEqual(approval.soulShield1061,{cardUid:card.uid,cost:1,damage:1,reduction:2,remaining:0,
+   enemyId:enemy.roomEnemyId3301,hitId:forged.hitId,directAbility:original.ability});
+ }else assert.equal(pending,original);
+ W.applyPlan(game,enemy,{...plan,effects:plan.effects.flatMap(effect=>effect===original?(pending?[pending]:[]):[effect])});
+ assert.equal(game.tiles['0,0'].enemies.some(enemy=>W.enemyId(enemy)==='E096'),true);
+ assert.equal(unit.hp,mode==='no-actions'?4:5);
+ assert.equal(game.hp,aldricHp-Number(mode==='other-hero'));
+ assert.equal(S.has(unit,'Inspired'),false);
+ assert.deepEqual(unit.discard,accepted?[card]:[]);
+ assert.equal(unit.actions,accepted?0:actions);
+ Object.assign(game,{round:round+1,phase:'Hero Phase'});
+ const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:round,state}),message=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(message.type));
+ const file=path.join(dir,name+'.json');
+ if(accepted){
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await finish()).data.reason,/Soul Shield could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(S.body((await b.canonical()).data.game,hero).hand,[card]);
+ }
+ const saved=await finish();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const token=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(b.ws,'close');
+ b.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ for(const saved of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(S.body(saved,hero).hp,unit.hp);
+  assert.deepEqual(S.body(saved,hero).discard,accepted?[card]:[]);
+  assert.deepEqual(saved.enemyRules1074?.[wand.field]?.[hero],accepted?{cardId:card.id,cardUid:card.uid,round}:undefined);
+  assert.equal(saved[rule.proofField],undefined);
+ }
+});
+
 for(const {enemyId,weapon,actions,redirect=false,inspired=false,protectedNow=false} of [
  {enemyId:'E096',weapon:'EQ061',actions:0},
  {enemyId:'E096',weapon:'EQ005',actions:2,redirect:true},
