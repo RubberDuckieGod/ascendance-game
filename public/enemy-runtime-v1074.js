@@ -1960,6 +1960,7 @@ async function offerDuelistRapierRiposte1061(game,en,attack){
  try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
  if(expected&&(!result||JSON.stringify(result.receipt)!==JSON.stringify(expected)))
   throw Error('Riposte Master no longer matches its authenticated Enemy Attack.');
+ recordRiposteDragonfire1061(en,result?.receipt);
  if(!result?.defeated)return;
  if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,"Duelist's Rapier — Riposte Master");
  else window.creditKill3259?.(hero,en,"Duelist's Rapier — Riposte Master");
@@ -1990,6 +1991,7 @@ async function steelLongswordRiposte1061(game,en,hero,before,after){
  damageDepth++;
  try{result=W.steelLongswordRiposte(game,hero,en,hit,options({immediate:turn.immediate}))}finally{damageDepth--}
  if(expectation&&(!result||JSON.stringify(expectation)!==JSON.stringify(result.receipt)))throw Error('Steel Longsword Riposte no longer matches the authenticated Enemy turn.');
+ recordRiposteDragonfire1061(en,result?.receipt);
  if(!result?.defeated)return;
  if(typeof window.recordKill32521==='function')window.recordKill32521(hero,en,'Steel Longsword — Riposte');
  else window.creditKill3259?.(hero,en,'Steel Longsword — Riposte');
@@ -2643,6 +2645,10 @@ async function scriptedAldricDefense1061(en,die,damage,{armor,attack,applyDamage
   if(!q010Ballista&&defense.brace&&dealt>2&&after>0&&G()===game)await braceCounter(en,defense.brace,before,after);
   return {armor:effectiveArmor,damage:dealt};
  }finally{finishAldricDefenses1061(game,defense.picks)}
+}
+function recordRiposteDragonfire1061(enemy,strike){
+ if(strike?.dragonfire&&strike.hpAfter>0)dragonfirePhaseHits1061.set(enemy,{hero:strike.hero,targetId:strike.enemyId,
+  afterHp:strike.hpAfter,receipt:strike.dragonfire,phaseTxnId:equipmentPhaseId()});
 }
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);

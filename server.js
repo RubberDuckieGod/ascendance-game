@@ -4557,7 +4557,8 @@ function steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
   if(previous.receipt.hero===cmd.targetId&&isDeepStrictEqual(hit,previous.hit)){answer(previous.receipt);return}
   reject('Steel Longsword’s Riposte has already settled this round.');return;
  }
- const result=steelLongswordRiposte1061.verify(g,cmd.targetId,hit,{withRules:withEnemyRules1074,immediateEnemyId});
+ const result=steelLongswordRiposte1061.verify(g,cmd.targetId,hit,{withRules:withEnemyRules1074,immediateEnemyId,
+  allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
  if(result.error){reject(result.error);return}
  job.steelLongswordRiposte1061={...result,hit:clone3301(hit)};
  if(result.credited)rememberPhaseTrophyHunterDefeat1061(g,job,result.receipt);
@@ -4576,7 +4577,8 @@ function duelistRapierRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  const plays=job.duelistRapierRipostes1061??=new Map(),attempted=job.duelistRapierHits1061??=new Set();
  const hitKey=JSON.stringify([hero,hit.hitId]);
  if(plays.has(hero)||attempted.has(hitKey)){decline();return}
- const result=steelLongswordRiposte1061.verify(g,hero,hit,{withRules:withEnemyRules1074,immediateEnemyId,duelist:true});
+ const result=steelLongswordRiposte1061.verify(g,hero,hit,{withRules:withEnemyRules1074,immediateEnemyId,duelist:true,
+  allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
  if(result.error){decline(result.error);return}
  attempted.add(hitKey);
  const name=enemyWorld1074.C.byId[enemyWorld1074.enemyId(enemyWorld1074.find(g,hit.enemyId,false).en)].name;
@@ -4792,8 +4794,13 @@ function validatePhaseBloodletter1061(job,before,next){
  return bloodletter1061.phaseError(before,next,phaseCounterWounds1061(job).concat(barriers));
 }
 function phaseDragonfireReceipts1061(job){
- return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
+ const heroCards=[job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
   .map(play=>play.settled?.dragonfire).filter(Boolean);
+ const ripostes=[job?.steelLongswordRiposte1061,...duelistRapierRipostes1061(job)].flatMap(play=>{
+  const strike=play?.receipt;
+  return strike?.dragonfire?[{hero:strike.hero,targetId:strike.enemyId,afterHp:strike.hpAfter,receipt:strike.dragonfire}]:[];
+ });
+ return heroCards.concat(ripostes);
 }
 function phaseHeavyCrossbowPlays1061(job){
  return [job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061]
@@ -6768,7 +6775,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  }
  if(c.duelistRapierRiposte1061&&option.id==='riposte'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,play=c.duelistRapierRiposte1061,plays=stageJob?.duelistRapierRipostes1061;
-  if(c.fallback||ws.role!==c.hero||stageJob?.token!==c.jobToken||!plays||plays.has(c.hero)){
+  if(c.fallback||ws.role!==c.hero||stageJob?.token!==c.jobToken||!plays||plays.has(c.hero)||
+     play.receipt.dragonfire&&phaseDragonfireReceipts1061(stageJob).length){
    reject('Only the Rapier wielder’s owner can approve this unused Riposte Master.');return;
   }
   plays.set(c.hero,play);

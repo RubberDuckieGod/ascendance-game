@@ -47,8 +47,8 @@ async function open(page){
   };
  });
 }
-async function seed(page,{room=false,etched=false,rangedOnly=false,trophy=false}={}){
- return page.evaluate(({room,etched,rangedOnly,trophy})=>{
+async function seed(page,{room=false,etched=false,rangedOnly=false,trophy=false,ember=false}={}){
+ return page.evaluate(({room,etched,rangedOnly,trophy,ember})=>{
   const roster=room?['Aldric','Lyra']:['Aldric'];
   init('Q003',roster);lobbyClose();
   lobbySetMultiplayerControls('local','LOCAL-RIPOSTE','Aldric');
@@ -94,10 +94,16 @@ async function seed(page,{room=false,etched=false,rangedOnly=false,trophy=false}
    if(!ascEnemyWorld1074.goblinFangTalisman(g,'Aldric'))throw Error('The Goblin Fang Talisman did not equip.');
    g.gold=40;
   }
+  if(ember){
+   const stock=g.lootDeck.findIndex(card=>(typeof card==='string'?card:card.id)==='LT147');
+   if(stock<0)throw Error('Expected the stocked Dragonfire Ember.');
+   g.lootDeck.splice(stock,1);
+   addInventoryItem('Aldric','LT147','loot',1);
+  }
   g.conditions=['Protected',{name:'Barrier',remaining:2}];
   const enemy=(id,label,hp)=>({...encounterEnemy320(id),enemyUid1074:label,name:label,hp,max:hp,attack:0});
   origin.enemies=rangedOnly?[enemy('E002','ranged-attacker',18)]:
-   [enemy('E001','original-attacker',etched?18:1),enemy('E001','other-attacker',18)];
+   [enemy('E001','original-attacker',etched||ember?18:1),enemy('E001','other-attacker',18)];
   if(room){
    g.tiles['2,0']={...structuredClone(origin),id:'L003',enemies:[]};
    Object.assign(g.lyra,{x:2,y:0,actions:0});
@@ -108,11 +114,11 @@ async function seed(page,{room=false,etched=false,rangedOnly=false,trophy=false}
   render();
   if(!room)return;
   const state=serializableGameState();state.adventureStarted32723=true;return state;
- },{room,etched,rangedOnly,trophy});
+ },{room,etched,rangedOnly,trophy,ember});
 }
 function view(){
  const enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
- return {round:g.round,phase:g.phase,heroHp:g.hp,receipt:g.steelLongswordRiposte1061??null,
+ return {round:g.round,phase:g.phase,heroHp:g.hp,receipt:g.steelLongswordRiposte1061??null,ember:g.dragonfireEmber1061?.Aldric??null,
   enemies:Object.fromEntries(enemies.map(enemy=>[enemy.enemyUid1074,enemy.hp])),
   equipped:g.equipped.Aldric.Weapon,instance:g.equippedInstances1061?.Aldric?.Weapon?.instanceId,
   kills:g.heroKills3259?.Aldric??0,gold:g.gold,trophies:Object.values(g.trophyHunter1061?.defeats||{}),
@@ -134,20 +140,27 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 
-test('Steel Longsword automatically Ripostes against the first fully blocked melee attacker in solo and credits its defeat',async({page},info)=>{
- await open(page);await seed(page);
+for(const ember of [false,true])test(ember?'LT147 native solo Steel Longsword Riposte adds a separate Ember hit to the surviving attacker':
+ 'Steel Longsword automatically Ripostes against the first fully blocked melee attacker in solo and credits its defeat',async({page},info)=>{
+ await open(page);await seed(page,{ember});
  await pass(page);
  try{
   await declineDefenses(page,2);
-  await expect.poll(()=>page.evaluate(view),{timeout:12000}).toMatchObject({round:3,equipped:'EQ004',kills:1,
-   receipt:{round:2,hero:'Aldric',enemyId:'original-attacker',hpBefore:1,hpAfter:0,etched:false},
+  await expect.poll(()=>page.evaluate(view),{timeout:12000}).toMatchObject({round:3,equipped:'EQ004',kills:ember?0:1,
+   receipt:{round:2,hero:'Aldric',enemyId:'original-attacker',hpBefore:ember?18:1,etched:false},
    enemies:{'other-attacker':18}});
  }catch(error){
   await info.attach('solo melee', {contentType:'application/json',body:JSON.stringify(await page.evaluate(view))});
   throw error;
  }
  const state=await page.evaluate(view);
- expect(state.enemies).not.toHaveProperty('original-attacker');
+ if(ember){
+  expect(state.enemies['original-attacker']).toBe(18-state.receipt.damage-1);
+  expect(state.ember).toEqual(state.receipt.dragonfire);
+  expect(state.ember.enemyUid).toBe('original-attacker');
+  await page.evaluate(()=>applyLoadedSave(JSON.parse(JSON.stringify(buildSaveFile('Riposte Ember')))));
+  expect((await page.evaluate(view)).ember).toEqual(state.ember);
+ }else expect(state.enemies).not.toHaveProperty('original-attacker');
  expect(state.logs.filter(line=>line.includes('Steel Longsword — Riposte: Aldric makes a free melee Attack'))).toHaveLength(1);
 });
 
@@ -165,12 +178,13 @@ test('Steel Longsword does not Riposte against a fully blocked ranged Attack fro
  expect((await page.evaluate(view)).logs.some(line=>line.includes('ENEMY ATTACK — ranged-attacker'))).toBe(true);
 });
 
-test('Two owners share the exact etched Steel Longsword Riposte after the Enemy phase and reconnect',async({browser},info)=>{
+for(const ember of [false,true])test(ember?'LT147 native room Steel Longsword Riposte saves the separate Ember hit through rejoin':
+ 'Two owners share the exact etched Steel Longsword Riposte after the Enemy phase and reconnect',async({browser},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
  try{
   await Promise.all([open(owner),open(peer)]);
-  const state=await seed(owner,{room:true,etched:true}),room='STEELRIPOSTE'+Date.now();
+  const state=await seed(owner,{room:true,etched:true,ember}),room='STEELRIPOSTE'+Date.now();
   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
   await join(owner,room,'Aldric');await join(peer,room,'Lyra');
   await pass(owner);
@@ -182,13 +196,15 @@ test('Two owners share the exact etched Steel Longsword Riposte after the Enemy 
   await expect.poll(()=>peer.evaluate(view),{timeout:22000}).toMatchObject({round:3,
    receipt:{round:2,hero:'Aldric',etched:true,weapon:{id:'EQ004',instanceId:weapon.instanceId}},enemies:{'other-attacker':18}});
   const resolved=await peer.evaluate(view);
-  expect(resolved.enemies['original-attacker']).toBe(18-resolved.receipt.damage);
+  expect(resolved.enemies['original-attacker']).toBe(18-resolved.receipt.damage-Number(ember));
+  if(ember)expect(resolved.ember).toEqual(resolved.receipt.dragonfire);
   expect(resolved.receipt.damage).toBeGreaterThan(1);
   expect(resolved.logs.filter(line=>line.includes('Steel Longsword — Riposte: Aldric makes a free melee Attack'))).toHaveLength(1);
   await owner.reload({waitUntil:'domcontentloaded'});
   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
   await join(owner,room,'Aldric');
   await expect.poll(async()=>(await owner.evaluate(view)).receipt).toEqual(resolved.receipt);
+  if(ember)await expect.poll(async()=>(await owner.evaluate(view)).ember).toEqual(resolved.ember);
  }catch(error){
   for(const [label,page] of [['owner',owner],['peer',peer]]){
    const diagnostics=await page.evaluate(view).catch(()=>null);
@@ -432,8 +448,8 @@ for(const room of [false,true])test(`Steel Longsword Ripostes against Crack the 
 });
 
 
-async function seedDuelist(page,{room=false,ranged=false,attackOnly=0}={}){
- return page.evaluate(({room,ranged,attackOnly})=>{
+async function seedDuelist(page,{room=false,ranged=false,attackOnly=0,ember=false}={}){
+ return page.evaluate(({room,ranged,attackOnly,ember})=>{
   const hero=room?'Lyra':'Aldric',weapon='EQ010';
   init('Q003',room?['Aldric','Lyra']:['Aldric']);lobbyClose();
   lobbySetMultiplayerControls('local','LOCAL-DUELIST','Aldric');
@@ -450,6 +466,12 @@ async function seedDuelist(page,{room=false,ranged=false,attackOnly=0}={}){
   addInventoryItem(hero,weapon,'equipment',1);
   equipInventoryItem(hero,'equipment:'+weapon);
   if(g.equipped[hero].Weapon!==weapon)throw Error('The physical Rapier did not equip.');
+  if(ember){
+   const index=g.lootDeck.findIndex(card=>(typeof card==='string'?card:card.id)==='LT147');
+   if(index<0)throw Error('Expected the stocked Dragonfire Ember.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT147','loot',1);
+  }
   if(room){
    g.hero={x:2,y:0};g.lyra.x=0;g.lyra.y=0;g.lyra.actions=3;g.lyra.hp=g.lyra.maxHp=30;
    g.tiles['2,0']={...structuredClone(origin),id:'L003',enemies:[]};
@@ -460,21 +482,23 @@ async function seedDuelist(page,{room=false,ranged=false,attackOnly=0}={}){
   }
   render();
   return serializableGameState();
- },{room,ranged,attackOnly});
+ },{room,ranged,attackOnly,ember});
 }
 function duelistView(hero='Aldric'){
  const enemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
  return {round:g.round,phase:g.phase,hp:ascStatusRules33627.body(g,hero).hp,receipt:g.duelistRapierRiposte1061?.[hero]??null,
+  ember:g.dragonfireEmber1061?.[hero]??null,
   enemies:Object.fromEntries(enemies.map(enemy=>[enemy.enemyUid1074,enemy.hp])),logs:g.adventureLog,packet:window.riposteDiagnostics};
 }
 
-test('EQ010 Riposte Master spends a saved Action on the first melee attacker in solo and persists across save/load',async({page},info)=>{
+for(const ember of [false,true])test(ember?'LT147 native solo Rapier Riposte Master adds a separate Ember hit and preserves the saved Action cost':
+ 'EQ010 Riposte Master spends a saved Action on the first melee attacker in solo and persists across save/load',async({page},info)=>{
  const prompts=[];
  page.on('dialog',dialog=>{
   prompts.push(dialog.message());
   return /Riposte Master/.test(dialog.message())?dialog.accept():dialog.dismiss();
  });
- await open(page);await seedDuelist(page);
+ await open(page);await seedDuelist(page,{ember});
  await pass(page);
  try{
   await declineDefenses(page,2);
@@ -487,11 +511,13 @@ test('EQ010 Riposte Master spends a saved Action on the first melee attacker in 
  }
  const resolved=await page.evaluate(duelistView);
  expect(resolved.receipt.damage).toBeGreaterThan(0);
- expect(resolved.enemies['rapier-attacker']).toBe(18-resolved.receipt.damage);
+ expect(resolved.enemies['rapier-attacker']).toBe(18-resolved.receipt.damage-Number(ember));
+ if(ember)expect(resolved.ember).toEqual(resolved.receipt.dragonfire);
  expect(resolved.logs.filter(line=>line.includes('ENEMY ATTACK —'))).toHaveLength(2);
  expect(prompts.filter(line=>line.includes('Riposte Master'))).toHaveLength(1);
  await page.evaluate(()=>applyLoadedSave(JSON.parse(JSON.stringify(buildSaveFile('Riposte Master')))));
  expect((await page.evaluate(duelistView)).receipt).toEqual(resolved.receipt);
+ if(ember)expect((await page.evaluate(duelistView)).ember).toEqual(resolved.ember);
 });
 
 for(const scenario of [{ranged:true,attackOnly:0,reason:'ranged Attack'},{ranged:false,attackOnly:3,reason:'Attack-only Actions'}])
@@ -508,7 +534,8 @@ for(const scenario of [{ranged:true,attackOnly:0,reason:'ranged Attack'},{ranged
   expect(prompts.filter(line=>line.includes('Riposte Master'))).toEqual([]);
  });
 
-test('EQ010 Riposte Master requires the Rapier owner and exact melee attacker in a two-client room',async({browser},info)=>{
+for(const ember of [false,true])test(ember?'LT147 native room Rapier Riposte Master saves one approved separate Ember hit through rejoin':
+ 'EQ010 Riposte Master requires the Rapier owner and exact melee attacker in a two-client room',async({browser},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage()));
  const frames=[];
@@ -520,7 +547,7 @@ test('EQ010 Riposte Master requires the Rapier owner and exact melee attacker in
    });
   });
   await Promise.all([open(worker),open(owner)]);
-  const snapshot=await seedDuelist(worker,{room:true}),room='DUELISTRIPOSTE'+Date.now(),file=path.join(server.dir,room+'.json');
+  const snapshot=await seedDuelist(worker,{room:true,ember}),room='DUELISTRIPOSTE'+Date.now(),file=path.join(server.dir,room+'.json');
   await fs.writeFile(file,JSON.stringify({room,state:snapshot}));
   await join(worker,room,'Aldric');await join(owner,room,'Lyra');
   await pass(worker);
@@ -551,15 +578,18 @@ test('EQ010 Riposte Master requires the Rapier owner and exact melee attacker in
    round:3,receipt:{round:2,hero:'Lyra',enemyId:request.sourceUid,heroActionsBefore:3,heroActionsAfter:2,attackOnlyActions:0},
    enemies:{'later-attacker':18}
   });
-  const {receipt,enemies}=await owner.evaluate(duelistView,'Lyra');
-  expect(enemies['rapier-attacker']).toBe(18-receipt.damage);
+  const {receipt,enemies,ember:emberUse}=await owner.evaluate(duelistView,'Lyra');
+  expect(enemies['rapier-attacker']).toBe(18-receipt.damage-Number(ember));
+  if(ember)expect(emberUse).toEqual(receipt.dragonfire);
   expect(frames.filter(entry=>entry.direction==='framesent'&&entry.data?.duelistRapierRiposte1061&&entry.data.id!=='wrong-riposte-source')).toHaveLength(1);
   const stored=JSON.parse(await fs.readFile(file,'utf8')).state.game;
   expect(stored.duelistRapierRiposte1061.Lyra).toEqual(receipt);
+  if(ember)expect(stored.dragonfireEmber1061.Lyra).toEqual(emberUse);
   await owner.reload({waitUntil:'domcontentloaded'});
   await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
   await join(owner,room,'Lyra');
   await expect.poll(async()=>(await owner.evaluate(duelistView,'Lyra')).receipt).toEqual(receipt);
+  if(ember)await expect.poll(async()=>(await owner.evaluate(duelistView,'Lyra')).ember).toEqual(emberUse);
  }finally{
   await info.attach('duelist room frames',{contentType:'application/json',body:JSON.stringify(frames)});
   await Promise.allSettled(contexts.map(context=>context.close()));

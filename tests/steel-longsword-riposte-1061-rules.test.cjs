@@ -58,6 +58,38 @@ test('Steel Longsword Riposte is a zero-cost melee Attack on the original blocke
  assert.ok(W.steelLongswordRiposte(reload,'Aldric',reload.tiles['0,0'].enemies[1],hit));
 });
 
+for(const duelist of [false,true])test(`LT147 ${duelist?'Riposte Master':'Steel Longsword Riposte'} settles one separate Ember hit on a surviving attacker`,()=>{
+ const {g,enemy,other,hit}=fixture();
+ const replay=duelist?W.duelistRapierRiposte:W.steelLongswordRiposte;
+ if(duelist){
+  g.equipped.Aldric.Weapon='EQ010';
+  g.actions=2;
+  Object.assign(hit,{attackResolved:true,heroActionsBefore:2,attackOnlyActions:0});
+ }
+ const baseline=Replay.verify(g,'Aldric',hit,{duelist});
+ assert.ok(baseline.receipt,baseline.error);
+ const copy={id:'LT147',kind:'loot',key:'loot:LT147',qty:1};
+ g.inventory.Aldric=[copy];
+ const approved=Replay.verify(g,'Aldric',hit,{duelist});
+ assert.equal(approved.receipt.damage,baseline.receipt.damage);
+ assert.equal(approved.receipt.hpAfter,baseline.receipt.hpAfter-1);
+ assert.equal(approved.receipt.dragonfire.eventId,hit.hitId);
+ assert.equal(approved.receipt.dragonfire.enemyUid,enemy.enemyUid1074);
+ assert.equal(enemy.hp,20,'approval does not mutate the live target');
+ const resolved=replay(g,'Aldric',enemy,hit);
+ assert.deepEqual(resolved.receipt,approved.receipt);
+ assert.equal(enemy.hp,approved.receipt.hpAfter);
+ assert.equal(other.hp,20);
+ assert.deepEqual(g[W.dragonfireField].Aldric,approved.receipt.dragonfire);
+ assert.equal(g.actions,duelist?1:0);
+ assert.equal(replay(g,'Aldric',enemy,hit),null);
+ const saved=structuredClone(g);
+ saved.inventory.Aldric=[];saved.inventory.Lyra=[copy];
+ assert.equal(W.dragonfireAvailable(saved,'Lyra'),false);
+ saved.round++;
+ assert.equal(W.dragonfireAvailable(saved,'Lyra'),true);
+});
+
 test('Trophy Hunter pays on the ordinary solo Steel Longsword Riposte’s lethal Goblin hit',()=>{
  const {g,enemy,hit}=fixture({hitHp:1});
  g.gold=40;

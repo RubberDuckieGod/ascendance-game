@@ -8030,11 +8030,13 @@ test('Q039 room awards one Blightheart Sample after the paid final Vein, immedia
  assert.equal(receipts.filter(r=>r.quest==='Q039').length,1);
  assert.deepEqual(receipts.find(r=>r.quest==='Q039').q039Matron,{uid:matron.enemyUid1074,round:1});
 });
-test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
- const hero='Lucien',O=await starterAttackRoom('Q039-TEMPO',(g)=>{
+for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies the separate Ember hit during the authenticated Matron job':
+ 'EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
+ const hero='Lucien',O=await starterAttackRoom(ember?'Q039-TEMPO-EMBER':'Q039-TEMPO',(g)=>{
   Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},
    c34Quest:{id:'Q039',flags:{},objectives:{}}});
   g.equipped[hero].Weapon='EQ010';
+  if(ember)g.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
   Object.assign(g.tiles['0,0'],{id:'L137',name:'Fungal Hollow',terrain:'Fungal',enemies:[]});
   Object.assign(g.tiles['1,0'],{id:'L139',name:'Blightheart Den',terrain:'Fungal',enemies:[]});
   assert.equal(W.q039RevealDen(g,'1,0').changed,true);
@@ -8085,9 +8087,14 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
  const replay=require('../server/steel-longsword-riposte-1061.js');
  const comparison=copy(original);
  comparison.equipped[hero].Accessory=[];
+ if(ember)comparison.inventory[hero]=[];
  const ordinary=replay.verify(comparison,hero,hit,{immediateEnemyId:hit.enemyId,duelist:true});
  assert.ok(ordinary.receipt,ordinary.error);
  assert.equal(receipt.damage,ordinary.receipt.damage+1);
+ if(ember){
+  assert.equal(receipt.hpAfter,ordinary.receipt.hpAfter-2);
+  assert.equal(receipt.dragonfire.eventId,hit.hitId);
+ }
  unit.hp=hit.heroHpAfter;
  const riposte=W.duelistRapierRiposte(game,hero,matron,hit,{immediate:true});
  assert.deepEqual(riposte.receipt,receipt);
@@ -8103,10 +8110,11 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
  try{
   const failure=await commit();
   assert.equal(failure.type,'ENEMY_ACTIVATION_REJECTED1074');
-  assert.match(failure.data.reason,/Riposte Master could not be saved/);
+  assert.match(failure.data.reason,ember?/Dragonfire Ember could not be saved/:/Riposte Master could not be saved/);
   const unchanged=await canonical();
   assert.equal(W.find(unchanged,hit.enemyId).en.hp,hit.enemyHpBefore);
   assert.equal(starterUsed(unchanged,hero,'EQ143'),undefined);
+  assert.equal(unchanged[W.dragonfireField],undefined);
  }finally{fs.rmdirSync(file+'.tmp')}
  const settled=await commit();
  assert.equal(settled.type,'ENEMY_ACTIVATION_ACK1074',settled.data.reason);
@@ -8116,6 +8124,7 @@ test('EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master dur
   assert.deepEqual(board.duelistRapierRiposte1061[hero],receipt);
   assert.equal(W.find(board,hit.enemyId).en.hp,receipt.hpAfter);
   assert.equal(S.body(board,hero).actions,0);
+  if(ember)assert.deepEqual(board[W.dragonfireField][hero],receipt.dragonfire);
  }
 });
 
@@ -9982,12 +9991,14 @@ test('Bloodletter Axe replays the exact protected Condition roll and rejects a r
  assert.deepEqual(one((await b.canonical()).data.game).conditions,['Sanctified','Bleeding']);
 });
 
-test('Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
- const {a,b,name}=await room('E001',{enemy:{hp:1},setup(g){
+for(const ember of [false,true])test(ember?'LT147 Steel Longsword Riposte applies one separate Ember hit in the authenticated Enemy phase':
+ 'Steel Longsword Riposte replays an authenticated Enemy-phase block once and keeps its exact attacker and kill credit',{timeout:20000},async()=>{
+ const {a,b,name}=await room('E001',{enemy:{hp:ember?18:1,max:ember?18:undefined,maxHp:ember?18:undefined},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.equipped.Lyra.Weapon='EQ004';
   g.lyra.conditions=[{name:'Barrier',remaining:1}];
   g.lyraHand=[{id:'H002-001',name:'Quick Slash',uid:'unused-lyra-card',cost:1,speed:'Action'}];
+  if(ember)g.inventory.Lyra=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
  }});
  const field=W.steelLongswordRiposteField;
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
@@ -10008,7 +10019,11 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  const approved=await sendRiposte(a,'RIPOSTE-ACTUAL-BLOCK');
  assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
  const pick=approved.data.riposte;
- assert.equal(pick.enemyId,enemy.roomEnemyId3301);assert.equal(pick.hpAfter,0);
+ assert.equal(pick.enemyId,enemy.roomEnemyId3301);
+ if(ember){
+  assert.equal(pick.hpAfter,pick.hpBefore-pick.damage-1);
+  assert.equal(pick.dragonfire.eventId,hit.hitId);
+ }else assert.equal(pick.hpAfter,0);
  assert.deepEqual((await sendRiposte(a,'RIPOSTE-RETRY')).data.riposte,pick);
  assert.equal((await sendRiposte(a,'RIPOSTE-DIFFERENT-HIT',{[field]:{...hit,hitId:hit.hitId.replace('/1','/2')}})).type,
   'ENEMY_CHOICE_REJECTED1074');
@@ -10016,23 +10031,44 @@ test('Steel Longsword Riposte replays an authenticated Enemy-phase block once an
  const result=copy(before);
  Object.assign(result.game,{round:before.game.round+1,phase:'Hero Phase'});
  result.game.lyra.conditions=[];
- result.game.tiles['0,0'].enemies=[];
- result.game.heroKills3259={Lyra:1,Aldric:0};
+ if(ember){
+  one(result.game).hp=pick.hpAfter;
+  result.game[W.dragonfireField]={Lyra:pick.dragonfire};
+ }else{
+  result.game.tiles['0,0'].enemies=[];
+  result.game.heroKills3259={Lyra:1,Aldric:0};
+ }
  result.game[field]={...pick,enemyId:'false-attacker'};
  const finish={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state:result};
  const malformed=a.send('ROUND_RESOLVE_RESULT',finish);
  assert.match((await a.wait(malformed,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/exactly the approved Steel Longsword/);
  result.game[field]=pick;
+ if(ember){
+  one(result.game).hp++;
+  const missingDamage=a.send('ROUND_RESOLVE_RESULT',finish);
+  assert.match((await a.wait(missingDamage,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/unadjusted Health/);
+  one(result.game).hp--;
+  delete result.game[W.dragonfireField];
+  const missingUse=a.send('ROUND_RESOLVE_RESULT',finish);
+  assert.match((await a.wait(missingUse,m=>m.type==='ROUND_RESOLVE_REJECTED')).data.reason,/approved Dragonfire Ember receipt/);
+  result.game[W.dragonfireField]={Lyra:pick.dragonfire};
+ }
  const good=a.send('ROUND_RESOLVE_RESULT',finish);
  const reply=await a.wait(good,m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
  assert.equal(reply.type,'ROUND_RESOLVE_ACK',reply.data.reason);
  const persisted=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.deepEqual(persisted[field],pick);assert.equal(persisted.heroKills3259.Lyra,1);
+ assert.deepEqual(persisted[field],pick);
+ if(ember){
+  assert.deepEqual(persisted[W.dragonfireField].Lyra,pick.dragonfire);
+  assert.equal(one(persisted).hp,pick.hpAfter);
+ }else assert.equal(persisted.heroKills3259.Lyra,1);
  assert.equal(persisted.lyraHand[0].uid,'unused-lyra-card');
  assert.equal(persisted.lyra.hp,game.lyra.hp);
  const closed=once(a.ws,'close');a.ws.terminate();await closed;
  const rejoin=await connect(name,'Lyra');await rejoin.wait(rejoin.send('JOIN',{}),m=>m.type==='ROOM_STATE');
- assert.deepEqual((await rejoin.canonical()).data.game[field],pick);
+ const restored=(await rejoin.canonical()).data.game;
+ assert.deepEqual(restored[field],pick);
+ if(ember)assert.deepEqual(restored[W.dragonfireField].Lyra,pick.dragonfire);
 });
 
 for(const lethal of [false,true])test(lethal?'Trophy Hunter settles the lethal Steel Longsword Riposte in the Goblin King’s immediate job':
