@@ -788,6 +788,7 @@ function heroEnd(g,h,options={}){
  if(s.heroTokens[h]?.end===token)return false;
  const startingToken=s.heroTokens[h]?.start??unit?.statusActivation33627?.start;
  (s.heroTokens[h]??={}).end=token;
+ healingRules()?.expireBattleRoar1061?.(g,h);
  titanUnbound()?.heroEnd(g,h,token);expire(g,'heroEnd',{hero:h,token});
  if(unit?.movementEndedRound===Number(g.round||1))delete unit.movementEndedRound;
  const location=g.tiles?.[key(pos(g,h))];

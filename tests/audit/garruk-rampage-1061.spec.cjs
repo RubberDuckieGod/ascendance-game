@@ -33,7 +33,7 @@ async function join(page,room,hero){
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
 const rampageUid='native-rampage-one-copy';
-function setup({local,uid,maul=false,momentum=false}){
+function setup({local,uid,maul=false,momentum=false,roar=false}){
  init('Q003',['Garruk','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-RAMPAGE','Garruk');
  Object.assign(g.campaign,{instanceId32537:'native-rampage-with-etched-sword',downtime:false});
@@ -53,6 +53,11 @@ function setup({local,uid,maul=false,momentum=false}){
  if(!card||card.cost!==2)throw Error('The fixture needs the printed two-Action Rampage.');
  Object.assign(body,{x:0,y:0,actions:momentum?2:3,conditions:[],hand:[{...card,uid}],
   deck:body.deck.filter(held=>held.id!==card.id),discard:body.discard.filter(held=>held.id!==card.id)});
+ if(roar){
+  const copy=buildHeroRuntimeDeck('Garruk').find(row=>row.id==='H012-011');
+  if(!copy)throw Error('The fixture needs a physical Battle Roar copy.');
+  body.hand.push(copy);body.deck=body.deck.filter(row=>row.uid!==copy.uid);
+ }
  const weapon=maul?'EQ023':'EQ004',stock=g.equipmentDecks[maul?'Rare':'Uncommon'],index=stock.indexOf(weapon);
  if(index<0)throw Error('The fixture needs the physical Weapon from stock.');
  stock.splice(index,1);
@@ -79,7 +84,7 @@ function setup({local,uid,maul=false,momentum=false}){
  const mount=ascDowntimeRules33622.craft(g,'Garruk','CR183',{targetReference:target?.reference});
  if(mount.error||ascEquipmentInstances1061.weaponEtchingDamage(g,'Garruk',weapon)!==1)throw Error(mount.error||'The Weapon was not etched.');
  g.campaign.downtime=false;delete g.campaign.lastQuestOutcome;
- g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3+(maul?5:0)),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
+ g.tiles['1,0'].enemies=[enemy('Primary Raider',base+3+(maul?5:0)+Number(roar)),enemy('Second Raider',50),enemy('Unchosen Raider',50)];
  g.tiles['0,-1'].enemies=[enemy('Other Location Raider',50)];
  if(momentum){
   delete origin.edges.N;
@@ -110,6 +115,32 @@ function state(){
 const rampageDestination=page=>page.getByRole('dialog',{name:'Rampage: Choose a destination',exact:true});
 const rampagePrimary=page=>page.getByRole('dialog',{name:'Rampage: Choose an Enemy for the +2 Attack',exact:true});
 const rampageBonus=page=>page.getByRole('dialog',{name:'Rampage: Choose another Enemy for the Basic Attack',exact:true});
+for(const online of [false,true])test(`H012-011 ${online?'hosted':'solo'} Battle Roar counts on Rampage’s named primary and Basic follow-up`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await visit(garruk);
+  const {snapshot,base}=await garruk.evaluate(setup,{local:!online,uid:rampageUid,roar:true}),room='ROARINGRAMPAGE'+Date.now();
+  if(peer){
+   await visit(peer);
+   await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));
+   await join(garruk,room,'Garruk');await join(peer,room,'Aldric');
+   await garruk.evaluate(()=>ascRoomTurn33618.claim());
+   await garruk.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const hand=garruk.locator('#runtimeHeroHand');
+  await hand.getByRole('button',{name:/^Battle Roar\b/}).click();
+  await expect.poll(()=>garruk.evaluate(()=>ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'))).toBe(1);
+  await hand.getByRole('button',{name:/^Rampage\b/}).click();
+  await rampageDestination(garruk).getByRole('button',{name:'Forest Path',exact:true}).click();
+  await rampagePrimary(garruk).getByRole('button',{name:'Primary Raider',exact:true}).click();
+  await rampageBonus(garruk).getByRole('button',{name:'Second Raider',exact:true}).click();
+  for(const page of peer?[garruk,peer]:[garruk])await expect.poll(()=>page.evaluate(state)).toMatchObject({
+   actions:0,position:[1,0],hp:{'Second Raider':50-base-2,'Unchosen Raider':50},
+   receipt:{stage:'finished',attacks:[{damage:base+4,defeated:true,basic:false},{damage:base+2,defeated:false,basic:true}]},
+  });
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
 for(const online of [false,true])test(`Rampage moves and pays once for the etched +2 Attack and its lethal Basic continuation in ${online?'two clients':'solo'}`,async({browser})=>{
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [garruk,peer]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];

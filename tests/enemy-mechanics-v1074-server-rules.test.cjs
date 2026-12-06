@@ -5232,6 +5232,97 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.divineResolve1061.length,1);
 });
 
+test('H012-011 Battle Roar pays its exact held copies and grants one timed bonus to each committed Basic Attack',async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),hero='Garruk',cardId='H012-011';
+ const cards=['roar-first','roar-second'].map(uid=>({id:cardId,uid,name:'Battle Roar',cost:1,speed:'Action',category:'Support'}));
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=0;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),file=path.join(dir,name+'.json');
+ const cast=(client,cardUid,id)=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid});
+ assert.equal(R.battleRoarBonus1061(before,hero),0);
+ assert.equal((await cast(b,cards[0].uid,'wrong-roar-owner')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await cast(a,'wrong-copy','wrong-roar-copy')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await cast(a,cards[0].uid,'roar-play-first')).data.reason,/saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(S.body(await read(a),hero).hand,cards);
+ const extra=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2});
+ assert.equal(extra.type,'TURN_COMMAND_ACK',extra.data.reason);
+ for(const [i,card] of cards.entries()){
+  const id=i===0?'roar-play-first':'roar-play-second',played=await cast(a,card.uid,id);
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.equal(played.data.result.battleRoar.cardUid,card.uid);
+  assert.equal((await cast(a,card.uid,id)).data.duplicate,true);
+ }
+ const roar=await read(b),receipt=R.battleRoarReceipt1061(roar,hero);
+ assert.deepEqual(S.body(roar,hero).discard,cards);
+ assert.equal(S.body(roar,hero).actions,S.body(before,hero).actions);
+ assert.equal(R.battleRoarBonus1061(roar,hero),1);
+ assert.equal(receipt.cardUid,cards[1].uid);
+ const old=await a.canonical(),forged=copy(old.data);
+ forged.game.battleRoar1061={...receipt,cardUid:'foreign-paid-card'};
+ await a.wait(a.send('GAME_PATCH_3322',{baseRevision:old.revision,state:forged}),m=>m.type==='STATE');
+ assert.deepEqual(R.battleRoarReceipt1061(await read(a),hero),receipt);
+ for(const withoutBonus of [-1,3]){
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const game=await read(a),enemy=one(game),enemyId=enemy.roomEnemyId3301;
+  const strike=(claim,id)=>{
+   const damage=Math.max(1,withoutBonus+1);
+   return a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+    enemyId,incoming:Math.max(1,withoutBonus),afterDamage:damage,beforeState:enemy.enemyState1074,
+    attack:{isAttack:true,attackerKind:'hero',attackerId:hero,melee:true,ranged:false,
+     eventId:id,equipmentCard1061:'BASIC',battleRoar1061:{...claim,minimum:1,withoutBonus}},
+   }]});
+  };
+  assert.match((await strike({...receipt,cardUid:'bad'},`forged-roar-${withoutBonus}`)).data.reason,/paid card/);
+  const applied=await strike(receipt,`roar-attack-${withoutBonus}`);
+  assert.equal(applied.type,'COMBAT_COMMAND_ACK',applied.data.reason);
+  assert.equal(one(await read(b)).hp,enemy.hp-Math.max(1,withoutBonus+1));
+  assert.equal(R.battleRoarBonus1061(await read(b),hero),1);
+ }
+ const ended=await a.rpc('TURN_COMMAND','PASS');assert.equal(ended.type,'TURN_COMMAND_ACK',ended.data.reason);
+ const afterward=await read(b);
+ assert.equal(R.battleRoarBonus1061(afterward,hero),0);
+ assert.equal(afterward.battleRoar1061,undefined);
+ assert.equal((await cast(a,cards[0].uid,'after-roar-turn')).type,'MECHANICS_COMMAND_REJECTED');
+});
+
+test('H012-011 Battle Roar applies to both named Rampage attacks after the last Actions are paid',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),R=require('../public/healing-summons-rules-33627.js'),hero='Garruk';
+ const roar={id:'H012-011',uid:'rampage-roar',name:'Battle Roar',cost:1,speed:'Action',category:'Support'};
+ const rampage={id:'H012-007',uid:'roaring-rampage',name:'Rampage',cost:2,speed:'Action',category:'Attack'};
+ const {a,b}=await room('E001',{owner:hero,enemy:{armor:0},setup(g,first){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.xp[hero]=0;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[roar,rampage],discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+  first.hp=first.max=A.attackValue(g,hero,{key:'1,0'})+3;
+  const second={...copy(first),enemyUid1074:'rampage-roar-second',name:'Second Goblin',hp:30,max:30};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[first,second];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),foes=before.tiles['1,0'].enemies,base=A.attackValue(before,hero,{key:'1,0'});
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:roar.id,cardUid:roar.uid})).type,'MECHANICS_COMMAND_ACK');
+ const moved=await a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:'1,0',cardUid:rampage.uid});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ const strike=enemyId=>a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_STRIKE_1061',{moveId:moved.data.result.rampage.id,enemyId});
+ const first=await strike(foes[0].roomEnemyId3301);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.equal(first.data.result.rampage.stage,'bonus');
+ assert.equal(first.data.result.rampage.attacks[0].damage,base+3);
+ assert.equal(R.battleRoarBonus1061(await read(b),hero),1);
+ const second=await strike(foes[1].roomEnemyId3301);
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.equal(second.data.result.rampage.attacks[1].damage,base+1);
+ const after=await read(b);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,30-base-1);
+ assert.deepEqual(S.body(after,hero).discard,[roar,rampage]);
+ assert.equal(R.battleRoarBonus1061(after,hero),0);
+});
+
 for(const decline of [false,true])test(`Rampage settles its paid destination before Reckless Momentum can ${decline?'decline':'move Garruk'}`,async()=>{
  const hero='Garruk',card={id:'H012-007',uid:'rampage-momentum-copy',name:'Rampage',cost:2,speed:'Normal'};
  const R=require('../public/garruk-rampage-1061.js'),M=require('../public/garruk-reckless-momentum-1061.js');

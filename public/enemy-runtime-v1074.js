@@ -528,12 +528,30 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(quiverDamage)quiverDamage={...quiverDamage,minimum:1,withoutBonus:quiverDamage.withoutBonus+4};
   if(online())event.sacrificialPower1061=sacrifice;
  }
- const rawAmount=amount,vanguardTile=event.isAttack&&!event.equipmentRider1061&&W.vanguardLocation(gg,event.attackerId);
+ const rawAmount=amount;
+ const roarRules=window.ascHealingSummonsRules33627;
+ const roarBonus=event.isAttack&&event.attackerKind==='hero'&&!event.equipmentRider1061&&roarRules?.battleRoarBonus1061(gg,event.attackerId);
+ const roarBasis=weaponBasis??event.vanguardAttackBasis1061;
+ if(roarBonus&&roarBasis){
+  const bonus=W.roundAttackBonusDamage(rawAmount,roarBasis,0,roarBonus);
+  if(bonus!==null){
+   amount+=bonus;
+   const applyRoar=basis=>({...basis,withoutBonus:basis.withoutBonus+roarBonus});
+   if(weaponBasis)weaponBasis=applyRoar(weaponBasis);
+   if(quiverDamage)quiverDamage=applyRoar(quiverDamage);
+   if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=applyRoar(event.vanguardAttackBasis1061);
+   if(online()){
+    const {minimum,withoutBonus}=roarBasis,receipt=roarRules.battleRoarReceipt1061(gg,event.attackerId);
+    if(receipt)event.battleRoar1061={...receipt,minimum,withoutBonus};
+   }
+  }
+ }
+ const vanguardTile=event.isAttack&&!event.equipmentRider1061&&W.vanguardLocation(gg,event.attackerId);
  const vanguardBasis=weaponBasis??event.vanguardAttackBasis1061;
  delete event.vanguardAttackBasis1061;
  if(vanguardTile&&vanguardBasis&&(!boundObjectiveRoom()||gg.phase==='Hero Phase'&&!immediateWorker)){
   const {minimum,withoutBonus}=vanguardBasis;
-  const bonus=W.roundAttackBonusDamage(rawAmount,vanguardBasis,0,2);
+  const bonus=W.roundAttackBonusDamage(amount,vanguardBasis,0,2);
   if(bonus!==null){
    amount+=bonus;
    if(weaponBasis)weaponBasis={...weaponBasis,withoutBonus:withoutBonus+2};

@@ -19,6 +19,7 @@ const CARDS={
  'H010-020':{hero:'Mira',name:'Grand Invention',cost:3},'H010-016':{hero:'Mira',name:'Rocket Boots',cost:1},'H010-019':{hero:'Mira',name:'Master Engineer',cost:2},'H010-009':{hero:'Mira',name:'Deploy Turret',cost:2},'H010-011':{hero:'Mira',name:'Emergency Repair',cost:1},
  'H003-012':{hero:'Elara',name:'Bless',cost:1},'H003-013':{hero:'Elara',name:'Prayer of Restoration',cost:1},'H003-014':{hero:'Elara',name:'Divine Communion',cost:2},
  'H003-018':{hero:'Elara',name:'Holy Insight',cost:1},'H003-019':{hero:'Elara',name:'Rite of Purification',cost:1},
+ 'H012-011':{hero:'Garruk',name:'Battle Roar',cost:1},
  'H008-010':{hero:'Cassian',name:'Distracting Tune',cost:1},'H008-012':{hero:'Cassian',name:'Song of Rest',cost:1},
  'H003-015':{hero:'Elara',name:'Guided Path',cost:1},'H003-016':{hero:'Elara',name:'Shepherd the Faithful',cost:1},
  'H003-017':{hero:'Elara',name:'Wings of Mercy',cost:2},'H007-006':{hero:'Thorne',name:'Spirit Wolf',cost:2},'H007-012':{hero:'Thorne',name:"Nature's Blessing",cost:1},
@@ -431,6 +432,13 @@ function preview(g,h,args={}){
  if(args?.cardId==='H001-018')return veteransResolvePlan(g,h,args);
  if(args?.cardId==='H003-018')return holyInsightPlan1061(g,h,args);
  if(args?.cardId==='H003-019')return purificationPlan1061(g,h,args);
+ if(args?.cardId==='H012-011'){
+  const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
+  const {b,cost,index}=payment,card=b.hand[index];
+  if(!card.uid||b.hand.filter(held=>held.uid===card.uid).length!==1||(card.speed??'Action')!=='Action'||Number(card.cost??1)!==1)
+   return {error:'Choose the exact Battle Roar card in Garruk’s hand.'};
+  return {card,cost,index};
+ }
  if(['H016-011','H016-017','H016-018'].includes(args?.cardId)){
   const payment=supportCardPayment(g,h,args);
   if(payment.error)return payment;
@@ -503,6 +511,41 @@ function supportCardPayment(g,h,args){
 }
 const holyInsightKey1061='holyInsight1061';
 const objectiveInsightKey1061='objectiveInsight1061';
+const battleRoarField1061='battleRoar1061';
+function battleRoarScope1061(g){
+ return JSON.stringify([g.campaign?.questAttempt,g.questTransitionAuthority33626?.epoch,
+  enemyRules1074().S.activationToken(g,'Garruk')]);
+}
+function activeGarrukBattleRoarTurn1061(g,h){
+ const t=g?.roomAuthority3300;
+ return h==='Garruk'&&g?.phase==='Hero Phase'&&(t?t.turnHero===h&&!t.resolving&&!t.passed?.[h]:g.activeHero===h)&&
+  !g.campaign?.downtime&&!g.passedHeroes32521?.[h]&&alive(g,h);
+}
+function battleRoarReceipt1061(g,h){
+ const saved=g?.[battleRoarField1061];
+ return saved&&activeGarrukBattleRoarTurn1061(g,h)&&saved.scope===battleRoarScope1061(g)?saved:null;
+}
+function battleRoarBonus1061(g,h){
+ if(battleRoarReceipt1061(g,h))return 1;
+ if(!g?.roomAuthority3300&&activeGarrukBattleRoarTurn1061(g,h)){
+  const actor=body(g,h);
+  return Number(Number(actor.turnAttackBonus)===1&&!!actor.discard?.some(card=>card.id==='H012-011'));
+ }
+ return 0;
+}
+function expireBattleRoar1061(g,h){
+ if(h!=='Garruk')return;
+ delete g[battleRoarField1061];
+ const actor=body(g,h);
+ if(Number(actor?.turnAttackBonus)===1)delete actor.turnAttackBonus;
+}
+function preserveBattleRoar1061(current,incoming){
+ const saved=current?.[battleRoarField1061];
+ if(saved?.scope===battleRoarScope1061(incoming))incoming[battleRoarField1061]=structuredClone(saved);
+ else delete incoming[battleRoarField1061];
+ const actor=body(incoming,'Garruk');
+ if(Number(actor?.turnAttackBonus)===1)delete actor.turnAttackBonus;
+}
 const holyInsightTokenFields1061=['tokens','searchTokens','faceDownTokens'];
 const insightResources1061=()=>typeof module==='object'&&module.exports?require('./party-resources-v1058.js'):globalThis.ascPartyResources1058;
 function holyInsightContext1061(g,h){
@@ -1809,6 +1852,12 @@ function playCard(g,h,args={},context={}){
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,purification,
    enemyChanged1074:plan.picks.some(option=>!!option.pieceId)});
  }
+ if(args.cardId==='H012-011'){
+  const receipt={scope:battleRoarScope1061(g),cardUid:card.uid};
+  g[battleRoarField1061]=receipt;
+  log(g,'Battle Roar: Garruk’s Attacks gain +1 Attack until the end of his turn.',context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,battleRoar:receipt});
+ }
  if(args.cardId==='H005-007')return finish({cardId:args.cardId,cost:plan.cost,...applyPredatorsMark(g,plan,context)});
  if(args.cardId==='H009-020'){
   const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
@@ -1995,6 +2044,7 @@ function preserveCanonical(current,incoming,{phaseResult=false,spiritWolf=null}=
  if(!incoming)return incoming;
  preserveRousingVerse1061(current,incoming);
  preserveHolyInsight1061(current,incoming);
+ preserveBattleRoar1061(current,incoming);
  preserveEagleEye1061(current,incoming);
  for(const field of ['arcaneIntellectDiscard1061',arcaneIntellectReceipts1061]){
   if(current?.[field]&&arcaneIntellectScope1061(current)===arcaneIntellectScope1061(incoming))incoming[field]=structuredClone(current[field]);
@@ -2071,5 +2121,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+return {eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

@@ -586,6 +586,7 @@ async function play(card){
 async function playChosenCard(card,h,choices){
  const {choose,confirm,send}=choices;
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H012-011')return send('PLAY_HEAL_SUMMON',args);
  if(card.id==='H001-012'){
   const first=await choose(R.rallyTargets(g),'Rally: choose a Hero in Aldric’s Location (Cancel keeps the card)',heroDisplayName,true);
   if(!first)return {cancelled:true};

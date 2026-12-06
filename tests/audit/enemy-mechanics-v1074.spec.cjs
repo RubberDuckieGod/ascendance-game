@@ -513,6 +513,35 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
 }
+for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar adds one Attack to the normal Basic and Savage Chop controls`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Garruk','Aldric'],actor:'Garruk',turnActions:{Garruk:4},
+  cards:{Garruk:['H012-011','H012-001']},enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);
+ const [owner]=room.pages;
+ try{
+  const read=page=>page.evaluate(()=>({
+   actions:heroActionCount('Garruk'),enemyHp:g.tiles['0,0'].enemies[0].hp,
+   discarded:runtimeHeroState('Garruk').discard.map(card=>card.id),
+   bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
+  }));
+  const before=await read(owner);
+  const {basic,chop}=await owner.evaluate(()=>({basic:activeAttackValue(),chop:extraAttack('Garruk')}));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
+  await expect.poll(()=>read(owner)).toEqual({...before,actions:before.actions-1,discarded:['H012-011'],bonus:1});
+  await owner.locator('#attack').click();
+  const first={...before,actions:before.actions-2,enemyHp:before.enemyHp-basic-1,discarded:['H012-011'],bonus:1};
+  await expect.poll(()=>read(owner)).toEqual(first);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Savage Chop\b/}).click();
+  const second={...first,actions:first.actions-1,enemyHp:first.enemyHp-chop-3,discarded:['H012-011','H012-001']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(second);
+  if(multi){
+   const receipts=await owner.evaluate(()=>enemyAudit1074.sent.filter(message=>message.type==='COMBAT_COMMAND')
+    .flatMap(message=>message.data.enemyEvents1074||[]).flatMap(event=>event.attack?.battleRoar1061?[event.attack.battleRoar1061]:[]));
+   expect(receipts).toHaveLength(2);
+   expect(new Set(receipts.map(receipt=>receipt.cardUid)).size).toBe(1);
+   await info.attach('battle-roar-exact-combat-receipts',{body:JSON.stringify(receipts),contentType:'application/json'});
+  }
+ }finally{await room.close()}
+});
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
