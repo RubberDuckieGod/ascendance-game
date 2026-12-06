@@ -619,9 +619,11 @@ async function bearDraw(page){
 }
 const bearHealth=page=>page.evaluate(()=>g.tiles['1,0'].enemies.find(enemy=>enemy.workbookId==='E025')?.hp||0);
 async function bearAttack(page,witness=page){
+ const dragonStrike=page.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
  for(let last=18,i=0;i<3&&last>0;i++){
   await expect(page.locator('#attack')).toBeEnabled();
   await page.locator('#attack').click();
+  await dragonStrike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
   await expect.poll(()=>bearHealth(witness)).toBeLessThan(last);
   last=await bearHealth(witness);
  }

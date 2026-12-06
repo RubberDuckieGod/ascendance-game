@@ -7514,7 +7514,8 @@ for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield
   await trackIncomingArmor(room,defender);
   const before=await owner.evaluate(hero=>{
    const enemy=g.tiles['0,0'].enemies[0],armor=heroArmorValue(hero);
-   enemy.attack=armor+2;
+   // A lone Goblin Raider adds 1 Attack through its printed Reckless Assault.
+   enemy.attack=armor+1;
    const elara=runtimeHeroState('Elara');
    const chosen=elara.hand.find(row=>row.id==='H003-007');
    const heal=window.healHeroBy;

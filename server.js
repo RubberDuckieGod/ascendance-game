@@ -8927,6 +8927,7 @@ function ensureExploreStore3305(r){
   for(const p of Object.values(r.explorePending3305)){
     if(p?.kind==='search'&&exploreCardKey3305(p.card)===goblinSignal1061.searchCardId)p[goblinSignal1061.tokenKey]??=crypto.randomUUID();
     if(p?.kind==='search'&&searchRecovery1061.handles(exploreCardKey3305(p.card)))p[searchRecovery1061.tokenKey]??=crypto.randomUUID();
+    if(p?.kind==='search'&&exploreCardKey3305(p.card)===searchGoldRewards1061.spoilsId)p.oldBattlefieldSpoilsToken1061??=crypto.randomUUID();
     if(p?.kind!=='search'||exploreCardKey3305(p.card)!=='SD004')continue;
     p.oldSupplyCrateToken??=crypto.randomUUID();
     const g=gameFromRoom3300(r);
@@ -9689,7 +9690,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
  const spoilsSearch=!cancel&&!manifest&&searchId===searchGoldRewards1061.spoilsId;
  const spoilsChoice=cmd.oldBattlefieldSpoilsChoice;
- if((spoilsSearch||spoilsChoice!==undefined)&&(!spoilsSearch||!searchGoldRewards1061.spoilsChoice(spoilsChoice)||
+ if((spoilsSearch||spoilsChoice!==undefined)&&(!spoilsSearch||!p.oldBattlefieldSpoilsToken1061||!searchGoldRewards1061.spoilsChoice(spoilsChoice)||
     cmd.oldBattlefieldSpoilsToken1061!==p.oldBattlefieldSpoilsToken1061||p.hero!==hero||p.round!==Number(g.round||1)||
     !searchGoldRewards1061.spoilsEligible(searchSite)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
     !p.free&&(p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))

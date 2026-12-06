@@ -14173,6 +14173,76 @@ for(const skipped of [false,true])test(`SD045 draws the searching Hero’s own c
  }
 });
 
+for(const branch of ['gold','common','rare'])test(`SD017 authenticates and saves Old Battlefield Spoils ${branch}`,async t=>{
+ const hero='Lyra',search={id:'SD017',name:'Old Battlefield Spoils',uid:'spoils-physical-search',elig:['Battlefield','Plains','Ruins']};
+ const stock={Common:branch==='rare'?[]:['EQ002'],Uncommon:[],Rare:branch==='common'?[]:['EQ005'],Epic:[],
+  Legendary:[],'Legendary Artifact':[],'Mythic Artifact':[]};
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE002',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',type:'Ruins',traits:['Ruins','Outdoor'],
+   visited:true,revealResolved:true,revealed:true,searchLimit:1,searchCount:0,enemies:[]});
+  g.searchDeck=[search];g.partySearchDiscard1058=[];g.gold=25;g.equipmentDecks=stock;
+ }});
+ const file=path.join(dir,name+'.json');
+ const snapshot=async (who=b)=>(await who.canonical()).data;
+ const view=state=>{
+  const g=state.game,pending=state.explorationAuthority3305?.pendingByHero?.[hero];
+  return {actions:g.lyra.actions,owner:g.roomAuthority3300.turnHero,searchCount:g.tiles['0,0'].searchCount,
+   pending:pending?{card:pending.card.uid,token:pending.oldBattlefieldSpoilsToken1061}:null,
+   deck:g.searchDeck.map(card=>card.uid),discard:g.partySearchDiscard1058.map(({uid,id,name})=>({uid,id,name})),
+   gold:g.gold,stock:g.equipmentDecks,held:g.inventory.Lyra,peerHeld:g.inventory.Aldric};
+ };
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const initial=view(await snapshot(a));
+ assert.equal(initial.actions,1);assert.deepEqual(initial.deck,[search.uid]);
+ const drawn=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[search.id]});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const pending=drawn.data.result.pending,token=pending.oldBattlefieldSpoilsToken1061;
+ assert.equal(pending.card.uid,search.uid);assert.equal(typeof token,'string');assert.ok(token.length>0);
+ const open=view(await snapshot());
+ assert.deepEqual(open,{...initial,actions:0,pending:{card:search.uid,token},deck:[]});
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/current Exploration/);
+ const command={id:'SD017-SETTLE',hero,oldBattlefieldSpoilsChoice:branch==='gold'?'gold':'equipment',oldBattlefieldSpoilsToken1061:token};
+ const settle=(who,overrides={})=>who.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{...command,...overrides});
+ assert.match((await settle(b,{id:'SD017-WRONG-OWNER'})).data.reason,/own Hero/);
+ assert.match((await settle(a,{id:'SD017-STALE-REWARD',oldBattlefieldSpoilsToken1061:'stale'})).data.reason,/current Old Battlefield Spoils Search/);
+ assert.match((await settle(a,{id:'SD017-NO-TOKEN',oldBattlefieldSpoilsToken1061:undefined})).data.reason,/current Old Battlefield Spoils Search/);
+ assert.match((await settle(a,{id:'SD017-INVALID-REWARD',oldBattlefieldSpoilsChoice:'both'})).data.reason,/current Old Battlefield Spoils Search/);
+ assert.deepEqual(view(await snapshot()),open);
+ const originalDisk=JSON.parse(fs.readFileSync(file,'utf8'));
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const declined=await settle(a);
+  assert.equal(declined.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(declined.data.reason,/could not be saved/);
+  assert.deepEqual(view(await snapshot()),open);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),originalDisk);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ let owner=a;
+ if(branch==='gold'){
+  const rejoinToken3321=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.close();await closed;
+  owner=await connect(name,hero);
+  await owner.wait(owner.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(view(await snapshot(owner)),open);
+ }
+ const completed=await settle(owner);
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ const reward=branch==='gold'?{gold:30}:{drawn:branch==='common'?'EQ002':'EQ005',kept:branch==='common'};
+ assert.deepEqual(completed.data.result.oldBattlefieldSpoils1061,reward);
+ assert.equal((await settle(owner)).data.duplicate,true);
+ assert.equal((await settle(owner,{id:'SD017-FINISHED-REPLAY'})).type,'EXPLORATION_COMMAND_REJECTED');
+ const expected={...initial,actions:0,owner:null,pending:null,searchCount:1,deck:[],discard:[{id:search.id,name:search.name,uid:search.uid}],
+  gold:branch==='gold'?55:25,stock:{...initial.stock,Common:branch==='common'?[]:initial.stock.Common},
+  held:branch==='common'?[{key:'equipment:EQ002',kind:'equipment',id:'EQ002',qty:1}]:initial.held};
+ const final=await snapshot();
+ assert.deepEqual(view(final),expected);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state),expected);
+ if(branch==='gold')assert.deepEqual(final.game.goldLedger1067.entries.filter(entry=>entry.cardId===search.id)
+  .map(({hero,delta,source})=>({hero,delta,source})),[{hero,delta:30,source:'Search reward'}]);
+ t.diagnostic(JSON.stringify({branch,reward,noDuplicate:true,rolledBack:true,rejoinedWithChoice:branch==='gold',before:initial,after:expected}));
+});
+
 test('SD022 keeps the last paid Search at its owner until the immediate free Move is resolved',async t=>{
  const {a,b,name}=await room('E001',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
