@@ -3049,7 +3049,7 @@ test('EQ121 Kindled Focus commits only the first damaging Fire Hero card through
  assert.equal(W.kindledFocusReceipt((await b.canonical()).data.game,'Malachar').cardUid,owned.uid);
 });
 
-async function survivingCombustionRoom(label){
+async function survivingCombustionRoom(label,{lethal=false}={}){
  const hero='Malachar',card={id:'H011-009',uid:'combustion-at-the-boundary',name:'Combustion',cost:2,speed:'Action',
   category:'Attack',traits:'Arcane; Fire; Spell; Evocation',keywords:'Fire'};
  const enemy=(name)=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,armor:1,conditions:[],enemyState1074:{}});
@@ -3059,6 +3059,10 @@ async function survivingCombustionRoom(label){
   const template=copy(g.tiles['1,0']);
   for(let x=0;x<=4;x++)g.tiles[x+',0']={...copy(template),edges:{W:x>0,E:x<4},enemies:[]};
   g.tiles['3,0'].enemies=[enemy('Surviving primary'),enemy('Same-site alternate')];
+  if(lethal){
+   g.tiles['3,0'].enemies[0].hp=7;
+   g.tiles['3,0'].enemies[1].conditions=[{name:'Barrier',remaining:2}];
+  }
   g.tiles['4,0'].enemies=[enemy('Fourth connection')];
   g.tiles['0,0'].edges.S={open:false};
   g.tiles['0,1']={...copy(template),edges:{N:{open:false}},enemies:[enemy('Closed connection')]};
@@ -3103,6 +3107,29 @@ test('the paid Combustion room saves one hit and one physical discard when the t
   health:{...view(opening).health,'Surviving primary':13}};
  for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
   assert.deepEqual(view(game),expected);
+});
+
+test('the paid Combustion room commits the exact two direct damage against a different Enemy’s Barrier',async()=>{
+ const {a,b,canonical,restored,opening,card}=await survivingCombustionRoom('RIDER-BARRIER',{lethal:true});
+ const [primary,alternate]=opening.tiles['3,0'].enemies;
+ const attack={attackerId:'Malachar',attackerKind:'hero',ranged:true,melee:false,damageType:'Fire',
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid,kindledFocus1061:{cardUid:card.uid,castId:'one-combustion'}};
+ const first=damagePacket(opening,6,attack,primary.roomEnemyId3301);
+ const followUp=damagePacket(first.trial,2,{attackerId:attack.attackerId,attackerKind:'hero',isAttack:false,
+  ranged:true,melee:false,damageType:'Physical',equipmentCard1061:card.id,equipmentCardUid1061:card.uid},alternate.roomEnemyId3301);
+ assert.deepEqual([first.event.afterDamage,followUp.event.afterDamage],[7,0]);
+ const resolve=()=>a.rpc('COMBAT_COMMAND','',{id:'COMBUSTION-RIDER-BARRIER',
+  changes:[...first.changes,{enemyId:alternate.roomEnemyId3301,removeConditions:alternate.conditions}],
+  enemyEvents1074:[first.event,followUp.event]});
+ const answer=await resolve();
+ assert.equal(answer.type,'COMBAT_COMMAND_ACK',answer.data.reason);
+ assert.equal((await resolve()).data.duplicate,true);
+ for(const game of [await canonical(b),await restored()]){
+  assert.deepEqual(game.tiles['3,0'].enemies.map(en=>({name:en.name,hp:en.hp,conditions:en.conditions})),
+   [{name:alternate.name,hp:20,conditions:[]}]);
+  assert.equal(game.tiles['4,0'].enemies[0].hp,20);
+  assert.equal(W.kindledFocusReceipt(game,'Malachar').cardUid,card.uid);
+ }
 });
 
 test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal hit across connected Locations',async t=>{

@@ -5144,9 +5144,12 @@ function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
 function extraDealDirect(q,n,label,card){
  const hero=q.attackerId,W=window.ascEnemyWorld1074,E=window.ascEnemyRuntime1074;
+ const combustion=card?.id==='H011-009';
  const sunhammer=['H004-002','H004-004','H011-009'].includes(card?.id)&&window.ascStatusRules33627?.wearWeapon(g,hero,'EQ115');
- const damage=hero&&(W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero)||sunhammer)?
-  E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false}):null;
+ const resolved=hero&&(combustion||W?.flamingLongswordCopy(g,hero)||W?.bloodletterAxe(g,hero)||sunhammer)?
+  E?.damage(q.en,n,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,
+   ...(combustion?{equipmentCard1061:card.id,equipmentCardUid1061:card.uid}:{})}):null;
+ const damage=resolved??(combustion?window.ascStatusRules33627?.damage(q.en,n):null);
  if(damage==null)q.en.hp=Math.max(0,q.en.hp-n);
  log(damage==null?`${label}: ${q.en.name} suffers ${n} damage.`:`${label}: ${q.en.name} loses ${damage} Health after damage effects.`);
  if(q.en.hp<=0){
@@ -8615,10 +8618,7 @@ if(typeof addHeroCondition==='function'){
      }
      if(id==='H011-009'&&ar.dead){
       const q2=chooseEnemy(h,3,'Combustion: another Enemy in that Location',q.t,q.en,combustionLocations);
-      if(q2){
-       if(window.ascEnemyWorld1074?.bloodletterAxe(g,h)||window.ascStatusRules33627?.wearWeapon(g,h,'EQ115'))extraDealDirect({...q2,attackerId:h},2,c.name,c);
-       else{q2.en.hp=Math.max(0,q2.en.hp-2);log(`Combustion: ${q2.en.name} suffers 2 damage.`)}
-      }
+      if(q2)extraDealDirect({...q2,attackerId:h},2,c.name,c);
      }
      if(id==='H013-007'&&ar.dead&&hasHarmful(q.en))healHeroBy(h,1,'Soul Rend');if(id==='H014-008'&&ar.damage>0)healHeroBy(h,1,'Life Drain');if(id==='H015-006'&&confirm('Passing Strike: Move after the Attack?'))moveOne(h,true,'Passing Strike');return true;
    }
