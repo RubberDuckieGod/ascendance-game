@@ -383,6 +383,7 @@ function parseSavedRoom3364(f){
 function preserveForgeAccess1061(game,previous){
  const campaign=game?.campaign;if(!campaign)return;
  encounterEffects1070.preserveDragonHoard(previous,game);
+ encounterEffects1070.preservePhoenixHeart(previous,game);
  encounterEffects1070.preserveFirstKingCrown(previous,game);
  const existing=previous?.campaign;
  const sameCampaign=existing&&existing.instanceId32537===campaign.instanceId32537;
@@ -8001,6 +8002,7 @@ function finishEncounter3305(r,hero,cmd={}){
   return {changed:true,fullStateChanged:true,firstVisitTileKey:p.firstVisitTileKey||null,hiddenTrail1067:choice};
  }
  if(encounterEffects1070.supports(p)){
+  if(p.card?.id==='EN056'&&cmd.encounterSerial33621!==p.encounterSerial33621)return {error:'Resolve the current Magma Vent Encounter.'};
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
   const out=encounterEffects1070.resolve(g,p,cmd.encounterChoices1070||{},{
    room:true,makeEnemy:encounterEnemy1070,undertowOwner:roomHoldTheLineOwner1061(r),random:()=>crypto.randomInt(0,0x100000000)/0x100000000});
@@ -10959,8 +10961,8 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN020','EN023','EN027'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||encounterEffects1070.protectedHazard(pending?.card?.id));
-   const tracksEncounter=card=>['EN015','EN019','EN020','EN022','EN023','EN027'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+    (['EN020','EN023','EN027','EN056'].includes(pending?.card?.id)||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||encounterEffects1070.protectedHazard(pending?.card?.id));
+   const tracksEncounter=card=>['EN015','EN019','EN020','EN022','EN023','EN027','EN056'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[cmd.origin?.firstVisitTileKey||
     enemyWorld1074.key(cmd.origin||statusRules33627.position(g,hero))];

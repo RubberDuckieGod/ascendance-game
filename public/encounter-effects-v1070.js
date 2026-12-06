@@ -217,6 +217,16 @@ function preserveDragonHoard(before,next){
  if(same&&before.lootAcquired321?.LT153)(next.lootAcquired321??={}).LT153=true;
  else if(next.lootAcquired321)delete next.lootAcquired321.LT153;
 }
+const phoenixHeartSpent='phoenixHeartSpent33612';
+const magmaVentHeartReceipt='magmaVentPhoenixHeart1061';
+function preservePhoenixHeart(before,next){
+ const old=before?.campaign,current=next?.campaign;
+ if(!current)return;
+ const same=old&&String(old.instanceId32537||'')===String(current.instanceId32537||'');
+ if(same&&old[phoenixHeartSpent]===true)current[phoenixHeartSpent]=true;
+ if(same&&old[magmaVentHeartReceipt])current[magmaVentHeartReceipt]=copy(old[magmaVentHeartReceipt]);
+ else delete current[magmaVentHeartReceipt];
+}
 const heatMiragePressureField='heatMiragePressure1070';
 const coastHazards=new Set(['EN076','EN084','EN087']),sunscarHazards=new Set(['EN091','EN104']);
 const regionalHazardCard=id=>coastHazards.has(id)||sunscarHazards.has(id);
@@ -598,7 +608,27 @@ function chooseOption(choices,key,label,options){
  return value;
 }
 const ropeCopy=(g,h)=>(g.inventory?.[h]||[]).find(item=>item.kind==='loot'&&item.id==='LT025'&&Number(item.qty)>0);
+const phoenixHeartOptions=()=>[opt('use-phoenix-heart','Use Phoenix Heart'),opt('decline-phoenix-heart','Keep Phoenix Heart')];
+function magmaVentPhoenixHeart(g,p,target,damageContext){
+ if(p?.card?.id!=='EN056'||band(p)!==0||p.truePaths33621?.chosen===null||g.campaign?.[phoenixHeartSpent]||g.phase!=='Hero Phase'||
+    !living(g).includes(target)||S.offBoard(body(g,target)))return null;
+ const origin=p?.origin||pos(g,target),tile=g.tiles?.[at(origin)];
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||at(pos(g,target))!==at(origin))return null;
+ const held=(g.partyHeroes||[]).flatMap(hero=>(g.inventory?.[hero]||[])
+  .filter(row=>row.kind==='loot'&&row.id==='LT157'&&Number(row.qty)>0).map(row=>({hero,qty:Number(row.qty)})));
+ if(held.length!==1||held[0].qty!==1)return null;
+ const trial=copy(g);
+ dealEncounterDamage(trial,target,1,{...damageContext,log:()=>{}});
+ return body(trial,target).hp===0?held[0].hero:null;
+}
+function magmaVentDamageContext(g,p){
+ const serial=Number(p.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1);
+ return /\bHazard\b/i.test(String(p.card.type||''))?
+  {encounter:'ENC1070-'+R.sourceReceipt(g,'encounter-effect-1070',String(serial))}:{};
+}
 function hazardOwnerOptions(g,p,h){
+ if(p?.kind==='encounter'&&p.card?.id==='EN056'&&magmaVentPhoenixHeart(g,p,p.hero,magmaVentDamageContext(g,p))===h)
+  return phoenixHeartOptions();
  if(p?.kind!=='encounter'||p.hero===h||!living(g).includes(h))return [];
  if(p.card?.id==='EN010'&&band(p)===1)return [opt('action','Spend 1 extra Action next turn'),opt('damage','Suffer 1 damage')];
  if(p.card?.id==='EN021'&&band(p)===2&&ropeCopy(g,h))return [opt('offer','Offer Rope & Grapnel'),opt('withdraw','Withdraw Rope & Grapnel')];
@@ -606,6 +636,7 @@ function hazardOwnerOptions(g,p,h){
 }
 function recordHazardOwnerChoice(g,p,h,choice){
  if(!hazardOwnerOptions(g,p,h).some(option=>option.value===choice))return false;
+ if(p.card?.id==='EN056'&&own(p.hazardChoices1070||{},h))return false;
  (p.hazardChoices1070??={})[h]=choice;
  return true;
 }
@@ -712,11 +743,21 @@ function continueUndertow(current,actor,{serial,choices={}}={},env={}){
   return {game:g,result:{changed:true,heroChanged:true,resourceChanged:true,fullStateChanged:true,messages,undertow:progress}};
  }catch(err){return err?.choice?{choice:err.choice}:{error:err?.error||String(err?.message||err)}}
 }
-function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly}){
+function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly,phoenixHeart}){
  const b=body(g,h);if(!b||b.hp<=0)return;
  const before=Number(b.hp),amount=encounter?S.trailwiseDamage(g,h,n,{encounter,unavoidable,log}):n;
+ let saved=false;
  if(unavoidable){b.hp=Math.max(0,before-amount);S.lastCitadelHealthLoss1061(g,h,before,b.hp,encounter||'Encounter damage')}
- else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage'});
+ else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage',
+  beforeDefeat:phoenixHeart?()=>{saved=true;return true;}:undefined});
+ if(saved){
+  b.hp=S.maxHp(g,h);
+  g.campaign??={};
+  g.campaign[phoenixHeartSpent]=true;
+  g.campaign[magmaVentHeartReceipt]={...phoenixHeart,health:b.hp};
+  log('Phoenix Heart restores '+h+' to full Health and is spent for this Campaign.');
+  return;
+ }
  S.markHeroDefeated(g,h,{hasLivingAlly});log(h+' suffers '+(before-b.hp)+(unavoidable?' unavoidable':'')+' damage.');
 }
 const blightRules=()=>typeof module==='object'&&module.exports?require('./blight-encounter-rules-33624.js'):globalThis.ascBlightEncounterRules33624;
@@ -1017,7 +1058,22 @@ function resolve(current,p,choices={},env={}){
     if(keys.length)addHazard(g,receipt,id,'fracture',keys,actor);else log('No eligible connected Location remains for a Fracture.');
     if(n===1&&!discard(actor,'fracture-discard','Suffer 1 damage'))damage(actor,1);if(n===2)spawn('E057');break;}
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
-   case 'EN056':if(n===0)damage(actor,1);else here.forEach(h=>damage(h,n===3?2:1,n===2));if(n>=2)spawn('E061');material(actor,null,fire);break;
+   case 'EN056':{
+    if(n===0){
+     const context=magmaVentDamageContext(g,p),holder=magmaVentPhoenixHeart(g,p,actor,context);
+     let phoenixHeart;
+     if(holder){
+      const label='Phoenix Heart — '+holder+' may prevent '+actor+'’s Defeat and restore full Health';
+      const answer=env.room?p.hazardChoices1070?.[holder]:choose('phoenix-heart',label,phoenixHeartOptions());
+      if(!phoenixHeartOptions().some(option=>option.value===answer))throw {error:'Wait for '+holder+'’s Phoenix Heart choice.'};
+      if(answer==='use-phoenix-heart')phoenixHeart={owner:holder,target:actor,cardId:'LT157',encounterSerial:serial,quest:g.campaign?.currentQuest};
+     }
+     dealEncounterDamage(g,actor,1,{...context,log,phoenixHeart});
+    }else here.forEach(h=>damage(h,n===3?2:1,n===2));
+    if(n>=2)spawn('E061');
+    material(actor,null,fire);
+    break;
+   }
    case 'EN058':if(n===0)status(actor,'Inspired','Until the end of your next turn.');else if(n===1){const answer=choose('heartstone','Choose recovery or cycling',[opt('heal','Recover 2 Health'),opt('cards','Draw 2, then discard 1')]);if(answer==='heal')heal(actor,2);else cycle(actor,2,'heartstone-card')}else {all.forEach(h=>status(h,'Inspired'));if(n===2)spawn('E065');else group(['E063',1],['E065',1])}break;
    case 'EN059':if(perkTrack('c3Instability')>=6)damage(actor,1);if(n===0)gold(15);else materialOrGold([0,25,40,60][n],['','Common','Uncommon','Rare'][n],null,'forge-cache');break;
    case 'EN060':case 'EN075':case 'EN090':case 'EN105':if(n===1){const pool=id==='EN090'||id==='EN105'?[actor]:all;for(const h of pool)discard(h,'omen-'+h,'No effect')}else if(n===2){for(const h of all){if(!discard(h,'omen-'+h,id==='EN060'?'Suffer 1 damage':'Lose Inspired')){if(id==='EN060')damage(h,1);else remove(h,'Inspired')}}}else if(n===3){all.forEach(h=>remove(h,id==='EN060'?'Inspired':'Guarded'));spawn({EN060:'E063',EN075:'E085',EN090:'E104',EN105:'E118'}[id])}break;
@@ -1099,5 +1155,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
