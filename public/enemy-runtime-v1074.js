@@ -4887,7 +4887,7 @@ function install(){
    const out=entry.apply(this,arguments);
    if(W.key(heroPos(h))!==from){
     const body=S.body(G(),h);
-    const plannedFreeMove=source.moveGrant1061==='SD033'||source.moveGrant1061==='LT140';
+    const plannedFreeMove=['SD022','SD033','LT140'].includes(source.moveGrant1061);
     if(!forced&&!(online()&&plannedFreeMove))body.actions=Math.max(0,num(body.actions)-cost.cost-num(source.shortcutTerrain));
     if(plannedFreeMove){
      if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);

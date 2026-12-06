@@ -1718,6 +1718,61 @@ for(const schedule of [
  });
 }
 
+for(const branch of [
+ {name:'uses the last Action and opens the selected First Visit',site:'L006',actions:1,accept:true},
+ {name:'declines the immediate Move',site:'L043',actions:2},
+ {name:'requires the remaining Action to leave Difficult Terrain',site:'L002',actions:2,accept:true,extra:1},
+ {name:'cannot leave Difficult Terrain without the extra Action',site:'L002',actions:1,noOffer:true},
+])for(const online of [false,true]){
+ signalTest(`SD022 actual paid Search ${branch.name} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[],choices=[],peer=online?await browser.newPage():null;
+  const file=path.join(server.dir,room+'.json');
+  try{
+   await open(page,server.url,errors,dialog=>{
+    if(!dialog.message().startsWith('Secret Footpath: Move to'))return;
+    choices.push(dialog.message());
+    return branch.accept?dialog.accept():dialog.dismiss();
+   });
+   const initial=await seed(page,{search:'SD022',online,location:branch.site,quest:'Q004',event:'WE002',
+    fixed:3,actions:branch.actions,searchLimit:1,villageTrail:true,party:['Garruk','Rowan']});
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const read=(game=g)=>({round:game.round,actions:game.heroRuntimeStates.Garruk.actions,x:game.heroRuntimeStates.Garruk.x,
+    otherX:game.heroRuntimeStates.Rowan.x,searches:game.tiles['0,0'].searchCount,
+    discarded:(game.partySearchDiscard1058??[]).map(card=>card.id),travel:game.encDeck.map(card=>card.id)});
+   const before=await page.evaluate(read);
+   expect(before).toMatchObject({round:10,actions:branch.actions,x:0,searches:0,discarded:[],travel:['EN030']});
+   await drawSearch(page,'SD022','Secret Footpath');
+   await expect.poll(()=>page.evaluate(read)).toMatchObject({actions:branch.actions-1,searches:0});
+   await page.locator('#resolveSearch').click();
+   const expected={...before,actions:branch.actions-1-(branch.extra??0),x:Number(!!branch.accept),
+    searches:1,discarded:['SD022'],travel:branch.accept?[]:['EN030']};
+   if(branch.accept){
+    await encounterPending(page,'EN030','Quiet Road');
+    expect(await page.evaluate(()=>[pEnc.source,pEnc.severity])).toEqual(['First Visit',3]);
+   }else{
+    await page.waitForFunction(()=>!pSearch&&!pEnc);
+   }
+   await expect.poll(()=>page.evaluate(read)).toEqual(expected);
+   if(peer){
+    expect(await peer.evaluate(read,(await canonical(peer)).game)).toEqual(expected);
+    expect(await peer.evaluate(read,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+   }
+   if(branch.accept){
+    await page.locator('#resolveEnc').click();
+    await page.waitForFunction(()=>!pEnc&&g.tiles['1,0'].visited);
+   }
+   expect(choices).toHaveLength(branch.noOffer?0:1);
+   if(branch.extra)expect(choices[0]).toContain('1 additional Action');
+   expect(errors).toEqual([]);
+   await info.attach('secret-footpath-native',{contentType:'application/json',
+    body:JSON.stringify({online,branch:branch.name,before,after:expected,choices})});
+  }finally{if(peer)await peer.close()}
+ });
+}
+
 for(const scenario of [
  {id:'SD031',name:'Moment of Calm',location:'L006',choice:'draw',answer:'1'},
  {id:'SD031',name:'Moment of Calm',location:'L017',choice:'recover',answer:'2',health:1},

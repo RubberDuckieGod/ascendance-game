@@ -13003,6 +13003,122 @@ for(const skipped of [false,true])test(`SD045 draws the searching Hero’s own c
  }
 });
 
+test('SD022 keeps the last paid Search at its owner until the immediate free Move is resolved',async t=>{
+ const {a,b,name}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],
+   searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  Object.assign(g.tiles['1,0'],{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor'],revealed:true,
+   visited:false,enc:true});
+  g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',uid:'FOOTPATH-FIRST-VISIT',fixedSeverity:3}];
+  g.searchDeck=[{id:'SD022',name:'Secret Footpath',elig:['Forest','Hills','Meadow']}];
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ assert.equal(pay.data.turn.actions.Lyra,1);
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD022']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.pending.card.id,'SD022');
+ assert.equal(paid.data.turn.actions.Lyra,0);
+ assert.equal(paid.data.turn.turnHero,'Lyra');
+ const offered=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'FOOTPATH-OPEN'});
+ assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+ // The normal turn projection is allowed to settle spent Actions after a Search.
+ const reported=await a.rpc('TURN_COMMAND','STATUS',{pending:false});
+ assert.equal(reported.type,'TURN_COMMAND_ACK',reported.data.reason);
+ const held=(await b.canonical()).data;
+ t.diagnostic(JSON.stringify({round:held.game.round,action:held.game.lyra.actions,searches:held.game.tiles['0,0'].searchCount,
+  owner:held.game.roomAuthority3300.turnHero,pending:held.explorationAuthority3305?.pendingByHero?.Lyra?.kind??null,
+  obsoleteGrant:held.game.heavySwing1061?.searchMoves?.Lyra?.SD022??null}));
+ assert.equal(held.game.roomAuthority3300.turnHero,'Lyra');
+ assert.equal(held.game.lyra.actions,0);
+ assert.equal(held.game.tiles['0,0'].searchCount,0);
+ assert.equal(held.explorationAuthority3305.pendingByHero.Lyra?.card?.id,'SD022');
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,'Lyra');
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const file=path.join(dir,name+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ assert.equal(read().game.roomAuthority3300.turnHero,'Lyra');
+ const settle=(socket,destination,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id,secretFootpathTarget1061:destination});
+ assert.equal((await settle(b,'1,0','FOOTPATH-OTHER')).type,'EXPLORATION_COMMAND_REJECTED');
+ const unreachable=await settle(owner,'2,0','FOOTPATH-NONADJACENT');
+ assert.equal(unreachable.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(unreachable.data.reason,/connected revealed Location/);
+ const attempt=()=>settle(owner,'1,0','FOOTPATH-EXACT');
+ const saved=read();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await attempt();assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(read(),saved);
+  assert.equal((await b.canonical()).data.game.lyra.x,0);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const moved=await attempt();
+ assert.equal(moved.type,'EXPLORATION_COMMAND_ACK',moved.data.reason);
+ assert.deepEqual(moved.data.result.secretFootpath1061,{destination:'1,0',cost:0});
+ assert.equal((await attempt()).data.duplicate,true);
+ const result=read();
+ assert.equal(result.game.lyra.x,1);
+ assert.equal(result.game.lyra.actions,0);
+ assert.equal(result.game.tiles['0,0'].searchCount,1);
+ assert.deepEqual(result.game.partySearchDiscard1058.map(card=>card.id),['SD022']);
+ assert.equal(result.game.healingEntries33627.Lyra.tileKey,'1,0');
+ assert.equal(result.game.roomAuthority3300.turnHero,'Lyra');
+ const next=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+  source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'},worldModifier:0});
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ assert.equal(next.data.result.pending.card.uid,'FOOTPATH-FIRST-VISIT');
+ const completed=await owner.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.data.result.pending.encounterSerial33621,
+  encounterChoices1070:{rest:'decline'}});
+ assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+ assert.equal(read().game.tiles['1,0'].visited,true);
+});
+for(const branch of [
+ {name:'declines the available free Move',site:'L043',choice:null,actions:2,left:1},
+ {name:'uses one free Move plus the exact Difficult Terrain Action',site:'L002',difficult:true,choice:'1,0',actions:2,left:0},
+ {name:'cannot leave Difficult Terrain with only the granted Move',site:'L002',difficult:true,choice:null,actions:1,left:0},
+ {name:'cannot take an immediate voluntary Move while Rooted',site:'L006',rooted:true,choice:null,actions:2,left:1},
+])test(`SD022 paid Secret Footpath ${branch.name}`,async t=>{
+ const {a,b}=await room('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:branch.site,terrain:branch.site==='L043'?'Meadow':'Forest',
+   traits:['Outdoor',...(branch.difficult?['Difficult Terrain']:[])],searchLimit:1,searchCount:0,enemies:[],revealed:true});
+  if(branch.rooted)g.lyra.conditions=['Rooted'];
+  g.searchDeck=[{id:'SD022',name:'Secret Footpath',elig:['Forest','Hills','Meadow']}];
+ }});
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:branch.actions-3});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const paid=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD022']});
+ assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.turn.actions.Lyra,branch.actions-1);
+ if(branch.rooted||branch.difficult&&branch.actions===1){
+  const refused=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{secretFootpathTarget1061:'1,0'});
+  assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await b.canonical()).data.game.tiles['0,0'].searchCount,0);
+ }
+ const done=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{secretFootpathTarget1061:branch.choice});
+ assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+ assert.deepEqual(done.data.result.secretFootpath1061,{destination:branch.choice,cost:Number(!!branch.choice&&branch.difficult)});
+ const result=(await b.canonical()).data.game;
+ assert.deepEqual([result.lyra.x,result.lyra.actions,result.tiles['0,0'].searchCount],[Number(!!branch.choice),branch.left,1]);
+ assert.deepEqual(result.partySearchDiscard1058.map(card=>card.id),['SD022']);
+ t.diagnostic(JSON.stringify({site:branch.site,startActions:branch.actions,searchActions:branch.actions-1,endActions:result.lyra.actions,
+  destination:done.data.result.secretFootpath1061.destination,additional:done.data.result.secretFootpath1061.cost}));
+});
+test('SD022 does not grant an Engaged Hidden Hero a voluntary Move',()=>{
+ const Footpath=require('../public/search-shortcut-rules-1061.js');
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',traits:['Outdoor','Forest'],revealed:true});
+  g.tiles['1,0'].revealed=true;
+  g.lyra.conditions=['Hidden'];g.lyra.actions=2;
+ }});
+ assert.equal(W.openRevealedConnection(game,'0,0','1,0'),true);
+ assert.equal(S.isConcealed(game.lyra),true);
+ assert.equal(Footpath.footpathPlan(game,'Lyra','1,0'),null);
+ game.tiles['0,0'].enemies=[];
+ assert.equal(Footpath.footpathPlan(game,'Lyra','1,0').total,0);
+});
 function villageScoutFixture(g){
  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],
