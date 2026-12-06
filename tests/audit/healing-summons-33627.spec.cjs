@@ -403,6 +403,44 @@ for(const weapon of ['EQ006','EQ019','EQ115'])test(`${weapon} room applies its e
  }finally{await room.close()}
 });
 
+for(const lethal of [false,true])test(`EQ115 Arc Cannon keeps its chosen different Enemy after ${lethal?'lethal':'surviving'} Bodyguard interception`,async({browser},info)=>{
+ const room=await nativeRoom(browser,'Mira','H010-007',lethal=>{
+  const leader=encounterEnemy320('E032'),guard=encounterEnemy320('E018'),second=encounterEnemy320('E002');
+  Object.assign(leader,{name:'Arc Cannon original leader',hp:25,max:25,maxHp:25});
+  Object.assign(guard,{name:'Arc Cannon actual interceptor',hp:lethal?1:25,max:25,maxHp:25,conditions:['Guarded']});
+  Object.assign(second,{name:'Arc Cannon chosen secondary',hp:10,max:10,maxHp:10,conditions:['Guarded']});
+  g.tiles['0,0'].enemies=[leader,guard,second];
+  const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ115');
+  if(index<0)throw new Error('Sunhammer stock missing.');
+  deck.splice(index,1);addInventoryItem('Mira','EQ115','equipment',1);equipInventoryItem('Mira','equipment:EQ115');
+ },lethal),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=dialog.message().includes('second Enemy')?'Arc Cannon chosen secondary':'Arc Cannon original leader';
+  const option=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ const read=async()=>{
+  const game=await summonRoomSave(peer),unit=game.heroRuntimeStates.Mira;
+  return {enemies:Object.fromEntries(game.tiles['0,0'].enemies.map(enemy=>[enemy.name,{hp:enemy.hp,conditions:enemy.conditions}])),
+   discard:unit.discard.filter(card=>card.uid==='healing-summon-card').length,actions:unit.actions,pending:unit.miraAttack1069??null};
+ };
+ try{
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(read).toMatchObject({actions:1,discard:1,pending:null,enemies:{
+   'Arc Cannon original leader':{hp:25,conditions:[]},'Arc Cannon chosen secondary':{hp:8,conditions:['Guarded']},
+  }});
+  const result=await read(),guard=result.enemies['Arc Cannon actual interceptor'];
+  if(lethal)expect(guard).toBeUndefined();
+  else{expect(guard.hp).toBeLessThan(25);expect(guard.conditions).toEqual([]);}
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+  await expect.poll(read).toEqual(result);
+  await info.attach('arc-cannon-bodyguard-outcome',{body:JSON.stringify({lethal,result},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ006 solo Blazing Strike can follow Arcane Missile’s direct second hit',async({page})=>{
  await solo(page,'Vaelis','H004-002',['Vaelis']);
  page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());

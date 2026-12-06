@@ -1322,6 +1322,49 @@ for(const consecrated of [false,true])test(`EQ115 Mira’s paid Arc Cannon authe
  assert.deepEqual(saved.enemyRules1074.receipts.radiantImpact1061[hero],{round:initial.round,eventId:second.attack.eventId});
 });
 
+for(const choice of ['different secondary','different secondary after lethal interception','surviving Bodyguard','defeated Bodyguard'])test(`EQ115 Arc Cannon authenticates interception with the ${choice}`,async()=>{
+ const hero='Mira',card={id:'H010-007',uid:'owned-intercepted-arc-cannon',name:'Arc Cannon',category:'Attack',speed:'Action',cost:2};
+ const otherSelected=choice.startsWith('different secondary'),defeatedGuard=choice.includes('lethal')||choice==='defeated Bodyguard';
+ const {a,b}=await room('E032',{owner:hero,peer:'Aldric',enemy:{hp:25,conditions:[]},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,x:0,y:0,actions:0,hand:[card],deck:[],discard:[],conditions:[]}};
+  g.equipped[hero]={Weapon:'EQ115',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies.push(
+   {...copy(C.get('E018')),enemyId:'E018',enemyUid1074:'cannon-original-guard',hp:defeatedGuard?1:16,conditions:['Guarded']},
+   {...copy(C.get('E002')),enemyId:'E002',enemyUid1074:'cannon-other-secondary',hp:10,conditions:['Guarded']});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const start=await read(a),[leader,guard,other]=start.tiles['0,0'].enemies;
+ const pick=(index,enemy)=>({tileKey:'0,0',index,id:enemy.roomEnemyId3301});
+ const receiptId='paid-intercepted-arc-cannon';
+ const paid=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:receiptId,cardId:card.id,cardUid:card.uid,
+  target:pick(0,leader),secondary:otherSelected?pick(2,other):pick(1,guard)});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const baseline=copy(await read(b));
+ const build=(target,incoming,attack)=>{
+  const enemy=W.find(baseline,target.roomEnemyId3301,false).en,beforeState=copy(enemy.enemyState1074||{});
+  const damage=W.damageEnemy(baseline,enemy,incoming,attack);
+  return {enemyId:target.roomEnemyId3301,incoming,afterDamage:damage.damage,beforeState,attack};
+ };
+ const primary=build(guard,4,{eventId:'intercepted-cannon-primary',attackerId:hero,attackerKind:'hero',
+  isAttack:true,melee:true,weaponAttack:false,damageType:'Physical',equipmentCard1061:card.id});
+ const secondary=defeatedGuard&&!otherSelected?null:build(otherSelected?other:guard,2,{eventId:'intercepted-cannon-secondary',attackerId:hero,attackerKind:'hero',
+  isAttack:false,weaponAttack:false,damageType:'Physical',equipmentCard1061:card.id,miraArcCannon1061:{receiptId,cardUid:card.uid}});
+ const submit=(id,enemyEvents1074)=>a.rpc('COMBAT_COMMAND','',{id,enemyEvents1074,changes:[],weaponAttack33621:{grandInventionId:receiptId}});
+ assert.match((await submit('ignore-interception',[{...primary,enemyId:leader.roomEnemyId3301},...(secondary?[secondary]:[])])).data.reason,/exact paid card/);
+ if(secondary)assert.match((await submit('missing-selected-secondary',[primary])).data.reason,/exact paid card/);
+ const result=await submit('intercepted-cannon-resolved',secondary?[primary,secondary]:[primary]);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const after=await read(b);
+ assert.equal(W.find(after,leader.roomEnemyId3301,false).en.hp,leader.hp);
+ assert.equal(W.find(after,guard.roomEnemyId3301,false)?.en.hp,defeatedGuard?undefined:guard.hp-4-(otherSelected?0:2));
+ const nextOther=W.find(after,other.roomEnemyId3301,false).en;
+ assert.equal(nextOther.hp,other.hp-(otherSelected?2:0));
+ assert.deepEqual(nextOther.conditions,['Guarded']);
+ assert.equal(after.heroRuntimeStates[hero].miraAttack1069,undefined);
+ assert.deepEqual(after.enemyRules1074.receipts.radiantImpact1061[hero],{round:start.round,eventId:primary.attack.eventId});
+});
+
 test('EQ115 Grand Invention keeps its separate Turret and area Attack and cannot authorize Arc Cannon',async()=>{
  const hero='Mira',card={id:'H010-020',uid:'sunhammer-grand-invention',name:'Grand Invention',category:'Signature',speed:'Action',cost:3};
  const {a,b}=await room('E001',{owner:hero,enemy:{hp:9,conditions:['Guarded']},setup(g,enemy){

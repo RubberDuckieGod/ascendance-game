@@ -1851,12 +1851,18 @@ function verifySunhammerArcCannon1061(g,cmd,hero,events,changes){
  const primary=healingSummons33627.miraTarget(g,receipt.targets?.[0]);
  const secondary=receipt.secondary&&healingSummons33627.miraTarget(g,receipt.secondary);
  if(!primary||receipt.secondary&&(!secondary||primary.t!==secondary.t||primary.en===secondary.en))return fail;
+ const intercepted=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,primary.en),{isAttack:true}).redirectUid;
+ const receiver=intercepted?enemyWorld1074.find(g,intercepted,false)?.en:primary.en;
+ if(!receiver)return fail;
  const hitEvents=events.filter(event=>!event?.kind||event.kind==='damage');
  const [first,second]=hitEvents,attack=first?.attack,direct=second?.attack;
- if(hitEvents.length!==(secondary?2:1)||tagged.length!==(secondary?1:0)||
-    first?.enemyId!==primary.en.roomEnemyId3301||attack?.attackerId!==hero||attack.attackerKind!=='hero'||
+ // A preselected secondary that intercepted and was defeated is no longer available to take the next hit.
+ const secondaryDefeated=secondary?.en===receiver&&first?.afterDamage===Number(receiver.hp)&&!second;
+ const needsSecondary=!!secondary&&!secondaryDefeated;
+ if(hitEvents.length!==(needsSecondary?2:1)||tagged.length!==(needsSecondary?1:0)||
+    first?.enemyId!==receiver.roomEnemyId3301||attack?.attackerId!==hero||attack.attackerKind!=='hero'||
     attack.isAttack!==true||attack.equipmentCard1061!==receipt.card.id||attack.equipmentRider1061||attack.grant)return fail;
- if(secondary&&(second?.enemyId!==secondary.en.roomEnemyId3301||second.incoming!==2||direct?.attackerId!==hero||
+ if(needsSecondary&&(second?.enemyId!==secondary.en.roomEnemyId3301||second.incoming!==2||direct?.attackerId!==hero||
     direct.attackerKind!=='hero'||direct.isAttack!==false||direct.weaponAttack!==false||direct.equipmentRider1061||direct.grant||
     direct.equipmentCard1061!==receipt.card.id||direct.damageType!=='Physical'||
     direct.miraArcCannon1061?.receiptId!==receipt.id||direct.miraArcCannon1061?.cardUid!==cardUid))return fail;
