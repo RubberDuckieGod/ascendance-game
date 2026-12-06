@@ -3913,7 +3913,7 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  const infernoRuntime=index.slice(index.indexOf('// ===== 3.29.1 COMPLETE H011-H016 HERO DECK MECHANICS ====='));
  const take=(start,end)=>infernoRuntime.slice(infernoRuntime.indexOf(start),infernoRuntime.indexOf(end));
  const dispatch=[take(' function st(h)',' function S()'),take(' function locationsWithin',' function chooseLocation'),
-  take(' function bonusState',' function discardOne('),take(' function resolveAction',' // Persistent attack bonuses')];
+  take(' function bonusState',' function resolveAction('),take(' function resolveAction',' // Persistent attack bonuses')];
  const play=require('node:vm').runInNewContext(dispatch.join('\n')+'\nplayExtraCard(inferno)',{
   g:local,inferno,playExtraCard:()=>false,controlledHero:()=>hero,mine:card=>card.id===inferno.id,
   runtimeHeroState:actor=>S.body(local,actor),heroPos:actor=>S.position(local,actor),

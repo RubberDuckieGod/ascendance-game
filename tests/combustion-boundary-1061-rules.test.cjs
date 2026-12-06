@@ -18,7 +18,7 @@ const dispatch=[
  slice(source,'function extraDealDirect(','function resolveArcaneMissileSecondary1061('),
  slice(runtime,' function st(h)',' function S()'),
  slice(runtime,' function locationsWithin',' function moveOne('),
- slice(runtime,' function bonusState',' function discardOne('),
+ slice(runtime,' function bonusState',' function resolveAction('),
  slice(runtime,' function resolveAction',' // Persistent attack bonuses'),
  'playExtraCard(card)',
 ].join('\n');
