@@ -4316,7 +4316,8 @@ function projectPhaseHeavyCrossbow1061(g,job){
  return Object.keys(loads).length?{...g,[field]:{...g[field],...loads}}:g;
 }
 function phaseArcaneBallistaPlays1061(job){
- const plays=[...(job?.dragonfireOverwatchPlays?.values()||[]),...(job?.lyraPlays1061?.values()||[])];
+ const plays=[...(job?.dragonfireOverwatchPlays?.values()||[]),...(job?.lyraPlays1061?.values()||[]),
+  ...(job?.postDamageCounterPlays1061?.values()||[])];
  const riposte=job?.perfectRiposte1061?.receipt,copy=riposte?.arcaneBallistaCopy;
  if(copy){
   const hero=perfectRiposte1061.hero;
@@ -4328,6 +4329,7 @@ function phaseArcaneBallistaPlays1061(job){
 function phaseArcaneBallistaSaveLabel1061(job){
  const play=phaseArcaneBallistaPlays1061(job)[0];
  if(!play)return null;
+ if(play.cardId==='H015-005')return 'Arcane Ballista Riposte';
  return play.hero==='Rowan'?'Arcane Ballista Overwatch':'Arcane Ballista Uncanny Reflexes';
 }
 function projectPhaseArcaneBallista1061(game,job){
@@ -4651,12 +4653,15 @@ function validatePhaseDragonfire1061(job,before,next){
      [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return play.hero+' must discard the approved counterattack Reaction.';
   if(play.channelCounter1061&&!play.settled?.enemyId)return 'The Enemy job must settle the approved Arcane Channeling Staff counterattack.';
   if(play.starterCounterWeapon1061&&!play.settled?.enemyId)return 'The Enemy job must settle the approved counterattack with its starter weapon.';
-  const enemy=enemyMap3301(next).get(play.enemyId)?.enemy;
+  if(play.arcaneBallistaCopy&&play.immediate&&getHeroActions3300(next,play.hero)>getHeroActions3300(before,play.hero)-1)
+   return 'Riposte must spend the saved general Action.';
+  const targetId=play.arcaneBallistaCopy?play.settled?.enemyId:play.enemyId;
+  const enemy=enemyMap3301(next).get(targetId)?.enemy;
   if(play.sunhammerReprisal1061){
    const error=validatePhaseSunhammerReprisal1061(play,before,next,enemy);
    if(error)return error;
   }
-  if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,play.enemyId,play.settled.afterHp))
+  if(enemy&&play.settled?.afterHp!=null&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,targetId,play.settled.afterHp))
    return play.arcLightning1061||play.sunhammerReprisal1061?'The result must include the approved Static Reprisal damage.':'The result must include the approved Basic Attack.';
  }
  const maulReceipts={};
@@ -4780,7 +4785,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    return;
   }
   if((play.apprentice||play.arcLightning1061||play.sunhammerReprisal1061)&&!request.strike){reject('The approved Static Reprisal needs its direct Lightning damage receipt.');return;}
-  if((play.bloodletterCounterRequired1061||play.heavyCrossbowCopy)&&!request.strike){
+  if((play.bloodletterCounterRequired1061||play.heavyCrossbowCopy||play.arcaneBallistaCopy)&&!request.strike){
    reject('The approved counterattack needs its Basic Attack receipt.');return;
   }
   if(play.channelCounter1061&&!request.strike){reject('The approved Channel counterattack needs its Basic Attack receipt.');return}
@@ -4806,7 +4811,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
       maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true){
     play.maulProofRejected=true;reject(result.error);return;
    }
-   if(play.heavyCrossbowCopy||play.apprentice||play.arcLightning1061||play.sunhammerReprisal1061){reject(result.error);return;}
+   if(play.heavyCrossbowCopy||play.arcaneBallistaCopy||play.apprentice||play.arcLightning1061||play.sunhammerReprisal1061){reject(result.error);return;}
    if(play.channelCounter1061||request.strike?.attack?.channelAttack1061!==undefined){reject(result.error);return}
    if(play.starterCounterWeapon1061||request.strike?.attack?.starterRiposte1061!==undefined){reject(result.error);return}
    if(play.bloodletterCounterRequired1061){
@@ -4846,7 +4851,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   answer({optionId:'decline'});return;
  }
  const spentEncounter=apprenticeReactionEncounter1061(job,hero);
- const proof=dragonfireCounter1061.offer(projectPhaseHeavyCrossbow1061(g,job),{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate,spentEncounter});
+ const projected=hero==='Lucien'&&g.equipped?.[hero]?.Weapon==='EQ058'?projectPhaseReactionEquipment1061(g,job):projectPhaseHeavyCrossbow1061(g,job);
+ const proof=dragonfireCounter1061.offer(projected,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate,spentEncounter});
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
  const cost=proof.apprentice?.cost??rule.cost;
  if(Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+cost){answer({optionId:'decline'});return}
