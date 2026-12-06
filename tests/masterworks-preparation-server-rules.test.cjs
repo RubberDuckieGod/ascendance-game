@@ -1702,6 +1702,73 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
  }
 });
 
+test('CR192 room binds one carried Codex at the earned Legendary Forge and commits the paid record once', {timeout: 20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-codex-binding-room-')),players=[];
+ let host;
+ try{
+  const instance='codex-binding-room',port=await reservePort(),game=mountainHeartRoomFixture(instance);
+  const file=path.join(dir,`${room}.json`),blocker=file+'.tmp';
+  const materials=[['LT158',1],['LT106',2],['LT070',1]];
+  game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
+  game.lootDeck=['LT155','LT159','LT015'];
+  game.advancedEnchantingUnlocked=true;
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const initial=await owner.state(),choice={id:'codex-victory',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
+  const earned=await owner.wait(owner.send('Q036_MOUNTAIN_HEART_CHOICE',choice),packet=>packet.data?.id===choice.id);
+  assert.equal(earned.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',earned.data.reason);
+  const token=legacy.token((await owner.state()).data.game);
+  for(const hero of [owner,peer])
+   assert.equal((await hero.command({id:`codex-craft-activity-${hero===owner?'owner':'peer'}`,op:'ACTIVITY',type:'Craft',token})).type,'DOWNTIME_COMMAND_ACK');
+  const before=(await owner.state()).data.game;
+  const command={id:'bind-codex',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR192',craftSite:'L089',token};
+  for(const [client,attempt,reason] of [
+   [owner,{...command,id:'codex-without-visit',craftSite:undefined},/functioning High Forge/],
+   [peer,{...command,id:'codex-other-holder'},/Codex of Eternity/],
+  ]){
+   const rejected=await client.command(attempt);
+   assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,reason);
+   assert.deepEqual((await owner.state()).data.game,before);
+  }
+  await fs.mkdir(blocker);
+  try{
+   const rejected=await owner.command(command);
+   assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(blocker)}
+  const committed=await owner.command(command);
+  assert.equal(committed.type,'DOWNTIME_COMMAND_ACK',committed.data.reason);
+  assert.equal(committed.data.result.goldSpent,0);
+  assert.deepEqual(committed.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  const verify=saved=>{
+   assert.equal(saved.gold,before.gold);
+   assert.equal(saved.actions,before.actions);
+   assert.deepEqual(saved.tiles,before.tiles);
+   assert.deepEqual(saved.lootDeck,before.lootDeck);
+   assert.deepEqual(saved.inventory.Aldric,before.inventory.Aldric.filter(row=>!materials.some(([id])=>id===row.id)));
+   assert.deepEqual(saved.lootDiscard,[...before.lootDiscard,'LT158','LT106','LT106','LT070']);
+   assert.deepEqual(saved.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+    [{recipeId:'CR192',resultId:'Legendary Treasure',name:'Protected Codex of Eternity',owner:'Aldric'}]);
+   assert.equal(saved.advancedEnchantingUnlocked,true);
+  };
+  verify((await peer.state()).data.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);players.push(rejoined);
+  const replay=await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,committed.data.result);
+  verify((await rejoined.state()).data.game);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('Q036 room victory transfers one Eternal Forge Ember and unlocks a durable visit to the Legendary Forge', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-legendary-forge-room-'));
  const players = [];
