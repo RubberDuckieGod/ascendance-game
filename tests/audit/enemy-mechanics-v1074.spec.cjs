@@ -1398,6 +1398,63 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion a
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Combustion’s separate two damage consumes the selected Enemy’s Barrier`,async({browser},info)=>{
+ const hero='Malachar',primary='Barrier test primary',protectedEnemy='Barrier test secondary',control='Unselected secondary';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:3},
+  cards:{Malachar:['H011-009']},enemies:[
+   {id:'E001',key:'1,0',patch:{name:primary,hp:7,max:7,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:protectedEnemy,hp:20,max:20,armor:1,conditions:[{name:'Barrier',remaining:2}]}},
+   {id:'E001',key:'1,0',patch:{name:control,hp:20,max:20,armor:1}},
+  ]},multi);
+ const [owner,peer]=room.pages,selected=[];
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',body=runtimeHeroState(hero),world=ascEnemyWorld1074;
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   targets:g.tiles['1,0'].enemies.map(en=>({name:en.name,hp:en.hp,conditions:en.conditions})),
+   receipt:world.kindledFocusReceipt(g,hero)?.cardUid??null};
+ });
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const message=dialog.message(),target=message.includes('another Enemy')?protectedEnemy:primary;
+  const line=message.split(/\r?\n|\\n/).find(row=>/^\d+\./.test(row)&&row.includes(target));
+  if(!line)return dialog.dismiss();
+  selected.push(target);
+  return dialog.accept(line.match(/^\d+/)[0]);
+ });
+ try{
+  const opening=await read(owner),[card]=opening.hand;
+  await owner.evaluate(()=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.combustionEvents=[];
+   world.damageEnemy=function(game,enemy,incoming,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId==='Malachar'&&attack.equipmentCard1061==='H011-009')
+     enemyAudit1074.combustionEvents.push({name:enemy.name,incoming,damage:result.damage,isAttack:attack.isAttack});
+    return result;
+   };
+  });
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Combustion/}).click();
+  const result={actions:1,hand:[],discard:[card],receipt:card,
+   targets:[{name:protectedEnemy,hp:20,conditions:[]},{name:control,hp:20,conditions:[]}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(result);
+  expect(selected).toEqual([primary,protectedEnemy]);
+  const events=await owner.evaluate(()=>enemyAudit1074.combustionEvents);
+  expect(events).toEqual([
+   {name:primary,incoming:6,damage:7,isAttack:true},
+   {name:protectedEnemy,incoming:2,damage:0,isAttack:false},
+  ]);
+  if(peer){
+   const saved=await canonical(peer);
+   expect(saved.tiles['1,0'].enemies.map(en=>({name:en.name,hp:en.hp,conditions:en.conditions}))).toEqual(result.targets);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(result);
+  await info.attach('combustion-protected-follow-up-native',{body:JSON.stringify({opening,selected,events,result:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Combustion pays once at three connections and skips the follow-up when its primary survives`,async({browser},info)=>{
  const hero='Malachar',primary='Surviving primary',alternate='Same-site alternate',distant='Fourth connection',closed='Closed connection';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:3},
