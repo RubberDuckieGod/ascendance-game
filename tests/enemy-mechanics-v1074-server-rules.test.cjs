@@ -84,6 +84,235 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
 }
 const starterUsed=(g,h,id)=>g.enemyRules1074?.receipts?.starterAttackBonuses1061?.[h]?.[id];
 
+for(const weapon of ['EQ054','EQ057','EQ058'])for(const mode of ['same','distinct'])
+test(`${weapon} stock Twin Blades settles the legal ${mode} Crossbow Basics`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
+ const card={id:'H002-004',uid:'H002-004-0',name:'Twin Blades',copies:2,cost:2,speed:'Action',impl:true};
+ const ballista=weapon==='EQ058',ordinary=weapon==='EQ057',barrier={name:'Barrier',remaining:2};
+ const {a,canonical,restored}=await starterAttackRoom('TWIN-CROSSBOW-'+(++roomSerial),(g,enemy)=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;g.lyraHand=[card];g.equipped.Lyra={Weapon:weapon};
+  Object.assign(enemy,{hp:24,max:24,armor:ballista?12:4,conditions:ballista?[barrier]:[]});
+  if(mode==='distinct')g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'crossbow-twin-second'});
+ },hero);
+ const before=await canonical(),targets=before.tiles['0,0'].enemies.map(enemy=>enemy.roomEnemyId3301),trial=copy(before);
+ const count=ordinary?2:1;
+ const event=(g,index)=>{
+  const enemyId=targets[mode==='same'?0:index],target=W.find(g,enemyId,false).en;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,weaponAttack:ballista,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:'crossbow-twin-'+index,
+   damageType:ballista?'Force':'Physical',...(ordinary?{}:{weaponId:weapon}),
+   ...(ballista?{arcaneBallista1061:{copy:weapon,cardUid:card.uid}}:{})};
+  const withoutBonus=A.preview(g,hero,{key:'0,0'}).attackValue-W.effectiveEnemyArmor(g,target,attack)-Number(index===1&&mode==='same');
+  const incoming=Math.max(1,withoutBonus),beforeState=copy(target.enemyState1074);
+  attack.twinBlades1061={withoutBonus,minimum:1};
+  return {enemyId,beforeState,incoming,afterDamage:Math.min(target.hp,incoming),attack};
+ };
+ const first=event(trial,0);
+ assert.equal(first.incoming,ballista?10:ordinary?5:7);
+ assert.equal(W.damageEnemy(trial,W.find(trial,first.enemyId,false).en,first.incoming,first.attack).damage,first.afterDamage);
+ const second=event(trial,1),events=count===2?[first,second]:[first];
+ const claim={cardUid:card.uid,mode,targets};
+ const settle=(hits)=>a.rpc('COMBAT_COMMAND','',{enemyEvents1074:hits,
+  weaponAttack33621:{twinBlades1061:claim},changes:targets.flatMap(enemyId=>{
+   const total=hits.filter(hit=>hit.enemyId===enemyId).reduce((sum,hit)=>sum+hit.afterDamage,0);
+   return total?[{enemyId,hpDelta:-total}]:[];
+  })});
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true,
+  reason:'twin-blades-attack-payment:'+card.uid})).type,'TURN_COMMAND_ACK');
+ const payment=W.state(await canonical()).heroActionSpends.Lyra;
+ assert.equal(payment.twinBladesPaid1061,card.uid);
+ assert.equal(payment.arcaneBallistaPaid1061,undefined);
+ assert.equal(payment.explosiveBoltPaid1061,undefined);
+ if(!ordinary)assert.match((await settle([first,second])).data.reason,ballista?/Exhausted/:/Reload the Heavy Crossbow/);
+ if(ballista){
+  const wrongCopy={...first,attack:{...first.attack,arcaneBallista1061:{copy:'EQ058:copy:other',cardUid:card.uid}}};
+  assert.match((await settle([wrongCopy])).data.reason,/exact equipped Arcane Ballista/);
+  const physical={...first,attack:{...first.attack,damageType:'Physical',weaponId:undefined,arcaneBallista1061:undefined}};
+  assert.match((await settle([physical])).data.reason,/exact equipped Arcane Ballista/);
+ }
+ const done=await settle(events);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ for(const save of [await canonical(),await restored()]){
+  assert.equal(save.lyra.actions,1);
+  assert.deepEqual(save.lyraHand,[]);
+  assert.deepEqual(save.lyraDiscard.map(entry=>entry.uid),[card.uid]);
+  assert.equal(A.crossbowUnloaded(save,hero),weapon==='EQ054');
+  assert.equal(A.arcaneBallistaExhausted(save,hero),ballista);
+  for(const enemyId of targets){
+   const enemy=W.find(save,enemyId,false).en;
+   assert.equal(enemy.hp,24-events.filter(hit=>hit.enemyId===enemyId).reduce((sum,hit)=>sum+hit.afterDamage,0));
+   assert.deepEqual(enemy.conditions,ballista?[barrier]:[]);
+  }
+ }
+});
+
+for(const weapon of ['EQ054','EQ057','EQ058'])test(`${weapon} unavailable stock Twin Blades preserves both Actions and the card`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
+ const card={id:'H002-004',uid:'H002-004-0',name:'Twin Blades',copies:2,cost:2,speed:'Action',impl:true};
+ const {a,canonical}=await starterAttackRoom('TWIN-UNAVAILABLE-'+(++roomSerial),g=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;g.lyraHand=[card];g.equipped.Lyra={Weapon:weapon};
+  g[weapon==='EQ058'?A.arcaneBallistaField:A.explosiveCrossbowField]={[weapon]:true};
+ },hero);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,combatPending33621:true,
+  reason:'twin-blades-attack-payment:'+card.uid});
+ assert.equal(paid.type,'TURN_COMMAND_REJECTED',paid.data.reason);
+ assert.match(paid.data.reason,weapon==='EQ058'?/Exhausted/:/Reload the .*Crossbow/);
+ const saved=await canonical();
+ assert.equal(saved.lyra.actions,3);
+ assert.deepEqual(saved.lyraHand,[card]);
+ assert.deepEqual(saved.lyraDiscard,[]);
+});
+
+for(const [weapon,mode,firstHp,boostHit,ally] of [
+ ['EQ133','same',24,0],['EQ133','same',1,0],['EQ133','distinct',1,1],['EQ133','distinct',24,null],
+ ['EQ134','same',24,0],['EQ134','distinct',24,0],['EQ134','distinct',24,null,true],
+])test(`${weapon} uses the first eligible Basic in paid Twin Blades (${mode}, ${firstHp} HP${ally?', ally':''})`,async()=>{
+ const card={id:'H002-004',uid:'physical-twin-blades',name:'Twin Blades',cost:2,speed:'Action'};
+ const {a,b,canonical,restored}=await starterAttackRoom('TWIN-'+(++roomSerial),(g,enemy)=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=mode==='same'&&weapon==='EQ134'?2:3;
+  g.roomAuthority3300.actions.Lyra=g.lyra.actions;
+  g.lyraHand=[card];
+  g.equipped.Lyra={Weapon:weapon};
+  g.hero.x=ally?0:2;
+  enemy.hp=enemy.max=firstHp;
+  if(mode==='distinct')g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'twin-other-target',hp:24,max:24});
+ },'Lyra');
+ const before=await canonical(),initial=before.tiles['0,0'].enemies;
+ const selected=mode==='same'?Array(firstHp===1?1:2).fill(initial[0]):initial;
+ const targets=initial.map(enemy=>enemy.roomEnemyId3301);
+ const trial=copy(before);
+ const enemyEvents1074=selected.map((enemy,i)=>{
+  const damage=i===1&&mode==='same'?3:4,target=W.find(trial,enemy.roomEnemyId3301,false).en;
+  const attack={attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(i+1),eventId:'twin-blades-'+i,
+   twinBlades1061:{withoutBonus:damage,minimum:1}};
+  const beforeState=copy(target.enemyState1074);
+  const hit=W.damageEnemy(trial,target,damage+Number(i===boostHit),attack);
+  assert.equal(hit.damage,i===0?Math.min(firstHp,damage+Number(i===boostHit)):damage+Number(i===boostHit));
+  return {enemyId:enemy.roomEnemyId3301,beforeState,incoming:damage,afterDamage:hit.damage,attack};
+ });
+ const claim={cardUid:card.uid,mode,targets};
+ const changes=initial.map(enemy=>{
+  const total=enemyEvents1074.filter(ev=>ev.enemyId===enemy.roomEnemyId3301).reduce((sum,ev)=>sum+ev.afterDamage,0);
+  return {enemyId:enemy.roomEnemyId3301,hpDelta:-Math.min(enemy.hp,total),remove:enemy.hp<=total};
+ });
+ const settle=(owner,events=enemyEvents1074,weaponAttack33621={twinBlades1061:claim})=>
+  owner.rpc('COMBAT_COMMAND','',{enemyEvents1074:events,weaponAttack33621,changes});
+ assert.equal((await settle(b)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-2,reason:'twin-blades-attack-payment:'+card.uid,combatPending33621:true});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ if(enemyEvents1074.length===2){
+  const forged=copy(enemyEvents1074);
+  forged[1].attack.equipmentAttackId=forged[0].attack.equipmentAttackId;
+  assert.equal((await settle(a,forged)).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await settle(a,enemyEvents1074.slice(0,1))).type,'COMBAT_COMMAND_REJECTED');
+ }
+ const extra=copy(enemyEvents1074),repeated=extra.at(-1);
+ extra.push({...copy(repeated),attack:{...repeated.attack,eventId:'third',equipmentAttackId:'HA1074-3'}});
+ assert.equal((await settle(a,extra)).type,'COMBAT_COMMAND_REJECTED');
+ const accepted=await settle(a);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await settle(a)).type,'COMBAT_COMMAND_REJECTED');
+ for(const save of [await canonical(),await restored()]){
+  assert.equal(save.lyra.actions,before.lyra.actions-2);
+  assert.deepEqual(save.lyraHand,[]);
+  assert.equal(save.lyraDiscard.filter(row=>row.uid===card.uid).length,1);
+  assert.deepEqual(starterUsed(save,'Lyra',weapon),boostHit===null?undefined:{round:1,eventId:'twin-blades-'+boostHit});
+  const current=save.tiles['0,0'].enemies;
+  const expected=initial.flatMap((enemy,i)=>{
+   const hp=enemy.hp+changes[i].hpDelta;
+   return hp>0?[[enemy.roomEnemyId3301,hp]]:[];
+  });
+  assert.deepEqual(current.map(enemy=>[enemy.roomEnemyId3301,enemy.hp]),expected);
+ }
+});
+
+
+for(const selection of [[1],[2,0]])test(`H002-004 settles selected local targets ${selection} without starter equipment`,async()=>{
+ const card={id:'H002-004',uid:'twin-choice-card',name:'Twin Blades',cost:2,speed:'Action'};
+ const {a,canonical,restored}=await starterAttackRoom('PRINTED-TWIN-'+(++roomSerial),(g,enemy)=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;
+  g.lyraHand=[card];
+  g.equipped.Lyra={Weapon:'EQ014'};
+  const other=(suffix,extra={})=>({...copy(enemy),enemyUid1074:'twin-'+suffix,...extra});
+  g.tiles['0,0'].enemies.push(other('second'),other('third'),other('hidden',{conditions:['Hidden']}));
+  g.tiles['1,0'].enemies=[other('remote')];
+ },'Lyra');
+ const opened=await canonical(),local=opened.tiles['0,0'].enemies;
+ const approved=selection.map(index=>local[index]);
+ const targetIds=approved.map(enemy=>enemy.roomEnemyId3301);
+ const weaponAttack33621={twinBlades1061:{cardUid:card.uid,mode:'distinct',targets:targetIds}};
+ const enemyEvents1074=approved.map((enemy,index)=>({
+  enemyId:enemy.roomEnemyId3301,beforeState:enemy.enemyState1074,incoming:4,afterDamage:4,
+  attack:{attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-'+(index+1),eventId:'twin-choice-'+index,
+   twinBlades1061:{withoutBonus:4,minimum:1}},
+ }));
+ const changes=approved.map(enemy=>({enemyId:enemy.roomEnemyId3301,hpDelta:-4}));
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'twin-blades-attack-payment:'+card.uid,combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const submit=targets=>a.rpc('COMBAT_COMMAND','',{enemyEvents1074,changes,
+  weaponAttack33621:{twinBlades1061:{...weaponAttack33621.twinBlades1061,targets}}});
+ for(const targets of [
+  [opened.tiles['1,0'].enemies[0].roomEnemyId3301],[local[3].roomEnemyId3301],
+  [targetIds[0],targetIds[0]],local.slice(0,3).map(enemy=>enemy.roomEnemyId3301),
+ ]){
+  assert.match((await submit(targets)).data.reason,/separate Basic Attacks/);
+ }
+ const done=await submit(targetIds);
+ assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
+ for(const state of [await canonical(),await restored()]){
+  assert.equal(state.lyra.actions,1);
+  assert.deepEqual(state.lyraHand,[]);
+  assert.equal(state.lyraDiscard.filter(row=>row.uid===card.uid).length,1);
+  assert.deepEqual(state.tiles['0,0'].enemies.map(enemy=>enemy.hp),local.map((enemy,index)=>enemy.hp-(selection.includes(index)?4:0)));
+  assert.equal(state.tiles['1,0'].enemies[0].hp,opened.tiles['1,0'].enemies[0].hp);
+ }
+});
+
+test('H002-004 settles the last legal Basic without allowing a third EQ114 Attack in the turn',async()=>{
+ const card={id:'H002-004',uid:'twin-after-warg-shot',name:'Twin Blades',cost:2,speed:'Action'};
+ const {a,attack,canonical,restored}=await starterAttackRoom('TWIN-SLOW-RELOAD',g=>{
+  delete g.heroRuntimeStates;
+  g.lyra.actions=3;
+  g.lyraHand=[card];
+  g.equipped.Lyra={Weapon:'EQ114'};
+ },'Lyra');
+ await attack('0,0',4);
+ const opened=await canonical(),target=one(opened),enemyId=target.roomEnemyId3301;
+ assert.equal(W.wargHunterAttacksRemaining(opened,'Lyra'),1);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{
+  delta:-2,reason:'twin-blades-attack-payment:'+card.uid,combatPending33621:true,
+ })).type,'TURN_COMMAND_ACK');
+ const first={enemyId,beforeState:target.enemyState1074,incoming:4,afterDamage:4,
+  attack:{attackerId:'Lyra',attackerKind:'hero',isAttack:true,melee:true,ranged:false,
+   equipmentCard1061:card.id,equipmentAttackId:'HA1074-1',eventId:'warg-twin-first',
+   twinBlades1061:{withoutBonus:4,minimum:1}}};
+ const trial=copy(opened);
+ W.damageEnemy(trial,one(trial),first.afterDamage,first.attack);
+ const extra={...first,incoming:3,afterDamage:3,beforeState:one(trial).enemyState1074,
+  attack:{...first.attack,equipmentAttackId:'HA1074-2',eventId:'warg-twin-second',
+   twinBlades1061:{withoutBonus:3,minimum:1}}};
+ const settle=(events,damage)=>a.rpc('COMBAT_COMMAND','',{
+  enemyEvents1074:events,changes:[{enemyId,hpDelta:-damage}],
+  weaponAttack33621:{twinBlades1061:{cardUid:card.uid,mode:'same',targets:[enemyId]}},
+ });
+ assert.equal((await settle([first,extra],7)).type,'COMBAT_COMMAND_REJECTED');
+ const accepted=await settle([first],4);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const saved=await restored();
+ assert.equal(one(saved).hp,target.hp-4);
+ assert.equal(saved.lyra.actions,0);
+ assert.deepEqual(saved.lyraHand,[]);
+ assert.equal(saved.lyraDiscard.filter(row=>row.uid===card.uid).length,1);
+});
+
 test('EQ133 and EQ143 publish independent paid Attack receipts from real starter equipment and preserve them on reconnect',async()=>{
  const {hero,file,canonical,restored,attack,move}=await starterAttackRoom('FOIL-TEMPO',(g,enemy)=>{
   g.tiles['0,0'].enemies=[];
@@ -10424,6 +10653,97 @@ test(`EQ116 Channel commits ${label} against the original attacker`,async()=>{
  assert.deepEqual(disk.enemyRules1074.receipts.channelAttack1061[hero],receipt);
  assert.equal(disk[aldric?'heroDiscard':'lyraDiscard'][0].uid,card.uid);
  assert.equal(one(disk).hp,aldric?16:17);
+});
+
+test('EQ058 Uncanny Reflexes saves Lyra’s one paid Force counter through rollback and the next turn',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyKey='EQ058';
+ const card={id:'H002-010',uid:'lyra-paid-ballista-reaction',name:'Uncanny Reflexes',cost:1,speed:'Reaction'};
+ const barrier={name:'Barrier',remaining:2};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20,armor:18,conditions:[barrier]},setup(g){
+  g.activeHero='Aldric';g.lyraHand=[card];g.equipped.Lyra={Weapon:'EQ058',Accessory:[]};
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  const shaman=C.get('E005');
+  g.tiles['0,0'].enemies.push({...copy(shaman),enemyId:'E005',enemyUid1074:'uncanny-ballista-shaman',hp:shaman.hp,conditions:[]});
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game,enemy=one(game),sourceUid=enemy.roomEnemyId3301;
+ const round=game.round,phaseToken=W.phaseToken(game),actions=game.lyra.actions,choiceId='BALLISTA-UNCANNY-OWNER';
+ const request=(client,id,lyraStage,extra={})=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  targetId:hero,sourceUid,sourceHash1074:C.source.sha256,cardUid:card.uid,lyraStage,...extra});
+ const reply=(client,at,id)=>client.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ const offeredAt=b.messages.length;
+ request(a,choiceId,'declare');
+ const offer=(await b.wait(offeredAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===choiceId)).data;
+ assert.equal(offer.responderRole,hero);
+ assert.ok(offer.options.some(option=>option.id==='counter'));
+ const response={id:choiceId,optionId:'counter'};
+ assert.equal((await reply(a,a.send('ENEMY_CHOICE_RESPONSE1074',response),choiceId)).type,'ENEMY_CHOICE_REJECTED1074');
+ const acceptedAt=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',response);
+ assert.equal((await reply(a,acceptedAt,choiceId)).data.optionId,'counter');
+
+ game.phase='World Phase';
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Force',weaponId:'EQ058',eventId:'LYRA-COUNTER-FORCE',
+  arcaneBallista1061:{copy:copyKey,cardUid:card.uid}};
+ assert.equal(W.effectiveEnemyArmor(game,enemy,attack),0);
+ const beforeState=copy(enemy.enemyState1074),enemyHpBefore=enemy.hp;
+ const damage=W.damageEnemy(game,enemy,10,attack);
+ assert.equal(damage.damage,10);
+ assert.deepEqual(enemy.conditions,[barrier]);
+ const strike={sourceEnemyId:sourceUid,sourceKey:'0,0',sourceConditions:[barrier],enemyId:sourceUid,enemyKey:'0,0',
+  enemyHpBefore,enemyHpAfter:enemy.hp,incoming:10,afterDamage:damage.damage,beforeState,enemyConditions:[barrier],
+  heroKey:'0,0',heroHp:6,heroConditions:[],payment:{cardUid:card.uid,before:actions,after:actions-1,attackOnly:0,discarded:true},attack};
+ const settle=(id,claim)=>reply(a,request(a,id,'settle-counter',{priorId:choiceId,strike:claim}),id);
+ const forged=copy(strike);forged.attack.arcaneBallista1061.cardUid='wrong-card';
+ assert.match((await settle('BALLISTA-UNCANNY-WRONG-CARD',forged)).data.reason,/exact equipped Arcane Ballista/);
+ const settled=(await settle('BALLISTA-UNCANNY-SETTLE',strike)).data;
+ assert.equal(settled.arcaneBallistaCopy,copyKey,settled.reason);
+ assert.deepEqual((await settle('BALLISTA-UNCANNY-DUPLICATE',strike)).data.strike,settled.strike);
+ assert.match((await settle('BALLISTA-UNCANNY-CHANGED-DUPLICATE',forged)).data.reason,/already settled/);
+ Object.assign(game,{phase:'Hero Phase',round:round+1,activeHero:hero,turnHero:null,passedHeroes32521:{},
+  lyraHand:[],lyraDiscard:[card],lyraTimingReceipts1061:{[choiceId]:{cardUid:card.uid,optionId:'counter',discardUid:null,strike:settled.strike}}});
+ game.lyra.hp=6;
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/pay one saved Action/);
+ game.lyra.actions--;
+ delete game[A.arcaneBallistaField];
+ assert.match((await commit()).data.reason,/authorized Arcane Ballista exhaustion/);
+ game[A.arcaneBallistaField]={[copyKey]:true};
+ enemy.hp=enemyHpBefore;
+ assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+ enemy.hp=strike.enemyHpAfter+1;
+ assert.match((await commit()).data.reason,/include the approved Uncanny Reflexes damage/);
+ const shaman=game.tiles['0,0'].enemies[1],activationToken=`${phaseToken}:${shaman.enemyUid1074}:1`;
+ const healId='BALLISTA-UNCANNY-TRIBAL-BLESSING',heal={eventId:attack.eventId,targetId:sourceUid,sourceId:shaman.roomEnemyId3301,
+  activationToken,tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:strike.enemyHpAfter,afterHp:enemy.hp};
+ const recovery=await reply(a,request(a,healId,'',{sourceUid:heal.sourceId,dragonfireRecovery1061:heal}),healId);
+ assert.equal(recovery.data.recovery?.afterHp,enemy.hp,recovery.data.reason);
+ (shaman.enemyState1074??={}).receipts={activationStart:activationToken};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await commit()).data.reason,/Arcane Ballista Uncanny Reflexes could not be saved/i);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(rolledBack,hero),false);
+ assert.equal(rolledBack.lyraHand[0].uid,card.uid);
+ assert.equal(one(rolledBack).hp,enemyHpBefore);
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(A.arcaneBallistaExhausted(saved,hero),true);
+ assert.equal(saved.lyra.actions,0);
+ assert.equal(saved.lyraDiscard[0].uid,card.uid);
+ assert.equal(one(saved).hp,strike.enemyHpAfter+1);
+ assert.deepEqual(one(saved).conditions,[barrier]);
+ const token=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(b.ws,'close');b.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),true);
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN',{round:round+1})).type,'TURN_COMMAND_ACK');
+ assert.equal(A.arcaneBallistaExhausted((await owner.canonical()).data.game,hero),false);
 });
 
 test('EQ016 phase Brace binds Aldric’s owner-only choice, two saved Actions, Health and damage through rollback and rejoin',async()=>{

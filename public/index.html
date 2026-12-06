@@ -1117,15 +1117,34 @@ function thievesToolsResolve(){
  log(`Thieves' Tools: Lyra adds ${chosen.name} to her hand and returns the other inspected card${available-1===1?'':'s'} to the top of her Hero Deck in the chosen order.${lyraStealth()?' Stealth increased the inspection to 4 cards.':''}`);
  return true;
 }
+function chooseTwinBladesTargets(enemies){
+ const visible=enemies.filter(en=>!window.ascStatusRules33627?.isConcealed(en));
+ if(visible.length<2)return visible;
+ const options=visible.map((enemy,index)=>`${index+1}. ${enemy.name} (${enemy.hp} HP)`).join('\n');
+ const choice=prompt(`Twin Blades: choose one or two different Enemies. Enter numbers separated by a comma.\n${options}`,'1,2');
+ if(choice===null)return [];
+ const indices=choice.trim().split(/\s*,\s*/);
+ if(indices.length>2||indices.some(index=>!/^\d+$/.test(index)))return [];
+ const selected=indices.map(index=>visible[Number(index)-1]);
+ return selected.every(Boolean)&&new Set(selected).size===selected.length?selected:[];
+}
 function playLyraCard(c){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res;
  if(['Quick Strike','Backstab','Expose Weakness','Twin Blades','Shadow Ambush','Hit and Run','Death from the Shadows'].includes(c.name)){
   if(c.name==='Twin Blades'){
-   let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(mode===null)return;
+   const world=window.ascEnemyWorld1074;
+   if(world?.wargHunterAttackBlocked(g,'Lyra')){log(world.wargHunterSlowReload);return}
+   const weaponError=window.ascEnemyHeroAttack1074?.twinBladesWeaponError(g,'Lyra');
+   if(weaponError){log(weaponError);return}
+   let es=livingEnemies(t);if(!es.length)return;let mode=prompt('Twin Blades — choose:\n1. Two attacks against same Enemy (second -1 Attack)\n2. One attack against up to 2 different Enemies','1');if(!['1','2'].includes(mode))return;
+   const distinct=mode==='2';
+   const targets=distinct?chooseTwinBladesTargets(es):[chooseEnemyAtTile(t,'Twin Blades')].filter(Boolean);
+   if(!targets.length)return;
    g.lyra.actions-=c.cost;
-   if(mode==='2'){for(let en of es.slice(0,2))lyraAttackEnemy(en,'Twin Blades')}
-   else{e=chooseEnemyAtTile(t,'Twin Blades');if(!e){g.lyra.actions+=c.cost;return}lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
+   window.ascEnemyRuntime1074?.beginTwinBlades1061(c,distinct?'distinct':'same',targets);
+   if(distinct){for(const en of targets)if(en.hp>0)lyraAttackEnemy(en,'Twin Blades')}
+   else{e=targets[0];lyraAttackEnemy(e,'Twin Blades');if(e.hp>0)lyraAttackEnemy(e,'Twin Blades second Attack',-1)}
   }else{
    e=lyraEnemyHere(c.name);if(!e)return;
    if((c.name==='Shadow Ambush'||c.name==='Death from the Shadows')&&!lyraStealth())return;
@@ -1280,7 +1299,8 @@ function triggerFirstVisitIfEligible(t,x,y,who){
  }
  t.visited=true;
  log(`FIRST VISIT: ${t.name} (${who}).`);
- if(t.enc&&!window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,t)){startEncounter('First Visit',{x,y,hero:who});return true}
+ if(t.enc&&!window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,t)&&
+    !window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
 function locationHeavyAttackCheck(t,label,isHeavy=false){if(!isHeavy||t?.id!=='L017'||t.unstableStructureUsedRound===g.round)return false;t.unstableStructureUsedRound=g.round;let roll=1+Math.floor(Math.random()*6);log(`FALLEN WATCHTOWER — Unstable Structure: first Heavy attack this round rolls ${roll}.`);if(roll===6){if(g.hero.x===heroPos('Aldric').x){};livingEnemies(t).forEach(e=>{e.hp=Math.max(0,e.hp-1)});for(let who of partyHeroes()){let p=heroPos(who);let found=Object.entries(g.tiles).find(([k,v])=>v===t);if(found){let [x,y]=found[0].split(',').map(Number);if(p.x===x&&p.y===y)damageHeroBy(who,1,'Unstable Structure')}}log('Unstable Structure: all figures here suffer 1 damage.')}return roll===6}
@@ -4199,6 +4219,7 @@ function ambushSeverityLabel1061(ambush){
  return ambush?(ambush.bearer?' · Lantern of the First Watch ignores +1 Ambush Severity':' · +1 Ambush Severity from Arrows in the Bark'):'';
 }
 function startEncounter(source,origin=null){
+ if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
  let index=merchant?merchant.eligibleEncounterIndex(g.encDeck,location):g.encDeck.length?0:-1;
  if(index<0){
@@ -4507,7 +4528,8 @@ async function lyraUncannyDeclared1061(enemy){
  const card=lyraTimingCard1061('H002-010');if(!card)return null;
  const options=[{id:'stealth',label:'Gain Stealth'}];
  const heroAttacks=window.ascEnemyHeroAttack1074;
- if(!(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
+ if(!heroAttacks?.arcaneBallistaExhausted(g,'Lyra')&&
+    !(heroAttacks?.reloadableCrossbow(g,'Lyra','EQ054')&&heroAttacks.crossbowUnloaded(g,'Lyra')))
   options.push({id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'});
  const answer=await chooseLyraTiming1061({lyraStage:'declare',enemy,cardUid:card.uid,options,prompt:`${enemy.name} declares an Attack against Lyra. Uncanny Reflexes — choose one:`});
  const before=Number(g.lyra.actions),attackOnly=Number(g.lyra.attackOnlyActions||0);
@@ -11486,6 +11508,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        // the room-owned Encounter. The Encounter command carries the tile key and commits
        // visited=true only after all local Encounter effects/spawns are applied.
        t.visited=false;diag('FIRST_VISIT_WAITING_FOR_ENCOUNTER_3306',{tileKey:key(x,y),hero:who});
+     }else if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){
+       const room=mpRoom,tileKey=key(x,y);
+       queueMicrotask(()=>{
+         if(!remote()||room!==mpRoom||who!==mpRole)return;
+         window.ascHeroLedger33621?.flush('first-visit-entry');
+         sendCommand('FIRST_VISIT',{tileKey},false);
+       });
      }else sendCommand('FIRST_VISIT',{tileKey:key(x,y)},false);
    }
    return r;

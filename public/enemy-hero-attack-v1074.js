@@ -120,6 +120,11 @@
   const bow=reloadableCrossbow(g,h);
   return !!bow&&g[explosiveCrossbowField]?.[bow.copy]===true;
  }
+ function twinBladesWeaponError(g,h){
+  if(crossbowUnloaded(g,h))return reloadError(g,h);
+  if(arcaneBallistaExhausted(g,h))return arcaneBallistaError;
+  return null;
+ }
  function usesHeavyCrossbow(g,h,attack){
   return attack?.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
    (attack.weaponId===heavyCrossbowId||attack.weaponId==null&&attack.weaponAttack===true)&&
@@ -383,5 +388,5 @@
  function resolve(g,h,piece,options){return breakdown(g,h,piece,options)}
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

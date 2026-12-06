@@ -20,7 +20,7 @@ async function roomState(page,hero='Aldric'){
 async function expectBoth(pages,state,hero='Aldric',timeout=5000){
  for(const page of pages)await expect.poll(()=>roomState(page,hero),{timeout}).toMatchObject(state);
 }
-async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false,lyraCard=null}){
+async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,orb=false,priorEncounter=false,supplies=0,startHp=null,archerApproach=false,twinBlades=false,lyraCard=null,separateAldric=false,twinTargetChoice=[]}){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage()));
  const hero=twinBlades||lyraCard?'Lyra':'Aldric';
  const [owner,peer]=pages,code=`NATIVE-NIGHT${Date.now()}-${Math.random().toString(36).slice(2,7)}`,errors=[],frames=[];
@@ -35,14 +35,19 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
     });
    });
    page.on('dialog',dialog=>{
-    if(twinBlades&&dialog.message().startsWith('Twin Blades — choose:'))return dialog.accept('2');
+    if(twinBlades&&dialog.message().startsWith('Twin Blades — choose:'))return dialog.accept(twinBlades==='same'?'1':'2');
+    if(twinBlades&&dialog.message().startsWith('Twin Blades: choose one or two')){
+     const choice=twinTargetChoice.shift();
+     return choice===null?dialog.dismiss():dialog.accept(choice||'1,2');
+    }
+    if(twinBlades&&dialog.message().startsWith('Twin Blades: choose Enemy'))return dialog.accept('1');
     if(lyraCard==='H002-006'&&dialog.message().startsWith('Throwing Knife: choose Enemy'))return dialog.accept('1');
     return dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss();
    });
    page.on('pageerror',error=>errors.push(error.message));
    await open(page);
   }
-  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero})=>{
+  await owner.evaluate(({code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero,separateAldric})=>{
    const initGame=init;
    init=function(){
     const out=initGame.apply(this,arguments);
@@ -82,10 +87,15 @@ async function setup(browser,{weapon='EQ044',targets,armor=0,beganHidden=false,o
      state.encounterSerial=2;
     }
     g.tiles['0,0'].enemies=targets.map(hp=>Object.assign(encounterEnemy320('E001'),{hp,max:hp,armor}));
+    if(separateAldric){
+     g.tiles['1,0']={...structuredClone(g.tiles['0,0']),id:'L004',name:'Separate location',edges:{W:true},enemies:[]};
+     g.tiles['0,0'].edges={E:true};
+     g.hero.x=1;
+    }
     return out;
    };
    init('Q003',[hero]);lobbySetMultiplayerControls('remote',code,hero);mpFreshNewGame32529=true;mpConnect();
-  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero});
+  },{code,weapon,targets,armor,beganHidden,orb,priorEncounter,supplies,startHp,archerApproach,twinBlades,lyraCard,hero,separateAldric});
   await owner.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero===mpRole));
   await join(peer,code,hero==='Lyra'?'Aldric':'Lyra');
   for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -474,6 +484,127 @@ test('EQ014 room Twin Blades spends Cleaving Edge on the second distinct Attack 
   expect(receipt.cleavingEdge1061).toBeUndefined();
   await basicAttack(owner);
   await expectBoth(pages,{start:1,actions:0,enemyHp:[21]},hero);
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+for(const [weapon,mode,targets,bonusIndex,separateAldric] of [
+ ['EQ133','same',[30],0],['EQ133','distinct',[1,30],1],['EQ133','distinct',[25,30],null],
+ ['EQ134','same',[30],0,true],['EQ134','distinct',[25,30],0,true],['EQ134','distinct',[25,30],null],
+])test(`${weapon} native room Twin Blades (${mode}, ${targets}, separated=${!!separateAldric})`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon,targets,armor:2,twinBlades:mode,separateAldric});
+ try{
+  const {owner,pages,frames}=room;
+  const before=await owner.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>({
+   id:enemy.roomEnemyId3301,hp:enemy.hp,base:lyraAttackValue()+legacyEquipmentAttackBonus('Lyra')-effArmor(enemy),
+  })));
+  const since=frames.length;
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  const outgoing=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
+   frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
+  await expect.poll(()=>outgoing()?.type).toBe('COMBAT_COMMAND');
+  const cast=outgoing(),hits=cast.data.enemyEvents1074,claim=cast.data.weaponAttack33621.twinBlades1061;
+  expect(claim).toEqual({cardUid:'equipment-proof-twin-blades',mode,targets:before.map(enemy=>enemy.id)});
+  expect(hits).toHaveLength(2);
+  expect(new Set(hits.map(event=>event.attack.equipmentAttackId)).size).toBe(2);
+  const local=before.map(enemy=>({...enemy}));
+  for(const [index,hit] of hits.entries()){
+   const enemy=local[mode==='same'?0:index],ordinary=enemy.base-Number(index===1&&mode==='same');
+   expect(hit.enemyId).toBe(enemy.id);
+   expect(hit.incoming).toBe(Math.max(1,ordinary));
+   const damage=Math.min(enemy.hp,Math.max(1,ordinary+Number(index===bonusIndex)));
+   expect(hit.afterDamage).toBe(damage);
+   enemy.hp-=damage;
+  }
+  const payments=frames.slice(since).filter(frame=>frame.client===0&&frame.dir==='sent'&&
+   frame.type==='TURN_COMMAND'&&frame.data.op==='ADJUST_ACTIONS'&&frame.data.reason.startsWith('twin-blades-attack-payment:'));
+  expect(payments).toHaveLength(1);
+  expect(payments[0].data).toMatchObject({delta:-2,combatPending33621:true});
+  expect(frames.indexOf(payments[0])).toBeLessThan(frames.indexOf(cast));
+  const reply=()=>frames.find(frame=>frame.client===0&&frame.data?.id===cast.data.id&&
+   ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(frame.type));
+  await expect.poll(()=>reply()?.type,{message:'The paid Twin Blades command must settle'}).toBe('COMBAT_COMMAND_ACK');
+  await expectBoth(pages,{start:1,actions:1,enemyHp:local.filter(enemy=>enemy.hp>0).map(enemy=>enemy.hp)},'Lyra');
+  const canonical=await owner.evaluate(()=>new Promise(resolve=>{
+   const receive=mpHandleMessage;
+   mpHandleMessage=function(message){
+    if(message.type==='ROOM_STATE'){
+     mpHandleMessage=receive;resolve(message.data.game);
+    }
+    return receive.apply(this,arguments);
+   };
+   mpSend('REQUEST_STATE',{});
+  }));
+  expect(canonical.lyraHand.some(card=>card.uid===claim.cardUid)).toBe(false);
+  expect(canonical.lyraDiscard.filter(card=>card.uid===claim.cardUid)).toHaveLength(1);
+  expect(canonical.enemyRules1074?.receipts?.starterAttackBonuses1061?.Lyra?.[weapon]).toEqual(
+   bonusIndex===null?undefined:{round:canonical.round,eventId:hits[bonusIndex].attack.eventId});
+  expect(room.errors).toEqual([]);
+ }finally{await attach(room,info)}
+});
+
+for(const [choice,indices] of [['2',[1]],['3,1',[2,0]]]){
+ test(`H002-004 native room Twin Blades selects ${choice} and rejects canceled or repeated choices`,async({browser},info)=>{
+  test.setTimeout(90000);
+  const room=await setup(browser,{weapon:'EQ014',targets:[24,26,29],armor:2,twinBlades:'distinct',
+   twinTargetChoice:[null,'2,2',choice]});
+  try{
+   const {owner,pages,frames}=room;
+   const baseline=await roomState(owner,'Lyra'),before=await owner.evaluate(()=>g.tiles['0,0'].enemies.map(enemy=>({
+    id:enemy.roomEnemyId3301,hp:enemy.hp,base:Math.max(1,lyraAttackValue()-effArmor(enemy)),
+   })));
+   const since=frames.length,twin=owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first();
+   for(const _ of [0,1]){
+    await twin.click();
+    await expect(twin).toBeEnabled();
+    await expectBoth(pages,baseline,'Lyra');
+   }
+   expect(frames.slice(since).filter(frame=>frame.client===0&&frame.dir==='sent'&&
+    (frame.type==='COMBAT_COMMAND'||frame.type==='TURN_COMMAND'&&frame.data.op==='ADJUST_ACTIONS'))).toEqual([]);
+   await twin.click();
+   const cast=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
+    frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
+   await expect.poll(()=>cast()?.type).toBe('COMBAT_COMMAND');
+   const {data}=cast(),targets=indices.map(index=>before[index].id),claim=data.weaponAttack33621.twinBlades1061;
+   expect(claim).toEqual({cardUid:'equipment-proof-twin-blades',mode:'distinct',targets});
+   expect(data.enemyEvents1074.map(hit=>hit.enemyId)).toEqual(targets);
+   await expect.poll(()=>frames.find(frame=>frame.client===0&&frame.data?.id===data.id&&
+    ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(frame.type))?.type).toBe('COMBAT_COMMAND_ACK');
+   await expectBoth(pages,{start:1,actions:1,enemyHp:before.map((enemy,index)=>
+    enemy.hp-(indices.includes(index)?enemy.base:0))},'Lyra');
+   for(const page of pages)await expect.poll(()=>page.evaluate(uid=>({
+    held:g.lyraHand.some(card=>card.uid===uid),discarded:g.lyraDiscard.filter(card=>card.uid===uid).length,
+   }),claim.cardUid)).toEqual({held:false,discarded:1});
+   expect(room.errors).toEqual([]);
+  }finally{await attach(room,info)}
+ });
+}
+
+test('H002-004 native room Twin Blades settles its legal strike at the EQ114 Attack limit',async({browser},info)=>{
+ test.setTimeout(90000);
+ const room=await setup(browser,{weapon:'EQ114',targets:[30],armor:2,twinBlades:'same'});
+ try{
+  const {owner,pages,frames}=room;
+  await basicAttack(owner);
+  await expect.poll(()=>owner.evaluate(()=>ascEnemyWorld1074.wargHunterAttacksRemaining(g,'Lyra'))).toBe(1);
+  const before=await roomState(owner,'Lyra');
+  expect(before.actions).toBe(2);
+  expect(before.enemyHp[0]).toBeLessThan(30);
+  const since=frames.length;
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Twin Blades/}).first().click();
+  const cast=()=>frames.slice(since).find(frame=>frame.client===0&&frame.dir==='sent'&&
+   frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.twinBlades1061);
+  await expect.poll(()=>cast()?.type).toBe('COMBAT_COMMAND');
+  const {data}=cast();
+  expect(data.enemyEvents1074).toHaveLength(1);
+  const [hit]=data.enemyEvents1074;
+  expect(hit.afterDamage).toBeGreaterThan(0);
+  await expect.poll(()=>frames.find(frame=>frame.client===0&&frame.data?.id===data.id&&
+   ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(frame.type))?.type).toBe('COMBAT_COMMAND_ACK');
+  await expectBoth(pages,{actions:0,enemyHp:[before.enemyHp[0]-hit.afterDamage]},'Lyra');
+  const uid=data.weaponAttack33621.twinBlades1061.cardUid;
+  for(const page of pages)await expect.poll(()=>page.evaluate(uid=>g.lyraDiscard.filter(card=>card.uid===uid).length,uid)).toBe(1);
   expect(room.errors).toEqual([]);
  }finally{await attach(room,info)}
 });
