@@ -83,9 +83,6 @@ function lostMerchantStock(g,h,id,kind,def){
 function ordinaryMerchantEquipment(g,id){
  return firstVisit()?.ordinaryRewardEquipment(g).find(card=>card.id===id)||null;
 }
-function usesSettlementEquipmentStock(g,shop,kind){
- return kind==='equipment'&&g.campaign?.downtime!==true&&shop?.source==='Settlement Shop';
-}
 function quote(g,h,id,kind='equipment'){
  const def=definition(id,kind),a=access(g,h),active=offer(g,h);
  if(!def||!a||!a.rarities.includes(def.rarity)||value(def.value)<=0||def.quest||def.rewardOnly)return {error:'This item is not available from this merchant.'};
@@ -97,8 +94,6 @@ function quote(g,h,id,kind='equipment'){
    return {error:'This Traveling Merchant item is unavailable or the Hero cannot carry another copy.'};
  }else if(active?.sourceCard==='SD080'){
   if(!lostMerchantStock(g,h,id,kind,def))return {error:'This Hero cannot buy an available copy from the Lost Merchant.'};
- }else if(usesSettlementEquipmentStock(g,a,kind)&&!ordinaryMerchantEquipment(g,id)){
-  return {error:'The Settlement Shop has no eligible copy available.'};
  }else if(kind==='loot'&&(!def.consumable||!(a.source==='Settlement Shop'||tile(g,h)?.id==='L047'&&!active||active?.sourceCard==='EN038')))return {error:'This merchant does not offer that Item.'};
  const multiplier=active?.sourceCard==='EN011'?(g.campaign?.activeEvent==='WE002'?1.25:1):reputation(g).buy;
  let price=Math.ceil(value(def.value)*multiplier),travelMark=null;
@@ -116,7 +111,7 @@ function purchase(g,h,id,kind='equipment'){
  const q=quote(g,h,id,kind);if(q.error)return q;
  if(Number(g.gold||0)<q.price)return {error:`The party needs ${q.price} Gold to buy ${q.name}.`};
  g.inventory??={};const rows=g.inventory[h]??=[],def=definition(id,kind),limit=kind==='equipment'?1:Number(def.stack)||1,active=offer(g,h);
- if(active?.sourceCard==='EN011'||active?.sourceCard==='EN029'&&kind==='equipment'||usesSettlementEquipmentStock(g,access(g,h),kind)){
+ if(active?.sourceCard==='EN011'||active?.sourceCard==='EN029'&&kind==='equipment'){
   const stock=ordinaryMerchantEquipment(g,id);
   g.equipmentDecks[stock.rarity].splice(stock.index,1);
  }else if(active?.sourceCard==='EN029'){
