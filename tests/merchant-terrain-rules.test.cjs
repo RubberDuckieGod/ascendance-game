@@ -119,7 +119,38 @@ test('merchant module metadata matches final authored Equipment and Loot IDs/pri
 test('canonical browser modules compile without duplicate root copies',()=>{const vm=require('node:vm');for(const name of ['merchant-terrain-rules-33627.js','merchant-terrain-runtime-33627.js']){const source=fs.readFileSync('public/'+name,'utf8');assert.equal(fs.existsSync(name),false);new vm.Script(source,{filename:name})}});
 
 test('Traveling Merchant free Item is a Consumable while Equipment remains paid',()=>{const g=fixture();g.lootDeck=['LT001'];R.encounterOffer(g,encounter('EN029',5));assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.equal(R.purchase(g,'Aldric','LT001','loot').price,0);assert.equal(g.gold,100);assert.equal(g.activeMerchant.freeUsed,true);assert.equal(R.quote(g,'Aldric','EQ097').price,65);assert.ok(R.quote(g,'Aldric','LT001','loot').error)});
-test('a consumed one-purchase privilege falls back to an ordinary Settlement shop',()=>{const g=fixture();g.tiles['0,0'].traits=['Settlement'];R.encounterOffer(g,encounter('EN011',2));R.purchase(g,'Aldric','EQ097');assert.equal(g.activeMerchant.closed,true);assert.equal(R.access(g,'Aldric').source,'Settlement Shop');assert.equal(R.quote(g,'Aldric','EQ097').price,65)});
+test('a consumed one-purchase privilege falls back to the ordinary Settlement’s remaining Equipment stock',()=>{
+ const g=fixture();
+ g.tiles['0,0'].traits=['Settlement'];
+ g.equipmentDecks.Common.push('EQ143');
+ g.gold=150;
+ R.encounterOffer(g,encounter('EN011',2));
+ assert.equal(R.purchase(g,'Aldric','EQ097').purchased,true);
+ assert.equal(g.activeMerchant.closed,true);
+ assert.equal(R.access(g,'Aldric').source,'Settlement Shop');
+ assert.ok(R.quote(g,'Aldric','EQ097').error);
+ assert.equal(R.purchase(g,'Aldric','EQ143').price,50);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.ok(R.purchase(g,'Aldric','EQ143').error);
+});
+
+test('ordinary Settlement Equipment needs available stock and cannot clone an equipped starter copy',()=>{
+ const g=fixture(),buyer='Aldric';
+ g.tiles['0,0'].traits=['Settlement'];
+ g.equipmentDecks.Common=['EQ143'];
+ g.partyHeroes.push('Lucien');
+ g.equipped.Lucien={Accessory:['EQ143']};
+ assert.ok(R.purchase(g,buyer,'EQ143').error);
+ assert.deepEqual(g.equipmentDecks.Common,['EQ143']);
+ assert.equal(g.gold,100);
+ assert.deepEqual(g.inventory.Aldric,[]);
+ delete g.equipped.Lucien;
+ assert.equal(R.purchase(g,buyer,'EQ143').price,50);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ g.campaign.day=2;
+ assert.ok(R.quote(g,buyer,'EQ143').error);
+ assert.equal(g.gold,50);
+});
 test('zero-Action attempted movement preserves the equipped Charm privilege',()=>{const vm=require('node:vm'),source=fs.readFileSync('public/merchant-terrain-runtime-33627.js','utf8'),at=source.indexOf('function spendDifficultMove('),end=source.indexOf('\nfunction install(',at),g=fixture(),context={R,g,isDifficult:()=>true};g.actions=0;vm.createContext(context);vm.runInContext(source.slice(at,end),context);assert.equal(context.spendDifficultMove('Aldric',g.tiles['0,0']),false);assert.equal(g.travelersCharmRound,undefined)});
 
 test('merchant retry context survives unrelated resources but not changed price, offer, location, round or Encounter',()=>{

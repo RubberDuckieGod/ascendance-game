@@ -2188,3 +2188,48 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
   t.diagnostic('Q051 paid route L174→L175→L177; early and closed-edge placements rejected; first visits resolved; SD001 transferred the sole copy to the searcher.');
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('actual room: Settlement Equipment buys one stocked EQ143 and retains the depleted stock across rejoin',async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-settlement-stock-')),p=await port(),sockets=[];
+ const room='SETTLEMENT-EQ143',file=path.join(dir,room+'.json'),g=game(false);
+ Object.assign(g,{activeHero:'Aldric',hero:{x:0,y:0},gold:150,equipmentDecks:{Common:['EQ143']}});
+ Object.assign(g.tiles['0,0'],{terrain:'Village',traits:['Settlement'],visited:true,revealed:true,revealResolved:true});
+ g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Rowan:false},
+  actions:{Aldric:3,Rowan:0},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:1,Rowan:0},activationSeq:1,seq:4};
+ const itemId='EQ143';
+ const view=game=>({gold:game.gold,stock:game.equipmentDecks.Common.filter(id=>id===itemId).length,
+  owned:game.inventory.Aldric.filter(row=>row.id===itemId).reduce((sum,row)=>sum+row.qty,0),actions:game.actions});
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const actor=await client(p,room,'Aldric'),peer=await client(p,room,'Rowan');sockets.push(actor,peer);
+  for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const credential=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const buy=async (actor,id)=>actor.rpc('MECHANICS_COMMAND','MERCHANT_BUY',{
+   id,itemId,kind:'equipment',quotedPrice:50,
+   baseResourceSeq:(await actor.canonical()).data.game.resourceAuthority3310.seq,
+  });
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await buy(actor,'settlement-token-first');
+   assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED',failed.data.reason);
+   assert.match(failed.data.reason,/Settlement Shop purchase could not be saved/);
+   assert.deepEqual(view((await peer.canonical()).data.game),{gold:150,stock:1,owned:0,actions:3});
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const first=await buy(actor,'settlement-token-first');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.equal((await buy(actor,'settlement-token-first')).data.duplicate,true);
+  const beforeRejoin=view((await peer.canonical()).data.game);
+  for(const socket of sockets)socket.close();
+  await stop(child);child=await start(dir,p);
+  const resumed=await client(p,room,'Aldric');sockets.push(resumed);
+  const joined=await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const second=await buy(resumed,'settlement-token-repeat');
+  const afterRejoin=view(joined.data.game),saved=view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  t.diagnostic(JSON.stringify({beforeRejoin,afterRejoin,second:second.type,reason:second.data.reason,saved}));
+  const expected={gold:100,stock:0,owned:1,actions:3};
+  assert.deepEqual({beforeRejoin,afterRejoin,second:second.type,saved},
+   {beforeRejoin:expected,afterRejoin:expected,second:'MECHANICS_COMMAND_REJECTED',saved:expected});
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
