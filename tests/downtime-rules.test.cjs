@@ -2405,12 +2405,18 @@ test('CR194 demands the unlocked Legendary Forge and pays exactly for the saved 
 });
 
 
-test('CR192 binds the carried Codex only at the earned Legendary Forge',()=>{
- const id='CR192',g=legendaryCrafter(id),site={craftSite:'L089'},recipe=rules.recipe(id);
- const materials=[['LT158',1],['LT106',2],['LT070',1]];
+for(const {id,product,materials,craftTime,unlock,needsEmber,shortfall} of [
+ {id:'CR191',product:'Phoenix Heart Reliquary',materials:[['LT157',1],['LT070',2],['LT103',1]],
+  craftTime:8,unlock:'Own LT157 and LT155',needsEmber:true,shortfall:/Blessed Silver: 1\/2/},
+ {id:'CR192',product:'Protected Codex of Eternity',materials:[['LT158',1],['LT106',2],['LT070',1]],
+  craftTime:7,unlock:'Own LT158',needsEmber:false,shortfall:/Fine Silk: 1\/2/},
+])test(`${id} crafts the carried Legendary Treasure only at the earned Legendary Forge`,()=>{
+ const g=legendaryCrafter(id),site={craftSite:'L089'},recipe=rules.recipe(id);
+ const requirements=needsEmber?[{key:'loot:LT155',kind:'loot',id:'LT155',qty:1}]:[];
+ g.inventory.Rowan.push(...requirements);
  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.unlock,recipe.resultId,recipe.result],
-  ['Artifact Restoration','V','Legendary Forge',7,0,'Own LT158','Legendary Treasure','Protected Codex of Eternity']);
+  ['Artifact Restoration','V','Legendary Forge',craftTime,0,unlock,'Legendary Treasure',product]);
  g.tiles['0,0']={id:'L147',name:'Hollow Grove Edge',revealed:true,enemies:[],facilities:['Legendary Forge']};
  g.lootDeck=['LT015'];g.lootDiscard=[];g.partyQuestItems=[];
  assert.match(rules.craftState(g,'Rowan',id).error,/functioning High Forge after completing Q036/);
@@ -2419,8 +2425,9 @@ test('CR192 binds the carried Codex only at the earned Legendary Forge',()=>{
   [game=>delete game.campaign.questStatus.Q036,/functioning High Forge/],
   [game=>game.campaign.serviceAccess.L089=false,/functioning High Forge/],
   [game=>game.campaign.professionMastery3280.Enchanting=9,/Tier V/],
-  [game=>game.inventory.Rowan.shift(),/Own LT158/],
-  [game=>game.inventory.Rowan.find(item=>item.id==='LT106').qty=1,/Fine Silk: 1\/2/],
+  [game=>game.inventory.Rowan.shift(),new RegExp(unlock)],
+  [game=>game.inventory.Rowan[1].qty=1,shortfall],
+  ...(needsEmber?[[game=>game.inventory.Rowan.pop(),new RegExp(unlock)]]:[]),
  ]){
   const trial=structuredClone(g);
   mutate(trial);
@@ -2432,9 +2439,9 @@ test('CR192 binds the carried Codex only at the earned Legendary Forge',()=>{
  assert.equal(result.error,undefined,result.error);
  assert.equal(result.goldSpent,0);
  assert.deepEqual(result.materials.map(({id,qty})=>[id,qty]),materials);
- assert.deepEqual(g.inventory.Rowan,[]);
- assert.deepEqual(g.lootDiscard,['LT158','LT106','LT106','LT070']);
- assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:'Legendary Treasure',name:'Protected Codex of Eternity',owner:'Rowan',at}]);
+ assert.deepEqual(g.inventory.Rowan,requirements);
+ assert.deepEqual(g.lootDiscard,materials.flatMap(([id,qty])=>Array(qty).fill(id)));
+ assert.deepEqual(g.craftedSpecials,[{recipeId:id,resultId:'Legendary Treasure',name:product,owner:'Rowan',at}]);
  for(const field of ['actions','heroRuntimeStates','gold','tiles','equipmentDecks','partyQuestItems','lootDeck'])
   assert.deepEqual(g[field],before[field],field);
  const restored=JSON.parse(JSON.stringify(g));

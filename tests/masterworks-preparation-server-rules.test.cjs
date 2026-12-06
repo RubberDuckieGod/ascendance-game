@@ -1702,30 +1702,34 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
  }
 });
 
-test('CR192 room binds one carried Codex at the earned Legendary Forge and commits the paid record once', {timeout: 20000}, async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-codex-binding-room-')),players=[];
+for(const {recipeId,product,materials,missingItem} of [
+ {recipeId:'CR191',product:'Phoenix Heart Reliquary',materials:[['LT157',1],['LT070',2],['LT103',1]],missingItem:/Phoenix Heart/},
+ {recipeId:'CR192',product:'Protected Codex of Eternity',materials:[['LT158',1],['LT106',2],['LT070',1]],missingItem:/Codex of Eternity/},
+])test(`${recipeId} room crafts the carried Legendary Treasure and commits the paid record once`, {timeout: 20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-artifact-restoration-room-')),players=[];
  let host;
  try{
-  const instance='codex-binding-room',port=await reservePort(),game=mountainHeartRoomFixture(instance);
+  const instance=`${recipeId}-restoration-room`,port=await reservePort(),game=mountainHeartRoomFixture(instance);
   const file=path.join(dir,`${room}.json`),blocker=file+'.tmp';
-  const materials=[['LT158',1],['LT106',2],['LT070',1]];
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
   game.lootDeck=['LT155','LT159','LT015'];
-  game.advancedEnchantingUnlocked=true;
+  if(recipeId==='CR192')game.advancedEnchantingUnlocked=true;
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
-  const initial=await owner.state(),choice={id:'codex-victory',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
+  const initial=await owner.state(),choice={id:'restoration-victory',choice:'Harmonize',baseRevision:initial.revision,campaignId:instance,questEpoch33626:epoch};
   const earned=await owner.wait(owner.send('Q036_MOUNTAIN_HEART_CHOICE',choice),packet=>packet.data?.id===choice.id);
   assert.equal(earned.type,'Q036_MOUNTAIN_HEART_CHOICE_ACK',earned.data.reason);
+  assert.deepEqual(earned.data.receipt.mountainHeartEmber1061,{itemId:'LT155',status:'awarded',hero:'Aldric'});
   const token=legacy.token((await owner.state()).data.game);
   for(const hero of [owner,peer])
-   assert.equal((await hero.command({id:`codex-craft-activity-${hero===owner?'owner':'peer'}`,op:'ACTIVITY',type:'Craft',token})).type,'DOWNTIME_COMMAND_ACK');
+   assert.equal((await hero.command({id:`restoration-craft-activity-${hero===owner?'owner':'peer'}`,op:'ACTIVITY',type:'Craft',token})).type,'DOWNTIME_COMMAND_ACK');
   const before=(await owner.state()).data.game;
-  const command={id:'bind-codex',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR192',craftSite:'L089',token};
+  assert.deepEqual(before.inventory.Aldric.filter(row=>row.id==='LT155'),[item('LT155',1)]);
+  const command={id:'restore-legendary-treasure',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId,craftSite:'L089',token};
   for(const [client,attempt,reason] of [
-   [owner,{...command,id:'codex-without-visit',craftSite:undefined},/functioning High Forge/],
-   [peer,{...command,id:'codex-other-holder'},/Codex of Eternity/],
+   [owner,{...command,id:'restoration-without-visit',craftSite:undefined},/functioning High Forge/],
+   [peer,{...command,id:'restoration-other-holder'},missingItem],
   ]){
    const rejected=await client.command(attempt);
    assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
@@ -1749,10 +1753,10 @@ test('CR192 room binds one carried Codex at the earned Legendary Forge and commi
    assert.deepEqual(saved.tiles,before.tiles);
    assert.deepEqual(saved.lootDeck,before.lootDeck);
    assert.deepEqual(saved.inventory.Aldric,before.inventory.Aldric.filter(row=>!materials.some(([id])=>id===row.id)));
-   assert.deepEqual(saved.lootDiscard,[...before.lootDiscard,'LT158','LT106','LT106','LT070']);
+   assert.deepEqual(saved.lootDiscard,[...before.lootDiscard,...materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
    assert.deepEqual(saved.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
-    [{recipeId:'CR192',resultId:'Legendary Treasure',name:'Protected Codex of Eternity',owner:'Aldric'}]);
-   assert.equal(saved.advancedEnchantingUnlocked,true);
+    [{recipeId,resultId:'Legendary Treasure',name:product,owner:'Aldric'}]);
+   assert.equal(saved.advancedEnchantingUnlocked,before.advancedEnchantingUnlocked);
   };
   verify((await peer.state()).data.game);
   for(const player of players)player.socket.terminate();
