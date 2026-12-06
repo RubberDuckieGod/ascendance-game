@@ -1253,7 +1253,7 @@ function playCard(g,h,args={},context={}){
  if(args?.cardId==='H001-012')return playRally(g,h,args,context);
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
  if(args?.cardId==='H002-013')return playCreateOpening(g,h,args,context);
- if(isMoveCard(args.cardId))
+ if(isMoveCard(args?.cardId))
   return playMoveCardBenefit(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
