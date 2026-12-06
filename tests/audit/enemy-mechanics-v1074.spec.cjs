@@ -110,7 +110,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -644,6 +644,60 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Apprentice’s Wan
    discard:['H004-007','H004-001']};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBolt);
   await info.attach('apprentice-wand-barrier-then-bolt',{body:JSON.stringify({afterBarrier,afterBolt}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ074 ${multi?'room':'solo'} Accelerate gives Arcane Barrier zero Actions during Last Stand before paid Arcane Bolt`,async({browser},info)=>{
+ const token='eq074-arcane-barrier-active-encounter';
+ const room=await setup(browser,{party:multi?['Vaelis','Aldric']:['Vaelis'],turnActions:{Vaelis:4},
+  heroes:{Aldric:{key:'-2,0'}},equipped:{Vaelis:{Weapon:'EQ074'}},cards:{Vaelis:['H004-007','H004-001']},
+  tiles:{'0,0':{id:'L021',traits:[]}},activeEncounterToken:token,enemies:[{id:'E032',patch:{hp:16,armor:0}}]},multi);
+ const [owner,peer]=room.pages,soloChoices=[];
+ const snapshot=game=>{
+  const unit=game.heroRuntimeStates.Vaelis,king=game.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='fixture-E032-0');
+  return {actions:unit.actions,health:unit.hp,round:game.round,king:king.hp,
+   weapon:game.equipped.Vaelis.Weapon,stocked:game.equipmentDecks.Epic.includes('EQ074'),
+   encounter:game.activeEncounter320?.token??null,accelerated:unit.wandTimeEncounter32612??null,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ };
+ const read=page=>page.evaluate(fn=>(0,eval)(`(${fn})`)(g),snapshot.toString());
+ const confirmText='Play Arcane Barrier for 0 Actions?';
+ try{
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{
+   if(!multi&&dialog.type()==='confirm'&&dialog.message().includes('Play Arcane Barrier')){
+    soloChoices.push(dialog.message());
+    return dialog.message().includes(confirmText)?dialog.accept():dialog.dismiss();
+   }
+   return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
+  });
+  await owner.evaluate(()=>{Math.random=()=>0.5});
+  const before=await read(owner),[barrier,bolt]=before.hand;
+  expect(before).toMatchObject({actions:4,round:3,king:16,weapon:'EQ074',stocked:false,encounter:token,accelerated:null,discard:[]});
+  expect([barrier,bolt]).toEqual([expect.stringContaining('H004-007'),expect.stringContaining('H004-001')]);
+  await owner.locator('#attack').click();
+  if(multi){
+   const overlay=owner.locator('#reactionOverlay');
+   await expect(peer.locator('#reactionOverlay')).toBeHidden();
+   await overlay.getByRole('button',{name:'Play Arcane Barrier (0 Actions)',exact:true}).click();
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'));
+  }else await expect.poll(()=>soloChoices).toEqual([expect.stringContaining(confirmText)]);
+  await expect.poll(()=>read(owner)).toMatchObject({actions:3,round:3,accelerated:token,hand:[bolt],discard:[barrier]});
+  const afterBarrier=await read(owner);
+  expect(afterBarrier.king).toBeLessThan(before.king);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterBarrier);
+  if(multi)expect(snapshot(await canonical(owner))).toEqual(afterBarrier);
+  await reload(room);
+  expect(await read(owner)).toEqual(afterBarrier);
+  const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+(extraArcaneHere('Vaelis')?1:0)-effArmor(g.tiles['0,0'].enemies[0]));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Bolt · 1',exact:true}).click();
+  const final={...afterBarrier,actions:2,king:afterBarrier.king-damage,hand:[],discard:[barrier,bolt]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
+  if(multi){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(snapshot(disk)).toEqual(final);
+  }
+  await info.attach('eq074-arcane-barrier-then-paid-bolt',{contentType:'application/json',body:JSON.stringify({before,afterBarrier,final,soloChoices})});
  }finally{await room.close()}
 });
 
