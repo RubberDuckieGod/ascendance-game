@@ -2797,9 +2797,49 @@ function itemEnemyTargets(hero,connected=false){
  }
  return out;
 }
-function chooseItemEnemy(hero,label,connected=false){
- let a=itemEnemyTargets(hero,connected);if(!a.length){log(`ITEM: ${label} has no legal Enemy target.`);return null}if(a.length===1)return a[0];
- let raw=prompt(`${label}\n`+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n'));if(raw===null)return null;return a[parseInt(raw,10)-1]||null
+let pendingItemEnemyChoice=false;
+async function chooseItemEnemy(hero,itemKey,item,connected=false){
+ if(pendingItemEnemyChoice||!item)return null;
+ const game=g,world=window.ascEnemyWorld1074,scope=world?.scope(g),round=g.round,phase=g.phase;
+ const statuses=window.ascStatusRules33627,activation=statuses?.activationToken(g,hero);
+ const mode=mpMode,room=mode==='remote'&&mpRoom,socket=room?mpSocket:null;
+ const turnActivation=room?window.ascRoomTurn33618?.state()?.activationSeq:null;
+ const {x,y}=heroPos(hero),owner=controlledHero(),downtime=campaignDowntimeActive();
+ const initial=g.inventory?.[hero]?.find(row=>row.key===itemKey);
+ const current=()=>{
+  if(!g||pLoc||pSearch||pEnc||(!room&&g!==game)||world?.scope(g)!==scope||g.round!==round||g.phase!==phase||mpMode!==mode||
+     campaignDowntimeActive()!==downtime||controlledHero()!==owner||statuses?.activationToken(g,hero)!==activation||
+     !mpCanControl(hero)||heroDefeated(hero))return false;
+  const at=heroPos(hero),held=g.inventory?.[hero]?.find(row=>row.key===itemKey),quantity=Number(held?.qty);
+  if(at.x!==x||at.y!==y||(!room&&held!==initial)||held?.kind!=='loot'||held.id!==item.id||!Number.isSafeInteger(quantity)||quantity<1)return false;
+  if(!room)return true;
+  const live=window.ascRoomTurn33618?.state();
+  return mpRoom===room&&mpSocket===socket&&mpJoinReady&&mpConnected()&&live?.turnHero===hero&&
+   live.activationSeq===turnActivation&&!live.resolving&&!live.passed?.[hero];
+ };
+ if(!current())return null;
+ const targets=itemEnemyTargets(hero,connected).map(row=>({...row,roomId:room&&row.en.roomEnemyId3301}));
+ if(!targets.length){log(`ITEM: ${item.name} has no legal Enemy target.`);return null}
+ const plan=picked=>{
+  if(!picked)return null;
+  return ()=>{
+   if(!current())return null;
+   const live=itemEnemyTargets(hero,connected).filter(row=>row.x===picked.x&&row.y===picked.y&&
+    (picked.roomId?row.en.roomEnemyId3301===picked.roomId:row.en===picked.en));
+   return live.length===1?live[0]:null;
+  };
+ };
+ if(targets.length===1)return plan(targets[0]);
+ if(!window.ascGameChoice)return null;
+ const controller=new AbortController();
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ pendingItemEnemyChoice=true;
+ try{
+  const selected=await window.ascGameChoice.choose({title:item.name,message:'Choose an Enemy.',cancelLabel:'Keep item',
+   signal:controller.signal,options:targets.map((row,index)=>({id:String(index),label:row.en.name,
+    description:`${row.t.name} · ${row.en.hp} Health`}))});
+  return selected===null?null:plan(targets[Number(selected)]);
+ }finally{clearInterval(monitor);pendingItemEnemyChoice=false}
 }
 function finishItem(hero,key,c,msg){
  const consumed=consumeLootEntry(hero,key);
@@ -2807,10 +2847,23 @@ function finishItem(hero,key,c,msg){
  log(`ITEM: ${hero} uses ${c.name}. ${msg} ${c.name} discarded.`);
  renderInventory();render();mpScheduleState();
 }
+async function useEnemyConsumable(hero,itemKey,card){
+ const id=card.id,connected=id!=='LT018'&&id!=='LT020';
+ const resolve=await chooseItemEnemy(hero,itemKey,card,connected),q=resolve?.();
+ if(!q||!itemSpendAction(hero))return;
+ if(id==='LT016'){q.en.hp=Math.max(0,q.en.hp-2);addCond(q.en,'Burning')}
+ if(id==='LT017'){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
+ if(id==='LT018')addCond(q.en,'Stunned');
+ if(id==='LT019'||id==='LT020')q.en.hp=Math.max(0,q.en.hp-(id==='LT020'?3:2));
+ if(q.en.hp<=0)q.t.enemies=q.t.enemies.filter(enemy=>enemy!==q.en);
+ const message={LT016:'suffers 2 damage and gains Burning.',LT017:'gains Slowed until end of its next activation.',
+  LT018:'gains Stunned.',LT019:'suffers 2 damage.',LT020:'suffers 3 damage.'};
+ finishItem(hero,itemKey,card,`${q.en.name} ${message[id]}`);
+}
 function useConsumable(hero,key){
  ensureLootState();if(!mpCanControl(hero)){log(`ITEM: You do not control ${hero}.`);return}
  let row=heroInventory(hero).find(x=>x.key===key),c=row&&lootById(row.id);if(!row||!c||!c.consumable)return;
- let id=c.id,target,q,hh,cap,before;
+ let id=c.id,target,hh,cap,before;
  if(id==='LT015')return window.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},hero);
  if(['LT023','LT024'].includes(id))return window.ascMechanics33621?.useLightingLoot(hero,key);
  if(['LT021','LT022'].includes(id))return window.ascMechanics33621?.placeEntryLoot(hero,key,id);
@@ -2818,6 +2871,7 @@ function useConsumable(hero,key){
  // Items with specific trigger timing are not consumed early.
  if(id==='LT012'){log("ITEM: Traveler's Rations is used when you Rest. This prototype does not yet have the full Rest action, so it remains in Inventory.");return}
  if(id==='LT027')return window.useScoutKit1061?.(hero,key);
+ if(['LT016','LT017','LT018','LT019','LT020'].includes(id))return useEnemyConsumable(hero,key,c);
  if(!itemSpendAction(hero))return;
  if(['LT001','LT002','LT003'].includes(id)){
    let n=id==='LT001'?2:id==='LT002'?4:6,who=hero,hs=who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g,mc=who==='Lyra'?g.lyra.maxHp:who==='Seraphine'?g.seraphine.maxHp:14;
@@ -2843,19 +2897,6 @@ function useConsumable(hero,key){
    if(!target){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
    let choices=['Poisoned','Burning'].filter(x=>heroHasCondition(target,x)),cond=choices.length===1?choices[0]:prompt('Remove Poisoned or Burning?',choices[0]);
    if(!choices.includes(cond)){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}removeHeroCondition(target,cond);finishItem(hero,key,c,`${cond} removed from ${target}.`);return
- }
- if(['LT016','LT017','LT019'].includes(id)){
-   q=chooseItemEnemy(hero,c.name,true);if(!q){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
-   if(id==='LT016'){q.en.hp=Math.max(0,q.en.hp-2);addCond(q.en,'Burning')}
-   if(id==='LT017'){addCond(q.en,'Slowed');q.en.slowedUntilActivation=true}
-   if(id==='LT019')q.en.hp=Math.max(0,q.en.hp-2);
-   if(q.en.hp<=0)q.t.enemies=q.t.enemies.filter(x=>x!==q.en);
-   finishItem(hero,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until end of its next activation.`:`${q.en.name} suffers 2 damage.`);return
- }
- if(['LT018','LT020'].includes(id)){
-   q=chooseItemEnemy(hero,c.name,false);if(!q){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}
-   if(id==='LT018')addCond(q.en,'Stunned');else{q.en.hp=Math.max(0,q.en.hp-3);if(q.en.hp<=0)q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}
-   finishItem(hero,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`);return
  }
  if(id==='LT025'){
    let p=heroPos(hero),ns=neighbors(p.x,p.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length){if(hero==='Lyra')g.lyra.actions++;else g.actions++;return}

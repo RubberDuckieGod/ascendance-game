@@ -139,19 +139,12 @@ async function useRecoveryConsumable(h,itemKey){
 }
 async function useDamageConsumable1089(h,key,itemId){
  if(!canAct(h))return fail('Start your own living Hero’s turn before using a Consumable.');
- if(pLoc||pSearch||pEnc||requests.size)return fail('Resolve the current action before using a Consumable.');
+ if(pLoc||pSearch||pEnc||requests.size||mechanicChoiceInFlight)return fail('Resolve the current action before using a Consumable.');
  const item=lootById(itemId),connected=itemId!=='LT018'&&itemId!=='LT020',targets=itemEnemyTargets(h,connected);
  if(!targets.length)return fail(`ITEM: ${item.name} has no legal Enemy target.`);
- let target=targets[0];
- if(targets.length>1){
-  const byId=new Map(targets.map((row,index)=>[row.en.roomEnemyId3301||`local:${index}`,row]));
-  const chosen=await askMechanic(h,'choose',{title:item.name,message:'Choose an Enemy.',
-   options:[...byId].map(([id,row])=>({id,label:row.en.name,description:`${row.t.name} · ${row.en.hp} HP`})),cancelLabel:'Keep item'});
-  const selected=byId.get(chosen);
-  target=selected&&itemEnemyTargets(h,connected).find(row=>row.en===selected.en||
-   !!selected.en.roomEnemyId3301&&row.en.roomEnemyId3301===selected.en.roomEnemyId3301);
- }
+ const resolve=await chooseItemEnemy(h,key,item,connected),target=resolve?.();
  if(!target)return {cancelled:true};
+ if(requests.size)return fail('Resolve the current action before using a Consumable.');
  const enemyId=target.en.roomEnemyId3301;
  const localTarget=!boundRoom();
  if(!enemyId&&!localTarget)return fail('Wait for the room to synchronize this Enemy before using the Consumable.');

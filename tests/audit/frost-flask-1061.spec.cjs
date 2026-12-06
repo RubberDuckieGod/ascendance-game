@@ -2,17 +2,16 @@ const {test,expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
 
 test('LT017 Frost Flask slows only the chosen Enemy through its next actual activation and discards',async({page})=>{
- let targetPrompts=0;
- page.on('dialog',dialog=>dialog.type()==='prompt'&&++targetPrompts>1?dialog.accept('2'):dialog.dismiss());
+ page.on('dialog',dialog=>dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascStatus33627?.ready()&&window.ascEnemyRuntime1074?.ready());
- const result=await page.evaluate(async()=>{
+ const settled=page.evaluate(async()=>{
   init('Q003',['Aldric']);
   lobbySetMultiplayerControls('local','FROST-FLASK','Aldric');lobbyClose();g.activeHero='Aldric';
   g.campaign.activeEvent='WE004';
   const origin=g.tiles['0,0'],card=structuredClone(origin);
   const here=encounterEnemy320('E001'),chosen=encounterEnemy320('E001'),distant=encounterEnemy320('E001');
-  Object.assign(chosen,{move:1,range:0});
+  Object.assign(chosen,{name:'Frost Flask target',move:1,range:0});
   const tile=(name,edges,enemies)=>({...structuredClone(card),id:'L001',name,type:'Outdoor',terrain:'Plains',
    visited:true,firstVisitTriggered:true,traits:[],edges,enemies});
   Object.assign(origin,tile('Home',{E:true},[here]));
@@ -39,6 +38,10 @@ test('LT017 Frost Flask slows only the chosen Enemy through its next actual acti
    return {before,cancelled,used,repeated,afterOther,after,heroHp,afterSlowed,afterNextX:findE(chosen)?.x};
   }finally{clearInterval(decline)}
  });
+ const choice=page.getByRole('dialog',{name:'Frost Flask',exact:true});
+ await choice.getByRole('button',{name:'Keep item',exact:true}).click();
+ await choice.getByRole('button',{name:'Frost Flask target',exact:true}).click();
+ const result=await settled;
  const selected=result.before.figures.map((figure,index)=>({...figure,slowed:index===1}));
  const used={...result.before,actions:result.before.actions-1,quantity:0,discard:['LT017'],figures:selected};
  expect(result.before.quantity).toBe(1);

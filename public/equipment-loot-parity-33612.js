@@ -68,7 +68,6 @@ function finishItem(h,key,c,msg,alreadyConsumed=false){
 function heal(h,n,label){let before=heroHp(h);globalThis.healHeroBy?.(h,n,label);return Math.max(0,heroHp(h)-before)}
 function clearNegative(h){for(const n of HARMFUL)try{globalThis.removeHeroCondition?.(h,n)}catch(_){}}
 function selectHero(h,label,filter=()=>true){return choose(hereHeroes(h,true).filter(filter),label,x=>`${globalThis.heroDisplayName?.(x)||x} — ${heroHp(x)}/${heroMax(x)} HP`)}
-function selectEnemy(h,label,connected=false){try{return globalThis.chooseItemEnemy?.(h,label,connected)||null}catch(_){return null}}
 function enemiesInRange(h,maxRange=Number(globalThis.equipmentRange?.(h)||0)){
  const p=pos(h),tiles=G()?.tiles||{},from=tiles[kxy(p.x,p.y)],out=[];
  for(const [k,t] of Object.entries(tiles)){
@@ -168,6 +167,24 @@ async function useCleanse33612(h,key,card,spend,cancel){
   finishItem(h,key,card,`${condition} removed from ${globalThis.heroDisplayName?.(target)||target}.`);
  }finally{clearInterval(monitor);controller?.abort();cleanseChoicePending33612=false}
 }
+async function useTargetedConsumable33612(h,key,card,spend,cancel){
+ const id=card.id,connected=id!=='LT018'&&id!=='LT020';
+ const resolve=await globalThis.chooseItemEnemy(h,key,card,connected),target=resolve?.();
+ if(!target)return cancel();
+ if(!spend())return;
+ consumeThrowableLoot(h,key,id);
+ if(id==='LT016'){
+  directEnemy(h,target,2,card.name,'Fire');
+  if(target.en.hp>0)globalThis.addCond?.(target.en,'Burning');
+ }else if(id==='LT017'){
+  globalThis.addCond?.(target.en,'Slowed');
+  target.en.slowedUntilActivation=true;
+ }else if(id==='LT018')globalThis.addCond?.(target.en,'Stunned');
+ else directEnemy(h,target,id==='LT020'?3:2,card.name);
+ const message={LT016:'suffers 2 damage and gains Burning.',LT017:'gains Slowed until the end of its next activation.',
+  LT018:'gains Stunned.',LT019:'suffers 2 damage.',LT020:'suffers 3 damage.'};
+ finishItem(h,key,card,`${target.en.name} ${message[id]}`,true);
+}
 function installConsumables(){
  if(typeof globalThis.useConsumable!=='function')return;
  globalThis.useConsumable=function(h,key){
@@ -196,8 +213,7 @@ function installConsumables(){
   if(id==='LT009'){globalThis.addHeroCondition?.(h,'Inspired');es(h).focusTonicThroughRound=Number(G().round||0)+1;finishItem(h,key,c,'Gains Inspired through the end of the next turn.');return}
   if(id==='LT013'){globalThis.removeHeroCondition?.(h,'Bleeding');heal(h,1,c.name);finishItem(h,key,c,'Recovers 1 Health and removes Bleeding.');return}
   if(id==='LT015')return globalThis.ascMechanics33621?.command('SMOKE_BOMB_1061',{itemKey:key},h);
-  if(['LT016','LT017','LT019'].includes(id)){let q=selectEnemy(h,c.name,true);if(!q)return cancel('No legal Enemy target.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT016'){directEnemy(h,q,2,c.name,'Fire');if(q.en.hp>0)globalThis.addCond?.(q.en,'Burning')}else if(id==='LT017'){globalThis.addCond?.(q.en,'Slowed');q.en.slowedUntilActivation=true}else directEnemy(h,q,2,c.name);finishItem(h,key,c,id==='LT016'?`${q.en.name} suffers 2 damage and gains Burning.`:id==='LT017'?`${q.en.name} gains Slowed until the end of its next activation.`:`${q.en.name} suffers 2 damage.`,true);return}
-  if(['LT018','LT020'].includes(id)){let q=selectEnemy(h,c.name,false);if(!q)return cancel('No legal Enemy target in your Location.');if(!spend())return;consumeThrowableLoot(h,key,id);if(id==='LT018')globalThis.addCond?.(q.en,'Stunned');else directEnemy(h,q,3,c.name);finishItem(h,key,c,id==='LT018'?`${q.en.name} gains Stunned.`:`${q.en.name} suffers 3 damage.`,true);return}
+  if(['LT016','LT017','LT018','LT019','LT020'].includes(id))return useTargetedConsumable33612(h,key,c,spend,cancel);
   if(id==='LT025'){let p=pos(h),ns=(globalThis.neighbors?.(p.x,p.y)||[]).filter(n=>G().tiles[kxy(n.x,n.y)]),n=choose(ns,'Rope & Grapnel — choose connected revealed Location',x=>G().tiles[kxy(x.x,x.y)].name);if(!n)return cancel();if(!spend())return;removeLootRow(h,key);globalThis.enterHeroLocation?.(h,n.x,n.y,'ROPE & GRAPNEL');finishItem(h,key,c,'Moves ignoring terrain-based movement restrictions.',true);return}
   if(id==='LT030'){
    const target=selectHero(h,'Phoenix Ash: choose one Hero');

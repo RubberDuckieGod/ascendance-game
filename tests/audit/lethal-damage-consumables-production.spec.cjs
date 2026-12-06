@@ -69,6 +69,7 @@ async function saveFixture(page,itemId,finalDay){
   const captain=enemy('Captain');
   captain.hp=id===null?1:2;
   (id===null||id==='LT020'?origin:lookout).enemies.push(captain);
+  if(id==='LT016')origin.enemies.push({...encounterEnemy320('E001'),name:'Nearby Goblin Raider',hp:9,max:9});
   Object.assign(q001State(),{captainSpawned:true,lookoutRevealed:true,captainDefeated:false,rescued:2,villagers:2,lost:0,fires:0,resolved:false});
   g.round=3;
   g.phase='Hero Phase';
@@ -128,7 +129,23 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   expect(before.actions).toBe(1);
   expect(before.campaign.q001.captainDefeated).toBe(false);
   expect(Number(before.inventory.Aldric.find(row=>row.id===itemId).qty)).toBe(1);
-  const payment=await actor.evaluate(itemId=>useConsumable('Aldric','loot:'+itemId),itemId);
+  let payment;
+  if(itemId==='LT016'){
+   await actor.locator('#inventoryBtn').click();
+   const inventory=actor.locator('#inventoryOverlay');
+   await inventory.locator('#invTabInventory').click();
+   await inventory.locator('#inventoryList .invCard').filter({hasText:'Fire Flask'}).getByRole('button',{name:'Use',exact:true}).click();
+   const picker=actor.getByRole('dialog',{name:'Fire Flask',exact:true});
+   await expect(picker.getByRole('button',{name:'Nearby Goblin Raider',exact:true})).toBeVisible();
+   await expect(peer.getByRole('dialog',{name:'Fire Flask',exact:true})).toHaveCount(0);
+   const whileChoosing=await canonical(actor);
+   expect(whileChoosing.inventory.Aldric).toEqual(before.inventory.Aldric);
+   expect(whileChoosing.actions).toBe(1);
+   await picker.getByRole('button',{name:'Goblin Captain',exact:true}).click();
+   const received=await actor.waitForFunction(id=>testPackets.find(message=>
+    message.type==='MECHANICS_COMMAND_ACK'&&message.data?.result?.itemId===id)?.data.result,itemId);
+   payment=await received.jsonValue();
+  }else payment=await actor.evaluate(itemId=>useConsumable('Aldric','loot:'+itemId),itemId);
   const xpReward=finalDay?{Aldric:100}:{Aldric:100,Lyra:100};
   const heroInstances=finalDay?{Aldric:1}:{Aldric:1,Lyra:1};
   expect(payment).toMatchObject({cost:1,itemId,enemyId:captain.roomEnemyId3301,damage:2,killed:true,
@@ -153,6 +170,7 @@ for(const [itemId,finalDay] of [['LT016',false],['LT019',false],['LT020',false],
   ]);
   expect(after.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.slice(1));
   expect(Object.values(after.tiles).flatMap(tile=>tile.enemies||[]).some(enemy=>enemy.roomEnemyId3301===captain.roomEnemyId3301)).toBe(false);
+  if(itemId==='LT016')expect(after.tiles['0,0'].enemies).toContainEqual(expect.objectContaining({name:'Nearby Goblin Raider',hp:9}));
   if(finalDay){
    expect(after.campaign.history).toContainEqual(expect.objectContaining({quest:'Q001',day:5,outcome:'Completed'}));
    expect(after.inventory.Lyra).toEqual([]);
