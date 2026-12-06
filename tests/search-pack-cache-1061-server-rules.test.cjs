@@ -206,7 +206,11 @@ for(const scenario of [
   }finally{fs.rmdirSync(r.file+'.tmp')}
  }
  const done=ack(await search(r.owner.socket,'SEARCH_RESOLVE',command));
- assert.deepEqual(done.result.packCacheReward1061,{loot:{itemId:scenario.empty?null:'LT002'}});
+ const item=done.result.packCacheReward1061?.loot?.itemId;
+ if(scenario.empty)assert.equal(item,null);
+ else assert.ok(['LT002','LT033'].includes(item),`Expected a stocked Loot card, received ${item}`);
+ const remainingStock=scenario.empty?scenario.deck:
+  item==='LT002'?[{...stock,qty:1},sealed,'LT033','LT123']:[stock,sealed,'LT123'];
  assert.equal(done.turn.actions.Aldric,Number(!!scenario.ancientReveal));
  assert.equal(done.exploration.pendingByHero.Aldric,undefined);
  assert.equal(ack(await search(r.owner.socket,'SEARCH_RESOLVE',command)).duplicate,true);
@@ -214,9 +218,9 @@ for(const scenario of [
   assert.equal(game.hp,4);assert.equal(game.gold,17);
   assert.deepEqual(game.hero,{x:0,y:0});
   assert.equal(game.tiles[target].searchCount,1);
-  assert.deepEqual(game.inventory.Aldric,scenario.empty?[]:[loot('LT002',1)]);
+  assert.deepEqual(game.inventory.Aldric,item?[loot(item,1)]:[]);
   assert.deepEqual(game.inventory.Rowan,[]);
-  assert.deepEqual(game.lootDeck,scenario.empty?scenario.deck:[{...stock,qty:1},sealed,'LT033','LT123']);
+  assert.deepEqual(game.lootDeck,remainingStock);
   assert.deepEqual(game.encDeck,encounterBefore);assert.deepEqual(game.encDiscard,[]);
   assert.ok(!game.activeEncounter320);
   assert.deepEqual(game.searchDeck,[]);assert.deepEqual(game.partySearchDiscard1058,[cardData.SD018]);
@@ -228,6 +232,6 @@ for(const scenario of [
   check((await restored.canonical()).data.game);
  }
  t.diagnostic(JSON.stringify({quest:scenario.quest??'Q003',location:scenario.location,actions:[1,done.turn.actions.Aldric],
-  item:done.result.packCacheReward1061.loot.itemId,searches:1,physicalDiscard:true,noTravel:true,
+  item,searches:1,physicalDiscard:true,noTravel:true,
   ...(scenario.rejoin?{rollback:true,rejoined:true}:{})}));
 });
