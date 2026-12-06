@@ -195,9 +195,6 @@ function manualCard(h,c){
  if(id==='H013-006'){
    t=chooseLocation(h,2,c.name,true);if(!t)return true;let used=new Set();for(let i=0;i<2;i++){q=choose(enemyRefsIn(t.t).filter(x=>!used.has(x.en)),`${c.name}: choose Enemy ${i+1} of up to 2`,i>0);if(!q)break;used.add(q.en);let r=attack(h,c,q,1,0);if(r.damage>0&&q.en.hp>0)globalThis.addCond?.(q.en,'Marked')}if(!used.size)return true;finishManual(h,c);return true;
  }
- if(id==='H014-005'){
-   let k=locationKey(pos(h).x,pos(h).y);if(Number(pieceMap('bone')[k]||0)<=0){logx(`${c.name}: no Bone Servant in Mordren's Location.`);return true}q=chooseEnemyAt(G().tiles[k],c.name);if(!q)return true;directDamage(q,2,c.name,h);finishManual(h,c);return true;
- }
  if(id==='H014-006'){
    const servants=G().asc329?.bone||{};
    let resolved=false;
@@ -221,7 +218,6 @@ function manualCard(h,c){
    while(pieceTotal('bone')>0&&confirm('Death Unbound: remove a Bone Servant to draw 1 card or recover 1 Health?')){let pc=choosePiece('bone',h,999,c.name);if(!pc)break;removePiece('bone',pc.k);if(confirm('OK = draw 1 card. Cancel = recover 1 Health.'))globalThis.drawCardsForHero?.(h,1);else globalThis.healHeroBy?.(h,1,c.name)}finishManual(h,c);return true;
  }
  if(id==='H014-009'){if(!placePiece('bone',locationKey(pos(h).x,pos(h).y),boneMax(),c.name))return true;finishManual(h,c);return true}
- if(id==='H014-014'){let pc=choosePiece('bone',h,2,c.name);if(!pc){logx(`${c.name}: no Bone Servant within 2 connections.`);return true}if(!globalThis.ascBattlefieldSupport1071.move(G(),pc.k,locationKey(pos(h).x,pos(h).y)))return true;finishManual(h,c);return true}
  if(id==='H014-019'){let p=pos(h),ks=[locationKey(p.x,p.y),...neighborRefs(p.x,p.y).map(x=>x.k)],before=pieceTotal('bone');for(const k of ks){if(pieceTotal('bone')>=boneMax())break;placePiece('bone',k,boneMax(),c.name)}if(pieceTotal('bone')===before){logx(`${c.name}: no Bone Servant could be placed.`);return true}finishManual(h,c);return true}
  if(id==='H016-009'){if(!placePiece('totem',locationKey(pos(h).x,pos(h).y),totemMax(),c.name))return true;finishManual(h,c);return true}
  if(id==='H016-014'){let pc=choosePiece('totem',h,2,c.name);if(!pc){logx(`${c.name}: no Spirit Totem within 2 connections.`);return true}removePiece('totem',pc.k);pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]=Number(pieceMap('totem')[locationKey(pos(h).x,pos(h).y)]||0)+1;finishManual(h,c);return true}
@@ -285,7 +281,7 @@ function install(){
      cardUid:c.uid,...(enemy.roomEnemyId3301?{enemyId:enemy.roomEnemyId3301}:{localEnemy:enemy}),
     },h);
    }
-   if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-005','H014-006','H014-009','H014-014','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
+   if(['H004-021','H007-016','H011-007','H011-020','H013-006','H014-006','H014-009','H014-019','H014-020','H016-009','H016-014','H016-019'].includes(id))return manualCard(h,c);
    if(id==='H010-013'&&c.speed==='Action'){
     if(!canManual(h,c))return;let who=globalThis.choosePartyHero?.((globalThis.heroesAt?.(h,true)||[]),`${c.name}: choose Hero`);if(!who)return false;let ts=st(who);if(!ts)return false;if(!finishManual(h,c))return false;ts.nextAttackBonus=(Number(ts.nextAttackBonus||0)+2);logx(`${c.name}: ${display(who)}'s next Attack this turn gains +2 Attack.`);return true;
    }

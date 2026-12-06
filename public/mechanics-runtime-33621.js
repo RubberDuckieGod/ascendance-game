@@ -238,6 +238,7 @@ async function command(op,args={},h=controlledHero()){
  const result=op===ward?.op?ward.place(g,h,args,{turnHero:h,commandId:crypto.randomUUID(),free:args.localTimeStop===true,log}):
   op==='SHADOW_STEP_1061'?window.ascWandShadows1061.decide(g,h,args,{log}):R.action(g,h,op,{...args,...(['USE_OWLBEAR_FLETCHING_1061','USE_GOBLINBANE_OIL_1061','USE_WARG_HUNTER_SALVE_1061'].includes(op)?{id:crypto.randomUUID(),turnHero:h}:{}),maxHp:heroMaxHp(h),...(op==='COMMAND_BONE_SERVANT'?{turnHero:h}: {})});if(result.error)return fail(result.error);if(result.draw)drawCardsForHero(h,result.draw);
  if(op==='USE_LIGHTING_LOOT_1061'&&result.stonebrookFire)window.checkQ001Objective?.();
+ if(op==='PLAY_SERVANT_ASSAULT_1071'&&result.killed){window.encounterCompletion320?.();window.q001AfterEnemyDefeat?.();window.checkGenericQuestObjective?.()}
  if(['ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(op)&&result.enemyEntries1074?.length){
   const [entry]=result.enemyEntries1074;
   const [x,y]=entry.fromKey.split(',').map(Number),[tx,ty]=entry.toKey.split(',').map(Number);

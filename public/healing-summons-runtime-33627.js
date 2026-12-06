@@ -331,6 +331,15 @@ async function play(card){
   try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid},h)}
   finally{pending=false;render()}
  }
+ if(card.id==='H002-013'){
+  const targets=R.createOpeningTargets(g);
+  if(!targets.length){const error='Create Opening needs a visible enemy in Lyra’s Location.';log(error);return {error}}
+  const target=choose(targets,'Create Opening: choose an Enemy',row=>row.en.name);
+  if(!target)return {cancelled:true};
+  pending=true;
+  try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',{...args,enemyId:target.uid},h)}
+  finally{pending=false;render()}
+ }
  if(card.id==='H009-020'){
   pending=true;
   try{return await globalThis.ascMechanics33621.command('PLAY_HEAL_SUMMON',args,h)}

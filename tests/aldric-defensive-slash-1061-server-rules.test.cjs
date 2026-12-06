@@ -278,6 +278,8 @@ for(const [hero,id,name,prefix,mode] of [
  players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
  await stop(host);host=await launch(port,dir);
  const returning=await connect(port,room,hero,a.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),pending);
+ if(resumed.roomAuthority3300.turnHero!==hero)accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
  assert.deepEqual(read(await returning.game()),pending);
  fs.mkdirSync(file+'.tmp');
  assert.match(refused(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND'),/could not be saved/);
@@ -289,5 +291,50 @@ for(const [hero,id,name,prefix,mode] of [
  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),final);
  assert.equal((await choose(returning,'physical-choice',pending.choice)).data.duplicate,true);
  refused(await choose(returning,'new-replay',pending.choice),'MECHANICS_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+});
+
+test('Room Create Opening commits one paid local Exposed and its Stealth draw across a failed write and rejoin',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-create-opening-')),room='CREATE-OPENING-ROOM';
+ const file=path.join(dir,room+'.json'),players=[],uid='real-create-opening';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),known={id:'H002-013',uid,name:'Create Opening',category:'Support',speed:'Action',cost:1};
+ setup.activeHero='Lyra';setup.roomAuthority3300.turnHero='Lyra';
+ setup.roomAuthority3300.started={Lyra:true,Aldric:false};setup.roomAuthority3300.startSeqByHero={Lyra:1};
+ setup.lyra.conditions=['Hidden','Stealth'];setup.lyraHand=[known];
+ setup.lyraDeck=[{id:'H002-001',uid:'first-draw'},{id:'H002-002',uid:'second-draw'}];
+ setup.tiles['0,0'].enemies.push({...setup.tiles['0,0'].enemies[0],name:'Second Raider'});
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Lyra'),b=await connect(port,room,'Aldric');players.push(a,b);
+ const initial=await a.game(),chosen=initial.tiles['0,0'].enemies[1],remote=initial.tiles['1,0'].enemies[0];
+ const play=(socket,command,args={})=>socket.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id:command,enemyId:chosen.roomEnemyId3301,cardId:known.id,cardUid:uid,...args});
+ const read=g=>({actions:g.lyra.actions,hand:g.lyraHand.map(c=>c.uid),discard:g.lyraDiscard.map(c=>c.uid),
+  deck:g.lyraDeck.map(c=>c.uid),conceal:g.lyra.conditions.map(S.name).sort(),
+  exposed:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(e=>S.has(e,'Exposed'))),
+  hp:['0,0','1,0'].flatMap(key=>g.tiles[key].enemies.map(e=>e.hp))});
+ refused(await play(b,'borrowed',{hero:'Lyra'}),'MECHANICS_COMMAND');
+ refused(await play(a,'forged-copy',{cardUid:'different-copy'}),'MECHANICS_COMMAND');
+ refused(await play(a,'outside-location',{enemyId:remote.roomEnemyId3301}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ assert.match(refused(await play(a,'paid-opening'),'MECHANICS_COMMAND'),/could not be saved/);
+ fs.rmdirSync(file+'.tmp');
+ assert.deepEqual(read(await b.game()),read(initial));
+ const result=accepted(await play(a,'paid-opening'),'MECHANICS_COMMAND');
+ assert.equal(result.drawn,1);assert.equal(result.exposed,true);assert.equal(result.cost,1);
+ const final={...read(initial),actions:2,hand:['first-draw'],discard:[uid],deck:['second-draw'],exposed:[false,true,false]};
+ assert.deepEqual(read(await b.game()),final);
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,'Lyra',a.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),final);
+ assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),final);
+ if(resumed.roomAuthority3300.turnHero!=='Lyra')accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.deepEqual(read(await returning.game()),final);
+ assert.equal((await play(returning,'paid-opening')).data.duplicate,true);
+ refused(await play(returning,'fresh-replay'),'MECHANICS_COMMAND');
  assert.deepEqual(read(await returning.game()),final);
 });
