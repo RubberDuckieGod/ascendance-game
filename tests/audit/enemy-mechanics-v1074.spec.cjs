@@ -2968,7 +2968,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
   expect(before.copy).toBe('EQ054:copy:native-kael-crossbow');
   expect(before.unloaded).toBe(false);
   await expect(sequence).toBeEnabled();
+  const choice=owner.getByRole('dialog',{name:'Perfect Sequence',exact:true});
   await sequence.evaluate(button=>button.click());
+  await expect(choice.getByRole('button',{name:'Repeat Move',exact:true})).toBeVisible();
+  await expect(choice.getByRole('button',{name:'Repeat Search',exact:true})).toBeVisible();
+  await choice.getByRole('button',{name:'Keep Ability',exact:true}).click();
+  expect(await read(owner)).toEqual(before);
+  await expect(sequence).toBeEnabled();
+  await sequence.evaluate(button=>button.click());
+  await choice.getByRole('button',{name:'Repeat Attack',exact:true}).click();
   const expected={...before,hp:40-attack,unloaded:true};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
   await expect(sequence).toBeDisabled();
@@ -2977,6 +2985,38 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Kael’s Perfect S
   await expect(sequence).toBeDisabled();
   await info.attach('perfect-sequence-heavy-crossbow',{
    body:JSON.stringify({before,expected},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const branch of ['Attack','Move'])test(`Solo: Kael’s Perfect Sequence names the legacy ${branch} choice before using it`,async({browser})=>{
+ const round=3,attack=branch==='Attack';
+ const room=await setup(browser,{party:['Kael','Aldric'],round,turnActions:{Kael:1},heroLevels:{Kael:15},heroXp:{Kael:11900},
+  questState:{levelRuntime3360:{quest:'Q003',round,hero:{Kael:{used:{},round:{actionTypes:['Attack','Move','Search']},buff:{}}}}},
+  equipped:{Kael:{Weapon:'EQ004'}},tiles:{'0,0':{id:'L001'},'1,0':{id:'L001',name:'Sequence East'},'2,0':{id:'L001'}},
+  enemies:attack?[{id:'E001',key:'0,0',patch:{name:'Chosen Raider',hp:40,max:40,armor:0}},
+   {id:'E001',key:'0,0',patch:{name:'Other Raider',hp:40,max:40,armor:0}}]:[]});
+ const [owner]=room.pages,ability=owner.locator('#heroAbilities3360 [data-lv3360="15"]'),nativePrompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{nativePrompts.push(dialog.message());return dialog.dismiss()});
+ const read=()=>owner.evaluate(()=>({used:ascKaelPerfectSequence1061.used(g),actions:heroActionCount('Kael'),
+  key:ascEnemyWorld1074.key(heroPos('Kael')),health:g.tiles['0,0'].enemies.map(enemy=>enemy.hp)}));
+ const choose=async()=>{
+  await ability.evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Perfect Sequence',exact:true})
+   .getByRole('button',{name:`Repeat ${branch}`,exact:true}).click();
+  return owner.getByRole('dialog',{name:attack?'Perfect Sequence — choose a Basic Attack target':
+   'Perfect Sequence — choose a connected Location',exact:true});
+ };
+ try{
+  const before=await read(),pending=await choose();
+  await pending.getByRole('button',{name:'Keep Ability',exact:true}).click();
+  expect(await read()).toEqual(before);
+  const choice=await choose();
+  await choice.getByRole('button',{name:attack?/^Chosen Raider/:/^Sequence East$/}).click();
+  await expect.poll(read).toMatchObject({used:true,actions:before.actions,key:attack?'0,0':'1,0'});
+  const settled=await read();
+  if(attack){expect(settled.health[0]).toBeLessThan(40);expect(settled.health[1]).toBe(40)}
+  await expect(ability).toBeDisabled();expect(nativePrompts).toEqual([]);
  }finally{await room.close()}
 });
 
@@ -3003,18 +3043,16 @@ for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
  const expectHistory=types=>expect.poll(history).toEqual(types);
  try{
   expect(await owner.evaluate(()=>ascRoomTurn33618.online())).toBe(multi);
-  let desired='Opening Raider';
+  const nativePrompts=[];
   owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{
-   if(dialog.type()!=='prompt')return dialog.dismiss();
-   const label=dialog.message().includes('repeat which Action')?'Attack':desired;
-   const line=dialog.message().split('\n').find(row=>row.includes(label)&&/^\s*\d+[.)]/.test(row));
-   return line?dialog.accept(line.match(/^\s*(\d+)/)[1]):dialog.dismiss();
-  });
+  owner.on('dialog',dialog=>{nativePrompts.push(dialog.message());return dialog.dismiss()});
   expect(await history()).toEqual([]);
   expect(await read(owner)).toMatchObject({actions,opening:spent?30:1,hp:40,key:'0,0',unloaded:false,mark:null,shots:0,receipt:null});
   await expect(owner.locator('#attack')).toBeEnabled();
+  const openingTargetCount=await owner.evaluate(()=>basicAttackTargetOptions('Kael').length);
   await owner.locator('#attack').evaluate(button=>button.click());
+  if(openingTargetCount>1)await owner.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name:/^Opening Raider/}).click();
   await expectHistory(['Attack']);
   await expect.poll(()=>read(owner)).toMatchObject({actions:actions-1,unloaded:heavy});
   const opened=await read(owner);
@@ -3043,9 +3081,17 @@ for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
    return ascEnemyHeroAttack1074.resolve(trial,'Kael',{key:'2,0'},{primaryWeaponOnly:true,enemy});
   });
   const armor=heavy?0:2,damage=Math.max(1,quote.attackValue-armor);
-  desired='Repeat Bodyguard';
+  const repeatTargetCount=await owner.evaluate(hosted=>{
+   const rules=ascKaelPerfectSequence1061,turn=ascRoomTurn33618.state();
+   return rules.offer(g,'Kael',{room:hosted,turnHero:hosted?turn.turnHero:g.activeHero,
+    actions:hosted?turn.kaelSequenceActions1061:rules.types(g)}).targets?.length||0;
+  },multi);
+  expect(repeatTargetCount).toBeGreaterThan(0);
   await expect(ability).toBeEnabled();
   await ability.evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Perfect Sequence',exact:true}).getByRole('button',{name:'Repeat Attack',exact:true}).click();
+  if(repeatTargetCount>1)await owner.getByRole('dialog',{name:'Perfect Sequence — choose a Basic Attack target',exact:true})
+   .getByRole('button',{name:/^Repeat Bodyguard/}).click();
   const hp=40-damage-Number(!spent),copy=weapon+':copy:'+instanceId;
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({hp,...(sole?{}:{actions:0}),opening:opened.opening,unloaded:heavy,
    shots:heavy?0:2,receipt:{weaponId:weapon,copy,armor,damage,hpBefore:40,hpAfter:hp}});
@@ -3056,6 +3102,7 @@ for(const {multi,weapon,spent,sole=false} of kaelSequenceCases)test(sole?
    await reload(room,0,{claimTurn:false});
    expect(await read(owner)).toEqual(after);
   }
+  expect(nativePrompts).toEqual([]);
   await info.attach('kael-sequence-ember',{body:JSON.stringify({opened,beforeSearch,quote,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
@@ -9542,6 +9589,7 @@ test('LT142 Room native progression applies the Banner to Kael’s Perfect Seque
   expect(before.unloaded).toBe(false);
   await expect(sequence).toBeEnabled();
   await sequence.evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Perfect Sequence',exact:true}).getByRole('button',{name:'Repeat Attack',exact:true}).click();
   const expected={...before,hp:40-quote.attack,unloaded:true,used:3};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
   await expect(sequence).toBeDisabled();
