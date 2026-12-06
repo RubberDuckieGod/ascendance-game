@@ -1,10 +1,12 @@
 const { test, expect } = require('@playwright/test');
 const { randomUUID } = require('node:crypto');
 
-async function open(page, response = '1') {
-  page.on('dialog', dialog => dialog.type() === 'prompt' && response !== null ? dialog.accept(response) : dialog.dismiss());
+async function open(page) {
+  const prompts = [];
+  page.on('dialog', dialog => { prompts.push(dialog.message());return dialog.dismiss(); });
   await page.goto('/');
-  await page.waitForFunction(() => window.ascHeroCardParity33611 && window.ascMechanics33621);
+  await page.waitForFunction(() => window.ascHeroCardParity33611 && window.ascMechanics33621 && window.ascPlayTargetedHandAttack);
+  return prompts;
 }
 
 function setupBeastLore({ away = false, opening = false } = {}) {
@@ -43,44 +45,66 @@ function readLore() {
     }) };
 }
 
-const play = page => page.evaluate(async () => playExtraCard(runtimeHeroState('Rowan').hand.find(card => card.uid === 'lore-card')));
+const picker = page => page.getByRole('dialog', { name: 'Beast Lore: choose an Enemy', exact: true });
+const play = page => page.locator('#runtimeHeroHand').getByRole('button', { name: 'Beast Lore · 1', exact: true }).click();
+const pick = (page, name) => picker(page).getByRole('button', { name, exact: true }).click();
+async function basicAttack(page, name) {
+  await page.locator('#attack').click();
+  await page.getByRole('dialog', { name: 'Choose attack target', exact: true })
+    .getByRole('button', { name, exact: true }).click();
+}
 
-for (const scenario of [{ name: 'canceled target', response: null }, { name: 'adjacent Enemy', response: '1', away: true }]) {
+for (const scenario of [{ name: 'canceled target' }, { name: 'adjacent Enemy', away: true }]) {
   test(`H005-011 Beast Lore refuses a ${scenario.name} without spending`, async ({ page }) => {
-    await open(page, scenario.response);
+    const prompts = await open(page);
     await page.evaluate(({ source, scenario }) => {
       init('Q003', ['Rowan', 'Vaelis']);lobbyClose();g.round = 2;
       (0, eval)(`(${source})`)(scenario);
     }, { source: setupBeastLore.toString(), scenario });
     const before = await page.evaluate(readLore);
     await play(page);
+    if (!scenario.away) {
+      await expect(picker(page).getByRole('button', { name: 'Chosen', exact: true })).toBeVisible();
+      expect(await page.evaluate(readLore)).toEqual(before);
+      await pick(page, 'Cancel');
+    }
+    await expect(picker(page)).toHaveCount(0);
     expect(await page.evaluate(readLore)).toEqual(before);
+    expect(prompts).toEqual([]);
   });
 }
 
 test('H005-011 Beast Lore grants the chosen target bonus for one Round without adding Marked', async ({ page }) => {
-  await open(page);
+  const prompts = await open(page);
   await page.evaluate(source => {
     init('Q003', ['Rowan', 'Vaelis']);lobbyClose();g.round = 2;
     (0, eval)(`(${source})`)();
   }, setupBeastLore.toString());
   await play(page);
-  const afterPlay = await page.evaluate(readLore);
-  expect(afterPlay).toEqual({ actions: 2, hand: [], discard: ['lore-card'],
+  await pick(page, 'Chosen');
+  await expect.poll(() => page.evaluate(readLore)).toEqual({ actions: 2, hand: [], discard: ['lore-card'],
     enemies: [{ hp: 30, conditions: [], round: 2 }, { hp: 30, conditions: [], round: null }] });
   const base = await page.evaluate(() => { g.activeHero = 'Vaelis';render();return activeAttackValue(); });
-  await page.evaluate(async () => { await attack();g.round++;await attack(); });
-  const afterAttack = await page.evaluate(readLore);
-  expect(afterAttack.enemies).toEqual([{ hp: 30 - base * 2 - 1, conditions: [], round: 2 }, { hp: 30, conditions: [], round: null }]);
+  await basicAttack(page, 'Chosen');
+  await expect.poll(async () => (await page.evaluate(readLore)).enemies[0].hp).toBe(30 - base - 1);
+  await page.evaluate(() => { g.round++;render(); });
+  await basicAttack(page, 'Chosen');
+  await expect.poll(async () => (await page.evaluate(readLore)).enemies)
+    .toEqual([{ hp: 30 - base * 2 - 1, conditions: [], round: 2 }, { hp: 30, conditions: [], round: null }]);
+  expect(prompts).toEqual([]);
 });
 
 test('H005-011 Beast Lore commits one exact Enemy bonus which another room Hero can then use', async ({ browser }, info) => {
   test.setTimeout(120000);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [rowan, vaelis] = await Promise.all(contexts.map(context => context.newPage()));
-  const room = `BEASTLORE-${randomUUID()}`;
+  const room = `BEASTLORE-${randomUUID()}`, commands = [];
+  rowan.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(payload);
+    if (message.type === 'MECHANICS_COMMAND' && message.data.op === 'BEAST_LORE_1061') commands.push(message.data);
+  }));
   try {
-    await Promise.all([open(rowan), open(vaelis)]);
+    const prompts = await Promise.all([open(rowan), open(vaelis)]);
     await rowan.evaluate(({ room, source }) => {
       const previous = init;
       init = function () {
@@ -102,17 +126,23 @@ test('H005-011 Beast Lore commits one exact Enemy bonus which another room Hero 
     await rowan.waitForFunction(() => document.body.dataset.ascAdventureActive === '1');
     await rowan.evaluate(() => ascRoomTurn33618.claim());
     await rowan.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Rowan');
+    const enemyId = await rowan.evaluate(() => g.tiles['0,0'].enemies.find(enemy => enemy.name === 'Other').roomEnemyId3301);
     await play(rowan);
+    await expect(picker(rowan).getByRole('button', { name: 'Chosen', exact: true })).toBeVisible();
+    expect(commands).toEqual([]);
+    await pick(rowan, 'Other');
     for (const page of [rowan, vaelis]) await expect.poll(() => page.evaluate(readLore)).toMatchObject({ actions: 2, discard: ['lore-card'],
-      enemies: [{ hp: 30, conditions: [], round: 1 }, { hp: 30, conditions: [], round: null }] });
+      enemies: [{ hp: 30, conditions: [], round: null }, { hp: 30, conditions: [], round: 1 }] });
+    expect(commands).toEqual([expect.objectContaining({ hero: 'Rowan', cardUid: 'lore-card', enemyId })]);
     await rowan.evaluate(() => ascRoomTurn33618.end());
     await vaelis.evaluate(() => ascRoomTurn33618.claim());
     await vaelis.waitForFunction(() => ascRoomTurn33618.state()?.turnHero === 'Vaelis');
     const base = await vaelis.evaluate(() => activeAttackValue());
-    await vaelis.evaluate(() => attack());
-    const expected = [{ hp: 30 - base - 1, conditions: [], round: 1 }, { hp: 30, conditions: [], round: null }];
+    await basicAttack(vaelis, 'Other');
+    const expected = [{ hp: 30, conditions: [], round: null }, { hp: 30 - base - 1, conditions: [], round: 1 }];
     for (const page of [rowan, vaelis]) await expect.poll(async () => (await page.evaluate(readLore)).enemies).toEqual(expected);
-    await info.attach('room-beast-lore', { body: JSON.stringify({ expected, base }), contentType: 'application/json' });
+    expect(prompts).toEqual([[], []]);
+    await info.attach('room-beast-lore', { body: JSON.stringify({ expected, base, commands }), contentType: 'application/json' });
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
