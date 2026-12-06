@@ -21912,6 +21912,13 @@ for(const [mode,noncombat] of [['attack',false],['armor',false],['swift',false],
   }});
   const file=path.join(dir,name+'.json');
   const read=async(client=b)=>(await client.canonical()).data.game;
+  const reconnect=async(client)=>{
+   const credential=(await client.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+   const ended=once(client.ws,'close');client.ws.terminate();await ended;
+   const resumed=await connect(name,'Aldric');
+   await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ADVENTURE_RESUME');
+   return resumed;
+  };
   const before=await read(),draw=()=>a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Lyra'}});
   fs.mkdirSync(file+'.tmp');
   try{
@@ -21936,14 +21943,12 @@ for(const [mode,noncombat] of [['attack',false],['armor',false],['swift',false],
    assert.match((await answer(b)).data.reason,/could not be saved/);
    assert.equal(rules.opening(await read(),pending).mode,null);
   }finally{fs.rmdirSync(file+'.tmp')}
-  const picked=await answer(b);
+  const choosing=mode==='swift'?await reconnect(b):b;
+  const picked=await answer(choosing);
   assert.equal(picked.type,'MECHANICS_COMMAND_ACK',picked.data.reason);
-  assert.deepEqual((await answer(b)).data.result,{duplicate:true,mode});
-  assert.equal((await answer(b,{mode:mode==='armor'?'attack':'armor'})).type,'MECHANICS_COMMAND_REJECTED');
-  const credential=(await b.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
-  const ended=once(b.ws,'close');b.ws.terminate();await ended;
-  const resumed=await connect(name,'Aldric');
-  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ADVENTURE_RESUME');
+  assert.deepEqual((await answer(choosing)).data.result,{duplicate:true,mode});
+  assert.equal((await answer(choosing,{mode:mode==='armor'?'attack':'armor'})).type,'MECHANICS_COMMAND_REJECTED');
+  const resumed=await reconnect(choosing);
   assert.equal(rules.opening(await read(resumed),pending).mode,mode);
   const resolved=await resolve();
   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);

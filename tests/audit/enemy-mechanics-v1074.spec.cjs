@@ -12484,6 +12484,16 @@ for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[
   const group=page=>page.getByRole('group',{name:'Master’s Craft',exact:true});
   const read=page=>page.evaluate(()=>({attack:aldricBaseAttackValue(),armor:aldricBaseArmorValue(),
    actions:g.actions,position:g.hero,combat:g.firstForgeMasterCraft1061?.combat??null}));
+  const errors=[];
+  for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+  const trace=()=>Promise.all(room.pages.map(page=>page.evaluate(()=>({hero:controlledHero(),phase:g.phase,round:g.round,
+   pending:pEnc&&{card:pEnc.card?.id,serial:pEnc.encounterSerial33621,owner:pEnc.roomHero3300},
+   choice:g.firstForgeMasterCraft1061,active:g.activeEncounter320,
+   enemies:ascEnemyWorld1074.all(g).map(({en})=>({id:en.enemyId,token:en.encounterToken,hp:en.hp})),
+   choiceReply:enemyAudit1074.packets.filter(packet=>/^MECHANICS_COMMAND_(?:ACK|REJECTED)$/.test(packet.type))
+    .slice(-5).map(({type,data})=>({type,id:data.id,reason:data.reason,result:data.result})),
+   alerts:(g.adventureLog||[]).slice(0,12)}))));
+  let afterChoice;
   try{
    const before=await read(owner);
    await drawer.evaluate(h=>h==='Aldric'?move(1,0):moveLyra(1,0),actor);
@@ -12497,6 +12507,7 @@ for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[
     await reload(room,1,{claimTurn:false});
    }
    await group(owner).getByRole('button',{name:label,exact:true}).click();
+   afterChoice=await trace();
    await expect(resolve).toBeEnabled();
    await resolve.click();
    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
@@ -12518,6 +12529,9 @@ for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[
    expect(after.combat).toMatchObject({hero:'Aldric',mode,encounterId:'EN003'});
    if(mode==='swift')expect(after.position).toEqual({x:-2,y:0});
    await info.attach('first-forge-master-craft',{body:JSON.stringify({before,after}),contentType:'application/json'});
+  }catch(error){
+   await info.attach('first-forge-choice-diagnostics',{body:JSON.stringify({afterChoice,current:await trace(),errors}),contentType:'application/json'});
+   throw error;
   }finally{await room.close()}
  });
 }

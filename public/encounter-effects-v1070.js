@@ -922,6 +922,9 @@ function scoutCount(g,p){
 function resolve(current,p,choices={},env={}){
  if(!supports(p))return {error:'No explicit shared transition for this branch.'};
  if(!choices||typeof choices!=='object'||Array.isArray(choices))return {error:'Invalid Encounter choices.'};
+ const masterCraft=env.room?null:typeof module==='object'&&module.exports?
+  require('./first-forge-master-craft-1061.js'):globalThis.ascFirstForgeMasterCraft1061;
+ if(masterCraft?.awaiting(current,p))return {error:'The equipped Hero must choose Master’s Craft before resolving the Encounter.'};
  const g=copy(current),id=p.card.id,n=band(p),actor=p.hero||p.roomHero3300||p.origin?.hero||g.activeHero,origin=p.origin||pos(g,actor),k=at(origin),t=g.tiles?.[k],all=living(g),here=all.filter(h=>at(pos(g,h))===k);
  if(!all.includes(actor)||!t)return {error:'A living resolving Hero at a revealed Encounter origin is required.'};
  const serial=Number(p.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1);
@@ -1354,6 +1357,7 @@ function resolve(current,p,choices={},env={}){
    settleBeastRewards(g,{random:env.random||ctx.random});
   }
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
+  if(masterCraft)masterCraft.finish(g,p,spawned.length?g.activeEncounter320.token:null);
   const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
   const heldCombatCard=spawned.length>0&&(id===shamanicTotem||id===wolfRiderSweep||heldCrossing);
   if(spawned.length&&(id==='EN007'||arrowsOfDead(id)||heldCombatCard)){

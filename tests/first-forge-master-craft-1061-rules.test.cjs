@@ -70,6 +70,24 @@ test('Master’s Craft armor enters the ordinary Enemy defense stats once',()=>{
  assert.equal(attacks.attackValue(game,'Aldric'),attacks.attackValue(scenario(),'Aldric'));
 });
 
+test('the actual solo Scout Patrol reducer commits the chosen mode with its spawn',()=>{
+ const E=require('../public/encounter-effects-v1070.js'),game=scenario();
+ const pending={...encounter(5,'EN003'),severity:3,origin:{x:0,y:0,hero:'Lyra'}};
+ pending.card.name='Scout Patrol';
+ game.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',enemies:[]};
+ const env={room:false,makeEnemy:id=>({...W.C.get(id),enemyId:id,conditions:[]})};
+ R.begin(game,pending);
+ assert.match(E.resolve(game,pending,{},env).error,/must choose Master’s Craft/);
+ R.choose(game,'Aldric',pending,'attack');
+ const settled=E.resolve(game,pending,{},env);
+ assert.equal(settled.error,undefined);
+ assert.equal(settled.result.spawned.length,2);
+ assert.equal(R.opening(settled.game,pending),null);
+ assert.equal(settled.game[R.field].combat.token,settled.game.tiles['0,0'].enemies[0].encounterToken);
+ assert.equal(R.modifier(settled.game,'Aldric','attack'),1);
+ assert.equal(R.opening(game,pending).mode,'attack');
+});
+
 test('Swift Craft is bound to the live Encounter and the wielder’s own activation',()=>{
  const game=scenario(),pending=encounter();
  R.begin(game,pending);R.choose(game,'Aldric',pending,'swift');
