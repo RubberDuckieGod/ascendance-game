@@ -403,7 +403,8 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
  if(!action?.uid||action.cost!==1||action.speed!=='Reaction')throw Error(`Missing ${reactor}’s printed Reaction and its physical UID.`);
  const hand=twoEvasive?cards.filter(card=>card.id==='H002-007'):withEvasive?[action,cards.find(card=>card.id==='H002-007')]:[action];
  if(hand.some(card=>!card?.uid)||twoEvasive&&hand.length!==2)throw Error('Missing the required physical Evasive Maneuver.');
- const deck=cards.filter(card=>!hand.some(held=>held.uid===card.uid));
+ const cardUids=hand.map(card=>card.uid);
+ const deck=cards.filter(card=>!cardUids.includes(card.uid));
  deck.sort((a,b)=>Number(a.speed==='Reaction')-Number(b.speed==='Reaction'));
  Object.assign(unit,{x:2,y:0,actions:3,stealth:false,conditions:[]});
  if(ordinary||twoEvasive)Object.assign(unit,{hp:20,maxHp:20});
@@ -421,7 +422,7 @@ function seedArrowsReactionAmbush({reactor='Lyra',cardId=reactor==='Lyra'?'H002-
   actions:{Aldric:3,[reactor]:3},startSeqByHero:{Aldric:1,[reactor]:1},passed:{Aldric:false,[reactor]:false},activationSeq:2,seq:4};
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,cardUid:action.uid,cardUids:hand.map(card=>card.uid),archerId:archer.roomEnemyId3301};
+ return {state,cardUid:action.uid,cardUids,archerId:archer.roomEnemyId3301};
 }
 
 function evasiveProofView(cardUids){
