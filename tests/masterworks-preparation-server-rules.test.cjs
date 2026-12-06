@@ -3931,29 +3931,61 @@ test('CR174 room atomically spends party documents and keeps the Dossier on rest
  }
 });
 
-test('CR108 room visits the unlocked Legendary Forge and transfers the physical Titan’s Maul once', {timeout:22000},async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-room-titans-maul-')),players=[];
+for(const spec of [
+ {id:'CR108',result:'EQ027',name:'Titan’s Maul',profession:'Blacksmithing',gold:300,time:9,discount:5,
+  materials:[['LT100',3],['LT088',1],['LT155',1]],retained:[['LT159',1]]},
+ {id:'CR103',result:'EQ094',name:'Dragonhide Cuirass',profession:'Leatherworking',masteryProfession:'Blacksmithing',gold:250,time:8,discount:0,
+  materials:[['LT191',2],['LT037',1],['LT070',1]],retained:[['LT155',1]]},
+ {id:'CR112',result:'EQ035',name:'Glaive of the Eclipse',profession:'Enchanting',gold:260,time:8,discount:0,
+  materials:[['LT066',1],['LT100',1],['LT105',1],['LT155',1]]},
+ {id:'CR121',result:'EQ051',name:'Starfall Longbow',profession:'Enchanting',gold:260,time:8,discount:0,
+  materials:[['LT037',1],['LT044',2],['LT105',1],['LT159',1]],retained:[['LT155',1]]},
+ {id:'CR125',result:'EQ059',name:'Dragonkiller Crossbow',profession:'Blacksmithing',gold:300,time:9,discount:5,
+  materials:[['LT100',2],['LT191',2],['LT155',1]]},
+ {id:'CR133',result:'EQ075',name:'Wand of the Phoenix',profession:'Enchanting',gold:250,time:8,discount:0,
+  materials:[['LT103',1],['LT059',2],['LT068',2],['LT155',1]]},
+])test(`${spec.id} room visits the unlocked Legendary Forge and transfers the physical ${spec.name} once`, {timeout:22000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-room-legendary-forge-')),players=[];
  let host;
  try{
-  const port=await reservePort(),instance='titans-maul-ledger',game=fixture(),file=path.join(dir,`${room}.json`);
+  const port=await reservePort(),instance=`${spec.id}-legendary-ledger`,game=fixture(),file=path.join(dir,`${room}.json`);
   const finale={quest:'Q036',event:'WE012',day:4,outcome:'Completed'};
+  const masteryProfession=spec.masteryProfession??spec.profession;
   Object.assign(game.campaign,{...materialStockVersions,instanceId32537:instance,masterworksDowntimeAuthority1061:instance,
    currentQuest:'Q036',activeEvent:'WE012',day:5,questStatus:{Q036:'Completed'},history:[finale],lastQuestOutcome:finale,
    campaignEnded:true,c3CampaignVictory:true,serviceAccess:{L089:true},c3SavedFacilities:{L089:true},
-   professionMastery3280:{Blacksmithing:10},questRewardReceipts33622:{legendary:{...finale,instance,
+   professionMastery3280:{[masteryProfession]:10},questRewardReceipts33622:{legendary:{...finale,instance,
     source:'mountain-heart-choice',mountainHeartChoice:'Seal'}}});
   game.tiles={'0,0':{id:'L124',name:'Mountain Heart Chamber',revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;game.gold=400;game.lootDeck=[];game.lootDiscard=[];
-  game.equipmentDecks={Legendary:['EQ027','EQ035']};
-  game.inventory.Aldric=[item('LT100',3),item('LT088',1),item('LT155',1),item('LT159',1)];
+  const sentinel=spec.result==='EQ035'?'EQ027':'EQ035',retained=(spec.retained||[]).map(([id,qty])=>item(id,qty));
+  game.equipmentDecks={Legendary:[spec.result,sentinel]};
+  game.inventory.Aldric=[...spec.materials.map(([id,qty])=>item(id,qty)),...retained];
   assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
   await fs.writeFile(file,JSON.stringify({state:{version:'3.14.3',game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
   const initial=await owner.state();
-  const command={id:'forge-titans-maul',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR108'};
+  const recipe=legacy.recipe(spec.id);
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   [spec.profession,'V','Legendary Forge',spec.time,spec.gold,spec.result]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),spec.materials);
+  const command={id:`forge-${spec.id}`,op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:spec.id};
   assert.match((await owner.command(command)).data.reason,/Requires Legendary Forge/);
   const visit={...command,craftSite:'L089'};
+  for(const [mutate,message] of [
+   [trial=>{trial.campaign.professionMastery3280[masteryProfession]=9;},new RegExp(`${masteryProfession} Tier V`)],
+   [trial=>{trial.campaign.questStatus.Q036='Available';},/Requires Legendary Forge/],
+   [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Legendary Forge']}};},/Requires Legendary Forge/],
+   [trial=>{trial.inventory.Aldric=trial.inventory.Aldric.filter(row=>row.id!=='LT155');},/Own LT155/],
+   [trial=>{trial.equipmentDecks.Legendary=[sentinel];},/available/],
+  ]){
+   const trial=structuredClone(initial.data.game);
+   mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric',spec.id,{craftSite:'L089'}).error,message);
+   assert.deepEqual(trial,unchanged);
+  }
   const blocker=file+'.tmp';
   await fs.mkdir(blocker);
   try{
@@ -3962,16 +3994,17 @@ test('CR108 room visits the unlocked Legendary Forge and transfers the physical 
   }finally{await fs.rmdir(blocker)}
   const result=await owner.command(visit);
   assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
-  assert.equal(result.data.result.goldSpent,295);
-  assert.equal(result.data.result.forgeDiscount,5);
-  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),[['LT100',3],['LT088',1],['LT155',1]]);
+  const price=spec.gold-spec.discount;
+  assert.equal(result.data.result.goldSpent,price);
+  assert.equal(result.data.result.forgeDiscount??0,spec.discount);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),spec.materials);
   assert.equal((await owner.command(visit)).data.duplicate,true);
   const assertPayment=state=>{
-   assert.equal(state.gold,105);assert.equal(state.actions,initial.data.game.actions);
+   assert.equal(state.gold,400-price);assert.equal(state.actions,initial.data.game.actions);
    assert.deepEqual(state.tiles,initial.data.game.tiles);
-   assert.deepEqual(state.inventory.Aldric,[item('LT159',1),{key:'equipment:EQ027',kind:'equipment',id:'EQ027',qty:1}]);
-   assert.deepEqual(state.equipmentDecks.Legendary,['EQ035']);
-   assert.deepEqual(state.lootDiscard,['LT100','LT100','LT100','LT088','LT155']);
+   assert.deepEqual(state.inventory.Aldric,[...retained,{key:`equipment:${spec.result}`,kind:'equipment',id:spec.result,qty:1}]);
+   assert.deepEqual(state.equipmentDecks.Legendary,[sentinel]);
+   assert.deepEqual(state.lootDiscard,spec.materials.flatMap(([id,qty])=>Array(qty).fill(id)));
   };
   assertPayment((await peer.state()).data.game);
   for(const {socket} of players)socket.terminate();
@@ -3987,6 +4020,59 @@ test('CR108 room visits the unlocked Legendary Forge and transfers the physical 
 
 const additionalStonebrookStock=require('./stonebrook-consumable-proof-data.cjs').map(spec=>({...spec,result:spec.output,
  time:spec.craftTime,materials:spec.materials.map(([id,,quantity])=>[id,quantity]),singleSupplied:true}));
+test('CR147 reworks the same physical Fine Silk at the Loom across hosted rollback and rejoin',{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-fine-silk-room-')),players=[];
+ let host;
+ try{
+  const game=silverIngotFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  const materials=[['LT106',1],['LT054',1]];
+  const original=item('LT106',1);
+  game.inventory.Aldric=[original,item('LT054',1)];game.lootDeck=['LT015'];
+  game.campaign.professionMastery3280={Blacksmithing:2};
+  assert.deepEqual(legacy.recipe('CR147').materials.map(({id,qty})=>[id,qty]),materials);
+  const {profession,tier,tool,actions,gold,resultId}=legacy.recipe('CR147');
+  assert.deepEqual([profession,tier,tool,actions,gold,resultId],['Tailoring','II','Loom',2,10,'LT106']);
+  for(const [alter,reason] of [
+   [trial=>{trial.campaign.facilityChanges={L000:{disabled:['Loom']}};},/Requires Loom/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=1;},/Blacksmithing Tier II/],
+   [trial=>{trial.inventory.Aldric.shift();},/Missing Fine Silk/],
+  ]){
+   const trial=structuredClone(game);alter(trial);const before=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR147').error,reason);
+   assert.deepEqual(trial,before);
+  }
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await peer.state()).data.game;
+  const craft={id:'rework-fine-silk',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR147',token:legacy.token(before)};
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await owner.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,10);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  const savedByPeer=(await peer.state()).data.game;
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',owner.token);players.push(resumed);
+  assert.equal((await resumed.command(craft)).data.duplicate,true);
+  for(const settled of [savedByPeer,(await resumed.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(settled.gold,before.gold-10);
+   assert.equal(settled.actions,before.actions);
+   assert.deepEqual(settled.inventory.Aldric,[original]);
+   assert.deepEqual(settled.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(settled.lootDeck,before.lootDeck);
+   assert.deepEqual(settled.lootDiscard,[...before.lootDiscard,'LT054']);
+  }
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 for(const spec of [
  ...additionalStonebrookStock,
  {id:'CR074',result:'LT014',copies:2,tool:'Alchemy Kit',profession:'Alchemy',mastery:2,tier:'II',time:2,gold:10,
@@ -4212,31 +4298,44 @@ test('LT075 CR176 spends Raider War Paint after a real Q001 Captain defeat in th
  }
 });
 
-test('CR168 room pays for one Sabotage Charges item after revealing Goblin War Camp',{timeout:20000},async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr168-room-')),players=[];
+for(const spec of [
+ {id:'CR168',name:'Sabotage Charges',quest:'Q004',event:'WE002',tile:'L019',location:'Goblin War Camp',
+  profession:'Alchemy',tool:'Alchemy Kit',gold:45,materials:[['LT016',2],['LT034',2],['LT065',1]]},
+ {id:'CR169',name:'Mine Collapse Charge',quest:'Q009',event:'WE004',tile:'L031',location:'Goblin Mines',
+  profession:'Alchemy',tool:'Alchemy Kit',gold:50,materials:[['LT016',2],['LT040',1],['LT034',2]]},
+ {id:'CR170',name:'Ritual Purification Kit',quest:'Q006',event:'WE003',tile:'L024',location:'Ritual Circle',
+  profession:'Sacred Crafting',masteryProfession:'Enchanting',tool:'Sacred Altar',gold:45,materials:[['LT059',2],['LT070',1],['LT068',1]]},
+])test(`${spec.id} room pays for one ${spec.name} item after revealing ${spec.location}`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-revealed-project-room-')),players=[];
  let host;
  try{
   const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
-  const completion={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
-  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',day:3,lastQuestOutcome:completion,
-   questStatus:{Q004:'Completed',Q005:'Available'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{Alchemy:4}});
+  const completion={quest:spec.quest,event:spec.event,day:2,outcome:'Completed'};
+  const masteryProfession=spec.masteryProfession??spec.profession;
+  Object.assign(game.campaign,{currentQuest:spec.quest,activeEvent:spec.event,day:3,lastQuestOutcome:completion,
+   questStatus:{[spec.quest]:'Completed'},history:[completion],serviceAccess:{L000:true},professionMastery3280:{[masteryProfession]:4}});
   game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]},
-   '1,0':{id:'L019',name:'Goblin War Camp',revealed:true,visited:true,enemies:[]}};
+   '1,0':{id:spec.tile,name:spec.location,revealed:true,visited:true,enemies:[]}};
   game.lyra.x=0;
-  const materials=[['LT016',2],['LT034',2],['LT065',1]],recipeId='CR168';
-  const output='CRAFT:CR168:Sabotage Charges';
+  const {materials,id:recipeId}=spec;
+  const output=`CRAFT:${recipeId}:${spec.name}`;
   game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
   assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
   const fogged=structuredClone(game);
   Object.assign(fogged.tiles['1,0'],{revealed:false,visited:false,faceDown:true});
-  assert.match(legacy.craftState(fogged,'Aldric',recipeId).error,/Goblin War Camp/);
+  assert.match(legacy.craftState(fogged,'Aldric',recipeId).error,new RegExp(`${spec.location} revealed`));
+  const untrained=structuredClone(game);
+  untrained.campaign.professionMastery3280[masteryProfession]=3;
+  assert.match(legacy.craftState(untrained,'Aldric',recipeId).error,new RegExp(`${masteryProfession} Tier III`));
   const recipe=legacy.recipe(recipeId);
-  assert.deepEqual([recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result],['Alchemy Kit',4,45,'III','Sabotage Charges']);
+  assert.deepEqual([recipe.profession,recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result],
+   [spec.profession,spec.tool,4,spec.gold,'III',spec.name]);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
   const before=(await peer.state()).data.game;
-  const craft={id:'cr168-printed-craft',token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
+  const craft={id:`${recipeId}-printed-craft`,token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId};
   await fs.mkdir(file+'.tmp');
   const blocked=await actor.command(craft);
   assert.match(blocked.data.reason,/could not be saved/);
@@ -4246,7 +4345,7 @@ test('CR168 room pays for one Sabotage Charges item after revealing Goblin War C
   assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
   assert.deepEqual(paid.data.result.materials.map(({id,qty})=>[id,qty]),materials);
   const check=after=>{
-   assert.equal(after.gold,before.gold-45);
+   assert.equal(after.gold,before.gold-spec.gold);
    assert.equal(after.actions,before.actions);
    assert.deepEqual(after.inventory.Aldric,[]);
    assert.deepEqual(after.partyQuestItems,[output]);

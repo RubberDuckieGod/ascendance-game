@@ -247,8 +247,8 @@
   if(row.id==='CR172')return Object.values(g.tiles||{}).some(t=>t?.id==='L032'&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   if(row.id==='CR173')return locationQuestRules().repairQ002StrongboxError(g);
   if(row.id==='CR174')return null; // The material quote checks all three exact documents.
-  const chargeSite={CR168:'L019',CR169:'L031'}[row.id];
-  if(chargeSite)return Object.values(g.tiles||{}).some(t=>t?.id===chargeSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
+  const revealSite={CR168:'L019',CR169:'L031',CR170:'L024'}[row.id];
+  if(revealSite)return Object.values(g.tiles||{}).some(t=>t?.id===revealSite&&t.revealed!==false&&!t.unrevealed&&!t.faceDown)?null:u;
   // Only tracked requirements are accepted. An additional campaign condition after
   // an ownership clause must not be bypassed by the old prefix-only regular expression.
   if(/^Own LT\d+(?: [^;]*?)?$/i.test(u)){
@@ -611,6 +611,8 @@
  function craft(g,hero,id,options={}){
   const plan=craftState(g,hero,id,options.firstVisit||null,options.craftSite,options);if(plan.error)return plan;
   const row=recipe(id),trial=clone(g),rows=trial.inventory?.[hero]||[];
+  // Fine Silk Bolt reworks its Fine Silk into the same printed Loot card.
+  const reworksFineSilk=id==='CR147';
   let attachment;
   if(plan.upgrade){
    const forge=attachmentForge(), commandId=options.commandId||
@@ -625,6 +627,7 @@
     if(!restoresQuestItem)trial.partyQuestItems.splice(partyIndex,1);
     continue;
    }
+   if(reworksFineSilk&&material.id===row.resultId)continue;
    if(!consumeMaterial(rows,material.id,material.qty))return {error:'Crafting materials changed.'};
    // The result re-homes an older Hero-held copy in the Party Quest Items.
    if(restoresQuestItem||isEquipmentMaterial(material.id))continue;
@@ -661,7 +664,7 @@
     trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];
     trial.craftedSpecials.push({recipeId:id,resultId:rid,name:row.result,owner:hero,at});
    }
-   if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else addResult(rows,rid,'loot');
+   if(LOOT_META[rid].quest){if(!trial.partyQuestItems.includes(rid))trial.partyQuestItems.push(rid)}else if(!reworksFineSilk)addResult(rows,rid,'loot');
   }else if(rid==='Quest Item')trial.partyQuestItems.push(`CRAFT:${row.id}:${row.result}`);
   else if(!attachment){trial.craftedSpecials=Array.isArray(trial.craftedSpecials)?trial.craftedSpecials:[];trial.craftedSpecials.push({recipeId:row.id,resultId:rid,name:row.result,owner:hero,at})}
   trial.gold=Number(trial.gold||0)-plan.goldSpent;

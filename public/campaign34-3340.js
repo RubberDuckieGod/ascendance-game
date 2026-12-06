@@ -217,8 +217,10 @@ function renderFinaleChoice(box,id){
  group.setAttribute('aria-label',`${finale.name} choice`);
  const blocked=finaleRoomGuard(finale);
  const pending=quest?.[finale.pending]?.();
+ const waiting=id==='Q036'&&quest?.mountainHeartWaiting?.();
  const message=document.createElement('p');
- message.textContent=blocked||(pending?`Recording the ${finale.name} outcome…`:`Choose an outcome to complete ${id}.`);
+ message.textContent=blocked||(pending?`Recording the ${finale.name} outcome…`:
+  waiting?'Waiting for the room to confirm the current action…':`Choose an outcome to complete ${id}.`);
  message.setAttribute('role','status');
  group.append(message);
  if(!blocked){
@@ -229,7 +231,7 @@ function renderFinaleChoice(box,id){
    button.type='button';button.className='primary';
    button.setAttribute(finale.attribute,choice);
    button.textContent=`${choice} the ${finale.name}`;
-   button.disabled=!!pending||typeof quest?.[finale.request]!=='function';
+   button.disabled=!!pending||!!waiting||typeof quest?.[finale.request]!=='function';
    actions.append(button);
   }
   group.append(actions);
