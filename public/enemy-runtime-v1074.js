@@ -1958,11 +1958,14 @@ async function dodgeRollReaction1061(en,target){
  if(!card||!entry)return null;
  const order=enemyAttack?.meta.riposteOrder1061,commander=order?.game===game?order.source:null;
  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(entry=>entry.enemy===en);
- const hitId=enemyHitId1061(en,turn);
+ const sword=window.ascKnightsLongsword1061;
+ const legacySpiderling=boundObjectiveRoom()&&sword?.legacyEnemy(en);
+ const hitId=legacySpiderling?sword.legacyHitId(game,en):enemyHitId1061(en,turn);
  if(!hitId)return null;
  const proof={cardUid:card.uid,enemyId:en.roomEnemyId3301||entry.uid,hitId};
  const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
- const request=en.roomEnemyId3301&&turn?.game===game?{...proof,enemyKey:entry.key,
+ const request=en.roomEnemyId3301&&(turn?.game===game||legacySpiderling)?{...proof,enemyKey:entry.key,
+  ...(legacySpiderling?{legacySpiderling:true}:{}),
   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{})}:null;
  return playDodgeRoll1061(game,en.name,proof,request,phaseTxnId);
 }

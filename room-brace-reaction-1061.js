@@ -47,6 +47,14 @@ function legacySpiderlingAttack(g,enemyId,witness,defender=hero){
     (route===undefined?target.key!==enemyKey:Sword.legacyRoute(g,target,route)?.at(-1)!==enemyKey))return null;
  return {hitId,heroKey,enemyKey};
 }
+function legacySpiderlingDeclaredTarget(g,enemyId){
+ const source=World.find(g,enemyId,false);
+ if(!Sword.legacyEnemy(source?.en))return null;
+ const context=World.context(g,source.en),threat=target=>['Aldric','Lyra','Seraphine'].includes(target.id)?0:target.threat;
+ const compare=(a,b)=>World.B.distance(context,source.key,a.key)-World.B.distance(context,source.key,b.key)||
+  a.hp-b.hp||threat(b)-threat(a);
+ return World.B.legalHeroes(context).sort((a,b)=>source.en.behavior==='Skirmisher'&&a.hp!==b.hp?a.hp-b.hp:compare(a,b))[0]?.id??null;
+}
 
 function bracePaymentError(g,cardUid){
  const unit=Status.body(g,hero);
@@ -482,4 +490,4 @@ function settleArcaneBallista(g,approved,current,strike,options){
   ...(fallenSun&&World.q072VictoryEvidence(trial)?{q072FallenSunDefeat:{enemyId:targetId,hpBefore:strike.enemyHpBefore}}:{})};
 }
 
-module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,raiseShieldBallista,interpose,interposeBallista,shieldDiscardError,counter,canReckless,settle,legacySpiderlingAttack};
+module.exports={play,playBallista,immediatePlay,defenseAttack,raiseShield,raiseShieldBallista,interpose,interposeBallista,shieldDiscardError,counter,canReckless,settle,legacySpiderlingAttack,legacySpiderlingDeclaredTarget};

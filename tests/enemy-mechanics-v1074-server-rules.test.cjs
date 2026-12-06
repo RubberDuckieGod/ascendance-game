@@ -752,7 +752,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -760,8 +760,8 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
  const equipment=JSON.parse(index.match(/^const WORKBOOK_DATABASE=(.*);$/m)[1]).Equipment;
  const math=Object.create(Math);math.random=()=>ballistas?0:0.5;
  const prompts=[],log=[],options=()=>({});
- const enemy=one(game);
- if(enemy&&!objectiveEffect)W.activationStart(game,enemy);
+ const enemy=attackerId?W.find(game,attackerId,false)?.en:one(game);
+ if(enemy&&!legacyRoute&&!objectiveEffect)W.activationStart(game,enemy);
  const box={g:game,W,S,B:W.B,Math:math,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
@@ -776,12 +776,14 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   ascHealingSummonsRules33627:require('../public/healing-summons-rules-33627.js'),
   ascApprenticeWand1061:require('../public/apprentice-wand-1061.js'),Tower:require('../public/tower-shield-1061.js'),
   ascDodgeRoll1061:require('../public/dodge-roll-1061.js'),ascSoulShield1061:require('../public/soul-shield-1061.js'),
+  ascKnightsLongsword1061:require('../public/knights-longsword-1061.js'),
   crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
   roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',immediateWorker:false,immediateJobEnemy:null,
   AbortController,setInterval,clearInterval,
-  enemyTurns:enemy&&!objectiveEffect?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
+  enemyTurns:enemy&&!legacyRoute&&!objectiveEffect?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],
+  enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
   ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
    prompts.push({title,message,acceptLabel,declineLabel});return accept;
   }},log:line=>log.push(line),
@@ -822,13 +824,21 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   box.chooseEnemyTarget=()=>box.heroTarget(target);
   vm.runInContext(take(runtime,'async function resolveFinalObjectiveAttack(', 'function holdTheLineNamedPrompt1061('),ctx);
   await box.resolveFinalObjectiveAttack(enemy,objectiveEffect);
+ }else if(legacyRoute){
+  box.enemyEntryRoutes1074.set(enemy,{token:box.equipmentPhaseId(),keys:legacyRoute});
+  const play=await box.dodgeRollReaction1061(enemy,box.heroTarget(target));
+  const armor=box.heroArmorValue(target),damage=Math.max(1,4+Number(enemy.attack)-armor);
+  S.heroDamage(game,target,damage);
+  log.push(`${enemy.name} attacks ${target}: Armor ${armor}, damage ${damage}.`);
+  if(play)box.finishDodgeRoll1061(game,play);
  }else if(scriptedLabel){
   const campaign=fs.readFileSync(path.join(root,'campaign56-3350.js'),'utf8');
   Object.assign(box,{
    chooseEnemyTarget:()=>box.heroTarget(target),heroPos:hero=>S.position(game,hero),campaignBoundRoom:()=>false,
    enemyAttackValue322:enemy=>enemy.attack,log56:line=>log.push(line),render(){},mpScheduleState(){},
    damageHeroBy:(hero,damage)=>S.heroDamage(game,hero,damage),
-   ascEnemyRuntime1074:{unyieldingStandRedirect1061:box.unyieldingStandRedirect1061},
+   ascEnemyRuntime1074:{unyieldingStandRedirect1061:box.unyieldingStandRedirect1061,
+    dodgeRollReaction1061:box.dodgeRollReaction1061,finishDodgeRoll1061:box.finishDodgeRoll1061},
   });
   vm.runInContext(take(campaign,'async function c56ImmediateActivation(', 'function c56ObjectiveDestroyed('),ctx);
   await box.c56ImmediateActivation(enemy,scriptedLabel);
@@ -1008,6 +1018,44 @@ test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack
  assert.equal(S.has(rowan,'Guarded'),false);
  assert.deepEqual(rowan.discard,[dodgeRollCard]);
  t.diagnostic(played.log.join('\n'));
+});
+
+test('H005-018 solo final Bell Lock, Solar Seal and Mirror Ward Attacks offer free named Dodge Roll only for the hit',async()=>{
+ const rule=require('../public/dodge-roll-1061.js');
+ for(const [quest,event,enemy,location,label] of [
+  ['Q051','WE017','E097','L176','Q051 final Bell Lock'],
+  ['Q063','WE021','E115','L215','Q063 final Solar Seal'],
+  ['Q066','WE022','E120','L223','Q066 final Mirror Ward'],
+ ]){
+  const health=[];
+  for(const [accept,prior] of [[true,false],[false,false],[true,true]]){
+   const game=fixture(enemy,{setup(game){
+    rowanDodgeFixture(game);
+    Object.assign(game.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+    Object.assign(game.tiles['0,0'],{id:location,revealed:true});
+   }});
+   const rowan=S.body(game,'Rowan');
+   rowan.hp=rowan.maxHp=25;rowan.conditions=prior?['Guarded']:[];
+   if(prior)S.recordApplication(rowan,'Guarded',{round:game.round,duration:'Until the end of your next activation.',
+    sourceHero:'Aldric',sourceToken:'prior-guard'});
+   const starting=copy(rowan.statusDurations33628?.Guarded),before=copy(rowan);
+   const observed=await resolvePrintedDodgeAttack(game,{target:'Rowan',scriptedLabel:label,accept});
+   assert.deepEqual(observed.prompts,[{title:'Dodge Roll',message:`${one(game).name} targets Rowan.`,
+    acceptLabel:'Play Dodge Roll (0 Actions)',declineLabel:'Decline Reaction'}]);
+   const hit=observed.log.find(line=>line.startsWith(label))?.match(/rolls (\d+) \+ Attack (\d+) − Armor (\d+) = (\d+) damage to Rowan/);
+   assert.ok(hit,observed.log.join('\n'));
+   assert.equal(Number(hit[3]),2+Number(accept||prior));
+   health.push(rowan.hp);
+   assert.equal(rowan.actions,before.actions);
+   assert.equal(S.has(rowan,'Guarded'),prior);
+   assert.deepEqual(rowan.statusDurations33628?.Guarded,starting);
+   assert.equal(rule.active(rowan),false);
+   assert.deepEqual(rowan.discard,accept?[dodgeRollCard]:[]);
+   assert.deepEqual(rowan.hand,accept?[]:[dodgeRollCard]);
+  }
+  assert.equal(health[0],health[1]+1,label);
+  assert.equal(health[0],health[2],label);
+ }
 });
 
 test('H005-018 authenticated Q010 Ballista matches its nearest target and settles Rowan’s physical choice once',async t=>{
@@ -17053,6 +17101,65 @@ test('EQ005 redirects a room Spiderling Attack after one authenticated legacy mo
  const final=(await b.canonical()).data.game;
  assert.deepEqual([final.lyra.hp,S.body(final,'Rowan').hp],[8,11]);
  assert.deepEqual(Sword.uses(final),[receipt]);
+});
+
+for(const accept of [true,false])test(`H005-018 room Spiderling gives Rowan the named ${accept?'Dodge Roll':'decline'} after a legal entry`,async()=>{
+ const Sword=require('../public/knights-longsword-1061.js');
+ const {a:worker,b:owner,name}=await room('E023',{owner:'Aldric',peer:'Rowan',setup(game,mother){
+  rowanDodgeFixture(game);
+  game.tiles['0,0'].enemies=[];game.tiles['2,0'].enemies=[mother];
+  game.hero.x=2;
+  S.body(game,'Rowan').conditions=[];
+  W.activationStart(game,mother);
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const opening=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(opening,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ const source=W.all(game).find(row=>row.key==='1,0'&&Sword.legacyEnemy(row.en));
+ assert.ok(source);
+ const enemyId=source.en.roomEnemyId3301,hitId=Sword.legacyHitId(game,source.en);
+ const rowan=S.body(game,'Rowan'),before={hp:rowan.hp,actions:rowan.actions};
+ const route=['1,0','0,0'];
+ source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);
+ game.tiles['0,0'].enemies.push(source.en);game.phase='World Phase';
+ const out=await resolvePrintedDodgeAttack(game,{attackerId:enemyId,legacyRoute:route,async requestChoice(hero,_phase,field,request){
+  assert.equal(hero,'Rowan');assert.equal(field,'dodgeRoll1061');
+  assert.deepEqual(copy(request),{enemyId,hitId,cardUid:dodgeRollCard.uid,enemyKey:'0,0',legacySpiderling:true,route});
+  const ask=(id,data)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,sourceUid:enemyId,
+   sourceHash1074:C.source.sha256,[field]:data});
+  const matches=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+  for(const [id,invalid] of [['route',{...request,route:['2,0','0,0']}],['hit',{...request,hitId:hitId+'/1'}],
+   ['untagged',{...request,legacySpiderling:false}]]){
+   assert.equal((await worker.wait(ask(id,invalid),matches(id))).data.optionId,'decline');
+  }
+  const id='ROWAN-SPIDERLING-DODGE',ownerAt=owner.messages.length;
+  const start=ask(id,request);
+  const offered=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+   worker.wait(start,matches(id))]);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+  assert.equal(offered.data.responderRole,'Rowan');assert.match(offered.data.prompt,/Spiderling targets Rowan/);
+  const reply={id,optionId:accept?'dodge':'decline'};
+  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',reply),matches(id))).type,'ENEMY_CHOICE_REJECTED1074');
+  const responseAt=worker.messages.length;
+  owner.send('ENEMY_CHOICE_RESPONSE1074',reply);
+  const answer=(await worker.wait(responseAt,matches(id))).data;
+  assert.equal(answer.answeredBy,'Rowan');assert.equal(answer.optionId,reply.optionId);
+  return answer;
+ }});
+ assert.ok(out.log.some(line=>line.includes(`Armor ${accept?3:2}`)));
+ assert.equal(rowan.hp,before.hp-Math.max(1,4+Number(source.en.attack)-(accept?3:2)));
+ assert.equal(rowan.actions,before.actions);assert.equal(S.has(rowan,'Guarded'),false);
+ assert.deepEqual(rowan.discard,accept?[dodgeRollCard]:[]);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const save=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ assert.equal(save.type,'ROUND_RESOLVE_ACK',save.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(S.body(disk,'Rowan').discard,accept?[dodgeRollCard]:[]);
+ assert.equal(disk.dodgeRollProof1061,undefined);
 });
 
 test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the original hit',async()=>{

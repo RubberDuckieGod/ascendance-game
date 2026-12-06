@@ -6822,11 +6822,7 @@ function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
    ![...(job.dodgeRollPlays1061?.values()||[])].some(play=>play.hitId===shot.hitId);
  }else if(request.legacy===true){
   const attack=!immediate&&roomBrace1061.defenseAttack(g,cmd.sourceUid,undefined,{legacy:witness});
-  if(attack){
-   const ctx=W.context(g,source.en),threat=row=>['Aldric','Lyra','Seraphine'].includes(row.id)?0:row.threat;
-   const compare=(a,b)=>W.B.distance(ctx,source.key,a.key)-W.B.distance(ctx,source.key,b.key)||a.hp-b.hp||threat(b)-threat(a);
-   declared=W.B.legalHeroes(ctx).sort((a,b)=>source.en.behavior==='Skirmisher'&&a.hp!==b.hp?a.hp-b.hp:compare(a,b))[0]?.id===victim;
-  }
+  declared=attack&&roomBrace1061.legacySpiderlingDeclaredTarget(g,cmd.sourceUid)===victim;
  }else{
   declared=dodgeRollRoom1061.attackWitness(g,{...witness,enemyId:cmd.sourceUid},victim,immediateEnemy,null,
    {heroStats:hero=>unyieldingTargetStats1061(g,hero)});
@@ -6859,10 +6855,11 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const ballista=Object.hasOwn(request,'ballistaIndex');
  const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
  const redirect=job.holdTheLine1061?.get(request.hitId);
- const stand=shot&&unyieldingRedirectForHit1061(job,shot.hitId);
+ const stand=unyieldingRedirectForHit1061(job,request.hitId);
  const ballistaProof=shot&&(!stand&&shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
   request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
- const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
+ const proof=ballista?ballistaProof:(!stand||redirect?.hero===rule.hero)&&(job!==r.enemyActivation1074||immediateEnemy)&&
+  dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
     [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dodgeRoll1061?.hitId===proof.hitId)){
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});return;

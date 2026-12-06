@@ -9872,6 +9872,46 @@ test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the save
  }
 });
 
+test('H005-018 hosted native Dodge Roll guards the actual legacy Spiderling Attack on Rowan',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Rowan'],turnActions:{Aldric:3,Rowan:3},cards:{Rowan:['H005-018']},
+  deckCards:{Rowan:['H005-001','H005-002','H005-003','H005-004','H005-005']},keepStartingEquipment:'Rowan',
+  heroes:{Aldric:{key:'-2,0'},Rowan:{hp:25,maxHp:25}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0',broodAttack:{'1,0':8}},true);
+ const [worker,owner]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const copies=zone=>zone.filter(card=>card.id==='H005-018').map(card=>card.uid);
+  return {hp:unit.hp,armor:heroArmorValue('Rowan'),actions:heroActionCount('Rowan'),guarded:ascStatusRules33627.has(unit,'Guarded'),
+   temporary:ascDodgeRoll1061.active(unit),held:copies(unit.hand),discard:copies(unit.discard),
+   source:g.tiles['1,0'].enemies.find(enemy=>enemy.enemyId==='E023_SPIDERLING')?.roomEnemyId3301??null};
+ });
+ let advance;
+ try{
+  const before=await view(owner),[uid]=before.held;
+  expect(before).toMatchObject({hp:25,guarded:false,temporary:false,discard:[],source:expect.any(String)});
+  expect(uid).toEqual(expect.any(String));
+  advance=finishRound(room);advance.catch(()=>{});
+  const play=owner.locator('#reactionOverlay').getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+  await expect(play).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText('Spiderling targets Rowan');
+  await expect(worker.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true})).toHaveCount(0);
+  expect(await view(owner)).toMatchObject({hp:before.hp,actions:before.actions,held:[uid],guarded:false});
+  await play.click();
+  await advance;
+  const after=await view(owner);
+  expect(after.hp).toBeLessThan(before.hp);
+  expect(after).toMatchObject({armor:before.armor,guarded:false,temporary:false,held:[],discard:[uid]});
+  const attack=await worker.evaluate(()=>g.adventureLog.find(line=>line.includes('ENEMY ATTACK — Spiderling → Rowan')));
+  expect(attack).toContain(`Effective Armor ${before.armor+1}`);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>view(owner)).toMatchObject({hp:after.hp,guarded:false,temporary:false,discard:[uid]});
+  await info.attach('rowan-spiderling-dodge',{contentType:'application/json',body:JSON.stringify({before,after,attack},null,2)});
+ }finally{
+  await advance?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects an authored Spiderling’s legacy World-phase Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},
@@ -10042,6 +10082,43 @@ test('Solo: Q051’s paid last Bell Lock resolves Brace against the living Bell-
   await reload(room,0);
   expect(await read()).toEqual(after);
   await info.attach('q051-solo-brace',{contentType:'application/json',body:JSON.stringify({before,after,counter,scored},null,2)});
+ }finally{await room.close()}
+});
+
+test('H005-018 solo Q051 native Dodge Roll is a free named choice on the paid Bell Lock Attack',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Rowan','Aldric'],cards:{Rowan:['H005-018']},
+  heroes:{Rowan:{hp:25,maxHp:25},Aldric:{key:'2,0'}},keepStartingEquipment:'Rowan',
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
+    'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2},}}}});
+ const [page]=room.pages;
+ const view=()=>page.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const copies=cards=>cards.filter(card=>card.id==='H005-018').map(card=>card.uid);
+  return {hp:unit.hp,actions:heroActionCount('Rowan'),armor:heroArmorValue('Rowan'),
+   guarded:ascStatusRules33627.has(unit,'Guarded'),temporary:ascDodgeRoll1061.active(unit),
+   held:copies(unit.hand),discard:copies(unit.discard),
+   lock:g.campaign.c56Quest.objectives['L176#2'].hp,
+   score:g.adventureLog.find(line=>line.startsWith('Q051 final Bell Lock: Morcant Bell-Keeper rolls'))??null};
+ });
+ try{
+  const before=await view(),[uid]=before.held;
+  expect(before).toMatchObject({actions:3,guarded:false,temporary:false,discard:[],lock:1});
+  expect(uid).toEqual(expect.any(String));
+  await page.evaluate(()=>{Math.random=()=>0.55;});
+  await page.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  const picker=page.getByRole('dialog',{name:'Dodge Roll',exact:true});
+  await expect(picker).toContainText('Morcant Bell-Keeper targets Rowan');
+  expect(await view()).toMatchObject({hp:before.hp,actions:2,lock:0,held:[uid],discard:[]});
+  await picker.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true}).click();
+  await expect.poll(view).toMatchObject({actions:2,lock:0,guarded:false,temporary:false,
+   armor:before.armor,held:[],discard:[uid],score:expect.stringContaining(`− Armor ${before.armor+1}`)});
+  const after=await view();
+  expect(after.hp).toBeLessThan(before.hp);
+  await reload(room);
+  expect(await view()).toEqual(after);
+  await info.attach('q051-solo-dodge-roll',{contentType:'application/json',body:JSON.stringify({before,after},null,2)});
  }finally{await room.close()}
 });
 
