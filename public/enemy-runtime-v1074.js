@@ -2495,7 +2495,8 @@ function deferStarterCounter1061(hero,enemy){
 }
 async function perfectRiposte1061(game,en,hit){
  const rules=globalThis.ascPerfectRiposte1061,source=W.find(game,en,false),hero='Lucien';
- if(!source||!rules?.plan(game,source.uid,hit))return;
+ const plan=source&&rules?.plan(game,source.uid,hit);
+ if(!plan)return;
  let approved;
  if(boundObjectiveRoom()){
   const phaseTxnId=equipmentPhaseId();
@@ -2507,11 +2508,21 @@ async function perfectRiposte1061(game,en,hit){
   approved=(await wait).perfectRiposte;
   if(!approved||G()!==game)return;
  }
- const result=rules.resolve(game,en.roomEnemyId3301||source.uid,hit,{eventId:hit.hitId,log,credit:target=>{
-  if(typeof recordKill32521==='function')recordKill32521(hero,target,'Perfect Riposte');
-  else window.creditKill3259?.(hero,target,'Perfect Riposte');
- }});
+ const ballista=!!plan.attack.arcaneBallista1061;
+ let result;
+ if(ballista)damageDepth++;
+ try{
+  result=rules.resolve(game,en.roomEnemyId3301||source.uid,hit,{eventId:hit.hitId,log,credit:target=>{
+   if(typeof recordKill32521==='function')recordKill32521(hero,target,'Perfect Riposte');
+   else window.creditKill3259?.(hero,target,'Perfect Riposte');
+  }});
+ }finally{if(ballista)damageDepth--;}
  if(approved&&JSON.stringify(result)!==JSON.stringify(approved))throw Error('Perfect Riposte did not match the approved Attack.');
+ if(approved?.arcaneBallistaCopy&&result.afterHp>0){
+  const target=W.find(game,result.enemyId,false)?.en;
+  if(target)rememberPhaseStrikeDamage1061(game,target,{arcaneBallistaCopy:result.arcaneBallistaCopy,
+   strike:{hero,eventId:result.eventId,afterHp:result.afterHp}});
+ }
  if(result?.defeated)window.q001AfterEnemyDefeat?.();
 }
 function enemyHitId1061(en,turn=enemyTurns.findLast(entry=>entry.enemy===en)){

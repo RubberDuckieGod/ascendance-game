@@ -329,6 +329,8 @@ const suppressedTravelSearches=[
  {id:'SD064',encounter:'EN012',linkedEffects:true,control:{quest:'Q003',event:'WE001',encounter:'EN012',modifier:0,fixed:1,gold:10}},
  {id:'SD066',site:lookoutSearchSite,control:{quest:'Q004',event:'WE002',encounter:'EN030',modifier:-1,fixed:1}},
  {id:'SD067',site:caveSearchSite,control:{quest:'Q009',event:'WE003',encounter:'EN012',modifier:0}},
+ {id:'SD068',encounter:'EN004',linkedEffects:true,
+  control:{quest:'Q003',event:'WE001',encounter:'EN004',modifier:0,fixed:1,guarded:true,beastRoster:['E020']}},
  {id:'SD070',site:stonebrookSearchSite,encounter:'EN008',linkedEffects:true,
   control:{quest:'Q007',event:'WE003',site:caravanSearchSite,encounter:'EN030',modifier:0,fixed:1,gold:15}},
  {id:'SD071',linkedEffects:true,control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:1,fixed:2,heroCards:true}},
@@ -407,13 +409,15 @@ for(const expected of suppressedTravelSearches)test(
   assert.equal(resolved.data.result.pending,undefined);
   assert.equal(resolved.data.result.preparedAmbush1061,expected.ambush);
   assert.equal(resolved.data.result.unnaturalSilenceDraws1061,undefined);
+  assert.equal(resolved.data.result.scatteredBones1061,undefined);
   assert.equal((await settle()).data.duplicate,true);
   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'new-request'})).type,'EXPLORATION_COMMAND_REJECTED');
   const check=state=>{
    assert.equal(state.game.gold,100+(expected.gold??0));
-   for(const key of ['encDeck','encDiscard','lootDeck','lootDiscard','heroDeck','heroHand','lyraDeck','lyraHand','inventory','lanternAmbush1061']){
+   for(const key of ['encDeck','encDiscard','lootDeck','lootDiscard','heroDeck','heroHand','lyraDeck','lyraHand','inventory','conditions','lanternAmbush1061']){
     assert.deepEqual(state.game[key],pending.game[key],key);
    }
+   assert.deepEqual(state.game.lyra.conditions,pending.game.lyra.conditions);
    assert.deepEqual(state.game.tiles['0,0'].enemies,[]);
    assert.equal(preparedAmbush.blocked(state.game),!!expected.ambush);
    assert.equal(state.game.searchNextEncounterMod,2);
@@ -439,7 +443,7 @@ for(const expected of suppressedTravelSearches)test(
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-for(const id of ['SD062','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
+for(const id of ['SD062','SD068','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-search-terrain-')),port=await freePort(),g=fixture();
  const room='WE004-SEARCH-TERRAIN',file=path.join(dir,room+'.json');
  let child,actor;
@@ -465,6 +469,8 @@ for(const id of ['SD062','SD072'])test(`${id} WE004 skips its card at the printe
 
 const earlierTravelSearches=[...suppressedTravelSearches.filter(row=>row.control),
  {id:'SD064',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,gold:0}},
+ {id:'SD068',control:{quest:'Q009',event:'WE003',site:caveSearchSite,encounter:'EN012',modifier:0,fixed:1,guarded:true}},
+ {id:'SD068',control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0,fixed:1,guarded:false}},
  {id:'SD062',control:{quest:'Q003',event:'WE001',encounter:'EN002',modifier:0,ambush:{modifier:1}}},
  {id:'SD062',lantern:true,control:{quest:'Q003',event:'WE001',encounter:'EN030',modifier:0}},
 ];
@@ -474,7 +480,7 @@ for(const expected of earlierTravelSearches)test(
  const room='SEARCH-CONTROL',file=path.join(dir,room+'.json');
  let child,actor;
  try{
-  const {quest,event,site,encounter,modifier,fixed,gold,heroCards,ambush,setup}=expected.control;
+  const {quest,event,site,encounter,modifier,fixed,gold,heroCards,ambush,setup,guarded,beastRoster}=expected.control;
   configureTravelSearch(g,{...expected,site:site??expected.site},quest,event);
   const catalogue=regionalEncounterCards.catalog(g);
   g.encDeck=[catalogue.find(card=>card.id===encounter),catalogue.find(card=>card.id==='EN028')];
@@ -520,6 +526,15 @@ for(const expected of earlierTravelSearches)test(
    assert.match(exhausted.data.reason,/limit/i);
    assert.equal(read().actions,2);
   }
+  if(guarded!==undefined){
+   assert.deepEqual(searchResult.scatteredBones1061,guarded?['Aldric','Lyra']:undefined);
+   assert.equal(statusRules.has(game,'Guarded'),guarded);
+   assert.equal(statusRules.has(game.lyra,'Guarded'),guarded);
+   assert.deepEqual(game.tiles['0,0'].enemies,[]);
+   const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:pending.encounterSerial33621});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   assert.deepEqual(read().tiles['0,0'].enemies.map(unit=>unit.workbookId),beastRoster??[]);
+  }
   let enemies;
   if(setup){
    actor.close();await stop(child);child=await start(dir,port);actor=await connect(port,room,'Aldric');
@@ -536,7 +551,7 @@ for(const expected of earlierTravelSearches)test(
   t.diagnostic(JSON.stringify({quest,event,site:game.tiles['0,0'].id,encounter,baseRoll:pending.baseRoll,fixed,
    modifier,severity:pending.severity,actionPayment:[3,2],searchCount:1,goldBeforeResolve:game.gold,
    goldAfterResolve:gold===undefined?undefined:read().gold,heroCardsBeforeResolve:heroCards?[game.heroHand[0].uid,game.lyraHand[0].uid]:undefined,
-   ambush,enemiesAfterRejoin:enemies}));
+   ambush,enemiesAfterRejoin:enemies,guardBeforeSetup:guarded}));
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 

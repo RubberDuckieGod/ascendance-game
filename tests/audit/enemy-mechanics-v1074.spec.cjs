@@ -1947,6 +1947,67 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Lucien’s Perfect
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Perfect Riposte fires Lucien’s Ballista`,async({browser},info)=>{
+ const hero='Lucien',barrier={name:'Barrier',remaining:2};
+ const room=await setup(browser,{party:['Aldric',hero],heroes:{Aldric:{key:'2,0'}},heroLevels:{[hero]:14},heroXp:{[hero]:10400},
+  tiles:{'0,0':{id:'L001'}},turnActions:{[hero]:0},equipped:{[hero]:{Weapon:'EQ058',Armor:'EQ092'}},
+  enemies:[{id:'E018',key:'0,0',patch:{hp:40,max:40,attack:1,armor:18,conditions:[barrier]}}]},multi);
+ const [worker,guest]=room.pages;
+ const read=page=>page.evaluate(hero=>{
+  const target=g.tiles['0,0'].enemies[0],status=ascStatusRules33627;
+  return {hp:target.hp,heroHp:status.body(g,hero).hp,heroActions:heroActionCount(hero),
+   barrier:target.conditions.find(condition=>status.name(condition)==='Barrier'),
+   copy:ascEnemyHeroAttack1074.arcaneBallistaCopy(g,hero),spent:g.arcaneBallistaExhausted1061??null,
+   receipt:g.perfectRiposte1061??null};
+ },hero);
+ try{
+  if(!multi)await worker.evaluate(hero=>{
+   Math.random=()=>0.01;
+   const riposte=ascPerfectRiposte1061,original=riposte.resolve;
+   riposte.resolve=function(game,enemyId){
+    const target=ascEnemyWorld1074.find(game,enemyId,false)?.en,status=ascStatusRules33627;
+    const snapshot=()=>({actions:heroActionCount(hero),barrier:target?.conditions.find(condition=>status.name(condition)==='Barrier')??null});
+    const before=snapshot(),receipt=original.apply(this,arguments);
+    enemyAudit1074.perfectRiposte={before,after:snapshot(),receipt};
+    return receipt;
+   };
+  },hero);
+  const before=await read(worker);
+  expect(before).toMatchObject({hp:40,heroActions:0,barrier,copy:'EQ058',spent:null,receipt:null});
+  await finishRound(room);
+  const after=await read(worker);
+  expect(before.heroHp-after.heroHp).toBeGreaterThanOrEqual(0);
+  expect(before.heroHp-after.heroHp).toBeLessThanOrEqual(2);
+  expect(after).toMatchObject({heroActions:multi?0:3,copy:before.copy,spent:{EQ058:true},
+   receipt:{weaponId:'EQ058',damageType:'Force',armor:0,beforeHp:40,arcaneBallistaCopy:before.copy}});
+  expect(after.receipt.sourceEnemyId).toBe(after.receipt.enemyId);
+  expect(after.receipt.damage).toBe(9);
+  expect(after.hp).toBe(40-after.receipt.damage);
+  const localShot=multi?null:await worker.evaluate(()=>enemyAudit1074.perfectRiposte);
+  expect(after.barrier).toEqual(barrier);
+  if(!multi){
+   await info.attach('perfect-riposte-solo-resolver',{
+    body:JSON.stringify(localShot,null,2),contentType:'application/json'});
+   expect(localShot).toMatchObject({before:{actions:0,barrier},after:{actions:0,barrier},receipt:after.receipt});
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(multi){
+   const saved=await canonical(guest);
+   expect(saved.perfectRiposte1061).toEqual(after.receipt);
+   expect(saved.arcaneBallistaExhausted1061).toEqual({EQ058:true});
+   await claim(room,'Aldric');
+   expect((await read(guest)).spent).toEqual({EQ058:true});
+   await worker.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,hero);
+   await expect.poll(()=>read(guest)).toMatchObject({hp:after.hp,spent:null,receipt:after.receipt});
+  }
+  await info.attach('perfect-riposte-ballista',{
+   body:JSON.stringify({before,after,saved:await read(guest||worker)},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: paid Legendary Bastion lets the damaged Hero fire their Heavy Crossbow`,async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
@@ -6923,9 +6984,11 @@ test('LT142 Room native progression applies the Banner to Kael’s Perfect Seque
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser})=>{
+for(const [multi,tempo] of [[false,false],[true,false],[false,true],[true,true]])
+test(`${tempo?'EQ143 ':''}No Witnesses native ${multi?'hosted':'solo'} paid knockout unlocks two legal moves and one free Basic Attack`,async({browser},info)=>{
  const openingActions=multi?1:3,paidActions=openingActions-1;
  const room=await setup(browser,{party:['Lyra','Aldric'],heroLevels:{Lyra:15},heroXp:{Lyra:11900},turnActions:{Lyra:openingActions},
+  ...(tempo?{equipped:{Lyra:{Accessory:['EQ143']}}}:{}),
   tiles:{'0,0':{id:'L001',name:'Origin'},'1,0':{id:'L001',name:'Scout Road'},'2,0':{id:'L001',name:'Overlook'}},
   enemies:[{id:'E001',patch:{hp:1,max:1,armor:0}},{id:'E002',key:'2,0',patch:{hp:20,max:20,armor:0}}]},multi);
  const [owner,peer]=room.pages;
@@ -6935,7 +6998,9 @@ for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo
   hostedPending:ascLyraNoWitnesses1061.pending(g)?.moves??null,
   used:mpMode==='remote'?ascLyraNoWitnesses1061.used(g):ascLevel3360.state().hero.Lyra?.used?.noWitnesses===true,
  }));
- const button=page=>page.getByRole('button',{name:'Resolve No Witnesses',exact:true});
+ const receipt=page=>page.evaluate(()=>g.enemyRules1074.receipts.starterAttackBonuses1061?.Lyra?.EQ143??null);
+ const button=page=>page.locator('#heroAbilities3360')
+  .getByRole('button',{name:'Resolve No Witnesses',exact:true});
  function dialogs(page,resolve){
   page.removeAllListeners('dialog');
   page.on('dialog',dialog=>{
@@ -6949,6 +7014,7 @@ for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo
  try{
   const before={actions:openingActions,tile:'0,0',foes:[['E001',1],['E002',20]],hostedPending:null,used:false};
   expect(await read(owner)).toEqual(before);
+  expect(await receipt(owner)).toBeNull();
   let desired='Scout Road';
   const seen=[];
   dialogs(owner,message=>{
@@ -6971,6 +7037,7 @@ for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo
   await owner.locator('#attack').click();
   if(multi){
    await expect.poll(()=>read(owner)).toEqual({...before,actions:paidActions,foes:[['E002',20]],hostedPending:[]});
+   expect(await receipt(owner)).toBeNull();
    const source=await owner.evaluate(()=>window.noWitnessesNativeSource);
    expect(source[0]).toMatchObject({type:'TURN_COMMAND',delta:-1,reason:'no-witnesses-attack-payment'});
    expect(source[1]?.type).toBe('COMBAT_COMMAND');
@@ -6988,10 +7055,17 @@ for(const multi of [false,true])test(`No Witnesses native ${multi?'hosted':'solo
    await expect(button(peer)).toHaveCount(0);
    expect(seen.at(-1)).not.toMatch(/\. Move to /);
   }
-  const expected={actions:paidActions,tile:'2,0',foes:[['E002',16]],hostedPending:null,used:true};
+  const expected={actions:paidActions,tile:'2,0',foes:[['E002',16-Number(tempo)]],hostedPending:null,used:true};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const spent=await receipt(owner);
+  const round=await owner.evaluate(()=>g.round);
+  expect(spent).toEqual(tempo?{round,eventId:multi?null:expect.any(String)}:null);
+  if(peer)await expect.poll(()=>receipt(peer)).toEqual(spent);
   await reload(room,0);
   await expect.poll(()=>read(owner)).toEqual(expected);
+  await expect.poll(()=>receipt(owner)).toEqual(spent);
+  if(tempo)await info.attach('no-witnesses-tempo',{body:JSON.stringify({before,expected,spent}),
+   contentType:'application/json'});
  }finally{await room.close();}
 });
 

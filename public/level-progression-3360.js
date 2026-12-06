@@ -82,10 +82,18 @@ function enemyBoss(en){return /Boss|Legendary/i.test(enemyTags(en))||['E097','E1
 function enemyElite(en){return enemyBoss(en)||/Elite/i.test(enemyTags(en))}
 function enemyArmor(en){try{return Number(effArmor(en)||0)}catch(_){return Number(en?.armor||0)}}
 function credit(h,q,label){let hooked=false;try{if(typeof recordKill32521==='function'){recordKill32521(h,q.en,label);hooked=true}else if(typeof creditKill3259==='function')creditKill3259(h,q.en,label)}catch(_){}q.t.enemies=q.t.enemies.filter(x=>x!==q.en);try{q001AfterEnemyDefeat?.()}catch(_){};if(!hooked)onKill(h,q,label)}
-function directAttack(h,q,label,bonus=0,ignore=0){
+function directAttack(h,q,label,bonus=0,ignore=0,{tempoForBasic=false}={}){
  if(!q||q.en.hp<=0)return false;
  const world=window.ascEnemyWorld1074,banner=world?.bannerAttackBonus(g,h)||0;
- const av=Number(heroAttackDisplay(h)||0)+Number(bonus||0)+banner;
+ const weapon=g.equipped?.[h]?.Weapon,range=window.ascEnemyHeroAttack1074?.equipment[weapon]?.range;
+ const melee=!!q.equipmentReach1061||q.t===tileAtHero(h)&&!/ranged|long range/i.test(range||'');
+ const tempo=tempoForBasic&&world?.starterAttackBonuses(g,h,q.en,{isAttack:true,melee}).includes('EQ143');
+ const av=Number(heroAttackDisplay(h)||0)+Number(bonus||0)+banner+Number(!!tempo);
+ const tempoEvent=tempo?(globalThis.crypto?.randomUUID?.()||`no-witnesses:${world.scope(g)}`):null;
+ if(tempoEvent){
+  world.recordStarterAttackBonuses(g,h,['EQ143'],tempoEvent);
+  logL(world.starterAttackMessages.EQ143);
+ }
  const arm=Math.max(0,enemyArmor(q.en)-Number(ignore||0));
  let dmg=Math.max(0,av-arm);
  const status=window.ascStatusRules33627,recognized=world?.C.byId[world.enemyId(q.en)];
@@ -93,7 +101,8 @@ function directAttack(h,q,label,bonus=0,ignore=0){
  if(recognized&&status){
   const target=world.find(g,q.en),from=world.key(world.pos(g,h));
   dmg=status.damage(q.en,dmg,{attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:false,
-   ranged:target?.key!==from,damageType:'Physical',equipmentRider1061:false});
+   ranged:target?.key!==from,damageType:'Physical',equipmentRider1061:false,
+   ...(tempoEvent?{eventId:tempoEvent}:{})});
  }else{
   q.en.hp=Math.max(0,q.en.hp-dmg);
   world?.recordBannerAttack(g,h);
@@ -198,7 +207,7 @@ function afterLocalKill(hero,enemy){
  freeMove(hero,2,'No Witnesses');
  if(g===game&&qid()===quest&&!heroDefeated(hero)){
   const target=chooseWeaponTarget(hero,'No Witnesses — choose target');
-  if(target)directAttack(hero,target,'No Witnesses');
+  if(target)directAttack(hero,target,'No Witnesses',0,0,{tempoForBasic:true});
  }
  return true;
 }

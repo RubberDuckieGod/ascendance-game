@@ -9,7 +9,7 @@
  const hero='Lucien',field='perfectRiposte1061';
  const id=row=>row.en.roomEnemyId3301||row.uid;
  const visible=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
- function active(g){return g?.equipped?.[hero]?.Weapon==='EQ054'&&Number(g.xp?.[hero]||0)>=10400}
+ function active(g){return ['EQ054','EQ058'].includes(g?.equipped?.[hero]?.Weapon)&&Number(g.xp?.[hero]||0)>=10400}
  function used(g){
   const saved=g?.[field],legacy=g?.campaign?.levelRuntime3360;
   return saved?.scope===world().scope(g)&&saved.round===Number(g.round)||
@@ -19,10 +19,15 @@
   const W=world(),S=W.S,from=W.key(S.position(g,hero)),A=attacks();
   if(!target||!visible(g.tiles[from])||!visible(target.t)||S.isConcealed(target.en))return null;
   const weapon=A.reloadableCrossbow(g,hero,'EQ054');
+  const ballistaCopy=A.arcaneBallistaCopy(g,hero);
+  const ballista=ballistaCopy&&A.arcaneBallistaPlan(g,hero,{tileKey:target.key,basic:true});
   if(weapon&&(!fletching().rangedAttack(g,hero,{tileKey:target.key,basic:true})||A.crossbowUnloaded(g,hero)))return null;
-  if(!weapon&&target.key!==from)return null;
-  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:!!weapon,ranged:!!weapon,melee:!weapon,
-   weaponId:weapon?.id,equipmentCard1061:'BASIC',damageType:'Physical'};
+  if(ballistaCopy&&(!ballista||A.arcaneBallistaExhausted(g,hero)))return null;
+  if(!weapon&&!ballista&&target.key!==from)return null;
+  const ranged=!!weapon||!!ballista&&target.key!==from;
+  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:!!(weapon||ballista),ranged,melee:!ranged,
+   weaponId:ballista?A.arcaneBallistaId:weapon?.id,equipmentCard1061:'BASIC',damageType:ballista?'Force':'Physical',
+   ...(ballista?{arcaneBallista1061:ballista}:{})};
  }
  function plan(g,enemyId,{heroHpBefore,heroHpAfter}={}){
   const W=world(),S=W.S,body=S.body(g,hero),damage=heroHpBefore-heroHpAfter;
@@ -41,7 +46,8 @@
   const {target,attack,sourceEnemyId}=ready,W=world(),S=W.S,A=attacks();
   attack.eventId=eventId;
   const attackValue=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
-  const armor=Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack));
+  const armor=attack.arcaneBallista1061?W.effectiveEnemyArmor(g,target.en,attack):
+   Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+W.enemyArmor(g,target.en,attack));
   const exposed=S.has(target.en,'Exposed'),marked=S.has(target.en,'Marked')&&Number(target.en.markedUntilRound||0)>=g.round;
   const value=attackValue-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const etching=A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});
@@ -55,6 +61,7 @@
   }
   const receipt=g[field]={scope:W.scope(g),round:Number(g.round),sourceEnemyId,enemyId:id(target),eventId,armor,
    beforeHp,afterHp:Number(target.en.hp),damage:result.damage,...(attack.weaponId?{weaponId:attack.weaponId}:{}),
+   ...(attack.arcaneBallista1061?{arcaneBallistaCopy:attack.arcaneBallista1061.copy,damageType:attack.damageType}:{}),
    ...(result.defeated?{defeated:true}:{})};
   log?.(`Perfect Riposte: Lucien deals ${result.damage} damage to ${target.en.name}.`);
   return receipt;
