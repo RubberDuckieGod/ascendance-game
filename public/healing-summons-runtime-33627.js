@@ -3,7 +3,7 @@
 'use strict';
 const R=globalThis.ascHealingSummonsRules33627;
 if(!R)return;
-let pending=false,finaleInFlight=null,finaleAttackActive=false;
+let pending=false,finaleInFlight=null,finaleAttackActive=false,arcaneIntellectSelection=null;
 const entryInFlight=new Set();
 const passiveInFlight=new Set();
 const done=Symbol('Done');
@@ -61,7 +61,9 @@ function markers(){
  const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
  const restorationControls=restoration&&(restorationOffer||h==='Elara');
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||verse&&(verseAnswer||h==='Cassian');
+ const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
+ const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -94,6 +96,20 @@ function markers(){
    button.textContent=verse.stage==='offer'?`Answer ${name}`:'Choose a card to discard';
    button.disabled=pending||remote()&&(!mpConnected()||!mpJoinReady);
    button.onclick=()=>answerRousingVerse(h,verse);panel.appendChild(button);
+  }
+ }
+ if(panel&&intellectControls){
+  if(h===intellectOwner){
+   const control=document.createElement('button');control.type='button';control.id='arcaneIntellectDiscard1061';
+   control.textContent=`Arcane Intellect — discard for ${heroDisplayName(intellect.recipient)}`;
+   control.disabled=pending;control.onclick=()=>answerArcaneIntellect1061(intellect);panel.appendChild(control);
+  }else{
+   const status=document.createElement('span');status.setAttribute('role','status');
+   status.textContent=`Arcane Intellect: waiting for ${heroDisplayName(intellect.recipient)} to discard a card.`;
+   panel.appendChild(status);
+  }
+  if(h==='Vaelis')for(const id of ['pass32521','end','attack']){
+   const control=document.getElementById(id);if(control)control.disabled=true;
   }
  }
  if(panel&&crown&&R.rallyingPresenceState){
@@ -300,6 +316,54 @@ async function answerRousingVerse(h,offer){
   },true,null);
   if(card)await choices.send(R.rousingVerseReplyOp1061,{offerId:offer.id,discardUid:card.uid});
  }finally{choices.close();pending=false;render()}
+}
+async function answerArcaneIntellect1061(offer){
+ const online=remote(),hero=online?offer.recipient:'Vaelis';
+ if(pending||controlledHero()!==hero||R.currentArcaneIntellect1061(g)?.id!==offer.id)return;
+ const choices=actionChoices(hero,()=>R.currentArcaneIntellect1061(g)?.id===offer.id);
+ pending=true;
+ try{
+  const hand=R.arcaneIntellectChoices1061(g,offer);
+  const card=await choices.choose(hand,`Arcane Intellect: choose a card for ${heroDisplayName(offer.recipient)} to discard`,held=>{
+   const copies=hand.filter(copy=>copy.name===held.name);
+   return copies.length===1?held.name:`${held.name} · Copy ${copies.indexOf(held)+1}`;
+  },true,'Choose later');
+  if(card){
+   const reply={offerId:offer.id,discardUid:card.uid};
+   if(online)await choices.send(R.arcaneIntellectDiscardOp1061,reply);
+   else R.discardArcaneIntellect1061(g,offer.recipient,reply,{log});
+  }
+ }finally{choices.close();pending=false;render();mpScheduleState()}
+}
+function drawSelectedArcaneIntellect1061(h,card){
+ const selection=arcaneIntellectSelection;
+ if(remote()||h!=='Vaelis'||!selection||selection.game!==g||selection.uid!==card.uid)return undefined;
+ return R.drawArcaneIntellect1061(g,selection.recipient,card.uid,{log});
+}
+async function playArcaneIntellect1061(card,legacyPlay){
+ const game=g,h='Vaelis',actor=R.body(game,h),online=remote();
+ if(pending||R.hasPending(game,h)||!permitted(h)||!actor||window.busy())return false;
+ const stillHeld=()=>actor.hand.find(held=>held.id===card.id&&held.uid===card.uid);
+ const eligible=()=>g===game&&R.body(game,h)===actor&&permitted(h)&&!!stillHeld()&&
+  Number(actor.actions||0)-Number(actor.attackOnlyActions||0)>=extraCardActionCost32611(h,stillHeld(),actor);
+ const choices=actionChoices(h,eligible);
+ pending=true;
+ let result;
+ try{
+  const recipient=await choices.choose(R.arcaneIntellectTargets1061(game),'Arcane Intellect: choose a Hero',heroDisplayName,false,'Keep card');
+  if(!recipient||!eligible()||!R.arcaneIntellectTargets1061(game).includes(recipient))return {cancelled:true};
+  const held=stillHeld();
+  if(online){
+   if(!R.ordinaryHostedArcaneIntellect1061(game,held))return false;
+   result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient});
+  }else{
+   arcaneIntellectSelection={game,recipient,uid:held.uid};
+   result=await legacyPlay(held);
+  }
+ }finally{arcaneIntellectSelection=null;choices.close();pending=false;render()}
+ const offer=R.currentArcaneIntellect1061(g);
+ if(offer?.cardUid===card.uid&&(!online||offer.recipient===h))await answerArcaneIntellect1061(offer);
+ return result;
 }
 let grandInFlight=null;
 function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
@@ -661,9 +725,11 @@ function install(){
   return actionBefore.apply(this,arguments);
  };
  const busyBefore=window.busy;
- window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
+ window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||
+  h==='Vaelis'&&!remote()&&!!R.currentArcaneIntellect1061(g)||h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
+  if(controlledHero()==='Vaelis'&&!remote()&&R.currentArcaneIntellect1061(g)){log('Finish Arcane Intellect before ending Vaelis’s turn.');return}
   if(controlledHero()==='Cassian'&&R.currentRousingVerse1061(g)){log('Finish Rousing Verse before ending Cassian’s turn.');return}
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
   if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
@@ -684,7 +750,8 @@ function install(){
  const renderBefore=window.render;window.render=function(){if(g)R.reconcile(g);const out=renderBefore.apply(this,arguments);markers();const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
   const entry=g?.healingEntries33627?.[controlledHero()]||
    (undertow?.actor===controlledHero()&&g?.healingEntries33627?.[undertow.entry?.hero]);if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
- globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
+ globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,
+  defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();
 })();

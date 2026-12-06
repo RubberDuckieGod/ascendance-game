@@ -95,13 +95,113 @@ function rousingVerseFixture(g,kind){
    g.tiles['1,0'].enemies=[goblin('Adjacent')];
   }
 }
+function arcaneIntellectFixture(g,{arcane=false,adjacent=false,weapon='EQ069',level=1}={}){
+ g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
+ g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
+ g.heroRuntimeStates.Vaelis={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
+  hand:['intellect-one','intellect-two'].map(uid=>({id:'H004-012',uid,name:'Arcane Intellect',cost:1,category:'Support',
+   speed:'Action',traits:'Arcane; Divination; Spell'}))};
+ g.hero.x=adjacent?1:0;
+ g.heroHand=[{id:'H001-001',uid:'aldric-old',name:'Shield Bash'}];
+ g.heroDeck=['draw-top','draw-next','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Shield Bash'}));
+ if(arcane){
+  g.tiles['0,0'].traits=['Arcane'];
+  g.heroRuntimeStates.Vaelis.deck=['H004-001','H004-004','H004-002','H004-006','H004-007','H004-008']
+   .map(id=>({id,uid:`vaelis-draw-${id}`,name:id}));
+ }
+}
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,'Aldric');clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('H004-012 hosted Arcane Intellect binds exact payment and persists the recipient’s own exact discard', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{}});
+ const file=path.join(r.dir,r.name+'.json');
+ let resumed;
+ try{
+  const before=(await r.b.canonical()).data.game;
+  assert.deepEqual(uids(before.heroDeck),['draw-top','draw-next','deck-bottom']);
+  const castOp=R.arcaneIntellectCastOp1061,discardOp=R.arcaneIntellectDiscardOp1061;
+  const cast={id:'cast-intellect',cardUid:'intellect-two',recipient:'Aldric'};
+  const reject=async(player,op,args,reason)=>{
+   const denied=await player.rpc('MECHANICS_COMMAND',op,args);
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,reason);
+  };
+  await reject(r.b,castOp,{...cast,hero:'Vaelis'},/authenticated/);
+  await reject(r.a,castOp,{...cast,cardUid:'not-held'},/held paid/);
+  await reject(r.a,castOp,{...cast,recipient:'Lyra'},/living Hero/);
+  const down=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-R.body(before,'Vaelis').actions});
+  assert.equal(down.type,'TURN_COMMAND_ACK',down.data.reason);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   await reject(r.a,castOp,cast,/saved/);
+   const unchanged=(await r.b.canonical()).data.game;
+   assert.equal(R.body(unchanged,'Vaelis').actions,1);
+   assert.deepEqual(uids(R.body(unchanged,'Vaelis').hand),uids(R.body(before,'Vaelis').hand));
+   assert.deepEqual(uids(unchanged.heroDeck),uids(before.heroDeck));
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const paid=await r.a.rpc('MECHANICS_COMMAND',castOp,cast);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result,{cardsDrawn:2,awaitingDiscard:true});
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',castOp,cast)).data.duplicate,true);
+  const drawn=(await r.b.canonical()).data.game,offer=R.currentArcaneIntellect1061(drawn);
+  assert.deepEqual([offer.recipient,offer.cardUid],['Aldric','intellect-two']);
+  assert.equal(R.body(drawn,'Vaelis').actions,0);
+  assert.deepEqual(uids(R.body(drawn,'Vaelis').hand),['intellect-one']);
+  assert.deepEqual(uids(R.body(drawn,'Vaelis').discard),['intellect-two']);
+  assert.deepEqual(uids(drawn.heroHand),['aldric-old','draw-top','draw-next']);
+  assert.deepEqual(uids(drawn.heroDeck),['deck-bottom']);
+  assert.equal(drawn.enemyRules1074.apprenticeWandCasts1061.Vaelis.cardUid,'intellect-two');
+  assert.equal(drawn.enemyRules1074.runicSpellweaver1061.cardUid,'intellect-two');
+  assert.equal((await r.a.turn()).pendingByHero.Vaelis,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const answer={id:'discard-from-aldric',offerId:offer.id,discardUid:'draw-next'};
+  await reject(r.a,discardOp,answer,/chosen Hero/);
+  await reject(r.b,discardOp,{...answer,discardUid:'intellect-one'},/exact card/);
+  const rejoinToken3321=r.b.messages.find(m=>m.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.b.ws.once('close',resolve);r.b.close()});
+  resumed=await client(Number(new URL(r.a.ws.url).port),r.name,'Aldric');
+  const rejoin=resumed.send('JOIN',{rejoinToken3321});
+  await resumed.wait(rejoin,m=>m.type==='ROOM_STATE');
+  assert.deepEqual(R.currentArcaneIntellect1061((await resumed.canonical()).data.game),offer);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(resumed,discardOp,answer,/saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(uids((await resumed.canonical()).data.game.heroHand),uids(drawn.heroHand));
+  const settled=await resumed.rpc('MECHANICS_COMMAND',discardOp,answer);
+  assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+  assert.deepEqual(settled.data.result,{discarded:'draw-next'});
+  assert.equal((await resumed.rpc('MECHANICS_COMMAND',discardOp,answer)).data.duplicate,true);
+  const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(R.currentArcaneIntellect1061(persisted),null);
+  assert.deepEqual(uids(persisted.heroHand),['aldric-old','draw-top']);
+  assert.deepEqual(uids(persisted.heroDiscard),['draw-next']);
+  assert.equal((await r.a.turn()).passed.Vaelis,true);
+ }finally{resumed?.close();await r.close()}
+});
+
+test('H004-012 hosted Arcane Intellect requires co-location and skips the discard at Arcane Locations', {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{arcane:true,adjacent:true,weapon:'EQ001'}});
+ try{
+  const before=R.body((await r.b.canonical()).data.game,'Vaelis');
+  assert.ok(before.deck.length>=2,'the saved Arcane deck has two physical draws left after the turn starts');
+  const op=R.arcaneIntellectCastOp1061,args={id:'arcane-intellect-self',cardUid:'intellect-two',recipient:'Aldric'};
+  const denied=await r.a.rpc('MECHANICS_COMMAND',op,args);
+  assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/living Hero/);
+  const cast=await r.a.rpc('MECHANICS_COMMAND',op,{...args,recipient:'Vaelis'});
+  assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
+  assert.deepEqual(cast.data.result,{cardsDrawn:2,waived:true});
+  const canonical=(await r.b.canonical()).data.game;
+  assert.equal(R.currentArcaneIntellect1061(canonical),null);
+  assert.deepEqual(uids(R.body(canonical,'Vaelis').hand),[...uids(before.hand).filter(uid=>uid!==args.cardUid),...uids(before.deck.slice(0,2))]);
+  assert.deepEqual(uids(R.body(canonical,'Vaelis').discard),['intellect-two']);
+  assert.deepEqual(uids(canonical.heroDeck),['draw-top','draw-next','deck-bottom']);
+  assert.equal((await r.a.turn()).pendingByHero.Vaelis,false);
+ }finally{await r.close()}
+});
 
 test('H008-010 Distracting Tune authenticates a single local target and publishes only its time-bounded Weakened effect',{timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js'),S=W.S;

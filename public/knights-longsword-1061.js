@@ -75,19 +75,20 @@
   if(!proof)return null;
   return pay(g,proof);
  }
- function ballistaOffer(g,hero,proof){
+ function ballistaOffer(g,hero,proof,redirectedVictim){
   const W=world(),S=status(),shot=W.q010BallistaShot(g,proof?.index);
-  if(!shot||shot.hitId!==proof.hitId||shot.sourceKey!==proof.sourceKey||shot.victim!==proof.victim||shot.victimKey!==proof.victimKey||
+  const victim=redirectedVictim??shot?.victim;
+  if(!shot||shot.hitId!==proof.hitId||shot.sourceKey!==proof.sourceKey||victim!==proof.victim||shot.victimKey!==proof.victimKey||
      !Number.isSafeInteger(proof.die)||proof.die<1||proof.die>6||!Number.isSafeInteger(proof.armor)||proof.armor<0)return null;
-  const wearer=eligibleHero(g,hero,shot.victim),encounter=healing().divineResolveEncounter(g);
+  const wearer=eligibleHero(g,hero,victim),encounter=healing().divineResolveEncounter(g);
   if(!wearer||!W.B.legalHeroes(W.context(g,null)).some(target=>target.id===hero)||!encounter||used(g,encounter,shot.hitId))return null;
   const damage=Math.max(1,proof.die+4-proof.armor);
-  if(!S.heroDamage(clone(g),shot.victim,damage))return null;
-  return {scope:scope(g),hero,victim:shot.victim,sourceId:shot.sourceId,hitId:shot.hitId,tile:wearer.tile,
+  if(!S.heroDamage(clone(g),victim,damage))return null;
+  return {scope:scope(g),hero,victim,sourceId:shot.sourceId,hitId:shot.hitId,tile:wearer.tile,
    encounter,cost,beforeActions:Number(wearer.unit.actions),ballista:shot.index+1};
  }
- function ballistaAccept(g,hero,proof){
-  const receipt=ballistaOffer(g,hero,proof);
+ function ballistaAccept(g,hero,proof,redirectedVictim){
+  const receipt=ballistaOffer(g,hero,proof,redirectedVictim);
   return receipt?pay(g,receipt):null;
  }
  function pay(g,receipt){

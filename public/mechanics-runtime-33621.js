@@ -228,6 +228,13 @@ async function useWorldrootSeed(h,itemKey){
 async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
  const cardRules=window.ascHealingSummonsRules33627;
+ if(op===cardRules?.arcaneIntellectCastOp1061||op===cardRules?.arcaneIntellectDiscardOp1061){
+  if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))
+   return fail('Reconnect as the Hero making this Arcane Intellect choice.');
+  const ack=await rpc('MECHANICS_COMMAND',op,args);
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
  if(op===cardRules?.rousingVerseReplyOp1061){
   if(h!==controlledHero()||!mpCanControl(h))return fail('Answer Rousing Verse from the affected Hero’s view.');
   if(remote()){

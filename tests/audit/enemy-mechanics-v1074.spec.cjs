@@ -331,6 +331,54 @@ async function reload(room,index=0,{claimTurn=true}={}){
  await canonical(page);
  if(resume&&claimTurn)await claim(room,hero);
 }
+
+for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
+ async({browser})=>{
+  const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',cards:{Vaelis:['H004-012'],Mira:['H010-001']},
+   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{traits:arcane?['Arcane']:[]}}},multi);
+  const [owner,peer=owner]=room.pages,dialogs=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  }
+  const read=(page=owner)=>page.evaluate(()=>({
+   actions:heroActionCount('Vaelis'),intellect:runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-012')?.uid??null,
+   paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+   hand:runtimeHeroState('Mira').hand.map(({id,uid})=>({id,uid})),
+   deck:runtimeHeroState('Mira').deck.map(({id,uid})=>({id,uid})),
+   discard:runtimeHeroState('Mira').discard.map(({id,uid})=>({id,uid})),
+   pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  }));
+  try{
+   const before=await read();
+   expect(before).toMatchObject({actions:3,intellect:expect.any(String),paid:[],deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+   const targets=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
+   await expect(targets.getByRole('button',{name:/Vaelis/})).toBeVisible();
+   await expect(targets.getByRole('button',{name:/Lyra/})).toHaveCount(0);
+   await targets.getByRole('button',{name:/Mira/}).click();
+   const expected={...before,actions:2,intellect:null,paid:[before.intellect],hand:[...before.hand,...before.deck],
+    deck:[],pending:arcane?null:'Mira'};
+   await expect.poll(read).toEqual(expected);
+   if(multi)await expect.poll(()=>read(peer)).toEqual(expected);
+   const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+   const resume=peer.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/});
+   if(arcane){await expect(discard).toBeHidden();await expect(resume).toBeHidden();expect(dialogs).toEqual([]);return}
+   if(multi){
+    await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+    await expect(owner.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/})).toBeHidden();
+    await resume.click();
+   }
+   await discard.getByRole('button',{name:'Choose later',exact:true}).click();
+   await reload(room,multi?1:0,{claimTurn:false});
+   expect(await read(peer)).toEqual(expected);
+   await resume.click();
+   await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+   const settled={...expected,hand:expected.hand.filter(card=>card.id!=='H010-003'),discard:[before.deck[0]],pending:null};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   expect(dialogs).toEqual([]);
+  }finally{await room.close()}
+ });
+
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
 }
@@ -923,6 +971,8 @@ test('Room: unetched Apprentice’s Wand treats a non-damaging first Spell as th
  try{
   const damage=await owner.evaluate(()=>heroAttackValueFor('Vaelis')+1-effArmor(g.tiles['0,0'].enemies[0]));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true})
+   .getByRole('button',{name:/Vaelis/}).click();
   const intellect={hp:40,discard:['H004-012'],quickCast:'H004-012'};
   await expect.poll(read).toEqual(intellect);
   await reload(room,0);
@@ -4953,6 +5003,45 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E027 cannot
   await reload(room,room.multi?1:0);
   for(const page of room.pages)expect(await page.evaluate(()=>({restrained:heroHasCondition('Lyra','Restrained'),poisoned:heroHasCondition('Lyra','Poisoned')}))).toEqual({restrained:false,poisoned:true});
   await evidence(info,room,[{enemy:'E027',clauses:['Constrict respects normal Unstoppable prevention','Venomous Fangs still applies Poisoned','later unprevented damage creates Restrained tether','source defeat releases Restrained while preserving independent Poisoned','release persists through save/rejoin']}]);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const redirect of [true,false])test(
+ `H001-011 ${multi?'hosted':'solo'} Q010 Fortress Ballista ${redirect?'redirects to Aldric':'keeps the original target'}`,
+ async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q010',party:['Mira','Aldric'],actor:'Aldric',cards:{Aldric:['H001-011']},
+  tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q010',flags:{q010Setup:true},
+   counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}}},multi);
+ const [worker,owner=worker]=room.pages;
+ const view=page=>page.evaluate(()=>({Aldric:heroCurrentHp('Aldric'),Mira:heroCurrentHp('Mira'),
+  armor:{Aldric:heroArmorValue('Aldric'),Mira:heroArmorValue('Mira')},actions:heroActionCount('Aldric'),
+  discard:g.heroDiscard.filter(card=>card.id==='H001-011').map(card=>card.uid),
+  copies:[...g.heroHand,...g.heroDeck,...g.heroDiscard].filter(card=>card.id==='H001-011').map(card=>card.uid),
+  recorded:g.adventureLog.find(line=>line.startsWith('Q010 Ballista 2'))??null}));
+ try{
+  const opening=await view(owner);
+  const uid=await owner.evaluate(()=>g.heroHand.find(card=>card.id==='H001-011')?.uid);
+  expect(uid).toEqual(expect.any(String));
+  await owner.locator('#hand').getByRole('button',{name:/^Unyielding Stand/}).click();
+  await expect.poll(()=>view(owner)).toMatchObject({actions:opening.actions-2,discard:[uid],copies:[uid],
+   armor:{Aldric:opening.armor.Aldric+2,Mira:opening.armor.Mira+1}});
+  const before=await view(owner),advanced=finishRound(room);
+  const pick=owner.getByRole('dialog',{name:'Unyielding Stand',exact:true});
+  await Promise.all([advanced,(async()=>{
+   await expect(pick).toContainText('Fortress Gate Ballista 2');
+   await expect(pick).toContainText('Mira');
+   if(multi)await expect(worker.getByRole('dialog',{name:'Unyielding Stand',exact:true})).toHaveCount(0);
+   await pick.getByRole('button',{name:redirect?'Redirect to Aldric':'Keep original target',exact:true}).click();
+  })()]);
+  const recipient=redirect?'Aldric':'Mira',untouched=redirect?'Mira':'Aldric',after=await view(worker);
+  const roll=after.recorded?.match(/^Q010 Ballista 2 \((\d+)\+4 vs Armor (\d+)\)/);
+  expect(roll).toBeTruthy();expect(Number(roll[2])).toBe(before.armor[recipient]);
+  const health={[recipient]:before[recipient]-Math.max(1,Number(roll[1])+4-before.armor[recipient]),[untouched]:before[untouched]};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject({...health,copies:[uid]});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>view(owner)).toMatchObject({...health,copies:[uid]});
+  await info.attach('unyielding-ballista-recipient',{contentType:'application/json',body:JSON.stringify({opening,before,after,redirect},null,2)});
  }finally{await room.close()}
 });
 

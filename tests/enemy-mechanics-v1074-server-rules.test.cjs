@@ -752,7 +752,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,target='Rowan',redirect}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -761,7 +761,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
  const math=Object.create(Math);math.random=()=>ballistas?0:0.5;
  const prompts=[],log=[],options=()=>({});
  const enemy=one(game);
- if(enemy)W.activationStart(game,enemy);
+ if(enemy&&!objectiveEffect)W.activationStart(game,enemy);
  const box={g:game,W,S,B:W.B,Math:math,options,enemyAttack:null,num:value=>Number(value)||0,key:(x,y)=>`${x},${y}`,
   distance:(x1,y1,x2,y2)=>Math.abs(x1-x2)+Math.abs(y1-y2),G:()=>game,context:enemy=>W.context(game,enemy,options()),
   findE(enemy){const found=W.find(game,enemy),[x,y]=found.key.split(',').map(Number);return {x,y,t:game.tiles[found.key],en:enemy};},
@@ -781,7 +781,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
   roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',immediateWorker:false,immediateJobEnemy:null,
   AbortController,setInterval,clearInterval,
-  enemyTurns:enemy?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
+  enemyTurns:enemy&&!objectiveEffect?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
   ascGameChoice:{async confirm({title,message,acceptLabel,declineLabel}){
    prompts.push({title,message,acceptLabel,declineLabel});return accept;
   }},log:line=>log.push(line),
@@ -813,10 +813,25 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   box.questTileEntry=id=>{const [key,t]=Object.entries(game.tiles).find(([,tile])=>tile.id===id),[x,y]=key.split(',').map(Number);return {x,y,t};};
   box.heroCandidates=()=>W.B.legalHeroes(W.context(game,null));
   box.damageHeroBy=(hero,damage,label)=>log.push(`${label}: ${hero} takes ${S.heroDamage(game,hero,damage)} damage.`);
-  box.ascEnemyRuntime1074={q010DodgeRoll1061:box.q010DodgeRoll1061,async q010BallistaRedirect1061(){},finishDodgeRoll1061:box.finishDodgeRoll1061};
+  box.ascEnemyRuntime1074={unyieldingStandRedirect1061:box.unyieldingStandRedirect1061,q010DodgeRoll1061:box.q010DodgeRoll1061,
+   async q010BallistaRedirect1061(){},finishDodgeRoll1061:box.finishDodgeRoll1061};
   vm.runInContext(take(index,'const Q010_STATS_3231=', 'function q3231(')+
    take(index,'async function q010BallistaFire3231(', 'const _genericQuestEndWorldPhase3231='),ctx);
   await box.q010BallistaFire3231();
+ }else if(objectiveEffect){
+  box.chooseEnemyTarget=()=>box.heroTarget(target);
+  vm.runInContext(take(runtime,'async function resolveFinalObjectiveAttack(', 'function holdTheLineNamedPrompt1061('),ctx);
+  await box.resolveFinalObjectiveAttack(enemy,objectiveEffect);
+ }else if(scriptedLabel){
+  const campaign=fs.readFileSync(path.join(root,'campaign56-3350.js'),'utf8');
+  Object.assign(box,{
+   chooseEnemyTarget:()=>box.heroTarget(target),heroPos:hero=>S.position(game,hero),campaignBoundRoom:()=>false,
+   enemyAttackValue322:enemy=>enemy.attack,log56:line=>log.push(line),render(){},mpScheduleState(){},
+   damageHeroBy:(hero,damage)=>S.heroDamage(game,hero,damage),
+   ascEnemyRuntime1074:{unyieldingStandRedirect1061:box.unyieldingStandRedirect1061},
+  });
+  vm.runInContext(take(campaign,'async function c56ImmediateActivation(', 'function c56ObjectiveDestroyed('),ctx);
+  await box.c56ImmediateActivation(enemy,scriptedLabel);
  }else await box.resolveAttack(enemy,box.heroTarget(target),{ability:'E001.BasicAttack'});
  return {log,prompts};
 }
@@ -20413,6 +20428,189 @@ function unyieldingFixture(g){
  g.heroRuntimeStates={Mira:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
  g.equipped.Mira={Accessory:[]};g.inventory.Mira=[];
 }
+function unyieldingBallistaFixture(g){
+ unyieldingFixture(g);
+ Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
+  genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[0,8],gateHp:12,ballistaRepairPending:-1}}});
+ Object.assign(g.tiles['0,0'],{id:'L020',name:'Goblin Fortress Gate',revealed:true,enemies:[]});
+}
+test('H001-011 solo final Bell Lock, Solar Seal and Mirror Ward Attacks use the physical Stand’s named choice',async()=>{
+ const rules=require('../public/battlefield-support-v1071.js');
+ for(const [quest,event,enemy,location,label] of [
+  ['Q051','WE017','E097','L176','Q051 final Bell Lock'],
+  ['Q063','WE021','E115','L215','Q063 final Solar Seal'],
+  ['Q066','WE022','E120','L223','Q066 final Mirror Ward'],
+ ]){
+  const game=fixture(enemy,{setup(g){
+   unyieldingFixture(g);
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+   Object.assign(g.tiles['0,0'],{id:location,revealed:true});
+  }});
+  game.activeHero='Aldric';game.actions=3;
+  assert.equal(rules.playStand(game,'Aldric',{cardUid:standCard.uid}).cost,2);
+  const before={Aldric:game.hp,Mira:S.body(game,'Mira').hp};
+  const observed=await resolvePrintedDodgeAttack(game,{target:'Mira',scriptedLabel:label,accept:true});
+  assert.equal(observed.prompts.length,1,label);
+  assert.equal(observed.prompts[0].acceptLabel,'Redirect to Aldric');
+  assert.match(observed.prompts[0].message,/declared an Attack against Mira/);
+  assert.ok(game.hp<before.Aldric,observed.log.join('\n'));assert.equal(S.body(game,'Mira').hp,before.Mira);
+  assert.equal(game.actions,1);assert.deepEqual(game.heroDiscard,[standCard]);
+ }
+});
+for(const [quest,event,location,boss,op,field,tileKey] of [
+ ['Q051','WE017','L176','E097','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
+ ['Q063','WE021','L215','E115','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
+ ['Q066','WE022','L224','E120','Q066_FINAL_MIRROR_WARD_1074','wardId','0,2'],
+])test(`H001-011 hosted ${quest} authenticates the paid final-objective Attack and redirects it to Aldric`,async()=>{
+ const palace=quest==='Q066',sourceKey=palace?'0,1':tileKey;
+ const objectives=palace?['L223#0','L223#1','L224#0']:[0,1,2].map(index=>location+'#'+index);
+ const name=quest+'-FINAL-STAND-ROOM',save=path.join(dir,name+'.json');
+ const seeded=fixture(boss,{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
+   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true,...(palace?{L223:true}:{})}},
+    objectives:Object.fromEntries(objectives.map((id,index)=>[id,{loc:id.split('#')[0],hp:Number(index===2),max:2}]))}});
+  g.tiles['0,0'].enemies=[];
+  if(palace){
+   const [origin,throne,hall]=Object.values(g.tiles);
+   g.tiles={'0,0':{...origin,id:'L219',edges:{S:1},enemies:[]},
+    '0,1':{...throne,id:'L223',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+    '0,2':{...hall,id:'L224',edges:{N:1},revealed:true,enemies:[]}};
+  }else Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+  const [x,y]=tileKey.split(',').map(Number);
+  g.partyHeroes=['Lyra','Aldric'];g.activeHero='Aldric';g.hero={x,y};
+  Object.assign(g.lyra,{x,y,hp:8,actions:1});
+  g.actions=3;g.heroHand=[copy(standCard)];
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Aldric',
+   started:{Lyra:true,Aldric:true},actions:{Lyra:1,Aldric:3}};
+ }});
+ fs.writeFileSync(save,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const actor=await connect(name,'Lyra'),owner=await connect(name,'Aldric');
+ for(const socket of [actor,owner])await socket.wait(socket.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ const stood=await owner.rpc('MECHANICS_COMMAND','PLAY_UNYIELDING_STAND_1071',{cardUid:standCard.uid});
+ assert.equal(stood.type,'MECHANICS_COMMAND_ACK',stood.data.reason);
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=actor.messages.length;
+ const paid=await actor.rpc('MECHANICS_COMMAND',op,{id:quest+'-PAY-FINAL-STAND',tileKey,[field]:objectives[2]});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const announcement=await actor.wait(start,message=>message.type==='ENEMY_ACTIVATION_PENDING1074');
+ const enemyId=announcement.data.enemyId;
+ const job=await actor.wait(actor.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074');
+ const {state,effect,token,beforeDigest}=job.data,game=state.game;
+ assert.equal(effect.key,sourceKey);assert.equal(game.actions,1);
+ assert.deepEqual(game.heroDiscard,[standCard]);
+ const before={Aldric:game.hp,Lyra:game.lyra.hp};
+ const run=await resolvePrintedDodgeAttack(game,{target:'Lyra',objectiveEffect:effect,async requestChoice(hero,_phase,field,proof){
+  assert.equal(hero,'Aldric');assert.equal(field,'unyieldingStand1061');
+  assert.equal(proof.enemyId,enemyId);assert.equal(proof.victim,'Lyra');assert.equal(proof.witness.enemyKey,sourceKey);
+  const id=quest+'-ACTUAL-STAND',ownerAt=owner.messages.length;
+  const at=actor.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:token,sourceUid:enemyId,targetId:'Aldric',
+   sourceHash1074:C.source.sha256,unyieldingStand1061:proof});
+  const choice=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+   actor.wait(at,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)]);
+  assert.equal(choice.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(choice.data));
+  assert.equal(choice.data.responderRole,'Aldric');
+  const sent=actor.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'redirect'});
+  const answer=(await actor.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+  assert.equal(answer.answeredBy,'Aldric');assert.equal(answer.optionId,'redirect');
+  return answer;
+ }});
+ assert.ok(game.hp<before.Aldric,run.log.join('\n'));assert.equal(game.lyra.hp,before.Lyra);
+ const committed=await actor.wait(actor.send('ENEMY_ACTIVATION_RESULT1074',{token,beforeDigest,sourceHash1074:C.source.sha256,state}),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+ assert.deepEqual(disk.heroDiscard,[standCard]);assert.equal(disk.unyieldingStandRedirects1061,undefined);
+ assert.equal(disk.hp,game.hp);assert.equal(disk.lyra.hp,before.Lyra);
+});
+test('H001-011 solo Q010 offers a living Ballista target declaration before the unchanged Attack roll',async()=>{
+ const rules=require('../public/battlefield-support-v1071.js');
+ for(const redirect of [true,false]){
+  const game=fixture('E011',{setup:unyieldingBallistaFixture});
+  game.activeHero='Aldric';game.actions=3;
+  assert.equal(rules.playStand(game,'Aldric',{cardUid:standCard.uid}).cost,2);
+  const shot=W.q010BallistaShot(game,1),before={Aldric:game.hp,Mira:S.body(game,'Mira').hp};
+  assert.equal(shot.victim,'Mira');assert.equal(W.q010BallistaShot(game,0),null);
+  game.phase='World Phase';
+  const observed=await resolvePrintedDodgeAttack(game,{target:'Mira',ballistas:true,accept:redirect});
+  assert.deepEqual(observed.prompts,[{title:'Unyielding Stand',
+   message:'Fortress Gate Ballista 2 declared an Attack against Mira. Aldric may become the target.',
+   acceptLabel:'Redirect to Aldric',declineLabel:'Keep original target'}]);
+  const recipient=redirect?'Aldric':'Mira',untouched=redirect?'Mira':'Aldric';
+  const line=observed.log.find(row=>row.startsWith('Q010 Ballista 2'));
+  const hit=line?.match(/^Q010 Ballista 2 \(1\+4 vs Armor (\d+)\): (.+) takes (\d+) damage\.$/);
+  assert.ok(hit,observed.log.join('\n'));assert.equal(hit[2],recipient);
+  assert.equal(Number(hit[3]),Math.max(1,5-Number(hit[1])));
+  assert.equal(S.body(game,recipient).hp,before[recipient]-Number(hit[3]));
+  assert.equal(S.body(game,untouched).hp,before[untouched]);
+  assert.equal(game.actions,1);assert.deepEqual(game.heroDiscard,[standCard]);
+ }
+});
+for(const redirect of [true,false])test(`H001-011 hosted Q010 finds Aldric’s ${redirect?'redirect':'decline'} for the authentic Ballista shot`,async()=>{
+ const {a:worker,b:owner,name}=await room('E011',{owner:'Mira',peer:'Aldric',setup:unyieldingBallistaFixture});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await owner.rpc('MECHANICS_COMMAND','PLAY_UNYIELDING_STAND_1071',{cardUid:standCard.uid});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const at=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game;
+ const shot=W.q010BallistaShot(game,1);
+ assert.equal(shot.victim,'Mira');assert.equal(W.q010BallistaShot(game,0),null);
+ const before={Aldric:game.hp,Mira:S.body(game,'Mira').hp};
+ game.phase='World Phase';
+ const observed=await resolvePrintedDodgeAttack(game,{target:'Mira',ballistas:true,async requestChoice(hero,_phase,field,request){
+  assert.equal(hero,'Aldric');assert.equal(field,'unyieldingStand1061');
+  const proof={enemyId:shot.sourceId,victim:'Mira',standUid:standCard.uid,ballistaIndex:1,
+   witness:{hitId:shot.hitId,heroKey:shot.victimKey,enemyKey:shot.sourceKey}};
+  assert.deepEqual(copy(request),proof);
+  const ask=(id,evidence,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{
+   id,phaseTxnId:job.phaseTxnId,sourceUid:shot.sourceId,targetId:'Aldric',sourceHash1074:C.source.sha256,unyieldingStand1061:evidence});
+  const reply=id=>message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+  for(const [id,evidence] of [
+   ['destroyed',{...proof,ballistaIndex:0}],
+   ['wrong-source',{...proof,witness:{...proof.witness,enemyKey:'1,0'}}],
+   ['wrong-stance',{...proof,standUid:'other-physical-copy'}],
+  ])assert.equal((await worker.wait(ask(id,evidence),reply(id))).data.optionId,'decline');
+  assert.equal((await owner.wait(ask('wrong-worker',proof,owner),reply('wrong-worker'))).type,'ENEMY_CHOICE_REJECTED1074');
+  const id='unyielding-ballista-choice',waiting=owner.messages.length;
+  ask(id,proof);
+  const offer=(await owner.wait(waiting,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id)).data;
+  assert.equal(offer.resolverRole,'Mira');assert.equal(offer.responderRole,'Aldric');
+  assert.match(offer.prompt,/Fortress Gate Ballista 2 declared an Attack against Mira/);
+  const answer={id,optionId:redirect?'redirect':'decline'};
+  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',answer),reply(id))).type,'ENEMY_CHOICE_REJECTED1074');
+  const receivedAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',answer);
+  const result=(await worker.wait(receivedAt,reply(id))).data;
+  assert.equal(result.optionId,answer.optionId);
+  assert.equal(result.answeredBy,'Aldric');
+  assert.equal((await worker.wait(ask('same-shot',proof),reply('same-shot'))).data.optionId,'decline');
+  return result;
+ }});
+ const recipient=redirect?'Aldric':'Mira',untouched=redirect?'Mira':'Aldric';
+ assert.ok(observed.log.some(line=>line.startsWith('Q010 Ballista 2')&&line.includes(` ${recipient} takes `)));
+ assert.ok(S.body(game,recipient).hp<before[recipient]);assert.equal(S.body(game,untouched).hp,before[untouched]);
+ assert.equal(game.actions,1);assert.deepEqual(game.heroDiscard,[standCard]);
+ Object.assign(game,{round:game.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),message=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(message.type));
+ if(redirect){
+  const retained=game.unyieldingStandRedirects1061;
+  delete game.unyieldingStandRedirects1061;
+  assert.match((await commit()).data.reason,/only Aldric’s approved Unyielding Stand redirects/);
+  game.unyieldingStandRedirects1061=retained;
+ }
+ const committed=await commit();
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ for(const saved of [disk,(await owner.canonical()).data.game]){
+  assert.deepEqual(saved.heroDiscard,[standCard]);assert.equal(saved.unyieldingStandRedirects1061,undefined);
+  assert.equal(S.body(saved,recipient).hp,S.body(game,recipient).hp);
+  assert.equal(S.body(saved,untouched).hp,before[untouched]);
+ }
+});
 test('H001-011 solo Attack uses the named redirect and decline without paying for the card again',async()=>{
  const rules=require('../public/battlefield-support-v1071.js');
  for(const redirect of [true,false]){

@@ -32,6 +32,49 @@ test('Distracting Tune spends the held copy for one visible local Enemy and Weak
  assert.match(R.playCard(g,'Cassian',{...args,enemyId:other.enemyUid1074}).error,/must be in/);
 });
 
+test('H004-012 draws from the chosen Hero’s deck and restores only their exact pending discard',()=>{
+ const g=game(),card={id:'H004-012',name:'Arcane Intellect',uid:'paid-intellect'};
+ g.partyHeroes=['Vaelis','Aldric','Elara'];g.activeHero='Vaelis';
+ g.heroRuntimeStates.Vaelis={x:0,y:0,hp:7,actions:3,hand:[card],deck:[],discard:[]};
+ g.heroRuntimeStates.Elara.x=1;
+ const held={id:'H001-001',name:'Shield Bash',uid:'old-copy'};
+ const top={...held,uid:'top-copy'},some={...held,uid:'previous-discard'};
+ g.heroHand=[held];g.heroDeck=[top];g.heroDiscard=[some];
+ assert.deepEqual(R.arcaneIntellectTargets1061(g),['Vaelis','Aldric']);
+ let invalid=structuredClone(g);
+ assert.match(R.drawArcaneIntellect1061(g,'Elara',card.uid).error,/living Hero/);
+ assert.deepEqual(g,invalid);
+ assert.deepEqual(R.drawArcaneIntellect1061(g,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
+ assert.deepEqual(g.heroHand,[held,top,some]);assert.deepEqual(g.heroDeck,[]);assert.deepEqual(g.heroDiscard,[]);
+ assert.deepEqual(g.heroRuntimeStates.Vaelis.hand,[card]);
+ const saved=JSON.parse(JSON.stringify(g)),offer=R.currentArcaneIntellect1061(saved),args={offerId:offer.id,discardUid:top.uid};
+ assert.equal(R.hasPending(saved,'Vaelis'),true);
+ invalid=structuredClone(saved);
+ assert.match(R.discardArcaneIntellect1061(saved,'Vaelis',args).error,/chosen Hero/);
+ assert.match(R.discardArcaneIntellect1061(saved,'Aldric',{...args,discardUid:'missing'}).error,/exact card/);
+ assert.deepEqual(saved,invalid);
+ assert.deepEqual(R.discardArcaneIntellect1061(saved,'Aldric',args),{discarded:top.uid});
+ assert.deepEqual(saved.heroHand,[held,some]);assert.deepEqual(saved.heroDiscard,[top]);
+ assert.equal(R.currentArcaneIntellect1061(saved),null);
+ assert.match(R.discardArcaneIntellect1061(saved,'Aldric',args).error,/current/);
+});
+
+test('H004-012 preserves its resolving physical card through a self draw and waives the discard on Arcane ground',()=>{
+ const g=game(),card={id:'H004-012',uid:'paid-intellect'},old={id:'H004-001',uid:'pending-draw'};
+ g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+ g.heroRuntimeStates.Vaelis={x:0,y:0,hp:7,actions:3,hand:[card],deck:[],discard:[old]};
+ const arcane=structuredClone(g);arcane.tiles['0,0'].traits=['Arcane'];arcane.heroDeck=[old,{...old,uid:'other'}];
+ assert.deepEqual(R.drawArcaneIntellect1061(arcane,'Aldric',card.uid),{cardsDrawn:2,waived:true});
+ assert.deepEqual(arcane.heroHand,[old,{...old,uid:'other'}]);assert.deepEqual(arcane.heroDeck,[]);
+ assert.equal(R.currentArcaneIntellect1061(arcane),null);
+ assert.deepEqual(R.drawArcaneIntellect1061(g,'Vaelis',card.uid),{cardsDrawn:1,awaitingDiscard:true});
+ const offer=R.currentArcaneIntellect1061(g);
+ assert.deepEqual(R.arcaneIntellectChoices1061(g,offer),[old]);
+ assert.match(R.discardArcaneIntellect1061(g,'Vaelis',{offerId:offer.id,discardUid:card.uid}).error,/exact card/);
+ assert.deepEqual(R.discardArcaneIntellect1061(g,'Vaelis',{offerId:offer.id,discardUid:old.uid}),{discarded:old.uid});
+ assert.deepEqual(g.heroRuntimeStates.Vaelis.hand,[card]);
+});
+
 test('Song of Rest and Rousing Verse preserve local healing, pending owner, physical cards, and next-turn Inspired',()=>{
  const S=require('../public/status-rules-33627.js');
  for(const rank of [1,2,3]){

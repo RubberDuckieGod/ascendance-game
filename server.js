@@ -102,6 +102,7 @@ const searchHope1061=require('./public/search-hope-1061.js');
 const searchPackCache1061=require('./public/search-pack-cache-1061.js');
 const forgottenArmory1061=require('./public/search-forgotten-armory-1061.js');
 const travelingTinker1061=require('./public/search-traveling-tinker-1061.js');
+const hiddenCompartment1061=travelingTinker1061.hiddenCompartment;
 const woundedHunter1061=require('./public/search-wounded-hunter-1061.js');
 const scatteredDebris1061=require('./public/scattered-debris-1061.js');
 const masterwork1066=require('./public/masterwork-rules-1066.js');
@@ -289,6 +290,77 @@ function rousingVerseCommand1061(r,rn,ws,cmd){
  broadcastTurn3300(r,rn,{reason:'rousing-verse-choice'});broadcastHero3303(r,rn,{reason:'rousing-verse-choice'});
  publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
  maybeRequestRoundResolution3300(r,rn,'rousing-verse-choice',actor);
+}
+
+function arcaneIntellectCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,actor='Vaelis',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const {id,hero,round,op,cardUid,recipient,offerId,discardUid}=cmd;
+ const cast=op===rules.arcaneIntellectCastOp1061;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!game||typeof id!=='string'||!id.trim()||id.length>200||hero!==ws.role||!party3300(game).includes(hero)){
+  reject('Arcane Intellect requires the authenticated Hero owner.');return;
+ }
+ const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid]);
+ const ledger=game[rules.arcaneIntellectReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature){reject('That Arcane Intellect command id already belongs to another choice.');return}
+  publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
+ }
+ if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||
+    turn.turnHero!==actor||turn.passed[actor]||game.campaign?.downtime){
+  reject('That Arcane Intellect choice is outside Vaelis’s current turn.');return;
+ }
+ if(cast&&(hero!==actor||heroDefeated3300(game,actor)||turn.pendingByHero[actor]||rules.hasPending(game,actor)||
+    resourceRollPending1058(game)||firstVisit1061.blocking(game,actor)||r.enemyActivation1074||
+    pendingEnemyActivation1074(game)||canonicalChoicePending1074(r)||r.explorePending3305?.[actor])){
+  reject('Use Vaelis’s own turn and resolve any pending effect before playing Arcane Intellect.');return;
+ }
+ const next=clone3301(r.latestState),trial=next.game;
+ const context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
+ let result;
+ if(cast){
+  const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
+  const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
+  if(!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
+   reject('Choose an exact held paid Arcane Intellect card.');return;
+  }
+  if(getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1||
+     ['Stunned','Knocked Down'].some(condition=>statusRules33627.has(caster,condition))){
+   reject('Vaelis needs one general Action to play Arcane Intellect.');return;
+  }
+  result=withEnemyRules1074(trial,()=>rules.drawArcaneIntellect1061(trial,recipient,card.uid,context));
+  if(!result.error){
+   const after=heroCardZones3310(trial,actor);
+   writeHeroCardZones3310(trial,actor,{...after,hand:after.hand.filter(row=>row.uid!==card.uid),discard:[...after.discard,card]});
+   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-1);
+   quickStrike1061.forfeit(trial,actor);
+   const firstSpell=runicSpellweaverScope1061(trial,actor,card,{cardId:card.id,cardUid:card.uid,round:trial.round});
+   if(firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round)
+    firstSpell.store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:false};
+   caster.playedSpellRound=trial.round;
+   if(caster.leylineDiscount32517){caster.leylineDiscount32517=false;caster.nextCardDiscount=0}
+   apprenticeWand1061.record(trial,actor,apprenticeWand1061.firstCast(trial,actor,card));
+   runicTimeStopLog1061(trial,'Vaelis plays Arcane Intellect.');
+  }
+ }else result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
+ if(result.error){reject(result.error);return}
+ const baseline=scoutRoomBaseline1061(r);
+ trial[rules.arcaneIntellectReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
+ r.latestState=next;turn.actions[actor]=getHeroActions3300(trial,actor);
+ turn.pendingByHero[actor]=rules.hasPending(trial,actor);turn.seq++;
+ r.revision++;r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
+ trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+ applyTurnAuthorityToGame3300(r);
+ if(!turn.pendingByHero[actor])autoCompleteSpentHero3300(r,actor);
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,baseline);reject('The Arcane Intellect choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastResources3310(r,rn,{reason:'arcane-intellect'});
+ broadcastTurn3300(r,rn,{reason:'arcane-intellect'});
+ publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'arcane-intellect',actor);
 }
 
 const app=express();
@@ -4140,6 +4212,9 @@ function sharedDefenseOrderStep1061(job,hitId,hero,cardUid){
 function holdTheLinePaid1061(job,hero){
  return [...(job?.holdTheLine1061?.values()||[])].filter(receipt=>receipt.hero===hero).length;
 }
+function unyieldingRedirectForHit1061(job,hitId){
+ return [...(job?.unyieldingStandRedirects1061?.values()||[])].find(redirect=>redirect.hitId===hitId);
+}
 function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,R=knightsLongsword1061;
  const job=equipmentReactionJob1061(r,ws,cmd,g),hero=cmd.targetId,proof=cmd.q010BallistaHoldTheLine1061;
@@ -4154,7 +4229,8 @@ function q010BallistaHoldTheLineChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!unit){decline();return;}
  unit.actions=proof.actions;
  for(const use of job.holdTheLine1061?.values()||[])R.append(trial,use);
- const receipt=R.ballistaOffer(trial,hero,proof),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
+ const stand=unyieldingRedirectForHit1061(job,shot.hitId);
+ const receipt=R.ballistaOffer(trial,hero,proof,stand?'Aldric':undefined),offers=job.holdTheLineOffers1061??=new Set(),key=JSON.stringify([hero,shot.hitId]);
  if(!receipt||offers.has(key)){decline();return;}
  offers.add(key);
  const choice={id,hero,ability:R.ability,jobToken:job.token,resolverRole:job.resolverRole,hand:[],holdTheLine1061:receipt,
@@ -6047,7 +6123,9 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   const attack=cmd.attack===undefined?null:roomBrace1061.defenseAttack(defenseGame,cmd.sourceUid,cmd.attack,{immediateEnemyId,legacy});
   if(cmd.attack!==undefined&&!attack){answer({optionId:'decline'});return}
   const uses=job.aldricDefenseHits1061??=new Map();
-  const ballistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
+  const stand=ballista&&unyieldingRedirectForHit1061(job,ballista.hitId);
+  const paidBallistaRedirect=ballista&&job.holdTheLine1061?.get(ballista.hitId);
+  const ballistaRedirect=stand?{hero:paidBallistaRedirect?.hero||'Aldric',sourceId:stand.enemyId,victim:stand.victim}:paidBallistaRedirect;
   if(stage==='interpose'){
    const proof=ballista===undefined?roomBrace1061.interpose(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,cmd.attack,{immediateEnemyId,legacy}):
     roomBrace1061.interposeBallista(defenseGame,cmd.sourceUid,cmd.cardUid,cmd.victim,ballista,ballistaRedirect);
@@ -6727,13 +6805,19 @@ function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
   reject('Unyielding Stand requires the current Enemy Attack and its assigned rules worker.');return;
  }
  const {victim,witness,standUid}=request,position=W.key(S.position(g,victim));
- const source=W.find(g,cmd.sourceUid,false),actualUid=g.unyieldingStand1071?.cardUid||null;
+ const ballista=Object.hasOwn(request,'ballistaIndex');
+ const shot=ballista&&job===r.phaseTxn3320&&W.q010BallistaShot(g,request.ballistaIndex);
+ const source=ballista?null:W.find(g,cmd.sourceUid,false),actualUid=g.unyieldingStand1071?.cardUid||null;
  const immediate=job===r.enemyActivation1074,immediateEnemy=immediate?W.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
- if(!source||!position||!witness||witness.heroKey!==position||!S.canEnemyTarget(g,victim)||
+ if(!(shot||source)||!position||!witness||witness.heroKey!==position||!S.canEnemyTarget(g,victim)||
     !battlefield1071.canRedirect(g,victim)||actualUid!==standUid||immediate&&!immediateEnemy){decline();return;}
  let declared;
- if(request.legacy===true){
+ if(shot){
+  declared=request.legacy!==true&&shot.victim===victim&&shot.sourceId===cmd.sourceUid&&
+   shot.sourceKey===witness.enemyKey&&shot.hitId===witness.hitId&&!job.holdTheLine1061?.has(shot.hitId)&&
+   ![...(job.dodgeRollPlays1061?.values()||[])].some(play=>play.hitId===shot.hitId);
+ }else if(request.legacy===true){
   const attack=!immediate&&roomBrace1061.defenseAttack(g,cmd.sourceUid,undefined,{legacy:witness});
   if(attack){
    const ctx=W.context(g,source.en),threat=row=>['Aldric','Lyra','Seraphine'].includes(row.id)?0:row.threat;
@@ -6749,8 +6833,9 @@ function unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject){
   decline();return;
  }
  const proof={enemyId:cmd.sourceUid,hitId,victim,standUid};
+ const attacker=shot?`Fortress Gate Ballista ${shot.index+1}`:source.en.name;
  const choice={id,hero,ability:'H001-011.UnyieldingStand',hand:[],jobToken:job.token,resolverRole:job.resolverRole,
-  unyieldingStand1061:proof,prompt:`${source.en.name} declared an Attack against ${victim}. Aldric may become the target.`,
+  unyieldingStand1061:proof,prompt:`${attacker} declared an Attack against ${victim}. Aldric may become the target.`,
   options:[{id:'redirect',label:'Redirect to Aldric'},{id:'decline',label:'Keep original target'}]};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
@@ -6771,7 +6856,8 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const ballista=Object.hasOwn(request,'ballistaIndex');
  const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
  const redirect=job.holdTheLine1061?.get(request.hitId);
- const ballistaProof=shot&&(shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
+ const stand=shot&&unyieldingRedirectForHit1061(job,shot.hitId);
+ const ballistaProof=shot&&(!stand&&shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
   request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
  const proof=ballista?ballistaProof:(job!==r.enemyActivation1074||immediateEnemy)&&dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
@@ -9016,11 +9102,11 @@ function releaseScoutKit1061(r,hero){
 }
 function releaseHeldSearchStock1061(r,hero){
  const pending=r.explorePending3305?.[hero],g=gameFromRoom3300(r);
- const rules=forgottenArmory1061.holds(pending)?forgottenArmory1061:travelingTinker1061.holds(pending)?travelingTinker1061:null;
+ const rules=[forgottenArmory1061,travelingTinker1061,hiddenCompartment1061].find(candidate=>candidate.holds(pending));
  if(!g||!rules)return;
  rules.restore(g,pending[rules.offerKey]);
- if(rules===travelingTinker1061){
-  r.goldContext1067={source:'Search refund',hero,cardId:rules.id,detail:'Traveling Tinker'};
+ if(rules===travelingTinker1061)r.goldContext1067={source:'Search refund',hero,cardId:rules.id,detail:'Traveling Tinker'};
+ if(rules!==forgottenArmory1061){
   ensureResourceStore3310(r);r.resourceSeq3310++;
   r.latestState.resourceAuthority3310=g.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
  }
@@ -9431,6 +9517,7 @@ function assignSearchChoiceToken3305(pending){
  if(searchId==='SD082')pending.goblinDeserterToken1061=crypto.randomUUID();
  if(searchId===searchGoldRewards1061.spoilsId)pending.oldBattlefieldSpoilsToken1061=crypto.randomUUID();
  if(searchId===travelingTinker1061.id)pending[travelingTinker1061.tokenKey]=crypto.randomUUID();
+ if(searchId===hiddenCompartment1061.id)pending[hiddenCompartment1061.tokenKey]=crypto.randomUUID();
 }
 const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
 const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
@@ -9670,6 +9757,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  if(cancel&&p.grottoInspection1061)return {error:'Finish the paid Hidden Grotto inspection.'};
  if(cancel&&forgottenArmory1061.holds(p))return {error:'Finish choosing Equipment from Forgotten Armory.'};
  if(cancel&&travelingTinker1061.holds(p))return {error:'Finish choosing the Loot from Traveling Tinker.'};
+ if(cancel&&hiddenCompartment1061.holds(p))return {error:'Finish choosing the Loot from Hidden Compartment.'};
  if(cancel&&woundedHunter1061.holds(p))return {error:'Finish the paid Wounded Hunter inspection.'};
  if(cancel&&p.source==='Weathered Headstone')return {error:'Resolve the Search chosen at the Weathered Headstone.'};
  const tile=g.tiles?.[p.tileKey],oldSupplyCrate=!cancel&&exploreCardKey3305(p.card)==='SD004';
@@ -9689,7 +9777,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  if(poisonousSporesSearch&&(p.hero!==hero||p.round!==Number(g.round)||p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero)))){
   return {error:'Resolve Poisonous Spores at the current Search Location.'};
  }
- const manifest=!cancel&&!p.packChoice1061&&!forgottenArmory1061.holds(p)&&!travelingTinker1061.holds(p)&&locationQuest33627.q002ManifestAvailable(g,tile);
+ const manifest=!cancel&&!p.packChoice1061&&!forgottenArmory1061.holds(p)&&!travelingTinker1061.holds(p)&&!hiddenCompartment1061.holds(p)&&locationQuest33627.q002ManifestAvailable(g,tile);
  if(manifest){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
@@ -9737,6 +9825,35 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    tinkerReward.cabinLoot=drawSearchLoot3305(g,hero,tile,{physical:true,itemOnly:true});
   }
  }else if(tinkerChoice!==undefined)return {error:'No Traveling Tinker trade is pending for this Search.'};
+ const compartmentSearch=!cancel&&!manifest&&searchId===hiddenCompartment1061.id;
+ const compartmentChoice=cmd.hiddenCompartmentChoice1061;
+ let compartmentReward;
+ if(compartmentSearch){
+  const rules=hiddenCompartment1061,position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||!rules.eligible(searchSite)||
+     !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&
+     (p.tileKey!==enemyWorld1074.key(position)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
+   return {error:'Resolve Hidden Compartment at the current Search Location.'};
+  const token=p[rules.tokenKey];
+  let offer=p[rules.offerKey];
+  if(!token&&!compartmentChoice){
+   p[rules.tokenKey]=crypto.randomUUID();
+   return {changed:true,pending:clone3301(p),hiddenCompartmentPrepared1061:true};
+  }
+  if(!token||compartmentChoice?.token!==token)return {error:'Choose from your current Hidden Compartment Search.'};
+  if(!offer){
+   if(compartmentChoice.mode!=='open')return {error:'Open your current Hidden Compartment before choosing Loot.'};
+   offer=rules.reserve(g,hero,tile,token,count=>crypto.randomInt(count));
+   if(offer.error)return offer;
+   if(offer.cards.length===2){
+    p[rules.offerKey]=offer;
+    return {changed:true,pending:clone3301(p),hiddenCompartmentOffered1061:true,resourceChanged:true,fullStateChanged:true};
+   }
+  }
+  compartmentReward=rules.settle(g,hero,tile,offer,compartmentChoice);
+  if(compartmentReward.error)return compartmentReward;
+  if(compartmentReward.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
+ }else if(compartmentChoice!==undefined)return {error:'No Hidden Compartment is pending for this Search.'};
  const armorySearch=!cancel&&!manifest&&searchId===forgottenArmory1061.id;
  let armoryOffer;
  const armoryChoice=cmd.forgottenArmoryChoice1061;
@@ -10135,7 +10252,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||spoilsSearch||tinkerSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -10233,6 +10350,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(armoryReward?{forgottenArmoryReward1061:armoryReward,fullStateChanged:true,resourceChanged:true}:{}),
   ...(tinkerReward?{travelingTinkerReward1061:tinkerReward,fullStateChanged:true,resourceChanged:!!(tinkerReward.itemId||tinkerReward.cabinLoot?.itemId)}:{}),
+  ...(compartmentReward?{hiddenCompartmentReward1061:compartmentReward,fullStateChanged:true,resourceChanged:!!compartmentReward.itemId}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
   ...(prisonerLoot?{prisonerMessageLoot1061:prisonerLoot,resourceChanged:true}:{}),
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
@@ -10874,6 +10992,13 @@ wss.on('connection',ws=>{
   if(healingSummons33627.currentRousingVerse1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The affected Hero must finish the pending Rousing Verse choice first.'}});return;
+  }
+  if(m.type==='MECHANICS_COMMAND'&&[healingSummons33627.arcaneIntellectCastOp1061,healingSummons33627.arcaneIntellectDiscardOp1061].includes(m.data?.op)){
+   arcaneIntellectCommand1061(r,rn,ws,m.data);return;
+  }
+  if(healingSummons33627.currentArcaneIntellect1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The chosen Hero must finish the Arcane Intellect discard first.'}});return;
   }
   if(m.type==='BONE_END_STATUS_CHOICE1071'){answerBoneEnd1071(r,rn,ws,m.data||{});return;}
   if(m.type==='ENEMY_CHOICE_REQUEST1074'||m.type==='ENEMY_CHOICE_RESPONSE1074'){enemyChoiceCommand1074(r,rn,ws,m.type,m.data||{});return}
@@ -12395,7 +12520,7 @@ wss.on('connection',ws=>{
     const cachePending=firstVisitCache1061.waiting(canonical)||Object.values(r.explorePending3305||{}).some(p=>firstVisitCache1061.identify(canonical,p));
     const throneActive=q012Banner1061.active(canonical)&&!!canonical[q012Banner1061.ledger];
     const huntActive=owlbearHunt1061.record(canonical)?.stage==='hunting';
-    const incoming=warCampActive||q063Route||cachePending||throneActive||huntActive||scoutKit1061.owned(r.explorePending3305?.[target])||forgottenArmory1061.holds(r.explorePending3305?.[target])||travelingTinker1061.holds(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
+    const incoming=warCampActive||q063Route||cachePending||throneActive||huntActive||scoutKit1061.owned(r.explorePending3305?.[target])||forgottenArmory1061.holds(r.explorePending3305?.[target])||travelingTinker1061.holds(r.explorePending3305?.[target])||hiddenCompartment1061.holds(r.explorePending3305?.[target])?mergeCanonicalExploration3305(r,m.data.state):m.data.state;
     // An Away update changes the party while the room retains the War Camp and its Enemies.
     if(warCampActive||cachePending||throneActive||huntActive)incoming.game.tiles=clone3301(canonical.tiles||{});
     r.latestState=mergeCanonicalDowntime33622(r,mergeCanonicalResources3310(r,incoming));
@@ -13906,7 +14031,7 @@ wss.on('connection',ws=>{
     ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD076','SD080','SD081','SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
-    [forgottenArmory1061.id,travelingTinker1061.id].includes(exploreCardKey3305(pending.card))||
+    [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||
     searchRecovery1061.handles(exploreCardKey3305(pending.card))||Object.hasOwn(directTravelSearchModifier,exploreCardKey3305(pending.card))||
     cmd.canonicalSearchStats1061===true&&roomSearchStats1061.has(exploreCardKey3305(pending.card))&&getHeroActions3300(g,hero)===0||
     oneDamageSearch1061.has(exploreCardKey3305(pending.card))&&party3300(g).some(h=>statusRules33627.armorDefenseReady1061(g,h,'EQ083'))||
