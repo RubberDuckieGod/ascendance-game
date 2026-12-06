@@ -15,6 +15,15 @@ for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
 const card=id=>catalog.find(c=>c.id===id);
+test('EQ142 Oasis Echo recovery does not spend the exploring Hero’s Pilgrim Symbol',()=>{
+ const oasis=card('EN096'),g=fixture(oasis);
+ g.equipped.Aldric={Accessory:['EQ142']};
+ g.tiles['0,0'].terrain='Oasis';
+ const settled=play(g,pending(oasis,1),{oasis:'Rowan'}).game;
+ assert.equal(settled.heroRuntimeStates.Rowan.hp,7);
+ assert.equal(settled.heroRuntimeStates.Rowan.equipmentLoot33612?.steadfastPrayerRound,undefined);
+ assert.equal(settled.equipmentLoot33612?.['eq142:round'],undefined);
+});
 test('LT157 saves the Hero from lethal Magma Vent once without removing Conditions or the held card',()=>{
  const vent=card('EN056'),g=fixture(vent),p={...pending(vent,1),kind:'encounter'};
  const heart={key:'loot:LT157',kind:'loot',id:'LT157',qty:1};

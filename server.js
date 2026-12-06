@@ -8908,7 +8908,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   if(goblinTrap){
    if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
     return {error:'Resolve Goblin Trap at its eligible Location.'};
-   const amount=statusRules33627.heroDamage(g,hero,1,{damageSource1061:p.card.name});
+   const amount=statusRules33627.heroDamage(g,hero,1,{damageSource1061:p.card.name,armorSuppressed:true});
    if(heroDefeated3300(g,hero))statusRules33627.markHeroDefeated(g,hero);
    searchStats={name:p.card.name,damage:[{hero,amount}],actions:0};
    if(goblinTrapQuestDefeat1061(g)){
@@ -9017,7 +9017,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  if(settlesStats){
   const targets=searchId==='SD044'?[]:searchId==='SD051'?
    party3300(g).filter(h=>!heroDefeated3300(g,h)&&p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
-  const damage=targets.map(h=>({hero:h,amount:statusRules33627.heroDamage(g,h,1)}));
+  const damage=targets.map(h=>({hero:h,amount:statusRules33627.heroDamage(g,h,1,{armorSuppressed:searchId==='SD047'})}));
   for(const h of targets)if(heroDefeated3300(g,h))statusRules33627.markHeroDefeated(g,h);
   const actions=searchId==='SD044'?statusRules33627.additionalActions(statusRules33627.body(g,hero),1):searchId==='SD049'?-1:0;
   searchStats={name:p.card.name,damage,actions};

@@ -5338,13 +5338,13 @@ playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)r
 function searchHeroState(h){if(h==='Aldric')return {get hp(){return g.hp},set hp(v){g.hp=v},maxHp:heroMaxHp('Aldric'),get actions(){return g.actions},set actions(v){g.actions=v},conditions:g.heroConditions||(g.heroConditions=[])};if(h==='Lyra')return g.lyra;if(h==='Seraphine')return g.seraphine;if(isRuntimeHero(h))return runtimeHeroState(h);return null}
 function searchHeal(h,n,label='Search'){let s=searchHeroState(h);if(!s)return 0;let b=s.hp,cap=s.maxHp??14;s.hp=b+(globalThis.ascStatusRules33627?ascStatusRules33627.withRecovery(ascStatusRules33627.body(g,h),()=>ascStatusRules33627.recoveryAmount(ascStatusRules33627.body(g,h),n,{capacity:cap-b,round:g.round,game:g,hero:h,log})):Math.max(0,Math.min(n,cap-b)));log(`${label}: ${heroDisplayName(h)} recovers ${s.hp-b} Health.`);return s.hp-b}
 let reinforcedSearchTargets1061=null;
-function searchDamage(h,n,label='Search'){
+function searchDamage(h,n,label='Search',damageOptions){
  const unit=searchHeroState(h);if(!unit)return;
  const reserved=n===1&&reinforcedSearchTargets1061?.has(h);
  if(reserved)log('Studded Leather — Reinforced: prevented 1 damage.');
- const damage=reserved?0:window.ascStatusRules33627?.directHeroDamage1061(g,h,n,{log})??n;
+ const damage=reserved?0:window.ascStatusRules33627?.directHeroDamage1061(g,h,n,{...damageOptions,log})??n;
  unit.hp=Math.max(0,unit.hp-damage);
- log(`${label}: ${heroDisplayName(h)} suffers ${damage} damage ignoring Armor.`);
+ log(`${label}: ${heroDisplayName(h)} suffers ${damage} damage${damageOptions?.armorSuppressed?' ignoring Armor':''}.`);
 }
 function searchActions(h,n){let s=searchHeroState(h);if(s){const amount=n>0&&globalThis.ascStatusRules33627?ascStatusRules33627.additionalActions(ascStatusRules33627.body(g,h),n):n;s.actions=Math.max(0,(s.actions||0)+amount)}}
 function searchConditions(h){let s=searchHeroState(h);if(!s)return[];s.conditions=s.conditions||[];return s.conditions}
@@ -5453,11 +5453,11 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD041':searchLookEncounter(1);break;case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
- case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name);break;
+ case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
  case'SD050':{
-  const rules=window.ascStatusRules33627,amount=rules.heroDamage(g,h,1,{damageSource1061:c.name,log});
+  const rules=window.ascStatusRules33627,amount=rules.heroDamage(g,h,1,{damageSource1061:c.name,armorSuppressed:true,log});
   if(heroDefeated(h))rules.markHeroDefeated(g,h);
   log(`${c.name}: ${heroDisplayName(h)} suffers ${amount} damage ignoring Armor.`);
   trigger={mod:0};break;

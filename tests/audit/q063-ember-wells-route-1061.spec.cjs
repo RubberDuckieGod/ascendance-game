@@ -41,10 +41,10 @@ const routeTest = test.extend({
   },
 });
 
-async function open(page, server, errors) {
+async function open(page, server, errors, answerPrompt = () => '1') {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => {
-    if (dialog.type() === 'prompt') return dialog.accept('1');
+    if (dialog.type() === 'prompt') return dialog.accept(answerPrompt(dialog.message()));
     return dialog.dismiss();
   });
   await page.goto(server.url, { waitUntil: 'domcontentloaded' });
@@ -193,5 +193,39 @@ routeTest('Q063 imports a pre-fix ongoing save and restores one usable Scorched 
   expect(restored.pool.filter(id => id === 'L208')).toEqual(['L208']);
   expect({ ...restored, pool: restored.pool.filter(id => id !== 'L208') }).toEqual(before);
   await followRoute(page);
+  expect(errors).toEqual([]);
+});
+
+routeTest('EQ142 native Oasis Echo restores an ally without spending the exploring Hero’s Pilgrim Symbol', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server, errors, message => /Choose one Hero/.test(message) && /Rowan/.test(message) ? '2' : '1');
+  await page.evaluate(() => {
+    init('Q063', ['Aldric', 'Rowan']);
+    lobbySetMultiplayerControls('local', 'LOCAL-Q063-OASIS', 'Aldric');
+    lobbyClose();
+    g.campaign.activeEvent = 'WE021';
+    g.campaign.c6Sunfall = 2;
+    g.encDeck = [{...ENCS.find(card => card.id === 'EN096'), fixedSeverity: 1}];
+    g.encDiscard = [];
+    runtimeHeroState('Rowan').hp = 5;
+    ensureLootState();
+    const stock = g.equipmentDecks.Common;
+    const index = stock.indexOf('EQ142');
+    if (index < 0) throw Error('Expected the physical Pilgrim’s Holy Symbol.');
+    stock.splice(index, 1);
+    addInventoryItem('Aldric', 'EQ142', 'equipment', 1);
+    equipInventoryItem('Aldric', 'equipment:EQ142');
+    if (!g.equipped.Aldric.Accessory.includes('EQ142')) throw Error('Aldric could not equip the Holy Symbol.');
+    g.pool = [...g.pool.filter(tile => tile.id === 'L208'), ...g.pool.filter(tile => tile.id !== 'L208')];
+    render();
+  });
+  await drawAndPlace(page, 'L208', 'Scorched Road', 90, '1,0');
+  await enterAndResolve(page, '1,0', 'EN096', 'Oasis Echo');
+  const actual = await page.evaluate(() => ({
+    hp: runtimeHeroState('Rowan').hp,
+    protection: runtimeHeroState('Rowan').equipmentLoot33612?.steadfastPrayerRound ?? null,
+    spent: g.equipmentLoot33612?.['eq142:round'] ?? null,
+  }));
+  expect(actual).toEqual({hp: 7, protection: null, spent: null});
   expect(errors).toEqual([]);
 });

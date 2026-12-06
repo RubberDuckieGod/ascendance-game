@@ -1959,16 +1959,11 @@ function recklessAssaultReady(g,hero){
 }
 function recklessAssaultDamage(g,hero,options){
  if(!recklessAssaultReady(g,hero))return 0;
- const unit=body(g,hero),round=Number(g.round),gear=unit.equipmentLoot33612;
  if(S.heatSinkReduction1061(g,hero,1,hero)===0){
   log(options,'Ember Charm — Heat Sink prevents the Reckless Assault damage.');
   return 0;
  }
- if(gear?.steadfastPrayerRound===round){
-  delete gear.steadfastPrayerRound;
-  log(options,'Steadfast Prayer prevents the Reckless Assault damage.');
-  return 0;
- }
+ if(S.steadfastPrayerDamage1061(g,hero,1,{log:options.log})===0)return 0;
  const paid=S.heroDamage(g,hero,1,{log:options.log});
  if(paid!==1)return 0;
  log(options,`Reckless Assault — ${hero} suffers 1 damage and adds 2 Damage to the Attack.`);

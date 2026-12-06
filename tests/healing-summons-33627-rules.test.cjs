@@ -104,6 +104,39 @@ test('Shepherd: Pilgrim symbol adds the chosen healed ally’s next-damage Armor
  const g=game();g.equipped.Elara={Accessory:['EQ142']};R.playCard(g,'Elara',shepherd('Aldric'));
  assert.equal(g.equipmentLoot33612.steadfastPrayerRound,1);assert.equal(g.heroRuntimeStates.Elara.equipmentLoot33612['eq142:round'],1);
 });
+test('EQ142 Steadfast Prayer reduces only the healed ally’s first eligible damage after save',()=>{
+ const S=require('../public/status-rules-33627.js');
+ const initial=game();initial.equipped.Elara={Accessory:['EQ142']};
+ assert.equal(R.playCard(initial,'Elara',shepherd('Aldric')).heal,1);
+ const g=structuredClone(initial);
+ assert.equal(S.heroDamage(g,'Elara',1,{enemyRules1074:true}),1);
+ assert.equal(S.heroDamage(g,'Aldric',0,{isAttack:true}),0);
+ assert.equal(S.heroDamage(g,'Aldric',1,{armorSuppressed:true}),1);
+ assert.equal(S.heroDamage(g,'Aldric',1,{unavoidable:true}),1);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,1);
+ assert.equal(S.heroDamage(g,'Aldric',3,{isAttack:true,enemyRules1074:true}),2);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',2,{},'Elara'),2);
+ assert.equal(S.heroDamage(g,'Aldric',1),1);
+ assert.equal(g.hp,3);
+ g.round++;
+ assert.equal(R.heal(g,'Elara',1,{},'Elara'),1);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.directHeroDamage1061(g,'Aldric',1),0);
+ assert.equal(g.equipmentLoot33612.steadfastPrayerRound,undefined);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.directHeroDamage1061(g,'Aldric',1),1);
+});
+test('EQ142 Steadfast Prayer expires at the end of its Round',()=>{
+ const S=require('../public/status-rules-33627.js');
+ const g=game();g.equipped.Elara={Accessory:['EQ142']};
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ g.round++;
+ assert.equal(S.heroDamage(g,'Aldric',1),1);
+ assert.equal(R.heal(g,'Aldric',1,{},'Elara'),1);
+ assert.equal(S.heroDamage(g,'Aldric',1),0);
+});
 test('Shepherd: Verdant first-heal Reputation bonus is consumed once in shared state',()=>{
  const g=game();g.campaign.currentQuest='Q037';g.campaign.factionReputation3342={eldergroveCircle:1};assert.equal(R.playCard(g,'Elara',shepherd('Aldric')).heal,2);assert.equal(g.campaign.repPerks3360.quest.Q037.elderFirstHeal,true);
 });
