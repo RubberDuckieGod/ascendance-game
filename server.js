@@ -2273,6 +2273,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   const paidFinaleStrike=finaleReceipt&&finaleReceipt.id===finale.id&&attack.attackerId===hero&&attack.isAttack===true&&
    !attack.grant&&!attack.equipmentRider1061&&attack.equipmentCard1061==='H015-020'&&finaleCard?.id==='H015-020'&&
    q.enemy.roomEnemyId3301===finale.enemyId;
+  const finaleTempo=paidFinaleStrike&&enemyWorld1074.duelistTempoFinale(trial,hero,finaleReceipt);
+  const finaleTempoQuote=attack.duelistTempoFinale1061;
   const maulClaim=attack.maulAttack1061;
   if(maulClaim!==undefined){
    const attacker=attack.attackerId,basic=!attack.equipmentCard1061||['BASIC','BASIC-EQ'].includes(attack.equipmentCard1061);
@@ -2400,6 +2402,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    const range=heroAttackValue1074.equipment[trial.equipped?.[attacker]?.Weapon]?.range;
    const starterMelee=!!paidWeapon||(attackCard?enemyWorld1074.starterMeleeCard(attackCard,local):melee&&!/ranged|long range/i.test(range||''));
    const starterBonuses=enemyWorld1074.starterAttackBonuses(trial,attacker,q.enemy,{...attack,melee:starterMelee});
+   if(finaleTempo&&starterBonuses.includes('EQ143'))starterBonuses.splice(starterBonuses.indexOf('EQ143'),1);
    const starterCard=attack.equipmentCardUid1061&&zones&&[...zones.hand,...zones.discard].find(row=>
     row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);
    if(!attack.equipmentRider1061)starterBonuses.push(...enemyWorld1074.starterSpellBonuses(trial,attacker,starterCard));
@@ -2544,6 +2547,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
    channelBonus=plan.bonus;damage+=bonus;
    enemyWorld1074.takeChannelAttack(trial,hero,plan,eventId);
    if(!plan.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
+  }
+  if(finaleTempo||finaleTempoQuote!==undefined){
+   const quote=finaleTempoQuote;
+   const extra=quote&&enemyWorld1074.roundAttackBonusDamage(incoming,quote,channelBonus);
+   if(!finaleTempo||!quote||quote.finaleId!==finaleTempo.finaleId||quote.cardUid!==finaleTempo.cardUid||
+      quote.minimum!==0||extra===null||!frameId||attack.attackerKind!=='hero'||attack.ranged||attack.melee!==true)
+    return {error:'Tempo needs Lucien’s paid Perfect Finale and its current melee target.'};
+   damage+=extra;
+   if(enemyWorld1074.recordDuelistTempoFinale(trial,hero,finaleTempo,eventId))log(enemyWorld1074.starterAttackMessages.EQ143);
   }
   if(duelistTempo?.hits.includes(ev)){
    const quote=attack.duelistTempoAttack1061,selectedId=quote?.selectedEnemyId??id;
@@ -10598,7 +10610,7 @@ wss.on('connection',ws=>{
     finaleTarget=withEnemyRules1074(g,()=>healingSummons33627.perfectFinaleAttack(g,hero,finaleClaim));
     const events=Array.isArray(cmd.enemyEvents1074)?cmd.enemyEvents1074:[],[primary,secondary]=events;
     if(!finaleTarget||primary?.enemyId!==finaleTarget.actual.id||primary?.attack?.isAttack!==true||primary.attack.ranged||
-       primary.attack.attackerId!==hero||primary.attack.grant||primary.attack.finaleEquipment1061||
+       primary.attack.attackerId!==hero||primary.attack.equipmentCard1061!=='H015-020'||primary.attack.grant||primary.attack.finaleEquipment1061||
        events.length>2||events.length===2&&!healingSummons33627.permitPerfectFinaleSweep(g,hero,finaleTarget.actual,secondary)||
        (Array.isArray(cmd.changes)?cmd.changes:[]).some(change=>change?.enemyId!==finaleTarget.actual.id&&change?.enemyId!==secondary?.enemyId)){
      reject('Perfect Finale needs one actual Attack at the entered Location and an eligible equipment effect.');return;
@@ -10699,7 +10711,8 @@ wss.on('connection',ws=>{
     mechanics33621.hero(g,hero).combatPending&&Array.isArray(cmd.enemyEvents1074)&&
     cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&event.attack.attackerId===hero);
    const talismanCombat=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.goblinFangTalisman(g,h));
-   const perfectFormBaseline=talismanCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const finaleTempoCombat=finaleTarget&&enemyWorld1074.duelistTempoFinale(g,hero,finale);
+   const perfectFormBaseline=talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||wargHunterCombat||arcLightningCombat||kindledCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||encounterPiercingCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -10947,6 +10960,7 @@ wss.on('connection',ws=>{
      if(holdLineCombat){rejectPerfectForm('Hold the Line departure could not be saved. Try the same move.');return}
      if(shieldChargeCombat){rejectPerfectForm('Shield Charge could not be saved. Try the same card.');return}
      if(enemyProof1074.twinBladesPlayed){rejectPerfectForm('Twin Blades could not be saved. Try the same card.');return}
+     if(finaleTempoCombat){rejectPerfectForm('Perfect Finale could not be saved. Try the same Attack.');return}
      if(enemyProof1074.duelistTempoPlayed){rejectPerfectForm(`${enemyProof1074.duelistTempoPlayed} could not be saved. Try the same card.`);return}
      if(witnessOffer){rejectPerfectForm('The No Witnesses defeat could not be saved. Retry the same Attack.');return}
      if(reactorCombat){rejectPerfectForm('Overloaded Reactor could not be saved. Retry the same Attack.');return}

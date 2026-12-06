@@ -28,6 +28,8 @@ let kindledCast1061=null;
 let channelCast1061=null;
 let duelistTempo1061=null;
 function duelistTempoCard1061(hero,card){
+ const finale=heroAttack?.attackerId===hero&&heroAttack.duelistTempoFinaleFrame1061;
+ if(finale&&card?.id==='H015-020'&&card.uid===finale.cardUid)return true;
  const play=duelistTempo1061;
  return play?.game===G()&&play.hero===hero&&card?.id===play.cardId&&card.uid===play.cardUid;
 }
@@ -332,19 +334,27 @@ function incoming(en,amount,opts={},phaseBloodletterRolls){
     if(!channel.continuation)log(`Arcane Channeling Staff — Channel: +${channelBonus} Attack.`);
    }
   }
-  const tempo=event.duelistTempoCard1061;
+  const finaleTempo=event.duelistTempoFinaleFrame1061;
+  const tempo=finaleTempo||event.duelistTempoCard1061;
   delete event.duelistTempoCard1061;
+  delete event.duelistTempoFinaleFrame1061;
   if(tempo&&weaponBasis&&event.isAttack&&!event.equipmentRider1061&&
      (!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
    const extra=W.roundAttackBonusDamage(baseAmount,weaponBasis,channelBonus);
    if(extra!==null){
     amount+=extra;
     const {minimum,withoutBonus}=weaponBasis;
-    event.duelistTempoAttack1061={...tempo,minimum,withoutBonus};
-    if(!duelistTempo1061.eventId){
-     duelistTempo1061.eventId=event.eventId;
-     W.recordStarterAttackBonuses(gg,event.attackerId,['EQ143'],event.eventId);
-     log(W.starterAttackMessages.EQ143);
+    if(finaleTempo){
+     const {finaleId,cardUid}=finaleTempo;
+     event.duelistTempoFinale1061={finaleId,cardUid,minimum,withoutBonus};
+     if(W.recordDuelistTempoFinale(gg,event.attackerId,finaleTempo,event.eventId))log(W.starterAttackMessages.EQ143);
+    }else{
+     event.duelistTempoAttack1061={...tempo,minimum,withoutBonus};
+     if(!duelistTempo1061.eventId){
+      duelistTempo1061.eventId=event.eventId;
+      W.recordStarterAttackBonuses(gg,event.attackerId,['EQ143'],event.eventId);
+      log(W.starterAttackMessages.EQ143);
+     }
     }
    }
   }
@@ -2960,6 +2970,9 @@ function wrapAttack(name,identify){
   }
   if(name==='playCard'&&aldricLocalStrikeClaims1061[info.card?.id]&&info.card.uid)frame.aldricLocalCard1061=info.card;
   if(name==='playCard'&&info.card?.id==='H001-005')frame.drivingAssaultCard1061=globalThis.ascAldricDrivingAssault1061?.current(G());
+  const finaleRules=globalThis.ascHealingSummonsRules33627;
+  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
+   finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
    const en=redirect(info.enemy,frame);if(!en)return false;
@@ -2971,7 +2984,9 @@ function wrapAttack(name,identify){
    }
    if(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301&&W.channelSingleAttack(printedId))
     channelSelectedEnemies.set(frame,selectedEnemy.roomEnemyId3301);
-   if(duelistTempoCard1061(info.hero,info.card))
+   const finaleTempo=finale?.card?.uid===info.card?.uid&&W.duelistTempoFinale(G(),info.hero,finale);
+   if(finaleTempo)frame.duelistTempoFinaleFrame1061=finaleTempo;
+   else if(duelistTempoCard1061(info.hero,info.card))
     frame.duelistTempoCard1061={cardUid:info.card.uid,
      ...(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301?{selectedEnemyId:selectedEnemy.roomEnemyId3301}:{})};
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
@@ -2980,9 +2995,6 @@ function wrapAttack(name,identify){
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
-  const finaleRules=globalThis.ascHealingSummonsRules33627;
-  const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&
-   finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(S.wearWeapon(G(),info.hero,'EQ114')){
    const frameId=finale&&info.card.uid===finale.card?.uid?finaleRules.perfectFinaleAttackFrame(finale.id):crypto.randomUUID();
    wargHunterFrames.set(frame,frameId);
