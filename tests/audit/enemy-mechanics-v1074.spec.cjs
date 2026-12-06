@@ -1047,11 +1047,14 @@ for(const flow of ['decline','lethal','vanish'])test(`Room: H001-008 settles ${f
  }finally{await room.close()}
 });
 
-for(const withStance of [false,true])test(`Room: Shield Charge stays at the Enemy’s origin ${withStance?'after Hasted Hold the Line and rejoin':'after the ordinary paid push'}`,async({browser},info)=>{
- const room=await setup(browser,{party:['Aldric','Lyra'],turnActions:{Aldric:withStance?4:3},
+for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,true]])test(`${multi?'Room':'Solo'}: Shield Charge stays at the Enemy’s origin ${withStance?'after Hold the Line and save restoration':'after the ordinary paid push'}`,async({browser},info)=>{
+ const actions=withStance?(multi?4:5):3;
+ const paidActions=actions-2-Number(withStance);
+ const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],turnActions:{Aldric:actions},
   cards:{Aldric:withStance?['H001-008','H001-006']:['H001-006']},equipped:{Aldric:{Weapon:'EQ116'}},
-  enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:36,max:36}}]},true);
+  enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:36,max:36}}]},multi);
  const [owner,peer]=room.pages;
+ const observer=peer||owner;
  const read=page=>page.evaluate(()=>{
   const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name==='Charge target');
   return {round:g.round,actions:heroActionCount('Aldric'),health:enemy?.en.hp??0,tile:enemy?.key??null,
@@ -1075,13 +1078,13 @@ for(const withStance of [false,true])test(`Room: Shield Charge stays at the Enem
   if(withStance){
    const hold={id:'H001-008',uid:expect.any(String)};
    await owner.locator('#hand').getByRole('button',{name:/^Hold the Line/}).click();
-   await expect.poll(()=>read(peer)).toMatchObject({actions:3,used:[hold]});
+   await expect.poll(()=>read(observer)).toMatchObject({actions:actions-1,used:[hold]});
    used.unshift(hold);
   }
   await owner.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
-  await expect.poll(()=>read(peer)).toMatchObject({actions:1,aldric:'1,0',tile:withStance?'1,0':'2,0',
+  await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,aldric:'1,0',tile:withStance?'1,0':'2,0',
    pending:withStance?{fromKey:'1,0',toKey:'2,0'}:null,used});
-  const paid=await read(peer);
+  const paid=await read(observer);
   expect(paid.health).toBeLessThan(start.health);
   expect(paid.channel.cardUid).toBe(paid.used.at(-1).uid);
   if(withStance){
@@ -1090,9 +1093,9 @@ for(const withStance of [false,true])test(`Room: Shield Charge stays at the Enem
    await expect.poll(()=>read(owner)).toMatchObject(paid);
    await departure.getByRole('button',{name:'Strike (1 Action)',exact:true}).click();
   }
-  for(const page of [owner,peer])await expect.poll(()=>read(page)).toMatchObject({round:start.round,actions:withStance?0:1,
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({round:start.round,actions:paidActions-Number(withStance),
    aldric:'1,0',tile:'2,0',pending:null,used:paid.used,channel:paid.channel});
-  const settled=await read(peer);
+  const settled=await read(observer);
   if(withStance)expect(settled.health).toBeLessThan(paid.health);
   else expect(settled.health).toBe(paid.health);
   await expect(departure).toHaveCount(0);
