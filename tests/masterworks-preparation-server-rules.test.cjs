@@ -1299,6 +1299,8 @@ deniedCatalogueCrafts.push(
  [steelBattleAxe,'Tier II at a disabled Forge',{disabled:true},/Requires Forge/],
  [steelBattleAxe,'legacy omitted Uncommon stock',{modern:false,noStock:true},/one available card/],
  [watchtowerLongbow,'legacy omitted Uncommon stock with completed Q003',{modern:false,noStock:true},/Uncommon Equipment Deck is unavailable/],
+ [watchtowerLongbow,'completed Q003 away from a current Bowyer Bench',{offsite:true},/Requires Bowyer Bench/],
+ [watchtowerLongbow,'completed Q003 away from a legacy Bowyer Bench',{modern:false,offsite:true},/Requires Bowyer Bench/],
  [vampiricLongsword,'Tier III at the earned Arcane Forge',{mastery:6},/Blacksmithing Tier IV/],
  [vampiricLongsword,'a disabled Arcane Forge after Q025',{disabled:true},/Requires Arcane Forge/],
  [vampiricLongsword,'High Forge without earning Q025',{unearned:true},/Requires Arcane Forge/],
