@@ -396,6 +396,8 @@ function holdsEntry(gg,actor,tileKey){
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
  if(encounterChoicePending(gg))close();
+ // The Arrival can open before the room restores this Search on rejoin.
+ if(dialog&&typeof pSearch!=='undefined'&&pSearch?.source===R.rockyPassSearchSource)close();
  if(!online()){
   const huntReward=hunt()?.settle(gg);
   if(settleLocalCaches(gg)||huntReward){window.render?.();window.mpScheduleState?.()}

@@ -362,6 +362,7 @@ for(const multi of [false,true])for(const eligible of [true,false])test(`L009 Ro
    await reload(room,0,{claimTurn:false});
    await expect.poll(()=>currentSearch(owner)).toEqual(pending);
    expect(await read(owner)).toMatchObject({gold:before.gold,actions:before.actions-1,uses:1,deck:[]});
+   await expect(owner.locator('#firstVisitDialog1061')).toBeHidden();
    await owner.locator('#resolveSearch').click();
   }else{
    await expect.poll(()=>read(owner)).toMatchObject({gold:before.gold+10,actions:before.actions-1,uses:1});
@@ -371,6 +372,7 @@ for(const multi of [false,true])for(const eligible of [true,false])test(`L009 Ro
   const result={gold:before.gold+(eligible?15:10),actions:before.actions-1,position:{x:1,y:0},uses:1,
    deck:['rocky-pass-native-SD018'],discards:eligible?['rocky-pass-native-SD002']:[]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  if(peer&&eligible)await expect(owner.locator('#firstVisitDialog1061').getByRole('heading',{name:'Brace Between the Rocks',exact:true})).toBeVisible();
   if(peer)expect((await canonical(peer)).firstVisitCaches1061.entries.L009.stage).toBe('resolved');
   await info.attach('l009-first-visit-search',{body:JSON.stringify({before,after:await read(owner)}),contentType:'application/json'});
  }finally{await room.close();}
