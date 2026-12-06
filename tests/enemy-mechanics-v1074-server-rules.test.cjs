@@ -4798,16 +4798,21 @@ for(const withStance of [false,true])test(`H001-006 leaves Aldric at the Enemyâ€
  }]});
  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
  const before=await read(b),enemy=one(before),enemyId=enemy.roomEnemyId3301,eventId='shield-charge-origin-primary';
- const hit=await a.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
+ const attackCommand={id:eventId,changes:[{enemyId,hpDelta:-4}],enemyEvents1074:[{
   enemyId,incoming:3,afterDamage:4,beforeState:enemy.enemyState1074,attack:{attackerId:hero,attackerKind:'hero',isAttack:true,
    equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid,
    channelAttack1061:{cardUid:charge.uid,round:before.round,minimum:1,withoutBonus:3}},
- }]});
+ }]};
+ const hit=await a.rpc('COMBAT_COMMAND','',attackCommand);
  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ assert.deepEqual(hit.data.shieldCharge1061,{cardUid:charge.uid,attackEventId:eventId,enemyId,fromKey:'1,0'});
+ assert.equal((await a.rpc('COMBAT_COMMAND','',attackCommand)).data.duplicate,true);
  const struck=await read(b),push=cardUid=>a.rpc('COMBAT_COMMAND','',{changes:[],enemyEvents1074:[{
   kind:'forcedMove',enemyId,beforeState:one(struck).enemyState1074,fromKey:'1,0',toKey:'2,0',
   attackerId:hero,allowed:true,eventId:`shield-charge-push-${cardUid}`,shieldChargeCardUid1061:cardUid,
  }]});
+ assert.equal(one(struck).hp,21);
+ assert.deepEqual(struck.heroDiscard.map(card=>card.uid),withStance?[stance.uid,charge.uid]:[charge.uid]);
  const rejected=await push(stance.uid);
  assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');assert.match(rejected.data.reason,/surviving Enemy damaged by its paid card/);
  const opened=await push(charge.uid);

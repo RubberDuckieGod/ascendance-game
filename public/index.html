@@ -1610,6 +1610,7 @@ function playAldricMultiCard(c,choice){
    const strike={card:c};
    const dmg=aldricCardAttack(e,c.name,strike);
    e=strike.target||e;
+   if(choice&&mpMode==='remote'&&mpRoom)return settleRoomShieldChargeAttack1061(c,e);
    if(dmg>0&&e.hp>0){
     const source=findE(e);
     const destinations=source?shieldChargePushDestinations1061(source):[];
@@ -1660,13 +1661,33 @@ async function chooseLegacyFollowUpLocation1061(title,message,destinations,cance
  }finally{followUp.waiting=false}
 }
 async function chooseShieldChargePush1061(card,enemy,source,destinations){
+ const enemyId=legacyHandTargetId1061(enemy);
  const destination=await chooseLegacyFollowUpLocation1061('Shield Charge: Choose a Location to push the Enemy',
   `${enemy.name} survived the Attack. Aldric stays in his current Location.`,destinations,'Leave Enemy Here');
  if(destination===null)return;
+ if(mpMode==='remote'&&mpRoom)enemy=ascEnemyWorld1074.find(g,enemyId,false)?.en;
+ if(!enemy)return;
  const current=findE(enemy);
  if(enemy.hp<=0||!current||current.x!==source.x||current.y!==source.y||
     !shieldChargePushDestinations1061(current).includes(destination))return;
  settleShieldChargePush1061(card,enemy,current,destination);
+}
+async function settleRoomShieldChargeAttack1061(card,enemy){
+ const choice=legacyAttackFollowUp1061,game=g,enemyId=enemy.roomEnemyId3301;
+ const attack=(game.pendingEnemyEvents1074||[]).findLast(event=>
+  event.enemyId===enemyId&&event.attack?.shieldChargeCardUid1061===card.uid);
+ if(!choice||!attack)return;
+ let receipt;
+ choice.waiting=true;
+ try{receipt=await window.ascCombat33621?.settleShieldChargeAttack(card.uid,attack.attack.eventId,choice.controller.signal)}
+ finally{choice.waiting=false}
+ if(!receipt||!choice.isCurrent()||receipt.enemyId&&receipt.enemyId!==enemyId)return;
+ const survivor=receipt.enemyId&&ascEnemyWorld1074.find(g,receipt.enemyId,false);
+ if(survivor?.en.hp>0&&survivor.key===receipt.fromKey){
+  const source=findE(survivor.en),destinations=source?shieldChargePushDestinations1061(source):[];
+  if(destinations.length)await chooseShieldChargePush1061(card,survivor.en,source,destinations);
+ }
+ if(g===game)finishAldricMultiCard1061(card);
 }
 function playHandCard(c,choice){if(heroDefeated('Aldric')){log('Aldric is Downed and cannot play Hero cards.');return}if(!mpCanControl('Aldric')){log(`MULTIPLAYER: ${mpRole} cannot play Aldric cards.`);return}if(legacyHandAttacks1061.Aldric.has(c.name))return chooseEnemyForCard(c.name,c,choice);if(['Hold the Line','Unyielding Stand'].includes(c.name))return playDefenseAction(c);if(['Driving Assault','Shield Charge','Rally','Coordinated Strike','Hold Fast','Shield Escort'].includes(c.name))return playAldricMultiCard(c,choice);if(['Tactical Advance','Battlefield Assessment',"Veteran's Resolve",'Last Bastion','Heroic Charge'].includes(c.name))return playAdvancedAldric(c)}
 
@@ -11547,7 +11568,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 // This prevents one player's older full snapshot from restoring Enemy Health.
 (()=>{
  const V='3.30.3';
- let baseline3301=new Map(),combatSeq3301=0,cmd3301=0,flushLock3301=false;
+ let baseline3301=new Map(),combatSeq3301=0,cmd3301=0,flushLock3301=false,shieldChargeAttack3301=null;
  function remote3301(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function diag3301(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'COMBAT',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
  function condKey3301(v){try{return typeof v==='string'?v:JSON.stringify(v)}catch(_){return String(v)}}
@@ -11588,11 +11609,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  function commandId3301(){cmd3301++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-COMBAT-${Date.now().toString(36)}-${cmd3301.toString(36)}`}
  const sendBefore3301=mpSend;
- function flushCombat3301(reason='state-send'){
-   if(legacyAttackFollowUpHeld1061(mpRole)&&!legacyAttackFollowUp1061.releasing)return false;
+ function flushCombat3301(reason='state-send',shieldCharge=null){
+   if(legacyAttackFollowUpHeld1061(mpRole)&&!legacyAttackFollowUp1061.releasing&&
+      (!shieldCharge||shieldCharge!==shieldChargeAttack3301))return false;
    if(window.ascEnemyRuntime1074?.runicCardCombatPending?.()&&!g?.pendingWeaponAttack33621?.mastersHunt1061)return false;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
+   if(shieldCharge&&!enemyEvents1074.some(({attack})=>attack?.shieldChargeCardUid1061===shieldCharge.cardUid&&
+      attack.eventId===shieldCharge.eventId))return false;
    flushLock3301=true;
    try{
      const skullcrusher=window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&enemyEvents1074.some(event=>event.attack?.isAttack&&event.attack.attackerId===mpRole&&!event.attack.grant);
@@ -11670,6 +11694,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||
        event.attack?.hitAndRunCard1061||event.attack?.shadowAmbushCard1061||event.attack?.deathFromShadowsCard1061||event.attack?.drivingAssault1061);
      if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
+     if(shieldCharge)shieldCharge.id=data.id;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});
      // Advance the local baseline immediately so repeated render/schedule calls cannot
@@ -11677,6 +11702,27 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      baseline3301=scan3301();
      return true;
    }finally{flushLock3301=false}
+ }
+ function settleShieldChargeAttack3301(cardUid,eventId,signal){
+   if(shieldChargeAttack3301||!cardUid||!eventId||signal.aborted)return Promise.resolve(null);
+   return new Promise(resolve=>{
+     const request={cardUid,eventId,id:null,settle(receipt){
+       if(shieldChargeAttack3301!==request)return;
+       shieldChargeAttack3301=null;
+       clearTimeout(timeout);
+       signal.removeEventListener('abort',abort);
+       resolve(receipt);
+     }};
+     const abort=()=>request.settle(null);
+     const timeout=setTimeout(()=>{
+       log('Shield Charge: the room did not confirm the Attack.');
+       sendBefore3301.call(this,'REQUEST_STATE',{});
+       request.settle(null);
+     },8000);
+     signal.addEventListener('abort',abort,{once:true});
+     shieldChargeAttack3301=request;
+     if(!flushCombat3301('shield-charge-attack',request))request.settle(null);
+   });
  }
  mpSend=function(type,data={}){
    if(type==='STATE'&&remote3301())flushCombat3301('before-state');
@@ -11781,11 +11827,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(m?.room===mpRoom&&m.type==='COMBAT_STATE'){applyCombat3301(m.data,'combat-state');return}
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_ACK'){
      if(m.data?.combat)applyCombat3301(m.data.combat,'combat-ack');
+     const request=shieldChargeAttack3301,receipt=m.data?.shieldCharge1061;
+     if(request&&m.from==='SERVER'&&request.id===m.data?.id){
+       if(receipt?.cardUid===request.cardUid&&receipt.attackEventId===request.eventId)request.settle(receipt);
+       else request.settle(null);
+     }
      diag3301('COMBAT_COMMAND_ACK_3301',{id:m.data?.id,duplicate:!!m.data?.duplicate,combatSeq:m.data?.combatSeq});
      return;
    }
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_REJECTED'){
      if(m.data?.combat)applyCombat3301(m.data.combat,'combat-rejected');
+     const request=shieldChargeAttack3301;
+     if(request&&m.from==='SERVER'&&request.id===m.data?.id){
+       log(m.data.reason||'Shield Charge: the room rejected the Attack.');
+       request.settle(null);
+     }
      diag3301('COMBAT_COMMAND_REJECTED_3301',{id:m.data?.id,reason:m.data?.reason});
      return;
    }
@@ -11797,7 +11853,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  // If a page hot-reloads into an already active room, establish the baseline immediately.
  setTimeout(()=>{capture3301('boot');if(remote3301())sendBefore3301('REQUEST_COMBAT_STATE',{})},250);
- window.ascCombat33621={flush:flushCombat3301,rebase:capture3301};
+ window.ascCombat33621={flush:flushCombat3301,rebase:capture3301,settleShieldChargeAttack:settleShieldChargeAttack3301};
  window.ascendance3301=()=>({build:V,authority:'room-combat-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),combatSeq:combatSeq3301,baselineEnemies:baseline3301.size,pendingDiff:diff3301()});
  window.ASCENDANCE_BUILD=V;
  function boot3301(){window.ASCENDANCE_BUILD=V;const e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}

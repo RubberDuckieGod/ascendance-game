@@ -1575,7 +1575,18 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   expect(beforePush.health).toBeLessThan(start.health);
   if(multi){
    await expect.poll(()=>observer.evaluate(()=>ascRoomTurn33618.state()?.pendingByHero.Aldric)).toBe(true);
-   expect((await read(observer)).health).toBe(start.health);
+   await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,tile:'1,0',health:beforePush.health,used});
+   const settlement=await owner.evaluate(()=>{
+    const command=enemyAudit1074.commands.find(({message})=>message.type==='COMBAT_COMMAND'&&message.data.reason==='shield-charge-attack')?.message.data;
+    const receipt=enemyAudit1074.packets.find(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===command?.id)?.data.shieldCharge1061;
+    const attacks=command?.enemyEvents1074.filter(event=>event.attack?.shieldChargeCardUid1061);
+    return {receipt,attacks:attacks?.map(({enemyId,attack})=>({enemyId,eventId:attack.eventId,cardUid:attack.shieldChargeCardUid1061})),
+     moves:command?.enemyEvents1074.filter(event=>event.kind==='forcedMove')};
+   });
+   expect(settlement.attacks).toHaveLength(1);
+   const [{enemyId,eventId,cardUid}]=settlement.attacks;
+   expect(settlement.receipt).toEqual({enemyId,attackEventId:eventId,cardUid,fromKey:'1,0'});
+   expect(settlement.moves).toEqual([]);
   }
   await push.getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
   await expect.poll(()=>read(observer)).toMatchObject({actions:paidActions,aldric:'1,0',tile:withStance?'1,0':'2,0',
@@ -1583,6 +1594,11 @@ for(const [multi,withStance] of [[false,false],[false,true],[true,false],[true,t
   const paid=await read(observer);
   expect(paid.health).toBeLessThan(start.health);
   expect(paid.channel.cardUid).toBe(paid.used.at(-1).uid);
+  if(multi){
+   const eventKinds=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>(message.data.enemyEvents1074||[])
+    .filter(event=>event.shieldChargeCardUid1061||event.attack?.shieldChargeCardUid1061).map(event=>event.kind||'attack')));
+   expect(eventKinds).toEqual(['attack','forcedMove']);
+  }
   if(withStance){
    await expect(departure).toBeVisible();
    await reload(room);
