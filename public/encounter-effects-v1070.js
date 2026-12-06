@@ -297,17 +297,27 @@ function hazardsAt(g,tileKey){return hazardRows(g).flatMap(row=>row.tokens.filte
 function addHazard(g,receipt,source,kind,keys,actor){g.encounterHazards1070??={};const row={scope:R.scope(g),receipt,source,actor,tokens:keys.map((tileKey,i)=>({id:receipt+':'+i,tileKey,kind})),cleared:false};g.encounterHazards1070[receipt]=row;return row}
 function tax(g,from,to){if(from===to)return {cost:0,tokens:[]};const tokens=[...hazardsAt(g,from).filter(x=>['cave-in','fracture','flood-exit'].includes(x.kind)),...hazardsAt(g,to).filter(x=>['cave-in','fracture'].includes(x.kind))];return {cost:tokens.length,tokens}}
 const stone=d=>d?.category==='Crafting Material'&&/obsidian|runestone/i.test(d.name);
-function clearHazard(g,h,args={}){
+function hazardClearRewardOptions1070(g,token){
+ const row=g.encounterHazards1070?.[token?.receipt];
+ if(row?.source!=='EN052'||row.tokens.length!==1)return [];
+ const options=[{id:'gold',label:'Gain 20 Gold'}];
+ if((g.lootDeck||[]).some(id=>stone(LOOT[id])))options.push({id:'stone',label:'Gain 1 Stone material'});
+ return options;
+}
+function clearHazard(g,h,args={},context={}){
  const b=body(g,h),k=at(pos(g,h));if(!living(g).includes(h)||g.phase!=='Hero Phase'||g.campaign?.downtime)return {error:'Use this during your living Hero turn.'};
  if(S.actionError(b))return {error:S.actionError(b)};
- if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Clearing a hazard requires 1 general Action.'};
- const token=hazardsAt(g,k).find(t=>t.id===args.tokenId&&['cave-in','fracture','cart-fire'].includes(t.kind));if(!token)return {error:'Choose a current clearable hazard at your Location.'};
+ const cost=context.purification===true?0:1;
+ if(cost&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost)return {error:'Clearing a hazard requires 1 general Action.'};
+ const token=hazardsAt(g,k).find(t=>t.id===args.tokenId&&
+  (['cave-in','fracture','cart-fire'].includes(t.kind)||cost===0&&t.kind==='flood-exit'));
+ if(!token)return {error:'Choose a current clearable hazard at your Location.'};
  const row=g.encounterHazards1070[token.receipt],final=row.tokens.length===1&&row.source==='EN052',stoneId=(g.lootDeck||[]).find(id=>stone(LOOT[id]));
  if(final&&!['gold','stone'].includes(args.reward))return {error:'Choose the printed final Fracture reward.'};
  if(final&&args.reward==='stone'&&!stoneId)return {error:'No Stone material remains; choose Gold.'};
- b.actions--;row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true;
+ b.actions-=cost;row.tokens=row.tokens.filter(t=>t.id!==token.id);if(!row.tokens.length)row.cleared=true;
  let reward=null;if(final){if(args.reward==='stone'){g.lootDeck.splice(g.lootDeck.indexOf(stoneId),1);g.inventory??={};const rows=g.inventory[h]??=[],def=LOOT[stoneId],r=rows.find(x=>x.id===stoneId&&x.kind==='loot'&&x.qty<def.stack);if(r)r.qty++;else rows.push({key:'loot:'+stoneId,id:stoneId,kind:'loot',qty:1});reward={item:stoneId}}else{g.gold=Number(g.gold||0)+20;reward={gold:20}}}
- return {cost:1,cleared:token.kind,reward,patchChanged:true};
+ return {cost,cleared:token.kind,reward,patchChanged:true};
 }
 const hazardCombatKey='printedHazardCombat1070';
 const scoutPatrol=()=>typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
@@ -1343,5 +1353,5 @@ function resolve(current,p,choices={},env={}){
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){if(err?.choice)return {choice:err.choice};return {error:err?.error||String(err?.message||err)}}
 }
-return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

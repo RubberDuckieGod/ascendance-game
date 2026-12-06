@@ -63,6 +63,10 @@ function fixture(options={}){
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
  for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key]??=structuredClone(base),patch);
+ if(options.freshTracks1061){
+  delete g.tiles['1,0'];
+  g.pool=[structuredClone(LOCS.find(tile=>tile.id==='L001'))];
+ }
  if(options.searchLocation){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
@@ -325,6 +329,60 @@ async function canonical(page){
  await page.waitForFunction(at=>enemyAudit1074.packets.slice(at).some(message=>message.type==='ROOM_STATE'),at);
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
+
+for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy and reduces only its same-Round movement in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',
+  round:1,freshTracks1061:true,heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
+  tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}},'1,1':{id:'L004',name:'Southern Road',edges:{N:1}}},
+  enemies:[{id:'E001',key:'2,0',patch:{move:1,range:0}},{id:'E003',key:'1,1',patch:{move:0,range:0}}],
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'];
+  return {round:g.round,actions:heroActionCount('Aldric'),site:tile?{id:tile.id,resolved:tile.revealResolved,
+   receipt:tile.firstReveal33627??null}:null,
+   foes:Object.fromEntries(ascEnemyWorld1074.all(g).map(row=>[enemyId322(row.en),{key:row.key,
+    penalty:row.en.locationMovePenalty??0,round:row.en.locationMovePenaltyRound??null}]))};
+ });
+ const modal=owner.getByRole('dialog',{name:'Fresh Tracks',exact:true});
+ const nativePrompts=[];
+ owner.on('dialog',dialog=>{if(dialog.message().includes('Fresh Tracks'))nativePrompts.push(dialog.message());});
+ try{
+  const before=await read(owner);
+  await owner.locator('#explore').click();
+  await owner.locator('#placements').getByRole('button',{name:'Place E · rotate 90°',exact:true}).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button')).toHaveCount(2);
+  await expect(modal.getByRole('button',{name:'Goblin Raider',exact:true})).toBeVisible();
+  await expect(modal.getByRole('button',{name:'Goblin Spearman',exact:true})).toBeVisible();
+  await owner.keyboard.press('Escape');
+  await expect(modal).toBeVisible();
+  const pending={...before,actions:before.actions-1,site:{id:'L001',resolved:false,receipt:null}};
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:'Fresh Tracks',exact:true})).toHaveCount(0);
+   await expect.poll(async()=>(await canonical(peer)).tiles['1,0'].revealResolved).toBe(false);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button',{name:'Goblin Raider',exact:true}).click();
+  const settled={...pending,site:{id:'L001',resolved:true,receipt:{location:'L001',hero:'Aldric',round:1}},
+   foes:{...before.foes,E001:{...before.foes.E001,penalty:1,round:1}}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  await finishRound(room);
+  const slowed=await read(owner);
+  expect(slowed.foes.E001.key).toBe('2,0');
+  expect(slowed.round).toBe(2);
+  await finishRound(room);
+  const next=await read(owner);
+  expect(next.foes.E001.key).toBe('1,0');
+  expect(next.round).toBe(3);
+  expect(nativePrompts).toEqual([]);
+  if(peer)await expect.poll(()=>read(peer)).toEqual(next);
+  await info.attach('l001-fresh-tracks-reveal',{body:JSON.stringify({before,pending,settled,slowed,next}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 async function reload(room,index=0,{claimTurn=true}={}){
  const page=room.pages[index];
  if(!room.multi){await page.evaluate(()=>{applySerializedGameState(serializableGameState());render()});return}
@@ -455,6 +513,43 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
 }
+for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar adds one Attack to the normal Basic and Savage Chop controls`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Garruk','Aldric'],actor:'Garruk',turnActions:{Garruk:4},
+  cards:{Garruk:['H012-011','H012-001']},enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);
+ const [owner]=room.pages;
+ try{
+  const read=page=>page.evaluate(()=>({
+   actions:heroActionCount('Garruk'),enemyHp:g.tiles['0,0'].enemies[0].hp,
+   discarded:runtimeHeroState('Garruk').discard.map(card=>card.id),
+   bonus:ascHealingSummonsRules33627.battleRoarBonus1061(g,'Garruk'),
+  }));
+  const before=await read(owner);
+  const {basic,chop,cardUid}=await owner.evaluate(()=>({basic:activeAttackValue(),chop:extraAttack('Garruk'),
+   cardUid:runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-011').uid}));
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Battle Roar\b/}).click();
+  await expect.poll(()=>read(owner)).toEqual({...before,actions:before.actions-1,discarded:['H012-011'],bonus:1});
+  await owner.locator('#attack').click();
+  const first={...before,actions:before.actions-2,enemyHp:before.enemyHp-basic-1,discarded:['H012-011'],bonus:1};
+  await expect.poll(()=>read(owner)).toEqual(first);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Savage Chop\b/}).click();
+  const second={...first,actions:first.actions-1,enemyHp:first.enemyHp-chop-3,discarded:['H012-011','H012-001']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(second);
+  if(multi){
+   const paid=await owner.evaluate(()=>ascHealingSummonsRules33627.battleRoarReceipt1061(g,'Garruk'));
+   expect(paid).toEqual({cardUid,scope:expect.any(String)});
+   const receipts=()=>owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message)
+    .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.isAttack&&event.attack.attackerId==='Garruk').map(event=>({
+      id:data.id,eventId:event.attack.eventId,receipt:event.attack.battleRoar1061,damage:event.afterDamage,
+      acknowledged:enemyAudit1074.packets.some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+     }))));
+   await expect.poll(receipts).toEqual([before.enemyHp-first.enemyHp,first.enemyHp-second.enemyHp].map(damage=>({
+    id:expect.any(String),eventId:expect.any(String),receipt:expect.objectContaining(paid),damage,acknowledged:true,
+   })));
+   await info.attach('battle-roar-exact-combat-receipts',{body:JSON.stringify(await receipts()),contentType:'application/json'});
+  }
+ }finally{await room.close()}
+});
 async function evidence(info,room,contracts){
  await info.attach('printed-enemy-consumer-contracts',{body:JSON.stringify({mode:room.multi?'two real clients':'single player',source:await room.pages[0].evaluate(()=>ascEnemyCatalog1074.source),contracts,measured:await room.pages[0].evaluate(state),attacks:await room.pages[0].evaluate(()=>enemyAudit1074.attacks),activations:await room.pages[0].evaluate(()=>enemyAudit1074.activations)},null,2),contentType:'application/json'});
 }
@@ -12166,6 +12261,33 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
   await info.attach('command-the-fallen-native-shield-charge',{contentType:'application/json',body:JSON.stringify({before,afterCharge,expected,receipt,prompts})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])for(const fireproof of [false,true]){
+ test(`EQ028 native Forgefire ${fireproof?'respects Fireproof':'adds one Fire damage'} on a paid ${multi?'hosted':'solo'} Basic Attack`,async({browser},info)=>{
+  const hero='Aldric';
+  const room=await setup(browser,{party:multi?[hero,'Lyra']:[hero],equipped:{Aldric:{Weapon:'EQ028'}},
+   turnActions:{Aldric:2},enemies:[{id:'E001',patch:{hp:20,max:20,armor:0,conditions:fireproof?['Fireproof']:[]}}]},multi);
+  const [owner,peer]=room.pages;
+  const view=game=>{const enemy=game.tiles['0,0'].enemies[0];return {weapon:game.equipped.Aldric.Weapon,actions:game.actions,
+   health:enemy.hp,fire:enemy.enemyState1074?.fireSinceActivation===true};};
+  const read=page=>page.evaluate(source=>(0,eval)(`(${source})`)(g),view.toString());
+  try{
+   const initial=await read(owner);
+   expect(initial).toEqual({weapon:'EQ028',actions:2,health:20,fire:false});
+   expect(await owner.evaluate(()=>aldricBaseAttackValue())).toBe(6);
+   await owner.locator('#attack').click();
+   const expected={weapon:'EQ028',actions:1,health:fireproof?14:13,fire:!fireproof};
+   await expect.poll(()=>read(owner)).toEqual(expected);
+   if(peer){
+    await expect.poll(()=>read(peer)).toEqual(expected);
+    expect(view(await canonical(owner))).toEqual(expected);
+    await reload(room);
+    await expect.poll(()=>read(owner)).toEqual(expected);
+   }
+   await info.attach('forgefire-typed-damage',{body:JSON.stringify({initial,expected,fireproof}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
 
 for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{

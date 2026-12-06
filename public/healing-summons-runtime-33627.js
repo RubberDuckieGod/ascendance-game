@@ -586,6 +586,7 @@ async function play(card){
 async function playChosenCard(card,h,choices){
  const {choose,confirm,send}=choices;
  const args={cardId:card.id,cardUid:card.uid||null};
+ if(card.id==='H012-011')return send('PLAY_HEAL_SUMMON',args);
  if(card.id==='H001-012'){
   const first=await choose(R.rallyTargets(g),'Rally: choose a Hero in Aldric’s Location (Cancel keeps the card)',heroDisplayName,true);
   if(!first)return {cancelled:true};
@@ -665,6 +666,26 @@ async function playChosenCard(card,h,choices){
   const result=await send('PLAY_HEAL_SUMMON',{...args,tileKey:site.tileKey,insightScope:site.insightScope,insightChoice:choice.id});
   if(result?.holyInsight?.suspect)window.checkGenericQuestObjective?.();
   return result;
+ }
+ if(card.id==='H003-019'){
+  const site=R.purificationOptions1061(g,h);
+  if(!site?.options.length){const error='Rite of Purification has no available benefit at this Location.';log(error);return {error}}
+  const first=await choose(site.options,'Rite of Purification: choose a benefit',option=>option.label,true,'Keep card');
+  if(!first)return {cancelled:true};
+  const remaining=site.options.filter(option=>option.category!==first.category);
+  const second=site.consecrated&&remaining.length?await choose(remaining,'Rite of Purification: choose a second benefit',
+   option=>option.label,true,'Use first benefit only'):null;
+  const purificationChoices=[];
+  for(const option of second?[first,second]:[first]){
+   const selected={id:option.id};
+   if(option.rewards?.length){
+    const reward=await choose(option.rewards,'Rite of Purification: choose the final Fracture reward',row=>row.label,true,'Keep card');
+    if(!reward)return {cancelled:true};
+    selected.reward=reward.id;
+   }
+   purificationChoices.push(selected);
+  }
+  return send('PLAY_HEAL_SUMMON',{...args,tileKey:site.tileKey,insightScope:site.insightScope,purificationChoices});
  }
  if(card.id==='H009-020'){
   return send('PLAY_HEAL_SUMMON',args);

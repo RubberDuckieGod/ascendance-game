@@ -93,8 +93,18 @@ async function defeats(page,count,onStep){
   const dialog=page.locator('#firstVisitDialog1061');
   if(await dialog.isVisible())await dialog.getByRole('button',{name:'Decline this feature'}).click();
   await expect(page.locator('#attack')).toBeEnabled();
+  const targetNames=await page.evaluate(()=>basicAttackTargetOptions('Aldric').map(target=>target.en.name));
   await page.locator('#attack').click();
-  await page.waitForFunction(left=>g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).length===left,left-1);
+  if(targetNames.length>1){
+   const targetDialog=page.getByRole('dialog',{name:'Choose attack target',exact:true});
+   await targetDialog.getByRole('button',{name:targetNames[0]}).first().click();
+  }
+  const normalAttack=page.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true})
+   .getByRole('button',{name:'Keep normal Attack',exact:true});
+  const remaining=()=>page.evaluate(()=>g.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0).length);
+  await expect.poll(async()=>await normalAttack.isVisible()||(await remaining())===left-1).toBe(true);
+  if(await normalAttack.isVisible())await normalAttack.click();
+  await expect.poll(remaining).toBe(left-1);
   if(onStep)await onStep(left-1);
  }
 }

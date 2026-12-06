@@ -329,7 +329,7 @@ function install(){
  globalThis.heroCardBasicAttackMods33611=function(h,en,q){let s=st(h),bonus=0,ignore=0;if(!s||!en)return{bonus,ignore};
   let savedNext=Number(s.nextAttackBonus||0),marked=enemyMarkedBonus(en)?1:0,beast=beastLoreBonus(en)?1:0;if(savedNext){bonus+=savedNext;s.nextAttackBonus=0}
   bonus+=marked+beast+Number(globalThis.ascHealingSummonsRules33627?.takeRocketBootsBonus(G(),h)||0);
-  if(h==='Garruk'){bonus+=Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
+  if(h==='Garruk'){bonus+=Number(s.turnAttackBonus)===1?0:Number(s.turnAttackBonus||0);if(Number(s.avatarCardUntilRound33611||0)>0&&Number(s.avatarCardUntilRound33611)>=Number(G()?.round||0))bonus+=3;if(s.challengeTarget===en&&s.challengeBonus){bonus+=Number(s.challengeBonus);s.challengeBonus=0;s.challengeTarget=null}}
   if(h==='Malachar'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
   if(h==='Veyra'&&s.conduitTarget===en&&s.conduitBonus){bonus+=Number(s.conduitBonus);s.conduitTarget=null;s.conduitBonus=0}
   if(h==='Lucien'){if(s.tauntTarget===en){bonus+=Number(s.tauntBonus||0);s.tauntTarget=null;s.tauntBonus=0}if(s.duelTarget===en)bonus+=2}

@@ -1054,3 +1054,24 @@ test('Spirit Wolf takes Scorching Heat from its remaining Health after the Enemy
  assert.deepEqual(g.heroCreatedPieces3294,[]);
  assert.equal(g.heroRuntimeStates.Thorne.spiritWolf32526,undefined);
 });
+
+test('EQ028 Forgefire adds one typed Fire point on an equipped Hero Attack',()=>{
+ const actor='Aldric',attack={attackerId:actor,attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Physical'};
+ const damage=(id,{equipped=true,disarmed=false,targetStatus=[],attackPatch={}}={})=>{
+  const {g,enemy}=fixture(id,'Q003');
+  g.equipped={Aldric:{Weapon:equipped?'EQ028':'EQ003'}};
+  g.inventory={Aldric:equipped?[]:[{id:'EQ028',kind:'equipment',key:'equipment:EQ028',qty:1}]};
+  if(disarmed)g.conditions.push('Disarmed');
+  enemy.conditions=targetStatus;
+  const before=enemy.hp;
+  const result=W.damageEnemy(g,enemy,2,{...attack,...attackPatch});
+  return {damage:before-enemy.hp,reported:result.damage,fire:enemy.enemyState1074?.fireSinceActivation===true};
+ };
+ assert.deepEqual(damage('E001'),{damage:3,reported:3,fire:true});
+ assert.deepEqual(damage('E001',{targetStatus:['Fireproof']}),{damage:2,reported:2,fire:false});
+ assert.deepEqual(damage('E061'),{damage:2,reported:2,fire:false});
+ assert.deepEqual(damage('E001',{equipped:false}),{damage:2,reported:2,fire:false});
+ assert.deepEqual(damage('E001',{disarmed:true}),{damage:2,reported:2,fire:false});
+ assert.deepEqual(damage('E001',{attackPatch:{isAttack:false}}),{damage:2,reported:2,fire:false});
+ assert.deepEqual(damage('E001',{attackPatch:{equipmentRider1061:true}}),{damage:2,reported:2,fire:false});
+});

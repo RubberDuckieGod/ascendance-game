@@ -519,7 +519,7 @@ function beastmasterMovement(g,en,printed){
   row.round===g.round&&Array.isArray(row.enemyIds)&&row.enemyIds.includes(en.roomEnemyId3301));
  return Number(!!pack);
 }
-function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyState1074??={};if(r.id==='E049'&&g.campaign?.currentQuest==='Q024'){const quest=questState(g);s.crownStrain=Math.max(num(s.crownStrain),num(quest.counters?.haleStrain));if(quest.flags?.haleStrainRound===g.round)(s.receipts??={}).UnwillingVessel=String(g.round)}return {id:r.id||enemyId(en),uid:q.uid,key:q.key,hp:num(en.hp),maxHp:num(en.max||en.maxHp,r.hp),attack:num(en.attack,num(String(r.attack).split('/')[0])),attackText:String(r.attack||en.attack),armor:num(r.id==='E123'&&g.campaign?.currentQuest==='Q069'?(en.__c56BaseArmor??en.armor):en.armor,r.armor),range:num(en.range,r.range),move:num(en.move,r.move)+beastmasterMovement(g,en,r),rangeText:r.rangeText||en.rangeText,type:r.type||en.enemyType||en.type,role:r.role,difficulty:r.difficulty,traits:r.traits||en.traits,keywords:r.keywords||en.keywords,conditions:(en.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),state:clone(s),movedThisActivation:num(s.movedThisActivation,en.movedThisActivation322),summoned:!!en.summoned1074,noXp:!!en.noXp1074,noLoot:!!en.noLoot1074,duration:en.summonDuration1074,sourceUid:en.summonSource1074}}
+function normalEnemy(g,q){const en=q.en,r=C.byId[enemyId(en)]||{},s=en.enemyState1074??={};if(r.id==='E049'&&g.campaign?.currentQuest==='Q024'){const quest=questState(g);s.crownStrain=Math.max(num(s.crownStrain),num(quest.counters?.haleStrain));if(quest.flags?.haleStrainRound===g.round)(s.receipts??={}).UnwillingVessel=String(g.round)}return {id:r.id||enemyId(en),uid:q.uid,key:q.key,hp:num(en.hp),maxHp:num(en.max||en.maxHp,r.hp),attack:num(en.attack,num(String(r.attack).split('/')[0])),attackText:String(r.attack||en.attack),armor:num(r.id==='E123'&&g.campaign?.currentQuest==='Q069'?(en.__c56BaseArmor??en.armor):en.armor,r.armor),range:num(en.range,r.range),move:Math.max(0,num(en.move,r.move)+beastmasterMovement(g,en,r)-(en.locationMovePenaltyRound===g.round?num(en.locationMovePenalty):0)),rangeText:r.rangeText||en.rangeText,type:r.type||en.enemyType||en.type,role:r.role,difficulty:r.difficulty,traits:r.traits||en.traits,keywords:r.keywords||en.keywords,conditions:(en.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),state:clone(s),movedThisActivation:num(s.movedThisActivation,en.movedThisActivation322),summoned:!!en.summoned1074,noXp:!!en.noXp1074,noLoot:!!en.noLoot1074,duration:en.summonDuration1074,sourceUid:en.summonSource1074}}
 function context(g,source,options={}){
  const store=state(g),list=all(g,true),q=find(g,source)||{en:source||{hp:1,enemyState1074:{}},key:source?.key||Object.keys(g.tiles||{})[0],uid:source?.uid||'PIECES'},ens=list.map(x=>normalEnemy(g,x)),e=ens.find(x=>x.uid===q.uid)||normalEnemy(g,q),obs=objectives(g),tiles={};
  for(const [k,t] of Object.entries(g.tiles||{})){const traits=Array.isArray(t.traits)?t.traits:[t.traits].filter(Boolean);tiles[k]={id:t.id,name:t.name,terrain:t.terrain||t.type||traits.join(' '),traits:[...traits,...(t.c56Flood?['Flooded']:[]),...(t.c56Gale?['Storm']:[]),...(t.c56Mirage?['Mirage']:[])],revealed:t.revealed!==false,edges:edges(g,k),objectives:obs.filter(o=>o.key===k),pieces:store.pieces.filter(p=>p.key===k&&p.active!==false),difficult:traits.includes('Difficult Terrain'),blightPatches33624:num(t.blightPatches33624),c34Choked:!!t.c34Choked,c56Flood:!!t.c56Flood,c56Gale:!!t.c56Gale,c56Mirage:!!t.c56Mirage,c56Crushed:!!t.c56Crushed,directions:clone(t.edges||{})}}
@@ -788,6 +788,7 @@ function heroEnd(g,h,options={}){
  if(s.heroTokens[h]?.end===token)return false;
  const startingToken=s.heroTokens[h]?.start??unit?.statusActivation33627?.start;
  (s.heroTokens[h]??={}).end=token;
+ healingRules()?.expireBattleRoar1061?.(g,h);
  titanUnbound()?.heroEnd(g,h,token);expire(g,'heroEnd',{hero:h,token});
  if(unit?.movementEndedRound===Number(g.round||1))delete unit.movementEndedRound;
  const location=g.tiles?.[key(pos(g,h))];
@@ -2269,6 +2270,17 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(kindledBonus&&!kindledFocusReceipt(g,hero))
   (state(g).receipts.kindledFocus1061??={})[hero]={...kindled,round:Number(g.round)};
  const actual=originalDamage(en,Math.min(ceiling,ordinary+(maul?.bonus||0)+cleaverBonus+kindledBonus),damageOptions);
+ let forgefire=0;
+ if(attack.isAttack===true&&!attack.equipmentRider1061&&(attack.attackerKind==null||attack.attackerKind==='hero')&&
+    party(g).includes(hero)&&num(body(g,hero)?.hp)>0&&S.wearWeapon(g,hero,'EQ028')&&
+    num(en.hp)>num(r.minimumHp)&&r.damageOverride!==0){
+  const fire={...attack,isAttack:false,equipmentRider1061:true,damageType:'Fire',amount:1};
+  const protection=A.defense(context(g,en,{...options,attack:fire}),fire);
+  if(protection.damageOverride!==0){
+   forgefire=originalDamage(en,1,{...damageOptions,isAttack:false,equipmentRider1061:true,damageType:'Fire'});
+   if(forgefire)log(options,`Relic of the First Forge — Forgefire: ${en.name} suffers ${forgefire} Fire damage.`);
+  }
+ }
  if(kindledBonus&&actual>baseDamage)log(options,`Ember Wand — Kindled Focus: ${en.name} suffers 1 additional damage.`);
  if(maul?.bonus&&actual>baseDamage)log(options,`Maul of the Mountain — Heavy Impact: ${en.name} suffers 1 additional damage.`);
  if(cleaverBonus&&actual>baseDamage)log(options,`Goblin Cleaver: ${en.name} suffers 1 additional damage.`);
@@ -2280,7 +2292,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  darkHex(g,hero,q,damage,attack,options);
  const curseHex=wandCurseHex(g,q,damage,attack,options);
  if(attack.isAttack&&party(g).includes(attack.attackerId))(en.enemyState1074??={}).lastAttackerId=attack.attackerId;
- if(damage>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
+ if(forgefire||actual>0&&/fire/i.test(String(attack.damageType||'')))(en.enemyState1074??={}).fireSinceActivation=true;
  if(finale)finaleAfterDamage(g,en,q,finale,options);
  if(q060Stage)q060BossAfterDamage(g,q,q060Stage,before,options);
  if(q072Stage)q072BossAfterDamage(g,q,q072Stage,before,options);

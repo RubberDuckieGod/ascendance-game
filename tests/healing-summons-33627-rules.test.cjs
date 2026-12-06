@@ -70,6 +70,98 @@ test('Holy Insight credits two Insight to the current Quest and draws a single c
  assert.ok(play().error);assert.equal(g.objectiveInsight,5);
 });
 
+test('Rite of Purification pays one card for exact local effects and shares the canonical legacy Insight balance',()=>{
+ const g=holyInsightFixture(),actor=R.body(g,'Elara'),tile=g.tiles['0,0'];
+ actor.hand.push({id:'H003-019',uid:'exact-rite',cost:1,speed:'Action',category:'Utility'});
+ g.objectiveInsight=3;g.campaign.activeEvent='WE014';
+ Object.assign(tile,{blightPatches33624:2,traps:2,miraTrap:1,vineTerrain32526:{owner:'Thorne'},
+  locationEffect:{name:'Shelter',negative:false}});
+ g.tiles['1,0'].traps=1;
+ const setup=R.purificationOptions1061(g,'Elara');
+ assert.deepEqual(setup.options.map(row=>row.id),['blight','traps','miraTrap','insight']);
+ const base={cardId:'H003-019',cardUid:'exact-rite',tileKey:setup.tileKey,insightScope:setup.insightScope};
+ const unaltered=structuredClone(g);
+ for(const input of [{purificationChoices:[{id:'blight'},{id:'insight'}]},{tileKey:'1,0',purificationChoices:[{id:'traps'}]},
+  {purificationChoices:[{id:'vineTerrain32526'}]},{insightScope:'stale',purificationChoices:[{id:'insight'}]}]){
+  assert.ok(R.playCard(g,'Elara',{...base,...input}).error);assert.deepEqual(g,unaltered);
+ }
+ R.createConsecratedGround(g,'Elara','0,0','H003-004');
+ for(const purificationChoices of [[{id:'insight'},{id:'insight'}],[{id:'traps'},{id:'miraTrap'}]])
+  assert.match(R.playCard(g,'Elara',{...base,purificationChoices}).error,/most once/);
+ const committed=R.playCard(g,'Elara',{...base,purificationChoices:[{id:'traps'},{id:'insight'}]});
+ assert.deepEqual(committed.purification,[{id:'traps',category:'hazard'},{id:'insight',category:'insight',insight:2,total:5}]);
+ assert.deepEqual([tile.traps,tile.miraTrap,tile.blightPatches33624,g.tiles['1,0'].traps],[1,1,2,1]);
+ assert.equal(tile.locationEffect.name,'Shelter');assert.equal(tile.vineTerrain32526.owner,'Thorne');
+ assert.equal(actor.actions,2);assert.deepEqual(actor.discard.map(card=>card.uid),['exact-rite']);
+ const holy=R.playCard(g,'Elara',{cardId:'H003-018',cardUid:'H003-018-0',...R.holyInsightContext1061(g,'Elara'),insightChoice:'insight'});
+ assert.equal(holy.holyInsight.total,7);assert.equal(g.objectiveInsight,7);
+ const mutated=structuredClone(g);mutated.objectiveInsight=800;mutated.objectiveInsight1061.balance=900;
+ R.preserveHolyInsight1061(g,mutated);
+ assert.equal(mutated.objectiveInsight,7);assert.equal(mutated.objectiveInsight1061.balance,7);
+ const legacy=structuredClone(unaltered),draft=structuredClone(unaltered);draft.objectiveInsight=500;
+ R.preserveHolyInsight1061(legacy,draft);
+ assert.equal(draft.objectiveInsight,3);assert.equal(draft.objectiveInsight1061.balance,3);
+ const next=structuredClone(g);next.campaign.currentQuest='Q004';
+ R.preserveHolyInsight1061(g,next);
+ assert.equal(next.objectiveInsight,undefined);assert.equal(next.objectiveInsight1061,undefined);
+});
+
+test('Rite of Purification removes one Blight Patch and the last exact local Fracture with its printed reward',()=>{
+ const P=require('../public/party-resources-v1058.js'),g=holyInsightFixture(),actor=R.body(g,'Elara'),tile=g.tiles['0,0'];
+ actor.hand=[{id:'H003-019',uid:'exact-rite',cost:1,speed:'Action'}];
+ g.campaign.activeEvent='WE014';g.gold=25;
+ Object.assign(tile,{blightPatches33624:2,traps:2});
+ R.createConsecratedGround(g,'Elara','0,0','H003-004');
+ const scope=P.scope(g),hazard={scope,receipt:'fractures',source:'EN052',tokens:[{id:'local-fracture',tileKey:'0,0',kind:'fracture'}]};
+ g.encounterHazards1070={fractures:hazard,cave:{scope,receipt:'cave',source:'EN046',tokens:[{id:'other-cave',tileKey:'0,0',kind:'cave-in'}]}};
+ const options=R.purificationOptions1061(g,'Elara');
+ assert.deepEqual(options.options.find(option=>option.id==='encounter:local-fracture').rewards,[{id:'gold',label:'Gain 20 Gold'}]);
+ const command={cardId:'H003-019',cardUid:'exact-rite',tileKey:options.tileKey,insightScope:options.insightScope};
+ assert.ok(R.playCard(g,'Elara',{...command,purificationChoices:[{id:'encounter:local-fracture'}]}).error);
+ const result=R.playCard(g,'Elara',{...command,purificationChoices:[{id:'blight'},{id:'encounter:local-fracture',reward:'gold'}]});
+ assert.equal(result.cost,1);assert.equal(actor.actions,2);assert.equal(g.gold,45);
+ assert.equal(tile.blightPatches33624,1);assert.equal(tile.traps,2);
+ assert.deepEqual(hazard.tokens,[]);assert.equal(hazard.cleared,true);
+ assert.deepEqual(g.encounterHazards1070.cave.tokens.map(token=>token.id),['other-cave']);
+});
+
+test('Rite of Purification removes one actual local Fire Bomb or Set Snare piece and leaves Burning on Elara',()=>{
+ const W=require('../public/enemy-world-v1074.js'),g=holyInsightFixture(),actor=R.body(g,'Elara'),tile=g.tiles['0,0'];
+ actor.hand=[{id:'H003-019',uid:'exact-rite',cost:1,speed:'Action'}];actor.conditions=['Burning'];
+ const firestarter={id:'E014',name:'Goblin Firestarter',hp:6,maxHp:6,enemyUid1074:'firestarter'};
+ const trapper={id:'E012',name:'Goblin Trapper',hp:6,maxHp:6,enemyUid1074:'trapper'};
+ tile.enemies=[firestarter,trapper];tile.traps=1;
+ const target=W.normalHero(g,'Elara');
+ for(const key of ['0,0','1,0']){
+  const bomb=W.run(g,firestarter,'actionPlan',[target],{choices:{FireBomb:key}});
+  assert.equal(bomb.replaceBasic,true);
+  assert.ok(bomb.effects.some(effect=>effect.ability==='E014.FireBomb'&&effect.key===key));
+ }
+ W.run(g,trapper,'actionPlan',[target],{choices:{SetSnare:'0,0'}});
+ const [fire,otherFire,snare]=g.enemyRules1074.pieces;
+ assert.equal(snare.ability,'E012.SetSnare');
+ const site=R.purificationOptions1061(g,'Elara');
+ assert.deepEqual(site.options.filter(row=>row.pieceId).map(({id,label,category})=>[id,label,category]),
+  [[`enemy:${fire.id}`,'Remove Fire Token','hazard'],[`enemy:${snare.id}`,'Remove Goblin Snare','hazard']]);
+ const command={cardId:'H003-019',cardUid:'exact-rite',tileKey:site.tileKey,insightScope:site.insightScope};
+ const baseline=structuredClone(g);
+ assert.ok(R.playCard(g,'Elara',{...command,purificationChoices:[{id:`enemy:${otherFire.id}`}]}).error);
+ assert.deepEqual(g,baseline);
+ const stale=structuredClone(g);stale.enemyRules1074.scope='previous-attempt';
+ assert.equal(R.purificationOptions1061(stale,'Elara').options.some(row=>row.pieceId),false);
+ for(const piece of [fire,snare]){
+  const trial=structuredClone(g);
+  const outcome=R.playCard(trial,'Elara',{...command,purificationChoices:[{id:`enemy:${piece.id}`}]});
+  assert.deepEqual(outcome.purification,[{id:`enemy:${piece.id}`,category:'hazard'}]);
+  assert.equal(outcome.enemyChanged1074,true);
+  assert.equal(R.body(trial,'Elara').actions,2);
+  assert.deepEqual(R.body(trial,'Elara').discard.map(card=>card.uid),['exact-rite']);
+  assert.deepEqual(R.body(trial,'Elara').conditions,['Burning']);
+  assert.equal(trial.tiles['0,0'].traps,1);
+  assert.deepEqual(trial.enemyRules1074.pieces.map(row=>row.id),[fire,otherFire,snare].filter(row=>row.id!==piece.id).map(row=>row.id));
+ }
+});
+
 test('Distracting Tune spends the held copy for one visible local Enemy and Weakened lasts through its next activation',()=>{
  const S=require('../public/status-rules-33627.js'),g=game();
  const enemy=(uid,conditions=[],hp=7)=>({name:'Goblin Scout',id:'E001',enemyUid1074:uid,hp,maxHp:7,conditions});

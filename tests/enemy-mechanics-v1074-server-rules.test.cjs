@@ -2149,6 +2149,69 @@ test('EQ123 Lost Merchant sells the physical Common copy for 40 Gold at neutral 
  assert.equal(saved.inventory.Lyra.find(item=>item.id==='EQ123').qty,1);
 });
 
+for(const hasTargets of [true,false])test(`L001 Fresh Tracks authenticates ${hasTargets?'the one connected Enemy and retries its saved placement':'an empty Reveal without selecting an Enemy'}`,async()=>{
+ const Rules=require('../public/location-quest-rules-33627.js');
+ const {a,b,name}=await room('E001',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.pool=[{id:'L001',name:'Forest Path',terrain:'Forest',can:['Forest','Road','Meadow','Hills','River'],edges:{N:1,E:1,S:1,W:0},enemies:[]}];
+  g.tiles['0,0'].id='L003';g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].enemies=hasTargets?[enemy]:[];
+  delete g.tiles['1,0'];
+  if(hasTargets){
+   const add=(key,edges,extra,uid)=>g.tiles[key]={...g.tiles['2,0'],...extra,edges,
+    enemies:[{...enemy,enemyUid1074:uid}]};
+   add('1,-1',{S:1},{},'blocked-fresh-tracks');
+   add('1,1',{N:1},{revealed:false},'unrevealed-fresh-tracks');
+  }
+ }});
+ const rpc=(client,op,extra={})=>client.rpc('EXPLORATION_COMMAND',op,extra);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2})).type,'TURN_COMMAND_ACK');
+ const draw=await rpc(a,'EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L001']});
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.result.pending.tile.id,'L001');
+ const placed=await rpc(a,'EXPLORE_PLACE',{tileId:'L001',x:1,y:0,edges:{N:0,E:1,S:1,W:1}});
+ assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+ const initial=(await b.canonical()).data.game,tileKey='1,0',request={tileKey,freshTracksEnemy1061:null};
+ assert.equal(initial.lyra.actions,0);
+ assert.equal(initial.roomAuthority3300.turnHero,'Lyra');
+ assert.equal(Rules.freshTracksSite(initial,'Lyra')[0],tileKey);
+ const targets=Rules.freshTracksTargets(initial,tileKey);
+ assert.equal(targets.length,Number(hasTargets));
+ const chosen=targets[0]?.id??null;
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/Fresh Tracks/);
+ assert.equal((await rpc(b,'REVEAL_RESOLVE',{...request,hero:'Lyra',freshTracksEnemy1061:chosen})).type,'EXPLORATION_COMMAND_REJECTED');
+ if(hasTargets){
+  assert.match((await rpc(a,'REVEAL_RESOLVE',request)).data.reason,/Choose a living Enemy/);
+  for(const key of ['1,-1','1,1']){
+   const blocked=initial.tiles[key].enemies[0].roomEnemyId3301;
+   assert.match((await rpc(a,'REVEAL_RESOLVE',{...request,freshTracksEnemy1061:blocked})).data.reason,/connected revealed Location/);
+  }
+ }
+ const proof={...request,freshTracksEnemy1061:chosen,id:'FRESH-TRACKS-ONE-RECEIPT'};
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{assert.match((await rpc(a,'REVEAL_RESOLVE',proof)).data.reason,/Fresh Tracks could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.equal((await b.canonical()).data.game.tiles[tileKey].revealResolved,false);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const rejoined=await connect(name,'Lyra');
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await rejoined.canonical()).data.game.roomAuthority3300.turnHero,'Lyra');
+ const settled=await rpc(rejoined,'REVEAL_RESOLVE',proof);
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal((await rpc(rejoined,'REVEAL_RESOLVE',proof)).data.duplicate,true);
+ const after=(await b.canonical()).data.game;
+ assert.deepEqual(after.tiles[tileKey].firstReveal33627,{location:'L001',hero:'Lyra',round:1});
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles[tileKey],after.tiles[tileKey]);
+ const affected=W.all(after).filter(row=>row.en.locationMovePenaltyRound===1);
+ assert.deepEqual(affected.map(row=>row.en.roomEnemyId3301),hasTargets?[chosen]:[]);
+ if(hasTargets){
+  const target=affected[0],base=target.en.move;
+  assert.equal(W.normalEnemy(after,target).move,base-1);
+  assert.equal(W.normalEnemy({...after,round:2},target).move,base);
+ }
+});
+
 test('LT188 Q068 authenticates ordinary Explore on each authored Dawn Prism route link and repairs a saved pool',async()=>{
  const file=path.resolve(__dirname,'../public/campaign56-3350.js');
  const line=fs.readFileSync(file,'utf8').split('\n').find(row=>row.startsWith('const C56_LOCATIONS='));
@@ -5167,6 +5230,97 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions-(hero==='Garruk'?2:0));
  assert.equal(after.heroRuntimeStates[hero].x,1);
  assert.equal(after.divineResolve1061.length,1);
+});
+
+test('H012-011 Battle Roar pays its exact held copies and grants one timed bonus to each committed Basic Attack',async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),hero='Garruk',cardId='H012-011';
+ const cards=['roar-first','roar-second'].map(uid=>({id:cardId,uid,name:'Battle Roar',cost:1,speed:'Action',category:'Support'}));
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=0;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),file=path.join(dir,name+'.json');
+ const cast=(client,cardUid,id)=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId,cardUid});
+ assert.equal(R.battleRoarBonus1061(before,hero),0);
+ assert.equal((await cast(b,cards[0].uid,'wrong-roar-owner')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await cast(a,'wrong-copy','wrong-roar-copy')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await cast(a,cards[0].uid,'roar-play-first')).data.reason,/saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(S.body(await read(a),hero).hand,cards);
+ const extra=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2});
+ assert.equal(extra.type,'TURN_COMMAND_ACK',extra.data.reason);
+ for(const [i,card] of cards.entries()){
+  const id=i===0?'roar-play-first':'roar-play-second',played=await cast(a,card.uid,id);
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.equal(played.data.result.battleRoar.cardUid,card.uid);
+  assert.equal((await cast(a,card.uid,id)).data.duplicate,true);
+ }
+ const roar=await read(b),receipt=R.battleRoarReceipt1061(roar,hero);
+ assert.deepEqual(S.body(roar,hero).discard,cards);
+ assert.equal(S.body(roar,hero).actions,S.body(before,hero).actions);
+ assert.equal(R.battleRoarBonus1061(roar,hero),1);
+ assert.equal(receipt.cardUid,cards[1].uid);
+ const old=await a.canonical(),forged=copy(old.data);
+ forged.game.battleRoar1061={...receipt,cardUid:'foreign-paid-card'};
+ await a.wait(a.send('GAME_PATCH_3322',{baseRevision:old.revision,state:forged}),m=>m.type==='STATE');
+ assert.deepEqual(R.battleRoarReceipt1061(await read(a),hero),receipt);
+ for(const withoutBonus of [-1,3]){
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const game=await read(a),enemy=one(game),enemyId=enemy.roomEnemyId3301;
+  const strike=(claim,id)=>{
+   const damage=Math.max(1,withoutBonus+1);
+   return a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+    enemyId,incoming:Math.max(1,withoutBonus),afterDamage:damage,beforeState:enemy.enemyState1074,
+    attack:{isAttack:true,attackerKind:'hero',attackerId:hero,melee:true,ranged:false,
+     eventId:id,equipmentCard1061:'BASIC',battleRoar1061:{...claim,minimum:1,withoutBonus}},
+   }]});
+  };
+  assert.match((await strike({...receipt,cardUid:'bad'},`forged-roar-${withoutBonus}`)).data.reason,/paid card/);
+  const applied=await strike(receipt,`roar-attack-${withoutBonus}`);
+  assert.equal(applied.type,'COMBAT_COMMAND_ACK',applied.data.reason);
+  assert.equal(one(await read(b)).hp,enemy.hp-Math.max(1,withoutBonus+1));
+  assert.equal(R.battleRoarBonus1061(await read(b),hero),1);
+ }
+ const ended=await a.rpc('TURN_COMMAND','PASS');assert.equal(ended.type,'TURN_COMMAND_ACK',ended.data.reason);
+ const afterward=await read(b);
+ assert.equal(R.battleRoarBonus1061(afterward,hero),0);
+ assert.equal(afterward.battleRoar1061,undefined);
+ assert.equal((await cast(a,cards[0].uid,'after-roar-turn')).type,'MECHANICS_COMMAND_REJECTED');
+});
+
+test('H012-011 Battle Roar applies to both named Rampage attacks after the last Actions are paid',async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),R=require('../public/healing-summons-rules-33627.js'),hero='Garruk';
+ const roar={id:'H012-011',uid:'rampage-roar',name:'Battle Roar',cost:1,speed:'Action',category:'Support'};
+ const rampage={id:'H012-007',uid:'roaring-rampage',name:'Rampage',cost:2,speed:'Action',category:'Attack'};
+ const {a,b}=await room('E001',{owner:hero,enemy:{armor:0},setup(g,first){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.xp[hero]=0;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[roar,rampage],discard:[]}};
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+  first.hp=first.max=A.attackValue(g,hero,{key:'1,0'})+3;
+  const second={...copy(first),enemyUid1074:'rampage-roar-second',name:'Second Goblin',hp:30,max:30};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[first,second];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(a),foes=before.tiles['1,0'].enemies,base=A.attackValue(before,hero,{key:'1,0'});
+ assert.equal((await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:roar.id,cardUid:roar.uid})).type,'MECHANICS_COMMAND_ACK');
+ const moved=await a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:'1,0',cardUid:rampage.uid});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ const strike=enemyId=>a.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_STRIKE_1061',{moveId:moved.data.result.rampage.id,enemyId});
+ const first=await strike(foes[0].roomEnemyId3301);
+ assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+ assert.equal(first.data.result.rampage.stage,'bonus');
+ assert.equal(first.data.result.rampage.attacks[0].damage,base+3);
+ assert.equal(R.battleRoarBonus1061(await read(b),hero),1);
+ const second=await strike(foes[1].roomEnemyId3301);
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.equal(second.data.result.rampage.attacks[1].damage,base+1);
+ const after=await read(b);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,30-base-1);
+ assert.deepEqual(S.body(after,hero).discard,[roar,rampage]);
+ assert.equal(R.battleRoarBonus1061(after,hero),0);
 });
 
 for(const decline of [false,true])test(`Rampage settles its paid destination before Reckless Momentum can ${decline?'decline':'move Garruk'}`,async()=>{
@@ -21514,3 +21668,26 @@ test('Q036 room advertises Mountain Heart choices after the paid E068 Attack set
  t.diagnostic(JSON.stringify({early:early.data.reason,late:choice.type,revisions:[pending.revision,settled.revision,result.revision],
   paidAttack:accepted.data.applied,room:settledTurn}));
 });
+
+for(const [enemyId,fireproof,damage] of [['E001',false,3],['E001',true,2],['E061',false,2]])
+ test(`EQ028 Forgefire confirms typed Fire damage against ${enemyId}${fireproof?' with Fireproof':''} in a room`,async()=>{
+  const hero='Aldric';
+  const {a,b,name}=await room(enemyId,{owner:hero,peer:'Lyra',enemy:{hp:8,armor:0,conditions:fireproof?['Fireproof']:[]},setup(game){
+   game.equipped[hero].Weapon='EQ028';
+  }});
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const game=(await a.canonical()).data.game;
+  const strike=damagePacket(game,2,{attackerId:hero,attackerKind:'hero',weaponAttack:true});
+  const settled=await a.rpc('COMBAT_COMMAND','',{id:'EQ028-FORGEFIRE',changes:strike.changes,enemyEvents1074:[strike.event]});
+  assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+  assert.equal(settled.data.applied[0].hpAfter,8-damage);
+  const replay=await a.rpc('COMBAT_COMMAND','',{id:'EQ028-FORGEFIRE',changes:strike.changes,enemyEvents1074:[strike.event]});
+  assert.equal(replay.data.duplicate,true);
+  const after=(await b.canonical()).data.game;
+  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+  for(const g of [after,saved]){
+   assert.equal(one(g).hp,8-damage);
+   assert.equal(one(g).enemyState1074.fireSinceActivation===true,damage===3);
+  }
+ });

@@ -302,6 +302,7 @@ gameTest('EN084 native Undertow resolves the intermediate First Visit before res
  await expect(resume).toBeDisabled();
  await page.locator('#resolveEnc').click();
  const feature=page.locator('#firstVisitDialog1061[open]');
+ await expect.poll(async()=>await resume.isEnabled()||await feature.isVisible()).toBe(true);
  if(await feature.isVisible())await feature.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
  await expect(resume).toBeEnabled();
  await resume.click();

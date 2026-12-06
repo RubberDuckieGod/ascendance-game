@@ -367,7 +367,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(bloodFrenzy){bonus+=bloodFrenzy;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
  if(eq(h,'EQ026')&&enemyArmor(en)>=3)ignore=99
- if(eq(h,'EQ028'))post+=1
  if(eq(h,'EQ033')&&moves>=2)post+=2
  const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
  if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}

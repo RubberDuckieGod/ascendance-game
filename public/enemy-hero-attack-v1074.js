@@ -335,7 +335,10 @@
   const sacrifice=M.sacrificialPower?.(g,h);
   if(sacrifice&&M.consumeSacrificialPower(g,h,sacrifice.cardUid))values.pending+=4;
   if(num(b.cassianAttackBuffUntilRound,-1)>=R)values.pending++;
-  if(h==='Garruk'){values.pending+=num(b.turnAttackBonus);if(num(b.avatarCardUntilRound33611,-1)>=R)values.pending+=3}
+  if(h==='Garruk'){
+   values.pending+=Healing.battleRoarBonus1061(g,h)+(Number(b.turnAttackBonus)===1?0:num(b.turnAttackBonus));
+   if(num(b.avatarCardUntilRound33611,-1)>=R)values.pending+=3;
+  }
   if(h==='Aldric'){values.pending+=num(g.divineBlessing_Aldric);g.divineBlessing_Aldric=0}
   if(h==='Lyra'){values.pending+=num(g.divineBlessing_Lyra);g.divineBlessing_Lyra=0}
   if(h==='Seraphine'){values.pending+=num(b.blessedAttack);b.blessedAttack=0}
