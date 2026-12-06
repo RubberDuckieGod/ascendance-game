@@ -2618,6 +2618,61 @@ test('Room: Enemy phase EQ070 asks the Stormwoven wearer to choose the second En
  }finally{await room.close()}
 });
 
+test('Solo: Enemy-phase secondary Lightning chooses the named target after lethal retaliation',async({browser},info)=>{
+ test.setTimeout(90000);
+ for(const [hero,weapon,title] of [
+  ['Mira','EQ070','Wand of Sparks — Arc Lightning'],
+  ['Malachar','EQ070','Wand of Sparks — Arc Lightning'],
+  ['Malachar','EQ122','Storm Wand — Static Focus'],
+ ])await test.step(`${hero} with ${weapon}`,async()=>{
+  const reprisal=hero==='Malachar',cardId='H011-018';
+  const room=await setup(browser,{party:[hero],turnActions:{[hero]:1},
+   equipped:{[hero]:{Weapon:weapon,...(!reprisal?{Armor:'EQ090'}:{})}},
+   ...(reprisal?{cards:{[hero]:[cardId]},deckCards:{[hero]:['H011-001','H011-002','H011-003']}}:{}),
+   enemies:[{id:'E093',key:'-1,0',patch:{name:'Reprisal Gunner',hp:1,max:1,move:0,attack:8}},
+    {id:'E001',key:'-1,0',patch:{name:'First Nearby Raider',hp:6,max:6,move:0,attack:0,conditions:['Rooted']}},
+    {id:'E001',key:'-1,0',patch:{name:'Second Nearby Raider',hp:1,max:1,move:0,attack:0,conditions:['Rooted']}},
+    {id:'E001',key:'-2,0',patch:{name:'Distant Raider',hp:6,max:6,move:0,attack:0,conditions:['Rooted']}}]},false);
+  const [owner]=room.pages,legacyPrompts=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',async dialog=>{legacyPrompts.push(dialog.message());await dialog.dismiss()});
+  const read=()=>owner.evaluate(({hero,cardId})=>{
+   const W=ascEnemyWorld1074,body=W.S.body(g,hero);
+   return {round:g.round,phase:g.phase,health:body.hp,actions:body.actions,kills:g.heroKills3259?.[hero]||0,
+    foes:Object.fromEntries(W.all(g,true).map(({en})=>[en.name,en.hp])),
+    hand:body.hand.filter(card=>card.id===cardId).map(card=>card.uid),discard:body.discard.filter(card=>card.id===cardId).map(card=>card.uid)};
+  },{hero,cardId});
+  let completion;
+  try{
+   const before=await read();
+   expect(before).toMatchObject({actions:1,kills:0,foes:{'Reprisal Gunner':1,'First Nearby Raider':6,'Second Nearby Raider':1,'Distant Raider':6}});
+   completion=finishRound(room);completion.catch(()=>{});
+   if(reprisal)await owner.getByRole('dialog',{name:'Static Reprisal',exact:true})
+    .getByRole('button',{name:'Use Static Reprisal (1 Action)',exact:true}).click();
+   const lightning=owner.getByRole('dialog',{name:title,exact:true});
+   await expect(lightning).toBeVisible();
+   await expect(lightning.getByRole('button')).toHaveCount(2);
+   await expect(lightning.getByRole('button',{name:'First Nearby Raider',exact:true})).toBeVisible();
+   await expect(lightning.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
+   await expect(lightning.getByRole('button',{name:'Reprisal Gunner',exact:true})).toHaveCount(0);
+   const during=await read();
+   expect(during).toMatchObject({round:before.round,kills:0,foes:{...before.foes,'Reprisal Gunner':0}});
+   expect(during.health).toBeLessThan(before.health);
+   if(reprisal)expect(during).toMatchObject({actions:0,hand:[],discard:before.hand});
+   await lightning.getByRole('button',{name:'Second Nearby Raider',exact:true}).click();
+   await completion;
+   const after=await read();
+   expect(after).toMatchObject({round:before.round+1,phase:'Hero Phase',kills:2,foes:{'First Nearby Raider':6,'Distant Raider':6}});
+   expect(after.foes).not.toHaveProperty('Reprisal Gunner');
+   expect(after.foes).not.toHaveProperty('Second Nearby Raider');
+   expect(legacyPrompts).toEqual([]);
+   await reload(room);
+   expect(await read()).toEqual(after);
+   await info.attach(`solo-phase-lightning-${hero}-${weapon}`,{contentType:'application/json',body:JSON.stringify({before,during,after})});
+  }finally{await room.close();await completion?.catch(()=>{});}
+ });
+});
+
 for(const site of [
  {id:'L037',name:'Cliffside Trail',bonus:1,multi:false},
  {id:'L176',name:'Sunken Bell Tower',bonus:1,multi:true},
