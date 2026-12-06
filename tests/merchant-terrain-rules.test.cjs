@@ -64,6 +64,68 @@ for(const h of heroes)test(`${h}: equipped Sure Footing is once per Round, survi
 test('EN011 permits a discounted purchase; resolving it does not award free Equipment',()=>{
  const g=fixture();R.encounterOffer(g,encounter('EN011',2));assert.deepEqual(g.inventory.Aldric,[]);assert.equal(R.quote(g,'Aldric','EQ097').price,55);const r=R.purchase(g,'Aldric','EQ097');assert.equal(r.purchased,true);assert.equal(g.gold,45);assert.deepEqual(g.inventory.Aldric,[{key:'equipment:EQ097',kind:'equipment',id:'EQ097',qty:1}]);assert.equal(g.activeMerchant.discountUsed,true);assert.equal(g.activeMerchant.closed,true);assert.ok(R.quote(g,'Aldric','EQ097').error);
 });
+test('EQ015 Merchant Caravan and CR011 retain a single shared physical Steel Battle Axe',()=>{
+ const downtime=require('../public/downtime-rules-33622.js');
+ const create=()=>{
+  const g=fixture();
+  g.partyHeroes.push('Lyra');
+  g.inventory.Lyra=[];
+  g.gold=300;
+  g.equipmentDecks.Uncommon=['EQ014','EQ015','EQ016'];
+  g.tiles['0,0']={id:'L047',name:'Merchant Caravan',traits:['Outdoor','Caravan'],enemies:[]};
+  g.inventory.Aldric=[
+   {id:'LT039',kind:'loot',key:'loot:LT039',qty:2},
+   {id:'LT043',kind:'loot',key:'loot:LT043',qty:1},
+  ];
+  return g;
+ };
+ const prepareForge=g=>{
+  Object.assign(g.campaign,{downtime:true,day:2,lastQuestOutcome:{quest:'Q002',day:1,outcome:'Completed'},
+   professionMastery3280:{Blacksmithing:2}});
+  g.tiles['0,0']={id:'L000',name:'Stonebrook',revealed:true,enemies:[],facilities:['Forge']};
+  assert.equal(downtime.act(g,'Aldric','Craft').error,undefined);
+ };
+ const bought=create();
+ assert.equal(R.quote(bought,'Lyra','EQ015').price,140);
+ assert.equal(R.purchase(bought,'Lyra','EQ015').purchased,true);
+ assert.equal(bought.gold,160);
+ assert.deepEqual(bought.equipmentDecks.Uncommon,['EQ014','EQ016']);
+ assert.deepEqual(bought.inventory.Lyra,[{id:'EQ015',kind:'equipment',key:'equipment:EQ015',qty:1}]);
+ const revisited=clone(bought);
+ assert.match(R.purchase(revisited,'Aldric','EQ015').error,/out of stock/);
+ assert.deepEqual(revisited,bought);
+ prepareForge(revisited);
+ const before=clone(revisited);
+ assert.match(downtime.craft(revisited,'Aldric','CR011').error,/party already has the only printed Steel Battle Axe/);
+ assert.deepEqual(revisited,before);
+
+ const crafted=create(),caravan=crafted.tiles['0,0'];
+ prepareForge(crafted);
+ assert.equal(downtime.craft(crafted,'Aldric','CR011').goldSpent,32);
+ assert.deepEqual(crafted.equipmentDecks.Uncommon,['EQ014','EQ016']);
+ assert.equal(crafted.inventory.Aldric.filter(row=>row.id==='EQ015').length,1);
+ crafted.campaign.downtime=false;
+ crafted.tiles['0,0']=caravan;
+ assert.match(R.quote(crafted,'Lyra','EQ015').error,/out of stock/);
+
+ const axe={id:'EQ015',kind:'equipment',key:'equipment:EQ015',qty:1};
+ for(const [putAxe,reason] of [
+  [g=>g.inventory.Lyra.push(axe),/party already has/],
+  [g=>g.equipped.Lyra={Weapon:'EQ015'},/party already has/],
+  [g=>g.campaign.partyStash1061={items:[{item:axe}]},/party already has/],
+  [g=>g.equipmentDecks.Uncommon.push('EQ015'),/stock is inconsistent/],
+ ]){
+  const legacy=create();
+  putAxe(legacy);
+  const beforeBuy=clone(legacy);
+  assert.match(R.purchase(legacy,'Aldric','EQ015').error,/out of stock/);
+  assert.deepEqual(legacy,beforeBuy);
+  prepareForge(legacy);
+  const beforeCraft=clone(legacy);
+  assert.match(downtime.craft(legacy,'Aldric','CR011').error,reason);
+  assert.deepEqual(legacy,beforeCraft);
+ }
+});
 test('an Encounter merchant discount takes precedence over ordinary Settlement and Caravan access',()=>{
  for(const id of ['L000','L047']){const g=fixture();g.tiles['0,0']={id,traits:['Settlement'],enemies:[]};R.encounterOffer(g,encounter('EN011',2));assert.equal(R.access(g,'Aldric').source,'Traveling Merchant');assert.equal(R.quote(g,'Aldric','EQ097').price,55)}
 });
