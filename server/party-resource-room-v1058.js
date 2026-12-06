@@ -17,7 +17,8 @@ function handle(room,cmd,env){
  const question=use==='QUESTION_SUSPECT',hazard=C.pending(g),hazardUse=use==='HAZARD_KEEP'||use==='SECOND_INTERPRETATION'&&hazard?.actor===actor,attune=use==='ATTUNE_TONE',pacify=use==='PACIFY_SPIRIT';
  if(!supply&&!lore&&!witnessUse&&!question&&!hazardUse&&!attune&&!pacify)return fail('Unknown resource ability.');
  const prior=g.partyResourceCommands1058?.[cmd.id];
- if(own(g.partyResourceCommands1058,cmd.id))return prior.actor===actor&&prior.scope===R.scope(g)&&prior.use===use?{...prior.result,duplicate:true}:fail('Command ID belongs to another request.');
+ if(own(g.partyResourceCommands1058,cmd.id))return prior.actor===actor&&prior.scope===R.scope(g)&&prior.use===use&&
+  (!pacify||prior.enemyId===cmd.enemyId)?{...prior.result,duplicate:true}:fail('Command ID belongs to another request.');
  if(R.terminal(g)||!t||t.resolving||room.phaseTxn3320||Number(cmd.round)!==Number(g.round)||cmd.scope!==R.scope(g))return fail('The Quest or round changed. Review the current board.');
  if(hazardUse||attune||pacify){
   if(cmd.op!=='COMMIT'||t.phase!=='Hero Phase')return fail('A Hero-phase resource command is required.');
@@ -30,7 +31,8 @@ function handle(room,cmd,env){
   else{if(use==='SECOND_INTERPRETATION'){spend=R.execute(trial,cmd,{actor,pending:C.pending(trial),roll:env.roll});if(spend.error||spend.duplicate)return spend;}outcome=C.finishRoll(trial,actor,env);}
   if(!outcome||outcome.error)return outcome||fail('No valid authored resource effect.');
   const result={...spend,...outcome,changed:true,actionsSpent:attune||pacify?1:0};
-  trial.partyResourceCommands1058??={};trial.partyResourceCommands1058[cmd.id]={scope:R.scope(trial),actor,use,result:{...result,changed:false}};room.latestState.game=trial;return result;
+  trial.partyResourceCommands1058??={};trial.partyResourceCommands1058[cmd.id]={scope:R.scope(trial),actor,use,
+   ...(pacify?{enemyId:cmd.enemyId}:{}),result:{...result,changed:false}};room.latestState.game=trial;return result;
  }
  if(witnessUse||question){
   if(cmd.op!=='COMMIT'||t.phase!=='Hero Phase')return fail('An active Hero-phase resource command is required.');

@@ -19,6 +19,7 @@ function prepare({card,campaign,severity}){
   EN037:['L076','L077'],
   EN040:['L082','L080'],
   EN064:['L138','L136'],
+  EN065:['L147','L150'],
   EN084:['L180','L181'],
   EN094:['L208','L209'],
   EN105:['L226','L221'],
@@ -45,7 +46,9 @@ function prepare({card,campaign,severity}){
 function measure(){
  const heroes=Object.fromEntries([...partyHeroes()].sort().map(h=>{const b=ascStatusRules33627.body(g,h),pos=heroPos(h),hand=h==='Aldric'?g.heroHand:runtimeHeroState(h).hand,disc=h==='Aldric'?g.heroDiscard:runtimeHeroState(h).discard;return [h,{hp:b.hp,actions:heroActionCount(h),position:[pos.x,pos.y],conditions:(b.conditions||[]).map(ascStatusRules33627.name).sort(),hand:hand.length,discard:disc.length,items:(g.inventory?.[h]||[]).reduce((sum,x)=>sum+Number(x.qty||0),0)}]}));
  const enemies=Object.entries(g.tiles).flatMap(([tile,t])=>(t.enemies||[]).map(e=>({tile,id:e.workbookId||e.enemyId||e.type||e.id,hp:e.hp,max:e.max??e.maxHp,conditions:(e.conditions||[]).map(ascStatusRules33627.name).sort()}))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
- return {gold:Number(g.gold||0),reputation:Number(g.reputation||0),resources:ascPartyResources1058.balances(g),heroes,enemies,discard:g.encDiscard.map(c=>c.id),deck:g.encDeck.map(c=>c.id),pending:pEnc?.card?.id||null};
+ const boundSpirit={reputation:Number(g.campaign?.factionReputation3342?.spiritCourt||0),
+  held:Object.values(g.partyResourceSources1058?.battles||{}).filter(row=>row.cardId==='EN065'&&row.card?.id==='EN065').length};
+ return {gold:Number(g.gold||0),reputation:Number(g.reputation||0),resources:ascPartyResources1058.balances(g),heroes,enemies,discard:g.encDiscard.map(c=>c.id),deck:g.encDeck.map(c=>c.id),pending:pEnc?.card?.id||null,boundSpirit};
 }
 async function ready(page,errors){
  page.on('pageerror',e=>errors.push(e.message));
@@ -56,7 +59,7 @@ async function setup(browser,scenario,mode){
  const contexts=[],pages=[],errors=[],prompts=[],nonOwnerPrompts=[],code='ENMATRIX'+Date.now()+Math.floor(Math.random()*1e8);
  try{
   for(let i=0;i<(mode==='multiplayer'?2:1);i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);page.on('dialog',d=>{const msg=d.message();if(i){nonOwnerPrompts.push(msg);return d.dismiss()}prompts.push(msg);if(/not automated|manually/i.test(msg))return d.dismiss();return d.type()==='prompt'?d.accept('1'):d.accept()});await ready(page,errors)}
-  const actor=pages[0],quest=scenario.card.id==='EN064'?'Q039':'Q'+String((scenario.campaign-1)*12+1).padStart(3,'0');
+  const actor=pages[0],quest={EN064:'Q039',EN065:'Q043'}[scenario.card.id]||'Q'+String((scenario.campaign-1)*12+1).padStart(3,'0');
   await actor.evaluate(({scenario,mode,quest,code,prepare})=>{const old=init;init=function(){const out=old.apply(this,arguments);(0,eval)('('+prepare+')')(scenario);return out};init(quest,mode==='multiplayer'?['Aldric']:['Aldric','Rowan']);lobbySetMultiplayerControls(mode==='multiplayer'?'remote':'local',code,'Aldric');lobbyClose();if(mode==='multiplayer'){mpFreshNewGame32529=true;mpConnect()}},{scenario,mode,quest,code,prepare:prepare.toString()});
   if(mode==='multiplayer'){
    await actor.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
@@ -80,7 +83,7 @@ async function run(browser,scenario,mode){
    await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
    await expect(arrival).toBeHidden();
   };
-  const locationFeature={EN037:'L076',EN064:'L138'}[scenario.card.id];
+  const locationFeature={EN037:'L076',EN064:'L138',EN065:'L147'}[scenario.card.id];
   if(locationFeature)for(const page of pages)await declineLocationFeature(page,locationFeature);
   const before=await actor.evaluate(measure);output.before=before;
   await actor.evaluate(({severity})=>startEncounter('Matrix fixed-severity audit',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),scenario);
@@ -139,6 +142,12 @@ async function run(browser,scenario,mode){
      });
     }
    }
+   if(scenario.card.id==='EN065'&&[3,7].includes(scenario.severity)){
+    const choices=actor.getByRole('dialog',{name:'Bound Spirit',exact:true});
+    await expect(choices.getByRole('button',{name:/^Fight (both Bound Dryads|the Bound Dryad)$/})).toBeVisible();
+    if(mode==='multiplayer')await expect(pages[1].getByRole('dialog',{name:'Bound Spirit',exact:true})).toBeHidden();
+    await choices.getByRole('button',{name:'Pacify one Bound Dryad',exact:true}).click();
+   }
    const reply=await replying;
    if(reply?.error)output.error=String(reply.error);
    else if(reply?.cancelled)output.error='Encounter resolution unexpectedly cancelled';
@@ -147,7 +156,8 @@ async function run(browser,scenario,mode){
   if(mode==='multiplayer'){
    // Wait for the actual room acknowledgement and actor/peer discard rather
    // than crediting a local animation as a committed result.
-   await expect.poll(async()=>{const v=await pages[1].evaluate(measure);return v.discard.filter(id=>id===scenario.card.id).length},{timeout:5000}).toBe(1).catch(()=>{});
+   await expect.poll(async()=>{const v=await pages[1].evaluate(measure);return v.discard.filter(id=>id===scenario.card.id).length+
+    (scenario.card.id==='EN065'?v.boundSpirit.held:0)},{timeout:5000}).toBe(1).catch(()=>{});
    const read=async page=>page.evaluate(async()=>{const before=mpHandleMessage;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{mpHandleMessage=before;reject(Error('Room state response timeout'))},4500);mpHandleMessage=function(m){const out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='ROOM_STATE'){clearTimeout(timer);mpHandleMessage=before;resolve(true)}return out};mpSend('REQUEST_STATE',{})})});
    // Wait for matching applied state, not just for a socket send to finish.
    await Promise.all(pages.map(read));
@@ -170,7 +180,16 @@ function findings(scenario,out){
  if(out.error)errors.push(out.error);if(out.manual?.length)errors.push('manual fallback');if(out.pageErrors?.length)errors.push('page error: '+out.pageErrors.join('; '));if(out.nonOwnerPrompts?.length)errors.push('non-owner prompt');
  if(!out.after)return errors.length?errors:['no after state'];
  if(out.after.pending===card.id)errors.push('Encounter left pending');
- if(out.after.discard.filter(x=>x===card.id).length!==1)errors.push('Encounter discard count != 1');
+ if(card.id==='EN065'){
+  const expected=severity>=5?['E081','E083']:[];
+  const held=Number(severity>=5),paid=Number(severity<5),pacified=Number([3,7].includes(severity));
+  for(const state of [out.after,out.peer].filter(Boolean)){
+   if(state.discard.filter(id=>id===card.id).length!==paid||state.boundSpirit.held!==held)errors.push('Bound Spirit card custody mismatch');
+   if(JSON.stringify(state.enemies.map(e=>e.id).sort())!==JSON.stringify(expected))errors.push('Bound Spirit roster mismatch');
+   if(state.resources.lore-out.before.resources.lore!==paid||
+      state.boundSpirit.reputation-out.before.boundSpirit.reputation!==pacified)errors.push('Bound Spirit Lore or Spirit Court reward mismatch');
+  }
+ }else if(out.after.discard.filter(x=>x===card.id).length!==1)errors.push('Encounter discard count != 1');
  const text=card[['a','b','c','d'][bands.indexOf(severity)]],gold=text.match(/^(?:Gain\s+)?(\d+)\s+Gold\.?$/i);
  if(gold&&out.after.gold-out.before.gold!==Number(gold[1]))errors.push('printed Gold mismatch');
  if(/^\s*(?:(?:\d+\s*)?E\d{3})(?:\s*\+\s*(?:(?:\d+\s*)?E\d{3}))*\s*$/.test(text)){

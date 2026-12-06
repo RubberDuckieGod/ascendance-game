@@ -1163,6 +1163,9 @@ function resolve(current,p,choices={},env={}){
  if(id===quietCrownCell&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Quiet Crown Cell at the Hero’s revealed Urban, Structure, or Ruins Location.'};
+ if(id==='EN065'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Bound Spirit at the Hero’s revealed Spirit, Grove, or Ancient Forest Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))

@@ -401,8 +401,67 @@ function completeBattle(g,serial,battle){
  if(battle.cardId==='EN035'&&!result.duplicate&&!result.error){
   g.partyResourceReceipts1058[R.sourceReceipt(g,'encounter',serial)]={evidenceGranted:result.granted};
  }
+ if(battle.cardId==='EN065'&&battle.card)(g.encDiscard??=[]).push(battle.card);
  delete store(g).battles[serial];
  return result;
+}
+function boundSpiritAllied(g){
+ const sources=g.partyResourceSources1058;
+ return g.campaign?.c4FreeSpiritsAllied===true&&
+  !(sources?.scope===R.scope(g)&&sources.extra1058?.autoPacify1058);
+}
+function boundSpiritFavor(g,{automatic=false}={}){
+ if(automatic)(store(g).extra1058??={}).autoPacify1058=true;
+ const reputation=g.campaign.factionReputation3342??={};
+ reputation.spiritCourt=Math.min(6,Number(reputation.spiritCourt||0)+1);
+}
+function boundSpiritRotAlive(g,battle){
+ return Object.values(g.tiles||{}).some(tile=>(tile.enemies||[]).some(enemy=>
+  Number(enemy.hp)>0&&id(enemy)==='E083'&&battle.remaining.includes(enemy.roomEnemyId3301)));
+}
+function boundSpiritOptions(g,hero){
+ const source=g.partyResourceSources1058,tile=tileAt(g,hero);
+ if(!active(g)||!living(g).includes(hero)||!isRevealed(tile)||source?.scope!==R.scope(g))return [];
+ const allowed=Object.values(source.battles||{}).filter(battle=>battle.cardId==='EN065'&&battle.severity>=5&&
+  !battle.pacified&&(battle.severity>=7||!boundSpiritRotAlive(g,battle)));
+ return (tile.enemies||[]).filter(enemy=>Number(enemy.hp)>0&&id(enemy)==='E081'&&
+  allowed.some(battle=>battle.remaining.includes(enemy.roomEnemyId3301)));
+}
+function pacifyBoundSpirit(g,serial,battle,tile,enemy,{automatic=false}={}){
+ tile.enemies=tile.enemies.filter(candidate=>candidate!==enemy);
+ battle.pacified=1;
+ battle.remaining=battle.remaining.filter(uid=>uid!==enemy.roomEnemyId3301);
+ boundSpiritFavor(g,{automatic});
+ (g.adventureLog??=[]).unshift(automatic?'Free Spirits Allied: the Bound Dryad is automatically pacified.':'The Bound Dryad is pacified.');
+ let granted=0;
+ if(!battle.remaining.length){
+  granted=completeBattle(g,serial,battle).granted||0;
+  if(g.activeEncounter320?.token===enemy.encounterToken)g.activeEncounter320=null;
+ }
+ return {changed:true,combatChanged:true,granted,exploration:!battle.remaining.length};
+}
+function chooseBoundSpirit(g,hero,enemyId){
+ const enemy=boundSpiritOptions(g,hero).find(unit=>unit.roomEnemyId3301===enemyId);
+ if(!enemy)return {error:'Choose an eligible Bound Dryad at your Location after the encounter permits Pacify.'};
+ const [serial,battle]=Object.entries(store(g).battles).find(([,row])=>
+  row.cardId==='EN065'&&!row.pacified&&row.remaining.includes(enemyId));
+ return pacifyBoundSpirit(g,serial,battle,tileAt(g,hero),enemy);
+}
+function recordBoundSpiritDefeat(g,enemy,before){
+ const source=g.partyResourceSources1058;
+ if(!active(g)||Number(before)<=0||Number(enemy.hp)>0||source?.scope!==R.scope(g))return;
+ const enemyId=enemy.roomEnemyId3301;
+ const found=Object.entries(source.battles||{}).find(([,row])=>row.cardId==='EN065'&&row.remaining.includes(enemyId));
+ if(!found)return;
+ const [serial,battle]=found;
+ battle.remaining=battle.remaining.filter(uid=>uid!==enemyId);
+ if([5,6].includes(battle.severity)&&id(enemy)==='E083'&&!battle.pacified&&boundSpiritAllied(g)&&!boundSpiritRotAlive(g,battle)){
+  for(const tile of Object.values(g.tiles||{})){
+   const dryad=(tile.enemies||[]).find(unit=>Number(unit.hp)>0&&id(unit)==='E081'&&battle.remaining.includes(unit.roomEnemyId3301));
+   if(dryad)return pacifyBoundSpirit(g,serial,battle,tile,dryad,{automatic:true});
+  }
+ }
+ if(!battle.remaining.length)return completeBattle(g,serial,battle);
 }
 function combat(g,applied){if(!active(g))return {granted:0};const s=store(g),dead=new Set((applied||[]).filter(x=>x.removed===true&&Number(x.hpBefore)>0&&Number(x.hpAfter)===0).map(x=>x.enemyId));let granted=0;for(const [serial,b] of Object.entries(s.battles)){b.remaining=b.remaining.filter(x=>!dead.has(x));if(!b.remaining.length)granted+=completeBattle(g,serial,b).granted||0;}return {granted};}
 function quietCrownVictory(g,serial){
@@ -431,5 +490,5 @@ function question(g,actor){const a=q(g),tile=tileAt(g,actor),suspect=a?.flags?.s
 const barracks={id:'L073',name:'Watch Barracks',terrain:'Urban',can:['Urban','Road'],traits:['Urban','Military'],type:'Military',edges:{N:1,E:0,S:1,W:1},required:null,special:'Secure Courtyard — If the Crown Watch is allied and the Quest permits it, Heroes here gain +1 Armor against the first Enemy Attack each Round.',reveal:'Resupply — Gain 1 Supply or recover 1 Health.',ongoing:'Secure Courtyard.',encounterLevel:2,searchLimit:1,enc:true,region:'Valewatch',keywords:['Guarded','Safe Room'],searchCount:0,visited:false,enemies:[]};
 function onRevealQuest(g,tile){if(!active(g))return 0;const a=q(g);if(!a)return 0;if(quest(g)==='Q015'&&tile.terrain==='Urban'&&tile.id!=='L069'){a.flags??={};const f=a.flags;f.urbanEntered=revealedWitnessDistricts(g);if(f.urbanEntered>=3&&!Object.values(g.tiles||{}).some(t=>t.id==='L073')&&!(g.pool||[]).some(t=>t.id==='L073'))(g.pool??=[]).unshift(clone(barracks));if(!f.firstHunters1058){f.firstHunters1058=true;return spawn(tile,'E033',2);}}if(quest(g)==='Q016'){const s=a.flags?.suspects?.[tile.id];if(s?.spawnPending1058){delete s.spawnPending1058;return spawn(tile,'E035')+((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!a.flags.enforcer1058?(a.flags.enforcer1058=true,spawn(tile,'E037')):0);}}return 0;}
 function preserve(prior,next){if(!prior||!next||R.scope(prior)!==R.scope(next))return; if(prior.partyResourceSources1058)next.partyResourceSources1058=clone(prior.partyResourceSources1058);else delete next.partyResourceSources1058;const p=q(prior),n=q(next);if(p&&n&&quest(prior)==='Q014'&&p.flags?.bossSpawned){n.flags??={};n.flags.bossSpawned=true;}if(p&&n&&quest(prior)==='Q016'){n.flags??={};n.counters??={};for(const k of ['suspects','testimonyIgnored','we006Evidence1058','suspicion3Spawned','suspicion5Resolved','enforcer1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);else delete n.flags[k];n.counters.suspicion=p.counters.suspicion;}if(p&&n&&['Q017','Q018'].includes(quest(prior))){n.flags??={};n.counters??={};for(const k of ['testimonyIgnored','we006Evidence1058','suspicion3Spawned'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);if(own(p.counters,'suspicion'))n.counters.suspicion=p.counters.suspicion;}if(p&&n&&quest(prior)==='Q015'){n.flags??={};for(const k of ['hunterSpawns1058','urbanEntered','witnessCarrier','firstHunters1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);}sync(next);}
-return {revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,usesEvidence,search,reveal,encounterSpec,encounter,combat,quietCrownVictory,legacyQuietCrownEvidence,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
+return {revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,usesEvidence,search,reveal,encounterSpec,encounter,combat,boundSpiritAllied,boundSpiritFavor,boundSpiritOptions,chooseBoundSpirit,recordBoundSpiritDefeat,quietCrownVictory,legacyQuietCrownEvidence,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
 });

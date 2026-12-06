@@ -56,7 +56,13 @@
  async function encounterChoice(gg,p){
   const id=p.card.id,severity=Number(p.severity??p.roll),title=p.card.name||'Encounter choice';
   if(!C.choiceNeeded(p))return {kind:'immediate'};
-  if(id==='EN065'&&severity>=5&&severity<=6)return {kind:'fight'};
+  if(id==='EN065'&&(severity<=4||severity>=7)&&S.boundSpiritAllied(gg))return {kind:'pacify'};
+  if(id==='EN065'){
+   if(severity>=5&&severity<=6)return {kind:'fight'};
+   const kind=await choice(title,[{id:'pacify',label:'Pacify one Bound Dryad'},
+    {id:'fight',label:severity>=7?'Fight both Bound Dryads':'Fight the Bound Dryad'}]);
+   return kind?{kind}:null;
+  }
   if(id==='EN067'){
    const kind=await choice(title,[{id:'supply',label:'Gain 1 Party Supply'},{id:'inspect',label:'Inspect the top three Locations'}]);
    if(!kind||kind==='supply')return kind?{kind}:null;
@@ -121,7 +127,7 @@
    const extra={},origin=game(),actor=hero(),round=origin.round,scope=R.scope(origin);
    const current=()=>game()===origin&&hero()===actor&&origin.round===round&&R.scope(origin)===scope&&ready();
    if(use==='PACIFY_SPIRIT'){
-    const eligible=()=>(S.tileAt(game(),hero())?.enemies||[]).filter(e=>e.hp>0&&(e.workbookId||e.enemyId||e.type)==='E081'&&e.roomEnemyId3301);
+    const eligible=()=>S.boundSpiritOptions(game(),hero());
     extra.enemyId=await choice('Choose a Bound Dryad to pacify',eligible().map(e=>({id:e.roomEnemyId3301,label:e.name||'Bound Dryad'})));
     if(!extra.enemyId||!eligible().some(e=>e.roomEnemyId3301===extra.enemyId))return;
    }
@@ -193,7 +199,7 @@
   if(search?.kind==='search-choice1058')search.cards.forEach((c,i)=>add('Choose '+(c.name||c.id),()=>explore('LOST_HISTORY_CHOOSE1058',{index:i})));
   else if(extra.lostHistory?.status==='available'&&!search){const tile=Object.entries(gg.tiles||{}).find(([,t])=>t.id==='L084');if(tile)add('Draw two Lost History Search cards',()=>explore('LOST_HISTORY_DRAW1058',{tileKey:tile[0]}));}
   for(const [id,r] of Object.entries(extra.searchRewards||{}))if(r.status==='available'&&r.actor===hero()&&!search)add('Resolve '+r.source+' Search reward',()=>explore('RESOURCE_SEARCH_REWARD1058',{rewardId:id}));
-  if((S.tileAt(gg,hero())?.enemies||[]).some(e=>e.hp>0&&(e.workbookId||e.enemyId||e.type)==='E081'&&e.roomEnemyId3301))add('Pacify Bound Dryad · 1 Action',()=>useAbility('PACIFY_SPIRIT'));
+  if(S.boundSpiritOptions(gg,hero()).length)add('Pacify Bound Dryad · 1 Action',()=>useAbility('PACIFY_SPIRIT'));
   if(w?.actor===hero()){const d=make('div','Witness Hunters: d6 '+w.result+' (1–2 Hunters; 3–4 no effect; 5–6 Evidence). Keep or use Second Interpretation.');const keep=make('button','Keep Witness roll');keep.disabled=busy||!ready();keep.onclick=()=>useAbility('WITNESS_KEEP');panel.append(d,keep);}
  }
  function install(){
