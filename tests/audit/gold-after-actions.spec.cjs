@@ -54,6 +54,25 @@ async function setup(browser,server,mode,savedTracking=true,reward='gold'){
  return {errors,contexts,pages,online,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
 
+// Capture actual native gates without altering state or dismissing choices.
+async function movementGateSnapshot(page){
+ return page.evaluate(()=>{
+  const hero=controlledHero(),position=activePos(),tile=g.tiles[position.x+','+position.y];
+  const summarize=value=>value?{id:value.id??value.card?.id??null,hero:value.hero??value.origin?.hero??null,source:value.source??null}:null;
+  return {hero,position:{x:position.x,y:position.y},round:g.round,phase:g.phase,actions:heroActionCount(hero),busy:busy(),
+   activeEngaged:activeEngaged(),tile:tile?{id:tile.id,visited:tile.visited,revealResolved:tile.revealResolved,enc:tile.enc,searchCount:tile.searchCount,searchLimit:tile.searchLimit,
+    liveEnemies:(tile.enemies||[]).filter(e=>e.hp>0).map(e=>e.id)}:null,
+   pending:{location:summarize(pLoc),search:summarize(pSearch),encounter:summarize(pEnc),
+    firstVisitBlocking:!!window.ascFirstVisit1061?.blocking?.(g,hero),
+    heldDeparture:!!window.ascEnemyWorld1074?.pendingHoldLineDeparture?.(g,hero),
+    abilityInspection:!!window.ascHeroAbilityRuntime3361?.inspectionPending?.(g),
+    noWitnesses:!!window.ascLevel3360?.localNoWitnessesPending?.(g)},
+   searchDisabled:document.getElementById('search')?.disabled,
+   dialogs:[...document.querySelectorAll('dialog[open]')].map(d=>({label:d.getAttribute('aria-label'),heading:d.querySelector('h1,h2,h3')?.textContent??null})),
+   recentLog:(g.adventureLog||[]).slice(-12)};
+ });
+}
+
 function lootCount(state){return (state.inventory?.Rowan||[]).filter(row=>row.kind==='loot'&&row.id==='LT002').reduce((qty,row)=>qty+row.qty,0)}
 const goldCases=['offline solo','online one Hero','online two clients'].flatMap(mode=>[false,true].map(finalAction=>({mode,finalAction,savedTracking:true})));goldCases.push({mode:'online one Hero',finalAction:false,savedTracking:false});
 const lootCases=['offline solo','online two clients'].map(mode=>({mode,finalAction:true,savedTracking:true,reward:'loot'}));
@@ -64,12 +83,14 @@ for(const {mode,finalAction,savedTracking,reward='gold'} of [...goldCases,...loo
   room=await setup(browser,server,mode,savedTracking,reward);let page=room.pages[0];const before=await page.evaluate(()=>({gold:g.gold,round:g.round,actions:heroActionCount('Rowan'),lootDeck:g.lootDeck,inventory:g.inventory}));expect(before.gold).toBe(25);expect(before.actions).toBe(3);
   const assertLoot=state=>{if(reward==='loot'){expect(state.lootDeck).toEqual(['LT133','LT071','LT002']);expect(lootCount(state)).toBe(lootCount(before)+1)}};
   if(!savedTracking){expect(await page.evaluate(()=>g.campaign.levelRuntime3360?.hero?.Rowan?.round?.actionTypes)).toBeUndefined();if(room.online)expect((await canonical(page)).campaign.levelRuntime3360?.hero?.Rowan?.round?.actionTypes).toBeUndefined()}
+  measured.gates=[];measured.gates.push({stage:'before-first-move',state:await movementGateSnapshot(page)});
   for(const [index,destination]of (finalAction?[[1,0],[0,0]]:[[1,0]]).entries()){
    const move=await page.evaluate(([x,y])=>{const before=heroActionCount('Rowan');runtimeHeroMove(x,y);return {before,after:heroActionCount('Rowan'),x:runtimeHeroState('Rowan').x,y:runtimeHeroState('Rowan').y,actionTypes:g.campaign.levelRuntime3360?.hero?.Rowan?.round?.actionTypes}},destination);
-   measured.moves.push(move);expect(move).toMatchObject({before:3-index,after:2-index,x:destination[0],y:destination[1]});expect(move.actionTypes).toContain('Move');
+   measured.moves.push(move);measured.gates.push({stage:'after-move-'+(index+1),state:await movementGateSnapshot(page)});expect(move).toMatchObject({before:3-index,after:2-index,x:destination[0],y:destination[1]});expect(move.actionTypes).toContain('Move');
    if(room.online)await expect.poll(async()=>{const saved=await canonical(page),rowan=saved.heroRuntimeStates?.Rowan||saved.extraHeroes?.Rowan;return {x:rowan.x,y:rowan.y,actions:saved.roomAuthority3300.actions.Rowan,tracksMove:Array.isArray(saved.campaign.levelRuntime3360?.hero?.Rowan?.round?.actionTypes)&&saved.campaign.levelRuntime3360.hero.Rowan.round.actionTypes.includes('Move')}}).toEqual({x:destination[0],y:destination[1],actions:2-index,tracksMove:true});
   }
   const actionCount=finalAction?1:2;expect(await page.evaluate(()=>heroActionCount('Rowan'))).toBe(actionCount);
+  measured.gates.push({stage:'before-search',state:await movementGateSnapshot(page)});
   await expect(page.locator('#search')).toBeEnabled();await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD004');
   const packetAt=await page.evaluate(()=>goldPackets.length);
   await page.locator('#resolveSearch').click();
@@ -108,6 +129,9 @@ for(const {mode,finalAction,savedTracking,reward='gold'} of [...goldCases,...loo
   }
   expect(room.errors).toEqual([]);
  }finally{
+  if(room?.pages[0]&&!room.pages[0].isClosed()){
+   try{(measured.gates??=[]).push({stage:'final',state:await movementGateSnapshot(room.pages[0])})}catch(error){measured.finalSnapshotError=String(error.message||error)}
+  }
   await info.attach('gold-after-actions-measurement',{body:JSON.stringify(measured),contentType:'application/json'});await info.attach('isolated-gold-server',{body:server.log(),contentType:'text/plain'});
   if(room)await room.close();await server.close();
  }
