@@ -149,27 +149,49 @@ function applyPacket(packet){
   window.ascResourceLedger33621?.rebase?.();window.ascHeroLedger33621?.rebase?.('blight-encounter-result');
  }finally{window.ascApplyingRoom33621=applying}
 }
+function resolutionFrame(game,pending){
+ const plan=rules().preview(game,pending,{}).plan;
+ if(!plan)return null;
+ return JSON.stringify([plan.token,game.round,game.phase,plan.actor,plan.originKey,
+  plan.rawSeverity,plan.band,plan.cureIgnored,pending.source,pending.firstVisitTileKey]);
+}
+function commandBase(pending){
+ return {encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,
+  baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,
+  baseHeroSeq:window.ascendance3303?.().heroSeq};
+}
 async function resolve(){
  if(busy)return {pending:true};if(!pEnc||pEnc.card?.id!=='EN061')return null;
  if(!rules()?.apply)return fail('Rules are still loading. Try again.');
- const live=g,initial=pEnc,hero=heroOf(initial),hosted=remote(),room=hosted?mpRoom:null,token=rules().token(live,initial);
+ const live=g,initial=pEnc,hero=heroOf(initial),hosted=remote(),room=hosted?mpRoom:null,socket=hosted?mpSocket:null;
  if(hosted&&(!room||!mpConnected()||!mpJoinReady||mpRole!==hero))return fail('Reconnect as the resolving Hero before resolving this Encounter.');
- const current=()=>g===live&&remote()===hosted&&pEnc?.card?.id==='EN061'&&heroOf(pEnc)===hero&&rules().token(g,pEnc)===token&&
-  (!room||mpRoom===room&&mpRole===hero&&mpConnected()&&mpJoinReady);
+ const frame=resolutionFrame(live,initial);
+ if(!frame)return fail('Blight Spores is no longer pending for this Hero.');
+ const current=()=>remote()===hosted&&pEnc?.card?.id==='EN061'&&heroOf(pEnc)===hero&&resolutionFrame(g,pEnc)===frame&&
+  (hosted?mpRoom===room&&mpSocket===socket&&mpRole===hero&&mpConnected()&&mpJoinReady:g===live&&pEnc===initial);
  busy=true;
  try{
   const choice=await chooseBlightDiscard(initial);
   if(choice.cancelled||!current())return {cancelled:true};
   if(choice.error)return fail(choice.error);
-  const pending=pEnc;
-  const base={encounterSerial33621:pending.encounterSerial33621||g.mechanics33621?.encounterSerial,baseExploreSeq:window.ascendance3305?.().exploreSeq,baseResourceSeq:window.ascendance3312?.().resourceSeq,baseHeroSeq:window.ascendance3303?.().heroSeq};
+  let pending=pEnc;
+  const base=commandBase(pending);
   let staged=stage(pending,choice);if(staged.error)return fail(staged.error);
   let approval=null;
   if(staged.proof){
    const answer=staged.bystander?await requestBystander(base,choice,staged.proof):
     {cardUid:await chooseBlightSurvival()?staged.proof.cardUid:null};
    if(answer.error)return fail(answer.error);
-   if(!current()||rules().token(g,pEnc)!==staged.proof.lossId)return fail('The pending Encounter changed while Garruk answered.');
+   if(!current()||rules().token(g,pEnc)!==staged.proof.lossId)
+    return fail('The pending Encounter changed while Garruk answered.');
+   // A room snapshot may replace both objects without changing the staged hit.
+   // Keep the exact original proof and reject a newer authority version.
+   if(hosted){
+    const latest=commandBase(pEnc);
+    if(Object.keys(base).some(key=>base[key]!==latest[key]))
+     return fail('The room state changed while Garruk answered. Review the Encounter and resolve it again.');
+    pending=pEnc;
+   }
    approval=answer.challenge||null;
    staged=staged.resume(answer);
    if(staged.error)return fail(staged.error);
