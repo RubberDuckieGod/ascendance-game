@@ -21,6 +21,15 @@ function fixture(kind){
  if(kind==='stand'){const all=[...g.heroHand,...g.heroDeck,...g.heroDiscard],c=all.find(c=>c.id==='H001-011');if(!c)throw Error('Missing Unyielding Stand');g.heroHand=[c];g.heroDeck=all.filter(x=>x.uid!==c.uid);g.heroDiscard=[];g.unyielding=false}
  if(kind==='totem'){const a=runtimeHeroState('Asha'),all=[...a.hand,...a.deck,...a.discard],ids=['H016-009','H016-014'],chosen=ids.map(id=>all.find(c=>c.id===id));if(chosen.some(c=>!c))throw Error('Missing Totem cards');a.hand=chosen;a.deck=all.filter(c=>!chosen.some(x=>x.uid===c.uid));a.discard=[]}
  if(kind==='bone'){const m=runtimeHeroState('Mordren');m.x=2;g.hero.x=2;g.asc329.bone={'1,0':1};const e={id:'AUDIT-BONE-ENEMY',type:'audit',name:'Audit pursuer',hp:20,maxHp:20,max:20,armor:0,attack:20,move:2,range:0,conditions:[]};g.tiles['0,0'].enemies=[e]}
+ if(kind==='raiseBoneServant'){
+  const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
+  const physical=cards.filter(card=>card.id==='H014-009');
+  if(physical.length!==2||physical[0].uid===physical[1].uid)throw Error('Missing distinct Raise Bone Servant copies');
+  mordren.hand=physical;mordren.deck=cards.filter(card=>card.id!=='H014-009');mordren.discard=[];
+  g.xp.Mordren=200;refreshHeroLevels();mordren.x=1;
+  if(!ascBattlefieldSupport1071.place(g,'0,0'))throw Error('Missing initial physical Servant');
+  ascBattlefieldSupport1071.damage(g,ascBattlefieldSupport1071.pieces(g)[0].id,1);
+ }
  if(kind==='graveRecall'){
   const mordren=runtimeHeroState('Mordren'),cards=[...mordren.hand,...mordren.deck,...mordren.discard];
   const physical=cards.find(card=>card.id==='H014-014');if(!physical)throw Error('Missing Grave Recall');
@@ -63,6 +72,56 @@ async function setup(browser,kind,multi){
 }
 async function finish(page,h){await page.evaluate(()=>ascRoomTurn33618.claim());await page.waitForFunction(h=>ascRoomTurn33618.state()?.turnHero===h,h);await page.evaluate(()=>ascRoomTurn33618.end())}
 async function read(page){return page.evaluate(()=>({round:g.round,hp:g.hp,mordren:runtimeHeroState('Mordren')?.hp,bones:ascBattlefieldSupport1071.pieces(g).map(p=>({id:p.id,key:p.locationKey,hp:p.hp})),totems:ascBattlefieldSupport1071.totems(g).map(p=>({id:p.id,key:p.locationKey})),enemyAt:Object.entries(g.tiles).find(([_,t])=>(t.enemies||[]).some(e=>e.name==='Audit pursuer'))?.[0],log:g.adventureLog.slice(0,30)}))}
+for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Raise Bone Servant pays one copy and marks only Mordren's site`,async({browser},info)=>{
+ const room=await setup(browser,'raiseBoneServant',multi),[actor,peer]=room.pages;
+ const viewGame=(game=g)=>{
+  const hero=game.heroRuntimeStates.Mordren;
+  return {actions:hero.actions,location:[hero.x,hero.y],hand:hero.hand.map(row=>row.uid),discard:hero.discard.map(row=>row.uid),
+   sequence:game.boneServantSequence1071,bySite:game.asc329.bone,pieces:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone')
+    .map(({id,locationKey,hp,armor})=>({id,locationKey,hp,armor}))};
+ };
+ const readState=page=>page.evaluate(viewGame);
+ const buttons=actor.locator('#runtimeHeroHand').getByRole('button',{name:'Raise Bone Servant · 1',exact:true});
+ const marker=page=>page.locator('#board .tile[data-key="1,0"]').getByRole('button',{name:'Inspect 1 battlefield effect at Support middle'});
+ try{
+  const before=await readState(actor),[keep,pay]=before.hand;
+  expect(before).toMatchObject({actions:3,location:[1,0],hand:[expect.any(String),expect.any(String)],
+   discard:[],pieces:[{locationKey:'0,0',hp:1,armor:0}],bySite:{'0,0':1}});
+  expect(await actor.evaluate(()=>g.levels.Mordren)).toBe(2);
+  await expect(buttons).toHaveCount(2);
+  for(const page of room.pages)await expect(marker(page)).toHaveCount(0);
+  await buttons.nth(1).click();
+  const sequence=before.sequence+1,pieceId=`HCP-BONE-1071-${sequence}`;
+  const after={...before,actions:2,hand:[keep],discard:[pay],sequence,bySite:{'0,0':1,'1,0':1},
+   pieces:[...before.pieces,{id:pieceId,locationKey:'1,0',hp:2,armor:0}]};
+  for(const page of room.pages){
+   await expect.poll(()=>readState(page)).toEqual(after);
+   await expect(marker(page)).toBeVisible();
+  }
+  await marker(actor).click();
+  const inspector=actor.getByRole('dialog',{name:'Battlefield · Support middle'});
+  await expect(inspector).toContainText('Bone Servant');
+  await expect(inspector).toContainText('2/2');
+  await inspector.getByRole('button',{name:'Close'}).click();
+  await buttons.click();
+  await expect.poll(()=>actor.evaluate(()=>g.adventureLog.some(row=>row.includes('Bone Servant maximum (2)')))).toBe(true);
+  for(const page of room.pages)expect(await readState(page)).toEqual(after);
+  if(peer){
+   const receipt=await actor.evaluate(()=>supportPackets.find(message=>message.type==='MECHANICS_COMMAND_ACK'&&
+    message.data?.result?.cardId==='H014-009')?.data.result);
+   expect(receipt).toEqual({cardId:'H014-009',cost:1,pieceId,locationKey:'1,0'});
+   expect(viewGame(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(after);
+   actor.removeAllListeners('dialog');
+   await open(actor);
+   await actor.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Mordren');if(!mpConnected())mpConnect()},room.code);
+   await actor.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+  }else await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>readState(actor)).toEqual(after);
+  await expect(marker(actor)).toBeVisible();
+  await info.attach('raise-bone-servant-exact-card-and-site',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Grave Recall moves exactly the chosen full-Health Servant`,async({browser},info)=>{
  const room=await setup(browser,'graveRecall',multi),[actor,peer]=room.pages;
  const viewGame=(game=g)=>{

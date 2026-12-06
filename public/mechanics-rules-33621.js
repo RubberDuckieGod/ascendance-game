@@ -321,6 +321,23 @@ function finishBoneCard({unit,card}){
  unit.hand.splice(unit.hand.indexOf(card),1);
  (unit.discard??=[]).push(card);
 }
+function playRaiseBoneServant(g,h,args={}){
+ const payment=boneCardPayment(g,h,args,'H014-009','Raise Bone Servant');
+ if(payment.error)return payment;
+ const {locationKey}=payment,location=g.tiles?.[locationKey],battlefield=battlefield1071();
+ if(!location||location.faceDown||location.unrevealed||location.revealed===false)
+  return {error:'Mordren must be in a revealed Location to place a Bone Servant.'};
+ const maximum=battlefield.maxBones(g),count=Object.hasOwn(g.asc329||{},'bone')?battlefield.total(g):
+  battlefield.pieces(g).filter(piece=>g.tiles[piece.locationKey]&&(piece.hp==null||Number(piece.hp)>0)).length;
+ if(count>=maximum)return {error:`Mordren is already at his Bone Servant maximum (${maximum}).`};
+ battlefield.reconcile(g);
+ const existingIds=new Set(battlefield.pieces(g).map(piece=>piece.id));
+ if(!battlefield.place(g,locationKey,maximum))return {error:'A Bone Servant could not be placed in Mordren’s Location.'};
+ const placed=battlefield.pieces(g).find(piece=>!existingIds.has(piece.id));
+ finishBoneCard(payment);
+ (g.adventureLog??=[]).unshift(`Raise Bone Servant: Mordren places one Bone Servant at ${location.name||locationKey}.`);
+ return {cardId:payment.card.id,cost:1,pieceId:placed.id,locationKey};
+}
 function playGraveRecall(g,h,args={}){
  const payment=boneCardPayment(g,h,args,'H014-014','Grave Recall');
  if(payment.error)return payment;
@@ -681,6 +698,7 @@ function action(g,h,op,args={}){
   return enemies.answerHoldLineDeparture(g,h,args,{log:message=>(g.adventureLog??=[]).unshift(message)});
  }
  if(op==='PLAY_TOTEM_1071')return battlefield1071().playTotem(g,h,{...args,turnHero:h},{actor:h});
+ if(op==='PLAY_RAISE_BONE_SERVANT_1071')return playRaiseBoneServant(g,h,args);
  if(op==='PLAY_GRAVE_RECALL_1071')return playGraveRecall(g,h,args);
  if(op==='PLAY_SERVANT_ASSAULT_1071')return playServantAssault(g,h,args);
  if(op==='COMMAND_BONE_SERVANT')return commandBoneServant(g,h,args);
