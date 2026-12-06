@@ -8524,10 +8524,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Falling Scree pays
    await expect(panel.getByRole('button',{name:/Aldric · Dead Interpose.*2\/2 Health/})).toBeVisible();
    await expect(actor.locator('.hazard-owner-choice1070').getByRole('button',{name:/Dead Interpose/})).toHaveCount(0);
    expect(await read(owner)).toEqual(before);
-   await panel.getByRole('button',{name:/Aldric · Dead Interpose.*2\/2 Health/}).click();
+   const healthyChoice=panel.getByRole('button',{name:/Aldric · Dead Interpose.*2\/2 Health/});
+   await healthyChoice.click();
+   await expect(healthyChoice).toHaveCount(0);
    await expect(panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/})).toBeVisible();
    await reload(room,1,{claimTurn:false});
    await expect(panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/})).toBeVisible();
+   await expect(healthyChoice).toHaveCount(0);
    await panel.getByRole('button',{name:/Mordren · Bone Shield.*1\/2 Health/}).click();
    await expect(panel.getByRole('button',{name:/Bone Shield/})).toHaveCount(0);
    expect(await read(owner)).toEqual(before);
