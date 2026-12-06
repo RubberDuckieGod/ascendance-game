@@ -2650,7 +2650,7 @@ function compassPlacements1061(tile,origin){
  return legal(tile,origin).filter(option=>!rules?.q063RoutePlacementIssue(g,tile,option.x,option.y,option.edges));
 }
 function terms(t){return [t.terrain,t.type,...(t.traits||[]),...(t.poi||[]),...(t.resources||[])].filter(Boolean)}
-function valid(c,t){const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
+function valid(c,t){const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);if(c.id==='SD042'&&inspection)return inspection.patrolScheduleEligible(t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
 function enemy(type){
  if(type==='Scout')return {type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]};
  if(type==='Archer')return {type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]};
@@ -4269,6 +4269,9 @@ function settleGoblinSignalSearch1061(){
 function ambushSeverityLabel1061(ambush){
  return ambush?(ambush.bearer?' · Lantern of the First Watch ignores +1 Ambush Severity':' · +1 Ambush Severity from Arrows in the Bark'):'';
 }
+function patrolScheduleSeverityLabel1061(reduction){
+ return reduction?` · Goblin Patrol Schedule −${reduction} Severity`:'';
+}
 function startEncounter(source,origin=null){
  if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
@@ -4289,10 +4292,11 @@ function startEncounter(source,origin=null){
  const ambush=source==='Search Card'&&window.ascLightingLoot1061?.searchAmbush(g,ctx.ambushSearch1061,card,ctx.hero,key(ctx.x,ctx.y));
  const extraRules=window.ascPartyResourceExtras1058;
  const villageScoutReduction=!(mpMode==='remote'&&mpRoom)?extraRules?.takeVillageScout(g)||0:0;
- const severity=extraRules?.reduceVillageScoutSeverity(sr.severity+(ambush?.modifier||0),villageScoutReduction)
+ const patrolScheduleReduction=!(mpMode==='remote'&&mpRoom)?extraRules?.takeTravelReduction(g,'SD042')||0:0;
+ const severity=extraRules?.reduceVillageScoutSeverity(sr.severity+(ambush?.modifier||0),villageScoutReduction+patrolScheduleReduction)
   ??sr.severity+(ambush?.modifier||0);
  if(ctx.goblinSignalLocal1061)card={...card,goblinSignalLocal1061:ctx.goblinSignalLocal1061};
- pEnc={card,source,roll:severity,baseRoll:sr.baseRoll,severity,worldModifier:sr.modifier,fixedSeverity:sr.mode==='fixed'?sr.severity:null,severityMode:sr.mode,text:encResult(card,severity),origin:ctx,...(ambush?{ambush1061:ambush}:{}),...(villageScoutReduction?{villageScoutReduction1061:villageScoutReduction}:{})};
+ pEnc={card,source,roll:severity,baseRoll:sr.baseRoll,severity,worldModifier:sr.modifier,fixedSeverity:sr.mode==='fixed'?sr.severity:null,severityMode:sr.mode,text:encResult(card,severity),origin:ctx,...(ambush?{ambush1061:ambush}:{}),...(villageScoutReduction?{villageScoutReduction1061:villageScoutReduction}:{}),...(patrolScheduleReduction?{goblinPatrolScheduleReduction1061:patrolScheduleReduction}:{})};
  const linkedSearch=source==='Search Card'&&window.ascSearchTravelGold1061?.handles(ctx.searchTravelGoldCard1061);
  if(linkedSearch||ctx.searchRewardFollowUp1061){
   const mechanics=g.mechanics33621??={heroes:{}};
@@ -4302,9 +4306,9 @@ function startEncounter(source,origin=null){
   else ascSearchTravelGold1061.continueWith(g,ctx.searchRewardFollowUp1061,pEnc);
  }
  $('#encPanel').classList.remove('hidden');$('#encName').textContent=card.name;
- $('#severity').textContent=(sr.mode==='fixed'?`${severity} (Fixed — no Severity Roll)`:`${severity} (d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''})`)+ambushSeverityLabel1061(ambush)+(villageScoutReduction?` · Village Scout −${villageScoutReduction} Severity`:'');
+ $('#severity').textContent=(sr.mode==='fixed'?`${severity} (Fixed — no Severity Roll)`:`${severity} (d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''})`)+ambushSeverityLabel1061(ambush)+(villageScoutReduction?` · Village Scout −${villageScoutReduction} Severity`:'')+patrolScheduleSeverityLabel1061(patrolScheduleReduction);
  $('#encEffect').textContent=pEnc.text;
- if(sr.mode==='fixed')log(`ENCOUNTER (${source}): ${card.name} uses fixed Severity ${ctx.directSearchSeverityIncrease1061||villageScoutReduction?severity:ctx.fixedSeverity??ctx.severity??card.fixedSeverity??card.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);
+ if(sr.mode==='fixed')log(`ENCOUNTER (${source}): ${card.name} uses fixed Severity ${ctx.directSearchSeverityIncrease1061||villageScoutReduction||patrolScheduleReduction?severity:ctx.fixedSeverity??ctx.severity??card.fixedSeverity??card.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);
  else log(`ENCOUNTER (${source}): ${card.name} — Severity Roll d6 ${sr.baseRoll}${sr.modifier?` ${sr.modifier>0?'+':''}${sr.modifier} World Event`:''} = ${severity}.`);
  render()
 }
@@ -5466,7 +5470,8 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
- case'SD042':g.searchNextEncounterMod=-1;window.ascScoutPatrol1061?.forgetQuietRoadIncreases(g);break;case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
+ case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
+ case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD046':searchAddCond(h,'Rooted');break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
@@ -5810,7 +5815,7 @@ resolveSearch=function(packChoice){
  if(!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||
+ }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||c.id==='SD042'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -10997,6 +11002,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(tidalField&&Object.hasOwn(data,tidalField)){
        if(data[tidalField])g[tidalField]=clone(data[tidalField]);else delete g[tidalField];
      }
+     const commandTheFallenField=window.ascCommandTheFallen1061?.forcedField;
+     if(commandTheFallenField&&Object.hasOwn(data,commandTheFallenField)){
+       if(data[commandTheFallenField])g[commandTheFallenField]=structuredClone(data[commandTheFallenField]);
+       else delete g[commandTheFallenField];
+     }
      if(quickField&&data.quickStrike1061){
        for(const [h,offer] of Object.entries(data.quickStrike1061)){
          const turn=window.ascStatusRules33627?.body(g,h)?.statusActivation33627;
@@ -11487,13 +11497,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061||p.woundedHunter1061||pSearch.woundedHunter1061)){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,woundedHunter1061:clone(p.woundedHunter1061||null),scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
        $('#searchDraw').classList.remove('hidden');$('#searchName').textContent=p.card?.name||'Search';$('#elig').textContent=(p.card?.elig||[]).join(' / ');$('#searchEffect').textContent=p.card?.text||'';$('#searchSkipped').textContent=skipSearch.length?'Temporarily skipped: '+skipSearch.map(x=>x.name).join(', '):'Top card was eligible.';
-     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||Number(pEnc.villageScoutReduction1061||0)!==Number(p.villageScoutReduction1061||0)||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
+     }else if(p.kind==='encounter'&&!resolvingEncounter3306&&(!pEnc||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole||cardKey(pEnc.card)!==cardKey(p.card)||pEnc.encounterSerial33621!==p.encounterSerial33621||pEnc.roomWaiting3305||pEnc.baseRoll!==p.baseRoll||pEnc.severity!==p.severity||pEnc.text!==p.text||Number(pEnc.villageScoutReduction1061||0)!==Number(p.villageScoutReduction1061||0)||pEnc.goblinPatrolScheduleReduction1061!==p.goblinPatrolScheduleReduction1061||JSON.stringify(pEnc.enemyScouts1061??null)!==JSON.stringify(p.enemyScouts1061??null)||pEnc.forewarned1058!==!!p.forewarned1058||!!pEnc.ancientWisdom1061!==!!p.ancientWisdom1061||JSON.stringify(pEnc.truePaths33621)!==JSON.stringify(p.truePaths33621))){
        const regionalPressureLabel=window.ascEncounterEffects1070?.pressureLabel(p)||'';
        const villageScoutLabel=p.villageScoutReduction1061?` · Village Scout −${p.villageScoutReduction1061} Severity`:'';
        if(p.source==='First Visit Follow-up')delete g.forceNextEncounterSeverity320;
        g.mechanics33621??={heroes:{}};if(p.encounterSerial33621)g.mechanics33621.encounterSerial=p.encounterSerial33621;
-       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),villageScoutReduction1061:p.villageScoutReduction1061,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),enemyScouts1061:clone(p.enemyScouts1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
-       $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'')+villageScoutLabel;$('#encEffect').textContent=p.text||'';
+       pEnc={card:clone(p.card),source:p.source,roll:p.severity,baseRoll:p.baseRoll,severity:p.severity,worldModifier:p.worldModifier,regionalPressure1070:window.ascEncounterEffects1070?.pressureModifier(p),villageScoutReduction1061:p.villageScoutReduction1061,goblinPatrolScheduleReduction1061:p.goblinPatrolScheduleReduction1061,fixedSeverity:p.fixedSeverity,severityMode:p.severityMode,forewarned1058:!!p.forewarned1058,text:p.text,origin:clone(p.origin||{}),firstVisitTileKey:p.firstVisitTileKey||null,truePaths33621:clone(p.truePaths33621||null),encounterSerial33621:p.encounterSerial33621,effectSeed1070:p.effectSeed1070,goblinSignalSearch1061:clone(p.goblinSignalSearch1061||null),searchTravelGold1061:clone(p.searchTravelGold1061||null),enemyScouts1061:clone(p.enemyScouts1061||null),ambush1061:p.ambush1061,ancientWisdom1061:clone(p.ancientWisdom1061||null),roomHero3300:p.hero,roomAuthority3305:true};
+       $('#encPanel').classList.remove('hidden');$('#encName').textContent=p.card?.name||'Encounter';$('#severity').textContent=(p.severityMode==='fixed'?`${p.severity} (Fixed — no Severity Roll)`:`${p.severity} (d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''})`)+ambushSeverityLabel1061(p.ambush1061)+(regionalPressureLabel?' ·'+regionalPressureLabel:'')+villageScoutLabel+patrolScheduleSeverityLabel1061(p.goblinPatrolScheduleReduction1061);$('#encEffect').textContent=p.text||'';
        const sig=`${p.hero}|${cardKey(p.card)}|${p.round}|${p.severity}`;if(lastEncounterSig!==sig){lastEncounterSig=sig;if(p.severityMode==='fixed')log(`ENCOUNTER (${p.source}): ${p.card?.name} uses fixed Severity ${p.severity}. No d6 Severity Roll is made; Severity Roll modifiers do not apply.`);else log(`ENCOUNTER (${p.source}): ${p.card?.name} — room Severity Roll d6 ${p.baseRoll}${p.worldModifier?` ${p.worldModifier>0?'+':''}${p.worldModifier} World Event`:''}${p.forewarned1058?' -1 Forewarned':''}${regionalPressureLabel} = ${p.severity}.`)}
      }else if(p.kind==='explore'&&(!pLoc||pLoc.roomAuthority3305&&cardKey(pLoc)!==cardKey(p.tile))){
        pLoc=clone(p.tile);pLoc.roomAuthority3305=true;skipLoc=clone(p.skipped||[]);g.pendingExploreHero3257=p.hero;const origin=p.origin||activePos();
@@ -11993,8 +12003,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const inspectionId=cardKey(pSearch?.card);
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveSearchDeckInspection1061(inspectionId);
-   if(cardKey(pSearch?.card)==='SD081'&&pSearch.roomAuthority3305&&!remote()){
-    log('Reconnect before resolving Village Scout.');return false;
+   if(['SD042','SD081'].includes(cardKey(pSearch?.card))&&pSearch.roomAuthority3305&&!remote()){
+    log(`Reconnect before resolving ${pSearch.card.name}.`);return false;
    }
    if(!(remote()&&pSearch?.roomAuthority3305)){
     const search=pSearch;
@@ -12072,10 +12082,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(cabin?.itemId)showSearchLootReward(searchingHero,cabin);
     return true;
    }
-   if(ack.result?.villageScout1061){
+   if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'village-scout');
-    log('Village Scout: the next Travel Encounter this Round has −1 Severity.');
+    log(`${searchCard.name}: the next Travel Encounter this Round has −1 Severity.`);
     return true;
    }
    if(ack.result?.oldKingdomInscription1061){

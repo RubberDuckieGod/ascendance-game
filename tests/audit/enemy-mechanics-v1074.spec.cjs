@@ -9703,3 +9703,62 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen
   await info.attach('command-the-fallen-native-push',{contentType:'application/json',body:JSON.stringify({before,attacked,result,receipt})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Command the Fallen follows a paid Shield Charge and Aldric stays at the source`,async({browser},info)=>{
+ const hero='Mordren',cardId='H014-018';
+ const room=await setup(browser,{quest:'Q003',party:['Aldric',hero],actor:'Aldric',turnActions:{Aldric:3,[hero]:2},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},cards:{Aldric:['H001-006'],[hero]:[cardId]},equipped:{Aldric:{Weapon:'EQ116'}},
+  boneServants:['2,0','0,0'],enemies:[{id:'E001',key:'1,0',patch:{name:'Charge target',hp:30,max:30}}]},multi);
+ const [actor,owner=actor]=room.pages,prompts=[];
+ const read=page=>page.evaluate(cardId=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,'Mordren'),enemy=W.find(g,'fixture-E001-0',false);
+  return {round:g.round,aldric:W.key(heroPos('Aldric')),aldricActions:g.actions,
+   charge:g.heroDiscard.filter(card=>card.id==='H001-006').map(card=>card.uid),
+   hand:unit.hand.filter(card=>card.id===cardId).map(card=>card.uid),discard:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),
+   actions:unit.actions,enemy:enemy?{id:enemy.en.roomEnemyId3301??null,key:enemy.key,hp:enemy.en.hp}:null,
+   bones:ascBattlefieldSupport1071.pieces(g).map(({id,hp,locationKey})=>({id,hp,locationKey}))};
+ },cardId);
+ try{
+  actor.removeAllListeners('dialog');
+  actor.on('dialog',dialog=>{
+   const message=dialog.message();prompts.push(message);
+   if(dialog.type()==='confirm')return /move Charge target/.test(message)?dialog.accept():dialog.dismiss();
+   if(dialog.type()!=='prompt')return dialog.dismiss();
+   const location=message.includes('choose connected Location')?1:2;
+   const option=message.split('\n').find(line=>line.endsWith(`Enemy rules road ${location}`));
+   return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+  });
+  const before=await read(owner),[held]=before.hand,[chosen]=before.bones;
+  expect(before).toMatchObject({aldric:'0,0',aldricActions:3,actions:2,enemy:{key:'1,0',hp:30},discard:[],charge:[],
+   bones:[{locationKey:'2,0'},{locationKey:'0,0'}]});
+  await actor.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  const choices=owner.getByRole('group',{name:'Command the Fallen',exact:true});
+  const button=choices.getByRole('button',{name:/Command the Fallen.*2\/2 Health/});
+  try{await expect(button).toBeVisible({timeout:15000})}catch(error){
+   const local=await owner.evaluate(()=>{
+    const rule=ascCommandTheFallen1061,pending=rule.pendingForced(g),target=pending&&ascEnemyWorld1074.find(g,pending.enemyId,false);
+    return {hero:controlledHero(),phase:g.phase,raw:g[rule.forcedField]??null,pending,
+     target:target&&{key:target.key,hp:target.en.hp},
+     offer:target&&rule.offer(g,target.en,[pending.from,pending.to],pending.turn,pending.cardUid,pending.entryId),
+     group:document.getElementById('commandTheFallenChoice1061')?.innerText??null,
+     sync:ascDebug3271.events.filter(event=>event.dir==='COMBAT').slice(-12)
+      .map(({type,detail})=>({type,detail}))};
+   });
+   await info.attach('shield-charge-owner-pending-state',{contentType:'application/json',body:JSON.stringify(local)});
+   throw error;
+  }
+  const afterCharge=await read(actor);
+  expect(afterCharge).toMatchObject({aldric:'1,0',aldricActions:1,charge:[expect.any(String)],enemy:{key:'2,0'},hand:[held],actions:2});
+  expect(afterCharge.enemy.hp).toBeLessThan(30);expect(afterCharge.enemy.hp).toBeGreaterThan(2);
+  if(multi)await expect(actor.getByRole('group',{name:'Command the Fallen',exact:true})).toContainText('Waiting for Mordren');
+  await reload(room,multi?1:0,{claimTurn:false});await expect(button).toBeVisible();
+  await button.click();
+  const expected={...afterCharge,actions:1,hand:[],discard:[held],enemy:{...afterCharge.enemy,hp:afterCharge.enemy.hp-2}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const receipt=multi?await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+   packet.data?.result?.commandTheFallen)?.data.result.commandTheFallen):null;
+  if(multi)expect(receipt).toMatchObject({cardUid:held,pieceId:chosen.id,enemyId:before.enemy.id,from:'1,0',to:'2,0',cost:1,damage:2});
+  await reload(room,multi?1:0,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(expected);
+  await info.attach('command-the-fallen-native-shield-charge',{contentType:'application/json',body:JSON.stringify({before,afterCharge,expected,receipt,prompts})});
+ }finally{await room.close()}
+});

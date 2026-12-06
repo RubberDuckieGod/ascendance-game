@@ -1820,6 +1820,125 @@ function inspectIronhavenVisit(game=g){
   }))};
 }
 
+function prepareShadowleatherWorkbench(){
+ const hero='Aldric';
+ init('Q025',[hero]);lobbySetMultiplayerControls('local','',hero);lobbyClose();
+ const campaign=g.campaign,instance='q025-shadowleather-native';
+ campaign.instanceId32537=instance;
+ campaign.professionMastery3280={Blacksmithing:4};
+ campaign.factionReputation3342={};
+ if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected a fresh Q025 Downtime campaign.');
+ if(g.tiles['0,0']?.id!=='L088')throw Error('Expected the published Q025 Ironhaven setup.');
+
+ // Load a revealed checkpoint after the earlier mine fights. Both crews still need their paid rescue.
+ let origin={x:0,y:0};const route={};
+ for(const id of ['L094','L095','L097']){
+  const index=g.pool.findIndex(tile=>tile.id===id);
+  if(index<0)throw Error(`Expected the authored ${id} in the Q025 deck.`);
+  const [tile]=g.pool.splice(index,1);
+  const placement=legal(tile,origin)[0];
+  if(!placement)throw Error(`Expected a legal ${id} connection from the raised mine route.`);
+  origin={x:placement.x,y:placement.y};
+  const at=key(origin.x,origin.y);
+  g.tiles[at]={...tile,edges:placement.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
+  genericQuestReveal(g.tiles[at],origin.x,origin.y);
+  g.tiles[at].enemies=[];
+  route[id]=at;
+ }
+ g.hero=origin;g.activeHero=g.turnHero=hero;g.actions=3;g.round=3;g.phase='Hero Phase';
+ g.gold=300;g.encDeck=[];
+ for(const [id,qty] of [['LT051',3],['LT060',1],['LT104',1]]){
+  for(let copy=0;copy<qty;copy++){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error(`Expected ${qty} printed copies of ${id}.`);
+   g.lootDeck.splice(index,1);
+  }
+  addInventoryItem(hero,id,'loot',qty);
+ }
+ if(g.equipmentDecks.Rare.filter(id=>id==='EQ084').length!==1)throw Error('Expected one printed Shadowleather Coat.');
+ render();return route;
+}
+
+function inspectShadowleatherWorkbench(){
+ const hero='Aldric',campaign=g.campaign,materials=['LT051','LT060','LT104'];
+ const inventory=id=>(g.inventory[hero]||[]).filter(item=>item.id===id).reduce((total,item)=>total+item.qty,0);
+ const crews=Object.fromEntries(Object.values(campaign.c34Quest.objectives).map(crew=>[crew.loc,crew.hp]));
+ return {status:campaign.questStatus.Q025,downtime:campaign.downtime===true,actions:heroActionCount(hero),gold:g.gold,
+  location:key(g.hero.x,g.hero.y),crews,round:g.round,
+  workbench:ascDowntimeRules33622.availableTool(g,hero,'Master Workbench','L088')?.id==='L088',
+  victory:(campaign.history||[]).filter(entry=>entry.quest==='Q025'&&entry.outcome==='Completed'),
+  held:materials.map(inventory),spent:(g.lootDiscard||[]).filter(id=>materials.includes(id)),
+  coat:inventory('EQ084'),equipped:Object.values(g.equipped[hero]||{}).flat().includes('EQ084'),stock:g.equipmentDecks.Rare};
+}
+
+test('CR053 crafts one Shadowleather Coat after two paid Q025 crew rescues and a saved Ironhaven Workbench visit',async({page},info)=>{
+ await open(page);
+ const route=await page.evaluate(prepareShadowleatherWorkbench);
+ const read=()=>page.evaluate(inspectShadowleatherWorkbench);
+ const opening=await read();
+ expect(opening).toMatchObject({status:'Available',location:route.L097,actions:3,workbench:false,
+  crews:{L095:1,L097:1},held:[3,1,1],coat:0,equipped:false,victory:[]});
+
+ const rescue=page.locator('#questObjectivePanel').getByRole('button',{name:/Quest Interaction/});
+ await rescue.click();
+ const first=await read();
+ expect(first).toMatchObject({status:'Available',actions:2,workbench:false,crews:{L095:1,L097:0},victory:[]});
+ await page.locator(`#board .tile[data-key="${route.L095}"] .tname`).click();
+ await expect.poll(read).toMatchObject({location:route.L095});
+ if((await read()).actions===0){
+  const round=(await read()).round;
+  const pass=page.locator('#pass32521');
+  if(await pass.isEnabled())await pass.click();
+  await page.waitForFunction(round=>g.round>round&&g.phase==='Hero Phase'&&heroActionCount('Aldric')>0,round);
+ }
+ await rescue.click();
+ await expect.poll(read).toMatchObject({status:'Completed',crews:{L095:0,L097:0},coat:0,
+  victory:[{quest:'Q025',event:'WE009',outcome:'Completed'}]});
+ const proceed=page.getByRole('button',{name:/^Proceed to Downtime/});
+ if(await proceed.isVisible())await proceed.click();
+ await expect.poll(read).toMatchObject({downtime:true,workbench:true,location:route.L095});
+
+ const inventory=page.locator('#inventoryOverlay');
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await inventory.locator('#invTabDowntime').click();
+ const activity=inventory.locator('[data-downtime-hero33622="Aldric"]');
+ await activity.getByRole('button',{name:'Craft',exact:true}).click();
+ await expect(activity).toContainText('Chosen: Craft');
+ await inventory.locator('#invTabCrafting').click();
+ await inventory.locator('#craftSearch').fill('CR053');
+ const recipe=inventory.locator('#craftingList .craftRecipe').filter({hasText:'CR053 — Shadowleather Coat'});
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeDisabled();
+ await inventory.getByRole('button',{name:'Visit Ironhaven Master Workbench',exact:true}).click();
+ await expect(inventory.locator('#craftLocation')).toHaveText('Aldric · Ironhaven · Master Workbench');
+ for(const content of ['Fine Leather x3','Nightshade x1','Black Pearl x1','75 Gold','Master Workbench'])
+  await expect(recipe).toContainText(content);
+ const before=await read();
+ expect(before).toMatchObject({location:route.L095,held:[3,1,1],coat:0,equipped:false,spent:[]});
+ await craft.click();
+ const after={...before,gold:before.gold-75,held:[0,0,0],coat:1,
+  stock:before.stock.filter(id=>id!=='EQ084'),spent:['LT051','LT051','LT051','LT060','LT104']};
+ await expect.poll(read).toEqual(after);
+ await expect(craft).toBeDisabled();
+
+ const save=await page.evaluate(()=>buildSaveFile('Earned Shadowleather Coat'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascQuestTransition33626?.ready()&&window.ascDowntime33622);
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},save);
+ await expect.poll(read).toEqual(after);
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await inventory.locator('#invTabInventory').click();
+ await inventory.locator('#inventoryList').getByRole('button',{name:'Shadowleather Coat',exact:true}).click();
+ const tree=page.locator('#craftingTreeDialog1061');
+ await expect(tree.getByRole('heading',{name:'Shadowleather Coat',exact:true})).toBeVisible();
+ const branch=tree.locator('[data-crafting-tree-branch="CR053"]');
+ for(const content of ['Leatherworking','Tier III','Master Workbench','75 Gold listed','5 Actions printed Craft Time'])
+  await expect(branch).toContainText(content);
+ for(const [id,qty] of [['LT051',3],['LT060',1],['LT104',1]])
+  await expect(branch.locator(`:scope > ul > [data-crafting-tree-ingredient="${id}"]`)).toHaveAttribute('data-quantity',String(qty));
+ await info.attach('cr053-earned-master-workbench-paid-native',{contentType:'application/json',body:JSON.stringify({opening,first,before,after},null,2)});
+});
+
 async function craftWardenAtVisitedIronhaven(page){
  const before=await page.evaluate(inspectIronhavenVisit);
  expect(before).toMatchObject({held:{LT068:1,LT082:2,LT086:1,LT159:1,EQ085:0},

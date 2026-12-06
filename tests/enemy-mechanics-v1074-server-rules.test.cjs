@@ -11184,16 +11184,23 @@ for(const weapon of ['EQ007','EQ019','EQ115'])test(`Paid Arcane Missile with ${w
  if(bloodletter)assert.deepEqual(saved.tiles['1,0'].enemies[1].conditions,['Bleeding']);
 });
 
-for(const arcane of [false,true])test(`LT147 Archmage Arcane Missile saves the exact free card and primary Ember ${arcane?'with its optional Arcane splash':'from an ordinary Location'}`,async()=>{
- const hero='Vaelis',card={id:'H004-002',name:'Arcane Missile',uid:'archmage-primary-copy',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
- const spare={...card,uid:'archmage-spare-copy'};
+for(const weapon of ['EQ067','EQ061','EQ074'])for(const arcane of [false,true])test(
+ `LT147 ${weapon==='EQ067'?'Archmage':weapon} Arcane Missile saves the exact free card and primary Ember ${arcane?'with its optional Arcane splash':'from an ordinary Location'}`,async()=>{
+ const hero='Vaelis',card={id:'H004-002',name:'Arcane Missile',uid:'missile-primary-copy',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
+ const spare={...card,uid:'missile-spare-copy'},encounter=weapon==='EQ067'?null:`missile-${weapon}-encounter`;
+ const discountField=weapon==='EQ067'?'archmageStaffRound32612':weapon==='EQ061'?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612';
+ const receiptField=weapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:20,max:20,armor:0},setup(game,enemy){
   game.partyHeroes=[hero,'Lyra'];game.activeHero=hero;
   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   game.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card,spare],deck:[],discard:[]}};
-  game.equipped[hero]={Weapon:'EQ067',Accessory:[]};game.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
+  game.equipped[hero]={Weapon:weapon,Accessory:[]};game.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
   game.levels[hero]=1;game.xp[hero]=0;
   if(arcane)game.tiles['0,0'].traits=['Arcane'];
+  if(encounter){
+   game.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
+   enemy.encounterToken=encounter;
+  }
   game.tiles['1,0'].enemies=[enemy];
   game.tiles['0,0'].enemies=[{...copy(enemy),enemyUid1074:'second-missile-enemy'}];
   game.tiles['2,0'].enemies=[{...copy(enemy),enemyUid1074:'outside-missile-range'}];
@@ -11202,7 +11209,7 @@ for(const arcane of [false,true])test(`LT147 Archmage Arcane Missile saves the e
  const primary=state.tiles['1,0'].enemies[0],second=state.tiles['0,0'].enemies[0],outside=state.tiles['2,0'].enemies[0];
  const target=primary.roomEnemyId3301,splashTarget=second.roomEnemyId3301;
  const body=game=>game.heroRuntimeStates[hero];
- const proposal=({selected=target,uid=card.uid,addSplash=arcane}={})=>{
+ const proposal=({selected=target,uid=card.uid,addSplash=arcane,token=encounter}={})=>{
   const prior=W.find(state,selected,false).en;
   const primaryEventId='printed-first-arcane-missile',secondaryEventId='optional-arcane-missile-splash';
   const hits=[{enemyId:selected,incoming:2,afterDamage:3,beforeState:prior.enemyState1074||{},
@@ -11215,39 +11222,86 @@ for(const arcane of [false,true])test(`LT147 Archmage Arcane Missile saves the e
      ranged:false,damageType:'Physical',eventId:secondaryEventId}});
    changes.push({enemyId:splashTarget,hpDelta:-1});
   }
-  return {changes,enemyEvents1074:hits,weaponAttack33621:{arcaneMissile1061:{cardUid:uid,primaryEventId,
+  return {changes,enemyEvents1074:hits,weaponAttack33621:{arcaneMissile1061:{cardUid:uid,primaryEventId,...(token?{encounter:token}:{}),
    ...(addSplash?{secondaryEventId}:{})}}};
  };
- const use=(client,id,patch)=>client.rpc('COMBAT_COMMAND','',{id,...proposal(patch)});
- assert.equal((await use(b,'ARCHMAGE-FOREIGN')).type,'COMBAT_COMMAND_REJECTED');
- assert.match((await use(a,'ARCHMAGE-WRONG-CARD',{uid:'unknown-copy'})).data.reason,/exact held card/);
- assert.match((await use(a,'ARCHMAGE-OUTSIDE',{selected:outside.roomEnemyId3301})).data.reason,/revealed open connection/);
+ const use=(client,id,patch)=>client.rpc('COMBAT_COMMAND','',{id:`MISSILE-${id}`,...proposal(patch)});
+ assert.equal((await use(b,'FOREIGN')).type,'COMBAT_COMMAND_REJECTED');
+ assert.match((await use(a,'WRONG-CARD',{uid:'unknown-copy'})).data.reason,/exact held card/);
+ assert.match((await use(a,'OUTSIDE',{selected:outside.roomEnemyId3301})).data.reason,/revealed open connection/);
+ if(encounter){
+  assert.match((await use(a,'STALE-ENCOUNTER',{token:'older-travel-encounter'})).data.reason,/current Action or Staff discount/);
+  assert.match((await use(a,'NO-ENCOUNTER',{token:null})).data.reason,/current Action or Staff discount/);
+ }
  if(arcane){
   const unqualified=proposal();
   unqualified.enemyEvents1074[1].attack.dragonfireEmber1061=true;
   assert.match((await a.rpc('COMBAT_COMMAND','',{id:'ARCHMAGE-EMBER-ON-SPLASH',...unqualified})).data.reason,/Dragonfire Ember needs/);
- }else assert.match((await use(a,'ARCHMAGE-INVALID-SPLASH',{addSplash:true})).data.reason,/second Enemy.*Arcane Location/);
- const expectedBefore={health:20,splash:20,actions:body(state).actions,hand:[card.uid,spare.uid],discard:[],discount:null,mark:null};
+ }else assert.match((await use(a,'INVALID-SPLASH',{addSplash:true})).data.reason,/second Enemy.*Arcane Location/);
+ const expectedBefore={health:20,splash:20,actions:body(state).actions,hand:[card.uid,spare.uid],discard:[],discount:null,receipt:null,mark:null};
  const view=game=>({health:W.find(game,target,false).en.hp,splash:W.find(game,splashTarget,false).en.hp,actions:body(game).actions,
   hand:body(game).hand.map(row=>row.uid),discard:body(game).discard.map(row=>row.uid),
-  discount:body(game).archmageStaffRound32612??null,mark:game[W.dragonfireField]?.[hero]?.eventId??null});
+  discount:body(game)[discountField]??null,receipt:encounter?game.enemyRules1074?.[receiptField]?.[hero]??null:null,
+  mark:game[W.dragonfireField]?.[hero]?.eventId??null});
  assert.deepEqual(view((await b.canonical()).data.game),expectedBefore);
  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
- try{assert.match((await use(a,'ARCHMAGE-SAVE')).data.reason,/Arcane Missile could not be saved/);}
+ try{assert.match((await use(a,'SAVE')).data.reason,/Arcane Missile could not be saved/);}
  finally{fs.rmdirSync(file+'.tmp');}
  assert.deepEqual(view((await b.canonical()).data.game),expectedBefore);
- const accepted=await use(a,'ARCHMAGE-SAVE');
+ const accepted=await use(a,'SAVE');
  assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
- const expected={...expectedBefore,health:17,splash:arcane?19:20,hand:[spare.uid],discard:[card.uid],discount:state.round,mark:'printed-first-arcane-missile'};
+ const expected={...expectedBefore,health:17,splash:arcane?19:20,hand:[spare.uid],discard:[card.uid],discount:encounter??state.round,
+  receipt:encounter?{cardId:card.id,cardUid:card.uid,encounter,attack:true}:null,mark:'printed-first-arcane-missile'};
  assert.deepEqual(view((await b.canonical()).data.game),expected);
  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
- assert.equal((await use(a,'ARCHMAGE-SAVE')).data.duplicate,true);
- assert.match((await use(a,'ARCHMAGE-SECOND-FREE',{uid:spare.uid})).data.reason,/current Action or Staff discount/);
+ assert.equal((await use(a,'SAVE')).data.duplicate,true);
+ assert.match((await use(a,'SECOND-FREE',{uid:spare.uid})).data.reason,/current Action or Staff discount/);
  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(a.ws,'close');a.ws.terminate();await ended;
  const resumed=await connect(name,hero);
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
+for(const weapon of ['EQ061','EQ074'])test(`LT147 ${weapon} Arcane Missile carries the first-use limit across Rounds until the Encounter changes`,async t=>{
+ const hero='Vaelis',round=2,previous='older-staff-missile-encounter';
+ const bodyField=weapon==='EQ061'?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612';
+ const receiptField=weapon==='EQ061'?'runicApprenticeCasts1061':'runicWandCasts1061';
+ for(const nextEncounter of [false,true])await t.test(nextEncounter?'different Encounter':'same Encounter in the next Round',async()=>{
+  const encounter=nextEncounter?'new-staff-missile-encounter':previous;
+  const card={id:'H004-002',name:'Arcane Missile',uid:'later-arcane-missile',cost:1,speed:'Action',traits:'Arcane; Spell',category:'Attack'};
+  const {a,b}=await room('E001',{owner:hero,peer:'Lyra',round,enemy:{hp:20,max:20,armor:0},setup(g,enemy){
+   g.round=round;g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;
+   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   g.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:3,conditions:[],hand:[card],discard:[],deck:[],
+    [bodyField]:previous,playedSpellRound:round-1}};
+   g.equipped[hero]={Weapon:weapon,Accessory:[]};g.levels[hero]=1;g.xp[hero]=0;
+   g.inventory[hero]=[{id:'LT147',kind:'loot',key:'loot:LT147',qty:1}];
+   g.activeEncounter320={token:encounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
+   W.state(g)[receiptField]={[hero]:{cardId:'H004-003',cardUid:'earlier-spell',encounter:previous,attack:true}};
+   enemy.encounterToken=encounter;
+  }});
+  const before=(await a.canonical()).data.game,enemy=one(before),enemyId=enemy.roomEnemyId3301;
+  const eventId='later-missile-event',attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,
+   damageType:'Physical',equipmentCard1061:card.id,arcaneMissileCardUid1061:card.uid,dragonfireEmber1061:true,eventId};
+  const reply=await a.rpc('COMBAT_COMMAND','',{round,changes:[{enemyId,hpDelta:-3}],
+   weaponAttack33621:{arcaneMissile1061:{cardUid:card.uid,primaryEventId:eventId,encounter}},
+   enemyEvents1074:[{enemyId,incoming:2,afterDamage:3,beforeState:enemy.enemyState1074,attack}]});
+  const after=(await b.canonical()).data.game,caster=S.body(after,hero);
+  assert.equal(caster.actions,S.body(before,hero).actions);
+  if(!nextEncounter){
+   assert.equal(reply.type,'COMBAT_COMMAND_REJECTED');assert.match(reply.data.reason,/current Action or Staff discount/);
+   assert.equal(one(after).hp,20);assert.deepEqual(caster.hand,[card]);
+   assert.equal(W.dragonfireAvailable(after,hero),true);
+   assert.equal(caster[bodyField],previous);
+   assert.deepEqual(after.enemyRules1074[receiptField],before.enemyRules1074[receiptField]);
+   return;
+  }
+  assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+  assert.equal(one(after).hp,17);assert.deepEqual(caster.discard,[card]);assert.equal(caster[bodyField],encounter);
+  assert.equal(after[W.dragonfireField][hero].eventId,eventId);
+  assert.deepEqual(after.enemyRules1074[receiptField][hero],{cardId:card.id,cardUid:card.uid,encounter,attack:true});
+ });
 });
 
 test('EN040 Sidestep commits Lucien’s authenticated voluntary Move with the two-Action charge',async()=>{
@@ -12721,10 +12775,116 @@ function villageScoutFixture(g){
   searchLimit:2,searchCount:0,enemies:[],revealed:true});
  g.searchDeck=[{id:'SD081',name:'Village Scout',elig:['Any Outdoor']}];
 }
+function patrolScheduleFixture(g,{quest='Q004',event='WE002',id='L006',name='Goblin Lookout',terrain='Forest',trait='Goblin Structure'}={}){
+ villageScoutFixture(g);
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+ Object.assign(g.tiles['0,0'],{id,name,terrain,traits:['Outdoor',trait]});
+ g.searchDeck=[{id:'SD042',name:'Goblin Patrol Schedule',elig:['Goblin Structure','Goblin Camp','Fortress']}];
+}
 const scoutTravel=(client,args={})=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
  source:'Travel',origin:{x:0,y:0},worldModifier:1,...args});
 const settleScoutTravel=(client,pending)=>client.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
  encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{rest:'decline'}});
+for(const scenario of [
+ {name:'fixed',fixed:3,transactional:true},
+ {name:'minimum',fixed:1,site:{id:'L010',name:'Goblin Encampment',trait:'Goblin Camp'}},
+ {name:'rolled',site:{quest:'Q008',event:'WE003',id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',trait:'Fortress'}},
+])test(`SD042 paid Goblin Patrol Schedule reduces its next ${scenario.name} Travel draw once`,async t=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b,name}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,scenario.site);
+  g.encDeck=[
+   ...(scenario.transactional?[{id:'EN028',name:'Hidden Trail',type:'Respite',fixedSeverity:7,uid:'patrol-schedule-skip'}]:[]),
+   {id:'EN030',name:'Quiet Road',type:'Respite',uid:'patrol-schedule-target',
+    ...(scenario.fixed?{fixedSeverity:scenario.fixed}:{})},
+   {id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3,uid:'patrol-schedule-control'},
+  ];
+ }});
+ const drawTravel=(args={})=>scoutTravel(a,{worldModifier:0,...args});
+ if(scenario.transactional){
+  const trail=await drawTravel();
+  assert.equal(trail.type,'EXPLORATION_COMMAND_ACK',trail.data.reason);
+  assert.equal(trail.data.result.pending.card.uid,'patrol-schedule-skip');
+  assert.equal((await settleScoutTravel(a,trail.data.result.pending)).type,'EXPLORATION_COMMAND_ACK');
+ }
+ const before=(await a.canonical()).data.game;
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD042']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.pending.card.id,'SD042');
+ const resolveSearch=()=>a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'PATROL-SCHEDULE'});
+ const file=path.join(dir,name+'.json');
+ if(scenario.transactional){
+  assert.equal((await b.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await resolveSearch();
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Goblin Patrol Schedule step could not be saved/);
+   const held=(await a.canonical()).data;
+   assert.equal(held.explorationAuthority3305.pendingByHero.Lyra.card.id,'SD042');
+   assert.equal(Scout.travelReductionCount(held.game,'SD042'),0);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const resolve=await resolveSearch();
+ assert.equal(resolve.type,'EXPLORATION_COMMAND_ACK',resolve.data.reason);
+ const armed=(await b.canonical()).data.game;
+ assert.equal(armed.lyra.actions,before.lyra.actions-1);
+ assert.equal(armed.tiles['0,0'].searchCount,1);
+ assert.deepEqual(armed.encDeck,before.encDeck);
+ assert.equal((await resolveSearch()).data.duplicate,true);
+ assert.equal(Scout.travelReductionCount(armed,'SD042'),1);
+ assert.deepEqual(armed.partySearchDiscard1058.map(card=>card.id),['SD042']);
+ const nextDraw=()=>drawTravel({id:'PATROL-TRAVEL-ONCE'});
+ if(scenario.transactional){
+  const skipped=await drawTravel();
+  assert.equal(skipped.type,'EXPLORATION_COMMAND_ACK',skipped.data.reason);
+  assert.equal(skipped.data.result.skipped,true);
+  const retained=(await a.canonical()).data.game;
+  assert.equal(Scout.travelReductionCount(retained,'SD042'),1);
+  assert.deepEqual(retained.encDeck,armed.encDeck);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await nextDraw();
+   assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Goblin Patrol Schedule step could not be saved/);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   assert.equal(Scout.travelReductionCount(saved,'SD042'),1);
+   assert.deepEqual(saved.encDeck,armed.encDeck);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const next=await nextDraw();
+ assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+ const pending=next.data.result.pending;
+ assert.equal(pending.card.uid,'patrol-schedule-target');
+ const incoming=scenario.fixed??Math.max(1,pending.baseRoll+pending.worldModifier);
+ t.diagnostic(JSON.stringify({mode:pending.severityMode,incoming,severity:pending.severity,baseRoll:pending.baseRoll,
+  modifier:pending.worldModifier,scheduleReduction:pending.goblinPatrolScheduleReduction1061??null}));
+ assert.equal(pending.severity,Math.max(1,incoming-1));
+ assert.equal(pending.goblinPatrolScheduleReduction1061,1);
+ assert.equal((await nextDraw()).data.duplicate,true);
+ assert.equal(Scout.travelReductionCount(JSON.parse(fs.readFileSync(file,'utf8')).state.game,'SD042'),0);
+ assert.equal((await settleScoutTravel(a,pending)).type,'EXPLORATION_COMMAND_ACK');
+ const second=await drawTravel(),control=second.data.result.pending;
+ assert.equal(second.type,'EXPLORATION_COMMAND_ACK',second.data.reason);
+ assert.equal(control.card.uid,'patrol-schedule-control');
+ assert.equal(control.severity,3);
+ assert.equal(control.goblinPatrolScheduleReduction1061,undefined);
+});
+test('SD042 cannot be drawn at a Goblin Stronghold merely named a War Camp',async()=>{
+ const Scout=require('../public/party-resource-extras-v1058.js');
+ const {a,b}=await room('E001',{setup(g){
+  patrolScheduleFixture(g,{quest:'Q008',event:'WE003',id:'L019',name:'Goblin War Camp',terrain:'Camp',trait:'Goblin Stronghold'});
+ }});
+ const before=(await a.canonical()).data.game;
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD042']});
+ assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+ assert.equal(search.data.result.noEligible,true);
+ const after=(await b.canonical()).data.game;
+ assert.equal(after.lyra.actions,before.lyra.actions);
+ assert.equal(after.tiles['0,0'].searchCount,0);
+ assert.deepEqual(after.searchDeck,before.searchDeck);
+ assert.equal(Scout.travelReductionCount(after,'SD042'),0);
+});
 for(const fixed of [3,1])test(`SD081 spends one scoped reduction on the next fixed Travel Encounter at Severity ${fixed}`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b,name}=await room('E001',{setup(g){
@@ -12813,25 +12973,30 @@ for(const fixed of [3,1])test(`SD081 spends one scoped reduction on the next fix
  assert.equal((await b.canonical()).data.game.searchNextEncounterMod,0);
 });
 
-test('SD081 expires across a genuine room Round and cannot be reinstated by an old snapshot',async()=>{
+const encounterReducers=[
+ {id:'SD081',field:'villageScout1061',receipt:'villageScoutReduction1061',setup:villageScoutFixture,modifier:1},
+ {id:'SD042',field:'goblinPatrolSchedule1061',receipt:'goblinPatrolScheduleReduction1061',setup:patrolScheduleFixture,modifier:0},
+];
+for(const reducer of encounterReducers)test(
+ `${reducer.id} expires across a genuine room Round and cannot be reinstated by an old snapshot`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
-  villageScoutFixture(g);
+  reducer.setup(g);
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:3}];
  }});
- const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD081']});
+ const draw=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
  const resolved=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
  const snapshot=(await a.canonical()).data;
- assert.equal(Scout.villageScoutCount(snapshot.game),1);
+ assert.equal(Scout.travelReductionCount(snapshot.game,reducer.id),1);
  assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
  const started=a.messages.length;
  assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
  const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
  const state=copy((await a.canonical()).data);
- assert.equal(state.game.villageScout1061.round,1);
+ assert.equal(state.game[reducer.field].round,1);
  Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},activeHero:'Lyra',turnHero:null});
  delete state.game.roomAuthority3300;
  const advanced=await a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
@@ -12839,38 +13004,38 @@ test('SD081 expires across a genuine room Round and cannot be reinstated by an o
  assert.equal(advanced.type,'ROUND_RESOLVE_ACK',advanced.data.reason);
  const next=(await b.canonical()).data;
  assert.equal(next.game.round,2);
- assert.equal(next.game.villageScout1061,undefined);
- next.game.villageScout1061={...snapshot.game.villageScout1061,round:2};
+ assert.equal(next.game[reducer.field],undefined);
+ next.game[reducer.field]={...snapshot.game[reducer.field],round:2};
  assert.ok(await patch(b,next));
- assert.equal((await a.canonical()).data.game.villageScout1061,undefined);
+ assert.equal((await a.canonical()).data.game[reducer.field],undefined);
  const claimant=next.turnAuthority3300?.turnHero==='Aldric'?b:a;
  const claim=await claimant.rpc('TURN_COMMAND','CLAIM_TURN',{round:2});
  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
- const encounter=await scoutTravel(claimant,{round:2});
+ const encounter=await scoutTravel(claimant,{round:2,worldModifier:reducer.modifier});
  assert.equal(encounter.type,'EXPLORATION_COMMAND_ACK',encounter.data.reason);
  const pending=encounter.data.result.pending;
- assert.deepEqual([pending.severityMode,pending.severity,pending.villageScoutReduction1061],['fixed',3,undefined]);
+ assert.deepEqual([pending.severityMode,pending.severity,pending[reducer.receipt]],['fixed',3,undefined]);
 });
 
-for(const source of ['True Paths','Ancient Wisdom'])test(
- `SD081 preserves the one flat reduction when ${source} replaces the rolled Severity die`,async()=>{
+for(const reducer of encounterReducers)for(const source of reducer.id==='SD081'?['True Paths','Ancient Wisdom']:['True Paths'])test(
+ `${reducer.id} preserves the one flat reduction when ${source} replaces the rolled Severity die`,async()=>{
  const Scout=require('../public/party-resource-extras-v1058.js');
  const {a,b}=await room('E001',{setup(g){
-  villageScoutFixture(g);
+  reducer.setup(g);
   if(source==='True Paths')g.equipped.Lyra.Accessory=['EQ103'];
   else Object.assign(g.tiles['0,0'],{id:'L045',name:'Ancient Oak'});
   g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite'}];
  }});
- const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD081']});
+ const search=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[reducer.id]});
  assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
  const resolved=await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
- const encountered=await scoutTravel(a);
+ const encountered=await scoutTravel(a,{worldModifier:reducer.modifier});
  assert.equal(encountered.type,'EXPLORATION_COMMAND_ACK',encountered.data.reason);
  const initial=encountered.data.result.pending;
- assert.deepEqual([initial.severityMode,initial.fixedSeverity,initial.worldModifier,initial.villageScoutReduction1061],
-  ['rolled',null,1,1]);
- assert.equal(initial.severity,initial.baseRoll);
+ assert.deepEqual([initial.severityMode,initial.fixedSeverity,initial.worldModifier,initial[reducer.receipt]],
+  ['rolled',null,reducer.modifier,1]);
+ assert.equal(initial.severity,Math.max(1,initial.baseRoll+reducer.modifier-1));
  const choice={encounterSerial33621:initial.encounterSerial33621};
  let replaced;
  if(source==='True Paths'){
@@ -12884,9 +13049,9 @@ for(const source of ['True Paths','Ancient Wisdom'])test(
  }
  assert.equal(replaced.type,'EXPLORATION_COMMAND_ACK',replaced.data.reason);
  const pending=replaced.data.result.pending;
- assert.deepEqual([pending.severityMode,pending.worldModifier,pending.villageScoutReduction1061,pending.severity],
-  ['rolled',1,1,pending.baseRoll]);
- assert.equal(Scout.villageScoutCount((await b.canonical()).data.game),0);
+ assert.deepEqual([pending.severityMode,pending.worldModifier,pending[reducer.receipt],pending.severity],
+  ['rolled',reducer.modifier,1,Math.max(1,pending.baseRoll+reducer.modifier-1)]);
+ assert.equal(Scout.travelReductionCount((await b.canonical()).data.game,reducer.id),0);
 });
 
 test('SD090 waits across the exact Scout Patrol and ignores a different Encounter Enemy',{timeout:20000},async()=>{
@@ -17981,4 +18146,66 @@ for(const tidal of [false,true])test(`A paid ${tidal?'Tidal Pull':'Earthbreaker 
  assert.equal(S.body(saved,hero).actions,S.body(afterPush,hero).actions-1);
  assert.deepEqual(S.body(saved,hero).discard,[card]);assert.deepEqual(B.pieces(saved),[chosen,other]);
  assert.equal((await owner.rpc('MECHANICS_COMMAND',rules.forcedChoice,decision)).data.duplicate,true);
+});
+
+test('A paid Shield Charge stages Command the Fallen on the actual surviving pushed Enemy',async()=>{
+ const rules=require('../public/command-the-fallen-1061.js'),B=require('../public/battlefield-support-v1071.js'),hero=rules.hero;
+ const charge={id:'H001-006',uid:'shield-charge-for-command',name:'Shield Charge',cost:2,speed:'Action'};
+ const reaction={id:rules.cardId,uid:'command-after-shield-charge',name:rules.name,cost:1,speed:'Reaction',category:'Attack'};
+ const {a:mordren,b:aldric,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:10,max:10},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];g.heroDeck=[charge];g.levels[hero]=2;g.xp[hero]=200;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,x:0,y:0,actions:2,conditions:[],hand:[reaction],discard:[],deck:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
+  assert.ok(B.place(g,'2,0'));assert.ok(B.place(g,'0,0'));
+ }});
+ assert.equal((await mordren.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:`shield-charge-card:${charge.uid}`});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const move=await aldric.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x:1,y:0}}],enemyMoves1074:[{
+  hero:'Aldric',fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ const beforeHit=(await aldric.canonical()).data.game,enemy=one(beforeHit),enemyId=enemy.roomEnemyId3301;
+ const eventId='paid-shield-charge-hit-for-command';
+ const struck=await aldric.rpc('COMBAT_COMMAND','',{id:eventId,changes:[{enemyId,hpDelta:-3}],enemyEvents1074:[{
+  enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074,attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,
+   equipmentCard1061:charge.id,eventId,ranged:false,melee:true,damageType:'Physical',shieldChargeCardUid1061:charge.uid},
+ }]});
+ assert.equal(struck.type,'COMBAT_COMMAND_ACK',struck.data.reason);
+ const afterHit=(await aldric.canonical()).data.game,prior=one(afterHit),[chosen,other]=B.pieces(afterHit);
+ assert.equal(prior.hp,7);assert.equal(rules.pendingForced(afterHit),null);
+ const push={id:'paid-shield-charge-push-for-command',changes:[],enemyEvents1074:[{
+  kind:'forcedMove',enemyId,beforeState:prior.enemyState1074,fromKey:'1,0',toKey:'2,0',attackerId:'Aldric',allowed:true,
+  eventId:'same-charged-enemy-enters',shieldChargeCardUid1061:charge.uid,
+ }]};
+ const illegal={...push,id:'foreign-paid-shield-charge-push',enemyEvents1074:[{...push.enemyEvents1074[0],shieldChargeCardUid1061:'wrong-copy'}]};
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',illegal)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal(rules.pendingForced((await aldric.canonical()).data.game),null);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await aldric.rpc('COMBAT_COMMAND','',push)).data.reason,/Shield Charge could not be saved/);
+  assert.equal(rules.pendingForced(JSON.parse(fs.readFileSync(file,'utf8')).state.game),null);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const beforeBroadcast=mordren.messages.length;
+ const moved=await aldric.rpc('COMBAT_COMMAND','',push);
+ assert.equal(moved.type,'COMBAT_COMMAND_ACK',moved.data.reason);
+ const afterPush=(await mordren.canonical()).data.game,pending=rules.pendingForced(afterPush);
+ assert.match(pending.entryId,/paid-shield-charge-push-for-command/);
+ assert.equal(pending.enemyId,enemyId);assert.equal(afterPush.hero.x,1);assert.equal(W.find(afterPush,enemyId).key,'2,0');
+ const visible=await mordren.wait(beforeBroadcast,message=>message.type==='COMBAT_STATE'&&message.data?.[rules.forcedField]);
+ assert.deepEqual(visible.data[rules.forcedField],pending);
+ assert.deepEqual(afterPush.heroDiscard,[charge]);
+ assert.equal((await aldric.rpc('COMBAT_COMMAND','',push)).data.duplicate,true);
+ const answer={entryId:pending.entryId,pieceId:chosen.id};
+ assert.equal((await aldric.rpc('MECHANICS_COMMAND',rules.forcedChoice,answer)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await mordren.rpc('MECHANICS_COMMAND',rules.forcedChoice,{...answer,pieceId:other.id})).type,'MECHANICS_COMMAND_REJECTED');
+ const accepted=await mordren.rpc('MECHANICS_COMMAND',rules.forcedChoice,answer);
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.commandTheFallen.damage,2);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(rules.pendingForced(saved),null);assert.equal(saved.hero.x,1);assert.equal(W.find(saved,enemyId).en.hp,5);
+ assert.deepEqual(S.body(saved,hero).discard,[reaction]);assert.deepEqual(B.pieces(saved),[chosen,other]);
 });

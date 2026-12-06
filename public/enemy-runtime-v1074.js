@@ -2263,10 +2263,10 @@ function renderForcedFallen(){
  document.getElementById('commandTheFallenChoice1061')?.remove();
  const game=G(),rule=window.ascCommandTheFallen1061,pending=rule?.pendingForced(game);
  const host=document.getElementById('questObjectiveStatus');
- if(!online()||!pending||!host)return;
+ if(!pending||!host||boundObjectiveRoom()&&!online())return;
  const group=document.createElement('div');group.id='commandTheFallenChoice1061';group.className='panel';
  group.setAttribute('role','group');group.setAttribute('aria-label',rule.name);
- const owner=controlledHero()===rule.hero,enemy=W.find(game,pending.enemyId,false)?.en;
+ const owner=!online()||controlledHero()===rule.hero,enemy=W.find(game,pending.enemyId,false)?.en;
  const title=document.createElement('b');
  title.textContent=owner?`${enemy?.name||'An Enemy'} enters ${game.tiles[pending.to].name}.`:'Waiting for Mordren’s Command the Fallen choice.';
  group.append(title);
@@ -2277,7 +2277,18 @@ function renderForcedFallen(){
   button.onclick=async()=>{
    if(settlingForcedFallen||rule.pendingForced(G())?.entryId!==pending.entryId)return;
    settlingForcedFallen=true;renderForcedFallen();
-   try{await ascMechanics33621.command(rule.forcedChoice,{entryId:pending.entryId,pieceId:choice.id},rule.hero)}
+   try{
+    const answer={entryId:pending.entryId,pieceId:choice.id};
+    if(online())await ascMechanics33621.command(rule.forcedChoice,answer,rule.hero);
+    else{
+     damageDepth++;
+     let result;
+     try{result=rule.resolveForced(game,rule.hero,answer,options())}finally{damageDepth--}
+     if(result.error)log(result.error);
+     else if(result.commandTheFallen?.hpAfter===0)window.q001AfterEnemyDefeat?.();
+     mpScheduleState();
+    }
+   }
    finally{settlingForcedFallen=false;render()}
   };
   group.append(button);
@@ -3250,6 +3261,7 @@ function arcaneMissilePrimary1061(play,enemyId){
 function claimArcaneMissile1061(play,primary,secondary){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
  (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+  ...(play.encounter?{encounter:play.encounter}:{}),
   primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -3651,6 +3663,11 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardU
  if(allowed&&en.hp>0&&window.ascArcaneWard1061&&!boundObjectiveRoom()){
   const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
   if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
+ }
+ if(allowed&&shieldChargeCardUid&&en.hp>0&&!boundObjectiveRoom()){
+  const entryId=crypto.randomUUID(),turn=S.activationToken(gg,h);
+  if(!window.ascAutomaticCountermeasure1061?.offer(gg,en,[fromKey,toKey],turn,undefined,entryId))
+   window.ascCommandTheFallen1061?.recordForced(gg,en,{entryId,sourceHero:h,from:fromKey,to:toKey});
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{})});
@@ -4629,13 +4646,19 @@ function install(){
   if(ownMissile&&arcaneMissileSettlement1061?.game===game)return false;
   const caster=ownMissile&&S.body(game,hero);
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
-  const archmageMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid)&&
-   window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
-  const arcaneMissile=archmageMissile||caster&&missileCost===1&&
+  const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
+  const archmageMissile=freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
+  const token=game?.activeEncounter320?.token;
+  const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
+   S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
+  const freeWeaponMissile=archmageMissile||encounterMissile;
+  const arcaneMissile=freeWeaponMissile||caster&&missileCost===1&&
    (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
-  const priorMissile=archmageMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
-   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound};
-  if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0};
+  const priorMissile=freeWeaponMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+   archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,
+   apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612};
+  if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
+   encounter:encounterMissile?token:null};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
@@ -4660,7 +4683,7 @@ function install(){
    kindledCast1061=priorKindled;
    channelCast1061=priorChannel;
    duelistTempo1061=priorTempo;
-   if(archmageMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
+   if(freeWeaponMissile&&G()===game&&!caster.hand.some(held=>held.uid===card.uid)){
     const primary=arcaneMissilePrimary1061(arcaneMissilePlay1061);
     if(primary&&!game.pendingWeaponAttack33621?.arcaneMissile1061)claimArcaneMissile1061(arcaneMissilePlay1061,primary);
     if(primary)Object.assign(caster,priorMissile);
