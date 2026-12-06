@@ -1615,6 +1615,8 @@ function enterHeroLocation(who,x,y,label){
  hero.x=x;hero.y=y;
  let t=g.tiles[key(x,y)];
  log(`${label}: ${who} enters ${t.name}.`);
+ const heat=window.ascEnemyRuntime1074?.earlyForgeHeat1061(who,from,key(x,y));
+ if(heat?.damage&&heroDefeated(who)){mpScheduleState();return false}
  const deferredReveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
  if(deferredReveal)resolveLocationReveal(t,x,y,who);
  let triggered=(!deferredReveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);

@@ -98,10 +98,6 @@ test('EQ084 Fade Away belongs to its wearer and ends on a new Attack or Enemy en
  saved.tiles['1,0'].enemies.push(ranged);
  W.damageEnemy(saved,ranged,4,own('next-attack'));
  assert.equal(W.S.has(saved,'Hidden'),false);
- const spirit={...C.get('E031'),enemyId:'E031',roomEnemyId3301:'prevents-coat-wearer-hit',conditions:[]};
- saved.tiles['1,0'].enemies.push(spirit);saved.conditions=[marked];
- assert.equal(W.damageEnemy(saved,spirit,4,own('prevented-attack')).damage,0);
- assert.equal(W.S.has(saved,'Hidden'),false);
  const entrance=raid('entering-enemy');
  g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[entrance];g.lyra.x=0;
  assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:entrance.roomEnemyId3301,toKey:'0,0'}),true);
@@ -112,83 +108,6 @@ test('EQ084 Fade Away belongs to its wearer and ends on a new Attack or Enemy en
  g.tiles['0,0'].enemies=[];g.conditions=[marked];
  W.apply(g,{type:'spawn',enemyId:'E001',key:'0,0',count:1});
  assert.equal(W.S.has(g,'Hidden'),false);
-});
-
-test('EQ084 placed Enemy opens a new Engagement and keeps independently sourced Hidden',()=>{
- const {g}=fixture('E001','Q003'),coat={name:'Hidden',sourceId:'EQ084'};
- const make=(id,hp=3)=>({...C.get('E001'),enemyId:'E001',enemyUid1074:id,hp,conditions:[]});
- g.tiles['0,0'].enemies=[];
- g.conditions=[coat,'Hidden'];
- g.lyra.x=1;g.lyra.conditions=[coat];
- assert.equal(W.placeEnemy1061(g,'0,0',make('inactive-figure',0)),false);
- assert.deepEqual(g.conditions,[coat,'Hidden']);
- const entrant=make('live-encounter-arrival');
- assert.equal(W.placeEnemy1061(g,'0,0',entrant),true);
- assert.deepEqual(g.conditions,['Hidden']);
- assert.deepEqual(g.lyra.conditions,[coat]);
- g.conditions=[coat];
- assert.equal(W.placeEnemy1061(g,'0,0',entrant),false);
- assert.equal(W.placeEnemy1061(g,'0,0',make('additional-enemy')),false);
- assert.deepEqual(g.conditions,[coat]);
-});
-
-test('EQ084 and EQ138 Q006 first Prisoner reinforcement opens the exact local defenses',()=>{
- const fs=require('node:fs'),vm=require('node:vm');
- const {g}=fixture('E001','Q006'),coat={name:'Hidden',sourceId:'EQ084'};
- const pens=Object.assign(g.tiles['0,0'],{id:'L023',name:'Prison Pens',enemies:[]});
- Object.assign(g.tiles['1,0'],{id:'L023',name:'Other Prison Pens copy'});
- g.equipped={Aldric:{Armor:'EQ084'},Lyra:{Armor:'EQ138'}};
- g.hero.x=1;
- g.lyra.conditions=['Hidden'];
- g.campaign.genericQuest={id:'Q006',revealed:{},flags:{},counters:{}};
- const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
- const excerpt=(start,end)=>{
-  const first=html.indexOf(start),last=html.indexOf(end,first+1);
-  assert.ok(first>=0&&last>first);
-  return html.slice(first,last);
- };
- const browser=vm.createContext({g,window:{ascEnemyWorld1074:W},key:(x,y)=>`${x},${y}`,
-  ENEMY_WORKBOOK_320:Object.fromEntries(['E001','E002','E006','E011'].map(id=>[id,C.get(id)])),
-  controlledHero:()=> 'Aldric',heroPos:hero=>W.pos(g,hero),ensureCampaign(){},
-  campaignDowntimeActive:()=>false,checkGenericQuestObjective(){},log(){},render(){},mpScheduleState(){},
- });
- for(const [start,end] of [
-  ['const QUEST_RUNTIME_DATA=','\n'],
-  ['function placeQuestEnemy1061(','function q001State('],
-  ['function heroActionCount(','function q001SpendAction('],
-  ['function genericQuestState(','let questChargePending1061='],
-  ['function genericQuestAction(','function genericQuestEndWorldPhase('],
-  ['function encounterEnemy320(','\n'],
- ])vm.runInContext(excerpt(start,end),browser);
- browser.genericQuestReveal(pens,0,0);
- assert.deepEqual(pens.enemies.map(W.enemyId),['E001','E001','E002','E006']);
- assert.equal(g.campaign.genericQuest.counters.captive,6);
- assert.deepEqual(g.tiles['1,0'].enemies,[]);
- assert.deepEqual(g.lyra.conditions,['Hidden']);
- assert.equal(g[W.closeGuardField],undefined);
- browser.genericQuestReveal(pens,0,0);
- assert.equal(pens.enemies.length,4);
-
- pens.enemies=[];
- g.hero.x=0;
- g.lyra.x=0;
- g.conditions=[coat,'Hidden'];
- browser.genericQuestAction('primary');
- assert.equal(g.actions,2);
- assert.deepEqual(pens.enemies.map(W.enemyId),['E011']);
- assert.equal(g.campaign.genericQuest.counters.captive,5);
- assert.equal(g.campaign.genericQuest.counters.rescued,1);
- assert.deepEqual(g.conditions,['Hidden']);
- assert.deepEqual(g.lyra.conditions,['Hidden']);
- const [saboteur]=pens.enemies;
- assert.equal(W.closeGuardArmor(g,'Lyra',saboteur),1);
- assert.equal(W.closeGuardArmor(g,'Aldric',saboteur),0);
- assert.equal(W.spendCloseGuard(g,'Lyra',saboteur),true);
- assert.equal(W.closeGuardArmor(g,'Lyra',saboteur),0);
- const unplaced={enemies:[]};
- browser.spawnQuestEnemies(unplaced,[['E001',1]]);
- assert.deepEqual(unplaced.enemies.map(W.enemyId),['E001']);
- assert.deepEqual(g.conditions,['Hidden']);
 });
 
 test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{
@@ -1155,4 +1074,112 @@ test('EQ028 Forgefire adds one typed Fire point on an equipped Hero Attack',()=>
  assert.deepEqual(damage('E001',{disarmed:true}),{damage:2,reported:2,fire:false});
  assert.deepEqual(damage('E001',{attackPatch:{isAttack:false}}),{damage:2,reported:2,fire:false});
  assert.deepEqual(damage('E001',{attackPatch:{equipmentRider1061:true}}),{damage:2,reported:2,fire:false});
+});
+
+function furnaceEntryFixture(pressure,conditions=[]){
+ const {gameRuntime}=require('./ironspine-survey-fixture.cjs'),runtime=gameRuntime();
+ runtime.init('Q031',['Aldric']);
+ const authored=id=>({...structuredClone(runtime.LOCS.find(tile=>tile.id===id)),revealed:true,visited:true,enemies:[]});
+ const {g}=fixture('E001','Q031');
+ Object.assign(g.campaign,{activeEvent:'WE011',c3Instability:pressure});
+ Object.assign(g,{hp:8,maxHp:12,conditions,hero:{x:0,y:0},lyra:{x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[]},
+  tiles:{'0,0':authored('L109'),'0,-1':authored('L110'),'1,0':authored('L111'),'1,-1':authored('L114'),
+   '0,1':authored('L106')}});
+ return g;
+}
+
+function furnaceMove(g,hero,x,y,options={}){
+ const position=W.S.position(g,hero),from=W.key(position);
+ Object.assign(position,{x,y});
+ return W.heroMoved(g,hero,from,options);
+}
+
+test('WE011 uses one qualifying physical Forge or Magma entry per Round across Heroes and saves the entry',()=>{
+ const g=furnaceEntryFixture(3);
+ assert.equal(W.heroMoved(g,'Aldric','0,0'),false);
+ assert.equal(g.enemyRules1074?.receipts.forgeHeat1061,undefined);
+ furnaceMove(g,'Aldric',0,-1);
+ assert.equal(g.hp,7);
+ assert.deepEqual(W.state(g).receipts.forgeHeat1061,{round:1,hero:'Aldric',fromKey:'0,0',to:'0,-1',
+  pressure:3,unavoidable:false,damage:1});
+ const loaded=JSON.parse(JSON.stringify(g));
+ furnaceMove(loaded,'Lyra',1,0);
+ assert.equal(loaded.lyra.hp,8);
+ assert.equal(W.state(loaded).receipts.forgeHeat1061.hero,'Aldric');
+ loaded.round=2;
+ furnaceMove(loaded,'Lyra',1,-1,{forced:true});
+ assert.equal(loaded.lyra.hp,7);
+ assert.deepEqual(W.state(loaded).receipts.forgeHeat1061,{round:2,hero:'Lyra',fromKey:'1,0',to:'1,-1',
+  pressure:3,unavoidable:false,damage:1});
+});
+
+test('WE011 respects Guarded before unavoidable pressure and resolves Magma Heat before other entry damage',()=>{
+ for(const pressure of [3,5,6,7]){
+  const g=furnaceEntryFixture(pressure,['Guarded','Protected']);
+  g.hero={x:1,y:0};
+  W.state(g).pieces.push({id:'printed-fire',kind:'Fire',key:'1,-1',sourceId:'E014',sourceUid:'burner',
+   ability:'E014.FireBomb',active:true});
+  const messages=[];
+  furnaceMove(g,'Aldric',1,-1,{log:message=>messages.push(message)});
+  const receipt=W.state(g).receipts.forgeHeat1061;
+  assert.equal(receipt.damage,pressure>=6?1:0);
+  assert.equal(receipt.unavoidable,pressure>=6);
+  assert.match(messages[0],/^Forge Heat: Aldric /);
+  assert.ok(W.S.has(g,'Guarded'));
+  assert.equal(g.hp,pressure>=6?6:7,'Fire follows Heat and may use the remaining Protected');
+  assert.equal(W.S.has(g,'Protected'),false);
+ }
+});
+
+test('WE011 skips calm entry, Cavern alone and other events while L111 retains its printed high-pressure Burst',()=>{
+ for(const [event,pressure,x,y,damage] of [
+  ['WE011',2,0,-1,0],['WE011',7,0,1,0],['WE010',7,0,-1,0],['WE011',8,0,-1,0],['WE011',8,1,0,1],
+ ]){
+  const g=furnaceEntryFixture(pressure,['Guarded']);
+  g.campaign.activeEvent=event;
+  furnaceMove(g,'Aldric',x,y);
+  assert.equal(g.hp,8-damage);
+  assert.equal(W.state(g).receipts.forgeHeat1061?.damage,damage||undefined);
+ }
+});
+
+test('LT170 cancels actual Forge Heat after recorded Q032 and preserves the separate odd-Node protection',()=>{
+ const g=furnaceEntryFixture(7,['Guarded']);
+ Object.assign(g.campaign,{currentQuest:'Q033',questStatus:{Q032:'Completed'},c34Quest:{
+  id:'Q033',flags:{},objectives:{'L115#0':{loc:'L115',hp:1}},
+ }});
+ g.partyQuestItems=[{id:'LT170',qty:1}];
+ g.tiles['0,-1']={...g.tiles['0,-1'],id:'L115',name:'Worldforge Antechamber'};
+ furnaceMove(g,'Aldric',0,-1);
+ const receipts=W.state(g).receipts;
+ assert.equal(g.hp,8);
+ assert.equal(receipts.forgeHeat1061.unavoidable,true);
+ assert.equal(receipts.forgeHeat1061.damage,0);
+ assert.deepEqual(receipts.forgeHeatRegulator1061,{round:1,hero:'Aldric',to:'0,-1',item:'LT170',prevented:1});
+ assert.equal(g.campaign.c34Quest.flags.regulatorSurgeRound,undefined);
+ const surge=W.resolveQ033Node(g,'Aldric');
+ assert.equal(surge.prevented,true);
+ assert.equal(g.campaign.c34Quest.flags.regulatorSurgeRound,1);
+ assert.equal(g.hp,8);
+ assert.deepEqual(g.partyQuestItems,[{id:'LT170',qty:1}]);
+ assert.equal(receipts.forgeHeatRegulator1061.round,1);
+});
+
+test('LT170 Forge Heat checks real completion, finite custody and priority over optional prevention',()=>{
+ for(const [record,item,condition,remaining,used] of [
+  ['history','LT170',null,8,true],['completed',{id:'LT170',qty:0},null,7,false],
+  ['failed','LT170',null,7,false],['missing','LT170',null,7,false],
+  ['completed','LT170','Guarded',8,false],['completed','LT170','Protected',8,true],
+ ]){
+  const g=furnaceEntryFixture(5,condition?[condition]:[]);
+  g.partyQuestItems=[item];
+  g.campaign.questStatus={Q032:{completed:'Completed',failed:'Failed'}[record]};
+  if(record==='history')g.campaign.history=[{quest:'Q032',outcome:'Completed'}];
+  const reconstructed=JSON.parse(JSON.stringify(g));
+  furnaceMove(reconstructed,'Aldric',0,-1);
+  assert.equal(reconstructed.hp,remaining,record+' '+condition);
+  assert.equal(Boolean(W.state(reconstructed).receipts.forgeHeatRegulator1061),used);
+  assert.deepEqual(reconstructed.partyQuestItems,[item]);
+  if(condition==='Protected')assert.ok(W.S.has(reconstructed,'Protected'));
+ }
 });

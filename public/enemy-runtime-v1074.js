@@ -4672,6 +4672,11 @@ function renderTidalPull(){
  anchor.append(group);
 }
 
+function earlyForgeHeat1061(hero,from,to){
+ const receipt=W.forgeHeatEntry1061(G(),hero,from,to,{log});
+ if(receipt&&moving?.hero===hero&&moving.from===from)moving.forgeHeatDamage=receipt.damage;
+ return receipt;
+}
 function recordMove(h,from,forced,cost,free=false,source={}){
  const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
  const ordinary=source.ordinaryPaid||source.freeMoveAction;
@@ -4680,7 +4685,8 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061,
   vanguardMove:!!ordinary&&!source.specialMove1061});
  if(online()&&gg.phase==='Hero Phase'){
-  const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
+  const earlyHeat=moving?.hero===h&&moving.from===from?num(moving.forgeHeatDamage):0;
+  const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp-earlyHeat};
   if(free&&['Q047','Q055','Q059','Q071'].includes(gg.campaign?.currentQuest))event.free=true;
   if(source.choked)event.q047Choked=true;
   if(source.oasisTax)event.q071OasisTax=source.oasisTax;
@@ -6261,7 +6267,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},

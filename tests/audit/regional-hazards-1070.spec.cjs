@@ -788,3 +788,57 @@ gameTest('EQ108 EN056 two-client native wearer answers Vanish after the Phoenix 
   await info.attach('magma-vent-wearer',{body:JSON.stringify({before,after:await read(wearer)}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+for(const regulator of [false,true])gameTest(`WE011 native ${regulator?'Heartstone Regulator cancels paid Forge Heat':'paid Forge Heat precedes Magma Vent'} and persists through rejoin`,async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='FORGEHEAT'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const state=await actor.evaluate(hasRegulator=>{
+   const quest=hasRegulator?'Q033':'Q031';
+   init(quest,['Aldric','Lyra']);lobbyClose();
+   const tile=(id,visited)=>{
+    const authored=LOCS.find(row=>row.id===id);
+    if(!authored)throw Error('Missing '+id);
+    return {...structuredClone(authored),enemies:[],revealed:true,revealResolved:true,visited};
+   };
+   g.tiles={'0,0':tile(hasRegulator?'L110':'L109',true),'0,-1':tile(hasRegulator?'L111':'L110',false)};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:[]});
+   const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
+   if(!vent)throw Error('Missing Magma Vent');
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',hp:8,conditions:[],adventureStarted32723:true,
+    lootDeck:['LT031','LT034'],encDeck:[{...vent,uid:'native-forge-heat',fixedSeverity:3}],encDiscard:[]});
+   g.inventory.Aldric=[];
+   Object.assign(g.campaign,{activeEvent:'WE011',c3Instability:hasRegulator?6:5});
+   if(hasRegulator){
+    g.campaign.questStatus.Q032='Completed';
+    g.partyQuestItems=[{id:'LT170',qty:1}];
+   }
+   return serializableGameState();
+  },regulator);
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  const read=page=>page.evaluate(()=>({
+   hp:g.hp,lyra:g.lyra.hp,actions:g.actions,position:ascEnemyWorld1074.key(g.hero),
+   heat:g.enemyRules1074?.receipts?.forgeHeat1061??null,
+   regulator:g.enemyRules1074?.receipts?.forgeHeatRegulator1061??null,
+   hasItem:(g.partyQuestItems||[]).some(item=>(typeof item==='string'?item:item.id)==='LT170'),
+   fire:g.inventory.Aldric?.find(row=>row.id==='LT034')?.qty||0,discard:g.encDiscard.map(card=>card.uid),
+  }));
+  const before=await read(peer);
+  expect(before).toMatchObject({hp:8,lyra:8,actions:3,position:'0,0',heat:null,regulator:null,hasItem:regulator,fire:0,discard:[]});
+  await actor.locator('.tile[data-key="0,-1"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Magma Vent');
+  const pressure=regulator?6:5,damage=regulator?0:1;
+  const entered={...before,hp:8-damage,actions:2,position:'0,-1',
+   heat:{round:3,hero:'Aldric',fromKey:'0,0',to:'0,-1',pressure,unavoidable:regulator,damage},
+   regulator:regulator?{round:3,hero:'Aldric',to:'0,-1',item:'LT170',prevented:1}:null};
+  await expect.poll(()=>read(peer)).toEqual(entered);
+  await open(peer,server);await join(peer,room,'Lyra');
+  await expect.poll(()=>read(peer)).toEqual(entered);
+  await resolve(actor);
+  const settled={...entered,hp:entered.hp-1,fire:1,discard:['native-forge-heat']};
+  for(const page of [actor,peer])await expect.poll(()=>read(page)).toEqual(settled);
+  await info.attach('forge-heat-and-magma-vent',{body:JSON.stringify({before,entered,after:await read(peer)}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

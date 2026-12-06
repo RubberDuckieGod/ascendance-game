@@ -2752,3 +2752,95 @@ test('EN056 room draws only at actual revealed Forge, Magma, and Cavern tiles, i
   });
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+for(const regulator of [false,true])test(`WE011 room commits ${regulator?'Heartstone Regulator at the':'one'} paid Forge entry and preserves one Magma Vent First Visit`,{timeout:20000},async()=>{
+ const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
+ const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
+ const initial=game(false),heatDamage=regulator?0:1,pressure=regulator?6:5,quest=regulator?'Q033':'Q031';
+ Object.assign(initial,{activeHero:'Aldric',hp:8,hero:{x:0,y:0},
+  tiles:{'0,0':location(regulator?'L110':'L109',true),'0,-1':location(regulator?'L111':'L110',false)},
+  pool:[],lootDeck:['LT031','LT034']});
+ Object.assign(initial.heroRuntimeStates.Rowan,{x:0,y:0});
+ Object.assign(initial.campaign,{currentQuest:quest,activeEvent:'WE011',c3Instability:pressure,questStatus:{[quest]:'Active'}});
+ if(regulator){
+  initial.campaign.questStatus.Q032='Completed';
+  initial.partyQuestItems=[{id:'LT170',qty:1}];
+ }
+ const vent=require('../public/encounter-deck-rules-33624.js').catalog(initial).find(row=>row.id==='EN056');
+ initial.encDeck=[{...vent,uid:'forge-heat-magma-visit',fixedSeverity:3}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forge-heat-room-')),listen=await port(),room='FURNACE-ENTRY',sockets=[];
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const join=async(hero,token)=>{
+  const socket=await client(listen,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const sourceHash1074=require('../public/enemy-catalog-v1074.js').source.sha256;
+ const move=(socket,hero,damage,id)=>socket.rpc('HERO_COMMAND','',{id,sourceHash1074,
+  changes:[{hero,to:{x:0,y:-1},hpDelta:-damage}],
+  enemyMoves1074:[{hero,fromKey:'0,0',toKey:'0,-1',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:-damage}],
+ });
+ let server;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  server=await start(dir,listen);
+  const first=await join('Aldric'),second=await join('Rowan'),actor=first.socket,peer=second.socket;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const opening=read();
+  assert.equal(opening.game.enemyRules1074?.receipts.forgeHeat1061,undefined);
+  const wronglyUndamaged=await move(actor,'Aldric',1-heatDamage,'forged-heat-receipt');
+  assert.equal(wronglyUndamaged.type,'HERO_COMMAND_REJECTED');
+  assert.match(wronglyUndamaged.data.reason,/Enemy entry damage changed/);
+  assert.deepEqual(read(),opening);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const refused=await move(actor,'Aldric',heatDamage,'paid-forge-entry');
+   assert.equal(refused.type,'HERO_COMMAND_REJECTED');
+   assert.match(refused.data.reason,/could not be saved/);
+   assert.deepEqual(read(),opening);
+   assert.equal((await peer.canonical()).data.game.hp,8);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const entered=await move(actor,'Aldric',heatDamage,'paid-forge-entry');
+  assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+  assert.equal((await move(actor,'Aldric',heatDamage,'paid-forge-entry')).data.duplicate,true);
+  const afterEntry=read().game,receipt=afterEntry.enemyRules1074.receipts.forgeHeat1061;
+  assert.deepEqual(receipt,{round:1,hero:'Aldric',fromKey:'0,0',to:'0,-1',pressure,unavoidable:regulator,damage:heatDamage});
+  assert.equal(afterEntry.hp,8-heatDamage);
+  const prevention=regulator?{round:1,hero:'Aldric',to:'0,-1',item:'LT170',prevented:1}:undefined;
+  assert.deepEqual(afterEntry.enemyRules1074.receipts.forgeHeatRegulator1061,prevention);
+  assert.deepEqual(afterEntry.partyQuestItems,initial.partyQuestItems);
+  assert.equal(afterEntry.actions,2);
+  for(const socket of sockets)socket.close();
+  await stop(server);server=await start(dir,listen);
+  const resumed=(await join('Aldric',first.token)).socket,observer=(await join('Rowan',second.token)).socket;
+  const restored=(await observer.canonical()).data.game;
+  assert.deepEqual(restored.enemyRules1074.receipts.forgeHeat1061,receipt);
+  assert.deepEqual(restored.enemyRules1074.receipts.forgeHeatRegulator1061,prevention);
+  const draw=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:-1,firstVisitTileKey:'0,-1'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'forge-heat-magma-visit');
+  const settle={id:'settle-magma-after-heat',encounterSerial33621:draw.data.result.pending.encounterSerial33621};
+  const ended=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle);
+  assert.equal(ended.type,'EXPLORATION_COMMAND_ACK',ended.data.reason);
+  assert.equal((await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.duplicate,true);
+  const afterVent=read().game;
+  assert.equal(afterVent.hp,7-heatDamage);
+  assert.equal(afterVent.heroRuntimeStates.Rowan.hp,9);
+  assert.equal(afterVent.actions,2);
+  assert.deepEqual(afterVent.enemyRules1074.receipts.forgeHeat1061,receipt);
+  assert.equal(afterVent.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
+  assert.deepEqual(afterVent.encDiscard.map(row=>row.uid),['forge-heat-magma-visit']);
+  assert.equal((await resumed.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await observer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await observer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const later=await move(observer,'Rowan',0,'emplaced-second-hero');
+  assert.equal(later.type,'HERO_COMMAND_ACK',later.data.reason);
+  const sameRound=read().game;
+  assert.equal(sameRound.heroRuntimeStates.Rowan.hp,9);
+  assert.deepEqual(sameRound.enemyRules1074.receipts.forgeHeat1061,receipt);
+  assert.deepEqual(sameRound.enemyRules1074.receipts.forgeHeatRegulator1061,prevention);
+  assert.deepEqual(sameRound.partyQuestItems,initial.partyQuestItems);
+ }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});
