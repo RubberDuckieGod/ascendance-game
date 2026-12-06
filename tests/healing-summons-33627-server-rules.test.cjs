@@ -126,7 +126,7 @@ function eagleEyeFixture(g,variant){
    deck:[{id:'H008-001',uid:'maestro-draw-top'},{id:'H008-002',uid:'maestro-draw-next'}]};
  }
 }
-function purificationFixture(g){
+function purificationFixture(g,enemyHazards=false){
  const elara=g.heroRuntimeStates.Elara,tile=g.tiles['0,0'];
  elara.hand=[
   {id:'H003-019',uid:'exact-rite',name:'Rite of Purification',cost:1,speed:'Action',category:'Utility'},
@@ -135,12 +135,22 @@ function purificationFixture(g){
  elara.deck=['H003-001','H003-002','H003-003','H003-004','H003-005','H003-006']
   .map(id=>({id,uid:`purification-deck-${id}`,name:id}));
  Object.assign(tile,{traps:2,miraTrap:1,consecratedUntilRound:2});
+ if(enemyHazards){
+  const W=require('../public/enemy-world-v1074.js');
+  const firestarter={id:'E014',name:'Goblin Firestarter',hp:6,maxHp:6,enemyUid1074:'rite-firestarter'};
+  const trapper={id:'E012',name:'Goblin Trapper',hp:6,maxHp:6,enemyUid1074:'rite-trapper'};
+  tile.enemies=[firestarter,trapper];
+  elara.conditions=['Burning'];elara.hp=8;
+  const target=W.normalHero(g,'Elara');
+  for(const key of ['0,0','1,0'])W.run(g,firestarter,'actionPlan',[target],{choices:{FireBomb:key}});
+  W.run(g,trapper,'actionPlan',[target],{choices:{SetSnare:'0,0'}});
+ }
 }
 async function port(){return new Promise((resolve,reject)=>{const s=net.createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>resolve(p))})})}
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.purification)purificationFixture(game);if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -189,6 +199,60 @@ test('H003-019 hosted Rite of Purification spends its exact card, removes one na
   await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),m=>m.type==='ROOM_STATE');
   const canonical=(await resumed.canonical()).data.game;
   assert.equal(canonical.objectiveInsight,4);assert.equal(canonical.tiles['0,0'].traps,1);
+ }finally{resumed?.close();await r.close()}
+});
+
+test('H003-019 hosted Rite of Purification extinguishes only the selected Fire Bomb and preserves Burning', {timeout:20000},async t=>{
+ const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js');
+ const r=await room({purification:'enemy-hazards'}),file=path.join(r.dir,r.name+'.json');
+ let resumed;
+ try{
+  const before=(await r.a.canonical()).data.game,site=R.purificationOptions1061(before,'Elara');
+  const readPieces=game=>game.enemyRules1074.pieces.map(({id,kind,key,ability})=>({id,kind,key,ability}));
+  const pieces=readPieces(before),fire=pieces.find(row=>row.kind==='Fire'&&row.key==='0,0');
+  const other=pieces.find(row=>row.kind==='Fire'&&row.key==='1,0'),snare=pieces.find(row=>row.kind==='Snare');
+  assert.equal(fire?.ability,'E014.FireBomb');assert.equal(other?.ability,'E014.FireBomb');assert.equal(snare?.ability,'E012.SetSnare');
+  assert.ok(W.S.has(R.body(before,'Elara'),'Burning'));
+  assert.equal(site.options.find(option=>option.pieceId===fire.id).label,'Remove Fire Token');
+  assert.equal(site.options.find(option=>option.pieceId===snare.id).label,'Remove Goblin Snare');
+  assert.ok(!site.options.some(option=>option.pieceId===other.id));
+  const packet='MECHANICS_COMMAND',op='PLAY_HEAL_SUMMON';
+  const command={id:'rite-fire-specific',cardId:'H003-019',cardUid:'exact-rite',tileKey:site.tileKey,insightScope:site.insightScope,
+   purificationChoices:[{id:`enemy:${fire.id}`},{id:'insight'}]};
+  for(const purificationChoices of [[{id:`enemy:${other.id}`}],[{id:`enemy:${fire.id}`},{id:`enemy:${snare.id}`}]])
+   assert.equal((await r.a.rpc(packet,op,{...command,purificationChoices})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc(packet,op,{...command,hero:'Elara'})).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await r.a.rpc(packet,op,command);
+   assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+   const canonical=(await r.b.canonical()).data.game;
+   assert.deepEqual(readPieces(canonical),pieces);
+   assert.deepEqual(R.body(canonical,'Elara'),R.body(before,'Elara'));
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const accepted=await r.a.rpc(packet,op,command);
+  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result.purification,[{id:`enemy:${fire.id}`,category:'hazard'},
+   {id:'insight',category:'insight',insight:2,total:2}]);
+  assert.equal(accepted.data.result.enemyChanged1074,true);
+  assert.equal((await r.a.rpc(packet,op,command)).data.duplicate,true);
+  const verify=game=>{
+   assert.deepEqual(readPieces(game),[other,snare]);
+   assert.deepEqual(game.tiles['0,0'].traps,before.tiles['0,0'].traps);
+   assert.equal(game.objectiveInsight,2);
+   const actor=R.body(game,'Elara'),prior=R.body(before,'Elara');
+   assert.equal(actor.hp,prior.hp);assert.equal(actor.actions,prior.actions-1);
+   assert.deepEqual(actor.conditions,prior.conditions);
+   assert.deepEqual(uids(actor.hand),uids(prior.hand).filter(uid=>uid!=='exact-rite'));
+   assert.deepEqual(uids(actor.discard),[...uids(prior.discard),'exact-rite']);
+  };
+  verify((await r.b.canonical()).data.game);verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  const rejoinToken3321=r.b.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.b.ws.once('close',resolve);r.b.close()});
+  resumed=await client(Number(new URL(r.a.ws.url).port),r.name,'Aldric');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),m=>m.type==='ROOM_STATE');
+  verify((await resumed.canonical()).data.game);
+  t.diagnostic(JSON.stringify({removed:fire,remaining:[other,snare],burning:true,card:'exact-rite',actions:1,rollback:true,rejoin:true}));
  }finally{resumed?.close();await r.close()}
 });
 

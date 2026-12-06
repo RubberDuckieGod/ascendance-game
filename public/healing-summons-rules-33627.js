@@ -588,6 +588,7 @@ const purificationBlight1061=()=>typeof module==='object'&&module.exports?requir
 const purificationSnare1061=()=>typeof module==='object'&&module.exports?require('./snare-rules-33622.js'):globalThis.ascSnareRules33622;
 const purificationRoute1061={Flood:['c56Flood','Flood Marker'],Gale:['c56Gale','Gale Marker'],Mirage:['c56Mirage','Mirage Marker']};
 const purificationHazard1061={'cave-in':'Cave-In',fracture:'Fracture','cart-fire':'Burning Cart','flood-exit':'Flooded Passage'};
+const purificationEnemyHazard1061={E012:['Snare','Goblin Snare'],E014:['Fire','Fire Token']};
 function visiblePurificationEffect1061(effect){
  return !!effect&&effect.active!==false&&effect.hidden!==true&&effect.private!==true&&effect.faceDown!==true&&
   effect.revealed!==false&&!effect.unrevealed&&!effect.ownerOnly&&(effect.visibility==null||effect.visibility==='public');
@@ -608,10 +609,13 @@ function purificationOptions1061(g,h){
   if(visiblePurificationEffect1061(tile[field])&&(!tile[`enemy${kind}1074`]||tile.enemyMarkerNative1074?.[kind]))
    add(`native:${kind}`,'effect',name,{routeField:field});
  }
- if(!store?.scope||store.scope===world.scope(g))for(const piece of store?.pieces||[]){
+ const currentEnemyScope=store?.scope===world.scope(g);
+ if(!store?.scope||currentEnemyScope)for(const piece of store?.pieces||[]){
+  if(!piece.id||piece.key!==site.tileKey||!visiblePurificationEffect1061(piece)||piece.hp!=null&&!(piece.hp>0))continue;
   const route=purificationRoute1061[world.M.kind(piece)];
-  if(route&&piece.id&&piece.key===site.tileKey&&visiblePurificationEffect1061(piece)&&(piece.hp==null||piece.hp>0))
-   add(`enemy:${piece.id}`,'effect',route[1],{pieceId:piece.id});
+  const hazard=purificationEnemyHazard1061[piece.sourceId];
+  if(route)add(`enemy:${piece.id}`,'effect',route[1],{pieceId:piece.id});
+  else if(currentEnemyScope&&hazard&&hazard[0]===piece.kind)add(`enemy:${piece.id}`,'hazard',hazard[1],{pieceId:piece.id});
  }
  if(visiblePurificationEffect1061(tile.snare32526))add(`snare:${tile.snare32526.id||'current'}`,'hazard','Snare',{field:'snare32526'});
  for(const [field,name] of [['traps','Hunting Trap'],['miraTrap','Mechanical Trap']]){

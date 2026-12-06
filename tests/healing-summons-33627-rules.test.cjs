@@ -125,6 +125,43 @@ test('Rite of Purification removes one Blight Patch and the last exact local Fra
  assert.deepEqual(g.encounterHazards1070.cave.tokens.map(token=>token.id),['other-cave']);
 });
 
+test('Rite of Purification removes one actual local Fire Bomb or Set Snare piece and leaves Burning on Elara',()=>{
+ const W=require('../public/enemy-world-v1074.js'),g=holyInsightFixture(),actor=R.body(g,'Elara'),tile=g.tiles['0,0'];
+ actor.hand=[{id:'H003-019',uid:'exact-rite',cost:1,speed:'Action'}];actor.conditions=['Burning'];
+ const firestarter={id:'E014',name:'Goblin Firestarter',hp:6,maxHp:6,enemyUid1074:'firestarter'};
+ const trapper={id:'E012',name:'Goblin Trapper',hp:6,maxHp:6,enemyUid1074:'trapper'};
+ tile.enemies=[firestarter,trapper];tile.traps=1;
+ const target=W.normalHero(g,'Elara');
+ for(const key of ['0,0','1,0']){
+  const bomb=W.run(g,firestarter,'actionPlan',[target],{choices:{FireBomb:key}});
+  assert.equal(bomb.replaceBasic,true);
+  assert.ok(bomb.effects.some(effect=>effect.ability==='E014.FireBomb'&&effect.key===key));
+ }
+ W.run(g,trapper,'actionPlan',[target],{choices:{SetSnare:'0,0'}});
+ const [fire,otherFire,snare]=g.enemyRules1074.pieces;
+ assert.equal(snare.ability,'E012.SetSnare');
+ const site=R.purificationOptions1061(g,'Elara');
+ assert.deepEqual(site.options.filter(row=>row.pieceId).map(({id,label,category})=>[id,label,category]),
+  [[`enemy:${fire.id}`,'Remove Fire Token','hazard'],[`enemy:${snare.id}`,'Remove Goblin Snare','hazard']]);
+ const command={cardId:'H003-019',cardUid:'exact-rite',tileKey:site.tileKey,insightScope:site.insightScope};
+ const baseline=structuredClone(g);
+ assert.ok(R.playCard(g,'Elara',{...command,purificationChoices:[{id:`enemy:${otherFire.id}`}]}).error);
+ assert.deepEqual(g,baseline);
+ const stale=structuredClone(g);stale.enemyRules1074.scope='previous-attempt';
+ assert.equal(R.purificationOptions1061(stale,'Elara').options.some(row=>row.pieceId),false);
+ for(const piece of [fire,snare]){
+  const trial=structuredClone(g);
+  const outcome=R.playCard(trial,'Elara',{...command,purificationChoices:[{id:`enemy:${piece.id}`}]});
+  assert.deepEqual(outcome.purification,[{id:`enemy:${piece.id}`,category:'hazard'}]);
+  assert.equal(outcome.enemyChanged1074,true);
+  assert.equal(R.body(trial,'Elara').actions,2);
+  assert.deepEqual(R.body(trial,'Elara').discard.map(card=>card.uid),['exact-rite']);
+  assert.deepEqual(R.body(trial,'Elara').conditions,['Burning']);
+  assert.equal(trial.tiles['0,0'].traps,1);
+  assert.deepEqual(trial.enemyRules1074.pieces.map(row=>row.id),[fire,otherFire,snare].filter(row=>row.id!==piece.id).map(row=>row.id));
+ }
+});
+
 test('Distracting Tune spends the held copy for one visible local Enemy and Weakened lasts through its next activation',()=>{
  const S=require('../public/status-rules-33627.js'),g=game();
  const enemy=(uid,conditions=[],hp=7)=>({name:'Goblin Scout',id:'E001',enemyUid1074:uid,hp,maxHp:7,conditions});
