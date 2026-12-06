@@ -1420,7 +1420,7 @@ async function resolveAttack(en,target,meta={}){
   if(G()===gg&&dealt===0&&divineShield?.defender===hero&&heroCurrentHp(hero)>0)recoverFromDivineShield(gg,hero,divineShield);
  };
  try{
-   if(!boundObjectiveRoom())divineShield=await divineShieldChoice1061(gg,en,declaredHero);
+   if(!boundObjectiveRoom()&&gg.partyHeroes?.includes('Elara'))divineShield=await divineShieldChoice1061(gg,en,declaredHero);
    if(G()!==gg)return;
    if(await unyieldingStandRedirect1061(gg,en,declaredHero)){
     target=heroTarget('Aldric');h=ctx.heroes.find(hero=>hero.id===target.id);

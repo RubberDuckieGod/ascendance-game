@@ -802,7 +802,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(index,'function discardExtraCard(', 'function ensureFullHeroState('),
   take(index,'function extraCardInHand(', 'function extraBasicAttackAgainst('),
   take(index,'function extraReactionOffer(', 'async function extraEnemyEntryReactionWindow('),
-  take(runtime,'async function resolveAttack(', 'async function knightsLongswordRedirect1061('),
+  take(runtime,'async function divineShieldChoice1061(', 'async function knightsLongswordRedirect1061('),
   take(runtime,'function confirmEnemyReaction1074(', 'async function arcaneBarrierChoice1061('),
   take(runtime,'async function soulShieldAttack1061(', 'async function phaseShiftAttackChoice1061('),
   take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),

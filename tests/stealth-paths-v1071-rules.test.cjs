@@ -412,7 +412,7 @@ test(mode==='Last Bastion damage transfer'?'Last Bastion does not make the Raise
  }
  c.Math.random=()=>0.95;
  Object.assign(c,{W,S,B:W.B,G:()=>gameState,context:en=>W.context(gameState,en),num:value=>Number(value)||0,
-  enemyAttack:null,Tower:null,options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0},
+  enemyAttack:null,Tower:null,options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0,divineShieldOffer1061:require('../public/healing-summons-rules-33627.js').divineShieldOffer1061},
   pendingAldricDefenses1061:new WeakSet(),boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(gameState,id),heroCurrentHp:id=>S.body(gameState,id).hp,
   heroTarget:id=>({id,...S.position(gameState,id)}),effAttack:en=>en.attack,enemyAttackValue322:()=>c.enemyAttack.attack,
@@ -433,9 +433,9 @@ test(mode==='Last Bastion damage transfer'?'Last Bastion does not make the Raise
   busy:()=>false,alliesAt:()=>['Lyra'],grantInspired(){},drawHeroCards(){},
  });
  const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
- for(const [input,start,next] of [[index,'function playAdvancedAldric(','function heroStatuses('],
+ for(const [input,start,next] of [[index,'const battlefieldAssessmentId1061=','function heroStatuses('],
   [index,'async function reactionWindow(','function lyraConnectedChoices('],
-  [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
+  [runtime,'async function divineShieldChoice1061(','async function knightsLongswordRedirect1061('],
   [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
   vm.runInContext(input.slice(input.indexOf(start),input.indexOf(next,input.indexOf(start))),c);
  if(transfer)c.playAdvancedAldric(bastion);
@@ -500,7 +500,7 @@ for(const [choice,expected,damage] of [
  }
  c.Math.random=()=>0.95;
  Object.assign(c,{W,S,B:W.B,G:()=>g,context:en=>W.context(g,en),num:value=>Number(value)||0,enemyAttack:null,Tower:null,
-  options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0},pendingAldricDefenses1061:new WeakSet(),
+  options:()=>({}),ascHealingSummonsRules33627:{sanctuaryArmor:()=>0,divineShieldOffer1061:require('../public/healing-summons-rules-33627.js').divineShieldOffer1061},pendingAldricDefenses1061:new WeakSet(),
   boundObjectiveRoom:()=>false,suppressed:()=>false,locationGrantsCover:()=>false,hasCond:S.has,
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(g,id),heroCurrentHp:id=>S.body(g,id).hp,
   heroTarget:id=>({id,...S.position(g,id)}),effAttack:en=>en.attack,
@@ -517,7 +517,7 @@ for(const [choice,expected,damage] of [
  });
  const index=source('index.html'),runtime=source('enemy-runtime-v1074.js');
  for(const [input,start,end] of [[index,'async function reactionWindow(','function allyProtectionWindow('],
-  [runtime,'async function resolveAttack(','async function knightsLongswordRedirect1061('],
+  [runtime,'async function divineShieldChoice1061(','async function knightsLongswordRedirect1061('],
   [runtime,'function aldricDefenseWitness1061(','async function scriptedAldricDefense1061(']])
   vm.runInContext(input.slice(input.indexOf(start),input.indexOf(end,input.indexOf(start))),c);
  const resolution=c.resolveAttack(enemy,{id:'Aldric',x:0,y:0});
