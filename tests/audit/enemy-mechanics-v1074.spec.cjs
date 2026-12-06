@@ -6483,6 +6483,65 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckl
  }
 });
 
+for(const multi of [false,true])test(`Q010 ${multi?'Room':'Solo'} native Brace protects Aldric for one ranged Fortress Ballista Attack`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q010',party:multi?['Lyra','Aldric']:['Aldric'],actor:'Aldric',
+  cards:{Aldric:['H001-010']},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  heroes:{Aldric:{key:'1,0',hp:12,maxHp:14},Lyra:{key:'3,0'}},tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate'}},
+  questState:{activeEvent:'WE004',questStatus:{Q010:'Available'},genericQuest:{id:'Q010',flags:{q010Setup:true},
+   counters:{ballistas:[8,8],gateHp:12,gateDefense:4,ballistaRepairPending:-1}}}},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ let completion;
+ try{
+  const before=await owner.evaluate(()=>({round:g.round,hp:g.hp,armor:heroArmorValue('Aldric'),actions:g.actions,
+   uid:g.heroHand.find(card=>card.id==='H001-010')?.uid,structures:g.campaign.genericQuest.counters.ballistas}));
+  expect(before).toMatchObject({hp:12,armor:3,actions:3,structures:[8,8]});
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  await worker.evaluate(({uid,multi})=>{
+   if(!multi)Math.random=()=>0.95;
+   enemyAudit1074.ballistaBrace=[];
+   const apply=window.damageHeroBy;
+   window.damageHeroBy=function(hero,damage,label){
+    if(hero==='Aldric'&&label.startsWith('Q010 Ballista'))enemyAudit1074.ballistaBrace.push({damage,label,
+     held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.some(card=>card.uid===uid),hp:g.hp,actions:g.actions});
+    return apply.apply(this,arguments);
+   };
+  },{uid:before.uid,multi});
+  completion=finishRound(room);completion.catch(()=>{});
+  const overlay=owner.locator('#reactionOverlay'),use=overlay.getByRole('button',{name:'Use Brace — 2 Actions',exact:true});
+  await expect(use).toBeVisible();
+  await expect(overlay.locator('#reactionText')).toContainText('Fortress Gate Ballista 1');
+  if(multi)await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await use.click();
+  await completion;
+  const hits=await worker.evaluate(()=>enemyAudit1074.ballistaBrace);
+  expect(hits).toHaveLength(2);
+  expect(hits[0]).toMatchObject({held:true,discarded:false,hp:12,actions:1});
+  expect(hits[1]).toMatchObject({held:false,discarded:true,hp:12-hits[0].damage,actions:1});
+  for(const [index,armor] of [6,3].entries()){
+   const die=Number(hits[index].label.match(new RegExp(`^Q010 Ballista ${index+1} \\(([1-6])\\+4 vs Armor ${armor}\\)$`))?.[1]);
+   expect(die).toBeGreaterThan(0);
+   expect(hits[index].damage).toBe(Math.max(1,die+4-armor));
+  }
+  if(!multi)expect(hits.map(hit=>hit.damage)).toEqual([4,7]);
+  expect(dialogs.filter(message=>message.includes('Brace: the Attack dealt'))).toEqual([]);
+  if(multi)expect(await owner.evaluate(()=>enemyAudit1074.packets.some(packet=>packet.type==='ENEMY_CHOICE_OFFER1074'&&
+   packet.data.ability==='H001-010.Counter'))).toBe(false);
+  const read=page=>page.evaluate(uid=>({hp:g.hp,armor:heroArmorValue('Aldric'),round:g.round,actions:g.actions,
+   held:g.heroHand.some(card=>card.uid===uid),discarded:g.heroDiscard.filter(card=>card.uid===uid).length,
+   structures:g.campaign.genericQuest.counters.ballistas}),before.uid);
+  const after=await read(owner);
+  expect(after).toMatchObject({hp:before.hp-hits[0].damage-hits[1].damage,armor:3,round:before.round+1,
+   actions:multi?0:3,held:false,discarded:1,structures:[8,8]});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('q010-ballista-brace',{contentType:'application/json',body:JSON.stringify({before,hits,after,dialogs},null,2)});
+ }finally{
+  await completion?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`EQ058 ${multi?'Room':'Solo'} native Brace resolves the paid defense and ready Ballista`,async({browser},info)=>{
  test.setTimeout(50000);
  const barrier={name:'Barrier',remaining:2},enemyId=multi?'E002':'E001',key=multi?'1,0':'0,0';
