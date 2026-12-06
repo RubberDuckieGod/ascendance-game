@@ -57,15 +57,15 @@ async function open(page, url, errors) {
   await page.waitForFunction(() => window.ascEncounterDeck33624 && window.ascDowntime33622);
 }
 
-async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', event, followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
-  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, event, followUp, ambushTarget, villageTrail, nextSearch }) => {
+async function seed(page, { search = 'SD069', encounter = 'EN030', online = false, location, fixed, actions=3, quest='Q003', event, searchLimit=2, followUp=null, ambushTarget=false, villageTrail=false, nextSearch=[] } = {}) {
+  return page.evaluate(({ search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch }) => {
     init(quest, online ? ['Garruk', 'Rowan'] : ['Garruk']);
     if (event) g.campaign.activeEvent = event;
     g.campaign.instanceId32537 = 'goblin-signal-audit';
     if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('Masterworks did not activate.');
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
     const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
-    Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit: 2 });
+    Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit });
     g.tiles['0,0'] = tile;
     if(ambushTarget||villageTrail){
       tile.edges={E:true};
@@ -109,7 +109,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
       save.explorationAuthority3305 = { version: '3.30.7', seq: 6, pendingByHero: {} };
     }
     return save;
-  }, { search, encounter, online, reward, location, fixed, actions, quest, event, followUp, ambushTarget, villageTrail, nextSearch });
+  }, { search, encounter, online, reward, location, fixed, actions, quest, event, searchLimit, followUp, ambushTarget, villageTrail, nextSearch });
 }
 
 async function join(page, hero) {
@@ -486,7 +486,9 @@ for (const scenario of directTravelSearches) for (const online of [false, true])
 function suppressedSearchState(game = g) {
   return {
     quest:game.campaign.currentQuest, event:game.campaign.activeEvent, gold:game.gold,
-    searches:game.tiles['0,0'].searchCount, encDeck:game.encDeck, encDiscard:game.encDiscard, lootDeck:game.lootDeck,
+    site:game.tiles['0,0'].id, searches:game.tiles['0,0'].searchCount, searchLimit:game.tiles['0,0'].searchLimit,
+    encDeck:game.encDeck, encDiscard:game.encDiscard, lootDeck:game.lootDeck,
+    linkedSearches:Object.values(game.searchTravelGold1061?.entries||{}),
     preparedAmbush:!!game.preparedAmbush1061,
     hands:Object.fromEntries(game.partyHeroes.map(hero=>{
       const state=game.heroRuntimeStates[hero];
@@ -500,8 +502,11 @@ for(const scenario of [
   { search:'SD060', name:'Alarm Bell', location:'L006' },
   { search:'SD061', name:'Fresh Goblin Tracks', gold:0 },
   { search:'SD063', name:'Distant War Horn' },
+  { search:'SD064', name:'Predator Signs', encounter:'EN012', fixed:1 },
   { search:'SD066', name:'Broken Barricade', location:'L006' },
   { search:'SD067', name:'Echoing Growl', location:'L012' },
+  { search:'SD070', name:'Ransacked Wagon', location:'L000', encounter:'EN008', fixed:1 },
+  { search:'SD071', name:'Unnatural Silence', fixed:2 },
   { search:'SD074', name:'Enemy Scouts', encounter:'EN003', fixed:1 },
   { search:'SD075', name:'Prepared Ambush', ambush:true },
   { search:'SD090', name:'Missing Patrol', gold:0 },
@@ -513,7 +518,7 @@ for(const scenario of [
       if(packet.type==='EXPLORATION_COMMAND'&&packet.data?.op==='ENCOUNTER_DRAW')encounterCommands.push(packet.data.op);
     }));
     await open(page,server.url,errors);
-    const initial=await seed(page,{location:'L001',...scenario,actions:1,quest:'Q010',event:'WE004',online});
+    const initial=await seed(page,{location:'L001',...scenario,actions:1,quest:'Q010',event:'WE004',searchLimit:1,online});
     const peer=online?await browser.newPage():null;
     const file=path.join(server.dir,`${room}.json`);
     try{
@@ -525,8 +530,8 @@ for(const scenario of [
         await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
       }
       const before=await page.evaluate(suppressedSearchState);
-      expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,
-        encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],preparedAmbush:false});
+      expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
+        encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false});
       expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);
       await drawSearch(page,scenario.search,scenario.name);
       await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
