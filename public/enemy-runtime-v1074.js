@@ -1049,7 +1049,9 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
    const reflections=await prepareSpellReflection1061(gg,en,plan);
    const groups=await elaraProtection(en,'actionPlan',plan),attacks=plan.attacks||[];
-   W.applyPlan(gg,en,plan,{...aegisEffectOptions(gg,groups),filterEffects:(source,effects)=>filterEffects(source,effects,reflections)});
+   const effectOptions={...aegisEffectOptions(gg,groups),filterEffects:(source,effects)=>filterEffects(source,effects,reflections)};
+   if(W.enemyId(en)==='E022')await applyStandFirmEnemyPlan1061(gg,en,plan,effectOptions);
+   else W.applyPlan(gg,en,plan,effectOptions);
    settleSpellReflection1061(gg,en,reflections);await drain(groups);
    for(const ability of groups.keys())if(!attacks.some(attack=>attack.ability===ability))finishAegisGroups(gg,groups,ability);
    for(const [index,attack] of attacks.entries()){
@@ -1811,22 +1813,26 @@ async function boneProtectionWindow1071(game,en,victim,damage,directWitness){
  }
  return damage;
 }
-async function standFirmEnemyDamage1061(game,en,target,before,after){
+async function applyStandFirmEnemyPlan1061(game,en,plan,effectOptions,hit){
  const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
- if(target.id!==hero||after<=0||after>=before||!['E021','E024'].includes(W.enemyId(en)))return false;
  const card=rules.standFirmCard(game,hero);
- if(!card)return false;
- const ctx=context(en,{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage:before-after}});
- const plan=A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),before-after);
- const rider=plan.effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
- if(!rider)return false;
- const phaseTxnId=equipmentPhaseId(),hitId=enemyHitId1061(en),route=enemyEntryRoutes1074.get(en);
+ if(!card||!plan.effects.some(effect=>rules.standFirmEnemyRider(game,effect,W)))return W.applyPlan(game,en,plan,effectOptions);
+ const effects=effectOptions.filterEffects(en,plan.effects),rider=effects.find(effect=>rules.standFirmEnemyRider(game,effect,W));
+ const cancel=rider&&await standFirmEnemyEffect1061(game,en,card,rider,hit);
+ return W.applyPlan(game,en,{...plan,effects:cancel?effects.filter(effect=>effect!==rider):effects},
+  {...effectOptions,filterEffects:undefined});
+}
+async function standFirmEnemyEffect1061(game,en,card,rider,hit){
+ const rules=window.ascPartyResourceExtras1058,hero='Seraphine';
+ const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
  const label=rider.status||'Knockback';
  let answer;
  if(boundObjectiveRoom()){
-  if(!online()||!phaseTxnId||!hitId||route?.token!==phaseTxnId||!en.roomEnemyId3301)return false;
+  const enemyKey=W.find(game,en,false)?.key;
+  if(!online()||!phaseTxnId||!enemyKey||!en.roomEnemyId3301)return false;
   answer=await roomEquipmentDamage(hero,phaseTxnId,'standFirmEnemy1061',{
-   enemyId:en.roomEnemyId3301,hitId,cardUid:card.uid,ability:rider.ability,heroHpBefore:before,heroHpAfter:after,route:route.keys,
+   enemyId:en.roomEnemyId3301,enemyKey,cardUid:card.uid,ability:rider.ability,activationToken:rider.activationToken,
+   ...(route?.token===phaseTxnId?{route:route.keys}:{}),...hit,
   });
  }else answer=await showEnemyReactionChoice({id:crypto.randomUUID(),hero,ability:card.id,
   prompt:`${en.name} would apply ${label}. Play Stand Firm?`,
@@ -1835,8 +1841,15 @@ async function standFirmEnemyDamage1061(game,en,target,before,after){
  if(G()!==game||boundObjectiveRoom()&&answer.standFirmEnemy1061?.cardUid!==card.uid||!rules.payStandFirm(game,hero,card.uid))
   throw Error('The selected physical Stand Firm cannot resolve.');
  if(answer.standFirmEnemy1061)(game.standFirmEnemyReceipts1061??={})[answer.id]=answer.standFirmEnemy1061;
- W.applyPlan(game,en,plan,options({filterEffects:(source,effects)=>filterEffects(source,effects).filter(effect=>effect!==rider)}));
  log(`Stand Firm: Seraphine ignores ${label}.`);
+ return true;
+}
+async function standFirmEnemyDamage1061(game,en,target,before,after){
+ const hero='Seraphine',rules=window.ascPartyResourceExtras1058;
+ if(target.id!==hero||after<=0||after>=before||!['E021','E024','E077'].includes(W.enemyId(en))||!rules.standFirmCard(game,hero))return false;
+ const ctx=context(en,{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage:before-after}});
+ const plan=A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),before-after);
+ await applyStandFirmEnemyPlan1061(game,en,plan,options(),{hitId:enemyHitId1061(en),heroHpBefore:before,heroHpAfter:after});
  return true;
 }
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){

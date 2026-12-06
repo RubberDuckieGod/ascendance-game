@@ -10205,6 +10205,56 @@ for(const multi of [false,true])for(const use of [true,false])test(
  }finally{owner.off('dialog',answer);await room.close()}
 });
 
+for(const multi of [false,true])for(const use of [false,true])for(const [enemy,ability] of [
+ ['E022','E022.WebShot'],['E077','E077.GraspingCrown'],
+])test(`H006-018 ${multi?'hosted':'solo'} ${enemy} ${use?'plays the physical Stand Firm':'declines and gains Rooted'}`,async({browser},info)=>{
+ const hero='Seraphine',cardId='H006-018';
+ const room=await setup(browser,{quest:enemy==='E077'?'Q042':'Q004',party:['Aldric',hero],
+  turnActions:{Aldric:3,[hero]:0},heroes:{Aldric:{key:'3,0'}},cards:{[hero]:[cardId,cardId]},
+  deckCards:{[hero]:['H006-001','H006-002','H006-003']},
+  equipped:{[hero]:{Weapon:'EQ001',Armor:'EQ082',Shield:null}},
+  tiles:{'1,0':{edges:{W:true,E:false}},'2,0':{edges:{W:false,E:false}},'3,0':{edges:{W:false,E:false}}},
+  enemies:[{id:enemy,key:'0,0'}]},multi);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,enemy,cardId,ability})=>{
+  const W=ascEnemyWorld1074,source=W.all(g).find(row=>W.enemyId(row.en)===enemy);
+  return {round:g.round,hp:g.seraphine.hp,position:W.key(heroPos(hero)),rooted:heroHasCondition(hero,'Rooted'),
+   hand:g.seraphineHand.filter(card=>card.id===cardId).map(card=>card.uid),discard:g.seraphineDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   effects:W.heroEffects(g,hero).filter(row=>row.ability===ability).map(({status,duration,removalActionCost})=>({status,duration,removalActionCost:removalActionCost??null})),
+   usedCrown:source?.en.enemyState1074?.receipts?.GraspingCrown??null};
+ },{hero,enemy,cardId,ability});
+ let completion;
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({position:'0,0',rooted:false,discard:[],effects:[],usedCrown:null});
+  expect(before.hand).toHaveLength(2);
+  if(!multi)await worker.evaluate(()=>{Math.random=()=>0.6});
+  completion=finishRound(room);completion.catch(()=>{});
+  const play=owner.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true});
+  await expect(play).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText('Rooted');
+  if(multi)await expect(worker.getByRole('button',{name:'Play Stand Firm (0 Actions)',exact:true})).toBeHidden();
+  const resolving=await read(worker);
+  expect(resolving).toMatchObject({position:'0,0',rooted:false,hand:before.hand,discard:[],effects:[]});
+  expect(await owner.evaluate(()=>g.seraphine.actions)).toBe(0);
+  if(enemy==='E022')expect(resolving.hp).toBe(before.hp);
+  else expect(resolving.hp).toBeLessThan(before.hp);
+  await (use?play:owner.locator('#declineReaction')).click();
+  await completion;
+  const settled={...resolving,round:before.round+1,rooted:!use,hand:use?before.hand.slice(1):before.hand,
+   discard:use?before.hand.slice(0,1):[],
+   effects:use?[]:[{status:'Rooted',duration:'endNextHeroActivation',removalActionCost:enemy==='E022'?1:null}],
+   usedCrown:enemy==='E077'?String(before.round):null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  const receipt=multi&&use?await worker.evaluate(ability=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+   packet.data?.standFirmEnemy1061?.ability===ability)?.data,ability):null;
+  if(multi&&use)expect(receipt).toMatchObject({answeredBy:hero,standFirmEnemy1061:{cardUid:before.hand[0],ability,status:'Rooted',from:'0,0'}});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  await info.attach('stand-firm-after-active-rooted-source',{contentType:'application/json',body:JSON.stringify({before,resolving,settled,receipt})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
 for(const multi of [false,true])test(
  `SD005 ${multi?'hosted':'solo'} Weathered Map resolves Blanketing Fog on actual E010 Crushing Blow entry`,async({browser},info)=>{
  const quest='Q005',target='Lyra';

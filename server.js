@@ -6333,31 +6333,44 @@ function standFirmEnemyChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,S=statusRules33627,hero='Seraphine';
  const job=equipmentReactionJob1061(r,ws,cmd,g),proof=cmd.standFirmEnemy1061;
  if(!job||cmd.targetId!==hero||!proof||proof.enemyId!==cmd.sourceUid){
-  reject('Stand Firm needs the current Enemy Attack against Seraphine.');return;
+  reject('Stand Firm needs the current Enemy effect against Seraphine.');return;
  }
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero,optionId:'decline'}});
  const source=W.find(g,cmd.sourceUid,false),unit=S.body(g,hero),printed=source&&W.C.byId[W.enemyId(source.en)];
  const immediate=job===r.enemyActivation1074,origin=W.key(S.position(g,hero));
  const held=C1058.standFirmCard(g,hero,proof.cardUid);
- if(!held||typeof proof.cardUid!=='string'||!['E021','E024'].includes(printed?.id)||
-    immediate&&W.find(g,job.enemyId,false)?.en!==source.en||typeof proof.hitId!=='string'||proof.hitId.length>300||
-    !dragonfireCounter1061.hitFromActivation(g,{enemy:source.en,printed},proof.hitId,immediate)||
+ if(!held||typeof proof.cardUid!=='string'||!['E021','E022','E024','E077'].includes(printed?.id)||
+    immediate&&W.find(g,job.enemyId,false)?.en!==source.en||S.actionError(source.en)){decline();return;}
+ const webShot=printed.id==='E022',charge=['E021','E024'].includes(printed.id);
+ const nextActivation=`${W.phaseToken(g)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ if(webShot?proof.hitId!==undefined||proof.activationToken!==nextActivation:
+    typeof proof.hitId!=='string'||proof.hitId.length>300||!dragonfireCounter1061.hitFromActivation(g,{enemy:source.en,printed},proof.hitId,immediate)||
     !Number.isSafeInteger(proof.heroHpBefore)||!Number.isSafeInteger(proof.heroHpAfter)||
     proof.heroHpBefore>Math.max(S.maxHp(g,hero),unit.hp)||proof.heroHpAfter<=0||proof.heroHpBefore<=proof.heroHpAfter){decline();return;}
- const route=dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,proof.route);
- if(!route||route.length<3||route.at(-1)!==origin){decline();return;}
+ const hitId=webShot?`${nextActivation}/web-shot`:proof.hitId,activationToken=webShot?nextActivation:hitId.split('/')[0];
+ if(proof.activationToken!==undefined&&proof.activationToken!==activationToken){decline();return;}
+ const enemyKey=proof.enemyKey??(charge?origin:source.key),tile=g.tiles?.[enemyKey];
+ const route=proof.route===undefined?null:dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,proof.route);
+ if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+    (proof.route!==undefined||enemyKey!==source.key)&&route?.at(-1)!==enemyKey||
+    charge&&(!route||route.length<3||enemyKey!==origin)){decline();return;}
  const plays=job.standFirmEnemyPlays1061??=new Map(),offers=job.standFirmEnemyOffers1061??=new Set();
- if(offers.has(proof.hitId)||[...plays.values()].some(play=>play.cardUid===held.uid)){decline();return;}
+ if(offers.has(hitId)||[...plays.values()].some(play=>play.cardUid===held.uid)){decline();return;}
  const trial=clone3301(g),attacker=W.find(trial,cmd.sourceUid,false);
- attacker.t.enemies=attacker.t.enemies.filter(enemy=>enemy!==attacker.en);
- (trial.tiles[origin].enemies??=[]).push(attacker.en);
- Object.assign(attacker.en.enemyState1074??={},{moved:route.length-1,activationToken:proof.hitId.split('/')[0]});
- const damage=proof.heroHpBefore-proof.heroHpAfter,ctx=W.context(trial,attacker.en,{attack:{melee:true,damage}});
- const plan=W.A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),damage);
+ if(attacker.key!==enemyKey){
+  attacker.t.enemies=attacker.t.enemies.filter(enemy=>enemy!==attacker.en);
+  (trial.tiles[enemyKey].enemies??=[]).push(attacker.en);
+ }
+ Object.assign(attacker.en.enemyState1074??={},{moved:route?route.length-1:0,activationToken});
+ if(!webShot)S.body(trial,hero).hp=proof.heroHpAfter;
+ const damage=webShot?0:proof.heroHpBefore-proof.heroHpAfter,ctx=W.context(trial,attacker.en,{attack:{melee:enemyKey===origin,damage}});
+ const distance=W.B.distance(ctx,enemyKey,origin);
+ if(!webShot&&distance>W.B.attackRange(ctx,ctx.enemy,enemyKey,origin,distance)){decline();return;}
+ const plan=webShot?W.A.actionPlan(ctx,W.B.chooseTarget(ctx)):W.A.afterDamage(ctx,ctx.heroes.find(row=>row.id===hero),damage);
  const rider=plan.effects.find(effect=>effect.ability===proof.ability&&C1058.standFirmEnemyRider(trial,effect,W));
  if(!rider){decline();return;}
- offers.add(proof.hitId);
- const receipt={cardUid:held.uid,enemyId:cmd.sourceUid,hitId:proof.hitId,ability:rider.ability,from:origin,sourceUid:rider.sourceUid,
+ offers.add(hitId);
+ const receipt={cardUid:held.uid,enemyId:cmd.sourceUid,hitId,activationToken,ability:rider.ability,from:origin,sourceUid:rider.sourceUid,
   ...(rider.status?{status:rider.status}:{to:rider.toKey})};
  const choice={id,hero,ability:'H006-018',hand:[],jobToken:job.token,resolverRole:job.resolverRole,standFirmEnemy1061:receipt,
   prompt:`${printed.name} would apply ${rider.status||'Knockback'}. Play Stand Firm?`,
@@ -6371,7 +6384,7 @@ function validateStandFirmEnemy1061(job,next){
   const inDiscard=next.seraphineDiscard?.some(card=>card.id==='H006-018'&&card.uid===proof.cardUid);
   const elsewhere=[...(next.seraphineHand||[]),...(next.seraphineDeck||[])].some(card=>card.uid===proof.cardUid);
   const ownStatus=proof.status&&(next.enemyRules1074?.effects||[]).some(effect=>effect.targetId==='Seraphine'&&
-   effect.ability===proof.ability&&effect.sourceUid===proof.sourceUid&&effect.activationToken===proof.hitId.split('/')[0]);
+   effect.ability===proof.ability&&effect.sourceUid===proof.sourceUid&&effect.activationToken===proof.activationToken);
   if(!isDeepStrictEqual(receipts[id],proof)||!inDiscard||elsewhere||ownStatus)
    return 'Stand Firm must discard the exact approved card and ignore the triggering Enemy effect.';
  }
