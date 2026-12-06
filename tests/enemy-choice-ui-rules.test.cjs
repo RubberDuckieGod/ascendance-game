@@ -6,6 +6,8 @@ const runtime=fs.readFileSync(path.join(__dirname,'../public/enemy-runtime-v1074
 const confirmReaction=runtime.slice(runtime.indexOf('function confirmEnemyReaction1074('),runtime.indexOf('async function arcaneBarrierChoice1061('));
 const select=runtime.slice(runtime.indexOf('async function chooseEnemyOption1074('),runtime.indexOf('function showEnemyReactionChoice('));
 const answer=runtime.slice(runtime.indexOf('async function answerRoomEnemyChoice1074('),runtime.indexOf('function installRoom('));
+const counterMelodyUI=runtime.slice(runtime.indexOf('const crudeHexAbility1061='),runtime.indexOf('async function counterCrudeHex1061('));
+const counterCrudeHex=runtime.slice(runtime.indexOf('async function counterCrudeHex1061('),runtime.indexOf('async function prepareSpellReflection1061('));
 const plain=value=>JSON.parse(JSON.stringify(value));
 const cards=[{uid:'H004-001-A',id:'H004-001',name:'Arcane Bolt'},{uid:'H004-001-B',id:'H004-001',name:'Arcane Bolt'}];
 const toll={id:'TOLL',hero:'Vaelis',ability:'E096.ResonantToll',prompt:'Choose a card discard or damage.',
@@ -17,7 +19,7 @@ function chooser(choose,confirm=()=>{throw Error('Unexpected confirmation');}){
   AbortController,Coordinated:{},Charge:{},mpRoom:'room',log:reason=>{throw Error(reason);},
   mpSend:(type,packet)=>{assert.equal(type,'ENEMY_CHOICE_RESPONSE1074');sent.push(plain(packet));}};
  vm.createContext(scope);
- vm.runInContext(confirmReaction+select+answer,scope);
+ vm.runInContext(confirmReaction+counterMelodyUI+select+answer,scope);
  return {scope,sent,enemyChoicePickers};
 }
 
@@ -238,4 +240,70 @@ for(const [id,name,stay,stayLabel] of [
   assert.deepEqual(entry,[]);
  }
  assert.equal(live.lyra.hp,8);
+});
+
+test('Counter Melody offers named hosted responses and drops a canceled choice',async()=>{
+ const complete=[],offers=[];
+ const {scope,sent,enemyChoicePickers}=chooser(()=>{throw Error('Unexpected numbered choice')},request=>{
+  offers.push(request);
+  return new Promise(resolve=>{
+   complete.push(resolve);
+   request.signal.addEventListener('abort',()=>resolve(false),{once:true});
+  });
+ });
+ const prompt='Goblin Shaman uses Crude Hex on Cassian. Cancel it for 1 saved Action?';
+ const offer={id:'counter',ability:'H008-017.CounterMelody',hero:'Cassian',prompt};
+ const accepted=scope.answerRoomEnemyChoice1074(offer);
+ assert.deepEqual(plain(offers[0]),{title:'Counter Melody',message:prompt,acceptLabel:'Play Counter Melody',declineLabel:'Keep card',signal:{}});
+ complete[0](true);await accepted;
+ const declined=scope.answerRoomEnemyChoice1074({...offer,id:'keep'});
+ complete[1](false);await declined;
+ const interrupted=scope.answerRoomEnemyChoice1074({...offer,id:'canceled'});
+ enemyChoicePickers.get('canceled').abort();await interrupted;
+ assert.deepEqual(sent,[{id:'counter',optionId:'counter'},{id:'keep',optionId:'decline'}]);
+});
+
+for(const branch of ['plays','keeps','changes the board','Spell Reflection goes first'])test(
+ `Solo Counter Melody preserves exact payment in the ${branch} branch`,async()=>{
+ const W=require('../public/enemy-world-v1074.js'),hero='Cassian';
+ const card={id:'H008-017',uid:'counter-melody-copy',name:'Counter Melody',cost:1,speed:'Reaction'};
+ const other={id:'H008-018',uid:'standing-ovation-copy',name:'Standing Ovation',cost:1,speed:'Reaction'};
+ const enemy={id:'E005',enemyUid1074:'shaman',name:'Goblin Shaman',hp:6};
+ const unit={x:0,y:0,actions:3,attackOnlyActions:1,hp:8,hand:[card,other],discard:[],conditions:[]};
+ const g={room:'',round:1,phase:'Enemy Phase',campaign:{currentQuest:'Q003'},partyHeroes:[hero],
+  heroRuntimeStates:{[hero]:unit},tiles:{'0,0':{enemies:[enemy],edges:{}},'1,0':{enemies:[],edges:{}}}};
+ const plan={effects:[{ability:'E005.CrudeHex',type:'status',status:'Weakened',targetId:hero}]};
+ const offers=[],reflection=[];
+ let tick,cleared=false,resolve;
+ const scope={W,S:W.S,G:()=>g,mpRoom:null,mpMode:'local',boundObjectiveRoom:()=>false,heroDisplayName:h=>h,AbortController,log(){},
+  setInterval(callback){tick=callback;return 1;},clearInterval(id){assert.equal(id,1);cleared=true;},
+  window:{heroEnemyAbilityWindow33611(en,targets,label,opts){
+   assert.equal(en,enemy);assert.deepEqual(plain(targets),[hero]);assert.equal(label,'Crude Hex');
+   reflection.push(plain(opts));return {canceled:branch==='Spell Reflection goes first'};
+  },ascGameChoice:{confirm(request){
+   offers.push(request);return new Promise(done=>{
+    resolve=done;request.signal.addEventListener('abort',()=>done(false),{once:true});
+   });
+  }},spendExtraReaction(who,selected){
+   assert.equal(who,hero);assert.equal(selected,card);
+   unit.actions--;unit.hand=unit.hand.filter(row=>row!==selected);unit.discard.push(selected);return true;
+  }},
+ };
+ vm.createContext(scope);vm.runInContext(counterMelodyUI+counterCrudeHex,scope);
+ const decision=scope.counterCrudeHex1061(g,enemy,plan,new Map());
+ assert.deepEqual(reflection,[{skipVaelis:false,skipCassian:true}]);
+ assert.equal(unit.actions,3);assert.deepEqual(unit.hand,[card,other]);assert.deepEqual(unit.discard,[]);
+ if(branch==='Spell Reflection goes first'){
+  assert.equal(await decision,true);assert.equal(offers.length,0);return;
+ }
+ const [offer]=offers;
+ assert.equal(offer.acceptLabel,'Play Counter Melody');assert.equal(offer.declineLabel,'Keep card');
+ if(branch==='changes the board'){
+  unit.x=1;tick();assert.equal(offer.signal.aborted,true);
+ }
+ resolve(branch==='plays');
+ assert.equal(await decision,branch==='plays'?plan.effects[0]:false);assert.equal(cleared,true);
+ assert.equal(unit.actions,branch==='plays'?2:3);
+ assert.deepEqual(unit.hand,branch==='plays'?[other]:[card,other]);
+ assert.deepEqual(unit.discard,branch==='plays'?[card]:[]);
 });

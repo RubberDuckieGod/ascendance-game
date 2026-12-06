@@ -19660,3 +19660,82 @@ for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the 
  assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_REQUEST1074',{...common,id:'E011-PAID-EVASIVE',lyraStage:'settle-evasive',
   priorId:answer.id,evasiveResult:paid}),m=>m.data?.id==='E011-PAID-EVASIVE')).data.evasiveSettled,true);
 });
+
+for(const play of [false,true])test(`E005 Counter Melody authenticates Cassian’s ${play?'exact paid cancellation':'decline'}`,async()=>{
+ const card={id:'H008-017',uid:'cassian-exact-counter',name:'Counter Melody',cost:1,speed:'Reaction'};
+ const other={...card,id:'H008-018',uid:'cassian-ovation',name:'Standing Ovation'};
+ const hero='Cassian',ability='E005.CrudeHex';
+ const {a:worker,b:owner,name}=await room('E005',{owner:'Mira',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g,{partyHeroes:['Mira',hero],heroRuntimeStates:{
+   Mira:{hp:9,maxHp:9,actions:3,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]},
+   [hero]:{hp:8,maxHp:8,actions:3,x:0,y:0,conditions:[],hand:[card,other],deck:[],discard:[]},
+  }});
+  for(const h of g.partyHeroes){g.equipped[h]={Accessory:[]};g.inventory[h]=[];}
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data,state=(await worker.canonical()).data;
+ const g=state.game,source=W.all(g)[0],enemy=source.en;
+ const activationToken=`${W.phaseToken(g)}:${source.uid}:${Number(enemy.enemyState1074?.activationSerial||0)+1}`;
+ const ctx=W.context(g,enemy),affectedHero=W.A.actionPlan(ctx,W.B.chooseTarget(ctx)).effects.find(row=>row.ability===ability).targetId;
+ const witness={cardUid:card.uid,enemyKey:source.key,affectedHero,activationToken};
+ const request=(client,id,proof)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,
+  targetId:hero,sourceUid:enemy.roomEnemyId3301,counterMelody1061:proof});
+ const outcome=id=>m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type);
+ assert.equal((await owner.wait(request(owner,'NOT-WORKER',witness),outcome('NOT-WORKER'))).type,'ENEMY_CHOICE_REJECTED1074');
+ for(const [id,proof] of [['WRONG-COPY',{...witness,cardUid:other.uid}],['STALE-ACTIVATION',{...witness,activationToken:activationToken+'-other'}],
+  ['OTHER-TARGET',{...witness,affectedHero:affectedHero===hero?'Mira':hero}],['REMOTE-SOURCE',{...witness,enemyKey:'1,0'}]]){
+  assert.equal((await worker.wait(request(worker,id,proof),outcome(id))).data.optionId,'decline');
+ }
+ const id='CRUDE-HEX-OWNER',ownerAt=owner.messages.length,asked=request(worker,id,witness);
+ const offer=await owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+ assert.equal(offer.data.responderRole,hero);
+ assert.deepEqual(offer.data.options,[{id:'counter',label:'Play Counter Melody'},{id:'decline',label:'Keep card'}]);
+ assert.equal(worker.messages.slice(asked).some(m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),false);
+ const response={id,optionId:play?'counter':'decline'};
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),outcome(id))).type,'ENEMY_CHOICE_REJECTED1074');
+ const accepted=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const answer=(await worker.wait(accepted,outcome(id))).data;
+ assert.equal(answer.answeredBy,hero);
+ assert.equal(answer.optionId,response.optionId);
+ assert.equal((await worker.wait(request(worker,'SAME-ACTIVATION',witness),outcome('SAME-ACTIVATION'))).data.optionId,'decline');
+ if(play)assert.deepEqual(answer.counterMelody1061,{cardUid:card.uid,enemyId:enemy.roomEnemyId3301,sourceUid:source.uid,
+  ability,affectedHero,activationToken,actionsBefore:3,actionsAfter:2});
+ else assert.equal(answer.counterMelody1061,undefined);
+
+ const commit=(snapshot)=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:snapshot}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ function phase({keep=false,applyHex=false,omitReceipt=false}={}){
+  const draft=copy(state),game=draft.game,source=one(game);
+  W.activationStart(game,source);
+  const context=W.context(game,source),plan=W.A.actionPlan(context,W.B.chooseTarget(context));
+  W.applyPlan(game,source,plan,{filterEffects:(_,effects)=>play&&!applyHex?effects.filter(row=>row.ability!==ability):effects});
+  W.activationEnd(game,source);
+  if(play){
+   const unit=S.body(game,hero);unit.actions=2;
+   if(!keep){unit.hand=[other];unit.discard=[card];}
+   if(!omitReceipt)game.counterMelodyReceipts1061={[id]:answer.counterMelody1061};
+  }
+  Object.assign(game,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+  return draft;
+ }
+ if(play){
+  assert.match((await commit(phase({omitReceipt:true}))).data.reason,/approved Counter Melody/);
+  assert.match((await commit(phase({keep:true}))).data.reason,/discard the exact/);
+  assert.match((await commit(phase({applyHex:true}))).data.reason,/canceled Crude Hex/);
+  const save=path.join(dir,name+'.json'),prior=JSON.parse(fs.readFileSync(save,'utf8'));
+  fs.mkdirSync(save+'.tmp');
+  try{
+   assert.match((await commit(phase())).data.reason,/Counter Melody could not be saved/);
+   assert.deepEqual(JSON.parse(fs.readFileSync(save,'utf8')),prior);
+  }finally{fs.rmdirSync(save+'.tmp');}
+ }
+ const ack=await commit(phase());assert.equal(ack.type,'ROUND_RESOLVE_ACK',ack.data.reason);
+ const final=(await owner.canonical()).data.game,unit=S.body(final,hero);
+ assert.equal(S.has(S.body(final,affectedHero),'Weakened'),!play);
+ assert.deepEqual(unit.hand,play?[other]:[card,other]);assert.deepEqual(unit.discard,play?[card]:[]);
+ assert.equal(final.counterMelodyReceipts1061,undefined);
+});

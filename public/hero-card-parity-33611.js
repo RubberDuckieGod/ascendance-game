@@ -372,7 +372,7 @@ function install(){
   const old=globalThis.endTurn;globalThis.endTurn=async function(){let before=Number(G()?.round||0),r=await old.apply(this,arguments);if(Number(G()?.round||0)!==before){for(const h of (globalThis.partyHeroes?.()||[])){let s=st(h);if(!s)continue;s.noHealEnemyTurn33611=false;s.manaBurnRestrictedActions33611=0;if(s.hiddenUntilTurn32526&&Number(s.hiddenUntilTurn32526)<=Number(G().round||0)){try{globalThis.removeHeroCondition?.(h,'Hidden')}catch(_){};s.hiddenUntilTurn32526=0}}}return r};
  }
  // Non-Attack enemy ability hook used by scripted enemy effects. Existing attacks stay on runtimeHeroReactionWindow.
- globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability',{skipVaelis=false}={}){
+ globalThis.heroEnemyAbilityWindow33611=function(source,targets=[],label='Enemy ability',{skipVaelis=false,skipCassian=false}={}){
   let canceled=false,src=source||currentEnemySource(),sp=src?globalThis.findE?.(src):null;
   if(!skipVaelis&&globalThis.isPartyHero?.('Vaelis')&&!globalThis.heroDefeated?.('Vaelis')){
    for(const h of targets){
@@ -383,7 +383,7 @@ function install(){
     break;
    }
   }
-  if(!canceled&&src&&sp&&globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')){let cp=pos('Cassian');if(cp.x===sp.x&&cp.y===sp.y&&spendReaction('Cassian','H008-017',`${label} triggers from ${src.name} in Cassian's Location.`))canceled=true}
+  if(!skipCassian&&!canceled&&src&&sp&&globalThis.isPartyHero?.('Cassian')&&!globalThis.heroDefeated?.('Cassian')){let cp=pos('Cassian');if(cp.x===sp.x&&cp.y===sp.y&&spendReaction('Cassian','H008-017',`${label} triggers from ${src.name} in Cassian's Location.`))canceled=true}
   if(canceled)logx(`${label}: canceled by a Hero reaction.`);return{canceled};
  };
  // Wire authored Enemy non-Attack abilities into Spell Reflection / Counter Melody.

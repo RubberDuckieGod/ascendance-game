@@ -2,14 +2,15 @@ const {test,expect}=require('@playwright/test');
 const {room}=require('./room-helpers.cjs');
 
 test('LT018 stuns only the selected living Enemy here and discards the physical card',async({page})=>{
- page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('2'):dialog.dismiss());
+ page.on('dialog',dialog=>dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascStatus33627?.ready()&&window.ascEnemyRuntime1074?.ready());
- const result=await page.evaluate(async()=>{
+ const settled=page.evaluate(async()=>{
   init('Q003',['Aldric']);
   lobbySetMultiplayerControls('local','THUNDERSTONE-LOCATION','Aldric');lobbyClose();g.activeHero='Aldric';
   const origin=g.tiles['0,0'],other=structuredClone(origin),first=encounterEnemy320('E001'),chosen=encounterEnemy320('E001');
   const distant=encounterEnemy320('E001');
+  chosen.name='Thunderstone target';
   Object.assign(origin,{enemies:[first,chosen],edges:{E:true}});
   Object.assign(other,{id:'L001',name:'Nearby Location',enemies:[distant],edges:{W:true}});
   g.tiles['1,0']=other;
@@ -24,6 +25,9 @@ test('LT018 stuns only the selected living Enemy here and discards the physical 
   await ascEnemyRuntime1074.activate(chosen);
   return {before,after,retried,afterActivation:read(),hpBefore,heroHpAfter:g.hp};
  });
+ const choice=page.getByRole('dialog',{name:'Thunderstone',exact:true});
+ await choice.getByRole('button',{name:'Thunderstone target',exact:true}).click();
+ const result=await settled;
  expect(result.before.inventory).toBe(1);
  const figures=result.before.figures.map((figure,index)=>({...figure,stunned:index===1}));
  expect(result.after).toEqual({...result.before,actions:result.before.actions-1,inventory:0,discard:result.before.discard+1,figures});

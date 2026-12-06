@@ -977,6 +977,54 @@ function heroTarget(h){const p=window.heroPos(h);return {id:h,name:window.heroDi
 function choose(en,persist=false){const ctx=context(en),target=B.chooseTarget(ctx);if(persist&&target&&B.strategies[W.enemyId(en)]?.focus)(en.enemyState1074??={}).behaviorTargetId=target.id;return target?{...target,...heroTarget(target.id)}:null}
 function suppressed(h){return W.heroEffects(G(),h,'suppressDefense').length>0}
 function sourceEffects(en,hook,args=[],extra={}){return W.run(G(),en,hook,args,options(extra))}
+const crudeHexAbility1061='E005.CrudeHex';
+const counterMelodyAbility1061='H008-017.CounterMelody';
+function confirmCounterMelody1061(message,signal){
+ return window.ascGameChoice.confirm({title:'Counter Melody',message,acceptLabel:'Play Counter Melody',declineLabel:'Keep card',signal});
+}
+async function counterCrudeHex1061(game,en,plan,reflections){
+ const effect=plan.effects.find(row=>row.ability===crudeHexAbility1061&&row.type==='status'&&row.status==='Weakened');
+ if(!effect)return;
+ if(reflections.get(crudeHexAbility1061)||window.heroEnemyAbilityWindow33611?.(en,[effect.targetId],'Crude Hex',
+  {skipVaelis:reflections.has(crudeHexAbility1061),skipCassian:true}).canceled)return true;
+ const hero='Cassian',source=W.find(game,en,false),round=game.round,phase=game.phase;
+ const available=()=>{
+  const unit=S.body(game,hero);
+  const card=unit?.hand?.find(row=>row.id==='H008-017'&&row.uid&&row.cost===1&&row.speed==='Reaction');
+  return W.party(game).includes(hero)&&unit?.hp>0&&source&&W.find(game,en,false)?.key===source.key&&
+   W.key(S.position(game,hero))===source.key&&Number(unit.actions||0)-Number(unit.attackOnlyActions||0)>=1&&
+   !S.actionError(unit,{duringTurn:false})?card:null;
+ };
+ const card=available();if(!card)return false;
+ const actionsBefore=Number(S.body(game,hero).actions),room=mpRoom,mode=mpMode;
+ const current=()=>G()===game&&game.round===round&&game.phase===phase&&mpRoom===room&&mpMode===mode&&
+  available()?.uid===card.uid&&Number(S.body(game,hero).actions)===actionsBefore;
+ let packet;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301)return false;
+  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
+  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:hero,sourceUid:en.roomEnemyId3301,
+   sourceHash1074:C.source.sha256,counterMelody1061:{cardUid:card.uid,enemyKey:source.key,affectedHero:effect.targetId,
+    activationToken:en.enemyState1074?.activationToken,...(route?.token===phaseTxnId?{route:route.keys}:{})}});
+  packet=await wait;
+  if(packet.optionId!=='counter')return false;
+  if(!current()||packet.counterMelody1061?.cardUid!==card.uid||packet.counterMelody1061.actionsBefore!==actionsBefore)
+   throw Error('Cassian’s approved Counter Melody is no longer available.');
+ }else{
+  const controller=new AbortController();
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   const message=`${en.name} uses Crude Hex on ${heroDisplayName(effect.targetId)}. Cancel it for 1 saved Action?`;
+   if(!await confirmCounterMelody1061(message,controller.signal)||!current()||controller.signal.aborted)return false;
+  }finally{clearInterval(monitor);controller.abort()}
+ }
+ if(!window.spendExtraReaction(hero,available())||Number(S.body(game,hero).actions)!==actionsBefore-1)
+  throw Error('Cassian must pay 1 saved Action for Counter Melody.');
+ if(packet)(game.counterMelodyReceipts1061??={})[packet.id]=packet.counterMelody1061;
+ log('Crude Hex: canceled by Cassian’s Counter Melody.');
+ return effect;
+}
 async function prepareSpellReflection1061(game,en,plan,hit){
  const rule=window.ascSpellReflection1061,decisions=new Map(),source=W.find(game,en,false);
  const phaseTxnId=equipmentPhaseId(),route=enemyEntryRoutes1074.get(en);
@@ -1200,8 +1248,10 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
   if(bone)await resolveAttack(en,bone,{});else if(!section||!W.q052AttackSection(gg,en,options())){
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
    const reflections=await prepareSpellReflection1061(gg,en,plan);
+   const crudeHex=await counterCrudeHex1061(gg,en,plan,reflections);
+   if(G()!==gg)return;
    const groups=await elaraProtection(en,'actionPlan',plan),attacks=plan.attacks||[];
-   const effectOptions={...aegisEffectOptions(gg,groups),filterEffects:(source,effects)=>filterEffects(source,effects,reflections)};
+   const effectOptions={...aegisEffectOptions(gg,groups),filterEffects:(source,effects)=>filterEffects(source,effects,reflections,crudeHex)};
    if(['E022','E031','E081'].includes(W.enemyId(en)))await applyStandFirmEnemyPlan1061(gg,en,plan,effectOptions,{groups});
    else W.applyPlan(gg,en,plan,effectOptions);
    settleSpellReflection1061(gg,en,reflections);await drain(groups);
@@ -4950,7 +5000,7 @@ async function interact(kind,id){
 }
 function controls(){const gg=G();if(!gg)return;let panel=document.getElementById('enemyInteractions1074');if(!panel){panel=document.createElement('div');panel.id='enemyInteractions1074';panel.className='panel';panel.style.marginBottom='12px';document.getElementById('questObjectivePanel')?.after(panel)}const h=controlledHero(),opts=W.interactionOptions(gg,h);panel.replaceChildren();panel.hidden=!opts.length;if(!opts.length)return;const title=document.createElement('b');title.textContent='Enemy effects here';panel.append(title);const actions=document.createElement('div');actions.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:7px';for(const o of opts){const b=document.createElement('button');b.textContent=o.label;b.dataset.enemyAction1074=o.kind;b.dataset.enemyId1074=o.id;b.disabled=o.allowed===false||gg.phase!=='Hero Phase'||heroDefeated(h)||!mpCanControl(h)||num(S.body(gg,h)?.actions)<1;b.onclick=()=>interact(o.kind,o.id);actions.append(b)}panel.append(actions)}
 
-function filterEffects(en,effects,reflections){
+function filterEffects(en,effects,reflections,crudeHex){
  if(!en||typeof window.heroEnemyAbilityWindow33611!=='function'||!effects.length)return effects;
  const internal=new Set(['expire','setState','mark','tether','releaseTether','removePiece','removeEnemy','preventStatus','pendingStatusRoll']);
  const groups=new Map();
@@ -4962,12 +5012,16 @@ function filterEffects(en,effects,reflections){
  }
  const cancelled=new Set();
  for(const [ability,list] of groups){
+  if(ability===crudeHexAbility1061&&crudeHex!==undefined){
+   if(crudeHex===true)cancelled.add(ability);
+   continue;
+  }
   const targets=[...new Set(list.map(effect=>effect.targetId).filter(hero=>(G().partyHeroes||[]).includes(hero)))];
   const label=ability.replace(/^E\d+\./,'').replace(/([a-z])([A-Z])/g,'$1 $2');
   if(reflections?.get(ability)||window.heroEnemyAbilityWindow33611(en,targets,label,{skipVaelis:reflections?.has(ability)}).canceled)
    cancelled.add(ability);
  }
- return effects.filter(e=>!cancelled.has(e.ability));
+ return effects.filter(e=>e!==crudeHex&&!cancelled.has(e.ability));
 }
 async function answerRoomEnemyChoice1074(data,room=mpRoom){
  if(mpRoom!==room)return;
@@ -4988,6 +5042,10 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
   let answer;
   if(reaction)answer=await showEnemyReactionChoice(data);
   else if(data.lyraStage)answer=await lyraReactionDialog1061(data,{signal:controller.signal});
+  else if(data.ability===counterMelodyAbility1061){
+   const accepted=await confirmCounterMelody1061(data.prompt,controller.signal);
+   answer={optionId:accepted?'counter':'decline'};
+  }
   else if(data.maleficEcho1061){
    const reapply=data.options.find(option=>option.id==='echo');
    if(!reapply)return;
@@ -5108,7 +5166,7 @@ function install(){
  const dealt0=window.enemyAfterDamage322;window.enemyAfterDamage322=function(en,p,t,n){return handles(en)?afterDamage(en,p,t,n):dealt0.apply(this,arguments)};
 
  for(const name of ['enemiesInWeaponRange','extraLegalEnemyTargets','itemEnemyTargets']){const old=window[name];if(old)window[name]=function(){return (old.apply(this,arguments)||[]).filter(q=>!S.isConcealed(q.en||q.enemy||q))}};
- for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy','chooseItemEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
+ for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
  const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
 
  const target0=window.chooseEnemyTarget;window.chooseEnemyTarget=function(en){return handles(en)?choose(en):target0.apply(this,arguments)};
