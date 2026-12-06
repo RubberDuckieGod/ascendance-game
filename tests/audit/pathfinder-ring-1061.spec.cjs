@@ -40,8 +40,8 @@ isolated('LT140 normal map Move costs zero Actions and consumes the allowance',a
  });
  await page.locator('#search').click();
  await page.waitForFunction(()=>pSearch?.card?.id==='SD004');
- page.once('dialog',dialog=>dialog.dismiss());
  await page.locator('#resolveSearch').click();
+ await page.getByRole('dialog',{name:'Old Supply Crate',exact:true}).getByRole('button',{name:'Draw 1 Loot card',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>[g.actions,countInventoryItem('Aldric','LT140'),g.lootDeck])).toEqual([0,1,[]]);
  await page.locator('.tile[data-key="1,0"] .tname').click();
  await expect.poll(()=>page.evaluate(()=>[g.hero.x,g.actions,countInventoryItem('Aldric','LT140')])).toEqual([1,0,1]);

@@ -61,8 +61,8 @@ async function open(page){
  await ready(page);
 }
 
-async function fixture(page,{ids=cards,actions=3,attackOnly=0,remote=false}={}){
- return page.evaluate(({ids,actions,attackOnly,remote})=>{
+async function fixture(page,{ids=cards,actions=3,attackOnly=0,remote=false,compass=false}={}){
+ return page.evaluate(({ids,actions,attackOnly,remote,compass})=>{
   init('Q003',remote||attackOnly?['Aldric','Lyra']:['Aldric']);
   lobbySetMultiplayerControls('local','SCOUTFIXTURE','Aldric');
   lobbyClose();
@@ -80,6 +80,10 @@ async function fixture(page,{ids=cards,actions=3,attackOnly=0,remote=false}={}){
   g.explorationDiscard3304=[];
   g.inventory.Aldric=[];
   addInventoryItem('Aldric','LT027','loot',1);
+  if(compass){
+   g.lootDeck=g.lootDeck.filter(id=>id!=='LT136');
+   addInventoryItem('Aldric','LT136','loot',1);
+  }
   render();
   const save=serializableGameState();
   save.adventureStarted32723=true;
@@ -91,7 +95,7 @@ async function fixture(page,{ids=cards,actions=3,attackOnly=0,remote=false}={}){
    save.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{}};
   }
   return save;
- },{ids,actions,attackOnly,remote});
+ },{ids,actions,attackOnly,remote,compass});
 }
 
 function progress(){
@@ -104,6 +108,12 @@ async function progressAfterPlacement(page){
  const state=await page.evaluate(progress);
  state.pool.sort();
  return state;
+}
+
+function compassScoutChoice(game=g){
+ return {actions:game.actions,discard:game.explorationDiscard3304.map(tile=>tile.id),
+  held:game.inventory.Aldric.filter(row=>row.id==='LT136').reduce((count,row)=>count+row.qty,0),
+  used:game.relicQuest3304?.compassUsed?.Aldric??null};
 }
 
 async function useKit(page){
@@ -252,6 +262,45 @@ test('LT027 solo uses one Explore Action, restores the two-card choice and place
  await page.locator('#resolveEnc').click();
  await page.waitForFunction(()=>!pEnc&&g.encDiscard.some(card=>card.id==='EN030'));
  expect(await page.evaluate(progress)).toMatchObject({actions:1,lootDiscard:['LT027'],locationDiscard:['L002']});
+});
+
+for(const remote of [false,true])for(const accept of [false,true])test(
+ `LT136 ${remote?'room':'solo'} uses named Compass ${accept?'replacement':'keep'} after Scout’s Kit`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:remote?2:1},()=>browser.newContext()));
+ try{
+  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+  await open(owner);
+  const code='SCOUTCOMPASS'+Date.now()+Math.floor(Math.random()*1000);
+  const save=await fixture(owner,{remote,compass:true});
+  if(peer){
+   const file=path.join(server.dir,code+'.json');
+   await fs.writeFile(file,JSON.stringify({room:code,state:save}));
+   await open(peer);await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+  }
+  await useKit(owner);await selectEdge(owner);await expectOffer(owner);
+  await owner.locator('#locDraw [data-scout-kit-option="'+chosen+'"]').click();
+  const offer=owner.getByRole('dialog',{name:'Explorer’s Compass',exact:true});
+  await expect(offer).toBeVisible();
+  const before={actions:2,discard:['L002'],held:1,used:null};
+  expect(await owner.evaluate(compassScoutChoice)).toEqual(before);
+  const next=await owner.evaluate(direction=>g.pool.find(tile=>compassPlacements1061(tile,activePos()).some(row=>row.dir===direction))?.id,direction);
+  expect(next).toBeTruthy();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Explorer’s Compass',exact:true})).toHaveCount(0);
+  await offer.getByRole('button',{name:accept?'Draw next Location':'Keep current Location',exact:true}).click();
+  const selected=accept?next:chosen;
+  await owner.waitForFunction(id=>pLoc?.id===id,selected);
+  const after=accept?{...before,discard:['L002',chosen],used:3}:before;
+  await expect.poll(()=>owner.evaluate(compassScoutChoice)).toEqual(after);
+  if(peer){
+   await expect.poll(()=>peer.evaluate(compassScoutChoice)).toEqual(after);
+   await rejoinOwner(owner,code);
+  }else await reloadSolo(owner,'Scout Kit Compass choice');
+  await expect(owner.locator('#locName')).toContainText(selected);
+  expect(await owner.evaluate(compassScoutChoice)).toEqual(after);
+  const placements=await pagePlacements(owner).allTextContents();
+  expect(placements.length).toBeGreaterThan(0);
+  expect(placements.every(name=>name.startsWith('Place '+direction+' ·'))).toBe(true);
+ }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
 test('LT027 solo preserves Actions, inventory and Location piles when the offer cannot resolve or is canceled',async({page})=>{

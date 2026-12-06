@@ -4276,6 +4276,11 @@ function showScoutKitPlacement1061(origin){
   placements.appendChild(button);
  }
 }
+function confirmExplorerCompass1061(tile){
+ if(!window.ascGameChoice)return false;
+ return window.ascGameChoice.confirm({title:'Explorer’s Compass',
+  message:`Discard ${tile.name} and draw the next valid Location?`,acceptLabel:'Draw next Location',declineLabel:'Keep current Location'});
+}
 function beginScoutKitDirection1061(choice,direction){
  const {hero,origin,itemKey,legacy,round}=choice,position=heroPos(hero);
  if(scoutKitLocalOffer1061()&&scoutKitLocalOffer1061()!==choice)return false;
@@ -5619,6 +5624,12 @@ async function chooseSearchDeckInspection1061(state,current){
  else order=await chooseSearchInspectionOrder1061(name,names,current);
  return order&&{expected,order};
 }
+async function chooseOldSupplyCrate1061(){
+ if(!window.ascGameChoice)return null;
+ const gold=await window.ascGameChoice.confirm({title:'Old Supply Crate',message:'Choose the reward from the crate.',
+  acceptLabel:'Gain 20 Gold',declineLabel:'Draw 1 Loot card'});
+ return gold?'gold':'loot';
+}
 function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const extras=window.ascPartyResourceExtras1058;
  if(extras?.handlesSearchCondition(id)){
@@ -5651,7 +5662,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  }
  switch(id){
  case'SD001':drawSearchLootForHero(h,t,['Hidden Cache']);break;
- case'SD004':if(confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.'))g.gold+=20;else drawSearchLootForHero(h,t);break;
+ case'SD004':if(localSearchChoices1061.get(state)?.oldSupplyCrateChoice==='gold')g.gold+=20;else drawSearchLootForHero(h,t);break;
  case'SD005':case'SD021':case'SD032':case'SD079':searchRevealNote(c);if(id==='SD021'&&/Goblin Structure|Goblin Camp|Fortress/i.test(t?.terrain+' '+(t?.traits||[]).join(' ')))drawSearchLootForHero(h,t);break;
  case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
  case'SD012':drawSearchLootForHero(h,t);drawSearchLootForHero(h,t);log('Hidden Compartment: two Loot cards drawn; choose one to keep from Inventory and discard the other manually if needed.');break;
@@ -5899,6 +5910,7 @@ async function prepareLocalSearchChoices1061(state,current){
  if(!window.ascGameChoice)return null;
  if(rootedSearch1061(id))return chooseRootedSearch1061(state.hero,id,current);
  if(id===hunter?.cardId)return await resolveLocalWoundedHunter1061(state,hunter,current)?{hunterResolved:true}:null;
+ if(id==='SD004')return {oldSupplyCrateChoice:await chooseOldSupplyCrate1061()};
  if(id==='SD022')return {footpathTarget:await chooseSecretFootpath1061(state.hero)};
  if(['SD005','SD006','SD096'].includes(id)){
   const direction=await chooseSearchRevealEdge1061(state.hero,state.card.name);
@@ -11685,12 +11697,23 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 
  // LT136 — Explorer's Compass: replace the just-drawn valid tile with the next valid draw.
  function showPlacement(t,origin){pLoc=t;$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b><br><span class="good">Legal draw. Choose where/how to place it.</span>`;let p=legal(t,origin);p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render()}
- function offerExplorerCompass3304(h,origin,direction=null){
+ let choosingLocalCompass1061=false;
+ async function offerExplorerCompass3304(h,origin,direction=null){
+  if(choosingLocalCompass1061)return false;
+  choosingLocalCompass1061=true;
   try{
    if(!pLoc||!window.ascScoutKitRules1061?.compassAvailable(g,h,pLoc)||g.caseAreaRevealPending||g.specialLocationReveal)return false;
+   const game=g,round=g.round,discard=pLoc;
    const valid=tile=>compassPlacements1061(tile,origin).some(option=>!direction||option.dir===direction);
-   if(!(g.pool||[]).some(valid)||direction&&!confirm(`Explorer's Compass: discard ${pLoc.name} and draw the next valid Location instead?`))return false;
-   const discard=pLoc;
+   const next=(g.pool||[]).find(valid);
+   if(!next)return false;
+   if(direction){
+    if(!await confirmExplorerCompass1061(discard))return false;
+    const {x,y}=heroPos(h);
+    if(g!==game||g.round!==round||pLoc!==discard||g.pendingExploreHero3257!==h||x!==origin.x||y!==origin.y||
+       g.caseAreaRevealPending||g.specialLocationReveal||
+       !window.ascScoutKitRules1061.compassAvailable(g,h,discard)||(g.pool||[]).find(valid)!==next)return false;
+   }
    st().compassUsed[h]=Number(g.round||0);
    (g.explorationDiscard3304??=[]).push(discard);
    const mapDirection=discard.scoutTrackingMapDirection1061;
@@ -11709,6 +11732,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     log(`${tile.id} ${tile.name} has no legal placement; temporarily set aside by Explorer's Compass.`);
    }
   }catch(error){diag('RELIC_LT136_ERROR_3304',{error:String(error?.stack||error)})}
+  finally{choosingLocalCompass1061=false}
  }
  window.ascOfferExplorerCompass3304=offerExplorerCompass3304;
  window.ascRenderExplorerCompass1061=function(){
@@ -11880,10 +11904,21 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(replacingCompass1061||pending?.kind!=='explore'||pending.replaced||
       !window.ascScoutKitRules1061?.compassAvailable(g,mpRole,pending.tile))return false;
    const direction=(pending.scoutKit1061||pending.scoutTrackingMapDirection1061)&&pending.direction;
-   const next=g.pool.find(tile=>compassPlacements1061(tile,pending.origin).some(option=>!direction||option.dir===direction));
-   if(!next||direction&&!confirm(`Explorer’s Compass: discard ${pending.tile.name} and draw the next valid Location instead?`))return false;
+   const nextDraw=()=>g.pool.find(tile=>compassPlacements1061(tile,pending.origin).some(option=>!direction||option.dir===direction));
+   const next=nextDraw();
+   if(!next)return false;
    replacingCompass1061=true;
    try{
+     if(direction){
+      const room=mpRoom,hero=mpRole,round=g.round;
+      if(!await confirmExplorerCompass1061(pending.tile))return false;
+      const current=ownPending();
+      if(!remote()||mpRoom!==room||mpRole!==hero||g.round!==round||window.ascRoomTurn33618?.state()?.turnHero!==hero||
+         current?.kind!=='explore'||current.replaced||
+         current.tile?.id!==pending.tile.id||current.direction!==direction||current.origin?.x!==pending.origin.x||
+         current.origin?.y!==pending.origin.y||!window.ascScoutKitRules1061.compassAvailable(g,hero,current.tile)||nextDraw()?.id!==next.id)
+       return false;
+     }
      const replacement=await sendCommand('EXPLORE_REPLACE',{tileId:next.id,discardOld:true});
      if(!replacement||replacement.rejected){if(replacement?.reason)log(replacement.reason);return false}
      log(`EXPLORER’S COMPASS: ${heroDisplayName(mpRole)} discards ${pending.tile.name} and draws ${next.name}.`);
@@ -12145,11 +12180,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  async function resolveOldSupplyCrate(){
    if(resolvingSupplyCrate)return false;
    const pending=ownPending();
-   if(!pending?.oldSupplyCrateToken)return false;
+   if(!remote()||!pending?.oldSupplyCrateToken)return false;
    resolvingSupplyCrate=true;
    try{
-     let choice='manifest';
-     if(!pending.oldSupplyCrateManifest)choice=confirm('Old Supply Crate: OK = gain 20 Gold; Cancel = draw 1 Loot card.')?'gold':'loot';
+     const ownerKey=ownedSearchChoiceKey1061();
+     const choice=pending.oldSupplyCrateManifest?'manifest':await chooseOldSupplyCrate1061();
+     if(!choice||!ownerKey||ownedSearchChoiceKey1061()!==ownerKey||ownPending()?.oldSupplyCrateToken!==pending.oldSupplyCrateToken)
+      return false;
      // The room completes the reward and Search together before releasing the turn.
      const ack=await sendCommand('SEARCH_RESOLVE',{oldSupplyCrateToken:pending.oldSupplyCrateToken,oldSupplyCrateChoice:choice});
      if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false}
@@ -12510,7 +12547,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!['SD005','SD006','SD022','SD076','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!['SD004','SD005','SD006','SD022','SD076','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&
