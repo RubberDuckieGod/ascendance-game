@@ -257,7 +257,7 @@ function withEtchedEquipmentAttack(h,label,en,previous,resolve,namedBasic=false)
  const twinfangStrike=twin&&twin.game===gg&&twin.frame===heroAttack&&twin.hero===h&&
   twin.copy===globalThis.ascTwinfangFlurry1061.copyId(gg,h)&&q&&
   (!boundObjectiveRoom()||online()&&q.en.roomEnemyId3301&&gg.roomAuthority3300?.turnHero===h)?
-  {priorEventId:twin.eventId,weapon:twin.copy}:null;
+  {priorEventId:twin.eventId,weapon:twin.copy,...(twin.precisionBolt?{precisionBolt:twin.precisionBolt}:{})}:null;
  if(twinfangStrike&&!plan){
   const parent=heroAttack;
   heroAttack={attackerId:h,isAttack:true,weaponAttack:true,equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
@@ -947,17 +947,19 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   log('Explosive Crossbow needs a Reload before firing again.');
   if(splashes?.includes(true)&&!online()&&en.hp>0)window.q001AfterEnemyDefeat?.();
  }
- const primaryTwinfang=heroAttack?.twinfangBasic1061&&event.isAttack===true&&event.attackerKind==='hero'&&
+ const precisionBolt=heroAttack?.twinfangPrecisionBolt1061;
+ const primaryTwinfang=(heroAttack?.twinfangBasic1061||precisionBolt)&&event.isAttack===true&&event.attackerKind==='hero'&&
   !event.grant&&!event.equipmentRider1061&&!event.twinfangStrike1061&&result.damage>0&&!result.defeated;
  delete event.twinfangBasic1061;
+ delete event.twinfangPrecisionBolt1061;
  if(primaryTwinfang){
   const copy=globalThis.ascTwinfangFlurry1061?.copyId(gg,event.attackerId);
-  if(copy)twinfangPrimaries1061.set(en,{game:gg,frame:heroAttack,hero:event.attackerId,copy,eventId:event.eventId});
+  if(copy)twinfangPrimaries1061.set(en,{game:gg,frame:heroAttack,hero:event.attackerId,copy,eventId:event.eventId,precisionBolt});
  }
  if(!boundObjectiveRoom()&&heroAttack?.twinfangStrike1061&&event.twinfangStrike1061&&event.isAttack===true&&
     !event.grant&&!event.equipmentRider1061&&!result.error){
   globalThis.ascTwinfangFlurry1061?.arm(gg,event.attackerId,{firstEventId:event.twinfangStrike1061.priorEventId,
-   secondEventId:event.eventId,enemyId:en.roomEnemyId3301||W.uid(gg,en)});
+   secondEventId:event.eventId,enemyId:en.roomEnemyId3301||W.uid(gg,en),cardReceiptId:event.twinfangStrike1061.precisionBolt?.receiptId});
  }
  if(event.etchedWeapon1061&&!event.equipmentRider1061){
   etchedWeaponHits.set(en,{game:gg,round:gg.round,hero:event.attackerId,
@@ -4300,8 +4302,15 @@ function wrapAttack(name,identify){
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
    (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
     prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
+  const twinfangCard=info.hero==='Mira'&&printedId==='H010-001'&&info.card?.uid&&!activeGrant&&
+   window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&
+   !window.ascEquipmentInstances1061?.weaponEtchingDamage(G(),info.hero,'EQ041')&&
+   window.ascHealingSummonsRules33627?.grandReceipt(G(),info.hero);
+  const precisionBolt=twinfangCard?.attack1069&&twinfangCard.card.uid===info.card.uid?
+   {receiptId:twinfangCard.id,cardUid:info.card.uid}:null;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
+   ...(precisionBolt?{twinfangPrecisionBolt1061:precisionBolt,equipmentCardUid1061:precisionBolt.cardUid}:{}),
    ...((wandBasic||hexwoodBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,

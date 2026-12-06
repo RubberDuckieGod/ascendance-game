@@ -2617,6 +2617,27 @@ function planDuelistTempo1061(game,cmd,hero,events){
   return {error:duelistTempoError1061};
  return {card,selected:new Set(),hits};
 }
+function planTwinfangPrecisionBolt1061(g,cmd,hero,events){
+ const tagged=events.filter(event=>event?.attack?.twinfangStrike1061?.precisionBolt!==undefined);
+ if(!tagged.length)return null;
+ const fail={error:'Twin Strike needs Mira’s exact paid Precision Bolt and the same visible Enemy in her Location.'};
+ const receipt=healingSummons33627.grandReceipt(g,hero);
+ if(hero!=='Mira'||!twinfangFlurry1061.copyId(g,hero)||equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ041')||
+    !receipt?.attack1069||!receipt.card?.uid||receipt.card.id!=='H010-001'||receipt.targets?.length!==1||
+    receipt.id!==cmd.weaponAttack33621?.grandInventionId||receipt.round!==g.round||
+    !heroCardZones3310(g,hero).discard.some(card=>card.uid===receipt.card.uid&&card.id===receipt.card.id))return fail;
+ const target=healingSummons33627.miraTarget(g,receipt.targets[0]),origin=enemyWorld1074.key(statusRules33627.position(g,hero));
+ if(!target||enemyWorld1074.key({x:target.x,y:target.y})!==origin||statusRules33627.isConcealed(target.en))return fail;
+ const guard=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,target.en),{isAttack:true}).redirectUid;
+ const enemy=guard?enemyWorld1074.find(g,guard,false)?.en:target.en;
+ const hits=events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061);
+ const [first,second]=hits,precisionBolt={receiptId:receipt.id,cardUid:receipt.card.uid};
+ if(!enemy?.roomEnemyId3301||hits.length!==2||tagged.length!==1||second!==tagged[0]||
+    first.enemyId!==enemy.roomEnemyId3301||second.enemyId!==first.enemyId||
+    first.attack.equipmentCard1061!==receipt.card.id||first.attack.equipmentCardUid1061!==receipt.card.uid||
+    !isDeepStrictEqual(second.attack.twinfangStrike1061.precisionBolt,precisionBolt))return fail;
+ return {first,second,precisionBolt};
+}
 function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEntry}={}){
  const events=cmd.enemyEvents1074||[],changes=Array.isArray(cmd.changes)?cmd.changes:[];
  if(!Array.isArray(events)||events.length>80)return {error:'Invalid Enemy damage receipts.'};
@@ -2737,6 +2758,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  }
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const lavaAttacks=[];
+ const twinfangPrecision=planTwinfangPrecisionBolt1061(g,cmd,hero,events);
+ if(twinfangPrecision?.error)return twinfangPrecision;
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
  if(namedBolt){
   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
@@ -3424,15 +3447,20 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(allowFadeAway)delete shadowfangPayment.shadowfangPayment1061;
   const twin=attack.twinfangStrike1061,twinfangCopy=twinfangFlurry1061.copyId(trial,hero);
   const twinfangPaid=store.heroActionSpends?.[hero];
-  const twinfangBasic=!!twinfangCopy&&twinfangPaid?.activation===enemyGrantActivation1074(trial,hero)&&
-   twinfangPaid.twinfangBasic1061===twinfangCopy&&trial.roomAuthority3300?.turnHero===hero&&
+  const validTwinfang=!!twinfangCopy&&trial.roomAuthority3300?.turnHero===hero&&
    attack.isAttack===true&&attack.attackerKind==='hero'&&attack.attackerId===hero&&!attack.grant&&
-   !attack.equipmentRider1061&&!attack.ranged&&q.tileKey===enemyWorld1074.key(statusRules33627.position(trial,hero));
+   !attack.equipmentRider1061&&q.tileKey===enemyWorld1074.key(statusRules33627.position(trial,hero));
+  const twinfangBasic=validTwinfang&&!attack.ranged&&twinfangPaid?.activation===enemyGrantActivation1074(trial,hero)&&
+   twinfangPaid.twinfangBasic1061===twinfangCopy;
+  const paidPrecision=validTwinfang&&ev===twinfangPrecision?.first;
+  const secondPrecision=validTwinfang&&!attack.ranged&&ev===twinfangPrecision?.second;
   const firstTwinfangHit=twin&&twinfangHits.get(twin.priorEventId);
-  if(twin!==undefined&&(!twinfangBasic||twinfangFlurry1061.used(trial,hero)||attack.equipmentCard1061!=='BASIC-EQ'||
+  const precisionBolt=secondPrecision?twinfangPrecision.precisionBolt:null;
+  if(twin!==undefined&&(!(twinfangBasic||secondPrecision)||twinfangFlurry1061.used(trial,hero)||attack.equipmentCard1061!=='BASIC-EQ'||
      statusRules33627.isConcealed(q.enemy)||!firstTwinfangHit||firstTwinfangHit.enemyId!==id||
-     !isDeepStrictEqual(twin,{priorEventId:firstTwinfangHit.eventId,weapon:twinfangCopy})))
-   return {error:'Twin Strike needs the still-visible Enemy from the same paid Basic Attack and equipped Twinfang Blades.'};
+     firstTwinfangHit.precisionBolt!==precisionBolt||!isDeepStrictEqual(twin,{
+      priorEventId:firstTwinfangHit.eventId,weapon:twinfangCopy,...(precisionBolt?{precisionBolt}:{})})))
+   return {error:'Twin Strike needs the still-visible Enemy from the same paid Basic Attack or Precision Bolt and equipped Twinfang Blades.'};
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
@@ -3454,10 +3482,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
   if(result.error===enemyWorld1074.wargHunterSlowReload)return {error:result.error};
   if(firstTwinfangHit){
-   delete twinfangPaid.twinfangBasic1061;
-   twinfangFlurry1061.arm(trial,hero,{firstEventId:firstTwinfangHit.eventId,secondEventId:eventId,enemyId:id});
-  }else if(twinfangBasic&&(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&result.damage>0&&!result.defeated){
-   twinfangHits.set(eventId,{eventId,enemyId:id});
+   if(twinfangBasic)delete twinfangPaid.twinfangBasic1061;
+   twinfangFlurry1061.arm(trial,hero,{firstEventId:firstTwinfangHit.eventId,secondEventId:eventId,enemyId:id,
+    cardReceiptId:precisionBolt?.receiptId});
+  }else if((paidPrecision||twinfangBasic&&(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC'))&&
+     result.damage>0&&!result.defeated){
+   twinfangHits.set(eventId,{eventId,enemyId:id,precisionBolt:paidPrecision?twinfangPrecision.precisionBolt:null});
   }
   if(ev===missile?.primary&&!missile.secondary)arcaneMissile1061={...missile.claim,primaryEnemyId:id,damage:result.damage,killed:q.enemy.hp===0};
   if(ev===missile?.secondary)arcaneMissile1061={...missile.claim,secondaryEnemyId:id,damage:result.damage,killed:q.enemy.hp===0};
@@ -13798,7 +13828,16 @@ wss.on('connection',ws=>{
     r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};g.heroAuthority3303={...r.latestState.heroAuthority3303};
    }
    if(cmd.weaponAttack33621&&healingSummons33627.takeRocketBootsBonus(g,hero))result.changed=true;
-   if(grand&&healingSummons33627.completeGrand(g,hero,grandId)){if(grand.discardUid){ensureResourceStore3310(r);r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};g.resourceAuthority3310={...r.latestState.resourceAuthority3310};}t.pendingByHero[hero]=healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];t.seq++;applyTurnAuthorityToGame3300(r);result.changed=true;r.revision=Number(r.revision||0)+1;}
+   if(grand&&healingSummons33627.completeGrand(g,hero,grandId)){
+    twinfangFlurry1061.finishPaidCard(g,hero,grandId);
+    if(grand.discardUid){
+     ensureResourceStore3310(r);r.resourceSeq3310++;
+     r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};
+    }
+    t.pendingByHero[hero]=healingSummons33627.hasPending(g,hero)||!!r.explorePending3305?.[hero];
+    t.seq++;applyTurnAuthorityToGame3300(r);result.changed=true;r.revision=Number(r.revision||0)+1;
+   }
    const reward1058=partyResourceSources1058.combat(g,result.applied),killer1058=partyResourceSources1058.exposeKiller(g);C1058.evidenceGain(g,beforeEvidence1058,'combat');C1058.afterCombat(g,battleBefore1058);const completedBattle1058=battleBefore1058.length!==C1058.battleBefore(g).length;
    const attacked1058=!!cmd.weaponAttack33621&&result.applied.some(x=>x.hpBefore>x.hpAfter);
    const heavy1058=['EQ011','EQ016','EQ020','EQ023','EQ025','EQ054','EQ129','EQ130'].some(eq=>mechanics33621.equipped(g,hero,eq));

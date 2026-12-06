@@ -21,7 +21,7 @@
  function used(game,hero){return !!record(game,hero)}
  function offer(game,hero){
   const ready=record(game,hero);
-  return ready&&!ready.finished&&ready.from===location(game,hero)&&ready.weapon===copyId(game,hero)&&
+  return ready&&!ready.finished&&!ready.cardReceiptId&&ready.from===location(game,hero)&&ready.weapon===copyId(game,hero)&&
    ready.actions===Number(S().body(game,hero)?.actions)?ready:null;
  }
  function pending(game,hero){
@@ -32,16 +32,22 @@
   const active=offer(game,hero);
   return active?Q().connectedMoves(game,hero,active.from,{allowEngagementExceptions:true}):[];
  }
- function arm(game,hero,{firstEventId,secondEventId,enemyId}){
+ function arm(game,hero,{firstEventId,secondEventId,enemyId,cardReceiptId}){
   const activation=Q().activation(game,hero)?.start,weapon=copyId(game,hero),from=location(game,hero);
   if(!activation||!weapon||!from||used(game,hero)||!firstEventId||!secondEventId||
      firstEventId===secondEventId||!enemyId)return false;
   // Even if this paid pair leaves no legal Move, Twin Strike still used this activation.
-  const finished=!Q().connectedMoves(game,hero,from,{allowEngagementExceptions:true}).length;
+  const finished=!cardReceiptId&&!Q().connectedMoves(game,hero,from,{allowEngagementExceptions:true}).length;
   const store=W().state(game);
   (store[field]??={})[hero]={firstEventId,secondEventId,enemyId,activation,weapon,from,round:game.round,
-   actions:Number(S().body(game,hero).actions),finished};
+   actions:Number(S().body(game,hero).actions),finished,...(cardReceiptId?{cardReceiptId}:{})};
   return !finished;
+ }
+ function finishPaidCard(game,hero,cardReceiptId){
+  const ready=record(game,hero);
+  if(!ready?.cardReceiptId||ready.cardReceiptId!==cardReceiptId)return;
+  delete ready.cardReceiptId;
+  if(!moves(game,hero).length)ready.finished=true;
  }
  function forfeit(game,hero){
   const ready=record(game,hero);
@@ -64,6 +70,6 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return result;
  }
- const api={field,op,copyId,used,offer,pending,moves,arm,forfeit,decide};
+ const api={field,op,copyId,used,offer,pending,moves,arm,finishPaidCard,forfeit,decide};
  if(node)module.exports=api;else root.ascTwinfangFlurry1061=api;
 })(globalThis);

@@ -23115,3 +23115,64 @@ for(const route of ['plain paid pair','etched paid pair','declined Twin Strike',
  assert.equal((await resumed.rpc('MECHANICS_COMMAND',rule.op,request)).type,'MECHANICS_COMMAND_REJECTED');
  t.diagnostic(JSON.stringify({paired:events.map(event=>event.attack.eventId),entry,after:after.lyra.x}));
 });
+
+for(const twin of [false,true])test(`EQ041 room paid Precision Bolt ${twin?'settles its exact same-Enemy Twin Strike and Flurry':'can settle without Twin Strike'}`,async t=>{
+ const H=require('../public/healing-summons-rules-33627.js'),F=require('../public/twinfang-flurry-1061.js');
+ const hero='Mira',card={id:'H010-001',name:'Precision Bolt',uid:'exact-twinfang-bolt',cost:1,category:'Attack',speed:'Action',
+  range:'Within 3 Connections',traits:'Engineering; Artificer'};
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:5,max:5,armor:0},setup(game){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.partyHeroes=[hero,'Aldric'];game.activeHero=hero;game.equipped[hero]={Weapon:'EQ041',Accessory:[]};
+  game.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  game.inventory[hero]=[];
+ }});
+ const read=async()=> (await b.canonical()).data.game;
+ const initial=await read(),[target]=H.miraTargets(initial,hero,card.id);
+ assert.equal(target.tileKey,'0,0');
+ const played=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:card.id,cardUid:card.uid,target});
+ assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+ assert.equal(played.data.result.cost,1);
+ const paid=await read(),receipt=H.grandReceipt(paid,hero),enemy=one(paid),enemyId=enemy.roomEnemyId3301;
+ assert.equal(receipt.card.uid,card.uid);
+ assert.equal(F.offer(paid,hero),null);
+ const primary=damagePacket(paid,3,{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,melee:false,
+  equipmentCard1061:card.id,equipmentCardUid1061:card.uid},enemyId);
+ const secondary=damagePacket(primary.trial,2,{attackerId:hero,attackerKind:'hero',isAttack:true,ranged:false,melee:true,
+  equipmentCard1061:'BASIC-EQ',twinfangStrike1061:{priorEventId:primary.eventId,weapon:'EQ041',precisionBolt:{
+   receiptId:receipt.id,cardUid:receipt.card.uid}}
+ },enemyId);
+ const request={weaponAttack33621:{grandInventionId:receipt.id},changes:[],
+  enemyEvents1074:twin?[primary.event,secondary.event]:[primary.event]};
+ if(twin){
+  const forged=copy(request);
+  forged.enemyEvents1074[1].attack.twinfangStrike1061.precisionBolt.cardUid='wrong-physical-card';
+  assert.match((await a.rpc('COMBAT_COMMAND','',forged)).data.reason,/exact paid Precision Bolt/);
+  assert.equal(one(await read()).hp,5);
+  assert.equal(H.grandReceipt(await read(),hero)?.id,receipt.id);
+  const file=path.join(dir,name+'.json'),backup=file+'.bak';
+  fs.renameSync(file,backup);fs.mkdirSync(file);
+  try{
+   const failure=await a.rpc('COMBAT_COMMAND','',request);
+   assert.match(failure.data.reason,/Twin Strike and Flurry could not be saved/);
+   assert.equal(one(await read()).hp,5);
+   assert.equal(H.grandReceipt(await read(),hero)?.id,receipt.id);
+  }finally{fs.rmdirSync(file);fs.renameSync(backup,file);}
+ }
+ const answer=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(answer.type,'COMBAT_COMMAND_ACK',answer.data.reason);
+ const ready=await read(),unit=ready.heroRuntimeStates[hero];
+ assert.equal(H.grandReceipt(ready,hero)??null,null);
+ assert.equal(unit.actions,initial.heroRuntimeStates[hero].actions-1);
+ assert.deepEqual(unit.discard.map(card=>card.uid),[card.uid]);
+ assert.equal(one(ready)?.hp??0,twin?0:2);
+ if(!twin){assert.equal(F.offer(ready,hero),null);return;}
+ assert.equal(F.offer(ready,hero)?.secondEventId,secondary.eventId);
+ const moved=await a.rpc('MECHANICS_COMMAND',F.op,{eventId:secondary.eventId,tileKey:'1,0'});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+ assert.equal(moved.data.result.cost,0);
+ const after=await read();
+ assert.equal(after.heroRuntimeStates[hero].x,1);
+ assert.equal(after.heroRuntimeStates[hero].actions,unit.actions);
+ assert.equal(F.offer(after,hero),null);
+ t.diagnostic(JSON.stringify({cardUid:card.uid,paidReceipt:receipt.id,enemyId,pair:[primary.eventId,secondary.eventId],x:after.heroRuntimeStates[hero].x}));
+});

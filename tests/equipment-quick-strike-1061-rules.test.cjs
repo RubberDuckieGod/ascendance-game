@@ -304,3 +304,16 @@ test('EQ041 Flurry uses the normal additional terrain Action and makes a durable
  assert.equal(Healing.completeEntry(g,'Aldric',{tileKey:'1,0',entryId:'flurry-entry'}).completed,true);
  assert.equal(Flurry.pending(g,'Aldric'),false);
 });
+
+test('EQ041 Flurry waits for the exact paid card before evaluating movement',()=>{
+ const g=game();
+ g.equipped.Aldric.Weapon='EQ041';
+ assert.equal(Flurry.arm(g,'Aldric',{firstEventId:'owned-bolt',secondEventId:'twin',enemyId:'enemy',cardReceiptId:'paid-physical-card'}),true);
+ assert.equal(Flurry.offer(g,'Aldric'),null);
+ Flurry.finishPaidCard(g,'Aldric','different-card-payment');
+ assert.equal(Flurry.offer(g,'Aldric'),null);
+ Flurry.finishPaidCard(g,'Aldric','paid-physical-card');
+ assert.equal(Flurry.offer(g,'Aldric')?.secondEventId,'twin');
+ assert.equal(Flurry.decide(g,'Aldric',{eventId:'twin',tileKey:'1,0'}).cost,0);
+ assert.equal(Flurry.offer(g,'Aldric'),null);
+});

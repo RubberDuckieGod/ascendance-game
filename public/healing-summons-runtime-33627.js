@@ -469,7 +469,8 @@ function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
 }
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
- if(!remote()&&['H010-001','H010-003'].includes(receipt.card?.id))
+ const namedTwin=window.ascBasicWeaponFollowUp1061?.kind(h,receipt.card)==='twinfang-precision-bolt';
+ if(namedTwin||!remote()&&['H010-001','H010-003'].includes(receipt.card?.id))
   return window.resolveAttackFollowUp1061(h,()=>resolveGrandAttack(h,receipt),receipt.card);
  return resolveGrandAttack(h,receipt);
 }
@@ -500,13 +501,15 @@ function resolveGrandAttack(h,receipt){
    if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}
   }else{
    R.completeGrand(g,h,receipt.id);
+   window.ascTwinfangFlurry1061?.finishPaidCard(g,h,receipt.id);
    grandInFlight=null;
    if(deferredDefeat)window.q001AfterEnemyDefeat?.();
   }
   render();mpScheduleState();return {resolved:true};
  };
  const followUp=receipt.card?.id==='H010-003'?window.ascEnemyRuntime1074?.finishNamedLightning1061?.(h,finish):
-  window.ascBasicWeaponFollowUp1061?.finishPaidCleave1061(h,receipt,finish);
+  window.ascBasicWeaponFollowUp1061?.finishPaidTwinStrike1061(h,receipt,finish)??
+   window.ascBasicWeaponFollowUp1061?.finishPaidCleave1061(h,receipt,finish);
  if(followUp)return followUp.finally(()=>{if(grandInFlight===receipt.id)grandInFlight=null});
  return finish();
 }
