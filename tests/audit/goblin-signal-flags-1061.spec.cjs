@@ -2899,6 +2899,55 @@ function journalAtRuinsView(game=g){
   search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id)};
 }
 
+for(const online of [false,true])signalTest(
+ `SD002 named Forgotten Remains resolves an offsite free Gold Search ${online?'in two clients':'after a solo save'}`,
+ async({page,browser,server},info)=>{
+  const errors=[],choices=[],peerContext=online?await browser.newContext():null,peer=await peerContext?.newPage();
+  const file=path.join(server.dir,room+'.json');
+  const save=path.join(server.dir,'forgotten-remains-pending.ascendance.json');
+  try{
+   await open(page,server.url,errors,dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())});
+   const initial=await seed(page,{search:'SD002',location:'L003',online,actions:2,searchLimit:1});
+   initial.game.pool=await page.evaluate(()=>{
+    const tile=g.pool.find(tile=>tile.id==='L005');
+    if(!tile)throw Error('Q003 must supply its printed Ancient Ruins.');
+    g.pool=[tile];return structuredClone(g.pool);
+   });
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   await page.locator('#explore').click();await page.waitForFunction(()=>pLoc?.id==='L005');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   const dialog=page.getByRole('dialog',{name:'Forgotten Remains',exact:true});
+   await expect(dialog).toBeVisible();
+   if(peer)await expect(peer.getByRole('dialog',{name:'Forgotten Remains',exact:true})).toBeHidden();
+   else{
+    const downloading=page.waitForEvent('download');
+    await page.evaluate(()=>saveGameFile());
+    await (await downloading).saveAs(save);
+    const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game;
+    expect(saved.tiles['1,0']).toMatchObject({revealingHero33627:'Garruk',revealResolved:false});
+    await loadFileAfterReload(page,save);
+   }
+   await chooseSearchButton(page,'Forgotten Remains','Search Ancient Ruins',choices);
+   await expect(page.locator('#searchName')).toHaveText('Forgotten Coin Purse');
+   const pending=await page.evaluate(journalAtRuinsView);
+   expect(pending).toMatchObject({actions:1,position:[0,0],originSearches:0,ruins:{id:'L005',searches:0},search:[]});
+   const oldGold=await page.evaluate(()=>g.gold);
+   await page.locator('#resolveSearch').click();
+   const checked=client=>expect.poll(()=>client.evaluate(()=>({
+    gold:g.gold,position:[runtimeHeroState('Garruk').x,runtimeHeroState('Garruk').y],actions:heroActionCount('Garruk'),
+    origin:g.tiles['0,0'].searchCount,ruins:g.tiles['1,0'].searchCount,revealer:g.tiles['1,0'].firstReveal33627?.hero,
+   }))).toEqual({gold:oldGold+15,position:[0,0],actions:1,origin:0,ruins:1,revealer:'Garruk'});
+   await checked(page);if(peer)await checked(peer);
+   await expect(dialog).toBeHidden();
+   expect(errors).toEqual([]);
+   await info.attach('forgotten-remains-gold-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,choices,pending,after:await page.evaluate(journalAtRuinsView),gold:oldGold+15})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+
 function hiddenAlcoveView(game=g){
  const hero=game.heroRuntimeStates.Garruk;
  const site=game.tiles['1,0']?.id==='L005'?game.tiles['1,0']:game.tiles['0,0'];
@@ -2924,10 +2973,7 @@ for(const scenario of [
  const contained={id:'LT002',qty:1,sealed:true};
  const stock=scenario.empty?[contained,'LT118']:[{id:'LT002',qty:2},contained,'LT118'];
  try{
-  await open(page,server.url,errors,dialog=>{
-   if(dialog.type()!=='confirm'||!dialog.message().startsWith('Forgotten Remains'))return;
-   dialogs.push(dialog.message());return dialog.accept();
-  });
+  await open(page,server.url,errors,dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())});
   // Seed the authored deck and map state. During the free branch, draw SD018
   // only after the actual Explore places Ancient Ruins next to the Hero.
   const initial=await seed(page,{search:scenario.reveal?'SD002':'SD018',location:scenario.location,
@@ -2952,6 +2998,8 @@ for(const scenario of [
    await page.locator('#explore').click();
    await page.waitForFunction(()=>pLoc?.id==='L005');
    await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   if(peer)await expect(peer.getByRole('dialog',{name:'Forgotten Remains',exact:true})).toBeHidden();
+   await chooseSearchButton(page,'Forgotten Remains','Search Ancient Ruins',dialogs);
    await page.waitForFunction(()=>pSearch?.card?.id==='SD018');
    expect(await page.evaluate(()=>({source:pSearch.source,free:pSearch.free,x:pSearch.x,y:pSearch.y})))
     .toEqual({source:'Forgotten Remains',free:true,x:1,y:0});
@@ -2992,11 +3040,7 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json'),dialogs=[];
   try{
-   await open(page,server.url,errors,dialog=>{
-    if(dialog.type()!=='confirm')return;
-    if(!dialog.message().startsWith('Forgotten Remains'))return;
-    dialogs.push(dialog.message());return dialog.accept();
-   });
+   await open(page,server.url,errors,dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())});
    const initial=await seed(page,{search:'SD010',location:'L003',online,actions:3,searchLimit:1,
     nextSearch:['SD001','SD002','SD003']});
    initial.game.pool=await page.evaluate(()=>{
@@ -3015,6 +3059,7 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
    await page.locator('#explore').click();
    await page.waitForFunction(()=>pLoc?.id==='L005');
    await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   await chooseSearchButton(page,'Forgotten Remains','Search Ancient Ruins',dialogs);
    await page.waitForFunction(()=>pSearch?.card?.id==='SD010');
    await expect(page.locator('#searchName')).toHaveText("Traveler's Journal");
    const pending=await page.evaluate(journalAtRuinsView);
@@ -3026,7 +3071,7 @@ for(const online of [false,true])signalTest(`SD010 actual Ancient Ruins Reveal f
    await chooseSearchButton(page,"Traveler's Journal",'Swap cards',dialogs);
    await page.waitForFunction(()=>!pSearch);
    expect(dialogs).toHaveLength(2);
-   expect(dialogs[0]).toContain('immediately Search Ancient Ruins without spending an Action');
+   expect(dialogs[0]).toContain('Immediately Search Ancient Ruins without spending an Action');
    expect(dialogs[1]).toContain('1. Hidden Cache');expect(dialogs[1]).toContain('2. Forgotten Coin Purse');
    const expected={...pending,ruins:{id:'L005',searches:1},search:['SD002','SD001','SD003'],discard:['SD010']};
    const check=client=>expect.poll(()=>client.evaluate(journalAtRuinsView)).toEqual(expected);
@@ -3059,9 +3104,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
     upstream=route.connectToServer();
     route.onMessage(message=>{if(!disconnected)upstream.send(message)});
    });
-   await open(page,server.url,errors,dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().startsWith('Forgotten Remains'))return Promise.resolve();
-   });
+   await open(page,server.url,errors,dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())});
    await open(peer,server.url,errors);
    const initial=await seed(page,{search:'SD010',location:'L003',online:true,actions:1,searchLimit:1,
     nextSearch:['SD001','SD002','SD003']});
@@ -3075,27 +3118,20 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    const before=await page.evaluate(journalAtRuinsView);
    expect(before).toMatchObject({actions:1,position:[0,0],originSearches:0,ruins:null,search:['SD010','SD001','SD002','SD003']});
    await page.locator('#explore').click();await page.waitForFunction(()=>pLoc?.id==='L005');
-   const firstOffer=page.waitForEvent('dialog');
-   const placement=page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click().catch(()=>null);
-   const originalDialog=await firstOffer;
-   expect(originalDialog.message()).toContain('Forgotten Remains: immediately Search Ancient Ruins');
+   await page.locator('#placements').getByRole('button',{name:'Place E · rotate 0°',exact:true}).click();
+   const originalDialog=page.getByRole('dialog',{name:'Forgotten Remains',exact:true});
+   await expect(originalDialog).toContainText('Immediately Search Ancient Ruins without spending an Action');
    expect(saved().roomAuthority3300).toMatchObject({turnHero:'Garruk',actions:{Garruk:0}});
    expect(saved().tiles['1,0'].revealResolved).toBe(false);
    expect(upstream).toBeDefined();
    disconnected=true;
-   // Discard anything the disconnected client emits when Chromium releases its old modal.
-   await originalDialog.dismiss();
-   await page.close();await placement;
+   await page.close();
    expect(saved().tiles['1,0'].revealResolved).toBe(false);
    expect(saved().roomAuthority3300.turnHero).toBe('Garruk');
    resumed=await hostContext.newPage();
-   await open(resumed,server.url,errors,dialog=>{
-    const message=dialog.message();
-    if(!message.startsWith('Forgotten Remains'))return;
-    dialogs.push(message);
-    return accepts?dialog.accept():dialog.dismiss();
-   });
+   await open(resumed,server.url,errors,dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())});
    await join(resumed,'Garruk');
+   await chooseSearchButton(resumed,'Forgotten Remains',accepts?'Search Ancient Ruins':'Skip Search',dialogs);
    if(accepts){
     await expect(resumed.locator('#searchName')).toHaveText("Traveler's Journal");
     await expect.poll(()=>saved().roomAuthority3300.turnHero).toBe('Garruk');
@@ -3109,7 +3145,7 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    expect(final.heroRuntimeStates.Garruk).toMatchObject({actions:0,x:0,y:0});
    expect(final.searchDeck.map(card=>card.id)).toEqual(accepts?['SD002','SD001','SD003']:before.search);
    expect((final.partySearchDiscard1058||[]).map(card=>card.id)).toEqual(accepts?['SD010']:[]);
-   expect(dialogs).toHaveLength(accepts?2:1);expect(dialogs[0]).toContain('Forgotten Remains: immediately Search Ancient Ruins');
+   expect(dialogs).toHaveLength(accepts?2:1);expect(dialogs[0]).toContain('Immediately Search Ancient Ruins without spending an Action');
    if(accepts){expect(dialogs[1]).toContain('1. Hidden Cache');expect(dialogs[1]).toContain('2. Forgotten Coin Purse');}
    expect(errors).toEqual([]);
    await info.attach('last-action-ancient-ruins-native-receipt',{contentType:'application/json',
@@ -3329,12 +3365,9 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
   const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
   let peer=peerContext?await peerContext.newPage():null;
   const file=path.join(server.dir,room+'.json'),save=path.join(server.dir,'weathered-map.ascendance.json');
-  const handle=(hero,dialog)=>{
-   const message=dialog.message();
-   if(message.startsWith('Forgotten Remains:')){prompts.push({hero,message});return accept?dialog.accept():dialog.dismiss();}
-  };
+  const rejectNative=dialog=>{if(dialog.message().includes('Forgotten Remains'))errors.push(dialog.message())};
   try{
-   await open(page,server.url,errors,dialog=>handle('Garruk',dialog));
+   await open(page,server.url,errors,rejectNative);
    const initial=await seed(page,{search:'SD005',nextSearch:['SD039'],location:'L003',online,party:['Garruk','Rowan'],actions:2,searchLimit:1});
    initial.game.pool=await page.evaluate(()=>{
     g.pool=['L005','L036','L049'].map(id=>g.pool.find(tile=>tile.id===id));
@@ -3343,7 +3376,7 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    if(peer){
     initial.game.heroRuntimeStates.Rowan.actions=3;
     fs.writeFileSync(file,JSON.stringify({room,state:initial}));
-    await open(peer,server.url,errors,dialog=>handle('Rowan',dialog));await join(page,'Garruk');await join(peer,'Rowan');
+    await open(peer,server.url,errors,rejectNative);await join(page,'Garruk');await join(peer,'Rowan');
    }
    const before=await page.evaluate(weatheredMapView);
    await drawSearch(page,'SD005','Weathered Map');
@@ -3360,7 +3393,7 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    expect(prompts).toEqual([{hero:'Garruk',message:expect.stringContaining('Choose an open edge')}]);
    if(peer){
     await held(peer);await peer.close();peer=await peerContext.newPage();
-    await open(peer,server.url,errors,dialog=>handle('Rowan',dialog));await join(peer,'Rowan');await held(peer);
+    await open(peer,server.url,errors,rejectNative);await join(peer,'Rowan');await held(peer);
     expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
     await claimInspiredSearchTurn(peer,'Rowan',10);
    }else{
@@ -3368,6 +3401,9 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    }
    const entrant=peer??page,hero=peer?'Rowan':'Garruk',movesBefore=await entrant.evaluate(h=>runtimeHeroState(h).actions,hero);
    await entrant.locator('#board .tile[data-key="1,0"]').click();
+   const choices=[];
+   await chooseSearchButton(entrant,'Forgotten Remains',accept?'Search Ancient Ruins':'Skip Search',choices);
+   prompts.push({hero,message:choices[0]});
    if(accept){
     await entrant.waitForFunction(()=>pSearch?.card?.id==='SD039');
     await entrant.locator('#resolveSearch').click();
@@ -3388,7 +3424,7 @@ for(const accept of [false,true])for(const online of [false,true])signalTest(
    await settled(entrant);
    if(peer)await settled(page);
    expect(prompts.map(entry=>entry.hero)).toEqual(['Garruk',hero]);
-   expect(prompts[1].message).toContain('Forgotten Remains:');
+   expect(prompts[1].message).toContain('Immediately Search Ancient Ruins without spending an Action');
    expect(errors).toEqual([]);
    await info.attach('weathered-map-native-receipt',{contentType:'application/json',
     body:JSON.stringify({online,accept,hero,before,prompts,inFirstVisit,after:await entrant.evaluate(weatheredMapView)})});

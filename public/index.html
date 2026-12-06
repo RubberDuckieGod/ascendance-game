@@ -1395,6 +1395,7 @@ let legacyHandChoicePending1061=false;
 let localCaseAreaChoice1061=null;
 let legacyAttackFollowUp1061=null;
 let commandingViewInspection1061=null;
+let forgottenRemainsChoice1061=null;
 function legacyAttackFollowUpHeld1061(hero){
  return !!legacyAttackFollowUp1061&&legacyAttackFollowUp1061.hero===hero&&legacyAttackFollowUp1061.game===g;
 }
@@ -1607,7 +1608,7 @@ function enterHeroLocation(who,x,y,label){
  log(`${label}: ${who} enters ${t.name}.`);
  const deferredReveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
  if(deferredReveal)resolveLocationReveal(t,x,y,who);
- let triggered=(!deferredReveal||!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
+ let triggered=(!deferredReveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
  foggyMeadowEntry(who,t);
  mpScheduleState();
  return triggered;
@@ -3206,7 +3207,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||forgottenRemainsSite1061(controlledHero())||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -4580,8 +4581,45 @@ function drawRevealConsumable3232(hero){
  showLootNotice(`${hero} gained ${c.name}`,`${c.category} · ${c.rarity}<br>${c.effect||''}`);
  return c
 }
-function resolveLocationReveal(t,x,y,hero){
+function forgottenRemainsReady1061(tile,hero){
+ return tile?.id==='L005'&&tile.revealResolved===false&&!tile.firstReveal33627&&tile.revealingHero33627===hero&&
+  g?.phase==='Hero Phase'&&Number(tile.revealedRound33627)===Number(g.round);
+}
+function forgottenRemainsSite1061(hero){
+ return Object.entries(g?.tiles||{}).find(([,tile])=>forgottenRemainsReady1061(tile,hero));
+}
+async function chooseForgottenRemains1061(tile,x,y,hero){
+ const picker=window.ascGameChoice,hosted=scoutKitRoomMode1061(),game=g,socket=mpSocket,tileKey=key(x,y);
+ if(!picker||hero!==controlledHero())return;
+ if(!hosted){
+  tile.revealResolved=false;tile.revealingHero33627=hero;tile.revealedRound33627=g.round;
+ }
+ const scope=()=>JSON.stringify([mpMode,mpRoom,mpRole,g?.campaign?.instanceId32537,g?.campaign?.currentQuest,g?.questTransitionAuthority33626?.epoch??0]);
+ const opening=scope(),round=Number(g.round);
+ const current=()=>scope()===opening&&hero===controlledHero()&&Number(g?.round)===round&&
+   forgottenRemainsReady1061(g?.tiles?.[tileKey],hero)&&(hosted?
+    !!socket&&mpSocket===socket&&socket.readyState===WebSocket.OPEN&&mpJoinReady&&window.ascRoomTurn33618?.state()?.turnHero===hero:g===game);
+ if(forgottenRemainsChoice1061?.current()||!current())return;
+ forgottenRemainsChoice1061?.controller.abort();
+ const controller=new AbortController(),request={controller,current,tileKey};
+ forgottenRemainsChoice1061=request;
+ try{
+  const search=await picker.confirm({title:'Forgotten Remains',message:`Immediately Search ${tile.name} without spending an Action?`,
+   acceptLabel:`Search ${tile.name}`,declineLabel:'Skip Search',signal:controller.signal});
+  if(controller.signal.aborted||!current())return;
+  if(search){
+   log(`Forgotten Remains: ${hero} immediately Searches ${tile.name} for free; no Action is charged.`);
+   if(await startFreeLocationSearch(hero,x,y)===false||!current())return;
+  }
+  await resolveLocationReveal(g.tiles[tileKey],x,y,hero,true);
+ }finally{
+  if(forgottenRemainsChoice1061===request)forgottenRemainsChoice1061=null;
+  if(scope()===opening&&Number(g?.round)===round)render();
+ }
+}
+function resolveLocationReveal(t,x,y,hero,forgottenRemainsAnswered=false){
  if(!t||t.revealResolved)return;
+ if(t.id==='L005'&&!forgottenRemainsAnswered)return chooseForgottenRemains1061(t,x,y,hero);
  if(t.id==='L033'&&!(mpMode==='remote'&&mpRoom))window.ascEnemyRuntime1074?.lavaVentReveal(key(x,y),hero);
  if(t.id==='L024'&&!(mpMode==='remote'&&mpRoom))window.ascFirstVisit1061?.ritualReveal(g,key(x,y),hero);
  t.revealResolved=true;
@@ -4589,7 +4627,6 @@ function resolveLocationReveal(t,x,y,hero){
  if(t.id==='L001'){let q=chooseConnectedEnemyForReveal(x,y,'Fresh Tracks');if(q){q.en.locationMovePenaltyRound=g.round;q.en.locationMovePenalty=1;log(`Fresh Tracks: ${q.en.name} gets −1 Movement until end of Round ${g.round}.`)}}
  else if(t.id==='L002'){addHeroCondition(hero,'Hidden');log(`Concealing Brush: ${hero} gains Hidden.`)}
  else if(t.id==='L003'){if(confirm(`Quiet Respite: ${heroDisplayName(hero)} may recover 1 Health. Recover it?`))healHeroBy(hero,1,'Quiet Respite')}
- else if(t.id==='L005'){if(confirm(`Forgotten Remains: immediately Search ${t.name} without spending an Action?`)){log(`Forgotten Remains: ${hero} immediately Searches ${t.name} for free; no Action is charged.`);startFreeLocationSearch(hero,x,y)}}
  else if(t.id==='L009'){let take=confirm('Loose Stones: OK = suffer 1 Damage. Cancel = end movement for this turn.');if(take)damageHeroBy(hero,1,'Loose Stones');else{if(hero==='Lyra')g.lyra.locationMovementEndedRound=g.round;else g.locationMovementEndedRound=g.round;log(`Loose Stones: ${hero}'s movement ends for this turn.`)}}
  else if(t.id==='L017')inspectQuestPoolTile(key(x,y));
  else if(t.id==='L036'){let c=drawLootForHero(hero,{tags:['Forest','Structure','Supplies','Exploration']});if(c)log(`Hunter's Supplies: ${c.name} was added to ${hero}'s Inventory.`)}
@@ -4819,7 +4856,7 @@ async function chooseSecondCaseAreaReveal1061(){
  const canReveal=()=>g===game&&g.round===round&&g.caseAreaRevealsRemaining===1&&
   key(g.lyra.x,g.lyra.y)===position&&g.pool.some(tile=>legal(tile,g.lyra).length);
  if(!canReveal()){game.caseAreaRevealsRemaining=0;if(g===game)render();return}
- if(pSearch||pEnc){setTimeout(()=>{if(canReveal())void chooseSecondCaseAreaReveal1061();},100);return;}
+ if(pSearch||pEnc||forgottenRemainsSite1061('Lyra')){setTimeout(()=>{if(canReveal())void chooseSecondCaseAreaReveal1061();},100);return;}
  if(localCaseAreaChoice1061?.game===g)return;
  const controller=new AbortController(),request={controller,game};
  localCaseAreaChoice1061=request;
@@ -12996,20 +13033,37 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  let revealRetryTimer1061;
  function weatheredMapFirstVisit1061(hero){
-   const pos=heroPos(hero),tile=pos&&g.tiles?.[key(pos.x,pos.y)];
+   const pos=heroPos(hero),tileKey=pos&&key(pos.x,pos.y),tile=g.tiles?.[tileKey];
    if(pLoc||pSearch||pEnc||!tile?.firstReveal33627?.weatheredMap1061||tile.visited||
-      tile.firstReveal33627.hero!==hero||livingEnemies(tile).length||g.healingEntries33627?.[hero])return;
+      forgottenRemainsChoice1061?.tileKey===tileKey||tile.firstReveal33627.hero!==hero||
+      livingEnemies(tile).length||g.healingEntries33627?.[hero])return;
    triggerFirstVisitIfEligible(tile,pos.x,pos.y,hero);
  }
  function scheduleOwnedReveal1061(){
    if(revealRetryTimer1061)return;
-   // A normal placement resolves its Reveal synchronously. This check also restores it on rejoin.
    revealRetryTimer1061=setTimeout(()=>{
     revealRetryTimer1061=null;
-    if(!scoutKitRoomMode1061()){weatheredMapFirstVisit1061(controlledHero());return;}
+    if(!scoutKitRoomMode1061()){
+     const hero=controlledHero(),ruins=forgottenRemainsSite1061(hero);
+     if(ruins&&!pLoc&&!pSearch&&!pEnc){
+      const [x,y]=ruins[0].split(',').map(Number);
+      resolveLocationReveal(ruins[1],x,y,hero);
+     }
+     weatheredMapFirstVisit1061(hero);
+     return;
+    }
     const turn=window.ascRoomTurn33618?.state();
-    if(!remote()||turn?.turnHero!==mpRole||turn.phase!=='Hero Phase'||Number(turn.round)!==Number(g.round)||
-       pLoc||pSearch||pEnc||ownPending()||waitingSearch)return;
+    if(!remote()||turn?.turnHero!==mpRole||turn.phase!=='Hero Phase'||Number(turn.round)!==Number(g.round)||pLoc||pEnc||waitingSearch)return;
+    const pending=ownPending();
+    if(pSearch||pending){
+     // The free Search may already be saved if its owner disconnected before committing the Reveal.
+     const ruins=forgottenRemainsSite1061(mpRole);
+     if(ruins&&!forgottenRemainsChoice1061?.current()&&pending?.kind==='search'&&pending.free&&pending.source==='Forgotten Remains'&&pending.tileKey===ruins[0]){
+      const [x,y]=ruins[0].split(',').map(Number);
+      resolveLocationReveal(ruins[1],x,y,mpRole,true);
+     }
+     return;
+    }
     if(mpRole==='Lyra'&&roomCaseArea1061){
      const tile=g.tiles?.[roomCaseArea1061.tileKey];
      if(tile&&!tile.revealResolved){const [x,y]=roomCaseArea1061.tileKey.split(',').map(Number);resolveLocationReveal(tile,x,y,mpRole);}
@@ -13236,6 +13290,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ack.exploration)apply(ack.exploration,'explore-place-ack');
    const q004Location=g.campaign?.currentQuest==='Q004'&&ack.state?.game?.tiles?.[ack.result?.placed?.tileKey];
    pLoc=committedLookout?clone(committedLookout):committedHeat?clone(placed):savedTile;
+   if(placed?.id==='L005')for(const field of ['revealingHero33627','revealedRound33627','revealResolved'])pLoc[field]=placed[field];
    if(p?.caseArea1061||p?.battlefieldAssessment1061)g.pendingExploreHero3257=p.hero;
    if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
    skipLoc=[];
@@ -13260,10 +13315,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  };
  const freeSearchBefore=window.startFreeLocationSearch;
  window.startFreeLocationSearch=async function(hero,x,y,options={}){
-   if(!remote())return freeSearchBefore.apply(this,arguments);if(waitingSearch)return;const tile=g.tiles[key(x,y)];if(!tile)return;const consumeSearch=options?.consumeSearch!==false,source=String(options?.source||'Forgotten Remains');waitingSearch=true;
-   try{const ack=await sendCommand('SEARCH_DRAW',{tileKey:key(x,y),eligibleCardIds:eligibleSearch(tile),free:true,source,consumeSearch});if(!ack||ack.rejected)return;if(ack.exploration)apply(ack.exploration,'free-search-draw-ack');const pending=ack.result?.pending||ack.exploration?.pendingByHero?.[hero];if(!pending){if(ack.result?.noEligible){log(`${source}: no eligible Search card; no Action was spent.`);render()}return}
+   if(!remote())return scoutKitRoomMode1061()?false:freeSearchBefore.apply(this,arguments);
+   if(waitingSearch)return false;const tile=g.tiles[key(x,y)];if(!tile)return false;const consumeSearch=options?.consumeSearch!==false,source=String(options?.source||'Forgotten Remains');waitingSearch=true;
+   try{const ack=await sendCommand('SEARCH_DRAW',{tileKey:key(x,y),eligibleCardIds:eligibleSearch(tile),free:true,source,consumeSearch});if(!ack||ack.rejected){if(ack?.reason)log(`ROOM SEARCH: ${ack.reason}`);return false}if(ack.exploration)apply(ack.exploration,'free-search-draw-ack');const pending=ack.result?.pending||ack.exploration?.pendingByHero?.[hero];if(!pending){if(ack.result?.noEligible){log(`${source}: no eligible Search card; no Action was spent.`);render();return true}return false}
      if(pending.scatteredDebris1061)return true;
-     const rest=clone(g.searchDeck||[]);g.searchDeck=[clone(pending.card),...rest];pSearch=null;skipSearch=[];const out=await freeSearchBefore.call(this,hero,x,y,{source,consumeSearch});if(pSearch){pSearch.roomAuthority3305=true;pSearch.consumeSearch=consumeSearch;pSearch.source=source;skipSearch=clone(pending.skipped||[])}return out;
+     const rest=clone(g.searchDeck||[]);g.searchDeck=[clone(pending.card),...rest];pSearch=null;skipSearch=[];await freeSearchBefore.call(this,hero,x,y,{source,consumeSearch});if(pSearch){pSearch.roomAuthority3305=true;pSearch.consumeSearch=consumeSearch;pSearch.source=source;skipSearch=clone(pending.skipped||[])}return !!pSearch;
    }finally{waitingSearch=false}
  };
  const chooseScatteredDebris=window.ascChooseScatteredDebris1061;
@@ -14076,7 +14132,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }finally{resolvingEncounter3306=false;window.mpScheduleState=scheduleNow}
  };
  const renderBeforePrompt33026=window.render;
- window.render=function(){const out=renderBeforePrompt33026.apply(this,arguments);if(Object.values(g?.tiles||{}).some(tile=>tile.weatheredMapReveal1061||tile.firstReveal33627?.weatheredMap1061&&!tile.visited))scheduleOwnedReveal1061();if(remote()&&pEnc){const b=$('#resolveEnc');if(b)b.disabled=!!(resolvingEncounter3306||pEnc.roomWaiting3305||!pEnc.card||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole)}return out};
+ window.render=function(){
+   const out=renderBeforePrompt33026.apply(this,arguments);
+   if(forgottenRemainsChoice1061&&!forgottenRemainsChoice1061.current())forgottenRemainsChoice1061.controller.abort();
+   if(forgottenRemainsSite1061(controlledHero())||Object.values(g?.tiles||{}).some(tile=>tile.weatheredMapReveal1061||tile.firstReveal33627?.weatheredMap1061&&!tile.visited))scheduleOwnedReveal1061();
+   if(remote()&&pEnc){const b=$('#resolveEnc');if(b)b.disabled=!!(resolvingEncounter3306||pEnc.roomWaiting3305||!pEnc.card||!pEnc.roomAuthority3305||pEnc.roomHero3300!==mpRole)}
+   return out;
+ };
  const firstVisitBefore=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,who){
    let before=!!t?.visited,r=firstVisitBefore.apply(this,arguments);

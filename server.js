@@ -9635,7 +9635,7 @@ function drawSearch3305(r,hero,cmd){
  while((g.searchDeck||[]).length){
   const c=g.searchDeck.shift(),id=exploreCardKey3305(c);
   const authoredTerrain=authoredSearchEncounterTerrain3305.get(id);
-  if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||local&&searchGoldRewards1061.eligible(id,tile))&&
+  if(eligible.has(id)&&(!searchGoldRewards1061.handles(id)||(local||ruinsRevealSearch)&&searchGoldRewards1061.eligible(id,tile))&&
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
@@ -9658,6 +9658,7 @@ function drawSearch3305(r,hero,cmd){
  }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
+ if(ruinsRevealSearch&&searchGoldRewards1061.handles(exploreCardKey3305(card)))pending.forgottenRemainsGold1061=true;
  if(ruinsRevealSearch&&exploreCardKey3305(card)===searchPackCache1061.alcoveId)pending.hiddenAlcoveReveal1061=true;
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
  assignSearchChoiceToken3305(pending);
@@ -10124,7 +10125,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   return {error:'Clearing the current Webbed Passage requires 1 available Action from its searching Hero.'};
  if(paysSearchGold){
   const position=statusRules33627.position(g,hero);
-  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==enemyWorld1074.key(position)||
+  const ruinsReveal=p.forgottenRemainsGold1061&&p.free&&p.consumeSearch&&p.source==='Forgotten Remains'&&
+   tile?.id==='L005'&&tile.revealingHero33627===hero;
+  if(p.hero!==hero||p.round!==Number(g.round||1)||!position||!ruinsReveal&&p.tileKey!==enemyWorld1074.key(position)||
      !tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)||
      !searchGoldRewards1061.eligible(searchId,searchSite))return {error:'Resolve the current Search at its eligible Location.'};
   if(!searchGoldRewards1061.applyInspection(g,searchId,cmd.searchGoldInspection1061))

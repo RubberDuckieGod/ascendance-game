@@ -4646,6 +4646,61 @@ test('SD039 authentic Ancient Ruins Reveal gives the offsite searching Hero Insp
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+for(const [cardId,gold] of [['SD002',15],['SD013',35]])test(
+ `${cardId} authentic Ancient Ruins Reveal awards Gold while the revealing Hero stays at the origin`,{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-gold-free-ruins-')),port=await freePort(),g=fixture();
+ const room='FREE-SEARCH-ANCIENT-RUINS',file=path.join(dir,room+'.json');
+ const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const edges={N:1,E:1,S:0,W:1};
+ const site={id:'L003',name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],
+  traits:['Outdoor','Forest'],type:'Wilderness',edges:{...edges}};
+ const reveal={tileKey:'1,0',eligibleCardIds:[cardId],free:true,source:'Forgotten Remains',consumeSearch:true};
+ const clients=[];
+ let child,actor;
+ async function open(){
+  child=await start(dir,port);
+  actor=await connect(port,room,'Aldric');clients.push(actor);
+  await actor.wait(actor.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ }
+ try{
+  configureTravelSearch(g,{id:cardId,site},'Q003','WE001');
+  g.searchDeck[0]={...g.searchDeck[0],uid:'ancient-ruins-gold-copy'};
+  g.pool=[{id:'L005',name:'Ancient Ruins',terrain:'Ruins',can:['Forest','Hills','Road','Ruins'],
+   traits:['Outdoor','Ruins'],type:'Ruins',edges,required:null,searchCount:0,searchLimit:1,enemies:[]}];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  await open();
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const beforePlacement=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',reveal);
+  assert.equal(beforePlacement.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:0,y:0},validTileIds:['L005']})).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L005',x:1,y:0,edges})).type,'EXPLORATION_COMMAND_ACK');
+  for(const rejected of [{free:false},{source:'Search'},{consumeSearch:false}]){
+   const offsite=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{...reveal,...rejected,forgottenRemainsGold1061:true});
+   assert.equal(offsite.type,'EXPLORATION_COMMAND_ACK',offsite.data.reason);assert.equal(offsite.data.result.noEligible,true);
+   assert.equal(offsite.data.turn.actions.Aldric,2);
+  }
+  const reserved=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',reveal);
+  assert.equal(reserved.type,'EXPLORATION_COMMAND_ACK',reserved.data.reason);
+  assert.equal(reserved.data.turn.actions.Aldric,2);
+  assert.equal(reserved.data.result.pending.card.uid,'ancient-ruins-gold-copy');
+  assert.equal(reserved.data.result.pending.forgottenRemainsGold1061,true);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','REVEAL_RESOLVE',{tileKey:'1,0'})).type,'EXPLORATION_COMMAND_ACK');
+  actor.close();await stop(child);await open();
+  assert.equal(read().explorationAuthority3305.pendingByHero.Aldric.forgottenRemainsGold1061,true);
+  const settlement={id:`ancient-ruins-${cardId}`};
+  const done=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',settlement);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);assert.equal(done.data.result.searchGoldReward.gold,gold);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',settlement)).data.duplicate,true);
+  const {game,explorationAuthority3305}=read();
+  assert.deepEqual(game.hero,{x:0,y:0});assert.equal(game.actions,2);assert.equal(game.gold,100+gold);
+  assert.equal(game.tiles['0,0'].searchCount,0);assert.equal(game.tiles['1,0'].searchCount,1);
+  assert.equal(game.tiles['1,0'].firstReveal33627.hero,'Aldric');
+  assert.equal(explorationAuthority3305.pendingByHero.Aldric,undefined);
+  t.diagnostic(JSON.stringify({item:cardId,authority:'Forgotten Remains',position:game.hero,actions:game.actions,
+   gold,ruinsSearches:game.tiles['1,0'].searchCount,replay:true,restarted:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 for(const scenario of [{decision:'leave'},{decision:'reveal'},{decision:'no route'},{decision:'forbidden terrain'}])test(
  `SD006 paid Forgotten Trail Marker ${scenario.decision}`,{timeout:15000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-trail-marker-')),port=await freePort(),g=fixture(),clients=[];
