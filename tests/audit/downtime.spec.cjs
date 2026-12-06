@@ -59,9 +59,12 @@ async function nativeRoom(browser,url,{craftLyra=false,inventoryLyra=false,guest
    }
    if(craftLyra){
     g.gold=100;
-    // Two Iron Daggers fit the finite supply of both materials.
+    // One Iron Dagger and one Iron Spear use distinct physical Equipment cards.
+    // Keep enough hide and ore for an attempted second Dagger, so its denial
+    // cannot be attributed to missing ingredients.
     takeMaterials('LT031',2);
     takeMaterials('LT049',2);
+    takeMaterials('LT041',2);
     g.campaign.researchPrep3252={Lyra:{Blacksmithing:1}};
    }
    if(inventoryLyra){
@@ -361,17 +364,26 @@ test('Downtime: off-turn native crafting consumes materials, one Research credit
   const button=page.locator('#craftingList .craftRecipe').filter({hasText:'CR006 — Iron Dagger'}).getByRole('button',{name:'Craft',exact:true});
   const count=(game,id)=>(game.inventory.Lyra||[]).filter(row=>row.id===id).reduce((n,row)=>n+row.qty,0);
   const actions=before.roomAuthority3300.actions.Lyra;
+  const deckCount=(game,id)=>(game.equipmentDecks.Common||[]).filter(card=>card===id).length;
+  expect(deckCount(before,'EQ037')).toBe(1);expect(deckCount(before,'EQ029')).toBe(1);
   await expect(button).toBeEnabled();await button.click();
   for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>g.campaign.researchPrep3252.Lyra.Blacksmithing)).toBe(0);
   const first=await canonical(r.pages[0]);expect(first.gold).toBe(before.gold);expect(count(first,'LT031')).toBe(count(before,'LT031')-1);expect(count(first,'LT049')).toBe(count(before,'LT049')-1);expect(count(first,'EQ037')).toBe(count(before,'EQ037')+1);expect(first.campaign.professionCraftedThisDowntime3280.Blacksmithing).toBe(true);expect(first.roomAuthority3300.actions.Lyra).toBe(actions);
   const sent=r.frames.find(m=>m.client===1&&m.data.op==='CRAFT_RECIPE');expect(sent).toBeTruthy();
   expect((await request(page,'DOWNTIME_COMMAND',sent.data)).type).toBe('DOWNTIME_COMMAND_ACK');
   const replay=await canonical(r.pages[0]);expect(replay.gold).toBe(first.gold);expect(replay.inventory.Lyra).toEqual(first.inventory.Lyra);
-  await expect(button).toBeEnabled();await button.click();
-  await expect.poll(async()=>count(await canonical(r.pages[0]),'EQ037')).toBe(count(before,'EQ037')+2);
-  const second=await canonical(r.pages[0]);expect(second.gold).toBe(before.gold-8);expect(count(second,'LT031')).toBe(count(before,'LT031')-2);expect(count(second,'LT049')).toBe(count(before,'LT049')-2);expect(second.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(0);expect(second.roomAuthority3300.actions.Lyra).toBe(actions);
+  expect(deckCount(first,'EQ037')).toBe(0);expect(deckCount(replay,'EQ037')).toBe(0);
+  expect(count(replay,'LT031')).toBeGreaterThanOrEqual(1);expect(count(replay,'LT049')).toBeGreaterThanOrEqual(1);
+  await expect(button).toBeDisabled();
+  const exhausted=await command(page,'Craft',{op:'CRAFT_RECIPE',recipeId:'CR006'});expect(exhausted.type).toBe('DOWNTIME_COMMAND_REJECTED');
+  const denied=await canonical(r.pages[0]);expect(denied.gold).toBe(first.gold);expect(denied.inventory.Lyra).toEqual(first.inventory.Lyra);expect(denied.equipmentDecks).toEqual(first.equipmentDecks);expect(denied.roomAuthority3300.actions.Lyra).toBe(actions);expect(denied.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(0);
+  await page.locator('#craftSearch').fill('CR005');
+  const spear=page.locator('#craftingList .craftRecipe').filter({hasText:'CR005 — Iron Spear'}).getByRole('button',{name:'Craft',exact:true});
+  await expect(spear).toBeEnabled();await spear.click();
+  await expect.poll(async()=>count(await canonical(r.pages[0]),'EQ029')).toBe(count(before,'EQ029')+1);
+  const second=await canonical(r.pages[0]);expect(second.gold).toBe(before.gold-10);expect(count(second,'LT031')).toBe(count(before,'LT031')-2);expect(count(second,'LT049')).toBe(count(before,'LT049')-1);expect(count(second,'LT041')).toBe(count(before,'LT041')-2);expect(count(second,'EQ037')).toBe(count(before,'EQ037')+1);expect(deckCount(second,'EQ029')).toBe(0);expect(second.campaign.researchPrep3252.Lyra.Blacksmithing).toBe(0);expect(second.roomAuthority3300.actions.Lyra).toBe(actions);
   for(const client of r.pages){await expect.poll(()=>client.evaluate(()=>g.gold)).toBe(second.gold);expect(await client.evaluate(()=>g.inventory.Lyra)).toEqual(second.inventory.Lyra)}
-  const missing=await command(page,'Craft',{op:'CRAFT_RECIPE',recipeId:'CR006'});expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');expect((await canonical(r.pages[0])).gold).toBe(second.gold);
+  const missing=await command(page,'Craft',{op:'CRAFT_RECIPE',recipeId:'CR005'});expect(missing.type).toBe('DOWNTIME_COMMAND_REJECTED');const unchanged=await canonical(r.pages[0]);expect(unchanged.gold).toBe(second.gold);expect(unchanged.inventory.Lyra).toEqual(second.inventory.Lyra);expect(unchanged.equipmentDecks).toEqual(second.equipmentDecks);
  }finally{await r.close()}
 });
 
