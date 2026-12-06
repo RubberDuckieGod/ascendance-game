@@ -1063,9 +1063,24 @@ test('Ordinary Forge stock keeps legacy saves without a rarity deck and rejects 
  unchangedAfterError(broken,()=>rules.craft(broken,'Rowan','CR001'));
 });
 
+test('CR003 uses High Forge’s Blacksmithing discount at its operating Forge',()=>{
+ const g=crafter('CR003');
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:1}};
+ g.tiles={'0,0':{id:'L089',name:'High Forge',revealed:true,enemies:[]}};
+ g.equipmentDecks={Common:['EQ014']};
+ const result=rules.craft(g,'Rowan','CR003');
+ assert.equal(result.forgeDiscount,5);
+ assert.equal(result.goldSpent,7);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,1);
+ assert.deepEqual(g.equipmentDecks.Common,[]);
+ assert.deepEqual(g.inventory.Rowan,[{id:'EQ014',key:'equipment:EQ014',kind:'equipment',qty:1}]);
+});
+
 test('Ordinary Workbench stock preserves older missing-deck behavior and the authored starter loadout',()=>{
  for(const [id] of stockedWorkbenchRecipes){
   const g=crafter(id);
+  g.heroRuntimeStates={Rowan:{x:0,y:0,hp:10,actions:0}};
+  g.tiles={'0,0':{id:'L088',name:'Ironhaven',revealed:true,enemies:[]}};
   g.campaign.professionMastery3280={Blacksmithing:2,Artificing:2,Enchanting:2};
   if(['CR043','CR046','CR049'].includes(id))unchangedAfterError(g,()=>rules.craft(g,'Rowan',id));
   else assert.equal(rules.craft(g,'Rowan',id).error,undefined);

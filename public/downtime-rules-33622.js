@@ -79,6 +79,7 @@
   return equipmentDeckRarities.has(rarity)?rarity:null;
  }
  const requiredWorkbenchStock={CR043:'Common',CR046:'Uncommon',CR049:'Common'};
+ const localOrdinaryEquipmentCrafts=new Set(['CR003','CR127']);
  // An owned ordinary copy or another copy returned to the deck stays valid.
  const ordinaryEquipmentStock={CR001:'Common',CR003:'Common',CR004:'Common',CR005:'Common',
   CR010:'Uncommon',CR012:'Uncommon',CR014:'Uncommon',CR047:'Uncommon',CR048:'Uncommon',
@@ -381,7 +382,7 @@
   const needsHighForge=legendary&&(craftSite==='L089'||highForgeLegendaryRecipes.has(id)||g.tiles?.['0,0']?.id==='L089');
   const reservedRarity=reservedEquipmentRarity(row);
   const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||['CR101','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||localOrdinaryEquipmentCrafts.has(id)||['CR101','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary||sacredBench?craftingToolAt(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
@@ -580,7 +581,8 @@
   if(ordinaryRarity){
    const supply=g.equipmentDecks;
    // Preserve the existing migration for the ordinary recipes that already used it.
-   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id])return {};
+   const currentLocalCraft=localOrdinaryEquipmentCrafts.has(recipe.id)&&capability()?.enabled(g);
+   if(legacyRarity&&!Object.hasOwn(supply||{},ordinaryRarity)&&!requiredWorkbenchStock[recipe.id]&&!currentLocalCraft)return {};
    const deck=supply?.[ordinaryRarity];
    if(!Array.isArray(deck))return {error:`The ${ordinaryRarity} Equipment Deck is unavailable.`};
    const index=deck.indexOf(id);
