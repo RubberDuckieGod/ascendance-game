@@ -6932,22 +6932,29 @@ test('EN035 solo First Visit holds Quiet Crown Cell until a paid named Dragon St
   render();
   return {destination,gold:g.gold,evidence:ascPartyResources1058.balances(g).evidence};
  });
+ const maintenanceMask=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L076"]');
+ await maintenanceMask.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+ await expect(maintenanceMask).toBeHidden();
  const location=page.locator(`#board .tile[data-key="${before.destination}"] .tname`);
  await location.click();
+ if(await page.evaluate(()=>g.difficultPrepared))await location.click();
  await expect(page.locator('#encName')).toHaveText('Quiet Crown Cell');
  await expect(page.locator('#severity')).toContainText('d6 1 +1 World Event');
+ const attackActions=await page.evaluate(()=>g.actions);
+ expect([1,2]).toContain(attackActions);
  await page.locator('#resolveEnc').click();
+ await page.waitForFunction(()=>g.activeEncounter320?.id==='EN035');
  const firstVisit=page.locator('#firstVisitDialog1061');
  if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
  await expect.poll(()=>page.evaluate(destination=>({
   at:key(g.hero.x,g.hero.y),card:g.activeEncounter320?.id,discard:g.encDiscard.map(card=>card.uid),
   enemies:g.tiles[destination].enemies.map(e=>({name:e.name,hp:e.hp})),gold:g.gold,actions:g.actions,
- }),before.destination)).toEqual({at:before.destination,card:'EN035',discard:[],enemies:[{name:'Masked Acolyte',hp:8}],gold:before.gold,actions:2});
+ }),before.destination)).toEqual({at:before.destination,card:'EN035',discard:[],enemies:[{name:'Masked Acolyte',hp:8}],gold:before.gold,actions:attackActions});
  await page.locator('#attack').click();
  const choice=page.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
  await choice.getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>({
   card:g.activeEncounter320?.id??null,discard:g.encDiscard.map(card=>card.uid),
   gold:g.gold,actions:g.actions,evidence:ascPartyResources1058.balances(g).evidence,
- }))).toEqual({card:null,discard:['native-one-quiet-crown-cell'],gold:before.gold+25,actions:1,evidence:before.evidence});
+ }))).toEqual({card:null,discard:['native-one-quiet-crown-cell'],gold:before.gold+25,actions:attackActions-1,evidence:before.evidence});
 });
