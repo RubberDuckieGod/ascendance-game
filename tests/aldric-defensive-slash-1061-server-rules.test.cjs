@@ -278,6 +278,8 @@ for(const [hero,id,name,prefix,mode] of [
  players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
  await stop(host);host=await launch(port,dir);
  const returning=await connect(port,room,hero,a.token);players.push(returning);
+ const resumed=await returning.game();assert.deepEqual(read(resumed),pending);
+ if(resumed.roomAuthority3300.turnHero!==hero)accepted(await returning.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
  assert.deepEqual(read(await returning.game()),pending);
  fs.mkdirSync(file+'.tmp');
  assert.match(refused(await choose(returning,'physical-choice',pending.choice),'MECHANICS_COMMAND'),/could not be saved/);
