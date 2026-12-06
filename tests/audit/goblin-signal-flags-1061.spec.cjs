@@ -2765,9 +2765,13 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
  async({page,browser,server},info)=>{
   const errors=[],peerContext=await browser.newContext(),peer=await peerContext.newPage();
   const hostContext=page.context(),file=path.join(server.dir,room+'.json'),dialogs=[];
-  let resumed;
+  let resumed,upstream,disconnected=false;
   const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   try{
+   await page.routeWebSocket(/\/ws(?:\?|$)/,route=>{
+    if(disconnected)return route.close();
+    upstream=route.connectToServer();
+   });
    await open(page,server.url,errors,dialog=>{
     if(dialog.type()==='confirm'&&dialog.message().startsWith('Forgotten Remains'))return Promise.resolve();
    });
@@ -2789,7 +2793,12 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    expect((await firstOffer).message()).toContain('Forgotten Remains: immediately Search Ancient Ruins');
    expect(saved().roomAuthority3300).toMatchObject({turnHero:'Garruk',actions:{Garruk:0}});
    expect(saved().tiles['1,0'].revealResolved).toBe(false);
+   expect(upstream).toBeDefined();
+   disconnected=true;
+   await upstream.close({code:1000,reason:'Disconnect before the Ancient Ruins choice'});
    await page.close();await placement;
+   expect(saved().tiles['1,0'].revealResolved).toBe(false);
+   expect(saved().roomAuthority3300.turnHero).toBe('Garruk');
    resumed=await hostContext.newPage();
    await open(resumed,server.url,errors,dialog=>{
     const message=dialog.message();
@@ -2815,5 +2824,14 @@ for(const accepts of [true,false])signalTest(`Last-Action Ancient Ruins Reveal r
    expect(errors).toEqual([]);
    await info.attach('last-action-ancient-ruins-native-receipt',{contentType:'application/json',
     body:JSON.stringify({accepts,before,dialogs,final:await peer.evaluate(journalAtRuinsView,final),released:true,round:10})});
-  }finally{if(resumed)await resumed.close();await peerContext.close()}
+  }finally{
+   if(fs.existsSync(file)){
+    const last=saved();
+    await info.attach('ancient-ruins-reconnect-diagnostic',{contentType:'application/json',body:JSON.stringify({
+     dialogs,errors,disconnected,turn:last.roomAuthority3300,reveal:last.tiles['1,0']?.revealResolved,
+     searches:last.tiles['1,0']?.searchCount,deck:last.searchDeck.map(card=>card.id),
+    })});
+   }
+   if(resumed)await resumed.close();await peerContext.close();
+  }
  });
