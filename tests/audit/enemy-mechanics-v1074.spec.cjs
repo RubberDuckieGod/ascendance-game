@@ -1882,6 +1882,7 @@ for(const scenario of [
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{
   const message=dialog.message();
+  if(!multi){choices.push(message);return dialog.dismiss()}
   if(dialog.type()!=='prompt')return dialog.dismiss();
   if(message.startsWith('Wand of Sparks')){
    const choice=message.split('\n').find(line=>line.includes('Second Other Raider'));
@@ -1895,14 +1896,44 @@ for(const scenario of [
   return dialog.accept('1');
  });
  try{
+  if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-shock-cartridge-lightning';ascStatus33627.syncSolo()});
   const before=await read(owner),ids=Object.keys(before).sort();
   expect(ids).toHaveLength(5);
   const [primary,first,second,distant,third]=ids;
   const button=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(scenario.name)}).first();
   await expect(button).toBeEnabled();
   await button.evaluate(element=>element.click());
-  if(!multi)await owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
-   .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
+  if(!multi){
+   await owner.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
+    .getByRole('button',{name:'Primary Raider — Abandoned Campsite',exact:true}).click();
+   const chain=owner.getByRole('dialog',{name:'Wand of Sparks — Arc Lightning',exact:true});
+   await expect(chain.getByRole('button')).toHaveCount(3);
+   await expect(chain.getByRole('button',{name:'Distant Raider',exact:true})).toHaveCount(0);
+   const waiting=await read(owner);
+   expect(waiting[primary].hp).toBeLessThan(before[primary].hp);
+   expect(waiting[second]).toEqual(before[second]);
+   const paid=await owner.evaluate(()=>{
+    if(!ascendanceCampaignSaves32542.save(true))throw Error('Shock Cartridge’s paid choice could not be saved.');
+    const saved=ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+    const unit=saved.heroRuntimeStates.Mira;
+    return {id:unit.miraAttack1069?.card.uid,discard:unit.discard.map(row=>row.uid),actions:unit.actions,
+     hp:saved.tiles['1,0'].enemies.map(enemy=>enemy.hp)};
+   });
+   expect(paid).toMatchObject({id:expect.any(String),actions:3,hp:[35,35,35,35]});
+   expect(paid.discard).toEqual([paid.id]);
+   await owner.evaluate(()=>{
+    const saved=ascendanceCampaignSaves32542.list().find(save=>save.id===g.campaign.instanceId32537).game;
+    applySerializedGameState({game:saved});render();
+   });
+   await expect(chain).toBeHidden();
+   expect(await read(owner)).toEqual(before);
+   await owner.getByRole('button',{name:'Resolve Shock Cartridge Attack',exact:true}).click();
+   await chain.getByRole('button',{name:'Second Other Raider',exact:true}).click();
+   await expect.poll(()=>owner.evaluate(()=>{
+    const unit=runtimeHeroState('Mira');
+    return {actions:unit.actions,discard:unit.discard.map(row=>row.uid),pending:!!unit.miraAttack1069};
+   })).toEqual({actions:paid.actions,discard:paid.discard,pending:false});
+  }
   await expect.poll(async()=>(await read(owner))[second]?.hp).toBe(34);
   await expect.poll(async()=>(await read(owner))[primary]?.key).toBe(multi?'2,0':'1,0');
   const after=await read(owner);
@@ -1910,7 +1941,8 @@ for(const scenario of [
   expect(after[first].hp).toBe(35);
   expect(after[distant].hp).toBe(35);
   expect(after[third].hp).toBe(35);
-  expect(choices[0]).toContain('Second Other Raider');
+  if(multi)expect(choices[0]).toContain('Second Other Raider');
+  else expect(choices).toEqual([]);
   if(peer)await expect.poll(()=>read(peer)).toEqual(after);
   const firstTyped=multi?await roomHits():[];
   if(peer)expect(firstTyped).toEqual([expect.objectContaining({source:card,type:'Lightning'})]);
@@ -3367,8 +3399,11 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
    '1,0':{id:'L007',name:'Abandoned Campsite',terrain:'Forest'}},
   enemies:[{id:'E001',key:'1,0',patch:{name:'Solo Focus Primary',hp:35,max:35}},
    {id:'E001',key:'1,0',patch:{name:'Solo Focus Secondary',hp:35,max:35}},
+   {id:'E001',key:'1,0',patch:{name:'Solo Focus Alternate',hp:35,max:35}},
    {id:'E001',key:'2,0',patch:{name:'Solo Focus Distant',hp:35,max:35}}]});
- const [page]=room.pages;
+ const [page]=room.pages,legacyDialogs=[];
+ page.removeAllListeners('dialog');
+ page.on('dialog',async dialog=>{legacyDialogs.push(dialog.message());await dialog.dismiss()});
  const read=()=>page.evaluate(()=>{
   const unit=runtimeHeroState('Mira');
   return {round:g.round,actions:heroActionCount('Mira'),stock:g.equipmentDecks.Common.filter(id=>id==='EQ122').length,
@@ -3379,7 +3414,7 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
  });
  try{
   const initial=await read();
-  expect(initial).toMatchObject({stock:1,gold:100,held:0,hp:[35,35,35]});
+  expect(initial).toMatchObject({stock:1,gold:100,held:0,hp:[35,35,35,35]});
   expect(new Set(initial.cards).size).toBe(2);
   await page.locator('#search').click();await page.waitForFunction(()=>pSearch?.card?.id==='SD080');
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&g.activeMerchant?.sourceCard==='SD080');
@@ -3393,22 +3428,32 @@ test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero car
   await inventory.getByRole('button',{name:'Close',exact:true}).click();
   const ready=await read();
   const shock=page.locator('#runtimeHeroHand').getByRole('button',{name:/Shock Cartridge/}).first();
-  await expect(shock).toBeEnabled();
-  await shock.evaluate(button=>button.click());
+  const cast=async()=>{
+   await expect(shock).toBeEnabled();
+   await shock.evaluate(button=>button.click());
+   await page.getByRole('dialog',{name:'Shock Cartridge: choose an Enemy',exact:true})
+    .getByRole('button',{name:'Solo Focus Primary — Abandoned Campsite',exact:true}).click();
+  };
+  await cast();
+  const chain=page.getByRole('dialog',{name:'Storm Wand — Static Focus',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(2);
+  await expect(chain.getByRole('button',{name:'Solo Focus Distant',exact:true})).toHaveCount(0);
+  await chain.getByRole('button',{name:'Solo Focus Secondary',exact:true}).click();
   await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-1,cards:[initial.cards[1]],
    discarded:[initial.cards[0]],used:true});
   const first=await read();
   expect(first.hp[0]).toBeLessThan(35);
-  expect(first.hp.slice(1)).toEqual([34,35]);
+  expect(first.hp.slice(1)).toEqual([34,35,35]);
   await reload(room);
   expect(await read()).toEqual(first);
-  await expect(shock).toBeEnabled();
-  await shock.evaluate(button=>button.click());
+  await cast();
   await expect.poll(read).toMatchObject({round:ready.round,actions:ready.actions-2,cards:[],
    discarded:initial.cards,used:true});
   const after=await read();
   expect(after.hp[0]).toBeLessThan(first.hp[0]);
-  expect(after.hp.slice(1)).toEqual([34,35]);
+  expect(after.hp.slice(1)).toEqual([34,35,35]);
+  await expect(chain).toHaveCount(0);
+  expect(legacyDialogs).toEqual([]);
   await info.attach('solo-storm-wand-native',{body:JSON.stringify({initial,ready,first,after},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });

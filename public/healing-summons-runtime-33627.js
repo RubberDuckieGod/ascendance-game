@@ -469,6 +469,11 @@ function miraDirectDamage(h,q,amount,label,arcCannon,ballista){
 }
 function resolveGrand(){
  const h=controlledHero(),receipt=R.grandReceipt(g,h);if(!receipt||!permitted(h)||grandInFlight===receipt.id)return {error:'No Grand Invention Attack is ready.'};
+ if(!remote()&&receipt.card?.id==='H010-003')
+  return window.resolveAttackFollowUp1061(h,()=>resolveGrandAttack(h,receipt),receipt.card);
+ return resolveGrandAttack(h,receipt);
+}
+function resolveGrandAttack(h,receipt){
  if(remote()&&!window.ascCombat33621?.flush)return {error:'Reconnect before resolving Grand Invention.'};
  const gear=globalThis.ascEnemyHeroAttack1074;
  const ballista=receipt.attack1069&&gear?.arcaneBallistaMiraCard(receipt.card.id)&&gear.arcaneBallistaCopy(g,h);
@@ -488,11 +493,21 @@ function resolveGrand(){
    const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
    for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}
   }
-  if(remote())g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id};
-  else R.completeGrand(g,h,receipt.id);
  }finally{window.ascApplyingRoom33621=prior}
- if(remote()){if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}}else grandInFlight=null;
- render();mpScheduleState();return {resolved:true};
+ const finish=(lightningDefeat=false)=>{
+  if(remote()){
+   g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,grandInventionId:receipt.id};
+   if(!window.ascCombat33621.flush('grand-invention-1068')){grandInFlight=null;return {error:'Combat submission unavailable. Reconnect to resolve the saved Attack.'}}
+  }else{
+   R.completeGrand(g,h,receipt.id);
+   grandInFlight=null;
+   if(lightningDefeat)window.q001AfterEnemyDefeat?.();
+  }
+  render();mpScheduleState();return {resolved:true};
+ };
+ const lightning=receipt.card?.id==='H010-003'&&window.ascEnemyRuntime1074?.finishNamedLightning1061?.(h,finish);
+ if(lightning)return lightning.finally(()=>{if(grandInFlight===receipt.id)grandInFlight=null});
+ return finish();
 }
 async function continueRocketBoots(){
  const h=controlledHero(),move=R.body(g,h)?.rocketBootsMove1068;if(!move||pending||!permitted(h)||g.healingEntries33627?.[h]||R.passiveChoices(g,h).length)return {error:'Resolve the first Location before continuing Rocket Boots.'};
@@ -822,7 +837,7 @@ async function playChosenCard(card,h,choices){
  const preview=R.preview(g,h,args);if(preview.error){log(preview.error);return preview}
  const result=await send('PLAY_HEAL_SUMMON',args);
  if(!result?.error&&!result?.cancelled){
-  if(result.grandAttack)resolveGrand();
+  if(result.grandAttack)await resolveGrand();
   if(card.id==='H007-006'&&result.killed)window.q001AfterEnemyDefeat?.();
   if(card.id==='H003-017'&&result.healHero)log('WINGS OF MERCY — '+heroDisplayName(result.healHero)+' recovered '+result.heal+' Health. Current Health: '+result.healHealth+'.');
   await resolvePassives(h);if(result.entryReceipt)await processEntry(result.entryReceipt);

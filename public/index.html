@@ -1958,7 +1958,7 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card'].includes(kind);
+   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -5220,7 +5220,7 @@ function attack(){
   }
   finishBasic();
  };
- return window.ascEnemyRuntime1074?.finishBasicWandLightning1061?.(hero,finish)??finish();
+ return window.ascEnemyRuntime1074?.finishNamedLightning1061?.(hero,finish)??finish();
 }
 function cardDestinations(){return neighbors(g.hero.x,g.hero.y).filter(n=>g.tiles[key(n.x,n.y)])}
 function aldricAttackMoveDestinations(from){
@@ -5848,7 +5848,7 @@ function chooseExtraEnemy(h,c){
  const raw=prompt(`${c.name}: choose Enemy\n`+opts.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\n'));
  return opts[parseInt(raw,10)-1]||null;
 }
-function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);q001AfterEnemyDefeat();return true}return false}
+function runtimeHeroAttackEnemy(h,c,q,bonus=0,ignoreArmor=0){let av=extraAttack(h)+bonus,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{vanguardAttackBasis1061:{withoutBonus:av-arm,minimum:0}});else q.en.hp=Math.max(0,q.en.hp-dmg);log(`${c.name}: ${h} Attack ${av} − ${q.en.name} Armor ${arm} = ${dmg} damage.`);if(dmg>0){if(/Stunned/i.test(c.rules))addCond(q.en,'Stunned');if(/Rooted/i.test(c.rules))addCond(q.en,'Rooted');if(/Weakened/i.test(c.rules))addCond(q.en,'Weakened');if(/Burning/i.test(c.rules))addCond(q.en,'Burning');if(/Poisoned/i.test(c.rules))addCond(q.en,'Poisoned')}if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(x=>x!==q.en);log(`${q.en.name} is Defeated by ${h}.`);if(!window.ascEnemyRuntime1074?.hasNamedLightningDefeat1061(h,q.en))q001AfterEnemyDefeat();return true}return false}
 function heroesAt(h,includeSelf=true){let p=heroPos(h);return partyHeroes().filter(x=>includeSelf||x!==h).filter(x=>!heroDefeated(x)).filter(x=>{let q=heroPos(x);return q.x===p.x&&q.y===p.y})}
 function choosePartyHero(list,label){if(!list.length)return null;if(list.length===1)return list[0];let raw=prompt(label+'\n'+list.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\n'));return list[parseInt(raw,10)-1]||null}
 function genericExtraSupport(h,c){
