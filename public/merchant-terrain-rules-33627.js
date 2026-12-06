@@ -156,13 +156,22 @@ const regionalEncounterTerrain={
  EN104:['solar','desert'],
 };
 const regionalTerrainEncounter=id=>Object.hasOwn(regionalEncounterTerrain,id);
+const arrowsTerrain=['crypt','ruins','buried city'];
+const stirringDeadTerrain=['underground','crypt','catacomb','ancient','buried city'];
+const encounterTerrain=location=>[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
+ .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
+function arrowsWorldModifier(g,location){
+ const event=g.campaign?.activeEvent||'WE001';
+ return Number(event==='WE001'||event==='WE007'&&
+  encounterTerrain(location).some(tag=>stirringDeadTerrain.includes(tag)||tag==='catacombs'));
+}
 function eligibleEncounterIndex(deck,location){
- const terrain=[location?.terrain,location?.type,location?.traits,location?.keywords].flat()
-  .filter(Boolean).flatMap(value=>String(value).toLowerCase().split(';').map(tag=>tag.trim()));
+ const terrain=encounterTerrain(location);
  const permitsMerchant=terrain.includes('road')||terrain.includes('settlement');
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
+  if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
   if(card.id==='EN005')return ['forest','road'].includes(printedTerrain);
   if(card.id==='EN014')return ['forest','hills'].includes(printedTerrain)||terrain.includes('cavern');
   if(['EN011','EN029'].includes(card.id))return permitsMerchant;
@@ -173,6 +182,12 @@ function eligibleEncounterIndex(deck,location){
   if(card.id==='EN022')return ['road','ruins','hills'].includes(printedTerrain);
   if(card.id==='EN023')return ['road','plains','forest'].includes(printedTerrain);
   if(card.id==='EN027')return ['road','plains'].includes(printedTerrain);
+  if(card.id==='EN009')return ['forest','hills'].some(tag=>terrain.includes(tag));
+  // The original chapter's cave Locations use Cave where Spider Webs prints Cavern.
+  if(card.id==='EN012')return ['forest','cavern','cave'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN084')return ['sea','cave'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN094')return ['desert','road'].some(tag=>terrain.includes(tag));
+  if(card.id==='EN105')return ['eclipse','solar'].some(tag=>terrain.includes(tag));
   return true;
  });
 }
@@ -254,5 +269,5 @@ function completeGuardedOffer(g){
  return true;
 }
 function preserveOffers(before,after){for(const field of ['activeMerchant','pendingMerchant320']){if(Object.prototype.hasOwnProperty.call(before,field))after[field]=clone(before[field]);else delete after[field]}}
-return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
+return {version:'3.36.27',body,position,tile,equipped,charmAvailable,useCharm,terrainFree,reputation,offer,access,definition,canSell,canSellAt,salePrice,quote,purchaseContext,purchase,regionalTerrainEncounter,arrowsWorldModifier,eligibleEncounterIndex,encounterOffer,guardedRoster,guardedMerchant,blockedByGuards,recordGuardDefeats,searchOffer,hasLostMerchantChoice,declineLostMerchant,completeGuardedOffer,preserveOffers};
 });

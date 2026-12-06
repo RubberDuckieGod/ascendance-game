@@ -13,9 +13,9 @@ function game({actions=1,conditions=[],traits=[],weapon='EQ069',hp=4}={}){
   heroRuntimeStates:{Vaelis:{hp,maxHp:7,x:0,y:0,actions,conditions,hand:[{...card}],discard:[]}},
   campaign:{currentQuest:'Q003',instanceId32537:'phase-shift-rule-test'},tiles:{
    '0,0':{traits,edges:{E:1,S:1,W:{open:false}},enemies:[]},
-   '1,0':{traits:['Arcane'],edges:{W:1},enemies:[]},
+   '1,0':{arcaneUntilRound:5,edges:{W:1},enemies:[]},
    '0,1':{traits:[],edges:{N:1},enemies:[]},
-   '-1,0':{traits:['Arcane'],edges:{E:1},enemies:[]},
+   '-1,0':{arcaneUntilRound:5,edges:{E:1},enemies:[]},
   }};
 }
 

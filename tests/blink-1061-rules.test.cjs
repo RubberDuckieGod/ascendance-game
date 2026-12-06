@@ -15,7 +15,7 @@ function setup(weapon='EQ061'){
  const g={round:3,phase:'Hero Phase',campaign:{currentQuest:'Q012'},partyHeroes:['Vaelis'],activeEncounter320:{id:'EN001',token},
   equipped:{Vaelis:{Weapon:weapon}},heroRuntimeStates:{Vaelis:body},tiles:{
    '0,0':{id:'L001',name:'Road',revealed:true,edges:{E:1},enemies:[enemy]},
-   '1,0':{id:'L068',name:"Scholar's Row",revealed:true,traits:['Urban','Academic','Arcane'],edges:{W:1},enemies:[]}}};
+   '1,0':{id:'L068',name:"Scholar's Row",revealed:true,traits:['Urban','Academic','Arcane'],arcaneUntilRound:3,edges:{W:1},enemies:[]}}};
  const play=(card,tileKey)=>Blink.play(g,{cardUid:card.uid,tileKey},{move(move){
   [body.x,body.y]=move.tileKey.split(',').map(Number);body.actions-=move.moveCost;return true;
  },draw(){if(body.deck.length)body.hand.push(body.deck.shift());}});

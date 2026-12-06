@@ -31,7 +31,7 @@ for(const hero of heroes.filter(h=>!['Aldric','Lyra','Seraphine'].includes(h))){
 }
 test('EQ116: Channel adds +1, +2 in Arcane; once per round',async({page})=>{
  await open(page);const r=await page.evaluate(()=>{
- function sample(arcane){init('Q001',['Vaelis']);g.equipped.Vaelis={Weapon:'EQ116',Armor:null,Accessory:[]};const t=g.tiles['0,0'];t.traits=arcane?['Arcane']:[];delete t.arcaneUntilRound;delete t.arcaneSources32521;g.arcaneWard3259=null;const en={id:'E001',name:'Audit target',hp:100,maxHp:100,armor:0,conditions:[],traits:[]};t.enemies=[en];const card={id:'H004-001',name:'Audit',category:'Attack',rules:'Make an Attack.'},base=extraAttack('Vaelis');const hit=()=>{const b=en.hp;runtimeHeroAttackEnemy('Vaelis',card,{en,t});return b-en.hp};return {base,first:hit(),second:hit()}}
+ function sample(arcane){init('Q001',['Vaelis']);g.equipped.Vaelis={Weapon:'EQ116',Armor:null,Accessory:[]};const t=g.tiles['0,0'];t.traits=[];if(arcane)t.arcaneUntilRound=g.round;else delete t.arcaneUntilRound;delete t.arcaneSources32521;g.arcaneWard3259=null;const en={id:'E001',name:'Audit target',hp:100,maxHp:100,armor:0,conditions:[],traits:[]};t.enemies=[en];const card={id:'H004-001',name:'Audit',category:'Attack',rules:'Make an Attack.'},base=extraAttack('Vaelis');const hit=()=>{const b=en.hp;runtimeHeroAttackEnemy('Vaelis',card,{en,t});return b-en.hp};return {base,first:hit(),second:hit()}}
  return {normal:sample(false),arcane:sample(true)};
  });expect(r.normal.first).toBe(r.normal.base+1);expect(r.normal.second).toBe(r.normal.base);expect(r.arcane.first).toBe(r.arcane.base+2);expect(r.arcane.second).toBe(r.arcane.base);
 });

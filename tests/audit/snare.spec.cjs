@@ -5,15 +5,24 @@ async function open(page){
  page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascSnare33622&&window.ascStatus33627?.ready());
 }
-function prepareSnare(){
+function prepareSnare(twoTargets=false){
  const origin=g.tiles['0,0'];origin.enemies=[];origin.edges={N:true,E:true,S:true,W:true};
  const tile=structuredClone(origin);tile.id='L006';tile.name='Snare Test Glade';tile.edges={N:true,E:true,S:true,W:true};tile.enemies=[];
  delete tile.snare32526;g.tiles['1,0']=tile;
+ if(twoTargets){
+  const meadow=structuredClone(LOCS.find(row=>row.id==='L002'));
+  g.tiles['0,-1']={...meadow,revealed:true,visited:true,enc:false,edges:{S:true},enemies:[]};
+  g.tiles['0,1']={...tile,id:'L028',name:'Concealed Cavern',faceDown:true,edges:{N:true}};
+ }
  const h=runtimeHeroState('Rowan');h.hp=Math.max(1,h.hp);h.actions=3;
  h.hand=[{...HERO_RUNTIME_CARDS.Rowan.find(c=>c.id==='H005-009'),uid:'snare-regression-card'}];
  h.deck=h.deck.filter(c=>c.id!=='H005-009');h.discard=[];render();
 }
-async function solo(page){await open(page);await page.evaluate(prepare=>{init('Q003',['Rowan']);(0,eval)('('+prepare+')')();lobbyClose()},prepareSnare.toString())}
+async function solo(page,twoTargets=false){
+ await open(page);await page.evaluate(({prepare,twoTargets})=>{
+  init('Q003',['Rowan']);(0,eval)('('+prepare+')')(twoTargets);lobbyClose();
+ },{prepare:prepareSnare.toString(),twoTargets});
+}
 async function place(page){
  const result=await page.evaluate(async()=>playExtraCard(runtimeHeroState('Rowan').hand.find(c=>c.uid==='snare-regression-card')));
  expect(result?.error).toBeFalsy();await expect(page.locator('.ascSnareMarker33622 svg')).toHaveCount(1);await expect(page.locator('.ascSnareMarker33622')).toBeVisible();
@@ -76,10 +85,14 @@ test('Set Snare: a snared spawned Enemy cannot pursue and Rooted persists until 
  expect(removed).toEqual({rooted:false,pos:{x:0,y:0},hp:4});expect(page.snareErrors).toEqual([]);
 });
 
-async function nativeRoom(browser){
+async function nativeRoom(browser,twoTargets=false){
  const contexts=[await browser.newContext(),await browser.newContext()],pages=await Promise.all(contexts.map(c=>c.newPage())),code='SNARE'+Date.now()+Math.floor(Math.random()*10000);
  for(const p of pages)await open(p);
- await pages[0].evaluate(({code,prepare})=>{const old=init;init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')();return result};init('Q003',['Rowan']);lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=true;mpConnect()},{code,prepare:prepareSnare.toString()});
+ await pages[0].evaluate(({code,prepare,twoTargets})=>{
+  const old=init;
+  init=function(){const result=old.apply(this,arguments);(0,eval)('('+prepare+')')(twoTargets);return result};
+  init('Q003',['Rowan']);lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=true;mpConnect();
+ },{code,prepare:prepareSnare.toString(),twoTargets});
  await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Rowan'));
  await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Aldric');mpConnect()},code);
  await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
@@ -89,6 +102,38 @@ async function nativeRoom(browser){
  await pages[0].evaluate(()=>ascRoomTurn33618.claim());await pages[0].waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
  return {contexts,pages,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
 }
+for(const multi of [false,true])test(`Set Snare: ${multi?'hosted':'solo'} hand card names legal Locations and Cancel leaves the copy held`,async({page,browser},info)=>{
+ const room=multi?await nativeRoom(browser,true):null,[actor,peer]=room?.pages??[page],legacy=[];
+ if(!room)await solo(actor,true);
+ actor.on('dialog',dialog=>legacy.push(dialog.message()));
+ const snapshot=client=>client.evaluate(()=>{const rowan=runtimeHeroState('Rowan');return {
+  actions:rowan.actions,hand:rowan.hand.map(card=>card.uid),discard:rowan.discard.map(card=>card.uid),
+  traps:Object.entries(g.tiles).filter(([,tile])=>tile.snare32526).map(([key,tile])=>[key,tile.snare32526.owner]),
+ }});
+ try{
+  const before=await snapshot(actor);
+  const card=actor.locator('#runtimeHeroHand').getByRole('button',{name:/^Set Snare/});
+  const choice=actor.getByRole('dialog',{name:'Set Snare',exact:true});
+  const target=await actor.evaluate(()=>g.tiles['0,-1'].name);
+  await card.click();
+  await expect(choice.getByRole('button',{name:'Snare Test Glade',exact:true})).toBeVisible();
+  await expect(choice.getByRole('button',{name:target,exact:true})).toBeVisible();
+  await expect(choice.getByRole('button',{name:'Concealed Cavern',exact:true})).toHaveCount(0);
+  await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(choice).toBeHidden();
+  expect(await snapshot(actor)).toEqual(before);
+  if(peer)expect(await snapshot(peer)).toEqual(before);
+  await card.click();
+  await choice.getByRole('button',{name:target,exact:true}).click();
+  const expected={actions:before.actions-1,hand:before.hand.filter(uid=>uid!=='snare-regression-card'),
+   discard:[...before.discard,'snare-regression-card'],traps:[['0,-1','Rowan']]};
+  for(const client of [actor,peer].filter(Boolean))await expect.poll(()=>snapshot(client)).toEqual(expected);
+  expect(legacy).toEqual([]);
+  await expect(actor.locator('.ascSnareMarker33622')).toHaveCount(1);
+  await info.attach('named-snare-placement',{contentType:'application/json',body:JSON.stringify({multi,target,before,after:await snapshot(actor)})});
+ }finally{if(room)await room.close()}
+});
+
 test('Set Snare: two actual clients synchronize placement, spawn damage, Rooted and graphic removal',async({browser},info)=>{
  test.setTimeout(45000);const room=await nativeRoom(browser),[a,b]=room.pages;
  try{

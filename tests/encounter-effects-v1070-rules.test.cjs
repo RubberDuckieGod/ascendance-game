@@ -308,6 +308,54 @@ test('ordinary Loot leaves the named Q012 trophies in the supply',()=>{
  assert.deepEqual(result.game.lootDeck,['LT094','LT160']);
  assert.ok(result.game.inventory.Aldric.some(item=>item.id==='LT001'));
 });
+test('EN009 Severity 5–6 draws up to two physically stocked source-matched Loot cards',()=>{
+ const encounter=card('EN009');
+ assert.equal(encounter.c,'Draw 2 source-matched Loot cards.');
+ for(const severity of [5,6]){
+  for(const available of [[],['LT073'],['LT073','LT006']]){
+   const game=fixture(encounter),draw=pending(encounter,severity);
+   game.lootDeck=['LT017',...available];
+   const result=play(game,draw);
+   assert.equal(result.error,undefined);
+   assert.deepEqual(result.game.lootDeck,['LT017']);
+   assert.deepEqual(result.game.inventory.Aldric.slice(1).map(item=>item.id),available);
+   assert.deepEqual(result.game.equipmentDecks,game.equipmentDecks);
+   assert.equal(result.game.gold,game.gold);
+   assert.equal(result.game.encDiscard.length,1);
+  }
+ }
+});
+test('EN009 Severity 7+ chooses a recipient for an ordinary Equipment card and opens one boosted Saboteur',()=>{
+ const encounter=card('EN009'),game=fixture(encounter),draw=pending(encounter,7);
+ game.lootDeck=['LT001'];
+ game.equipmentDecks={Rare:['EQ005'],'Mythic Artifact':['EQ076']};
+ const offered=E.resolve(game,draw,{},env);
+ assert.equal(offered.choice.key,'goblin-camp-equipment:EQ005');
+ assert.deepEqual(offered.choice.options.map(option=>option.value),['Aldric','Rowan']);
+ const result=play(game,draw,{[offered.choice.key]:'Rowan'});
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.game.equipmentDecks,{Rare:[],'Mythic Artifact':['EQ076']});
+ assert.deepEqual(result.game.inventory.Rowan.map(item=>item.id),['EQ005']);
+ assert.equal(result.game.inventory.Aldric[0].qty,3);
+ const [enemy]=result.game.tiles['0,0'].enemies;
+ assert.equal(enemy.workbookId,'E011');
+ assert.equal(enemy.encounterFirstAttack1070,1);
+ S.end(enemy,{token:'first-saboteur-activation'});
+ assert.equal(enemy.encounterFirstAttack1070,undefined);
+});
+test('EN009 refreshes old physical copy text without changing its stock or pending Severity',()=>{
+ const encounter=card('EN009'),game=fixture(encounter),old='Draw 1 Loot and 1 Item';
+ game.encDeck=[{...encounter,uid:'second-copy',c:old}];
+ const roomPending={...pending({...encounter,uid:'first-copy',c:old},5),text:old};
+ const local=structuredClone(roomPending);
+ assert.equal(D.repair(game,{pendingByHero:{Aldric:roomPending},localPending:local}).changed,true);
+ for(const pending of [roomPending,local]){
+  assert.equal(pending.text,encounter.c);
+  assert.equal(pending.card.uid,'first-copy');
+  assert.equal(pending.severity,5);
+ }
+ assert.deepEqual(game.encDeck,[{...encounter,uid:'second-copy'}]);
+});
 test('EN033 payment or Action loss is explicit and atomic',()=>{const c=card('EN033'),g=fixture(c),p=pending(c,3);assert.equal(E.resolve(g,p,{},env).choice.key,'watch-pay');const a=play(g,p,{'watch-pay':'pay'}),b=play(g,p,{'watch-pay':'action'});assert.equal(a.game.gold,90);assert.equal(a.game.actions,3);assert.equal(b.game.gold,100);assert.equal(b.game.actions,2);assert.ok(E.resolve(g,p,{'watch-pay':'fabricated'},env).error)});
 test('EN034 supply grant and next-activation cost are each applied once',()=>{const c=card('EN034'),g=fixture(c),a=play(g,pending(c,1));assert.equal(R.balances(a.game).supply,1);const b=play(g,pending(c,3),{'market-Aldric':'action','market-Rowan':'damage'});assert.equal(b.game.hp,8);assert.equal(b.game.heroRuntimeStates.Rowan.hp,4);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'a',baseActions:3}).actions,2);assert.equal(S.heroStart(b.game,'Aldric',{token:'b',baseActions:3}).actions,3)});
 test('EN064 two distinct targets recover exact Health, strongest band removes Poison only if selected',()=>{const c=card('EN064'),g=fixture(c),a=play(g,pending(c,3));assert.equal(a.game.hp,10);assert.equal(a.game.heroRuntimeStates.Rowan.hp,7);const b=play(g,pending(c,7),{'spring-poison-Rowan':'yes'});assert.equal(b.game.hp,11);assert.equal(b.game.heroRuntimeStates.Rowan.hp,8);assert.ok(!S.has(b.game.heroRuntimeStates.Rowan,'Poisoned'))});

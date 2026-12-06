@@ -169,7 +169,8 @@ caveTest('Q009 starts at Stonebrook and opens a paid route through Rocky Pass to
   await explore.click();
   await expect(page.locator('#locName')).toHaveText('L009 — Rocky Pass');
   await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 90°', exact: true }).click();
-  await page.waitForFunction(() => !pLoc && g.tiles['1,0']?.id === 'L009');
+  await page.getByRole('dialog', { name: 'Loose Stones', exact: true }).getByRole('button', { name: 'Suffer 1 Damage', exact: true }).click();
+  await page.waitForFunction(() => !pLoc && g.tiles['1,0']?.id === 'L009' && g.tiles['1,0'].revealResolved);
   expect(await page.evaluate(() => ({ edges: g.tiles['1,0'].edges, actions: heroActionCount('Aldric') })))
     .toEqual({ edges: { N: 0, E: 1, S: 0, W: 1 }, actions: 2 });
 
@@ -178,6 +179,7 @@ caveTest('Q009 starts at Stonebrook and opens a paid route through Rocky Pass to
     const card = g.encDeck.find(card => card.id === 'EN028');
     const cavern = g.pool.find(tile => tile.id === 'L026');
     g.encDeck = [card, ...g.encDeck.filter(other => other !== card)];
+    g.searchDeck = [{ ...SEARCH.find(row => row.id === 'SD044'), uid: 'rocky-pass-q009-lucky-break' }];
     g.pool = [cavern, ...g.pool.filter(tile => tile !== cavern)];
     g.forceNextEncounterSeverity320 = 1;
   });
@@ -185,6 +187,10 @@ caveTest('Q009 starts at Stonebrook and opens a paid route through Rocky Pass to
   await page.waitForFunction(() => heroPos('Aldric').x === 1 && pEnc?.card?.id === 'EN028');
   await page.locator('#resolveEnc').click();
   await page.waitForFunction(() => !pEnc && g.tiles['1,0'].visited);
+  await page.waitForFunction(() => pSearch?.card?.uid === 'rocky-pass-q009-lucky-break' && pSearch.consumeSearch === false);
+  await page.locator('#resolveSearch').click();
+  await page.waitForFunction(() => !pSearch);
+  expect(await page.evaluate(() => g.tiles['1,0'].searchCount || 0)).toBe(0);
   await page.locator('#firstVisitDialog1061').getByRole('button', { name: 'Decline this feature' }).click();
   await explore.click();
   await expect(page.locator('#locName')).toHaveText('L026 — Crystal Cavern');

@@ -4,6 +4,7 @@
 const dep=(path,key)=>typeof module==='object'&&module.exports?require(path):globalThis[key];
 const catalog=dep('./first-visit-catalog-v1061.js','ascFirstVisitCatalog1061');
 const status=()=>dep('./status-rules-33627.js','ascStatusRules33627');
+const enemyWorld=()=>dep('./enemy-world-v1074.js','ascEnemyWorld1074');
 const healRules=()=>dep('./healing-summons-rules-33627.js','ascHealingSummonsRules33627');
 const resource=()=>dep('./party-resources-v1058.js','ascPartyResources1058');
 const resourceExtras=()=>dep('./party-resource-extras-v1058.js','ascPartyResourceExtras1058');
@@ -37,7 +38,7 @@ function gateInteract(g,h,id,env){if(!gateOptions(g,h,env).some(x=>x.id===id))re
 function availableMove(g,h,key,mode,env={}){
  const ordinary=['052','207','219'].includes(mode);
  if(ordinary&&mechanics()?.freeMoveAllowed(g,h)===false)return null;
- const b=status().body(g,h),from=g.tiles?.[keyOf(g,h)],to=g.tiles?.[key];if(!live(g,h)||!from||!to||!legalNeighbor(g,h,key)||!clear(from)||status().movementError(b)||status().has(b,'Suppressed')||b.movementEndedRound===g.round||b.locationMovementEndedRound===g.round||b.partyMoveBlocked1058?.round===g.round||from.id==='L029'&&gateNeeded(from)||from.id==='L008'||from.c34Choked||from.c56Crushed||to.c56Crushed||from.movementBlocked||to.movementBlocked)return null;
+ const b=status().body(g,h),from=g.tiles?.[keyOf(g,h)],to=g.tiles?.[key];if(!live(g,h)||!from||!to||!legalNeighbor(g,h,key)||!clear(from)||status().movementError(b)||status().has(b,'Suppressed')||enemyWorld()?.movementEnded(g,h)||b.movementEndedRound===g.round||b.locationMovementEndedRound===g.round||b.partyMoveBlocked1058?.round===g.round||from.id==='L029'&&gateNeeded(from)||from.id==='L008'||from.c34Choked||from.c56Crushed||to.c56Crushed||from.movementBlocked||to.movementBlocked)return null;
  if(mode==='052'&&!/\bRoad\b/i.test([to.terrain,to.type,...(to.traits||[])].join(' ')))return null;
  if(mode==='207'&&!to.visited)return null;
  const difficult=from.id==='L038'||(from.traits||[]).includes('Difficult Terrain')||from.difficultTerrain||from.rubble1058;
@@ -562,7 +563,7 @@ function portalOrigin(g,hero,{turnHero=g.roomAuthority3300?.turnHero||g.activeHe
 function portalTargets(g,hero,env,stabilizer){
  const portal=portalOrigin(g,hero,env);
  if(!portal||status().movementError(portal.body)||
-    portal.body.partyMoveBlocked1058?.round===g.round||portal.body.movementEndedRound===g.round)return [];
+    portal.body.partyMoveBlocked1058?.round===g.round||portal.body.movementEndedRound===g.round||enemyWorld()?.movementEnded(g,hero))return [];
  const {origin,body}=portal;
  if(stabilizer?!g.partyQuestItems?.includes(portalStabilizer):
     !(origin.gatewayActivated1063||origin.gatewayActivated)||Number(body.actions||0)-Number(body.attackOnlyActions||0)<1)return [];
@@ -825,7 +826,20 @@ function offeringRewardLog(reward){
  if(reward.blessed)return `${ancientOfferingName} — ${reward.blessed.hero} gained Blessed until the end of their next turn.`;
  return workshopRewardLog(reward);
 }
+const rockyPassSearchSource='Rocky Pass — Loose Stones';
+function rockyPassReward(tile,option){
+ if(tile?.id!=='L009'||option!=='search')return {error:'Resolve the free Loose Stones Search from Rocky Pass.'};
+ return {name:rockyPassSearchSource,choice:option,search:{source:rockyPassSearchSource}};
+}
+function rockyPassFallback(g,reward){
+ delete reward.search;
+ reward.gold=10;
+ g.gold=Number(g.gold||0)+10;
+ return `${rockyPassSearchSource}: no eligible Search card. The party gains 10 Gold.`;
+}
 const afterEncounterRewards={
+ L009:{action:'loose-stones-search',name:rockyPassSearchSource,label:'Loose Stones',automatic:true,
+  award:(_game,tile,_hero,option)=>rockyPassReward(tile,option),log:()=>null},
  L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',
   options:offeringOptions,award:offeringReward,log:offeringRewardLog,recipients:offeringRecipients,
   targetChoices:['hero-card','blessed'],targetLabel:'Hero for the Offering'},
@@ -1213,5 +1227,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

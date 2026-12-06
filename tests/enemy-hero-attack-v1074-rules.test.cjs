@@ -23,7 +23,7 @@ function b(g,h){return S.body(g,h)}
 test('EQ096 Arcane Thread adds Armor for a live Arcane mark without treating map labels as marks',()=>{
  const hero='Vaelis',g=fixture(hero),ordinary=g.tiles['0,0'];
  const ritual={...ordinary,id:'L024',name:'Ritual Circle',traits:['Outdoor','Ritual Site'],keywords:['Arcane','Corrupted']};
- const portal={...ordinary,id:'L049',name:'Ancient Portal',traits:['Structure'],keywords:['Arcane','Ancient']};
+ const portal={...ordinary,id:'L049',name:'Ancient Portal',traits:['Outdoor','Ancient Structure'],keywords:['Portal','Arcane']};
  g.tiles['1,0']=ritual;
  g.tiles['2,0']=portal;
  g.equipped[hero].Armor='EQ096';
@@ -414,6 +414,8 @@ test('EQ116 Channel quotes the current Arcane Location and preserves a spent Rou
  assert.equal(W.channelAttack(g,hero,card,{...attack,equipmentCard1061:'BASIC'}),null);
  assert.equal(W.channelAttack(g,hero,{...card,speed:'Reaction'},attack),null);
  Object.assign(tile,{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+ assert.equal(W.channelAttack(g,hero,card,attack).bonus,1);
+ tile.tempArcane33612UntilRound=g.round;
  const arcane=W.channelAttack(g,hero,card,attack);
  assert.equal(arcane.bonus,2);
  assert.equal(W.roundAttackBonusDamage(0,{minimum:0,withoutBonus:-1},0,arcane.bonus),1);

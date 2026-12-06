@@ -192,7 +192,7 @@ test('EQ116 Channel applies once to damage from each authenticated post-damage R
  for(const [hero,arcane,immediate] of [['Kael',false,false],['Garruk',true,false],['Lucien',true,true]]){
   const game=state(hero,false);
   game.equipped[hero].Weapon='EQ116';
-  if(arcane)Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane']});
+  if(arcane)Object.assign(game.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane'],arcaneUntilRound:game.round});
   const offered=Counter.offer(game,{...request(game,hero),immediate}),bonus=arcane?2:1;
   const proof=strike(hero);
   proof.attack.channelAttack1061={round:2,cardUid:offered.cardUid,minimum:0,withoutBonus:3};

@@ -51,7 +51,10 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
    {id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Outdoor','Ruins']});
  }
  if(wings){g.partyHeroes=['Garruk','Elara'];g.heroRuntimeStates.Garruk={hp:5,maxHp:12,x:1,y:0,actions:0,conditions:[],deck:[{id:'H012-001',uid:'garruk-a',name:'Audit card'},{id:'H012-002',uid:'garruk-b',name:'Audit card'}],hand:[],discard:[]};g.equipped.Garruk={Accessory:[]};g.inventory.Garruk=[];g.levels.Garruk=1;g.xp.Garruk=0;g.heroRuntimeStates.Elara.hand=[{id:'H003-017',uid:'wings',name:'Wings of Mercy',cost:2,category:'Movement',speed:'Action'}];g.equipped.Elara={Accessory:[]};}
- if(en009){g.encDeck=[{id:'EN009',name:'Abandoned Goblin Camp',type:'Discovery',fixedSeverity:en009,a:'Gain 10 Gold',b:'Draw 1 Loot card',c:'Draw 1 Loot and 1 Item',d:'Draw 1 Loot and 1 Equipment; then spawn 1 E011',reward:'As listed'}];}
+ if(en009){
+  Object.assign(g.tiles['1,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']});
+  const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN009');g.encDeck=[{...card,fixedSeverity:en009}];
+ }
  if(movementCard){
   const wings=movementCard==='H003-017';
   g.heroRuntimeStates.Elara.hand=[{id:movementCard,uid:'exact-movement',name:wings?'Wings of Mercy':'Guided Path',cost:wings?2:1,category:'Movement',speed:'Action'}];
@@ -105,7 +108,8 @@ function arcaneIntellectFixture(g,{arcane=false,adjacent=false,weapon='EQ069',le
  g.heroHand=[{id:'H001-001',uid:'aldric-old',name:'Shield Bash'}];
  g.heroDeck=['draw-top','draw-next','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Shield Bash'}));
  if(arcane){
-  g.tiles['0,0'].traits=['Arcane'];
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']});
+  g.heroRuntimeStates.Vaelis.hand.push({id:'H004-019',uid:'intellect-ward',name:'Arcane Ward',cost:2,speed:'Action'});
   g.heroRuntimeStates.Vaelis.deck=['H004-001','H004-004','H004-002','H004-006','H004-007','H004-008']
    .map(id=>({id,uid:`vaelis-draw-${id}`,name:id}));
  }
@@ -415,8 +419,14 @@ test('H004-012 hosted Arcane Intellect binds exact payment and persists the reci
 });
 
 test('H004-012 hosted Arcane Intellect requires co-location and skips the discard at Arcane Locations', {timeout:20000},async()=>{
- const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{arcane:true,adjacent:true,weapon:'EQ001'}});
+ const R=require('../public/healing-summons-rules-33627.js'),Ward=require('../public/arcane-ward-1061.js');
+ const W=require('../public/enemy-world-v1074.js'),r=await room({arcaneIntellect:{arcane:true,adjacent:true,weapon:'EQ001'}});
  try{
+  const ordinary=(await r.b.canonical()).data.game;
+  assert.equal(W.arcaneLocation(ordinary,'0,0'),false);
+  const marked=await r.a.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:'intellect-ward',tileKey:'0,0'});
+  assert.equal(marked.type,'MECHANICS_COMMAND_ACK',marked.data.reason);
+  assert.equal(marked.data.result.cost,2);
   const before=R.body((await r.b.canonical()).data.game,'Vaelis');
   assert.ok(before.deck.length>=2,'the saved Arcane deck has two physical draws left after the turn starts');
   const op=R.arcaneIntellectCastOp1061,args={id:'arcane-intellect-self',cardUid:'intellect-two',recipient:'Aldric'};
@@ -428,7 +438,7 @@ test('H004-012 hosted Arcane Intellect requires co-location and skips the discar
   const canonical=(await r.b.canonical()).data.game;
   assert.equal(R.currentArcaneIntellect1061(canonical),null);
   assert.deepEqual(uids(R.body(canonical,'Vaelis').hand),[...uids(before.hand).filter(uid=>uid!==args.cardUid),...uids(before.deck.slice(0,2))]);
-  assert.deepEqual(uids(R.body(canonical,'Vaelis').discard),['intellect-two']);
+  assert.deepEqual(uids(R.body(canonical,'Vaelis').discard),['intellect-ward','intellect-two']);
   assert.deepEqual(uids(canonical.heroDeck),['draw-top','draw-next','deck-bottom']);
   assert.equal((await r.a.turn()).pendingByHero.Vaelis,false);
  }finally{await r.close()}
@@ -952,9 +962,10 @@ for(const severity of [1,2,3,5])test('actual two-client room: EN009 severity '+s
   assert.equal((await r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',shepherd)).type,'MECHANICS_COMMAND_ACK');
   const draw=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,hero:'Elara',firstVisitTileKey:'1,0'}});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);assert.equal(draw.data.result.pending.severity,severity);
-  const res=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.equal(res.type,'EXPLORATION_COMMAND_ACK',res.data.reason);
+  const command={id:'EN009-ONCE',encounterSerial33621:draw.data.result.pending.encounterSerial33621};
+  const res=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);assert.equal(res.type,'EXPLORATION_COMMAND_ACK',res.data.reason);
   const gold=severity<=2?10:0;
-  const retry=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'EN009-ONCE',spawnedEnemies:[]});assert.ok(retry.type==='EXPLORATION_COMMAND_REJECTED'||retry.data.duplicate===true);
+  const retry=await r.a.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);assert.ok(retry.type==='EXPLORATION_COMMAND_REJECTED'||retry.data.duplicate===true);
   for(const g of [(await r.a.canonical()).data.game,(await r.b.canonical()).data.game,JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game]){
    assert.equal(g.gold,before+gold);assert.equal(g.encDiscard.filter(c=>c.id==='EN009').length,1);assert.equal(g.tiles['1,0'].visited,true);
    const entries=g.goldLedger1067.entries.filter(e=>e.cardId==='EN009'&&e.delta===10);

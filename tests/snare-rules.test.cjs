@@ -36,7 +36,10 @@ test('Set Snare finds the actual runtime Hero body and preserves unrelated Hero 
 
 test('Set Snare permits only a different connected revealed Location, with no mutation on refusal',()=>{
  for(const target of ['0,0','2,0','0,1','9,9']){const g=fixture();unchangedAfterError(g,()=>place(g,target))}
- const hidden=fixture();hidden.tiles['1,0'].revealed=false;unchangedAfterError(hidden,()=>place(hidden));
+ for(const visibility of [{revealed:false},{unrevealed:true},{faceDown:true}]){
+  const hidden=fixture();Object.assign(hidden.tiles['1,0'],visibility);
+  unchangedAfterError(hidden,()=>place(hidden));
+ }
  const closed=fixture();closed.tiles['1,0'].edges.W=false;unchangedAfterError(closed,()=>place(closed));
 });
 
@@ -130,4 +133,48 @@ test('Removing or consuming a Snare cannot retain a ghost marker after save/load
  delete g.tiles['1,0'].snare32526;
  const restored=JSON.parse(JSON.stringify(g));traps.reconcilePieces(restored);traps.reconcilePieces(restored);
  assert.deepEqual(restored.heroCreatedPieces3294,[{id:'BONE',type:'bone',owner:'Mordren',locationKey:'0,0'}]);
+});
+
+test('Set Snare names legal destinations and preserves the Action and physical card when a displayed choice becomes stale',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+ const g=fixture(),card=g.extraHeroes.Rowan.hand[0],seen=[];
+ Object.assign(g.tiles['0,0'].edges,{N:true,S:true});
+ g.tiles['0,-1']={id:'L002',name:'Foggy Meadow',edges:{S:true},enemies:[]};
+ g.tiles['0,1'].faceDown=true;
+ const runtime={
+  g,mpMode:'local',mpRoom:null,mpSocket:null,mpConnected:()=>false,controlledHero:()=>'Rowan',log(){},
+  document:{readyState:'complete',querySelectorAll:()=>[]},setTimeout:callback=>callback(),render(){},playExtraCard(){},mpHandleMessage(){},
+  ascSnareRules33622:traps,ascMechanicsRules33621:mechanics,ascMechanics33621:{
+   async choose(hero,args){
+    assert.equal(hero,'Rowan');
+    assert.equal(args.title,'Set Snare');
+    assert.equal(args.cancelLabel,'Cancel');
+    seen.push(args.options.map(({id,label})=>[id,label]));
+    if(seen.length===1)return null;
+    if(seen.length===2){g.tiles['0,-1'].id='REPLACED';return '0,-1';}
+    if(seen.length===3){g.tiles['0,-1'].unrevealed=true;return '0,-1';}
+    return '0,-1';
+   },
+   command:(op,input,hero)=>mechanics.action(g,hero,op,input),
+  },
+ };
+ runtime.window=runtime;
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../public/snare-runtime-33622.js'),'utf8'),runtime);
+ for(let index=0;index<3;index++){
+  assert.equal((await runtime.playExtraCard(card)).cancelled,true);
+  assert.equal(g.extraHeroes.Rowan.actions,3);
+  assert.deepEqual(g.extraHeroes.Rowan.hand,[card]);
+  assert.deepEqual(g.extraHeroes.Rowan.discard,[]);
+  assert.equal(g.tiles['0,-1'].snare32526,undefined);
+ }
+ g.tiles['0,-1'].unrevealed=false;
+ const placed=await runtime.playExtraCard(card);
+ assert.equal(placed.tileKey,'0,-1');
+ assert.equal(g.extraHeroes.Rowan.actions,2);
+ assert.deepEqual(g.extraHeroes.Rowan.discard,[card]);
+ assert.equal(g.tiles['0,-1'].snare32526.owner,'Rowan');
+ assert.equal(g.tiles['1,0'].snare32526,undefined);
+ assert.deepEqual(JSON.parse(JSON.stringify(seen)),Array.from({length:4},()=>[
+  ['1,0','Forest Trail'],['0,-1','Foggy Meadow'],
+ ]));
 });

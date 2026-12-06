@@ -174,7 +174,7 @@ test('Shadow Step keeps Vaelis’s earned Spellweaver discount at one Action min
   Object.assign(g.lyra,{x:0,y:0});
   g.xp.Vaelis=HERO_LEVEL_XP[6];g.levels.Vaelis=heroLevel('Vaelis');
   g.equipped.Vaelis.Weapon='EQ072';
-  Object.assign(g.tiles['0,0'],{edges:{E:{open:true}},enemies:[],visited:true,enc:false,traits:['Arcane']});
+  Object.assign(g.tiles['0,0'],{edges:{E:{open:true}},enemies:[],visited:true,enc:false,arcaneUntilRound:g.round});
   g.tiles['1,0']={id:'L026',name:'East Cavern',revealed:true,visited:true,enc:false,edges:{W:{open:true}},enemies:[]};
   render();
  });

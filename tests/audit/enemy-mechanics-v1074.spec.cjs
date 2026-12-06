@@ -63,14 +63,22 @@ function fixture(options={}){
  g.tiles={};
  for(let x=-2;x<=3;x++)g.tiles[x+',0']={...structuredClone(base),name:'Enemy rules road '+x,edges:{W:x>-2,E:x<3}};
  for(const [key,patch]of Object.entries(options.tiles||{}))Object.assign(g.tiles[key]??=structuredClone(base),patch);
- if(options.freshTracks1061){
+ if(options.exploreRevealLocation1061){
   delete g.tiles['1,0'];
-  g.pool=[structuredClone(LOCS.find(tile=>tile.id==='L001'))];
+  g.pool=[structuredClone(LOCS.find(tile=>tile.id===options.exploreRevealLocation1061))];
  }
  if(options.searchLocation){
   const tile=LOCS.find(location=>location.id===options.searchLocation);
   if(!tile)throw new Error('Expected authored Search Location '+options.searchLocation);
   g.tiles['0,0']={...structuredClone(tile),visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+ }
+ if(options.rockyPassSearch1061){
+  const tile=structuredClone(LOCS.find(row=>row.id==='L009'));
+  g.tiles['1,0']={...tile,edges:{W:1,E:1},visited:false,revealed:true,revealResolved:true,enemies:[],searchCount:1};
+  g.searchDeck=['SD018',...(options.rockyPassSearch1061==='eligible'?['SD002']:[])].map(id=>({
+   ...structuredClone(SEARCH.find(card=>card.id===id)),uid:`rocky-pass-native-${id}`,
+  }));
+  g.partySearchDiscard1058=[];
  }
  g.round=options.round??3;g.phase='Hero Phase';g.activeHero=actor;g.actions=3;g.hero={x:0,y:0};g.conditions=[];
  if(options.poolCards)g.pool=options.poolCards.map(id=>{
@@ -125,7 +133,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -330,9 +338,49 @@ async function canonical(page){
  return page.evaluate(at=>enemyAudit1074.packets.slice(at).find(message=>message.type==='ROOM_STATE').data.game,at);
 }
 
+for(const multi of [false,true])for(const eligible of [true,false])test(`L009 Rocky Pass First Visit ${eligible?'automatically opens its physical free Search':'awards 10 Gold when no Search is eligible'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
+  rockyPassSearch1061:eligible?'eligible':'none',encounterCard:'EN030',encounterFixedSeverity:1,
+ },multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({gold:g.gold,actions:heroActionCount('Garruk'),position:heroPos('Garruk'),
+  uses:g.tiles['1,0'].searchCount,deck:g.searchDeck.map(card=>card.uid),
+  discards:(g.partySearchDiscard1058||[]).map(card=>card.uid),
+  reward:(g.firstVisitCaches1061?.entries||g.firstVisitCacheSolo1061?.entries)?.L009?.reward??null,
+ }));
+ try{
+  const before=await read(owner);
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN030'&&pEnc.source==='First Visit');
+  await owner.locator('#resolveEnc').click();
+  const pending={source:'Rocky Pass — Loose Stones',free:true,consumeSearch:false,uid:'rocky-pass-native-SD002'};
+  const currentSearch=page=>page.evaluate(()=>pSearch&&({source:pSearch.source,free:pSearch.free,
+   consumeSearch:pSearch.consumeSearch,uid:pSearch.card.uid}));
+  if(eligible){
+   await expect.poll(()=>currentSearch(owner)).toEqual(pending);
+   await expect(owner.locator('#cancelSearch')).toBeHidden();
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>currentSearch(owner)).toEqual(pending);
+   expect(await read(owner)).toMatchObject({gold:before.gold,actions:before.actions-1,uses:1,deck:[]});
+   await expect(owner.locator('#firstVisitDialog1061')).toBeHidden();
+   await owner.locator('#resolveSearch').click();
+  }else{
+   await expect.poll(()=>read(owner)).toMatchObject({gold:before.gold+10,actions:before.actions-1,uses:1});
+   expect(await currentSearch(owner)).toBeNull();
+   await reload(room,0,{claimTurn:false});
+  }
+  const result={gold:before.gold+(eligible?15:10),actions:before.actions-1,position:{x:1,y:0},uses:1,
+   deck:['rocky-pass-native-SD018'],discards:eligible?['rocky-pass-native-SD002']:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(result);
+  if(peer&&eligible)await expect(owner.locator('#firstVisitDialog1061').getByRole('heading',{name:'Brace Between the Rocks',exact:true})).toBeVisible();
+  if(peer)expect((await canonical(peer)).firstVisitCaches1061.entries.L009.stage).toBe('resolved');
+  await info.attach('l009-first-visit-search',{body:JSON.stringify({before,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy and reduces only its same-Round movement in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q003',party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',
-  round:1,freshTracks1061:true,heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
+  round:1,exploreRevealLocation1061:'L001',heroes:{Lyra:{key:'-2,0',stealth:true,vanishUntargetable:true}},
   tiles:{'0,0':{edges:{E:1}},'2,0':{edges:{W:1}},'1,1':{id:'L004',name:'Southern Road',edges:{N:1}}},
   enemies:[{id:'E001',key:'2,0',patch:{move:1,range:0}},{id:'E003',key:'1,1',patch:{move:0,range:0}}],
  },multi);
@@ -380,6 +428,57 @@ for(const multi of [false,true])test(`L001 Fresh Tracks selects the named Enemy 
   expect(nativePrompts).toEqual([]);
   if(peer)await expect.poll(()=>read(peer)).toEqual(next);
   await info.attach('l001-fresh-tracks-reveal',{body:JSON.stringify({before,pending,settled,slowed,next}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])for(const stop of [false,true])test(`L009 Loose Stones ${stop?'ends the owner’s movement only for that turn':'deals one Damage to the revealing Hero'} in ${multi?'a saved room':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:multi?['Garruk','Aldric']:['Garruk'],actor:'Garruk',round:1,
+  exploreRevealLocation1061:'L009',heroes:{Garruk:{hp:9,maxHp:9},Aldric:{key:'-2,0'}},
+  tiles:{'0,0':{name:'Woodland Clearing',terrain:'Forest',can:['Forest','Road','Meadow','Hills','Ruins'],edges:{E:1}},
+   '2,0':{edges:{W:1}}},
+ },multi);
+ const [owner,peer]=room.pages,modal=owner.getByRole('dialog',{name:'Loose Stones',exact:true});
+ const site=owner.locator('#board .tile[data-key="1,0"] .tname');
+ const snapshot=page=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'];
+  return {round:g.round,hp:heroCurrentHp('Garruk'),actions:heroActionCount('Garruk'),position:heroPos('Garruk'),
+   stopped:ascEnemyWorld1074.movementEnded(g,'Garruk'),alt:ascEnemyWorld1074.movementEnded(g,'Aldric'),
+   site:tile?{resolved:tile.revealResolved,receipt:tile.firstReveal33627??null,searches:tile.searchCount||0}:null};
+ });
+ const prompts=[];owner.on('dialog',dialog=>{if(dialog.message().includes('Loose Stones'))prompts.push(dialog.message());});
+ try{
+  const before=await snapshot(owner);
+  await expect.poll(()=>owner.evaluate(()=>legal(g.pool.find(tile=>tile.id==='L009')).some(option=>option.dir==='E'&&option.r===1))).toBe(true);
+  await owner.locator('#explore').click();
+  await owner.locator('#placements').getByRole('button',{name:'Place E · rotate 90°',exact:true}).click();
+  await expect(modal).toBeVisible();
+  await expect(modal.getByRole('button')).toHaveCount(2);
+  await owner.keyboard.press('Escape');
+  await expect(modal).toBeVisible();
+  const waiting={...before,actions:before.actions-1,site:{resolved:false,receipt:null,searches:0}};
+  await expect.poll(()=>snapshot(owner)).toEqual(waiting);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Loose Stones',exact:true})).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  await modal.getByRole('button',{name:stop?'End movement for this turn':'Suffer 1 Damage',exact:true}).click();
+  const settled={...waiting,hp:before.hp-Number(!stop),stopped:stop,
+   site:{resolved:true,receipt:{location:'L009',hero:'Garruk',round:1},searches:0}};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+  if(stop){
+   await site.click();
+   await expect.poll(()=>owner.evaluate(()=>g.adventureLog.some(line=>typeof line==='string'&&/Movement has ended/.test(line)))).toBe(true);
+   expect(await snapshot(owner)).toEqual(settled);
+   await finishRound(room);
+   await expect.poll(()=>snapshot(owner)).toMatchObject({round:2,stopped:false,position:before.position});
+   if(peer){
+    await claim(room,'Garruk');
+    await expect.poll(()=>owner.evaluate(()=>({turn:ascRoomTurn33618.state()?.turnHero,actions:heroActionCount('Garruk')})))
+     .toMatchObject({turn:'Garruk',actions:3});
+   }
+  }
+  await site.click();
+  await expect.poll(()=>snapshot(owner)).toMatchObject({position:{x:1,y:0},hp:settled.hp,stopped:false});
+  expect(prompts).toEqual([]);
+  await info.attach('l009-loose-stones-reveal',{body:JSON.stringify({before,waiting,settled,moved:await snapshot(owner)}),contentType:'application/json'});
  }finally{await room.close();}
 });
 
@@ -464,9 +563,11 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native M
 });
 
 for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
- async({browser})=>{
-  const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',cards:{Vaelis:['H004-012'],Mira:['H010-001']},
-   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{traits:arcane?['Arcane']:[]}}},multi);
+ async({browser},info)=>{
+  const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',
+   cards:{Vaelis:arcane?['H004-019','H004-012']:['H004-012'],Mira:['H010-001']},
+   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{
+    id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}}},multi);
   const [owner,peer=owner]=room.pages,dialogs=[];
   for(const page of room.pages){
    page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
@@ -480,20 +581,29 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
    pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
   }));
   try{
+   expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(false);
+   if(arcane){
+    const ward=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-019').uid);
+    await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Ward · 2',exact:true}).click();
+    await selectWardTile(owner);
+    await expect.poll(read).toMatchObject({actions:1,paid:[ward]});
+   }
    const before=await read();
-   expect(before).toMatchObject({actions:3,intellect:expect.any(String),paid:[],deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
+   expect(before).toMatchObject({actions:arcane?1:3,intellect:expect.any(String),deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
    await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
    const targets=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
    await expect(targets.getByRole('button',{name:/Vaelis/})).toBeVisible();
    await expect(targets.getByRole('button',{name:/Lyra/})).toHaveCount(0);
    await targets.getByRole('button',{name:/Mira/}).click();
-   const expected={...before,actions:2,intellect:null,paid:[before.intellect],hand:[...before.hand,...before.deck],
+   const expected={...before,actions:before.actions-1,intellect:null,paid:[...before.paid,before.intellect],hand:[...before.hand,...before.deck],
     deck:[],pending:arcane?null:'Mira'};
    await expect.poll(read).toEqual(expected);
    if(multi)await expect.poll(()=>read(peer)).toEqual(expected);
    const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
    const resume=peer.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/});
-   if(arcane){await expect(discard).toBeHidden();await expect(resume).toBeHidden();expect(dialogs).toEqual([]);return}
+   const attach=async()=>info.attach('arcane-intellect-location-evidence',{contentType:'application/json',
+    body:JSON.stringify({multi,paidWard:arcane,location:'L068',before,after:await read(peer)})});
+   if(arcane){await expect(discard).toBeHidden();await expect(resume).toBeHidden();expect(dialogs).toEqual([]);await attach();return}
    if(multi){
     await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
     await expect(owner.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/})).toBeHidden();
@@ -507,8 +617,63 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
    const settled={...expected,hand:expected.hand.filter(card=>card.id!=='H010-003'),discard:[before.deck[0]],pending:null};
    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
    expect(dialogs).toEqual([]);
+   await attach();
   }finally{await room.close()}
  });
+
+test('H004-012 solo legacy Ward save restores a scoped mark before waiving the discard',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',cards:{Vaelis:['H004-012'],Mira:['H010-001']},
+  deckCards:{Mira:['H010-003','H010-004']}},false);
+ const [owner]=room.pages;
+ try{
+  const legacy=await owner.evaluate(()=>{
+   const legacy={locationKey:'0,0',triggers:1,roundTriggered:g.round};
+   g.arcaneWard3259=legacy;
+   g.tiles['0,0'].arcaneWard32527=legacy;
+   return legacy;
+  });
+  await reload(room);
+  const restored=await owner.evaluate(()=>ascArcaneWard1061.active(g));
+  expect(restored).toMatchObject({...legacy,id:'legacy:0,0',owner:'Vaelis'});
+  expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(true);
+  const before=await owner.evaluate(()=>runtimeHeroState('Mira').hand.length);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  await expect.poll(()=>owner.evaluate(()=>runtimeHeroState('Mira').hand.length)).toBe(before+2);
+  expect(await owner.evaluate(()=>ascHealingSummonsRules33627.currentArcaneIntellect1061(g))).toBeNull();
+  await info.attach('arcane-intellect-legacy-ward-save',{contentType:'application/json',body:JSON.stringify({legacy,restored,waived:true})});
+ }finally{await room.close()}
+});
+
+test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
+  cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
+  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40}}]},false);
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(()=>({round:g.round,arcane:ascEnemyWorld1074.arcaneLocation(g,'0,0'),
+  afterglow:g.tiles['0,0'].tempArcane33612UntilRound,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ120').length,
+  enemy:g.tiles['0,0'].enemies[0]?.hp,hand:runtimeHeroState('Mira').hand.map(card=>card.uid),
+  deck:runtimeHeroState('Mira').deck.map(card=>card.uid)}));
+ try{
+  const before=await read();
+  expect(before).toMatchObject({arcane:false,stock:0,enemy:40});
+  const location=await owner.evaluate(()=>g.tiles['0,0'].name);
+  await owner.locator('#inventoryBtn').click();
+  await owner.locator('#equippedList [data-active-eq="EQ120"]').click();
+  await owner.getByRole('dialog',{name:'Starfall Staff — Starfall'}).getByRole('button',{name:new RegExp(location)}).click();
+  const mark={arcane:true,afterglow:before.round+1,stock:0};
+  await expect.poll(read).toMatchObject(mark);
+  expect((await read()).enemy).toBeLessThan(before.enemy);
+  await owner.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  await expect.poll(read).toMatchObject({...mark,hand:[...before.hand,...before.deck],deck:[]});
+  expect(await owner.evaluate(()=>ascHealingSummonsRules33627.currentArcaneIntellect1061(g))).toBeNull();
+  await reload(room);
+  await expect.poll(read).toMatchObject(mark);
+  await info.attach('starfall-arcane-location',{contentType:'application/json',body:JSON.stringify({before,after:await read()})});
+ }finally{await room.close()}
+});
 
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
@@ -1129,7 +1294,7 @@ test('Room: unetched Apprentice’s Wand grants Quick Cast once per Round and pr
 test('Room: unetched Apprentice’s Wand treats a non-damaging first Spell as the Quick Cast',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ069'}},
   cards:{Vaelis:['H004-012','H004-001']},deckCards:{Vaelis:['H004-002','H004-004']},
-  tiles:{'0,0':{id:'L001',traits:['Arcane']}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},true);
+  tiles:{'0,0':{id:'L001',traits:['Arcane'],arcaneUntilRound:3}},enemies:[{id:'E001',patch:{hp:40,max:40}}]},true);
  const [owner]=room.pages;
  const read=async()=>{
   const game=await canonical(owner);
@@ -1349,7 +1514,7 @@ for(const accept of [false,true])test(`Solo: an ordinary Enemy Attack ${accept?'
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Blink moves and draws during the King’s immediate Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:multi?4:1},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   cards:{Vaelis:['H004-008']},deckCards:{Vaelis:['H004-001','H004-018','H004-012','H004-004']},
-  tiles:{'0,0':{id:'L021',traits:[]},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  tiles:{'0,0':{id:'L021',traits:[]},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],arcaneUntilRound:3,visited:true,revealResolved:true}},
   enemies:[{id:'E032',patch:{hp:16,armor:0}}],activeEncounterToken:'native-blink-encounter'},multi);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>{
@@ -1400,7 +1565,7 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis prevents Drowning Toll defeat and returns Lyra at Vaelis’s turn`,async({browser},info)=>{
  const fixture={party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:multi?2:1},
   heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
-  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],arcaneUntilRound:3,visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-011']},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004'],Vaelis:['H004-001','H004-002','H004-003']},
   enemies:[{id:'E097',patch:{hp:25,move:0,attack:0}}],activeEncounterToken:'stasis-drowning-toll'};
  const room=await setup(browser,fixture,multi);
@@ -1442,7 +1607,7 @@ for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo A
 test('Room Temporal Stasis retains the Arcane draw when Vaelis moves away before the next turn',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Lyra'],turnActions:{Vaelis:5},
   heroes:{Vaelis:{key:'1,0'},Lyra:{key:'0,0',hp:1}},equipped:{Vaelis:{Weapon:'EQ069'}},
-  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],visited:true,revealResolved:true}},
+  tiles:{'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],arcaneUntilRound:3,visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-011']},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004']},
   enemies:[{id:'E032',patch:{hp:16,armor:0,move:0}}]},true);
  const [owner,victim]=room.pages;
@@ -1882,29 +2047,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chain
    chain:receipts.stormcleaverChain1061??null,crash:receipts.stormcleaverCrash1061??[],
   };
  });
- let primary='First';
+ const browserDialogs=[];
  owner.removeAllListeners('dialog');
- owner.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt')return dialog.dismiss();
-  const target=/Stormcleaver — choose another Enemy/.test(dialog.message())?'Second':primary;
-  const line=dialog.message().split(/\n|\\n/).find(option=>option.includes(`Stormcleaver ${target} Raider`));
-  return dialog.accept(line?.split('.')[0]||'1');
- });
- try{
-  expect(await read(owner)).toMatchObject({actions:4,weapon,hp:[1,25,25,25],chain:null,crash:[],ward:true});
+ owner.on('dialog',async dialog=>{browserDialogs.push(dialog.message());await dialog.dismiss()});
+ const attack=async name=>{
   await owner.locator('#attack').evaluate(button=>button.click());
+  await owner.getByRole('dialog',{name:'Choose attack target',exact:true})
+   .getByRole('button',{name:`Stormcleaver ${name} Raider`,exact:true}).click();
+ };
+ try{
+  const initial=await read(owner);
+  expect(initial).toMatchObject({actions:4,weapon,hp:[1,25,25,25],chain:null,crash:[],ward:true});
+  const boundary=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length,
+   secondaryId:ascEnemyWorld1074.arcLightningTargetId(g,ascEnemyWorld1074.all(g)
+    .find(({en})=>en.name==='Stormcleaver Second Raider').en)}));
+  await attack('First');
+  const chain=owner.getByRole('dialog',{name:'Stormcleaver — Chain Lightning',exact:true});
+  await expect(chain.getByRole('button')).toHaveCount(2);
+  await expect(chain.getByRole('button',{name:'Stormcleaver Warded Raider',exact:true})).toBeVisible();
+  if(peer){
+   expect(await read(peer)).toEqual(initial);
+   const unpaid=await owner.evaluate(({hero,start})=>({actions:ascRoomTurn33618.state()?.actions?.[hero],
+    sent:enemyAudit1074.commands.slice(start).filter(row=>row.message.type==='COMBAT_COMMAND').length}),{hero,start:boundary.commands});
+   expect(unpaid).toEqual({actions:4,sent:0});
+  }
+  await chain.getByRole('button',{name:'Stormcleaver Second Raider',exact:true}).click();
   await expect.poll(()=>read(owner)).toMatchObject({actions:3,hp:[0,24,25,25],
    staggered:[false,true,false,false],ward:false,chain:expect.any(String),crash:[expect.any(String)]});
   const first=await read(owner);
-  if(peer)await expect.poll(()=>read(peer)).toMatchObject({...first,actions:3});
+  if(peer){
+   await expect.poll(()=>read(peer)).toMatchObject({...first,actions:3});
+   const hits=()=>owner.evaluate(({commands,packets})=>enemyAudit1074.commands.slice(commands)
+    .map(({message})=>message).filter(message=>message.type==='COMBAT_COMMAND')
+    .flatMap(({data})=>(data.enemyEvents1074||[]).flatMap(event=>event.attack?.arcLightningTarget1061?[{
+     target:event.attack.arcLightningTarget1061,acknowledged:enemyAudit1074.packets.slice(packets)
+      .some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===data.id),
+    }]:[])),boundary);
+   await expect.poll(hits).toEqual([{target:boundary.secondaryId,acknowledged:true}]);
+  }
   await reload(room);
   await expect.poll(()=>read(owner)).toEqual(first);
-  primary='Second';
-  await owner.locator('#attack').evaluate(button=>button.click());
+  await attack('Second');
   await expect.poll(async()=>{
    const next=await read(owner);
    return {actions:next.actions,damaged:next.hp[1]<24,hp:next.hp.slice(2),chain:next.chain,crash:next.crash};
   }).toEqual({actions:2,damaged:true,hp:[25,25],chain:first.chain,crash:first.crash});
+  expect(browserDialogs).toEqual([]);
   await evidence(info,room,[{equipment:weapon,clauses:['one Action before the physical defeat','one Lightning damage to a different local Enemy','local Staggered and Ward protection','same-turn and encounter receipts survive reload or rejoin']}]);
  }finally{await room.close()}
 });
@@ -2999,7 +3187,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Meteor 
  const hero='Vaelis',immune='Meteor-resistant Whelp',first='Meteor’s first Raider',
   second='Meteor’s second Raider',unselected='Meteor’s unselected Raider',local='Ordinary Burning control',distant='Distant Raider';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Vaelis:4},equipped:{Vaelis:{Weapon:'EQ121'}},
-  cards:{Vaelis:['H004-001','H004-006']},tiles:{'0,0':{traits:['Arcane']}},
+  cards:{Vaelis:['H004-001','H004-006']},tiles:{'0,0':{traits:['Arcane'],arcaneUntilRound:3}},
   enemies:[
    {id:'E001',key:'0,0',patch:{name:local,hp:30,max:30,armor:1,conditions:['Burning']}},
    {id:'E061',key:'1,0',patch:{name:immune,hp:9,max:9}},
@@ -6686,7 +6874,7 @@ for(const {weapon,origin,destination,cost,endsAttack} of [
   party:['Aldric','Vaelis'],actor:'Aldric',turnActions:{Aldric:2,Vaelis:cost},
   heroes:{Aldric:{key:'3,0'},Vaelis:{key:`${origin},0`,hp:5,maxHp:7}},
   equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-010']},activeEncounterToken:encounter,
-  tiles:{[`${destination},0`]:{id:'L068',name:'Scholar’s Row',traits:['Arcane']}},
+  tiles:{[`${destination},0`]:{id:'L068',name:'Scholar’s Row',traits:['Arcane'],arcaneUntilRound:3}},
   enemies:[{id:'E034',key:'-1,0',patch:{hp:20,move:0}}],
  },true);
  const [worker,owner]=room.pages;
@@ -8662,7 +8850,7 @@ for(const scenario of [
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Crude Hex and the Bloodletter Axe wounds its source`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
-   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+   traits:['Urban','Academic','Arcane'],arcaneUntilRound:3,edges:{W:false,E:true},visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'}},enemies:[{id:'E005',patch:{hp:6,max:6}}]},multi);
  try{
   const offers=[];
@@ -8712,7 +8900,7 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: Spell Refle
 test('EQ015 native room Spell Reflection cancels Crude Hex and sunders the surviving source',async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
-   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+   traits:['Urban','Academic','Arcane'],arcaneUntilRound:3,edges:{W:false,E:true},visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ015'}},activeEncounterToken:'native-steel-reflection',
   enemies:[{id:'E005',patch:{hp:6,max:6,armor:2}}]},true);
  const [aldric,vaelis]=room.pages;
@@ -8748,7 +8936,7 @@ test('EQ015 native room Spell Reflection cancels Crude Hex and sunders the survi
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Spell Reflection keeps the first accepted cast`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:multi?1:0},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
-   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+   traits:['Urban','Academic','Arcane'],arcaneUntilRound:3,edges:{W:false,E:true},visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-009']},deckCards:{Vaelis:['H004-001','H004-002','H004-004','H004-006','H004-018']},
   equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
   enemies:[{id:'E005',patch:{hp:6,max:6}}],activeEncounterToken:'native-reflection-encounter'},multi);
@@ -8786,7 +8974,7 @@ test(`${multi?'Two clients':'Solo'}: Spell Reflection cancels Rending Claws but 
  const encounter='reflection-rending-claws';
  const room=await setup(browser,{party:['Aldric','Vaelis'],turnActions:{Aldric:2,Vaelis:2},
   heroes:{Vaelis:{key:'-1,0'}},tiles:{'-1,0':{id:'L068',name:"Scholar's Row",terrain:'Urban',
-   traits:['Urban','Academic','Arcane'],edges:{W:false,E:true},visited:true,revealResolved:true}},
+   traits:['Urban','Academic','Arcane'],arcaneUntilRound:3,edges:{W:false,E:true},visited:true,revealResolved:true}},
   cards:{Vaelis:['H004-009']},equipped:{Vaelis:{Weapon:'EQ019'},...(tidal?{Aldric:{Weapon:'EQ034',Armor:'EQ090'}}:{})},
   activeEncounterToken:encounter,
   enemies:[{id:'E028',patch:{enemyState1074:{receipts:{TerrifyingRoar:encounter}}}}]},multi);
@@ -10576,8 +10764,8 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects th
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 redirects Undertow’s selected damage after both forced moves`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q056',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:8,maxHp:8},Rowan:{hp:12,maxHp:12}},equipped:{Rowan:{Weapon:'EQ005'}},questState:{c5Doomtide:2},
-  tiles:{'0,0':{id:'L173',name:'Wreckers’ Beach',terrain:'Sea',revealed:true,edges:{E:1}},
-   '1,0':{id:'L180',name:'Sea Caves',terrain:'Sea',revealed:true,edges:{W:1}}},encounterCard:'EN084',encounterFixedSeverity:7},multi);
+  tiles:{'0,0':{id:'L181',name:'Ghost Anchorage',terrain:'Sea',revealed:true,edges:{E:1}},
+   '1,0':{id:'L180',name:'Sea Caves',terrain:'Cave',revealed:true,edges:{W:1}}},encounterCard:'EN084',encounterFixedSeverity:7},multi);
  const [actor,wearer=actor]=room.pages,prompts=[];
  const read=page=>page.evaluate(()=>({positions:[g.lyra.x,runtimeHeroState('Rowan').x],lyra:g.lyra.hp,rowan:runtimeHeroState('Rowan').hp,
   rowanActions:runtimeHeroState('Rowan').actions,discard:g.encDiscard.map(card=>card.id),uses:ascKnightsLongsword1061.uses(g),
@@ -10750,7 +10938,7 @@ for(const multi of [false,true])for(const mode of ['Condition removal','discard 
 for(const multi of [false,true])test(`${multi?'Room Apprentice’s Wand':'Solo Apprentice’s Staff'}: Temporal Stasis saves Lyra from the last Blightling Rot Cloud`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q037',party:['Lyra','Vaelis'],turnActions:{Lyra:2,Vaelis:2},
   heroes:{Lyra:{key:'0,0',hp:1},Vaelis:{key:'1,0'}},equipped:{Vaelis:{Weapon:multi?'EQ069':'EQ061'}},
-  tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],revealed:true}},
+  tiles:{'0,0':{id:'L134',revealed:true},'1,0':{id:'L068',name:'Scholar’s Row',traits:['Arcane'],arcaneUntilRound:3,revealed:true}},
   cards:{Vaelis:['H004-011']},activeEncounterToken:'stasis-rot-cloud',enemies:[{id:'E069',patch:{hp:1}}]},multi);
  const [attacker,owner=attacker]=room.pages;
  const read=page=>page.evaluate(()=>({round:g.round,hp:g.lyra.hp,at:ascEnemyWorld1074.key(heroPos('Lyra')),alive:ascEnemyWorld1074.all(g).length,
@@ -11693,7 +11881,7 @@ test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Cal
   party:['Vaelis','Malachar'],turnActions:{Vaelis:1,Malachar:1},
   heroes:{Vaelis:{key:'0,0'},Malachar:{key:'0,0'}},equipped:{Vaelis:{Weapon:'EQ034',Armor:'EQ081'},Malachar:{Weapon:'EQ015'}},
   cards:{Vaelis:['H004-007'],Malachar:['H011-018']},deckCards:{Malachar:['H011-001','H011-002','H011-003','H011-004','H011-005']},
-  tiles:{'0,0':{traits:['Arcane']},'3,0':{caltrops:1}},activeEncounterToken:'eq015-native-trident-caltrops',
+  tiles:{'0,0':{traits:['Arcane'],arcaneUntilRound:3},'3,0':{caltrops:1}},activeEncounterToken:'eq015-native-trident-caltrops',
   enemies:[{id:'E034',key:'2,0',patch:{hp:7,max:7,armor:1,move:0,attack:8}}],
  },true);
  const [vaelis,malachar]=room.pages;
@@ -12289,11 +12477,77 @@ for(const multi of [false,true])for(const fireproof of [false,true]){
  });
 }
 
+for(const mode of ['attack','armor','swift'])for(const multi of mode==='swift'?[false,true]:[false]){
+ test(`EQ028 native Master’s Craft ${mode} at a real ${multi?'hosted':'solo'} First Visit Encounter`,async({browser},info)=>{
+  const actor=mode==='swift'?'Lyra':'Aldric';
+  const room=await setup(browser,{party:mode==='swift'?['Lyra','Aldric']:['Aldric'],actor,
+   equipped:{Aldric:{Weapon:'EQ028'}},encounterCard:'EN003',encounterFixedSeverity:3,
+   heroes:{Aldric:{key:mode==='swift'?'-1,0':'0,0'}},
+   tiles:{'1,0':{id:'L001',name:'Scout Patrol Forest',terrain:'Forest',traits:['Forest','Outdoor'],enc:true,
+    visited:false,firstVisitUsed:false,firstVisitTriggered:false},
+    '-2,0':{name:'Swift Road',visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+  const [drawer,owner=drawer]=room.pages;
+  const label={attack:'+1 Attack',armor:'+1 Armor',swift:'Swift Craft'}[mode];
+  const group=page=>page.getByRole('group',{name:'Master’s Craft',exact:true});
+  const read=page=>page.evaluate(()=>({attack:aldricBaseAttackValue(),armor:aldricBaseArmorValue(),
+   actions:g.actions,position:g.hero,combat:g.firstForgeMasterCraft1061?.combat??null}));
+  const errors=[];
+  for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+  const trace=()=>Promise.all(room.pages.map(page=>page.evaluate(()=>({hero:controlledHero(),phase:g.phase,round:g.round,
+   pending:pEnc&&{card:pEnc.card?.id,serial:pEnc.encounterSerial33621,owner:pEnc.roomHero3300},
+   choice:g.firstForgeMasterCraft1061,active:g.activeEncounter320,
+   enemies:ascEnemyWorld1074.all(g).map(({en})=>({id:en.enemyId,token:en.encounterToken,hp:en.hp})),
+   choiceReply:enemyAudit1074.packets.filter(packet=>/^MECHANICS_COMMAND_(?:ACK|REJECTED)$/.test(packet.type))
+    .slice(-5).map(({type,data})=>({type,id:data.id,reason:data.reason,result:data.result})),
+   alerts:(g.adventureLog||[]).slice(0,12)}))));
+  let afterChoice;
+  try{
+   const before=await read(owner);
+   await drawer.evaluate(h=>h==='Aldric'?move(1,0):moveLyra(1,0),actor);
+   await expect(drawer.locator('#encName')).toHaveText('Scout Patrol');
+   const resolve=drawer.locator('#resolveEnc');
+   await expect(resolve).toBeDisabled();
+   for(const title of ['+1 Attack','+1 Armor','Swift Craft'])await expect(group(owner).getByRole('button',{name:title,exact:true})).toBeVisible();
+   if(multi){
+    await expect(group(drawer)).toContainText('Waiting for');
+    await expect(group(drawer).getByRole('button')).toHaveCount(0);
+    await reload(room,1,{claimTurn:false});
+   }
+   await group(owner).getByRole('button',{name:label,exact:true}).click();
+   afterChoice=await trace();
+   await expect(resolve).toBeEnabled();
+   await resolve.click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
+    attack:before.attack+Number(mode==='attack'),armor:before.armor+Number(mode==='armor'),
+    combat:{hero:'Aldric',mode,encounterId:'EN003',token:expect.any(String)},
+   });
+   if(mode==='swift'){
+    if(multi)await drawer.evaluate(()=>ascRoomTurn33618.end());
+    await claim(room,'Aldric');
+    const beforeMove=await read(owner),swift=owner.getByRole('button',{name:'Swift Craft → Swift Road · 0 Actions',exact:true});
+    await expect(swift).toBeVisible();await swift.click();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({
+     actions:beforeMove.actions,position:{x:-2,y:0},combat:{swiftUsed:expect.any(String)},
+    });
+    await expect(swift).toHaveCount(0);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   const after=await read(owner);
+   expect(after.combat).toMatchObject({hero:'Aldric',mode,encounterId:'EN003'});
+   if(mode==='swift')expect(after.position).toEqual({x:-2,y:0});
+   await info.attach('first-forge-master-craft',{body:JSON.stringify({before,after}),contentType:'application/json'});
+  }catch(error){
+   await info.attach('first-forge-choice-diagnostics',{body:JSON.stringify({afterChoice,current:await trace(),errors}),contentType:'application/json'});
+   throw error;
+  }finally{await room.close()}
+ });
+}
+
 for(const [multi,mode] of [[false,'same'],[true,'distinct']])test(
  `${multi?'Room':'Solo'}: EQ116 Channel applies only to the first Basic of a paid Twin Blades card`,async({browser},info)=>{
  const hero='Lyra',room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],turnActions:{Lyra:3},
   equipped:{Lyra:{Weapon:'EQ116'}},cards:{Lyra:['H002-004']},
-  heroes:{Aldric:{key:'3,0'}},tiles:multi?{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']}}:{},
+  heroes:{Aldric:{key:'3,0'}},tiles:multi?{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:3}}:{},
   enemies:['First Twin Target','Second Twin Target'].map(name=>({id:'E001',patch:{name,hp:30,max:30,armor:3}}))},multi);
  const [owner]=room.pages;
  const snapshot=page=>page.evaluate(()=>({

@@ -13,7 +13,7 @@ function setup({arcane=true,hp=1}={}){
  const g={phase:'World Phase',round:2,activeHero:'Aldric',partyHeroes:['Aldric','Vaelis'],hero:{x:0,y:0},hp:9,
   campaign:{instanceId32537:'barrier',currentQuest:'Q003'},equipped:{Vaelis:{Weapon:'EQ007'},Aldric:{}},
   heroRuntimeStates:{Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:2,conditions:[],hand:[card],discard:[]}},
-  tiles:{'0,0':{id:'L068',revealed:true,traits:arcane?['Arcane']:[],edges:{E:true},enemies:[enemy,neighbor]},
+  tiles:{'0,0':{id:'L068',revealed:true,arcaneUntilRound:arcane?2:undefined,edges:{E:true},enemies:[enemy,neighbor]},
    '1,0':{id:'L052',revealed:true,traits:[],edges:{W:true},enemies:[]}}};
  const cast={cardUid:card.uid,defender:'Aldric',enemyId:'attacker',enemyKey:'0,0',hitId:W.phaseToken(g)+':attacker:1/1'};
  return {g,card,cast,enemy,neighbor,caster:g.heroRuntimeStates.Vaelis};

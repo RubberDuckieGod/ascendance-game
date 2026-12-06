@@ -23,6 +23,7 @@ const movementRules=()=>typeof module==='object'&&module.exports?require('./sear
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
 const quickStrikeRules=()=>typeof module==='object'&&module.exports?require('./quick-strike-rules-1061.js'):globalThis.ascQuickStrike1061;
 const heroAttacks=()=>typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
+const firstForgeMasterCraft1061=()=>typeof module==='object'&&module.exports?require('./first-forge-master-craft-1061.js'):globalThis.ascFirstForgeMasterCraft1061;
 const wandShadows=()=>typeof module==='object'&&module.exports?require('./wand-shadows-1061.js'):globalThis.ascWandShadows1061;
 const directions={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
 const key=p=>p&&Number.isFinite(Number(p.x))&&Number.isFinite(Number(p.y))?Number(p.x)+','+Number(p.y):null;
@@ -260,12 +261,9 @@ function activeArcaneWardAt(g,origin){
 function arcaneLocation(g,origin){
  const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
- const traits=Array.isArray(tile.traits)?tile.traits:[tile.traits];
- const legacyWard=g.arcaneWard3259;
- const arcane=traits.some(trait=>/arcane/i.test(String(trait)))||Number(tile.arcaneUntilRound||0)>=Number(g.round||1)||
-  tile.arcaneSources32521?.length||activeArcaneWardAt(g,origin)||
-  legacyWard?.locationKey===origin&&Number(legacyWard.triggers)<3;
- return Boolean(arcane);
+ const round=Number(g.round||1);
+ return Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
+  activeArcaneWardAt(g,origin);
 }
 function arcaneMissileOrigin(g,hero,origin=key(pos(g,hero))){
  return hero==='Vaelis'&&arcaneLocation(g,origin)?origin:null;
@@ -492,11 +490,7 @@ function fortressPlateArmor(g,hero){
 }
 function runedBattlerobesArmor(g,hero){
  if(g.equipped?.[hero]?.Armor!=='EQ096'||g.campaign?.downtime||S.offBoard(body(g,hero)))return 0;
- const origin=key(pos(g,hero)),tile=g.tiles?.[origin];
- if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return 0;
- const round=Number(g.round||1);
- return Number(Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
-  activeArcaneWardAt(g,origin));
+ return Number(arcaneLocation(g,key(pos(g,hero))));
 }
 function fortressPlatePreventsMove(g,hero,kind){
  return wearsFortressPlate(g,hero)&&/\b(?:push(?:ed)?|pull(?:ed)?|shove(?:d)?|knock(?:ed)?\s*back)\b|(?:^|\.)(?:Boar\s*Charge|Crushing\s*Blow|Crushing\s*Command|Reel\s*In|Chain\s*Lash)$/i.test(String(kind||''));
@@ -512,7 +506,7 @@ function goblinbreakerPreventsPush(g,e){
   source.variant1074!=='Elite';
 }
 const goblinbreakerPushBlocked='Goblinbreaker Mail — Stand Firm prevents the Common Goblin’s Push.';
-function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,b?.baseAttack??b?.attack??0)+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor??options.missingHeroArmor?.(h))+S.carriedRelicArmor(g,h)+S.defensiveSlashArmor1061(g,h)+S.tacticalAdvanceArmor1061(g,h)+Support.holdLineArmor(g,h)+knightsLongswordArmor(g,h)+fortressPlateArmor(g,h)+runedBattlerobesArmor(g,h)+protectorsOathArmor1061(g,h))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
+function normalHero(g,h,options={}){const b=body(g,h),p=pos(g,h),stats=options.heroStats?.(h)||{};return {id:h,name:h,key:key(p),x:num(p?.x),y:num(p?.y),hp:num(b?.hp),maxHp:num(stats.maxHp,S.maxHp(g,h)),attack:num(stats.attack,num(b?.baseAttack??b?.attack)+(firstForgeMasterCraft1061()?.modifier(g,h,'attack')||0))+buffs(g,h,'attack'),armor:num(stats.armor,num(b?.baseArmor??b?.armor??options.missingHeroArmor?.(h))+S.carriedRelicArmor(g,h)+S.defensiveSlashArmor1061(g,h)+S.tacticalAdvanceArmor1061(g,h)+Support.holdLineArmor(g,h)+knightsLongswordArmor(g,h)+fortressPlateArmor(g,h)+runedBattlerobesArmor(g,h)+protectorsOathArmor1061(g,h)+(firstForgeMasterCraft1061()?.modifier(g,h,'armor')||0))+buffs(g,h,'armor'),range:num(stats.range,b?.range??0),actions:num(b?.actions),threat:num(b?.threat),role:stats.role||b?.class||h,class:stats.class||b?.class||h,conditions:(b?.conditions||[]).map(c=>typeof c==='object'?{...clone(c),name:S.name(c)}:S.name(c)),stealth:!!b?.stealth,vanishUntargetable:!!b?.vanishUntargetable,targetable:S.canEnemyTarget(g,h),evidence:clone(b?.evidence||g.campaign?.evidenceByHero?.[h]||[]),questItems:clone(b?.questItems||[]),immunities:clone(b?.immunities||[]),immuneToEnemyAuras:!!b?.immuneToEnemyAuras,immuneToBlackSunAura:!!b?.immuneToBlackSunAura,discardedRound:b?.enemyDiscardedRound1074,objectiveInteraction:clone(state(g).objectiveInteractions?.[h]||null)}}
 function beastmasterMovement(g,en,printed){
  if(printed.type!=='Beast'||!en.roomEnemyId3301)return 0;
  const pack=Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN025'&&row.stage==='combat'&&
@@ -952,7 +946,7 @@ function moveUnit(g,e,options={}){
  const from=e.type==='moveHero'?key(pos(g,e.targetId)):find(g,e.targetUid)?.key,to=String(e.toKey||'');if(!from||!g.tiles?.[to]||from===to||!edges(g,from).some(x=>x.key===to&&!x.blocked&&!x.fractured))return false;
  if(goblinbreakerPreventsPush(g,e)){log(options,goblinbreakerPushBlocked);return false}
  if(e.type==='moveHero'&&e.forced&&e.sourceUid&&find(g,e.sourceUid,true)&&legendaryBastion()?.lastCitadel?.active(g,e.targetId))return false;
- if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
+ if(e.type==='moveHero'){const b=body(g,e.targetId);if(!b||num(b.hp)<=0||!e.forced&&movementEnded(g,e.targetId)||e.forced&&(towerShield()?.protectsPush(g,e.targetId,e.ability)||e.targetId==='Garruk'&&titanUnbound()?.active(g)||legendaryBastion()?.active(g,e.targetId)))return false;const p=pos(g,e.targetId),[x,y]=to.split(',').map(Number);p.x=x;p.y=y;heroMoved(g,e.targetId,from,{...options,forced:!!e.forced});return true}
  const q=find(g,e.targetUid);if(!q||num(q.en.hp)<=0)return false;
  const ctx=context(g,q.en,options),breakwater=e.breakwaterSection&&ctx.quest.id==='Q052';
  const engaged=breakwater?B.engagedAt(ctx,from):ctx.heroes.some(h=>h.hp>0&&h.key===from)||ctx.blockers.some(b=>b.key===from);

@@ -9,7 +9,7 @@ function fixture({hp=6,conditions=[],arcane=true}={}){
   campaign:{currentQuest:'Q003'},heroRuntimeStates:{Vaelis:{hp:7,actions:1,x:1,y:0,hand:[card],discard:[]}},
   equipped:{Vaelis:{Weapon:'EQ019'}},tiles:{
    '0,0':{id:'L001',edges:{E:1},enemies:[enemy]},
-   '1,0':{id:'L068',edges:{W:1},traits:arcane?['Arcane']:[],enemies:[]},
+   '1,0':{id:'L068',edges:{W:1},arcaneUntilRound:arcane?1:undefined,enemies:[]},
   }};
  return {game,enemy,card,vaelis:W.S.body(game,'Vaelis')};
 }
