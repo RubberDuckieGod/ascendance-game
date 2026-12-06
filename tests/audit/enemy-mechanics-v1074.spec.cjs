@@ -105,7 +105,7 @@ function fixture(options={}){
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ011','EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
+   if(!['EQ011','EQ041','EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -13132,6 +13132,89 @@ for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true
   expect(dialogs).toEqual([]);
  }finally{
   await info.attach('canonical-precision-twin-strike',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});
+
+for(const {multi,prevented=false,decline=false} of [
+ {multi:false},{multi:false,prevented:true},{multi:true},{multi:true,prevented:true},{multi:true,decline:true},
+])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Quick Strike ${decline?'keeps the card on Cancel and can decline Twin Strike':prevented?'opens Twin Strike after an Ethereal Form hit':'opens Twin Strike after the paid hit'}`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-001',targetHp=prevented?3:8;
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:1},
+  equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H002-002','H002-004']},
+  tiles:{'1,0':{name:'Flurry Road',visited:true,revealed:true}},enemies:[
+   {id:prevented?'E031':'E001',key:'0,0',patch:{name:'Chosen Quick Strike Enemy',hp:targetHp,max:targetHp,armor:0,activatedRound:3}},
+   ...(decline?[{id:'E001',key:'0,0',patch:{name:'Other Local Raider',hp:24,max:24,armor:0,activatedRound:3}}]:[]),
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>({
+  turn:g.roomAuthority3300?.turnHero??g.activeHero,actions:heroActionCount('Lyra'),x:g.lyra.x,
+  hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+  offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+  health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+ }));
+ const hand=owner.locator('#lyraHand').getByRole('button',{name:/^Quick Strike/}).first();
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Quick Strike Enemy · 0 Actions',exact:true});
+ const dismiss=owner.getByRole('button',{name:'Decline Twin Strike',exact:true});
+ const flurry=owner.getByRole('button',{name:'Flurry → Flurry Road · 0 Actions',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({turn:hero,actions:1,x:0,discard:[],offer:null,flurry:null});
+  if(decline){
+   const chooser=owner.getByRole('dialog',{name:'Quick Strike: Choose an Enemy',exact:true});
+   await hand.click();await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await expect(twin).toHaveCount(0);
+   await hand.click();await chooser.getByRole('button',{name:'Chosen Quick Strike Enemy',exact:true}).click();
+  }else await hand.click();
+  await expect(twin).toBeEnabled();await expect(dismiss).toBeEnabled();
+  await expect(flurry).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('button',{name:/Twin Strike →|Decline Twin Strike/})).toHaveCount(0);
+  const pending=await read(owner);
+  expect(pending).toMatchObject({turn:hero,actions:0,x:0,hand:before.hand.slice(1),deck:before.deck,discard:[uid],
+   offer:{cardUid:uid},flurry:null,health:{'Distant Raider':24}});
+  expect(pending.health['Chosen Quick Strike Enemy']).toBeGreaterThan(0);
+  if(prevented){
+   expect(pending.health['Chosen Quick Strike Enemy']).toBe(targetHp);
+   const record=await owner.evaluate(()=>({round:String(g.round),receipt:g.tiles['0,0'].enemies[0].enemyState1074.receipts.EtherealForm}));
+   expect(record.receipt).toBe(record.round);
+  }else expect(pending.health['Chosen Quick Strike Enemy']).toBeLessThan(targetHp);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   const first=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.twinfangQuickStrike1061);
+   expect(first?.data.weaponAttack33621.twinfangQuickStrike1061).toEqual({cardUid:uid});
+   expect(first.data.enemyEvents1074).toHaveLength(1);
+   const [hit]=first.data.enemyEvents1074;
+   expect(hit.attack.quickStrikeCard1061.cardUid).toBe(uid);
+   expect(pending.offer.eventId).toBe(hit.attack.eventId);
+   expect(pending.offer.enemyId).toBe(hit.enemyId);
+   wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  await (decline?dismiss:twin).click();
+  await expect(twin).toHaveCount(0);
+  const outcome={actions:0,hand:pending.hand,deck:pending.deck,discard:pending.discard,offer:null,health:{...pending.health}};
+  if(!decline)delete outcome.health['Chosen Quick Strike Enemy'];
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(outcome);
+  if(!decline){
+   expect((await read(owner)).health).toEqual(outcome.health);
+   await expect(flurry).toBeEnabled();
+   if(peer){
+    const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangQuickStrike1061);
+    expect(second?.data.weaponAttack33621.acceptTwinfangQuickStrike1061).toEqual({
+     receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+    expect(second.data.enemyEvents1074).toBeUndefined();wire.push(second);
+   }
+   await flurry.click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,offer:null,flurry:null});
+  }else await expect(flurry).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('lyra-quick-strike-twinfang',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
   await room.close();
  }
 });

@@ -308,21 +308,22 @@ test('EQ041 Flurry uses the normal additional terrain Action and makes a durable
 test('EQ041 hosted Precision Bolt buttons use the saved receipt across an equivalent room snapshot',async()=>{
  const fs=require('node:fs'),vm=require('node:vm');
  const text=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
- const start=text.indexOf('let precisionTwinInFlight1061='),end=text.indexOf('function renderControls()',start);
+ const start=text.indexOf('let cardTwinInFlight1061='),end=text.indexOf('function renderControls()',start);
  assert.ok(start>=0&&end>start);
  const receipt={receiptId:'paid-bolt',eventId:'saved-primary-hit',enemyId:'same-enemy'},buttons=[],commands=[];
  let game={receipt},rendered=0;
  const panel={},select=(accept=true)=>buttons.find(button=>button.dataset.twinfangPrecision===(accept?'accept':'decline'));
  const add=(label,handler)=>{const button={label,handler,dataset:{}};buttons.push(button);panel.lastElementChild=button;};
  const sandbox={
-  window:{ascTwinfangFlurry1061:{precisionOffer:state=>state.receipt,
-   precisionTarget:state=>state.receipt&&{en:{name:'Same Raider'}},declinePrecisionOp:'DECLINE_TWINFANG_PRECISION_1061'}},
-  remote:()=>true,G:()=>game,canAct:()=>true,pLoc:null,pSearch:null,pEnc:null,mpRoom:'owned-room',mpSocket:{},
+  window:{ascTwinfangFlurry1061:{cardOffer:state=>state.receipt,
+   cardTarget:state=>state.receipt&&{en:{name:'Same Raider'}},
+   cardRoute:()=>({accept:'acceptTwinfangPrecision1061',decline:'DECLINE_TWINFANG_PRECISION_1061'})}},
+  remote:()=>true,boundRoom:()=>true,G:()=>game,canAct:()=>true,pLoc:null,pSearch:null,pEnc:null,mpRoom:'owned-room',mpSocket:{},
   renderControls(){},render(){rendered++;},rpc(...args){commands.push(args);return Promise.resolve({});},
   command(...args){commands.push(args);return Promise.resolve({});},
  };
  vm.runInNewContext(text.slice(start,end),sandbox);
- sandbox.renderPrecisionTwinStrike1061('Mira',add,panel);
+ sandbox.renderCardTwinStrike1061('Mira',add,panel);
  assert.equal(select().label,'Twin Strike → Same Raider · 0 Actions');
  assert.equal(select(false).label,'Decline Twin Strike');
  game=structuredClone(game);
@@ -368,4 +369,41 @@ test('EQ041 replaces the legacy prompt only for the exact saved Precision Bolt e
  assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,enemy),null);
  g.pendingEnemyEvents1074=[event];g.tiles['0,0'].enemies.shift();g.tiles['1,0'].enemies.push(enemy);
  assert.equal(Flurry.precisionPrimaryEvent(g,hero,card,enemy),null);
+});
+
+test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload without another card draw or Action',()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),attack=require('../public/enemy-hero-attack-v1074.js');
+ const source=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
+ const start=source.indexOf('function localQuickStrikeTwin1061('),end=source.indexOf('function renderCardTwinStrike1061(',start);
+ assert.ok(start>=0&&end>start);
+ const original=game(),hero='Lyra',card={id:'H002-001',uid:'paid-quick-strike'};
+ original.activeHero=hero;
+ Object.assign(original.lyra,{x:0,actions:0,statusActivation33627:{start:'lyra-turn'}});
+ original.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+ original.lyraHand=[{...card,uid:'reserve-quick-strike'}];original.lyraDeck=[{id:'H002-002',uid:'in-deck'}];original.lyraDiscard=[card];
+ const enemy={...structuredClone(W.C.get('E031')),enemyId:'E031',enemyUid1074:'actual-spirit',hp:3,armor:0};
+ original.tiles['0,0'].enemies.push(enemy);
+ const primary=W.damageEnemy(original,enemy,3,{isAttack:true,attackerId:hero,attackerKind:'hero',eventId:'original-hit'});
+ assert.equal(primary.damage,0);
+ const hit={enemyId:enemy.enemyUid1074,hpAfter:enemy.hp,tileAfter:'0,0',eventId:'original-hit'};
+ assert.ok(Flurry.armCard(original,hero,{...hit,receiptId:'paid-roomless-card',cardUid:card.uid},hit));
+ const restored=JSON.parse(JSON.stringify(original)),logs=[],deaths=[];
+ const sandbox={G:()=>restored,fail:error=>({error}),log:line=>logs.push(line),window:{ascEnemyWorld1074:W,ascStatusRules33627:S,
+  ascEnemyRuntime1074:{handles:enemy=>!!W.C.get(enemy.enemyId),damage:(enemy,amount,source)=>W.damageEnemy(restored,enemy,amount,source).damage},
+  ascEnemyHeroAttack1074:attack,recordKill32521:(actor,enemy,label)=>deaths.push({actor,id:enemy.enemyUid1074,label})}};
+ vm.runInNewContext(source.slice(start,end),sandbox);
+ const ready=Flurry.cardOffer(restored,hero);
+ const result=sandbox.localQuickStrikeTwin1061(hero,Flurry,ready);
+ assert.equal(result.cost,0);
+ assert.equal(result.damage,3);
+ assert.deepEqual(deaths,[{actor:hero,id:enemy.enemyUid1074,label:'Twin Strike'}]);
+ assert.equal(restored.lyra.actions,0);
+ for(const key of ['lyraHand','lyraDeck','lyraDiscard'])assert.deepEqual(restored[key],original[key]);
+ assert.equal(Flurry.cardOffer(restored,hero),null);
+ const flurry=Flurry.offer(restored,hero);
+ assert.equal(flurry?.firstEventId,'original-hit');
+ assert.equal(flurry?.secondEventId,'TWINFANG-QUICK-STRIKE:original-hit');
+ assert.equal(Flurry.decide(restored,hero,{eventId:flurry.secondEventId,tileKey:'1,0'}).cost,0);
+ assert.equal(restored.lyra.x,1);
+ assert.ok(logs.some(line=>line.includes('Twin Strike')));
 });

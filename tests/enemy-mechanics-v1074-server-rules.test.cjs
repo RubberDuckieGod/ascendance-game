@@ -23503,3 +23503,109 @@ for(const route of ['same Location','far target','lethal hit','ordinary card','a
  }
  t.diagnostic(JSON.stringify({primary:primary.eventId,receiptId:receipt.id,enemyId,actions:unit.actions,health:one(closed).hp,declined:true}));
 });
+
+for(const route of ['damaging hit','Ethereal Form prevents damage','lethal hit','decline after rejoin'])test(
+ `EQ041 Lyra’s paid Quick Strike saves the exact Twin Strike option (${route})`,async t=>{
+ const rules=require('../public/twinfang-flurry-1061.js'),hero='Lyra';
+ const prevented=route==='Ethereal Form prevents damage',lethal=route==='lethal hit',decline=route==='decline after rejoin';
+ const card={id:'H002-001',uid:'exact-quick-strike',name:'Quick Strike',speed:'Action',cost:1},spare={...card,uid:'held-quick-strike'};
+ const deck=[{id:'H002-002',uid:'top-backstab'},{id:'H002-004',uid:'next-twin-blades'},{id:'H002-012',uid:'third-scout-ahead'}];
+ const enemyHp=prevented||lethal?3:6;
+ const {a,b,name}=await room(prevented?'E031':'E001',{enemy:{hp:enemyHp,max:enemyHp,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+  game.lyraHand=[card,spare];game.lyraDeck=deck;enemy.activatedRound=game.round;
+  game.tiles['1,0'].enemies=[{...copy(enemy),hp:20,max:20,enemyUid1074:'unrelated-quick-strike-enemy'}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const budget=(await read()).lyra.actions;
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-budget,reason:'prepare-quick-strike-budget'})).type,'TURN_COMMAND_ACK');
+ const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ const primary=damagePacket(before,3,{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,weaponAttack:true,
+  equipmentCard1061:card.id,quickStrikeCard1061:{cardUid:card.uid,selectedEnemyId:enemyId}},enemyId);
+ assert.equal(primary.event.afterDamage,prevented?0:3);
+ const request={id:'quick-strike-primary',weaponAttack33621:{twinfangQuickStrike1061:{cardUid:card.uid}},changes:[],enemyEvents1074:[primary.event]};
+ const wrong=copy(request);wrong.weaponAttack33621.twinfangQuickStrike1061.cardUid=spare.uid;
+ assert.match((await a.rpc('COMBAT_COMMAND','',wrong)).data.reason,/exact paid Quick Strike/);
+ const invalid=copy(request);invalid.enemyEvents1074[0].attack.quickStrikeCard1061.selectedEnemyId=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+ assert.equal((await a.rpc('COMBAT_COMMAND','',invalid)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...request,hero})).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal(rules.cardOffer(await read(),hero),null);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await a.rpc('COMBAT_COMMAND','',request)).data.reason,/Quick Strike could not be saved/);
+  const rolledBack=await read();
+  assert.equal(rolledBack.lyra.actions,1);
+  assert.equal(one(rolledBack).hp,enemyHp);
+  assert.deepEqual(rolledBack.lyraHand,before.lyraHand);
+  assert.equal(rules.cardOffer(rolledBack,hero),null);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const paid=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ const settled=await read();
+ assert.equal(settled.lyra.actions,0);
+ assert.deepEqual(settled.lyraDiscard.map(row=>row.uid),[card.uid]);
+ assert.ok(settled.lyraHand.some(row=>row.uid===spare.uid));
+ assert.equal(settled.tiles['1,0'].enemies[0].hp,20);
+ if(lethal){
+  assert.equal(settled.tiles['0,0'].enemies.length,0);
+  assert.deepEqual(settled.lyraDeck,before.lyraDeck.slice(1));
+  assert.deepEqual(settled.lyraHand,[...before.lyraHand.filter(row=>row.uid!==card.uid),before.lyraDeck[0]]);
+  assert.equal(rules.cardOffer(settled,hero),null);
+  return;
+ }
+ assert.deepEqual(settled.lyraDeck,before.lyraDeck);
+ assert.equal(one(settled).hp,3);
+ if(prevented)assert.equal(one(settled).enemyState1074.receipts.EtherealForm,String(settled.round));
+ const offer=rules.cardOffer(settled,hero);
+ assert.deepEqual([offer?.receiptId,offer?.cardUid,offer?.eventId,offer?.enemyId,offer?.actions],
+  [request.id,card.uid,primary.eventId,enemyId,0]);
+ assert.equal(rules.offer(settled,hero),null);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(a.ws,'close');a.ws.terminate();await ended;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal((await read(resumed)).roomAuthority3300.turnHero,hero);
+ assert.deepEqual(rules.cardOffer(await read(resumed),hero),offer);
+ const {receiptId,eventId}=offer,choice={receiptId,eventId,enemyId};
+ if(decline){
+  const id='dismiss-quick-strike-twin',declineOp=rules.cardRoute(hero).decline;
+  assert.equal((await b.rpc('MECHANICS_COMMAND',declineOp,{id,hero,receiptId,eventId})).type,'MECHANICS_COMMAND_REJECTED');
+  const declined=await resumed.rpc('MECHANICS_COMMAND',declineOp,{id,receiptId,eventId});
+  assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+  assert.equal((await resumed.rpc('MECHANICS_COMMAND',declineOp,{id,receiptId,eventId})).data.duplicate,true);
+  const closed=await read();
+  assert.equal(one(closed).hp,3);
+  assert.equal(closed.lyra.actions,0);
+  assert.equal(rules.cardOffer(closed,hero),null);
+  assert.equal(rules.used(closed,hero),false);
+  return;
+ }
+ const reply=(client,id,selection=choice)=>client.rpc('COMBAT_COMMAND','',{id,changes:[],
+  weaponAttack33621:{acceptTwinfangQuickStrike1061:selection}});
+ assert.equal((await reply(b,'foreign-quick-strike-twin')).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await reply(resumed,'wrong-twin-target',{...choice,enemyId:'other'})).type,'COMBAT_COMMAND_REJECTED');
+ const second=await reply(resumed,'quick-strike-accepted');
+ assert.equal(second.type,'COMBAT_COMMAND_ACK',second.data.reason);
+ assert.equal((await reply(resumed,'quick-strike-accepted')).data.duplicate,true);
+ const after=await read(),flurry=rules.offer(after,hero);
+ assert.equal(after.tiles['0,0'].enemies.length,0);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,20);
+ assert.deepEqual(after.lyraHand,settled.lyraHand);
+ assert.deepEqual(after.lyraDeck,settled.lyraDeck);
+ assert.deepEqual(after.lyraDiscard,settled.lyraDiscard);
+ assert.equal(after.lyra.actions,0);
+ assert.equal(rules.cardOffer(after,hero),null);
+ assert.equal(flurry?.firstEventId,primary.eventId);
+ assert.equal(flurry?.secondEventId,'TWINFANG-QUICK-STRIKE:quick-strike-accepted');
+ const move=await resumed.rpc('MECHANICS_COMMAND',rules.op,{eventId:flurry.secondEventId,tileKey:'1,0'});
+ assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+ assert.equal(move.data.result.cost,0);
+ const moved=await read();
+ assert.equal(moved.lyra.x,1);
+ assert.equal(moved.lyra.actions,0);
+ assert.equal(rules.offer(moved,hero),null);
+ t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,secondEvent:flurry.secondEventId,moveCost:move.data.result.cost}));
+});
