@@ -998,6 +998,45 @@ test('Deepdelver Survey Map: hosted final Cache pays once and typed Relay setup 
  }finally{await connected.close()}
 });
 
+for(const withMap of [false,true])test(`Q027 Relay Vault named ${withMap?'Map bypass':'obstruction clear'} preserves the actual Move cost`,async({page},info)=>{
+ await open(page);
+ const dialogs=[];
+ page.on('dialog',dialog=>dialogs.push(dialog.message()));
+ await page.evaluate(withMap=>{
+  init('Q027',['Aldric']);
+  const chamber=g.pool.find(tile=>tile.id==='L098'),vault=g.pool.find(tile=>tile.id==='L100');
+  if(!chamber||!vault)throw Error('Missing the authored Survey Chamber or First Relay Vault.');
+  g.tiles={'0,0':{...structuredClone(chamber),enemies:[],revealed:true,visited:true,revealResolved:true}};
+  g.pool=[vault,...g.pool.filter(tile=>!['L098','L100'].includes(tile.id))];
+  g.partyQuestItems=withMap?['LT167']:[];
+  g.campaign.c34Quest.objectives=ascQuestTransitionRules33626.ironspineSurveyObjectives(g,'Q027');
+  g.actions=3;g.hero={x:0,y:0};g.activeHero='Aldric';g.phase='Hero Phase';
+  lobbyClose();render();
+ },withMap);
+ await deepCoastExplore(page,['L100'],'N');
+ const read=()=>page.evaluate(()=>({actions:g.actions,hero:g.hero,route:g.q027RelayApproach1061,
+  hasMap:g.partyQuestItems.includes('LT167'),anchors:Object.values(g.campaign.c34Quest.objectives).map(row=>row.hp),
+  open:ascEnemyWorld1074.openRevealedConnection(g,'0,0','0,-1'),
+ }));
+ await expect.poll(read).toMatchObject({actions:2,hero:{x:0,y:0},open:false,
+  route:{approach:'0,0',vault:'0,-1',bypassed:false,cleared:false},hasMap:withMap,anchors:withMap?[1,2]:[2,2]});
+ const clear=page.getByRole('button',{name:'Clear Relay Vault Obstruction · 1 Action',exact:true});
+ const bypass=page.getByRole('button',{name:'Bypass with Deepdelver Survey Map',exact:true});
+ if(withMap){
+  await bypass.click();
+  await expect.poll(read).toMatchObject({actions:1,hero:{x:0,y:-1},open:false,route:{bypassed:true,cleared:false},hasMap:true});
+  await expect(bypass).toHaveCount(0);
+ }else{
+  await expect(bypass).toHaveCount(0);
+  await clear.click();
+  await expect.poll(read).toMatchObject({actions:1,hero:{x:0,y:0},open:true,route:{bypassed:false,cleared:true},hasMap:false});
+  await page.locator('#board .tile[data-key="0,-1"] .tname').click();
+  await expect.poll(read).toMatchObject({actions:0,hero:{x:0,y:-1},open:true});
+ }
+ expect(dialogs).toEqual([]);
+ await info.attach('relay-vault-obstruction',{body:JSON.stringify(await read()),contentType:'application/json'});
+});
+
 test('Ironspine Loot: Q029 awards one Clan Key and Q035 ignores the first actual Pursuit spawn through save and reload',async({page})=>{
  await open(page);
  await page.evaluate(prepareIronspineQuest,{quest:'Q029',event:'WE010',site:'L108'});
