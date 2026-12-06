@@ -2233,21 +2233,22 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice}={}){
   if(heroAttackValue1074.arcaneBallistaCopy(trial,crossbowOwner)&&attack.isAttack===true&&!attack.grant&&!attack.equipmentRider1061){
    const basic=!sourceCardId||sourceCardId==='BASIC';
    const zones=basic?null:heroCardZones3310(trial,crossbowOwner),cards=zones&&[...zones.hand,...zones.discard];
-   const paidMira=miraBallista?.primary===ev;
-   const card=paidMira?miraBallista.card:cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
-   const huntFollow=mastersHuntPlan&&attack.mastersHunt1061&&sourceCardId==='H005-006';
-   const plan=!huntFollow&&heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
-   if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'){
+   const paidMira=miraBallista?.primary===ev,paidHunt=mastersHuntPlan?.primary===eventIndex&&attack.mastersHunt1061===mastersHuntPlan.original.uid;
+   const card=paidMira?miraBallista.card:paidHunt?mastersHuntPlan.original:
+    cards?.find(row=>row.id===sourceCardId&&(ballistaClaim?.cardUid==null||row.uid===ballistaClaim.cardUid));
+   const plan=heroAttackValue1074.arcaneBallistaPlan(trial,crossbowOwner,{tileKey:q.tileKey,basic,card});
+   if(basic||plan||ballistaClaim||attack.weaponId==='EQ058'||sourceCardId==='H005-019'){
     if(heroAttackValue1074.arcaneBallistaExhausted(trial,crossbowOwner))return {error:heroAttackValue1074.arcaneBallistaError};
     const payment=store.heroActionSpends?.[crossbowOwner];
     const cost=basic?1:Math.max(1,Number(card?.cost||1)-Math.max(0,Number(statusRules33627.body(trial,crossbowOwner).nextCardDiscount)||0));
-    const paid=paidMira||card?.id!=='H010-007'&&payment?.activation===enemyGrantActivation1074(trial,hero)&&
+    const dedicatedPayment=paidMira||paidHunt;
+    const paid=dedicatedPayment||!['H010-007','H005-019'].includes(sourceCardId)&&payment?.activation===enemyGrantActivation1074(trial,hero)&&
      payment.arcaneBallistaPaid1061>=cost&&(basic||card?.uid&&payment.arcaneBallistaCards1061?.includes(card.uid));
     if(!plan||!isDeepStrictEqual(plan,ballistaClaim)||hero!==crossbowOwner||trial.phase!=='Hero Phase'||
        trial.roomAuthority3300?.turnHero!==hero||!paid){
      return {error:'Arcane Bolt requires the current paid Attack with the exact equipped Arcane Ballista.'};
     }
-    if(!paidMira)payment.arcaneBallistaPaid1061-=cost;
+    if(!dedicatedPayment)payment.arcaneBallistaPaid1061-=cost;
     ballista=true;
    }
   }else if(ballistaClaim||attack.weaponId==='EQ058')return {error:'This Attack did not fire the equipped Arcane Ballista.'};

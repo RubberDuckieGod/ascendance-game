@@ -98,7 +98,9 @@ function playMastersHunt(h,card){
  const g=G(),rule=globalThis.ascMastersHunt1061,unit=rule?.current(g),bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
  if(!unit||h!==rule.hero||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
     globalThis.busy?.()||mastersHuntPending||bound&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h))return false;
- const choices=rule.targets(g).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
+ const gear=globalThis.ascEnemyHeroAttack1074;
+ if(gear?.arcaneBallistaExhausted(g,h)){logx(gear.arcaneBallistaError);return false}
+ const choices=rule.targets(g,card).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
  const target=choose(choices,`${card.name}: choose a Marked Enemy within 3 connections`);
  if(!target){if(!choices.length)logx(`${card.name}: no legal Marked Enemy.`);return false}
  const claim={originalUid:card.uid,selectedEnemyId:target.en.roomEnemyId3301||target.uid,followUid:null};

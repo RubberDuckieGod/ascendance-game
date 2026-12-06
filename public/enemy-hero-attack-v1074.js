@@ -62,8 +62,10 @@
   const copy=arcaneBallistaCopy(g,h);
   if(!copy)return null;
   const oil=typeof module==='object'&&module.exports?require('./goblinbane-oil-1061.js'):globalThis.ascGoblinbaneOil1061;
-  const attack=oil?.equippedWeaponAttack(g,h,source,{isWeaponCard:card=>ballistaCardShots.has(card?.id)&&
-   card.category==='Attack'&&card.speed==='Action'&&typeof card.uid==='string'&&!!card.uid});
+  const hunt=h==='Rowan'&&source?.card?.id==='H005-019'&&source.card.category==='Signature';
+  const attack=oil?.equippedWeaponAttack(g,h,source,{...(hunt?{cardRange:'Within 3 Connections'}:{}),
+   isWeaponCard:card=>card?.speed==='Action'&&typeof card.uid==='string'&&!!card.uid&&
+    (hunt||ballistaCardShots.has(card.id)&&card.category==='Attack')});
   return attack?.weaponId===arcaneBallistaId?{copy,...(attack.cardUid?{cardUid:attack.cardUid}:{})}:null;
  }
  function usesArcaneBallista(g,h,attack){

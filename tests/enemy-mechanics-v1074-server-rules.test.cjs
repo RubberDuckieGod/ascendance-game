@@ -1139,6 +1139,80 @@ for(const lethal of [false,true])test(`EQ058 Arc Cannon saves Bodyguard intercep
  assert.ok(!H.grandReceipt(settled,hero));
 });
 
+for(const lethal of [true,false])test(`EQ058 pays Master’s Hunt once when its Force shot ${lethal?'defeats the marked Enemy':'is fully prevented'}`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),H=require('../public/masters-hunt-rules-1061.js'),hero='Rowan';
+ const original={id:'H005-019',uid:'ballista-masters-hunt-signature',name:'Master’s Hunt',category:'Signature',speed:'Action',cost:2};
+ const follow={id:'H005-006',uid:'ballista-masters-hunt-ricochet',name:'Ricochet Arrow',category:'Attack',speed:'Action',cost:2,range:'Within 3 Connections'};
+ const copyKey='EQ058:copy:hunt-physical-ballista';
+ const hp=lethal?10:40;
+ const {a,b,name}=await room(lethal?'E004':'E031',{owner:hero,enemy:{hp,max:hp,armor:99,conditions:['Marked','Barrier']},setup(g,enemy){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.equipped[hero]={Weapon:'EQ058',Accessory:[]};g.inventory[hero]=[];
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ058',instanceId:'hunt-physical-ballista'}}};
+  g.heroRuntimeStates={[hero]:{hp:10,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[],hand:[original,follow],discard:[]}};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['2,0'].enemies=[{...copy(C.get('E002')),enemyId:'E002',enemyUid1074:'hunt-ricochet-target',hp:40,max:40,conditions:[],enemyState1074:{}}];
+  g.tiles['3,0']={id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{W:1},visited:true,revealResolved:true,enemies:[enemy]};
+ }});
+ const read=async(owner=b)=>(await owner.canonical()).data.game;
+ const before=await read(),target=before.tiles['3,0'].enemies[0],second=before.tiles['2,0'].enemies[0];
+ assert.equal(A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',basic:true}),null);
+ assert.deepEqual(H.targets(before,original).map(q=>q.en.roomEnemyId3301),[target.roomEnemyId3301]);
+ assert.deepEqual(H.eligibleFollowUps(before,target).map(card=>card.uid),[follow.uid]);
+ const proof=A.arcaneBallistaPlan(before,hero,{tileKey:'3,0',card:original});
+ assert.deepEqual(proof,{copy:copyKey,cardUid:original.uid});
+ const incoming=H.damage(before,target),id='HUNT-PHYSICAL-BALLISTA';
+ assert.ok(incoming>=hp||!lethal);
+ const packet={id,weaponAttack33621:{mastersHunt1061:{originalUid:original.uid,selectedEnemyId:target.roomEnemyId3301,followUid:null}},
+  changes:[],enemyEvents1074:[{enemyId:target.roomEnemyId3301,incoming,afterDamage:lethal?hp:0,beforeState:target.enemyState1074||{},
+   attack:{eventId:'hunt-ballista-shot',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+    weaponId:'EQ058',equipmentCard1061:original.id,equipmentCardUid1061:original.uid,arcaneBallista1061:proof,mastersHunt1061:original.uid}}]};
+ const send=(owner=a,command=packet)=>owner.rpc('COMBAT_COMMAND','',command);
+ if(lethal){
+  const wrongCopy=copy(packet);wrongCopy.enemyEvents1074[0].attack.arcaneBallista1061.copy='EQ058:copy:other';
+  assert.match((await send(a,wrongCopy)).data.reason,/exact equipped Arcane Ballista/);
+  const unpaid=copy(packet);delete unpaid.weaponAttack33621;delete unpaid.enemyEvents1074[0].attack.mastersHunt1061;
+  assert.match((await send(a,unpaid)).data.reason,/exact equipped Arcane Ballista/);
+  const wrongFollow=copy(packet);wrongFollow.weaponAttack33621.mastersHunt1061.followUid=follow.uid;
+  wrongFollow.enemyEvents1074.push({enemyId:second.roomEnemyId3301,beforeState:second.enemyState1074||{},incoming:7,afterDamage:7,
+   attack:{eventId:'hunt-forbidden-waived-ricochet',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,damageType:'Force',
+    weaponId:'EQ058',equipmentCard1061:follow.id,equipmentCardUid1061:follow.uid,
+    arcaneBallista1061:{copy:copyKey,cardUid:follow.uid},mastersHunt1061:follow.uid}});
+  assert.match((await send(a,wrongFollow)).data.reason,/Arcane Ballista is Exhausted/);
+  const blocker=path.join(dir,name+'.json.tmp');fs.mkdirSync(blocker);
+  try{assert.match((await send()).data.reason,/could not be saved/)}finally{fs.rmdirSync(blocker)}
+  const failed=await read();
+  assert.equal(failed.tiles['3,0'].enemies[0].hp,hp);
+  assert.deepEqual(failed.heroRuntimeStates[hero].hand.map(card=>card.uid),[original.uid,follow.uid]);
+  assert.equal(failed.heroRuntimeStates[hero].actions,before.heroRuntimeStates[hero].actions);
+  assert.equal(A.arcaneBallistaExhausted(failed,hero),false);
+ }
+ const ack=await send();assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.deepEqual(ack.data.mastersHunt1061,{originalUid:original.uid,followUid:null,defeated:lethal,paid:2});
+ const after=await read(),body=after.heroRuntimeStates[hero];
+ assert.equal(body.actions,before.heroRuntimeStates[hero].actions-2);
+ assert.deepEqual(body.hand.map(card=>card.uid),[follow.uid]);
+ assert.deepEqual(body.discard.map(card=>card.uid),[original.uid]);
+ assert.deepEqual(after.arcaneBallistaExhausted1061,{[copyKey]:true});
+ assert.equal(after.tiles['2,0'].enemies[0].hp,40);
+ assert.equal(after.tiles['3,0'].enemies[0]?.hp??0,lethal?0:hp);
+ if(!lethal)assert.deepEqual(after.tiles['3,0'].enemies[0].conditions,['Marked','Barrier']);
+ assert.deepEqual(H.eligibleFollowUps(after,target),[]);
+ assert.equal((await send()).data.duplicate,true);
+ const replay=copy(packet);replay.id+='-new';
+ assert.match((await send(a,replay)).data.reason,/Arcane Ballista is Exhausted/);
+ if(lethal){
+  const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.terminate();await closed;
+  const owner=await connect(name,hero);
+  await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+  const joined=await read(owner);
+  assert.equal(joined.heroRuntimeStates[hero].actions,body.actions);
+  assert.deepEqual(joined.heroRuntimeStates[hero].hand,body.hand);
+  assert.deepEqual(joined.arcaneBallistaExhausted1061,after.arcaneBallistaExhausted1061);
+ }
+});
+
 test('Heavy Crossbow requires its owner to pay one Action to Reload before a second room Attack',async()=>{
  const Attack=require('../public/enemy-hero-attack-v1074.js');
  const {a,b,name}=await room('E018',{enemy:{hp:40,max:40},setup(g){
