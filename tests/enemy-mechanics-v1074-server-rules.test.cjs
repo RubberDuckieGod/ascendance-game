@@ -20595,3 +20595,87 @@ test('EQ134 Kael Perfect Sequence repeats an authenticated local Basic after Att
   assert.equal(W.find(snapshot,farId,false).en.hp,25);
  }
 });
+
+for(const branch of ['draw','reveal'])test(`H001-017 Battlefield Assessment authenticated ${branch} retains its paid choice on rejoin`,async t=>{
+ const hero='Aldric',card={id:'H001-017',uid:'assessment-1',name:'Battlefield Assessment',cost:1,speed:'Action'};
+ const held={id:'H001-001',uid:'shield-held',name:'Shield Bash',cost:1,speed:'Action'};
+ const drawn={...held,uid:'shield-drawn'},reshuffled={id:'H001-003',uid:'defensive-reshuffled',name:'Defensive Slash',cost:1,speed:'Action'};
+ const fillers=[{id:'H001-002',uid:'longsword-drawn',name:'Longsword Strike',cost:1,speed:'Action'},
+  {id:'H001-004',uid:'pommel-drawn',name:'Pommel Strike',cost:1,speed:'Action'}];
+ const {a,b,name}=await room('E001',{owner:hero,peer:'Lyra',setup(game){
+  game.heroHand=[card,held];game.heroDeck=[...fillers,drawn];game.heroDiscard=[reshuffled];
+  game.tiles={'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:[],can:['Forest'],edges:{N:1,E:1},visited:true,revealResolved:true,enc:false,enemies:[]}};
+  game.pool=[{id:'L002',name:'Dense Woods',terrain:'Forest',can:['Forest'],traits:[],edges:{N:1,S:1},enc:false}];
+ }});
+ const snapshot=async who=>(await who.canonical()).data.game;
+ const uidList=cards=>cards.map(entry=>entry.uid);
+ for(let paid=0;paid<2;paid++)assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const initial=await snapshot(a);
+ assert.equal(initial.actions,1);
+ const view=game=>({actions:game.actions,hand:uidList(game.heroHand),deck:uidList(game.heroDeck),discard:uidList(game.heroDiscard),
+  location:Object.values(game.tiles).map(tile=>tile.id),position:game.hero});
+ assert.deepEqual(uidList(initial.heroDeck),[drawn.uid]);
+ assert.deepEqual(uidList(initial.heroDiscard),[reshuffled.uid]);
+ const play=(who=a,args={})=>who.rpc('EXPLORATION_COMMAND','BATTLEFIELD_ASSESSMENT_1061',
+  {id:'assessment-start',hero,cardUid:card.uid,choice:branch,...args});
+ assert.match((await play(b,{id:'assessment-wrong-hero'})).data.reason,/own Hero/);
+ assert.match((await play(a,{id:'assessment-wrong-copy',cardUid:'not-held'})).data.reason,/held Battlefield Assessment/);
+ const file=path.join(dir,name+'.json'),prior=JSON.parse(fs.readFileSync(file,'utf8'));
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await play()).data.reason,/Battlefield Assessment could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view(await snapshot(a)),view(initial));
+ assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),prior);
+ const accepted=await play();
+ assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await play()).data.duplicate,true);
+ assert.match((await a.rpc('TURN_COMMAND','PASS')).data.reason,/current Exploration/);
+ const pending=accepted.data.exploration.pendingByHero.Aldric;
+ const open=await snapshot(b);
+ assert.equal(open.actions,initial.actions-1);
+ assert.ok(![...open.heroHand,...open.heroDeck,...open.heroDiscard].some(entry=>entry.uid===card.uid));
+ const receipt=pending.battlefieldAssessment1061;
+ assert.equal(receipt.card.uid,card.uid);
+ const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ const restored=await owner.wait(owner.send('REQUEST_EXPLORATION_STATE',{}),m=>m.type==='EXPLORATION_STATE');
+ assert.equal(restored.data.pendingByHero.Aldric.battlefieldAssessment1061.token,receipt.token);
+ assert.deepEqual(view(await snapshot(owner)),view(open));
+ const settle=(who,op,args)=>who.rpc('EXPLORATION_COMMAND',op,{id:'assessment-finish',hero,...args});
+ const placed={x:0,y:-1,tileId:'L002',edges:{N:1,E:0,S:1,W:0}};
+ if(branch==='draw'){
+  assert.deepEqual(uidList(open.heroHand),[...uidList(initial.heroHand).filter(uid=>uid!==card.uid),drawn.uid,reshuffled.uid]);
+  assert.deepEqual(open.heroDeck,[]);assert.deepEqual(open.heroDiscard,[]);
+  const op='BATTLEFIELD_ASSESSMENT_DISCARD_1061',choice={token:receipt.token,discardUid:drawn.uid};
+  assert.match((await settle(b,op,choice)).data.reason,/own Hero/);
+  assert.match((await settle(owner,op,{...choice,token:'wrong-token'})).data.reason,/physical card/);
+  assert.match((await settle(owner,op,{...choice,discardUid:card.uid})).data.reason,/physical card/);
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await settle(owner,op,choice)).data.reason,/Battlefield Assessment could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(view(await snapshot(b)),view(open));
+  const settled=await settle(owner,op,choice);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await settle(owner,op,choice)).data.duplicate,true);
+ }else{
+  assert.equal(pending.tile.id,'L002');
+  assert.match((await settle(owner,'EXPLORE_DIRECT_PLACE',placed)).data.reason,/current Battlefield Assessment/);
+  assert.match((await settle(owner,'EXPLORE_PLACE',{...placed,y:-2})).data.reason,/authored open connection/);
+  const settled=await settle(owner,'EXPLORE_PLACE',placed);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await settle(owner,'EXPLORE_PLACE',placed)).data.duplicate,true);
+ }
+ const final=await snapshot(b);
+ assert.equal(final.actions,initial.actions-1);assert.deepEqual(final.hero,initial.hero);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),view(final));
+ if(branch==='draw'){
+  assert.deepEqual(uidList(final.heroDiscard),[drawn.uid,card.uid]);
+  assert.ok(final.heroHand.some(entry=>entry.uid===held.uid));
+ }else{
+  assert.deepEqual(uidList(final.heroDiscard),[reshuffled.uid,card.uid]);
+  assert.equal(final.tiles['0,-1'].id,'L002');
+ }
+ t.diagnostic(JSON.stringify({branch,initial:view(initial),open:view(open),final:view(final),persistedAfterRejoin:true}));
+});

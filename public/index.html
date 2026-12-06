@@ -2067,23 +2067,85 @@ function playDefenseAction(c){
  discardHeroCard(c);log(`${c.name} resolves and enters Aldric's discard pile.`);render();
 }
 
-function discardChoiceFromHand(excludeUid){
- let cards=g.heroHand.filter(x=>x.uid!==excludeUid);if(!cards.length)return null;
- let n=parseInt(prompt('Choose a card to discard:\n'+cards.map((x,i)=>`${i+1}. ${x.name}`).join('\n')),10)-1;return cards[n]||null;
+const battlefieldAssessmentId1061='H001-017';
+let battlefieldDiscardPrompt1061=null;
+async function chooseBattlefieldDiscard1061(receipt,current,submit){
+ if(!receipt||!current()||battlefieldDiscardPrompt1061?.receipt===receipt.token&&battlefieldDiscardPrompt1061.current())return false;
+ const controller=new AbortController(),prompt={receipt:receipt.token,current,controller};
+ battlefieldDiscardPrompt1061?.controller.abort();
+ battlefieldDiscardPrompt1061=prompt;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  const cards=g.heroHand.filter(card=>card.uid),counts=new Map();
+  for(const card of cards)counts.set(card.name,(counts.get(card.name)||0)+1);
+  if(!cards.length)return false;
+  const selected=await window.ascGameChoice.choose({title:'Battlefield Assessment: Discard one card',
+   message:'Choose one card from Aldric’s hand.',options:cards.map((card,index)=>({id:card.uid,label:card.name,
+    description:counts.get(card.name)>1?`Hand position ${index+1}`:undefined})),cancelLabel:null,signal:controller.signal});
+  return selected&&current()?await submit(selected):false;
+ }finally{
+  clearInterval(monitor);
+  if(battlefieldDiscardPrompt1061===prompt)battlefieldDiscardPrompt1061=null;
+ }
+}
+function restoreLocalBattlefieldAssessment1061(){
+ const game=g,receipt=game?.battlefieldAssessment1061;
+ if(receipt?.kind!=='discard')return false;
+ const current=()=>g===game&&g.battlefieldAssessment1061===receipt&&g.phase==='Hero Phase'&&
+  !(mpMode==='remote'&&mpRoom)&&controlledHero()==='Aldric';
+ return chooseBattlefieldDiscard1061(receipt,current,uid=>{
+  const card=g.heroHand.find(held=>held.uid===uid);
+  if(!card)return false;
+  discardHeroCard(card);
+  g.heroDiscard.push(receipt.card);
+  delete g.battlefieldAssessment1061;
+  log(`Battlefield Assessment: Aldric discards ${card.name}.`);
+  render();mpScheduleState();return true;
+ });
+}
+async function playBattlefieldAssessment1061(card){
+ const hero='Aldric',mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room,game=g,round=g.round;
+ if(!window.ascGameChoice||legacyHandChoicePending1061||card.id!==battlefieldAssessmentId1061||!card.uid)return false;
+ const turn=()=>window.ascRoomTurn33618?.state(),activation=turn()?.activationSeq;
+ const scope=window.ascPartyResources1058.scope(g),{x,y}=g.hero;
+ const canReveal=()=>g.pool.some(tile=>legal(tile,{x,y}).length);
+ const current=()=>{
+  const held=g.heroHand.find(entry=>entry.uid===card.uid&&entry.id===card.id&&entry.cost===1&&entry.speed==='Action');
+  return held&&g.phase==='Hero Phase'&&g.round===round&&g.actions-Number(g.attackOnlyActions||0)>=1&&!busy()&&
+   mpMode===mode&&mpRoom===room&&g.hero.x===x&&g.hero.y===y&&window.ascPartyResources1058.scope(g)===scope&&
+   controlledHero()===hero&&mpCanControl(hero)&&!heroDefeated(hero)&&!window.ascStatusRules33627?.actionError(g)&&
+   (hosted?mpConnected()&&mpJoinReady&&turn()?.turnHero===hero&&turn()?.activationSeq===activation&&
+    !turn()?.passed?.[hero]&&!turn()?.resolving:g===game)?held:null;
+ };
+ if(!current())return false;
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ legacyHandChoicePending1061=true;
+ try{
+  const choice=await window.ascGameChoice.choose({title:'Battlefield Assessment',options:[
+   {id:'draw',label:'Draw 2 cards, then discard 1'},
+   {id:'reveal',label:'Reveal one connected Location',disabled:!canReveal()},
+  ],cancelLabel:'Keep Card',signal:controller.signal});
+  const held=current();
+  if(!held||!['draw','reveal'].includes(choice)||choice==='reveal'&&!canReveal())return false;
+  if(hosted)return await window.ascRoomBattlefieldAssessment1061?.('BATTLEFIELD_ASSESSMENT_1061',{cardUid:held.uid,choice});
+  g.actions--;g.difficultPrepared=false;
+  g.heroHand.splice(g.heroHand.indexOf(held),1);
+  g.battlefieldAssessment1061={kind:choice==='draw'?'discard':'reveal',token:held.uid,card:held};
+  if(choice==='reveal')return heroCardRevealLocation(hero,'Battlefield Assessment');
+  const before=g.heroHand.length;
+  drawHeroCards(2);
+  const drawn=g.heroHand.length-before;
+  log(`Battlefield Assessment: Aldric draws ${drawn} ${drawn===1?'card':'cards'}.`);
+  if(!g.heroHand.length){g.heroDiscard.push(held);delete g.battlefieldAssessment1061;}
+  render();mpScheduleState();
+  void restoreLocalBattlefieldAssessment1061();
+  return true;
+ }finally{clearInterval(monitor);legacyHandChoicePending1061=false;}
 }
 function playAdvancedAldric(c){
  if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
  if(c.id==='H001-015')return window.ascHealingSummons33627.play(c);
- if(c.name==='Battlefield Assessment'){
-  let pick=prompt('Battlefield Assessment — choose:\n1. Draw 2 cards, then discard 1\n2. Reveal one connected unrevealed Location','1');
-  if(pick===null)return;
-  if(pick==='2'){
-    if(!g.pool.some(x=>legal(x,{x:g.hero.x,y:g.hero.y}).length)){log('Battlefield Assessment: no legal unrevealed Location can connect to Aldric. Card was not played.');return}
-    g.actions-=c.cost;g.difficultPrepared=false;g.specialLocationReveal={hero:'Aldric',label:'BATTLEFIELD ASSESSMENT'};heroCardRevealLocation('Aldric','Battlefield Assessment');
-  }else{
-    g.actions-=c.cost;g.difficultPrepared=false;drawHeroCards(2);let dc=discardChoiceFromHand(c.uid);if(dc){discardHeroCard(dc);log(`Battlefield Assessment: drew 2 cards, then discarded ${dc.name}.`)}
-  }
- }
+ if(c.id===battlefieldAssessmentId1061)return playBattlefieldAssessment1061(c);
  else if(c.name==="Veteran's Resolve")return window.ascHealingSummons33627.play(c);
  else if(c.name==='Last Bastion'){
   g.actions-=c.cost;g.difficultPrepared=false;g.lastBastion=true;let allies=alliesAt('Aldric',0);allies.forEach(grantInspired);g.lastBastionHeroes=['Aldric',...allies];log(`CARD Last Bastion: Aldric gains +2 Armor until the start of his next turn.${allies.length?' '+allies.join(', ')+' gain Inspired.':''}`);
@@ -3144,7 +3206,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -3461,14 +3523,14 @@ function mpDisconnect(){
 const ASC_STATE_VERSION='3.14.3';
 function serializableGameState(){
  const localScoutPlacement=!scoutKitRoomMode1061()&&!!pLoc?.scoutKitLocal1061;
- const localExplorePlacement=!scoutKitRoomMode1061()&&pLoc&&!localScoutPlacement&&!g.specialLocationReveal;
+ const localExplorePlacement=!scoutKitRoomMode1061()&&pLoc&&!localScoutPlacement&&(!g.specialLocationReveal||g.battlefieldAssessment1061?.kind==='reveal');
  const localMapChoice=!scoutKitRoomMode1061()&&window.ascScoutTrackingMapRuntime1061?.save();
  return {version:ASC_STATE_VERSION,savedAt:new Date().toISOString(),game:JSON.parse(JSON.stringify(g)),
  pending:{pEnc:pEnc?JSON.parse(JSON.stringify(pEnc)):null,pSearch:pSearch?JSON.parse(JSON.stringify(pSearch)):null,skipSearch:JSON.parse(JSON.stringify(skipSearch||[])),
   ...(!scoutKitRoomMode1061()&&scoutKitLocalOffer1061()?{scoutKitChoice1061:JSON.parse(JSON.stringify(scoutKitLocalOffer1061()))}:{}),
   ...(localMapChoice?{scoutTrackingMap1061:localMapChoice}:{}),
   ...(localScoutPlacement?{scoutKitPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257}))}:{}),
-  ...(localExplorePlacement?{explorationPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257||controlledHero(),caseArea:!!g.caseAreaRevealPending}))}:{})}};
+  ...(localExplorePlacement?{explorationPlacement1061:JSON.parse(JSON.stringify({tile:pLoc,skipped:skipLoc,hero:g.pendingExploreHero3257||controlledHero(),caseArea:!!g.caseAreaRevealPending,special:g.specialLocationReveal||null}))}:{})}};
 }
 function applySerializedGameState(payload){
  if(!payload||!payload.game)throw new Error('Invalid Ascendance state payload.');
@@ -3530,6 +3592,7 @@ function applySerializedGameState(payload){
   const restored=g;
   setTimeout(()=>{if(g===restored)void chooseSecondCaseAreaReveal1061();},0);
  }
+ if(!scoutKitRoomMode1061())void restoreLocalBattlefieldAssessment1061();
  let s=$('#syncStatus');if(s)s.textContent=`State restored · ${payload.version||'legacy'}`;
 }
 function sanitizeSaveName(name){
@@ -4397,13 +4460,13 @@ let inStasis=window.ascStatusRules33627?.offBoard(window.ascStatusRules33627.bod
  mapButton.onclick=()=>window.ascScoutTrackingMapRuntime1061?.use(mapHero,mapRow?.key);
  renderLocationFacilities();let legalDraws=g.pool.filter(x=>legal(x,activePos()).length);
 $('#status').textContent=inStasis?'This Hero is in Temporal Stasis until Vaelis starts a turn.':pSearch?'SEARCH PENDING: resolve the Search card in the right panel before Explore, Move, Attack, or End Turn.':pEnc?'Resolve the Encounter.':activeEngaged()?`${activeName()} is Engaged with ${livingEnemies(t).length} Enem${livingEnemies(t).length===1?'y':'ies'}: ${livingEnemies(t).map(e=>e.name).join(', ')}.`:`${t.name}: normal Actions available. ${legalDraws.length?legalDraws.length+' Location tile(s) currently have a legal Explore placement.':'No remaining Quest Location tile currently has a legal placement from this Location.'}`;refreshEnemyInspection1072()}
-async function heroCardRevealLocation(hero,label){
+function heroCardRevealLocation(hero,label){
  let origin=heroPos(hero),skipped=[];
  if(!g.pool.some(x=>legal(x,origin).length)){log(`${label}: no legal unrevealed Location can be connected.`);return false}
  placeExploreDrawPanel();$('#locDraw').classList.remove('hidden');
  while(g.pool.length){let t=g.pool.shift(),p=legal(t,origin);$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`${label} reveal.<br>Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
-  if(p.length){pLoc=t;skipLoc=skipped;g.specialLocationReveal={hero,label};$('#locSkipped').textContent='Skipped: '+skipped.map(x=>x.name).join(', ');$('#placeInfo').innerHTML+=`<br><span class="good">Legal ${label} reveal. Choose where/how to place it. ${hero} stays put.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return true}
-  skipped.push(t);log(`${label}: ${t.id} ${t.name} is incompatible; temporarily set aside.`);await new Promise(r=>setTimeout(r,120));}
+  if(p.length){pLoc=t;skipLoc=skipped;g.pendingExploreHero3257=hero;g.specialLocationReveal={hero,label};$('#locSkipped').textContent='Skipped: '+skipped.map(x=>x.name).join(', ');$('#placeInfo').innerHTML+=`<br><span class="good">Legal ${label} reveal. Choose where/how to place it. ${hero} stays put.</span>`;p.forEach(o=>{let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});render();return true}
+  skipped.push(t);log(`${label}: ${t.id} ${t.name} is incompatible; temporarily set aside.`);}
  g.pool=shuffle(skipped);skipLoc=[];g.specialLocationReveal=null;$('#locDraw').classList.add('hidden');render();return false
 }
 async function caseAreaRevealOne(){
@@ -4770,7 +4833,7 @@ async function chooseSecondCaseAreaReveal1061(){
  }finally{if(localCaseAreaChoice1061===request)localCaseAreaChoice1061=null;}
 }
 function place(o){
- let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
+ let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal||(pLoc.battlefieldAssessmentRoom1061?{hero:'Aldric',label:'Battlefield Assessment'}:null),placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
  const hiddenPrisonRoute=!!pLoc.hiddenPrisonRoute1061,roomPlacement=scoutKitRoomMode1061();
  const trailMarker=!!pLoc.trailMarkerDirection1061,weatheredMap=!!pLoc.weatheredMapDirection1061;
  const routeSearch=pLoc.hiddenPrisonRouteSearch1061||pLoc.trailMarkerSearch1061||pLoc.weatheredMapSearch1061;
@@ -4785,7 +4848,7 @@ function place(o){
  delete pLoc.hiddenPrisonRouteSearch1061;
  delete pLoc.trailMarkerDirection1061;delete pLoc.trailMarkerSearch1061;
  delete pLoc.weatheredMapDirection1061;delete pLoc.weatheredMapSearch1061;
- delete pLoc.caseAreaRoom1061;
+ delete pLoc.caseAreaRoom1061;delete pLoc.battlefieldAssessmentRoom1061;
  if(weatheredMap){pLoc.weatheredMapReveal1061=true;pLoc.revealResolved=false;}
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
  log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':wasCase||roomCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
@@ -4810,6 +4873,10 @@ function place(o){
   const oldGold=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
   const relics=window.ascLocationQuestRules33627?.explorationRelics1061.record(g,revealingHero,key(o.x,o.y),{ordinaryExplore:!wasCase&&!specialReveal&&!hiddenPrisonRoute&&!trailMarker&&!weatheredMap});
   if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
+ }
+ if(g.battlefieldAssessment1061?.kind==='reveal'){
+  g.heroDiscard.push(g.battlefieldAssessment1061.card);
+  delete g.battlefieldAssessment1061;
  }
  if(wasCase)g.caseAreaRevealsRemaining=Math.max(0,Number(g.caseAreaRevealsRemaining||0)-1);
  pLoc=null;skipLoc=[];g.caseAreaRevealPending=false;g.specialLocationReveal=null;g.pendingExploreHero3257=null;$('#locDraw').classList.add('hidden');render();
@@ -12790,6 +12857,33 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
+ let waitingBattlefieldAssessment1061=false;
+ window.ascRoomBattlefieldAssessmentPending1061=()=>remote()&&!!ownPending()?.battlefieldAssessment1061;
+ window.ascRoomBattlefieldAssessment1061=async function(op,details){
+  if(!remote()||mpRole!=='Aldric'||waitingBattlefieldAssessment1061)return false;
+  waitingBattlefieldAssessment1061=true;
+  try{
+   const ack=await sendCommand(op,details);
+   if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false;}
+   if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+   if(ack.turn)mpHandleMessage({type:'TURN_STATE',room:mpRoom,from:'SERVER',data:ack.turn});
+   return apply(ack.exploration,'battlefield-assessment');
+  }finally{
+   waitingBattlefieldAssessment1061=false;
+   setTimeout(()=>restoreRoomBattlefieldAssessment1061(ownPending()),0);
+  }
+ };
+ function restoreRoomBattlefieldAssessment1061(pending){
+  const receipt=pending?.battlefieldAssessment1061,room=mpRoom,round=g.round;
+  const current=()=>{
+   const now=ownPending();
+   return remote()&&mpRole==='Aldric'&&mpRoom===room&&g.phase==='Hero Phase'&&g.round===round&&
+    now?.kind==='battlefieldAssessmentDiscard1061'&&now.battlefieldAssessment1061?.token===receipt?.token;
+  };
+  if(!waitingBattlefieldAssessment1061&&receipt&&current())
+   return chooseBattlefieldDiscard1061(receipt,current,uid=>window.ascRoomBattlefieldAssessment1061(
+    'BATTLEFIELD_ASSESSMENT_DISCARD_1061',{token:receipt.token,discardUid:uid}));
+ }
  let roomCaseArea1061=null,waitingCaseArea1061=false,choosingCaseArea1061=false;
  window.ascRoomCaseArea1061=async function(op,details){
   if(!remote()||mpRole!=='Lyra'||waitingCaseArea1061)return false;
@@ -12937,7 +13031,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function restorePendingUi(){
    const p=ownPending();if(!p)return;
    try{
-     if(p.kind==='scoutKit1061')restoreRoomScoutKit1061(p);
+     if(p.kind==='battlefieldAssessmentDiscard1061')setTimeout(()=>restoreRoomBattlefieldAssessment1061(p),0);
+     else if(p.kind==='scoutKit1061')restoreRoomScoutKit1061(p);
      else if(p.kind==='scoutTrackingMap1061')window.ascScoutTrackingMapRuntime1061?.roomOffer(p.scoutTrackingMapChoice1061);
      else if(p.kind==='search'&&(!pSearch||p.scatteredDebris1061||p.packChoice1061||pSearch.packChoice1061||p.woundedHunter1061||pSearch.woundedHunter1061)){
        let [x,y]=String(p.tileKey||'0,0').split(',').map(Number);pSearch={card:clone(p.card),hero:p.hero,x,y,free:!!p.free,consumeSearch:p.consumeSearch,source:p.source,roomAuthority3305:true,lostHistory1058:p.lostHistory1058,directReward1058:p.directReward1058,packChoice1061:p.packChoice1061,woundedHunter1061:clone(p.woundedHunter1061||null),scatteredDebris1061:p.scatteredDebris1061};skipSearch=clone(p.skipped||[]);
@@ -12958,6 +13053,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        if(p.trailMarkerDirection1061)pLoc.trailMarkerDirection1061=p.trailMarkerDirection1061;
        if(p.weatheredMapDirection1061)pLoc.weatheredMapDirection1061=p.weatheredMapDirection1061;
        if(p.caseArea1061)pLoc.caseAreaRoom1061=true;
+       if(p.battlefieldAssessment1061)pLoc.battlefieldAssessmentRoom1061=true;
        $('#locDraw').classList.remove('hidden');$('#locName').textContent=`${pLoc.id} — ${pLoc.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${pLoc.terrain}</b><br>Can Connect To: <b>${(pLoc.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(pLoc)}</b><br><span class="good">Room draw restored. Choose where/how to place it.</span>`;$('#locSkipped').textContent=skipLoc.length?'Skipped: '+skipLoc.map(x=>x.name).join(', '):'';
        const direction=explorePaidDirection1061(pLoc);
        for(const o of legal(pLoc,origin).filter(option=>!direction||option.dir===direction)){let b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)}
@@ -13054,10 +13150,11 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const committedHeat=placed?.id==='L033'&&placed.firstReveal33627;
    const committedLookout=ack.result?.lookoutCaptainSpawn1061&&ack.state?.game?.tiles?.[ack.result.placed.tileKey];
    if(committedHeat&&ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+   if(p?.battlefieldAssessment1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
    if(ack.exploration)apply(ack.exploration,'explore-place-ack');
    const q004Location=g.campaign?.currentQuest==='Q004'&&ack.state?.game?.tiles?.[ack.result?.placed?.tileKey];
    pLoc=committedLookout?clone(committedLookout):committedHeat?clone(placed):savedTile;
-   if(p?.caseArea1061)g.pendingExploreHero3257=p.hero;
+   if(p?.caseArea1061||p?.battlefieldAssessment1061)g.pendingExploreHero3257=p.hero;
    if(q004Location?.id===pLoc.id)pLoc.enemies=clone(q004Location.enemies||[]);
    skipLoc=[];
    const beforeOrder=(g.pool||[]).map(cardKey),out=placeBefore.call(this,o),afterOrder=(g.pool||[]).map(cardKey);
