@@ -1225,6 +1225,78 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ121 Kindled Focu
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 Combustion adds one to its paid Fire hit and leaves the separate damage at two`,async({browser},info)=>{
+ const hero='Malachar',primary='Kindled Raider',secondary='Follow-up Raider',decoy='Unselected Raider',other='Distant Raider';
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
+  cards:{Malachar:['H011-009','H011-001']},enemies:[
+   {id:'E001',key:'1,0',patch:{name:primary,hp:7,max:7}},
+   {id:'E001',key:'1,0',patch:{name:secondary,hp:20,max:20}},
+   {id:'E001',key:'1,0',patch:{name:decoy,hp:20,max:20}},
+   {id:'E001',key:'2,0',patch:{name:other,hp:20,max:20}},
+  ]},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const hero='Malachar',body=runtimeHeroState(hero),world=ascEnemyWorld1074;
+  return {round:g.round,weapon:g.equipped[hero].Weapon,actions:body.actions,
+   hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   hp:Object.fromEntries(world.all(g).map(({en})=>[en.name,en.hp])),receipt:world.kindledFocusReceipt(g,hero)};
+ });
+ const chosen=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const [title,...choices]=dialog.message().split(/\r?\n|\\n/);
+  const name=title.includes('another Enemy')?secondary:title.startsWith('Fire Bolt')?other:primary;
+  const entry=choices.find(line=>/^\s*\d+\./.test(line)&&line.includes(name));
+  if(!entry)return dialog.dismiss();
+  chosen.push(name);
+  return dialog.accept(entry.match(/^\s*(\d+)/)[1]);
+ });
+ try{
+  const opening=await read(owner);
+  const baseline=await owner.evaluate(({primary,other})=>{
+   const world=ascEnemyWorld1074,attack=extraAttack('Malachar');
+   const foes=Object.fromEntries(world.all(g).map(({en})=>[en.name,en]));
+   const damage=world.damageEnemy;
+   enemyAudit1074.combustionHits=[];
+   world.damageEnemy=function(game,enemy,amount,frame){
+    const result=damage.apply(this,arguments);
+    if(frame?.attackerId==='Malachar'&&frame.isAttack)
+     enemyAudit1074.combustionHits.push({name:enemy.name,id:frame.equipmentCard1061,
+      incoming:amount,damage:result.damage,claim:frame.kindledFocus1061});
+    return result;
+   };
+   return {combustion:Math.max(1,attack+3-effArmor(foes[primary])),fireBolt:Math.max(1,attack+2-effArmor(foes[other]))};
+  },{primary,other});
+  expect(opening).toMatchObject({weapon:'EQ121',actions:5,receipt:null,discard:[],
+   hp:{[primary]:baseline.combustion+1,[secondary]:20,[decoy]:20,[other]:20}});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Combustion/}).click();
+  const cast={actions:3,round:opening.round,discard:[opening.hand[0]],
+   hp:{[secondary]:18,[decoy]:20,[other]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
+  expect((await read(owner)).hp[primary]).toBeUndefined();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
+  const final={...cast,actions:2,discard:opening.hand,hp:{[secondary]:18,[decoy]:20,[other]:20-baseline.fireBolt}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
+  const hits=await owner.evaluate(()=>enemyAudit1074.combustionHits);
+  expect(hits).toEqual([
+   {name:primary,id:'H011-009',incoming:baseline.combustion,damage:baseline.combustion+1,
+    claim:{cardUid:opening.hand[0],castId:expect.any(String)}},
+   {name:other,id:'H011-001',incoming:baseline.fireBolt,damage:baseline.fireBolt},
+  ]);
+  expect(chosen).toEqual([primary,secondary,other]);
+  if(peer){
+   const authoritative=await canonical(peer);
+   expect(authoritative.heroRuntimeStates.Malachar.discard.map(card=>card.uid)).toEqual(opening.hand);
+   expect(authoritative.tiles['1,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[secondary,18],[decoy,20]]);
+  }
+  await reload(room);
+  await expect.poll(()=>read(owner)).toMatchObject(final);
+  await info.attach('ember-wand-combustion-native',{body:JSON.stringify({opening,baseline,hits,chosen,final:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Solo: EQ122 buys the Storm Wand and spends two distinct Lightning Hero cards for one Static Focus',async({browser},info)=>{
  const hero='Mira',weapon='EQ122',room=await setup(browser,{party:[hero],turnActions:{Mira:5},
   gold:100,searchCard:'SD080',activeEncounterToken:'solo-storm-wand-stock',
