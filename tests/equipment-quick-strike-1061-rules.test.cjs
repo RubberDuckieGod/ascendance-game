@@ -388,6 +388,17 @@ test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload wi
  const hit={enemyId:enemy.enemyUid1074,hpAfter:enemy.hp,tileAfter:'0,0',eventId:'original-hit'};
  assert.ok(Flurry.armCard(original,hero,{...hit,receiptId:'paid-roomless-card',cardUid:card.uid},hit));
  const restored=JSON.parse(JSON.stringify(original)),logs=[],deaths=[];
+ const statusSource=fs.readFileSync(require.resolve('../public/status-runtime-33627.js'),'utf8');
+ const statusStart=statusSource.indexOf('function syncSolo('),statusEnd=statusSource.indexOf('function enemyStart(',statusStart);
+ assert.ok(statusStart>=0&&statusEnd>statusStart);
+ const ledger={selected:hero,ended:{}},ends=[];
+ const statusSandbox={R:S,window:{ascTwinfangFlurry1061:Flurry},G:()=>restored,online:()=>false,syncing:false,controlledHero:()=>hero,
+  ledger:()=>ledger,heroStart(){},heroEnd:actor=>{ends.push(actor);ledger.ended[actor]=true;},
+  boneStartPending:()=>false,boneEndPending:()=>false,partyHeroes:()=>restored.partyHeroes};
+ vm.runInNewContext(statusSource.slice(statusStart,statusEnd),statusSandbox);
+ statusSandbox.syncSolo();
+ assert.deepEqual(ends,[]);
+ assert.equal(statusSandbox.beforeRoundEnd(),true);
  const sandbox={G:()=>restored,fail:error=>({error}),log:line=>logs.push(line),window:{ascEnemyWorld1074:W,ascStatusRules33627:S,
   ascEnemyRuntime1074:{handles:enemy=>!!W.C.get(enemy.enemyId),damage:(enemy,amount,source)=>W.damageEnemy(restored,enemy,amount,source).damage},
   ascEnemyHeroAttack1074:attack,recordKill32521:(actor,enemy,label)=>deaths.push({actor,id:enemy.enemyUid1074,label})}};
@@ -403,7 +414,11 @@ test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload wi
  const flurry=Flurry.offer(restored,hero);
  assert.equal(flurry?.firstEventId,'original-hit');
  assert.equal(flurry?.secondEventId,'TWINFANG-QUICK-STRIKE:original-hit');
+ statusSandbox.syncSolo();
+ assert.deepEqual(ends,[]);
  assert.equal(Flurry.decide(restored,hero,{eventId:flurry.secondEventId,tileKey:'1,0'}).cost,0);
  assert.equal(restored.lyra.x,1);
+ statusSandbox.syncSolo();
+ assert.deepEqual(ends,[hero]);
  assert.ok(logs.some(line=>line.includes('Twin Strike')));
 });

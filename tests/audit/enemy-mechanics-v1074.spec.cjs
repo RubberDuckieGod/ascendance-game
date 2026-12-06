@@ -13139,7 +13139,7 @@ for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true
 for(const {multi,prevented=false,decline=false} of [
  {multi:false},{multi:false,prevented:true},{multi:true},{multi:true,prevented:true},{multi:true,decline:true},
 ])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Quick Strike ${decline?'keeps the card on Cancel and can decline Twin Strike':prevented?'opens Twin Strike after an Ethereal Form hit':'opens Twin Strike after the paid hit'}`,async({browser},info)=>{
- const hero='Lyra',cardId='H002-001',targetHp=prevented?3:8;
+ const hero='Lyra',cardId='H002-001',targetHp=prevented?3:12;
  const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:1},
   equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H002-002','H002-004']},
   tiles:{'1,0':{name:'Flurry Road',visited:true,revealed:true}},enemies:[
