@@ -1355,6 +1355,17 @@ async function wardingHexReaction1061(game,en,defender,card=wardingHexOffer1061(
  S.recordTemporaryApplication(en,'Weakened',{source,wasPresent,round:game.round,duration:'Until the triggering Attack ends.'});
  return source;
 }
+async function divineShieldChoice1061(game,en,defender){
+ const H=window.ascHealingSummonsRules33627;
+ const offer=H.divineShieldOffer1061(game,defender);
+ if(!offer||suppressed(defender)||!window.ascGameChoice)return null;
+ const location=W.find(game,en,false)?.key;
+ if(!location||!await confirmEnemyReaction1074('Divine Shield',
+  `${en.name} targets ${heroDisplayName(defender)} in Elara’s Location.`,'Play Divine Shield (1 Action)'))return null;
+ if(G()!==game||W.find(game,en,false)?.key!==location||suppressed(defender))return null;
+ const current=H.divineShieldOffer1061(game,defender,offer.card.uid);
+ return current?.tileKey===offer.tileKey&&spendExtraReaction(offer.owner,current.card)?current:null;
+}
 async function resolveAttack(en,target,meta={}){
  const gg=G();let p=findE(en);if(!p||num(en.hp)<=0||!target)return;const range=Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(meta.range));let d=distance(p.x,p.y,target.x,target.y);
  if(d>range)return;
@@ -1383,7 +1394,7 @@ async function resolveAttack(en,target,meta={}){
   return {mods,attack:Math.max(0,effAttack(en)+num(mods.attackBonus)+num(meta.attackBonus)),
    ignore:num(mods.ignoreArmor)+num(meta.ignoreArmor)};
  };
- let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null,blinkEndedAttack=false,dodgeRoll=null,wardingHex=null;
+ let lyraReaction=null,lyraDamage=null,postDamage=null,duelistRiposte=null,resolvedAttack=false,barrier=null,divineShield=null,blinkEndedAttack=false,dodgeRoll=null,wardingHex=null;
  const typedWardingHex1061=!boundObjectiveRoom()&&!!window.ascGameChoice&&!!window.ascVeyraWardingHexStatus1061;
  const previous=enemyAttack;enemyAttack={en,targetId:target.id,meta:attack,before:heroCurrentHp(target.id)};
  const armorFor=(id,baseArmor,{borrowedDamage=false}={})=>{
@@ -1395,6 +1406,7 @@ async function resolveAttack(en,target,meta={}){
   const citadel=defenseSuppressed?0:window.ascAldricLegendaryBastion1061?.lastCitadel?.armor(gg,id)||0;
   const closeGuard=borrowedDamage?0:W.closeGuardArmor(gg,id,en,{armorSuppressed:defenseSuppressed});
   const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+closeGuard+
+   (!defenseSuppressed&&divineShield?.defender===id?divineShield.armor:0)+
    (barrier?.defender===id?window.ascArcaneBarrier1061.armor:0);
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
    {armor:Math.max(0,attackArmor-ignoreArmor),coverSource:null};
@@ -1404,7 +1416,12 @@ async function resolveAttack(en,target,meta={}){
   if(coverSource)log(`Tower Shield — Cover: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack.`);
   if(shieldWall)log(`IRON SHIELD — Shield Wall: ${heroDisplayName(id)} gains +1 Armor against this ranged Attack from an allied Iron Shield.`);
  };
+ const recoverShield=(hero,dealt)=>{
+  if(G()===gg&&dealt===0&&divineShield?.defender===hero&&heroCurrentHp(hero)>0)recoverFromDivineShield(gg,hero,divineShield);
+ };
  try{
+   if(!boundObjectiveRoom())divineShield=await divineShieldChoice1061(gg,en,declaredHero);
+   if(G()!==gg)return;
    if(await unyieldingStandRedirect1061(gg,en,declaredHero)){
     target=heroTarget('Aldric');h=ctx.heroes.find(hero=>hero.id===target.id);
     Object.assign(enemyAttack,{targetId:target.id,before:target.hp});
@@ -1478,6 +1495,7 @@ async function resolveAttack(en,target,meta={}){
      const blocked=await resolvedHeroDamage(en,p,target,dmg);
      resolvedAttack=true;
      dmg=blocked.dealt;
+     recoverShield(target.id,dmg);
      const defenses=defense.picks.map(pick=>pick.name).join(' and ');
      log(`${en.name}: ${die} + Attack ${atk} − Aldric Armor ${defense.armor}${defenses?` (${defenses} included)`:''} = ${dmg} damage.`);
      if(defense.brace&&dmg>2&&blocked.after>0&&en.hp>0)await braceCounter(en,defense.brace,blocked.before,blocked.after);
@@ -1489,6 +1507,7 @@ async function resolveAttack(en,target,meta={}){
     if(!suppressed('Seraphine')&&g.seraphine.sanctuaryUntilRound>g.round){sDmg=Math.max(0,sDmg-1);log(`Sanctuary: Seraphine reduces Enemy Attack damage by 1.`)}
     sDmg=(await resolvedHeroDamage(en,p,target,sDmg)).dealt;
     resolvedAttack=true;
+    recoverShield(target.id,sDmg);
     log(`${en.name}: ${die} + Attack ${atk} − Seraphine Armor ${sArmor} = ${sDmg} damage to Seraphine.`);
    }
    else if(target.id==='Lyra'){
@@ -1525,13 +1544,15 @@ async function resolveAttack(en,target,meta={}){
         lyraDmg=sanctuaryReduce('Lyra',lyraDmg);lyraDmg=seraphineIntercession('Lyra',lyraDmg);
         const resolved=await resolvedHeroDamage(en,p,target,lyraDmg);
         lyraDamage={before:resolved.before,after:resolved.after,damage:resolved.dealt};
+        recoverShield(target.id,resolved.dealt);
         log(`${en.name}: ${die} + Attack ${currentAtk} − Lyra Armor ${lArmor} = ${resolved.dealt} damage to Lyra.`);
       }
     }
    }
    else{
     let a=armor,d2=Math.max(1,die+atk-a);
-    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true,typedWardingHex1061});
+    let xr=await runtimeHeroReactionWindow(en,target,die,atk,d2,effectiveEnemyRange,{typedAttack:true,typedWardingHex1061,
+     typedDivineShield1061:!boundObjectiveRoom()});
     const beforeShadow=W.key(S.position(gg,target.id));
     await settleShadowReactions();
     const defender=heroTarget(target.id);
@@ -1565,6 +1586,7 @@ async function resolveAttack(en,target,meta={}){
        if(hitId)postDamage={hitId,heroHpBefore:hit.before,heroHpAfter:hit.after,attackResolved:true,
         heroKey:W.key(S.position(gg,target.id)),enemyKey:W.find(gg,en)?.key,...(command?{command:command.proof}:{})};
        resolvedAttack=true;
+       recoverShield(target.id,d2);
        if(d2===0&&xr?.divineShield)recoverFromDivineShield(gg,target.id,xr.divineShield);
        if(xr?.counter&&d2===0&&en.hp>0){let q=findE(en);if(q)extraBasicAttackAgainst(target.id,q,xr.name+' counter');}
        log(`${en.name}: ${die} + Attack ${atk} − ${heroDisplayName(target.id)} Armor ${a}${xr?.reduce?` − ${xr.reduce} prevention`:''} = ${d2} damage to ${heroDisplayName(target.id)}.`);

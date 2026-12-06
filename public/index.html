@@ -5966,9 +5966,9 @@ function extraReactionOffer(h,id,msg){let c=extraCardInHand(h,id),st=runtimeHero
 function recoverFromDivineShield(game,hero,shield){
  return window.ascStatusRules33627.withHealingOwner(game,hero,shield.owner,()=>healHeroBy(hero,1,shield.label));
 }
-async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typedAttack=false}={}){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,counter:false,name:''},c;
+async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typedAttack=false,typedDivineShield1061=false}={}){let h=target.id;if(!isRuntimeHero(h))return {};let out={armor:0,reduce:0,cancel:false,floorOne:false,counter:false,name:''},c;
  if(h==='Elara'){
-  c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.divineShield={owner:h,label:c.name};out.name=c.name}
+  if(!typedDivineShield1061){c=extraReactionOffer(h,'H003-007',`${en.name} targets Elara.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.divineShield={owner:h,label:c.name};out.name=c.name}}
   c=extraReactionOffer(h,'H003-008',`${en.name}'s Attack would deal damage.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}
  }
  if(h==='Vaelis'){

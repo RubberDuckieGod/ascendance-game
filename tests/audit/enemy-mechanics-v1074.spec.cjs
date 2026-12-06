@@ -7504,6 +7504,45 @@ for(const multi of [false,true])for(const {hero,range,cards} of damageStatusAtta
  });
 }
 
+for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield protects ${defender} and credits Elara for the recovery`,async({browser})=>{
+ const room=await setup(browser,{party:['Elara',defender],actor:'Elara',turnActions:{Elara:1,[defender]:0},
+  heroes:{Elara:{hp:10},[defender]:{hp:5,maxHp:12}},equipped:{Elara:{Accessory:['EQ142']},[defender]:{Armor:'EQ083'}},
+  cards:{Elara:['H003-007']},deckCards:{Elara:['H003-001','H003-002','H003-003','H003-004']},
+  enemies:[{id:'E001',patch:{hp:20,move:0}}]},false);
+ const [owner]=room.pages;
+ try{
+  await trackIncomingArmor(room,defender);
+  const before=await owner.evaluate(hero=>{
+   const enemy=g.tiles['0,0'].enemies[0],armor=heroArmorValue(hero);
+   enemy.attack=armor+2;
+   const elara=runtimeHeroState('Elara');
+   const chosen=elara.hand.find(row=>row.id==='H003-007');
+   const heal=window.healHeroBy;
+   enemyAudit1074.shieldHeal=[];
+   window.healHeroBy=function(target,amount,label){
+    const result=heal.apply(this,arguments);
+    if(label==='Divine Shield')enemyAudit1074.shieldHeal.push({target,hp:heroCurrentHp(target),
+     use:elara.equipmentLoot33612?.['eq142:round'],armor:ascStatusRules33627.body(g,target).equipmentLoot33612?.steadfastPrayerRound,
+     paid:elara.discard.some(card=>card.uid===chosen.uid),actions:elara.actions});
+    return result;
+   };
+   return {hp:heroCurrentHp(hero),round:g.round,actions:elara.actions,selected:ascEnemyWorld1074.B.chooseTarget(ascEnemyWorld1074.context(g,enemy))?.id};
+  },defender);
+  expect(before).toMatchObject({hp:5,actions:1,selected:defender});
+  const phase=finishRound(room);
+  const choice=owner.getByRole('dialog',{name:'Divine Shield',exact:true});
+  await expect(choice).toContainText(defender);
+  await choice.getByRole('button',{name:'Play Divine Shield (1 Action)',exact:true}).click();
+  await phase;
+  expect(await owner.evaluate(()=>enemyAudit1074.armorHits)).toContainEqual({incoming:1,dealt:0});
+  expect(await owner.evaluate(()=>enemyAudit1074.shieldHeal)).toEqual([
+   {target:defender,hp:6,use:before.round,armor:before.round,paid:true,actions:0},
+  ]);
+  await reload(room);
+  expect(await owner.evaluate(hero=>heroCurrentHp(hero),defender)).toBe(6);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ088 reduces the live Goblin Attack with the same Armor and leaves the Wolf unchanged`,async({browser},info)=>{
  test.setTimeout(90000);
  const trials=[];

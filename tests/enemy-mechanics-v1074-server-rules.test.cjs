@@ -34,18 +34,19 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
-async function resolveDivineShieldAsWorker(game,worker,accept){
+async function resolveDivineShieldAsWorker(game,worker,accept,{local=false,defender='Elara'}={}){
  const vm=require('node:vm'),items=require('../audit/runtime-items.json'),heroes=require('../public/hero-reference-33628.js');
  const enemy=one(game),body=id=>S.body(game,id),hp=id=>body(id).hp;
  const armor=id=>heroes.get(id).armor+(items.equipment.find(item=>item.id===game.equipped[id]?.Armor)?.armor??0);
  const target=id=>({id,name:id,...S.position(game,id)});
  const replies=[],logs=[],hits=[];
- const browser={g:game,G:()=>game,W,S,B:W.B,mpMode:'remote',enemyAttack:null,Tower:null,
+ const browser={g:game,G:()=>game,W,S,B:W.B,mpMode:local?'local':'remote',enemyAttack:null,Tower:null,
   Math:Object.create(Math,{random:{value:()=>0}}),
   ascHealingSummonsRules33627:require('../public/healing-summons-rules-33627.js'),ascStatusRules33627:S,
-  mpConnected:()=>true,boundObjectiveRoom:()=>true,controlledHero:()=>worker,partyHeroes:()=>game.partyHeroes,
+  ascApprenticeWand1061:require('../public/apprentice-wand-1061.js'),
+  mpConnected:()=>!local,boundObjectiveRoom:()=>!local,controlledHero:()=>worker,partyHeroes:()=>game.partyHeroes,
   runtimeHeroState:body,heroHasEquipped:(id,item)=>Object.values(game.equipped[id]??{}).flat().includes(item),
-  heroDefeated:id=>hp(id)<=0,heroCurrentHp:hp,heroMaxHp:id=>S.maxHp(game,id),isRuntimeHero:id=>id==='Elara',
+  heroDefeated:id=>hp(id)<=0,heroCurrentHp:hp,heroMaxHp:id=>S.maxHp(game,id),isRuntimeHero:id=>!['Aldric','Lyra','Seraphine'].includes(id),
   heroCanBeEnemyTarget:id=>S.canEnemyTarget(game,id),heroDisplayName:id=>id,heroPos:id=>S.position(game,id),
   discardExtraCard(id,card){const unit=body(id);unit.discard.push(...unit.hand.splice(unit.hand.indexOf(card),1))},
   healHeroBy(id,n){const unit=body(id),amount=S.recoveryAmount(unit,n,{capacity:S.maxHp(game,id)-hp(id),round:game.round,game,hero:id});unit.hp+=amount;return amount},
@@ -59,12 +60,17 @@ async function resolveDivineShieldAsWorker(game,worker,accept){
   },
   context:enemy=>W.context(game,enemy),num:n=>Number(n)||0,effAttack:enemy=>enemy.attack,
   enemyAttackValue322:enemy=>enemy.attack,enemyArmorIgnore322:()=>0,heroArmorValue:armor,heroTarget:target,
+  aldricArmor:()=>armor('Aldric'),lyraArmor:()=>armor('Lyra'),seraphineArmor:()=>armor('Seraphine'),
+  async aldricDefenses1061(en,die,atk,calculate){return {armor:calculate(0),picks:[]}},
+  finishAldricDefenses1061(){},lyraDeclaredReactionWindow:()=>({}),lyraFeintAfterAttack1061(){},aldricProtectionChoice1061:()=>null,
+  graphDistance:(x,y,a,b)=>Math.abs(Number(x)-Number(a))+Math.abs(Number(y)-Number(b)),
   distance:(x,y,a,b)=>Math.abs(x-a)+Math.abs(y-b),key:W.key,locationGrantsCover:()=>false,
   hasCond:(unit,name)=>S.has(unit,name),suppressed:()=>false,options:()=>({}),unyieldingStandRedirect1061:()=>false,
   knightsLongswordRedirect1061:()=>null,arcaneBarrierChoice1061:()=>null,settleShadowReactions(){},
   sanctuaryReduce:(id,n)=>n,seraphineIntercession:(id,n)=>n,postDamageCounters1061:{},
   sourceEffects(){},drain(){},lyraUncannyAfter1061(){},lavaVentAfterEnemyAttack(){},
   log:line=>logs.push(line),confirm(message){replies.push(message);return accept},
+  ascGameChoice:{async confirm(choice){replies.push(choice);return accept}},
   setTimeout(callback,delay){if(delay===60)callback()},setInterval(){},
   document:{readyState:'complete',documentElement:{dataset:{}},querySelector:()=>null}
  };
@@ -76,11 +82,50 @@ async function resolveDivineShieldAsWorker(game,worker,accept){
  };
  vm.runInNewContext(source('../public/equipment-loot-parity-33612.js'),browser);
  vm.runInNewContext(excerpt(source('../public/index.html'), 'function extraCardInHand(', 'async function extraEnemyEntryReactionWindow('),browser);
- vm.runInNewContext(excerpt(source('../public/enemy-runtime-v1074.js'),'async function resolveAttack(en,target,meta={})','const unyieldingStandAbility1061='),browser);
+ const runtime=source('../public/enemy-runtime-v1074.js');
+ vm.runInNewContext(excerpt(runtime,'function confirmEnemyReaction1074(','async function arcaneBarrierChoice1061('),browser);
+ vm.runInNewContext(excerpt(runtime,'async function divineShieldChoice1061(','const unyieldingStandAbility1061='),browser);
  W.activationStart(game,enemy);
- await browser.resolveAttack(enemy,target('Elara'));
+ await browser.resolveAttack(enemy,target(defender));
  return {replies,logs,hits};
 }
+
+for(const [defender,scenario] of [
+ ['Mira','ready'],['Aldric','ready'],['Lyra','ready'],['Seraphine','ready'],['Elara','ready'],
+ ['Mira','adjacent'],['Mira','decline'],['Mira','damaged'],['Mira','attack-only'],
+])test(`H003-007 named solo Divine Shield honors ${defender} (${scenario})`,async()=>{
+ const heroes=require('../public/hero-reference-33628.js'),items=require('../audit/runtime-items.json');
+ const card={id:'H003-007',uid:'divine-shield-owned',name:'Divine Shield',cost:1,speed:'Reaction'};
+ const spare={...card,uid:'divine-shield-reserve'};
+ const game=fixture('E003',{setup(g,enemy){
+  g.partyHeroes=defender==='Elara'?['Elara']:['Elara',defender];
+  g.phase='Enemy Phase';g.activeHero='Elara';
+  const unit={hp:5,maxHp:12,x:0,y:0,conditions:[],actions:2,hand:[card,spare],deck:[],discard:[]};
+  g.heroRuntimeStates={Elara:{...unit,...(scenario==='adjacent'?{x:1}:{}),attackOnlyActions:scenario==='attack-only'?2:0}};
+  if(defender==='Mira')g.heroRuntimeStates.Mira={...unit,hand:[]};
+  if(defender==='Seraphine')g.seraphine={...unit,hand:[]};
+  S.body(g,defender).hp=5;
+  g.equipped={Elara:{Accessory:['EQ142']},[defender]:{
+   Accessory:defender==='Elara'?['EQ142']:[],Armor:scenario==='damaged'?null:'EQ083',
+  }};
+  const itemArmor=items.equipment.find(item=>item.id===g.equipped[defender].Armor)?.armor??0;
+  enemy.attack=heroes.get(defender).armor+itemArmor+2;enemy.range=0;enemy.move=0;
+ }});
+ const result=await resolveDivineShieldAsWorker(game,'Elara',scenario!=='decline',{local:true,defender});
+ const offered=!['adjacent','attack-only'].includes(scenario),paid=offered&&scenario!=='decline';
+ assert.equal(result.replies.length,Number(offered));
+ if(offered)assert.deepEqual({...result.replies[0]},{title:'Divine Shield',
+  message:`Goblin Spearman targets ${defender} in Elara’s Location.`,acceptLabel:'Play Divine Shield (1 Action)',
+  declineLabel:'Decline Reaction',signal:undefined});
+ const actor=S.body(game,'Elara'),recipient=S.body(game,defender),recovered=paid&&scenario!=='damaged';
+ assert.equal(actor.actions,2-Number(paid));
+ assert.deepEqual(actor.hand.map(c=>c.uid),paid?[spare.uid]:[card.uid,spare.uid]);
+ assert.deepEqual(actor.discard.map(c=>c.uid),paid?[card.uid]:[]);
+ assert.deepEqual(result.hits,[{hero:defender,amount:paid?1:3,dealt:recovered?0:paid?1:3}]);
+ assert.equal(recipient.hp,recovered?6:paid?4:2);
+ assert.equal(recipient.equipmentLoot33612?.steadfastPrayerRound??null,recovered&&defender!=='Elara'?game.round:null);
+ assert.equal(actor.equipmentLoot33612?.['eq142:round']??null,recovered&&defender!=='Elara'?game.round:null);
+});
 
 for(const {wearer,accept,reinforced,branch} of [
  {wearer:'Lyra',accept:true,reinforced:true,branch:'paid recovery'},
