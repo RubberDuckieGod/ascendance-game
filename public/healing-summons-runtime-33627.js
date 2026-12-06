@@ -171,11 +171,14 @@ async function cancelRestoration1061(h,draftId){
  finally{pending=false;render()}
 }
 let grandInFlight=null;
-function miraDirectDamage(h,q,amount,label){
+function miraDirectDamage(h,q,amount,label,arcCannon){
  if(!q?.en||Number(q.en.hp)<=0)return;
  const W=globalThis.ascEnemyWorld1074,S=globalThis.ascStatusRules33627;
- const source=W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
-  {attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false}:undefined;
+ const sunhammer=arcCannon&&S.wearWeapon(g,h,'EQ115');
+ const source=sunhammer||W?.flamingLongswordCopy(g,h)||W?.bloodletterAxe(g,h)?
+  {attackerId:h,attackerKind:'hero',isAttack:false,weaponAttack:false,
+   ...(sunhammer?{equipmentCard1061:arcCannon.card.id,damageType:'Physical',
+    miraArcCannon1061:{receiptId:arcCannon.id,cardUid:arcCannon.card.uid}}:{})}:undefined;
  const damage=S.damage(q.en,amount,source);
  log(label+': '+q.en.name+' suffers '+damage+' direct damage.');
  if(q.en.hp<=0){q.t.enemies=q.t.enemies.filter(e=>e!==q.en);creditKill(h,q.en,label);window.q001AfterEnemyDefeat?.()}
@@ -193,7 +196,7 @@ function resolveGrand(){
     if(q.en.hp>0&&before>q.en.hp&&onHit)addCond(q.en,onHit);
     if(q.en.hp>0&&post)miraDirectDamage(h,q,post,receipt.card.name);
    }
-   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon');
+   if(second?.en.hp>0)miraDirectDamage(h,second,2,'Arc Cannon',receipt);
   }else{
    const [x,y]=receipt.tileKey.split(',').map(Number),targets=(t.enemies||[]).filter(e=>Number(e.hp)>0);
    for(const en of targets){if(en.hp>0)window.runtimeHeroAttackEnemy(h,receipt.card,{en,t,x,y,d:0},2,0);if(en.hp>0&&!globalThis.ascStatusRules33627.has(en,'Burning'))addCond(en,'Burning')}

@@ -7,6 +7,76 @@ function fixture(id,quest='Q024'){
  const g={round:1,phase:'Hero Phase',activeHero:'Aldric',partyHeroes:['Aldric','Lyra'],hero:{x:0,y:0},hp:40,maxHp:40,actions:3,conditions:[],lyra:{x:1,y:0,hp:40,maxHp:40,actions:3,conditions:[]},campaign:{currentQuest:quest,instanceId32537:'q024',genericQuest:{id:quest,counters:{wardHp:6,haleStrain:1},flags:{haleStrainRound:1}}},tiles:{'0,0':{id:'L087',name:'Veiled Sanctum',enemies:[enemy],edges:{E:true}},'1,0':{id:'L086',name:'Black Cathedral',enemies:[],edges:{W:true}}}};
  return {g,enemy};
 }
+
+test('EQ115 Radiant Impact uses the first positive Enemy damage and retains its spent Round through reload',()=>{
+ const {g,enemy:spirit}=fixture('E031','Q003');
+ g.equipped={Aldric:{Weapon:'EQ115'}};
+ const plain={...C.get('E001'),enemyId:'E001',roomEnemyId3301:'plain',hp:20,max:20,conditions:[]};
+ const guarded={...structuredClone(plain),roomEnemyId3301:'guarded',conditions:['Guarded'],
+  statusDurations33628:{Guarded:{source:'test-guard',duration:'Until removed'}}};
+ g.tiles['0,0'].enemies.push(plain,guarded);
+ const strike=(game,target,id,value=4)=>{
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,damageType:'Radiant',eventId:id};
+  return W.damageEnemy(game,target,value-W.effectiveEnemyArmor(game,target,attack),attack);
+ };
+ const use=game=>game.enemyRules1074?.receipts?.radiantImpact1061?.Aldric;
+ assert.equal(strike(g,spirit,'prevented').damage,0);
+ assert.equal(use(g),undefined);
+ assert.equal(strike(g,plain,'ordinary-first').damage,3);
+ assert.deepEqual(use(g),{round:1,eventId:'ordinary-first'});
+ assert.equal(strike(g,guarded,'later-guarded').damage,2);
+ assert.equal(W.S.has(guarded,'Guarded'),true);
+
+ const restored=JSON.parse(JSON.stringify(g)),target=W.find(restored,'guarded').en;
+ assert.equal(strike(restored,target,'same-round-restored').damage,2);
+ assert.equal(W.S.has(target,'Guarded'),true);
+ assert.deepEqual(use(restored),use(g));
+ restored.round++;
+ assert.equal(strike(restored,target,'new-round').damage,2);
+ assert.equal(W.S.has(target,'Guarded'),false);
+ assert.equal(target.statusDurations33628.Guarded,undefined);
+ assert.equal(strike(restored,target,'after-removal').damage,3);
+ assert.deepEqual(use(restored),{round:2,eventId:'new-round'});
+
+ restored.round++;
+ const lethal=W.find(restored,'plain').en;
+ lethal.hp=1;
+ assert.equal(strike(restored,lethal,'first-defeat').defeated,true);
+ target.conditions.push('Guarded');
+ assert.equal(strike(restored,target,'after-defeat').damage,2);
+ assert.equal(W.S.has(target,'Guarded'),true);
+ assert.deepEqual(use(restored),{round:3,eventId:'first-defeat'});
+});
+
+test('EQ115 Consecrated Blow applies to the wearer’s damage until the creating Hero’s next turn',()=>{
+ const {g,enemy}=fixture('E001','Q003'),H=require('../public/healing-summons-rules-33627.js');
+ g.partyHeroes.push('Elara');
+ g.heroRuntimeStates={Elara:{x:0,y:0,hp:12,maxHp:12,actions:3,conditions:[],hand:[],discard:[],deck:[],statusActivation33627:{start:'elara-first'}}};
+ g.equipped={Elara:{Weapon:'EQ115'},Aldric:{Weapon:'EQ003'}};
+ g.tiles['0,0'].traits=['Sacred'];
+ enemy.hp=enemy.max=30;
+ const at=attackerId=>({attackerId,attackerKind:'hero',isAttack:false,damageType:'Radiant'});
+ const ground={...at('Elara'),isAttack:true,weaponAttack:true,eventId:'create-ground'};
+ const created=W.damageEnemy(g,enemy,2,ground,{consecrationCard33627:'H003-004'});
+ assert.equal(created.damage,2);
+ assert.equal(created.consecrated,true);
+ assert.equal(H.consecrated(g,'0,0'),true);
+ assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,3);
+ assert.equal(W.damageEnemy(g,enemy,2,at('Aldric')).damage,2);
+ assert.equal(W.damageEnemy(g,enemy,2,{...at('Elara'),attackerKind:'environment'}).damage,2);
+ g.heroRuntimeStates.Elara.conditions.push('Disarmed');
+ assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,2);
+ W.S.remove(g.heroRuntimeStates.Elara,'Disarmed');
+ g.heroRuntimeStates.Elara.x=1;
+ assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,2);
+ g.heroRuntimeStates.Elara.x=0;
+ assert.equal(H.expireOnHeroStart(g,'Aldric',{token:'aldric-next'}).expired,0);
+ assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,3);
+ assert.equal(H.expireOnHeroStart(g,'Elara',{token:'elara-next'}).expired,1);
+ assert.equal(H.consecrated(g,'0,0'),false);
+ assert.equal(W.damageEnemy(g,enemy,2,at('Elara')).damage,2);
+});
+
 test('Fortress Plate adds exactly one Armor against two living Enemies sharing the wearer’s Location',()=>{
  const {g,enemy}=fixture('E010','Q003');
  g.equipped={Aldric:{Armor:'EQ093'}};

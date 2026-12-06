@@ -752,6 +752,68 @@ test('CR025 room spends one Blessed Silver and transfers one stocked Blessed Mor
  }
 });
 
+test('CR034 Sunhammer spends the printed inputs for one stocked Rare copy at the hosted Sacred Forge', {timeout:20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr034-room-')),players=[];
+ let host;
+ try {
+  const game=blessedMorningstarFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  const recipe=legacy.recipe('CR034'),materials=[['LT039',3],['LT070',2],['LT059',2]];
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   ['Blacksmithing','III','Sacred Forge',5,100,'EQ115']);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),materials);
+  game.inventory.Aldric=materials.map(([id,qty])=>item(id,qty));
+  game.equipmentDecks.Rare=['EQ005','EQ115','EQ026'];
+  game.lootDeck=['LT039','LT070','LT015'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await owner.state()).data.game;
+  assert.equal(firstVisit.sacredForgeDiscovered(before),true);
+  const command={id:'cr034-sunhammer',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR034',craftSite:'L107',token:legacy.token(before)};
+  for(const [alter,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=2;},/Tier III/],
+   [trial=>{trial.equipmentDecks.Rare.splice(1,1);},/available card in the Rare Equipment Deck/],
+  ]) {
+   const trial=structuredClone(before);alter(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR034',{craftSite:'L107'}).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await owner.command({...command,craftSite:'L089'})).data.reason,/crafting site/);
+  await fs.mkdir(file+'.tmp');
+  try {
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  } finally {await fs.rmdir(file+'.tmp');}
+
+  const result=await owner.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),materials);
+  assert.equal(result.data.result.goldSpent,100);
+  const received=await peer.wait(0,packet=>packet.type==='STATE'&&packet.revision===result.revision);
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);players.push(rejoined);
+  const replay=await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,result.data.result);
+  const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
+  for(const state of [received.data.game,(await rejoined.state()).data.game,saved]) {
+   assert.equal(state.gold,before.gold-100);
+   assert.equal(state.actions,before.actions);
+   assert.deepEqual(state.inventory.Aldric,[{key:'equipment:EQ115',kind:'equipment',id:'EQ115',qty:1}]);
+   assert.deepEqual(state.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(state.equipmentDecks.Rare,['EQ005','EQ026']);
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(state.lootDiscard,[...before.lootDiscard,...materials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+  }
+ } finally {
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR025 room declines a duplicated printed copy without spending materials or Gold', {timeout:12000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr025-stock-room-'));
  let host,player;

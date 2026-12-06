@@ -17,7 +17,9 @@ const counters={
  Malachar:{id:'H011-018',name:'Static Reprisal',cost:1,requiresDamage:true,direct:true,range:3},
 };
 const rule=hero=>Object.hasOwn(counters,hero)?counters[hero]:null;
-const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||World.secondaryLightningWeapon(game,hero);
+const sunhammer=(game,hero)=>World.sunhammerWielder(game,{attackerId:hero});
+const reprisalWeapon=(game,hero)=>World.bloodletterAxe(game,hero)||Apprentice.apprenticeWeapon(game,hero)||
+ World.secondaryLightningWeapon(game,hero)||sunhammer(game,hero);
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=300;
 const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+$/.test(value);
 const points=value=>Number.isSafeInteger(value)&&value>=0;
@@ -91,6 +93,7 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
  }
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
   ...(apprentice?{apprentice,spentEncounter}:{}),
+  ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(game.equipped?.[hero]?.Weapon==='EQ007'?{vampiricCounterRequired:true}:{}),
   ...(immediate?{immediate:true}:{}),hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,attackResolved:true,...(route?{enemyRoute:route}:{})}};
@@ -224,11 +227,14 @@ function directDamage(game,approved,strike,{withRules,onLightning}){
   (destination.enemies??=[]).push(enemy);
  }
  const frame={attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',eventId:attack.eventId};
+ const priorImpact=trial.enemyRules1074?.receipts?.radiantImpact1061?.[hero];
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,incoming,frame,rules)));
  if(wound.error)return wound;
  if(wound.result.damage!==afterDamage||enemy.hp!==enemyHpAfter)return {error:'Static Reprisal must include the attacker’s actual defenses.'};
  if(onLightning&&afterDamage>0)onLightning(trial,enemy,afterDamage);
+ const impact=trial.enemyRules1074?.receipts?.radiantImpact1061?.[hero];
  return {hero,enemyId,baseHp:enemyHpAfter,afterHp:enemyHpAfter,damage:afterDamage,
+  ...(approved.sunhammerReprisal1061&&impact&&impact!==priorImpact?{radiantImpact1061:{scope:World.scope(trial),...impact}}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{})};
 }
 

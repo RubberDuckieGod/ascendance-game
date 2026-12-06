@@ -335,3 +335,30 @@ test('Bloodletter Static Reprisal verifies actual loss, three connections and di
  fixture.tiles['4,0'].enemies=fixture.tiles['3,0'].enemies.splice(0);
  assert.match(Counter.offer(fixture,{...choice,hit:{...choice.hit,enemyKey:'4,0'}}).error,/within 3 connections/);
 });
+
+test('Sunhammer’s Static Reprisal keeps its direct Lightning packet and claims only positive Radiant Impact',()=>{
+ const fixture=state('Lucien',false),hero='Malachar',enemy=fixture.tiles['0,0'].enemies[0];
+ const card={id:'H011-018',uid:'sunhammer-physical-reprisal',cost:1,speed:'Reaction'};
+ fixture.partyHeroes=[hero];
+ fixture.heroRuntimeStates={[hero]:{x:0,y:0,hp:8,actions:1,conditions:[],hand:[card],discard:[]}};
+ fixture.equipped={[hero]:{Weapon:'EQ115'}};
+ const command={hero,cardUid:card.uid,enemyId:'raider',hitId:World.phaseToken(fixture)+':raider:1/1',
+  hit:{heroKey:'0,0',enemyKey:'0,0',heroHpBefore:8,heroHpAfter:6,attackResolved:true}};
+ const approved=Counter.offer(fixture,command);
+ assert.equal(approved.sunhammerReprisal1061,true);
+ const bolt={...strike(hero),incoming:2,afterDamage:2,enemyHpAfter:4,enemyConditions:['Guarded'],
+  attack:{...strike(hero).attack,isAttack:false,damageType:'Lightning'}};
+ const impact={scope:World.scope(fixture),round:fixture.round,eventId:bolt.attack.eventId};
+ assert.deepEqual(Counter.settle(fixture,approved,bolt),{hero,enemyId:'raider',baseHp:4,afterHp:4,damage:2,radiantImpact1061:impact});
+ assert.equal(enemy.hp,6,'typed receipt settlement is a canonical replay and leaves the source checkpoint untouched');
+ assert.equal(Counter.settle(fixture,approved,{...bolt,afterDamage:0,enemyHpAfter:6,enemyConditions:['Guarded','Arcane Shield']}).radiantImpact1061,undefined);
+ fixture.tiles['0,0'].consecratedAuthority33627={owner:'Elara',cardId:'H003-004',active:true};
+ assert.match(Counter.settle(fixture,approved,bolt).error,/actual defenses/);
+ const consecrated={...bolt,afterDamage:3,enemyHpAfter:3};
+ assert.deepEqual(Counter.settle(fixture,approved,consecrated).radiantImpact1061,impact);
+ assert.match(Counter.settle(fixture,approved,{...consecrated,incoming:3}).error,/exactly 2 Lightning/);
+ (World.state(fixture).receipts.radiantImpact1061??={})[hero]={round:fixture.round,eventId:'earlier-paid-hit'};
+ assert.equal(Counter.settle(fixture,approved,consecrated).radiantImpact1061,undefined);
+ fixture.heroRuntimeStates[hero].conditions=['Disarmed'];
+ assert.match(Counter.settle(fixture,approved,consecrated).error,/living Hero and the current resolved Enemy Attack/);
+});

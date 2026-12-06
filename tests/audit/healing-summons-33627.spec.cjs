@@ -349,16 +349,21 @@ test('Encounter batch: deterministic RNG and clock cannot collapse two identical
  }finally{await room.close()}
 });
 
-for(const weapon of ['EQ006','EQ019'])test(`${weapon} room applies its effect to Mira’s actual Arc Cannon secondary damage after an absorbed primary Attack`,async({browser})=>{
+for(const weapon of ['EQ006','EQ019','EQ115'])test(`${weapon} room applies its effect to Mira’s actual Arc Cannon secondary damage after an absorbed primary Attack`,async({browser})=>{
  test.setTimeout(75000);
- const bloodletter=weapon==='EQ019';
+ const bloodletter=weapon==='EQ019',sunhammer=weapon==='EQ115',damage=weapon==='EQ006'?3:2;
  const configure=weapon=>{
   const primary=encounterEnemy320('E031'),secondary=encounterEnemy320('E002');
   Object.assign(primary,{name:'Arc Cannon protected primary',hp:20,maxHp:20,armor:0});
   Object.assign(secondary,{name:'Arc Cannon secondary',hp:10,maxHp:10,armor:0});
+  if(weapon==='EQ115'){
+   primary.conditions=['Guarded'];secondary.conditions=['Guarded'];
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf(weapon);
+   if(index<0)throw Error('Expected one stocked Sunhammer.');
+   stock.splice(index,1);
+  }else g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!==weapon);
   g.tiles['0,0'].enemies=[primary,secondary];
   g.equipped.Mira.Weapon=weapon;
-  g.equipmentDecks.Epic=g.equipmentDecks.Epic.filter(id=>id!==weapon);
  };
  const room=await nativeRoom(browser,'Mira','H010-007',configure,weapon),[actor,peer]=room.pages;
  actor.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
@@ -378,14 +383,61 @@ for(const weapon of ['EQ006','EQ019'])test(`${weapon} room applies its effect to
    hp:g.tiles['0,0'].enemies.map(enemy=>enemy.hp),
    burning:g.tiles['0,0'].enemies.some(enemy=>ascStatusRules33627.has(enemy,'Burning')),
    actions:heroActionCount('Mira'),conditions:g.tiles['0,0'].enemies.map(enemy=>enemy.conditions),
-  }))).toEqual({hp:[20,bloodletter?8:7],burning:false,actions:1,conditions:[[],bloodletter?['Bleeding']:[]]});
+  }))).toEqual({hp:[20,10-damage],burning:false,actions:1,conditions:[sunhammer?['Guarded']:[],bloodletter?['Bleeding']:[]]});
   const events=await actor.evaluate(()=>arcCannonCombatEvents);
-  expect(events).toContainEqual(expect.objectContaining({incoming:2,afterDamage:bloodletter?2:3,attack:expect.objectContaining({
+  expect(events).toContainEqual(expect.objectContaining({incoming:2,afterDamage:damage,attack:expect.objectContaining({
    attackerId:'Mira',attackerKind:'hero',isAttack:false,weaponAttack:false,
   })}));
   const canonical=await summonRoomSave(peer);
   if(bloodletter)expect(canonical.tiles['0,0'].enemies[1].statusDurations33628.Bleeding.duration).toBe('Until removed.');
+  else if(sunhammer){
+   const secondary=canonical.tiles['0,0'].enemies[1],unit=canonical.heroRuntimeStates.Mira;
+   const receipt=events.find(event=>event.attack.miraArcCannon1061);
+   expect(receipt).toMatchObject({enemyId:secondary.roomEnemyId3301,incoming:2,afterDamage:2,
+    attack:{equipmentCard1061:'H010-007',miraArcCannon1061:{receiptId:expect.any(String),cardUid:'healing-summon-card'}}});
+   expect(unit.miraAttack1069).toBeUndefined();
+   expect(unit.discard.filter(card=>card.uid==='healing-summon-card')).toHaveLength(1);
+   expect(canonical.enemyRules1074.receipts.radiantImpact1061.Mira).toEqual({round:canonical.round,eventId:receipt.attack.eventId});
+  }
   else expect(canonical.enemyRules1074.receipts.flamingLongsword1061).toMatchObject({blazing:['EQ006'],ignite:{}});
+ }finally{await room.close()}
+});
+
+for(const lethal of [false,true])test(`EQ115 Arc Cannon keeps its chosen different Enemy after ${lethal?'lethal':'surviving'} Bodyguard interception`,async({browser},info)=>{
+ const room=await nativeRoom(browser,'Mira','H010-007',lethal=>{
+  const leader=encounterEnemy320('E032'),guard=encounterEnemy320('E018'),second=encounterEnemy320('E002');
+  Object.assign(leader,{name:'Arc Cannon original leader',hp:25,max:25,maxHp:25});
+  Object.assign(guard,{name:'Arc Cannon actual interceptor',hp:lethal?1:25,max:25,maxHp:25,conditions:['Guarded']});
+  Object.assign(second,{name:'Arc Cannon chosen secondary',hp:10,max:10,maxHp:10,conditions:['Guarded']});
+  g.tiles['0,0'].enemies=[leader,guard,second];
+  const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ115');
+  if(index<0)throw new Error('Sunhammer stock missing.');
+  deck.splice(index,1);addInventoryItem('Mira','EQ115','equipment',1);equipInventoryItem('Mira','equipment:EQ115');
+ },lethal),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=dialog.message().includes('second Enemy')?'Arc Cannon chosen secondary':'Arc Cannon original leader';
+  const option=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ const read=async()=>{
+  const game=await summonRoomSave(peer),unit=game.heroRuntimeStates.Mira;
+  return {enemies:Object.fromEntries(game.tiles['0,0'].enemies.map(enemy=>[enemy.name,{hp:enemy.hp,conditions:enemy.conditions}])),
+   discard:unit.discard.filter(card=>card.uid==='healing-summon-card').length,actions:unit.actions,pending:unit.miraAttack1069??null};
+ };
+ try{
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Arc Cannon/}).click();
+  await expect.poll(read).toMatchObject({actions:1,discard:1,pending:null,enemies:{
+   'Arc Cannon original leader':{hp:25,conditions:[]},'Arc Cannon chosen secondary':{hp:8,conditions:['Guarded']},
+  }});
+  const result=await read(),guard=result.enemies['Arc Cannon actual interceptor'];
+  if(lethal)expect(guard).toBeUndefined();
+  else{expect(guard.hp).toBeLessThan(25);expect(guard.conditions).toEqual([]);}
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+  await expect.poll(read).toEqual(result);
+  await info.attach('arc-cannon-bodyguard-outcome',{body:JSON.stringify({lethal,result},null,2),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -452,6 +504,66 @@ test('EQ019 room Arcane Missile wounds the distinct surviving Enemy after the pr
   const canonical=await summonRoomSave(peer);
   expect(canonical.tiles['1,0'].enemies[1].statusDurations33628.Bleeding.duration).toBe('Until removed.');
  }finally{await room.close()}
+});
+
+const sunhammerSecondaries=[
+ {hero:'Vaelis',card:'H004-002',name:'Arcane Missile'},
+ {hero:'Vaelis',card:'H004-004',name:'Arcane Surge'},
+ {hero:'Malachar',card:'H011-009',name:'Combustion'},
+];
+for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attributes the native ${name} secondary in a hosted room`,async({browser},info)=>{
+ const missile=card==='H004-002',combustion=card==='H011-009';
+ const room=await nativeRoom(browser,hero,card,({hero,missile,combustion})=>{
+  const primary=encounterEnemy320(missile?'E031':'E001'),secondary=encounterEnemy320('E002');
+  Object.assign(primary,{name:'Sunhammer primary',hp:combustion?1:20,max:20,maxHp:20,armor:0});
+  Object.assign(secondary,{name:'Sunhammer secondary',hp:10,max:10,maxHp:10,armor:0,conditions:['Guarded']});
+  const other=encounterEnemy320('E002');Object.assign(other,{name:'Sunhammer other Location',hp:10,max:10,maxHp:10});
+  Object.assign(g.tiles['0,0'],{enemies:[other],traits:combustion?[]:['Arcane'],consecratedUntilRound:g.round+1});
+  g.tiles['1,0'].enemies=[primary,secondary];
+  const deck=g.equipmentDecks.Rare,index=deck.indexOf('EQ115');
+  if(index<0)throw Error('Sunhammer stock missing.');
+  deck.splice(index,1);addInventoryItem(hero,'EQ115','equipment',1);equipInventoryItem(hero,'equipment:EQ115');
+ },{hero,missile,combustion}),[actor,peer]=room.pages;
+ actor.on('dialog',dialog=>{
+  if(dialog.type()!=='prompt')return dialog.dismiss();
+  const target=dialog.message().includes('another Enemy')?'Sunhammer secondary':'Sunhammer primary';
+  const option=dialog.message().split(/\r?\n|\\n/).find(line=>/^\s*\d+\./.test(line)&&line.includes(target));
+  return option?dialog.accept(option.match(/^\s*(\d+)/)[1]):dialog.dismiss();
+ });
+ peer.on('dialog',dialog=>dialog.dismiss());
+ try{
+  await actor.evaluate(()=>{
+   window.sunhammerDirectEvents=[];
+   const send=mpSocket.send;
+   mpSocket.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='COMBAT_COMMAND')sunhammerDirectEvents.push(...(message.data.enemyEvents1074||[]));
+    return send.apply(this,arguments);
+   };
+  });
+  await actor.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(name)}).click();
+  const result=async()=>{
+   const game=await summonRoomSave(peer),body=game.heroRuntimeStates[hero];
+   return {actions:body.actions,discard:body.discard.filter(card=>card.uid==='healing-summon-card').length,
+    hp:game.tiles['1,0'].enemies.map(enemy=>[enemy.name,enemy.hp,enemy.conditions]),other:game.tiles['0,0'].enemies[0].hp,
+    used:game.enemyRules1074.receipts.radiantImpact1061?.[hero]?.eventId};
+  };
+  const survivors=combustion?[['Sunhammer secondary',7,['Guarded']]]:
+   [['Sunhammer primary',missile?20:expect.any(Number),[]],['Sunhammer secondary',8,missile?[]:['Guarded']]];
+  await expect.poll(result).toMatchObject({actions:combustion?1:2,discard:1,other:10,used:expect.any(String),hp:survivors});
+  const measured=await result(),events=await actor.evaluate(()=>sunhammerDirectEvents);
+  const primary=events.find(event=>event.attack?.isAttack),secondary=events.find(event=>event.attack?.isAttack===false);
+  expect(secondary).toMatchObject({incoming:combustion?2:1,afterDamage:combustion?3:2,attack:{attackerId:hero,isAttack:false,weaponAttack:false}});
+  expect(measured.used).toBe(missile?secondary.attack.eventId:primary.attack.eventId);
+  await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+  await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpConnected()&&mpJoinReady);
+  await expect.poll(result).toEqual(measured);
+  await info.attach('sunhammer-direct-hero-card-source',{body:JSON.stringify({hero,card,measured,primary,secondary},null,2),contentType:'application/json'});
+ }finally{
+  const wire=await actor.evaluate(()=>window.sunhammerDirectEvents||[]);
+  await info.attach('sunhammer-owned-wire-damage',{body:JSON.stringify(wire),contentType:'application/json'});
+  await room.close();
+ }
 });
 
 test('H003-015 Guided Path heals Elara and does not draw on ordinary ground in a rejoined room',async({browser})=>{
