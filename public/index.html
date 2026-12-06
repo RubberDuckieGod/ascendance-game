@@ -5373,9 +5373,11 @@ async function endTurn(){
     enemyEndActivation322(en,p,target);render();await new Promise(r=>setTimeout(r,150));continue;
   }
   if(!target||!heroCanBeEnemyTarget(target.id)){log(`${en.name} has no legal Hero target after movement.`);continue}
-  if(d<=effectiveEnemyRange&&window.ascBattlefieldSupport1071.canRedirect(g,target.id)&&confirm('Unyielding Stand: redirect the Attack by '+en.name+' against '+heroDisplayName(target.id)+' to Aldric?')){
-    const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);log('PROTECTION: Aldric redirects the Attack using Unyielding Stand.');
+  const standGame=g;
+  if(d<=effectiveEnemyRange&&await window.ascEnemyRuntime1074?.unyieldingStandRedirect1061(g,en,target.id,{legacy:true})){
+    const ap=heroPos('Aldric');target={...target,id:'Aldric',name:heroDisplayName('Aldric'),x:ap.x,y:ap.y,hp:g.hp,armor:aldricArmor()};d=distance(p.x,p.y,target.x,target.y);
   }
+  if(g!==standGame||questResolutionEpoch3283!==roundEpoch3283)return;
   if(d<=effectiveEnemyRange){const dodgeGame=g,dodgeRoll=target.id==='Rowan'&&await window.ascEnemyRuntime1074?.dodgeRollReaction1061?.(en,target);
    try{let targetTile=g.tiles[key(target.x,target.y)],hasCover=effectiveEnemyRange>0&&locationGrantsCover(targetTile);if(hasCover)log(`COVER: ${target.name} has Cover at ${targetTile.name}. The current source defines Cover as standardized but does not assign a numeric modifier here, so no invented modifier is applied.`);let die=1+Math.floor(Math.random()*6),atk=enemyAttackValue322(en,p,target),shieldWall=shieldWallRangedBonus(target.id,en),armor=Math.max(0,(target.id==='Aldric'?aldricArmor():target.id==='Seraphine'?seraphineArmor():lyraArmor())+shieldWall-enemyArmorIgnore322(en,p)),dmg=Math.max(1,die+atk-armor);
    const redirect=await window.ascEnemyRuntime1074?.legacyHoldTheLine1061?.(en,target.id,dmg,effectiveEnemyRange);

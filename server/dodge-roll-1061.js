@@ -6,7 +6,7 @@ const {hitFromActivation}=require('./dragonfire-counter-1061.js');
 const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {commandedAttack}=require('./steel-longsword-riposte-1061.js');
 
-function attackWitness(game,request,hero,immediateEnemy=null,redirection){
+function attackWitness(game,request,hero,immediateEnemy=null,redirection,contextOptions){
  const {enemyId,enemyKey,hitId,route,command}=request;
  if(typeof enemyId!=='string'||typeof hitId!=='string'||hitId.length>300)return null;
  const entry=W.find(game,enemyId,false),printed=entry&&W.C.get(W.enemyId(entry.en)),tile=game.tiles?.[enemyKey];
@@ -28,7 +28,7 @@ function attackWitness(game,request,hero,immediateEnemy=null,redirection){
   (trial.tiles[enemyKey].enemies??=[]).push(row.en);
  }
  if(!immediateEnemy)trial.phase='World Phase';
- const context=W.context(trial,row.en),distance=W.B.distance(context,enemyKey,heroKey);
+ const context=W.context(trial,row.en,contextOptions),distance=W.B.distance(context,enemyKey,heroKey);
  const attacks=ordered?[ordered]:W.A.actionPlan(context,W.B.chooseTarget(context)).attacks.filter(attack=>attack.targetId===declaredTarget);
  if(!attacks.length)return null;
  const range=Math.max(Number(context.enemy.range)||0,...attacks.map(attack=>Number(attack.range)||0));
