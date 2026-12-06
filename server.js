@@ -4915,9 +4915,14 @@ function commitPhaseReactions1061(game,job){
  for(const proof of phaseArrowsMoves1061(job))if(proof.confirmed)
   encounterEffects1070.recordArrowsMove(game,proof.hero,proof.option.from,proof.option.arrows,proof.round);
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
- if(job.steelLongswordRiposte1061)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(job.steelLongswordRiposte1061.receipt);
- for(const {receipt} of duelistRapierRipostes1061(job))
+ const steelRiposte=job.steelLongswordRiposte1061,rapierRipostes=duelistRapierRipostes1061(job);
+ if(steelRiposte)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(steelRiposte.receipt);
+ for(const {receipt} of rapierRipostes)
   (game[enemyWorld1074.duelistRapierRiposteField]??={})[receipt.hero]=clone3301(receipt);
+ for(const play of [steelRiposte,...rapierRipostes]){
+  const tempo=play?.tempo;
+  if(tempo?.scope===scope)enemyWorld1074.recordStarterAttackBonuses(game,play.receipt.hero,['EQ143'],tempo.receipt.eventId,tempo.receipt.round);
+ }
  if(job.tooAngryToFall1061)game[tooAngryToFall1061.field]={...job.tooAngryToFall1061};
  if(job.rageBeyondDeath1061)game[garrukRageBeyondDeath1061.field]=clone3301(job.rageBeyondDeath1061);
  if(job.legendaryBastionHits1061?.size){
