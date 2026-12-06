@@ -3046,7 +3046,7 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
  const ordinary=source.ordinaryPaid||source.freeMoveAction;
  if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0));}
- const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows});
+ const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061});
  if(online()&&gg.phase==='Hero Phase'){
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp};
   if(free&&['Q047','Q055','Q059','Q071'].includes(gg.campaign?.currentQuest))event.free=true;
@@ -3977,7 +3977,6 @@ function install(){
     const plannedFreeMove=source.moveGrant1061==='SD033'||source.moveGrant1061==='LT140';
     if(!forced&&!(online()&&plannedFreeMove))body.actions=Math.max(0,num(body.actions)-cost.cost-num(source.shortcutTerrain));
     if(plannedFreeMove){
-     if(source.moveGrant1061==='SD033')window.ascSearchShortcut1061?.consume(G(),h);
      if(source.sureFooting)window.ascMerchantTerrainRules33627?.terrainFree(G(),h,G().tiles[from]);
      body.difficultPrepared=false;
     }

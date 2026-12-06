@@ -677,6 +677,8 @@ function reconcileTethers(g){for(const e of [...state(g).effects])if(e.type==='t
 const encounterEffects=()=>typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
 const scoutCompass=()=>typeof module==='object'&&module.exports?require('./scout-compass-1061.js'):globalThis.ascScoutCompass1061;
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;quickStrikeRules()?.forfeit(g,h);wandShadows()?.forfeit(g,h);
+ // Both grants cover the same next Move Action.
+ if(!forced&&(options.moveGrant1061==='SD033'||options.moveGrant1061==='LT140'))movementRules()?.consume(g,h);
  if(!forced&&options.arrowsMove)encounterEffects()?.settleArrowsMove(g,h,fromKey,to,options.arrowsMove);
  if(g.campaign?.currentQuest==='Q035'&&g.campaign.c34Quest?.id==='Q035'&&g.tiles?.[to]?.id==='L122'){
   (g.campaign.c34Quest.flags??={}).q035CoreReached=to;

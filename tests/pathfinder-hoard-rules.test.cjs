@@ -52,6 +52,35 @@ test('LT140 respects movement restrictions and independent terrain costs, and co
  assert.equal(movement.pathfinderCanMove(g,'Aldric'),false);
 });
 
+for(const grant of ['SD033','LT140'])test(`SD033 expires on the owner’s completed free Move using ${grant}`,()=>{
+ const g=fixture();
+ g.inventory.Aldric=[item('LT140')];
+ assert.equal(movement.grant(g,'Aldric'),true);
+ assert.equal(movement.plan(g,'Aldric','2,0'),null);
+ assert.equal(world.heroMoved(g,'Aldric','0,0',{moveGrant1061:grant}),false);
+ g.hero={x:1,y:0};
+ world.heroMoved(g,'Aldric','0,0',{forced:true});
+ const restored=structuredClone(g);
+ assert.equal(movement.available(restored,'Aldric'),true);
+ const quote=grant==='LT140'?movement.pathfinderPlan:movement.plan;
+ assert.equal(quote(restored,'Aldric','2,0').total,0);
+ restored.hero={x:2,y:0};
+ world.heroMoved(restored,'Aldric','1,0',{moveGrant1061:grant});
+ assert.equal(movement.available(restored,'Aldric'),false);
+ assert.equal(movement.pathfinderCanMove(restored,'Aldric'),false);
+ assert.equal(restored.actions,0);
+});
+
+test('SD033 retains the current turn contract through round and activation changes',()=>{
+ const g=fixture();
+ g.roomAuthority3300={startSeqByHero:{Aldric:1}};
+ assert.equal(movement.grant(g,'Aldric'),true);
+ assert.equal(movement.available(structuredClone(g),'Aldric'),true);
+ assert.equal(movement.available({...g,round:2},'Aldric'),false);
+ g.roomAuthority3300.startSeqByHero.Aldric++;
+ assert.equal(movement.available(g,'Aldric'),false);
+});
+
 test('LT153 uses actual available Trade Goods, retaining protected cards and unrelated supply',()=>{
  const g=fixture();g.inventory.Aldric=[item('LT153'),item('LT096',8)];
  const sealed={id:'LT106',sealed:true},active={id:'LT107',qty:2};
