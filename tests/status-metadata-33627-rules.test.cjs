@@ -86,3 +86,109 @@ test('ordinary STATE delegates unchanged, while foreign-room and non-SERVER tags
 test('an offline or unbound game does not treat room-tagged packets as its activation authority',()=>{
  for(const mutate of [ctx=>ctx.mpMode='local',ctx=>ctx.mpRoom='']){const ctx=harness(),message=packet(ctx),before=clone(ctx.g);mutate(ctx);assert.equal(ctx.ascStatus33627.applyRoomMetadata(message),false);assert.deepEqual(clone(ctx.g),before);assert.equal(ctx.mpRoomRevision,10)}
 });
+
+function statusChoiceHarness(owner){
+ const ctx=harness(),dialogs=[],sent=[];
+ const show=kind=>request=>new Promise(resolve=>dialogs.push({kind,request,resolve}));
+ Object.assign(ctx,{AbortController,queueMicrotask,controlledHero:()=>owner,mpSocket:new EventTarget(),
+  ascGameChoice:{choose:show('choose'),confirm:show('confirm')},
+  mpSend:(type,data)=>sent.push({type,data:clone(data)})});
+ ctx.mpSocket.readyState=1;
+ const receive=(type,data,recipient={})=>ctx.mpHandleMessage({type,data,room:ctx.mpRoom,from:'SERVER',...recipient});
+ return {ctx,dialogs,sent,receive};
+}
+const statusMicrotasks=()=>new Promise(resolve=>setImmediate(resolve));
+const boneOffer={id:'bone-1',victim:'Aldric',damage:1,status:'Burning',options:[
+ {id:'bone-001',label:'Bone Servant · 1/2 Health'},{id:'bone-002',label:'Bone Servant · 2/2 Health'}]};
+
+test('hosted Garruk gets labeled reaction choices and a duplicate offer shares the exact payment decision',async()=>{
+ const {ctx,dialogs,sent,receive}=statusChoiceHarness('Garruk'),waiting=[];
+ ctx.ascMechanics33621.extraTurnAwaitingReaction1061=id=>waiting.push(id);
+ const offer={requestId:'garruk-1',source:'Poison',command:{id:'turn-1',op:'end',round:3},extraTurnSource:'LT150'};
+ receive('GARRUK_STATUS_OFFER1061',offer,{room:'FOREIGN-ROOM'});
+ assert.equal(dialogs.length,0);
+ receive('GARRUK_STATUS_OFFER1061',offer);
+ receive('GARRUK_STATUS_OFFER1061',offer);
+ await statusMicrotasks();
+ assert.equal(dialogs.length,1);
+ const [{request,kind,resolve}]=dialogs;
+ assert.equal(kind,'confirm');
+ assert.equal(request.title,'Too Angry to Fall');
+ assert.equal(request.acceptLabel,'Play Too Angry to Fall');
+ assert.equal(request.declineLabel,'Decline Too Angry to Fall');
+ assert.match(request.message,/Poison.*0 Health.*1 Action.*1 Health/);
+ assert.ok(waiting.every(id=>id==='turn-1'));assert.ok(waiting.length>0);
+ assert.deepEqual(sent,[]);
+ resolve(true);
+ await statusMicrotasks();
+ const choice={type:'MECHANICS_COMMAND',data:{...offer.command,garrukStatusChoice1061:{requestId:'garruk-1',accept:true}}};
+ assert.deepEqual(sent,[choice]);
+ receive('GARRUK_STATUS_OFFER1061',offer);
+ await statusMicrotasks();
+ assert.equal(dialogs.length,1);assert.deepEqual(sent,[choice,choice]);
+});
+
+test('hosted Mordren gets the actual available servants and can explicitly decline',async()=>{
+ const {dialogs,sent,receive}=statusChoiceHarness('Mordren');
+ receive('BONE_END_STATUS_OFFER1071',boneOffer);
+ await statusMicrotasks();
+ const [{request,kind,resolve}]=dialogs;
+ assert.equal(kind,'choose');
+ assert.equal(request.title,'Bone Servant protection');
+ assert.equal(request.cancelLabel,'Decline Bone Servant protection');
+ assert.match(request.message,/Aldric.*1 Burning damage.*1 saved Action.*remove a Bone Servant/);
+ assert.deepEqual(request.options,boneOffer.options);
+ resolve(null);
+ await statusMicrotasks();
+ assert.deepEqual(sent,[{type:'BONE_END_STATUS_CHOICE1071',data:{id:'bone-1',optionId:'decline'}}]);
+});
+
+test('an interrupted hosted choice never submits a decline and can be opened again after reconnecting',async()=>{
+ const {ctx,dialogs,sent,receive}=statusChoiceHarness('Mordren');
+ receive('BONE_END_STATUS_OFFER1071',boneOffer);
+ await statusMicrotasks();
+ const beforeDisconnect=dialogs[0];
+ ctx.mpSocket.readyState=3;
+ ctx.mpSocket.dispatchEvent(new Event('close'));
+ assert.equal(beforeDisconnect.request.signal.aborted,true);
+ beforeDisconnect.resolve(null);
+ await statusMicrotasks();
+ assert.deepEqual(sent,[]);
+ ctx.mpSocket=new EventTarget();ctx.mpSocket.readyState=1;
+ receive('BONE_END_STATUS_OFFER1071',boneOffer);
+ await statusMicrotasks();
+ assert.equal(dialogs.length,2);
+ dialogs[1].resolve('bone-002');
+ await statusMicrotasks();
+ assert.deepEqual(sent,[{type:'BONE_END_STATUS_CHOICE1071',data:{id:'bone-1',optionId:'bone-002'}}]);
+});
+
+test('a Quest transition and a completed hosted command invalidate old reaction dialogs without sending any answer',async()=>{
+ const {ctx,dialogs,sent,receive}=statusChoiceHarness('Garruk');
+ const offer={requestId:'garruk-old',source:'Burning',command:{id:'turn-1',op:'end',round:3}};
+ receive('GARRUK_STATUS_OFFER1061',offer);
+ await statusMicrotasks();
+ const nextGame=clone(ctx.g);
+ nextGame.questTransitionAuthority33626.epoch++;
+ receive('STATE',{game:nextGame});
+ assert.equal(dialogs[0].request.signal.aborted,true);
+ dialogs[0].resolve(true);
+ await statusMicrotasks();
+ assert.deepEqual(sent,[]);
+ receive('GARRUK_STATUS_OFFER1061',offer);
+ await statusMicrotasks();
+ assert.equal(dialogs.length,2);
+ receive('TURN_COMMAND_ACK',{id:'irrelevant-1'});
+ assert.equal(dialogs[1].request.signal.aborted,false);
+ receive('TURN_COMMAND_ACK',{id:offer.command.id});
+ assert.equal(dialogs[1].request.signal.aborted,true);
+ dialogs[1].resolve(false);
+ await statusMicrotasks();
+ assert.deepEqual(sent,[]);
+ const live={...offer,requestId:'garruk-live',command:{...offer.command,id:'turn-2'}};
+ receive('GARRUK_STATUS_OFFER1061',live);
+ await statusMicrotasks();
+ dialogs[2].resolve(false);
+ await statusMicrotasks();
+ assert.deepEqual(sent,[{type:'TURN_COMMAND',data:{...live.command,garrukStatusChoice1061:{requestId:'garruk-live',accept:false}}}]);
+});

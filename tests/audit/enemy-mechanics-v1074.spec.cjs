@@ -4838,6 +4838,15 @@ for(const spareAction of [0,1]){
  });
 }
 
+async function answerGarrukStatusChoice(owner,peer,source,accept=true){
+ const choice=owner.getByRole('dialog',{name:'Too Angry to Fall'});
+ await expect(choice).toBeVisible();
+ await expect(choice).toContainText(`${source} would reduce Garruk to 0 Health`);
+ if(peer)await expect(peer.getByRole('dialog',{name:'Too Angry to Fall'})).toHaveCount(0);
+ await choice.getByRole('button',{name:accept?'Play Too Angry to Fall':'Decline Too Angry to Fall',exact:true}).click();
+ await expect(choice).toHaveCount(0);
+}
+
 for(const scenario of [
  {status:'Bleeding',operation:'CLAIM_TURN',accept:true},
  {status:'Poisoned',operation:'CLAIM_TURN',accept:true},
@@ -4853,27 +4862,18 @@ for(const scenario of [
   heroes:{Garruk:{hp:1,conditions:[scenario.status,...(scenario.protected?['Protected']:[])]}},cards:{Garruk:['H012-014']},
   deckCards:{Garruk:['H012-001','H012-002']},
  },true);
- const [other,owner]=room.pages,prompts=[[],[]];
+ const [other,owner]=room.pages;
  try{
-  for(const [i,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
-     prompts[i].push(dialog.message());
-     return scenario.accept&&i===1?dialog.accept():dialog.dismiss();
-    }
-    return dialog.dismiss();
-   });
-  }
   const uid=await owner.evaluate(()=>runtimeHeroState('Garruk').hand.find(card=>card.id==='H012-014').uid);
   if(starting){
    await other.evaluate(()=>ascRoomTurn33618.end());
    await owner.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
    await owner.evaluate(()=>ascRoomTurn33618.claim());
   }else await owner.evaluate(()=>ascRoomTurn33618.end());
+  if(!scenario.protected)await answerGarrukStatusChoice(owner,other,scenario.status,scenario.accept);
   await owner.waitForFunction(operation=>enemyAudit1074.packets.some(packet=>packet.type==='TURN_COMMAND_ACK'&&packet.data?.op===operation),scenario.operation);
   const game=await canonical(other),body=game.heroRuntimeStates.Garruk;
-  expect(prompts.map(group=>group.length)).toEqual([0,scenario.protected?0:1]);
+  await expect(owner.getByRole('dialog',{name:'Too Angry to Fall'})).toHaveCount(0);
   expect(body.hp).toBe(scenario.accept||scenario.protected?1:0);
   expect(body.actions).toBe(scenario.protected?2:scenario.accept?(starting?2:1):0);
   expect(body.hand.some(card=>card.uid===uid)).toBe(!scenario.accept);
@@ -5094,13 +5094,8 @@ test('H012-014 room status keeps its exact pending Burning choice when Garruk re
   party:['Lyra','Garruk'],actor:'Garruk',turnActions:{Garruk:2},
   heroes:{Garruk:{hp:1,conditions:['Burning']}},cards:{Garruk:['H012-014']},
  },true);
- const [other,owner]=room.pages,prompts=[];
+ const [other,owner]=room.pages;
  try{
-  owner.removeAllListeners('dialog');
-  owner.on('dialog',dialog=>{
-   if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){prompts.push(dialog.message());return dialog.accept()}
-   return dialog.dismiss();
-  });
   await owner.evaluate(()=>{
    const receive=mpHandleMessage;
    mpHandleMessage=function(message){if(message.type==='GARRUK_STATUS_OFFER1061'){window.heldGarrukStatus=message.data;return}return receive.apply(this,arguments)};
@@ -5120,12 +5115,12 @@ test('H012-014 room status keeps its exact pending Burning choice when Garruk re
   await owner.evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Garruk');if(!mpConnected())mpConnect()},room.code);
   await owner.waitForFunction(()=>mpJoinReady&&mpConnected());
   await owner.evaluate(()=>mpSend('REQUEST_STATE',{}));
+  await answerGarrukStatusChoice(owner,other,'Burning');
   await expect.poll(()=>disk().tooAngryToFall1061?.lossId).toBe(held.garrukStatusOffer1061.lossId);
   const saved=await canonical(other);
   expect(saved.garrukStatusOffer1061).toBeUndefined();
   expect(saved.heroRuntimeStates.Garruk).toMatchObject({hp:1,actions:1});
   expect(saved.heroRuntimeStates.Garruk.discard.filter(card=>card.uid===held.garrukStatusOffer1061.cardUid)).toHaveLength(1);
-  expect(prompts).toHaveLength(1);
  }finally{await room.close()}
 });
 
@@ -5136,17 +5131,8 @@ for(const status of ['Burning','Bleeding'])test(`H012-014 Orb of Ages pauses the
   heroes:{Garruk:{hp:1}},cards:{Garruk:['H012-014']},
   deckCards:{Garruk:['H012-001','H012-002']},
  },true);
- const [owner,other]=room.pages,prompts=[[],[]];
+ const [owner,other]=room.pages;
  try{
-  for(const [i,page] of room.pages.entries()){
-   page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
-     prompts[i].push(dialog.message());return i===0?dialog.accept():dialog.dismiss();
-    }
-    return dialog.dismiss();
-   });
-  }
   const baseline=await canonical(other),uid=baseline.heroRuntimeStates.Garruk.hand.find(card=>card.id==='H012-014').uid;
   await owner.evaluate(()=>{
    const receive=mpHandleMessage;
@@ -5164,9 +5150,9 @@ for(const status of ['Burning','Bleeding'])test(`H012-014 Orb of Ages pauses the
   expect(paused.tooAngryToFall1061).toBeUndefined();
   expect(paused.extraTurns33621?.active?.Garruk).toBeUndefined();
   await owner.evaluate(()=>window.releaseExtraOffer());
+  await answerGarrukStatusChoice(owner,other,status);
   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&packet.data?.id===id),offered.command.id);
   const after=disk();
-  expect(prompts.map(group=>group.length)).toEqual([1,0]);
   expect(after.garrukStatusOffer1061).toBeUndefined();
   expect(after.extraTurns33621.active.Garruk).toBe('LT150');
   expect(Object.keys(after.extraTurns33621.used)).toHaveLength(1);
@@ -5190,16 +5176,11 @@ for(const status of ['Burning','Bleeding'])test(`H012-014 Nightstalker saves the
   deckCards:{Garruk:['H012-001','H012-002']},
   equipped:{Garruk:{Weapon:'EQ044'}},enemies:[{id:'E001',patch:{hp:1,armor:0}}],
  },true);
- const [owner,other]=room.pages,prompts=[[],[]];
+ const [owner,other]=room.pages;
  try{
-  for(const [i,page] of room.pages.entries()){
+  for(const page of room.pages){
    page.removeAllListeners('dialog');
-   page.on('dialog',dialog=>{
-    if(dialog.type()==='confirm'&&dialog.message().includes('Too Angry to Fall')){
-     prompts[i].push(dialog.message());return i===0?dialog.accept():dialog.dismiss();
-    }
-    return dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss();
-   });
+   page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
   }
   const baseline=await canonical(other),uid=baseline.heroRuntimeStates.Garruk.hand.find(card=>card.id==='H012-014').uid;
   const key='Garruk:EQ044:'+encounter;
@@ -5234,9 +5215,9 @@ for(const status of ['Burning','Bleeding'])test(`H012-014 Nightstalker saves the
    await owner.waitForFunction(()=>mpJoinReady&&mpConnected());
    await owner.evaluate(()=>mpSend('REQUEST_STATE',{}));
   }else await owner.evaluate(()=>window.releaseExtraOffer());
+  await answerGarrukStatusChoice(owner,other,status);
   await expect.poll(()=>disk().tooAngryToFall1061?.lossId).toBe(paused.garrukStatusOffer1061.lossId);
   const after=disk();
-  expect(prompts.map(group=>group.length)).toEqual([1,0]);
   expect(after.garrukStatusOffer1061).toBeUndefined();
   expect(after.extraTurns33621.active.Garruk).toBe('EQ044');
   expect(Object.keys(after.extraTurns33621.used)).toEqual([key]);
@@ -9541,8 +9522,15 @@ for(const multi of [false,true])for(const shield of [true,false])test(
   expect([wounded.hp,chosen.hp]).toEqual([1,2]);
   expect(before.actions).toBeGreaterThan(0);
   expect(pay).toBeTruthy();
-  if(multi)await actor.evaluate(()=>ascRoomTurn33618.end());
-  else await actor.evaluate(()=>passHero32521());
+  if(multi){
+   await actor.evaluate(()=>ascRoomTurn33618.end());
+   const choice=owner.getByRole('dialog',{name:'Bone Servant protection'});
+   await expect(choice).toContainText('would suffer 1 Burning damage');
+   await expect(room.pages[2].getByRole('dialog',{name:'Bone Servant protection'})).toHaveCount(0);
+   if(actor!==owner)await expect(actor.getByRole('dialog',{name:'Bone Servant protection'})).toHaveCount(0);
+   windows.push({owner:true,message:await choice.textContent()});
+   await choice.getByRole('button',{name:new RegExp(`${name}.*2/2 Health`)}).click();
+  }else await actor.evaluate(()=>passHero32521());
   const after={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!==pay),
    discard:[...before.discard,pay],bones:[wounded],retired:[chosen.id]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
@@ -9654,7 +9642,18 @@ for(const multi of [false,true])test(
   expect([wounded.hp,healthy.hp]).toEqual([1,2]);
   expect(before.mordrenActions).toBe(2);
   if(multi)expect(before.aldricActions).toBe(0);
-  await claim(room,victim);
+  if(multi){
+   await actor.evaluate(()=>ascRoomTurn33618.claim());
+   const choice=owner.getByRole('dialog',{name:'Bone Servant protection'});
+   await expect(choice).toContainText('would suffer 1 Bleeding damage');
+   await expect(actor.getByRole('dialog',{name:'Bone Servant protection'})).toHaveCount(0);
+   windows.push({owner:true,status:'Bleeding'});
+   await choice.getByRole('button',{name:'Decline Bone Servant protection',exact:true}).click();
+   await expect(choice).toContainText('would suffer 1 Poisoned damage');
+   windows.push({owner:true,status:'Poisoned'});
+   await choice.getByRole('button',{name:/Dead Interpose.*2\/2 Health/}).click();
+   await actor.waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,victim);
+  }else await claim(room,victim);
   const after={...before,mordrenActions:1,aldricActions:3,hp:before.hp-1,
    hand:[],discard:[card],bones:[wounded],retired:[healthy.id]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
