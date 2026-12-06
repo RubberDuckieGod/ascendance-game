@@ -1,4 +1,4 @@
-/* Workbook Search Deck rows 3, 8, 12, 14, 24, 29, and 98. */
+/* Workbook Search Deck rows 3, 8, 12, 14, 15, 24, 29, and 98. */
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./location-quest-rules-33627.js'):root.ascLocationQuestRules33627);
@@ -10,6 +10,7 @@ const cards=Object.freeze({
  SD007:{name:'Buried Strongbox',gold:30,loot:1,eligible:['Ruins','Road','Battlefield']},
  SD011:{name:'Collapsed Cart',gold:10,loot:1,eligible:['Road','River','Marsh']},
  SD013:{name:'Ancient Coin',gold:25,loot:0,eligible:['Ruins','Crypt','Shrine']},
+ SD014:{name:"Smuggler's Stash",gold:25,loot:1,eligible:['Road','Cave','Ruins'],beforeTravel:true},
  SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
  SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
  SD097:{name:"Merchant's Ledger",gold:15,loot:0,eligible:['Road','Settlement','Goblin Camp']},
@@ -18,6 +19,7 @@ const cards=Object.freeze({
 const ancientOrRuins=new Set('L005 L011 L017 L032 L035 L039 L060 L063 L072 L082 L084 L085 L086 L087 L092 L098 L100 L101 L102 L104 L147 L152 L189 L196 L210 L219'.split(' '));
 const sacred=new Set('L014 L059 L067 L079 L083 L107 L113 L123 L129 L142 L145 L153 L154 L155 L166 L188 L204'.split(' '));
 const handles=id=>Object.hasOwn(cards,id);
+const beforeTravel=id=>cards[id]?.beforeTravel===true;
 const words=(...fields)=>new Set(fields.flat().filter(Boolean).flatMap(field=>String(field).split(';')).map(word=>word.trim().toLowerCase()));
 function eligible(id,tile){
  if(!handles(id)||!tile)return false;
@@ -47,5 +49,5 @@ function award(g,id,tile,drawLoot,recordGold){
  for(let n=0;n<result.loot;n++)loot.push(drawLoot()?.itemId??null);
  return {...result,loot};
 }
-return {handles,eligible,plan,award};
+return {handles,beforeTravel,eligible,plan,award};
 });

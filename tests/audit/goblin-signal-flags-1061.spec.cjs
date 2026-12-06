@@ -78,6 +78,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     g.phase = 'Hero Phase';
     g.activeHero = g.turnHero = 'Garruk';
     Object.assign(runtimeHeroState('Garruk'), { x: 0, y: 0, hp: heroMaxHp('Garruk') - 2, actions });
+    if(search==='SD050')runtimeHeroState('Garruk').conditions=['Guarded'];
     if (online) runtimeHeroState('Rowan').actions = 0;
     g.gold = 100;
     g.encDeck = [structuredClone(ENCS.find(card => card.id === encounter))];
@@ -499,6 +500,8 @@ function suppressedSearchState(game = g) {
     enemies:game.tiles['0,0'].enemies,
     guarded:game.partyHeroes.filter(hero=>(game.heroRuntimeStates[hero].conditions||[]).some(condition=>
       (typeof condition==='string'?condition:condition.name)==='Guarded')),
+    health:Object.fromEntries(game.partyHeroes.map(hero=>[hero,game.heroRuntimeStates[hero].hp])),
+    potionCount:(game.inventory?.Garruk||[]).filter(row=>row.id==='LT002').reduce((sum,row)=>sum+row.qty,0),
     preparedAmbush:!!game.preparedAmbush1061,
     hands:Object.fromEntries(game.partyHeroes.map(hero=>{
       const state=game.heroRuntimeStates[hero];
@@ -507,7 +510,18 @@ function suppressedSearchState(game = g) {
   };
 }
 
+const preDrawSearchCases=[
+  {search:'SD014',name:"Smuggler's Stash",location:'L012',gold:25,loot:1,earlier:{quest:'Q003',event:'WE001',location:'L017'}},
+  {search:'SD050',name:'Goblin Trap',location:'L006',damage:1,earlier:{quest:'Q004',event:'WE002',location:'L006'}},
+];
+function withSearchEffects(before,scenario){
+  return {...before,searches:1,gold:before.gold+(scenario.gold??0),
+    health:{...before.health,Garruk:before.health.Garruk-(scenario.damage??0)},
+    potionCount:before.potionCount+(scenario.loot??0),lootDeck:before.lootDeck.slice(scenario.loot??0),preparedAmbush:!!scenario.ambush};
+}
+
 for(const scenario of [
+  ...preDrawSearchCases,
   { search:'SD057', name:'False Cache', gold:10 },
   { search:'SD060', name:'Alarm Bell', location:'L006' },
   { search:'SD061', name:'Fresh Goblin Tracks', gold:0 },
@@ -546,13 +560,13 @@ for(const scenario of [
       const before=await page.evaluate(suppressedSearchState);
       expect(before).toMatchObject({quest:'Q010',event:'WE004',gold:100,searches:0,searchLimit:1,site:scenario.location??'L001',
         encDeck:[{id:scenario.encounter??'EN030'}],encDiscard:[],linkedSearches:[],preparedAmbush:false,
-        lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:[]});
+        lantern:Number(!!scenario.lantern),lanternAmbush:null,enemies:[],guarded:scenario.damage?['Garruk']:[]});
       expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(1);
       await drawSearch(page,scenario.search,scenario.name);
       await expect.poll(()=>page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
       expect(await page.evaluate(()=>g.gold)).toBe(before.gold);
       await page.locator('#resolveSearch').click();
-      const expected={...before,gold:before.gold+(scenario.gold??0),searches:1,preparedAmbush:!!scenario.ambush};
+      const expected=withSearchEffects(before,scenario);
       for(const client of [page,peer].filter(Boolean)){
         await expect.poll(()=>client.evaluate(suppressedSearchState)).toEqual(expected);
         await expect.poll(()=>client.evaluate(()=>[!!pSearch,!!pEnc,heroActionCount('Garruk')])).toEqual([false,false,0]);
@@ -568,6 +582,41 @@ for(const scenario of [
       await info.attach('we004-search-receipt',{body:JSON.stringify({before,after:await page.evaluate(suppressedSearchState),encounterCommands}),contentType:'application/json'});
     }finally{if(peer)await peer.close();}
   });
+}
+
+for(const scenario of preDrawSearchCases)for(const online of [false,true]){
+  signalTest(`${scenario.search} applies the printed pre-draw effect before the earlier Travel Encounter in ${online?'two clients':'solo'}`,
+    async({page,browser,server},info)=>{
+      const errors=[];
+      await open(page,server.url,errors);
+      const state=await seed(page,{search:scenario.search,...scenario.earlier,fixed:1,actions:1,searchLimit:1,online});
+      const peer=online?await browser.newPage():null;
+      try{
+        if(peer){
+          fs.writeFileSync(path.join(server.dir,`${room}.json`),JSON.stringify({room,state}));
+          await open(peer,server.url,errors);
+          await join(page,'Garruk');await join(peer,'Rowan');
+          await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+        }
+        const before=await page.evaluate(suppressedSearchState);
+        expect(before).toMatchObject({quest:scenario.earlier.quest,event:scenario.earlier.event,site:scenario.earlier.location,searches:0,
+          gold:100,encDeck:[{id:'EN030'}],encDiscard:[],guarded:scenario.damage?['Garruk']:[]});
+        await drawSearch(page,scenario.search,scenario.name);
+        await page.locator('#resolveSearch').click();
+        await encounterPending(page);
+        const beforeSetup={...withSearchEffects(before,scenario),encDeck:[]};
+        const read=async()=>peer?suppressedSearchState((await canonical(peer)).game):page.evaluate(suppressedSearchState);
+        await expect.poll(read).toEqual(beforeSetup);
+        await expect.poll(()=>page.evaluate(suppressedSearchState)).toEqual(beforeSetup);
+        expect(await page.evaluate(()=>heroActionCount('Garruk'))).toBe(0);
+        await page.locator('#resolveEnc').click();
+        await page.waitForFunction(()=>!pEnc);
+        const after=await read();
+        expect(after).toMatchObject({gold:beforeSetup.gold,potionCount:beforeSetup.potionCount,searches:1,encDiscard:[{id:'EN030'}]});
+        expect(errors).toEqual([]);
+        await info.attach('predraw-search-receipt',{body:JSON.stringify({before,beforeSetup,after}),contentType:'application/json'});
+      }finally{if(peer)await peer.close();}
+    });
 }
 
 for(const online of [false,true])for(const beast of [false,true]){

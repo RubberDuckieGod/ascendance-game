@@ -315,11 +315,16 @@ test('WE004 skips an ordinary Travel or First Visit draw while the prior World E
 const printedSearchCards=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').match(/^const SEARCH=(.+);$/m)[1]);
 const lookoutSearchSite={id:'L006',name:'Goblin Lookout',terrain:'Forest',type:'Goblin Structure',traits:['Outdoor','Goblin Structure']};
 const caveSearchSite={id:'L012',name:'Cave Entrance',terrain:'Cave',type:'Cave Entrance',traits:['Outdoor','Cave Entrance']};
+const watchtowerSearchSite={id:'L017',name:'Fallen Watchtower',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins']};
 const stonebrookSearchSite={id:'L000',name:'Stonebrook',terrain:'Village',type:'Settlement',traits:['Settlement','Safe Haven','Civilized']};
 const caravanSearchSite={id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan',traits:['Outdoor','Caravan']};
 const fortressSearchSite={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',type:'Fortress',traits:['Outdoor','Fortress']};
 const encampmentSearchSite={id:'L010',name:'Goblin Encampment',terrain:'Forest',type:'Goblin Camp',traits:['Outdoor','Goblin Camp']};
 const suppressedTravelSearches=[
+ {id:'SD014',site:caveSearchSite,gold:25,lootBeforeTravel:true,linkedEffects:true,
+  control:{quest:'Q003',event:'WE001',site:watchtowerSearchSite,encounter:'EN030',modifier:0,fixed:1}},
+ {id:'SD050',site:lookoutSearchSite,damageBeforeTravel:1,linkedEffects:true,
+  control:{quest:'Q004',event:'WE002',encounter:'EN030',modifier:0,fixed:1}},
  {id:'SD057',gold:10},
  {id:'SD060',site:lookoutSearchSite,control:{quest:'Q004',event:'WE002',encounter:'EN030',modifier:1}},
  {id:'SD061'},
@@ -350,7 +355,10 @@ function configureTravelSearch(g,expected,quest,event){
  g.heroDeck=[{id:'H001-001',uid:'we004-search-aldric-card',name:'Aldric’s own card'}];
  g.lyraDeck=[{id:'H002-001',uid:'we004-search-lyra-card',name:'Lyra’s own card'}];
  if(expected.lantern)g.inventory.Lyra.push({key:'loot:LT137',kind:'loot',id:'LT137',qty:1});
+ if(expected.lootBeforeTravel)g.lootDeck=['LT118','LT001'];
+ if(expected.damageBeforeTravel)g.conditions=['Guarded'];
 }
+const stashLoot={key:'loot:LT001',kind:'loot',id:'LT001',qty:1};
 function seedUnfinishedSearchReward(g,catalogue){
  const enemyId='older-search-scout';
  g.tiles['1,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],revealed:true,visited:true,
@@ -406,18 +414,25 @@ for(const expected of suppressedTravelSearches)test(
   const resolved=await settle();assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
   if(resolved.data.result.pending)t.diagnostic(JSON.stringify({unexpectedEncounter:resolved.data.result.pending.card.id,
    severity:resolved.data.result.pending.severity,remainingStock:read().game.encDeck.map(card=>card.id)}));
-  assert.deepEqual(resolved.data.result.suppressedTravelSearch,{cardId:expected.id,gold:expected.gold??0});
+  assert.deepEqual(resolved.data.result.suppressedTravelSearch,{cardId:expected.id,gold:expected.lootBeforeTravel?0:expected.gold??0});
   assert.equal(resolved.data.result.pending,undefined);
   assert.equal(resolved.data.result.preparedAmbush1061,expected.ambush);
   assert.equal(resolved.data.result.unnaturalSilenceDraws1061,undefined);
   assert.equal(resolved.data.result.scatteredBones1061,undefined);
+  if(expected.lootBeforeTravel)assert.deepEqual(resolved.data.result.searchGoldReward,{cardId:'SD014',name:"Smuggler's Stash",gold:25,loot:['LT001']});
+  if(expected.damageBeforeTravel)assert.deepEqual(resolved.data.result.searchStats1061,
+   {name:'Goblin Trap',damage:[{hero:'Aldric',amount:1}],actions:0});
   assert.equal((await settle()).data.duplicate,true);
   assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{id:'new-request'})).type,'EXPLORATION_COMMAND_REJECTED');
   const check=state=>{
    assert.equal(state.game.gold,100+(expected.gold??0));
-   for(const key of ['encDeck','encDiscard','lootDeck','lootDiscard','heroDeck','heroHand','lyraDeck','lyraHand','inventory','conditions','lanternAmbush1061']){
+   for(const key of ['encDeck','encDiscard','lootDiscard','heroDeck','heroHand','lyraDeck','lyraHand','conditions','lanternAmbush1061']){
     assert.deepEqual(state.game[key],pending.game[key],key);
    }
+   assert.deepEqual(state.game.lootDeck,expected.lootBeforeTravel?['LT118']:pending.game.lootDeck);
+   assert.deepEqual(state.game.inventory,expected.lootBeforeTravel?{...pending.game.inventory,Aldric:[stashLoot]}:pending.game.inventory);
+   assert.equal(state.game.hp,pending.game.hp-(expected.damageBeforeTravel??0));
+   assert.equal(state.game.lyra.hp,pending.game.lyra.hp);
    assert.deepEqual(state.game.lyra.conditions,pending.game.lyra.conditions);
    assert.deepEqual(state.game.tiles['0,0'].enemies,[]);
    assert.equal(preparedAmbush.blocked(state.game),!!expected.ambush);
@@ -440,17 +455,18 @@ for(const expected of suppressedTravelSearches)test(
    retainedModifier:restoredState.game.searchNextEncounterMod,gold:restoredState.game.gold,
    priorUnfinishedSearch:restoredState.game.searchTravelGold1061?.entries['17']?.status,
    lanternCarriedUntriggered:expected.lantern?true:undefined,
+   hpBeforeAfter:expected.damageBeforeTravel?[pending.game.hp,restoredState.game.hp]:undefined,
+   heldLoot:expected.lootBeforeTravel?restoredState.game.inventory.Aldric:undefined,
    preparedAmbush:preparedAmbush.blocked(restoredState.game),retainedHeroDecks:true,persistedAfterRestart:true}));
  }finally{for(const c of clients)c.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-for(const id of ['SD062','SD068','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
+for(const id of ['SD050','SD062','SD068','SD072'])test(`${id} WE004 skips its card at the printed-ineligible Watchtower without spending an Action`,async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-we004-search-terrain-')),port=await freePort(),g=fixture();
  const room='WE004-SEARCH-TERRAIN',file=path.join(dir,room+'.json');
  let child,actor;
  try{
-  const site={id:'L017',name:'Fallen Watchtower',terrain:'Ruins',type:'Ruins',traits:['Outdoor','Ruins']};
-  configureTravelSearch(g,{id,site},'Q010','WE004');
+  configureTravelSearch(g,{id,site:watchtowerSearchSite},'Q010','WE004');
   g.encDeck=[regionalEncounterCards.catalog(g).find(card=>card.id==='EN002')];
   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
   child=await start(dir,port);actor=await connect(port,room,'Aldric');
@@ -511,7 +527,18 @@ for(const expected of earlierTravelSearches)test(
   const game=read();
   assert.equal(game.tiles['0,0'].searchCount,1);
   assert.deepEqual(game.encDeck.map(card=>card.id),['EN028']);
-  assert.equal(game.gold,100);
+  assert.equal(game.gold,expected.lootBeforeTravel?125:100);
+  if(expected.lootBeforeTravel){
+   assert.deepEqual(searchResult.searchGoldReward.loot,['LT001']);
+   assert.deepEqual(game.inventory.Aldric,[stashLoot]);
+   assert.deepEqual(game.lootDeck,['LT118']);
+  }
+  if(expected.damageBeforeTravel){
+   assert.equal(game.hp,g.hp-1);
+   assert.equal(game.lyra.hp,g.lyra.hp);
+   assert.equal(statusRules.has(game,'Guarded'),true);
+   assert.deepEqual(searchResult.searchStats1061,{name:'Goblin Trap',damage:[{hero:'Aldric',amount:1}],actions:0});
+  }
   if(expected.id==='SD062')assert.deepEqual(game.lanternAmbush1061?.locations,ambush?['0,0']:undefined);
   if(heroCards){
    assert.deepEqual(game.heroHand.map(card=>card.uid),['we004-search-aldric-card']);
@@ -553,8 +580,51 @@ for(const expected of earlierTravelSearches)test(
   if(expected.id==='SD065')assert.equal(read().searchTravelGold1061,undefined);
   t.diagnostic(JSON.stringify({quest,event,site:game.tiles['0,0'].id,encounter,baseRoll:pending.baseRoll,fixed,
    modifier,severity:pending.severity,actionPayment:[3,2],searchCount:1,goldBeforeResolve:game.gold,
+   hpBeforeEncounter:expected.damageBeforeTravel?game.hp:undefined,lootBeforeEncounter:expected.lootBeforeTravel?game.inventory.Aldric:undefined,
    goldAfterResolve:gold===undefined?undefined:read().gold,heroCardsBeforeResolve:heroCards?[game.heroHand[0].uid,game.lyraHand[0].uid]:undefined,
    ambush,enemiesAfterRejoin:enemies,guardBeforeSetup:guarded}));
+ }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+for(const id of ['SD014','SD050'])test(`${id} settles its pre-draw effect when no eligible Travel stock remains`,async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-predraw-stock-')),port=await freePort(),g=fixture();
+ const room='PREDRAW-STOCK',file=path.join(dir,room+'.json'),expected=suppressedTravelSearches.find(row=>row.id===id);
+ let child,actor;
+ try{
+  const {quest,event,site}=expected.control;
+  configureTravelSearch(g,{...expected,site:site??expected.site},quest,event);
+  g.encDeck=[regionalEncounterCards.catalog(g).find(card=>card.id==='EN015')];g.encDiscard=[];
+  if(id==='SD014')g.lootDeck=['LT118'];
+  else g.equipped.Aldric.Armor='EQ083';
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);actor=await connect(port,room,'Aldric');
+  await actor.wait(actor.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[id]});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,id);
+  assert.equal(draw.data.turn.actions.Aldric,2);
+  const result=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.travelUnavailable,true);
+  assert.equal(result.data.result.pending,undefined);
+  const after=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  assert.equal(after.game.tiles['0,0'].searchCount,1);assert.equal(after.game.actions,2);
+  assert.deepEqual(after.game.encDeck.map(card=>card.id),['EN015']);
+  assert.deepEqual(after.game.encDiscard,[]);
+  assert.equal(after.explorationAuthority3305.pendingByHero.Aldric,undefined);
+  if(id==='SD014'){
+   assert.equal(after.game.gold,125);
+   assert.deepEqual(after.game.lootDeck,['LT118']);
+   assert.deepEqual(after.game.inventory.Aldric,[]);
+   assert.deepEqual(result.data.result.searchGoldReward.loot,[null]);
+  }else{
+   assert.equal(after.game.hp,g.hp);
+   assert.equal(statusRules.armorDefenseReady1061(after.game,'Aldric','EQ083'),false);
+   assert.equal(result.data.result.searchStats1061.damage[0].amount,0);
+  }
+  t.diagnostic(JSON.stringify({site:after.game.tiles['0,0'].id,gold:after.game.gold,health:after.game.hp,
+   retainedTravel:after.game.encDeck[0].id,availableLoot:after.game.lootDeck,damage:result.data.result.searchStats1061?.damage[0].amount}));
  }finally{actor?.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 

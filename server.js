@@ -7732,6 +7732,7 @@ function reorderEncounter3305(r,cmd){
  if([...buckets.values()].some(q=>q.length))return {error:'Encounter reorder did not consume the full room Encounter Deck.'};g.encDeck=next;return {changed:true};
 }
 const authoredSearchEncounterTerrain3305=new Map([
+ ['SD050',['Goblin Camp','Goblin Structure','Road']],
  ['SD062',['Forest','Road']],
  ['SD068',['Cave','Forest','Beast Lair']],
  ['SD072',['Goblin Camp','Fortress','Mine']],
@@ -7789,7 +7790,7 @@ function awardSearchEvidence1058(g,p,cancel){
  return partyResourceSources1058.search(g,g.tiles?.[p.tileKey]);
 }
 function isOldSupplyCrateManifest3305(g,tile){return locationQuest33627.q002ManifestAvailable(g,tile)}
-const directTravelSearchModifier={SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD074:0,SD075:1,SD090:0};
+const directTravelSearchModifier={SD014:0,SD050:0,SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD074:0,SD075:1,SD090:0};
 const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051','SD059']);
 const roomSearchStats1061=new Set(['SD044','SD047','SD049','SD051']);
 function goblinSignalSearchTile1061(g,hero,tileKey){
@@ -8007,6 +8008,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const warPartySearch=!cancel&&!manifest&&searchId==='SD072';
  const directTravelSearch=!cancel&&!manifest&&Object.hasOwn(directTravelSearchModifier,searchId);
  const suppressedTravelSearch=!cancel&&!manifest?encounterDeck33624.suppressedSearchTravel(g,searchId):null;
+ const goblinTrap=!cancel&&!manifest&&searchId==='SD050';
+ const paysBeforeTravel=paysSearchGold&&searchGoldRewards1061.beforeTravel(searchId);
  const villageScout=!cancel&&!manifest&&searchId==='SD081';
  if(villageScout){
   const position=statusRules33627.position(g,hero);
@@ -8066,7 +8069,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   if(signalEncounter.error)return signalEncounter;
   if(signalEncounter.pending.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
  }
- let searchEncounter;
+ let searchEncounter,beforeTravelReward,searchStats,travelUnavailable;
  if(suppressedTravelSearch||ambushSearch||warPartySearch||directTravelSearch){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||p.tileKey!==`${position.x},${position.y}`){
@@ -8074,6 +8077,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
   }
   const authoredTerrain=authoredSearchEncounterTerrain3305.get(searchId);
   if(authoredTerrain&&!C1058.eligible({elig:authoredTerrain},searchSite))return {error:'Resolve the current Search at its eligible Location.'};
+  if(goblinTrap){
+   if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
+    return {error:'Resolve Goblin Trap at its eligible Location.'};
+   const amount=statusRules33627.heroDamage(g,hero,1,{damageSource1061:p.card.name});
+   if(heroDefeated3300(g,hero))statusRules33627.markHeroDefeated(g,hero);
+   searchStats={name:p.card.name,damage:[{hero,amount}],actions:0};
+  }
+  if(paysBeforeTravel)beforeTravelReward=searchGoldRewards1061.award(g,searchId,tile,
+   ()=>drawSearchLoot3305(g,hero,tile,{physical:true}));
   if(suppressedTravelSearch){
    if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))
     return {error:'Resolve the current Search at its eligible Location.'};
@@ -8087,16 +8099,19 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
    const worldModifier=ambushSearch?world+(Number.isSafeInteger(prior)?prior:0):goblinSignal1061.rolledSearchContextModifier(g,tile)+printed;
    const origin={x:position.x,y:position.y,hero,...(!ambushSearch?{searchSeverityMod:printed}:{})};
    searchEncounter=drawEncounter3305(r,hero,{source:'Search Card',origin,worldModifier},p);
-   if(searchEncounter.error)return searchEncounter;
-   if(searchEncounter.pending?.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
+   if(searchEncounter.error){
+    if(!(goblinTrap||paysBeforeTravel)||!['Encounter Deck is empty.','No eligible Travel Encounter is available at this Location.'].includes(searchEncounter.error))return searchEncounter;
+    travelUnavailable=true;searchEncounter=undefined;
+   }
+   if(searchEncounter?.pending?.severityMode==='rolled'&&Object.hasOwn(g,'searchNextEncounterMod'))g.searchNextEncounterMod=0;
   }
  }
  if(manifest)locationQuest33627.claimQ002Manifest(g,tile);
  const crateReward=crateChoice==='manifest'?{kind:'manifest'}:crateChoice?settleOldSupplyCrate3305(g,hero,tile,crateChoice):null;
  const hiddenCacheReward=!cancel&&!manifest&&cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(p.card)==='SD001'?
   drawSearchLoot3305(g,hero,tile,{cache:true,sourceTag:'Hidden Cache'}):null;
- const searchGoldReward=paysSearchGold?searchGoldRewards1061.award(g,searchId,tile,
-  ()=>drawSearchLoot3305(g,hero,tile,{physical:true})):null;
+ const searchGoldReward=beforeTravelReward||(paysSearchGold?searchGoldRewards1061.award(g,searchId,tile,
+  ()=>drawSearchLoot3305(g,hero,tile,{physical:true})):null);
  if(searchGoldReward){
   if(tile.id==='L036'&&!tile.wellStockedCabinUsed){
    tile.wellStockedCabinUsed=true;
@@ -8135,14 +8150,13 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  if(!signalEncounter&&!searchEncounter)delete r.explorePending3305[hero];
  const beacon=!cancel&&tile?.id==='L187'&&locationQuest33627.releaseQ056BeaconVault(g,{pendingByHero:r.explorePending3305});
  const moveCard=!cancel&&!manifest&&exploreCardKey3305(p.card);
- const protectsSearch=!settlesStats&&oneDamageSearch1061.has(moveCard)&&p.hero===hero&&p.round===Number(g.round)&&
+ const protectsSearch=!goblinTrap&&!settlesStats&&oneDamageSearch1061.has(moveCard)&&p.hero===hero&&p.round===Number(g.round)&&
   p.tileKey===enemyWorld1074.key(statusRules33627.position(g,hero));
  const protectedByReinforced=[];
  if(protectsSearch){
   const targets=moveCard==='SD051'?party3300(g).filter(h=>p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
   for(const h of targets)if(statusRules33627.damageArmor1061(g,h,1)===0)protectedByReinforced.push(h);
  }
- let searchStats;
  if(settlesStats){
   const targets=searchId==='SD044'?[]:searchId==='SD051'?
    party3300(g).filter(h=>!heroDefeated3300(g,h)&&p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
@@ -8177,6 +8191,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={}){
  const beaconDiscount=beaconInstructions&&locationQuest33627.grantBeaconInstructions(g);
  return {
   changed:true,cancelled:cancel,...travelSearch,
+  ...(travelUnavailable?{directTravelSearch:searchId,travelUnavailable:true}:{}),
   ...(suppressedTravelSearch?{suppressedTravelSearch,fullStateChanged:true,resourceChanged:!!suppressedTravelSearch.gold}:{}),
   ...(beaconDiscount?{beaconInstructions1061:true,fullStateChanged:true}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
