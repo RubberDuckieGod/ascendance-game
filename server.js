@@ -1221,6 +1221,7 @@ const paidLocalStrikes1061={
  'H001-003':{hero:'Aldric',name:'Defensive Slash',claim:'defensiveSlash1061'},
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
+ 'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
@@ -1252,9 +1253,10 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
      statusRules33627.actionError(statusRules33627.body(g,hero))||
      events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061).length!==1)return refuse;
  }else if(attack.ranged)return refuse;
- if(cardId==='H001-004'&&Array.isArray(command.changes)&&command.changes.some(row=>
-    Array.isArray(row?.addConditions)&&row.addConditions.some(status=>statusRules33627.name(status)==='Stunned')))
-  return {error:'Pommel Strike’s Stunned must come from the verified Attack damage.'};
+ const status=cardId==='H001-004'?'Stunned':cardId==='H002-003'?'Exposed':null;
+ if(status&&Array.isArray(command.changes)&&command.changes.some(row=>
+    Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
+  return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
@@ -11090,8 +11092,11 @@ wss.on('connection',ws=>{
       rejectPerfectForm('Defensive Slash has already resolved.');return;
      }
      (settled.adventureLog??=[]).unshift('Defensive Slash: Aldric gains +1 Armor until the start of his next turn.');
-    }else if(localStrike.cardId==='H001-004')withEnemyRules1074(settled,()=>enemyWorld1074.pommelStrike1061(settled,enemy,applied.hpBefore-applied.hpAfter,
-     {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
+    }else if(localStrike.cardId==='H001-004'||localStrike.cardId==='H002-003'){
+     const effect=localStrike.lyra?enemyWorld1074.exposeWeakness1061:enemyWorld1074.pommelStrike1061;
+     withEnemyRules1074(settled,()=>effect(settled,enemy,applied.hpBefore-applied.hpAfter,
+      {log:line=>(settled.adventureLog??=[]).unshift(line),random:()=>crypto.randomInt(0,6)/6}));
+    }
     enemyProof1074.verifiedAttackers.add(hero);
    }
    if(drivingAttack){

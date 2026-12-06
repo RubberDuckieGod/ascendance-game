@@ -67,7 +67,7 @@ const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 const paidLocalStrikeClaims1061={
  'H001-003':'defensiveSlash1061','H001-004':'pommelStrike1061',
- 'H002-001':'quickStrikeCard1061',
+ 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061',
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;
@@ -4353,7 +4353,7 @@ function install(){
  });
  for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({
   hero,label:a[1],enemy:a[0],card:hero==='Aldric'?a[2]?.card:hero==='Lyra'?a[3]?.card:undefined,source:hero==='Lyra'?a[3]:undefined,
-  replace:e=>{a[0]=e;if(hero==='Aldric'&&a[2]?.card)a[2].target=e},
+  replace:e=>{a[0]=e;if(hero==='Aldric'&&a[2]?.card)a[2].target=e;if(hero==='Lyra'&&a[3]?.card)a[3].target=e},
  }));
  window.mastersHuntAttack1061=function(h,card,target){
   const en=target.en,game=G(),rule=globalThis.ascMastersHunt1061;

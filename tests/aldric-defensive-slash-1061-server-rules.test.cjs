@@ -388,8 +388,12 @@ test('Room Rally pays an exact card for two selected same-Location Heroes, saves
  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),done);
 });
 
-for(const protectedHit of [false,true])test(`Room Quick Strike pays one exact Basic and ${protectedHit?'Protected prevents the high-Armor point':'high Armor leaves the Basic minimum'}`,{timeout:22000},async t=>{
- const name='Quick Strike',id='H002-001',initialHP=1;
+for(const [name,id,claim,initialHP,protectedHit,draw,exposed] of [
+ ['Quick Strike','H002-001','quickStrikeCard1061',1,false,true,false],
+ ['Quick Strike','H002-001','quickStrikeCard1061',1,true,false,false],
+ ['Expose Weakness','H002-003','exposeWeaknessCard1061',5,false,false,true],
+ ['Expose Weakness','H002-003','exposeWeaknessCard1061',5,true,false,false],
+])test(`Room ${name} pays one exact Basic and ${protectedHit?'Protected prevents the high-Armor point':'high Armor leaves the Basic minimum'}`,{timeout:22000},async t=>{
  const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-paid-lyra-basic-')),room='LYRA-BASIC-CARD';
  const file=path.join(dir,room+'.json'),players=[],uid='exact-lyra-basic';
  let host;
@@ -405,11 +409,11 @@ for(const protectedHit of [false,true])test(`Room Quick Strike pays one exact Ba
  const play=(socket,key,selected=enemy,cardUid=uid)=>socket.rpc('COMBAT_COMMAND',null,{
   id:key,sourceHash1074:W.C.source.sha256,changes:[],enemyEvents1074:[{enemyId:selected.roomEnemyId3301,incoming:1,
    afterDamage:protectedHit?0:1,beforeState:selected.enemyState1074||{},attack:{eventId:key,attackerId:'Lyra',attackerKind:'hero',
-    isAttack:true,melee:true,equipmentCard1061:id,quickStrikeCard1061:{cardUid,selectedEnemyId:selected.roomEnemyId3301}}}],
+    isAttack:true,melee:true,equipmentCard1061:id,[claim]:{cardUid,selectedEnemyId:selected.roomEnemyId3301}}}],
  });
  const read=g=>({actions:g.lyra.actions,hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
   hp:g.tiles['0,0'].enemies[0]?.hp||0,remoteHP:g.tiles['1,0'].enemies[0]?.hp,
-  protected:S.has(g.tiles['0,0'].enemies[0],'Protected')});
+  exposed:S.has(g.tiles['0,0'].enemies[0],'Exposed'),protected:S.has(g.tiles['0,0'].enemies[0],'Protected')});
  const before=read(opening);
  refused(await play(peer,'wrong-owner'),'COMBAT_COMMAND');
  refused(await play(owner,'wrong-card',enemy,'unheld-uid'),'COMBAT_COMMAND');
@@ -419,7 +423,7 @@ for(const protectedHit of [false,true])test(`Room Quick Strike pays one exact Ba
  fs.rmdirSync(file+'.tmp');
  assert.deepEqual(read(await peer.game()),before);
  accepted(await play(owner,'confirmed-hit'),'COMBAT_COMMAND');
- const expected={...before,actions:2,discard:[uid],hand:protectedHit?[]:['next-hero-card'],hp:initialHP-Number(!protectedHit),protected:false};
+ const expected={...before,actions:2,discard:[uid],hand:draw?['next-hero-card']:[],hp:initialHP-Number(!protectedHit),protected:false,exposed};
  assert.deepEqual(read(await peer.game()),expected);
  const disconnected=once(peer.ws,'close');peer.ws.terminate();await disconnected;
  const joined=await connect(port,room,'Aldric',peer.token);players.push(joined);
@@ -427,4 +431,8 @@ for(const protectedHit of [false,true])test(`Room Quick Strike pays one exact Ba
  assert.equal((await play(owner,'confirmed-hit')).data.duplicate,true);
  refused(await play(owner,'fresh-replay'),'COMBAT_COMMAND');
  assert.deepEqual(read(await owner.game()),expected);
+ if(exposed){
+  accepted(await owner.rpc('TURN_COMMAND','PASS',{heldActions:2}),'TURN_COMMAND');
+  assert.equal(read(await joined.game()).exposed,true);
+ }
 });

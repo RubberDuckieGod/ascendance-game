@@ -10,6 +10,10 @@ const own=(value,key)=>Object.prototype.hasOwnProperty.call(value||{},key);
 const clone=value=>value==null?value:JSON.parse(JSON.stringify(value));
 function roomScope(gg){return {instance:String(gg?.campaign?.instanceId32537||'legacy'),quest:String(gg?.campaign?.currentQuest||''),epoch:Number(gg?.questTransitionAuthority33626?.epoch||0)}}
 function sameScope(a,b){return !!a&&!!b&&a.instance===b.instance&&a.quest===b.quest&&a.epoch===b.epoch}
+function hasExposeWeaknessSource(enemy){
+ const sources=enemy?.statusDurations33628?.Exposed?.sources;
+ return Array.isArray(sources)&&sources.some(entry=>entry?.source==='H002-003');
+}
 // Activation receipts and Encounter closure are server-owned metadata. Their
 // notifications must not replace unrelated callbacks that are still waiting for
 // the compatibility snapshot, including the actual Hero's kill credit.
@@ -43,6 +47,11 @@ function applyRoomMetadata(message){
   }
   for(const [key,from]of Object.entries(source.tiles||{})){
    const target=gg.tiles?.[key];if(!target||target.id!==from.id)continue;
+   for(const enemy of target.enemies||[]){
+    if(!enemy.roomEnemyId3301||!hasExposeWeaknessSource(enemy))continue;
+    const canonical=(from.enemies||[]).find(current=>current.roomEnemyId3301===enemy.roomEnemyId3301);
+    if(canonical&&!hasExposeWeaknessSource(canonical))R.expire(enemy,'source',{source:'H002-003'});
+   }
    if(from.consecratedAuthority33627&&typeof from.consecratedAuthority33627==='object')for(const field of ['consecratedAuthority33627','consecratedUntilRound','consecratedBy']){if(own(from,field))target[field]=clone(from[field]);else delete target[field]}
    if(own(from,'blightHealingSuppressedRound33624'))target.blightHealingSuppressedRound33624=clone(from.blightHealingSuppressedRound33624);
   }

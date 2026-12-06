@@ -60,3 +60,35 @@ test('Pommel Strike applies Stunned only after damage to a living Enemy in Aldri
  target.hp=0;
  assert.equal(W.pommelStrike1061(g,target,2),false);
 });
+
+test('Expose Weakness needs damage after Protected, and expires after Lyra’s next actual turn rather than the Round',()=>{
+ const g=game(),en={enemyId:'E001',name:'Protected Raider',hp:5,maxHp:5,armor:99,conditions:['Protected']};
+ g.tiles={'0,0':{enemies:[en]}};g.activeHero='Lyra';
+ const attack={attackerId:'Lyra',attackerKind:'hero',isAttack:true};
+ S.heroStart(g,'Lyra',{token:'lyra-first'});
+ const incoming=Math.max(1,4-en.armor),prevented=W.damageEnemy(g,en,incoming,attack);
+ assert.equal(prevented.damage,0);assert.equal(en.hp,5);assert.equal(W.exposeWeakness1061(g,en,prevented.damage),false);
+ const hit=W.damageEnemy(g,en,incoming,attack);
+ assert.equal(hit.damage,1);assert.equal(en.hp,4);assert.equal(W.exposeWeakness1061(g,en,hit.damage),true);
+ const resumed=structuredClone(g),target=resumed.tiles['0,0'].enemies[0];
+ S.heroEnd(resumed,'Lyra',{token:'lyra-first'});assert.equal(S.has(target,'Exposed'),true);
+ S.expire(target,'end',{token:'enemy-own-turn'});
+ S.heroEnd(resumed,'Aldric',{token:'aldric-first'});assert.equal(S.has(target,'Exposed'),true);
+ resumed.round++;
+ S.heroStart(resumed,'Lyra',{token:'lyra-next'});assert.equal(S.has(target,'Exposed'),true);
+ S.heroEnd(resumed,'Lyra',{token:'lyra-next'});
+ assert.equal(S.has(target,'Exposed'),false);
+});
+
+test('Expose Weakness preserves a separately sourced Exposed status at Lyra’s next end and does not mark a defeated Enemy',()=>{
+ const g=game(),en={enemyId:'E001',name:'Goblin Raider',hp:4,conditions:[]};
+ g.tiles={'0,0':{enemies:[en]}};
+ S.heroStart(g,'Lyra',{token:'lyra-first'});
+ assert.equal(W.exposeWeakness1061(g,en,1),true);
+ S.recordTemporaryApplication(en,'Exposed',{source:'H002-013',duration:'Until triggered or removed.',wasPresent:true});
+ S.heroStart(g,'Lyra',{token:'lyra-next'});S.heroEnd(g,'Lyra',{token:'lyra-next'});
+ assert.equal(S.has(en,'Exposed'),true);
+ assert.equal(en.statusDurations33628.Exposed.sources[0].source,'H002-013');
+ S.remove(en,'Exposed');en.hp=0;
+ assert.equal(W.exposeWeakness1061(g,en,1),false);
+});

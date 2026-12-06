@@ -434,16 +434,25 @@ for(const online of [false,true])test(`Native Rally ${online?'room':'solo'} pays
 function lyraBasicCardFixture({online,id}){
  init('Q003',online?['Lyra','Aldric']:['Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
- Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:false,conditions:[]});
+ // Both Expose targets survive. Give Lyra enough Health to play two real enemy phases regardless of dice.
+ const heroHp=id==='H002-003'?60:8;
+ Object.assign(g.lyra,{hp:heroHp,maxHp:heroHp,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:false,conditions:[]});
  g.actions=3;g.hero={x:0,y:0};
  g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
  const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id).sort((a,b)=>a.uid.localeCompare(b.uid));
  if(g.lyraHand.length!==2)throw Error('Expected the two physical Lyra cards.');
  g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
  const origin=g.tiles['0,0'];Object.assign(origin,{edges:{E:1},enc:false,visited:true});
+ const hp=id==='H002-001'?1:5;
  const enemies=['Protected control','High Armor target','Unselected remote'].map((name,index)=>{
   const enemy=encounterEnemy320('E001');
-  Object.assign(enemy,{name,hp:1,max:1,armor:99,conditions:index===0?['Protected']:[],activatedRound:2});return enemy;
+  Object.assign(enemy,{name,hp,max:hp,armor:99,conditions:index===0?['Protected']:[],activatedRound:2});
+  // Earlier Stuns let the room cross a genuine phase without unrelated enemy Attack choices.
+  if(online&&id==='H002-003'){
+   enemy.conditions.push('Stunned');
+   ascStatusRules33627.recordTemporaryApplication(enemy,'Stunned',{source:'Fixture prior turn',duration:'Until the end of its next activation.',round:g.round});
+  }
+  return enemy;
  });
  origin.enemies=enemies.slice(0,2);
  g.tiles={'0,0':origin,'1,0':{...structuredClone(origin),id:'L001',name:'Forest Path',edges:{W:1},enemies:enemies.slice(2)}};
@@ -454,21 +463,40 @@ function lyraBasicCardFixture({online,id}){
 }
 function lyraBasicCardState(id){
  const S=ascStatusRules33627,targets=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]);
- return {actions:g.lyra.actions,hand:g.lyraHand.filter(c=>c.id===id).map(c=>c.uid),
+ return {round:g.round,phase:g.phase,hp:g.lyra.hp,turn:ascRoomTurn33618.state()?.turnHero??null,
+  actions:g.lyra.actions,hand:g.lyraHand.filter(c=>c.id===id).map(c=>c.uid),
   otherHeld:g.lyraHand.filter(c=>c.id!==id).map(c=>c.uid),discard:g.lyraDiscard.filter(c=>c.id===id).map(c=>c.uid),
   top:g.lyraDeck[0]?.uid||null,targets:Object.fromEntries(targets.map(enemy=>[enemy.name,{hp:enemy.hp,protected:S.has(enemy,'Protected'),exposed:S.has(enemy,'Exposed')}]))};
 }
-for(const online of [false,true])test(`Native Lyra Basic Quick Strike ${online?'room':'solo'} distinguishes the Armor minimum from genuine prevention`,async({browser},info)=>{
- const name='Quick Strike',id='H002-001';
+for(const [id,name,online,autoEnd] of [
+ ['H002-001','Quick Strike',false,false],['H002-001','Quick Strike',true,false],
+ ['H002-003','Expose Weakness',false,false],['H002-003','Expose Weakness',true,false],
+ ['H002-003','Expose Weakness',true,true],
+])test(`Native Lyra Basic ${name} ${online?'room':'solo'} distinguishes the Armor minimum from genuine prevention${autoEnd?' and expires after the final Action':''}`,async({browser},info)=>{
  test.setTimeout(60000);
  const room='LYRA-BASIC-'+randomUUID().slice(0,8).toUpperCase();
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
- const prompts=[];let selection=null;
+ const prompts=[],phaseEvents=[];let selection=null;
+ for(const [actor,hero] of [[page,'Lyra'],[peer,'Aldric']])if(actor){
+  actor.on('pageerror',error=>phaseEvents.push({hero,error:error.message}));
+  actor.on('websocket',socket=>{
+   for(const event of ['framereceived','framesent'])socket.on(event,({payload})=>{
+    let packet;try{packet=JSON.parse(payload)}catch{return}
+    if(!/^(?:ROUND_RESOLVE|TURN_COMMAND_REJECTED|PHASE_STATE)/.test(packet.type))return;
+    phaseEvents.push({hero,event,type:packet.type,reason:packet.data?.reason,error:packet.data?.error,
+     round:packet.data?.round??packet.data?.state?.game?.round,phase:packet.data?.phase??packet.data?.state?.game?.phase});
+   });
+  });
+ }
  try{
   if(peer)await open(peer);
   await open(page,dialog=>{
    const message=dialog.message();prompts.push(message);
+   if(autoEnd&&message.startsWith('Choose target:')){
+    const target=message.match(/^(\d+)\. Protected control /m);
+    if(target)return dialog.accept(target[1]);
+   }
    return selection!==null&&message.startsWith(name+':')?dialog.accept(selection):dialog.dismiss();
   });
   const seed=await page.evaluate(lyraBasicCardFixture,{online,id});
@@ -488,12 +516,46 @@ for(const online of [false,true])test(`Native Lyra Basic Quick Strike ${online?'
   await check(denied);if(peer)await check(denied,peer);
   selection='2';await play();
   const lasting={...denied.targets};
-  delete lasting['High Armor target'];
-  const outcome={actions:1,hand:[],discard:[first,second],otherHeld:[before.top],targets:lasting};
+  if(id==='H002-001')delete lasting['High Armor target'];
+  else lasting['High Armor target']={...lasting['High Armor target'],hp:4,exposed:true};
+  const outcome={actions:1,hand:[],discard:[first,second],otherHeld:id==='H002-001'?[before.top]:[],targets:lasting};
   await check(outcome);if(peer)await check(outcome,peer);
   expect((await read()).targets).toEqual(lasting);
   if(peer){await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');await check(outcome,peer)}
   else{await page.evaluate(()=>applyLoadedSave(buildSaveFile('Lyra Basic Attack')));await check(outcome)}
+  if(id==='H002-003'){
+   if(peer){
+    await closeTurn(page);await check({targets:{'High Armor target':{exposed:true}}},peer);
+    await claim(peer,'Aldric',2);await closeTurn(peer);
+    await check({round:3,phase:'Hero Phase',targets:{'High Armor target':{exposed:true}}});
+    expect((await read()).hp).toBeGreaterThan(0);
+    await claim(page,'Lyra',3);
+    if(autoEnd){
+     await check({actions:3,turn:'Lyra'},peer);
+     for(let actions=2;actions>=0;actions--){
+      await page.locator('#attack').click();
+      await check({actions,turn:actions?'Lyra':null,targets:{
+       'Protected control':{hp:2+actions},'High Armor target':{hp:4,exposed:actions>0},
+      }},peer);
+     }
+    }else await closeTurn(page);
+    await check({round:3,turn:null,targets:{'High Armor target':{exposed:false}}},peer);
+    await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+    await check({round:3,targets:{'High Armor target':{exposed:false}}},peer);
+   }else{
+    await page.evaluate(()=>endTurn());await check({round:3,phase:'Hero Phase',targets:{'High Armor target':{exposed:true}}});
+    expect((await read()).hp).toBeGreaterThan(0);
+    await page.evaluate(()=>endTurn());await check({round:4,phase:'Hero Phase',targets:{'High Armor target':{exposed:false}}});
+    await page.evaluate(()=>applyLoadedSave(buildSaveFile('Expose Weakness expired')));
+    await check({round:4,targets:{'High Armor target':{exposed:false}}});
+   }
+  }
   await info.attach('lyra-basic-receipt',{body:JSON.stringify({before,denied,outcome,final:await read(),prompts}),contentType:'application/json'});
+ }catch(error){
+  const states=await Promise.allSettled([page,peer].filter(Boolean).map(actor=>actor.evaluate(()=>({
+   phase:g.phase,round:g.round,lyraHp:g.lyra.hp,turn:ascRoomTurn33618.state(),recent:g.adventureLog?.slice(0,8),
+  }))));
+  await info.attach('lyra-basic-phase-failure',{body:JSON.stringify({states,phaseEvents,prompts}),contentType:'application/json'});
+  throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
