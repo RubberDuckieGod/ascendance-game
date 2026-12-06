@@ -8790,7 +8790,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Malachar'&&(c=offer('H011-014',`${en.name} would damage Malachar.`)))out.reduce+=3;
    if(h==='Garruk'&&(c=offer('H012-013',`${en.name} would damage Garruk.`)))out.reduce+=2;
    if(h==='Veyra'){if((c=offer('H013-014',`${en.name} declares an Attack.`)))addEnemyStatus(en,'Weakened');if((c=offer('H013-015',`${en.name} would damage Veyra.`)))out.reduce+=hasHarmful(en)?3:2}
-   if(h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
+   if(!arguments[6]?.typedAttack&&raw>0&&h==='Mordren'&&(S().bone[locKey(h)]||0)>0&&(c=offer('H014-012',`${en.name} would damage Mordren.`))){removeBone(locKey(h));out.reduce+=4}
    if(h==='Lucien'){
     if((c=offer('H015-013',`${en.name} targets Lucien.`)))out.reduce+=2;
     const runtime=window.ascEnemyRuntime1074;
@@ -8805,7 +8805,7 @@ if(typeof addHeroCondition==='function'){
    if(h==='Asha'){if((c=offer('H016-015',`${en.name} would damage Asha.`)))out.reduce+=2;if((c=offer('H016-016',`${en.name} targets Asha.`)))out.armor+=1}
    return out};
  // Cross-Hero reactions: Dead Interpose and Asha Protective Ancestor / Spirit Warning.
- const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(ally==='Mordren'&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
+ const rw1=runtimeHeroReactionWindow;runtimeHeroReactionWindow=async function(en,target,die,atkVal,raw,enemyRange){let out=await rw1.apply(this,arguments)||{};for(const ally of ['Mordren','Asha']){if(!isPartyHero(ally)||heroDefeated(ally)||ally===target.id)continue;let a=st(ally),tp=heroPos(target.id),ap=heroPos(ally),d=graphDistance(ap.x,ap.y,tp.x,tp.y),c;if(!arguments[6]?.typedAttack&&raw>0&&ally==='Mordren'&&d===0&&(S().bone[key(tp.x,tp.y)]||0)>0){c=extraReactionOffer(ally,'H014-013',`${heroDisplayName(target.id)} would suffer damage where a Bone Servant is present.`);if(c&&spendExtraReaction(ally,c)){removeBone(key(tp.x,tp.y));out.reduce=(out.reduce||0)+3}}if(ally==='Asha'&&d===0){c=extraReactionOffer(ally,'H016-015',`${heroDisplayName(target.id)} would suffer damage in Asha's Location.`);if(c&&spendExtraReaction(ally,c))out.reduce=(out.reduce||0)+2}if(ally==='Asha'&&d<=1){c=extraReactionOffer(ally,'H016-016',`${heroDisplayName(target.id)} is targeted within Spirit Warning range.`);if(c&&spendExtraReaction(ally,c))out.armor=(out.armor||0)+1}}return out};
  // Post-damage reactions and damage-driven innates for the new Heroes.
  const dmg329=damageHeroBy;damageHeroBy=function(h,n,label='Effect'){
    let before=heroCurrentHp(h);let r=dmg329.apply(this,arguments);let x=st(h);

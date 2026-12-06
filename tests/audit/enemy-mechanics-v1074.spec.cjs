@@ -151,6 +151,11 @@ function fixture(options={}){
  for(const location of options.boneServants||[]){
   if(!ascBattlefieldSupport1071.place(g,location))throw Error('Expected a legal resting Bone Servant at '+location);
  }
+ if(options.firstServantWounded){
+  const first=ascBattlefieldSupport1071.pieces(g)[0];
+  if(!first)throw Error('Expected a physical Bone Servant to wound');
+  ascBattlefieldSupport1071.damage(g,first.id,1);
+ }
  if(options.savedBrood){
   const mother=g.tiles[options.savedBrood].enemies.find(enemy=>enemyId322(enemy)==='E023');
   ascEnemyWorld1074.activationStart(g,mother);
@@ -8321,4 +8326,67 @@ test(`${weapon} ${multi?'Room':'Solo'} native Twin Blades stops after the first 
   for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(after);
   await info.attach('twin-blades-physical-crossbow',{body:JSON.stringify({before,after,prompts}),contentType:'application/json'});
  }finally{await room.close();}
+});
+
+for(const multi of [false,true])for(const shield of [true,false])test(
+ `${multi?'Room':'Solo'}: ${shield?'Bone Shield':'Dead Interpose'} pays Mordren’s chosen card and Servant before an Enemy hit`,
+ async({browser},info)=>{
+ const hero='Mordren',victim=shield?hero:'Aldric',name=shield?'Bone Shield':'Dead Interpose',cardId=shield?'H014-012':'H014-013';
+ const room=await setup(browser,{party:['Aldric',hero],actor:'Aldric',
+  heroes:{Aldric:{hp:shield?13:5,maxHp:14},[hero]:{hp:shield?5:12,maxHp:12}},
+  heroXp:{[hero]:200},heroLevels:{[hero]:2},turnActions:{Aldric:2,[hero]:2},
+  cards:{[hero]:shield?[cardId,cardId]:[cardId]},
+  deckCards:{[hero]:['H014-001','H014-002','H014-003','H014-004','H014-005','H014-006','H014-007','H014-008']},
+  boneServants:['0,0','0,0'],firstServantWounded:true,
+  enemies:[{id:'E003',key:'1,0',patch:{hp:24,max:24,move:0,attack:4}}],
+ },multi);
+ const [worker,owner=worker]=room.pages,cardNumber=shield?2:1,reduction=shield?4:3;
+ let roundCompletion;
+ const read=(game,victim)=>{
+  const mordren=game.heroRuntimeStates.Mordren;
+  return {round:game.round,hp:victim==='Mordren'?mordren.hp:game.hp,
+   hand:mordren.hand.map(card=>card.uid),discard:mordren.discard.map(card=>card.uid),
+   bones:game.heroCreatedPieces3294.filter(piece=>piece.type==='bone').map(({id,hp,locationKey})=>({id,hp,locationKey})),
+   retired:game.boneRetired1071||[]};
+ };
+ const state=async page=>read(await page.evaluate(()=>serializableGameState().game),victim);
+ try{
+  const before=await state(owner),[wounded,chosen]=before.bones,pay=before.hand[cardNumber-1];
+  expect([wounded.hp,chosen.hp]).toEqual([1,2]);
+  if(!multi)await worker.evaluate(()=>{Math.random=()=>0.01});
+  roundCompletion=finishRound(room);
+  roundCompletion.catch(()=>{});
+  if(!shield){
+   // Finish Aldric’s ordinary declaration window before Mordren sees the damage.
+   await expect(worker.locator('#reactionText')).toContainText('attacking Aldric');
+   await worker.locator('#declineReaction').click();
+  }
+  const group=owner.getByRole('group',{name:'Bone Servant Reaction choices'});
+  await expect(group).toBeVisible({timeout:12000});
+  if(multi)await expect(worker.getByRole('group',{name:'Bone Servant Reaction choices'})).toHaveCount(0);
+  const warning=await owner.locator('#reactionText').innerText();
+  expect(warning).toMatch(new RegExp(`would deal \\d+ damage to ${shield?hero:"(?:Sir )?Aldric"}`));
+  const damage=Number(/would deal (\d+) damage/.exec(warning)[1]);
+  await group.getByRole('button',{name:`${name} · card ${cardNumber} · Bone Servant 2 (2/2 Health)`,exact:true}).click();
+  await roundCompletion;
+  const after=await state(owner);
+  expect(after.hp).toBe(before.hp-Math.max(0,damage-reduction));
+  expect(after.bones).toEqual([wounded]);
+  expect(after.retired).toContain(chosen.id);
+  expect(after.discard).toContain(pay);
+  expect(after.hand).not.toContain(pay);
+  if(shield)expect(after.hand).toContain(before.hand[0]);
+  if(multi){
+   const canonicalState=await canonical(worker);
+   expect(read(canonicalState,victim)).toEqual(after);
+   const response=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>
+    packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.boneProtection1071)?.data);
+   expect(response).toMatchObject({answeredBy:hero,boneProtection1071:{hero,victim,cardUid:pay,pieceId:chosen.id,
+    prevented:Math.min(damage,reduction),damage:Math.max(0,damage-reduction),cost:1}});
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  expect(await state(owner)).toEqual(after);
+  await info.attach('mordren-paid-bone-protection',{contentType:'application/json',
+   body:JSON.stringify({warning,before,after,cardId,pay,chosen},null,2)});
+ }finally{await room.close();await roundCompletion?.catch(()=>{})}
 });

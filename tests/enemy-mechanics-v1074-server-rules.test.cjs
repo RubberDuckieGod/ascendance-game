@@ -15115,3 +15115,80 @@ test('H014-005 Servant Assault commits one direct hit through protection without
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
 });
+
+for(const [cardId,name,victim,damage,reduction] of [
+ ['H014-012','Bone Shield','Mordren',4,4],
+ ['H014-013','Dead Interpose','Aldric',4,3],
+])test(`${name} authenticates Mordren’s exact card and Servant before saving the surviving Hero`,async()=>{
+ const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren';
+ const card={id:cardId,uid:'paid-'+cardId,name,cost:1,speed:'Reaction'};
+ const spare={id:'H014-012',uid:'spare-shield-'+cardId,name:'Bone Shield',cost:1,speed:'Reaction'};
+ const {a,b,name:roomName}=await room('E001',{owner:'Aldric',peer:hero,setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.levels[hero]=2;
+  g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card,spare],discard:[]}};
+  assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
+  Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await a.canonical()).data,enemy=one(prior.game),enemyId=enemy.roomEnemyId3301;
+ const [wounded,chosen]=Battlefield.pieces(prior.game),choiceId='BONE-PROTECTION-'+cardId;
+ const hitId=`${W.phaseToken(prior.game)}:${enemy.enemyUid1074}:1/1`;
+ const witness={enemyId,enemyKey:'0,0',victim,hitId,damage};
+ const send=(socket,id,proof)=>socket.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:hero,phaseTxnId:job.phaseTxnId,
+  sourceUid:enemyId,sourceHash1074:C.source.sha256,boneProtection1071:proof});
+ const reply=(socket,id,proof)=>socket.wait(send(socket,id,proof),m=>m.data?.id===id);
+ assert.equal((await reply(b,'BONE-UNASSIGNED',witness)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await reply(a,'BONE-FALSE-ORIGIN',{...witness,enemyKey:'1,0'})).data.optionId,'decline');
+ assert.equal((await reply(a,'BONE-ZERO',{...witness,damage:0})).data.optionId,'decline');
+ const ownerAt=b.messages.length;send(a,choiceId,witness);
+ const choice=(await b.wait(ownerAt,m=>m.data?.id===choiceId&&m.type==='ENEMY_CHOICE_OFFER1074')).data;
+ assert.equal(choice.hero,hero);assert.equal(choice.fallback,false);
+ const option=choice.options.find(option=>option.label.startsWith(name)&&option.label.includes('2/2 Health'));
+ assert.ok(option,JSON.stringify(choice));
+ const select={id:choiceId,optionId:option.id};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',select),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length,beforeChoice=b.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ const receipt=(await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data?.id===choiceId)).data.boneProtection1071;
+ assert.deepEqual(receipt,{hero,victim,cardId,cardUid:card.uid,pieceId:chosen.id,locationKey:'0,0',
+  cost:1,prevented:reduction,damage:damage-reduction});
+ await b.wait(beforeChoice,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074');
+ const replay=b.send('ENEMY_CHOICE_RESPONSE1074',select);
+ assert.equal((await b.wait(replay,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074')).data.duplicate,true);
+ assert.equal((await reply(a,'BONE-REPEAT',{...witness,damage:Math.max(1,damage-reduction)})).data.optionId,'decline');
+ const state=copy(prior),game=state.game,caster=game.heroRuntimeStates[hero],target=S.body(game,victim);
+ const snapshot=value=>({actions:S.body(value,hero).actions,victim:S.body(value,victim).hp,
+  hand:S.body(value,hero).hand,discard:S.body(value,hero).discard,round:value.round,
+  bones:Battlefield.pieces(value),retired:value.boneRetired1071||[]});
+ const initial=snapshot(prior.game);
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ assert.match((await commit()).data.reason,/approved Bone Servant Reactions/);
+ game.boneProtectionPhase1071={[choiceId]:receipt};
+ assert.match((await commit()).data.reason,/approved physical card and remove the chosen Bone Servant/);
+ const play=Battlefield.useBoneProtection(game,{victim,damage,cardUid:card.uid,pieceId:chosen.id});
+ assert.deepEqual(play,receipt);
+ S.heroDamage(game,victim,play.damage,{isAttack:true,meleeAttack:true,damageType:'Physical'});
+ assert.equal(target.hp,initial.victim-(damage-reduction));
+ const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Bone Servant Reaction could not be saved/);
+  assert.deepEqual(snapshot((await b.canonical()).data.game),initial);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game,expected={...snapshot(game),actions:0};
+ assert.deepEqual(snapshot(saved),expected);assert.equal(saved.boneProtectionPhase1071,undefined);
+ assert.equal(caster.actions,initial.actions-1);assert.equal(expected.bones[0].id,wounded.id);
+ assert.equal(expected.bones[0].hp,1);assert.deepEqual(expected.retired,[chosen.id]);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const ended=once(b.ws,'close');b.ws.terminate();await ended;
+ const resumed=await connect(roomName,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(snapshot((await resumed.canonical()).data.game),expected);
+});

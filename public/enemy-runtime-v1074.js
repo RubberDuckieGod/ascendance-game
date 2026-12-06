@@ -1624,9 +1624,40 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  if(after<loss.before)queueStormwoven(game,en,target,loss.before,after);
  if(after<=0&&!effect.deferHeroFate)for(const row of W.all(game))sourceEffects(row.en,'heroDefeat',[W.normalHero(game,target,options())]);
 }
+async function boneProtectionWindow1071(game,en,victim,damage){
+ const rules=window.ascBattlefieldSupport1071,hero='Mordren',used=[],hosted=boundObjectiveRoom();
+ const phaseTxnId=hosted&&equipmentPhaseId();
+ const witness=phaseTxnId&&aldricDefenseWitness1061(game,en,false).attack;
+ if(hosted&&(!online()||!witness||!en.roomEnemyId3301))return damage;
+ while(damage>0){
+  const choices=rules.boneProtectionChoices(game,victim,damage,used);
+  if(!choices.length)break;
+  let answer,selected;
+  if(hosted){
+   answer=await roomEquipmentDamage(hero,phaseTxnId,'boneProtection1071',{
+    ...witness,enemyId:en.roomEnemyId3301,victim,damage,
+   });
+   selected=answer.boneProtection1071;
+  }else{
+   answer=await showEnemyReactionChoice({id:crypto.randomUUID(),hero,ability:'Mordren.BoneProtection',
+    prompt:`${en.name} would deal ${damage} damage to ${heroDisplayName(victim)}. Spend 1 saved Action and choose one Bone Servant to remove?`,
+    options:[...choices,{id:'decline',label:'Decline Reaction'}]});
+   selected=choices.find(choice=>choice.id===answer?.optionId);
+  }
+  if(G()!==game)throw Error('The room changed before Mordren’s Bone Servant Reaction resolved.');
+  if(!selected)break;
+  const result=rules.useBoneProtection(game,{victim,damage,cardUid:selected.cardUid,pieceId:selected.pieceId,used});
+  if(result.error||hosted&&Object.entries(result).some(([key,value])=>selected[key]!==value))
+   throw Error('The chosen Bone Servant Reaction could not resolve.');
+  if(hosted)(game.boneProtectionPhase1071??={})[answer.id]=result;
+  used.push(result.cardId);damage=result.damage;
+ }
+ return damage;
+}
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
+ if(damage>0)damage=await boneProtectionWindow1071(game,en,target.id,damage);
  const salve=window.ascWargHunterSalve1061;
  const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
   ?amount=>salve.reduce(game,target.id,en,amount,{log,record:online()&&equipmentPhaseId()?receipt=>{
@@ -2285,6 +2316,7 @@ function showEnemyReactionChoice(data){
   const coordinated=[Coordinated.attackAbility,Coordinated.moveAbility].includes(data.ability);
   const heroic=[Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability);
   const braceReckless=choices.some(choice=>choice.id==='reckless-counter'),sharedDefense=data.ability==='Shared Defense Order';
+  const boneProtection=data.ability==='Mordren.BoneProtection';
   const previousUseHidden=use.hidden;
   const pathfinder=data.ability===window.ascScoutCompass1061?.phaseAbility,previousDecline=decline.textContent;
   let destinations;
@@ -2293,6 +2325,7 @@ function showEnemyReactionChoice(data){
   text.textContent=data.prompt;
   if(pathfinder){heading.textContent='Scout’s Compass — Pathfinder';text.style.whiteSpace='pre-line';decline.textContent=data.options.find(option=>option.id==='decline').label;}
   if(sharedDefense){heading.textContent='Choose Reaction Order';decline.textContent='Decline my Reaction';}
+  if(boneProtection)heading.textContent='Choose a Bone Servant Reaction';
   if(blink)heading.textContent='Blink';
   if(coordinated||heroic){heading.textContent=heroic?'Heroic Charge':'Coordinated Strike';decline.textContent='Decline';}
   if(arcLightning)heading.textContent=staticFocus?'Storm Wand — Static Focus':'Wand of Sparks — Arc Lightning';
@@ -2301,9 +2334,9 @@ function showEnemyReactionChoice(data){
   use.disabled=false;overlay.classList.remove('hidden');
   const finish=optionId=>{overlay.classList.add('hidden');use.onclick=null;use.hidden=previousUseHidden;decline.onclick=null;decline.hidden=false;decline.textContent=previousDecline;heading.textContent=previousHeading;text.style.whiteSpace=priorWhitespace;destinations?.remove();enemyReactionPrompt=null;resolve(optionId?{optionId}:null)};
   promptState.finish=finish;
-  if(tidal||arcLightning||braceReckless||lastCitadel||blink||coordinated||heroic||sharedDefense||phaseShift&&choices.length>1){
+  if(tidal||arcLightning||braceReckless||lastCitadel||blink||coordinated||heroic||sharedDefense||boneProtection||phaseShift&&choices.length>1){
    destinations=document.createElement('div');destinations.setAttribute('role','group');
-   destinations.setAttribute('aria-label',sharedDefense?'Reaction order':arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):phaseShift?'Phase Shift choices':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':coordinated?'Coordinated Strike choices':heroic?'Heroic Charge choices':tidal?'Tidal Pull destinations':'Brace counterattack choices');
+   destinations.setAttribute('aria-label',boneProtection?'Bone Servant Reaction choices':sharedDefense?'Reaction order':arcLightning?(staticFocus?'Static Focus targets':'Arc Lightning targets'):phaseShift?'Phase Shift choices':lastCitadel?'Last Citadel attack targets':blink?'Blink destinations':coordinated?'Coordinated Strike choices':heroic?'Heroic Charge choices':tidal?'Tidal Pull destinations':'Brace counterattack choices');
    destinations.style.cssText='display:flex;gap:8px;flex-wrap:wrap';
    for(const choice of choices){
     const button=document.createElement('button');button.type='button';button.textContent=choice.label;
@@ -4166,7 +4199,7 @@ function installRoom(){
  const receive=window.mpHandleMessage;
  window.mpHandleMessage=function(message){
   if(message?.room!==mpRoom)return receive.apply(this,arguments);const data=message.data||{};if(immediateWorker&&!/^ENEMY_ACTIVATION_/.test(message.type)&&/^(?:ROOM_STATE|STATE|HERO_|COMBAT_|RESOURCE_|EXPLORATION_|TURN_|PHASE_)/.test(message.type))return;
-  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
+  if(message.type==='ENEMY_CHOICE_OFFER1074'){queueMicrotask(async()=>{try{let answer=choiceAnswers.get(data.id);if(!answer){answer=(data.braceStage||['evasive','smoke'].includes(data.lyraStage)||data.phaseWandCurse1061||data.phaseMaulCounter1061||data.postDamageCounter1061||[Coordinated.attackAbility,Coordinated.moveAbility,Charge.selfAttackAbility,Charge.chooseAllyAbility,Charge.allyAttackAbility].includes(data.ability)||data.ability===window.ascScoutCompass1061?.phaseAbility||data.ability===window.ascKnightsLongsword1061?.ability||['Mordren.BoneProtection','Shared Defense Order','H003-009.Sanctuary','H003-011.Aegis','H004-007.ArcaneBarrier','H004-008.Blink','H004-009.SpellReflection','H004-010.PhaseShift','H004-011.TemporalStasis','H005-017.Overwatch','H005-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning','EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability))?await showEnemyReactionChoice(data):data.lyraStage?lyraReactionDialog1061(data):data.maleficEcho1061?{optionId:confirm(data.prompt)?'echo':'decline'}:data.tooAngryToFall1061?{optionId:confirm(data.prompt)?'survive':'decline'}:promptChoice(data);if(!answer)return;choiceAnswers.set(data.id,answer)}mpSend('ENEMY_CHOICE_RESPONSE1074',{id:data.id,...answer})}catch(error){log(error.message)}});return;}
   if(message.type==='ENEMY_CHOICE_RESULT1074'){const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.resolve(data)}return;}
   if(['ENEMY_CHOICE_REJECTED1074','ENEMY_CHOICE_CANCELLED1074'].includes(message.type)){if(enemyReactionPrompt?.id===data.id)enemyReactionPrompt.finish(null);const waiting=choiceWaiters.get(data.id);if(waiting){choiceWaiters.delete(data.id);waiting.reject(new Error(data.reason||'Enemy choice was cancelled.'))}else log(data.reason||'Enemy choice was cancelled.');return;}
   if(message.type==='ENEMY_ACTIVATION_PENDING1074'){
