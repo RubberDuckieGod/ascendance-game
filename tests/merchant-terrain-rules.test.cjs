@@ -229,6 +229,26 @@ test('SD080 expires without an affordable physical copy and the owner can declin
  assert.equal(R.searchOffer(poor,lostMerchant).opened,true);poor.round++;
  assert.ok(R.purchase(poor,'Aldric','LT096','loot').error);
 });
+test('SD080 applies the WE002 Equipment price before its discount and floors a legal Loot price at zero',()=>{
+ const g=fixture();
+ g.campaign.activeEvent='WE002';
+ g.lootDeck=['LT004','LT096'];
+ assert.equal(R.searchOffer(g,lostMerchant).opened,true);
+ assert.equal(R.quote(g,'Aldric','EQ097').price,72);
+ assert.equal(R.quote(g,'Aldric','LT096','loot').price,8);
+ const equipment=clone(g);
+ assert.equal(R.purchase(equipment,'Aldric','EQ097').price,72);
+ assert.equal(equipment.gold,28);
+ assert.deepEqual(equipment.equipmentDecks.Common,[]);
+ assert.deepEqual(equipment.lootDeck,['LT004','LT096']);
+ const loot=clone(g);
+ loot.gold=0;loot.reputation=8;
+ assert.equal(R.purchase(loot,'Aldric','LT004','loot').price,0);
+ assert.equal(loot.gold,0);
+ assert.deepEqual(loot.lootDeck,['LT096']);
+ assert.deepEqual(loot.inventory.Aldric,[{key:'loot:LT004',kind:'loot',id:'LT004',qty:1}]);
+ assert.deepEqual(loot.equipmentDecks.Common,['EQ097']);
+});
 test('Traveling Merchant Severity 7+ includes purchasable Legendary non-Unique stock',()=>{
  const g=fixture();R.encounterOffer(g,encounter('EN029',7));assert.ok(R.access(g,'Aldric').rarities.includes('Legendary'));assert.equal(g.activeMerchant.discount,25);
 });
