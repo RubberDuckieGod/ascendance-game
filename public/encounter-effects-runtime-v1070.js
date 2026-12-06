@@ -17,17 +17,31 @@ function install(){
    window.ascResourceLedger33621?.rebase?.();window.ascHeroLedger33621?.rebase?.('encounter-effect-1070');
   }finally{window.ascApplyingRoom33621=applying}
  }
- function choosePlan(label,choices,resolve){
-  for(let count=0;count<80;count++){
-   const out=resolve(choices);
-   if(!out.choice)return out;
-   const c=out.choice,raw=prompt(label+' — '+c.label+'\n'+c.options.map((o,i)=>(i+1)+'. '+o.label).join('\n'),'1');
-   if(raw===null)return {cancelled:true};
-   const choice=c.options[Number(raw)-1];
-   if(!choice)return {error:'Choose a listed option.'};
-   choices[c.key]=choice.value;
-  }
-  return {error:'Unresolved Encounter choices.'};
+ function encounterChoiceCurrent(matches){
+  const game=g,round=game.round,phase=game.phase,scope=window.ascEnemyWorld1074.scope(game);
+  const actor=controlledHero(),room=mpRoom,hosted=boundRoom();
+  return ()=>g===game&&g.round===round&&g.phase===phase&&window.ascEnemyWorld1074.scope(g)===scope&&
+   controlledHero()===actor&&mpRoom===room&&boundRoom()===hosted&&(!hosted||online()&&mpJoinReady)&&matches();
+ }
+ async function choosePlan(title,choices,resolve,current){
+  const controller=new AbortController();
+  const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+  try{
+   for(let count=0;count<80;count++){
+    if(!current()||controller.signal.aborted)return {cancelled:true};
+    const out=resolve(choices);
+    if(!out.choice)return out;
+    const {key,label,options}=out.choice;
+    const selected=await window.ascGameChoice.choose({title,message:label,
+     options:options.map((option,id)=>({id,label:option.label})),
+     cancelLabel:'Cancel',signal:controller.signal});
+    if(selected===null||!current()||controller.signal.aborted)return {cancelled:true};
+    const option=options[selected];
+    if(!option)return {error:'Choose a listed option.'};
+    choices[key]=option.value;
+   }
+   return {error:'Unresolved Encounter choices.'};
+  }finally{clearInterval(monitor);controller.abort()}
  }
  function recordSearchGold(row,prior){
   if(row&&!row.wagonWreck)window.ascHotfix1067.ledger(g,prior,{source:'Search reward',hero:row.hero,cardId:row.searchId,detail:row.encounterName});
@@ -87,11 +101,12 @@ function install(){
   if(online()&&(!pending.roomAuthority3305||h!==mpRole))return {error:'Only the owning Hero may resolve this Encounter.'};
   busy=true;
   try{
+   const current=encounterChoiceCurrent(()=>pEnc===pending);
    const canonical=online()&&window.ascHazardEncounterPending1070?.().find(row=>row.hero===h&&row.encounterSerial33621===pending.encounterSerial33621);
    const p={...pending,...canonical,hero:h,firstVisitTileKey:pending.firstVisitTileKey||(pending.source==='First Visit'&&pending.origin?pending.origin.x+','+pending.origin.y:null),encounterSerial33621:pending.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1},choices={};
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
-   const preview=choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env));
-   if(preview.cancelled)return preview;
+   const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
+   if(preview.cancelled||!current())return {cancelled:true};
    if(preview?.error||preview?.choice||!preview?.game){const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}}
    let result;
    if(online()){
@@ -129,8 +144,9 @@ function install(){
   const choices={};
   busy=true;
   try{
-   const trial=choosePlan('Undertow',choices,provided=>R.continueUndertow(g,actor,{serial:row.serial,choices:provided},{room:online()}));
-   if(trial.cancelled)return;
+   const current=encounterChoiceCurrent(()=>!pLoc&&!pSearch&&!pEnc&&R.undertow(g)?.serial===row.serial);
+   const trial=await choosePlan('Undertow',choices,provided=>R.continueUndertow(g,actor,{serial:row.serial,choices:provided},{room:online()}),current);
+   if(trial.cancelled||!current())return;
    if(trial.error){log(trial.error);return}
    let result=trial.result;
    if(online()){
