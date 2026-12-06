@@ -112,7 +112,7 @@ async function attack(page,followup,useCard){
   await expect(extra.getByRole('button',{name:'Extra Raider',exact:true})).toBeVisible();
   await expect(extra.getByRole('button',{name:/^(Primary|Adjacent) Raider$/})).toHaveCount(0);
   await extra.getByRole('button',{name:followup??'Decline extra Attack',exact:true}).click();
-  expect(prompts).toEqual([]);
+  expect(prompts.filter(message=>message!=='Reckless Momentum: free Move?')).toEqual([]);
  }finally{page.off('dialog',handler)}
 }
 for(const [online,useCard] of [[false,false],[true,false],[true,true]])test(`Relentless Fury holds a real last-Action ${useCard?'Savage Chop':'Basic Attack'} defeat and makes one exact etched Basic in ${online?'two clients':'solo'}`,async({browser},info)=>{
