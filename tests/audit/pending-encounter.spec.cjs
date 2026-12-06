@@ -10,16 +10,23 @@ async function isolatedServer(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server,errors,dialogChoice=()=> '1'){page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.type()==='prompt'?d.accept(dialogChoice(d.message())):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618);await page.evaluate(()=>{window.promptPackets=[];const prior=mpHandleMessage;mpHandleMessage=function(m){promptPackets.push(m);return prior.apply(this,arguments)}})}
-async function seed(page,server,room,{stale=false,quietRoad=null}={}){
- const snapshot=await page.evaluate(({stale,quietRoad})=>{
-  init('Q003',['Garruk','Rowan']);
+async function seed(page,server,room,{stale=false,quietRoad=null,worldFinale=false}={}){
+ const snapshot=await page.evaluate(({stale,quietRoad,worldFinale})=>{
+  init(worldFinale?'Q010':'Q003',['Garruk','Rowan']);
   const tile=structuredClone(g.pool.find(location=>location.id==='L001'));
-  if(!tile?.traits?.includes('Outdoor'))throw Error('Q003 Forest Path must be Outdoor.');
-  Object.assign(tile,{enemies:[],searchCount:0,searchLimit:2,revealed:true,visited:true});
-  g.tiles['0,0']=tile;g.pool=g.pool.filter(location=>location.id!==tile.id);
+  if(!tile?.traits?.includes('Outdoor'))throw Error('Forest Path must be Outdoor.');
+  Object.assign(tile,{enemies:[],searchCount:0,searchLimit:worldFinale?1:2,revealed:true,visited:!worldFinale});
+  g.tiles[worldFinale?'0,-1':'0,0']=tile;
+  g.pool=g.pool.filter(location=>location.id!==tile.id);
   g.round=10;g.phase='Hero Phase';g.activeHero='Garruk';g.turnHero='Garruk';g.encDeck=[structuredClone(ENCS.find(c=>c.id==='EN030'))];g.encDiscard=[];g.gold=23;
   g.searchDeck=[structuredClone(SEARCH.find(c=>c.id==='SD057'))];
   runtimeHeroState('Garruk').hp=heroMaxHp('Garruk')-2;runtimeHeroState('Garruk').actions=3;runtimeHeroState('Rowan').actions=0;
+  if(worldFinale){
+   g.campaign.activeEvent='WE004';
+   tile.enc=true;tile.revealResolved=true;
+   g.encDeck.push(structuredClone(ENCS.find(c=>c.id==='EN028')));
+   render();
+  }
   if(quietRoad){
    g.campaign.activeEvent='WE001';
    const card=(id,fixedSeverity)=>({...structuredClone(ENCS.find(row=>row.id===id)),...(fixedSeverity?{fixedSeverity}:{})});
@@ -44,7 +51,7 @@ async function seed(page,server,room,{stale=false,quietRoad=null}={}){
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};
   if(stale)save.pending.pEnc={roomWaiting3305:true,roomHero3300:'Garruk',source:'Search Card',origin:{hero:'Garruk',x:0,y:0},text:'Waiting for room Encounter draw…'};
   return save;
- },{stale,quietRoad});
+ },{stale,quietRoad,worldFinale});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -126,6 +133,42 @@ async function moveToQuietRoad(page,x,id){
 async function resolveQuietRoad(page){
  await page.locator('#resolveEnc').click();await page.waitForFunction(()=>!pEnc);
 }
+for(const online of [false,true])test(`WE004 ${online?'two clients':'solo'} pays the real Forest Path Move without drawing Quiet Road`,async({browser})=>{
+ const server=await isolatedServer(),contexts=[],errors=[],room=`FINALEVISIT${Date.now()}`;
+ const view=(game=g)=>{
+  const hero=game.heroRuntimeStates.Garruk;
+  return {event:game.campaign.activeEvent,at:[hero.x,hero.y],actions:hero.actions,health:hero.hp,
+   visited:game.tiles['0,-1'].visited,deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+ };
+ try{
+  const context=await browser.newContext();contexts.push(context);
+  let owner=await context.newPage();await open(owner,server,errors);
+  await seed(owner,server,room,{worldFinale:true});
+  let peer;
+  if(online){
+   const peerContext=await browser.newContext();contexts.push(peerContext);peer=await peerContext.newPage();
+   await open(peer,server,errors);await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else await owner.evaluate(()=>{lobbySetMultiplayerControls('local','FINALE-VISIT','Garruk');lobbyClose()});
+  const before=await owner.evaluate(view);
+  expect(before).toMatchObject({event:'WE004',at:[0,0],actions:3,visited:false,deck:['EN030','EN028'],discard:[]});
+  await owner.locator('#board .tile[data-key="0,-1"] .tname').click();
+  const after={...before,at:[0,-1],actions:2,visited:true};
+  await expect.poll(()=>owner.evaluate(view)).toEqual(after);
+  expect(await owner.evaluate(()=>!!pEnc)).toBe(false);
+  if(peer){
+   await expect.poll(async()=>peer.evaluate(view,await canonical(peer))).toEqual(after);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'),'utf8')).state.game;
+   expect(await owner.evaluate(view,saved)).toEqual(after);
+   expect(await owner.evaluate(()=>promptPackets.some(m=>m.type==='EXPLORATION_COMMAND_ACK'&&m.data.op==='FIRST_VISIT'&&m.data.result?.skipped))).toBe(true);
+   await owner.close();owner=await context.newPage();await open(owner,server,errors);await join(owner,room,'Garruk');
+   expect(await owner.evaluate(view)).toEqual(after);
+   expect(await owner.evaluate(()=>!!pEnc)).toBe(false);
+  }
+  expect(errors).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});
+
 for(const online of [false,true])for(const scenario of [
  {severity:2,choice:null,label:'recovers one Health for each Hero at Severity 2'},
  {severity:6,choice:'Rowan',label:'recovers one Health each and cleanses the chosen Hero at Severity 6'},
