@@ -131,10 +131,11 @@ function onceRound(h,k){let x=hs(h);if(x.round[k]===g.round)return false;x.round
 
 function levelChoiceCurrent(hero,hosted){
  const game=g,round=g.round,phase=g.phase,room=hosted?mpRoom:null,turn=window.ascRoomTurn33618?.state();
+ const turnHero=turn?.turnHero,activation=turn?.activationSeq;
  return ()=>{
   const current=window.ascRoomTurn33618?.state();
   return g===game&&g.round===round&&g.phase===phase&&controlledHero()===hero&&mpCanControl(hero)&&
-   (!hosted||mpRoom===room&&mpJoinReady&&current?.turnHero===turn?.turnHero&&current?.activationSeq===turn?.activationSeq);
+   (!hosted||mpRoom===room&&mpJoinReady&&current?.turnHero===turnHero&&current?.activationSeq===activation);
  };
 }
 
