@@ -798,7 +798,10 @@ for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: H016-013 wa
     };
    }
   });
-  if(ally){await finish(actor,'Asha');await finish(ally,'Aldric')}
+  if(ally){
+   await ally.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Asha===true);
+   await finish(ally,'Aldric');
+  }
   else await actor.evaluate(()=>endTurn());
   for(const page of room.pages)await page.waitForFunction(()=>g.round===4&&g.phase==='Hero Phase');
   const activation=(await Promise.all(room.pages.map(page=>page.evaluate(()=>snareActivation)))).flat();

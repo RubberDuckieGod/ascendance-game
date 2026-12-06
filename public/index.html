@@ -5674,7 +5674,11 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   trigger={mod:0};break;
  }
  case'SD051':searchHeroesAt(state.x,state.y).forEach(x=>searchDamage(x,1,c.name));break;
- case'SD054':searchHeroState(h).movementEndedRound=g.round;break;
+ case'SD054':
+  window.ascEnemyWorld1074.apply(g,{type:'endMovement',sourceId:'SD054',ability:c.name,targetId:h,
+   duration:'endCurrentHeroActivation',round:Number(g.round||1)});
+  log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
+  break;
  case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
