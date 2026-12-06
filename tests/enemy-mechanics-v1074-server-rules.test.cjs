@@ -8029,19 +8029,26 @@ for(const [weapon,earlierUse] of [['EQ024',false],['EQ015',false],['EQ015',true]
  }
 });
 
-test('Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
+for(const quickCast of [false,true])test(quickCast?'EQ069 Time Stop saves the first Spell before its free non-Spell Arcane Ward':
+ 'Time Stop can place Arcane Ward with the exact offered non-Spell card for zero Actions',async()=>{
  const Ward=require('../public/arcane-ward-1061.js');
- const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Spell'},
+ const wand=require('../public/apprentice-wand-1061.js');
+ const cards=[{id:'H004-020',uid:'STOP-SCOPE',name:'Time Stop',cost:3,speed:'Action',traits:'Arcane; Time; Legendary Spell'},
   {id:Ward.cardId,uid:'STOP-WARD-CARD',name:'Arcane Ward',cost:2,speed:'Action',traits:'Arcane; Ward; Ritual'}];
- const {a,b}=await room('E040',{owner:'Vaelis',setup(g){
+ const {a,b,name}=await room('E040',{owner:'Vaelis',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
   g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
   g.heroRuntimeStates={Vaelis:{hp:4,maxHp:10,x:0,y:0,actions:0,conditions:[],deck:[],hand:cards,discard:[]}};
-  g.equipped.Vaelis={Weapon:'EQ024',Accessory:[]};g.inventory.Vaelis=[];
+  g.equipped.Vaelis={Weapon:quickCast?'EQ069':'EQ024',Accessory:[]};g.inventory.Vaelis=[];
  }});
  const stop=await a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:cards[0].uid});
  assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
  const pending=(await a.canonical()).data.game,offerId=pending.runicTimeStopOffer1061.id;
+ const getReceipt=game=>game.enemyRules1074?.[wand.field]?.Vaelis,readDisk=()=>JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const expected=quickCast?{cardId:cards[0].id,cardUid:cards[0].uid,round:1}:undefined;
+ assert.deepEqual(getReceipt(pending),expected);
+ assert.deepEqual(getReceipt((await b.canonical()).data.game),expected);
+ assert.deepEqual(getReceipt(readDisk()),expected);
  const choice={offerId,cardId:cards[1].id,cardUid:cards[1].uid};
  const place={cardUid:cards[1].uid,tileKey:'2,0',runicTimeStop1061:choice};
  assert.equal((await a.rpc('MECHANICS_COMMAND',Ward.op,{...place,runicTimeStop1061:{...choice,offerId:'stale'}})).type,'MECHANICS_COMMAND_REJECTED');
@@ -8053,6 +8060,18 @@ test('Time Stop can place Arcane Ward with the exact offered non-Spell card for 
  assert.deepEqual(after.heroRuntimeStates.Vaelis.discard.map(card=>card.uid),cards.map(card=>card.uid));
  assert.equal(after.runicTimeStopOffer1061,undefined);
  assert.equal(Ward.active(after).locationKey,'2,0');
+ assert.deepEqual(getReceipt(after),expected);
+ assert.deepEqual(getReceipt(readDisk()),expected);
+ if(quickCast){
+  const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+  a.ws.terminate();await closed;
+  const resumed=await connect(name,'Vaelis');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  const joined=(await resumed.canonical()).data.game;
+  assert.deepEqual(getReceipt(joined),expected);
+  assert.equal(joined.runicTimeStopOffer1061,undefined);
+  assert.equal(Ward.active(joined).locationKey,'2,0');
+ }
 });
 
 test('Q012 room awards one Ancient Banner after four paid Banners and an actual E032 defeat', {timeout:20000}, async()=>{
@@ -17067,6 +17086,63 @@ for(const prevented of [false,true])test(`Mordren’s paid Deathly Touch and Lif
  const resumed=await connect(name,hero);
  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
  assert.deepEqual(view((await resumed.canonical()).data.game),expected);
+});
+
+for(const drainFirst of [false,true])test(`EQ069 saves Mordren’s first ${drainFirst?'Life Drain':'Deathly Touch'} together with its physical card and Actions`,async()=>{
+ const hero='Mordren',wand=require('../public/apprentice-wand-1061.js');
+ const card=(id,name,cost,uid)=>({id,name,cost,uid,speed:'Action',category:'Attack',traits:'Arcane; Necromancy; Spell'});
+ const touch=card('H014-003','Deathly Touch',1,'quick-cast-mordren-touch');
+ const drain=card('H014-008','Life Drain',2,'quick-cast-mordren-drain');
+ const [first,second]=drainFirst?[drain,touch]:[touch,drain];
+ const {a,b,name}=await room('E001',{owner:hero,setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.equipped[hero]={Weapon:'EQ069',Accessory:[]};g.inventory[hero]=[];
+  g.heroRuntimeStates={[hero]:{hp:5,maxHp:8,x:0,y:0,actions:3,conditions:[],hand:[touch,drain],deck:[],discard:[]}};
+  Object.assign(enemy,{hp:20,max:20,armor:1});
+ }});
+ const read=game=>{
+  const body=S.body(game,hero);
+  return {receipt:game.enemyRules1074?.[wand.field]?.[hero],actions:body.actions,health:body.hp,
+   hand:body.hand.map(row=>row.uid),discard:body.discard.map(row=>row.uid),enemyHealth:one(game).hp};
+ };
+ function request(game,spell,id){
+  const enemy=one(game),enemyId=enemy.roomEnemyId3301,incoming=spell===touch?4:3;
+  return {id,weaponAttack33621:{mordrenSpell1061:{cardUid:spell.uid,selectedEnemyId:enemyId}},
+   enemyEvents1074:[{enemyId,incoming,afterDamage:incoming,beforeState:enemy.enemyState1074||{},attack:{
+    eventId:id+'-hit',attackerId:hero,attackerKind:'hero',equipmentCard1061:spell.id,equipmentCardUid1061:spell.uid,
+    mordrenSelectedEnemy1061:enemyId,isAttack:true,weaponAttack:false,ranged:false,melee:true,damageType:'Physical',
+   }}],changes:[{enemyId,hpDelta:-incoming}]};
+ }
+ const before=(await a.canonical()).data.game,firstCommand=request(before,first,'quick-cast-mordren-first');
+ const file=path.join(dir,name+'.json'),readDisk=()=>read(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',firstCommand)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(read((await b.canonical()).data.game),read(before));
+ assert.deepEqual(readDisk(),read(before));
+ const cast=await a.rpc('COMBAT_COMMAND','',firstCommand);
+ assert.equal(cast.type,'COMBAT_COMMAND_ACK',cast.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',firstCommand)).data.duplicate,true);
+ const receipt={cardId:first.id,cardUid:first.uid,round:1},saved={
+  receipt,actions:3-first.cost,health:drainFirst?6:5,
+  hand:[second.uid],discard:[first.uid],enemyHealth:drainFirst?17:16,
+ };
+ assert.deepEqual(read((await b.canonical()).data.game),saved);
+ assert.deepEqual(readDisk(),saved);
+ const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const joined=(await resumed.canonical()).data.game;
+ assert.deepEqual(read(joined),saved);
+ assert.equal(wand.firstCast(joined,hero,second),null);
+ const claim=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const later=await resumed.rpc('COMBAT_COMMAND','',request(joined,second,'quick-cast-mordren-second'));
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ const final={receipt,actions:0,health:6,hand:[],discard:[first.uid,second.uid],enemyHealth:13};
+ assert.deepEqual(read((await b.canonical()).data.game),final);
+ assert.deepEqual(readDisk(),final);
 });
 
 test('Mordren’s paid Life Drain preserves the equipped Wand of Shadows spell offer',async()=>{

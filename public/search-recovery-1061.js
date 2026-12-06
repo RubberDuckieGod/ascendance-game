@@ -19,6 +19,7 @@ const cards={
  SD024:{elig:['Battlefield','Ruins','Settlement'],recovery:1},
  SD031:{elig:['Any'],recovery:1},
  SD034:{elig:['River','Water','Cave'],recovery:2},
+ SD035:{elig:['Forest','Meadow','Marsh'],recovery:1},
  SD039:{elig:['Ruins','Shrine','Crypt']},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
@@ -28,12 +29,15 @@ const cards={
 };
 const tokenKey='searchRecoveryToken1061';
 const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
-const shrineOfferingId='SD020',herbalistConditions=['Poisoned','Bleeding','Burning'];
-const offersRecipientTreatment=id=>id===herbalistId||id===shrineOfferingId;
+const shrineOfferingId='SD020',medicinalHerbsId='SD035';
+const herbConditions=['Poisoned','Bleeding'],herbalistConditions=[...herbConditions,'Burning'];
+const offersRecipientTreatment=id=>id===herbalistId||id===shrineOfferingId||id===medicinalHerbsId;
+const treatmentRecovery=id=>cards[id]?.recovery;
 const handles=id=>Object.hasOwn(cards,id);
 const eligible=(id,tile)=>!!tile&&handles(id)&&searchRules().eligible(cards[id],tile);
 function choices(game,hero,id,tileKey){
  if(id===herbalistId)return herbalistChoices(game,tileKey);
+ if(id===medicinalHerbsId)return medicinalHerbsChoices(game,tileKey);
  if(id===shrineOfferingId){
   const S=statuses();
   return searchRecipients(game,tileKey).flatMap(recipient=>[
@@ -128,6 +132,16 @@ function searchRecipients(game,tileKey){
   return !!pos&&tileKey===pos.x+','+pos.y&&Number(unit?.hp)>0&&!S.offBoard(unit);
  });
 }
+function medicinalHerbsChoices(game,tileKey){
+ const S=statuses();
+ const options=searchRecipients(game,tileKey).flatMap(recipient=>{
+  const unit=S.body(game,recipient),conditions=herbConditions.filter(condition=>S.has(unit,condition));
+  if(!conditions.length)return [{recipient,condition:null}];
+  if(S.has(unit,'Cursed'))return [];
+  return conditions.map(condition=>({recipient,condition}));
+ });
+ return options.length?options:[{recipient:null,condition:null}];
+}
 function herbalistChoices(game,tileKey){
  const S=statuses(),heroes=searchRecipients(game,tileKey);
  const afflicted=heroes.flatMap(recipient=>herbalistConditions
@@ -157,5 +171,5 @@ function shareRations(game,tileKey,answers){
   .map(hero=>({hero,recovered:recover(game,hero,cards[rationsId].recovery)}));
  return {cardId:rationsId,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,offersRecipientTreatment,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,handles,eligible,offersRecipientTreatment,treatmentRecovery,choices,selectedChoice,settle,recover,rationsId,rationsOp,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });

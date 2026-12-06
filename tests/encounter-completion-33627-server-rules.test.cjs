@@ -793,6 +793,7 @@ for(const scenario of recoverySearchCases)test(
 
 for(const ineligible of [
  {id:'SD034',site:watchtowerSearchSite,label:'a non-Water, non-River and non-Cave'},
+ {id:'SD035',site:caveSearchSite,label:'a non-Forest, non-Meadow and non-Marsh'},
  {id:'SD024',site:caveSearchSite,label:'a non-Battlefield, non-Ruins and non-Settlement'},
  {id:'SD015',site:{id:'L035',name:'Forgotten Forge',terrain:'Forge',traits:['Underground','Ancient Forge']},label:'an indoor non-Outdoor'},
  {id:'SD088',site:caveSearchSite,label:'a non-Plains, non-Road and non-Forest'},
@@ -1156,7 +1157,16 @@ for(const scenario of [
  {site:herbalistMeadow,local:['Rooted'],recipient:'Aldric',recovered:2},
  {site:stonebrookSearchSite,local:['Rooted'],recipient:'Lyra',recovered:1,nearCap:true},
  {site:lookoutSearchSite,local:['Cursed','Bleeding'],recipient:null,label:' with a blocked condition'},
-])test(`SD083 paid Search at ${scenario.site.name}${scenario.label??''} settles only its eligible local choice`,{timeout:20000},async t=>{
+ {id:'SD035',site:lookoutSearchSite,local:['Poisoned','Burning'],recipient:'Lyra',condition:'Poisoned',label:' with only Poisoned eligible'},
+ {id:'SD035',site:herbalistMeadow,local:['Bleeding','Burning'],recipient:'Lyra',condition:'Bleeding',label:' with only Bleeding eligible'},
+ {id:'SD035',site:lookoutSearchSite,local:['Poisoned','Bleeding','Burning'],recipient:'Lyra',condition:'Bleeding',label:' chooses Bleeding with both present'},
+ {id:'SD035',site:herbalistMeadow,local:['Poisoned'],recipient:'Aldric',recovered:1,loneRecipient:true,label:' with only one local Hero'},
+ {id:'SD035',site:lookoutSearchSite,local:['Cursed','Bleeding'],actorConditions:['Cursed','Poisoned'],
+  recipient:null,label:' with both possible treatments blocked by Cursed'},
+ {id:'SD035',site:{id:'L038',name:'Marsh Crossing',terrain:'Marsh',traits:['Outdoor','Wetlands']},
+  local:['Bleeding'],recipient:'Lyra',condition:'Bleeding',label:' on the prepared printed Marsh tile'},
+])test(`${scenario.id??'SD083'} paid Search at ${scenario.site.name}${scenario.label??''} settles only its eligible local choice`,{timeout:20000},async t=>{
+ const cardId=scenario.id??'SD083';
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-search-herbalist-')),port=await freePort(),g=fixture(),clients=[];
  const room='SEARCH-HERBALIST',file=path.join(dir,room+'.json');
  let child,actor,peer;
@@ -1168,9 +1178,11 @@ for(const scenario of [
   for(const c of [actor,peer])await c.wait(c.send('JOIN',{}),m=>m.type==='ROOM_STATE');
  }
  try{
-  configureTravelSearch(g,{id:'SD083',site:scenario.site},'Q003','WE001');
+  configureTravelSearch(g,{id:cardId,site:scenario.site},scenario.id==='SD035'?'Q004':'Q003',scenario.id==='SD035'?'WE002':'WE001');
   g.hp=8;g.lyra.hp=scenario.nearCap?7:4;
   g.lyra.conditions=[...scenario.local];
+  if(scenario.loneRecipient)g.lyra.x=1;
+  if(scenario.actorConditions)g.conditions=[...scenario.actorConditions];
   for(const name of scenario.local)statusRules.recordApplication(g.lyra,name,{round:1,source:'herbalist-test',duration:'Until removed.'});
   g.partyHeroes.push('Seraphine');
   g.seraphine={hp:6,maxHp:11,actions:0,x:1,y:0,conditions:['Poisoned']};
@@ -1179,19 +1191,26 @@ for(const scenario of [
   fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
   await open();
   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
-  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD083']});
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[cardId]});
   assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
-  assert.equal(paid.data.result.pending.card.id,'SD083');
+  assert.equal(paid.data.result.pending.card.id,cardId);
   assert.equal(paid.data.turn.actions.Aldric,2);
   const token=paid.data.result.pending.searchRecoveryToken1061,before=read();
   const choice={recipient:scenario.recipient,condition:scenario.condition??null};
+  if(typeof token!=='string'){
+   const legacy=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{searchRecoveryChoice1061:choice});
+   t.diagnostic(JSON.stringify({paid:paid.data.turn.actions.Aldric,settlement:legacy.type,choice,
+    before:before.game.lyra.conditions,after:read().game.lyra.conditions,searches:read().game.tiles['0,0'].searchCount}));
+   assert.fail('The paid treatment has no authenticated owner token.');
+  }
   const settle=(socket,proposed,id)=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
    id,searchRecoveryToken1061:token,searchRecoveryChoice1061:proposed});
   for(const [socket,proposed,id] of [
    [peer,choice,'non-owner'],
    [actor,{recipient:'Seraphine',condition:'Poisoned'},'outside'],
    [actor,{recipient:'Lyra',condition:'Rooted'},'different-condition'],
-   ...(scenario.recovered?[]:[[actor,{recipient:'Aldric',condition:null},'premature-fallback']]),
+   ...(scenario.recovered?[]:[[actor,{recipient:scenario.id==='SD035'?'Lyra':'Aldric',condition:null},'premature-fallback']]),
+   ...(scenario.id==='SD035'?[[actor,{recipient:'Lyra',condition:'Burning'},'unsupported-condition']]:[]),
    ...(!scenario.recipient?[[actor,{recipient:'Lyra',condition:'Bleeding'},'cursed']]:[]),
   ]){
    const declined=await settle(socket,proposed,id);
@@ -1206,7 +1225,7 @@ for(const scenario of [
    assert.deepEqual((await peer.canonical()).data.game.lyra.conditions,scenario.local);
   }finally{fs.rmdirSync(file+'.tmp')}
   const done=await apply();assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
-  const expected={cardId:'SD083',choice,...(scenario.recipient?{recipient:scenario.recipient}:{}),
+  const expected={cardId,choice,...(scenario.recipient?{recipient:scenario.recipient}:{}),
    ...(scenario.condition?{removed:scenario.condition}:{}),...(scenario.recovered?{recovered:scenario.recovered}:{})};
   assert.deepEqual(done.data.result.searchRecovery1061,expected);
   assert.equal((await apply()).data.duplicate,true);
@@ -1215,12 +1234,14 @@ for(const scenario of [
    assert.equal(game.hp,before.game.hp+(scenario.recipient==='Aldric'?amount:0));
    assert.equal(game.lyra.hp,before.game.lyra.hp+(scenario.recipient==='Lyra'?amount:0));
    assert.deepEqual(game.lyra.conditions,scenario.local.filter(name=>name!==scenario.condition));
+   assert.deepEqual(game.conditions,before.game.conditions);
    const durations={...before.game.lyra.statusDurations33628};delete durations[scenario.condition];
    assert.deepEqual(game.lyra.statusDurations33628,durations);
    assert.deepEqual(game.seraphine,before.game.seraphine);
    assert.deepEqual(game.lootDeck,before.game.lootDeck);
    assert.deepEqual(game.inventory,before.game.inventory);
    assert.equal(game.tiles['0,0'].searchCount,1);
+   if(scenario.id==='SD035')assert.deepEqual(game.partySearchDiscard1058.map(card=>card.id),[cardId]);
    assert.equal(game.actions,2);assert.equal(state.explorationAuthority3305.pendingByHero.Aldric,undefined);
   };
   inspect(read());inspect((await peer.canonical()).data);

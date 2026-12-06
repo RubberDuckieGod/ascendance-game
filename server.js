@@ -1858,6 +1858,7 @@ function startRunicTimeStop1061(g,hero,cmd){
  if(body.nextCardDiscount)body.nextCardDiscount=0;
  zones.discard.push(zones.hand.splice(zones.hand.indexOf(card),1)[0]);
  writeHeroCardZones3310(g,hero,zones);
+ apprenticeWand1061.record(g,hero,apprenticeWand1061.firstCast(g,hero,card));
  (g.campaign.signatureUses32525??={})[runicTimeStopCard1061]=true;
  g.campaign.runicTimeStopUse1061={commandId:cmd.id,cardUid:card.uid};
  g.timeStop32525={hero,round:g.round,attackBonus:Object.fromEntries(party3300(g).filter(h=>!heroDefeated3300(g,h)).map(h=>[h,true]))};
@@ -2103,6 +2104,7 @@ function finishMordrenAttack1061(game,hero,plan,commandId){
  if(!card)return false;
  if(plan.spellEcho&&!archmageEcho1061.spend(game,plan.spellEcho,card))return false;
  writeHeroCardZones3310(game,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
+ apprenticeWand1061.record(game,hero,apprenticeWand1061.firstCast(game,hero,card));
  const body=statusRules33627.body(game,hero);
  if(plan.staffEncounter)body.apprenticeStaffUsedEncounter32611=plan.staffEncounter;
  if(plan.archmage)body.archmageStaffRound32612=game.round;
@@ -9411,7 +9413,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
-  recoverySearch&&['SD016','SD020','SD039'].includes(searchId)))
+  recoverySearch&&['SD016','SD020','SD035','SD039'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId===woundedHunter1061.cardId)woundedHunter1061.discard(g,p,p.skipped||[],shuffle3305);

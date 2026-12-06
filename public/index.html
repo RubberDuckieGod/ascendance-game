@@ -5467,7 +5467,6 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
- case'SD035':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Medicinal Herbs: choose Hero');if(who){if(searchConditions(who).includes('Poisoned'))searchRemoveCond(who,'Poisoned');else if(searchConditions(who).includes('Bleeding'))searchRemoveCond(who,'Bleeding');else searchHeal(who,1,c.name)}}break;
  case'SD036':searchHeroesAt(state.x,state.y).forEach(x=>searchHeal(x,1,c.name));t.noExploreRound=g.round;break;
  case'SD038':case'SD040':if(id==='SD040'&&heroHasCondition(h,'Guarded'))searchDrawHero(h,1);else searchAddCond(h,'Guarded');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
@@ -5627,16 +5626,17 @@ function resolveLocalWoundedHunter1061(state,rules){
  return true;
 }
 function chooseSearchRecovery1061(state){
- const id=state.card.id,tileKey=state.tileKey??key(state.x,state.y),choices=window.ascSearchRecovery1061.choices(g,state.hero,id,tileKey);
- if(window.ascSearchRecovery1061.offersRecipientTreatment(id)){
+ const rules=window.ascSearchRecovery1061;
+ const id=state.card.id,tileKey=state.tileKey??key(state.x,state.y),choices=rules.choices(g,state.hero,id,tileKey);
+ if(rules.offersRecipientTreatment(id)){
   if(choices.length<2)return choices[0];
   const label=state.card.name;
   const target=choosePartyHero([...new Set(choices.map(option=>option.recipient))],`${label}: choose one Hero`);
   if(!target)return null;
   const options=choices.filter(option=>option.recipient===target);
   if(options.length===1)return options[0];
-  const promptText=options.map(({condition},index)=>`${index+1}. ${condition?`Remove ${condition}`:'Recover 2 Health'}`).join('\n');
-  const choiceLabel=id==='SD083'?'a Condition':'a benefit';
+  const promptText=options.map(({condition},index)=>`${index+1}. ${condition?`Remove ${condition}`:`Recover ${rules.treatmentRecovery(id)} Health`}`).join('\n');
+  const choiceLabel=id==='SD035'||id==='SD083'?'a Condition':'a benefit';
   const selection=prompt(`${label}: choose ${choiceLabel} for ${heroDisplayName(target)}\n`+promptText);
   return selection?options[Number(selection)-1]??null:null;
  }
@@ -5816,7 +5816,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||c.id==='SD042'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD039'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD039'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
