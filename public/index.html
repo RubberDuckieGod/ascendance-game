@@ -4170,6 +4170,7 @@ async function explore(options={}){if(!mpCanControl(activeName())){log(`MULTIPLA
 function place(o){
  let wasCase=!!g.caseAreaRevealPending,specialReveal=g.specialLocationReveal,placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
  const hiddenPrisonRoute=!!pLoc.hiddenPrisonRoute1061,roomPlacement=scoutKitRoomMode1061();
+ const routeSearch=pLoc.hiddenPrisonRouteSearch1061;
  const paidDirection=!scoutKitRoomMode1061()&&explorePaidDirection1061(pLoc);
  if(paidDirection){
   const verified=legal(pLoc,heroPos(revealingHero)).find(option=>
@@ -4178,6 +4179,7 @@ function place(o){
   o=verified;
  }
  delete pLoc.scoutKitLocal1061;delete pLoc.scoutKitRoom1061;delete pLoc.scoutTrackingMapDirection1061;delete pLoc.hiddenPrisonRoute1061;
+ delete pLoc.hiddenPrisonRouteSearch1061;
  pLoc.edges=o.edges;pLoc.enemies=pLoc.enemies||[];if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,pLoc))pLoc.enc=false;g.tiles[key(o.x,o.y)]=pLoc;
  log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':wasCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
  resolveLocationReveal(revealedTile,o.x,o.y,revealingHero);
@@ -4188,6 +4190,11 @@ function place(o){
   const remaining=heroActionCount(revealingHero);
   searchActions(revealingHero,1);
   if(heroActionCount(revealingHero)>remaining)log(`Hidden Prison Route: ${heroDisplayName(revealingHero)} gains 1 Action.`);
+ }
+ if(routeSearch&&!roomPlacement){
+  const origin=g.tiles[routeSearch.tileKey];
+  if(routeSearch.consumeSearch&&origin){origin.searchCount++;log(`${origin.name} Search ${origin.searchCount}/${origin.searchLimit}.`);}
+  g.searchDeck.push(...routeSearch.skipped,routeSearch.card);shuffle(g.searchDeck);
  }
  if(skipLoc.length){g.pool.push(...skipLoc);shuffle(g.pool);log('Skipped tiles returned and reshuffled.')}
  if(!(mpMode==='remote'&&mpRoom)){
@@ -5658,7 +5665,8 @@ function chooseHiddenPrisonEdge1061(hero){
  const choices=directions.map((direction,index)=>`${index+1}. ${names[direction]}`);
  return directions[Number(prompt('Hidden Prison Route: choose an open edge\n'+choices.join('\n')))-1]??false;
 }
-function beginLocalHiddenPrisonRoute1061(hero){
+function beginLocalHiddenPrisonRoute1061(state,card){
+ const hero=state.hero;
  const direction=chooseHiddenPrisonEdge1061(hero);
  if(!direction){if(direction===null)log('Hidden Prison Route: no connected unrevealed Location can be placed.');return direction;}
  const origin=heroPos(hero);
@@ -5668,7 +5676,10 @@ function beginLocalHiddenPrisonRoute1061(hero){
  }
  const drawn=g.pool.splice(0,index+1);
  const selected=drawn.pop();skipLoc=drawn;
- pLoc={...selected,hiddenPrisonRoute1061:direction};g.pendingExploreHero3257=hero;
+ pLoc={...selected,hiddenPrisonRoute1061:direction,hiddenPrisonRouteSearch1061:{
+  tileKey:key(state.x,state.y),card,skipped:skipSearch,consumeSearch:state.consumeSearch!==false,
+ }};
+ g.pendingExploreHero3257=hero;
  return {origin};
 }
 resolveSearch=function(packChoice){
@@ -5677,8 +5688,12 @@ resolveSearch=function(packChoice){
  const hunter=window.ascSearchWoundedHunter1061;
  const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
- const prisonRoute=c.id==='SD096'&&!q002Manifest?beginLocalHiddenPrisonRoute1061(state.hero):null;
+ const prisonRoute=c.id==='SD096'&&!q002Manifest?beginLocalHiddenPrisonRoute1061(state,c):null;
  if(prisonRoute===false)return false;
+ if(prisonRoute){
+  pSearch=null;skipSearch=[];$('#searchDraw').classList.add('hidden');
+  showScoutKitPlacement1061(prisonRoute.origin);render();mpScheduleState();return true;
+ }
  let trigger=false;
  if(q002Manifest)logQ002ManifestAward1061();
  else if(hunterSearch){
@@ -5736,10 +5751,7 @@ resolveSearch=function(packChoice){
  if(c.id==='SD050'&&partyAllDefeated()&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&questStatus(g.campaign.currentQuest)!=='Completed'){
   log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
   resolveQuestAttempt('Failed');
- }else if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else{
-  if(prisonRoute)showScoutKitPlacement1061(prisonRoute.origin);
-  render();
- }
+ }else if(trigger)searchStartEncounter(state,c,trigger.mod||0,trigger.after||null);else render();
  mpScheduleState();
 }
 

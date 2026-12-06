@@ -2246,14 +2246,17 @@ for(const scenario of [
   assert.equal(opened.data.result.hiddenPrisonRoute1061,'place');
   assert.equal(opened.data.result.pending.tile.id,scenario.target);
   assert.equal(opened.data.turn.actions.Aldric,0);assert.deepEqual(Object.keys(read().game.tiles),['0,0']);
-  assert.equal(read().game.tiles['0,0'].searchCount,1);
   const staged=read();
+  assert.equal(staged.game.tiles['0,0'].searchCount,0);assert.deepEqual(staged.game.searchDeck,[]);
+  assert.equal(staged.explorationAuthority3305.pendingByHero.Aldric.hiddenPrisonRouteSearch1061.card.id,'SD096');
   assert.deepEqual(staged.explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),scenario.rejoin?['L023']:[]);
   if(scenario.rejoin){
    actor.close();peer.close();await stop(child);await open();
    const restored=(await actor.canonical()).data;
    assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.tile.id,scenario.target);
    assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.hiddenPrisonRoute1061,scenario.direction);
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.hiddenPrisonRouteSearch1061.card.id,'SD096');
+   assert.equal(restored.game.tiles['0,0'].searchCount,0);assert.deepEqual(restored.game.searchDeck,[]);
   }
   const rules=require('../server/scout-kit-explore-1061.js');
   const place=rules.legalPlacements(staged.game,'Aldric',opened.data.result.pending.tile,scenario.direction)[0];
@@ -2269,6 +2272,8 @@ for(const scenario of [
     const rejected=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',finish);
     assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');assert.match(rejected.data.reason,/could not be saved/i);
     assert.equal((await peer.canonical()).data.game.actions,0);assert.deepEqual(Object.keys(read().game.tiles),['0,0']);
+    assert.equal(read().game.tiles['0,0'].searchCount,0);assert.deepEqual(read().game.searchDeck,[]);
+    assert.equal(read().explorationAuthority3305.pendingByHero.Aldric.hiddenPrisonRouteSearch1061.card.id,'SD096');
    }finally{fs.rmdirSync(file+'.tmp')}
   }
   const done=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',finish);
@@ -2291,6 +2296,7 @@ for(const scenario of [
   assert.equal(read().explorationAuthority3305.pendingByHero.Aldric,undefined);
   t.diagnostic(JSON.stringify({site:scenario.site.id,placed:scenario.target,rotation:place.edges,direction:scenario.direction,
    actions:[1,0,0,actualGain],searches:1,visited:false,originUnchanged:true,encounterDeckUnchanged:true,
+   searchCount:[0,1],physicalSearchCard:['held','returned'],
    skipped:staged.explorationAuthority3305.pendingByHero.Aldric.skipped.map(tile=>tile.id),
    ...(scenario.rejoin?{restoredDraw:true,invalidEdgeRejected:true,alternateDirectPlacementRejected:true,rollback:true}:{})}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}

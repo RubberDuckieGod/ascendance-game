@@ -205,7 +205,7 @@ for(const scenario of [
   await page.locator('#resolveSearch').click();
   const placement=()=>page.waitForFunction(id=>pLoc?.id===id&&!pSearch,scenario.target);
   await placement();
-  expect(await page.evaluate(hiddenPrisonRouteView)).toMatchObject({actions:1,position:[0,0],searches:1,map:before.map});
+  expect(await page.evaluate(hiddenPrisonRouteView)).toMatchObject({actions:1,position:[0,0],searches:0,map:before.map,searchDeck:[]});
   if(scenario.rejoin){
    if(peer){
     const ownerContext=page.context();await page.close();page=await ownerContext.newPage();
@@ -217,6 +217,7 @@ for(const scenario of [
    await placement();
   }
   const staged=await page.evaluate(hiddenPrisonRouteView);
+  expect(staged).toMatchObject({actions:1,position:[0,0],searches:0,map:before.map,searchDeck:[]});
   const choices=page.locator('#placements').getByRole('button',{name:new RegExp(`^Place ${scenario.edge} · rotate`)});
   await expect(choices.first()).toBeEnabled();await choices.first().click();
   await page.waitForFunction(()=>!pLoc&&!pSearch&&!pEnc);
