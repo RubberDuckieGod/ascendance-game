@@ -10,6 +10,7 @@ const { once } = require('node:events');
 
 const room = 'GOBLINSIGNAL1061';
 const reward = 'LT002';
+const phoneSearchPeer1061={viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true};
 
 const signalTest = test.extend({
   server: async ({}, use) => {
@@ -1731,12 +1732,17 @@ for(const scenario of [
  });
 }
 
-for(const garrukAccepts of [false,true])for(const online of [false,true]){
+for(const {garrukAccepts,online,phone=false} of [
+ {garrukAccepts:false,online:false},{garrukAccepts:false,online:true},
+ {garrukAccepts:true,online:false},{garrukAccepts:true,online:true},
+ {garrukAccepts:false,online:true,phone:true},
+]){
  signalTest('SD015 actual paid Search Garruk '+(garrukAccepts?'opts in':'declines')+' and Rowan '+
-  (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo'),
+  (garrukAccepts?'declines':'opts in')+' in '+(online?'three clients':'solo')+(phone?' with a phone peer':''),
  async({browser,server},info)=>{
   const party=['Garruk','Rowan','Elara'],errors=[],prompts=[];
-  const contexts=await Promise.all(Array.from({length:online?3:1},()=>browser.newContext()));
+  const contexts=await Promise.all(Array.from({length:online?3:1},(_,index)=>
+   browser.newContext(phone&&index===1?phoneSearchPeer1061:undefined)));
   const [owner,originalPeer,outsider]=await Promise.all(contexts.map(context=>context.newPage()));
   let peer=originalPeer;
   const file=path.join(server.dir,room+'.json');
@@ -1790,7 +1796,8 @@ for(const garrukAccepts of [false,true])for(const online of [false,true]){
     expect(savedBeforeReply.discardedRations1061).toEqual({recipients:['Garruk','Rowan'],
      answers:{Garruk:garrukAccepts?'recover':'decline'}});
     await peer.close();peer=await contexts[1].newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
-    const peerOffer=peer.locator('#partyRationsOffer1061');
+    const peerOffer=peer.locator(phone?'#phoneSearchOffers1061 #partyRationsOffer1061':'#partyRationsOffer1061');
+    await expect(peerOffer).toBeVisible();
     await expect(peerOffer).toContainText('Discarded Rations');
     await peerOffer.getByRole('button',{name:garrukAccepts?'Decline Rations':'Recover 1 Health'}).click();
     await expect(ownerOffer).toContainText('All participating Heroes have chosen.');
@@ -1812,7 +1819,7 @@ for(const garrukAccepts of [false,true])for(const online of [false,true]){
    }
    expect(errors).toEqual([]);
    await info.attach('discarded-rations-native-receipt',{contentType:'application/json',
-    body:JSON.stringify({online,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
+    body:JSON.stringify({online,phone,garrukAccepts,before,after:await owner.evaluate(state),prompts,outsider:'Elara'})});
   }finally{await Promise.all(contexts.map(context=>context.close()))}
  });
 }
@@ -2029,9 +2036,10 @@ for(const cure of [false,true])for(const online of [false,true]){
  });
 }
 
-for(const online of [false,true])signalTest('SD100 actual paid Search recovers the party and removes only each chosen eligible Condition in '+
- (online?'two clients':'solo'),async({page,browser,server},info)=>{
- const errors=[],prompts=[],peerContext=online?await browser.newContext():null;
+for(const {online,phone=false} of [{online:false},{online:true},{online:true,phone:true}]){
+ signalTest('SD100 actual paid Search recovers the party and removes only each chosen eligible Condition in '+
+ (online?'two clients':'solo')+(phone?' with a phone peer':''),async({page,browser,server},info)=>{
+ const errors=[],prompts=[],peerContext=online?await browser.newContext(phone?phoneSearchPeer1061:undefined):null;
  let peer=peerContext?await peerContext.newPage():null;
  const file=path.join(server.dir,room+'.json');
  const view=(game=g)=>({
@@ -2095,7 +2103,8 @@ for(const online of [false,true])signalTest('SD100 actual paid Search recovers t
    await expect(ownerOffer.getByRole('button',{name:'Remove Rooted'})).toHaveCount(0);
    expect(await page.evaluate(view)).toEqual(during);
    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
-   const panel=peer.locator('#partyHopeOffer1061');
+   const panel=peer.locator(phone?'#phoneSearchOffers1061 #partyHopeOffer1061':'#partyHopeOffer1061');
+   await expect(panel).toBeVisible();
    await expect(panel).toContainText('Hope Endures');
    await expect(panel.getByRole('button',{name:'Remove Diseased'})).toHaveCount(0);
    await expect(panel.getByRole('button',{name:'Remove Crippled'})).toHaveCount(0);
@@ -2118,6 +2127,7 @@ for(const online of [false,true])signalTest('SD100 actual paid Search recovers t
   }
   expect(errors).toEqual([]);
   await info.attach('hope-endures-native-receipt',{contentType:'application/json',
-   body:JSON.stringify({online,before,after:await page.evaluate(view),prompts,paidSearch:true})});
- }finally{if(peerContext)await peerContext.close()}
-});
+   body:JSON.stringify({online,phone,before,after:await page.evaluate(view),prompts,paidSearch:true})});
+  }finally{if(peerContext)await peerContext.close()}
+ });
+}

@@ -33,6 +33,8 @@ function ensure(){
  if(by('ascPhone1074'))return;
  const shell=document.createElement('section');shell.id='ascPhone1074';shell.setAttribute('aria-label','Adventure');
  shell.innerHTML=`<header class="phoneHeader1074"><div><span class="phoneEyebrow1074">ASCENDANCE</span><div id="phoneRound1074"></div></div><div class="phoneHeaderTools1074"><button id="phoneChat1078" type="button" data-party-chat1078 hidden aria-label="Party Chat"><span aria-hidden="true">✉</span><small>Chat</small><span class="chatUnread1078" hidden></span></button><button id="phoneSound1074" type="button" aria-label="Sound Settings" title="Sound Settings"><span aria-hidden="true">♫</span><small>Sound</small></button><button id="phoneQuest1074" class="phoneQuest1074" aria-label="Open Quest and objectives"><span>QUEST</span><b id="phoneQuestName1074"></b><span aria-hidden="true">›</span></button></div></header><div id="phoneTurn1074" class="phoneTurn1074" role="status"></div><div id="phonePartyTurn1079" class="partyTurnTracker1079" aria-label="Party turn status" aria-live="polite" hidden></div><main id="phoneMain1074"><section class="phoneScene1074"><div class="phoneLocationHead1074"><div><div id="phoneTerrain1074" class="phoneEyebrow1074"></div><h1 id="phoneLocation1074"></h1><div id="phoneLocationSub1074"></div></div><button id="phoneMiniMap1074" class="phoneMiniMap1074"><span class="phoneMiniGrid1074" id="phoneMiniGrid1074" aria-hidden="true"></span><span>Full map <b aria-hidden="true">›</b></span></button></div><div class="phoneSceneLabel1074"><span id="phoneEnemyCount1074"></span><button id="phoneLocationInfo1074">Location details</button></div><div id="phoneEnemies1074" class="phoneEnemies1074"></div><div id="phoneQuiet1074" class="phoneQuiet1074"></div></section><section class="phoneParty1074" aria-label="Party"><div class="phoneSectionHead1074"><h2>Party</h2><span>Tap a Hero to view their Location</span></div><div id="phonePartyGrid1074" class="phonePartyGrid1074"></div></section><div id="phoneSituation1074" class="phoneSituation1074"></div></main><footer id="phoneCommands1074" class="phoneCommands1074"><button data-phone-command="attack"><b>Attack</b><span>1 Action</span></button><button data-phone-command="cards"><b>Cards</b><span id="phoneHandCount1074">Hero hand</span></button><button data-phone-command="move"><b>Move</b><span>Open map</span></button><button data-phone-command="explore"><b>Explore</b><span>1 Action</span></button><button data-phone-command="search"><b>Search</b><span>1 Action</span></button><button data-phone-command="more"><b>Actions</b><span>More options</span></button></footer><div id="phoneMapBar1074" class="phoneMapBar1074"><button id="phoneMapBack1074">‹ Location</button><button id="phoneMapCenter1074">Center Hero</button><button id="phoneMapOut1074" aria-label="Zoom out map">−</button><button id="phoneMapIn1074" aria-label="Zoom in map">＋</button></div></section>`;
+ const searchOffers=document.createElement('div');searchOffers.id='phoneSearchOffers1061';
+ shell.insertBefore(searchOffers,shell.querySelector('#phoneMain1074'));
  document.body.appendChild(shell);
  const sheet=document.createElement('section');sheet.id='phoneMore1074';sheet.className='hidden';sheet.setAttribute('role','dialog');sheet.setAttribute('aria-modal','true');sheet.setAttribute('aria-labelledby','phoneMoreTitle1074');sheet.tabIndex=-1;
  sheet.innerHTML='<header><div><span class="phoneEyebrow1074">YOUR HERO</span><h2 id="phoneMoreTitle1074">Actions</h2></div><button id="phoneMoreClose1074">Close</button></header><div id="phoneMoreBody1074"></div>';
@@ -235,11 +237,18 @@ function renderTurn(){
  const count=safe(()=>h==='Aldric'?game().heroHand.length:h==='Lyra'?game().lyraHand.length:h==='Seraphine'?game().seraphineHand.length:unit(h).hand.length,0);text(by('phoneHandCount1074'),count+' in hand');
  for(const b of by('phoneCommands1074').children){const cmd=b.dataset.phoneCommand,original=by(cmd);b.disabled=!!viewedHero||(['attack','explore','search'].includes(cmd)&&(!original||original.disabled));if(cmd==='move')b.disabled=!!viewedHero;b.title=original?.title||''}
  text(by('phoneSituation1074'),viewedHero?'This is a party view. Your Hero and turn remain unchanged.':by('status')?.textContent||'');
- const headerHeight=by('ascPhone1074').querySelector('.phoneHeader1074').offsetHeight+by('phoneTurn1074').offsetHeight+tracker.offsetHeight;document.body.style.setProperty('--phone-head',headerHeight+'px');
+ const headerHeight=by('ascPhone1074').querySelector('.phoneHeader1074').offsetHeight+by('phoneTurn1074').offsetHeight+tracker.offsetHeight+
+  by('phoneSearchOffers1061').offsetHeight;
+ document.body.style.setProperty('--phone-head',headerHeight+'px');
  const commandHeight=by('phoneCommands1074').offsetHeight;if(commandHeight>0)document.body.style.setProperty('--phone-commands',commandHeight+'px');
 }
 function render(){
  if(!document.body)return;ensure();const on=active();flag(document.body,'ascPhone1074',on);
+ const searchHost=by(on?'phoneSearchOffers1061':'eventDrawRail');
+ if(searchHost)for(const id of ['partyRationsOffer1061','partyHopeOffer1061']){
+  const choice=by(id);
+  if(choice&&choice.parentElement!==searchHost)searchHost.appendChild(choice);
+ }
  if(!on){flag(document.body,'ascPhoneMap1074',false);if(!media.matches){view='battle';viewedHero=null;closeMore()}return}
  const scope=JSON.stringify([game().campaign?.instanceId32537,game().campaign?.currentQuest,game().campaign?.day]);if(scope!==lastScope||lastControlled!==player()){viewedHero=null;lastEnemyFocus=null;lastScope=scope;lastControlled=player()}
  if(viewedHero&&!roster().includes(viewedHero))viewedHero=null;
