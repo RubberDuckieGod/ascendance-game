@@ -2,6 +2,7 @@ const {test,expect}=require('@playwright/test');
 const {finishTwinBlades}=require('./legacy-hand-choices.cjs');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net');
 const {spawn}=require('node:child_process'),{once}=require('node:events');
+const WebSocket=require('ws'),world=require('../../public/enemy-world-v1074.js');
 
 // These are real browser consumers of the v10.59 source contracts. The pure
 // Enemy suites record printed-clause coverage; this smaller suite tests integration
@@ -272,9 +273,27 @@ function fixture(options={}){
   activation:ascStatusRules33627.activationToken(save.game,'Kael'),types:options.kaelSequenceActions};
  return {save,party,actor};
 }
+async function connectAuditPeer(code,hero){
+ const socket=new WebSocket(server.url.replace(/^http/,'ws')+'/ws');
+ await once(socket,'open');
+ const send=(type,data={})=>socket.send(JSON.stringify({room:code,from:hero,type,data}));
+ const state=type=>new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>{socket.off('message',receive);reject(Error(`No room state for ${hero} after ${type}`));},4000);
+  function receive(raw){
+   const message=JSON.parse(String(raw));
+   if(message.type!=='ROOM_STATE'||!message.data?.game)return;
+   clearTimeout(timer);socket.off('message',receive);resolve(message.data.game);
+  }
+  socket.on('message',receive);send(type);
+ });
+ try{await state('JOIN');}
+ catch(error){socket.terminate();throw error;}
+ return {state:()=>state('REQUEST_STATE'),close:()=>socket.terminate()};
+}
 async function setup(browser,options={},multi=false){
  const contexts=[],pages=[];
- const clients=multi?(options.threeClients?3:2):1;
+ const socketPeer=multi&&options.allowSocketPeer&&process.env.ASC_AUDIT_SOCKET_PEER==='1';
+ const clients=multi&&!socketPeer?(options.threeClients?3:2):1;
  for(let i=0;i<clients;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page)}
  const code='ENEMY1074'+Date.now()+Math.floor(Math.random()*100000),{save,party,actor}=await pages[0].evaluate(fixture,options);
  if(multi){
@@ -282,7 +301,9 @@ async function setup(browser,options={},multi=false){
   for(let i=0;i<clients;i++){await pages[i].evaluate(({code,hero})=>{lobbySetMultiplayerControls('remote',code,hero);mpConnect()},{code,hero:party[i]});await pages[i].waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1')}
   await pages[0].waitForFunction(hero=>ascRoomTurn33618.state()?.turnHero===hero,actor);
  }else await pages[0].evaluate(hero=>{lobbySetMultiplayerControls('local','LOCALENEMIES1074',hero);g.activeHero=hero;render()},actor);
- return {pages,contexts,code,party,actor,multi,close:async()=>{
+ const peer=socketPeer?await connectAuditPeer(code,party[1]):null;
+ return {pages,contexts,code,party,actor,multi,peer,close:async()=>{
+  peer?.close();
   const snapshots=await Promise.allSettled(pages.map(page=>page.evaluate(()=>({round:g?.round,phase:g?.phase,authority:g?.roomAuthority3300,heroes:Object.fromEntries(partyHeroes().map(h=>[h,{...ascStatusRules33627.body(g,h),hand:undefined,deck:undefined,discard:undefined}])),enemies:Object.entries(g?.tiles||{}).flatMap(([key,t])=>(t.enemies||[]).map(enemy=>({key,...enemy}))),rules:g?.enemyRules1074,audit:{attacks:enemyAudit1074.attacks,activations:enemyAudit1074.activations,objectiveTrace:enemyAudit1074.objectiveTrace,messages:enemyAudit1074.packets.map(m=>({type:m.type,id:m.data?.id,op:m.data?.op,error:m.data?.error,reason:m.data?.reason,token:m.data?.token,duplicate:m.data?.duplicate,changedFields:m.data?.changedFields})),packets:enemyAudit1074.packets.slice(-8)},log:document.querySelector('#log')?.innerText.slice(-6000)}))));
   await test.info().attach('browser-consumer-final-state',{body:JSON.stringify(snapshots,null,2),contentType:'application/json'});
   const commands=await Promise.allSettled(pages.map(page=>page.evaluate(()=>enemyAudit1074.commands)));await test.info().attach('actual-gameplay-commands',{body:JSON.stringify(commands,null,2),contentType:'application/json'});
@@ -416,6 +437,7 @@ for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Ba
 for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon Lance adds two Damage after two paid named Moves`,async({browser},info)=>{
  const hero='Aldric';
  const room=await setup(browser,{party:hosted?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:4},
+  allowSocketPeer:true,
   equipped:{[hero]:{Weapon:'EQ033'}},tiles:{'1,0':{name:'First Charge Crossing'},'2,0':{name:'Second Charge Crossing'}},
   enemies:[{id:'E001',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}},
    {id:'E002',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}}]},hosted);
@@ -432,6 +454,13 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
  }));
  const check=async expected=>{
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const game=await room.peer.state();
+   return {position:world.key(world.S.position(game,hero)),actions:world.S.body(game,hero).actions,
+    locations:world.S.equipmentLocationsMoved1061(game,hero),
+    health:Object.fromEntries(world.all(game).map(({en})=>[world.enemyId(en),en.hp])),
+    stock:game.equipmentDecks.Epic.filter(id=>id==='EQ033').length};
+  }).toEqual(expected);
  };
  try{
   const before={position:'0,0',actions:4,locations:0,health:{E001:12,E002:12},stock:0};
@@ -443,18 +472,17 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
    await expect(tile).toHaveText(name);
    await tile.click();
    const moved={...before,position,actions:4-steps,locations:steps};
-   if(hosted)await expect.poll(()=>read(owner)).toEqual(moved);
-   else await check(moved);
+   await check(moved);
    moves.push(moved);
   }
   await owner.locator('#attack').click();
   await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
   const settled={...moves.at(-1),actions:1,health:{...before.health,E001:9}};
   await check(settled);
-  await reload(room,hosted?1:0,{claimTurn:false});
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
   await check(settled);
   expect(dialogs).toEqual([]);
-  await info.attach('dragon-lance-charge-receipt',{body:JSON.stringify({hosted,before,moves,settled}),contentType:'application/json'});
+  await info.attach('dragon-lance-charge-receipt',{body:JSON.stringify({hosted,socketPeer:!!room.peer,before,moves,settled}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -7337,7 +7365,7 @@ for(const hosted of [false,true])test(`EQ110 ${hosted?'hosted':'solo'} Ascendant
 for(const hosted of [false,true])for(const equipped of [false,true])
 test(`EQ117 Hold Formation ${equipped?'tracks an ally’s actual Move':'gives no Armor from carried stock'} in ${hosted?'two clients':'solo'}`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Lyra',
-  equipped:{Aldric:{Weapon:equipped?'EQ117':null}},captainsWarbladeOwner:'Aldric',enemies:[]},hosted);
+  equipped:{Aldric:{Weapon:equipped?'EQ117':null}},captainsWarbladeOwner:'Aldric',enemies:[],allowSocketPeer:true},hosted);
  const [owner]=room.pages;
  const read=page=>page.evaluate(()=>({
   armor:heroArmorValue('Aldric'),passive:ascEnemyWorld1074.captainsWarbladeArmor1061(g,'Aldric'),
@@ -7345,19 +7373,27 @@ test(`EQ117 Hold Formation ${equipped?'tracks an ally’s actual Move':'gives no
   equipped:g.equipped.Aldric.Weapon,held:g.inventory.Aldric.filter(row=>row.id==='EQ117').length,
   inStock:g.equipmentDecks.Epic.filter(id=>id==='EQ117').length
  }));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const game=await room.peer.state();
+   return {passive:world.captainsWarbladeArmor1061(game,'Aldric'),lyra:[game.lyra.x,game.lyra.y],
+    actions:game.lyra.actions,equipped:game.equipped.Aldric.Weapon,inStock:game.equipmentDecks.Epic.filter(id=>id==='EQ117').length};
+  }).toEqual({passive:expected.passive,lyra:expected.lyra,actions:expected.actions,equipped:expected.equipped,inStock:expected.inStock});
+ };
  try{
   const start=await read(owner);
   expect(start).toMatchObject({armor:3+Number(equipped),passive:Number(equipped),lyra:[0,0],
    actions:3,equipped:equipped?'EQ117':null,held:1,inStock:0});
   await owner.locator('#board .tile[data-key="1,0"] .tname').click();
   const apart={...start,armor:3,passive:0,lyra:[1,0],actions:2};
-  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(apart);
+  await check(apart);
   await owner.locator('#board .tile[data-key="0,0"] .tname').click();
   const together={...start,actions:1};
-  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(together);
-  await reload(room,hosted?1:0,{claimTurn:false});
-  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(together);
-  await info.attach('captains-warblade-hold-formation',{contentType:'application/json',body:JSON.stringify({start,apart,together})});
+  await check(together);
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(together);
+  await info.attach('captains-warblade-hold-formation',{contentType:'application/json',body:JSON.stringify({socketPeer:!!room.peer,start,apart,together})});
  }finally{await room.close()}
 });
 
