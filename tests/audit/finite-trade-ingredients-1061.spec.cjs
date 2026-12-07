@@ -599,13 +599,7 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
   test.setTimeout(95000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack || error.message));
-  let target = 'Goblin Captain';
-  page.on('dialog', async dialog => {
-    if (dialog.type() !== 'prompt') return dialog.dismiss();
-    const line = dialog.message().split('\n').find(text => text.includes(target));
-    const option = line?.match(/^\s*(\d+)/)?.[1];
-    return option ? dialog.accept(option) : dialog.dismiss();
-  });
+  page.on('dialog', dialog => dialog.dismiss());
   await open(page);
   await page.waitForFunction(() => window.ascQuestTransition33626?.ready() && window.ascWorldEventChain33627?.ready());
   await page.evaluate(() => {
@@ -712,7 +706,7 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
       prompts: { location: pLoc?.id, encounter: pEnc?.card?.id, search: pSearch?.card?.id },
       adjacent: neighbors(hero.x, hero.y).map(point => key(point.x, point.y)) };
   });
-  async function attackWhenReady() {
+  async function attackWhenReady(target) {
     const attack = page.locator('#attack');
     try {
       await expect.poll(async () => {
@@ -723,7 +717,22 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
     } catch (error) {
       throw Error(JSON.stringify({ ...await battle(), errors }), { cause: error });
     }
+    const before = await read();
+    const {hero,targets} = await page.evaluate(() => ({hero:controlledHero(),
+      targets:basicAttackTargetOptions('Aldric').map(row=>row.en.name)}));
+    expect(hero).toBe('Aldric');
+    expect(targets).toContain(target);
     await click(attack);
+    if(targets.length>1){
+      const choice=page.getByRole('dialog',{name:'Choose attack target',exact:true});
+      await choice.getByRole('button',{name:target,exact:true}).first().click();
+      await expect(choice).toBeHidden();
+    }
+    await expect.poll(async()=>{
+      const after=await read();
+      return after.actions<before.actions||after.round>before.round||
+        after.phase!==before.phase||after.status!==before.status;
+    }).toBe(true);
   }
 
   await test.step('Search the real Caravan, defeat the real Lookout Captain and complete Q001', async () => {
@@ -733,7 +742,7 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
     await expect.poll(read).toMatchObject({ position: [0, 0], actions: 3 });
     await resolveTravel();
     await explore('Goblin Lookout', 'S');
-    for (let hit = 0; hit < 2 && (await read()).status !== 'Completed'; hit++) await click(page.locator('#attack'));
+    for (let hit = 0; hit < 2 && (await read()).status !== 'Completed'; hit++) await attackWhenReady('Goblin Captain');
     await expect.poll(read).toMatchObject({ status: 'Completed', documents: ['LT122'], inventory: 1,
       orders: { location: 'L006', itemId: 'LT122', actor: 'Aldric' } });
     await afterQuest.click();
@@ -767,12 +776,11 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
       };
       render();
     });
-    target = 'Goblin Scout';
     await explore('Goblin Encampment', 'E');
-    await click(page.locator('#attack'));
+    await attackWhenReady('Goblin Scout');
     await expect.poll(read).toMatchObject({ quest: 'Q004', trails: 1, documents: ['LT121', 'LT122'],
       journal: { sourceTileKey: '1,0' }, inventory: 1 });
-    await click(page.locator('#attack'));
+    await attackWhenReady('Goblin Scout');
     await expect.poll(async () => { const stage = await read(); return stage.round >= 2 && stage.phase === 'Hero Phase' && stage.actions >= 3; }).toBe(true);
   });
 
@@ -793,12 +801,10 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
     for (let fight = 0; fight < 8 && !await exploreButton.isEnabled(); fight++) {
       const blocking = await page.evaluate(() => livingEnemies(g.tiles[key(g.hero.x, g.hero.y)])[0]?.name);
       if (!blocking) break;
-      target = blocking;
-      await click(page.locator('#attack'));
+      await attackWhenReady(blocking);
       await waitForHeroAction();
       await recoverIfNeeded();
     }
-    target = 'Goblin War Chief';
     await click(exploreButton);
     await expect(page.locator('#locName')).toContainText('Goblin War Camp');
     await click(page.locator('#placements').getByRole('button', { name: /^Place / }).first());
@@ -818,9 +824,8 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
         await waitForHeroAction();
         scene = await battle();
       }
-      if (scene.engaged.length && !scene.engaged.includes('Goblin War Chief')) target = scene.engaged[0];
-      else target = 'Goblin War Chief';
-      await attackWhenReady();
+      const target = scene.engaged.length && !scene.engaged.includes('Goblin War Chief') ? scene.engaged[0] : 'Goblin War Chief';
+      await attackWhenReady(target);
     }
     try {
       await expect.poll(read).toMatchObject({ status: 'Completed', inventory: 1, documents: ['LT121', 'LT122'],
@@ -838,8 +843,8 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
       await recoverIfNeeded();
       const scene = await battle();
       if (scene.engaged.length) {
-        target = scene.engaged.find(name => scene.targets.includes(name));
-        if (target) await attackWhenReady();
+        const target = scene.engaged.find(name => scene.targets.includes(name));
+        if (target) await attackWhenReady(target);
         else await click(pass);
         continue;
       }
