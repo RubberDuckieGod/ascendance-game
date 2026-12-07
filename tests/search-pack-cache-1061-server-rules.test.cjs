@@ -506,7 +506,7 @@ for(const row of [
  {name:'offsite Ancient Ruins free Search spends Ward and still draws the exact Loot',location:'L005',terrain:'Ruins',ancientReveal:true,
   ward:true,conditions:['Ward'],deck:[stock,sealed,'LT123']},
  {name:'shrine trait permits a paid Search with depleted stock and Rest at full Health',location:'L177',terrain:'Sacred',
-  locationTraits:['Storm Coast','Shrine'],quest:'Q053',event:'WE018',hp:12,deck:[sealed,'LT123']},
+  locationTraits:['Storm Coast','Shrine'],quest:'Q051',event:'WE017',hp:12,deck:[sealed,'LT123']},
  {name:'Crypt Loot draw rolls back with the owned condition before an exact retry',location:'L079',terrain:'Crypt',
   quest:'Q018',event:'WE006',deck:[stock,sealed,'LT123'],holding:[loot('LT007',1)],rollback:true},
  {name:'Forest refuses to draw before spending an Action',location:'L001',terrain:'Forest',ineligible:true},
