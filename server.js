@@ -1594,6 +1594,7 @@ const paidLocalStrikes1061={
  'H001-003':{hero:'Aldric',name:'Defensive Slash',claim:'defensiveSlash1061'},
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
+ 'H002-002':{hero:'Lyra',name:'Backstab',claim:'backstabCard1061'},
  'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
  'H002-005':{hero:'Lyra',name:'Shadow Ambush',claim:'shadowAmbushCard1061',cost:2},
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
@@ -1604,7 +1605,8 @@ const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.c
 function planPaidLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
  const rows=events.filter(event=>{const attack=event?.attack;return attack&&(localStrikeClaims1061.some(claim=>attack[claim]!==undefined)||
-  typeof attack.equipmentCard1061==='string'&&Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
+  typeof attack.equipmentCard1061==='string'&&attack.equipmentCard1061!=='H002-002'&&
+   Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
@@ -2644,14 +2646,15 @@ function planTwinfangPrecisionPrimary1061(game,cmd,hero,receipt){
  return {receiptId:receipt.id,cardUid:card.uid,eventId:attack.eventId,enemyId:event.enemyId,event};
 }
 function planTwinfangLyraCardPrimary1061(game,cmd,hero,strike){
- const payment=cmd.weaponAttack33621,claims=['twinfangQuickStrike1061','twinfangExposeWeakness1061'].filter(claim=>payment?.[claim]!==undefined);
- if(!claims.length)return null;
+ const payment=cmd.weaponAttack33621;
+ const claims=['twinfangQuickStrike1061','twinfangExposeWeakness1061','twinfangBackstab1061'].filter(claim=>payment?.[claim]!==undefined);
+ if(!claims.length)return strike?.cardId==='H002-002'?{error:'This Backstab needs the paid Twinfang Blades Attack.'}:null;
  const card=strike&&game.lyraHand?.find(held=>held.uid===strike.cardUid&&held.id===strike.cardId);
  const route=card&&twinfangFlurry1061.cardRoute(hero,card.id);
  const event=cmd.enemyEvents1074?.length===1&&cmd.enemyEvents1074[0];
  if(claims.length!==1||route?.claim!==claims[0]||!event||!twinfangFlurry1061.lyraCardReady(game,hero,card)||
     !isDeepStrictEqual(payment[route.claim],{cardUid:card.uid})||event.attack?.eventId!==strike.eventId||event.enemyId!==strike.enemyId){
-  const name=claims[0]==='twinfangQuickStrike1061'?'Quick Strike':'Expose Weakness';
+  const name=claims[0]==='twinfangQuickStrike1061'?'Quick Strike':claims[0]==='twinfangBackstab1061'?'Backstab':'Expose Weakness';
   return {error:`Twin Strike requires Lyra’s exact paid ${name} and its current Enemy.`};
  }
  return {receiptId:cmd.id,cardUid:card.uid,cardId:card.id,eventId:strike.eventId,enemyId:strike.enemyId,event};
@@ -2660,7 +2663,7 @@ function planCardTwinStrike1061(game,cmd,hero){
  const present=cmd.weaponAttack33621,pending=twinfangFlurry1061.cardOffer(game,hero);
  const route=twinfangFlurry1061.cardRoute(hero,pending?.cardId);
  const requested=present?.acceptTwinfangPrecision1061!==undefined||present?.acceptTwinfangQuickStrike1061!==undefined||
-  present?.acceptTwinfangExposeWeakness1061!==undefined;
+  present?.acceptTwinfangExposeWeakness1061!==undefined||present?.acceptTwinfangBackstab1061!==undefined;
  if(!pending&&!requested)return null;
  const fail={error:'Choose or decline Twin Strike against the same surviving Enemy before starting another Attack.'};
  if(!route||!pending||!isDeepStrictEqual(present,{[route.accept]:{
@@ -2948,6 +2951,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(precisionSecond)incoming=twinfangFlurry1061.cardAttackAmount(trial,hero,{key:q.tileKey,en:q.enemy},attack,precisionTwin.pending);
+  if(ev===precisionPrimary?.event&&precisionPrimary.cardId==='H002-002'){
+   const backstab=twinfangFlurry1061.backstabPrimary(trial,hero,{key:q.tileKey,en:q.enemy},attack);
+   if(incoming!==backstab.damage)return {error:'Backstab damage must match Lyra’s current Attack and Stealth.'};
+  }
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!precisionSecond&&
      (!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999))return {error:'Invalid Enemy damage receipt amount.'};
   const sacrifice=settleSacrificialAttack1061(trial,hero,attack,incoming);
@@ -3520,7 +3527,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
-  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&precisionTwin.pending.cardId==='H002-003'||
+  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003'].includes(precisionTwin.pending.cardId)||
     result.error===enemyWorld1074.wargHunterSlowReload))return {error:result.error};
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
@@ -13896,7 +13903,7 @@ wss.on('connection',ws=>{
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
-    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||twinfangLyraCard?.cardId==='H002-003')){
+    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||['H002-002','H002-003'].includes(twinfangLyraCard?.cardId))){
      statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
     }
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){

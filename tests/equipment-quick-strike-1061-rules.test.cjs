@@ -458,3 +458,31 @@ for(const prevented of [false,true])test(`EQ041 solo Expose Weakness ${prevented
  assert.equal(Flurry.cardOffer(restored,hero),null);
  assert.equal(Flurry.used(restored,hero),true);
 });
+
+test('EQ041 Backstab prices actual Stealth once and consumes the normal next-Attack bonus only on the opening Attack',()=>{
+ const hero='Lyra',g=game();g.activeHero=hero;
+ Object.assign(g.lyra,{x:0,actions:1,statusActivation33627:{start:'lyra-turn'},conditions:['Stealth'],nextAttackBonus:1});
+ g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+ const spirit={...structuredClone(W.C.get('E031')),enemyId:'E031',enemyUid1074:'backstab-spirit',hp:20,armor:0};
+ g.tiles['0,0'].enemies.push(spirit);
+ const route=Flurry.cardRoute(hero,'H002-002'),target={key:'0,0',en:spirit};
+ const card={id:route.cardId,uid:'discarded-backstab'};
+ g.lyraDiscard=[card];
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:card.id,eventId:'backstab-open'};
+ const hidden=structuredClone(g);hidden.lyra.conditions=['Hidden'];
+ const hiddenOnly=Flurry.backstabPrimary(hidden,hero,{...target,en:hidden.tiles['0,0'].enemies[0]},attack);
+ const stealthed=Flurry.backstabPrimary(g,hero,target,attack);
+ assert.equal(stealthed.attackValue-hiddenOnly.attackValue,2);
+ assert.equal(stealthed.damage-hiddenOnly.damage,2);
+ assert.equal(g.lyra.nextAttackBonus,0);
+ assert.equal(S.isConcealed(g.lyra),false);
+ assert.equal(W.damageEnemy(g,spirit,stealthed.damage,attack).damage,0);
+ const hit={eventId:attack.eventId,enemyId:spirit.enemyUid1074,hpAfter:spirit.hp,tileAfter:'0,0'};
+ assert.equal(Flurry.armCard(g,hero,{...hit,receiptId:hit.eventId,cardUid:card.uid,cardId:card.id},hit)?.cardId,card.id);
+ const restored=JSON.parse(JSON.stringify(g)),followUp=Flurry.cardOffer(restored,hero);
+ const second={...attack,eventId:route.eventPrefix+attack.eventId,equipmentCard1061:'BASIC-EQ'};
+ assert.equal(Flurry.cardAttackAmount(restored,hero,Flurry.cardTarget(restored,hero),second,followUp),hiddenOnly.damage-2);
+ assert.equal(S.isConcealed(restored.lyra),false);
+ assert.equal(restored.lyra.actions,1);
+ assert.deepEqual(restored.lyraDiscard,[card]);
+});

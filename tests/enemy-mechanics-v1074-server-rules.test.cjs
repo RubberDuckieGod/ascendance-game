@@ -23725,3 +23725,84 @@ for(const scenario of ['positive hit consumes Exposed', 'Ethereal Form leaves no
  assert.equal(S.has(W.find(persisted,id,false)?.en,'Exposed'),false);
  t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,basic,hitHp:hit.hp,afterHp:target?.hp??0}));
 });
+
+for(const scenario of ['Stealth', 'Hidden only', 'Ethereal Form', 'lethal Backstab'])test(
+ `EQ041 Lyra’s paid Backstab prices and saves the exact Attack (${scenario})`,async t=>{
+ const rules=require('../public/twinfang-flurry-1061.js'),basis=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Lyra',stealth=scenario!=='Hidden only',ethereal=scenario==='Ethereal Form',lethal=scenario==='lethal Backstab';
+ const card={id:'H002-002',uid:'chosen-backstab',name:'Backstab',speed:'Action',cost:1};
+ const reserve={...card,uid:'spare-backstab'},route=rules.cardRoute(hero,card.id),hp=lethal?9:24;
+ const {a,b,name}=await room(ethereal?'E031':'E001',{enemy:{hp,max:hp,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+  game.equippedInstances1061={Lyra:{Weapon:{id:'EQ041',instanceId:'exact-backstab-blades'}}};
+  Object.assign(game.lyra,{conditions:[stealth?'Stealth':'Hidden'],stealth});
+  game.lyraHand=[card,reserve];game.lyraDeck=[{id:'H002-001',uid:'next-quick-strike'}];enemy.activatedRound=game.round;
+  game.tiles['2,0'].enemies=[{...copy(C.get('E001')),hp:20,max:20,enemyId:'E001',enemyUid1074:'other-backstab-target'}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const starting=await read();
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-starting.lyra.actions,reason:'prepare-backstab-budget'})).type,'TURN_COMMAND_ACK');
+ const before=await read(),target=one(before),enemyId=target.roomEnemyId3301;
+ assert.equal(S.has(before.lyra,stealth?'Stealth':'Hidden'),true);
+ const base=basis.preview(before,hero,{key:'0,0'}).attackValue,expected=base+2*Number(stealth);
+ const submit=(amount,field=route.claim)=>{
+  const primary=damagePacket(before,amount,{attackerKind:'hero',equipmentCard1061:card.id,
+   backstabCard1061:{cardUid:card.uid,selectedEnemyId:enemyId}},enemyId);
+  return {primary,request:{id:'backstab-primary',weaponAttack33621:{[field]:{cardUid:card.uid}},changes:[],enemyEvents1074:[primary.event]}};
+ };
+ const invalid=submit(stealth?base:base+2).request;
+ assert.match((await a.rpc('COMBAT_COMMAND','',invalid)).data.reason,/Backstab damage must match Lyra’s current Attack and Stealth/);
+ const {primary,request}=submit(expected);
+ const differentRoute=submit(expected,rules.cardRoute(hero).claim).request;
+ assert.equal((await a.rpc('COMBAT_COMMAND','',differentRoute)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...request,hero})).type,'COMBAT_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await a.rpc('COMBAT_COMMAND','',request)).data.reason,/Backstab could not be saved/);
+  const rolledBack=await read();
+  assert.equal(S.isConcealed(rolledBack.lyra),true);
+  assert.equal(one(rolledBack).hp,hp);
+  assert.deepEqual(rolledBack.lyraHand,before.lyraHand);
+  assert.equal(rolledBack.lyra.actions,1);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const ack=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
+ const settled=await read(),livingEnemy=W.find(settled,enemyId,false)?.en,offer=rules.cardOffer(settled,hero);
+ assert.equal(settled.lyra.actions,0);
+ assert.equal(S.isConcealed(settled.lyra),false);
+ assert.deepEqual(settled.lyraDiscard.map(row=>row.uid),[card.uid]);
+ assert.ok(settled.lyraHand.some(row=>row.uid===reserve.uid));
+ assert.deepEqual(settled.lyraDeck,before.lyraDeck);
+ assert.equal(livingEnemy?.hp??0,Math.max(0,hp-(ethereal?0:expected)));
+ if(lethal){assert.equal(offer,null);return;}
+ if(ethereal)assert.equal(livingEnemy.enemyState1074.receipts.EtherealForm,String(settled.round));
+ assert.deepEqual([offer?.cardId,offer?.cardUid,offer?.eventId,offer?.enemyId,offer?.weapon],
+  [card.id,card.uid,primary.eventId,enemyId,'exact-backstab-blades']);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const restored=await read(resumed);
+ assert.equal(S.isConcealed(restored.lyra),false);
+ assert.equal(restored.roomAuthority3300.turnHero,hero);
+ assert.deepEqual(rules.cardOffer(restored,hero),offer);
+ const {receiptId,eventId}=offer,second={receiptId,eventId,enemyId};
+ const accept=(id,selection=second)=>resumed.rpc('COMBAT_COMMAND','',{id,changes:[],weaponAttack33621:{[route.accept]:selection}});
+ assert.equal((await accept('different-backstab-target',{...second,enemyId:settled.tiles['2,0'].enemies[0].roomEnemyId3301})).type,'COMBAT_COMMAND_REJECTED');
+ const taken=await accept('take-backstab-twin');
+ assert.equal(taken.type,'COMBAT_COMMAND_ACK',taken.data.reason);
+ assert.equal((await accept('take-backstab-twin')).data.duplicate,true);
+ const after=await read(),enemy=W.find(after,enemyId,false)?.en;
+ assert.equal(enemy.hp,livingEnemy.hp-(base-1));
+ assert.equal(after.tiles['2,0'].enemies[0].hp,20);
+ assert.equal(after.lyra.actions,0);
+ assert.equal(S.isConcealed(after.lyra),false);
+ for(const list of ['lyraHand','lyraDiscard','lyraDeck'])assert.deepEqual(after[list],settled[list]);
+ assert.equal(rules.cardOffer(after,hero),null);
+ const disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(W.find(disk,enemyId,false).en.hp,enemy.hp);
+ t.diagnostic(JSON.stringify({paid:card.uid,stealth,primary:primary.event.afterDamage,twin:livingEnemy.hp-enemy.hp}));
+});

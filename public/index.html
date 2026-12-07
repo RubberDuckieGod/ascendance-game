@@ -1073,16 +1073,25 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
 function lyraAttackEnemy(e,label,bonus=0,source){
+ const world=window.ascEnemyWorld1074;
+ const backstab=source?.twinfangRoute?.cardId==='H002-002'&&window.ascTwinfangFlurry1061.backstabPrimary(g,'Lyra',{
+  key:world.find(g,e).key,en:e,
+ },window.ascEnemyRuntime1074.equipmentAttackSource());
  // These paid room strikes reveal and settle any new Stealth in the same transaction.
- if(!source?.roomStrike||!window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(source.card?.id))clearHiddenOnAttack('Lyra');
- bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
+ if(!backstab&&(!source?.roomStrike||!window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(source.card?.id)))clearHiddenOnAttack('Lyra');
+ if(!backstab)bonus+=legacyEquipmentAttackBonus('Lyra')+(world?.bloodFrenzy(g,'Lyra',e)||0);
  if(!source?.roomStrike)triggerLyraOpportunist(e);
  if(source?.card?.id==='H002-006'){
   const from=g.tiles[key(g.lyra.x,g.lyra.y)],to=findE(e)?.t;
   bonus+=Number(hasCond(e,'Exposed'))+locationRangedAttackModifier(from,to,'Lyra').mod;
  }
  if(source?.card?.id==='H002-020'&&hasCond(e,'Exposed'))bonus++;
- let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
+ const divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;
+ const exposed=hasCond(e,'Exposed');
+ const av=backstab?.attackValue??lyraAttackValue()+bonus+divine+Number(exposed)+Number(!!g.shadowSignal&&exposed);
+ const armor=backstab?.armor??effArmor(e);
+ let dmg=backstab?.damage??Math.max(1,av-armor);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Lyra.`)}
@@ -1231,7 +1240,10 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
  const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
- const paidBasic=!!followUp||['H002-001','H002-003','H002-006'].includes(c.id);
+ const twinfang=window.ascTwinfangFlurry1061;
+ const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
+ const twinfangBackstab=twinfangRoute?.cardId==='H002-002';
+ const paidBasic=!!followUp||twinfangBackstab||['H002-001','H002-003','H002-006'].includes(c.id);
  const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
  if(paidBasic){
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
@@ -1262,14 +1274,13 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if(!roomStrike)g.lyra.actions-=c.cost;
    if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
-   const twinfang=window.ascTwinfangFlurry1061;
-   const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
    const strike=paidBasic?{card:c,roomStrike,twinfangRoute}:undefined;
-   const bonus=c.name==='Backstab'&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
+   const bonus=c.name==='Backstab'&&!twinfangBackstab&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    twinfangHit=strike?.twinfangHit;
    if(roomStrike){
-    if(twinfangHit&&g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack?.eventId===twinfangHit.eventId)
+    const attack=g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack;
+    if(attack&&(twinfangHit&&attack.eventId===twinfangHit.eventId||twinfangBackstab&&attack.backstabCard1061?.cardUid===c.uid))
      (g.pendingWeaponAttack33621??={})[twinfangRoute.claim]={cardUid:c.uid};
     window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
    }

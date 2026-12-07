@@ -15,13 +15,16 @@
  });
  const exposeWeaknessRoute={cardId:'H002-003',claim:'twinfangExposeWeakness1061',accept:'acceptTwinfangExposeWeakness1061',
   decline:'DECLINE_TWINFANG_EXPOSE_WEAKNESS_1061',eventPrefix:'TWINFANG-EXPOSE-WEAKNESS:'};
+ const backstabRoute={cardId:'H002-002',claim:'twinfangBackstab1061',accept:'acceptTwinfangBackstab1061',
+  decline:'DECLINE_TWINFANG_BACKSTAB_1061',eventPrefix:'TWINFANG-BACKSTAB:'};
  function cardRoute(hero,cardId){
   if(hero==='Lyra'&&cardId===exposeWeaknessRoute.cardId)return exposeWeaknessRoute;
+  if(hero==='Lyra'&&cardId===backstabRoute.cardId)return backstabRoute;
   const route=Object.hasOwn(cardRoutes,hero)?cardRoutes[hero]:null;
   return route&&(cardId===undefined||route.cardId===cardId)?route:null;
  }
  function cardDeclineOp(hero,op){
-  return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&op===exposeWeaknessRoute.decline);
+  return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&[exposeWeaknessRoute.decline,backstabRoute.decline].includes(op));
  }
  const location=(game,hero)=>W().key(S().position(game,hero));
  function copyId(game,hero){
@@ -83,6 +86,17 @@
   S().remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
   return true;
  }
+ function backstabPrimary(game,hero,{key,en},attack){
+  const value=load('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074');
+  const status=S(),body=status.body(game,hero),world=W(),exposed=status.has(en,'Exposed');
+  const stealth=!!body?.stealth||status.has(body,'Stealth');
+  const base=value.resolve(game,hero,{key},{enemy:en,starterEventId:attack.eventId}).attackValue;
+  const frame={...attack,attackerKind:'hero'};
+  const armor=world.effectiveEnemyArmor(game,en,frame);
+  const exposedBonus=Number(exposed)+Number(exposed&&!!game.shadowSignal);
+  const attackValue=Math.max(0,base+2*Number(stealth)+exposedBonus-world.enemyAttackPenalty(game,en,frame));
+  return {attackValue,armor,damage:Math.max(1,attackValue-armor)};
+ }
  function cardAttackAmount(game,hero,{key,en},attack,offer){
   const value=load('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074');
   const base=value.resolve(game,hero,{key},{enemy:en,starterEventId:attack.eventId}).attackValue;
@@ -114,7 +128,7 @@
   const store=W().state(game),entries=store[precisionField]??={};
   if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
   entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};
-  if(cardId===exposeWeaknessRoute.cardId)entries[hero].cardId=cardId;
+  if(cardId===exposeWeaknessRoute.cardId||cardId===backstabRoute.cardId)entries[hero].cardId=cardId;
   if(cardTarget(game,hero))return entries[hero];
   delete entries[hero];
   return null;
@@ -160,7 +174,7 @@
   return result;
  }
  const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,cardRoute,lyraCardReady,cardOffer,cardTarget,
-  armCard,completeCard,declineCard,cardDeclineReceipt,cardDeclineOp,cardAttackAmount,consumeTwinStrikeExposed,precisionPrimaryEvent,
+  armCard,completeCard,declineCard,cardDeclineReceipt,cardDeclineOp,cardAttackAmount,consumeTwinStrikeExposed,backstabPrimary,precisionPrimaryEvent,
   precisionOffer:cardOffer,precisionTarget:cardTarget,pending,moves,arm,forfeit,decide};
  if(node)module.exports=api;else root.ascTwinfangFlurry1061=api;
 })(globalThis);
