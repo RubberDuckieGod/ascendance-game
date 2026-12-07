@@ -5315,6 +5315,106 @@ test('Stormcleaver Thunder Crash Staggers Enemies in the defeated Enemy’s Loca
  assert.deepEqual(settled.enemyRules1074.receipts.stormcleaverCrash1061,receipt);
 });
 
+test('EQ018 Thunder Crash follows an authenticated Blood for Blood defeat in Enemy Phase',async()=>{
+ const hero='Garruk',card={id:'H012-018',uid:'stormcleaver-blood-for-blood',name:'Blood for Blood',cost:1,speed:'Reaction'};
+ const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:1,armor:0,encounterToken:'storm-raiders'},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.hero.x=2;g.activeHero='Aldric';
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ018',Armor:null,Accessory:[]};g.inventory[hero]=[];g.equipmentDecks={Epic:[]};
+  g.activeEncounter320={id:'EN001',token:'storm-raiders'};
+  const raider=(id,conditions=[])=>({...copy(en),enemyUid1074:id,hp:6,max:6,conditions});
+  g.tiles['0,0'].enemies.push(raider('storm-local'),raider('storm-ward',['Ward']));
+  g.tiles['1,0'].enemies.push(raider('storm-distant'));
+ }});
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=a.messages.length;
+ assert.equal((await b.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await a.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await a.canonical()).data,game=state.game;
+ const [original,local,warded]=game.tiles['0,0'].enemies,enemyId=original.roomEnemyId3301;
+ const command={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const hitId=`${W.phaseToken(game)}:${original.enemyUid1074}:1/1`,choiceId='STORM-BLOOD-FOR-BLOOD-OFFER';
+ const ownerAt=b.messages.length;
+ a.send('ENEMY_CHOICE_REQUEST1074',{...command,id:choiceId,postDamageCounter1061:{stage:'offer',cardUid:card.uid,hitId,
+  hit:{heroHpBefore:9,heroHpAfter:7,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}});
+ const offer=await b.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId);
+ assert.equal(offer.data.hero,hero);
+ const choice={id:choiceId,optionId:'counter'};
+ assert.equal((await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',choice),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.id,choiceId);
+ const accepted=a.messages.length;
+ b.send('ENEMY_CHOICE_RESPONSE1074',choice);
+ await a.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId);
+ const eventId='stormcleaver-blood-for-blood-basic';
+ const strike={enemyId,enemyHpBefore:1,enemyHpAfter:0,incoming:5,afterDamage:1,beforeState:{},heroConditions:[],enemyConditions:[],
+  attack:{attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId}};
+ const settle=(id,receipt)=>a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...command,id,
+  postDamageCounter1061:{stage:'settle',cardUid:card.uid,hitId,strike:receipt}}),m=>m.data?.id===id);
+ assert.match((await settle('NO-STORM-CLEAVER-STRIKE',null)).data.reason,/needs its Basic Attack receipt/);
+ const unarmed=copy(strike);unarmed.attack.weaponAttack=false;
+ assert.match((await settle('NO-STORM-CLEAVER-WEAPON',unarmed)).data.reason,/requires the equipped Stormcleaver/);
+ const result=await settle('STORM-BLOOD-FOR-BLOOD-STRIKE',strike);
+ assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+ assert.equal(result.data.afterHp,0,result.data.reason);
+ const crash=result.data.thunderCrash;
+ assert.deepEqual(crash?.targets,[{enemyId:local.roomEnemyId3301,applied:true},{enemyId:warded.roomEnemyId3301,applied:false}]);
+ assert.deepEqual(crash.wardSpent,[warded.roomEnemyId3301]);
+ assert.deepEqual((await settle('STORM-BLOOD-FOR-BLOOD-REPLAY',strike)).data.thunderCrash,crash);
+ const round=game.round,owner=S.body(game,hero);
+ owner.discard.push(owner.hand.shift());owner.hp=7;owner.actions=0;
+ game.tiles['0,0'].enemies.shift();
+ Object.assign(game,{round:round+1,phase:'Hero Phase',passedHeroes32521:{},passRound32748:round+1});
+ const commit=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.match((await commit()).data.reason,/Keep Staggered/);
+ local.conditions.push('Staggered');S.recordApplication(local,'Staggered',{round});
+ assert.match((await commit()).data.reason,/resolve the local Enemy’s Ward/);
+ S.remove(warded,'Ward');
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Stormcleaver could not be saved/);
+  const old=(await b.canonical()).data.game;
+  assert.equal(one(old).hp,1);
+  assert.ok(S.body(old,hero).hand.some(item=>item.uid===card.uid));
+  assert.equal(old.enemyRules1074.receipts.stormcleaverCrash1061,undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const saved=await commit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const check=g=>{
+  assert.deepEqual(g.enemyRules1074.receipts.stormcleaverCrash1061,[crash.encounter]);
+  assert.equal(g.enemyRules1074.receipts.stormcleaverChain1061,undefined);
+  assert.ok(S.body(g,hero).discard.some(item=>item.uid===card.uid));
+  assert.deepEqual(g.tiles['0,0'].enemies.map(en=>[S.has(en,'Staggered'),S.has(en,'Ward')]),[[true,false],[false,false]]);
+  assert.equal(S.has(g.tiles['1,0'].enemies[0],'Staggered'),false);
+ };
+ check(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const credential=(await b.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const end=once(b.ws,'close');b.ws.terminate();await end;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ check((await resumed.canonical()).data.game);
+ const nextRound=round+1;
+ const authority=(await resumed.canonical()).data.game.roomAuthority3300;
+ if(authority.turnHero==='Aldric'){
+  const passed=await a.rpc('TURN_COMMAND','PASS',{round:nextRound});
+  assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+ }
+ if(authority.turnHero!==hero||!authority.started[hero]){
+  const claimed=await resumed.rpc('TURN_COMMAND','CLAIM_TURN',{round:nextRound});
+  assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ }
+ const paid=await resumed.rpc('TURN_COMMAND','ADJUST_ACTIONS',{round:nextRound,delta:-1,reason:'basic-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const heroTurn=(await resumed.canonical()).data.game,second=heroTurn.tiles['0,0'].enemies[0];
+ const hit=damagePacket(heroTurn,second.hp,{attackerId:hero,attackerKind:'hero',weaponAttack:true,weaponId:'EQ018',
+  equipmentCard1061:'BASIC',damageType:'Slashing'},second.roomEnemyId3301);
+ const another=await resumed.rpc('COMBAT_COMMAND','',{round:nextRound,changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(another.type,'COMBAT_COMMAND_ACK',another.data.reason);
+ const after=(await resumed.canonical()).data.game;
+ assert.deepEqual(after.enemyRules1074.receipts.stormcleaverCrash1061,[crash.encounter]);
+ assert.deepEqual(after.tiles['0,0'].enemies.map(en=>[en.roomEnemyId3301,S.has(en,'Staggered')]),[[warded.roomEnemyId3301,false]]);
+});
+
 test('EQ070 arcs a paid Lightning Basic Attack to one other Enemy in its Location',async()=>{
  const {a,b,name}=await room('E001',{enemy:{hp:20,max:20},setup(g,en){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});

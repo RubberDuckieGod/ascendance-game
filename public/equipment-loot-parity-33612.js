@@ -537,7 +537,8 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
   const other=secondEnemy(q,en);
   if(other&&markOnce(h,'eq018chain','round'))directEnemy(h,{en:other,t:q.t},1,'Stormcleaver — Chain Lightning','Lightning');
  }
- if(dead&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))&&s.eq018CrashEnc!==enc){
+ if(dead&&eq(h,'EQ018')&&(G().phase!=='Hero Phase'||!globalThis.ascEnemyRuntime1074?.handles(en))&&s.eq018CrashEnc!==enc&&
+    !globalThis.ascEnemyRuntime1074?.ownsStormcleaverCounter1061(h,en)){
   s.eq018CrashEnc=enc;
   for(const other of (globalThis.livingEnemies?.(q.t)||[]))globalThis.addCond?.(other,'Staggered');
   logx('Stormcleaver — Thunder Crash: living Enemies in the defeated Enemy’s Location become Staggered.');

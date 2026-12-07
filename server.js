@@ -6090,6 +6090,57 @@ function validatePhaseBloodletter1061(job,before,next){
  });
  return bloodletter1061.phaseError(before,next,phaseCounterWounds1061(job).concat(barriers));
 }
+function phaseStormcleaverCounters1061(job){
+ return [...(job?.postDamageCounterPlays1061?.values()||[])].filter(play=>play.stormcleaverCounter1061);
+}
+function projectStormcleaverCounter1061(game,trial,job,play,routes={}){
+ if(!routes||typeof routes!=='object'||Array.isArray(routes)||Object.keys(routes).length>200)
+  return 'Thunder Crash requires the current Enemy locations.';
+ const key=play.hit.enemyKey,earlier=phaseEquipmentReactions1061(job);
+ for(const [enemyId,{enemy,tileKey:from}] of enemyMap3301(trial)){
+  if(enemyId===play.enemyId||enemy.hp<=0)continue;
+  if(earlier.some(hit=>hit.enemyId===enemyId&&hit.defeated)){enemy.hp=0;continue;}
+  const route=routes[enemyId],to=Array.isArray(route)&&route.at(-1);
+  if(!to||to===from||from!==key&&to!==key)continue;
+  if(dragonfireOverwatch1061.enemyEntryRoute(game,enemyId,route)?.at(-1)!==to)
+   return 'Thunder Crash needs a legal route for an Enemy that changed Locations.';
+  trial.tiles[from].enemies=trial.tiles[from].enemies.filter(unit=>unit!==enemy);
+  trial.tiles[to].enemies.push(enemy);
+ }
+ return null;
+}
+function validatePhaseStormcleaver1061(job,before,next){
+ const W=enemyWorld1074,S=statusRules33627;
+ if(W.scope(before)!==W.scope(next))return null;
+ const counters=phaseStormcleaverCounters1061(job);
+ if(!counters.length)return null;
+ const enemies=enemyMap3301(next);
+ for(const {settled,strike} of counters){
+  if(!settled?.enemyId)return 'The Enemy job must settle the approved Stormcleaver counterattack.';
+  if(strike.enemyHpAfter===0&&enemies.get(settled.enemyId)?.enemy.hp>0)
+   return 'The Enemy job must include the approved Stormcleaver defeat.';
+  const crash=settled.thunderCrash;
+  if(!crash)continue;
+  for(const {enemyId,applied} of crash.targets){
+   const enemy=enemies.get(enemyId)?.enemy;
+   if(!enemy||enemy.hp<=0)continue;
+   if(crash.wardSpent?.includes(enemyId)&&S.has(enemy,'Ward'))return 'Thunder Crash must resolve the local Enemy’s Ward.';
+   const activation=enemy.enemyState1074;
+   const attacked=activation?.activationToken?.startsWith(W.phaseToken(before)+':')&&Number(activation.attackCount)>0;
+   if(applied&&!attacked&&!S.has(enemy,'Staggered'))return 'Keep Staggered until the affected Enemy’s next Attack.';
+  }
+ }
+ return null;
+}
+function commitPhaseStormcleaver1061(game,job){
+ const W=enemyWorld1074,scope=W.scope(game);
+ for(const {stormcleaverCounter1061,settled} of phaseStormcleaverCounters1061(job)){
+  const key=settled?.thunderCrash?.encounter;
+  if(!key||scope!==stormcleaverCounter1061)continue;
+  const used=W.state(game).receipts.stormcleaverCrash1061??=[];
+  if(!used.includes(key))used.push(key);
+ }
+}
 function phaseDragonfireReceipts1061(job){
  const heroCards=[job?.bracePlays,job?.dragonfireOverwatchPlays,job?.postDamageCounterPlays1061,job?.lyraPlays1061].flatMap(plays=>[...(plays?.values()||[])])
   .map(play=>play.settled?.dragonfire).filter(Boolean);
@@ -6218,6 +6269,7 @@ function phaseEncounterPiercingUses1061(job){
 function projectPhaseReactionEquipment1061(g,job){
  const trial=clone3301(projectPhaseHeavyCrossbow1061(g,job));
  projectPhaseArcaneBallista1061(trial,job);
+ commitPhaseStormcleaver1061(trial,job);
  for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(trial,use.hero,use.pierce,use.eventId);
  commitPhaseChannelAttacks1061(trial,job);
  commitPhaseSunhammerReprisals1061(trial,job);
@@ -6718,6 +6770,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    reject('The approved counterattack needs its Basic Attack receipt.');return;
   }
   if(play.channelCounter1061&&!request.strike){reject('The approved Channel counterattack needs its Basic Attack receipt.');return}
+  if(play.stormcleaverCounter1061&&!request.strike){reject('The approved Stormcleaver counterattack needs its Basic Attack receipt.');return}
   if(play.starterCounterWeapon1061&&!request.strike){reject('The approved counterattack needs its starter weapon Attack receipt.');return}
   if(play.vampiricCounterRequired&&!request.strike){reject('The approved Vampiric Longsword counterattack needs its Basic Attack receipt.');return}
   let arcOffer;
@@ -6728,6 +6781,10 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
     {enemyId:play.enemyId,enemyKey:tidalLanding?.tileKey??play.hit.enemyKey,arcLightningRoutes1061:routes},play.cardUid,tidalLanding?.tileKey);
   }:undefined;
   const trial=request.strike==null?null:projectPhaseReactionEquipment1061(g,job);
+  if(trial&&play.stormcleaverCounter1061&&request.strike.enemyHpAfter===0){
+   const targetError=projectStormcleaverCounter1061(g,trial,job,play,request.stormcleaverRoutes1061);
+   if(targetError){reject(targetError);return}
+  }
   if(trial&&play.sunhammerReprisal1061)projectPhaseElaraTerrain1061(trial,job);
   const result=trial==null?{}:dragonfireCounter1061.settle(trial,play,request.strike,{
    ...sourceProof,onLightning,withRules:withEnemyRules1074,reprisalTileKey:tidalLanding?.tileKey,
@@ -6742,7 +6799,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
     play.maulProofRejected=true;reject(result.error);return;
    }
    if(play.heavyCrossbowCopy||play.arcaneBallistaCopy||play.steelBasicCounter1061||rule.direct){reject(result.error);return;}
-   if(play.channelCounter1061||request.strike?.attack?.channelAttack1061!==undefined){reject(result.error);return}
+   if(play.channelCounter1061||play.stormcleaverCounter1061||request.strike?.attack?.channelAttack1061!==undefined){reject(result.error);return}
    if(play.starterCounterWeapon1061||request.strike?.attack?.starterRiposte1061!==undefined){reject(result.error);return}
    if(play.bloodletterCounterRequired1061){
     play.bloodletterCounterRejected1061=true;reject(result.error);return;
@@ -6797,6 +6854,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const cost=proof.apprentice?.cost??rule.cost;
  if(Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+cost){answer({optionId:'decline'});return}
  if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
+ if(proof.cardId==='H012-018'&&statusRules33627.wearWeapon(g,hero,'EQ018'))proof.stormcleaverCounter1061=enemyWorld1074.scope(g);
  if(!rule.direct&&statusRules33627.wearWeapon(g,hero,'EQ116'))proof.channelCounter1061=true;
  if(!rule.direct&&enemyWorld1074.starterCounterWeapon(g,hero))proof.starterCounterWeapon1061=true;
  if(rule.direct&&enemyWorld1074.secondaryLightningWeapon(g,hero))proof.arcLightning1061=true;
@@ -6833,6 +6891,7 @@ function commitSteelSpearBraceTempo1061(game,job){
  }
 }
 function commitPhaseReactions1061(game,job){
+ commitPhaseStormcleaver1061(game,job);
  for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(game,use.hero,use.pierce,use.eventId);
  commitPhaseChannelAttacks1061(game,job);
  commitPhaseSunhammerReprisals1061(game,job);
@@ -12552,6 +12611,7 @@ wss.on('connection',ws=>{
     validatePhaseShift1061(job,prior,next,{immediate:true})||
     validateCommandTheFallenPhase1061(job,prior,next,{immediate:true})||
     validateAutomaticCountermeasurePhase1061(job,prior,next)||validatePhaseSundering1061(job,prior,next)||validatePhaseArcLightning1061(job,next)||
+    validatePhaseStormcleaver1061(job,prior,next)||
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
     validatePhaseSteelSpearBrace1061(job,next)||
@@ -12567,6 +12627,7 @@ wss.on('connection',ws=>{
    const reactionSource=(job.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(job.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(job.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(job.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(job.dodgeRollPlays1061?.size?'Dodge Roll':null)||(job.soulShieldPlays1061?.size?'Soul Shield':null)||
     (!isDeepStrictEqual(prior[enemyWorld1074.militiaSpearField],next[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (closeGuardOnly?'Brigandine Vest Close Guard':null)||
+    (phaseStormcleaverCounters1061(job).length?'Stormcleaver':null)||
     (phaseChannelAttacks1061(job).length?'Channel':null)||phaseStarterSaveLabel1061(job)||(job.holdTheLine1061?.size?'Hold the Line':null)||(job.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(job)||(phasePaidReprisals1061(job).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(job.perfectRiposte1061?'Perfect Riposte':null)||(job.rageBeyondDeath1061?'Rage Beyond Death':null)||(job.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(job)).length?'Heavy Crossbow':null)||
     phaseArcaneBallistaSaveLabel1061(job)||(sweep?'Wolf Rider Sweep':null)||(statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ077')?'Wooden Buckler':
     statusRules33627.newEquipmentDefenseUse1061(prior,next,'EQ081')?'Padded Gambeson':
@@ -16493,7 +16554,8 @@ wss.on('connection',ws=>{
     (!failedQuestReset3302&&validateSoulShield1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&(validateCommandTheFallenPhase1061(phaseReactions,priorGame,resolvedGame)||
      validateAutomaticCountermeasurePhase1061(phaseReactions,priorGame,resolvedGame)||
-     validatePhaseSundering1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)))||
+     validatePhaseSundering1061(phaseReactions,priorGame,resolvedGame)||validatePhaseArcLightning1061(phaseReactions,resolvedGame)||
+     validatePhaseStormcleaver1061(phaseReactions,priorGame,resolvedGame)))||
     (!failedQuestReset3302&&(validatePhaseVampiricCounter1061(phaseReactions,priorGame,resolvedGame)||validatePhaseBloodletter1061(phaseReactions,priorGame,resolvedGame)||
      validatePhaseRecklessBrace1061(phaseReactions,priorGame,resolvedGame)))||
     equipmentReactionResultError1061(priorGame,resolvedGame,reactionDefeats,braceRewards)||
@@ -16566,6 +16628,7 @@ wss.on('connection',ws=>{
    const phaseSaveSource=(q006Terminal||q006Round?'The Q006 Prisoner phase':null)||(q002WagonDefeat?'The Q002 Wagon defeat':q002WagonRaidChanged?'Q002 Wagon Supply':null)||(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
+    (phaseStormcleaverCounters1061(phaseReactions).length?'Stormcleaver':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||
     phaseArcaneBallistaSaveLabel1061(phaseReactions)||(merchantTerrain33627.guardedMerchant(priorGame)?'Merchant Under Guard':null)||(scoutPatrol1061.lostChildRescues(priorGame).length?'Lost Child rescue':null)||(ritualPhase?'Dark Ritual':null)||(!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ077')?'Wooden Buckler':null)||
     (!failedQuestReset3302&&statusRules33627.newEquipmentDefenseUse1061(priorGame,resolvedGame,'EQ081')?'Padded Gambeson':null)||

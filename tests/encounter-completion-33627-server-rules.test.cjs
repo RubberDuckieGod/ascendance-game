@@ -3720,8 +3720,7 @@ test('room Travel draws Warg Hunt and Bear Territory only on their printed Terra
  }finally{await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-async function craftEarnedSkullcrusher({resume,read,file,t}){
- const recipes=require('../public/downtime-rules-33622.js');
+function earnedForgeActions(){
  const loot=(id,qty)=>({id,kind:'loot',key:`loot:${id}`,qty});
  const tile=(id,name,terrain,edges,{visited=true,traits=[],type=terrain,enc=false}={})=>({
   id,name,terrain,edges,visited,traits,type,enc,revealResolved:true,revealed:true,searchCount:0,searchLimit:1,enemies:[]});
@@ -3749,6 +3748,12 @@ async function craftEarnedSkullcrusher({resume,read,file,t}){
   g.campaign.questStatus[quest]='Available';
   extra?.(g);
  };
+ return {loot,tile,ack,move,search,stage};
+}
+
+async function craftEarnedSkullcrusher({resume,read,file,t}){
+ const recipes=require('../public/downtime-rules-33622.js');
+ const {loot,tile,ack,move,search,stage}=earnedForgeActions();
  const webs=regionalEncounterCards.catalog({}).find(card=>card.id==='EN012');
  let {actor,peer}=await resume(stage('Q009','WE003',3,{
   '0,0':tile('L026','Crystal Cavern','Cave',{E:1}),
@@ -3969,6 +3974,181 @@ for(const [trophy,name,forge] of [['LT088','Cave Bear Paw'],['LT082','Thick Beas
   const replay=await claim(restored,'loot','BEAR-CLAIM');
   assert.ok(replay.type==='MECHANICS_COMMAND_REJECTED'||replay.data.duplicate===true);
   verify(await game(restored));
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+test('CR093 room earns every material and saves one paid Fortress Plate at the Master Forge',{timeout:30000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-earned-fortress-plate-'));
+ const port=await freePort(),room='EARNED-FORTRESS-PLATE',file=path.join(dir,room+'.json'),sockets=[];
+ const recipes=require('../public/downtime-rules-33622.js'),world=require('../public/enemy-world-v1074.js');
+ const {loot,tile,ack,move,search,stage}=earnedForgeActions();
+ const hunt=regionalEncounterCards.catalog({}).find(card=>card.id==='EN005');
+ const wargDeck=()=>[{...hunt,fixedSeverity:3}];
+ const forest=()=>tile('L001','Forest Path','Forest',{E:1},{traits:['Outdoor','Forest'],type:'Trail'});
+ const setup=fixture();
+ Object.assign(setup,{gold:200,activeEncounter320:null,encDeck:wargDeck(),encDiscard:[],actions:3,tiles:{'0,0':forest()},
+  equipmentDecks:{Epic:['EQ093']},lootDeck:[...Array(6).fill('LT039'),...Array(3).fill('LT100'),'LT050','LT050']});
+ Object.assign(setup.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'},dwarvenSteelStock1061:3,steelIngotStock1061:6});
+ delete setup.campaign.q002;
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const read=async()=>(await peer.canonical()).data.game;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,row=>row.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,row=>row.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ try{
+  child=await start(dir,port);
+  const owner=await join('Aldric'),ally=await join('Lyra');actor=owner.socket;peer=ally.socket;
+  const resume=async configure=>{
+   const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+   const before=structuredClone(saved.state.game);
+   for(const socket of sockets)socket.close();
+   await stop(child);
+   if(configure){
+    for(const field of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+     delete saved.state[field];delete saved.state.game[field];
+    }
+    configure(saved.state.game);
+    fs.writeFileSync(file,JSON.stringify(saved));
+   }
+   child=await start(dir,port);
+   actor=(await join('Aldric',owner.token)).socket;peer=(await join('Lyra',ally.token)).socket;
+   const loaded=await read();
+   assert.equal(loaded.campaign.instanceId32537,setup.campaign.instanceId32537);
+   for(const field of ['inventory','lootDeck','lootDiscard','equipmentDecks','gold','beastEncounterRewards1061']){
+    assert.deepEqual(loaded[field],before[field],field);
+   }
+  };
+  const claimTurn=async(socket=actor)=>ack(await socket.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  const takeHide=async quantity=>{
+   const before=await read(),prior=Object.keys(before.beastEncounterRewards1061||{});
+   assert.equal(before.lootDeck.filter(id=>id==='LT050').length,3-quantity);
+   await claimTurn();
+   const visit=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:'Travel',origin:{x:0,y:0,hero:'Aldric'}}),'EXPLORATION_COMMAND').result.pending;
+   assert.equal(visit.card.id,'EN005');
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+    encounterSerial33621:visit.encounterSerial33621}),'EXPLORATION_COMMAND');
+   const encounter=await read(),[warg]=encounter.tiles['0,0'].enemies;
+   assert.deepEqual(encounter.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E029']);
+   const reward=Object.values(encounter.beastEncounterRewards1061).find(row=>!prior.includes(row.id));
+   assert.equal(reward.cardId,'EN005');
+   const claim={receipt:reward.id,choice:'loot'};
+   assert.equal((await actor.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',claim)).type,'MECHANICS_COMMAND_REJECTED');
+   ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+   const enemyId=warg.roomEnemyId3301;
+   ack(await actor.rpc('COMBAT_COMMAND',null,{id:`fortress-warg-defeat-${quantity}`,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId,hpDelta:-warg.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:warg.hp,afterDamage:warg.hp,
+     beforeState:warg.enemyState1074||{},attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,
+      melee:true,damageType:'Physical',eventId:`fortress-warg-hit-${quantity}`}}]}),'COMBAT_COMMAND');
+   const result=ack(await actor.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',claim),'MECHANICS_COMMAND').result;
+   assert.deepEqual(result.beastReward.lootIds,['LT050']);
+   const earned=await read();
+   assert.deepEqual(earned.inventory.Aldric,[loot('LT050',quantity)]);
+   assert.equal(earned.lootDeck.filter(id=>id==='LT050').length,2-quantity);
+  };
+  await takeHide(1);
+  await resume(stage('Q004','WE002',2,{'0,0':forest()},g=>{
+   g.campaign.questStatus.Q003='Completed';g.encDeck=wargDeck();g.encDiscard=[];
+  }));
+  await takeHide(2);
+
+  await resume(stage('Q009','WE003',5,{
+   '0,0':tile('L018','Abandoned Mine','Mine',{E:1},{traits:['Underground','Mine']}),
+   '1,0':tile('L031','Goblin Mines','Mine',{W:1},{type:'Goblin Mine',traits:['Underground','Goblin Mine']}),
+  },g=>{g.campaign.questStatus.Q004='Completed';g.searchDeck=[{id:'SD001'},{id:'SD001'}];g.encDeck=[]}));
+  await claimTurn();
+  await search(actor,'0,0','SD001',['LT100'],2);
+  await move(actor,'Aldric','fortress-mine-crossing',{x:1,y:0});
+  await search(actor,'1,0','SD001',['LT100'],0);
+  const bars=await read();
+  assert.deepEqual(bars.inventory.Aldric,[loot('LT050',2),loot('LT100',2)]);
+  assert.equal(bars.lootDeck.filter(id=>id==='LT100').length,1);
+
+  const gate=edges=>tile('L020','Goblin Fortress Gate','Fortress',edges,{traits:['Outdoor','Fortress']});
+  await resume(stage('Q010','WE004',6,{'0,0':gate({E:1})},g=>{
+   g.campaign.questStatus.Q009='Completed';g.searchDeck=[{id:'SD028'}];
+  }));
+  await claimTurn();await search(actor,'0,0','SD028',['LT039','LT039'],2);
+  assert.deepEqual((await read()).inventory.Aldric,[loot('LT050',2),loot('LT100',2),loot('LT039',2)]);
+  await resume(stage('Q011','WE004',7,{
+   '0,0':gate({E:1,W:1}),'1,0':tile('L021','Goblin Throne Room','Fortress',{W:1}),
+   '-1,0':tile('L025','Treasure Vault','Fortress',{E:1},{traits:['Indoor','Vault'],type:'Vault'}),
+  },g=>{
+   g.campaign.questStatus.Q010='Completed';g.searchDeck=[{id:'SD028'},{id:'SD001'},{id:'SD001'}];
+   Object.assign(g.lyra,{x:-1,y:0});
+  }));
+  await claimTurn();await search(actor,'0,0','SD028',['LT039','LT039'],2);
+  await move(actor,'Aldric','fortress-plate-throne-crossing',{x:1,y:0});
+  await search(actor,'1,0','SD001',['LT039'],0);
+  ack(await actor.rpc('TURN_COMMAND','PASS'),'TURN_COMMAND');
+  await claimTurn(peer);await search(peer,'-1,0','SD001',['LT039'],2);
+  const earned=await read();
+  assert.deepEqual(earned.inventory,{Aldric:[loot('LT050',2),loot('LT100',2),loot('LT039',5)],Lyra:[loot('LT039',1)]});
+  assert.deepEqual(earned.lootDeck,['LT100']);
+  assert.equal(earned.gold,250);
+
+  await resume(stage('Q025','WE009',10,{
+   '0,0':tile('L089','High Forge','Urban',{},{type:'Forge District',traits:['Ironspine','Forge','Industrial']}),
+  },g=>{
+   const complete={quest:'Q025',event:'WE009',day:9,outcome:'Completed'};
+   Object.assign(g.campaign,{downtime:true,history:[complete],lastQuestOutcome:complete,afterQuestExploreDismissed32920:{Q025:true},
+    serviceAccess:{L089:true},c3SavedFacilities:{L089:true},professionMastery3280:{Blacksmithing:7},factionReputation3342:{}});
+   g.campaign.questStatus.Q011=g.campaign.questStatus.Q025='Completed';
+  }));
+  const forge=await read(),windowToken=recipes.token(forge);
+  const command={id:'forge-earned-fortress-plate',type:'CraftRecipe',recipeId:'CR093',token:windowToken};
+  const printed=recipes.recipe('CR093'),inputs=[['LT039',6],['LT100',2],['LT050',2]];
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId],
+   ['Blacksmithing','IV','Master Forge',7,180,'EQ093']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.equal(recipes.availableTool(forge,'Aldric','Master Forge')?.id,'L089');
+  ack(await actor.rpc('DOWNTIME_COMMAND','ACTIVITY',{type:'Craft',token:windowToken}),'DOWNTIME_COMMAND');
+  assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,id:'fortress-plate-before-trade'})).data.reason,/Missing Steel Ingot: 5\/6/);
+  const resources=await peer.wait(peer.send('REQUEST_RESOURCE_STATE',{}),row=>row.type==='RESOURCE_STATE');
+  const {lore,evidence,partyResources1058,goldLedger1067,...trade}=structuredClone(resources.data.resources);
+  assert.deepEqual(trade.inventory.Lyra.splice(0,1),[loot('LT039',1)]);
+  trade.inventory.Aldric.find(item=>item.id==='LT039').qty++;
+  ack(await peer.rpc('RESOURCE_COMMAND',null,{baseSeq:resources.data.seq,reason:'inventory-trade',resources:trade}),'RESOURCE_COMMAND');
+  const ready=await read();
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=4},/Blacksmithing Tier IV/],
+   [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Master Forge']}}},/Requires Master Forge/],
+   [trial=>{trial.equipmentDecks.Epic=[]},/one available card/],
+   [trial=>{trial.gold=174},/Gold 174\/175/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const before=structuredClone(trial);
+   assert.match(recipes.craft(trial,'Aldric','CR093').error,error);
+   assert.deepEqual(trial,before);
+  }
+  assert.match((await peer.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const receipt=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,175);
+  assert.equal(receipt.forgeDiscount,5);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),inputs);
+  const output={id:'EQ093',key:'equipment:EQ093',kind:'equipment',qty:1};
+  const economy=g=>({inventory:g.inventory,deck:g.lootDeck,discard:g.lootDiscard,gold:g.gold,
+   stock:g.equipmentDecks.Epic,actions:g.roomAuthority3300.actions});
+  const expected={inventory:{Aldric:[output],Lyra:[]},deck:['LT100'],gold:75,stock:[],actions:ready.roomAuthority3300.actions,
+   discard:inputs.flatMap(([id,qty])=>Array(qty).fill(id))};
+  assert.deepEqual(economy(await read()),expected);
+  assert.deepEqual(economy(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  await resume();
+  const replay=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(economy(await read()),expected);
+  t.diagnostic('Same saved party earns two actual Warg Hides, two Q009 Rare Mine Bars and six Q010/Q011 Fortress Ingots. Travel, intervening victories, source decks and mastery are prepared checkpoints. All ten final inputs transfer from the printed finite Loot supply before the paid High Forge craft.');
+  t.diagnostic(JSON.stringify({receipt,settled:expected,checkpoints:['Q003','Q004','Q009','Q010','Q011','Q025'],restarted:true}));
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
