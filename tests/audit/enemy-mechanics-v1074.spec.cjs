@@ -374,17 +374,20 @@ for(const multi of [false,true]){
 
  test(`EQ026 ${mode} native Protector’s Oath resumes after Tool Balance removes Disarmed`,async({browser},info)=>{
   const room=await setup(browser,{quest:'Q055',round:1,party:['Aldric','Lyra'],actor:'Aldric',gold:6,
-   equipped:{Aldric:{Weapon:'EQ026'}},heroes:{Aldric:{conditions:[{id:'SE019'}]}},
-   tiles:{'0,0':{id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',revealed:true}}},multi);
+   equipped:{Aldric:{Weapon:'EQ026'}},heroes:{Aldric:{conditions:['Disarmed']},Lyra:{key:'1,0'}},
+   tiles:{'1,0':{id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',revealed:true,revealResolved:true,
+    visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
   const [owner,peer]=room.pages;
   const read=page=>page.evaluate(()=>({holder:heroArmorValue('Aldric'),ally:heroArmorValue('Lyra'),
    oath:ascEnemyWorld1074.protectorsOathArmor1061(g,'Lyra'),actions:g.actions,gold:g.gold,
    weapon:g.equipped.Aldric.Weapon,condition:g.conditions.map(ascStatusRules33627.name)}));
   try{
    const arrival=owner.locator('#firstVisitDialog1061');
+   await expect.poll(()=>read(owner)).toMatchObject({weapon:'EQ026',condition:['Disarmed'],oath:0,actions:3});
+   await owner.locator('#board .tile[data-key="1,0"] .tname').click();
    await expect(arrival.getByRole('heading',{name:'Tool Balance',exact:true})).toBeVisible();
    const before=await read(owner);
-   expect(before).toMatchObject({weapon:'EQ026',condition:['Disarmed'],oath:0,gold:6});
+   expect(before).toMatchObject({weapon:'EQ026',condition:['Disarmed'],oath:0,gold:6,actions:2});
    await arrival.getByRole('button',{name:/^Aldric — .*5 Gold/}).click();
    await expect(arrival).toBeHidden();
    const after={...before,ally:before.ally+1,oath:1,gold:1,condition:[]};
