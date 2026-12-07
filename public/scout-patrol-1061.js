@@ -3,7 +3,7 @@
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
   ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061,
-  ()=>node?require('./encounter-deck-rules-33624.js'):root.ascEncounterDeck33624);
+  ()=>node?require('./encounter-deck-rules-33624.js'):root.ascEncounterDeckRules33624);
  if(node)module.exports=api;else root.ascScoutPatrol1061=api;
 })(globalThis,(world,materials,encounterDeck)=>{
 'use strict';
