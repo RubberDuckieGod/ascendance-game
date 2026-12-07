@@ -24625,6 +24625,87 @@ test('EQ030 room Brace binds the exact Spiked Shield Enemy-phase Push and the re
  const persisted=(await wearer.canonical()).data.game;
  assert.equal(W.find(persisted,enemyId),null);assert.equal(persisted.heroKills3259.Lyra,1);
 });
+
+for(const push of [true,false])test(`EQ030 room Brace requires the accepted Earthbreaker Enemy-phase Push (${push?'accepted':'declined'})`,async()=>{
+ const from='0,0',to='1,0',hero='Aldric',bearer='Lyra',maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:'H001-010',uid:'phase-earthbreaker-source-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const {a:worker,b:wearer,name}=await room('E001',{owner:hero,peer:bearer,enemy:{hp:8,max:8,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroHand=[card];g.lyra.x=1;g.equipped.Aldric.Weapon='EQ023';g.equipped.Lyra.Weapon='EQ030';
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=worker.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(started,packet=>packet.type==='ROUND_RESOLVE')).data;
+ const state=copy((await worker.canonical()).data),game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const activationToken=enemy.enemyState1074.activationToken,hitId=activationToken+'/1';
+ const request=(id,fields)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:enemyId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...fields});
+ const response=(id,optionId,actor=worker)=>actor.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const choice=id=>packet=>packet.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(packet.type);
+ const approved=(label,fields)=>worker.wait(request(label,fields),packet=>packet.data?.id===label&&packet.type==='ENEMY_CHOICE_OFFER1074');
+ const preHit=await approved('EARTHBREAKER-DECLARE',{braceStage:'play',generalActions:3,damage:7,attack:{hitId,heroKey:from,enemyKey:from}});
+ assert.ok(preHit.data.options.some(option=>option.id==='brace'));
+ assert.equal((await worker.wait(response(preHit.data.id,'brace'),choice(preHit.data.id))).type,'ENEMY_CHOICE_RESULT1074');
+ const counter=await approved('EARTHBREAKER-COUNTER',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:from,enemyKey:from,heroConditions:[],hitId,attackResolved:true}});
+ assert.equal((await worker.wait(response(counter.data.id,'counter'),choice(counter.data.id))).type,'ENEMY_CHOICE_RESULT1074');
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'PAID-BRACE-EARTHBREAKER'};
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:8,enemyHpAfter:4,incoming:4,afterDamage:4,beforeState:{activationToken},
+  heroConditions:[],enemyConditions:[],maulWeapon1061:maul.weapon(game,hero),attack};
+ const settleId='EARTHBREAKER-SETTLE';
+ const waiting=request(settleId,{braceStage:'settle',strike});
+ const option=(await worker.wait(waiting,packet=>packet.data?.ability==='EQ023.Earthbreaker'||choice(settleId)(packet)));
+ assert.equal(option.type,'ENEMY_CHOICE_OFFER1074',option.data.reason);
+ assert.equal(option.data.hero,hero);
+ assert.ok(option.data.options.some(candidate=>candidate.id===to));
+ const selection=push?to:'decline';
+ response(option.data.id,selection);
+ const settled=(await worker.wait(waiting,choice(settleId))).data;
+ const {offer,destination}=settled.maulCounter;
+ assert.equal(destination,selection);
+ assert.equal(settled.maulBefore.hpAfter,4);
+ Object.assign(game,{hp:8,actions:1,heroHand:[],heroDiscard:[card]});
+ enemy.hp=settled.maulBefore.hpAfter;
+ assert.equal(maul.record(game,offer),true);
+ const landed=maul.decide(game,hero,offer.id,destination);
+ assert.equal(landed.moved??false,push);
+ game[maul.phaseReceipts]={[offer.id]:{hero,enemyId,destination}};
+ const evidence={enemyId,route:[from,to],forcedEntryId:offer.id,copy:'EQ030',
+  enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[]};
+ const ask=(id,proof)=>request(id,{targetId:bearer,steelSpearBrace1061:proof});
+ assert.equal((await worker.wait(ask('EARTHBREAKER-RPC-IS-NOT-ENTRY',{...evidence,forcedEntryId:option.data.id}),
+  choice('EARTHBREAKER-RPC-IS-NOT-ENTRY'))).data.optionId,'decline');
+ const id='BRACE-AFTER-EARTHBREAKER';
+ if(push){
+  const offerAt=wearer.messages.length,braceAt=ask(id,evidence),savedActions=game.lyra.actions;
+  const brace=(await wearer.wait(offerAt,packet=>packet.data?.id===id&&packet.type==='ENEMY_CHOICE_OFFER1074')).data;
+  assert.equal(brace.ability,'EQ030.Brace');
+  assert.equal(brace.hero,bearer);
+  response(id,'brace',wearer);
+  const receipt=(await worker.wait(braceAt,choice(id))).data.steelSpearBrace1061;
+  assert.deepEqual(W.steelSpearBraceAttack1061(game,bearer,enemy,[from,to],id),receipt);
+  assert.equal(receipt.defeated,true);
+  assert.equal(game.lyra.actions,savedActions);
+  game.heroKills3259={...game.heroKills3259,Lyra:1};game.tiles[to].enemies=[];
+ }else{
+  const answer=await worker.wait(ask(id,evidence),choice(id));
+  assert.equal(answer.data.optionId,'decline');
+ }
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=(await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroDiscard[0].uid,card.uid);
+ assert.equal(saved.heroHand.length,0);
+ assert.equal(W.find(saved,enemyId)?.key??null,push?null:from);
+ assert.equal(saved.heroKills3259?.Lyra??0,push?1:0);
+});
+
 for(const [etched,prevented] of [[true,false],[false,false],[true,true],[false,true]])test(
  `EQ048 ${etched?'etched':'ordinary'} Rapid Shot ${prevented?'after a fully prevented Attack ':''}survives rejoin and refreshes on a second activation without waiting a Round`,async()=>{
  const hero='Lyra',bow='EQ048';let weapon;

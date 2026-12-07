@@ -3498,7 +3498,7 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
   ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
-function applyPhaseMaulChoice1061(game,hero,enemyId,result){
+async function applyPhaseMaulChoice1061(game,hero,enemyId,result){
  if(!result.maulCounter)return;
  const maul=globalThis.ascMaulOfTheMountain1061,{offer,destination}=result.maulCounter;
  const target=W.find(game,offer.target,false)?.en;
@@ -3506,7 +3506,10 @@ function applyPhaseMaulChoice1061(game,hero,enemyId,result){
  const applied=maul.decide(game,hero,offer.id,destination,options());
  if(applied.error)throw Error(applied.error);
  (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId,destination};
- if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+ if(applied.moved){
+  log(`Earthbreaker: ${target.name} moves to ${game.tiles[applied.tileKey].name}.`);
+  if(target.hp>0)await steelSpearBrace1061(target,[offer.from,applied.tileKey],{forcedEntryId:offer.id});
+ }
 }
 async function chooseLocalPhaseMaul1061(game,hero){
  const maul=globalThis.ascMaulOfTheMountain1061,offer=maul?.pending(game,hero)[0];
@@ -3516,7 +3519,10 @@ async function chooseLocalPhaseMaul1061(game,hero){
   prompt:`Earthbreaker — Push ${target?.name||'the Enemy'}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
  const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
  if(applied.error)throw Error(applied.error);
- if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+ if(applied.moved){
+  log(`Earthbreaker: ${target.name} moves to ${game.tiles[applied.tileKey].name}.`);
+  if(target.hp>0)await steelSpearBrace1061(target,[offer.from,applied.tileKey]);
+ }
 }
 async function uncannyReflexesStrike(enemy,reaction){
  const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
@@ -3553,7 +3559,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
   rememberPhaseStrikeDamage1061(game,exchange.target,result);
   if(exchange.vampiric)applyPhaseVampiricCounter(game,'Lyra',exchange.target,exchange.receipt,result.vampiricUncanny);
-  applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
+  await applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
   applyPhaseDivineResolve1061(game,'Lyra',exchange.target,result.divineResolve);
  }
 }
@@ -3902,7 +3908,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
  rememberPhaseStrikeDamage1061(game,en,result);
  if(exchange.vampiric)applyPhaseVampiricCounter(game,'Aldric',en,exchange.receipt,result.vampiricBrace);
- applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
+ await applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 const postDamageCounters1061={
@@ -4049,7 +4055,7 @@ async function postDamageCounter1061(en,hero,hit){
   if(strike.receipt)applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   rememberPhaseStrikeDamage1061(game,strike.enemy,result);
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
-  applyPhaseMaulChoice1061(game,hero,sourceUid,result);
+  await applyPhaseMaulChoice1061(game,hero,sourceUid,result);
   applyPhaseDivineResolve1061(game,hero,strike.enemy,result.divineResolve);
  }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }

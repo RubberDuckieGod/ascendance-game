@@ -8119,10 +8119,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  }
  if(c.phaseMaulCounter1061){
   const {play,offer}=c.phaseMaulCounter1061;
-  if(play.maulPending!==id){reject('That Earthbreaker choice is no longer current.');return}
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320;
+  if(play.maulPending!==id||stageJob?.token!==c.jobToken){reject('That Earthbreaker choice is no longer current.');return}
   delete play.maulPending;
   const {maulOffer,...settled}=play.settled;
   play.settled={...settled,maulCounter:{offer,destination:option.id}};
+  if(option.id!==maulOfTheMountain1061.decline){
+   const {enemyId=play.enemyId,hpAfter}=settled.maulBefore;
+   (stageJob.steelSpearPhaseEntries1061??=new Map()).set(offer.id,{enemyId,from:offer.from,to:option.id,hpAfter});
+  }
   Object.assign(result,play.settled);
  }
  if(c.dragonfireOverwatch1061&&option.id==='overwatch'){

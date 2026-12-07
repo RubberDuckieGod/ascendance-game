@@ -298,7 +298,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(wound.proof?{deepWounds:wound.proof}:{}),...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),
   ...(vampiricCounter?{vampiricCounter}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
-   moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
+   moves:Number(enemy.enemyState1074?.movedThisActivation||0),hpAfter:Number(enemy.hp)}}:{}),
   ...(flamingSword&&base.flamingLongsword?{flamingLongsword:base.flamingLongsword}:{})};
 }
 

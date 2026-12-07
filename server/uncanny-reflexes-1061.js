@@ -169,7 +169,7 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   ...(ballistaCopy?{arcaneBallistaCopy:ballistaCopy}:{}),
   ...(vampiricUncanny?{vampiricUncanny}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId,activation:Number(actual.enemyState1074?.activationSerial||0),
-   moves:Number(actual.enemyState1074?.movedThisActivation||0)}}:{}),
+   moves:Number(actual.enemyState1074?.movedThisActivation||0),hpAfter:Number(actual.hp)}}:{}),
   ...(flamingSword&&result.flamingLongsword?{flamingLongsword:result.flamingLongsword}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
