@@ -638,7 +638,6 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  const unit=body(g,hero),hand=hero==='Lyra'?g.lyraHand:unit?.hand;
  const card=hand?.find(row=>row.uid===cardUid&&row.speed==='Reaction'&&row.cost===1),rule=arrowsReactions[card?.id];
  const smoke=card?.id==='H002-008',lyraChoice=rule?.hero==='Lyra';
- const canUseTrail=smoke||card?.id==='H002-011';
  if(!rule||rule.hero!==hero||!living(g).includes(hero)||S.actionError(unit,{duringTurn:false})||
     Number(unit.actions||0)-Number(unit.attackOnlyActions||0)-spent<1||!lyraChoice&&!armedArrows(g).length)return [];
  const W=enemyRules(),from=at(pos(g,hero));
@@ -647,7 +646,7 @@ function arrowsReactionChoices(g,hero,cardUid,spent=0,{includeUnvisited=false}={
  const options=rule.stay?[{...rule.stay,cost:1}]:[];
  for(const move of H.perfectFinaleMoves(movementGame,hero,1+spent,lyraChoice?{freeAbilityMove:true}:{})){
   if(!W.openRevealedConnection(g,from,move.key))continue;
-  const firstVisit=canUseTrail&&!includeUnvisited&&!move.t.visited?lyraTrailFirstVisit(g,move.key):null;
+  const firstVisit=lyraChoice&&!includeUnvisited&&!move.t.visited?lyraTrailFirstVisit(g,move.key):null;
   if(!move.t.visited&&!(lyraChoice&&includeUnvisited)&&!firstVisit)continue;
   options.push({id:'move:'+move.key,label:`Move to ${move.t.name} (${1+move.cost} Action${move.cost?'s':''})`,from,to:move.key,cost:1+move.cost,
    arrows:move.arrows||null,sureFooting:move.sureFooting,hazards:move.hazards,

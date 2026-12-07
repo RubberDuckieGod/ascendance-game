@@ -15133,3 +15133,110 @@ test('H005-018 hosted Q051 native Dodge Roll guards Rowan’s one paid final Bel
   await info.attach('rowan-dodge-roll-paid-final-bell-lock',{contentType:'application/json',body:JSON.stringify({before,after,awarded})});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])test('H002-007 Evasive Maneuver ends the ordinary Attack and spends earned Hidden Trail on a First Visit in '+(multi?'two clients':'solo'),async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Lyra'],actor:multi?'Aldric':'Lyra',
+  turnActions:{Aldric:3,Lyra:3},quest:'Q003',questState:{activeEvent:'WE001'},
+  encounterCard:'EN028',encounterFixedSeverity:7,cards:{Lyra:['H002-007']},
+  deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006']},
+  heroes:{Aldric:{key:'-2,0'},Lyra:{key:'1,0',hp:6,maxHp:8}},
+  enemies:[{id:'E002',key:'0,0'}],
+  tiles:{
+   '-2,0':{id:'L001',name:'Forest Path',terrain:'Forest',edges:{},revealed:true},
+   '-1,0':{id:'L002',name:'Dense Woods',terrain:'Forest',edges:{},revealed:true},
+   '0,0':{id:'L005',name:'Ancient Ruins',terrain:'Ruins',edges:{E:true},revealed:true},
+   '1,0':{id:'L009',name:'Rocky Pass',terrain:'Hills',edges:{W:true,E:true},revealed:true},
+   '2,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},revealed:true,
+    visited:false,firstVisitUsed:false,firstVisitTriggered:false,enc:true},
+   '3,0':{id:'L017',name:'Fallen Watchtower',terrain:'Ruins',edges:{},revealed:true},
+  }},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ let end;
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());void dialog.dismiss()});
+  }
+  const uid=await owner.evaluate(()=>g.lyraHand.find(card=>card.id==='H002-007').uid);
+  const read=(page,game)=>page.evaluate(({game,uid})=>{
+   const state=game||g;
+   return {round:state.round,hp:state.lyra.hp,position:[state.lyra.x,state.lyra.y],
+    visited:state.tiles['2,0'].visited,first:ascFirstVisit1061.rows(state).L003||null,trail:ascHotfix1067.hiddenTrailPending(state),
+    held:state.lyraHand.some(card=>card.uid===uid),spent:state.lyraDiscard.filter(card=>card.uid===uid).length,
+    discard:state.encDiscard.map(card=>card.id)};
+  },{game,uid});
+  await worker.evaluate(hero=>startEncounter('Travel',{...heroPos(hero),hero}),room.actor);
+  await worker.waitForFunction(()=>pEnc?.card?.id==='EN028'&&pEnc.severity===7);
+  await worker.locator('#resolveEnc').click();
+  await expect.poll(()=>read(owner)).toMatchObject({position:[1,0],visited:false,first:null,trail:true,held:true,spent:0,discard:['EN028']});
+  const before=await read(owner);
+  end=finishRound(room);end.catch(()=>{});
+  const choice=multi?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Evasive Maneuver',exact:true});
+  if(multi){
+   await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>
+    packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='H002-007.Evasive'));
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  }
+  await expect(choice).toContainText('Goblin Archer declares an Attack against Lyra');
+  await choice.getByRole('button',{name:'Move to Woodland Clearing (1 Action)',exact:true}).click();
+  await end;
+  const expected={round:before.round+1,hp:before.hp,position:[2,0],visited:true,trail:false,
+   first:{hero:'Lyra',key:'2,0',stage:'ready',arrived:true},held:false,spent:1,discard:['EN028']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  if(multi){
+   const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await read(owner,disk)).toMatchObject(expected);
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('h002-007-hidden-trail-native',{contentType:'application/json',
+   body:JSON.stringify({multi,before,after:await read(owner)})});
+ }finally{await end?.catch(()=>{});await room.close();}
+});
+
+test('H002-007 hosted Evasive Maneuver adds exactly +2 Armor on the actual legacy Spiderling declaration',async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Lyra',turnActions:{Aldric:3,Lyra:3},
+  cards:{Lyra:['H002-007']},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006']},
+  heroes:{Aldric:{key:'-2,0'},Lyra:{hp:14,maxHp:14}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},true);
+ const [worker,owner]=room.pages,dialogs=[];
+ let end;
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());void dialog.dismiss()});
+  }
+  const before=await owner.evaluate(()=>({round:g.round,hp:g.lyra.hp,
+   uid:g.lyraHand.find(card=>card.id==='H002-007').uid,
+   source:g.tiles['1,0'].enemies.find(enemy=>ascKnightsLongsword1061.legacyEnemy(enemy)).roomEnemyId3301}));
+  const read=page=>page.evaluate(uid=>({round:g.round,hp:g.lyra.hp,position:[g.lyra.x,g.lyra.y],
+   held:g.lyraHand.some(card=>card.uid===uid),spent:g.lyraDiscard.filter(card=>card.uid===uid).length}),before.uid);
+  end=finishRound(room);end.catch(()=>{});
+  const dialog=owner.locator('#reactionOverlay');
+  await owner.waitForFunction(()=>enemyAudit1074.packets.some(packet=>
+   packet.type==='ENEMY_CHOICE_OFFER1074'&&packet.data?.ability==='H002-007.Evasive'));
+  await expect(dialog).toContainText('Spiderling declares an Attack against Lyra');
+  await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await expect(dialog.getByRole('button',{name:/^Move to/})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Gain +2 Armor against this Attack (1 Action)',exact:true}).click();
+  await end;
+  const actual=await worker.evaluate(source=>{
+   const log=[...g.adventureLog].reverse();
+   const declaration=log.find(line=>/ENEMY ATTACK — Spiderling → Lyra.*Effective Armor \d/.test(line));
+   const damage=log.find(line=>/Spiderling: \d+ \+ Attack \d+ − Lyra Armor \d+ = \d+ damage to Lyra/.test(line));
+   const proof=enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.evasiveOption)?.data;
+   return {source,declaration,damage,proof};
+  },before.source);
+  expect(actual.proof).toMatchObject({answeredBy:'Lyra',evasiveOption:{id:'armor',cost:1}});
+  const base=Number(actual.declaration.match(/Effective Armor (\d+)/)[1]);
+  const settled=actual.damage.match(/Lyra Armor (\d+) = (\d+) damage to Lyra/);
+  expect(Number(settled[1])).toBe(base+2);
+  const expected={round:before.round+1,hp:before.hp-Number(settled[2]),position:[0,0],held:false,spent:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await reload(room,1,{claimTurn:false});await expect.poll(()=>read(owner)).toEqual(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('h002-007-legacy-spiderling-native',{contentType:'application/json',
+   body:JSON.stringify({before,actual,expected})});
+ }finally{await end?.catch(()=>{});await room.close();}
+});

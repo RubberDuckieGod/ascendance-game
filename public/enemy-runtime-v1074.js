@@ -3518,7 +3518,7 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
  const vampiricTurn=lyraStage==='declare'&&G().equipped?.Lyra?.Weapon==='EQ007'?enemyTurns.findLast(entry=>entry.enemy===enemy)?.id:undefined;
  const ambush=['evasive','smoke','escape'].includes(lyraStage);
  const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:true,
-  legacySpiderling:lyraStage==='escape'&&legacySpiderling}):undefined;
+  legacySpiderling:lyraStage==='evasive'||lyraStage==='escape'&&legacySpiderling}):undefined;
  if(ambush&&!witness)return {optionId:'decline'};
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));

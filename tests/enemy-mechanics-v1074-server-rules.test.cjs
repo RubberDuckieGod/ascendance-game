@@ -14536,11 +14536,11 @@ for(const ordinary of [false,true])test(ordinary?'Ordinary Smoke Bomb confirms L
  }
 });
 
-for(const [id,name] of [['H002-008','Smoke Bomb'],['H002-011','Acrobatic Escape']])
+for(const [id,name] of [['H002-007','Evasive Maneuver'],['H002-008','Smoke Bomb'],['H002-011','Acrobatic Escape']])
 test(`${name} authenticates paid Q003 First Visit with an earned Hidden Trail before committing Round 2`,async()=>{
  const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js');
  const Trail=require('../public/hotfix-rules-v1067.js'),F=require('../public/first-visit-rules-v1061.js');
- const escape=id==='H002-011',stage=escape?'escape':'smoke',hit={before:6,after:4};
+ const escape=id==='H002-011',smoke=id==='H002-008',stage=escape?'escape':smoke?'smoke':'evasive',hit={before:6,after:4};
  const physical={id,uid:'woods-lyra-reaction-copy',name,cost:1,speed:'Reaction'};
  const {a,b,name:roomName}=await room('E002',{owner:'Aldric',peer:'Lyra',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -14612,7 +14612,7 @@ test(`${name} authenticates paid Q003 First Visit with an earned Hidden Trail be
  const result=await commit();assert.equal(result.type,'ROUND_RESOLVE_ACK',result.data.reason);
  const disk=JSON.parse(fs.readFileSync(diskPath,'utf8')).state.game,peer=(await b.canonical()).data.game;
  for(const game of [disk,peer]){
-  assert.equal(game.lyra.x,2);assert.equal(game.lyra.stealth,!escape);assert.equal(game.tiles['2,0'].visited,true);
+  assert.equal(game.lyra.x,2);assert.equal(!!game.lyra.stealth,smoke);assert.equal(game.tiles['2,0'].visited,true);
   assert.equal(game.lyra.hp,escape?5:6);
   assert.equal(Trail.hiddenTrailPending(game),false);assert.deepEqual(F.rows(game).L003,approved.firstVisit.entry);
   assert.deepEqual(game.encDeck,prior.game.encDeck);assert.deepEqual(game.encDiscard,prior.game.encDiscard);
@@ -19241,9 +19241,12 @@ for(const {label,barrier,armorBuff,damage} of [
  assert.equal(S.preparedPositionReceipt(disk,'0,0'),null);
 });
 
-test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the original hit',async()=>{
+for(const evasive of [false,true])test(evasive?'H002-007 authenticates Evasive Maneuver on the actual legacy Spiderling declaration':
+ 'H002-011 authenticates legacy Spiderling Acrobatic Escape after the original hit',async()=>{
  const E=require('../public/encounter-effects-v1070.js'),Sword=require('../public/knights-longsword-1061.js');
- const card={id:'H002-011',uid:'hosted-spiderling-escape',name:'Acrobatic Escape',cost:1,speed:'Reaction'};
+ const stage=evasive?'evasive':'escape',effect=evasive?'Evasive':'AcrobaticEscape';
+ const card={id:evasive?'H002-007':'H002-011',uid:'hosted-spiderling-'+stage,
+  name:evasive?'Evasive Maneuver':'Acrobatic Escape',cost:1,speed:'Reaction'};
  const {a:worker,b:owner,name}=await room('E023',{owner:'Aldric',peer:'Lyra',setup(g,mother){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[mother];
@@ -19264,24 +19267,25 @@ test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the origin
  assert.ok(source);assert.equal(source.en.hp,2);
  const sourceUid=source.en.roomEnemyId3301,hitId=Sword.legacyHitId(game,source.en);
  const hit={before:8,after:6};
- const proof={legacySpiderling:true,hitId,from:'0,0',enemyKey:'0,0',route:['1,0','0,0'],actions:3,hit};
+ const proof={legacySpiderling:true,hitId,from:'0,0',enemyKey:'0,0',route:['1,0','0,0'],actions:3,...(evasive?{}:{hit})};
  const request=(id,stage,details,client=worker)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
   sourceUid,targetId:'Lyra',sourceHash1074:C.source.sha256,cardUid:card.uid,lyraStage:stage,...details});
  const result=id=>message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
  const ask=(id,stage,details)=>worker.wait(request(id,stage,details),result(id));
  for(const [name,change] of [['wrong-origin',{route:['2,0','0,0']}],['wrong-hit',{hitId:hitId+'/1'}],
-  ['zero-loss',{hit:{before:8,after:8}}],['stale-actions',{actions:2}],['missing-legacy-source',{legacySpiderling:false}]]){
-  assert.equal((await ask(name,'escape',{escapeProof:{...proof,...change}})).data.optionId,'decline');
+  ...(evasive?[]:[['zero-loss',{hit:{before:8,after:8}}]]),
+  ['stale-actions',{actions:2}],['missing-legacy-source',{legacySpiderling:false}]]){
+  assert.equal((await ask(name,stage,{[stage+'Proof']:{...proof,...change}})).data.optionId,'decline');
  }
- const id='SPIDERLING-ESCAPE',owned=owner.messages.length,sent=request(id,'escape',{escapeProof:proof});
+ const id='SPIDERLING-'+stage,owned=owner.messages.length,sent=request(id,stage,{[stage+'Proof']:proof});
  const offered=await Promise.race([owner.wait(owned,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.id===id),
   worker.wait(sent,result(id))]);
  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
- assert.equal(offered.data.ability,'H002-011.AcrobaticEscape');
+ assert.equal(offered.data.ability,card.id+'.'+effect);
  assert.equal(offered.data.responderRole,'Lyra');assert.equal(offered.data.resolverRole,'Aldric');
- assert.match(offered.data.prompt,/Spiderling dealt 2 damage to Lyra/);
- const optionId='stealth';
- assert.deepEqual(offered.data.options.map(option=>option.id),['stealth','decline']);
+ assert.match(offered.data.prompt,evasive?/Spiderling declares an Attack against Lyra/:/Spiderling dealt 2 damage to Lyra/);
+ const optionId=evasive?'armor':'stealth';
+ assert.deepEqual(offered.data.options.map(option=>option.id),[optionId,'decline']);
  const foreign=worker.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
  assert.equal((await worker.wait(foreign,result(id))).type,'ENEMY_CHOICE_REJECTED1074');
  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
@@ -19289,11 +19293,15 @@ test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the origin
  assert.equal(approved.answeredBy,'Lyra');
 
  source.t.enemies=source.t.enemies.filter(enemy=>enemy!==source.en);
- game.tiles['0,0'].enemies.push(source.en);game.lyra.hp=hit.after;
- const outcome=E.applyArrowsReaction(game,'Lyra',card.uid,approved.escapeOption,{hit});
- assert.deepEqual(outcome,{beforeActions:3,afterActions:2,to:null,reduced:1,beforeHealth:8,afterHealth:7});
- assert.equal((await ask('NO-REDUCTION','settle-escape',{priorId:id,escapeResult:{...outcome,afterHealth:6}})).type,'ENEMY_CHOICE_REJECTED1074');
- assert.equal((await ask('ESCAPE-SETTLED','settle-escape',{priorId:id,escapeResult:outcome})).data.escapeSettled,true);
+ game.tiles['0,0'].enemies.push(source.en);
+ if(!evasive)game.lyra.hp=hit.after;
+ const outcome=E.applyArrowsReaction(game,'Lyra',card.uid,approved[stage+'Option'],{hit});
+ assert.deepEqual(outcome,{beforeActions:3,afterActions:2,to:null,
+  ...(evasive?{}:{reduced:1,beforeHealth:8,afterHealth:7})});
+ const invalid=evasive?{...outcome,afterActions:3}:{...outcome,afterHealth:6};
+ assert.equal((await ask('BAD-REACTION','settle-'+stage,{priorId:id,[stage+'Result']:invalid})).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await ask('PAID-REACTION','settle-'+stage,{priorId:id,[stage+'Result']:outcome})).data[stage+'Settled'],true);
+ if(evasive)game.lyra.hp=7;
  game.lyraTimingReceipts1061={[id]:{cardUid:card.uid,optionId,discardUid:null}};
  Object.assign(game,{phase:'Hero Phase',round:2});
  const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
@@ -19306,7 +19314,7 @@ test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the origin
  assert.deepEqual([rolledBack.lyra.hp,rolledBack.lyra.x,rolledBack.lyra.actions],[8,0,3]);
  const done=await commit();assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
  const verify=current=>{
-  assert.deepEqual([current.lyra.hp,current.lyra.x,!!current.lyra.stealth],[7,0,true]);
+  assert.deepEqual([current.lyra.hp,current.lyra.x,!!current.lyra.stealth],[7,0,!evasive]);
   assert.deepEqual(current.lyraHand,[]);assert.deepEqual(current.lyraDiscard,[card]);
   assert.equal(current.lyraTimingReceipts1061,undefined);
  };

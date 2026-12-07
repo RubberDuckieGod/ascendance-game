@@ -7061,9 +7061,10 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
     hit.after<1||hit.before>Number(body?.hp||0))){decline();return}
  const W=enemyWorld1074,legacySpiderling=knightsLongsword1061.legacyEnemy(source.en);
  if(legacySpiderling){
-  if(stage!=='escape'||job!==r.phaseTxn3320||witness.legacySpiderling!==true||
+  if((stage!=='escape'&&stage!=='evasive')||job!==r.phaseTxn3320||witness.legacySpiderling!==true||
      !roomBrace1061.legacySpiderlingAttack(trial,cmd.sourceUid,{hitId:witness.hitId,heroKey:witness.from,
-      enemyKey:witness.enemyKey,route:witness.route},hero)){decline();return}
+      enemyKey:witness.enemyKey,route:witness.route},hero)||
+     stage==='evasive'&&roomBrace1061.legacySpiderlingDeclaredTarget(trial,cmd.sourceUid)!==hero){decline();return}
  }else{
   const activation=`${W.phaseToken(trial)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
   if(witness.legacySpiderling===true||witness.activation!==activation||typeof witness.hitId!=='string'||
