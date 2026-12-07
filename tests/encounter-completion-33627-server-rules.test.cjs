@@ -3665,7 +3665,7 @@ for(const {severity,roster,item,other,name} of [
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('room Travel draws Warg Hunt and Bear Territory only on their printed Terrain and retains skipped copies',{timeout:25000},async t=>{
+test('room Travel draws Warg Hunt and Bear Territory only on their printed Terrain and retains skipped copies, including Beastmaster Hunt',{timeout:25000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-beast-terrain-')),port=await freePort();
  const scenarios=[
   {tile:{id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass'},order:['EN005','EN014'],expected:'EN014'},
@@ -3673,10 +3673,15 @@ test('room Travel draws Warg Hunt and Bear Territory only on their printed Terra
   {tile:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail'},order:['EN005','EN014'],expected:'EN005'},
   {tile:{id:'L026',name:'Crystal Cavern',terrain:'Cave',type:'Cavern'},order:['EN005','EN014'],expected:'EN014'},
   {tile:{id:'L012',name:'Cave Entrance',terrain:'Cave',type:'Cave Entrance'},order:['EN005','EN014'],expected:null},
+  {quest:'Q002',tile:{id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Clearing'},order:['EN025','EN019'],expected:'EN025'},
+  {quest:'Q002',tile:{id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan'},order:['EN025','EN019'],expected:'EN025'},
+  {quest:'Q003',tile:{id:'L017',name:'Fallen Watchtower',terrain:'Ruins',type:'Watchtower'},order:['EN025','EN022'],expected:'EN022'},
+  {quest:'Q003',tile:{id:'L017',name:'Fallen Watchtower',terrain:'Ruins',type:'Watchtower'},order:['EN025'],expected:null},
  ];
- for(const [i,{tile,order}] of scenarios.entries()){
+ for(const [i,{tile,order,quest}] of scenarios.entries()){
   const state=fixture();
-  state.tiles={'0,0':{...tile,visited:true,revealed:true,enemies:[]}};
+  if(quest)Object.assign(state.campaign,{currentQuest:quest,questStatus:{[quest]:'Available'}});
+  state.tiles={'0,0':{...tile,enc:!!quest,visited:!quest,revealed:true,revealResolved:true,enemies:[]}};
   state.encDeck=order.map(id=>({...regionalEncounterCards.catalog(state).find(card=>card.id===id),uid:id+'-physical',fixedSeverity:2}));
   state.encDiscard=[];state.activeEncounter320=null;
   fs.writeFileSync(path.join(dir,`BEAST-TERRAIN-${i}.json`),JSON.stringify({state:{game:state,adventureStarted32723:true}}));
@@ -3684,7 +3689,8 @@ test('room Travel draws Warg Hunt and Bear Territory only on their printed Terra
  let child;
  try{
   child=await start(dir,port,{confirmListeningChild:true});
-  for(const [i,{tile,order,expected}] of scenarios.entries())await t.test(tile.name,async()=>{
+  for(const [i,{tile,order,expected,quest}] of scenarios.entries())await t.test(
+   quest?`EN025 ${quest} ${tile.name} ${expected??'without an eligible Encounter'}`:tile.name,async()=>{
    const room=`BEAST-TERRAIN-${i}`,file=path.join(dir,room+'.json');
    const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
    const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');
@@ -3693,7 +3699,9 @@ test('room Travel draws Warg Hunt and Bear Territory only on their printed Terra
     const claimed=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
     assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
     const before=read();
-    const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+    const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+     source:quest?'First Visit':'Travel',origin:{x:0,y:0,hero:'Aldric',...(quest?{firstVisitTileKey:'0,0'}:{})},
+    });
     if(expected){
      assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
      assert.equal(drawn.data.result.pending.card.uid,expected+'-physical');

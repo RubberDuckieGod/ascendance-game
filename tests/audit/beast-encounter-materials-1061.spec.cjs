@@ -31,9 +31,9 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q
  await enterBeastEncounter(page,id);
 }
 
-function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3,soloParty=['Aldric']}){
+function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3,soloParty=['Aldric'],siteId}){
   init(quest,hosted?['Aldric','Lyra']:soloParty);
-  const locationId=id==='EN007'?'L047':'L001',source=g.pool.find(tile=>tile.id===locationId);
+  const locationId=siteId||(id==='EN007'?'L047':'L001'),source=g.pool.find(tile=>tile.id===locationId);
   const printed=structuredClone(ENCS.find(card=>card.id===id));
   if(!source||!printed)throw Error('Expected the printed Encounter Location and card.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
@@ -459,6 +459,27 @@ test('EN007 solo Forest First Visit keeps Burning Cart and resolves the next eli
  expect(after).toEqual({quest:'Q004',gold:before.gold,actions:before.actions-1,reputation:Number(before.reputation||0)+1,
   visited:true,stock:['road-only-burning-cart'],discard:['eligible-lost-child'],loot:['LT075','LT077'],enemies:0});
  await info.attach('forest-first-visit-skips-burning-cart',{contentType:'application/json',body:JSON.stringify({before,after})});
+});
+
+test('EN025 solo Fallen Watchtower First Visit preserves Beastmaster Hunt and opens Watchtower Patrol',async({page},info)=>{
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
+ await page.evaluate(stageBeastEncounter,{id:'EN022',siteId:'L017',quest:'Q003',severity:2,loot:['LT075','LT077'],carried:[],actions:3});
+ await page.evaluate(()=>{
+  const hunt=ENCS.find(card=>card.id==='EN025');
+  g.encDeck[0].uid='eligible-watchtower-patrol';
+  g.encDeck.unshift({...hunt,uid:'forest-or-road-beastmaster-hunt',fixedSeverity:2});
+ });
+ const before=await page.evaluate(()=>({gold:g.gold,actions:g.actions}));
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>!!pEnc?.card);
+ const state=await page.evaluate(()=>({location:g.tiles['1,0'].id,terrain:g.tiles['1,0'].terrain,
+  gold:g.gold,actions:g.actions,card:pEnc.card.uid,stock:g.encDeck.map(card=>card.uid),source:pEnc.source,
+  discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck}));
+ expect(state).toEqual({location:'L017',terrain:'Ruins',gold:before.gold,actions:before.actions-1,
+  card:'eligible-watchtower-patrol',stock:['forest-or-road-beastmaster-hunt'],source:'First Visit',
+  discard:[],loot:['LT075','LT077']});
+ await info.attach('watchtower-first-visit-skips-beastmaster-hunt',{contentType:'application/json',body:JSON.stringify({before,state})});
 });
 
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{
