@@ -420,7 +420,7 @@
    if(alternate&&(material===alternate.replaces||material===alternate.id))return null;
    // Campaign Restoration uses the physical Quest Item and Unique trophies.
    const crownFragment=material==='LT094'&&(id==='CR187'||id==='CR200');
-   const signet=id==='CR200'&&material==='LT093';
+   const signet=material==='LT093'&&['CR186','CR200'].includes(id);
    const beastHeart=id==='CR177'&&material==='LT085';
    return upgrade||id==='CR179'||crownFragment||signet||beastHeart||isPartyQuestIngredient(id,material)||useIronwood&&material===ironwoodAlternative.id?null:LOOT_META[material];
   },!upgrade&&!repairingStrongbox&&id!=='CR174'&&hasCrystal);
