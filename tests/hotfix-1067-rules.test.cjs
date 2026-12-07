@@ -53,6 +53,72 @@ test('Rocket Boots: resolve intermediate First Visit before choosing next Locati
 test('Rocket Boots: zero movement is permitted and stale snapshots cannot restore spent buff',()=>{const g=rocketGame(),m=g.heroRuntimeStates.Mira;assert.equal(H.playCard(g,'Mira',{...bootArgs,tileKey:null}).error,undefined);assert.equal(m.x,0);const stale=structuredClone(g);assert.equal(H.takeRocketBootsBonus(g,'Mira'),1);H.preserveCanonical(g,stale);assert.equal(H.takeRocketBootsBonus(stale,'Mira'),0)});
 test('Rocket Boots: unused next Attack bonus expires at activation end',()=>{const g=rocketGame(),m=g.heroRuntimeStates.Mira;S.heroStart(g,'Mira',{token:'turn-a'});H.playCard(g,'Mira',{...bootArgs,tileKey:null});assert.ok(m.rocketBootsBonus1068);S.heroEnd(g,'Mira',{token:'turn-a'});assert.equal(H.takeRocketBootsBonus(g,'Mira'),0)});
 
+function rocketRubbleGame(leg,actions){
+ const g=rocketGame(),m=g.heroRuntimeStates.Mira,mine=g.tiles[leg==='first'?'0,0':'1,0'];
+ g.campaign.currentQuest='Q009';m.actions=actions;
+ Object.assign(mine,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubble1058:true,rubbleSearch:true,rubbleIntroducedDifficultTerrain1058:true});
+ return {g,m,mine};
+}
+function rocketRubbleView(m,mine){
+ return {x:m.x,actions:m.actions,hand:m.hand.map(card=>card.uid),discard:m.discard.map(card=>card.uid),
+  continuation:m.rocketBootsMove1068?.id,bonus:m.rocketBootsBonus1068?.token,
+  weak:mine.rubble1058,rubble:mine.rubbleSearch,traits:[...mine.traits]};
+}
+for(const steps of [0,1])test(`Rocket Boots and SD058 shared Rubble: choose ${steps} steps and arm exactly one Attack bonus`,()=>{
+ const {g,m,mine}=rocketRubbleGame('first',1+steps),before=rocketRubbleView(m,mine);
+ const result=H.playCard(g,'Mira',{...bootArgs,tileKey:steps?'1,0':null,continueMove:false});
+ assert.equal(result.error,undefined);assert.equal(result.continueMove,false);
+ assert.deepEqual(rocketRubbleView(m,mine),{...before,x:steps,actions:0,hand:[],discard:['boots'],bonus:'round:2',
+  ...(steps?{weak:undefined,rubble:undefined,traits:['Underground','Mine']}:{})});
+ assert.equal(H.takeRocketBootsBonus(g,'Mira'),1);assert.equal(H.takeRocketBootsBonus(g,'Mira'),0);
+});
+test('Rocket Boots and SD058 shared Rubble: first step pays once and second is still free at zero Actions',()=>{
+ const {g,m,mine}=rocketRubbleGame('first',2);
+ assert.equal(H.playCard(g,'Mira',{...bootArgs,tileKey:'1,0',continueMove:true},{commandId:'rocket'}).error,undefined);
+ const first={x:1,actions:0,hand:[],discard:['boots'],continuation:'rocket',bonus:'round:2',
+  weak:undefined,rubble:undefined,traits:['Underground','Mine']};
+ assert.deepEqual(rocketRubbleView(m,mine),first);
+ assert.equal(H.continueRocketBoots(g,'Mira',{moveId:'rocket',tileKey:'2,0'}).error,undefined);
+ assert.deepEqual(rocketRubbleView(m,mine),{...first,x:2,continuation:undefined});
+ const attack=require('../public/enemy-hero-attack-v1074.js');
+ assert.equal(attack.resolve(g,'Mira',{key:'2,0'}).breakdown.pending,1);
+ assert.equal(attack.resolve(g,'Mira',{key:'2,0'}).breakdown.pending,0);
+});
+for(const blocked of [false,true])test(`Rocket Boots and SD058 shared Rubble: ${blocked?'blocked':'unaffordable'} first step keeps the card`,()=>{
+ const {g,m,mine}=rocketRubbleGame('first',blocked?2:1);
+ if(blocked)mine.edges.E={open:true,blocked:true};
+ const before=rocketRubbleView(m,mine);
+ const result=H.playCard(g,'Mira',{...bootArgs,tileKey:'1,0',continueMove:true});
+ assert.match(result.error,blocked?/connected revealed Location/:/needs 1 additional Action/);
+ assert.deepEqual(rocketRubbleView(m,mine),before);
+});
+test('Rocket Boots and SD058 shared Rubble: blocked second step holds the paid card and pay when the route opens',()=>{
+ const {g,m,mine}=rocketRubbleGame('second',2);
+ mine.edges.E={open:true,blocked:true};
+ assert.equal(H.playCard(g,'Mira',{...bootArgs,tileKey:'1,0',continueMove:true},{commandId:'rocket'}).error,undefined);
+ const staged={x:1,actions:1,hand:[],discard:['boots'],continuation:'rocket',bonus:'round:2',
+  weak:true,rubble:true,traits:['Underground','Mine','Difficult Terrain']};
+ assert.deepEqual(rocketRubbleView(m,mine),staged);
+ assert.match(H.continueRocketBoots(g,'Mira',{moveId:'rocket',tileKey:'2,0'}).error,/connected revealed Location/);
+ assert.deepEqual(rocketRubbleView(m,mine),staged);
+ mine.edges.E=true;
+ assert.equal(H.continueRocketBoots(g,'Mira',{moveId:'rocket',tileKey:'2,0'}).error,undefined);
+ assert.deepEqual(rocketRubbleView(m,mine),{...staged,x:2,actions:0,continuation:undefined,
+  weak:undefined,rubble:undefined,traits:['Underground','Mine']});
+});
+test('Rocket Boots and SD058 shared Rubble: unaffordable second step remains optional and Stop keeps the bonus',()=>{
+ const {g,m,mine}=rocketRubbleGame('second',1);
+ assert.equal(H.playCard(g,'Mira',{...bootArgs,tileKey:'1,0',continueMove:true},{commandId:'rocket'}).error,undefined);
+ const before=rocketRubbleView(m,mine);
+ assert.equal(before.actions,0);
+ assert.match(H.continueRocketBoots(g,'Mira',{moveId:'rocket',tileKey:'2,0'}).error,/needs 1 additional Action/);
+ assert.deepEqual(rocketRubbleView(m,mine),before);
+ assert.equal(H.continueRocketBoots(g,'Mira',{moveId:'rocket',tileKey:null}).stopped,true);
+ assert.deepEqual(rocketRubbleView(m,mine),{...before,continuation:undefined});
+ assert.equal(H.takeRocketBootsBonus(g,'Mira'),1);
+});
+
 function grandGame(enemies=[]){const g=rocketGame(),m=g.heroRuntimeStates.Mira;m.actions=3;m.hand=[{id:'H010-020',uid:'grand',name:'Grand Invention',category:'Attack',cost:3}];g.tiles['0,0'].enemies=enemies;return g}
 const grandArgs={cardId:'H010-020',cardUid:'grand'};
 test('Grand Invention: empty Location still deploys canonical Turret for one cost and discard',()=>{const g=grandGame();const result=H.playCard(g,'Mira',grandArgs,{commandId:'grand'});assert.equal(result.error,undefined);assert.equal(result.grandAttack,false);assert.equal(g.heroCreatedPieces3294.length,1);assert.equal(g.heroCreatedPieces3294[0].locationKey,'0,0');assert.equal(g.heroRuntimeStates.Mira.turret.pieceId33628,result.pieceId);assert.equal(g.heroRuntimeStates.Mira.actions,0);assert.equal(g.heroRuntimeStates.Mira.discard.length,1)});

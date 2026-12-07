@@ -12,7 +12,7 @@ const MOVE_CARDS={
  'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
 };
 const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
-const caveInMovementCard=id=>id==='H003-015'||id==='H010-015';
+const caveInMovementCard=id=>id==='H003-015'||id==='H010-015'||id==='H010-016';
 const CARDS={
  ...MOVE_CARDS,
  ...Object.fromEntries(Object.entries(MIRA_ATTACKS).map(([id,d])=>[id,{hero:'Mira',name:d.name,cost:d.cost}])),
@@ -1579,8 +1579,16 @@ function miraMovementHop(g,h,tileKey,args,context,cardId='H010-016'){
 function continueRocketBoots(g,h,args={},context={}){
  const b=body(g,h),move=b?.rocketBootsMove1068;if(h!=='Mira'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||!move||args.moveId!==move.id||move.token!==rocketToken(g,h))return {error:'No current Rocket Boots movement is available.'};
  if(g.healingEntries33627?.[h]||passiveChoices(g,h).length)return {error:'Resolve the first Location before choosing the second.'};
- const tileKey=args.tileKey??null;if(tileKey!==null){if(typeof tileKey!=='string'||!neighbors(g,h).some(q=>q.key===tileKey))return {error:'Choose a connected revealed Location.'};const error=moveError(g,h);if(error)return {error}}
- if(tileKey!==null){const W=enemyRules1074(),cost=W?.moveCost(g,h,tileKey,{free:true});if(cost&&!cost.allowed)return {error:cost.error};if(cost&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)return {error:'Rocket Boots needs '+cost.cost+' additional Action for this Move.'}}
+ const tileKey=args.tileKey??null;
+ if(tileKey!==null){
+  if(typeof tileKey!=='string'||!choices(g,h,'H010-016').locations.some(location=>location.key===tileKey))
+   return {error:'Choose a connected revealed Location.'};
+  const error=moveError(g,h);if(error)return {error};
+  const cost=enemyRules1074()?.moveCost(g,h,tileKey,{free:true,caveInMove:true});
+  if(cost&&!cost.allowed)return {error:cost.error};
+  if(cost&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)
+   return {error:'Rocket Boots needs '+cost.cost+' additional Action for this Move.'};
+ }
  context={...context,actor:h,enemyEntries1074:[]};delete b.rocketBootsMove1068;const entryReceipt=tileKey!==null?miraMovementHop(g,h,tileKey,args,context):null;
  return {cardId:'H010-016',cost:0,stopped:tileKey===null,moved:tileKey===null?[]:[h],tileKey,entryReceipt,enemyEntries1074:context.enemyEntries1074,pendingChoices:passiveChoices(g,h).length>0};
 }
