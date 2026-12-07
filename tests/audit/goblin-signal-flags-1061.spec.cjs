@@ -3490,7 +3490,7 @@ function oldRangerSignalView(game=g){
  return {actions:unit.actions,position:[unit.x,unit.y],originSearches:game.tiles['0,0'].searchCount,
   location:tile?.id||null,visited:!!tile?.visited,
   revealedCaptain:!!tile?.enemies?.some(enemy=>[enemy.workbookId,enemy.enemyId,enemy.id].includes('E006')),
-  deck:game.lootDeck,items:(game.inventory.Garruk||[]).filter(row=>row.id==='LT002').map(row=>row.qty),
+  deck:game.lootDeck,potions:(game.inventory.Garruk||[]).filter(row=>row.id==='LT002').reduce((total,row)=>total+row.qty,0),
   discards:(game.partySearchDiscard1058||[]).map(card=>card.id)};
 }
 
@@ -3525,7 +3525,7 @@ for(const online of [false,true])for(const qualified of [false,true])signalTest(
   }
   await page.locator('#placements').getByRole('button',{name:/^Place E · rotate/}).first().click();
   const expected={...initialView,actions:0,originSearches:1,location:destination,revealedCaptain:qualified,discards:['SD021'],
-   ...(qualified?{items:[1],deck:[{id:'LT002',qty:1},{id:'LT002',qty:1,sealed:true}]}:{})};
+   ...(qualified?{potions:initialView.potions+1,deck:[{id:'LT002',qty:1},{id:'LT002',qty:1,sealed:true}]}:{})};
   const check=client=>expect.poll(()=>client.evaluate(oldRangerSignalView)).toEqual(expected);
   await check(page);
   if(peer){await check(peer);expect(await peer.evaluate(oldRangerSignalView,(await canonical(peer)).game)).toEqual(expected);}
