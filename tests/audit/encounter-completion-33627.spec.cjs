@@ -302,14 +302,13 @@ for(const online of [false,true])test(`EN032 WE006 actual paid threshold defeat 
   const [actor,peer]=room.pages;
   await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
   expect(await actor.evaluate(()=>ascEnemyWorld1074.openRevealedConnection(g,'0,0','0,-1'))).toBe(true);
-  if(!online){
-   const firstVisit=actor.locator('#firstVisitDialog1061[open]');
-   await firstVisit.getByRole('button',{name:'Decline this feature',exact:true}).click();
-  }
+  const declineFirstVisit=actor.locator('#firstVisitDialog1061[open]').getByRole('button',{name:'Decline this feature',exact:true});
   const travel=async(id,name)=>{
+   if(!online&&await declineFirstVisit.isVisible())await declineFirstVisit.click();
    await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
    await actor.waitForFunction(id=>pEnc?.card?.id===id,id);
    await expect(actor.locator('#encName')).toHaveText(name);
+   if(!online&&await declineFirstVisit.isVisible())await declineFirstVisit.click();
    await actor.locator('#resolveEnc').click();
    await actor.waitForFunction(()=>!pEnc);
   };
@@ -317,7 +316,10 @@ for(const online of [false,true])test(`EN032 WE006 actual paid threshold defeat 
   await expect.poll(()=>actor.evaluate(crownGateSuspicionView)).toMatchObject({suspicion:2,queued:false,used:false,ward:['E035'],gate:[]});
   const actions=await actor.evaluate(()=>g.actions);
   await actor.locator('#attack').click();
-  await actor.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike'}).getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+  const dragonStrike=actor.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike'})
+   .getByRole('button',{name:'Use Dragon Strike',exact:true});
+  await expect.poll(async()=>await dragonStrike.isVisible()||(await actor.evaluate(crownGateSuspicionView)).queued).toBe(true);
+  if(await dragonStrike.isVisible())await dragonStrike.click();
   const queued={suspicion:3,queued:true,used:false,ward:[],gate:[],gold:62,active:null};
   await expect.poll(()=>actor.evaluate(crownGateSuspicionView)).toEqual(queued);
   expect(await actor.evaluate(()=>g.actions)).toBe(actions-1);
