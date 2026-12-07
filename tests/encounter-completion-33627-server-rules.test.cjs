@@ -111,7 +111,9 @@ const regionalEncounterMatrix={
  EN072:[
   {label:'1–2 draws one stocked Common Herb after unrelated stock',severity:1,stock:['LT031','LT058','LT055','LT056'],material:'LT055'},
   {label:'Critical 3–4 at River takes one Herb and 15 Gold and hits the active Hero',site:'RIVER',severity:3,pressure:6,stock:['LT031','LT059'],material:'LT059',gold:15,damage:[1,0],saveFailure:true},
-  {label:'First Cure Distilled prevents Critical damage at Forest without changing stock transfer',site:'VERDANT_FOREST',severity:4,pressure:7,firstCure:true,stock:['LT058','LT059'],material:'LT058',gold:15},
+  {label:'First Cure Distilled prevents Critical damage at Forest without changing stock transfer or spending Vanish',site:'VERDANT_FOREST',severity:4,pressure:7,firstCure:true,stock:['LT058','LT059'],material:'LT058',gold:15,preventVanish:true},
+  {label:'EQ108 moves the active Moonherb Glade Hero before the finite Herb reward after Critical Blight damage',severity:5,pressure:6,
+   stock:['LT035','LT067','LT058'],choice:'material',material:'LT058',damage:[1,0],vanish:'0,1',destination:regionalEncounterSites.VERDANT_FOREST,saveFailure:true},
   {label:'5–6 offers one Uncommon Alchemy material',severity:5,stock:['LT035','LT067','LT058'],choice:'material',material:'LT058'},
   {label:'Critical 5–6 Gold choice pays 30 and deals one damage while the Cure is absent',severity:6,pressure:6,stock:['LT058'],choice:'gold',gold:30,damage:[1,0]},
   {label:'7+ offers a finite Rare-eligible Alchemy material',severity:7,stock:['LT062','LT065','LT067'],choice:'material',material:'LT065'},
@@ -125,7 +127,10 @@ const regionalEncounterMatrix={
   {label:'Critical 3–4 at the Hero’s implicit Coast origin takes 25 Gold and one Common material and hits the active Hero',site:'COAST',quest:'Q050',event:'WE017',severity:3,pressure:6,stock:['LT001','LT037','LT031'],material:'LT031',gold:25,damage:[1,0],saveFailure:true,implicitOrigin:true},
   {label:'5–6 offers one finite Uncommon material',severity:5,stock:['LT001','LT065','LT039'],choice:'material',material:'LT039'},
   {label:'Critical Doomtide hits only the unguarded extractor who takes 40 Gold',severity:6,pressure:6,stock:['LT039'],choice:'gold',gold:40,damage:[1,0],peerGuarded:true},
-  {label:'Guarded prevents Critical Wreck Cache damage when extracting Rare material',severity:7,pressure:7,stock:['LT001','LT065'],choice:'material',material:'LT065',guarded:true},
+  {label:'Guarded prevents Critical Wreck Cache damage and leaves Vanish available when extracting Rare material',severity:7,pressure:7,stock:['LT001','LT065'],choice:'material',material:'LT065',guarded:true,preventVanish:true},
+  {label:'EQ108 moves the active Wreckers’ Beach Hero before the finite material reward after Critical Doomtide damage',
+   site:'COAST',quest:'Q050',event:'WE017',severity:5,pressure:6,stock:['LT001','LT065','LT039'],choice:'material',material:'LT039',
+   damage:[1,0],vanish:'0,1',destination:{id:'L169',name:'Breakwater',terrain:'Coast',traits:['Storm Coast']},saveFailure:true},
   {label:'7+ Gold choice pays 60 without moving the Rare material',severity:8,stock:['LT065'],choice:'gold',gold:60},
   {label:'Critical Doomtide adds no Severity to a rolled Travel draw',pressure:7,rolled:true},
   {label:'Stormgate Docks filters the printed Wreck and Coast draw',site:'DOCK',severity:3,forbidden:true},
@@ -136,7 +141,10 @@ const regionalEncounterMatrix={
   {label:'5–6 at a printed Glass site draws an Uncommon runic material past ordinary steel',site:'GLASS',quest:'Q070',event:'WE024',severity:5,stock:['LT039','LT069','LT063'],choice:'material',material:'LT069'},
   {label:'5–6 without eligible Glass or Rune stock pays 40 instead',severity:5,stock:['LT039','LT062'],gold:40},
   {label:'Critical Sunfall hits only the unguarded extractor who takes 40 Gold',severity:6,pressure:6,stock:['LT063'],choice:'gold',gold:40,damage:[1,0],peerGuarded:true},
-  {label:'Guarded prevents Critical Glasswright Cache damage when extracting a Rare material',severity:7,pressure:7,stock:['LT065','LT069'],choice:'material',material:'LT065',guarded:true},
+  {label:'Guarded prevents Critical Glasswright Cache damage and leaves Vanish available when extracting a Rare material',severity:7,pressure:7,stock:['LT065','LT069'],choice:'material',material:'LT065',guarded:true,preventVanish:true},
+  {label:'EQ108 lets the active Salt Dunes Hero Stay before the finite runic reward after Critical Sunfall damage',severity:6,pressure:6,
+   stock:['LT039','LT069','LT063'],choice:'material',material:'LT069',damage:[1,0],vanish:'stay',
+   destination:{id:'L208',name:'Scorched Road',terrain:'Desert',traits:['Sunscar','Road']},saveFailure:true},
   {label:'7+ Gold choice pays 60 without taking the Rare material',severity:8,stock:['LT065'],choice:'gold',gold:60},
   {label:'Critical Sunfall adds no Severity to a rolled Travel draw',pressure:7,rolled:true},
   {label:'Urban Sunspire filters the printed Glass and Desert draw',site:'SUNSPIRE',severity:3,forbidden:true},
@@ -156,14 +164,14 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    const tile=regionalEncounterSites[spec.site??rule.site],quest=spec.quest??rule.quest;
    const [currentKey,otherKey]=spec.vanish?['0,0','0,1']:spec.implicitOrigin?['1,0','0,0']:['0,0','1,0'];
    g.tiles={[currentKey]:{...tile,visited:true,revealed:true,edges:spec.vanish?{S:1}:{E:1},enemies:[]},
-    [otherKey]:{...regionalEncounterSites.MOUNTAIN,visited:true,revealed:true,edges:spec.vanish?{N:1}:{W:1},enemies:[]}};
+    [otherKey]:{...(spec.destination??regionalEncounterSites.MOUNTAIN),visited:true,revealed:true,edges:spec.vanish?{N:1}:{W:1},enemies:[]}};
    if(spec.implicitOrigin){g.hero.x=1;g.lyra.x=1;}
    Object.assign(g.campaign,{currentQuest:quest,activeEvent:spec.event??rule.event,questStatus:{[quest]:'Available'},[rule.track]:spec.pressure??2});
    if(spec.firstCure)g.campaign.c4FirstCureDistilled=true;
    if(spec.guarded)g.conditions=['Guarded'];
    if(spec.peerGuarded)g.lyra.conditions=['Guarded'];
    if(spec.weathered)g.equipped.Aldric.Armor='EQ137';
-   if(spec.vanish){
+   if(spec.vanish||spec.preventVanish){
     g.equipped.Aldric.Accessory=['EQ108'];
     g.equippedInstances1061={Aldric:{'Accessory:0':{
      id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'vanish-'+id,
@@ -221,6 +229,13 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    const command={id:'regional-resolve',encounterSerial33621:pending.encounterSerial33621,
     encounterChoices1070:{...reward,...vanish}};
    assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+   if(spec.preventVanish){
+    const denied=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'prevented-vanish',
+     encounterChoices1070:{...reward,'cloak-vanish':'stay'}});
+    assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(denied.data.reason,/Vanish requires damage/);
+    assert.deepEqual(read(),before);
+   }
    if(spec.choice){
     const unchosen=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'choice-required',encounterChoices1070:{}});
     assert.equal(unchosen.type,'EXPLORATION_COMMAND_REJECTED');
@@ -275,6 +290,11 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
    if(spec.guarded)assert.equal(statusRules.has(settled,'Guarded'),true);
    if(spec.peerGuarded)assert.equal(statusRules.has(settled.lyra,'Guarded'),true);
    if(spec.firstCure)assert.equal(settled.campaign.c4FirstCureDistilled,true);
+   if(spec.preventVanish){
+    assert.equal(settled.cloakVanish1061,undefined);
+    assert.equal(statusRules.has(settled,'Hidden'),false);
+    assert.equal(settled.equippedInstances1061.Aldric['Accessory:0'].instanceId,'vanish-'+id);
+   }
    assert.equal(settled.actions,before.actions);
    if(spec.vanish){
     const moved=spec.vanish!=='stay';
