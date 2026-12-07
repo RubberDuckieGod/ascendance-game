@@ -98,7 +98,7 @@ function rousingVerseFixture(g,kind){
    g.tiles['1,0'].enemies=[goblin('Adjacent')];
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
  g.heroRuntimeStates.Vaelis={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
@@ -106,7 +106,8 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
    speed:'Action',traits:'Arcane; Divination; Spell'}))};
  g.hero.x=adjacent?1:0;
  g.heroHand=[{id:'H001-001',uid:'aldric-old',name:'Shield Bash'}];
- g.heroDeck=['draw-top','draw-next','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Shield Bash'}));
+ g.heroDeck=[['H001-002','draw-top','Longsword Strike'],['H001-003','draw-next','Defensive Slash'],
+  ['H001-004','deck-bottom','Pommel Strike']].map(([id,uid,name])=>({id,uid,name}));
  Object.assign(g.tiles['0,0'],printed?
   {id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}:
   {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']});
@@ -117,6 +118,11 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
  }
  if(timeStop)g.heroRuntimeStates.Vaelis.hand.push({id:'H004-020',uid:'intellect-time-stop',name:'Time Stop',
   cost:3,speed:'Action',category:'Signature',traits:'Arcane; Time; Legendary Spell'});
+ if(encounter){
+  g.activeEncounter320={id:'EN001',token:'arcane-intellect-equipment-encounter'};
+  g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:7,maxHp:7,conditions:[],encounterToken:g.activeEncounter320.token}];
+  g.heroDeck.push({id:'H001-005',uid:'extra-printed-draw',name:'Driving Assault'});
+ }
 }
 function eagleEyeFixture(g,variant){
  g.activeHero='Rowan';g.partyHeroes=['Rowan','Aldric'];g.levels.Rowan=1;
@@ -536,6 +542,35 @@ test('H004-012 spends an actual Time Stop offer at 0 Actions and preserves the a
   assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-next']);
   assert.deepEqual(uids(settled.heroDiscard),['draw-top']);
   assert.equal((await r.a.turn()).passed.Vaelis,true);
+ }finally{await r.close()}
+});
+
+for(const [weapon,field,bodyField] of [['EQ061','runicApprenticeCasts1061','apprenticeStaffUsedEncounter32611'],
+ ['EQ074','runicWandCasts1061','wandTimeEncounter32612']])test(
+ `H004-012 ${weapon} prices only the first Arcane card in the current Encounter at zero`,{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon,encounter:true,printed:true}});
+ try{
+  const read=async()=>(await r.b.canonical()).data.game,before=await read(),token=before.activeEncounter320?.token;
+  assert.equal(token,'arcane-intellect-equipment-encounter');
+  const cast=(cardUid)=>r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:weapon+':'+cardUid,cardUid,recipient:'Aldric'});
+  const first=await cast('intellect-one');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.deepEqual(first.data.result,{cardsDrawn:2,waived:true,cost:0});
+  const afterFirst=await read(),receipt={cardId:'H004-012',cardUid:'intellect-one',encounter:token,attack:false};
+  assert.equal(R.body(afterFirst,'Vaelis').actions,R.body(before,'Vaelis').actions);
+  assert.equal(R.body(afterFirst,'Vaelis')[bodyField],token);
+  assert.deepEqual(afterFirst.enemyRules1074[field].Vaelis,receipt);
+  assert.deepEqual(uids(afterFirst.heroHand),['aldric-old','draw-top','draw-next']);
+  assert.equal((await cast('intellect-one')).data.duplicate,true);
+  const second=await cast('intellect-two');
+  assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+  assert.deepEqual(second.data.result,{cardsDrawn:2,waived:true});
+  const settled=await read();
+  assert.equal(R.body(settled,'Vaelis').actions,R.body(before,'Vaelis').actions-1);
+  assert.deepEqual(uids(R.body(settled,'Vaelis').hand),[]);
+  assert.deepEqual(uids(R.body(settled,'Vaelis').discard),['intellect-one','intellect-two']);
+  assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-top','draw-next','deck-bottom','extra-printed-draw']);
+  assert.deepEqual(settled.enemyRules1074[field].Vaelis,receipt);
  }finally{await r.close()}
 });
 

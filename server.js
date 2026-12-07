@@ -393,7 +393,10 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   }
   const actionError=statusRules33627.actionError(caster);
   if(actionError){reject(actionError);return;}
-  if(!freeTimeStop&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1){
+  const encounter=encounterCompletion33627.capture(trial);
+  const {cost,staff,wand}=freeTimeStop?{cost:0}:arcaneWard1061.priceArcaneAction(trial,caster,{
+   printedCost:card.cost,encounterToken:encounter?.aliveCount?encounter.token:null});
+  if(cost&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<cost){
    reject('Vaelis needs one general Action to play Arcane Intellect.');return;
   }
   result=withEnemyRules1074(trial,()=>rules.drawArcaneIntellect1061(trial,recipient,card.uid,context));
@@ -407,8 +410,14 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   }else if(!result.error){
    const after=heroCardZones3310(trial,actor);
    writeHeroCardZones3310(trial,actor,{...after,hand:after.hand.filter(row=>row.uid!==card.uid),discard:[...after.discard,card]});
-   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-1);
-   quickStrike1061.forfeit(trial,actor);
+   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-cost);
+   if(cost)quickStrike1061.forfeit(trial,actor);
+   if(staff||wand){
+    const field=staff?'runicApprenticeCasts1061':'runicWandCasts1061',token=staff||wand;
+    caster[staff?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612']=token;
+    (enemyStore1074(trial)[field]??={})[actor]={cardId:card.id,cardUid:card.uid,encounter:token,attack:false};
+    result={...result,cost};
+   }
    const firstSpell=runicSpellweaverScope1061(trial,actor,card,{cardId:card.id,cardUid:card.uid,round:trial.round});
    if(firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round)
     firstSpell.store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:false};

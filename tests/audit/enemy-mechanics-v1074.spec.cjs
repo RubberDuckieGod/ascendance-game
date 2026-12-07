@@ -699,6 +699,40 @@ test('H004-012 hosted native Time Stop grants a named Arcane Intellect with no A
  }finally{await room.close()}
 });
 
+for(const [weapon,record] of [['EQ061','runicApprenticeCasts1061'],['EQ074','runicWandCasts1061']])test(
+ `H004-012 hosted native ${weapon} prices the first Encounter Arcane Intellect at 0`,async({browser},info)=>{
+ const token='first-arcane-intellect-'+weapon;
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:1},
+  equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-012','H004-012'],Mira:['H010-001']},
+  deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},activeEncounterToken:token,
+  enemies:[{id:'E001',key:'1,0'}],tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(field=>({actions:heroActionCount('Vaelis'),
+  held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  discount:g.enemyRules1074?.[field]?.Vaelis??null}),record);
+ try{
+  const cast=async()=>{
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).first().click();
+   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  };
+  const before=await read(peer),[first,second]=before.held;
+  expect(before).toMatchObject({actions:1,held:[expect.any(String),expect.any(String)],discount:null});
+  await cast();
+  const discounted={...before,held:[second],paid:[first],mira:[...before.mira,...before.deck.slice(0,2)],deck:before.deck.slice(2),
+   discount:{cardId:'H004-012',cardUid:first,encounter:token,attack:false}};
+  await expect.poll(()=>read(peer)).toEqual(discounted);
+  await cast();
+  const paid={...discounted,actions:0,held:[],paid:[first,second],mira:[...before.mira,...before.deck],deck:[]};
+  await expect.poll(()=>read(peer)).toEqual(paid);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-encounter-discount',{body:JSON.stringify({weapon,before,discounted,paid}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
