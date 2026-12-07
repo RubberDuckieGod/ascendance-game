@@ -8273,6 +8273,48 @@ for(const multi of [false,true])test(`SD030 native ${multi?'hosted':'solo'} Rare
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`SD085 native ${multi?'hosted':'solo'} Treasure Seeker resolves one named Location from the two physical draws`,async({browser},info)=>{
+ const uid='treasure-seeker-physical-search-copy';
+ const room=await setup(browser,{quest:'Q003',party:multi?['Rowan','Aldric']:['Rowan'],actor:'Rowan',
+  searchLocation:'L005',searchCard:'SD085',searchCardUid:uid,turnActions:{Rowan:3},poolCards:['L002','L018','L001']},multi);
+ const [owner,peer=owner]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const view=page=>page.evaluate(()=>({actions:heroActionCount('Rowan'),position:heroPos('Rowan'),
+  searchCount:g.tiles['0,0'].searchCount,pool:g.pool.map(card=>card.id),
+  tileDiscard:(g.explorationDiscard3304||[]).map(tile=>tile.id),
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.uid),locations:Object.values(g.tiles).map(tile=>tile.id)}));
+ try{
+  const before=await view(owner);
+  expect(before).toMatchObject({actions:3,searchCount:0,tileDiscard:[],searchDiscard:[]});
+  expect(before.pool.slice(0,3)).toEqual(['L002','L018','L001']);
+  const directions=await owner.evaluate(()=>scoutKitDirections1061(heroPos('Rowan')));
+  expect(directions.length).toBeGreaterThan(0);
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  await owner.locator('#resolveSearch').click();
+  const choice=owner.getByRole('dialog',{name:'Treasure Seeker',exact:true});
+  if(directions.length>1)await choice.getByRole('button',{name:{N:'North',E:'East',S:'South',W:'West'}[directions[0]],exact:true}).click();
+  await expect(choice).toContainText('Abandoned Mine');
+  await expect(choice.getByRole('button',{name:'Abandoned Mine',exact:true})).toHaveCount(0);
+  await expect(choice).not.toContainText('Forest Path');
+  await choice.getByRole('button',{name:/^Dense Woods/}).click();
+  const placement=owner.locator('#placements button').first();
+  await expect(placement).toContainText(`Place ${directions[0]}`);
+  await expect.poll(()=>view(owner)).toMatchObject({actions:2,searchCount:0,pool:before.pool.slice(2),tileDiscard:['L018'],searchDiscard:[]});
+  await placement.click();
+  const settled={actions:2,position:before.position,searchCount:1,pool:before.pool.slice(2),tileDiscard:['L018'],searchDiscard:[uid],
+   locations:expect.arrayContaining(['L002'])};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toMatchObject(settled);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>view(peer)).toMatchObject(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('treasure-seeker-physical-locations',{body:JSON.stringify({before,after:await view(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`SD043 Prepared Position protects only the first damaging Attack after a paid ${multi?'room':'solo'} Search`,async({browser},info)=>{
  const uid='prepared-position-physical-search-copy';
  const room=await setup(browser,{quest:'Q003',party:multi?['Rowan','Aldric']:['Rowan'],actor:'Rowan',

@@ -1507,6 +1507,9 @@ const catalogueCrafting=[
  {id:'CR051',site:['L088','Ironhaven'],tool:'Workbench',profession:'Leatherworking',tier:'II',time:3,
   unlock:'Crafting Tier II',materials:[['LT032',1],['LT051',1],['LT069',1]],result:'EQ100',rarity:'Uncommon',
   gold:35,discount:0,mastery:2,masteryProfession:'Blacksmithing'},
+ {id:'CR048',site:['L088','Ironhaven'],tool:'Forge',profession:'Blacksmithing',tier:'II',time:5,
+  unlock:'Crafting Tier II',materials:[['LT039',4],['LT050',2]],result:'EQ091',rarity:'Uncommon',
+  gold:55,discount:0,mastery:2,soleMaterials:true},
  {id:'CR137',site:['L000','Stonebrook'],tool:'Bowyer Bench',profession:'Woodworking',tier:'I',time:3,
   unlock:'None',materials:[['LT044',1],['LT054',1]],result:'EQ046',rarity:'Common',gold:15,discount:0},
  {id:'CR149',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',
@@ -1603,7 +1606,7 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  game.actions=1;
  Object.assign(game.lyra,{x:0,actions:1});
  const materials=spec.materials.map(([id,qty])=>id.startsWith('EQ')?{key:`equipment:${id}`,kind:'equipment',id,qty}:item(id,qty));
- game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials.filter(row=>row.kind==='loot'))};
+ game.inventory={Aldric:structuredClone(materials),Lyra:spec.soleMaterials?[]:structuredClone(materials.filter(row=>row.kind==='loot'))};
  if(spec.peerShortfall)game.inventory.Lyra.find(row=>row.id===spec.peerShortfall).qty--;
  game.lootDiscard=['LT015'];
  const refinement=spec.result.startsWith('LT');
@@ -1626,7 +1629,7 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  return game;
 }
 
-for(const spec of catalogueCrafting)for(const modern of ['CR003','CR127','CR049','CR051'].includes(spec.id)?[true,false]:[true])
+for(const spec of catalogueCrafting)for(const modern of ['CR003','CR127','CR048','CR049','CR051'].includes(spec.id)?[true,false]:[true])
 test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite stock once${modern?'':' with a tracked legacy pile'}`,
  {timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-printed-recipe-room-')),players=[];
@@ -1708,7 +1711,7 @@ test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite
   const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
   const empty=await lyra.command({...command,id:'second-hero-no-stock'});
   assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(empty.data.reason,spec.equipmentSlot||spec.peerShortfall?/Missing/:/already has the only printed|available/);
+  assert.match(empty.data.reason,spec.equipmentSlot||spec.peerShortfall||spec.soleMaterials?/Missing/:/already has the only printed|available/);
   assert.deepEqual((await lyra.state()).data.game,peer.data.game);
   for(const player of players)player.socket.terminate();
   await stopHost(host);
@@ -1747,6 +1750,7 @@ const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
 ]);
 const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
 const steelBattleAxe=catalogueCrafting.find(spec=>spec.id==='CR011');
+const ironPlate=catalogueCrafting.find(spec=>spec.id==='CR048');
 const watchtowerLongbow=catalogueCrafting.find(spec=>spec.id==='CR018');
 const longbow=catalogueCrafting.find(spec=>spec.id==='CR137');
 const vampiricLongsword=catalogueCrafting.find(spec=>spec.id==='CR036');
@@ -1759,6 +1763,10 @@ for(const spec of catalogueCrafting.filter(spec=>['CR049','CR051'].includes(spec
  );
 }
 deniedCatalogueCrafts.push(
+ [ironPlate,'Tier I at an operating Forge',{mastery:1},/Blacksmithing Tier II/],
+ [ironPlate,'Tier II at a disabled Forge',{disabled:true},/Requires Forge/],
+ [ironPlate,'Tier II away from a legacy Forge',{modern:false,offsite:true},/Requires Forge/],
+ [ironPlate,'an empty documented Equipment pile',{modern:false,emptyStock:true},/requires an available card/i],
  [longbow,'away from a current Bowyer Bench',{offsite:true},/Requires Bowyer Bench/],
  [longbow,'away from a legacy Bowyer Bench',{modern:false,offsite:true},/Requires Bowyer Bench/],
  [longbow,'an empty Common Equipment pile at an operating Bowyer Bench',{emptyStock:true},/available card in the Common Equipment Deck/],

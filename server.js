@@ -76,6 +76,7 @@ const lightingLoot1061=require('./public/lighting-loot-rules-1061.js');
 const locationQuest33627=require('./public/location-quest-rules-33627.js');
 const explorationRelics1061=locationQuest33627.explorationRelics1061;
 const scoutKit1061=require('./server/scout-kit-explore-1061.js');
+const scoutKitRules1061=require('./public/scout-kit-rules-1061.js');
 const trackingMap1061=require('./server/scout-tracking-map-explore-1061.js');
 const ownsPaidExplore1061=pending=>scoutKit1061.owned(pending)||trackingMap1061.owned(pending)||!!pending?.caseArea1061||!!pending?.battlefieldAssessment1061||!!pending?.scoutAheadReveal1061;
 const firstVisit1061=require('./public/first-visit-rules-v1061.js');
@@ -10284,6 +10285,32 @@ function drawSearchLocation3305(r,hero,search,direction,{label,originKey,directi
  pending[searchField]=clone3301(search);
  return {pending:clone3301(pending)};
 }
+function settleTreasureSeeker3305(r,hero,search,cmd,origin){
+ const game=gameFromRoom3300(r),offer=search.treasureSeekerOffer1061,choice=cmd.treasureSeekerChoice1061;
+ const pair=(game.pool||[]).slice(0,2);
+ if(pair.length!==2||pair.some(tile=>tile.fixed||tile.scripted||tile.sealed||scoutKitRules1061.protectedLocation(game,tile)))
+  return {error:'Treasure Seeker requires two available Exploration cards at the top of the Location pool.'};
+ const direction=offer?.direction??cmd.treasureSeekerDirection1061;
+ if(!['N','E','S','W'].includes(direction))return {error:'Choose an unused open connection before drawing for Treasure Seeker.'};
+ const cards=pair.map(tile=>({id:tile.id,name:tile.name,terrain:tile.terrain,
+  placeable:scoutKit1061.legalPlacements(game,hero,tile,direction,origin).length>0}));
+ if(!cards.some(card=>card.placeable))return {error:'Neither drawn Location fits this connection. Treasure Seeker does not draw a replacement.'};
+ if(!offer){
+  if(choice!==undefined)return {error:'Draw two Locations before choosing for Treasure Seeker.'};
+  search.treasureSeekerOffer1061={token:crypto.randomUUID(),direction,cards,origin:{x:origin.x,y:origin.y}};
+  return {changed:true,pending:clone3301(search)};
+ }
+ if(choice===undefined)return {changed:false,pending:clone3301(search)};
+ const index=cards.findIndex(card=>card.id===choice?.id&&card.placeable);
+ if(index<0||choice.token!==offer.token||origin.x!==offer.origin.x||origin.y!==offer.origin.y||!isDeepStrictEqual(cards,offer.cards))
+  return {error:'Choose a legal Location from the current Treasure Seeker offer.'};
+ const drawn=game.pool.splice(0,2);
+ (game.explorationDiscard3304??=[]).push(drawn[1-index]);
+ const pending={kind:'explore',hero,round:search.round,origin:offer.origin,tile:drawn[index],skipped:[],label:'Treasure Seeker',
+  treasureSeekerDirection1061:direction,treasureSeekerSearch1061:clone3301(search)};
+ r.explorePending3305[hero]=pending;
+ return {changed:true,pending:clone3301(pending),fullStateChanged:true};
+}
 function settleTrailMarker3305(r,hero,search,choice){
  const g=gameFromRoom3300(r),offer=search.trailMarkerOffer1061;
  const candidates=direction=>(g.pool||[]).filter(tile=>q004Journal1061.available(g,tile)&&
@@ -10317,6 +10344,7 @@ function replaceLocation3305(r,hero,cmd){
  if(p.weatheredMapDirection1061)return {error:'Place the Location drawn by Weathered Map.'};
  if(p.oldRangerSignalDirection1061)return {error:'Place the Location drawn by Old Ranger Signal.'};
  if(p.oldRangerSearch1061)return {error:'Place the Location chosen through Old Ranger.'};
+ if(p.treasureSeekerSearch1061)return {error:'Place the Location chosen through Treasure Seeker.'};
  const replacement=scoutKit1061.replacement(g,hero,p,cmd);
  if(replacement.error)return replacement;
  const {tile,skipped,discard}=replacement;
@@ -10335,6 +10363,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const g=gameFromRoom3300(r);let p=r.explorePending3305?.[hero],tile=null,skipped=[],poolIndex=-1;
  const hiddenPrisonRoute=p?.hiddenPrisonRoute1061,trailMarkerDirection=p?.trailMarkerDirection1061;
  const weatheredMap=p?.weatheredMapDirection1061,rangerSignal=p?.oldRangerSignalDirection1061,oldRanger=p?.oldRangerSearch1061;
+ const treasureSeeker=p?.treasureSeekerSearch1061;
  const caseArea=p?.caseArea1061,assessment=p?.battlefieldAssessment1061;
  if(assessment){
   const origin=statusRules33627.position(g,hero);
@@ -10348,7 +10377,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
   }
  }
  if(caseArea&&direct)return {error:'Place the Location drawn by Case the Area.'};
- if((hiddenPrisonRoute||trailMarkerDirection||weatheredMap||rangerSignal||oldRanger)&&direct)return {error:'Place the Location drawn by the current Search.'};
+ if((hiddenPrisonRoute||trailMarkerDirection||weatheredMap||rangerSignal||oldRanger||treasureSeeker)&&direct)return {error:'Place the Location drawn by the current Search.'};
  const x=Math.trunc(Number(cmd.x)),y=Math.trunc(Number(cmd.y));if(!Number.isFinite(x)||!Number.isFinite(y))return {error:'Invalid placement coordinates.'};
  const k=`${x},${y}`;
  if(!direct){if(!p||p.kind!=='explore')return {error:'No room-owned Explore draw is pending.'};if(String(cmd.tileId||'')!==exploreCardKey3305(p.tile))return {error:'Placement tile does not match the room draw.'};tile=clone3301(p.tile);skipped=clone3301(p.skipped||[])}
@@ -10365,7 +10394,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  if(!locationQuest33627.q047LocationAvailable(g,tile))return {error:tile.id==='L159'?
   'Reveal Briar Descent, Choking Rootway, and Spore Cavern before placing Bloom Gate.':
   'Reach Bloom Gate before placing Hollow Rootheart.'};
- const paidDirection=hiddenPrisonRoute||trailMarkerDirection||weatheredMap||rangerSignal||p?.[trackingMap1061.directionKey]||(p?.scoutKit1061===true?p.direction:null);
+ const paidDirection=hiddenPrisonRoute||trailMarkerDirection||weatheredMap||rangerSignal||p?.treasureSeekerDirection1061||p?.[trackingMap1061.directionKey]||(p?.scoutKit1061===true?p.direction:null);
  if(paidDirection){
   const origin=statusRules33627.position(g,hero);
   if(!origin||origin.x!==p.origin.x||origin.y!==p.origin.y)return {error:'Place from the original Explore Location.'};
@@ -10426,7 +10455,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  if(oldRanger&&tile.id==='L043')locationQuest33627.markReveal(g,k,hero);
  const recon=g.campaign?.[masterworksRecon1061.key];
  const reservedOrder=masterworksDowntimeCapability1061.enabled(g)&&recon?.consumed===true&&recon.quest===g.campaign.currentQuest;
- if(skipped.length||!trailMarkerDirection&&!weatheredMap&&!oldRanger&&!reservedOrder&&!q004Journal1061.active(g))g.pool=shuffle3305([...(g.pool||[]),...skipped]);
+ if(skipped.length||!trailMarkerDirection&&!weatheredMap&&!oldRanger&&!treasureSeeker&&!reservedOrder&&!q004Journal1061.active(g))g.pool=shuffle3305([...(g.pool||[]),...skipped]);
  delete r.explorePending3305[hero];
  const placementContext={pendingByHero:r.explorePending3305};
  locationQuest33627.repairLocationPool(g,placementContext);
@@ -10436,7 +10465,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
  const descentGate=locationQuest33627.releaseQ059Deepheart(g,placementContext);
  const zenithGate=locationQuest33627.releaseQ071CrownChamber(g,placementContext);
  if(zenithGate)(g.adventureLog??=[]).unshift('Q071: Crown Chamber is now available to Explore.');
- const relics=explorationRelics1061.record(g,hero,k,{ordinaryExplore:!direct&&!hiddenPrisonRoute&&!trailMarkerDirection&&!weatheredMap&&!rangerSignal&&!oldRanger&&!caseArea&&!assessment&&!scoutAhead});
+ const relics=explorationRelics1061.record(g,hero,k,{ordinaryExplore:!direct&&!hiddenPrisonRoute&&!trailMarkerDirection&&!weatheredMap&&!rangerSignal&&!oldRanger&&!treasureSeeker&&!caseArea&&!assessment&&!scoutAhead});
  if(relics.gold)r.goldContext1067={source:'Location reveal',hero,cardId:'LT138',detail:'Cartographer’s Journal'};
  const chainworks=tile.id==='L189'&&enemyWorld1074.q055RevealChainworks?.(g,k);
  const vault=tile.id==='L188'&&enemyWorld1074.q056RevealBeaconVault?.(g,k);
@@ -10458,7 +10487,7 @@ function placeLocation3305(r,hero,cmd,direct=false){
   searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)):null;
  if(rangerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let completedSearch;
- const completedLocationSearch=p?.hiddenPrisonRouteSearch1061||p?.trailMarkerSearch1061||p?.weatheredMapSearch1061||p?.oldRangerSignalSearch1061||oldRanger;
+ const completedLocationSearch=p?.hiddenPrisonRouteSearch1061||p?.trailMarkerSearch1061||p?.weatheredMapSearch1061||p?.oldRangerSignalSearch1061||oldRanger||treasureSeeker;
  if(completedLocationSearch){
   r.explorePending3305[hero]=completedLocationSearch;
   completedSearch=finishSearch3305(r,hero,false,{},true);
@@ -10506,6 +10535,7 @@ const prisonerMessageEligible3305=tile=>C1058.eligible({elig:['Fortress','Prison
 const hiddenPrisonSearchEligible3305=tile=>C1058.eligible({elig:['Fortress','Mine','Cave']},tile);
 const trailMarkerEligible3305=tile=>C1058.eligible({elig:['Forest','Hills','Road']},tile);
 const weatheredMapEligible3305=tile=>C1058.eligible({elig:['Any Outdoor']},tile);
+const treasureSeekerEligible3305=tile=>C1058.eligible({elig:['Ruins','Cave','Mine']},tile);
 function assignSearchChoiceToken3305(pending){
  const searchId=exploreCardKey3305(pending.card);
  if(searchRecovery1061.handles(searchId))pending[searchRecovery1061.tokenKey]=crypto.randomUUID();
@@ -10532,7 +10562,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
  // Ancient Ruins can be Searched by the revealing Hero while they remain at the Explore origin.
  const ruinsRevealSearch=cmd.free===true&&consumeSearch&&pending.source==='Forgotten Remains'&&revealed&&
   unresolvedAncientRuinsReveal3305(g,hero,tile);
- const rareFindSource=ruinsRevealSearch||local&&(cmd.free===true?authorizedFree:consumeSearch);
+ const authorizedSearch=ruinsRevealSearch||local&&(cmd.free===true?authorizedFree:consumeSearch);
  if(tile.weatheredMapReveal1061&&pending.source==='Forgotten Remains'&&!ruinsRevealSearch)
   return {error:'Only the actual entrant may answer the deferred Forgotten Remains Reveal.'};
  C1058.excludeKeptWarPlans(g);
@@ -10547,7 +10577,8 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
    (card.id!==partyResourceSources1058.forgottenKeyId||C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (card.id!==forgottenArmory1061.id||forgottenArmory1061.eligible(site))&&
-   (card.id!=='SD030'||rareFindSource)&&
+   (card.id!=='SD030'||authorizedSearch)&&
+   (card.id!=='SD085'||authorizedSearch&&treasureSeekerEligible3305(site))&&
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (card.id!=='SD092'||C1058.shamanicMarkingsEligible(site))&&
@@ -10570,6 +10601,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
   if(!drawn.cards.length)return {changed:true,noEligible:true};
   scatteredDebris1061.open(pending,drawn.cards,crypto.randomUUID());
   if(drawn.cards.some(card=>card.id==='SD030'))pending.rareFindSource1061=true;
+  if(drawn.cards.some(card=>card.id==='SD085'))pending.treasureSeekerSource1061=true;
   assignSearchChoiceToken3305(pending);
   pending.skipped=drawn.skipped;
   r.explorePending3305[hero]=pending;
@@ -10588,7 +10620,8 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
      (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
      (id!==partyResourceSources1058.forgottenKeyId||(local||ruinsRevealSearch)&&C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},tile))&&
      (id!==forgottenArmory1061.id||(local||ruinsRevealSearch)&&forgottenArmory1061.eligible(tile))&&
-     (id!=='SD030'||rareFindSource)&&
+     (id!=='SD030'||authorizedSearch)&&
+     (id!=='SD085'||authorizedSearch&&treasureSeekerEligible3305(tile))&&
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (id!=='SD092'||(local||ruinsRevealSearch)&&C1058.shamanicMarkingsEligible(tile))&&
@@ -10614,6 +10647,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
  if(exploreCardKey3305(card)==='SD030')pending.rareFindSource1061=true;
+ if(exploreCardKey3305(card)==='SD085')pending.treasureSeekerSource1061=true;
  if(ruinsRevealSearch&&searchGoldRewards1061.handles(exploreCardKey3305(card)))pending.forgottenRemainsGold1061=true;
  if(ruinsRevealSearch&&exploreCardKey3305(card)===searchPackCache1061.alcoveId)pending.hiddenAlcoveReveal1061=true;
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
@@ -10809,6 +10843,15 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const treasureSeeker=!cancel&&!manifest&&searchId==='SD085';
+ if(treasureSeeker){
+  const origin=statusRules33627.position(g,hero),onSite=p.tileKey===enemyWorld1074.key(origin);
+  if(p.hero!==hero||p.round!==Number(g.round)||!origin||!treasureSeekerEligible3305(searchSite)||
+     tile?.revealed===false||tile?.unrevealed||tile?.faceDown||
+     (p.free?!p.treasureSeekerSource1061:!onSite||!p.consumeSearch||tile.enemies?.some(enemy=>Number(enemy.hp)>0)))
+   return {error:'Resolve Treasure Seeker from the current authorized Search.'};
+  if(!routePlaced)return settleTreasureSeeker3305(r,hero,p,cmd,origin);
+ }
  const rareFind=!cancel&&!manifest&&searchId==='SD030';
  if(rareFind){
   const onSite=p.tileKey===enemyWorld1074.key(statusRules33627.position(g,hero));
@@ -11376,7 +11419,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptKey=keySearch?partyResourceSources1058.keepForgottenKey(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&(keptWarPlans||keptKey))g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||rareFind||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||treasureSeeker||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||rareFind||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -11483,6 +11526,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(inspectedSearch?{[searchId==='SD010'?'journalSearch1061':'searchDeckInspection1061']:true}:{}),
   ...(vantagePoint?{vantagePointReturned1061:true}:{}),
   ...(oldRanger?{oldRangerFinished1061:true}:{}),
+  ...(treasureSeeker?{treasureSeekerFinished1061:true,fullStateChanged:true}:{}),
   ...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{}),
   ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
@@ -15871,6 +15915,8 @@ wss.on('connection',ws=>{
    const weatheredMapPlacement=op==='EXPLORE_PLACE'&&!!pending?.weatheredMapDirection1061;
    const rangerSignalPlacement=op==='EXPLORE_PLACE'&&!!pending?.oldRangerSignalDirection1061;
    const oldRangerPlacement=op==='EXPLORE_PLACE'&&!!pending?.oldRangerSearch1061;
+   const treasureSeekerPlacement=op==='EXPLORE_PLACE'&&!!pending?.treasureSeekerSearch1061;
+   const treasureSeekerSearchStep=['SEARCH_RESOLVE','SEARCH_CANCEL'].includes(op)&&pending?.kind==='search'&&exploreCardKey3305(pending.card)==='SD085';
    const weatheredMapReveal=op==='REVEAL_RESOLVE'&&!!revealTile33627?.weatheredMapReveal1061;
    const shamanicDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD092')&&
     C1058.shamanicMarkingsEligible(g.tiles?.[cmd.tileKey])&&
@@ -15880,6 +15926,8 @@ wss.on('connection',ws=>{
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD043');
    const rareFindDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD030')&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD030');
+   const treasureSeekerDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD085')&&
+    (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD085');
    const rareFindCancel=op==='SEARCH_CANCEL'&&pending?.kind==='search'&&exploreCardKey3305(pending.card)==='SD030';
    const vantagePointDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD032')&&
     C1058.vantagePointEligible(g.tiles?.[cmd.tileKey])&&
@@ -15895,7 +15943,7 @@ wss.on('connection',ws=>{
    const forgottenKeyDraw=op==='SEARCH_DRAW'&&cmd.eligibleCardIds?.includes?.(partyResourceSources1058.forgottenKeyId)&&
     C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)===partyResourceSources1058.forgottenKeyId);
-   const searchRewardTransaction=forgottenKeyDraw||shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rareFindDraw||rareFindCancel||rangerSearchDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const searchRewardTransaction=forgottenKeyDraw||shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rareFindDraw||rareFindCancel||rangerSearchDraw||treasureSeekerDraw||treasureSeekerSearchStep||treasureSeekerPlacement||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
