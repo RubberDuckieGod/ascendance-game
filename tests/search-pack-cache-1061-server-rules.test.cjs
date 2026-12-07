@@ -477,6 +477,36 @@ test('SD058 printed Mine activates Rubble and a plain Forest refuses the same ca
  assert.equal(mine.read().tiles['0,0'].rubble1058,undefined);
 });
 
+test('SD058 shared Rubble honors prior paid Weak Supports preparation during an authentic LT140 free Move',async t=>{
+ const world=require('../public/enemy-world-v1074.js'),shortcut=require('../public/search-shortcut-rules-1061.js');
+ const r=await room(t,'SD058',{quest:'Q009',event:'WE003',location:'L018',terrain:'Mine',
+  locationTraits:['Underground','Mine','Difficult Terrain'],weakSupports:true,crystalCavern:true,
+  holding:[loot('LT140',1)],startingActions:3,searchLimit:1});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const prep=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-terrain-preparation'});
+ assert.equal(prep.type,'TURN_COMMAND_ACK',prep.data.reason);
+ assert.equal(r.read().difficultPrepared,true);
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,1);
+ ack(await search(owner,'SEARCH_RESOLVE'));
+ const before=(await peer.canonical()).data.game;
+ assert.equal(shortcut.pathfinderPlan(before,'Aldric','1,0').total,0);
+ const move=world.moveCost(before,'Aldric','1,0',{free:true,moveAction:true,caveInMove:true});
+ assert.equal(move.caveInDeparture.waiver,'prepared');
+ const command={id:'cave-in-ring-departure',changes:[{hero:'Aldric',to:{x:1,y:0}}],
+  enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:'1,0',moveGrant1061:'LT140',heavySwingFree1061:true,
+   forced:false,free:true,surcharge:0,entryHpDelta:0,caveInDeparture:move.caveInDeparture}],
+  sourceHash1074:require('../public/enemy-catalog-v1074.js').source.sha256};
+ const settled=await owner.rpc('HERO_COMMAND','',command);
+ assert.equal(settled.type,'HERO_COMMAND_ACK',settled.data.reason);
+ assert.equal((await owner.rpc('HERO_COMMAND','',command)).data.duplicate,true);
+ const after=r.read();
+ assert.deepEqual(after.hero,{x:1,y:0});
+ assert.equal(after.actions,1);assert.equal(after.difficultPrepared,false);
+ assert.equal(shortcut.movedVoluntarilyThisRound(after,'Aldric'),true);
+ assert.deepEqual(after.tiles['0,0'].traits,['Underground','Mine']);
+ assert.equal(after.tiles['0,0'].rubble1058,undefined);assert.equal(after.tiles['0,0'].rubbleSearch,undefined);
+});
+
 for(const scenario of [
  {name:'plain Forest',location:'L001'},
  {name:'Goblin Lookout with only compatibility labels',quest:'Q001',location:'L006',locationTraits:['Outdoor','Goblin Structure']},

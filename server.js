@@ -4072,9 +4072,6 @@ function prepareEnemyMoves1074(g,cmd,actor){
    if(!shortcut||ev.forced||h!==actor||Number(ev.shortcutTerrain1061||0)!==shortcut.terrainCost)return {error:`This Move is not eligible for ${source}.`};
    const unit=statusRules33627.body(trial,h);
    if(Number(unit.actions||0)-Number(unit.attackOnlyActions||0)<shortcut.total)return {error:`${source} still requires its terrain and Enemy movement costs.`};
-   if(shortcut.total){unit.actions-=shortcut.total;actionChangedHeroes.add(h);}
-   if(shortcut.sureFooting)merchantTerrain33627.terrainFree(trial,h,trial.tiles[shortcut.from],true);
-   unit.difficultPrepared=false;
   }
   const ordinary=!ev.forced&&(ev.ordinaryPaid1061===true||ev.heavySwingFree1061===true||planned);
   if(!explicit.length&&!ev.forced&&trial.tiles[from]?.rubbleSearch===true)
@@ -4090,6 +4087,12 @@ function prepareEnemyMoves1074(g,cmd,actor){
    if(h===actor&&!shortcut&&required&&(!paidRubble||paidRubble.from!==from||paidRubble.to!==to||
       paidRubble.free!==(ev.free===true)||paidRubble.amount!==required||!isDeepStrictEqual(paidRubble.quote,caveIn)))return {error};
    if(paidRubble)delete enemyStore1074(trial).heroActionSpends[h].caveInMovePayment1061;
+  }
+  if(shortcut){
+   const unit=statusRules33627.body(trial,h);
+   if(shortcut.total){unit.actions-=shortcut.total;actionChangedHeroes.add(h);}
+   if(shortcut.sureFooting)merchantTerrain33627.terrainFree(trial,h,trial.tiles[shortcut.from],true);
+   unit.difficultPrepared=false;
   }
   const oasisTax=cost.markers?.oasisTax,oasisPayment=paidOasisMove1061(trial,h);
   if(oasisTax||ev.q071OasisTax||oasisPayment){
