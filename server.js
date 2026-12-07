@@ -11643,6 +11643,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const arrows=encounterEffects1070.arrowsOfDead(g.encDeck[index]?.id);
  const flooded=g.encDeck[index]?.id==='EN037';
  const quietCell=g.encDeck[index]?.id==='EN035';
+ const crossbows=g.encDeck[index]?.id==='EN032';
  const herald=g.encDeck[index]?.id==='EN085';
  if(herald&&(!encounterLocation||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown||
     !searchPending&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey)))
@@ -11671,18 +11672,20 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   return {error:'Enter the revealed Location before drawing Flooded Passage.'};
  if(quietCell&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Urban, Structure, or Ruins Location before drawing Quiet Crown Cell.'};
+ if(crossbows&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
+  return {error:'Enter the revealed Urban or Road Location before drawing Crossbows Above.'};
  const [card]=g.encDeck.splice(index,1),printedHazard=['EN007','EN010','EN021','EN037'].includes(card.id);
  if(merchantTerrain33627.regionalTerrainEncounter(card.id)){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||quietCell)&&!searchPending?undefined:cmd.fixedSeverity);
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell)&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
  const event=g.campaign?.activeEvent||'WE001';
  let worldModifier=printedHazard&&!searchPending?Number(event==='WE001'):Math.trunc(Number(cmd.worldModifier||0));
- if(arrows||flooded||quietCell){
+ if(arrows||flooded||crossbows||quietCell){
   const eventModifier=merchantTerrain33627.terrainTravelWorldModifier(g,encounterLocation);
   if(!searchPending)worldModifier=eventModifier;
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
@@ -15967,9 +15970,9 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN009','EN020','EN023','EN027','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
+    (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
-   const tracksEncounter=card=>['EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
@@ -15980,7 +15983,7 @@ wss.on('connection',ws=>{
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
-   if(op==='ENCOUNTER_RESOLVE'&&['EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){
+   if(op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){
     reject('Resolve the current '+pending.card.name+' and its printed opponents.');return;
    }
    const riteTransaction=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN068';

@@ -1237,6 +1237,165 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
  }
 });
 
+test('CR084 room carries four earned ingredients into one stocked Staff of Embers', {timeout: 20000}, async t => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-earned-staff-of-embers-')),players=[];
+ const file=path.join(dir,`${room}.json`),roll=path.join(dir,'cache-roll.cjs'),port=await reservePort(),game=fixture();
+ const source=(id,name,terrain,edges,searchLimit=1)=>({id,name,terrain,edges,searchLimit,searchCount:0,
+  revealed:true,revealResolved:true,visited:true,enemies:[]});
+ const cache={id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'};
+ const hunterCache={id:'SD008',name:'Hunter’s Cache',elig:['Forest','Hills','Cave'],text:'Recover 1 Health and draw 1 Loot card.'};
+ const inputs=[['LT043',2],['LT103',1],['LT064',1]];
+ const staff={key:'equipment:EQ062',id:'EQ062',kind:'equipment',qty:1};
+ Object.assign(game,{round:1,actions:3,hero:{x:0,y:-1},gold:120,inventory:{Aldric:[],Lyra:[]},lootDiscard:[],
+  lootDeck:['LT103','LT043','LT043','LT043','LT064','LT064'],searchDeck:[cache,cache,hunterCache],
+  equipmentDecks:{Uncommon:['EQ062']},tiles:{
+   '0,0':source('L000','Stonebrook','Village',{N:1,E:1},0),
+   '0,-1':source('L005','Ancient Ruins','Ruins',{S:1}),
+   '1,0':source('L001','Forest Path','Forest',{S:1}),
+   '1,1':source('L003','Woodland Clearing','Forest',{N:1}),
+  }});
+ Object.assign(game.lyra,{x:1,y:0,actions:3});
+ Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:1,downtime:false,history:[],lastQuestOutcome:null,
+  questStatus:{Q003:'Available'},serviceAccess:{L000:true},professionMastery3280:{Enchanting:2}});
+ let host;
+ const rpc=(socket,type,id,fields={})=>socket.wait(socket.send(type,{id,questEpoch33626:epoch,round:1,...fields}),
+  packet=>[type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===id);
+ const accepted=(packet,type)=>{
+  assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+  return packet.data;
+ };
+ const move=async(socket,hero,id,x,y)=>{
+  accepted(await rpc(socket,'TURN_COMMAND',`${id}-pay`,{hero,op:'ADJUST_ACTIONS',delta:-1}),'TURN_COMMAND');
+  accepted(await rpc(socket,'HERO_COMMAND',id,{changes:[{hero,to:{x,y}}]}),'HERO_COMMAND');
+ };
+ const search=async(socket,hero,tileKey,card,id,actions)=>{
+  const drawn=accepted(await rpc(socket,'EXPLORATION_COMMAND',`${card}-${id}-search`,
+   {hero,op:'SEARCH_DRAW',tileKey,eligibleCardIds:[card]}),'EXPLORATION_COMMAND');
+  assert.equal(drawn.result.pending.card.id,card);
+  assert.equal(drawn.turn.actions[hero],actions);
+  const settled=accepted(await rpc(socket,'EXPLORATION_COMMAND',`${card}-${id}-loot`,
+   {hero,op:'SEARCH_RESOLVE',...(card==='SD001'?{canonicalHiddenCache1061:true}:{})}),'EXPLORATION_COMMAND');
+  assert.equal(settled.result.hiddenCacheReward?.itemId??settled.result.packCacheReward1061.loot.itemId,id);
+ };
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  // Select the top eligible physical copy in the three controlled Search draws.
+  await fs.writeFile(roll,`const crypto=require('node:crypto'),original=crypto.randomInt;
+crypto.randomInt=function(a,...rest){return !rest.length&&new Error().stack.includes('finishSearch3305')?0:original.call(this,a,...rest);};`);
+  host=await startHost(dir,port,roll);
+  let owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const read=async()=>(await peer.state()).data.game;
+  accepted(await rpc(owner,'TURN_COMMAND','claim-ruins',{hero:'Aldric',op:'CLAIM_TURN'}),'TURN_COMMAND');
+  await search(owner,'Aldric','0,-1','SD001','LT103',2);
+  accepted(await rpc(owner,'TURN_COMMAND','pass-to-lyra',{hero:'Aldric',op:'PASS'}),'TURN_COMMAND');
+  accepted(await rpc(peer,'TURN_COMMAND','claim-forest',{hero:'Lyra',op:'CLAIM_TURN'}),'TURN_COMMAND');
+  await search(peer,'Lyra','1,0','SD001','LT043',2);
+  await move(peer,'Lyra','forest-to-clearing',1,1);
+  await search(peer,'Lyra','1,1','SD008','LT043',0);
+  const earned=await read();
+  assert.deepEqual(earned.inventory,{Aldric:[item('LT103',1)],Lyra:[item('LT043',2)]});
+  assert.deepEqual(earned.lootDeck,['LT043','LT064','LT064']);
+  assert.deepEqual(earned.lootDiscard,[]);
+
+  // Resume the same saved party at Q034. Intervening travel and quest progress are staged.
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);
+  const disk=JSON.parse(await fs.readFile(file,'utf8')),next=disk.state.game;
+  for(const key of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+   delete disk.state[key];delete next[key];
+  }
+  Object.assign(next,{activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{},actions:3,hero:{x:0,y:0},tiles:{
+   '0,0':source('L088','Ironhaven','Urban',{E:1},0),
+   '1,0':{...source('L092','Rune Chapel','Urban',{W:1}),visited:false},
+  }});
+  Object.assign(next.lyra,{x:0,y:0,actions:3});
+  Object.assign(next.campaign,{currentQuest:'Q034',activeEvent:'WE012',day:3,downtime:false,
+   questStatus:{Q003:'Completed',Q025:'Completed',Q034:'Available'},serviceAccess:{L088:true,L092:true},
+   factionReputation3342:{stoneSinger:1}});
+  await fs.writeFile(file,JSON.stringify(disk));
+  host=await startHost(dir,port);
+  owner=await connect(port,'Aldric',owner.token);peer=await connect(port,'Lyra',peer.token);players.push(owner,peer);
+  const resumed=await read();
+  for(const key of ['inventory','lootDeck','lootDiscard','gold'])assert.deepEqual(resumed[key],earned[key]);
+  assert.equal(resumed.campaign.instanceId32537,game.campaign.instanceId32537);
+  assert.equal(resumed.campaign[prep.runeChapelAccessKey],undefined);
+  accepted(await rpc(owner,'TURN_COMMAND','claim-rune-chapel',{hero:'Aldric',op:'CLAIM_TURN'}),'TURN_COMMAND');
+  await move(owner,'Aldric','enter-rune-chapel',1,0);
+  assert.deepEqual((await read()).campaign[prep.runeChapelAccessKey],
+   {campaign:game.campaign.instanceId32537,quest:'Q034',hero:'Aldric',day:3});
+  await move(owner,'Aldric','return-to-ironhaven',0,0);
+  const arrived=await owner.state();
+  accepted(await rpc(owner,'QUEST_RETREAT_1061','staff-rune-chapel-downtime',{baseRevision:arrived.revision,
+   campaignId:game.campaign.instanceId32537,event:'WE012',quest:'Q034',day:3,round:undefined}),'QUEST_RETREAT_1061');
+  const downtime=await read();
+  assert.equal(downtime.campaign.lastQuestOutcome.outcome,'Retreated');
+  const gathered=accepted(await owner.command({id:'staff-gather-enchanted-dust',type:'DT05',token:prep.token(downtime),
+   sourceId:'GS07',materialId:'LT064',quantity:1}),'DOWNTIME_COMMAND');
+  assert.equal(gathered.result.materialId,'LT064');
+  const token=legacy.token(await read()),craft={id:'craft-earned-staff',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR084',token};
+  const recipe=legacy.recipe('CR084');
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.unlock,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   ['Enchanting','II','Crafting Tier II','Enchanting Table',4,65,'EQ062']);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.match((await owner.command({...craft,id:'craft-staff-before-activity'})).data.reason,/Choose Craft/);
+  accepted(await owner.command({id:'choose-staff-craft',op:'ACTIVITY',type:'Craft',token}),'DOWNTIME_COMMAND');
+  assert.match((await owner.command({...craft,id:'staff-before-trade'})).data.reason,/Missing Hardwood Plank/);
+  for(const transferred of [0,1]){
+   const packet=await peer.wait(peer.send('REQUEST_RESOURCE_STATE',{}),row=>row.type==='RESOURCE_STATE');
+   const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(packet.data.resources);
+   assert.deepEqual(resources.inventory.Lyra,[item('LT043',2-transferred)]);
+   resources.inventory.Lyra=transferred?[]:[item('LT043',1)];
+   if(transferred)resources.inventory.Aldric.find(row=>row.id==='LT043').qty++;
+   else resources.inventory.Aldric.push(item('LT043',1));
+   accepted(await rpc(peer,'RESOURCE_COMMAND',`give-staff-plank-${transferred}`,{hero:'Lyra',baseSeq:packet.data.seq,
+    reason:'inventory-trade',resources}),'RESOURCE_COMMAND');
+  }
+  const ready=await read();
+  assert.deepEqual(ready.inventory,{Aldric:[item('LT103',1),item('LT064',1),item('LT043',2)],Lyra:[]});
+  assert.deepEqual(ready.lootDeck,['LT043','LT064']);
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Enchanting=1},/Enchanting Tier II/],
+   [trial=>{trial.campaign.facilityChanges={L088:{disabled:['Enchanting Table']}}},/Requires Enchanting Table/],
+   [trial=>{trial.equipmentDecks.Uncommon=[]},/requires its one available card/i],
+   [trial=>{trial.gold=64},/Gold 64\/65/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const before=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR084').error,error);
+   assert.deepEqual(trial,before);
+  }
+  assert.match((await peer.command({...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await owner.command({...craft,id:'stale-staff-craft',token:'stale'})).data.reason,/Downtime has changed/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const receipt=accepted(await owner.command(craft),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,65);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),inputs);
+  const snapshot=state=>({inventory:state.inventory,stock:state.lootDeck,discard:state.lootDiscard,
+   equipment:state.equipmentDecks.Uncommon,gold:state.gold,partyQuestItems:state.partyQuestItems,
+   actions:[state.actions,state.lyra.actions]});
+  const expected={...snapshot(ready),inventory:{Aldric:[staff],Lyra:[]},equipment:[],gold:ready.gold-65,
+   discard:['LT043','LT043','LT103','LT064']};
+  assert.deepEqual(snapshot(await read()),expected);
+  assert.deepEqual(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game),expected);
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);host=await startHost(dir,port);
+  owner=await connect(port,'Aldric',owner.token);players.push(owner);
+  const replay=accepted(await owner.command(craft),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(snapshot((await owner.state()).data.game),expected);
+  t.diagnostic('Two paid Q003 Hidden Caches and one paid Hunter’s Cache supplied the physically stocked Ruby and Planks. The same save resumed at Q034, opened Rune Chapel by a paid Move, retreated to Ironhaven, gathered the Dust and traded the Planks before one paid CR084.');
+  t.diagnostic(JSON.stringify({receipt,lastQuest:downtime.campaign.lastQuestOutcome,stock:expected.stock,actions:expected.actions,
+   gold:[ready.gold,expected.gold],discard:expected.discard,staff:expected.inventory.Aldric[0],restarted:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR049 earns Rune Chapel and Salvage materials for one saved Traveler’s Charm at Ironhaven', {timeout: 20000}, async t => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-travelers-charm-room-')),players=[];
  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
