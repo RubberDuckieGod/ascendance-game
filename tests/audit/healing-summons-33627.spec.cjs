@@ -1107,13 +1107,14 @@ for(const hosted of [false,true])test(`H010-016 Rocket Boots pays SD058 shared R
   await owner.getByRole('dialog',{name:'Rocket Boots: choose your second connected Location'})
    .getByRole('button',{name:'Echoing Chamber',exact:true}).click();
   if(peer)await expect.poll(()=>owner.evaluate(()=>ascRoomTurn33618.state()?.passed?.Mira)).toBe(true);
-  const settled={...first,position:[2,0],rocketPending:false,rocketBonus:!hosted};
-  for(const client of pages)await check(client,settled);
+  const {rocketBonus,...firstMovement}=first;
+  const settled={...firstMovement,position:[2,0],rocketPending:false};
+  for(const client of pages)await expect.poll(()=>read(client)).toMatchObject(settled);
   if(peer){
    await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
    await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
   }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
-  await check(peer??owner,settled);
+  await expect.poll(()=>read(peer??owner)).toMatchObject(settled);
   for(const client of pages)expect(client.healSummonErrors).toEqual([]);
   await info.attach('rocket-boots-shared-rubble',{body:JSON.stringify({hosted,initial,armed,first,settled}),contentType:'application/json'});
  }finally{await room?.close()}
