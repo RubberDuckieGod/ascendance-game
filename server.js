@@ -388,7 +388,7 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  }
  const next=clone3301(r.latestState),trial=next.game;
  const context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
- let result,shadowSpell,maestroSource;
+ let result,shadowSpell,maestroSource,staffSource;
  if(cast){
   const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
   const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
@@ -399,6 +399,7 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   if(actionError){reject(actionError);return;}
   const encounter=encounterCompletion33627.capture(trial);
   const freeCast=freeTimeStop||!!realityCard;
+  if(!freeCast&&archmageEcho1061.vaelisIntellect(trial,card))staffSource={id,cardUid:card.uid};
   const {staff,wand,archmage}=freeCast?{}:arcaneWard1061.priceArcaneAction(trial,caster,{
    printedCost:card.cost,encounterToken:encounter?.aliveCount?encounter.token:null});
   const spellClaim={cardId:card.id,cardUid:card.uid,round:trial.round};
@@ -451,21 +452,21 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
     if(discard)discard.shadowStep1061=true;
     else shadowSpell={id,cardUid};
    }
-   if(rules.arcaneIntellectMaestroReady1061(trial)){
-    const discard=rules.currentArcaneIntellect1061(trial);
-    if(discard)discard.maestro=true;
-    else maestroSource=id;
-   }
+   if(rules.arcaneIntellectMaestroReady1061(trial))maestroSource=id;
   }
- }else if(maestro)result=rules.answerArcaneIntellectMaestro1061(trial,hero,{offerId,accept},context);
+ }else if(maestro){
+  staffSource=rules.currentArcaneIntellectMaestro1061(trial)?.staffSource;
+  result=rules.answerArcaneIntellectMaestro1061(trial,hero,{offerId,accept},context);
+ }
  else{
   const discard=rules.currentArcaneIntellect1061(trial);
   result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
   if(discard?.shadowStep1061)shadowSpell=discard;
   if(discard?.maestro)maestroSource=discard.id;
+  staffSource=discard?.staffSource;
  }
  if(result.error){reject(result.error);return}
- if(maestroSource&&rules.armArcaneIntellectMaestro1061(trial,maestroSource))result={...result,awaitingMaestro:true};
+ result=rules.advanceArcaneIntellect1061(trial,result,{maestroSource,staffSource});
  const shadowStep=shadowSpell&&wandShadows1061.arm(trial,actor,{cardId:'H004-012',cardUid:shadowSpell.cardUid},shadowSpell.id);
  if(shadowStep)result={...result,shadowStep};
  const baseline=scoutRoomBaseline1061(r);
@@ -2544,6 +2545,10 @@ function planNamedArcaneBolt1061(g,hero,events){
  const actual=redirect?enemyWorld1074.find(g,redirect,false)?.en:target.en;
  return actual?.roomEnemyId3301===hit.enemyId?{cardUid:card.uid,hit}:fail;
 }
+function arcaneMissileEchoSignature1061(hero,cmd){
+ return crypto.createHash('sha256').update(JSON.stringify([hero,Number(cmd.round),
+  cmd.weaponAttack33621?.arcaneMissile1061,cmd.enemyEvents1074,cmd.changes])).digest('hex');
+}
 function planArcaneMissile1061(g,cmd,hero,events){
  const claim=cmd.weaponAttack33621?.arcaneMissile1061;
  const tagged=events.filter(event=>event?.attack?.arcaneMissileCardUid1061!==undefined||event?.attack?.arcaneMissileSecond1061!==undefined);
@@ -2551,13 +2556,18 @@ function planArcaneMissile1061(g,cmd,hero,events){
  const fail={error:'Arcane Missile needs Vaelis’s exact held card, its current Action or Staff discount, and legal Enemy targets.'};
  const body=statusRules33627.body(g,hero);
  if(hero!=='Vaelis'||!body||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||!claim)return fail;
+ const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
+ const card=held.length===1&&held[0];
+ const echo=claim.spellEchoId===undefined?null:archmageEcho1061.choice(g,hero,claim.spellEchoId,card);
+ if(claim.spellEchoId!==undefined&&(!echo||claim.encounter!==undefined))return fail;
  const lens=enemyWorld1074.wearsArcaneLens1061(g,hero);
- const archmage=statusRules33627.wearWeapon(g,hero,'EQ067')&&(!lens||body.archmageStaffRound32612!==g.round);
+ const archmage=!echo&&statusRules33627.wearWeapon(g,hero,'EQ067')&&(!lens||body.archmageStaffRound32612!==g.round);
  const encounterDiscount=claim.encounter===undefined?null:arcaneMissileEncounterDiscount1061(g,hero,body,claim.encounter);
- const free=archmage||!!encounterDiscount;
+ const free=!!echo||archmage||!!encounterDiscount;
  if((!free&&!lens&&!enemyWorld1074.vampiricLongsword(g,hero)&&!enemyWorld1074.bloodletterAxe(g,hero)&&!statusRules33627.wearWeapon(g,hero,'EQ115'))||
     tagged.length<1||tagged.length>2||!free&&!lens&&tagged.length!==2||
     !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,
+     ...(echo?{spellEchoId:echo.id}:{}),
      ...(encounterDiscount?{encounter:encounterDiscount.encounter}:{}),
      ...(tagged.length===2?{secondaryEventId:claim.secondaryEventId}:{})}))return fail;
  const [primary,secondary]=tagged,first=primary.attack,second=secondary?.attack;
@@ -2570,14 +2580,12 @@ function planArcaneMissile1061(g,cmd,hero,events){
     second.attackerId!==hero||second.attackerKind!=='hero'||second.isAttack!==false||second.weaponAttack!==false||
     second.grant||second.equipmentRider1061||first.eventId===second.eventId||
     primary.enemyId===secondary.enemyId||secondary.incoming!==1||second.damageType!=='Physical'))return fail;
- const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
- const card=held.length===1&&held[0];
  const cost=free?0:1;
  if(card?.id!=='H004-002'||Number(card.cost)!==1||!runicVaelisSpell1061(card)||
     statusRules33627.actionError(body)||getHeroActions3300(g,hero)-Number(body.attackOnlyActions||0)<cost||
     (!free&&runicVaelisParallel1061(g,hero,card))||free&&(!/\bArcane\b/i.test(card.traits||'')||
      (archmage&&body.archmageStaffRound32612===g.round)||g.campaign?.downtime||g.campaign?.campaignEnded))return fail;
- return {card,primary,secondary,claim,archmage,encounterDiscount,cost};
+ return {card,primary,secondary,claim,archmage,encounterDiscount,cost,echo};
 }
 function settleSacrificialAttack1061(game,hero,attack,incoming){
  const claimed=attack.sacrificialPower1061;
@@ -4187,6 +4195,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(arcaneMissile1061){
   const zones=heroCardZones3310(trial,hero),card=zones.hand.find(row=>row.uid===missile.card.uid);
   if(!card)return {error:'Vaelis no longer holds this Arcane Missile.'};
+  if(missile.echo){
+   if(!archmageEcho1061.spend(trial,missile.echo,card))return {error:'That Spell Echo was already used.'};
+   store.arcaneMissileEchoReceipts1061=Object.fromEntries([...Object.entries(store.arcaneMissileEchoReceipts1061||{}),
+    [cmd.id,arcaneMissileEchoSignature1061(hero,cmd)]].slice(-60));
+   log("Archmage's Staff — Spell Echo: Arcane Missile resolves for 0 Actions.");
+  }
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
   recordRunicVaelisSpell1061(trial,hero,card);
   const caster=statusRules33627.body(trial,hero);
@@ -14471,10 +14485,17 @@ wss.on('connection',ws=>{
    ensureCombatStore3301(r);let g=gameFromRoom3300(r);const t=ensureTurnAuthority3300(r);
    if(!r.adventureStarted||!g){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Adventure is not active.',combat:combatPublic3301(r)}});return}
    if(!id){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Missing combat command id.',combat:combatPublic3301(r)}});return}
-   if(r.processedCombat3301.has(id)){send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,combat:combatPublic3301(r)}});return}
+   if(r.processedCombat3301.has(id)){
+    const echoes=g.enemyRules1074?.arcaneMissileEchoReceipts1061;
+    if(echoes&&Object.hasOwn(echoes,id)&&(hero!==ws.role||echoes[id]!==arcaneMissileEchoSignature1061(hero,cmd))){
+     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'That Spell Echo command belongs to a different choice.',combat:combatPublic3301(r)}});return;
+    }
+    send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,combat:combatPublic3301(r)}});return;
+   }
    if(g.campaign?.currentQuest==='Q060'&&pendingEnemyActivation1074(g)?.sourceId==='Q060'){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Resolve the Leviathan Heart’s immediate activation before committing another Attack.',combat:combatPublic3301(r)}});return}
    if(hero!==String(ws.role||'')||!party3300(g).includes(hero)){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'A player may only commit their own combat resolution.',combat:combatPublic3301(r)}});return}
-   if(archmageEcho1061.offer(g,hero)&&cmd.weaponAttack33621?.mordrenSpell1061?.spellEchoId===undefined){
+   const echo=archmageEcho1061.offer(g,hero);
+   if(echo&&(hero==='Vaelis'?cmd.weaponAttack33621?.arcaneMissile1061:cmd.weaponAttack33621?.mordrenSpell1061)?.spellEchoId!==echo.id){
     send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose or decline Spell Echo before starting another Attack.',combat:combatPublic3301(r)}});return;
    }
    if(enemyWorld1074.pendingHoldLineDeparture(g,hero)){

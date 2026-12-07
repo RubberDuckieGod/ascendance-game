@@ -8162,7 +8162,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     const lobby=document.getElementById('gameLobby');
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
-    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
+    if(!living.length||!living.every(h=>heroActionCount(h)<=0&&(h!=='Vaelis'||!window.ascArchmageSpellEcho1061?.offer(g,h))&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
@@ -10719,9 +10719,13 @@ if(typeof addHeroCondition==='function'){
   const chooser=window.ascGameChoice;
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
+  const hostedEcho=missile&&mpMode==='remote'&&mpRoom&&window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,card);
+  // An authenticated Echo offer survives a room snapshot for the same turn and exact held card.
+  const currentCard=()=>hostedEcho?st(h)?.hand.find(held=>held.id===card.id&&held.uid===card.uid&&
+   window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,held)):g===game?card:null;
   const controller=new AbortController();
-  const stillMine=()=>g===game&&g.round===round&&mpRoom===room&&heroActionCount(h)===actions&&
-   window.ascStatusRules33627.activationToken(game,h)===turn&&handAttackAvailable(h,card);
+  const stillMine=()=>g.round===round&&mpRoom===room&&heroActionCount(h)===actions&&
+   window.ascStatusRules33627.activationToken(g,h)===turn&&handAttackAvailable(h,currentCard());
   const pending={controller,isCurrent:stillMine};
   pendingHandAttack=pending;
   try{
@@ -10751,7 +10755,7 @@ if(typeof addHeroCondition==='function'){
    const ready=handAttackTargets(h,card),legal=picked.map(pick=>ready.find(target=>sameHandAttackTarget(target,pick)));
    if(legal.some(target=>!target))return false;
    if(missile&&legal[1]&&!arcaneMissileSecondTargets(h,ready,legal[0]).some(target=>sameHandAttackTarget(target,legal[1])))return false;
-   return playAgainstHandTargets(h,card,legal);
+   return playAgainstHandTargets(h,currentCard(),legal);
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
  function chooseLocation(h,r,label,enemyOnly=false){let a=locationsWithin(h,r,true).filter(q=>!enemyOnly||livingEnemies(q.t).length);if(!a.length){log(`${label}: no legal Location.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.t.name}${enemyOnly?` — ${livingEnemies(q.t).length} Enemies`:''}`).join('\\n'));return a[parseInt(z,10)-1]||null}
