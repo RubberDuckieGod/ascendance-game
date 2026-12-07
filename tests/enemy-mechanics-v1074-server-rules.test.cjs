@@ -26290,3 +26290,145 @@ test('EQ012 Ascendant Strike authenticates the selected paid Basic Attack and it
  const resumed=(await joined.canonical()).data.game;
  assert.deepEqual(resumed.enemyRules1074.receipts.encounterPiercing1061.artifact.EQ012[claim.encounter],receipt);
 });
+
+test('EQ125 paid Scepter damage reserves Guiding Light for the next allied Attack on that Enemy through rejoin',async()=>{
+ const {a:bearer,b:ally,name}=await room('E025',{enemy:{hp:30,max:30},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra.Weapon='EQ125';
+  g.tiles['0,0'].id='L001';
+  g.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'guiding-other-bear'});
+ }});
+ const file=path.join(dir,name+'.json');
+ const canonical=async(client=ally)=>(await client.canonical()).data.game;
+ const uses=game=>game.enemyRules1074?.receipts?.guidingLight1061;
+ const health=game=>game.tiles['0,0'].enemies.map(enemy=>enemy.hp);
+ const pay=async client=>{
+  const result=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'});
+  assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
+ };
+ const strike=async(client,index,{isAttack=true,withGuidance=false,floor=1,withoutBonus=2}={})=>{
+  const game=await canonical(client),enemy=game.tiles['0,0'].enemies[index],base=Math.max(floor,withoutBonus);
+  const frame={attackerId:client.hero,attackerKind:'hero',isAttack,ranged:client.hero==='Lyra',melee:client.hero==='Aldric',
+   weaponAttack:true,equipmentCard1061:'BASIC'};
+  const quote=withGuidance?W.guidingLightQuote(game,enemy,frame,base,{minimum:floor,withoutBonus}):null;
+  if(withGuidance)assert.ok(quote);
+  const {event,changes}=damagePacket(game,base+(quote?W.guidingLightDamage(base,quote):0),frame,enemy.roomEnemyId3301);
+  event.incoming=base;
+  if(quote)event.attack.guidingLight1061=quote;
+  return {id:event.attack.eventId,enemyEvents1074:[event],changes};
+ };
+ const fire=(client,command)=>client.rpc('COMBAT_COMMAND','',command);
+ await pay(bearer);
+ const first=await strike(bearer,0),markedId=first.enemyEvents1074[0].enemyId;
+ assert.equal((await fire(bearer,first)).type,'COMBAT_COMMAND_ACK');
+ assert.deepEqual(health(await canonical()),[28,30]);
+ assert.deepEqual(uses(await canonical()),{Lyra:{round:1,enemyId:markedId}});
+ const stale=copy((await bearer.canonical()).data);
+ delete stale.game.enemyRules1074.receipts.guidingLight1061;
+ await patch(bearer,stale);
+ assert.deepEqual(uses(await canonical()),{Lyra:{round:1,enemyId:markedId}});
+ await pay(bearer);
+ assert.equal((await fire(bearer,await strike(bearer,1))).type,'COMBAT_COMMAND_ACK');
+ assert.deepEqual(uses(await canonical()),{Lyra:{round:1,enemyId:markedId}});
+ assert.equal((await bearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await ally.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ await pay(ally);
+ assert.equal((await fire(ally,await strike(ally,1))).type,'COMBAT_COMMAND_ACK');
+ assert.deepEqual(health(await canonical()),[28,26]);
+ assert.deepEqual(uses(await canonical()),{Lyra:{round:1,enemyId:markedId}});
+ const token=(await ally.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(ally.ws,'close');
+ ally.ws.terminate();await closed;
+ const restored=await connect(name,'Aldric');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(uses(await canonical(restored)),{Lyra:{round:1,enemyId:markedId}});
+ if((await canonical(restored)).roomAuthority3300.turnHero!=='Aldric'){
+  const claimed=await restored.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ }
+ await pay(restored);
+ const pending=await strike(restored,0,{withGuidance:true});
+ const wrong=copy(pending);wrong.id+='-wrong';wrong.enemyEvents1074[0].attack.guidingLight1061.owner='Aldric';
+ assert.match((await fire(restored,wrong)).data.reason,/Guiding Light requires/);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await fire(restored,pending)).data.reason,/Guiding Light could not be saved/);
+  assert.deepEqual(health(await canonical(restored)),[28,26]);
+  assert.deepEqual(uses(await canonical(restored)),{Lyra:{round:1,enemyId:markedId}});
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await fire(restored,pending);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await fire(restored,pending)).data.duplicate,true);
+ await pay(restored);
+ assert.equal((await fire(restored,await strike(restored,0))).type,'COMBAT_COMMAND_ACK');
+ for(const saved of [await canonical(bearer),await canonical(restored),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(health(saved),[23,26]);
+  assert.deepEqual(uses(saved),{Lyra:{round:1,enemyId:markedId,usedBy:'Aldric'}});
+ }
+});
+
+test('EQ125 Lost Merchant transfers one finite Common Scepter using the listed price and printed discount',async()=>{
+ const {a,b}=await room('E025',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.gold=100;
+  Object.assign(g.tiles['0,0'],{terrain:'Forest',searchCount:0,searchLimit:1,enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];
+  g.equipmentDecks={Common:['EQ001','EQ125','EQ003']};
+  g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
+ }});
+ const drawn=await a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD080']});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ assert.equal((await a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE')).data.result.lostMerchant1061.opened,true);
+ const before=(await b.canonical()).data.game;
+ const command={id:'stocked-scepter',itemId:'EQ125',kind:'equipment',baseResourceSeq:before.resourceAuthority3310.seq,quotedPrice:40};
+ const bought=await a.rpc('MECHANICS_COMMAND','MERCHANT_BUY',command);
+ assert.equal(bought.type,'MECHANICS_COMMAND_ACK',bought.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.gold,60);
+ assert.deepEqual(saved.equipmentDecks.Common,['EQ001','EQ003']);
+ assert.deepEqual(saved.inventory.Lyra,[{id:'EQ125',qty:1,key:'equipment:EQ125',kind:'equipment'}]);
+ assert.equal(saved.activeMerchant.closed,true);
+});
+
+for(const hero of ['Garruk','Lucien'])test(`EQ125 Guiding Light applies to ${hero}’s authoritative named Attack`,async()=>{
+ const A=require('../public/enemy-hero-attack-v1074.js'),storm=require('../public/lucien-storm-blades-1061.js');
+ const isRampage=hero==='Garruk',location=isRampage?'1,0':'0,0';
+ const card={id:'H012-007',uid:'scepter-rampage',name:'Rampage',cost:2,speed:'Action',category:'Attack'};
+ const {a,b}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:30,max:30,armor:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.equipped.Aldric.Weapon='EQ125';
+  g.equipped[hero]={Weapon:null,Accessory:[]};g.inventory[hero]=[];
+  g.xp[hero]=isRampage?0:11900;g.levels[hero]=isRampage?1:15;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:isRampage?[card]:[],discard:[]}};
+  if(isRampage){g.hero.x=1;g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy]}
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const enemyId=one(await read(a)).roomEnemyId3301;
+ const opener=damagePacket(await read(a),2,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,ranged:true,
+  melee:false,weaponAttack:true,equipmentCard1061:'BASIC'},enemyId);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const armed=await a.rpc('COMBAT_COMMAND','',{id:opener.event.attack.eventId,changes:opener.changes,enemyEvents1074:[opener.event]});
+ assert.equal(armed.type,'COMBAT_COMMAND_ACK',armed.data.reason);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ if(isRampage){
+  const available=S.body(await read(b),hero).actions;
+  const moved=await b.rpc('MECHANICS_COMMAND','GARRUK_RAMPAGE_MOVE_1061',{tileKey:location,cardUid:card.uid});
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+  assert.equal(moved.data.result.cost,2);
+  assert.equal(S.body(await read(a),hero).actions,available-2);
+  assert.ok(S.body(await read(a),hero).discard.some(held=>held.uid===card.uid));
+ }
+ const marked=await read(b),enemy=one(marked),ability=isRampage?marked.garrukRampage1061:null;
+ assert.equal(enemy.hp,28);
+ assert.deepEqual(marked.enemyRules1074.receipts.guidingLight1061.Aldric,{round:1,enemyId});
+ const base=A.preview(marked,hero,{key:location},{primaryWeaponOnly:!isRampage,enemy}).attackValue;
+ const request=isRampage?{op:'GARRUK_RAMPAGE_STRIKE_1061',args:{moveId:ability.id,enemyId}}:
+  {op:'LUCIEN_STORM_1061',args:{choice:'strike',targetId:enemyId,weapon:storm.options(marked,hero,{turnHero:hero}).weapon}};
+ const result=await b.rpc('MECHANICS_COMMAND',request.op,request.args);
+ assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+ const damage=isRampage?result.data.result.rampage.attacks[0].damage:result.data.result.attack.damage;
+ assert.equal(damage,Math.max(1,base+(isRampage?2:0)+1));
+ const after=await read(a);
+ assert.equal(one(after).hp,28-damage);
+ assert.deepEqual(after.enemyRules1074.receipts.guidingLight1061.Aldric,{round:1,enemyId,usedBy:hero});
+});

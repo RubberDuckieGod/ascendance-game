@@ -120,9 +120,9 @@
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const hpBefore=Number(target.en.hp);
-  const amount=Math.max(1,value+Number(exposed)+Number(!!shadow)+marked-armor-W.enemyAttackPenalty(g,target.en,attack));
+  const withoutBonus=value+Number(exposed)+Number(!!shadow)+marked-armor-W.enemyAttackPenalty(g,target.en,attack);
   S.breakConcealment(body);
-  const result=W.damageEnemy(g,target.en,amount,attack,{...context,log,maulAttack:physical&&gear.id===maul().id});
+  const result=W.damageEnemyFromAttack(g,target.en,withoutBonus,1,attack,{...context,log,maulAttack:physical&&gear.id===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const hpAfter=Number(target.en.hp);
   const hit={primaryId:current.id,enemyId,hpBefore,hpAfter,damage:result.damage,weapon:current.weapon,...(etching?{etched:true}:{})};

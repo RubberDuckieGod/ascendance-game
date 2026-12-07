@@ -630,11 +630,30 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(online())event.sacrificialPower1061=sacrifice;
  }
  const rawAmount=amount;
+ const roomBound=boundObjectiveRoom();
+ const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.isAttack&&!braceStrike.receipt;
+ const overwatchHit=overwatchStrike?.enemy===en&&event.attackerId==='Rowan'&&event.isAttack&&!overwatchStrike.receipt;
+ const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&(event.isAttack||postDamageStrike.direct)&&!postDamageStrike.receipt;
+ const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
+ const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
+ const hostedGuidance=roomBound&&online()&&mpJoinReady&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&
+  !immediateWorker&&!phaseStrike&&!counter&&!opts.authoritativePhaseArc1061;
+ const guidance=(!roomBound||hostedGuidance)&&W.guidingLightQuote(gg,en,event,rawAmount,
+  weaponBasis??event.vanguardAttackBasis1061??event.guidingLightBasis1061);
+ delete event.guidingLightBasis1061;
+ if(guidance){
+  amount+=W.guidingLightDamage(rawAmount,guidance);
+  const shift=basis=>({...basis,withoutBonus:basis.withoutBonus+1});
+  if(weaponBasis)weaponBasis=shift(weaponBasis);
+  if(quiverDamage)quiverDamage=shift(quiverDamage);
+  if(event.vanguardAttackBasis1061)event.vanguardAttackBasis1061=shift(event.vanguardAttackBasis1061);
+  if(hostedGuidance)event.guidingLight1061=guidance;
+ }
  const roarRules=window.ascHealingSummonsRules33627;
  const roarBonus=event.isAttack&&event.attackerKind==='hero'&&!event.equipmentRider1061&&roarRules?.battleRoarBonus1061(gg,event.attackerId);
  const roarBasis=weaponBasis??event.vanguardAttackBasis1061;
  if(roarBonus&&roarBasis){
-  const bonus=W.roundAttackBonusDamage(rawAmount,roarBasis,0,roarBonus);
+  const bonus=W.roundAttackBonusDamage(amount,roarBasis,0,roarBonus);
   if(bonus!==null){
    amount+=bonus;
    const applyRoar=basis=>({...basis,withoutBonus:basis.withoutBonus+roarBonus});
@@ -668,7 +687,6 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const piercing=W.encounterPiercingMath(W.encounterPiercingPlan(gg,event.attackerId,en,event),baseAmount,weaponBasis);
  if(piercing)event.encounterPiercing1061=piercing;
  else if(event.ascendantStrike1061)delete event.ascendantStrike1061;
- const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  let preciseStrike=false;
  if(weaponBasis&&event.weaponAttack&&(!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
   const turn=W.preciseStrikeTurn(gg,en,event);
@@ -883,14 +901,9 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const cardTile=cardOrigin&&event.isAttack&&!event.equipmentRider1061&&event.attackerId===heroAttack?.attackerId&&
   (!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))?W.find(gg,en)?.key:null;
  if(cardTile)event.etchedCardOrigin1061={id:cardOrigin.id,uid:cardOrigin.uid};
- const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.isAttack&&!braceStrike.receipt;
- const overwatchHit=overwatchStrike?.enemy===en&&event.attackerId==='Rowan'&&event.isAttack&&!overwatchStrike.receipt;
- const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&(event.isAttack||postDamageStrike.direct)&&!postDamageStrike.receipt;
- const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
  const enemyHpBefore=phaseStrike?num(en.hp):0,heroConditions=phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
  const enemyStatusSerial=num(en.statusEnemySerial33627);
  const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
- const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
   enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
   heroConditions:copy(S.body(gg,'Lyra').conditions||[])};
@@ -954,6 +967,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
   vampiricRecovery:!roomBound||immediateWorker||window.ascRoomPhaseWorker33625?.executing?.(),
+  guidingLightApplied1061:!!guidance,
   mordrenLifeDrain1061:paidMordrenSpell&&mordrenSpell.cardId==='H014-008'&&!roomBound,
   suppressQ004Journal:online()&&!equipmentPhaseId(),trophyHunter:!roomBound,
   concussiveStrike:committedHeroDamage,sunderingBlow:committedHeroDamage,

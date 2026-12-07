@@ -92,9 +92,9 @@
   const ignore=Number(!(body.conditions||[]).some(S.isHarmful));
   const armor=Math.max(0,S.armorValue(target.en,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded')))+
    W.enemyArmor(g,target.en,attack)-ignore);
-  const damage=Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked));
+  const withoutBonus=value-armor-W.enemyAttackPenalty(g,target.en,attack)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   S.breakConcealment(body);
-  const hpBefore=Number(target.en.hp),hit=W.damageEnemy(g,target.en,damage,attack,context);
+  const hpBefore=Number(target.en.hp),hit=W.damageEnemyFromAttack(g,target.en,withoutBonus,1,attack,context);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const enemyId=idOf(target),hpAfter=Number(target.en.hp);
   if(hit.defeated){context.credit?.(target.en);target.t.enemies=target.t.enemies.filter(enemy=>enemy!==target.en)}

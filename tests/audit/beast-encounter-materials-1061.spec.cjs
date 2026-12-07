@@ -435,6 +435,32 @@ for(const {id,name,price,roster,severity} of [
  await info.attach(attachment,{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
 });
 
+test('EN007 solo Forest First Visit keeps Burning Cart and resolves the next eligible card',async({page},info)=>{
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
+ await page.evaluate(stageBeastEncounter,{id:'EN019',severity:1,loot:['LT075','LT077'],carried:[],quest:'Q004',actions:3});
+ await page.evaluate(()=>{
+  const cart=ENCS.find(card=>card.id==='EN007');
+  g.encDeck[0].uid='eligible-lost-child';
+  g.encDeck.unshift({...cart,uid:'road-only-burning-cart',fixedSeverity:1});
+ });
+ const before=await page.evaluate(()=>({quest:g.campaign.currentQuest,gold:g.gold,actions:g.actions,reputation:g.reputation}));
+ await page.locator('.tile[data-key="1,0"] .tname').click();
+ await page.waitForFunction(()=>!!pEnc?.card);
+ expect(await page.evaluate(()=>({location:g.tiles['1,0'].id,terrain:g.tiles['1,0'].terrain,
+  card:pEnc.card.uid,stock:g.encDeck.map(card=>card.uid),source:pEnc.source}))).toEqual({
+  location:'L001',terrain:'Forest',card:'eligible-lost-child',stock:['road-only-burning-cart'],source:'First Visit',
+ });
+ await page.locator('#resolveEnc').click();
+ await page.waitForFunction(()=>!pEnc);
+ const after=await page.evaluate(()=>({quest:g.campaign.currentQuest,gold:g.gold,actions:g.actions,reputation:g.reputation,
+  visited:g.tiles['1,0'].visited,stock:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),
+  loot:g.lootDeck,enemies:g.tiles['1,0'].enemies.length}));
+ expect(after).toEqual({quest:'Q004',gold:before.gold,actions:before.actions-1,reputation:Number(before.reputation||0)+1,
+  visited:true,stock:['road-only-burning-cart'],discard:['eligible-lost-child'],loot:['LT075','LT077'],enemies:0});
+ await info.attach('forest-first-visit-skips-burning-cart',{contentType:'application/json',body:JSON.stringify({before,after})});
+});
+
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{
  await openEncounter(page,'EN005',3,['LT084','LT082'],[['LT039',6],['LT100',2],['LT050',1]]);
  expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E029']);

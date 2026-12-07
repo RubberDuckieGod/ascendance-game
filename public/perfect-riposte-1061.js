@@ -54,7 +54,7 @@
   const etching=A.etchedWeaponAttack(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(S.body(g,hero));
-  const beforeHp=Number(target.en.hp),result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,
+  const beforeHp=Number(target.en.hp),result=W.damageEnemyFromAttack(g,target.en,value-armor,1,attack,
    {log,dragonfireAttack:allowDragonfire,...(attack.weaponId==='EQ015'?{sunderingBlow:true}:{})});
   const damage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}

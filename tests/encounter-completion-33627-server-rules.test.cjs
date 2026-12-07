@@ -3247,6 +3247,82 @@ test('LT091 Spider Matriarch Fang transfers once after the bound EN012 E023 is d
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('EN007 First Visit opens at Q001 Merchant Caravan and stays in stock at Q004 Forest Path',{timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-burning-cart-terrain-')),port=await freePort(),sockets=[];
+ const scenarios=[
+  {quest:'Q001',event:'WE001',tile:{id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan',traits:['Outdoor','Caravan']},
+   order:['EN007','EN019'],expected:'EN007'},
+  {quest:'Q004',event:'WE002',tile:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail',traits:['Outdoor','Forest']},
+   order:['EN007','EN019'],expected:'EN019'},
+  {quest:'Q004',event:'WE002',tile:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail',traits:['Outdoor','Forest']},
+   order:['EN007'],expected:null},
+ ];
+ let child;
+ try{
+  for(const [index,spec] of scenarios.entries()){
+   const game=fixture();
+   Object.assign(game.campaign,{currentQuest:spec.quest,activeEvent:spec.event,questStatus:{[spec.quest]:'Available'}});
+   game.tiles={'0,0':{id:'L000',name:'Stonebrook',terrain:'Village',traits:['Settlement'],edges:{E:true},
+    visited:true,revealed:true,enemies:[]},'1,0':{...spec.tile,edges:{W:true,N:spec.tile.id==='L047',E:true,S:true},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,enemies:[]}};
+   game.activeEncounter320=null;game.encDiscard=[];game.lootDeck=['LT075','LT077'];
+   game.encDeck=spec.order.map(id=>({...regionalEncounterCards.catalog(game).find(card=>card.id===id),
+    uid:`${id}-physical`,fixedSeverity:1}));
+   fs.writeFileSync(path.join(dir,`CART-TERRAIN-${index}.json`),JSON.stringify({state:{game,adventureStarted32723:true}}));
+  }
+  child=await start(dir,port,{confirmListeningChild:true});
+  for(const [index,spec] of scenarios.entries())await t.test(`${spec.quest} ${spec.tile.name} ${spec.expected??'has no eligible Encounter'}`,async()=>{
+   const room=`CART-TERRAIN-${index}`,file=path.join(dir,room+'.json');
+   const [actor,peer]=await Promise.all([connect(port,room,'Aldric'),connect(port,room,'Lyra')]);
+   sockets.push(actor,peer);
+   for(const socket of [actor,peer])await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
+   const turn=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(turn.type,'TURN_COMMAND_ACK',turn.data.reason);
+   assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+   const moved=await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:1,y:0}}]});
+   assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+   const before=(await peer.canonical()).data.game;
+   assert.deepEqual(before.hero,{x:1,y:0});
+   assert.equal(before.actions,turn.data.turn.actions.Aldric-1);
+   assert.equal(before.tiles['1,0'].visited,false);
+   const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'},
+   });
+   if(spec.expected){
+    assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+    const pending=draw.data.result.pending;
+    assert.equal(pending.card.uid,`${spec.expected}-physical`);
+    assert.equal(pending.severity,1);
+    const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+     encounterSerial33621:pending.encounterSerial33621,
+     ...(spec.expected==='EN007'?{encounterChoices1070:{'cart-extinguish':'pay'}}:{}),
+    });
+    assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+   }else{
+    assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED');
+    assert.match(draw.data.reason,/No eligible Travel Encounter/);
+   }
+   const exploration=await actor.wait(actor.send('REQUEST_EXPLORATION_STATE',{}),m=>m.type==='EXPLORATION_STATE');
+   assert.deepEqual(exploration.data.pendingByHero,{});
+   for(const game of [(await peer.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+    assert.deepEqual(game.encDeck.map(card=>card.uid),spec.order.filter(id=>id!==spec.expected).map(id=>`${id}-physical`));
+    assert.deepEqual(game.encDiscard.map(card=>card.uid),spec.expected?[`${spec.expected}-physical`]:[]);
+    assert.equal(game.gold,before.gold+(spec.expected==='EN007'?10:0));
+    assert.equal(game.actions,before.actions-(spec.expected==='EN007'?1:0));
+    assert.deepEqual(game.tiles['1,0'].enemies,[]);
+    assert.deepEqual(game.lootDeck,before.lootDeck);
+    assert.equal(game.tiles['1,0'].visited,Boolean(spec.expected));
+   }
+   if(!spec.expected){
+    assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+    const left=await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:0,y:0}}]});
+    assert.equal(left.type,'HERO_COMMAND_ACK',left.data.reason);
+    assert.deepEqual((await peer.canonical()).data.game.hero,{x:0,y:0});
+   }
+  });
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 for(const {name,severity,roster,itemId} of [
  {name:'LT077 room clears both Burning Cart fires and earns one stocked Bowstring after its Goblin Archer falls',severity:7,roster:['E014','E002'],itemId:'LT077'},
  {name:'LT075 room clears the Burning Cart fire and earns one stocked Paint after its Goblin Raider falls',severity:3,roster:['E001'],itemId:'LT075'},

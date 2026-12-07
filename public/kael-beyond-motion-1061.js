@@ -105,9 +105,9 @@
   const ignore=Number(!(b.conditions||[]).some(S.isHarmful));
   const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)-ignore),ignore);
   const hpBefore=Number(target.en.hp);
-  const damage=Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked));
+  const withoutBonus=value-armor-W.enemyAttackPenalty(g,target.en,hit)+Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   S.breakConcealment(b);
-  const out=W.damageEnemy(g,target.en,damage,hit,{...context,maulAttack:currentWeapon.id===maul().id});
+  const out=W.damageEnemyFromAttack(g,target.en,withoutBonus,1,hit,{...context,maulAttack:currentWeapon.id===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const primary=settleEnemy(g,target,hpBefore,out,context),enemyDamage=[primary];
   if(bolt){

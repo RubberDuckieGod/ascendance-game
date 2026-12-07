@@ -107,7 +107,7 @@
    Number(exposed)+Number(exposed&&!!g.shadowSignal)+Number(marked);
   const armor=W.encounterPiercingArmor(g,target.en,hit,Math.max(0,Number(target.en.armor||0)+Number(S.has(target.en,'Guarded'))+W.enemyArmor(g,target.en,hit)));
   const hpBefore=Number(target.en.hp);
-  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor-W.enemyAttackPenalty(g,target.en,hit)),hit,
+  const result=W.damageEnemyFromAttack(g,target.en,value-armor-W.enemyAttackPenalty(g,target.en,hit),1,hit,
    {...context,maulAttack:physical&&weaponId===maul().id});
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const id=enemyId(target),hpAfter=Number(target.en.hp);

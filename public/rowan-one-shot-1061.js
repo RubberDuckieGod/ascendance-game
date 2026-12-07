@@ -68,13 +68,13 @@
   const base=A.resolve(g,hero,{key:target.key},{primaryWeaponOnly:true,enemy:target.en}).attackValue;
   const value=Math.max(0,base+7-W.enemyAttackPenalty(g,target.en,attack));
   const quote=H.rowanAttackQuote(g,hero,target.en,{withoutBonus:value,minimum:1,armor:0});
-  const amount=Math.max(1,value+(quote?.adjustment||0));
+  const withoutBonus=value+(quote?.adjustment||0),amount=Math.max(1,withoutBonus);
   const hpBefore=Number(target.en.hp);
   const etching=attack.weaponAttack&&A.etchedWeaponAttack?.(g,hero,{tileKey:target.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const maulAttack=attack.weaponId==='EQ023';
   if(maulAttack)attack.eventId=context.commandId||`One Shot, One Legend:${scope(g)}`;
-  const result=W.damageEnemy(g,target.en,amount,attack,{log,ignoreDamageReduction:true,maulAttack});
+  const result=W.damageEnemyFromAttack(g,target.en,withoutBonus,1,attack,{log,ignoreDamageReduction:true,maulAttack});
   if(quote)H.settleRowanAttack(g,quote,{eventId:context.commandId,defeated:result.defeated},{random:context.random,log});
   const hpAfter=Number(target.en.hp);
   const saved=g[field]={scope:scope(g),round:g.round,commandId:context.commandId??null,quarryId:pick.enemyId,

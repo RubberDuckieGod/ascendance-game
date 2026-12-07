@@ -41,6 +41,16 @@ test('Wolf Rider Sweep matches the printed Terrain and preserves Guarded Merchan
  assert.equal(R.eligibleEncounterIndex(deck.slice(0,2),{terrain:'Hills'}),-1);
  assert.deepEqual(deck.map(card=>card.id),['EN023','EN011','EN017','EN030']);
 });
+test('EN007 Burning Cart draws at Road and Settlement, keeping its copy when Forest selects another card',()=>{
+ const cart={id:'EN007',uid:'burning-cart-physical'},next={id:'EN019',uid:'lost-child-physical'};
+ const deck=[cart,next];
+ for(const terrain of ['Road','Settlement'])assert.equal(R.eligibleEncounterIndex(deck,{terrain}),0);
+ assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Village',type:'Settlement',traits:['Safe Haven']}),0);
+ const forest={id:'L001',terrain:'Forest',type:'Trail',traits:['Outdoor','Forest']};
+ assert.equal(R.eligibleEncounterIndex(deck,forest),1);
+ assert.equal(R.eligibleEncounterIndex([cart],forest),-1);
+ assert.deepEqual(deck,[cart,next]);
+});
 test('Ironspine Encounters match their printed terrain independently and keep skipped cards in order',()=>{
  const deck=['EN046','EN049','EN059','EN030'].map(id=>({id}));
  for(const card of deck.slice(0,2)){
