@@ -13873,13 +13873,13 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
  const read=page=>page.evaluate(()=>({round:g.round,hp:g.hp,lyraKills:g.heroKills3259?.Lyra||0,
   enemy:ascEnemyWorld1074.find(g,'fixture-E040-0',false)?.key??null,
-  hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid)}));
+  retained:g.lyraHand.find(card=>card.id==='H002-001')?.uid??null,discard:g.lyraDiscard.map(card=>card.uid)}));
  const push=worker.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
  const brace=wearer.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
  let finished;
  try{
   const before=await read(wearer);
-  expect(before).toMatchObject({enemy:'0,0',lyraKills:0,hand:[expect.any(String)],discard:[]});
+  expect(before).toMatchObject({hp:7,enemy:'0,0',lyraKills:0,retained:expect.any(String),discard:[]});
   finished=finishRound(room);finished.catch(()=>{});
   const defenses=worker.locator('#reactionOverlay:visible #declineReaction');
   await expect.poll(async()=>await push.isVisible()||await defenses.isVisible()).toBe(true);

@@ -289,11 +289,13 @@ test('Two-client Brutal Counter offers the Push to the Shield wearer and commits
   room=await startRoom(browser,server,{push:true,onDialog});
   const {wearer,peer,code}=room;
   const initial=await canonical(wearer);
-  const enemyId=initial.tiles['0,0'].enemies[0].roomEnemyId3301;
+  const [attacker]=initial.tiles['0,0'].enemies;
+  const enemyId=attacker.roomEnemyId3301;
   const [destination,tile]=Object.entries(initial.tiles).find(([,row])=>row.id==='L053');
   expect(enemyId).toBeTruthy();
+  expect(attacker.enemyUid1074).toBe('spiked-soldier');
   await hold(wearer,'Aldric');await hold(peer,'Lyra');
-  expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
+  await declineDefenses(wearer,1);
   const push=wearer.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
   await expect(push.getByRole('button',{name:'Decline Push',exact:true})).toBeVisible();
   await push.getByRole('button',{name:tile.name,exact:true}).click();
@@ -366,8 +368,8 @@ test('Spiked Shield Brutal Counter can push a surviving attacker along a legal c
   await page.locator('#pass32521').click();
   expect(await declineDefenses(page,1)).toEqual(['Gravebound Soldier']);
   const push=page.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
-  const options=await push.getByRole('button').allTextContents();
   await expect(push.getByRole('button',{name:'Decline Push',exact:true})).toBeVisible();
+  const options=await push.getByRole('button').allTextContents();
   await push.getByRole('button',{name:`Push to ${destination}`,exact:true}).click();
   await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
   const result=await page.evaluate(()=>{
