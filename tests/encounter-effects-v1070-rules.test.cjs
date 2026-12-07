@@ -3089,3 +3089,39 @@ test('LT073 Signal Flags preserves one finite draw and rejects escaped or unrela
  assert.equal(local.game.goblinSignalLocalBattles1061[0].captainDefeated,true);
  assert.equal(local.game.goblinSignalLocalBattles1061[1].captainDefeated,undefined);
 });
+
+test('Evasive Maneuver quotes a paid Woodland Clearing First Visit only with the current Hidden Trail',()=>{
+ const Trail=require('../public/hotfix-rules-v1067.js'),F=require('../public/first-visit-rules-v1061.js');
+ const game=fixture(card('EN040')),held={id:'H002-007',uid:'evasive-hidden-trail',cost:1,speed:'Reaction',name:'Evasive Maneuver'};
+ Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+ game.partyHeroes.push('Lyra');
+ game.lyra={x:0,y:0,hp:8,actions:1,conditions:[]};game.lyraHand=[held];game.lyraDiscard=[];
+ Object.assign(game.tiles['0,0'],{id:'L009',name:'Rocky Pass',revealed:true,visited:true,enemies:[]});
+ Object.assign(game.tiles['1,0'],{id:'L003',name:'Woodland Clearing',revealed:true,visited:false,enc:true,enemies:[]});
+ const choices=g=>E.arrowsEvasiveChoices(g,held.uid);
+ assert.deepEqual(choices(game).map(row=>row.id),['armor']);
+ assert.equal(Trail.hiddenTrail(game,7).changed,true);
+ const move=choices(game).find(row=>row.id==='move:1,0');
+ assert.equal(move.cost,1);
+ assert.equal(move.firstVisit.entry.id,'L003');
+ assert.equal(move.firstVisit.entry.key,'1,0');
+ for(const change of [
+  trial=>{trial.tiles['1,0'].faceDown=true;},
+  trial=>{trial.tiles['1,0'].enemies=[{id:'E001',hp:6}];},
+  trial=>{trial.campaign.activeEvent='WE004';},
+  trial=>{trial.lyra.conditions=['Rooted'];},
+ ]){
+  const trial=structuredClone(game);change(trial);
+  assert.deepEqual(choices(trial).map(row=>row.id),['armor']);
+ }
+ const prior=structuredClone(game);
+ assert.equal(E.applyArrowsEvasive(game,held.uid,{...move,firstVisit:undefined}),null);
+ assert.deepEqual(game,prior);
+ assert.deepEqual(E.applyArrowsEvasive(game,held.uid,move),{beforeActions:1,afterActions:0,to:'1,0',firstVisit:move.firstVisit});
+ assert.deepEqual(game.lyraHand,[]);
+ assert.deepEqual(game.lyraDiscard,[held]);
+ assert.equal(game.tiles['1,0'].visited,true);
+ assert.deepEqual(F.rows(game).L003,move.firstVisit.entry);
+ assert.equal(Trail.hiddenTrailPending(game),false);
+ assert.equal(E.applyArrowsEvasive(game,held.uid,move),null);
+});
