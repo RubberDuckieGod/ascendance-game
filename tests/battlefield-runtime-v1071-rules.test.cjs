@@ -8,7 +8,7 @@ function fixture(){return {round:1,phase:'Hero Phase',activeHero:'Asha',partyHer
 
 function runtime(remote){
  let now=0;const timers=[],ready=[],calls=[];
- const c={g:fixture(),console,ascBattlefieldSupport1071:R,ascStatusRules33627:S,ascStatusDefinitions33628:S.definitions,
+ const c={g:fixture(),console,AbortController,ascBattlefieldSupport1071:R,ascStatusRules33627:S,ascStatusDefinitions33628:S.definitions,
   document:{readyState:'loading',documentElement:{dataset:{}},addEventListener(event,fn){if(event==='DOMContentLoaded')ready.push(fn)},querySelector:()=>null},
   setTimeout(fn,delay=0){timers.push({fn,at:now+delay});return timers.length},
   pLoc:null,pSearch:null,pEnc:null,mpMode:remote?'remote':'local',mpRoom:remote?'RUNTIME-ORDER':'',mpJoinReady:true,
