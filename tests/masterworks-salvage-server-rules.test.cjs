@@ -197,6 +197,7 @@ test('EQ138 buys the physical Brigandine Vest, requires unequipping, and salvage
 });
 
 for(const {donor,material,rarity} of [
+ {donor:'EQ030',material:'LT039',rarity:'Uncommon'},
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ041',material:'LT039',rarity:'Epic'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},
@@ -211,14 +212,29 @@ for(const {donor,material,rarity} of [
   let host;
   try{
    const port=await reservePort(),{game}=fixture(),file=path.join(dir,`${room}.json`);
-   game.inventory.Aldric=[item('equipment',donor)];
-   game.equipped.Aldric={Accessory:[]};
+   const steelSpear=donor==='EQ030';
+   game.inventory.Aldric=steelSpear?[]:[item('equipment',donor)];
+   game.equipped.Aldric=steelSpear?{Weapon:donor,Accessory:[]}:{Accessory:[]};
    game.equipmentDecks[rarity]=[];
    game.lootDeck=['LT031',...Array(available).fill(material)];
    game.lootDiscard=Array(2-available).fill(material);
    await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
    host=await startHost(dir,port);
    const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');players.push(owner,peer);
+   if(steelSpear){
+    const worn=(await owner.state()).data.game,{downtime,resource}=(await owner.available()).data;
+    const blocked=salvage.availability(worn,'Aldric',{resourceSequence:resource.seq}).unavailable.find(entry=>entry.itemId===donor);
+    assert.match(blocked.reason,/Unequip/);
+    const rejected=await owner.command({id:'worn-steel-spear',token:downtime.preparation.token,type:'DT09',itemRef:blocked.itemRef});
+    assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
+    assert.deepEqual((await peer.state()).data.game,worn);
+    const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
+    resources.equipped.Aldric.Weapon=null;
+    resources.inventory.Aldric.push(item('equipment',donor));
+    const unequipped=await owner.command({id:'put-steel-spear-in-inventory',round:game.round,baseSeq:resource.seq,
+     resources,reason:'inventory-change'},'RESOURCE_COMMAND');
+    assert.equal(unequipped.type,'RESOURCE_COMMAND_ACK',unequipped.data.reason);
+   }
    const before=(await owner.state()).data.game,authority=(await owner.available()).data;
    const token=authority.downtime.preparation.token,seq=authority.resource.seq;
    const preparation=salvage.availability(before,'Aldric',{resourceSequence:seq});
@@ -850,3 +866,26 @@ for(const scenario of ['downtime','temple','last fallen owner','insufficient Gol
   }
  });
 }
+
+test('EQ048 DT09 returns one ordinary Recurve Bow to Rare stock and takes one stocked Hardwood Plank',()=>{
+ const {game}=fixture(),hero='Seraphine',id='EQ048';
+ game.equipmentDecks.Rare=[];game.lootDeck=['LT043','LT031'];
+ const sequence=1,token=prep.token(game);
+ game.equipped[hero].Weapon=id;
+ const equipped=salvage.availability(game,hero,{resourceSequence:sequence});
+ assert.match(equipped.unavailable.find(option=>option.itemId===id).reason,/Unequip/);
+ assert.equal(equipped.options.some(option=>option.itemId===id),false);
+ game.equipped[hero].Weapon=null;
+ game.inventory[hero].push(item('equipment',id));
+ const offered=salvage.options(game,hero,{resourceSequence:sequence}).find(option=>option.itemId===id);
+ assert.deepEqual([offered.source,offered.materialId,offered.quantity],['inventory','LT043',1]);
+ const choice={token,itemRef:offered.itemRef};
+ const result=salvage.salvage(game,hero,choice,{resourceSequence:sequence});
+ assert.equal(result.error,undefined);
+ assert.deepEqual(game.inventory[hero],[item('loot','LT043')]);
+ assert.deepEqual(game.lootDeck,['LT031']);
+ assert.deepEqual(game.equipmentDecks.Rare,[id]);
+ const restored=structuredClone(game);
+ assert.ok(salvage.salvage(restored,hero,choice,{resourceSequence:sequence}).error);
+ assert.deepEqual(restored,game);
+});

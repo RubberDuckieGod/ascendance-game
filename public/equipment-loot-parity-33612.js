@@ -86,26 +86,42 @@ function freeBasic33612(h,q,label='Equipment free Attack',finalDamageMod=0,previ
  const resolve=sharedDamage=>resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage);
  return globalThis.ascEnemyRuntime1074?.withEtchedEquipmentAttack?.(h,label,q.en,previous,resolve,namedBasic)??resolve(false);
 }
-function twinStrikeActivation1061(hero){
+function equipmentFollowUpActivation1061(hero){
  const game=G(),status=globalThis.ascStatusRules33627;
+ if(game.roomAuthority3300)return status.activationToken(game,hero);
  return status.body(game,hero)?.statusActivation33627?.start||status.activationToken(game,hero);
 }
-function twinStrikeState1061(game,hero){
+function equipmentFollowUpState1061(game,hero){
  const body=globalThis.ascStatusRules33627.body(game,hero);
  if(!body)return {};
  return body.equipmentLoot33612??={};
 }
 function twinStrikeUsed1061(hero){
- const game=G(),state=twinStrikeState1061(game,hero),activation=twinStrikeActivation1061(hero);
+ const game=G(),state=equipmentFollowUpState1061(game,hero),activation=equipmentFollowUpActivation1061(hero);
  if(globalThis.ascTwinfangFlurry1061?.used(game,hero)||state.eq041Turn1061===activation||!state.eq041Turn1061&&state['eq041:round']===Number(game.round||0))return true;
  const payment=game.enemyRules1074?.heroActionSpends?.[hero],room=game.roomAuthority3300;
  return !!room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
   payment.etchedFollowups1061?.EQ041===true;
 }
+function rapidShotUsed1061(hero){
+ const game=G(),state=equipmentFollowUpState1061(game,hero),activation=equipmentFollowUpActivation1061(hero);
+ if(state.eq048Turn1061===activation)return true;
+ const room=game.roomAuthority3300,payment=game.enemyRules1074?.heroActionSpends?.[hero];
+ if(room&&payment?.activation===[globalThis.ascEnemyWorld1074.scope(game),game.round,hero,room.startSeqByHero?.[hero]||0].join(':')&&
+    payment.etchedFollowups1061?.EQ048===true)return true;
+ if(!room&&!state.eq048Turn1061&&state['eq048:round']===Number(game.round||0)){
+  // Old solo saves can only identify the Round that spent this use.
+  state.eq048Turn1061=activation;
+  return true;
+ }
+ return false;
+}
 function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
  if(card){
+  if(hero==='Lyra'&&card.id==='H002-006'&&status?.wearWeapon(game,hero,'EQ048')&&
+     !globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ048')&&!rapidShotUsed1061(hero))return 'recurve-bow';
   const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
   const paid=globalThis.ascHealingSummonsRules33627?.grandReceipt(game,hero);
   return !hosted&&hero==='Mira'&&card.id==='H010-001'&&paid?.card.uid===card.uid&&
@@ -113,7 +129,7 @@ function basicWeaponFollowUpKind1061(hero,card){
  }
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
  if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero))return 'twinfang-blades';
- if(status?.wearWeapon(game,hero,'EQ048')&&!used(hero,'eq048','round'))return 'recurve-bow';
+ if(status?.wearWeapon(game,hero,'EQ048')&&!rapidShotUsed1061(hero))return 'recurve-bow';
  return null;
 }
 function runBasicWeaponFollowUp1061(hero,resolve,followUp){
@@ -123,18 +139,24 @@ function runBasicWeaponFollowUp1061(hero,resolve,followUp){
  try{return resolve()}finally{basicWeaponFollowUp1061=prior}
 }
 function resolveRapidShot1061(hero,target,previous,namedBasic=false){
- const inFlight=hero+':EQ048';
- markOnce(hero,'eq048','round');
+ const game=G(),activation=equipmentFollowUpActivation1061(hero),inFlight=hero+':EQ048';
+ const paidAttack=namedBasic?game.pendingWeaponAttack33621:null;
+ equipmentFollowUpState1061(game,hero).eq048Turn1061=activation;
  equipmentFollowupsInFlight.add(inFlight);
  try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous,namedBasic)}
- finally{equipmentFollowupsInFlight.delete(inFlight);markOnce(hero,'eq048','round')}
+ finally{
+  // The second shot records its own damage event. Keep the paid Attack attached to the opening target.
+  if(paidAttack?.enemyId)game.pendingWeaponAttack33621=paidAttack;
+  equipmentFollowupsInFlight.delete(inFlight);
+  equipmentFollowUpState1061(game,hero).eq048Turn1061=activation;
+ }
 }
 function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
- const inFlight=hero+':EQ041',activation=twinStrikeActivation1061(hero);
- twinStrikeState1061(G(),hero).eq041Turn1061=activation;
+ const inFlight=hero+':EQ041',activation=equipmentFollowUpActivation1061(hero);
+ equipmentFollowUpState1061(G(),hero).eq041Turn1061=activation;
  equipmentFollowupsInFlight.add(inFlight);
  try{freeBasic33612(hero,target,'Twin Strike',-1,previous,namedBasic)}
- finally{equipmentFollowupsInFlight.delete(inFlight);twinStrikeState1061(G(),hero).eq041Turn1061=activation}
+ finally{equipmentFollowupsInFlight.delete(inFlight);equipmentFollowUpState1061(G(),hero).eq041Turn1061=activation}
  if(!namedBasic&&globalThis.ascHealingSummonsRules33627?.ordinaryFreeMoves1061(G(),hero).length&&
     confirm('Twinfang Blades — Flurry: Move 1 connected Location for free?'))freeMove(hero,'Flurry',1);
 }
@@ -152,13 +174,22 @@ function resolveCleave1061(hero,target,previous,namedBasic=false){
  try{return freeBasic33612(hero,target,'Cleave',0,previous,namedBasic)}
  finally{equipmentFollowupsInFlight.delete(inFlight)}
 }
+function rapidShotTargets1061(hero,primary){
+ const game=G(),status=globalThis.ascStatusRules33627;
+ return globalThis.ascEnemyWorld1074.all(game,false).filter(({en,key})=>en!==primary&&!status.isConcealed(en)&&
+  globalThis.ascGoblinbaneOil1061.equippedWeaponAttack(game,hero,{basic:true,tileKey:key})?.weaponId==='EQ048');
+}
 function chooseBasicRapidShot1061(hero,primary,attempt){
- const status=globalThis.ascStatusRules33627;
- const available=()=>enemiesInRange(hero,Number(globalThis.equipmentRange?.(hero)||0)).filter(({en,t})=>
-  en!==primary.en&&!status.isConcealed(en)&&t.revealed!==false&&!t.unrevealed&&!t.faceDown);
+ const available=()=>rapidShotTargets1061(hero,primary.en);
  return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ048',available,resolve:resolveRapidShot1061,
-  eligible:()=>!used(hero,'eq048','round'),title:'Recurve Bow — Rapid Shot',
+  eligible:()=>!rapidShotUsed1061(hero),title:'Recurve Bow — Rapid Shot',
   message:'Choose a different Enemy for a second ranged Attack at −1 Damage.'});
+}
+function chooseThrowingKnifeRapidShot1061(primary,card){
+ const attempt=basicWeaponFollowUp1061;
+ if(attempt?.game!==G()||attempt.hero!=='Lyra'||attempt.followUp.weaponKind!=='recurve-bow'||
+    attempt.followUp.card?.uid!==card.uid||!globalThis.ascEnemyRuntime1074?.rapidShotPrimaryHit1061('Lyra',primary.en))return;
+ return chooseBasicRapidShot1061('Lyra',primary,attempt);
 }
 function cleaveTargets1061(hero,primary){
  const status=globalThis.ascStatusRules33627;
@@ -558,10 +589,14 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
     resolveTwinStrike1061(h,q,en);
   }
  }
- if(damage>0&&eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!used(h,'eq048','round')){
+ if(eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!rapidShotUsed1061(h)){
   const named=basicWeaponFollowUp1061;
-  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G())return chooseBasicRapidShot1061(h,q,named);
-  const targets=enemiesInRange(h,Number(globalThis.equipmentRange?.(h)||0)).filter(row=>row.en!==en);
+  if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G()){
+   if(damage>0||globalThis.ascEnemyRuntime1074?.rapidShotPrimaryHit1061?.(h,en))return chooseBasicRapidShot1061(h,q,named);
+   return;
+  }
+  if(damage<=0)return;
+  const targets=rapidShotTargets1061(h,en);
   if(targets.length&&confirm('Recurve Bow — Rapid Shot: make a second ranged Attack against a different target for -1 Damage?')){
    const target=choose(targets,'Rapid Shot — choose a different target',row=>`${row.en.name} — ${row.t.name}`);
    if(target)resolveRapidShot1061(h,target,en);
@@ -573,7 +608,7 @@ function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  globalThis.ascBasicWeaponFollowUp1061={kind:basicWeaponFollowUpKind1061,resolve:runBasicWeaponFollowUp1061,
-  holdsPaidCleaveDefeat1061,finishPaidCleave1061,
+  holdsPaidCleaveDefeat1061,finishPaidCleave1061,chooseThrowingKnifeRapidShot1061,
   waiting:game=>!!game&&waitingWeaponFollowUp1061===game,
   release:game=>{if(waitingWeaponFollowUp1061===game)waitingWeaponFollowUp1061=null}};
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
@@ -596,7 +631,7 @@ function installAttackPipeline(){
  if(typeof globalThis.effArmor==='function'){const old=globalThis.effArmor;globalThis.effArmor=function(en){let n=Number(old.apply(this,arguments)||0),r=Number(G()?.round||0);if(en?.eq073PenaltyRound33612===r)n-=Number(en.eq073ArmorPenalty33612||0);return Math.max(0,n)}}
  // Track enemy activation / entry for cards that key off those events.
  if(typeof globalThis.enemyStartActivation322==='function'){const old=globalThis.enemyStartActivation322;globalThis.enemyStartActivation322=function(en,p){en.activatedRound33612=G()?.round;return old.apply(this,arguments)}}
- if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);globalThis.ascEnemyWorld1074?.closeGuardEntry?.(G(),en,en.enteredLocKey33612);for(const h of (globalThis.partyHeroes?.()||[])){let hp=pos(h);if(hp.x===p.x&&hp.y===p.y&&eq(h,'EQ030')&&markOnce(h,'eq030','round')&&confirm(`Steel Spear — Brace: make a free melee Attack against ${en.name}?`)){let er=enemyRef(en);if(er)freeBasic33612(h,er,'Steel Spear — Brace')}}}catch(_){}return old.apply(this,arguments)}}
+ if(typeof globalThis.extraEnemyEntryReactionWindow==='function'){const old=globalThis.extraEnemyEntryReactionWindow;globalThis.extraEnemyEntryReactionWindow=async function(en,p){try{en.enteredLocRound33612=G()?.round;en.enteredLocKey33612=kxy(p.x,p.y);globalThis.ascEnemyWorld1074?.closeGuardEntry?.(G(),en,en.enteredLocKey33612)}catch(_){}return old.apply(this,arguments)}}
 }
 
 function installDefenseHealing(){
@@ -684,16 +719,49 @@ const activeEquipmentAbilities33612={
  EQ120:{name:'Starfall Staff — Starfall',use:'eq120Enc'},
 };
 let activeEquipmentChoice33612=false;
+async function useStarfallStaff33612(hero,prompt){
+ const game=G(),world=globalThis.ascEnemyWorld1074,staff=world.starfallStaff1061,ready=staff.ready(game,hero);
+ if(!ready){logx('Starfall Staff — Starfall is unavailable.');return false}
+ const round=game.round,turn=game.roomAuthority3300?.activationSeq;
+ const options=staff.choices(game,hero).map(({tileKey,label,count})=>({id:tileKey,label,
+  description:`${count} Enem${count===1?'y':'ies'}`}));
+ if(!options.length)return false;
+ const tileKey=await prompt.choose({title:activeEquipmentAbilities33612.EQ120.name,
+  message:'Choose a Location. Roll once and deal damage to each Enemy there using the roll, Weapon Bonus, and their Armor. The Location becomes Arcane through the end of the next Round.',
+  options,cancelLabel:'Cancel'});
+ if(!tileKey||G()!==game||game.round!==round||game.roomAuthority3300?.activationSeq!==turn||globalThis.controlledHero?.()!==hero)return false;
+ const claim={copy:ready.copy,encounter:ready.encounter,origin:ready.origin,tileKey};
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom){
+  if(!globalThis.mpConnected?.()){logx('Reconnect before using Starfall.');return false}
+  return !!(await globalThis.ascMechanics33621?.command(staff.op,claim,hero))?.starfall;
+ }
+ const result=staff.cast(game,hero,claim,{roll:1+Math.floor(Math.random()*6),commandId:crypto.randomUUID(),log:logx});
+ if(result.error){logx(result.error);return false}
+ for(const hit of result.enemyDamage.filter(row=>row.removed)){
+  const found=world.find(game,hit.enemyId);
+  if(!found)continue;
+  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,activeEquipmentAbilities33612.EQ120.name);
+  found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
+  globalThis.q001AfterEnemyDefeat?.();
+ }
+ renderx();return true;
+}
 async function activeEquipmentAbility33612(h,id){
  if(!Object.hasOwn(activeEquipmentAbilities33612,id)||activeEquipmentChoice33612)return false;
  const ability=activeEquipmentAbilities33612[id];
  if(!eq(h,id)||globalThis.heroDefeated?.(h)){logx('EQUIPMENT: ability cannot be used by this Hero.');return false}
  const game=G();
  if(game?.phase!=='Hero Phase'){logx('EQUIPMENT: active abilities may be used during the Hero Phase.');return false}
+ const prompt=globalThis.ascGameChoice;
+ if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
+ if(id==='EQ120'){
+  activeEquipmentChoice33612=true;
+  try{return await useStarfallStaff33612(h,prompt)}finally{activeEquipmentChoice33612=false}
+ }
  const actor=globalThis.controlledHero?.(),round=game.round,enc=encKey(),p=pos(h),origin=kxy(p.x,p.y);
  const turn=game.roomAuthority3300?.activationSeq,range=Number(globalThis.equipmentRange?.(h)||0);
  if(es(h)[ability.use]===enc){logx(`${ability.name} has already been used this encounter.`);return false}
- const local=id==='EQ020',staff=id==='EQ120';
+ const local=id==='EQ020';
  const choices=new Map();
  for(const [key,tile] of Object.entries(game.tiles||{})){
   const [x,y]=key.split(',').map(Number),distance=local?0:dist(p,{x,y});
@@ -702,8 +770,6 @@ async function activeEquipmentAbility33612(h,id){
   if(targets.length)choices.set(key,{tile,distance,targets});
  }
  if(!choices.size){if(local)logx(`${ability.name} requires at least one Enemy in your Location.`);return false}
- const prompt=globalThis.ascGameChoice;
- if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
  const enemies=count=>`${count} Enem${count===1?'y':'ies'}`;
  activeEquipmentChoice33612=true;
  try{
@@ -715,8 +781,7 @@ async function activeEquipmentAbility33612(h,id){
    if(!accepted)return false;
    destination=origin;
   }else{
-   const message=staff?'Choose a Location. Roll once and deal damage to each Enemy there using the roll, Weapon Bonus, and their Armor. The Location becomes Arcane through the end of the next Round.':
-    'Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
+   const message='Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
    destination=await prompt.choose({title:ability.name,message,options:[...choices].map(([key,row])=>({
     id:key,label:row.tile.name,description:enemies(row.targets.length),
    })),cancelLabel:'Cancel'});
@@ -732,16 +797,9 @@ async function activeEquipmentAbility33612(h,id){
    logx(`EQUIPMENT: ${ability.name} is no longer available for that choice.`);return false;
   }
   es(h)[ability.use]=enc;
-  const roll=staff?1+Math.floor(Math.random()*6):0,weaponBonus=staff?Number(globalThis.equipmentAttack?.(h)||0):0;
-  if(staff)logx(`${ability.name}: d6 ${roll} + Weapon Bonus ${weaponBonus}.`);
   for(const en of selected.targets){
-   const damage=staff?Math.max(0,roll+weaponBonus-enemyArmor(en)):4;
-   directEnemy(h,{en,t:selected.tile,dist:selected.distance},damage,ability.name,id==='EQ051'?'Radiant':'');
+   directEnemy(h,{en,t:selected.tile,dist:selected.distance},4,ability.name,id==='EQ051'?'Radiant':'');
    if(local&&en.hp>0)globalThis.addCond?.(en,'Knocked Down');
-  }
-  if(staff){
-   selected.tile.tempArcane33612UntilRound=Number(game.round||0)+1;
-   logx(`${selected.tile.name} becomes an Arcane Location through the end of the next round.`);
   }
   renderx();return true;
  }finally{activeEquipmentChoice33612=false}

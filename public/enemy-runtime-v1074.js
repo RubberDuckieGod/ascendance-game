@@ -74,6 +74,7 @@ const whetstoneFrames=new WeakMap();
 const weaponHitFrames=new WeakSet();
 const dragonStrikeFrames=new WeakMap();
 const emberEquipmentPrimaryHits1061=new WeakMap();
+const recurveBowPrimaryHits1061=new WeakMap();
 const basicDragonStrikeFrames1061=new WeakMap();
 const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
@@ -253,6 +254,10 @@ function twinfangPrimaryHit1061(hero,enemy){
  const game=G(),hit=twinfangPrimaries1061.get(enemy);
  return !!hit&&hit.game===game&&hit.frame===heroAttack&&hit.hero===hero&&hit.copy===window.ascTwinfangFlurry1061.copyId(game,hero);
 }
+function rapidShotPrimaryHit1061(hero,enemy){
+ const game=G(),hit=recurveBowPrimaryHits1061.get(enemy);
+ return !!hit&&hit.game===game&&hit.frame===heroAttack&&hit.hero===hero&&S.wearWeapon(game,hero,'EQ048');
+}
 function withEtchedEquipmentAttack(h,label,en,previous,resolve,namedBasic=false){
  const gg=G(),rules=globalThis.ascEnemyHeroAttack1074,spec=rules?.etchedEquipmentAttack(label);
  const q=gg&&W.find(gg,en);
@@ -281,10 +286,16 @@ function withEtchedEquipmentAttack(h,label,en,previous,resolve,namedBasic=false)
   const claim=prior?.game===gg&&prior.frame===heroAttack&&q&&
    (!boundObjectiveRoom()||online()&&q.en.roomEnemyId3301&&gg.roomAuthority3300?.turnHero===h)&&
    rules.emberEquipmentFollowUp1061(gg,h,label,prior,q.en,q.key);
-  if(!claim)return resolve(false);
+  const recurve=namedBasic&&label==='Rapid Shot'&&previous&&recurveBowPrimaryHits1061.get(previous);
+  const equipped=recurve&&q&&rules.unetchedRecurveBow1061(gg,h,q.key);
+  const rapidShot=!claim&&equipped&&recurve.game===gg&&recurve.frame===heroAttack&&recurve.hero===h&&
+   recurve.instanceId===equipped.instanceId&&previous!==en&&q.en.roomEnemyId3301&&
+   online()&&gg.roomAuthority3300?.turnHero===h?{priorEventId:recurve.eventId,...equipped}:null;
+  if(!claim&&!rapidShot)return resolve(false);
   const parent=heroAttack;
   heroAttack={attackerId:h,isAttack:true,equipmentCard1061:'BASIC-EQ',targetUid:q.uid,
-   ranged:label==='Rapid Shot',eventId:'HA1074-'+(++sequence),emberEquipmentFollowUp1061:claim};
+   ranged:label==='Rapid Shot',eventId:'HA1074-'+(++sequence),
+   ...(claim?{emberEquipmentFollowUp1061:claim}:{rapidShot1061:rapidShot})};
   try{return resolve(true)}finally{heroAttack=parent}
  }
  const priorStrike=previous&&etchedWeaponHits.get(previous);
@@ -929,6 +940,13 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
+ const throwingKnifeBow=heroAttack?.equipmentCard1061==='H002-006'&&event.attackerId==='Lyra'&&
+  goblinbaneSources.get(heroAttack)?.card?.id==='H002-006';
+ if(!result.error&&(heroAttack?.owlbearBasic1061||throwingKnifeBow)&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+    heroAttack.targetUid===W.uid(gg,en)&&S.wearWeapon(gg,event.attackerId,'EQ048')){
+  const held=globalThis.ascGoblinbaneOil1061.weapon(gg,event.attackerId);
+  if(held)recurveBowPrimaryHits1061.set(en,{game:gg,frame:heroAttack,hero:event.attackerId,eventId:event.eventId,...held});
+ }
  if(heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
     heroAttack.targetUid===W.uid(gg,en)&&W.dragonfireAvailable(gg,event.attackerId)){
   const target=W.find(gg,en,true),weapon=globalThis.ascGoblinbaneOil1061?.weapon(gg,event.attackerId);
@@ -1326,6 +1344,44 @@ function entryLoot(en){
  damageDepth++;
  try{return W.entryLoot1061(G(),en,options())}finally{damageDepth--}
 }
+function confirmSteelSpearBrace1061(message,acceptLabel,signal){
+ return window.ascGameChoice.confirm({title:'Steel Spear — Brace',message,acceptLabel,declineLabel:'Decline Brace',signal});
+}
+async function steelSpearBrace1061(en,route){
+ const game=G(),hosted=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
+ if(hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return;
+ for(const hero of W.party(game)){
+  const entry=W.steelSpearBraceEntry1061(game,hero,en,route);
+  if(!entry)continue;
+  let approved;
+  if(hosted){
+   const answer=await roomEquipmentDamage(hero,phaseTxnId,'steelSpearBrace1061',{
+    enemyId:en.roomEnemyId3301,route,copy:entry.copy,enemyHpBefore:num(en.hp),beforeState:copy(en.enemyState1074||{}),
+    heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
+   });
+   if(answer.optionId!=='brace'||!answer.steelSpearBrace1061)continue;
+   approved=answer.steelSpearBrace1061;
+  }else if(!await confirmSteelSpearBrace1061(
+   `${en.name} entered ${entry.target.t.name}. ${heroDisplayName(hero)} may make a free melee Attack.`,
+   `Brace against ${en.name}`))continue;
+  if(G()!==game)return;
+  if(W.steelSpearBraceEntry1061(game,hero,en,route)?.copy!==entry.copy)continue;
+  damageDepth++;
+  let result;
+  try{result=W.steelSpearBraceAttack1061(game,hero,en,route,approved?.eventId||crypto.randomUUID(),options({
+   ...(hosted?{allowDragonfire:!!approved.dragonfire}:{}),
+  }));}finally{damageDepth--}
+  if(approved&&(!result||JSON.stringify(result)!==JSON.stringify(approved)))throw Error('Steel Spear Brace no longer matches the approved Enemy entry.');
+  if(!result)continue;
+  recordRiposteDragonfire1061(en,result);
+  log(`Steel Spear — Brace: ${en.name} suffers ${result.damage} Damage.`);
+  if(result.defeated){
+   (window.recordKill32521||window.creditKill3259)?.(hero,en,'Steel Spear — Brace');
+   entry.target.t.enemies=entry.target.t.enemies.filter(enemy=>enemy!==en);
+   window.q001AfterEnemyDefeat?.();return;
+  }
+ }
+}
 async function moveEnemy(en,to,opts={}){
  const gg=G(),q=W.find(gg,en);if(!q||!gg.tiles[to]||q.key===to)return false;
  const ctx=context(en),edge=ctx.tiles[q.key].edges.find(e=>e.key===to);
@@ -1368,6 +1424,7 @@ async function moveEnemy(en,to,opts={}){
  if(p&&!opts.noReactions){
   await extraEnemyEntryReactionWindow(en,p,route);
   if(!opts.forced)await settleSnareEntry1061(gg,en,route);
+  if(!opts.deferSteelSpearBrace&&(!opts.forced||!boundObjectiveRoom())&&en.hp>0)await steelSpearBrace1061(en,route);
  }
  if(en.hp>0&&ctx.heroes.some(h=>h.hp>0&&h.key===to))S.remove(en,'Hidden');
  W.reconcileTethers(gg);return true;
@@ -1379,9 +1436,13 @@ function legacyHoldTheLineEntry1061(en,from,to){
 async function travel(en,target){
  const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
  ctx=context(en,{movement:{...mods,budget,ignoreFirstTerrain:mods.ignoreFirstDifficult,ignoreDifficult:mods.ignoreTerrain}});const plan=B.movePlan(ctx,target);
- for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,specialStep:!!stepUse.specialStep,breakwaterSection:target?.kind==='Breakwater Section'}))break;
-  if(en.hp<=0||window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number)))break;
-  if(await lyraEnemyEntryReactionWindow(en))break;
+ for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,specialStep:!!stepUse.specialStep,breakwaterSection:target?.kind==='Breakwater Section',deferSteelSpearBrace:true}))break;
+  if(en.hp<=0)break;
+  const intercepted=window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number));
+  const route=enemyEntryRoutes1074.get(en)?.keys;
+  const vanished=!intercepted&&await lyraEnemyEntryReactionWindow(en);
+  if(en.hp>0)await steelSpearBrace1061(en,route);
+  if(intercepted||vanished||en.hp<=0)break;
  }
  delete en.enemyMovementEnded1074;await drain();return choose(en,true);
 }
@@ -3001,6 +3062,46 @@ function renderForcedFallen(){
  }
  host.append(group);
 }
+let answeringSteelSpearForced1061=false;
+function renderSteelSpearForced1061(){
+ document.getElementById('steelSpearForcedChoice1061')?.remove();
+ const game=G(),entry=W.steelSpearForcedPending1061(game),host=document.getElementById('questObjectiveStatus');
+ if(!entry||!host||boundObjectiveRoom()&&!online()||window.ascAutomaticCountermeasure1061?.pendingForced(game)||
+    window.ascCommandTheFallen1061?.pendingForced(game))return;
+ const group=document.createElement('div'),title=document.createElement('b');
+ group.id='steelSpearForcedChoice1061';group.className='panel';
+ group.setAttribute('role','group');group.setAttribute('aria-label','Steel Spear — Brace');
+ const {hero}=entry.wearer,enemy=W.find(game,entry.enemyId,false).en;
+ const owning=!online()||controlledHero()===hero;
+ title.textContent=owning?`${enemy.name} entered ${game.tiles[entry.to].name}.`:
+  `Waiting for ${heroDisplayName(hero)} to answer Steel Spear — Brace.`;
+ group.append(title);
+ if(owning)for(const accept of [true,false]){
+  const button=document.createElement('button');button.type='button';
+  button.textContent=accept?`Brace against ${enemy.name}`:'Decline Brace';
+  button.disabled=answeringSteelSpearForced1061;
+  button.onclick=async()=>{
+   const current=W.steelSpearForcedPending1061(G());
+   if(answeringSteelSpearForced1061||current?.entryId!==entry.entryId||current.wearer.hero!==hero)return;
+   answeringSteelSpearForced1061=true;renderSteelSpearForced1061();
+   try{
+    const input={entryId:entry.entryId,accept};
+    if(online())await ascMechanics33621.command(W.steelSpearForcedOp1061,input,hero);
+    else{
+     let result;
+     damageDepth++;
+     try{result=W.resolveSteelSpearForced1061(game,hero,input,options({commandId:crypto.randomUUID()}));}
+     finally{damageDepth--}
+     if(result.error)log(result.error);
+     else if(result.steelSpearBrace1061?.defeated)window.q001AfterEnemyDefeat?.();
+     if(!W.steelSpearForcedPending1061(game))window.ascLucienStorm1061?.finishIfNoTarget(game,entry.sourceHero);
+    }
+   }finally{answeringSteelSpearForced1061=false;render();mpScheduleState()}
+  };
+  group.append(button);
+ }
+ host.append(group);
+}
 function queueStormwoven(game,en,hero,heroHpBefore,heroHpAfter,awaitedAttack){
  const target=G()===game&&W.find(game,en);
  if(!target||game.equipped?.[hero]?.Armor!=='EQ090'||heroHpBefore<=heroHpAfter||en.hp<=0||
@@ -4561,10 +4662,14 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardU
   const ward=resolveArcaneWard1061(gg,en,fromKey,toKey);
   if(ward?.credited)window.ascHealingSummonsRules33627.divineResolve(gg,'Vaelis',en,{log});
  }
- if(allowed&&shieldChargeCardUid&&en.hp>0&&!boundObjectiveRoom()){
-  const entryId=crypto.randomUUID(),turn=S.activationToken(gg,h);
-  if(!window.ascAutomaticCountermeasure1061?.offer(gg,en,[fromKey,toKey],turn,undefined,entryId))
-   window.ascCommandTheFallen1061?.recordForced(gg,en,{entryId,sourceHero:h,from:fromKey,to:toKey});
+ if(allowed&&en.hp>0&&!boundObjectiveRoom()){
+  const entryId=crypto.randomUUID(),arrival={entryId,sourceHero:h,from:fromKey,to:toKey};
+  if(shieldChargeCardUid){
+   const turn=S.activationToken(gg,h);
+   if(!window.ascAutomaticCountermeasure1061?.offer(gg,en,[fromKey,toKey],turn,undefined,entryId))
+    window.ascCommandTheFallen1061?.recordForced(gg,en,arrival);
+  }
+  W.stageSteelSpearForced1061(gg,en,arrival);
  }
  if(allowed&&en.hp<=0)gg.tiles[toKey].enemies=gg.tiles[toKey].enemies.filter(enemy=>enemy!==en);
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301)(gg.pendingEnemyEvents1074??=[]).push({kind:'forcedMove',enemyId:en.roomEnemyId3301,eventId:crypto.randomUUID(),fromKey,toKey,attackerId:h,beforeState,allowed:!!(allowed||pending),...(coordinationId?{coordinatedStrike1061:coordinationId}:{}),...(shieldChargeCardUid?{shieldChargeCardUid1061:shieldChargeCardUid}:{}),...(entry?.trap?.rolls?{trapRolls:entry.trap.rolls}:{}),...(entry?.worldroot?.rolls?{worldrootRolls:entry.worldroot.rolls}:{})});
@@ -4735,7 +4840,9 @@ function renderMaulChoice(){
       {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
       await commandTheFallen(unit,[offer.from,result.tileKey],offer.id);
      if(G()!==game)return;
-     window.ascLucienStorm1061?.finishIfNoTarget(game,offer.hero);
+     if(result?.moved&&unit?.hp>0)W.stageSteelSpearForced1061(game,unit,
+      {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
+     if(!W.steelSpearForcedPending1061(game))window.ascLucienStorm1061?.finishIfNoTarget(game,offer.hero);
      if(result?.moved)log(`Earthbreaker: ${unit?.name||'the Enemy'} moves to ${G().tiles[result.tileKey].name}.`);
     }
    }finally{settlingMaulChoice=false;render()}
@@ -4777,6 +4884,8 @@ function renderTidalPull(){
       if(target?.hp>0&&!await localForcedCountermeasure(game,target,{entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey}))
        await commandTheFallen(target,[offer.from,result.tileKey],offer.id);
       if(G()!==game)return;
+      if(target?.hp>0)W.stageSteelSpearForced1061(game,target,
+       {entryId:offer.id,sourceHero:offer.hero,from:offer.from,to:result.tileKey});
       log(`Tidal Pull: ${target?.name||'the Enemy'} moves to ${game.tiles[result.tileKey].name}.`);
      }
     }
@@ -5513,6 +5622,12 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
    const accepted=await confirmUnyieldingStand1061(data.prompt,controller.signal);
    answer={optionId:accepted?'redirect':'decline'};
   }
+  else if(data.ability==='EQ030.Brace'){
+   const brace=data.options.find(option=>option.id==='brace');
+   if(!brace)return;
+   const accepted=await confirmSteelSpearBrace1061(data.prompt,brace.label,controller.signal);
+   answer={optionId:accepted?'brace':'decline'};
+  }
   else if(reaction)answer=await showEnemyReactionChoice(data);
   else if(data.lyraStage)answer=await lyraReactionDialog1061(data,{signal:controller.signal});
   else if(data.ability===counterMelodyAbility1061){
@@ -5946,8 +6061,9 @@ function install(){
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
- window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||!!currentSoloFrostNovaMoves1061(G())};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||
+  !!currentSoloFrostNovaMoves1061(G())||!!W.steelSpearForcedPending1061(G())};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderSteelSpearForced1061();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -6027,8 +6143,11 @@ async function chooseDrivingAssault1061(tileKey){
    if(result?.error)log(result.error);
    else{
     const entry=result.forcedEnemyEntry,enemy=entry&&W.find(game,entry.enemyId,false)?.en;
-    if(enemy?.hp>0)await localForcedCountermeasure(game,enemy,{...entry,entryId:stage.id,sourceHero:'Aldric'});
+    const arrival=entry&&{...entry,entryId:stage.id,sourceHero:'Aldric'};
+    if(enemy?.hp>0&&!await localForcedCountermeasure(game,enemy,arrival))
+     await commandTheFallen(enemy,[entry.from,entry.to],stage.id);
     if(G()!==game)return false;
+    if(enemy?.hp>0)W.stageSteelSpearForced1061(game,enemy,arrival);
     await drain();
    }
   }
@@ -6382,7 +6501,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={earlyForgeHeat1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
@@ -6393,7 +6512,7 @@ window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
 window.ascEnemyRuntime1074.roomWolfPackDefeat1061=roomWolfPackDefeat1061;
-Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,twinfangPrimaryHit1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
+Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,twinfangPrimaryHit1061,rapidShotPrimaryHit1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
 Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
 Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();

@@ -145,12 +145,18 @@ test('H001-003 commits the exact last Action in two clients and expires only on 
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-function throwingKnifeFixture({online,lens}){
+function throwingKnifeFixture({online,lens,recurve}){
  const id='H002-006';
  init('Q003',online?['Lyra','Aldric']:['Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Lyra';g.turnHero='Lyra';
  Object.assign(g.lyra,{hp:8,maxHp:8,x:0,y:0,actions:3,opportunistUsedThisTurn:false,stealth:true,conditions:['Hidden','Stealth']});
  g.equipped.Lyra={Weapon:'EQ037',Armor:null,Shield:null,Offhand:null,Accessory:[]};
+ if(recurve){
+  const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ048');
+  if(index<0)throw Error('The fixture needs a physical Recurve Bow.');
+  stock.splice(index,1);addInventoryItem('Lyra','EQ048','equipment',1);equipInventoryItem('Lyra','equipment:EQ048');
+  if(g.equipped.Lyra.Weapon!=='EQ048')throw Error('Lyra must equip her Recurve Bow.');
+ }
  const deck=buildLyraDeck();g.lyraHand=deck.filter(card=>card.id===id);g.lyraDeck=deck.filter(card=>card.id!==id);g.lyraDiscard=[];
  if(g.lyraHand.length!==1)throw Error('Expected one physical Throwing Knife.');
  const origin=g.tiles['0,0'];
@@ -376,6 +382,47 @@ for(const [online,lens] of [[false,false],[true,false],[false,true],[true,true]]
    await expect.poll(()=>read()).toMatchObject(expected);
   }
   await info.attach('throwing-knife-receipt',{body:JSON.stringify({before,final:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`EQ048 paid Throwing Knife follows with a different named Rapid Shot (${online?'room':'solo'})`,async({browser},info)=>{
+ const room='RECURVE-KNIFE-'+randomUUID().slice(0,8).toUpperCase();
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage())),native=[],wire=[];
+ page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  try{const packet=JSON.parse(payload);if(packet.type==='COMBAT_COMMAND')wire.push(packet.data)}catch(_){}
+ }));
+ try{
+  if(peer)await open(peer);
+  await open(page,dialog=>{native.push(dialog.message());return dialog.dismiss()});
+  const seed=await page.evaluate(throwingKnifeFixture,{online,recurve:true});
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await connect(page,room,'Lyra');await connect(peer,room,'Aldric');
+  }
+  const read=(actor=page)=>actor.evaluate(throwingKnifeState),before=await read(),[uid]=before.hand;
+  const card=page.locator('#lyraHand').getByRole('button',{name:/^Throwing Knife/});
+  await card.click();
+  await cardTargetDialog(page,'Throwing Knife').getByRole('button',{name:'Exposed Raider',exact:true}).click();
+  const shot=page.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true});
+  await expect(shot.getByRole('button',{name:/Exposed Raider|Hidden Raider/})).toHaveCount(0);
+  if(peer)expect(await read(peer)).toEqual(before);
+  await shot.getByRole('button',{name:'Far Raider',exact:true}).click();
+  const expected={actions:2,concealed:false,hand:[],discard:[uid],targets:{...before.targets,
+   'Exposed Raider':{hp:24-before.base-2,exposed:false},'Far Raider':{hp:25-before.base,exposed:false}}};
+  await expect.poll(()=>read()).toMatchObject(expected);
+  if(peer){
+   await expect.poll(()=>read(peer)).toMatchObject(expected);
+   const paid=wire.find(packet=>packet.enemyEvents1074?.some(row=>row.attack?.rapidShot1061));
+   expect(paid?.enemyEvents1074).toHaveLength(2);
+   const [first,second]=paid.enemyEvents1074.map(row=>row.attack);
+   expect(first.throwingKnifeCard1061.cardUid).toBe(uid);
+   expect(second.rapidShot1061).toMatchObject({weaponId:'EQ048',priorEventId:first.eventId});
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Aldric');
+  }else await page.evaluate(()=>applyLoadedSave(buildSaveFile('Recurve Bow after Throwing Knife')));
+  await expect.poll(()=>read(peer||page)).toMatchObject(expected);
+  expect(native).toEqual([]);
+  await info.attach('recurve-throwing-knife',{body:JSON.stringify({before,after:await read(peer||page),wire,native}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

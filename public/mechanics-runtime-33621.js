@@ -291,11 +291,15 @@ async function command(op,args={},h=controlledHero()){
  const equipmentMovement=earthbreaker||tidalPull;
  const countermeasure=window.ascAutomaticCountermeasure1061,fallen=window.ascCommandTheFallen1061;
  const entryRule=op===countermeasure?.forcedChoice?countermeasure:op===fallen?.forcedChoice?fallen:null;
- const entryReaction=!!entryRule;
+ const spearEntry=enemies?.steelSpearForcedOp1061===op,entryReaction=!!entryRule||spearEntry;
  if(!equipmentMovement&&!entryReaction&&op!=='CHOOSE_LIVING_ARROW_1061'&&window.ascWorldTreeBow1061?.pending(G(),h))
   return fail('Choose a Living Arrow mode before taking an Action.');
  if(boundRoom()&&!roomReady())return fail('Reconnect to the room before using this action.');
- if(entryReaction){
+ if(spearEntry){
+  const entry=enemies.steelSpearForcedPending1061(G());
+  if(!remote()||entry?.entryId!==args.entryId||h!==entry.wearer.hero||!mpCanControl(h))
+   return fail('That Steel Spear Brace has expired.');
+ }else if(entryReaction){
   if(!remote()||h!==entryRule.hero||!mpCanControl(h)||entryRule.pendingForced(G())?.entryId!==args.entryId)
    return fail(`That ${entryRule.name||'Automatic Countermeasure'} entry has expired.`);
  }else if(equipmentMovement){

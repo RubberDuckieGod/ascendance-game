@@ -138,7 +138,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -653,22 +653,28 @@ test('H004-012 solo legacy Ward save restores a scoped mark before waiving the d
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
-  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40}}]},false);
+  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40,armor:0}},{id:'E002',key:'0,0',patch:{hp:1,max:1,armor:0}}]},false);
  const [owner]=room.pages;
  const read=()=>owner.evaluate(()=>({round:g.round,arcane:ascEnemyWorld1074.arcaneLocation(g,'0,0'),
   afterglow:g.tiles['0,0'].tempArcane33612UntilRound,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ120').length,
-  enemy:g.tiles['0,0'].enemies[0]?.hp,hand:runtimeHeroState('Mira').hand.map(card=>card.uid),
+  enemy:g.tiles['0,0'].enemies.find(en=>enemyId322(en)==='E001')?.hp,
+  archer:g.tiles['0,0'].enemies.some(en=>enemyId322(en)==='E002'),
+  actions:runtimeHeroState('Vaelis').actions,kills:g.heroKills3259?.Vaelis||0,
+  hand:runtimeHeroState('Mira').hand.map(card=>card.uid),
   deck:runtimeHeroState('Mira').deck.map(card=>card.uid)}));
  try{
   const before=await read();
-  expect(before).toMatchObject({arcane:false,stock:0,enemy:40});
+  expect(before).toMatchObject({arcane:false,stock:0,enemy:40,archer:true});
   const location=await owner.evaluate(()=>g.tiles['0,0'].name);
   await owner.locator('#inventoryBtn').click();
   await owner.locator('#equippedList [data-active-eq="EQ120"]').click();
   await owner.getByRole('dialog',{name:'Starfall Staff — Starfall'}).getByRole('button',{name:new RegExp(location)}).click();
-  const mark={arcane:true,afterglow:before.round+1,stock:0};
+  const mark={arcane:true,afterglow:before.round+1,stock:0,archer:false,kills:before.kills+1};
   await expect.poll(read).toMatchObject(mark);
-  expect((await read()).enemy).toBeLessThan(before.enemy);
+  const afterCast=await read();
+  expect(before.enemy-afterCast.enemy).toBeGreaterThanOrEqual(7);
+  expect(before.enemy-afterCast.enemy).toBeLessThanOrEqual(12);
+  expect(afterCast.actions).toBe(before.actions);
   await owner.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
@@ -677,6 +683,35 @@ test('EQ120 Starfall marks the Location for the next Round and enables Arcane In
   await reload(room);
   await expect.poll(read).toMatchObject(mark);
   await info.attach('starfall-arcane-location',{contentType:'application/json',body:JSON.stringify({before,after:await read()})});
+ }finally{await room.close()}
+});
+
+test('EQ120 Starfall hosted native shares one roll across the named Location and preserves Afterglow on rejoin',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:40,max:40,armor:1}},{id:'E002',key:'1,0',patch:{hp:40,max:40,armor:4}},
+   {id:'E003',key:'3,0',patch:{hp:40,max:40,armor:0}}]},true);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,actions:runtimeHeroState('Vaelis').actions,
+  targets:g.tiles['1,0'].enemies.map(enemy=>({id:enemyId322(enemy),hp:enemy.hp})),bystander:g.tiles['3,0'].enemies[0].hp,
+  glow:g.tiles['1,0'].tempArcane33612UntilRound??null,arcane:ascEnemyWorld1074.arcaneLocation(g,'1,0'),
+  eligible:!!ascEnemyWorld1074.starfallStaff1061.ready(g,'Vaelis')}));
+ try{
+  const opening=await read(owner),names=await owner.evaluate(()=>['1,0','3,0'].map(key=>g.tiles[key].name));
+  const use=owner.locator('#equippedList [data-active-eq="EQ120"]');
+  const picker=owner.getByRole('dialog',{name:'Starfall Staff — Starfall',exact:true});
+  await owner.locator('#inventoryBtn').click();await use.click();
+  await expect(picker.getByRole('button',{name:names[1],exact:false})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read(owner)).toEqual(opening);
+  await use.click();await picker.getByRole('button',{name:names[0],exact:false}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({eligible:false,glow:opening.round+1,arcane:true});
+  const after=await read(owner),roll=35-after.targets.find(enemy=>enemy.id==='E001').hp;
+  expect(roll).toBeGreaterThanOrEqual(1);expect(roll).toBeLessThanOrEqual(6);
+  expect(after.targets.find(enemy=>enemy.id==='E002').hp).toBe(38-roll);
+  expect(after).toMatchObject({actions:opening.actions,bystander:opening.bystander});
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toMatchObject({eligible:false,glow:opening.round+1,arcane:true,targets:after.targets});
+  await info.attach('starfall-authoritative-cast',{contentType:'application/json',body:JSON.stringify({opening,after,roll})});
  }finally{await room.close()}
 });
 
@@ -13716,6 +13751,156 @@ for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'so
   expect(after.stock[id]||0).toBe(before.stock[id]-1);
   expect(after.lyra).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
  }
+});
+
+for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear names and resolves separate Enemy entries in one Round`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Lyra','Aldric'],actor:multi?'Lyra':'Aldric',
+  heroes:{Lyra:{key:'-2,0'},Aldric:{key:'1,0'}},turnActions:{Lyra:2,Aldric:0},
+  equipped:{Aldric:{Weapon:'EQ030'}},cards:{Aldric:['H001-010']},
+  enemies:[
+   {id:'E001',key:'2,0',patch:{name:'First Steel Spear Raider',hp:18,max:18,armor:1,move:1,range:0,attack:0}},
+   {id:'E001',key:'2,0',patch:{name:'Second Steel Spear Raider',hp:1,max:18,armor:2,move:1,range:0,attack:0}},
+  ]},multi);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,enemy=id=>{
+   const row=W.find(g,id,false);
+   return row?{key:row.key,hp:row.en.hp,id:row.en.roomEnemyId3301??null}:null;
+  };
+  return {round:g.round,actions:heroActionCount('Aldric'),weapon:g.equipped.Aldric.Weapon,
+   first:enemy('fixture-E001-0'),second:enemy('fixture-E001-1'),defeats:g.heroKills3259?.Aldric||0,
+   hand:g.heroHand.filter(c=>c.id==='H001-010').map(c=>c.uid),discard:g.heroDiscard.filter(c=>c.id==='H001-010').map(c=>c.uid)};
+ });
+ const picker=owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+ const second=picker.getByRole('button',{name:'Brace against Second Steel Spear Raider',exact:true});
+ let finished;
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:multi?0:3,weapon:'EQ030',first:{key:'2,0',hp:18},second:{key:'2,0',hp:1},defeats:0,discard:[]});
+  expect(before.hand).toHaveLength(1);
+  finished=finishRound(room);finished.catch(()=>{});
+  await expect(picker.getByRole('button',{name:'Brace against First Steel Spear Raider',exact:true})).toBeVisible();
+  if(multi)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Decline Brace',exact:true}).click();
+  // With no payable room defense the phase worker can show the existing
+  // Attack confirmation after the owner has declined the separate Brace.
+  const defenses=room.pages.map(page=>page.locator('#reactionOverlay:visible #declineReaction'));
+  await expect.poll(async()=>await second.isVisible()||
+   (await Promise.all(defenses.map(button=>button.isVisible()))).some(Boolean)).toBe(true);
+  if(!await second.isVisible())for(const defense of defenses){
+   if(await defense.isVisible()){await defense.click();break;}
+  }
+  await expect(second).toBeVisible();
+  expect(await read(owner)).toMatchObject({round:before.round,actions:before.actions,hand:before.hand,discard:[]});
+  await second.click();
+  const round=await finished;
+  const after={round,weapon:'EQ030',first:{key:'1,0',hp:18},second:null,defeats:1,hand:before.hand,discard:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(after);
+  let receipt=null;
+  if(multi){
+   receipt=await worker.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+    packet.data?.steelSpearBrace1061)?.data);
+   expect(receipt).toMatchObject({answeredBy:'Aldric',optionId:'brace',
+    steelSpearBrace1061:{hero:'Aldric',copy:'EQ030',enemyId:before.second.id,hpBefore:1,hpAfter:0,defeated:true}});
+  }
+  expect(dialogs).toEqual([]);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(after);
+  await info.attach('steel-spear-native-entry',{contentType:'application/json',body:JSON.stringify({before,after,receipt})});
+ }finally{await room.close();await finished?.catch(()=>{})}
+});
+
+for(const multi of [false,true])for(const source of ['Earthbreaker','Shield Charge']){
+ test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear answers a real ${source} Push`,async({browser},info)=>{
+  const shield=source==='Shield Charge',pusher='Aldric',wearer='Lyra',target='Pushed Steel Spear Raider';
+  const room=await setup(browser,{quest:'Q003',party:[pusher,wearer],actor:pusher,turnActions:{Aldric:3,Lyra:0},
+   heroes:{Aldric:{key:'0,0'},Lyra:{key:shield?'2,0':'1,0'}},
+   cards:shield?{Aldric:['H001-006'],Lyra:['H002-001']}:{Lyra:['H002-001']},
+   equipped:{Aldric:{Weapon:shield?'EQ003':'EQ023'},Lyra:{Weapon:'EQ030'}},
+   enemies:[{id:'E001',key:shield?'1,0':'0,0',patch:{name:target,hp:30,max:30,armor:0,move:0,range:0}}]},multi);
+  const [actor,owner=actor]=room.pages,dialogs=[];
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  }
+  const read=page=>page.evaluate(()=>{
+   const W=ascEnemyWorld1074,enemy=W.find(g,'fixture-E001-0',false),pending=W.steelSpearForcedPending1061(g);
+   return {round:g.round,owner:g.roomAuthority3300?.turnHero??g.activeHero,
+    enemy:enemy?{key:enemy.key,hp:enemy.en.hp}:null,pending:pending?.wearer?.hero??null,
+    wearerActions:g.lyra.actions,pusherActions:g.actions,pusherLocation:W.key(heroPos('Aldric')),
+    card:g.lyraHand.find(row=>row.id==='H002-001')?.uid??null,cardDiscard:g.lyraDiscard.map(row=>row.uid),
+    attack:enemy?ascEnemyHeroAttack1074.resolve(g,'Lyra',{key:enemy.key},{primaryWeaponOnly:true}).attackValue:null};
+  });
+  const chooser=owner.getByRole('group',{name:'Steel Spear — Brace',exact:true});
+  const accept=chooser.getByRole('button',{name:`Brace against ${target}`,exact:true});
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({owner:pusher,wearerActions:0,pusherActions:3,pending:null,card:expect.any(String)});
+   if(shield){
+    await actor.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+    await actor.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+     .getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+    await actor.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})
+     .getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
+   }else{
+    await actor.locator('#attack').click();
+    await actor.getByRole('group',{name:'Earthbreaker choice'}).getByRole('button',{name:'Push to Enemy rules road 1',exact:true}).click();
+   }
+   await expect(accept).toBeVisible();
+   if(multi)await expect(actor.getByRole('group',{name:'Steel Spear — Brace',exact:true})).toContainText('Waiting for Lyra');
+   const arrived=await read(owner);
+   expect(arrived).toMatchObject({round:before.round,owner:pusher,pending:wearer,wearerActions:0,pusherActions:shield?1:2,
+    pusherLocation:shield?'1,0':'0,0',enemy:{key:shield?'2,0':'1,0'}});
+   expect(arrived.enemy.hp).toBeGreaterThan(arrived.attack);
+   expect(arrived.enemy.hp).toBeLessThan(30);
+   await reload(room,multi?1:0,{claimTurn:false});
+   await expect(accept).toBeVisible();
+   expect(await read(owner)).toEqual(arrived);
+   if(shield)await chooser.getByRole('button',{name:'Decline Brace',exact:true}).click();else await accept.click();
+   const after={...arrived,pending:null,enemy:{...arrived.enemy,hp:arrived.enemy.hp-(shield?0:arrived.attack)}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   expect(dialogs).toEqual([]);
+   if(multi){
+    const receipt=await owner.evaluate(()=>enemyAudit1074.packets.find(packet=>packet.type==='MECHANICS_COMMAND_ACK'&&
+     packet.data?.result?.sourceHero==='Aldric')?.data.result);
+    expect(receipt).toMatchObject({declined:shield,...(shield?{}:{steelSpearBrace1061:{hero:wearer,copy:'EQ030',hpBefore:arrived.enemy.hp,hpAfter:after.enemy.hp}})});
+   }
+   await info.attach('steel-spear-native-forced-entry',{contentType:'application/json',body:JSON.stringify({source,before,arrived,after})});
+  }finally{await room.close()}
+ });
+}
+
+for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear Reach pays one Action and strikes through one connection`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Aldric','Lyra'],actor:'Aldric',turnActions:{Aldric:3},
+  equipped:{Aldric:{Weapon:'EQ030'}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:'Reach Raider',hp:25,max:25,armor:1,move:0}},
+   {id:'E001',key:'2,0',patch:{name:'Outside Reach Raider',hp:25,max:25,armor:1,move:0}},
+  ]},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,target=W.find(g,'fixture-E001-0',false),distant=W.find(g,'fixture-E001-1',false);
+  return {hp:target.en.hp,distantHp:distant.en.hp,position:W.key(heroPos('Aldric')),actions:g.actions,
+   damage:Math.max(1,ascEnemyHeroAttack1074.preview(g,'Aldric',{key:target.key}).attackValue-effArmor(target.en))};
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({hp:25,distantHp:25,position:'0,0',actions:3});
+  await owner.locator('#attack').click();
+  const after={...before,hp:25-before.damage,actions:2};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  if(multi){
+   const attack=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+    .find(event=>event.attack?.equipmentBasic1061==='EQ030')?.attack);
+   expect(attack).toMatchObject({equipmentBasic1061:'EQ030',melee:true,ranged:false});
+  }
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(after);
+  await info.attach('steel-spear-native-reach',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethereal opening','original card defeat'])test(

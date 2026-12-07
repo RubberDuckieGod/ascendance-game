@@ -3,19 +3,19 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {readFileSync}=require('node:fs'),vm=require('node:vm');
 
 const source=readFileSync(require.resolve('../public/equipment-loot-parity-33612.js'),'utf8');
-const start=source.indexOf('function twinStrikeActivation1061('),end=source.indexOf('function resolveFreeBasic(',start);
+const start=source.indexOf('function equipmentFollowUpActivation1061('),end=source.indexOf('function resolveFreeBasic(',start);
 assert.ok(start>=0&&end>start);
 
-function fixture({choose,hosted=false}){
+function fixture({choose,hosted=false,weapon='EQ041'}){
  const enemy={name:'First target',hp:12},other={name:'Second target',hp:12};
  const tile={name:'Cavern',enemies:[enemy,other]};
  const state={actions:2,statusActivation33627:{start:'turn-one'},equipmentLoot33612:{}};
- const game={phase:'Hero Phase',round:1,tiles:{'0,0':tile},enemyRules1074:{},equipped:{Aldric:{Weapon:'EQ041'}}};
+ const game={phase:'Hero Phase',round:1,tiles:{'0,0':tile},enemyRules1074:{},equipped:{Aldric:{Weapon:weapon}}};
  if(hosted)game.roomAuthority3300={turnHero:'Aldric',startSeqByHero:{Aldric:1}};
  let copy={instanceId:'exact-weapons'};
  const choices=[],attacks=[],confirmation=[];
  const context={AbortController,setInterval,clearInterval,G:()=>game,es:()=>({}),pos:()=>({x:0,y:0}),
-  curTile:()=>tile,tileRef:()=>({k:'0,0'}),livingEnemies:row=>row.enemies.filter(target=>target.hp>0),
+  curTile:()=>tile,enemiesInRange:()=>tile.enemies.filter(enemy=>enemy.hp>0).map(en=>({en,t:tile})),equipmentRange:()=>2,tileRef:()=>({k:'0,0'}),livingEnemies:row=>row.enemies.filter(target=>target.hp>0),
   used:()=>false,equipmentFollowupsInFlight:new Set(),mpMode:hosted?'remote':'local',mpRoom:hosted?'ROOM':null,
   ascStatusRules33627:{
    body:()=>state,wearWeapon:(g,h,id)=>g.equipped[h].Weapon===id,
@@ -25,20 +25,24 @@ function fixture({choose,hosted=false}){
   ascEquipmentInstances1061:{equippedAt:()=>copy},
   ascRoomTurn33618:{canTakeNormalAction:hero=>game.roomAuthority3300?.turnHero===hero},
   ascHealingSummonsRules33627:{ordinaryFreeMoves1061:()=>[]},
-  ascEnemyWorld1074:{scope:()=>'quest',key:()=> '0,0',find:(g,target)=>tile.enemies.includes(target)?{key:'0,0'}:null},
+  ascEnemyWorld1074:{scope:()=>'quest',key:()=> '0,0',find:(g,target)=>tile.enemies.includes(target)?{key:'0,0'}:null,
+   all:()=>tile.enemies.filter(enemy=>enemy.hp>0).map(en=>({en,t:tile,key:en.tileKey??'0,0'}))},
+  ascGoblinbaneOil1061:{equippedWeaponAttack:(g,h,{tileKey})=>tileKey==='uncrossable'?null:{weaponId:g.equipped[h].Weapon}},
   ascEnemyRuntime1074:{retainBasicAttackFrame1061:resolve=>resolve},
   ascGameChoice:{async choose(choice){choices.push(choice);return choose({choice,state,enemy,other,swap:()=>{copy={instanceId:'different-weapons'}}})}},
   confirm:message=>{confirmation.push(message);return false},
   freeBasic33612:(hero,target,label,modifier,prior,typed)=>{
+   if(game.pendingWeaponAttack33621)game.pendingWeaponAttack33621={enemyId:'second-enemy'};
    attacks.push({hero,enemy:target.en,prior,label,modifier,typed});target.en.hp-=3;
   }
  };
  const methods=vm.runInNewContext(
-  `let basicWeaponFollowUp1061=null,waitingWeaponFollowUp1061=null;\n${source.slice(start,end)}\n({chooseBasicTwinStrike1061,basicWeaponFollowUpKind1061,twinStrikeUsed1061});`,context);
- const apply=()=>methods.chooseBasicTwinStrike1061('Aldric',{en:enemy,t:tile},{
+  `let basicWeaponFollowUp1061=null,waitingWeaponFollowUp1061=null;\n${source.slice(start,end)}\n({chooseBasicTwinStrike1061,chooseBasicRapidShot1061,basicWeaponFollowUpKind1061,twinStrikeUsed1061,rapidShotUsed1061});`,context);
+ const use=weapon==='EQ048'?methods.chooseBasicRapidShot1061:methods.chooseBasicTwinStrike1061;
+ const apply=()=>use('Aldric',{en:enemy,t:tile},{
   game,followUp:{isCurrent:()=>true,controller:new AbortController()}
  });
- return {methods,apply,state,enemy,other,choices,attacks,confirmation};
+ return {methods,apply,game,state,enemy,other,choices,attacks,confirmation};
 }
 
 for(const hosted of [false,true])test(`EQ041 Twin Strike names the same enemy and only uses the current Weapon once per activation in ${hosted?'hosted':'solo'} Basic combat`,async()=>{
@@ -78,9 +82,9 @@ for(const change of ['decline','copy changes','target becomes Hidden'])test(`EQ0
 test('EQ041 Basic offers a zero-Damage first hit only from the exact current attack frame',()=>{
  const runtime=readFileSync(require.resolve('../public/enemy-runtime-v1074.js'),'utf8');
  const receiptStart=runtime.indexOf('function twinfangPrimaryHit1061(');
- const receiptEnd=runtime.indexOf('function withEtchedEquipmentAttack(',receiptStart);
+ const receiptEnd=runtime.indexOf('function rapidShotPrimaryHit1061(',receiptStart);
  const branchStart=source.indexOf(" if(en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')");
- const branchEnd=source.indexOf(" if(damage>0&&eq(h,'EQ048')",branchStart);
+ const branchEnd=source.indexOf(" if(eq(h,'EQ048')",branchStart);
  assert.ok(receiptStart>=0&&receiptEnd>receiptStart&&branchStart>=0&&branchEnd>branchStart);
  const game={},hero='Aldric',frame={},enemy={hp:5},other={hp:5},weapon='actual-twinfang-copy';
  const named={hero,game},hits=new WeakMap([[enemy,{game,hero,frame,copy:weapon}]]),choices=[];
@@ -104,4 +108,90 @@ test('EQ041 Basic offers a zero-Damage first hit only from the exact current att
  assert.equal(choices.length,1);
  sandbox.handleBasic(hero,enemy,2);
  assert.equal(choices.length,2);
+});
+
+for(const hosted of [false,true])test(`EQ048 names a different Enemy and refreshes Rapid Shot on the next activation in the same Round (${hosted?'hosted':'solo'})`,async()=>{
+ const choose=({choice})=>choice.options[0].id;
+ const view=fixture({choose,hosted,weapon:'EQ048'});
+ const paid={enemyId:'first-enemy',traits:'Ranged'};
+ view.game.pendingWeaponAttack33621=paid;
+ assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),'recurve-bow');
+ await view.apply();
+ assert.deepEqual(Array.from(view.choices[0].options,row=>row.label),['Second target']);
+ assert.equal(view.choices[0].cancelLabel,'Keep first Attack');
+ assert.equal(view.attacks[0].enemy,view.other);
+ assert.equal(view.attacks[0].modifier,-1);
+ assert.equal(view.game.pendingWeaponAttack33621,paid);
+ assert.equal(view.state.actions,2);
+ assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),null);
+ if(hosted){
+  delete view.state.equipmentLoot33612;
+  view.game.enemyRules1074.heroActionSpends={Aldric:{activation:'quest:1:Aldric:1',etchedFollowups1061:{EQ048:true}}};
+  assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),null);
+  view.game.roomAuthority3300.startSeqByHero.Aldric++;
+ }else{
+  view.state.equipmentLoot33612=JSON.parse(JSON.stringify(view.state.equipmentLoot33612));
+  assert.equal(view.methods.rapidShotUsed1061('Aldric'),true);
+ }
+ view.state.statusActivation33627.start='second-activation';
+ assert.equal(view.game.round,1);
+ assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),'recurve-bow');
+ await view.apply();
+ assert.equal(view.attacks.length,2);
+ assert.equal(view.methods.rapidShotUsed1061('Aldric'),true);
+});
+
+test('EQ048 declining a named Rapid Shot keeps its use; an older solo Round receipt only binds the restored activation',async()=>{
+ const view=fixture({choose:()=>null,weapon:'EQ048'});
+ await view.apply();
+ assert.deepEqual(view.attacks,[]);
+ assert.equal(view.methods.rapidShotUsed1061('Aldric'),false);
+ view.state.equipmentLoot33612['eq048:round']=1;
+ assert.equal(view.methods.rapidShotUsed1061('Aldric'),true);
+ assert.equal(view.state.equipmentLoot33612.eq048Turn1061,'turn-one');
+ view.state.statusActivation33627.start='extra-same-round';
+ assert.equal(view.methods.rapidShotUsed1061('Aldric'),false);
+});
+
+test('EQ048 named Rapid Shot removes any target outside the canonical Basic Weapon Attack range',async()=>{
+ const view=fixture({choose:()=>{throw Error('Rapid Shot should not open without a legal target.')},weapon:'EQ048'});
+ view.other.tileKey='uncrossable';
+ await view.apply();
+ assert.deepEqual(view.choices,[]);
+ assert.equal(view.methods.rapidShotUsed1061('Aldric'),false);
+});
+
+test('EQ048 canonical range gains Broken High Ground and still requires a revealed unbroken path',()=>{
+ const bow=require('../public/goblinbane-oil-1061.js');
+ const tile=(id,edges)=>({id,edges,revealed:true,terrain:'Road'});
+ const game={phase:'Hero Phase',round:1,partyHeroes:['Aldric'],hero:{x:0,y:0},hp:12,
+  equipped:{Aldric:{Weapon:'EQ048'}},tiles:{'0,0':tile('L001',{E:1}),'1,0':tile('L001',{W:1,E:1}),
+   '2,0':tile('L001',{W:1,E:1}),'3,0':tile('L001',{W:1})}};
+ const shoot=tileKey=>bow.equippedWeaponAttack(game,'Aldric',{basic:true,tileKey})?.weaponId;
+ assert.equal(shoot('2,0'),'EQ048');
+ assert.equal(shoot('3,0'),undefined);
+ game.tiles['0,0'].id='L017';
+ assert.equal(shoot('3,0'),'EQ048');
+ game.tiles['1,0'].edges.E={fractured:true};
+ assert.equal(shoot('3,0'),undefined);
+ game.tiles['1,0'].edges.E=1;game.tiles['2,0'].revealed=false;
+ assert.equal(shoot('3,0'),undefined);
+});
+
+test('EQ048 offers its named Rapid Shot after a real prevented opening Attack only in the retained frame',()=>{
+ const runtime=readFileSync(require.resolve('../public/enemy-runtime-v1074.js'),'utf8');
+ const opening=runtime.slice(runtime.indexOf('function rapidShotPrimaryHit1061('),runtime.indexOf('function withEtchedEquipmentAttack('));
+ const branch=source.slice(source.indexOf(" if(eq(h,'EQ048')&&ctx?.ranged"),source.indexOf('\n}\n\nfunction installAttackPipeline()'));
+ const game={},hero='Aldric',frame={},enemy={hp:10},unrelated={hp:10},calls=[];
+ const sandbox={G:()=>game,heroAttack:frame,recurveBowPrimaryHits1061:new WeakMap([[enemy,{game,frame,hero}]]),
+  S:{wearWeapon:()=>true},eq:()=>true,equipmentFollowupsInFlight:new Set(),rapidShotUsed1061:()=>false,
+  basicWeaponFollowUp1061:{hero,game},chooseBasicRapidShot1061:(actor,target)=>calls.push([actor,target.en])};
+ vm.runInNewContext(`${opening}\n globalThis.ascEnemyRuntime1074={rapidShotPrimaryHit1061};
+  globalThis.tryRapidShot=(h,en)=>{const q={en},ctx={ranged:true},c={id:'BASIC'},forBasic=true,damage=0;${branch}};`,sandbox);
+ sandbox.tryRapidShot(hero,unrelated);
+ assert.deepEqual(calls,[]);
+ sandbox.tryRapidShot(hero,enemy);
+ assert.deepEqual(calls,[[hero,enemy]]);
+ sandbox.heroAttack={};sandbox.tryRapidShot(hero,enemy);
+ assert.deepEqual(calls,[[hero,enemy]]);
 });
