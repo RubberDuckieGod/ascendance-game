@@ -31,9 +31,9 @@ async function openEncounter(page,id,severity,loot,carried,weapon=null,{quest='Q
  await enterBeastEncounter(page,id);
 }
 
-function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3,soloParty=['Aldric']}){
+function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior,hosted=false,actions=3,soloParty=['Aldric'],siteId}){
   init(quest,hosted?['Aldric','Lyra']:soloParty);
-  const locationId=id==='EN007'?'L047':'L001',source=g.pool.find(tile=>tile.id===locationId);
+  const locationId=siteId||(id==='EN007'?'L047':'L001'),source=g.pool.find(tile=>tile.id===locationId);
   const printed=structuredClone(ENCS.find(card=>card.id===id));
   if(!source||!printed)throw Error('Expected the printed Encounter Location and card.');
   if(g.lootDeck.filter(id=>id==='LT082').length!==2||g.lootDeck.filter(id=>id==='LT084').length!==2||
@@ -459,6 +459,49 @@ test('EN007 solo Forest First Visit keeps Burning Cart and resolves the next eli
  expect(after).toEqual({quest:'Q004',gold:before.gold,actions:before.actions-1,reputation:Number(before.reputation||0)+1,
   visited:true,stock:['road-only-burning-cart'],discard:['eligible-lost-child'],loot:['LT075','LT077'],enemies:0});
  await info.attach('forest-first-visit-skips-burning-cart',{contentType:'application/json',body:JSON.stringify({before,after})});
+});
+
+test('EN025 solo Fallen Watchtower First Visit preserves Beastmaster Hunt and opens Watchtower Patrol',async({page},info)=>{
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready?.()&&window.ascQuestTransition33626?.ready?.());
+ const destination=await page.evaluate(()=>{
+  init('Q003',['Aldric']);
+  // Resume after the Dense Woods First Visit. Fallen Watchtower is revealed and unvisited.
+  const woods=g.pool.find(tile=>tile.id==='L002');
+  const woodsPlacement=legal(woods,g.hero).find(option=>option.dir==='N');
+  if(!woodsPlacement)throw Error('Expected the printed northern connection to Dense Woods.');
+  g.hero={x:woodsPlacement.x,y:woodsPlacement.y};
+  g.tiles[`${g.hero.x},${g.hero.y}`]={...woods,edges:woodsPlacement.edges,enc:false,revealed:true,revealResolved:true,visited:true,enemies:[]};
+  const tower=g.pool.find(tile=>tile.id==='L017');
+  const placement=legal(tower,g.hero)[0];
+  if(!placement)throw Error('Expected a printed connection from Dense Woods to Fallen Watchtower.');
+  const key=`${placement.x},${placement.y}`;
+  g.tiles[key]={...tower,edges:placement.edges,enc:true,revealed:true,revealResolved:true,visited:false,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile!==tower&&tile!==woods);
+  const hunt=ENCS.find(card=>card.id==='EN025');
+  const patrol=ENCS.find(card=>card.id==='EN022');
+  g.encDeck=[{...hunt,uid:'forest-or-road-beastmaster-hunt',fixedSeverity:2},
+   {...patrol,uid:'eligible-watchtower-patrol',fixedSeverity:2}];
+  g.encDiscard=[];g.lootDeck=['LT075','LT077'];g.gold=400;g.actions=3;
+  g.campaign.instanceId32537='native-beastmaster-watchtower';g.adventureStarted32723=true;
+  lobbySetMultiplayerControls('local','LOCAL-BEAST-WATCHTOWER','Aldric');lobbyClose();render();
+  return key;
+ });
+ const before=await page.evaluate(()=>({gold:g.gold,actions:g.actions,position:g.hero}));
+ const watchtower=page.locator(`.tile[data-key="${destination}"] .tname`);
+ await watchtower.click();
+ const preparation=()=>page.evaluate(()=>({actions:g.actions,position:g.hero,prepared:g.difficultPrepared,card:pEnc?.card?.id??null}));
+ await expect.poll(preparation).toEqual({actions:before.actions-1,position:before.position,prepared:true,card:null});
+ const prepared=await preparation();
+ await watchtower.click();
+ await page.waitForFunction(()=>pEnc?.card?.id==='EN022');
+ const state=await page.evaluate(key=>({location:g.tiles[key].id,terrain:g.tiles[key].terrain,
+  gold:g.gold,actions:g.actions,card:pEnc.card.uid,stock:g.encDeck.map(card=>card.uid),source:pEnc.source,
+  discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck}),destination);
+ expect(state).toEqual({location:'L017',terrain:'Ruins',gold:before.gold,actions:before.actions-2,
+  card:'eligible-watchtower-patrol',stock:['forest-or-road-beastmaster-hunt'],source:'First Visit',
+  discard:[],loot:['LT075','LT077']});
+ await info.attach('watchtower-first-visit-skips-beastmaster-hunt',{contentType:'application/json',body:JSON.stringify({before,prepared,state})});
 });
 
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{

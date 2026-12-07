@@ -29,9 +29,9 @@ function prepareCamp(){
  lobbySetMultiplayerControls('local','Q005-WAR-CHIEF-TROPHY','Aldric');
  lobbyClose();render();
 }
-function prepareIronhaven(){
+function prepareMasterWorkbenchVisit(){
  const save=buildSaveFile('Awarded War Chief’s Signet'),game=save.state.game,c=game.campaign;
- const site=structuredClone(LOCS.find(tile=>tile.id==='L088'));
+ const site=structuredClone(LOCS.find(tile=>tile.id==='L094'));
  game.tiles={'0,0':{...site,revealed:true,revealResolved:true,visited:true,enemies:[]}};
  for(const hero of [game.hero,game.heroRuntimeStates?.Aldric])if(hero)Object.assign(hero,{x:0,y:0});
  const completion={quest:'Q025',event:'WE009',day:c.day+1,outcome:'Completed'};
@@ -58,21 +58,24 @@ function inspect(){
 }
 async function activate(button){await expect(button).toBeEnabled();await button.evaluate(element=>element.click());}
 
-test('CR186 saves the War Chief Trophy made with the earned physical Signet',async({page})=>{
+test('CR186 visits the Master Workbench and saves the Trophy made with the earned physical Signet',async({page},info)=>{
  test.setTimeout(65000);
  page.on('dialog',dialog=>dialog.dismiss());
  await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascQ005Supply1061&&window.ascQuestTransition33626?.ready?.()&&window.ascEnemyRuntime1074);
  await page.evaluate(prepareCamp);
  await activate(page.locator('#attack'));
+ const strike=page.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+ await activate(strike.getByRole('button',{name:'Keep normal Attack',exact:true}));
  await expect.poll(()=>page.evaluate(()=>({proof:!!g.q005WarChiefDefeat1061?.uid,
   boss:g.tiles['0,0'].enemies.find(enemy=>enemy.q005WarChief1061)?.hp??0,
   event:g.campaign.activeEvent,latest:g.adventureLog.slice(0,4)}))).toMatchObject({proof:true,boss:0,event:'WE002'});
  await activate(page.getByRole('button',{name:'Destroy Supply Crate · 1 Action',exact:true}).first());
  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({signet:1,supply:0,receipt:{quest:'Q005',status:'awarded',hero:'Aldric'}});
- await page.evaluate(prepareIronhaven);
+ const earned=await page.evaluate(inspect);
+ await page.evaluate(prepareMasterWorkbenchVisit);
  const start=await page.evaluate(inspect);
- expect(start).toMatchObject({signet:1,steel:1,scraps:2,supply:0,records:[]});
+ expect(start).toMatchObject({signet:1,steel:1,scraps:2,supply:0,receipt:earned.receipt,records:[]});
  await activate(page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}));
  await activate(page.locator('#invTabDowntime'));
  await activate(page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}));
@@ -81,10 +84,12 @@ test('CR186 saves the War Chief Trophy made with the earned physical Signet',asy
  await page.locator('#craftType').selectOption('Campaign');
  await page.locator('#craftTier').selectOption('IV');
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR186 — War Chief Trophy'});
- await expect(recipe).toContainText('40 Gold');
- const quote=await page.evaluate(()=>ascDowntimeRules33622.craftState(g,'Aldric','CR186'));
- expect(quote.error,await recipe.innerText()).toBeUndefined();
- await activate(recipe.getByRole('button',{name:'Craft',exact:true}));
+ await expect(recipe.locator('.craftMeta')).toContainText('Tier IV · Downtime · 40 Gold · Tool: Master Workbench');
+ const craft=recipe.getByRole('button',{name:'Craft',exact:true});
+ await expect(craft).toBeDisabled();
+ await activate(page.getByRole('button',{name:'Visit Ironhaven Master Workbench',exact:true}));
+ await expect(page.locator('#craftLocation')).toHaveText('Aldric · Ironhaven · Master Workbench');
+ await activate(craft);
  await expect.poll(()=>page.evaluate(inspect)).toMatchObject({signet:0,steel:0,scraps:0,supply:0,
   receipt:start.receipt,gold:start.gold-40,actions:start.actions,
   records:[{recipeId:'CR186',resultId:'Campaign',name:'Goblin War Chief Trophy',owner:'Aldric'}],
@@ -99,4 +104,5 @@ test('CR186 saves the War Chief Trophy made with the earned physical Signet',asy
  await activate(page.locator('#campaignTrophies1061').getByRole('button',{name:'Goblin War Chief Trophy',exact:true}));
  const tree=page.locator('#craftingTreeDialog1061');
  await expect(tree).toContainText(/War Chief['’]s Signet/);
+ await info.attach('cr186-earned-war-chief-trophy',{body:JSON.stringify({earned,start,result,reopened:await page.evaluate(inspect)}),contentType:'application/json'});
 });

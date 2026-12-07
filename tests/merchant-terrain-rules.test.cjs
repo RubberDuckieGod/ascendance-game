@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const R=require('../public/merchant-terrain-rules-33627.js');
 const heroes=['Aldric','Lyra','Elara','Vaelis','Rowan','Seraphine','Thorne','Cassian','Kael','Mira','Malachar','Garruk','Veyra','Mordren','Lucien','Asha'];
 const clone=x=>JSON.parse(JSON.stringify(x));
-test('solo Travel skips physical Warg Hunt and Bear Territory cards on unprinted Terrain',()=>{
+test('solo Travel skips physical Warg Hunt and Bear Territory cards on unprinted Terrain and honors Beastmaster Hunt terrain',()=>{
  const vm=require('node:vm'),deckRules=require('../public/encounter-deck-rules-33624.js');
  const html=fs.readFileSync('public/index.html','utf8'),start=html.indexOf('function ambushSeverityLabel1061(');
  const browserDraw=html.slice(start,html.indexOf('\nfunction spawn(',start));
@@ -14,6 +14,10 @@ test('solo Travel skips physical Warg Hunt and Bear Territory cards on unprinted
   [{terrain:'Cavern'},['EN005','EN014'],'EN014'],
   [{id:'L012',terrain:'Cave',type:'Cave Entrance'},['EN005','EN014'],null],
   [{id:'L083',terrain:'Crypt',traits:['Underground']},['EN014','EN005'],null],
+  [{id:'L003',terrain:'Forest',type:'Clearing'},['EN025','EN019'],'EN025'],
+  [{id:'L047',terrain:'Road',type:'Caravan'},['EN025','EN019'],'EN025'],
+  [{id:'L017',terrain:'Ruins',type:'Watchtower'},['EN025','EN022'],'EN022'],
+  [{id:'L023',terrain:'Fortress',type:'Prison'},['EN025'],null],
  ];
  for(const [tile,order,expected] of scenarios){
   const encDeck=order.map(id=>({...deckRules.catalog({}).find(card=>card.id===id),uid:id+'-physical'}));

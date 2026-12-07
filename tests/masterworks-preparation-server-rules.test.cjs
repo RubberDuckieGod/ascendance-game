@@ -2611,6 +2611,83 @@ for(const [recipeId,resultId,materials,expectedName,goldCost] of [
  }
 });
 
+test('CR186 commits one physical Signet Trophy at the hosted Master Workbench without Crystal substitution', {timeout:20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr186-war-chief-trophy-')),players=[];
+ let host;
+ try {
+  const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  const q005={quest:'Q005',event:'WE002',day:6,outcome:'Completed'};
+  game.campaign.history=[q005,{...outcome,event:'WE009'}];
+  game.campaign.lastQuestOutcome=game.campaign.history[1];
+  game.campaign.questStatus.Q005='Completed';
+  game.campaign.defeatedEnemyNames=['Goblin War Chief'];
+  game.campaign.professionMastery3280={Artificing:7};
+  game.tiles={'0,0':{id:'L094',name:'Stonegate Pass',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;
+  game.gold=100;
+  game.inventory.Aldric=[item('LT100',2),item('LT073',4),item('LT159',1)];
+  game.lootDeck=['LT031','LT093','LT034'];
+  const signet=questRewards.settleWarChiefSignet(game,q005.day,{actor:'Aldric'});
+  assert.equal(signet.status,'awarded');
+  assert.deepEqual(game.lootDeck,['LT031','LT034']);
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  const recipe=legacy.recipe('CR186');
+  assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.resultId],
+   ['Trophy Crafting','IV','Master Workbench',4,40,'Campaign']);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await owner.state()).data.game;
+  const command={id:'cr186-one-trophy',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR186',craftSite:'L088',token:legacy.token(before)};
+  for(const [alter,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Artificing=6;},/Artificing Tier IV/],
+   [trial=>{trial.campaign.questStatus.Q025='Available';},/Master Workbench/],
+   [trial=>{trial.campaign.defeatedEnemyNames=[];},/Defeat the Goblin War Chief/],
+   [trial=>{trial.inventory.Aldric=trial.inventory.Aldric.filter(row=>row.id!=='LT093');},/Missing War Chief's Signet/],
+  ]) {
+   const trial=structuredClone(before);alter(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR186',{craftSite:'L088'}).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  const {craftSite,...noVisit}=command;
+  assert.match((await owner.command(noVisit)).data.reason,/Master Workbench/);
+  assert.match((await owner.command({...command,craftSite:'L089'})).data.reason,/valid crafting site/);
+  await fs.mkdir(file+'.tmp');
+  try {
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+  } finally {await fs.rmdir(file+'.tmp');}
+  const result=await owner.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.goldSpent,40);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),[['LT093',1],['LT100',1],['LT073',2]]);
+  assert.match((await owner.command({...command,id:'cr186-crystal-without-signet'})).data.reason,/Missing War Chief's Signet/);
+  const peerState=(await peer.state()).data.game;
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);players.push(rejoined);
+  const replay=await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,result.data.result);
+  for(const saved of [peerState,(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.equal(saved.gold,before.gold-40);
+   assert.equal(saved.actions,before.actions);
+   assert.deepEqual(saved.lootDeck,before.lootDeck);
+   assert.deepEqual(saved.lootDiscard,[...before.lootDiscard,'LT093','LT100','LT073','LT073']);
+   assert.deepEqual(saved.inventory.Aldric,[item('LT100',1),item('LT073',2),item('LT159',1)]);
+   assert.deepEqual(saved.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(saved.campaign.q005WarChiefSignet1061,signet);
+   assert.deepEqual(saved.craftedSpecials.map(({recipeId,resultId,name,owner})=>({recipeId,resultId,name,owner})),
+    [{recipeId:'CR186',resultId:'Campaign',name:'Goblin War Chief Trophy',owner:'Aldric'}]);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR200 room crafts one saved Campaign record from a prepared Goblin Uprising victory save', {timeout: 20000}, async () => {
  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-cr200-prepared-room-'));
  const players = [];
