@@ -110,11 +110,19 @@ for(const scenario of [
  {label:'Q008 before any Siege Engine',quest:'Q008',event:'WE003',gold:25},
  {label:'Q008 active Siege Engine',quest:'Q008',event:'WE003',siege:true,gold:35,rejoin:true},
  {label:'Q008 active siege and exhausted eligible Loot',quest:'Q008',event:'WE003',siege:true,gold:35,empty:true},
+ {label:'Q006 cleared Fortress with a stocked Lockpick Set',quest:'Q006',event:'WE002',gold:25,
+  location:'L020',terrain:'Fortress',traits:['Outdoor','Fortress'],stock:{id:'LT026',qty:1}},
+ {label:'Q009 cleared Mine with stocked Tin Ore',quest:'Q009',event:'WE003',gold:25,
+  location:'L018',terrain:'Mine',traits:['Underground','Mine'],stock:{id:'LT033',qty:1},unmatched:'LT026'},
 ])test(`SD029 paid Search settles ${scenario.label} exactly once`,async t=>{
- const excluded=[sealed,'LT033','LT123'],deck=scenario.empty?excluded:[stock,...excluded];
+ const offered=scenario.stock??stock;
+ const excluded=[{id:offered.id,qty:1,sealed:true},scenario.unmatched??'LT033','LT123'];
+ const deck=scenario.empty?excluded:[offered,...excluded];
+ const remaining=scenario.empty||offered.qty===1?excluded:[{...offered,qty:offered.qty-1},...excluded];
  const travel=[{id:'EN030',name:'Quiet Road',fixedSeverity:2}];
- const r=await room(t,'SD029',{...scenario,location:'L010',locationTraits:['Outdoor','Goblin Camp'],
-  locationShape:{type:'Goblin Camp'},deck,travel,searchLimit:1});
+ const location=scenario.location??'L010',locationTraits=scenario.traits??['Outdoor','Goblin Camp'];
+ const r=await room(t,'SD029',{...scenario,location,locationTraits,
+  locationShape:{type:scenario.terrain??'Goblin Camp'},deck,travel,searchLimit:1});
  const owner=r.owner.socket,draw=ack(await r.draw());
  assert.equal(draw.result.pending.card.id,'SD029');
  assert.equal(draw.turn.actions.Aldric,0);
@@ -130,16 +138,16 @@ for(const scenario of [
  }
  const done=ack(await search(owner,'SEARCH_RESOLVE',command));
  assert.deepEqual(done.result.searchGoldReward,{cardId:'SD029',name:'Stolen Village Goods',gold:scenario.gold,
-  loot:[scenario.empty?null:'LT002']});
+  loot:[scenario.empty?null:offered.id]});
  assert.equal(done.turn.actions.Aldric,0);
  assert.equal(done.exploration.pendingByHero.Aldric,undefined);
  assert.equal(ack(await search(owner,'SEARCH_RESOLVE',command)).duplicate,true);
  const check=game=>{
   assert.equal(game.gold,17+scenario.gold);
   assert.equal(game.tiles['0,0'].searchCount,1);
-  assert.deepEqual(game.inventory.Aldric,scenario.empty?[]:[loot('LT002',1)]);
+  assert.deepEqual(game.inventory.Aldric,scenario.empty?[]:[loot(offered.id,1)]);
   assert.deepEqual(game.inventory.Rowan,[]);
-  assert.deepEqual(game.lootDeck,scenario.empty?excluded:[{...stock,qty:1},...excluded]);
+  assert.deepEqual(game.lootDeck,remaining);
   assert.deepEqual(game.searchDeck,[]);assert.deepEqual(game.partySearchDiscard1058,[cardData.SD029]);
   assert.deepEqual(game.encDeck,travel);assert.deepEqual(game.encDiscard,[]);
   const ledger=game.goldLedger1067.entries.filter(entry=>entry.cardId==='SD029');
@@ -151,7 +159,7 @@ for(const scenario of [
   const {socket:restored}=await r.join('Aldric',r.owner.token);
   check((await restored.canonical()).data.game);
  }
- t.diagnostic(JSON.stringify({quest:scenario.quest,engines:Number(!!scenario.siege),gold:scenario.gold,
+ t.diagnostic(JSON.stringify({quest:scenario.quest,location,engines:Number(!!scenario.siege),gold:scenario.gold,
   loot:done.result.searchGoldReward.loot,paidActions:1,physicalDiscard:true,restarted:!!scenario.rejoin}));
 });
 test('SD029 rejects an uncleared eligible camp and a cleared compatibility-only Goblin Lookout',async t=>{

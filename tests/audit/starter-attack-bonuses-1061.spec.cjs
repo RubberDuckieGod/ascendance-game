@@ -9,7 +9,7 @@ async function launch(page){
 }
 
 async function auditCards(page,scenario){
- return page.evaluate(async({hero,cardIds,foes,remove,extraParty=[]})=>{
+ return page.evaluate(async({hero,cardIds,foes,remove,equippedWeapon,extraParty=[]})=>{
   init('Q003',[hero,...extraParty]);lobbySetMultiplayerControls('local','LOCALSTARTER',hero);lobbyClose();
   g.round=2;g.phase='Hero Phase';g.activeHero=hero;
   g.levels[hero]=1;g.xp[hero]=0;
@@ -29,6 +29,7 @@ async function auditCards(page,scenario){
    Object.assign(target,{name:`Starter target ${index+1}`,hp:30,max:30,armor:0,conditions:[]});
    g.tiles[`${x},0`].enemies.push(target);
   }
+  if(equippedWeapon)g.equipped[hero].Weapon=equippedWeapon;
   if(remove?.includes('EQ136'))g.equipped[hero].Armor=null;
   g.equipped[hero].Accessory=g.equipped[hero].Accessory.filter(id=>!remove?.includes(id));
   const states=[];
@@ -105,6 +106,49 @@ test('EQ139 boosts Mordren’s first Arcane card and preserves the second physic
  expect(equipped.states[0].hp[0]).toBe(control.states[0].hp[0]-1);
  expect(equipped.states[1]).toMatchObject({actions:1,discard:['starter-card-1','starter-card-2'],bonuses:['EQ139']});
  expect(equipped.states[1].hp[0]).toBe(control.states[1].hp[0]-1);
+});
+
+test('EQ133 and EQ143 independently add one to the paid Precision Lunge after Fancy Footwork',async({page})=>{
+ await launch(page);
+ const scenario={hero:'Lucien',cardIds:['H015-011','H015-007'],foes:[1]};
+ const both=await auditCards(page,scenario);
+ const foil=await auditCards(page,{...scenario,remove:['EQ143']});
+ const token=await auditCards(page,{...scenario,equippedWeapon:'EQ003'});
+ const control=await auditCards(page,{...scenario,equippedWeapon:'EQ003',remove:['EQ143']});
+ for(const result of [both,foil,token,control]){
+  expect(result.states[0]).toMatchObject({x:1,actions:2,hp:[30],bonuses:[],discard:['starter-card-1']});
+  expect(result.states[1]).toMatchObject({x:1,actions:0,discard:['starter-card-1','starter-card-2']});
+ }
+ expect(foil.states[1].hp[0]).toBe(control.states[1].hp[0]-1);
+ expect(token.states[1].hp[0]).toBe(control.states[1].hp[0]-1);
+ expect(both.states[1].hp[0]).toBe(control.states[1].hp[0]-2);
+ expect(both.states[1].bonuses).toEqual(['EQ133','EQ143']);
+ expect(foil.states[1].bonuses).toEqual(['EQ133']);
+ expect(token.states[1].bonuses).toEqual(['EQ143']);
+ expect(control.states[1].bonuses).toEqual([]);
+});
+
+test('EQ136 and EQ139 stay ready through the paid ranged Arcane Conduit before Fire Bolt',async({page})=>{
+ await launch(page);
+ const scenario={hero:'Malachar',cardIds:['H011-016','H011-001','H011-001'],foes:[1]};
+ const both=await auditCards(page,scenario);
+ const robes=await auditCards(page,{...scenario,remove:['EQ139']});
+ const focus=await auditCards(page,{...scenario,remove:['EQ136']});
+ const control=await auditCards(page,{...scenario,remove:['EQ136','EQ139']});
+ for(const result of [both,robes,focus,control]){
+  expect(result.states[0]).toMatchObject({actions:2,hp:[30],bonuses:[],discard:['starter-card-1']});
+  expect(result.states[1]).toMatchObject({actions:1,discard:['starter-card-1','starter-card-2']});
+  expect(result.states[2]).toMatchObject({actions:0,discard:['starter-card-1','starter-card-2','starter-card-3']});
+ }
+ expect(robes.states[1].hp[0]).toBe(control.states[1].hp[0]-1);
+ expect(focus.states[1].hp[0]).toBe(control.states[1].hp[0]-1);
+ expect(both.states[1].hp[0]).toBe(control.states[1].hp[0]-2);
+ const secondDamage=result=>result.states[1].hp[0]-result.states[2].hp[0];
+ for(const result of [both,robes,focus])expect(secondDamage(result)).toBe(secondDamage(control));
+ expect(both.states[1].bonuses).toEqual(['EQ136','EQ139']);
+ expect(robes.states[1].bonuses).toEqual(['EQ136']);
+ expect(focus.states[1].bonuses).toEqual(['EQ139']);
+ expect(control.states[1].bonuses).toEqual([]);
 });
 
 test('EQ134 buys, equips and uses the physical Common copy from Lost Merchant',async({page})=>{
