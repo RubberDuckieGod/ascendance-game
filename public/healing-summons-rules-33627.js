@@ -460,13 +460,22 @@ function preview(g,h,args={}){
  }
  const plan=previewBase(g,h,args);if(plan.error||!plan.tileKey||!['H003-015','H003-016','H003-017','H010-015','H010-016'].includes(args.cardId))return plan;
  const W=enemyRules1074();if(!W)return plan;const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
- for(const [index,who] of moved.entries()){const cost=W.moveCost(g,who,plan.tileKey,{free:true,arrowsMove:index===0});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
+ const caveInMove=args.cardId==='H003-015';
+ for(const [index,who] of moved.entries()){const cost=W.moveCost(g,who,plan.tileKey,{free:true,arrowsMove:index===0,caveInMove});if(!cost.allowed)return {error:cost.error};const b=body(g,who),available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-(who===h?plan.cost:0);if(available<cost.cost)return {error:who+' needs '+cost.cost+' additional Action for this card-granted Move.'}}
  return plan;
 }
-function moveHero1074(g,h,tileKey,context){
- const W=enemyRules1074(),fromKey=key(position(g,h)),[x,y]=tileKey.split(',').map(Number),cost=W?.moveCost(g,h,tileKey,{free:true});
- if(cost)body(g,h).actions=Math.max(0,Number(body(g,h).actions||0)-cost.cost);
- Object.assign(position(g,h),{x,y});if(W){W.heroMoved(g,h,fromKey,{arrowsMove:cost.arrows});(context.enemyEntries1074??=[]).push({hero:h,fromKey,toKey:tileKey})}
+function moveHero1074(g,h,tileKey,context,{caveInMove=false}={}){
+ const W=enemyRules1074(),fromKey=key(position(g,h)),[x,y]=tileKey.split(',').map(Number);
+ const cost=W?.moveCost(g,h,tileKey,{free:true,caveInMove}),unit=body(g,h);
+ if(cost){
+  unit.actions=Math.max(0,Number(unit.actions||0)-cost.cost);
+  if(cost.caveInDeparture?.waiver==='prepared')unit.difficultPrepared=false;
+ }
+ Object.assign(position(g,h),{x,y});
+ if(W){
+  W.heroMoved(g,h,fromKey,{arrowsMove:cost.arrows,caveInDeparture:cost.caveInDeparture});
+  (context.enemyEntries1074??=[]).push({hero:h,fromKey,toKey:tileKey});
+ }
 }
 function log(g,text,context){if(context.log)context.log(text);else(g.adventureLog??=[]).push(text)}
 function runtime(g){if(!record(g.heroAbilityRuntime3362))g.heroAbilityRuntime3362={};const r=g.heroAbilityRuntime3362;for(const k of ['round','quest','turn','buffs','counters','flags'])if(!record(r[k]))r[k]={};return r}
@@ -2009,9 +2018,11 @@ function playCard(g,h,args={},context={}){
   return finish({cardId:args.cardId,cost:plan.cost,effects,graceHero:plan.graceHero||null,pendingChoices:passiveChoices(g,h).length>0});
  }
  if(['H003-015','H003-016','H003-017'].includes(args.cardId)){
-  const [x,y]=plan.tileKey.split(',').map(Number);
   const moved=args.cardId==='H003-016'?[h,plan.allyHero]:[h];
-  for(const who of moved){moveHero1074(g,who,plan.tileKey,context);log(g,`${card.name}: ${who} moves to ${g.tiles[plan.tileKey].name||plan.tileKey}.`,context)}
+  for(const who of moved){
+   moveHero1074(g,who,plan.tileKey,context,{caveInMove:args.cardId==='H003-015'});
+   log(g,`${card.name}: ${who} moves to ${g.tiles[plan.tileKey].name||plan.tileKey}.`,context);
+  }
   entryPassives(g,moved,plan.tileKey,args,context,h);
   let recovered=0,recipient=null;
   if(args.cardId==='H003-016'){recipient=plan.healHero;recovered=heal(g,recipient,1,context,h);log(g,`${card.name}: ${h} chooses ${recipient} to recover ${recovered} Health.`,context)}

@@ -196,8 +196,8 @@ test('EQ138 buys the physical Brigandine Vest, requires unequipping, and salvage
  }
 });
 
-for(const {donor,material,rarity} of [
- {donor:'EQ030',material:'LT039',rarity:'Uncommon'},
+for(const {donor,material,rarity,wearer='Aldric',slot} of [
+ {donor:'EQ030',material:'LT039',rarity:'Uncommon',slot:'Weapon'},
  {donor:'EQ040',material:'LT064',rarity:'Epic'},
  {donor:'EQ041',material:'LT039',rarity:'Epic'},
  {donor:'EQ102',material:'LT064',rarity:'Rare'},
@@ -206,45 +206,55 @@ for(const {donor,material,rarity} of [
  {donor:'EQ108',material:'LT054',rarity:'Epic'},
  {donor:'EQ074',material:'LT067',rarity:'Epic'},
  {donor:'EQ142',material:'LT041',rarity:'Common'},
+ {donor:'EQ133',material:'LT031',rarity:'Common',wearer:'Lucien',slot:'Weapon'},
+ {donor:'EQ136',material:'LT052',rarity:'Common',wearer:'Malachar',slot:'Armor'},
+ {donor:'EQ139',material:'LT041',rarity:'Common',wearer:'Malachar',slot:'Accessory'},
+ {donor:'EQ143',material:'LT041',rarity:'Common',wearer:'Lucien',slot:'Accessory'},
 ]) for(const available of [1,0]){
  test(`DT09 ${donor} ${available?'transfers the final stocked':'keeps the donor after exhausting'} ${material} in an authenticated room`,{timeout:16000},async()=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-salvage-')),players=[];
   let host;
   try{
    const port=await reservePort(),{game}=fixture(),file=path.join(dir,`${room}.json`);
-   const steelSpear=donor==='EQ030';
-   game.inventory.Aldric=steelSpear?[]:[item('equipment',donor)];
-   game.equipped.Aldric=steelSpear?{Weapon:donor,Accessory:[]}:{Accessory:[]};
+   if(wearer!=='Aldric'){
+    const opening=require('../public/quest-transition-rules-33626.js').starting(wearer);
+    assert.ok(Object.values(opening.equipment).flat().includes(donor));
+    game.partyHeroes[0]=game.activeHero=wearer;
+    game.heroRuntimeStates={[wearer]:{hp:opening.maxHp,maxHp:opening.maxHp,x:0,y:0,actions:0,hand:[],deck:[],discard:[]}};
+   }
+   game.inventory[wearer]=slot?[]:[item('equipment',donor)];
+   game.equipped[wearer]=slot?{Accessory:[],[slot]:slot==='Accessory'?[donor]:donor}:{Accessory:[]};
    game.equipmentDecks[rarity]=[];
-   game.lootDeck=['LT031',...Array(available).fill(material)];
+   const unrelated=material==='LT031'?'LT052':'LT031';
+   game.lootDeck=[unrelated,...Array(available).fill(material)];
    game.lootDiscard=Array(2-available).fill(material);
    await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
    host=await startHost(dir,port);
-   const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');players.push(owner,peer);
-   if(steelSpear){
+   const owner=await connect(port,wearer),peer=await connect(port,'Seraphine');players.push(owner,peer);
+   if(slot){
     const worn=(await owner.state()).data.game,{downtime,resource}=(await owner.available()).data;
-    const blocked=salvage.availability(worn,'Aldric',{resourceSequence:resource.seq}).unavailable.find(entry=>entry.itemId===donor);
+    const blocked=salvage.availability(worn,wearer,{resourceSequence:resource.seq}).unavailable.find(entry=>entry.itemId===donor);
     assert.match(blocked.reason,/Unequip/);
-    const rejected=await owner.command({id:'worn-steel-spear',token:downtime.preparation.token,type:'DT09',itemRef:blocked.itemRef});
+    const rejected=await owner.command({id:'worn-salvage-copy',token:downtime.preparation.token,type:'DT09',itemRef:blocked.itemRef});
     assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
     assert.deepEqual((await peer.state()).data.game,worn);
     const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
-    resources.equipped.Aldric.Weapon=null;
-    resources.inventory.Aldric.push(item('equipment',donor));
-    const unequipped=await owner.command({id:'put-steel-spear-in-inventory',round:game.round,baseSeq:resource.seq,
+    resources.equipped[wearer][slot]=slot==='Accessory'?[]:null;
+    resources.inventory[wearer].push(item('equipment',donor));
+    const unequipped=await owner.command({id:'put-salvage-copy-in-inventory',round:game.round,baseSeq:resource.seq,
      resources,reason:'inventory-change'},'RESOURCE_COMMAND');
     assert.equal(unequipped.type,'RESOURCE_COMMAND_ACK',unequipped.data.reason);
    }
    const before=(await owner.state()).data.game,authority=(await owner.available()).data;
    const token=authority.downtime.preparation.token,seq=authority.resource.seq;
-   const preparation=salvage.availability(before,'Aldric',{resourceSequence:seq});
+   const preparation=salvage.availability(before,wearer,{resourceSequence:seq});
    const optionFor=options=>options.find(entry=>entry.itemId===donor&&entry.source==='inventory');
    if(!available){
     assert.equal(optionFor(preparation.options),undefined);
     assert.match(optionFor(preparation.unavailable).reason,/available Loot supply/);
     const stocked=structuredClone(before);
     stocked.lootDeck.push(stocked.lootDiscard.pop());
-    const reference=optionFor(salvage.options(stocked,'Aldric',{resourceSequence:seq})).itemRef;
+    const reference=optionFor(salvage.options(stocked,wearer,{resourceSequence:seq})).itemRef;
     const rejected=await owner.command({id:'dry-salvage',token,type:'DT09',itemRef:reference});
     assert.equal(rejected.type,'DOWNTIME_COMMAND_REJECTED');
     assert.match(rejected.data.reason,/unavailable|Loot supply/);
@@ -262,17 +272,17 @@ for(const {donor,material,rarity} of [
    }finally{await fs.rmdir(file+'.tmp');}
    const accepted=await owner.command(request);
    assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
-   const receipt={hero:'Aldric',activity:'DT09',details:{source:'inventory',itemId:donor,materialId:material,quantity:1}};
+   const receipt={hero:wearer,activity:'DT09',details:{source:'inventory',itemId:donor,materialId:material,quantity:1}};
    assert.deepEqual(accepted.data.result.receipt,receipt);
    const visible=await peer.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
    for(const player of players)player.socket.terminate();
    await stopHost(host);
    host=await startHost(dir,port);
-   const restored=await connect(port,'Aldric',owner.token);players.push(restored);
+   const restored=await connect(port,wearer,owner.token);players.push(restored);
    assert.equal((await restored.command(request)).data.duplicate,true);
    const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
    for(const settled of [visible.data.game,(await restored.state()).data.game,saved]){
-    assert.deepEqual(settled.inventory.Aldric,[item('loot',material)]);
+    assert.deepEqual(settled.inventory[wearer],[item('loot',material)]);
     assert.deepEqual(settled.lootDeck,before.lootDeck.filter(id=>id!==material));
     assert.deepEqual(settled.lootDiscard,before.lootDiscard);
     assert.deepEqual(settled.equipmentDecks[rarity],[donor]);

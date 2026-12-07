@@ -2161,7 +2161,7 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
   return canonical(client);
  };
  const pay=async(reason='basic-attack-payment',cost=1)=>{
-  const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason,combatPending33621:reason==='basic-attack-payment'});
+  const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason,combatPending33621:reason==='basic-attack-payment'||reason==='card-action-payment'});
   assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
  };
  const attack=async(tileKey,damage,card)=>{
@@ -2429,6 +2429,31 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  for(const save of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.equal(one(save).hp,23);assert.equal(S.body(save,hero).actions,0);
   for(const id of ['EQ133','EQ143'])assert.deepEqual(starterUsed(save,hero,id),{round:1,eventId:first});
+ }
+});
+
+test('EQ133 and EQ143 save separate receipts on the exact paid Precision Lunge after a legal Move',async()=>{
+ const hero='Lucien',header='const EXTRA_CARDS=';
+ const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-007');
+ const card={...printed,uid:'lucien-physical-precision-lunge'};
+ const {canonical,restored,attack,move}=await starterAttackRoom('FOIL-TEMPO-PRECISION',(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=[card];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy];
+ });
+ await move('0,0','1,0');
+ const before=await canonical(),target=one(before);
+ assert.equal(S.body(before,hero).actions,2);
+ assert.equal(S.body(before,hero).hand[0].uid,card.uid);
+ assert.equal(before.equipped[hero].Weapon,'EQ133');
+ assert.ok(before.equipped[hero].Accessory.includes('EQ143'));
+ assert.deepEqual(W.starterAttackBonuses(before,hero,target,{isAttack:true,melee:W.starterMeleeCard(card,true)}),['EQ133','EQ143']);
+ const eventId=await attack('1,0',9,card);
+ for(const saved of [await canonical(),await restored()]){
+  assert.equal(one(saved).hp,26);
+  assert.equal(S.body(saved,hero).actions,0);
+  for(const item of ['EQ133','EQ143'])assert.deepEqual(starterUsed(saved,hero,item),{round:1,eventId});
  }
 });
 
