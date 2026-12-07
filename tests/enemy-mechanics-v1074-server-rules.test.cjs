@@ -1196,7 +1196,8 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
   mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
-  roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',immediateWorker:false,immediateJobEnemy:null,
+  roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
+  ascRoomPhaseWorker33625:{id:()=>requestChoice?'active-test-job':null},immediateWorker:false,immediateJobEnemy:null,
   AbortController,setInterval,clearInterval,
   enemyTurns:enemy&&!legacyRoute&&!objectiveEffect?[{enemy,game,id:enemy.enemyState1074.activationToken}]:[],
   enemyTurnHistory1061:new WeakMap(),enemyEntryRoutes1074:new WeakMap(),
@@ -1209,7 +1210,10 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   },async arcaneBarrierChoice1061(){},async settleShadowReactions(){},
   async aldricDefenses1061(_enemy,_die,_attack,armor){return {armor:armor(0),picks:[]};},finishAldricDefenses1061(){},
   sanctuaryReduce:(_hero,damage)=>damage,seraphineIntercession:(_hero,damage)=>damage,
-  resolvedHeroDamage(_enemy,_location,target,damage){return {dealt:S.heroDamage(game,target.id,damage,{isAttack:true,meleeAttack:true})};},
+  resolvedHeroDamage(_enemy,_location,target,damage){
+   const before=box.heroCurrentHp(target.id),dealt=S.heroDamage(game,target.id,damage,{isAttack:true,meleeAttack:true});
+   return {before,dealt,after:box.heroCurrentHp(target.id)};
+  },
   sourceEffects:(enemy,hook,args,extra)=>W.run(game,enemy,hook,args,extra),
   async drain(){},async lyraUncannyAfter1061(){},lavaVentAfterEnemyAttack(){},
  };
@@ -1255,6 +1259,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   box.heroCandidates=()=>W.B.legalHeroes(W.context(game,null));
   box.damageHeroBy=(hero,damage,label)=>log.push(`${label}: ${hero} takes ${S.heroDamage(game,hero,damage)} damage.`);
   box.ascEnemyRuntime1074={unyieldingStandRedirect1061:box.unyieldingStandRedirect1061,q010DodgeRoll1061:box.q010DodgeRoll1061,
+   q010DodgeRollPriorCasualty1061:box.q010DodgeRollPriorCasualty1061,
    async q010BallistaRedirect1061(){},finishDodgeRoll1061:box.finishDodgeRoll1061};
   vm.runInContext(take(index,'const Q010_STATS_3231=', 'function q3231(')+
    take(index,'async function q010BallistaFire3231(', 'const _genericQuestEndWorldPhase3231='),ctx);
@@ -1539,6 +1544,162 @@ test('H005-018 authenticated Q010 Ballista matches its nearest target and settle
  assert.equal(rules.active(S.body(saved,'Rowan')),false);
  assert.deepEqual(S.body(saved,'Rowan').discard,[dodgeRollCard]);
  t.diagnostic(played.log.join('\n'));
+});
+
+test('H005-018 can decline the first legal Q010 hit and spend the same physical copy on the second',async()=>{
+ const rule=require('../public/dodge-roll-1061.js');
+ const {a:worker,b:rowan,name}=await room('E001',{owner:'Aldric',peer:'Rowan',setup:rowanBallistaFixture});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,unit=S.body(game,'Rowan');
+ const round=game.round,actions=unit.actions;
+ game.phase='World Phase';
+ let index=0;
+ const played=await resolvePrintedDodgeAttack(game,{ballistas:true,async requestChoice(hero,_phase,field,proof){
+  assert.equal(hero,'Rowan');
+  assert.equal(field,'dodgeRoll1061');
+  assert.equal(proof.ballistaIndex,index);
+  assert.equal(proof.cardUid,dodgeRollCard.uid);
+  assert.deepEqual(unit.hand,[dodgeRollCard]);
+  assert.deepEqual(unit.discard,[]);
+  assert.equal(unit.actions,actions);
+  assert.equal(S.has(unit,'Guarded'),false);
+  assert.equal(unit.hp,index===0?9:6);
+  const id=`LATER-DODGE-${index}`,before=rowan.messages.length;
+  const resultAt=worker.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:proof.enemyId,
+   targetId:hero,sourceHash1074:C.source.sha256,[field]:proof});
+  const offer=await rowan.wait(before,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  assert.match(offer.data.prompt,new RegExp(`Ballista ${index+1} targets Rowan`));
+  const optionId=index++===0?'decline':'dodge';
+  const response=rowan.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  await rowan.wait(response,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074');
+  return (await worker.wait(resultAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ }});
+ assert.equal(index,2);
+ assert.deepEqual(played.log.filter(line=>line.startsWith('Q010 Ballista')),[
+  'Q010 Ballista 1 (1+4 vs Armor 2): Rowan takes 3 damage.',
+  'Q010 Ballista 2 (1+4 vs Armor 3): Rowan takes 2 damage.',
+ ]);
+ assert.deepEqual(Object.keys(game[rule.proofField]),['LATER-DODGE-1']);
+ assert.equal(unit.actions,actions);
+ assert.equal(S.has(unit,'Guarded'),false);
+ assert.deepEqual(unit.discard,[dodgeRollCard]);
+ Object.assign(game,{round:round+1,phase:'Hero Phase'});
+ const committed=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:round,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(saved,'Rowan').hp,4);
+ assert.deepEqual(S.body(saved,'Rowan').discard,[dodgeRollCard]);
+ assert.equal(saved[rule.proofField],undefined);
+});
+
+for(const ballistas of [false,true])test(`H005-018 hosted ordered ${ballistas?'Q010 Ballista':'Goblin Raider'} hit opens Dodge Roll after a verified casualty`,async t=>{
+ const {a:worker,b:rowan,name}=await room('E001',{owner:'Aldric',peer:'Rowan',setup(game,enemy){
+  if(ballistas)rowanBallistaFixture(game);else rowanDodgeFixture(game);
+  game.hp=1;game.hero={x:0,y:0};game.heroHand=[];game.conditions=[];
+  game.equipped.Aldric={Weapon:null,Armor:null,Shield:null,Accessory:[]};
+  Object.assign(S.body(game,'Rowan'),{x:0,y:0,hp:9,maxHp:9,conditions:[]});
+  if(!ballistas)game.tiles['0,0'].enemies.push({...copy(enemy),enemyUid1074:'second-fixture-raider',name:'Second Goblin Raider'});
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,message=>message.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,unit=S.body(game,'Rowan');
+ assert.equal(game.hp,1);
+ game.phase='World Phase';
+ function request(peer,id,hero,field,proof){
+  return peer.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,sourceUid:proof.enemyId,
+   targetId:hero,sourceHash1074:C.source.sha256,[field]:proof});
+ }
+ async function checkDenied(id,hero,field,proof){
+  const result=await worker.wait(request(worker,id,hero,field,proof),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+  assert.equal(result.data.optionId,'decline');
+ }
+ const sources=W.all(game);
+ const anticipated=ballistas?W.q010BallistaShot(game,1):{
+  sourceId:sources[1].en.roomEnemyId3301,sourceKey:sources[1].key,
+  hitId:W.phaseToken(game)+':'+sources[1].en.enemyUid1074+':1/1',
+ };
+ const second={enemyId:anticipated.sourceId,enemyKey:anticipated.sourceKey,hitId:anticipated.hitId,cardUid:dodgeRollCard.uid,
+  ...(ballistas?{ballistaIndex:1}:{})};
+ await checkDenied('NO-PREVIOUS-CASUALTY','Rowan','dodgeRoll1061',second);
+ let recorded=0,offered=0;
+ async function requestChoice(hero,_phase,field,proof){
+  if(field==='dodgeRollPriorCasualty1061'){
+   assert.equal(hero,'Aldric');
+   assert.equal(game.hp,0);
+   assert.equal(unit.hp,9);
+   const canonical=(await worker.canonical()).data.game;
+   const check=require('../server/dodge-roll-1061.js').firstCasualty;
+   const protectedGame=copy(canonical);
+   S.body(protectedGame,'Aldric').conditions=['Protected'];
+   assert.equal(check(protectedGame,proof),null);
+   assert.deepEqual(S.body(protectedGame,'Aldric').conditions,['Protected']);
+   const startingAtTwo=copy(canonical);
+   S.body(startingAtTwo,'Aldric').hp=2;
+   assert.equal(check(startingAtTwo,proof),null);
+   const wrong=await rowan.wait(request(rowan,'WRONG-RESOLVER',hero,field,proof),m=>m.type==='ENEMY_CHOICE_REJECTED1074');
+   assert.match(wrong.data.reason,/current round worker/);
+   await checkDenied('WRONG-CASUALTY-SOURCE',hero,field,{...proof,enemyId:'unknown'});
+   if(!ballistas)await checkDenied('WRONG-HIT-ORDINAL',hero,field,{...proof,hitId:proof.hitId.replace(/\/1$/,'/2')});
+   const id='ORDERED-FIRST-CASUALTY',start=request(worker,id,hero,field,proof);
+   const result=await worker.wait(start,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+   assert.equal(result.data.optionId,'recorded');
+   recorded++;
+   return result.data;
+  }
+  assert.equal(field,'dodgeRoll1061');
+  assert.equal(hero,'Rowan');
+  assert.equal(recorded,1);
+  assert.equal(game.hp,0);
+  assert.equal(unit.hp,9);
+  assert.equal((await worker.canonical()).data.game.hp,1);
+  const id='AFTER-CONFIRMED-CASUALTY',before=rowan.messages.length;
+  const sent=request(worker,id,hero,field,proof);
+  const offer=await rowan.wait(before,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);
+  assert.equal(offer.data.hero,'Rowan');
+  assert.match(offer.data.prompt,ballistas?/Ballista 2 targets Rowan/:/targets Rowan/);
+  const response=rowan.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'dodge'});
+  await rowan.wait(response,m=>m.type==='ENEMY_CHOICE_RESPONSE_ACK1074');
+  offered++;
+  return (await worker.wait(sent,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data;
+ }
+ const output=[];
+ if(ballistas){
+  assert.equal(W.q010BallistaShot(game,0).victim,'Aldric');
+  output.push(...(await resolvePrintedDodgeAttack(game,{ballistas:true,requestChoice})).log);
+ }else for(const source of sources){
+  const context=W.context(game,source.en);
+  const target=W.A.actionPlan(context,W.B.chooseTarget(context)).attacks[0]?.targetId;
+  assert.equal(target,source===sources[0]?'Aldric':'Rowan');
+  output.push(...(await resolvePrintedDodgeAttack(game,{attackerId:source.en.roomEnemyId3301,target,requestChoice})).log);
+ }
+ assert.equal(recorded,1);
+ assert.equal(offered,1);
+ assert.equal(unit.hp,ballistas?7:6,output.join('\n'));
+ assert.equal(S.has(unit,'Guarded'),false);
+ assert.deepEqual(unit.discard,[dodgeRollCard]);
+ assert.deepEqual(unit.hand,[]);
+ Object.assign(game,{round:game.round+1,phase:'Hero Phase'});
+ const final={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:1,state};
+ const invented=copy(final);invented.state.game.hp=1;
+ const result=packet=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',packet),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ const inconsistent=await result(invented);
+ assert.equal(inconsistent.type,'ROUND_RESOLVE_REJECTED');
+ assert.match(inconsistent.data.reason,/confirmed earlier casualty/);
+ const committed=await result(final);
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const settled=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(settled.hp,0);
+ assert.equal(S.body(settled,'Rowan').hp,unit.hp);
+ assert.deepEqual(S.body(settled,'Rowan').discard,[dodgeRollCard]);
+ t.diagnostic(output.join('\n'));
 });
 
 for(const first of ['brace','interpose','raise-shield'])test(`Q010 Brace offers only to the actual Ballista target and persists ${first} defenses`,async()=>{

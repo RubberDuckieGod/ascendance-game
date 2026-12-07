@@ -7324,6 +7324,19 @@ function cloakVanishChoice1061(r,rn,ws,id,cmd,g){
  if(choice.options.length===1){settleCloakVanish1061(r,choice,'stay');result(choice.result);return;}
  offerEnemyChoice1074(r,rn,choice);
 }
+function dodgeRollPriorCasualty1061(r,rn,ws,id,cmd,g,reject){
+ const job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.dodgeRollPriorCasualty1061;
+ if(!job||job!==r.phaseTxn3320||!request||!dodgeRoll1061.offer(g)||
+    request.hero!==cmd.targetId||request.enemyId!==cmd.sourceUid){
+  reject('Verify the earlier Attack with the current round worker.');return;
+ }
+ const result=optionId=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:request.hero,optionId}});
+ const redirect=job.holdTheLine1061?.has(request.hitId)||unyieldingRedirectForHit1061(job,request.hitId);
+ const proved=redirect?null:dodgeRollRoom1061.firstCasualty(g,request);
+ if(!proved){result('decline');return}
+ (job.dodgeRollEarlierCasualties1061??=new Map()).set(proved.hitId,proved);
+ result('recorded');
+}
 function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  const rule=dodgeRoll1061,job=equipmentReactionJob1061(r,ws,cmd,g),request=cmd.dodgeRoll1061;
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
@@ -7342,17 +7355,22 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
   }
  }
  const plays=job.dodgeRollPlays1061??=new Map();
- const ballista=Object.hasOwn(request,'ballistaIndex');
- const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
- const redirect=job.holdTheLine1061?.get(request.hitId);
+ const ballista=Object.hasOwn(request,'ballistaIndex'),redirect=job.holdTheLine1061?.get(request.hitId);
  const stand=unyieldingRedirectForHit1061(job,request.hitId);
+ const {game:projected,used}=dodgeRollRoom1061.projectEarlierCasualties(g,request,job.dodgeRollEarlierCasualties1061);
+ const shot=ballista&&!immediate&&W.q010BallistaShot(projected,request.ballistaIndex);
  const ballistaProof=shot&&(!stand&&shot.victim===rule.hero||redirect?.hero===rule.hero)&&request.enemyId===shot.sourceId&&
-  request.hitId===shot.hitId&&rule.offer(g,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
- const proof=ballista?ballistaProof:(!stand||redirect?.hero===rule.hero)&&(job!==r.enemyActivation1074||immediateEnemy)&&
-  dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
+  request.hitId===shot.hitId&&rule.offer(projected,request.cardUid)?{enemyId:shot.sourceId,hitId:shot.hitId,cardUid:request.cardUid}:null;
+ const proof=ballista?ballistaProof:(!stand||redirect?.hero===rule.hero)&&(!immediate||immediateEnemy)&&
+  dodgeRollRoom1061.offer(projected,request,immediateEnemy,redirect);
  if(!proof||[...plays.values()].some(play=>play.cardUid===proof.cardUid)||
     [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dodgeRoll1061?.hitId===proof.hitId)){
   send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,hero:rule.hero,optionId:'decline'}});return;
+ }
+ if(used.length){
+  const prior=ballista?redirect?.hero===rule.hero||W.q010BallistaShot(g,request.ballistaIndex)?.victim===rule.hero:
+   dodgeRollRoom1061.offer(g,request,immediateEnemy,redirect);
+  if(!prior)for(const casualty of used)(job.dodgeRollRetargeted1061??=new Set()).add(casualty.hero);
  }
  const attacker=ballista?`Fortress Gate Ballista ${shot.index+1}`:enemyWorld1074.find(g,proof.enemyId,false).en.name;
  const choice={id,hero:rule.hero,ability:rule.cardId,prompt:`${attacker} targets Rowan. Play Dodge Roll to gain Guarded for this Attack?`,
@@ -7362,6 +7380,8 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
 }
 function validateDodgeRoll1061(job,before,next,{immediate=false}={}){
  const rule=dodgeRoll1061,plays=job?.dodgeRollPlays1061||new Map();
+ for(const hero of job?.dodgeRollRetargeted1061||[])
+  if(Number(statusRules33627.body(next,hero)?.hp)!==0)return 'Keep the confirmed earlier casualty that caused the Dodge Roll retarget.';
  if(!isDeepStrictEqual(next[rule.proofField]||{},Object.fromEntries(plays))||rule.active(statusRules33627.body(next,rule.hero)))
   return 'The Enemy job must finish exactly the approved Dodge Roll reactions.';
  if(!plays.size)return null;
@@ -7771,6 +7791,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(Object.hasOwn(cmd,'blink1061')){blinkChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'phaseShift1061')){phaseShiftChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'soulShield1061')){soulShieldChoice1061(r,rn,ws,id,cmd,g,reject);return}
+  if(Object.hasOwn(cmd,'dodgeRollPriorCasualty1061')){dodgeRollPriorCasualty1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'dodgeRoll1061')){dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject);return}
   if(Object.hasOwn(cmd,'cloakVanish1061')){cloakVanishChoice1061(r,rn,ws,id,cmd,g);return}
   if(Object.hasOwn(cmd,'unyieldingStand1061')){unyieldingStandChoice1061(r,rn,ws,id,cmd,g,reject);return}

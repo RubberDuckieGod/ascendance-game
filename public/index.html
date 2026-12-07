@@ -7471,8 +7471,11 @@ async function q010BallistaFire3231(){
    if(interpose){recipient='Aldric';armor=heroArmorValue(recipient)+interpose.bonus;}
    const applyDamage=(damage,effectiveArmor)=>damageHeroBy(recipient,damage,
     `Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${effectiveArmor})`);
+   const before=recipient==='Aldric'&&heroCurrentHp(recipient);
    if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage,interpose);
    else applyDamage(Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor),armor);
+   if(before===1&&!stand&&!redirected&&!interpose)
+    await runtime?.q010DodgeRollPriorCasualty1061?.(game,i,recipient,before,heroCurrentHp(recipient));
   }finally{if(dodgeRoll)runtime.finishDodgeRoll1061(game,dodgeRoll)}
  }
 }
