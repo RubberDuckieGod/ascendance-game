@@ -5463,15 +5463,18 @@ function steelSpearBraceChoice1061(r,rn,ws,id,cmd,g,reject){
  const W=enemyWorld1074,source=W.find(g,cmd.sourceUid,false),immediate=job===r.enemyActivation1074;
  const decline=()=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,optionId:'decline'}});
  if(!source||immediate&&W.find(g,job.enemyId,false)?.en!==source.en){decline();return}
- const route=dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,evidence.route);
+ const forced=evidence.forcedEntryId!==undefined;
+ const entry=forced&&job.steelSpearPhaseEntries1061?.get(evidence.forcedEntryId);
+ const route=forced?(entry?.enemyId===cmd.sourceUid&&isDeepStrictEqual(evidence.route,[entry.from,entry.to])?evidence.route:null):
+  dragonfireOverwatch1061.enemyEntryRoute(g,cmd.sourceUid,evidence.route);
  const {enemyHpBefore,beforeState,heroConditions,enemyConditions}=evidence;
- if(!route||!Number.isSafeInteger(enemyHpBefore)||enemyHpBefore<1||
+ if(!route||!Number.isSafeInteger(enemyHpBefore)||enemyHpBefore<1||forced&&enemyHpBefore>entry.hpAfter||
     enemyHpBefore>Math.max(Number(source.en.hp),Number(source.en.max||0),Number(W.C.get(W.enemyId(source.en))?.hp||0))||
     !beforeState||typeof beforeState!=='object'||Array.isArray(beforeState)||!Array.isArray(heroConditions)||!Array.isArray(enemyConditions)){
   decline();return;
  }
  const attempts=job.steelSpearBraceEntries1061??=new Set();
- const entryKey=JSON.stringify([hero,cmd.sourceUid,route]);
+ const entryKey=JSON.stringify([hero,cmd.sourceUid,route,evidence.forcedEntryId]);
  if(attempts.has(entryKey)){decline();return}
  const trial=projectPhaseReactionEquipment1061(g,job),target=W.find(trial,cmd.sourceUid,false),to=route.at(-1);
  const unit=statusRules33627.body(trial,hero);
@@ -5544,7 +5547,8 @@ function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
   hero:play.hero,enemyId:play.enemyId,hpBefore:cmd.shieldBash.enemyHpBefore,hpAfter:cmd.shieldBash.enemyHpAfter,
  });
  const choice={id,hero,ability:'EQ080.BrutalCounter',prompt:'Brutal Counter: you may Push the attacker to a connected Location.',
-  options:[{id:'decline',label:'Decline Push'},...play.options],hand:[],jobToken:job.token,resolverRole:job.resolverRole,shieldBash1061:play};
+  options:[{id:'decline',label:'Decline Push'},...play.options],hand:[],jobToken:job.token,resolverRole:job.resolverRole,shieldBash1061:play,
+  shieldBashLanding1061:{enemyId:play.enemyId,from:cmd.shieldBash.enemyKey,hpAfter:cmd.shieldBash.enemyHpAfter}};
  rememberEnemyChoice1074(r,choice);
  if(!play.options.length){choice.result={id,hero,optionId:'decline',...shieldBashReply1061(play)};answer(play);return}
  offerEnemyChoice1074(r,rn,choice);
@@ -8152,7 +8156,12 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   plays.set(proof.cardUid,proof);
   if(proof.apprentice)result.apprenticePayment1061=proof.apprentice;
  }
- if(c.shieldBash1061)Object.assign(result,shieldBashReply1061(c.shieldBash1061));
+ if(c.shieldBash1061){
+  Object.assign(result,shieldBashReply1061(c.shieldBash1061));
+  const job=r.enemyActivation1074||r.phaseTxn3320;
+  if(option.id!=='decline'&&job?.token===c.jobToken&&ws.role===c.hero&&c.shieldBashLanding1061)
+   (job.steelSpearPhaseEntries1061??=new Map()).set(id,{...c.shieldBashLanding1061,to:option.id});
+ }
  const braceJob=r.enemyActivation1074||r.phaseTxn3320;
  if(c.braceStage&&braceJob?.token===c.jobToken){
   const phase=braceJob,plays=phase.bracePlays;

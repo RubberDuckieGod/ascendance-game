@@ -1347,7 +1347,7 @@ function entryLoot(en){
 function confirmSteelSpearBrace1061(message,acceptLabel,signal){
  return window.ascGameChoice.confirm({title:'Steel Spear — Brace',message,acceptLabel,declineLabel:'Decline Brace',signal});
 }
-async function steelSpearBrace1061(en,route){
+async function steelSpearBrace1061(en,route,{forcedEntryId}={}){
  const game=G(),hosted=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
  if(hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return;
  for(const hero of W.party(game)){
@@ -1358,6 +1358,7 @@ async function steelSpearBrace1061(en,route){
    const answer=await roomEquipmentDamage(hero,phaseTxnId,'steelSpearBrace1061',{
     enemyId:en.roomEnemyId3301,route,copy:entry.copy,enemyHpBefore:num(en.hp),beforeState:copy(en.enemyState1074||{}),
     heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
+    ...(forcedEntryId?{forcedEntryId}:{}),
    });
    if(answer.optionId!=='brace'||!answer.steelSpearBrace1061)continue;
    approved=answer.steelSpearBrace1061;
@@ -3215,6 +3216,7 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
   log(`Spiked Shield — Brutal Counter: ${en.name} is pushed to ${game.tiles[answer.optionId]?.name}.`);
+  if(en.hp>0&&(!room||answer.id))await steelSpearBrace1061(en,[enemyKey,answer.optionId],{forcedEntryId:room?answer.id:undefined});
  }
 }
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}

@@ -13858,6 +13858,46 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
  }finally{await room.close();await finished?.catch(()=>{})}
 });
 
+for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear answers an Enemy-phase Spiked Shield Push`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',heroes:{Lyra:{key:'1,0'}},
+  equipped:{Aldric:{Shield:'EQ080',Armor:'EQ086'},Lyra:{Weapon:'EQ030'}},cards:{Lyra:['H002-001']},
+  tiles:{'1,0':{name:'Steel Spear Crossing'}},enemies:[{id:'E001',key:'0,0',
+   patch:{name:'Shield-Pushed Raider',hp:3,max:3,maxHp:3,armor:0,move:0,range:0,attack:0}}]},multi);
+ const [worker,wearer=worker]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({round:g.round,hp:g.hp,lyraKills:g.heroKills3259?.Lyra||0,
+  enemy:ascEnemyWorld1074.find(g,'fixture-E001-0',false)?.key??null,
+  hand:g.lyraHand.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid)}));
+ const push=worker.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
+ const brace=wearer.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+ let finished;
+ try{
+  const before=await read(wearer);
+  expect(before).toMatchObject({enemy:'0,0',lyraKills:0,hand:[expect.any(String)],discard:[]});
+  finished=finishRound(room);finished.catch(()=>{});
+  const defenses=worker.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await push.isVisible()||await defenses.isVisible()).toBe(true);
+  if(!await push.isVisible())await defenses.click();
+  await push.getByRole('button',{name:/Steel Spear Crossing/}).click();
+  const attack=brace.getByRole('button',{name:'Brace against Shield-Pushed Raider',exact:true});
+  await expect(attack).toBeVisible();
+  if(multi)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  await attack.click();
+  const after={...before,round:await finished,enemy:null,lyraKills:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  let packets;
+  if(multi){
+   packets=await worker.evaluate(()=>enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'));
+   expect(packets.find(packet=>packet.data?.steelSpearBrace1061)?.data).toMatchObject({answeredBy:'Lyra',optionId:'brace',
+    steelSpearBrace1061:{hero:'Lyra',copy:'EQ030',hpBefore:2,hpAfter:0,defeated:true}});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>read(wearer)).toEqual(after);
+  }
+  expect(native).toEqual([]);
+  await info.attach('steel-spear-spiked-shield-entry',{body:JSON.stringify({before,after,packets}),contentType:'application/json'});
+ }finally{await room.close();await finished?.catch(()=>{})}
+});
+
 for(const multi of [false,true])for(const source of ['Earthbreaker','Shield Charge']){
  test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear answers a real ${source} Push`,async({browser},info)=>{
   const shield=source==='Shield Charge',pusher='Aldric',wearer='Lyra',target='Pushed Steel Spear Raider';
