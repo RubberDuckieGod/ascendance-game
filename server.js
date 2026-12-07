@@ -9244,6 +9244,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  arcaneWard1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.starfallStaff1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.earthshatter1061.preserve(current,next,{freshAttempt});
+ enemyWorld1074.fallingStarLongbow1061.preserve(current,next,{freshAttempt});
  if(!phaseResult||freshAttempt)temporalStasis1061.preserve(current,next,{freshAttempt});
  preserveLootStockVersions1061(current,next);
  preserveRunicTimeStop1061(current,next,{phaseResult,freshAttempt});
@@ -12803,7 +12804,8 @@ wss.on('connection',ws=>{
    const startTimeStop=cmd.op==='RUNIC_TIME_STOP_START_1061',declineTimeStop=cmd.op==='RUNIC_TIME_STOP_DECLINE_1061';
    const declineArchmageEcho=cmd.op===archmageEcho1061.declineOp;
    const placeArcaneWard=cmd.op===arcaneWard1061.op,starfallCast=cmd.op===enemyWorld1074.starfallStaff1061.op;
-   const earthshatterCast=cmd.op===enemyWorld1074.earthshatter1061.op,areaEquipmentCast=starfallCast||earthshatterCast;
+   const earthshatterCast=cmd.op===enemyWorld1074.earthshatter1061.op;
+   const fallingStarCast=cmd.op===enemyWorld1074.fallingStarLongbow1061.op,areaEquipmentCast=starfallCast||earthshatterCast||fallingStarCast;
    const startReality=cmd.op==='RUNIC_MASTER_REALITY_1061';
    const titanStart=cmd.op==='TITAN_UNBOUND_START_1061',titanExtra=cmd.op==='TITAN_UNBOUND_EXTRA_1061';
    const aldricDefenseStart=[legendaryBastion1061,legendaryBastion1061.lastCitadel].find(rules=>rules.op===cmd.op);
@@ -13050,16 +13052,18 @@ wss.on('connection',ws=>{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
     const typedDivineResolve=[];
     if(areaEquipmentCast){
+     const abilityName=earthshatterCast?'Earthshatter':fallingStarCast?'Falling Star':'Starfall';
      if(!ws.joinReady||!ws.rejoinToken3321||t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||
         firstVisit1061.blocking(g,hero)||resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g)){
-      reject(`Finish the current effect before using ${earthshatterCast?'Earthshatter':'Starfall'}.`);return;
+      reject(`Finish the current effect before using ${abilityName}.`);return;
      }
-     if(earthshatterCast&&cmd.activationSeq!==t.activationSeq){reject('Choose Earthshatter during the current turn.');return;}
+     if((earthshatterCast||fallingStarCast)&&cmd.activationSeq!==t.activationSeq){reject(`Choose ${abilityName} during the current turn.`);return;}
      const before=encounterCompletion33627.capture(trial);
      const log=text=>(trial.adventureLog??=[]).unshift(text);
      const d6=()=>crypto.randomInt(1,7);
      result=withEnemyRules1074(trial,()=>earthshatterCast?
       enemyWorld1074.earthshatter1061.cast(trial,hero,cmd,{d6,commandId:id,log}):
+      fallingStarCast?enemyWorld1074.fallingStarLongbow1061.cast(trial,hero,cmd,{commandId:id,log}):
       enemyWorld1074.starfallStaff1061.cast(trial,hero,cmd,{roll:d6(),commandId:id,log}));
      if(!result.error){
       for(const hit of result.enemyDamage.filter(row=>row.removed)){
@@ -13845,6 +13849,7 @@ wss.on('connection',ws=>{
     Object.assign(r,mechanicsBaseline1061);
     if(starfallCast){reject('Starfall Staff could not be saved. Retry the same choice.');return;}
     if(earthshatterCast){reject('Worldsplitter Earthshatter could not be saved. Retry the same choice.');return;}
+    if(fallingStarCast){reject('Starfall Longbow Falling Star could not be saved. Retry the same choice.');return;}
     if(disguiseMove){reject('The Goblin Disguise Kit Move could not be saved. Retry the same Move.');return;}
     if(relayApproach){reject('The Relay Vault approach action could not be saved. Try the same action again.');return}
     if(swiftCraftMove){reject('Swift Craft could not be saved. Retry the same Move.');return}

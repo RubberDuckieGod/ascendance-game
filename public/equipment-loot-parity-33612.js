@@ -735,10 +735,21 @@ function installDefenseHealing(){
 
 const activeEquipmentAbilities33612={
  EQ020:{name:'Worldsplitter — Earthshatter'},
- EQ051:{name:'Starfall Longbow — Falling Star',use:'eq051Enc'},
- EQ120:{name:'Starfall Staff — Starfall',use:'eq120Enc'},
+ EQ051:{name:'Starfall Longbow — Falling Star'},
+ EQ120:{name:'Starfall Staff — Starfall'},
 };
 let activeEquipmentChoice33612=false;
+function finishAreaEquipment33612(game,world,hero,result,name){
+ if(result.error){logx(result.error);return false}
+ for(const hit of result.enemyDamage.filter(row=>row.removed)){
+  const found=world.find(game,hit.enemyId);
+  if(!found)continue;
+  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,name);
+  found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
+  globalThis.q001AfterEnemyDefeat?.();
+ }
+ renderx();return true;
+}
 async function useEarthshatter33612(hero,prompt){
  const game=G(),world=globalThis.ascEnemyWorld1074,ability=world.earthshatter1061,claim=ability.ready(game,hero);
  if(!claim){logx('Worldsplitter — Earthshatter requires a living Enemy here and an unused Encounter ability.');return false}
@@ -753,15 +764,28 @@ async function useEarthshatter33612(hero,prompt){
   return !!(await globalThis.ascMechanics33621?.command(ability.op,{...claim,activationSeq},hero))?.earthshatter;
  }
  const result=ability.cast(game,hero,claim,{commandId:crypto.randomUUID(),log:logx});
- if(result.error){logx(result.error);return false}
- for(const hit of result.enemyDamage.filter(row=>row.removed)){
-  const found=world.find(game,hit.enemyId);
-  if(!found)continue;
-  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,activeEquipmentAbilities33612.EQ020.name);
-  found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
-  globalThis.q001AfterEnemyDefeat?.();
+ return finishAreaEquipment33612(game,world,hero,result,activeEquipmentAbilities33612.EQ020.name);
+}
+async function useFallingStar33612(hero,prompt){
+ const game=G(),world=globalThis.ascEnemyWorld1074,bow=world.fallingStarLongbow1061,ready=bow.ready(game,hero);
+ if(!ready){logx('Starfall Longbow — Falling Star is unavailable.');return false}
+ const round=game.round,activationSeq=game.roomAuthority3300?.activationSeq;
+ const choices=bow.choices(game,hero);
+ if(!choices.length)return false;
+ const tileKey=await prompt.choose({title:activeEquipmentAbilities33612.EQ051.name,
+  message:'Choose a Location. Deal 4 Radiant Damage to each Enemy there.',
+  options:choices.map(({tileKey,label,targets})=>({id:tileKey,label,
+   description:`${targets.length} Enem${targets.length===1?'y':'ies'}`})),cancelLabel:'Cancel'});
+ const selected=choices.find(row=>row.tileKey===tileKey);
+ if(!selected||G()!==game||game.round!==round||game.roomAuthority3300?.activationSeq!==activationSeq||
+    globalThis.controlledHero?.()!==hero)return false;
+ const claim={...ready,tileKey,targets:selected.targets,activationSeq};
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom){
+  if(!globalThis.mpConnected?.()){logx('Reconnect before using Falling Star.');return false}
+  return !!(await globalThis.ascMechanics33621?.command(bow.op,claim,hero))?.fallingStar;
  }
- renderx();return true;
+ const result=bow.cast(game,hero,claim,{commandId:crypto.randomUUID(),log:logx});
+ return finishAreaEquipment33612(game,world,hero,result,activeEquipmentAbilities33612.EQ051.name);
 }
 async function useStarfallStaff33612(hero,prompt){
  const game=G(),world=globalThis.ascEnemyWorld1074,staff=world.starfallStaff1061,ready=staff.ready(game,hero);
@@ -780,63 +804,20 @@ async function useStarfallStaff33612(hero,prompt){
   return !!(await globalThis.ascMechanics33621?.command(staff.op,claim,hero))?.starfall;
  }
  const result=staff.cast(game,hero,claim,{roll:1+Math.floor(Math.random()*6),commandId:crypto.randomUUID(),log:logx});
- if(result.error){logx(result.error);return false}
- for(const hit of result.enemyDamage.filter(row=>row.removed)){
-  const found=world.find(game,hit.enemyId);
-  if(!found)continue;
-  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,activeEquipmentAbilities33612.EQ120.name);
-  found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
-  globalThis.q001AfterEnemyDefeat?.();
- }
- renderx();return true;
+ return finishAreaEquipment33612(game,world,hero,result,activeEquipmentAbilities33612.EQ120.name);
 }
 async function activeEquipmentAbility33612(h,id){
  if(!Object.hasOwn(activeEquipmentAbilities33612,id)||activeEquipmentChoice33612)return false;
- const ability=activeEquipmentAbilities33612[id];
  if(!eq(h,id)||globalThis.heroDefeated?.(h)){logx('EQUIPMENT: ability cannot be used by this Hero.');return false}
  const game=G();
  if(game?.phase!=='Hero Phase'){logx('EQUIPMENT: active abilities may be used during the Hero Phase.');return false}
  const prompt=globalThis.ascGameChoice;
  if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
- if(id==='EQ020'){
-  activeEquipmentChoice33612=true;
-  try{return await useEarthshatter33612(h,prompt)}finally{activeEquipmentChoice33612=false}
- }
- if(id==='EQ120'){
-  activeEquipmentChoice33612=true;
-  try{return await useStarfallStaff33612(h,prompt)}finally{activeEquipmentChoice33612=false}
- }
- const actor=globalThis.controlledHero?.(),round=game.round,enc=encKey(),p=pos(h),origin=kxy(p.x,p.y);
- const turn=game.roomAuthority3300?.activationSeq,range=Number(globalThis.equipmentRange?.(h)||0);
- if(es(h)[ability.use]===enc){logx(`${ability.name} has already been used this encounter.`);return false}
- const choices=new Map();
- for(const [key,tile] of Object.entries(game.tiles||{})){
-  const [x,y]=key.split(',').map(Number),distance=dist(p,{x,y});
-  if(distance>range)continue;
-  const targets=[...(globalThis.livingEnemies?.(tile)||[])];
-  if(targets.length)choices.set(key,{tile,distance,targets});
- }
- if(!choices.size)return false;
- const enemies=count=>`${count} Enem${count===1?'y':'ies'}`;
  activeEquipmentChoice33612=true;
  try{
-  const message='Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
-  const destination=await prompt.choose({title:ability.name,message,options:[...choices].map(([key,row])=>({
-    id:key,label:row.tile.name,description:enemies(row.targets.length),
-  })),cancelLabel:'Cancel'});
-  const selected=choices.get(destination);
-  if(!selected)return false;
-  const current=pos(h),targets=globalThis.livingEnemies?.(selected.tile)||[];
-  if(G()!==game||game.phase!=='Hero Phase'||game.round!==round||encKey()!==enc||game.roomAuthority3300?.activationSeq!==turn||
-     globalThis.controlledHero?.()!==actor||!eq(h,id)||globalThis.heroDefeated?.(h)||es(h)[ability.use]===enc||
-     kxy(current.x,current.y)!==origin||game.tiles?.[destination]!==selected.tile||
-     selected.distance>Number(globalThis.equipmentRange?.(h)||0)||targets.length!==selected.targets.length||
-     !targets.every(enemy=>selected.targets.includes(enemy))){
-   logx(`EQUIPMENT: ${ability.name} is no longer available for that choice.`);return false;
-  }
-  es(h)[ability.use]=enc;
-  for(const en of selected.targets)directEnemy(h,{en,t:selected.tile,dist:selected.distance},4,ability.name,'Radiant');
-  renderx();return true;
+  if(id==='EQ020')return await useEarthshatter33612(h,prompt);
+  if(id==='EQ051')return await useFallingStar33612(h,prompt);
+  return await useStarfallStaff33612(h,prompt);
  }finally{activeEquipmentChoice33612=false}
 }
 function installActiveEquipmentUI(){

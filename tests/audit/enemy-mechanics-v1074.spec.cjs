@@ -146,7 +146,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -1345,6 +1345,46 @@ for(const multi of [false,true])test(`EQ020 ${multi?'hosted':'solo'} Earthshatte
   await reload(room,restored,{claimTurn:false});
   await expect.poll(()=>read(room.pages[restored])).toEqual(after);
   await info.attach('worldsplitter-local-earthshatter',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ051 ${multi?'hosted':'solo'} Falling Star saves the chosen Location and Celestial Aim reaches Ancient Ruins from Cave Entrance`,async({browser},info)=>{
+ const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',
+  activeEncounterToken:'starfall-longbow-native',equipped:{Aldric:{Weapon:'EQ051'}},tiles:{
+   '0,0':{id:'L012',name:'Cave Entrance'},'2,0':{id:'L005',name:'Ancient Ruins'},
+  },enemies:[{id:'E001',key:'2,0',patch:{hp:25,max:25,armor:2}},
+   {id:'E002',key:'2,0',patch:{hp:3,max:3,armor:12,conditions:['Hidden']}},
+   {id:'E003',key:'1,0',patch:{hp:20,max:20}},{id:'E004',key:'3,0',patch:{hp:20,max:20}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Aldric'),
+  health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[enemyId322(en),en.hp])),
+  ready:!!ascEnemyWorld1074.fallingStarLongbow1061.ready(g,'Aldric')}));
+ try{
+  const opening=await read(owner),use=owner.locator('#equippedList [data-active-eq="EQ051"]');
+  const picker=owner.getByRole('dialog',{name:'Starfall Longbow — Falling Star',exact:true});
+  const environment=await owner.evaluate(()=>({targetCover:locationGrantsCover(g.tiles['2,0']),
+   normalRange:ascLightingLoot1061.attackRange(g,'Aldric',2,g.tiles['0,0'],g.tiles['2,0']),
+   aimedRange:ascLightingLoot1061.attackRange(g,'Aldric',2,g.tiles['0,0'],g.tiles['2,0'],{weaponAttack:true})}));
+  expect(environment).toEqual({targetCover:true,normalRange:1,aimedRange:2});
+  expect(opening).toEqual({actions:3,health:{E001:25,E002:3,E003:20,E004:20},ready:true});
+  await owner.locator('#inventoryBtn').click();await use.click();
+  await expect(picker.getByRole('button',{name:/^Enemy rules road 3\b/})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read(owner)).toEqual(opening);
+  await use.click();await picker.getByRole('button',{name:/^Ancient Ruins\b/}).click();
+  const afterCast={actions:3,health:{E001:21,E003:20,E004:20},ready:false};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterCast);
+  await owner.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+  await owner.locator('#attack').click();
+  await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
+  await expect.poll(async()=>(await read(owner)).health.E001??0).toBeLessThan(21);
+  const afterAttack=await read(owner);
+  expect(afterAttack).toMatchObject({actions:2,health:{E003:20,E004:20},ready:false});
+  await expect(owner.locator('#log')).not.toContainText(/COVER: Goblin Raider has Cover at Ancient Ruins/);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(afterAttack);
+  await info.attach('starfall-longbow-named-location',{contentType:'application/json',
+   body:JSON.stringify({environment,opening,afterCast,afterAttack})});
  }finally{await room.close()}
 });
 

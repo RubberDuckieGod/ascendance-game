@@ -98,6 +98,67 @@ test('EQ020 Earthshatter is fixed local Physical damage with separate survivor S
  assert.equal(ability.ready(reloaded,'Lyra'),null);
 });
 
+test('EQ051 Falling Star hits every Enemy on one legal Location for fixed Radiant damage once per Encounter',()=>{
+ const {g,enemy}=fixture('E001','Q003'),ability=W.fallingStarLongbow1061;
+ const copy=(id,hp,conditions=[])=>({...structuredClone(enemy),roomEnemyId3301:id,hp,max:hp,armor:20,conditions,
+  encounterToken:'falling-star-first'});
+ const hidden=copy('bow-hidden',9,['Hidden']),fallen=copy('bow-fallen',3),
+  shielded=copy('bow-barrier',9,[{name:'Barrier',remaining:2}]);
+ g.equipped={Aldric:{Weapon:'EQ051'},Lyra:{}};
+ g.activeEncounter320={token:'falling-star-first'};
+ g.tiles['1,0'].edges.E=1;
+ g.tiles['2,0']={name:'Far Road',revealed:true,edges:{W:1,E:1},enemies:[hidden,fallen,shielded]};
+ g.tiles['3,0']={name:'Farther Road',revealed:true,edges:{W:1},enemies:[]};
+ const ready=ability.ready(g,'Aldric'),selected=ability.choices(g,'Aldric').find(row=>row.tileKey==='2,0');
+ const command={...ready,...selected};
+ const keys=()=>ability.choices(g,'Aldric').map(row=>row.tileKey);
+ assert.deepEqual(keys(),['0,0','1,0','2,0']);
+ g.blockedConnections={'1,0>2,0':true};
+ assert.deepEqual(keys(),['0,0','1,0']);
+ assert.match(ability.cast(g,'Aldric',command).error,/in-range Location/);
+ delete g.blockedConnections;
+ g.tiles['1,0'].faceDown=true;
+ assert.deepEqual(keys(),['0,0']);
+ g.tiles['1,0'].faceDown=false;
+ const before=structuredClone(g);
+ assert.match(ability.cast(g,'Aldric',{...command,targets:['bow-fallen']}).error,/current Starfall Longbow/);
+ assert.deepEqual(g,before);
+ assert.equal(ability.ready(g,'Lyra'),null);
+ const result=ability.cast(g,'Aldric',command,{commandId:'first-falling-star'});
+ assert.deepEqual(result.fallingStar,{tileKey:'2,0'});
+ assert.deepEqual(result.enemyDamage.map(({hpAfter,removed})=>[hpAfter,removed]),[[5,false],[0,true],[7,false]]);
+ assert.equal(enemy.hp,before.tiles['0,0'].enemies[0].hp);
+ assert.equal(g.actions,before.actions);
+ assert.equal(ability.ready(g,'Aldric'),null);
+ const rejoined=structuredClone(g);rejoined.round++;
+ delete rejoined.fallingStarLongbow1061;ability.preserve(g,rejoined);
+ rejoined.equipped={Aldric:{},Lyra:{Weapon:'EQ051'}};
+ assert.equal(ability.ready(rejoined,'Lyra'),null);
+ rejoined.activeEncounter320.token='falling-star-next';
+ for(const target of rejoined.tiles['2,0'].enemies)target.encounterToken='falling-star-next';
+ assert.ok(ability.ready(rejoined,'Lyra'));
+ rejoined.lyra.equipmentLoot33612={eq051Enc:'falling-star-next'};
+ assert.equal(ability.ready(rejoined,'Lyra'),null);
+});
+
+test('EQ051 Celestial Aim waives authored ranged visibility penalties only for an equipped Weapon Attack',()=>{
+ const L=require('../public/lighting-loot-rules-1061.js'),{g}=fixture('E001','Q003');
+ const woods={id:'L002'},cave={id:'L012'},fog={id:'L043'},ruins={id:'L005'},open={id:'L003'};
+ const options={weaponAttack:true};
+ assert.equal(L.denseWoodsPenalty(g,'Aldric',woods,open,options),-1);
+ for(const terrain of [cave,fog])assert.equal(L.attackRange(g,'Aldric',2,terrain,ruins,options),1);
+ g.equipped={Aldric:{Weapon:'EQ051'},Lyra:{}};
+ assert.equal(L.denseWoodsPenalty(g,'Aldric',woods,open,options),0);
+ assert.equal(L.denseWoodsPenalty(g,'Aldric',woods,open),-1);
+ for(const terrain of [cave,fog]){
+  assert.equal(L.attackRange(g,'Aldric',2,terrain,ruins,options),2);
+  assert.equal(L.attackRange(g,'Aldric',2,terrain,ruins),1);
+ }
+ g.conditions=['Disarmed'];
+ assert.equal(L.denseWoodsPenalty(g,'Aldric',woods,open,options),-1);
+ assert.equal(L.attackRange(g,'Aldric',2,cave,ruins,options),1);
+});
+
 test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
  const {g,enemy}=fixture('E037','Q003'),S=W.S;
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};

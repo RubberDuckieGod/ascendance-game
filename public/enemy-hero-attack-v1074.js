@@ -406,7 +406,7 @@
   for(const [who,name] of [['Garruk','bloodMomentum'],['Kael','flowingStorm'],['Rowan','trailblazer']])if(h===who&&L>=13&&num(lb[name])){values.progression+=num(lb[name]);lb[name]=0}
   if(level(g,'Cassian')>=14&&party(g).filter(x=>inspired(g,x)).length>=3&&inspired(g,h))values.progression++;
   const named=new Map();for(const e of g.enemyRules1074?.effects||[]){if(e.type!=='buff'||e.targetId!==h||e.stat!=='attack'||e.versusHeroId)continue;if(['round','phase'].includes(e.duration)&&num(e.round)!==R)continue;named.set(e.stackingKey||e.ability,num(e.amount))}values.enemyEffects=[...named.values()].reduce((sum,x)=>sum+x,0);
-  if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to);if(here.id==='L003'||to.id==='L003')values.location++}
+  if(ranged){values.location+=Lighting.denseWoodsPenalty(g,h,here,to,{weaponAttack:true});if(here.id==='L003'||to.id==='L003')values.location++}
   const starterBonuses=world.starterAttackBonuses(g,h,enemy,{isAttack:true,melee:!ranged});
   world.recordStarterAttackBonuses(g,h,starterBonuses,starterEventId);
   values.weapon+=starterBonuses.length;
