@@ -1009,6 +1009,7 @@ function resetHeroTurnFlags33621(g,h){
  const st=heroState3300(g,h);if(st&&typeof st==='object')st.difficultPrepared=false;
  if(h==='Aldric'){
   g.difficultPrepared=false;g.reactionsUsed=0;g.armorBuff=0;battlefield1071.expireHoldLine(g);battlefield1071.expireStand(g);g.lastBastion=false;g.shieldEscort=false;
+  delete g.shieldEscortHero;
   if(g.holdFastInspiredGranted?.Seraphine&&typeof g.seraphine==='object'){} // condition cleanup remains in authored client resolver.
   g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};
  }else if(h==='Lyra'&&g.lyra){
@@ -7696,12 +7697,11 @@ function unyieldingTargetStats1061(g,hero){
  const guarded=Number(S.has(unit,hero==='Aldric'?'Guard':'Guarded'));
  const locationBonus=Number(unit.locationArmorBuffExpiresRound>=g.round?unit.locationArmorBuff||0:0);
  const aura=battlefield1071.standBonus(g,hero);
- let armor=(unit.baseArmor??unit.armor??printed.armor)+guarded+aura+(hero==='Lyra'?0:locationBonus);
+ let armor=(unit.baseArmor??unit.armor??printed.armor)+guarded+aura+(hero==='Lyra'?0:locationBonus)+S.shieldEscortArmor1061(g,hero);
  if(hero==='Aldric')armor+=Number(g.armorBuff||0)+S.defensiveSlashArmor1061(g,hero)+S.tacticalAdvanceArmor1061(g,hero)+
   battlefield1071.holdLineArmor(g,hero)+2*Number(!!g.lastBastion)+Number(!!g.holdFast);
  if(hero==='Lyra'||hero==='Seraphine'){
   armor+=Number(!!g.holdFast&&g.holdFastHeroes?.includes(hero));
-  if(g.shieldEscort&&(hero==='Lyra'||g.shieldEscortHero===hero)&&enemyWorld1074.key(g.hero)===enemyWorld1074.key(S.position(g,hero)))armor++;
  }
  const inspired=Number(S.has(unit,'Inspired')||((hero==='Aldric'||hero==='Lyra')&&!!unit.inspired));
  const weakened=Number(!['Aldric','Seraphine'].includes(hero)&&S.has(unit,'Weakened'));
@@ -9384,6 +9384,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  partyResourceSources1058.preserveTestimony(current,next,{award:!!witnessCompleted});
  partyResourceSources1058.preserveQuestLedger(current,next,{freshAttempt,roundEnd:roundEnd||phaseResult&&current.campaign?.currentQuest==='Q017'&&next.round>current.round});
  statusRules33627.preserveDefensiveSlash1061(freshAttempt?null:current,next);
+ statusRules33627.preserveShieldEscort1061(freshAttempt?null:current,next);
  firstVisit1061.preservePortalStabilizer(current,next);
  downtime33622.preservePortalCraft(current,next,{freshAttempt});
  preserveSabotageCharges1061(current,next);
@@ -12337,6 +12338,7 @@ wss.on('connection',ws=>{
      q002Strongbox1061.clearSeed(m.data.game);q004Journal1061.clearSeed(m.data.game);
      captainsOrders1061.clearSeed(m.data.game);
      statusRules33627.preserveDefensiveSlash1061(null,m.data.game);
+     statusRules33627.preserveShieldEscort1061(null,m.data.game);
      mechanics33621.preserveSaintIcon(null,m.data.game,{freshAttempt:true});
      heroAttackValue1074.preserveDeepQuiver(null,m.data.game,{freshAttempt:true});
      heroAttackValue1074.preserveExplosiveCrossbow(null,m.data.game);
@@ -13013,7 +13015,7 @@ wss.on('connection',ws=>{
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
    const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H012-011'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
-   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
+   const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&(cmd.cardId==='H001-016'||healingSummons33627.isMoveCard(cmd.cardId));
    const caveInCardMove=(cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.caveInMovementCard(cmd.cardId)||
     cmd.op==='ROCKET_BOOTS_CONTINUE'&&cmd.tileKey!=null)&&
     g.tiles?.[enemyWorld1074.key(statusRules33627.position(g,hero))]?.rubbleSearch===true;
@@ -13886,8 +13888,9 @@ wss.on('connection',ws=>{
      if(result.purification?.some(effect=>effect.reward?.gold))r.goldContext1067={source:'Encounter reward',hero,cardId:'EN052',detail:'All Fractures cleared'};
      if((startFinale1061||continueFinale1061||playMoveCard||lyraStrikeMove)&&!result.error)for(const move of result.enemyEntries1074||[]){
       const [fx,fy]=move.fromKey.split(',').map(Number),[x,y]=move.toKey.split(',').map(Number);
-      partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);
-      C1058.entry(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);
+      const who=move.hero;
+      partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,who,{x:fx,y:fy},{x,y},resourceDie1058);
+      C1058.entry(trial,who,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,who);
      }
     }else if(clearEncounterHazard){
      result=encounterEffects1070.clearHazard(trial,hero,cmd);
@@ -14158,6 +14161,7 @@ wss.on('connection',ws=>{
       q002Strongbox1061.clearSeed(snap.game);if(!r.adventureStarted)q004Journal1061.clearSeed(snap.game);
       captainsOrders1061.clearSeed(snap.game);
       statusRules33627.preserveDefensiveSlash1061(r.adventureStarted?openingGame:null,snap.game);
+      statusRules33627.preserveShieldEscort1061(r.adventureStarted?openingGame:null,snap.game);
       mechanics33621.preserveSaintIcon(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       heroAttackValue1074.preserveDeepQuiver(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       heroAttackValue1074.preserveExplosiveCrossbow(r.adventureStarted?openingGame:null,snap.game);

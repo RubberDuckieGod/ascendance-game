@@ -1851,9 +1851,7 @@ function playAldricMultiCard(c,choice){
  else if(c.name==='Hold Fast'){
    let chosen=alliesAt('Aldric',1).filter(isPartyHero);if(!chosen.length){log('Hold Fast: no allied Heroes in the current party are in Aldric’s Location or a connected Location.');return}g.actions-=c.cost;g.holdFast=true;g.holdFastHeroes=[...chosen];g.holdFastMoveProtected=Object.fromEntries(chosen.map(h=>[h,true]));g.holdFastInspiredGranted={};chosen.forEach(h=>{let already=h==='Lyra'?!!g.lyra.inspired:h==='Seraphine'?heroHasCondition('Seraphine','Inspired'):!!g.inspired;if(!already)g.holdFastInspiredGranted[h]=true;grantInspired(h)});log(`Hold Fast: ${chosen.join(', ')} gain Inspired and +1 Armor until Aldric’s next turn; each ignores the first enemy-effect movement that would move them.`)
  }
- else if(c.name==='Shield Escort'){
-   let eligible=alliesAt('Aldric',0);if(!eligible.length){log('Shield Escort: an allied Hero must be in Aldric’s Location.');return}let h=chooseHeroFromList(eligible,'Shield Escort: choose allied Hero');if(!h)return;let d=chooseAldricDestination(c.name);if(!d)return;g.actions-=c.cost;enterHeroLocation('Aldric',d.x,d.y,'Shield Escort');enterHeroLocation(h,d.x,d.y,'Shield Escort');g.shieldEscortHero=h;g.shieldEscort=true;g.difficultPrepared=false;if(h==='Lyra')g.lyra.difficultPrepared=false;if(h==='Seraphine')g.seraphine.difficultPrepared=false;log(`Shield Escort: Aldric and ${h} move together to ${g.tiles[key(d.x,d.y)].name}. ${h} gains +1 Armor while remaining with Aldric until his next turn.`)
- }
+ else if(c.id==='H001-016')return window.ascHealingSummons33627.play(c);
  finishAldricMultiCard1061(c);
 }
 function finishAldricMultiCard1061(c){
@@ -2329,7 +2327,7 @@ function heroStatuses(who){
   if(g.lyra.inspired)s.push('Inspired (+1 Attack)');
   if(g.lyra.stealth)s.push('Stealth');
   if(g.holdFast&&(g.holdFastHeroes||[]).includes('Lyra'))s.push('Hold Fast (+1 Armor, Inspired)');
-  if(g.shieldEscort&&g.lyra.x===g.hero.x&&g.lyra.y===g.hero.y)s.push('Shield Escort (+1 Armor)');
+  if(window.ascStatusRules33627?.shieldEscortArmor1061(g,'Lyra'))s.push('Shield Escort (+1 Armor)');
   if(g.unyielding&&g.lyra.x===g.hero.x&&g.lyra.y===g.hero.y)s.push('Unyielding Stand (+1 Armor)');
   if(g.lyra.difficultPrepared)s.push('Difficult Terrain: 1st Move paid');
   if(g.lyra.travelersCharmUsed)s.push("Traveler's Charm (Sure Footing used this Round)");
@@ -2350,7 +2348,7 @@ function statusChips(list){
 function lyraCondAttackMod(){return -(heroHasCond(g.lyra,'Weakened')?1:0)}
 function lyraCondArmorMod(){return heroHasCond(g.lyra,'Guarded')?1:0}
 function lyraAttackValue(){let inspired=(g.lyra.inspired||heroHasCond(g.lyra,'Inspired'))?1:0;return Math.max(0,lyraBaseAttackValue()+inspired+lyraCondAttackMod())}
-function lyraArmor(){let same=g.lyra.x===g.hero.x&&g.lyra.y===g.hero.y;return Math.max(0,lyraBaseArmorValue()+lyraCondArmorMod()+(g.holdFast&&(g.holdFastHeroes||[]).includes('Lyra')?1:0)+(g.shieldEscort&&same?1:0)+window.ascBattlefieldSupport1071.standBonus(g,'Lyra'))}
+function lyraArmor(){return Math.max(0,lyraBaseArmorValue()+lyraCondArmorMod()+(g.holdFast&&(g.holdFastHeroes||[]).includes('Lyra')?1:0)+(window.ascStatusRules33627?.shieldEscortArmor1061(g,'Lyra')||0)+window.ascBattlefieldSupport1071.standBonus(g,'Lyra'))}
 
 
 const SERAPHINE_CARDS=[
@@ -2360,7 +2358,7 @@ function buildSeraphineDeck(){let d=[];SERAPHINE_CARDS.forEach(c=>{for(let i=0;i
 function drawSeraphineCards(n){for(let i=0;i<n;i++){if(!g.seraphineDeck.length){if(!g.seraphineDiscard.length)break;g.seraphineDeck=shuffle(g.seraphineDiscard.splice(0));log('SERAPHINE DECK: discard pile reshuffled.')}let c=g.seraphineDeck.shift();if(c)g.seraphineHand.push(c)}}
 function discardSeraphineCard(c){let i=g.seraphineHand.findIndex(x=>x.uid===c.uid);if(i>=0)g.seraphineDiscard.push(g.seraphineHand.splice(i,1)[0])}
 function seraphineBaseAttackValue(){return HERO_BUILD.Seraphine.baseAttack+equipmentAttack('Seraphine')}
-function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,lb=(g.seraphine.locationArmorBuffExpiresRound>=g.round)?(g.seraphine.locationArmorBuff||0):0,same=g.seraphine.x===g.hero.x&&g.seraphine.y===g.hero.y;return HERO_BUILD.Seraphine.baseArmor+equipmentArmor('Seraphine')+guard+lb+(g.holdFast&&(g.holdFastHeroes||[]).includes('Seraphine')?1:0)+(g.shieldEscort&&g.shieldEscortHero==='Seraphine'&&same?1:0)+window.ascBattlefieldSupport1071.standBonus(g,'Seraphine')}
+function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,lb=(g.seraphine.locationArmorBuffExpiresRound>=g.round)?(g.seraphine.locationArmorBuff||0):0;return HERO_BUILD.Seraphine.baseArmor+equipmentArmor('Seraphine')+guard+lb+(g.holdFast&&(g.holdFastHeroes||[]).includes('Seraphine')?1:0)+(window.ascStatusRules33627?.shieldEscortArmor1061(g,'Seraphine')||0)+window.ascBattlefieldSupport1071.standBonus(g,'Seraphine')}
 function seraphineAttackValue(){return seraphineBaseAttackValue()+(heroHasCondition('Seraphine','Inspired')?1:0)}
 function seraphineEngaged(){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)];return t&&livingEnemies(t).length>0}
 function seraphineEnemyHere(label){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=livingEnemies(t);if(!a.length){log(`${label}: no Enemy in Seraphine's Location.`);return null}if(a.length===1)return a[0];let raw=prompt(`${label}: choose Enemy\n`+a.map((e,i)=>`${i+1}. ${e.name} — ${e.hp} HP`).join('\n'));return a[parseInt(raw,10)-1]||null}
@@ -6136,7 +6134,7 @@ function ensureFullHeroState(){
 }
 function equipExtraStartingItems(h){let d=HERO_RUNTIME_DATA[h],s=g.equipped[h];if(!d||!s)return;let ids=d.startingEquipment||[];for(const id of ids){let e=equipmentById(id);if(!e)continue;let cat=String(e.category||e.type||'').toLowerCase(),name=String(e.name||'').toLowerCase();if(cat.includes('weapon')||name.includes('staff')||name.includes('bow')||name.includes('crossbow')||name.includes('dagger')||name.includes('mace')){if(!s.Weapon)s.Weapon=id;else if(!s.Offhand)s.Offhand=id}else if(cat.includes('shield')||name.includes('shield'))s.Shield=id;else if(cat.includes('armor')||cat.includes('robe')||name.includes('mail')||name.includes('jerkin')||name.includes('robe'))s.Armor=id;else s.Accessory.push(id)}}
 function extraBaseAttack(h){return (HERO_RUNTIME_DATA[h]?.baseAttack||0)+equipmentAttack(h)}
-function extraArmor(h){let s=runtimeHeroState(h),guard=heroHasCondition(h,'Guarded')?1:0,loc=(s?.locationArmorBuffExpiresRound>=g.round)?(s.locationArmorBuff||0):0;return Math.max(0,(HERO_RUNTIME_DATA[h]?.baseArmor||0)+equipmentArmor(h)+guard+loc+window.ascBattlefieldSupport1071.standBonus(g,h))}
+function extraArmor(h){let s=runtimeHeroState(h),guard=heroHasCondition(h,'Guarded')?1:0,loc=(s?.locationArmorBuffExpiresRound>=g.round)?(s.locationArmorBuff||0):0;return Math.max(0,(HERO_RUNTIME_DATA[h]?.baseArmor||0)+equipmentArmor(h)+guard+loc+(window.ascStatusRules33627?.shieldEscortArmor1061(g,h)||0)+window.ascBattlefieldSupport1071.standBonus(g,h))}
 function extraAttack(h){return Math.max(0,extraBaseAttack(h)+(heroHasCondition(h,'Inspired')?1:0)-(heroHasCondition(h,'Weakened')?1:0))}
 function runtimeHeroMove(x,y){let h=controlledHero(),s=runtimeHeroState(h);if(!s||g.phase!=='Hero Phase'||s.actions<=0||busy())return;let from=g.tiles[key(s.x,s.y)],to=g.tiles[key(x,y)];if(!to)return;let dx=x-s.x,dy=y-s.y;if(Math.abs(dx)+Math.abs(dy)!==1)return;let d=dx===1?'E':dx===-1?'W':dy===1?'S':'N';if(!from.edges[d]||!to.edges[OP[d]])return;if(paidMoveBlockedByEngagement33627(h,from,key(x,y))){log(`${h} cannot voluntarily Move while Engaged.`);return}if(!spendDifficultMove33627(h,from))return;s.actions--;s.difficultPrepared=false;enterHeroLocation(h,x,y,'MOVE');render();mpScheduleState()}
 function chooseExtraEnemy(h,c){
@@ -6290,7 +6288,7 @@ heroArmorValue=function(h){return h==='Aldric'?aldricArmor():h==='Lyra'?lyraArmo
 heroAttackDisplay=function(h){return h==='Aldric'?aldricBaseAttackValue()+(g.inspired?1:0):h==='Lyra'?lyraAttackValue():h==='Seraphine'?seraphineAttackValue():extraAttack(h)};
 activeAttackValue=function(){return heroAttackDisplay(controlledHero())};
 inventoryHero=function(){let h=controlledHero();return ALL_HEROES.includes(h)?h:'Aldric'};
-const _heroStatuses315=heroStatuses;heroStatuses=function(h){if(!isRuntimeHero(h))return _heroStatuses315(h);let s=runtimeHeroState(h),a=(s.conditions||[]).map(x=>typeof x==='string'?x:x.name);if(s.difficultPrepared)a.push('Difficult Terrain: 1st Move paid');return a};
+const _heroStatuses315=heroStatuses;heroStatuses=function(h){if(!isRuntimeHero(h))return _heroStatuses315(h);let s=runtimeHeroState(h),a=(s.conditions||[]).map(x=>typeof x==='string'?x:x.name);if(s.difficultPrepared)a.push('Difficult Terrain: 1st Move paid');if(window.ascStatusRules33627?.shieldEscortArmor1061(g,h))a.push('Shield Escort (+1 Armor)');return a};
 const _heroHasCondition315=heroHasCondition;heroHasCondition=function(h,n){if(!isRuntimeHero(h))return _heroHasCondition315(h,n);return (runtimeHeroState(h)?.conditions||[]).some(x=>(typeof x==='string'?x:x.name)===n)};
 const _addHeroCondition315=addHeroCondition;addHeroCondition=function(h,n){if(!isRuntimeHero(h))return _addHeroCondition315(h,n);let s=runtimeHeroState(h);if(!heroHasCondition(h,n))s.conditions.push(n)};
 const _removeHeroCondition315=removeHeroCondition;removeHeroCondition=function(h,n){if(!isRuntimeHero(h))return _removeHeroCondition315(h,n);let s=runtimeHeroState(h);s.conditions=(s.conditions||[]).filter(x=>(typeof x==='string'?x:x.name)!==n)};
@@ -9078,7 +9076,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
 
 </script>
 <script>
-// 3.25.27 — Q001 playtest fixes: Aldric card kill credit, Shield Escort full-roster targeting,
+// 3.25.27 — Q001 playtest fixes: Aldric card kill credit,
 // Phoenix Ash Hero choice and Arcane Ward display compatibility.
 (function(){
  const V='3.25.27';
@@ -9124,21 +9122,6 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(card==='Longsword Strike'&&dead)optional=optionalHeroMove('Longsword Strike',choice);
    if(optional)return optional.then(finish);
    finish();
- };
-
- // Final Shield Escort path: derive allies directly from synchronized H001-H010 positions.
- const _multi327=playAldricMultiCard;
- playAldricMultiCard=function(c){
-   if(c?.name!=='Shield Escort')return _multi327.apply(this,arguments);
-   if(g.phase!=='Hero Phase'||g.actions<c.cost||busy())return;
-   let eligible=heroesSame327('Aldric',false);
-   if(!eligible.length){log('Shield Escort: no allied Hero is in Aldric’s Location.');return}
-   let h=chooseHero327(eligible,'Shield Escort: choose allied Hero');if(!h)return;
-   let d=chooseAldricDestination(c.name);if(!d)return;
-   g.actions-=c.cost;enterHeroLocation('Aldric',d.x,d.y,'Shield Escort');enterHeroLocation(h,d.x,d.y,'Shield Escort');
-   g.shieldEscortHero=h;g.shieldEscort=true;g.difficultPrepared=false;let hs=st327(h);if(hs)hs.difficultPrepared=false;
-   log(`Shield Escort: Aldric and ${heroDisplayName(h)} move together to ${g.tiles[key(d.x,d.y)].name}. ${heroDisplayName(h)} gains +1 Armor while remaining with Aldric until his next turn.`);
-   discardHeroCard(c);log('Shield Escort resolves and enters Aldric’s discard pile.');render();mpScheduleState();
  };
 
  // Phoenix Ash: printed effect targets one Hero. Include the acting Hero and every living party Hero
@@ -11420,7 +11403,7 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
    if(typeof isPartyHero==='function'&&isPartyHero('Aldric'))g.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Lyra'))g.lyra.actions=3;if(typeof isPartyHero==='function'&&isPartyHero('Seraphine'))g.seraphine.actions=3;
    if(g.lyra){g.lyra.opportunistUsedThisTurn=false;g.lyra.difficultPrepared=false;g.lyra.travelersCharmUsed=false;g.lyra.inspired=window.ascStatusRules33627?.rallyInspiration(g.lyra)||false;g.lyra.vanishUntargetable=false}
    g.activeHero=(typeof partyHeroes==='function'?(partyHeroes()[0]||g.activeHero):g.activeHero)||'Aldric';g.armorBuff=0;g.unyielding=false;g.lastBastion=false;
-   try{if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rallyInspiration(g)||false;try{if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;
+   try{if(g.rallyInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.rallyInspiredGranted={};g.inspired=window.ascStatusRules33627?.rallyInspiration(g)||false;try{if(g.holdFastInspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.holdFast=false;g.holdFastHeroes=[];g.holdFastMoveProtected={};g.holdFastInspiredGranted={};g.shieldEscort=false;delete g.shieldEscortHero;g.shadowSignal=false;g.shadowSignalDefeatDrawUsed=false;
    if(g.seraphine){try{if(g.seraphine.inspiredGranted?.Seraphine)removeHeroCondition('Seraphine','Inspired')}catch(_){}g.seraphine.inspiredGranted={};g.seraphine.attackedSinceTurn=false;g.seraphine.difficultPrepared=false;g.seraphine.blessedAttack=0}
    g.divineBlessing_Aldric=0;g.divineBlessing_Lyra=0;
    try{if(typeof isPartyHero==='function'&&isPartyHero('Aldric'))drawHeroCards(2);if(typeof isPartyHero==='function'&&isPartyHero('Lyra'))drawLyraCards(2);if(typeof isPartyHero==='function'&&isPartyHero('Seraphine'))drawSeraphineCards(2)}catch(_){}

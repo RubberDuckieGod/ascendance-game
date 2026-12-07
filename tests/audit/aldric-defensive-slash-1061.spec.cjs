@@ -648,6 +648,74 @@ for(const online of [false,true])test(`Native move card ${name} ${online?'room':
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+function shieldEscortFixture(online){
+ const heroes=online?['Aldric','Lyra']:['Aldric','Lyra','Rowan'];
+ init('Q003',heroes);
+ Object.assign(g,{adventureStarted32723:true,phase:'Hero Phase',round:2,activeHero:'Aldric',turnHero:'Aldric',actions:3});
+ const deck=buildAldricDeck(),held=deck.find(card=>card.id==='H001-016');
+ g.heroHand=[held];g.heroDeck=deck.filter(card=>card!==held);g.heroDiscard=[];
+ Object.assign(g.hero,{x:0,y:0});Object.assign(g.lyra,{x:0,y:0,actions:3});
+ if(!online)Object.assign(ascStatusRules33627.body(g,'Rowan'),{x:0,y:0,actions:3});
+ const origin=g.tiles['0,0'];Object.assign(origin,{name:'Stonebrook',edges:{E:1,S:1},enc:false,visited:true,enemies:[]});
+ g.tiles={'0,0':origin,
+  '1,0':{...structuredClone(origin),id:'L001',name:'Forest Path',edges:{W:1},revealed:true},
+  '0,1':{...structuredClone(origin),id:'L004',name:'Unrevealed Location',edges:{N:1},revealed:false}};
+ if(online)g.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',seq:4,activationSeq:1,
+  started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},actions:{Aldric:3,Lyra:3}};
+ else lobbySetMultiplayerControls('local','SHIELD-ESCORT','Aldric');
+ lobbyClose();render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+}
+function shieldEscortView(){
+ const S=ascStatusRules33627,W=ascEnemyWorld1074;
+ return {round:g.round,actions:g.actions,hand:g.heroHand.filter(card=>card.id==='H001-016').map(card=>card.uid),
+  discard:g.heroDiscard.filter(card=>card.id==='H001-016').map(card=>card.uid),
+  positions:Object.fromEntries(g.partyHeroes.map(hero=>[hero,W.key(S.position(g,hero))])),
+  bonus:Object.fromEntries(g.partyHeroes.map(hero=>[hero,S.shieldEscortArmor1061(g,hero)])),
+  totalArmor:Object.fromEntries(g.partyHeroes.map(hero=>[hero,heroArmorValue(hero)]))};
+}
+for(const online of [false,true])test(`H001-016 Shield Escort names an ally and destination in ${online?'two clients':'solo'}`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const room='ESCORT-'+randomUUID().slice(0,8).toUpperCase(),context=await browser.newContext(),page=await context.newPage();
+ const peerContext=online?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
+ const prompts=[],target=online?'Lyra':'Rowan',targetName=online?'Lyra Nightshade':'Rowan Greenward';
+ const play=()=>page.locator('#hand').getByRole('button',{name:/^Shield Escort/}).click();
+ const ally=page.getByRole('dialog',{name:'Shield Escort: choose an allied Hero',exact:true});
+ const destination=page.getByRole('dialog',{name:'Shield Escort: choose a connected Location',exact:true});
+ const read=(actor=page)=>actor.evaluate(shieldEscortView);
+ const check=(expected,actor=page)=>expect.poll(()=>read(actor)).toMatchObject(expected);
+ try{
+  await open(page,dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  await page.waitForFunction(()=>window.ascHealingSummons33627&&window.ascRoomTurn33618);
+  const seed=await page.evaluate(shieldEscortFixture,online);
+  if(peer){
+   fs.writeFileSync(path.join(host.dir,room+'.json'),JSON.stringify({state:seed}));
+   await open(peer);await connect(page,room,'Aldric');await connect(peer,room,'Lyra');
+  }
+  const before=await read(),[uid]=before.hand;
+  expect(before).toMatchObject({round:2,actions:3,positions:{Aldric:'0,0',[target]:'0,0'},bonus:{Aldric:0,[target]:0}});
+  await play();await ally.getByRole('button',{name:targetName,exact:true}).click();
+  await expect(destination.getByRole('button',{name:'Unrevealed Location'})).toHaveCount(0);
+  await destination.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read()).toEqual(before);
+  await play();await ally.getByRole('button',{name:targetName,exact:true}).click();
+  await destination.getByRole('button',{name:'Forest Path',exact:true}).click();
+  const moved={...before,actions:2,hand:[],discard:[uid],positions:{...before.positions,Aldric:'1,0',[target]:'1,0'},
+   bonus:{...before.bonus,[target]:1},totalArmor:{...before.totalArmor,[target]:before.totalArmor[target]+1}};
+  await check(moved);
+  if(peer){
+   await check(moved,peer);
+   await peer.reload({waitUntil:'domcontentloaded'});await connect(peer,room,'Lyra');await check(moved,peer);
+   await closeTurn(page);await claim(peer,'Lyra',2);await check({bonus:moved.bonus},peer);
+   await closeTurn(peer);await claim(page,'Aldric',3);
+   await check({round:3,positions:moved.positions,bonus:before.bonus,totalArmor:before.totalArmor});
+  }else{
+   await page.evaluate(()=>applyLoadedSave(buildSaveFile('Shield Escort')));await check(moved);
+  }
+  expect(prompts).toEqual([]);
+  await info.attach('shield-escort-named-receipt',{body:JSON.stringify({before,moved,after:await read(),prompts}),contentType:'application/json'});
+ }finally{await Promise.allSettled([context.close(),peerContext?.close()]);}
+});
+
 function rallyFixture(online){
  init('Q003',['Aldric','Lyra']);
  g.adventureStarted32723=true;g.phase='Hero Phase';g.round=2;g.activeHero='Aldric';g.turnHero='Aldric';

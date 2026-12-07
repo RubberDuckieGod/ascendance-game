@@ -993,6 +993,14 @@ async function playChosenCard(card,h,choices){
    if(args.mode==='heal'){if(!allies.length){const error='Wings of Mercy: no living allied Hero occupies the selected destination. Choose a different Location or the cleanse effect.';log(error);return {error}}args.healHero=await choose(allies,card.name+': choose allied Hero in the destination to recover 2 Health',who=>heroDisplayName(who)+' ('+R.body(g,who).hp+'/'+globalThis.ascStatusRules33627.maxHp(g,who)+' Health)',true);if(!args.healHero)return {cancelled:true}}
    else{args.cleanse={};for(const who of allies){const condition=await conditionChoice(choices,who,card.name+': choose Condition on '+heroDisplayName(who));if(condition===null)return {cancelled:true};if(condition)args.cleanse[who]=condition}}
   }
+ }else if(card.id==='H001-016'){
+  const escort=R.shieldEscortOptions1061(g,h,args);
+  if(escort.error||!escort.options.length){const error=escort.error||'Shield Escort needs an allied Hero here and a legal connected Move for both Heroes.';log(error);return {error}}
+  const target=await choose(escort.options,'Shield Escort: choose an allied Hero',row=>heroDisplayName(row.ally),true);
+  if(!target)return {cancelled:true};
+  const destination=await choose(target.destinations,'Shield Escort: choose a connected Location',row=>row.t.name||row.key,true);
+  if(!destination)return {cancelled:true};
+  args.allyHero=target.ally;args.tileKey=destination.key;
  }else if(card.id==='H003-016'){
   if(!options.allies.length||!options.locations.length){const error='Shepherd the Faithful needs an allied Hero here and a connected revealed Location.';log(error);return {error}}
   args.allyHero=await choose(options.allies,'Shepherd the Faithful: choose the allied Hero to move with Elara',heroDisplayName);
@@ -1006,7 +1014,7 @@ async function playChosenCard(card,h,choices){
   const target=await choose(options.enemies,'Spirit Wolf: choose the Enemy here that suffers 2 damage',q=>`${q.en.name} (${q.en.hp} Health)`);
   if(!target)return {cancelled:true};args.enemyIndex=target.index;args.enemyId=String(target.en.roomEnemyId3301||target.en.uid||target.en.id||'');
  }
- if(args.tileKey){args.entryChoices={};const moved=card.id==='H003-016'?[h,args.allyHero]:[h],t=g.tiles[args.tileKey],thorneAt=R.alive(g,'Thorne')&&(moved.includes('Thorne')||`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===args.tileKey);
+ if(args.tileKey){args.entryChoices={};const moved=['H001-016','H003-016'].includes(card.id)?[h,args.allyHero]:[h],t=g.tiles[args.tileKey],thorneAt=R.alive(g,'Thorne')&&(moved.includes('Thorne')||`${R.position(g,'Thorne').x},${R.position(g,'Thorne').y}`===args.tileKey);
   for(const who of moved){const entry=args.entryChoices[who]={};if(t.id==='L043'){entry.fog=await choose(['Hidden','Armor'],`Foggy Meadow: choose ${heroDisplayName(who)}’s Hidden Movement benefit`,x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);if(!entry.fog)return {cancelled:true}}if(thorneAt&&g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']!==g.round)entry.wildGrowth=await confirm(`Wild Growth — ${heroDisplayName(who)}`,'Grant Regenerating','Skip Regenerating')}
  }
  const preview=R.preview(g,h,args);if(preview.error){log(preview.error);return preview}

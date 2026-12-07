@@ -47,6 +47,76 @@ test('Animal Speech uses the short normal Exploration Deck and can keep its orig
 
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('H001-016 Shield Escort moves only the chosen living ally, pays its physical card and keeps the exact Armor recipient',()=>{
+ const W=require('../public/enemy-world-v1074.js'),S=W.S;
+ const g=game(),card={id:'H001-016',name:'Shield Escort',uid:'escort-physical',speed:'Action',cost:1};
+ Object.assign(g,{activeHero:'Aldric',actions:2,heroHand:[card],heroDiscard:[],partyHeroes:['Aldric','Lyra','Rowan','Elara'],
+  lyra:{x:0,y:0,hp:8,maxHp:8,actions:2}});
+ g.heroRuntimeStates.Rowan={x:0,y:0,hp:9,maxHp:9,actions:2};
+ Object.assign(g.heroRuntimeStates.Elara,{x:1,y:0});
+ Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook',revealed:true});
+ Object.assign(g.tiles['1,0'],{id:'L001',name:'Forest Path',revealed:true,enc:true});
+ g.tiles['-1,0']={id:'L003',name:'Woodland Clearing',revealed:true,edges:{E:1},enemies:[]};
+ g.tiles['0,0'].edges.W={open:true,blocked:true};
+ const args={cardId:card.id,cardUid:card.uid,allyHero:'Rowan',tileKey:'1,0'};
+ const opts=R.shieldEscortOptions1061(g,'Aldric',args);
+ assert.deepEqual(opts.options.map(row=>[row.ally,row.destinations.map(tile=>tile.key)]),[['Lyra',['1,0']],['Rowan',['1,0']]]);
+ assert.match(R.preview(g,'Aldric',{...args,cardUid:'wrong'}).error,/actual Shield Escort card/);
+ assert.match(R.preview(g,'Aldric',{...args,allyHero:'Elara'}).error,/living allied Hero/);
+ assert.match(R.preview(g,'Aldric',{...args,tileKey:'-1,0'}).error,/legal connected destination/);
+ g.heroRuntimeStates.Rowan.conditions=['Rooted'];
+ assert.match(R.preview(g,'Aldric',args).error,/legal connected destination/);
+ g.heroRuntimeStates.Rowan.conditions=[];
+ const armor=(state,hero)=>W.context(state,null).heroes.find(row=>row.id===hero).armor;
+ const beforeArmor=armor(g,'Rowan'),res=R.playCard(g,'Aldric',args,{commandId:'named-escort'});
+ assert.equal(res.cost,1);assert.equal(g.actions,1);
+ assert.deepEqual(res.moved,['Aldric','Rowan']);
+ assert.deepEqual(res.entryReceipt,{id:'named-escort',actor:'Aldric',tileKey:'1,0',round:1,firstVisit1063:true});
+ assert.deepEqual(res.enemyEntries1074,[{hero:'Aldric',fromKey:'0,0',toKey:'1,0'},{hero:'Rowan',fromKey:'0,0',toKey:'1,0'}]);
+ assert.equal(g.lyra.x,0);assert.equal(g.lyra.actions,2);
+ assert.equal(g.heroRuntimeStates.Rowan.actions,2);
+ assert.deepEqual(g.heroHand,[]);assert.deepEqual(g.heroDiscard,[card]);
+ assert.match(R.playCard(g,'Aldric',args).error,/unresolved action/);
+ const saved=structuredClone(g);
+ assert.equal(armor(saved,'Rowan'),beforeArmor+1);
+ assert.equal(S.shieldEscortArmor1061(saved,'Elara'),0);
+ assert.equal(S.shieldEscortArmor1061(saved,'Aldric'),0);
+ assert.equal(S.shieldEscortArmor1061(saved,'Lyra'),0);
+ saved.heroRuntimeStates.Rowan.x=0;
+ assert.equal(armor(saved,'Rowan'),beforeArmor);
+ const forged={...saved,shieldEscortHero:'Elara'};
+ S.preserveShieldEscort1061(g,forged);
+ assert.equal(forged.shieldEscortHero,'Rowan');
+ assert.equal(S.shieldEscortArmor1061(forged,'Elara'),0);
+});
+
+test('H001-016 Shield Escort requires each Hero to afford printed Difficult Terrain departure before paying',()=>{
+ const g=game(),card={id:'H001-016',name:'Shield Escort',uid:'escort-terrain',speed:'Action',cost:1};
+ g.activeHero='Aldric';g.actions=2;g.heroHand=[card];g.tiles['0,0'].traits=['Difficult Terrain'];
+ g.heroRuntimeStates.Elara.actions=0;
+ const args={cardId:card.id,cardUid:card.uid,allyHero:'Elara',tileKey:'1,0'};
+ assert.match(R.playCard(g,'Aldric',args).error,/legal connected destination/);
+ assert.equal(g.actions,2);assert.deepEqual(g.heroHand,[card]);assert.equal(g.hero.x,0);
+ g.heroRuntimeStates.Elara.actions=1;
+ assert.equal(R.playCard(g,'Aldric',args).cost,2);
+ assert.equal(g.actions,0);assert.equal(g.heroRuntimeStates.Elara.actions,0);
+});
+
+test('H001-016 Shield Escort clears the one printed shared Cave-In Rubble payment before the paired entry',()=>{
+ const g=game(),card={id:'H001-016',name:'Shield Escort',uid:'escort-rubble',speed:'Action',cost:1};
+ g.activeHero='Aldric';g.actions=1;g.heroHand=[card];g.heroRuntimeStates.Elara.actions=0;
+ const origin=g.tiles['0,0'];
+ Object.assign(origin,{id:'L018',traits:['Difficult Terrain'],rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
+ const args={cardId:card.id,cardUid:card.uid,allyHero:'Elara',tileKey:'1,0'};
+ assert.match(R.playCard(g,'Aldric',args).error,/legal connected destination/);
+ assert.equal(origin.rubbleSearch,true);assert.deepEqual(g.heroHand,[card]);
+ g.actions=2;
+ const result=R.playCard(g,'Aldric',args);
+ assert.equal(result.cost,2);assert.deepEqual(result.moved,['Aldric','Elara']);
+ assert.equal(g.actions,0);assert.equal(g.heroRuntimeStates.Elara.actions,0);
+ assert.equal(origin.rubbleSearch,undefined);assert.equal(origin.rubble1058,undefined);assert.deepEqual(origin.traits,[]);
+});
+
 test('EQ110 Ascendant Will follows an exact committed two-Action card, one use per Round, and the three-Action ceiling',()=>{
  const S=require('../public/status-rules-33627.js'),hero='Mira';
  const engineer={id:'H010-019',uid:'engineer-physical',cost:2,speed:'Action'};
