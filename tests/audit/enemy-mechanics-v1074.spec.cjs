@@ -3174,8 +3174,9 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ133 and EQ143 qu
     expect(after.used.EQ133).toEqual(after.used.EQ143);
    }else expect(after.used).toEqual({});
    if(peer){
-    const attacks=await owner.evaluate(uid=>enemyAudit1074.commands
-     .flatMap(({message})=>message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCardUid1061===uid),uid);
+    const attacks=await owner.evaluate(()=>enemyAudit1074.commands
+     .flatMap(({message})=>message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.attackerId==='Lucien'&&event.attack.equipmentCard1061==='H015-002'));
     expect(attacks).toHaveLength(1);
     expect(attacks[0].afterDamage).toBe(before.hp-after.hp);
    }
