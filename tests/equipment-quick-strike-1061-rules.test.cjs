@@ -486,3 +486,34 @@ test('EQ041 Backstab prices actual Stealth once and consumes the normal next-Att
  assert.equal(restored.lyra.actions,1);
  assert.deepEqual(restored.lyraDiscard,[card]);
 });
+
+test('EQ041 native Backstab delegates its opening modifiers once and keeps combat metadata and after-Attack hooks',()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
+ const modifiers=source.indexOf('function attackMods('),after=source.indexOf('function afterAttack(',modifiers);
+ const wrapper=source.indexOf(' let legacyDepth=0;'),end=source.indexOf(' const end=window.endTurn;',wrapper);
+ assert.ok(modifiers>=0&&after>modifiers&&wrapper>after&&end>wrapper);
+ const g=game(),hero='Lyra',enemy={...foe('E001','backstab-raider'),hp:24,max:24,armor:0};
+ g.activeHero=hero;Object.assign(g.lyra,{x:0,actions:1,conditions:['Stealth','Empowered'],statusActivation33627:{start:'lyra-turn'}});
+ g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};g.tiles['0,0'].enemies.push(enemy);
+ const route=Flurry.cardRoute(hero,'H002-002'),afterHits=[];
+ const frame={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,eventId:'actual-backstab',equipmentCard1061:route.cardId};
+ const findE=target=>W.find(g,target,false),body=S.body(g,hero),state={};
+ const window={lyraAttackEnemy(target){
+  const primary=Flurry.backstabPrimary(g,hero,findE(target),frame);
+  return W.damageEnemy(g,target,primary.damage,frame).damage;
+ }};
+ const sandbox={window,g,findE,S:()=>state,R:{encounter:()=>1},ascStatusRules33627:S,
+  heroPos:h=>S.position(g,h),partyHeroes:()=>g.partyHeroes,heroDefeated:()=>false,eq:()=>false,
+  heroHasCondition:(h,status)=>S.has(S.body(g,h),status),
+  WORKBOOK_DATABASE:{'Hero Deck Cards':[{Name:'Backstab','Card ID':route.cardId,Traits:'Martial; Melee'}]},
+  afterAttack:(actor,card,_,damage)=>afterHits.push({actor,cardId:card.id,damage})};
+ vm.runInNewContext(source.slice(modifiers,after)+source.slice(wrapper,end),sandbox);
+ assert.equal(window.lyraAttackEnemy(enemy,'Backstab',0,{card:{id:route.cardId},twinfangRoute:route}),12);
+ assert.equal(enemy.hp,12);
+ assert.equal(S.isConcealed(body),false);
+ assert.equal(S.has(body,'Empowered'),false);
+ assert.equal(g.pendingWeaponAttack33621.enemyId,enemy.roomEnemyId3301);
+ assert.equal(g.pendingWeaponAttack33621.traits,'Martial; Melee');
+ assert.deepEqual(afterHits,[{actor:hero,cardId:route.cardId,damage:12}]);
+});
