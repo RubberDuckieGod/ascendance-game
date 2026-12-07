@@ -265,10 +265,10 @@ function arcaneLocation(g,origin){
  const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
  const round=Number(g.round||1);
- return Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
+ return tile.traits?.includes('Arcane')||Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
   activeArcaneWardAt(g,origin);
 }
-const arcaneFocusCards1061=Object.freeze({'H004-002':'Vaelis','H002-006':'Lyra'});
+const arcaneFocusCards1061=Object.freeze({'H004-002':'Vaelis','H004-003':'Vaelis','H002-006':'Lyra'});
 function wearsArcaneLens1061(g,hero){
  return Array.isArray(g.equipped?.[hero]?.Accessory)&&g.equipped[hero].Accessory.includes('EQ106');
 }
