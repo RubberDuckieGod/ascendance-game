@@ -1649,14 +1649,21 @@ const paidLocalStrikes1061={
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
  'H002-016':{hero:'Lyra',name:'Hit and Run',claim:'hitAndRunCard1061'},
  'H002-020':{hero:'Lyra',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2},
- 'H005-002':{hero:'Rowan',name:'Quick Shot',claim:'quickShotCard1061',recurveBow:true},
+ ...heroAttackValue1074.paidRecurveBowCards1061,
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
- const rows=events.filter(event=>{const attack=event?.attack;return attack&&(localStrikeClaims1061.some(claim=>attack[claim]!==undefined)||
-  typeof attack.equipmentCard1061==='string'&&!['H002-002','H005-002'].includes(attack.equipmentCard1061)&&
-   Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
+ const rows=events.filter(event=>{
+  const attack=event?.attack;
+  if(!attack)return false;
+  if(localStrikeClaims1061.some(claim=>attack[claim]!==undefined))return true;
+  const id=attack.equipmentCard1061;
+  if(typeof id!=='string'||!Object.hasOwn(paidLocalStrikes1061,id))return false;
+  const card=paidLocalStrikes1061[id];
+  return !['H002-002','H005-002'].includes(id)&&!attack.equipmentRider1061&&
+   (!card.recurveBow||statusRules33627.wearWeapon(g,hero,'EQ048')&&!equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ048'));
+ });
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
@@ -1702,6 +1709,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
   ...(recurveBow?{recurveBow}:{}),
+  ...(cardId==='H005-001'&&statusRules33627.has(chosen.enemy,'Marked')?{huntersShotDraw:true}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
 function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
@@ -2756,6 +2764,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  const miraBallista=planMiraBallista1061(g,cmd,hero,events,changes);
  if(miraBallista?.error)return miraBallista;
  const printedStatusHits=new Map();
+ const pinningArrow=localStrike?.cardId==='H005-003'?localStrike:null;
+ let pinningDamage=false;
  const meteorShard=planMeteorShard1061(g,hero,events);
  if(meteorShard?.error)return meteorShard;
  const namedBolt=planNamedArcaneBolt1061(g,hero,events);
@@ -2945,6 +2955,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(!eventId||eventId.length>200||store.damageEventIds.includes(eventId))return {error:'An Enemy event id is required and may resolve only once.'};
   if(ev.kind==='statusApplication'){
    const status=statusRules33627.name(ev.status);if(ev.attackerId!==hero||!statusRules33627.definitions.byName[status]||!Number.isInteger(ev.roll)||ev.roll<1||ev.roll>6)return {error:'Use a valid Hero, Condition, and d6 roll for this Enemy application.'};
+   if(pinningArrow&&status==='Rooted'&&printedStatusHits.get(id)?.get(status)!==pinningArrow.cardId)
+    return {error:'Pinning Arrow can only Root the Enemy damaged by its opening Attack.'};
    const ctx=enemyWorld1074.context(trial,q.enemy,{randomRoll:ev.roll,statusHarmful:statusRules33627.isHarmful(status)}),permit=enemyWorld1074.A.statusApplication(ctx,ctx.enemy,status);if(ev.allowed!==!!permit.allowed)return {error:'This Condition does not match the Enemy’s application protection.'};
    enemyWorld1074.applyPlan(trial,q.enemy,permit);
    if(!permit.allowed&&changes.some(c=>String(c.enemyId)===id&&(c.addConditions||[]).some(n=>statusRules33627.name(n)===status)))return {error:'A Condition prevented by the Enemy ability cannot be applied.'};
@@ -3658,7 +3670,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(result.dragonfire&&!attack.grant&&paidEmber)emberPayment.dragonfirePaid1061--;
   const recurvePayment=store.heroActionSpends?.[hero];
   const paidRecurveBasic=(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&cmd.weaponAttack33621?.enemyId===id;
-  const paidBowCard=['H002-006','H005-002'].includes(localStrike?.cardId)&&localStrike.eventId===eventId&&localStrike.enemyId===id;
+  const paidBowCard=(localStrike?.recurveBow||localStrike?.cardId==='H002-006')&&localStrike.eventId===eventId&&localStrike.enemyId===id;
   if(!result.error&&attack.attackerId===hero&&attack.attackerKind==='hero'&&attack.isAttack===true&&
      !attack.grant&&!attack.equipmentRider1061&&(paidRecurveBasic||paidBowCard)&&trial.roomAuthority3300?.turnHero===hero&&
      recurvePayment?.activation===enemyGrantActivation1074(trial,hero)&&recurvePayment.recurveBowPaid1061>0){
@@ -3693,10 +3705,13 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   const printedStatus=attack.equipmentCard1061==='H004-006'&&!meteorShard?.arcane||
    attack.equipmentCard1061==='H010-003'&&shockCartridge?.hit!==ev?null:
    statusRules33627.printedAttackStatus(attack.equipmentCard1061);
-  if(printedStatus&&attack.isAttack===true&&attack.attackerId===hero&&attack.equipmentCardUid1061&&
-     !attack.equipmentRider1061&&result.damage>0&&q.enemy.hp>0){
+  const isPinningHit=pinningArrow?.eventId===eventId&&pinningArrow.enemyId===id;
+  if(isPinningHit)pinningDamage=(result.primaryDamage??result.damage)>0&&q.enemy.hp>0;
+  const statusCardUid=isPinningHit?pinningArrow.cardUid:attack.equipmentCardUid1061;
+  if(printedStatus&&attack.isAttack===true&&attack.attackerId===hero&&statusCardUid&&
+     !attack.equipmentRider1061&&(isPinningHit?pinningDamage:result.damage>0&&q.enemy.hp>0)){
    const zones=heroCardZones3310(trial,hero);
-   const card=[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===attack.equipmentCardUid1061);
+   const card=[...zones.hand,...zones.discard].find(row=>row.id===attack.equipmentCard1061&&row.uid===statusCardUid);
    if(card){
     if(statusEvents.some(event=>event.enemyId===id&&statusRules33627.name(event.status)===printedStatus)){
      if(!printedStatusHits.has(id))printedStatusHits.set(id,new Map());
@@ -3869,6 +3884,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   delete store.heroActionSpends[hero].twinBladesPaid1061;
   verifiedAttackers.add(hero);
  }
+ if(pinningArrow&&changes.some(row=>Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)==='Rooted')&&
+    (String(row.enemyId)!==pinningArrow.enemyId||!pinningDamage)))
+  return {error:'Pinning Arrow can only Root the Enemy damaged by its opening Attack.'};
  if(igniteZeal.size)return {error:'Zeal needs an Ignite that actually applied Burning.'};
  if(concussiveZeal.size)return {error:'Zeal needs a Concussive Strike that actually applied Staggered.'};
  if(deepWoundsZeal.size)return {error:'Zeal needs a Deep Wounds hit that actually applied Bleeding.'};
@@ -14204,7 +14222,7 @@ wss.on('connection',ws=>{
     recordEnemyActionSpend1074(combatInput,hero,localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
-    if(localStrike.followUp||['H002-006','H005-002'].includes(localStrike.cardId))statusRules33627.breakConcealment(unit);
+    if(localStrike.followUp||localStrike.recurveBow||localStrike.cardId==='H002-006')statusRules33627.breakConcealment(unit);
     combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});
@@ -14263,6 +14281,8 @@ wss.on('connection',ws=>{
     if(!applied||index<0){
      rejectPerfectForm(`${localStrike.cardName} needs the confirmed Attack from the exact held card.`);return;
     }
+    if(localStrike.huntersShotDraw&&drawHeroStartCards33621(settled,hero,1))
+     (settled.adventureLog??=[]).unshift("Hunter's Shot: Rowan draws 1 Hero card for targeting a Marked Enemy.");
     const [card]=zones.hand.splice(index,1);writeHeroCardZones3310(settled,hero,zones);
     if(localStrike.lyra){
      const defeated=applied.hpBefore>0&&applied.hpAfter===0;

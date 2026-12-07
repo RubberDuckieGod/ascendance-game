@@ -25106,6 +25106,93 @@ for(const [prevented,accepted] of [[false,true],[true,true],[false,false]])test(
  assert.deepEqual((await rejoined.canonical()).data.game.heroRuntimeStates[hero].discard,S.body(after,hero).discard);
 });
 
+for(const [id,openingMarked,prevented,declined,reshuffle] of [
+ ['H005-001',true,false,false,false],['H005-001',true,true,false,false],['H005-001',false,false,false,false],
+ ['H005-001',true,false,true,true],['H005-003',false,false,false,false],['H005-003',false,true,false,false],
+ ['H005-003',false,false,true,false],
+]){
+ const {name,claim}=require('../public/enemy-hero-attack-v1074.js').paidRecurveBowCard1061(id);
+ const scenario=declined?'decline':prevented?'prevented opening':openingMarked?'Marked opening':id==='H005-001'?'Marked follow-up':'damaging opening';
+ test(`EQ048 paid ${name} keeps the printed card effect on its opening target (${scenario})`,async()=>{
+  const hero='Rowan',weaponId='EQ048',instanceId='rowan-opening-bow';
+  const card={id,uid:`rowan-paid-${id}`,category:'Attack',speed:'Action',cost:1,
+   traits:'Martial; Bow; Ranger',keywords:'Ranged',range:'Within 3 Connections'};
+  const top={id:'H005-004',uid:'exact-top-deck-card'};
+  const fillers=['H005-005','H005-006'].map(id=>({id,uid:`turn-start-${id}`}));
+  const {a,b,name:roomName}=await room(prevented?'E031':'E001',{owner:hero,peer:'Lyra',
+   enemy:{hp:30,max:30,armor:0,conditions:openingMarked?['Marked']:[]},setup(g,enemy){
+    Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+    g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;
+    g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:3,conditions:[],deck:reshuffle?fillers:[...fillers,top],
+     hand:[card],discard:reshuffle?[top]:[]}};
+    g.equipped[hero]={Weapon:weaponId,Accessory:[]};g.inventory[hero]=[];
+    g.equippedInstances1061={[hero]:{Weapon:{id:weaponId,kind:'equipment',key:`equipment:${weaponId}`,qty:1,instanceId}}};
+    g.tiles['0,0'].enemies=[];g.tiles['2,0'].edges.E=1;
+    const second={...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'rowan-opening-secondary',hp:30,max:30,armor:0,conditions:['Marked']};
+    g.tiles['2,0'].enemies=[second];
+    g.tiles['3,0']={...g.tiles['2,0'],edges:{W:1},enemies:[enemy,{...second,enemyUid1074:'rowan-opening-far'}]};
+   }});
+  const read=async(client=b)=>(await client.canonical()).data.game;
+  const before=await read(),[opening,far]=before.tiles['3,0'].enemies,[second]=before.tiles['2,0'].enemies;
+  const extraHeld=fillers.map(row=>row.uid);
+  assert.deepEqual(S.body(before,hero).hand.map(row=>row.uid),[card.uid,...extraHeld]);
+  assert.deepEqual(S.body(before,hero)[reshuffle?'discard':'deck'].map(row=>row.uid),[top.uid]);
+  const amount=require('../public/hero-reference-33628.js').get(hero).attack+4;
+  const ranged={attackerId:hero,attackerKind:'hero',ranged:true,melee:false};
+  const primary=damagePacket(before,amount,{...ranged,equipmentCard1061:id,
+   [claim]:{cardUid:card.uid,selectedEnemyId:opening.roomEnemyId3301}},opening.roomEnemyId3301);
+  const rapid=(target)=>damagePacket(before,amount-1,{...ranged,equipmentCard1061:'BASIC-EQ',
+   rapidShot1061:{priorEventId:primary.eventId,weaponId,instanceId}},target.roomEnemyId3301);
+  const act=(commandId,packets,extra=[])=>a.rpc('COMBAT_COMMAND','',{id:commandId,enemyEvents1074:packets.map(packet=>packet.event),
+   changes:[...packets.flatMap(packet=>packet.changes),...extra]});
+  const bad=copy(primary);bad.event.attack[claim].cardUid='other-copy';
+  assert.equal((await act('unheld-opening',[bad])).type,'COMBAT_COMMAND_REJECTED');
+  const noClaim=copy(primary);delete noClaim.event.attack[claim];
+  assert.equal((await act('unproven-opening',[noClaim])).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await act('out-of-range-second',[primary,rapid(far)])).type,'COMBAT_COMMAND_REJECTED');
+  if(id==='H005-003'){
+   assert.match((await act('secondary-root',[primary,rapid(second)],[{enemyId:second.roomEnemyId3301,addConditions:['Rooted']}])).data.reason,/only Root/);
+   if(prevented)assert.match((await act('prevented-root',[primary],[{enemyId:opening.roomEnemyId3301,addConditions:['Rooted']}])).data.reason,/only Root/);
+  }
+  assert.deepEqual(await read(),before);
+  const packets=declined?[primary]:[primary,rapid(second)],commandId='paid-rowan-opening';
+  const file=path.join(dir,roomName+'.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await act(commandId,packets)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),before);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const ack=await act(commandId,packets);
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+  assert.equal((await act(commandId,packets)).data.duplicate,true);
+  const after=await read(),rowan=S.body(after,hero),target=after.tiles['3,0'].enemies[0],follow=after.tiles['2,0'].enemies[0];
+  assert.equal(rowan.actions,S.body(before,hero).actions-1);
+  assert.deepEqual(rowan.hand.map(row=>row.uid),openingMarked?[...extraHeld,top.uid]:extraHeld);
+  assert.deepEqual(rowan.deck.map(row=>row.uid),openingMarked?[]:[top.uid]);
+  assert.deepEqual(rowan.discard.map(row=>row.uid),[card.uid]);
+  assert.deepEqual([target.hp,follow.hp,after.tiles['3,0'].enemies[1].hp],[prevented?30:30-amount,declined?30:31-amount,30]);
+  const rooted=id==='H005-003'&&!prevented;
+  assert.equal(S.has(target,'Rooted'),rooted);
+  assert.equal(S.has(follow,'Rooted'),false);
+  if(rooted){
+   assert.equal(target.statusDurations33628.Rooted.duration,'Until the end of its next activation.');
+   const next=copy(target);
+   S.expire(next,'start',{token:'next-enemy-activation'});
+   assert.equal(S.has(next,'Rooted'),true);
+   S.expire(next,'end',{token:'next-enemy-activation'});
+   assert.equal(S.has(next,'Rooted'),false);
+  }
+  assert.equal(!!after.enemyRules1074.heroActionSpends[hero].etchedFollowups1061?.EQ048,!declined);
+  const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.close();await closed;
+  const rejoined=await connect(roomName,hero);
+  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  const restored=await read(rejoined);
+  assert.deepEqual(S.body(restored,hero),rowan);
+  assert.deepEqual(restored.tiles['3,0'].enemies,after.tiles['3,0'].enemies);
+ });
+}
+
 for(const scenario of ['Exposed hit','Ethereal prevention','original Attack defeat','decline','Hidden only'])test(
  `EQ041 Lyra’s paid Death from the Shadows keeps its primary effects (${scenario})`,async t=>{
  const rules=require('../public/twinfang-flurry-1061.js'),healing=require('../public/healing-summons-rules-33627.js');

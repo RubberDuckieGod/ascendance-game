@@ -53,6 +53,12 @@
  const ballistaMiraCards=new Set(['H010-001','H010-002','H010-007']);
  const arcaneBallistaMiraCard=id=>ballistaMiraCards.has(id);
  const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005','H005-006',...ballistaMiraCards]);
+ const paidRecurveBowCards1061=Object.freeze({
+  'H005-001':Object.freeze({hero:'Rowan',name:"Hunter's Shot",claim:'huntersShotCard1061',recurveBow:true}),
+  'H005-002':Object.freeze({hero:'Rowan',name:'Quick Shot',claim:'quickShotCard1061',recurveBow:true}),
+  'H005-003':Object.freeze({hero:'Rowan',name:'Pinning Arrow',claim:'pinningArrowCard1061',recurveBow:true}),
+ });
+ const paidRecurveBowCard1061=id=>Object.hasOwn(paidRecurveBowCards1061,id)?paidRecurveBowCards1061[id]:null;
  const ballistaKey=instance=>instance?.id===arcaneBallistaId&&typeof instance.instanceId==='string'?
   arcaneBallistaId+':copy:'+instance.instanceId:arcaneBallistaId;
  function arcaneBallistaCopy(g,h){
@@ -420,5 +426,5 @@
  }
  function preview(g,h,piece){return breakdown(copy(g),h,piece?copy(piece):piece)}
  function attackValue(g,h,piece){return preview(g,h,piece).attackValue}
- return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,unetchedRecurveBow1061,emberEquipmentFollowUp1061,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
+ return Object.freeze({version:'10.74',arcaneBallistaId,arcaneBallistaMiraCard,arcaneBallistaField,arcaneBallistaCopy,arcaneBallistaPlan,arcaneBallistaOverwatch,arcaneBallistaCounterValue,usesArcaneBallista,arcaneBallistaExhausted,arcaneBallistaError,exhaustArcaneBallista,readyArcaneBallista,preserveArcaneBallista,basicDamageType,equipment:Object.freeze(equipment),etchedWeaponAttack,etchedEquipmentAttack,unetchedRecurveBow1061,paidRecurveBowCards1061,paidRecurveBowCard1061,emberEquipmentFollowUp1061,etchedCardContinuation,watchtowerLongbowBonus,attackValue,preview,resolve,deepQuiverField,deepQuiverUsed,deepQuiverPlan,deepQuiverDamage,recordDeepQuiverAttack,preserveDeepQuiver,explosiveCrossbowField,crossbowError,crossbowCopy,crossbowUnloaded,twinBladesWeaponError,reloadError,reloadCrossbow,reloadableCrossbow,usesHeavyCrossbow,fireHeavyCrossbow,explosiveBoltPlan,crossbowCard,resolveExplosiveBolt,preserveExplosiveCrossbow});
 });

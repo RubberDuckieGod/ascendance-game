@@ -120,7 +120,7 @@ function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
  if(card){
-  if(hero==='Rowan'&&card.id==='H005-002'&&card.speed==='Action'&&Number(card.cost)===1&&
+  if(hero==='Rowan'&&globalThis.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(card.id)&&card.speed==='Action'&&Number(card.cost)===1&&
      status?.wearWeapon(game,hero,'EQ048')&&!globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ048'))
    return 'recurve-bow';
   if(hero==='Lyra'&&card.id==='H002-006'&&status?.wearWeapon(game,hero,'EQ048')&&
@@ -142,7 +142,7 @@ function runBasicWeaponFollowUp1061(hero,resolve,followUp){
  basicWeaponFollowUp1061=attempt;
  try{
   const result=resolve();
-  if(attempt.quickShot)return chooseBasicRapidShot1061(hero,attempt.quickShot.primary,attempt,attempt.quickShot.attack);
+  if(attempt.recurveCardShot)return chooseBasicRapidShot1061(hero,attempt.recurveCardShot.primary,attempt,attempt.recurveCardShot.attack);
   return result;
  }finally{basicWeaponFollowUp1061=prior}
 }
@@ -599,11 +599,11 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  }
  if(eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!rapidShotUsed1061(h)){
   const named=basicWeaponFollowUp1061;
-  if(h==='Rowan'&&c.id==='H005-002'&&named?.hero===h&&named.game===G()&&
+  if(h==='Rowan'&&globalThis.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(c.id)&&named?.hero===h&&named.game===G()&&
      named.followUp.card?.uid===c.uid){
    if(globalThis.ascEnemyRuntime1074?.rapidShotPrimaryHit1061(h,en)){
     const attack=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>resolveRapidShot1061(h,target,en,true));
-    if(attack)named.quickShot={primary:q,attack};
+    if(attack)named.recurveCardShot={primary:q,attack};
    }
    return;
   }
