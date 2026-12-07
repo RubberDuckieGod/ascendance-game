@@ -431,6 +431,51 @@ for(const [hero,id,name,prefix,mode] of [
  assert.deepEqual(read(await returning.game()),final);
 });
 
+test('Room Shield Escort pays one held card and moves only its named local ally across rollback and rejoin',{timeout:22000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-shield-escort-')),room='SHIELD-ESCORT-ROOM';
+ const file=path.join(dir,room+'.json'),players=[],uid='physical-shield-escort';
+ let host;
+ t.after(async()=>{players.forEach(c=>c.ws.terminate());await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const setup=fixture(),known={id:'H001-016',name:'Shield Escort',uid,category:'Movement',speed:'Action',cost:1};
+ setup.heroHand=[known];setup.partyHeroes.push('Rowan');
+ setup.heroRuntimeStates={Rowan:{x:0,y:0,hp:9,maxHp:9,actions:0,hand:[],deck:[],discard:[],conditions:[]}};
+ setup.tiles['0,0'].enemies=[];setup.tiles['1,0'].enemies=[];
+ setup.tiles['0,0'].edges.S=1;setup.tiles['0,1']={...setup.tiles['1,0'],id:'L004',edges:{N:1},revealed:false};
+ setup.roomAuthority3300.started.Rowan=false;setup.roomAuthority3300.actions.Rowan=0;
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ host=await launch(port,dir);
+ const a=await connect(port,room,'Aldric'),b=await connect(port,room,'Lyra');players.push(a,b);
+ const play=(client,id,extra={})=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id,cardId:known.id,cardUid:uid,allyHero:'Rowan',tileKey:'1,0',...extra});
+ const view=g=>({positions:Object.fromEntries(g.partyHeroes.map(hero=>[hero,W.key(S.position(g,hero))])),
+  actions:Object.fromEntries(g.partyHeroes.map(hero=>[hero,S.body(g,hero).actions])),
+  bonus:Object.fromEntries(g.partyHeroes.map(hero=>[hero,S.shieldEscortArmor1061(g,hero)])),
+  hand:g.heroHand.map(row=>row.uid),discard:g.heroDiscard.map(row=>row.uid)});
+ const before=view(await a.game());
+ refused(await play(b,'foreign-card',{hero:'Aldric'}),'MECHANICS_COMMAND');
+ refused(await play(a,'fake-card',{cardUid:'forged'}),'MECHANICS_COMMAND');
+ refused(await play(a,'self-escort',{allyHero:'Aldric'}),'MECHANICS_COMMAND');
+ refused(await play(a,'unrevealed-destination',{tileKey:'0,1'}),'MECHANICS_COMMAND');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match(refused(await play(a,'paid-escort'),'MECHANICS_COMMAND'),/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view(await b.game()),before);
+ const applied=accepted(await play(a,'paid-escort'),'MECHANICS_COMMAND');
+ assert.deepEqual(applied.moved,['Aldric','Rowan']);assert.equal(applied.cost,1);
+ const after={...before,positions:{...before.positions,Aldric:'1,0',Rowan:'1,0'},
+  actions:{...before.actions,Aldric:before.actions.Aldric-1},bonus:{...before.bonus,Rowan:1},hand:[],discard:[uid]};
+ assert.deepEqual(view(await b.game()),after);
+ assert.equal((await play(a,'paid-escort')).data.duplicate,true);
+ refused(await play(a,'another-command-same-card'),'MECHANICS_COMMAND');
+ const disconnected=players.map(c=>once(c.ws,'close'));
+ players.forEach(c=>c.ws.terminate());await Promise.all(disconnected);
+ await stop(host);host=await launch(port,dir);
+ const returning=await connect(port,room,'Aldric',a.token);players.push(returning);
+ assert.deepEqual(view(await returning.game()),after);
+ assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),after);
+ t.diagnostic(JSON.stringify({card:known.id,before,after,rollback:true,replay:true,rejoined:true}));
+});
+
 test('Room Create Opening commits one paid local Exposed and its Stealth draw across a failed write and rejoin',{timeout:22000},async t=>{
  const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-create-opening-')),room='CREATE-OPENING-ROOM';
  const file=path.join(dir,room+'.json'),players=[],uid='real-create-opening';

@@ -39,6 +39,7 @@ function applyRoomMetadata(message){
   R.preserveShamanicMarkings(source,gg);
   R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
+  R.preserveShieldEscort1061(source,gg);
   globalThis.ascCloakVanish1061?.preserve(source,gg);
   globalThis.ascHealingSummonsRules33627?.preservePrayerOfShelter(source,gg);
   for(const h of gg.partyHeroes||[]){

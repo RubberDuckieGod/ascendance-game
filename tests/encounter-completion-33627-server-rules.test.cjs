@@ -4152,6 +4152,161 @@ test('CR093 room earns every material and saves one paid Fortress Plate at the M
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('CR110 room earns every material and saves one paid Dragon Lance at the Arcane Forge',{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-earned-dragon-lance-'));
+ const port=await freePort(),room='EARNED-DRAGON-LANCE',file=path.join(dir,room+'.json'),sockets=[];
+ const recipes=require('../public/downtime-rules-33622.js');
+ const {loot,tile,ack,move,search,stage}=earnedForgeActions();
+ const setup=fixture();
+ const steel=Array(6).fill('LT039');
+ Object.assign(setup,{gold:200,activeEncounter320:null,actions:3,searchDeck:[{id:'SD001'}],
+  tiles:{'0,0':tile('L001','Forest Path','Forest',{E:1},{traits:['Outdoor','Forest'],type:'Trail'})},
+  equipmentDecks:{Epic:['EQ033']},lootDeck:[...steel,'LT044','LT044','LT191','LT191']});
+ Object.assign(setup.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'},steelIngotStock1061:6});
+ delete setup.campaign.q002;
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const read=async()=>(await peer.canonical()).data.game;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,row=>row.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,row=>row.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ try{
+  child=await start(dir,port);
+  const owner=await join('Aldric'),ally=await join('Lyra');actor=owner.socket;peer=ally.socket;
+  const resume=async configure=>{
+   const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+   const before=structuredClone(saved.state.game);
+   for(const socket of sockets)socket.close();
+   await stop(child);
+   if(configure){
+    for(const field of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+     delete saved.state[field];delete saved.state.game[field];
+    }
+    configure(saved.state.game);
+    fs.writeFileSync(file,JSON.stringify(saved));
+   }
+   child=await start(dir,port);
+   actor=(await join('Aldric',owner.token)).socket;peer=(await join('Lyra',ally.token)).socket;
+   const loaded=await read();
+   assert.equal(loaded.campaign.instanceId32537,setup.campaign.instanceId32537);
+   for(const field of ['inventory','lootDeck','lootDiscard','equipmentDecks','gold','firstVisitCaches1061']){
+    assert.deepEqual(loaded[field],before[field],field);
+   }
+  };
+  const claimTurn=async()=>ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  await claimTurn();await search(actor,'0,0','SD001',['LT044'],2);
+  assert.deepEqual((await read()).inventory.Aldric,[loot('LT044',1)]);
+  await resume(stage('Q011','WE004',5,{
+   '0,0':tile('L020','Goblin Fortress Gate','Fortress',{E:1},{traits:['Outdoor','Fortress']}),
+   '1,0':tile('L021','Goblin Throne Room','Fortress',{W:1}),
+  },g=>{g.campaign.questStatus.Q003='Completed';g.searchDeck=[{id:'SD028'},{id:'SD001'}]}));
+  await claimTurn();await search(actor,'0,0','SD028',['LT039','LT039'],2);
+  await move(actor,'Aldric','dragon-lance-throne-room',{x:1,y:0});
+  await search(actor,'1,0','SD001',['LT039'],0);
+  const early=await read();
+  assert.deepEqual(early.inventory.Aldric,[loot('LT044',1),loot('LT039',3)]);
+  assert.deepEqual(early.lootDeck,[...steel.slice(3),'LT044','LT191','LT191']);
+  assert.equal(early.gold,225);
+
+  const perch={...tile('L050',"Dragon's Perch",'Mountain',{N:1,E:0,S:1,W:1},
+   {visited:false,type:'Mountain Peak',traits:['Outdoor','Mountain Peak'],enc:true}),can:['Mountain','Hills','Cliffside']};
+  const q025={quest:'Q025',event:'WE009',day:6,outcome:'Completed',instance:setup.campaign.instanceId32537};
+  await resume(stage('Q034','WE012',8,{
+   '0,0':tile('L088','Ironhaven','Town',{E:1}),
+   '1,0':{...tile('L094','Stonegate Pass','Mountain',{E:1,W:1}),can:['Mountain','Road','Mine']},
+  },g=>{
+   Object.assign(g.campaign.questStatus,{Q011:'Completed',Q025:'Completed'});
+   g.campaign.questRewardReceipts33622={q025};
+   g.campaign.history=[q025];
+   g.hero={x:1,y:0};g.pool=[perch];
+   const ore=regionalEncounterCards.catalog(g).find(card=>card.id==='EN049');
+   g.encDeck=[{...ore,fixedSeverity:3}];g.encDiscard=[];
+  }));
+  await claimTurn();
+  const explored=ack(await actor.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{validTileIds:['L050']}),'EXPLORATION_COMMAND');
+  assert.equal(explored.turn.actions.Aldric,2);
+  const placement={tileId:'L050',x:2,y:0,edges:perch.edges};
+  const wrongPlace=await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{...placement,y:1});
+  assert.match(wrongPlace.data.reason,/requires an open connection to Stonegate Pass/);
+  const placed=ack(await actor.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',placement),'EXPLORATION_COMMAND');
+  assert.equal(placed.result.placed.tileKey,'2,0');
+  await move(actor,'Aldric','dragon-lance-perch-entry',{x:2,y:0});
+  const visit=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+   source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}}),'EXPLORATION_COMMAND').result.pending;
+  assert.equal(visit.card.id,'EN049');
+  const {encounterSerial33621}=visit;
+  const claim={id:'dragon-lance-two-fragments',feature:'L050',action:'dragon-hoard',option:'dragon-scale',encounterSerial33621};
+  assert.equal((await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',claim)).type,'MECHANICS_COMMAND_REJECTED');
+  const completed=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621}),'EXPLORATION_COMMAND');
+  assert.equal(completed.result.firstVisitCache1061.stage,'ready');
+  assert.equal((await peer.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',claim)).type,'MECHANICS_COMMAND_REJECTED');
+  const hoard=ack(await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',claim),'MECHANICS_COMMAND').result.reward;
+  assert.deepEqual(hoard,{name:'Ancient Dragon Hoard',choice:'dragon-scale',itemIds:['LT191','LT191']});
+  assert.equal((await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',claim)).data.duplicate,true);
+  const earned=await read();
+  assert.deepEqual(earned.inventory.Aldric,[...early.inventory.Aldric,loot('LT191',2)]);
+  assert.deepEqual(earned.lootDeck,[...steel.slice(3),'LT044']);
+  assert.equal(earned.gold,235);
+
+  await resume(stage('Q034','WE012',9,{
+   '0,0':tile('L089','High Forge','Urban',{},{type:'Forge District',traits:['Ironspine','Forge','Industrial']}),
+  },g=>{
+   const end={quest:'Q034',event:'WE012',day:8,outcome:'Completed'};
+   Object.assign(g.campaign,{downtime:true,history:[q025,end],lastQuestOutcome:end,afterQuestExploreDismissed32920:{Q034:true},
+    serviceAccess:{L089:true},c3SavedFacilities:{L089:true},professionMastery3280:{Blacksmithing:7},factionReputation3342:{}});
+   g.campaign.questStatus.Q034='Completed';
+  }));
+  const forge=await read(),windowToken=recipes.token(forge),inputs=[['LT039',3],['LT191',1],['LT044',1]];
+  const command={id:'craft-earned-dragon-lance',type:'CraftRecipe',recipeId:'CR110',token:windowToken};
+  const printed=recipes.recipe('CR110');
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId],
+   ['Blacksmithing','IV','Arcane Forge',6,205,'EQ033']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.equal(recipes.availableTool(forge,'Aldric','Arcane Forge')?.id,'L089');
+  ack(await actor.rpc('DOWNTIME_COMMAND','ACTIVITY',{type:'Craft',token:windowToken}),'DOWNTIME_COMMAND');
+  const ready=await read();
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=4},/Blacksmithing Tier IV/],
+   [trial=>{delete trial.campaign.questRewardReceipts33622},/Requires Arcane Forge/],
+   [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}}},/Requires Arcane Forge/],
+   [trial=>{trial.equipmentDecks.Epic=[]},/one available card/],
+   [trial=>{trial.gold=199},/Gold 199\/200/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const before=structuredClone(trial);
+   assert.match(recipes.craft(trial,'Aldric','CR110').error,error);
+   assert.deepEqual(trial,before);
+  }
+  assert.match((await peer.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const receipt=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,200);
+  assert.equal(receipt.forgeDiscount,5);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),inputs);
+  const output={id:'EQ033',key:'equipment:EQ033',kind:'equipment',qty:1};
+  const economy=g=>({inventory:g.inventory,deck:g.lootDeck,discard:g.lootDiscard,gold:g.gold,
+   stock:g.equipmentDecks.Epic,actions:g.roomAuthority3300.actions});
+  const expected={inventory:{Aldric:[loot('LT191',1),output],Lyra:[]},deck:earned.lootDeck,gold:35,stock:[],actions:ready.roomAuthority3300.actions,
+   discard:inputs.flatMap(([id,qty])=>Array(qty).fill(id))};
+  assert.deepEqual(economy(await read()),expected);
+  assert.deepEqual(economy(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  await resume();
+  const replay=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(economy(await read()),expected);
+  t.diagnostic('Same saved room earns the Q003 Yew, Q011 Steel and both Q034 Dragon Scale Fragments. Travel, intervening victories including the Q025 receipt, available decks and mastery are declared checkpoints. The final Arcane Forge spends one Fragment and retains the other.');
+  t.diagnostic(JSON.stringify({hoard,receipt,settled:expected,checkpoints:['Q003','Q011','Q034','Q034 Downtime'],restarted:true}));
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 for(const severity of [2,5])test(`Shamanic Totem Severity ${severity} resolves one printed room outcome and persists it`,{timeout:20000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-totem-')),port=await freePort(),room='SHAMANIC-TOTEM',clients=[];
  const card=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN018');
