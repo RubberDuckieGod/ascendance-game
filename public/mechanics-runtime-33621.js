@@ -871,12 +871,18 @@ function install(){
  const heal=window.healHeroBy;window.healHeroBy=function(h,n,label){const healer=G()?.equipmentLootActingHero33612||controlledHero();if(n>0&&eq(healer,'EQ068')&&S(healer).stanceEncounter===R.encounter(g)&&S(healer).stance==='Life')n+=2;return heal.call(this,h,n,label)};
  const draw=window.startEncounter;
  window.startEncounter=function(source){
-  if(!remote()&&window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
-  if(!remote()){
-   globalThis.ascStatusRules33627?.migrateAncientScales1061(g);
-   R.state(g).encounterSerial=Number(R.state(g).encounterSerial||0)+1;
+  const local=!remote(),game=G(),pending=pEnc;
+  if(local&&window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(game,source))return false;
+  let spentBlade;
+  if(local){
+   globalThis.ascStatusRules33627?.migrateAncientScales1061(game);
+   globalThis.ascStatusRules33627?.migrateBladeResolve1061?.(game);
+   if(game.bladeResolve1061?.encounter===R.encounter(game))spentBlade=game.bladeResolve1061;
+   R.state(game).encounterSerial=Number(R.state(game).encounterSerial||0)+1;
   }
   const result=draw.apply(this,arguments);
+  // A suppressed or empty draw must not refresh the Blade.
+  if(spentBlade&&G()===game&&pEnc===pending)spentBlade.encounter=R.encounter(game);
   for(const hero of partyHeroes())if(eq(hero,'EQ068')){delete S(hero).stanceEncounter;delete S(hero).giftEncounter}
   return result;
  };

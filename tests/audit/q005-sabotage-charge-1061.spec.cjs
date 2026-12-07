@@ -156,7 +156,7 @@ const disguiseBefore = {
 };
 const disguiseAfter = { ...disguiseBefore, position: { x: 1, y: 0 }, actions: 2, items: ['LT121'] };
 
-questTest('CR165 frees and escorts the fourth Q006 Prisoner to Stonebrook before crafting', async ({ page, server }) => {
+questTest('CR165 escorts the fourth Q006 Prisoner, crafts and spends the same Kit in Q005 after reload', async ({ page, server }, info) => {
   const errors = [];
   await open(page, server, errors);
   await page.waitForFunction(() => window.ascQuestTransition33626?.ready());
@@ -233,6 +233,57 @@ questTest('CR165 frees and escorts the fourth Q006 Prisoner to Stonebrook before
     gold: g.gold, actions: g.actions, position: g.hero, item: g.partyQuestItems.includes(ascQ005Supply1061.disguise),
   }))).toEqual({ ...beforeCraft, gold: beforeCraft.gold - 25, item: true });
   expect(beforeCraft.position).toEqual({ x: 0, y: 0 });
+  const crafted = await page.evaluate(() => buildSaveFile('Q006 rescue and paid Stonebrook Kit'));
+  expect(crafted.state.game.partyQuestItems).toEqual(['CRAFT:CR165:Goblin Disguise Kit']);
+  expect(crafted.state.game.inventory.Aldric.filter(item => ['LT073', 'LT075', 'LT052'].includes(item.id))).toEqual([]);
+  await page.locator('#inventoryOverlay').getByRole('button', { name: 'Close', exact: true }).click();
+  await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, crafted);
+  await page.getByRole('button', { name: 'Begin Q005 — Destroy the War Camp', exact: true }).click();
+  await page.getByRole('button', { name: 'Begin Q005', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => ({
+    quest: g.campaign.currentQuest, gold: g.gold, history: g.campaign.questStatus.Q006, items: g.partyQuestItems,
+  }))).toEqual({ quest: 'Q005', gold: beforeCraft.gold - 25, history: 'Completed', items: crafted.state.game.partyQuestItems });
+
+  await page.evaluate(() => {
+    // Resume after the approach, at the connected camp with one living Enemy engaging Aldric.
+    for (const [index, id] of ['L010', 'L019'].entries()) {
+      const location = structuredClone(LOCS.find(tile => tile.id === id));
+      Object.assign(location, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+      g.tiles[`${index + 1},0`] = location;
+    }
+    g.pool = g.pool.filter(tile => !['L010', 'L019'].includes(tile.id));
+    g.tiles['1,0'].enemies = [encounterEnemy320('E001')];
+    if (!ascQ005Supply1061.revealQ005Camp(g, '2,0', { makeEnemy: encounterEnemy320 }).changed) {
+      throw Error('Expected the actual Q005 camp setup.');
+    }
+    Object.assign(g.hero, { x: 1, y: 0 });
+    g.actions = 3;
+    render();
+  });
+  const kitState = () => page.evaluate(() => ({
+    position: g.hero, actions: heroActionCount('Aldric'), gold: g.gold, items: g.partyQuestItems,
+    originEnemies: g.tiles['1,0'].enemies.filter(enemy => enemy.hp > 0).length,
+    campDefenders: g.tiles['2,0'].enemies.filter(enemy => enemy.hp > 0).length,
+    crates: g.campaign.genericQuest.counters.crates,
+  }));
+  const beforeUse = await kitState();
+  expect(beforeUse).toEqual({
+    position: { x: 1, y: 0 }, actions: 3, gold: beforeCraft.gold - 25, items: crafted.state.game.partyQuestItems,
+    originEnemies: 1, campDefenders: 3, crates: 4,
+  });
+  await disguiseButton(page).click();
+  const moveToCamp = disguiseDialog(page).getByRole('button', { name: 'Move into Goblin War Camp' });
+  await expect(moveToCamp).toHaveAccessibleDescription('1 Action and one Goblin Disguise Kit');
+  await disguiseDialog(page).getByRole('button', { name: 'Keep Kit' }).click();
+  await expect.poll(kitState).toEqual(beforeUse);
+  await disguiseButton(page).click();
+  await moveToCamp.click();
+  const afterUse = { ...beforeUse, position: { x: 2, y: 0 }, actions: 2, items: [] };
+  await expect.poll(kitState).toEqual(afterUse);
+  await expect(disguiseButton(page)).toHaveCount(0);
+  await info.attach('same-save-CR165-crafted-kit-custody', { contentType: 'application/json', body: JSON.stringify({
+    rescued: crafted.state.game.campaign.genericQuest.counters.rescued, beforeCraft, beforeUse, afterUse,
+  }) });
   expect(errors).toEqual([]);
 });
 

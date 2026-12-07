@@ -76,6 +76,7 @@ const dragonStrikeFrames=new WeakMap();
 const emberEquipmentPrimaryHits1061=new WeakMap();
 const recurveBowPrimaryHits1061=new WeakMap();
 const basicDragonStrikeFrames1061=new WeakMap();
+const basicAscendantStrikeFrames1061=new WeakMap();
 const bannerAttackValues=new WeakMap();
 const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
@@ -125,6 +126,18 @@ function basicDragonStrikePlan1061(hero,selected,redirectWeaponTarget){
 function stageBasicDragonStrike1061(selection){
  if(heroAttack?.attackerId===selection.hero&&heroAttack.weaponAttack&&selection.game===G())
   basicDragonStrikeFrames1061.set(heroAttack,selection);
+}
+function basicAscendantStrikePlan1061(hero,selected,redirectWeaponTarget){
+ const game=G();
+ if(!W.ascendantStrikeWeapon(game,hero)||activeGrant||immediateWorker)return null;
+ const enemy=redirectWeaponTarget?redirect(selected,{isAttack:true},false):selected;
+ if(boundObjectiveRoom()&&(!online()||!mpJoinReady||!enemy?.roomEnemyId3301))return null;
+ const plan=W.ascendantStrikePlan(game,hero,enemy);
+ return plan&&{...plan,enemy,key:W.key(S.position(game,hero)),id:plan.enemyId,health:enemy.hp};
+}
+function stageBasicAscendantStrike1061(selection){
+ if(selection.use&&heroAttack?.attackerId===selection.hero&&heroAttack.weaponId==='EQ012'&&selection.game===G())
+  basicAscendantStrikeFrames1061.set(heroAttack,selection);
 }
 function basicDragonStrikeDecision1061(hero,enemy,encounter){
  const selected=heroAttack&&basicDragonStrikeFrames1061.get(heroAttack);
@@ -576,6 +589,13 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(event.weaponAttack)weaponHitFrames.add(heroAttack);
  }
  if(event.executionerBasic1061&&!W.executionerBasicAttack(gg,en,event))delete event.executionerBasic1061;
+ const ascendant=heroAttack&&basicAscendantStrikeFrames1061.get(heroAttack);
+ if(ascendant?.enemy===en&&event.isAttack&&event.weaponAttack&&!event.equipmentRider1061){
+  const plan=W.ascendantStrikePlan(gg,event.attackerId,en);
+  if(plan&&plan.encounter===ascendant.encounter&&plan.copyId===ascendant.copyId&&plan.enemyId===ascendant.enemyId)
+   event.ascendantStrike1061=plan;
+  basicAscendantStrikeFrames1061.delete(heroAttack);
+ }
  if(chooseRecklessAssault(gg,en,event))event.recklessAssault1061=true;
  const dragonStrike=heroAttack&&dragonStrikeFrames.get(heroAttack);
  if(event.weaponAttack&&dragonStrike?.enemy===en){
@@ -647,6 +667,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  delete event.weaponAttackDamage1061;
  const piercing=W.encounterPiercingMath(W.encounterPiercingPlan(gg,event.attackerId,en,event),baseAmount,weaponBasis);
  if(piercing)event.encounterPiercing1061=piercing;
+ else if(event.ascendantStrike1061)delete event.ascendantStrike1061;
  const roomBound=typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  let preciseStrike=false;
  if(weaponBasis&&event.weaponAttack&&(!roomBound||online()&&mpJoinReady&&en.roomEnemyId3301)){
@@ -4558,6 +4579,7 @@ function wrapAttack(name,identify){
   if(ballista&&gear.arcaneBallistaExhausted(G(),info.hero)){log(gear.arcaneBallistaError);return false}
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
+  const bladeBasic=name==='attack'&&!activeGrant&&W.ascendantStrikeWeapon(G(),info.hero);
   const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
    gear?.basicDamageType(G(),info.hero)==='Shadow';
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
@@ -4574,10 +4596,10 @@ function wrapAttack(name,identify){
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
-   ...((wandBasic||hexwoodBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||hexwoodBasic||bladeBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||executionerBasic?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||bladeBasic||executionerBasic?'BASIC':undefined),
    executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
@@ -4588,7 +4610,7 @@ function wrapAttack(name,identify){
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
    weaponAttack:!!executionerBasic||!!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
-    wandBasic||hexwoodBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
+    wandBasic||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),
@@ -6583,7 +6605,7 @@ window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect10
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;
 window.ascEnemyRuntime1074.roomWolfPackDefeat1061=roomWolfPackDefeat1061;
 Object.assign(window.ascEnemyRuntime1074,{retainBasicAttackFrame1061,twinfangPrimaryHit1061,rapidShotPrimaryHit1061,captureBasicAttackEffects1061,resumeBasicAttackEffects1061:scheduleDrain});
-Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicDragonStrikeDecision1061});
+Object.assign(window.ascEnemyRuntime1074,{basicDragonStrikePlan1061,stageBasicDragonStrike1061,basicAscendantStrikePlan1061,stageBasicAscendantStrike1061,basicDragonStrikeDecision1061});
 Object.assign(window.ascEnemyRuntime1074,{basicRecklessAssaultPlan1061,stageBasicRecklessAssault1061});
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install,{once:true});else install();
 })();

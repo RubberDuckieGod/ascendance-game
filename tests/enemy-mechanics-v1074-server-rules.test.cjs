@@ -25999,3 +25999,200 @@ for(const [quest,event,location,boss,op,field,tileKey] of [
  assert.deepEqual(stored.statusDurations33628?.Guarded,previous);
  assert.equal(W.state(saved).pending.some(W.isFinalObjectiveAttack),false);
 });
+
+test('EQ012 Hero’s Resolve survives only the first lethal damage in each Encounter after prevention',()=>{
+ const g=fixture('E001',{setup(game){
+  game.equipped.Lyra.Weapon='EQ012';game.mechanics33621={encounterSerial:1,heroes:{}};
+  Object.assign(game.lyra,{hp:2,conditions:['Protected']});
+ }});
+ const hit=(hero='Lyra',amount=2,options={})=>S.heroDamage(g,hero,amount,{damageType:'Physical',...options});
+ assert.equal(hit(),1);
+ assert.equal(g.lyra.hp,1);
+ assert.equal(g.bladeResolve1061,undefined);
+ assert.equal(hit(),0);
+ const used=structuredClone(g.bladeResolve1061);
+ assert.deepEqual([g.lyra.hp,used.hero,used.encounter],[1,'Lyra','Q002:1:1']);
+ g.round++;
+ delete g.equipped.Lyra.Weapon;g.equipped.Aldric.Weapon='EQ012';
+ assert.equal(hit('Aldric',12),12);
+ assert.deepEqual(g.bladeResolve1061,used);
+ g.equipped.Lyra.Weapon='EQ012';delete g.equipped.Aldric.Weapon;
+ assert.equal(hit(),1);
+ g.mechanics33621.encounterSerial++;
+ g.lyra.hp=2;
+ assert.equal(hit('Lyra',2,{unavoidable:true,preventDamage:false}),2);
+ assert.deepEqual(g.bladeResolve1061,used);
+ g.lyra.hp=2;
+ assert.equal(hit(),1);
+ assert.equal(g.lyra.hp,1);
+ assert.equal(g.bladeResolve1061.encounter,'Q002:1:2');
+});
+
+test('EQ012 Hero’s Resolve keeps the saved Encounter gate and legacy use against stale synchronization',()=>{
+ const g=fixture('E001',{setup(game){
+  game.equipped.Lyra.Weapon='EQ012';game.mechanics33621={encounterSerial:8,heroes:{}};
+  game.activeEncounter320={token:'already-spent-blade'};
+  game.lyra.equipmentLoot33612={'EQ012death:enc':'already-spent-blade'};
+ }});
+ S.migrateBladeResolve1061(g);
+ assert.deepEqual([g.bladeResolve1061.hero,g.bladeResolve1061.encounter],['Lyra','Q002:1:8']);
+ assert.equal(g.lyra.equipmentLoot33612['EQ012death:enc'],undefined);
+ const incoming=structuredClone(g);
+ delete incoming.bladeResolve1061;
+ S.preserveArmorDefense1061(g,incoming);
+ assert.deepEqual(incoming.bladeResolve1061,g.bladeResolve1061);
+ const forged=structuredClone(g);
+ forged.mechanics33621.encounterSerial++;
+ forged.bladeResolve1061.encounter='Q002:1:9';
+ S.preserveArmorDefense1061(g,forged,{phaseResult:true});
+ assert.deepEqual(forged.bladeResolve1061,g.bladeResolve1061);
+ const retry=structuredClone(g);
+ S.preserveArmorDefense1061(g,retry,{freshAttempt:true});
+ assert.equal(retry.bladeResolve1061,undefined);
+});
+
+for(const protection of ['lethal','Protected','unequipped'])test(
+ 'EQ012 room Hero’s Resolve settles an actual Encounter hazard once ('+protection+')',
+ {timeout:15000},async()=>{
+ const {a,b,name}=await room('E057',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L106',name:'Crystal Fault',terrain:'Cavern',traits:['Ironspine','Crystal','Fault'],
+   enc:true,encounterLevel:1,revealed:true,revealResolved:true,visited:false,enemies:[]});
+  g.lyra.hp=1;g.lyra.conditions=protection==='Protected'?['Protected']:[];
+  g.inventory.Lyra=[{key:'equipment:EQ012',kind:'equipment',id:'EQ012',qty:1}];
+  if(protection!=='unequipped')g.equipped.Lyra.Weapon='EQ012';
+  g.equipmentDecks={'Legendary Artifact':[]};
+  g.encDeck=[{...require('../public/encounter-deck-rules-33624.js').catalog(g).find(c=>c.id==='EN056'),fixedSeverity:1}];
+ }});
+ const file=path.join(dir,name+'.json'),disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const drawn=await a.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',
+  {source:'First Visit',origin:{x:0,y:0,firstVisitTileKey:'0,0'}});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const card=drawn.data.result.pending;
+ assert.deepEqual([card.card.id,card.severity,card.firstVisitTileKey],['EN056',1,'0,0']);
+ const cmd={id:'eq012-authoritative-magma',encounterSerial33621:card.encounterSerial33621};
+ const settle=(peer=a)=>peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+ assert.equal((await settle(b)).type,'EXPLORATION_COMMAND_REJECTED');
+ const before=disk();
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await settle();
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/could not be saved/);
+  assert.deepEqual(disk(),before);
+  assert.equal((await b.canonical()).data.game.bladeResolve1061,undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await settle();assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal((await settle()).data.duplicate,true);
+ const after=disk().game, peer=(await b.canonical()).data.game;
+ assert.equal(after.lyra.hp,protection==='unequipped'?0:1);
+ assert.equal(S.has(after.lyra,'Protected'),false);
+ assert.deepEqual(after.encDiscard.map(row=>row.id),['EN056']);
+ assert.deepEqual(after.equipmentDecks['Legendary Artifact'],[]);
+ assert.equal(after.inventory.Lyra.find(row=>row.id==='EQ012')?.qty,1);
+ const expected=protection==='lethal'?{hero:'Lyra',encounter:'Q029:1:'+card.encounterSerial33621}:undefined;
+ if(expected)assert.deepEqual([after.bladeResolve1061?.hero,after.bladeResolve1061?.encounter],[expected.hero,expected.encounter]);
+ else assert.equal(after.bladeResolve1061,undefined);
+ assert.deepEqual(peer.bladeResolve1061,after.bladeResolve1061);
+ assert.equal(peer.lyra.hp,after.lyra.hp);
+ if(protection!=='lethal')return;
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const joined=await connect(name,'Lyra');
+ await joined.wait(joined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const resumed=(await joined.canonical()).data.game;
+ assert.deepEqual(resumed.bladeResolve1061,after.bladeResolve1061);
+ assert.equal(resumed.lyra.hp,1);
+});
+
+test('EQ012 Ascendant Strike ignores all Armor before prevention and uses the actual combat group',()=>{
+ const g=fixture('E001',{setup(game){
+  game.equipped.Lyra.Weapon='EQ012';game.mechanics33621={encounterSerial:1,heroes:{}};
+ }});
+ const enemy=one(g);
+ Object.assign(enemy,{hp:20,max:20,armor:8,conditions:['Protected'],encounterToken:'blade-combat-one'});
+ const claim=W.ascendantStrikePlan(g,'Lyra',enemy);
+ const attack={ascendantStrike1061:claim,attackerId:'Lyra',attackerKind:'hero',isAttack:true,
+  weaponAttack:true,weaponId:'EQ012',equipmentCard1061:'BASIC',eventId:'blade-direct-basic'};
+ const plan=W.encounterPiercingPlan(g,'Lyra',enemy,attack);
+ assert.equal(plan.armor,8);
+ const math=W.encounterPiercingMath(plan,1,{armor:8,withoutBonus:-2,minimum:1});
+ assert.equal(math.ignored,8);
+ assert.equal(W.encounterPiercingPlan(g,'Lyra',enemy,{...attack,equipmentCard1061:'H002-001'}),null);
+ assert.equal(W.encounterPiercingPlan(g,'Lyra',enemy,{...attack,ascendantStrike1061:undefined}),null);
+ S.heroDamage(g,'Lyra',8);
+ const protection=structuredClone(g.bladeResolve1061);
+ assert.ok(protection);
+ const result=W.damageEnemy(g,enemy,6,{...attack,encounterPiercing1061:math});
+ assert.equal(result.damage,5);
+ assert.equal(enemy.hp,15);
+ assert.equal(S.has(enemy,'Protected'),false);
+ assert.deepEqual(g.bladeResolve1061,protection);
+ assert.equal(W.ascendantStrikePlan(g,'Lyra',enemy),null);
+ const next={...structuredClone(enemy),enemyUid1074:'blade-combat-second-enemy',encounterToken:'blade-combat-two'};
+ g.tiles['0,0'].enemies.push(next);
+ assert.notEqual(W.ascendantStrikePlan(g,'Lyra',next)?.encounter,claim.encounter);
+ assert.ok(W.ascendantStrikePlan(g,'Lyra',next));
+ assert.equal(W.ascendantStrikePlan(g,'Lyra',enemy),null);
+});
+
+test('EQ012 Ascendant Strike authenticates the selected paid Basic Attack and its retained defenses',async()=>{
+ const hero='Lyra';
+ const {a,b,name}=await room('E001',{enemy:{armor:8,hp:24,max:24,conditions:['Protected']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor'],revealed:true});
+  g.equipped[hero].Weapon='EQ012';g.inventory[hero]=[{key:'equipment:EQ012',kind:'equipment',id:'EQ012',qty:1}];
+  g.equipmentDecks={'Legendary Artifact':[]};
+  S.heroDamage(g,hero,8);
+ }});
+ const file=path.join(dir,name+'.json'),disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const initial=disk(),enemy=one(initial),id=enemy.roomEnemyId3301;
+ const claim=W.ascendantStrikePlan(initial,hero,enemy);
+ assert.ok(claim&&initial.bladeResolve1061);
+ const attack={ascendantStrike1061:claim,attackerId:hero,attackerKind:'hero',isAttack:true,
+  weaponAttack:true,melee:true,ranged:false,weaponId:'EQ012',equipmentCard1061:'BASIC',eventId:'physical-blade-declaration',
+  damageType:'Physical'};
+ const plan=W.encounterPiercingPlan(initial,hero,enemy,attack);
+ const math=W.encounterPiercingMath(plan,1,{armor:8,withoutBonus:1,minimum:1});
+ assert.equal(math.ignored,8);
+ const event={enemyId:id,incoming:1,afterDamage:8,beforeState:structuredClone(enemy.enemyState1074||{}),attack:{...attack,encounterPiercing1061:math}};
+ const attackRoom=(strike=event,client=a)=>client.rpc('COMBAT_COMMAND',null,{id:'blade-settle',changes:[],enemyEvents1074:[strike]});
+ assert.match((await attackRoom()).data.reason,/selected paid Basic Attack/);
+ assert.equal((await attackRoom(event,b)).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ascendant-strike-attack-payment',
+  ascendantStrikePayment1061:{...claim,eventId:attack.eventId}});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const ready=disk();
+ assert.equal(ready.lyra.actions,2);
+ const stale={...event,attack:{...event.attack,ascendantStrike1061:{...claim,enemyId:'other'}}};
+ assert.match((await attackRoom(stale)).data.reason,/selected paid Basic Attack/);
+ assert.deepEqual(disk(),ready);
+ const fakeArmor={...event,attack:{...event.attack,encounterPiercing1061:{...math,ignored:9}}};
+ assert.match((await attackRoom(fakeArmor)).data.reason,/current Armor/);
+ assert.deepEqual(disk(),ready);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await attackRoom()).data.reason,/could not be saved/);
+  assert.deepEqual(disk(),ready);
+  assert.equal(one((await b.canonical()).data.game).hp,24);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const settled=await attackRoom();
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ assert.equal((await attackRoom()).data.duplicate,true);
+ const after=disk(),peer=(await b.canonical()).data.game;
+ assert.equal(one(after).hp,16);
+ assert.equal(one(peer).hp,16);
+ assert.equal(S.has(one(after),'Protected'),false);
+ assert.equal(after.lyra.actions,2);
+ assert.deepEqual(after.bladeResolve1061,initial.bladeResolve1061);
+ const receipt=after.enemyRules1074.receipts.encounterPiercing1061.artifact.EQ012[claim.encounter];
+ assert.equal(receipt.eventId,attack.eventId);
+ assert.deepEqual(peer.enemyRules1074.receipts.encounterPiercing1061.artifact.EQ012[claim.encounter],receipt);
+ assert.equal(W.ascendantStrikePlan(after,hero,one(after)),null);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token,closed=once(a.ws,'close');
+ a.ws.terminate();await closed;
+ const joined=await connect(name,'Lyra');
+ await joined.wait(joined.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ const resumed=(await joined.canonical()).data.game;
+ assert.deepEqual(resumed.enemyRules1074.receipts.encounterPiercing1061.artifact.EQ012[claim.encounter],receipt);
+});
