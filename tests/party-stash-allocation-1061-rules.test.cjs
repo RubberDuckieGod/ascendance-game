@@ -145,3 +145,76 @@ test('bag access, actor, quantity, and Downtime receipt are enforced without spe
  assert.match(A.allocate(game, 'Aldric', command).error, /during Campaign Downtime/);
  assert.deepEqual(game, {...before, campaign: {...before.campaign, downtime: false}});
 });
+
+test('Adventure Stash access follows open authored merchant and Scenario-authorized city services',()=>{
+ const {game,token:downtimeToken}=fixture();
+ Object.assign(game,{phase:'Hero Phase',hero:{x:1,y:0},tiles:{
+  '0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]},
+  '1,0':{id:'L047',name:'Merchant Caravan',revealed:true,enemies:[]},
+ }});
+ Object.assign(game.campaign,{downtime:false,currentQuest:'Q002',serviceAccess:{}});
+ Object.assign(game.heroRuntimeStates.Rowan,{x:0,y:0});
+ assert.equal(A.accessError(game,'Aldric'),null);
+ assert.match(A.accessError(game,'Rowan'),/open merchant or city service/);
+ assert.equal(A.adventureService(game,'Aldric').name,'Merchant Caravan');
+ const token=A.token(game,'Aldric');
+ assert.notEqual(token,downtimeToken);
+ const row=A.options(game,'Aldric').find(item=>item.itemId==='LT055');
+ assert.match(A.allocate(game,'Aldric',{token:downtimeToken,stashId:row.stashId,quantity:1}).error,/service has changed/);
+ const before=structuredClone(game);
+ assert.equal(A.allocate(game,'Aldric',{token,stashId:row.stashId,quantity:1}).remaining,2);
+ assert.deepEqual([game.gold,game.actions,game.campaign.day], [before.gold,before.actions,before.campaign.day]);
+ assert.deepEqual(game.campaign.partyStash1061.receipts,before.campaign.partyStash1061.receipts);
+ for(const modify of [
+  state=>{state.tiles['1,0'].enemies=[{hp:1}];},
+  state=>{state.tiles['1,0'].destroyed=true;},
+  state=>{state.tiles['1,0'].revealed=false;},
+  state=>{state.tiles['1,0'].tradingPermitted=false;},
+  state=>{state.campaign.serviceAccess.L047=false;},
+  state=>{state.campaign.tradeDisabled=true;},
+  state=>{state.phase='World Phase';},
+ ]){
+  const closed=structuredClone(game);modify(closed);
+  assert.equal(A.token(closed,'Aldric'),null);
+  assert.match(A.accessError(closed,'Aldric'),/open merchant or city service/);
+ }
+ for(const id of ['L051','L088','L125','L162','L199','L065','L131','L167','L201','L006']){
+  const city=structuredClone(game);
+  city.tiles['1,0'].id=id;
+  assert.equal(A.token(city,'Aldric'),null,id);
+  city.campaign.serviceAccess[id]=true;
+  if(id==='L006')assert.equal(A.token(city,'Aldric'),null,id);
+  else assert.equal(A.accessError(city,'Aldric'),null,id);
+ }
+ for(const [id,quest] of [['L065','Q014'],['L131','Q046'],['L167','Q049'],['L167','Q058'],['L201','Q070']]){
+  const market=structuredClone(game);
+  market.tiles['1,0'].id=id;market.campaign.currentQuest=quest;
+  assert.equal(A.accessError(market,'Aldric'),null,quest);
+  market.campaign.serviceAccess[id]=false;
+  assert.match(A.accessError(market,'Aldric'),/open merchant or city service/,quest);
+ }
+ const crisis=structuredClone(game);
+ crisis.tiles['1,0'].id='L065';crisis.campaign.currentQuest='Q022';
+ assert.match(A.accessError(crisis,'Aldric'),/open merchant or city service/);
+ crisis.campaign.genericQuest={id:'Q022',flags:{saved:{L065:true}}};
+ assert.equal(A.accessError(crisis,'Aldric'),null);
+ const moved=structuredClone(game);
+ moved.tiles['2,0']={...moved.tiles['1,0']};moved.hero.x=2;
+ assert.notEqual(A.token(moved,'Aldric'),token);
+ assert.match(A.allocate(moved,'Aldric',{token,stashId:row.stashId,quantity:1}).error,/service has changed/);
+});
+
+test('only an open full-trade Encounter offer provides Adventure Stash access in an ordinary Road',()=>{
+ const {game}=fixture();
+ Object.assign(game,{phase:'Hero Phase',hero:{x:1,y:0},tiles:{'1,0':{id:'L001',name:'Forest Path',revealed:true,enemies:[]}}});
+ Object.assign(game.campaign,{downtime:false,currentQuest:'Q002'});
+ for(const [sourceCard,severity,onePurchase,permitted] of [
+  ['EN029',1,false,true],['EN029',7,false,true],['EN011',4,false,true],['EN011',6,true,false],
+  ['EN038',3,false,true],['EN038',1,false,false],['SD080',1,true,false],
+ ]){
+  game.activeMerchant={sourceCard,severity,locationKey:'1,0',rarities:['Common'],onePurchase,closed:false};
+  assert.equal(A.adventureService(game,'Aldric')?.source??null,permitted?sourceCard:null);
+  game.activeMerchant.closed=true;
+  assert.equal(A.token(game,'Aldric'),null);
+ }
+});

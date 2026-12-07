@@ -1,4 +1,4 @@
-// Move a recovered copy to the acting Hero's bag during authorized Downtime.
+// Move a recovered copy to the acting Hero's bag at an authorized service.
 (function (root, factory) {
  const node = typeof module === 'object' && module.exports;
  const api = factory(
@@ -6,10 +6,11 @@
   () => node ? require('./merchant-terrain-rules-33627.js') : root.ascMerchantTerrainRules33627,
   () => node ? require('./masterworks-downtime-rules-1061.js') : root.ascMasterworksDowntime1061,
   () => node ? require('./equipment-instances-1061.js') : root.ascEquipmentInstances1061,
+  () => node ? require('./first-visit-rules-v1061.js') : root.ascFirstVisit1061,
  );
  if (node) module.exports = api;
  else root.ascPartyStashAllocation1061 = api;
-})(globalThis, function (stash, merchant, downtime, instances) {
+})(globalThis, function (stash, merchant, downtime, instances, firstVisit) {
  'use strict';
 
  const inventoryFields = new Set(['key', 'kind', 'id', 'qty']);
@@ -20,16 +21,66 @@
  const list = value => Array.isArray(value) ? value : [];
  const record = value => !!value && typeof value === 'object' && !Array.isArray(value);
  const invalidCopy = 'That Party Stash copy or quantity changed. Refresh the Stash.';
+ const cityServices = new Set(['L000', 'L051', 'L088', 'L125', 'L162', 'L199']);
+ const marketScenarios = {
+  L065: ['Q014', 'Q015', 'Q016', 'Q022'],
+  L131: ['Q046'],
+  L167: ['Q049', 'Q058'],
+  L201: ['Q070'],
+ };
+
+ function adventureService(game, hero) {
+  const c = game?.campaign, shop = merchant();
+  if (!c?.currentQuest || c.campaignEnded || game.phase !== 'Hero Phase' || !shop) return null;
+  const position = shop.position(game, hero);
+  if (!position) return null;
+  const key = `${position.x},${position.y}`, site = game.tiles?.[key], id = site?.id, services = firstVisit();
+  if (!id || site.revealed === false || site.unrevealed || site.faceDown || site.tradingPermitted === false ||
+      site.tradeDisabled === true || site.commercePermitted === false || c.tradeDisabled === true || c.commercePermitted === false ||
+      !services?.serviceSiteOpen(game, {id, key, hero}) || services.blocking(game, hero)) return null;
+  const offer = shop.offer(game, hero), access = shop.access(game, hero);
+  // Buy-only offers do not create a full merchant service.
+  const source = offer?.sourceCard ?? (offer?.name === 'Traveling Merchant' && Number.isFinite(offer.severity) ? 'EN029' : null);
+  const trade = source === 'EN029' || source === 'EN011' && !offer.onePurchase ||
+   source === 'EN038' && Number(offer.severity) >= 3 && Number(offer.severity) <= 4;
+  if (trade && access?.ok) return {key, id, name: access.name, source,
+   serial: offer.serial ?? game.mechanics33621?.encounterSerial ?? null};
+  if (id === 'L047' && access?.ok && !offer) return {key, id, name: access.name, source: id};
+  const scenarioPermission = c.serviceAccess?.[id] === true || site.tradingPermitted === true;
+  const civicPermission = scenarioPermission || site.hubServicesAvailable === true || c.hubServicesAvailable === true;
+  // The printed market Locations offer general trade in their mapped Scenarios.
+  // Grand Market is an active crisis district in Q022 until the party saves it.
+  const market = marketScenarios[id];
+  const savedMarket = c.genericQuest?.id === 'Q022' && c.genericQuest.flags?.saved?.L065 === true ||
+   c.questStatus?.Q022 === 'Completed' && c.c2SavedDistricts?.['Grand Market'] === true;
+  const marketAvailable = market && (scenarioPermission || market.includes(c.currentQuest)) &&
+   (id !== 'L065' || c.currentQuest !== 'Q022' || savedMarket);
+  if ((cityServices.has(id) && civicPermission || marketAvailable) &&
+      !shop.reputation(game).refuse) return {key, id, name: site.name || access?.name || id, source: id};
+  return null;
+ }
 
  function accessError(game, hero) {
   const campaign = game?.campaign;
-  if (campaign?.downtime !== true || campaign.campaignEnded) return 'Allocate Party Stash items during Campaign Downtime.';
+  if (!campaign || campaign.campaignEnded) return 'The Party Stash is unavailable after the Campaign ends.';
   if (!list(game.partyHeroes).includes(hero) || !(Number(merchant()?.body(game, hero)?.hp) > 0) ||
       ['Downed', 'Lost', 'Dead'].includes(campaign.heroFates?.[hero]?.status)) return 'Choose an eligible surviving Hero.';
+  if (campaign.downtime !== true && !adventureService(game, hero)) {
+   return 'Allocate Party Stash items during Campaign Downtime or at an open merchant or city service allowed by the Scenario.';
+  }
   if ((game.inventory != null && !record(game.inventory)) || (game.inventory?.[hero] != null && !Array.isArray(game.inventory[hero]))) {
    return 'The Hero’s Inventory is unavailable.';
   }
   return null;
+ }
+
+ function allocationToken(game, hero) {
+  if (game?.campaign?.downtime === true) return downtime()?.token(game);
+  const site = adventureService(game, hero);
+  if (!site) return null;
+  const c = game.campaign;
+  return JSON.stringify(['stash-service', c.instanceId32537, c.currentQuest, c.day, c.questAttempt,
+   game.questTransitionAuthority33626?.epoch, game.round, hero, site.key, site.id, site.source, site.serial ?? null]);
  }
 
  function attachmentPresent(copy) {
@@ -138,8 +189,9 @@
   const unavailable = accessError(game, hero);
   if (unavailable) return {error: unavailable};
   const {token, stashId, quantity} = command || {};
-  if (typeof token !== 'string' || token !== downtime()?.token(game)) {
-   return {error: 'This Downtime has changed. Refresh the Party Stash.'};
+  if (typeof token !== 'string' || token !== allocationToken(game, hero)) {
+   return {error: game.campaign.downtime === true ? 'This Downtime has changed. Refresh the Party Stash.' :
+    'The Party Stash service has changed. Refresh the Party Stash.'};
   }
   if (typeof stashId !== 'string' || !Number.isSafeInteger(quantity) || quantity < 1) return {error: invalidCopy};
   const {ledger, rows} = candidates(game, hero);
@@ -157,5 +209,5 @@
   return {stashId, entryId: view.entryId, itemId: view.itemId, kind: view.kind, quantity, remaining};
  }
 
- return {options, allocate};
+ return {options, allocate, accessError, token:allocationToken, adventureService};
 });

@@ -555,3 +555,81 @@ for(const id of ['EQ143','EQ142'])test(`Stonebrook Downtime buys the one physica
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+for(const [siteId,siteName,quest,event,authorized] of [
+ ['L047','Merchant Caravan','Q002','WE001',true],['L051','Valewatch','Q014','WE005',true],
+ ['L167','Saltmarket','Q049','WE017',true],['L201','Dawn Bazaar','Q070','WE024',true],
+ ['L047','Merchant Caravan','Q002','WE001',false],['L001','Traveling Merchant','Q002','WE001',true],
+])test(`room Party Stash ${authorized?'allocates through':'protects stock at a closed'} ${siteName} during the Adventure`,{timeout:16000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-adventure-stash-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),{game}=fixture({extraRecovered:[item('loot','LT031',3)]});
+  const file=path.join(dir,room+'.json');
+  Object.assign(game.campaign,{downtime:false,currentQuest:quest,activeEvent:event,serviceAccess:siteId==='L051'?{[siteId]:true}:{}});
+  game.hero.x=1;
+  const traveling=siteName==='Traveling Merchant';
+  Object.assign(game.tiles['1,0'],{id:siteId,name:traveling?'Forest Path':siteName,terrain:'Road',revealed:true,enemies:[]});
+  if(traveling){
+   const {catalog}=require('../public/encounter-deck-rules-33624.js');
+   game.encDeck=[{...catalog(game).find(card=>card.id==='EN029'),uid:'stash-traveling-merchant',fixedSeverity:4}];
+  }
+  if(!authorized)game.tiles['1,0'].enemies=[{enemyId:'E001',name:'Goblin Raider',hp:6,max:6,conditions:[]}];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Seraphine');players.push(owner,peer);
+  if(traveling){
+   const claim=await owner.command({id:'merchant-turn',op:'CLAIM_TURN',round:game.round},'TURN_COMMAND');
+   assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const draw=await owner.command({id:'merchant-draw',op:'ENCOUNTER_DRAW',source:'Travel',round:game.round,
+    origin:{x:1,y:0,hero:'Aldric'}},'EXPLORATION_COMMAND');
+   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const next=draw.data.result.pending;
+   assert.deepEqual([next.card.id,next.card.uid,next.severity],['EN029','stash-traveling-merchant',4]);
+   const resolved=await owner.command({id:'merchant-resolve',op:'ENCOUNTER_RESOLVE',round:game.round,
+    encounterSerial33621:next.encounterSerial33621},'EXPLORATION_COMMAND');
+   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
+  }
+
+  const before=(await peer.state()).data.game,onSite=structuredClone(before);
+  onSite.tiles['1,0'].enemies=[];
+  const token=allocation.token(onSite,'Aldric'),row=allocation.options(onSite,'Aldric').find(item=>item.itemId==='LT031');
+  assert.equal(typeof token,'string');assert.equal(row.maxQuantity,3);
+  const command={id:'adventure-claim',op:'STASH_ALLOCATE',type:'STASH',token,stashId:row.stashId,quantity:1};
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await peer.command(command)).data.reason,/open merchant or city service/);
+  if(!authorized){
+   assert.match((await owner.command(command)).data.reason,/open merchant or city service/);
+   assert.deepEqual((await peer.state()).data.game.campaign.partyStash1061,before.campaign.partyStash1061);
+   return;
+  }
+  assert.match((await owner.command({...command,token:prep.token(before)})).data.reason,/service has changed/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game.campaign.partyStash1061,before.campaign.partyStash1061);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await owner.command(command);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.remaining,2);
+  const check=after=>{
+   assert.equal(after.campaign.downtime,false);
+   assert.deepEqual(after.inventory.Aldric,[...before.inventory.Aldric,item('loot','LT031')]);
+   assert.deepEqual(after.inventory.Seraphine,before.inventory.Seraphine);
+   for(const field of ['gold','actions','equipped','lootDeck'])assert.deepEqual(after[field],before[field],field);
+   assert.deepEqual(after.campaign.partyStash1061.receipts,before.campaign.partyStash1061.receipts);
+   assert.deepEqual(after.activeMerchant,before.activeMerchant);
+  };
+  check((await peer.state()).data.game);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',owner.token);players.push(resumed);
+  assert.equal((await resumed.command(command)).data.duplicate,true);
+  check((await resumed.state()).data.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

@@ -149,10 +149,9 @@ function rememberSacredForge(g,key){
 }
 function campaignUsed(g,id){return !!campaignState(g,false)?.used?.[id]}
 function markUsed(g,rec){if(catalog[rec.id]?.campaign&&!rec.deferred){const st=campaignState(g);st.used[rec.id]={hero:rec.target||rec.owner||rec.hero,quest:g.campaign?.currentQuest,day:g.campaign?.day,declined:!!rec.declined}}}
-function serviceAvailable(g,rec){const t=g.tiles?.[rec.key],c=g.campaign||{},id=rec.id;if(!t||t.id!==id||!clear(t)||c.campaignEnded||t.locked||t.sealed||t.serviceDisabled||t.servicesSuspended||t.servicesAvailable===false||t.damaged||t.destroyed||t.functional===false||c.servicesSuspended===true||c.serviceAccess?.[id]===false||c.facilityChanges?.[id]?.disabledAll)return false;
+function serviceSiteOpen(g,rec){const t=g.tiles?.[rec.key],c=g.campaign||{},id=rec.id;if(!t||t.id!==id||!clear(t)||c.campaignEnded||t.locked||t.sealed||t.serviceDisabled||t.servicesSuspended||t.servicesAvailable===false||t.damaged||t.destroyed||t.functional===false||c.servicesSuspended===true||c.serviceAccess?.[id]===false||c.facilityChanges?.[id]?.disabledAll)return false;
  if(c.disabledServices?.includes?.(id)||c.damagedSites?.includes?.(id)||c.destroyedSites?.includes?.(id))return false;
  if(HUBS.has(id)&&!c.downtime&&t.hubServicesAvailable!==true&&c.hubServicesAvailable!==true&&c.serviceAccess?.[id]!==true)return false;
- if((id==='L088'||id==='L129')&&c.downtime!==true)return false;
  const faction=factions[id],score=Number(c.factionReputation3342?.[faction]||0);
  if(faction&&score<=-3||id==='L129'&&score<1)return false;
  if(c.tradeDisabled===true||c.commercePermitted===false||t.tradeDisabled===true||t.commercePermitted===false){if(['L047','L065','L073','L075','L089','L093','L127','L130','L131','L164','L165','L166','L167','L201','L202','L205'].includes(id))return false}
@@ -161,6 +160,9 @@ function serviceAvailable(g,rec){const t=g.tiles?.[rec.key],c=g.campaign||{},id=
  if(['L089','L090','L093'].includes(id)&&c.c3SavedFacilities?.[id]===false)return false;
  if(id==='L047'&&(!merchant()?.access(g,rec.hero||here(g,rec.key)[0])||c.currentQuest==='Q001'&&t.tradingPermitted===false))return false;
  return true
+}
+function serviceAvailable(g,rec){
+ return !(['L088','L129'].includes(rec.id)&&g.campaign?.downtime!==true)&&serviceSiteOpen(g,rec);
 }
 const commonDef=(id,kind='loot')=>{const d=merchant()?.definition(id,kind);return d?.rarity==='Common'&&!d.quest?d:null};
 const listed=d=>Number(String(d?.value??0).match(/\d+/)?.[0]||0);
@@ -1230,5 +1232,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

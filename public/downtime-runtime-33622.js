@@ -242,11 +242,14 @@ async function requestEpitaph(hero,{token,receiptKey,text}={}){
 async function requestStashAllocation(hero,{token,stashId,quantity}={}){
  resetRoom();
  const game=G();
- if(!preparationEnabled()||game.campaign.downtime!==true)return fail('Allocate Stash items during Campaign Downtime.');
+ const stash=window.ascPartyStashAllocation1061;
+ if(window.ascMasterworksDowntimeCapability1061?.enabled(game)!==true||!stash)return {error:'Party Stash allocation is unavailable.'};
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Allocate items to your own Hero.');
  if(!connected())return fail('Reconnect to the party before allocating an item.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};
- if(token!==preparation().token(game))return fail('This Downtime has changed. Refresh the Party Stash.');
+ const error=stash.accessError(game,hero);
+ if(error)return {error};
+ if(typeof token!=='string'||token!==stash.token(game,hero))return {error:'Party Stash access changed. Open it again.'};
  return request(hero,'STASH','',{op:'STASH_ALLOCATE',token,stashId,quantity});
 }
 function useVillageService(hero,service){

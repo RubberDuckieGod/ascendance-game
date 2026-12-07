@@ -18,7 +18,9 @@
  async function claim(row,quantity){
   if(pending||!available()||scope()!==openScope)return;
   const currentHero=hero(),current=game();
-  const request={token:window.ascMasterworksDowntime1061.token(current),stashId:row.stashId,quantity};
+  const error=rules().accessError(current,currentHero);
+  if(error){notice.textContent=error;refresh();return}
+  const request={token:rules().token(current,currentHero),stashId:row.stashId,quantity};
   pending=true;
   notice.textContent='Allocating item…';
   refresh();
@@ -32,7 +34,7 @@
   }catch(_){result={error:'The allocation could not be confirmed. Try again.'}}
   pending=false;
   if(!dialog.open||scope()!==openScope)return;
-  notice.textContent=result?.error||(result?.pending?'Wait for your current Downtime activity.':`${row.itemName} allocated.`);
+  notice.textContent=result?.error||(result?.pending?'Wait for your current activity.':`${row.itemName} allocated.`);
   refresh();
  }
 
@@ -42,12 +44,17 @@
   card.append(element('b',`${row.quantity} × ${row.itemName}`));
   if(row.attached)card.append(element('p','Has an attached enhancement'));
   if(row.maxQuantity>0){
-   const form=element('form'),label=element('label','Quantity '),input=element('input');
-   input.type='number';input.min='1';input.max=String(row.maxQuantity);input.step='1';input.value='1';input.required=true;
+   const form=element('form');
+   const quantity=element('select');
+   if(row.maxQuantity>1){
+    const label=element('label','Quantity ');
+    for(let count=1;count<=row.maxQuantity;count++)quantity.append(element('option',count));
+    quantity.disabled=pending;
+    label.append(quantity);form.append(label);
+   }
    const action=element('button','Allocate to my Hero');action.type='submit';
-   action.disabled=input.disabled=pending;
-   label.append(input);form.append(label,action);
-   form.onsubmit=event=>{event.preventDefault();void claim(row,Number(input.value))};
+   action.disabled=pending;form.append(action);
+   form.onsubmit=event=>{event.preventDefault();void claim(row,Number(quantity.value||1))};
    card.append(form);
   }else if(row.reason)card.append(element('p',row.reason));
   return card;
@@ -93,6 +100,8 @@
    const button=document.getElementById(id);
    if(button)button.hidden=!available();
   }
+  const merchantButton=document.getElementById('merchantPartyStash1061');
+  if(merchantButton)merchantButton.hidden=!available()||!!rules().accessError(game(),hero());
   if(!dialog?.open)return;
   if(!available()||scope()!==openScope){dialog.close();return}
   const current=game(),currentHero=hero();
@@ -100,7 +109,7 @@
   const mayControl=typeof mpCanControl!=='function'||mpCanControl(currentHero);
   const connected=!remote()||(typeof mpConnected==='function'&&mpConnected()&&mpJoinReady);
   const rows=rules().options(current,mayControl&&connected?currentHero:null);
-  const next=JSON.stringify([rows,pending,currentHero,current.campaign.downtime]);
+  const next=JSON.stringify([rows,pending,currentHero]);
   if(next===signature)return;
   signature=next;
   if(!rows.length){content.replaceChildren(element('p','The Party Stash is empty.'));return}
@@ -135,7 +144,7 @@
    .party-stash-dialog1061 header{justify-content:space-between}
    .party-stash-dialog1061 h2{font-size:1.2rem;margin:0}
    .party-stash-dialog1061 article{margin-top:8px}
-   .party-stash-dialog1061 input{width:4rem}
+   .party-stash-dialog1061 select{min-width:3rem;padding:7px;background:#222d2f;color:inherit;border:1px solid #8e7953;border-radius:6px}
    .party-stash-dialog1061 details{border-top:1px solid #564c35;margin-top:12px;padding-top:8px}
    .party-stash-dialog1061 summary{cursor:pointer}
   `));
@@ -146,6 +155,8 @@
   }
   const downtimeButton=document.getElementById('downtimePartyStash1061');
   if(downtimeButton)downtimeButton.onclick=open;
+  const merchantButton=document.getElementById('merchantPartyStash1061');
+  if(merchantButton)merchantButton.onclick=open;
   const before=window.render;
   if(typeof before==='function')window.render=function(){const result=before.apply(this,arguments);refresh();return result};
   window.ascPartyStashUI1061={available,open};
