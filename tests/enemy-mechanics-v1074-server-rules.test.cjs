@@ -23943,3 +23943,188 @@ for(const scenario of ['Twin Strike defeat','Ethereal Form','original Attack def
  assert.equal((await read()).lyra.x,1);
  t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,flurry:flurry.secondEventId,cardMove:false}));
 });
+
+for(const terminal of [false,true])test(`Q002 hosted Wolf Rider Sweep ${terminal?'ends an attempt when the final Wagon is destroyed':'removes a Supply at the real immediate activation start'}`,{timeout:15000},async()=>{
+ const R=require('../public/location-quest-rules-33627.js');
+ const name='Q002-WOLF-RIDER-WAGON-'+(++roomSerial),file=path.join(dir,name+'.json'),from='1,0';
+ const game=fixture('E013',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q002',questStatus:{Q002:'Available'},q002:{resolved:false,caravanRevealed:true,
+   wagons:[{id:1,x:1,y:0,supply:terminal?1:3,rescued:false,destroyed:false},{id:2,x:1,y:0,supply:terminal?0:3,rescued:false,destroyed:terminal}]}});
+  Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook',enemies:[]});
+  Object.assign(g.tiles[from],{id:'L047',name:'Merchant Caravan',enemies:[enemy]});
+  enemy.conditions=['Stunned'];
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Lyra',actions:{Lyra:2,Aldric:0},
+   passed:{},started:{Lyra:true,Aldric:false},startSeqByHero:{Lyra:1,Aldric:0},activationSeq:1,seq:4};
+  const uid=W.uid(g,enemy);
+  W.apply(g,{id:uid+':wolf-rider-sweep',type:'immediateActivation',sourceId:'EN023',sourceUid:uid,targetUid:uid,ability:'Wolf Rider Sweep'});
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:name,state:{adventureStarted32723:true,game}}));
+ const worker=await connect(name,'Lyra'),peer=await connect(name,'Aldric');
+ for(const client of [worker,peer])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const job=(await worker.wait(worker.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256}),m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const current=async()=>(await peer.canonical()).data.game;
+ const original=await current(),read=state=>({wagons:state.campaign.q002.wagons.map(wagon=>wagon.supply),
+  raids:state.campaign.q002[R.q002WagonRaidField]??null,health:[state.hp,state.lyra.hp]});
+ const before=read(original);
+ const propose=shouldRaid=>{
+  const state=copy(job.state),enemy=one(state.game);
+  enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
+  const opts={token:`q002-worker-enemy:${enemy.statusEnemySerial33627}`,round:1,maxHp:enemy.max};
+  const status=S.start(enemy,opts);
+  assert.equal(status.alive,true);assert.equal(status.stunned,true);
+  if(shouldRaid)assert.equal(R.raidQ002WagonAtStart(state.game,from,W.C.get(W.enemyId(enemy)).traits,{enemyId:enemy.roomEnemyId3301}).supply,terminal?0:2);
+  S.end(enemy,opts);
+  W.state(state.game).pending=W.state(state.game).pending.filter(effect=>effect.id!==job.effect.id);
+  return {token:job.token,beforeDigest:job.beforeDigest,state,sourceHash1074:C.source.sha256,wolfRiderActivationSerial:1};
+ };
+ const submit=(client,command)=>client.wait(client.send('ENEMY_ACTIVATION_RESULT1074',command),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.match((await submit(worker,propose(false))).data.reason,/Goblin starting/);
+ assert.deepEqual(read(await current()),before);
+ const valid=propose(true),blocker=file+'.tmp';
+ fs.mkdirSync(blocker);
+ try{
+  assert.match((await submit(worker,valid)).data.reason,/Wolf Rider Sweep could not be saved/);
+  assert.deepEqual(read(await current()),before);
+ }finally{fs.rmdirSync(blocker)}
+ const phaseAt=worker.messages.length;
+ const committed=await submit(worker,valid);
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual(read(await current()),read(saved));
+ assert.deepEqual(read(saved),{...before,wagons:terminal?[0,0]:[2,3],raids:{round:1,raids:[{
+  enemyId:one(saved).roomEnemyId3301,from,wagonId:1,supplyBefore:terminal?1:3,supplyAfter:terminal?0:2,
+ }]}});
+ assert.equal((await submit(worker,valid)).data.duplicate,true);
+ if(terminal){
+  const job=(await worker.wait(phaseAt,m=>m.type==='ROUND_RESOLVE')).data;
+  assert.equal(job.reason,'q002-wagons-destroyed');
+  const state=(await worker.canonical()).data,board=state.game;
+  const day=board.campaign.day,outcome={quest:'Q002',outcome:'Failed',day};
+  Object.assign(board,{phase:'Hero Phase',round:1,passedHeroes32521:{}});
+  for(const tile of Object.values(board.tiles))tile.enemies=[];
+  Object.assign(board.campaign,{downtime:true,day:day+1,lastQuestOutcome:outcome,q002:{wagons:[],caravanRevealed:false,resolved:false}});
+  board.campaign.history.push({event:'WE001',...outcome});
+  const commit=proposal=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+   beforeDigest:job.beforeDigest,fromRound:job.round,state:proposal}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+  const declined=copy(state);declined.game.campaign.lastQuestOutcome.outcome='Completed';
+  assert.match((await commit(declined)).data.reason,/failed Q002 attempt/);
+  const done=await commit(state);
+  assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+  const failed=await current();
+  assert.equal(failed.campaign.downtime,true);
+  assert.equal(failed.campaign.day,day+1);
+  assert.deepEqual(failed.campaign.lastQuestOutcome,outcome);
+  assert.deepEqual(failed.campaign.q002.wagons,[]);
+  return;
+ }
+
+ const credential=(await worker.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(worker.ws,'close');worker.ws.terminate();await closed;
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(read((await resumed.canonical()).data.game),read(saved));
+});
+
+test('Q002 paid Travel draws the Wolf Rider Sweep and a Scout raids only after its escort is Downed',{timeout:15000},async()=>{
+ const R=require('../public/location-quest-rules-33627.js'),E=require('../public/encounter-effects-v1070.js');
+ const D=require('../public/encounter-deck-rules-33624.js');
+ const wagonSite='1,0',roomId='Q002-PAID-SWEEP-WAGON-'+(++roomSerial),file=path.join(dir,roomId+'.json');
+ const game=fixture('E001',{setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q002',questStatus:{Q002:'Available'},q002:{resolved:false,caravanRevealed:true,
+   wagons:[{id:1,x:1,y:0,supply:3,rescued:false,destroyed:false},{id:2,x:2,y:0,supply:3,rescued:false,destroyed:false}]}});
+  Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook',enemies:[]});
+  Object.assign(g.tiles[wagonSite],{id:'L001',name:'Forest Path',terrain:'Road',enemies:[]});
+  Object.assign(g.tiles['2,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',enemies:[],edges:{W:true,E:true}});
+  g.tiles['3,0']={id:'L004',name:'River Crossing',terrain:'Road',edges:{W:true,E:true},enemies:[]};
+  g.tiles['4,0']={id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},enemies:[]};
+  g.hero.x=4;g.lyra.hp=1;
+  g.encDeck=[{...D.catalog(g).find(card=>card.id==='EN023'),uid:'wagon-sweep-stock',fixedSeverity:5}];
+ }});
+ fs.writeFileSync(file,JSON.stringify({room:roomId,state:{adventureStarted32723:true,game}}));
+ const traveler=await connect(roomId,'Lyra'),survivor=await connect(roomId,'Aldric');
+ for(const client of [traveler,survivor])await client.wait(client.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const current=async()=>(await survivor.canonical()).data.game;
+ assert.equal((await traveler.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await traveler.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move-action-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const entered=await traveler.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:1,y:0}}],
+  enemyMoves1074:[{hero:'Lyra',fromKey:'0,0',toKey:wagonSite,surcharge:0,entryHpDelta:0,forced:false,ordinaryPaid1061:true}]});
+ assert.equal(entered.type,'HERO_COMMAND_ACK',entered.data.reason);
+ const atWagon=await current();
+ assert.deepEqual([atWagon.lyra.x,atWagon.lyra.hp,atWagon.lyra.actions],[1,1,2]);
+ const drawn=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:1,y:0,hero:'Lyra'}});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ const next=drawn.data.result.pending;
+ assert.deepEqual([next.card.id,next.card.uid,next.severity],['EN023','wagon-sweep-stock',5]);
+ const settled=await traveler.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:next.encounterSerial33621});
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ const opened=await current(),group=opened.tiles[wagonSite].enemies;
+ assert.deepEqual(group.map(W.enemyId),['E013','E004']);
+ const getJob=client=>client.wait(client.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256}),
+  m=>['ENEMY_ACTIVATION_RESOLVE1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ const result=async(client,job,participate)=>{
+  const state=copy(job.state),g=state.game,target=W.find(g,job.enemyId,false),enemy=target.en;
+  const serial=enemy.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1,options={token:`worker-enemy:${serial}`,round:g.round,maxHp:enemy.max};
+  assert.equal(S.start(enemy,options).alive,true);
+  const value=participate(g,enemy,target.key);
+  W.activationStart(g,enemy);W.activationEnd(g,enemy);S.end(enemy,options);
+  E.recordWolfRiderActivation(g,job.effect);
+  const packet={token:job.token,beforeDigest:job.beforeDigest,state,sourceHash1074:C.source.sha256,wolfRiderActivationSerial:serial};
+  const send=()=>client.wait(client.send('ENEMY_ACTIVATION_RESULT1074',packet),
+   m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+  return {value,send};
+ };
+ const first=await getJob(traveler);
+ assert.equal(first.type,'ENEMY_ACTIVATION_RESOLVE1074',first.data.reason);
+ assert.equal(first.data.enemyId,group[0].roomEnemyId3301);
+ const attack=await result(traveler,first.data,(g,enemy,from)=>{
+  assert.equal(R.raidQ002WagonAtStart(g,from,W.C.get(W.enemyId(enemy)).traits,{enemyId:enemy.roomEnemyId3301}),null);
+  return S.heroDamage(g,'Lyra',Math.max(1,1+enemy.attack-1),{isAttack:true,meleeAttack:true,enemyRules1074:true});
+ });
+ assert.equal(attack.value,1);
+ const blockedEscort=await attack.send();
+ assert.equal(blockedEscort.type,'ENEMY_ACTIVATION_ACK1074',blockedEscort.data.reason);
+ const downed=await current();
+ assert.equal(downed.lyra.hp,0);
+ assert.deepEqual(downed.campaign.q002.wagons.map(w=>w.supply),[3,3]);
+ const second=await getJob(traveler);
+ assert.equal(second.type,'ENEMY_ACTIVATION_RESOLVE1074',second.data.reason);
+ assert.equal(second.data.enemyId,group[1].roomEnemyId3301);
+ const scout=await result(traveler,second.data,(g,enemy,from)=>
+  R.raidQ002WagonAtStart(g,from,W.C.get(W.enemyId(enemy)).traits,{enemyId:enemy.roomEnemyId3301}));
+ assert.equal(scout.value.supply,2);
+ const raided=await scout.send();
+ assert.equal(raided.type,'ENEMY_ACTIVATION_ACK1074',raided.data.reason);
+ assert.equal((await scout.send()).data.duplicate,true);
+ const final=await current(),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const board of [final,saved]){
+  assert.equal(board.hp,atWagon.hp);assert.equal(board.lyra.hp,0);
+  assert.deepEqual(board.campaign.q002.wagons.map(w=>w.supply),[2,3]);
+  assert.deepEqual(board.campaign.q002[R.q002WagonRaidField],{round:1,raids:[{
+   enemyId:group[1].roomEnemyId3301,from:wagonSite,wagonId:1,supplyBefore:3,supplyAfter:2,
+  }]});
+  assert.equal(E.pendingWolfRiderSweep(board),undefined);
+  assert.equal(E.wolfRiderActivated(board,W.find(board,group[1].roomEnemyId3301,true).en),true);
+ }
+ const claim=await survivor.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const phases=[traveler.messages.length,survivor.messages.length];
+ const pass=await survivor.rpc('TURN_COMMAND','PASS');
+ assert.equal(pass.type,'TURN_COMMAND_ACK',pass.data.reason);
+ const [worker,issued]=await Promise.all([traveler,survivor].map((client,i)=>client.wait(phases[i],
+  packet=>['ROUND_RESOLVE','ROUND_RESOLVE_WAIT'].includes(packet.type)))).then(([a,b])=>a.type==='ROUND_RESOLVE'?[traveler,a]:[survivor,b]);
+ const job=issued.data,roundState=(await worker.canonical()).data;
+ const phaseGame=roundState.game,hotfix=require('../public/hotfix-rules-v1067.js');
+ phaseGame.phase='World Phase';
+ hotfix.q002EndEnemyPhase(phaseGame,hero=>S.body(phaseGame,hero).hp>0?S.position(phaseGame,hero):null,
+  (x,y,a,b)=>Math.abs(x-a)+Math.abs(y-b));
+ Object.assign(phaseGame,{phase:'Hero Phase',round:2,passedHeroes32521:{}});
+ const packet={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:1,state:roundState};
+ const finish=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',packet),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(finish.type,'ROUND_RESOLVE_ACK',finish.data.reason);
+ const advanced=await current();
+ assert.equal(advanced.round,2);
+ assert.deepEqual(advanced.campaign.q002.wagons.map(w=>w.supply),[2,3]);
+ assert.deepEqual(advanced.campaign.q002[R.q002WagonRaidField],saved.campaign.q002[R.q002WagonRaidField]);
+});

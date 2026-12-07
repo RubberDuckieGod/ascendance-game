@@ -3945,14 +3945,16 @@ async function q002OpenStrongbox(){
  if(loot)showLootNotice(`${hero} gained ${loot.name}`,`${loot.category} · ${loot.rarity}<br>${loot.effect||''}`);
  render();if(!room)mpScheduleState();return true;
 }
-function q002EnemyWagonRaid(en,p){
+function q002EnemyWagonRaid(en,p,{deferDefeat=false}={}){
  if(!q002Active())return false;
  const reference=enemyReference1071(en).data;
- const wagon=window.ascLocationQuestRules33627.raidQ002WagonAtStart(g,key(p.x,p.y),en.traits?.length?en.traits:reference.traits);
+ const enemyId=en.roomEnemyId3301||en.enemyUid1074||window.ascEnemyWorld1074?.uid(g,en);
+ const wagon=window.ascLocationQuestRules33627.raidQ002WagonAtStart(g,key(p.x,p.y),en.traits?.length?en.traits:reference.traits,{enemyId});
  if(!wagon)return false;
  log(`Q002 — UNATTENDED WAGON: ${en.name} removes 1 Supply from Wagon ${wagon.id}. ${wagon.supply} Supply remain.`);
  if(wagon.destroyed)log(`Q002: Wagon ${wagon.id} is destroyed.`);
- checkQ002Objective();return true;
+ if(!deferDefeat)checkQ002Objective();
+ return true;
 }
 function q002EndEnemyPhase(){
  if(!q002Active())return;
@@ -5691,13 +5693,13 @@ async function endTurn(){
   const statusStart33627=window.ascStatus33627.enemyStart(en,p);
   try{
   if(!statusStart33627.alive)continue;
+  if(q002EnemyWagonRaid(en,p)&&questResolutionEpoch3283!==roundEpoch3283)return;
   if(statusStart33627.standing){
    await window.ascEnemyRuntime1074?.offerMaleficEcho(en,statusStart33627.removedStatus);
    log(`${en.name} spends its Action to Stand.`);continue;
   }
   if(statusStart33627.stunned){log(`${en.name} is Stunned and cannot activate.`);continue}
   if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en))await ascEnemyRuntime1074.begin(en);else enemyStartActivation322(en,p);
-  if(q002EnemyWagonRaid(en,p)&&questResolutionEpoch3283!==roundEpoch3283)return;
   if(q001GoblinAttacksVillager(en,p)){if(questResolutionEpoch3283!==roundEpoch3283)return;render();await new Promise(r=>setTimeout(r,150));if(questResolutionEpoch3283!==roundEpoch3283)return;continue}
   if(window.ascEnemyRuntime1074?.ready()&&ascEnemyRuntime1074.handles(en)){await ascEnemyRuntime1074.activate(en,{started:true,statusAlreadyStarted:true});continue}
   let target=window.ascBattlefieldSupport1071.target(g,p.x,p.y)||chooseEnemyTarget(en,p.x,p.y);if(!target)continue;log(`${en.name} selects ${target.name} as its target.`);
@@ -12437,6 +12439,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       if(!partyAllDefeated())throw new Error('Goblin Trap quest defeat is waiting for the authoritative Hero Health.');
       log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
       resolveQuestAttempt('Failed');
+     }else if(data.reason==='q002-wagons-destroyed'){
+      if(!window.ascLocationQuestRules33627.q002WagonsDestroyed(g))throw new Error('Q002 defeat is waiting for the authoritative Wagon Supply.');
+      checkQ002Objective();
      }else await endTurn({__roomAuthority3300:true,token:data.token,phaseTxnId:data.phaseTxnId||null});
      worker3300.executing=false;
      const failureReset33625=g?.campaign?.downtime===true&&g?.campaign?.lastQuestOutcome?.outcome==='Failed'&&g?.campaign?.lastQuestOutcome?.quest===worker3300.quest&&Number(g?.round)===1;

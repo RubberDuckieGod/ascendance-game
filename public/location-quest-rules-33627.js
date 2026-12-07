@@ -1241,14 +1241,82 @@ function preserve(before,next,context={}){
  }
  const wagonKey=w=>Number(w.x)+','+Number(w.y);
  const wagonEdges={N:[0,-1,'S'],E:[1,0,'W'],S:[0,1,'N'],W:[-1,0,'E']};
- function raidQ002WagonAtStart(g,from,traits){
-  if(!q002Active(g)||!String(traits||'').split(/[;,]/).some(trait=>/^goblin$/i.test(trait.trim())))return null;
-  if(party(g).some(h=>Number(body(g,h)?.hp)>0&&pos(g,h)&&wagonKey(pos(g,h))===from))return null;
-  const wagon=(g.campaign.q002.wagons||[]).find(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0&&wagonKey(w)===from);
+ const q002WagonRaidField='wagonRaids1102';
+ const isGoblin=traits=>String(traits||'').split(/[;,]/).some(trait=>/^goblin$/i.test(trait.trim()));
+ const activeWagonAt=(wagons,from)=>wagons.find(w=>!w.rescued&&!w.destroyed&&Number(w.supply)>0&&wagonKey(w)===from);
+ const wagonAttended=(g,from)=>party(g).some(h=>Number(body(g,h)?.hp)>0&&!statusRules()?.offBoard(body(g,h))&&
+  pos(g,h)&&wagonKey(pos(g,h))===from);
+ function raidQ002WagonAtStart(g,from,traits,{enemyId}={}){
+  if(!q002Active(g)||!isGoblin(traits)||wagonAttended(g,from))return null;
+  const q=g.campaign.q002,wagon=activeWagonAt(q.wagons||[],from);
   if(!wagon)return null;
-  wagon.supply=Number(wagon.supply)-1;
+  const round=Number(g.round),prior=q[q002WagonRaidField],raids=prior?.round===round?prior.raids:[];
+  if(enemyId&&raids.some(raid=>raid.enemyId===enemyId))return null;
+  const supplyBefore=Number(wagon.supply);
+  wagon.supply=supplyBefore-1;
   if(wagon.supply===0)wagon.destroyed=true;
+  if(enemyId){
+   raids.push({enemyId,from,wagonId:wagon.id,supplyBefore,supplyAfter:wagon.supply});
+   q[q002WagonRaidField]={round,raids};
+  }
   return wagon;
+ }
+ function validateQ002WagonRaids(before,next,{immediateEnemy}={}){
+  if(!q002Active(before)||next?.campaign?.currentQuest!=='Q002')return null;
+  const q=before.campaign.q002,resolved=next.campaign.q002,round=Number(before.round);
+  const error='Each lost Wagon Supply needs one Goblin starting its activation at an unattended Wagon.';
+  if(!Array.isArray(resolved?.wagons)||resolved.wagons.length!==(q.wagons||[]).length)return error;
+  const claimed=resolved[q002WagonRaidField],prior=q[q002WagonRaidField];
+  const isCurrent=claimed?.round===round,raids=isCurrent?claimed.raids:[];
+  if(!Array.isArray(raids)||!isCurrent&&JSON.stringify(claimed)!==JSON.stringify(prior))return error;
+  const world=enemyWorld(),wagons=copy(q.wagons||[]),seen=new Set();
+  const goblins=new Map(Object.entries(before.tiles||{}).flatMap(([key,tile])=>(tile.enemies||[]).flatMap(en=>{
+   if(Number(en.hp)<=0||!isGoblin(world.C.get(world.enemyId(en))?.traits||en.traits))return [];
+   const origin={en,key};
+   return [en.roomEnemyId3301,en.enemyUid1074].filter(Boolean).map(id=>[id,origin]);
+  })));
+  const enIdentity=en=>en.roomEnemyId3301||en.enemyUid1074;
+  const sweep=before.enemyRules1074?.receipts?.wolfRiderSweep1070||{};
+  const activatedBySweep=en=>[en.roomEnemyId3301,en.enemyUid1074].some(id=>id&&sweep[id]===round);
+  const immediate=immediateEnemy?goblins.get(immediateEnemy):null;
+  const immediateAlive=immediate&&statusRules().start(copy(immediate.en),{
+   token:'q002-wagon-start-check',maxHp:immediate.en.max||immediate.en.maxHp,
+  }).alive;
+  const immediateDue=immediateAlive&&!wagonAttended(before,immediate.key)&&activeWagonAt(wagons,immediate.key);
+  const earlier=prior?.round===round?prior.raids:[];
+  for(const [index,raid] of raids.entries()){
+   if(index<earlier.length){
+    if(JSON.stringify(raid)!==JSON.stringify(earlier[index]))return error;
+    seen.add(raid.enemyId);
+    continue;
+   }
+   const source=raid?.enemyId&&goblins.get(raid.enemyId);
+   if(!source||source.key!==raid.from||raid.enemyId!==enIdentity(source.en)||seen.has(raid.enemyId)||
+      (immediateEnemy?immediate!==source||!immediateDue:
+       activatedBySweep(source.en)||wagonAttended(before,raid.from)&&wagonAttended(next,raid.from)))return error;
+   const wagon=activeWagonAt(wagons,raid.from);
+   if(!wagon||raid.wagonId!==wagon.id||raid.supplyBefore!==Number(wagon.supply)||raid.supplyAfter!==Number(wagon.supply)-1)return error;
+   seen.add(raid.enemyId);
+   wagon.supply=raid.supplyAfter;
+   if(wagon.supply===0)wagon.destroyed=true;
+  }
+  if(raids.length<earlier.length||wagons.some(w=>{
+   const v=resolved.wagons.find(row=>row.id===w.id);
+   return !v||Number(v.supply)!==Number(w.supply)||!!v.destroyed!==!!w.destroyed;
+  }))return error;
+  if(immediateEnemy)return immediateDue&&!seen.has(enIdentity(immediate.en))?error:null;
+  // A surviving Goblin that stayed at a Wagon with no Hero at either boundary
+  // cannot skip the mandatory start effect while there is Supply left to remove.
+  for(const wagon of wagons){
+   const from=wagonKey(wagon);
+   if(!activeWagonAt(wagons,from)||wagonAttended(before,from)||wagonAttended(next,from))continue;
+   const enemies=before.tiles?.[from]?.enemies||[];
+   if(enemies.some(en=>{
+    const id=enIdentity(en);
+    return goblins.has(id)&&!seen.has(id)&&!activatedBySweep(en)&&next.tiles?.[from]?.enemies?.some(nextEnemy=>enIdentity(nextEnemy)===id&&Number(nextEnemy.hp)>0);
+   }))return error;
+  }
+  return null;
  }
  function q002WagonEligibility(g,h,{turnHero=h}={}){
   const fail=reason=>({ok:false,reason});
@@ -1268,6 +1336,10 @@ function preserve(before,next,context={}){
   }
   if(!dests.length)return fail('No connected revealed Location is available for the Wagon.');
   return {ok:true,from,wagons:copy(wagons),destinations:dests};
+ }
+ function q002WagonsDestroyed(g){
+  const wagons=g?.campaign?.q002?.wagons;
+  return q002Active(g)&&wagons?.length===2&&wagons.every(w=>!w.rescued&&w.destroyed===true&&Number(w.supply)===0);
  }
  function q002Victory(g){
   const wagons=g?.campaign?.q002?.wagons;
@@ -1290,7 +1362,7 @@ function preserve(before,next,context={}){
   if(a.questStatus?.Q002!=='Completed'&&b.downtime===true&&last?.quest==='Q002'&&['Failed','Retreated'].includes(last.outcome)&&(b.history||[]).length===(a.history||[]).length+1&&Number(last.day)===Number(a.day))return;
   if(!Array.isArray(a.q002?.wagons))return;
   b.q002??={};b.q002.wagons=copy(a.q002.wagons);
-  for(const field of ['reinforcementCount','lastReinforcementRound1083','captainSpawned','pendingCaptain']){
+  for(const field of ['reinforcementCount','lastReinforcementRound1083','captainSpawned','pendingCaptain',q002WagonRaidField]){
    if(Object.hasOwn(a.q002,field))b.q002[field]=a.q002[field];
    else delete b.q002[field];
   }
@@ -1309,6 +1381,7 @@ function preserve(before,next,context={}){
    const v=b.find(x=>String(x.id)===String(w.id));
    if(!v||wagonKey(v)!==wagonKey(w)||!!v.rescued!==!!w.rescued||!Number.isInteger(Number(v.supply))||Number(v.supply)<0||Number(v.supply)>Number(w.supply)||w.destroyed&&!v.destroyed||v.destroyed&&Number(v.supply)!==0)return 'Q002 Wagon movement requires a paid Hero Action; phase results may only reduce Supply.';
   }
+  const raidError=validateQ002WagonRaids(before,next);if(raidError)return raidError;
   const old=before.campaign.q002,q=next.campaign.q002,round=Number(before.round);
   const prior=Number(old.reinforcementCount??0),count=Number(q.reinforcementCount??0);
   const priorRound=Number(old.lastReinforcementRound1083??0),appliedRound=Number(q.lastReinforcementRound1083??0);
@@ -1323,5 +1396,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,q002WagonEligibility,q002Victory,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
+return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,validateQ002WagonRaids,q002WagonRaidField,q002WagonEligibility,q002Victory,q002WagonsDestroyed,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
 });

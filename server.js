@@ -1248,6 +1248,7 @@ function pendingGoblinTrapQuestDefeat1061(g){
 function maybeRequestRoundResolution3300(r,rn,reason='turn-state',settledHero=null){
  const activeGame1074=gameFromRoom3300(r),trapDefeat=pendingGoblinTrapQuestDefeat1061(activeGame1074);
  if(trapDefeat)reason='goblin-trap-quest-defeat';
+ else if(!r.enemyActivation1074&&locationQuest33627.q002WagonsDestroyed(activeGame1074))reason='q002-wagons-destroyed';
  else{
   if(pendingTimeShift1061(r))return false;
   if(r.enemyActivation1074||activeGame1074&&(pendingEnemyActivation1074(activeGame1074)||(enemyStore1074(activeGame1074).pending||[]).some(e=>e.type==='choice'&&heroHpRead3303(activeGame1074,e.targetId)>0)))return false;
@@ -4127,7 +4128,7 @@ function heroicChargeEquipmentContinuation1061(g,role,command){
  return command.op===automaticCountermeasure1061.forcedChoice&&role===automaticCountermeasure1061.hero&&
   !!forced&&forced.entryId===command.entryId;
 }
-function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||r.enemyActivation1074||commandTheFallen1061.pendingForced(g)||automaticCountermeasure1061.pendingForced(g)||namedDamageChoicePending1061(g)||aldricGrantBlocksActivation1061(g))return;
+function announceEnemyActivation1074(r,rn,ws){const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g);if(!e||locationQuest33627.q002WagonsDestroyed(g)||r.enemyActivation1074||commandTheFallen1061.pendingForced(g)||automaticCountermeasure1061.pendingForced(g)||namedDamageChoicePending1061(g)||aldricGrantBlocksActivation1061(g))return;
  if(e.sourceId==='EN023'){ws=wolfRiderResolver1070(r);if(!ws)return;}
  if(enemyWorld1074.isFinalObjectiveAttack(e)){ws=finalObjectiveResolver1074(r,e);if(!ws)return;}
  const packet={type:'ENEMY_ACTIVATION_PENDING1074',room:rn,from:'SERVER',data:{enemyId:e.targetUid||e.sourceUid,sourceId:e.sourceId,ability:e.ability,sourceHash1074:enemyWorld1074.C.source.sha256}};if(ws?.readyState===1)send(ws,packet);else for(const peer of r.clients)send(peer,packet)}
@@ -4140,6 +4141,7 @@ function enemyActivationDigest1074(g){
 function enemyChangedPaths1074(before,after,prefix='',out=[]){if(isDeepStrictEqual(before,after)||out.length>=40)return out;if(!before||!after||typeof before!=='object'||typeof after!=='object'){out.push(prefix);return out}for(const key of new Set([...Object.keys(before),...Object.keys(after)])){enemyChangedPaths1074(before[key],after[key],prefix?prefix+'.'+key:key,out);if(out.length>=40)break}return out}
 function startEnemyActivation1074(r,rn,ws,requestedEnemy){
  const g=gameFromRoom3300(r),e=g&&pendingEnemyActivation1074(g),t=ensureTurnAuthority3300(r);if(!e||!r.adventureStarted||t?.resolving||g.phase!=='Hero Phase'||r.enemyActivation1074)return {error:'No immediate Enemy activation is currently available.'};
+ if(locationQuest33627.q002WagonsDestroyed(g))return {error:'Q002 is ending because both Wagons were destroyed.'};
  if(namedDamageChoicePending1061(g))return {error:'Resolve the pending damage Reaction before the immediate Enemy activation.'};
  if(aldricGrantBlocksActivation1061(g))return {error:'Resolve Aldric’s granted Attack choice before the immediate Enemy activation.'};
  if(enemyWorld1074.isFinalObjectiveAttack(e)){
@@ -11516,6 +11518,7 @@ wss.on('connection',ws=>{
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
     if(pendingGoblinTrapQuestDefeat1061(resumedGame))maybeRequestRoundResolution3300(r,rn,'goblin-trap-quest-defeat');
+    if(locationQuest33627.q002WagonsDestroyed(resumedGame))maybeRequestRoundResolution3300(r,rn,'q002-wagons-destroyed');
    }
    return;
   }
@@ -11600,6 +11603,8 @@ wss.on('connection',ws=>{
      reject('Finish exactly the current Wolf Rider Sweep Enemy activation before continuing.');return;
     }
    }
+   const wagonRaidError=locationQuest33627.validateQ002WagonRaids(prior,next,{immediateEnemy:job.enemyId});
+   if(wagonRaidError){reject(wagonRaidError);return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true})||validateUnyieldingStand1061(job,next)||cloakVanishRoom1061.validate(job,prior,next);
    if(dodgeError){reject(dodgeError);return;}
@@ -15235,6 +15240,14 @@ wss.on('connection',ws=>{
     }
     delete resolvedGame.goblinTrapQuestDefeat1061;
    }
+   const q002WagonDefeat=r.phaseTxn3320.reason==='q002-wagons-destroyed';
+   if(q002WagonDefeat){
+    const c=resolvedGame.campaign,before=priorGame.campaign,last=c?.lastQuestOutcome||c?.history?.at(-1);
+    if(!locationQuest33627.q002WagonsDestroyed(priorGame)||last?.quest!=='Q002'||last.outcome!=='Failed'||
+       last.day!==Number(before.day)||!c.downtime||c.history?.length!==(before.history?.length||0)+1){
+     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Finish the failed Q002 attempt after both Wagons were destroyed.',turn:turnPublic3300(r)}});return;
+    }
+   }
    if(priorGame.campaign?.questStatus?.Q017!=='Completed'&&resolvedGame.campaign?.questStatus?.Q017==='Completed'&&
       !partyResourceSources1058.questLedgerVictory(priorGame)){
     send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:'Q017 requires all Supply Caches, the Quiet Crown Ledger, and a confirmed return to Urban ground.',turn:turnPublic3300(r)}});return;
@@ -15352,7 +15365,8 @@ wss.on('connection',ws=>{
    const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseMapReveal=!failedQuestReset3302&&Object.keys(priorGame.tiles||{}).some(key=>
     locationQuest33627.weatheredFogPhaseReveal(priorGame,resolvedGame,key));
-   const phaseSaveSource=(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+   const q002WagonRaidChanged=!isDeepStrictEqual(priorGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField],resolvedGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField]);
+   const phaseSaveSource=(q002WagonDefeat?'The Q002 Wagon defeat':q002WagonRaidChanged?'Q002 Wagon Supply':null)||(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||
