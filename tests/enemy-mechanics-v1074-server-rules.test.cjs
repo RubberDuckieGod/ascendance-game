@@ -1259,6 +1259,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   vm.runInContext(take(runtime,'function closeGuardAttackArmor1061(', 'async function legendaryBastionRetaliation1061('),ctx);
  }
  if(ballistas){
+  box.ascStatusRules33627=S;box.ascEnemyWorld1074=W;
   box.q3231=()=>game.campaign.genericQuest;
   box.questTileEntry=id=>{const [key,t]=Object.entries(game.tiles).find(([,tile])=>tile.id===id),[x,y]=key.split(',').map(Number);return {x,y,t};};
   box.heroCandidates=()=>W.B.legalHeroes(W.context(game,null));
@@ -1480,10 +1481,12 @@ test('SD043 Prepared Position gives each Hero here +1 Armor through the first ac
  assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
  assert.equal((await incoming()).log.some(line=>line.includes('Effective Armor 2')),true);
  assert.equal(rowan.hp,4);
- const borrowed=copy(game);
- S.body(borrowed,'Rowan').x=1;
- assert.equal(S.preparedPositionArmor(borrowed,'Rowan'),0);
- assert.equal(S.preparedPositionArmor(borrowed,'Aldric',{armorSuppressed:true}),0);
+ const departed=copy(game);
+ departed.hero.x=1;
+ assert.equal(S.preparedPositionArmor(departed,'Aldric'),0);
+ departed.hero.x=0;
+ assert.equal(S.preparedPositionArmor(departed,'Aldric'),1);
+ assert.equal(S.preparedPositionArmor(departed,'Aldric',{armorSuppressed:true}),0);
  const restored=copy(game);
  S.preservePreparedPosition(game,restored);
  assert.deepEqual(S.preparedPositionReceipt(restored,'0,0').used,['Rowan']);
@@ -1558,6 +1561,22 @@ test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack
  assert.equal(S.has(rowan,'Guarded'),false);
  assert.deepEqual(rowan.discard,[dodgeRollCard]);
  t.diagnostic(played.log.join('\n'));
+});
+
+test('SD043 Prepared Position combines with Dodge Roll on only the first damaging Q010 Ballista Attack',async()=>{
+ const game=fixture('E001',{setup:rowanBallistaFixture}),rowan=S.body(game,'Rowan');
+ S.grantPreparedPosition(game,'0,0');
+ game.phase='World Phase';
+ const played=await resolvePrintedDodgeAttack(game,{accept:true,ballistas:true});
+ assert.equal(played.prompts.length,1);
+ assert.deepEqual(played.log.filter(line=>line.startsWith('Q010 Ballista')),[
+  'Q010 Ballista 1 (1+4 vs Armor 4): Rowan takes 1 damage.',
+  'Q010 Ballista 2 (1+4 vs Armor 2): Rowan takes 3 damage.',
+ ]);
+ assert.equal(rowan.hp,5);
+ assert.equal(S.has(rowan,'Guarded'),false);
+ assert.deepEqual(rowan.discard,[dodgeRollCard]);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,['Rowan']);
 });
 
 test('H005-018 solo final Bell Lock, Solar Seal and Mirror Ward Attacks offer free named Dodge Roll only for the hit',async()=>{

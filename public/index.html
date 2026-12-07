@@ -7483,8 +7483,11 @@ const _startCampaignQuest3231=startCampaignQuest;startCampaignQuest=function(qid
 function q012BannerAction3231(h,t){let q=q3231();if((q.counters.banners||0)<=0){log('Q012: all Banner Tokens are already destroyed.');return}q.counters.banners--;spendHeroActions(h,1);window.ascRoomTurn33618?.commitSpent(h,'q012-banner-payment');let n=4-q.counters.banners;log(`Q012: ${heroDisplayName(h)} destroys Banner ${n}/4. ${q.counters.banners} remain.`);if(n===1||n===3)spawnQuestEnemies(t,[['E011',1]]);if(n===2)spawnQuestEnemies(t,[['E012',1]]);if(n===4){let king=(t.enemies||[]).find(e=>enemyId322(e)==='E032'&&e.hp>0);if(king){log('Q012: final Banner destroyed — The Goblin King immediately activates.');setTimeout(()=>{try{enemyActivationSingle322?enemyActivationSingle322(king):null}catch(e){}},0)}}}
 const _genericQuestAction3231=genericQuestAction;genericQuestAction=function(kind){let qid=g?.campaign?.currentQuest,h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(kind==='primary'&&qid==='Q010')return window.ascEnemyRuntime1074?.q010AttackFortress();if(kind==='primary'&&qid==='Q012'){if(heroActionCount(h)<1){log('Q012: 1 Action required.');return}if(t?.id!=='L021'){log('Q012: Hero must be in the Goblin Throne Room to destroy a Banner.');return}q012BannerAction3231(h,t);checkGenericQuestObjective();render();mpScheduleState();return}_genericQuestAction3231(kind)};
 async function q010BallistaFire3231(){
- const game=g,q=q3231(),gate=questTileEntry('L020');
+ const game=g,q=q3231(),gate=questTileEntry('L020'),status=window.ascStatusRules33627,world=window.ascEnemyWorld1074;
  if(!gate)return;
+ const hitArmor=hero=>heroArmorValue(hero)+(status?.preparedPositionArmor(game,hero,{
+  armorSuppressed:!!world?.heroEffects(game,hero,'suppressDefense').length,
+ })||0);
  for(let i=0;i<(q.counters.ballistas||[]).length;i++){
   if(q.counters.ballistas[i]<=0)continue;
   const heroes=heroCandidates(gate.x,gate.y).sort((a,b)=>distance(gate.x,gate.y,a.x,a.y)-distance(gate.x,gate.y,b.x,b.y));
@@ -7497,17 +7500,22 @@ async function q010BallistaFire3231(){
   let dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,declared);
   try{
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   const die=1+Math.floor(Math.random()*6),originalArmor=heroArmorValue(declared);
+   const die=1+Math.floor(Math.random()*6),originalArmor=hitArmor(declared);
    const redirected=await runtime?.q010BallistaRedirect1061(game,i,declared,die,originalArmor,stand);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
    if(redirected==='Rowan'&&!dodgeRoll)dodgeRoll=await runtime?.q010DodgeRoll1061?.(game,i,redirected);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   let recipient=redirected||declared,armor=redirected?heroArmorValue(redirected):originalArmor;
+   let recipient=redirected||declared,armor=redirected?hitArmor(redirected):originalArmor;
    const interpose=await runtime?.q010BallistaInterpose1061?.(game,i,recipient,die,armor);
    if(g!==game||game.campaign?.currentQuest!=='Q010')return;
-   if(interpose){recipient='Aldric';armor=heroArmorValue(recipient)+interpose.bonus;}
-   const applyDamage=(damage,effectiveArmor)=>damageHeroBy(recipient,damage,
-    `Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${effectiveArmor})`);
+   if(interpose){recipient='Aldric';armor=hitArmor(recipient)+interpose.bonus;}
+   const applyDamage=(damage,effectiveArmor)=>{
+    const before=heroCurrentHp(recipient),location=world?.key(status?.position(game,recipient));
+    const result=damageHeroBy(recipient,damage,
+     `Q010 Ballista ${i+1} (${die}+${Q010_STATS_3231.ballistaAttack} vs Armor ${effectiveArmor})`);
+    if(g===game&&location)status.takePreparedPosition(game,recipient,location,before-heroCurrentHp(recipient));
+    return result;
+   };
    const before=recipient==='Aldric'&&heroCurrentHp(recipient);
    if(recipient==='Aldric'&&runtime?.q010BallistaBrace1061)await runtime.q010BallistaBrace1061(game,i,die,armor,applyDamage,interpose);
    else applyDamage(Math.max(1,die+Q010_STATS_3231.ballistaAttack-armor),armor);
