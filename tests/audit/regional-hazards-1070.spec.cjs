@@ -887,7 +887,8 @@ for(const recycle of [false,true])gameTest(`EN052 hosted paid Echoing Causeway F
    await expect(opening).toBeHidden();
   }
   const read=page=>page.evaluate(()=>({position:ascEnemyWorld1074.key(g.hero),actions:g.actions,pending:pEnc?.card?.uid??null,
-   visited:g.tiles['1,0'].visited,discard:g.encDiscard.map(card=>card.uid),fractures:Object.values(g.encounterHazards1070||{}).flatMap(row=>row.tokens)
+   visited:g.tiles['1,0'].visited,deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),
+   fractures:Object.values(g.encounterHazards1070||{}).flatMap(row=>row.tokens)
     .filter(token=>token.kind==='fracture').map(token=>g.tiles[token.tileKey]?.id).sort()}));
   await expect.poll(()=>read(peer)).toMatchObject({position:'0,0',actions:3,visited:false,fractures:[]});
   await actor.locator('.tile[data-key="1,0"] .tname').click();
@@ -905,7 +906,8 @@ for(const recycle of [false,true])gameTest(`EN052 hosted paid Echoing Causeway F
   const choice=encounterPicker(actor,'Fractured Causeway');
   await choice.getByRole('button',{name:'Deep Road Threshold',exact:true}).click();
   await choice.getByRole('button',{name:'Chasm Bridge',exact:true}).click();
-  const expected={position:'1,0',actions:2,pending:null,visited:true,discard:['first-visit-fractured-causeway'],fractures:['L102','L105']};
+  const expected={position:'1,0',actions:2,pending:null,visited:true,deck:recycle?['ineligible-magma-vent']:[],
+   discard:['first-visit-fractured-causeway'],fractures:['L102','L105']};
   for(const page of [actor,peer])await expect.poll(()=>read(page)).toEqual(expected);
   await open(peer,server);await join(peer,room,'Lyra');
   await expect.poll(()=>read(peer)).toEqual(expected);
