@@ -7527,6 +7527,7 @@ async function trackIncomingArmor(room,hero){
  for(const page of room.pages)await page.evaluate(hero=>{
   Math.random=()=>0;
   enemyAudit1074.armorHits=[];
+  enemyAudit1074.armorPreviewHits=[];
   if(enemyAudit1074.tracksArmorDamage)return;
   enemyAudit1074.tracksArmorDamage=true;
   const reaction=document.querySelector('#reactionOverlay');
@@ -7535,8 +7536,14 @@ async function trackIncomingArmor(room,hero){
   }).observe(reaction,{attributes:true,attributeFilter:['class']});
   const status=ascStatusRules33627,damage=status.heroDamage;
   status.heroDamage=function(game,target,amount){
-   const before=heroCurrentHp(target),result=damage.apply(this,arguments);
-   if(target===hero)enemyAudit1074.armorHits.push({incoming:amount,dealt:before-heroCurrentHp(hero)});
+   const live=game===g,before=heroCurrentHp(target);
+   const receiptBefore=target===hero&&!live?JSON.stringify(status.body(g,target)?.armorDefense1061??null):null;
+   const result=damage.apply(this,arguments);
+   if(target===hero){
+    if(live)enemyAudit1074.armorHits.push({incoming:amount,dealt:before-heroCurrentHp(hero)});
+    else enemyAudit1074.armorPreviewHits.push({incoming:amount,liveUnchanged:before===heroCurrentHp(hero)&&
+     receiptBefore===JSON.stringify(status.body(g,target)?.armorDefense1061??null)});
+   }
    return result;
   };
  },hero);
@@ -8445,7 +8452,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ087 Overlapping 
  }finally{await room.close()}
 });
 
-test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged Attack',async({browser})=>{
+test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged Attack',async({browser},info)=>{
  const room=await setup(browser,{
   party:['Vaelis','Lyra'],actor:'Vaelis',turnActions:{Vaelis:3,Lyra:3},
   heroes:{Vaelis:{key:'1,0'},Lyra:{key:'0,0',stealth:true,vanishUntargetable:true}},
@@ -8460,11 +8467,15 @@ test('EQ087 saves Overlapping Plates for real damage when Blink cancels a ranged
   const blink=page.getByRole('dialog',{name:'Blink',exact:true});
   await blink.getByRole('button',{name:/^Blink to Enemy rules road 2/}).click();
   await end;
-  expect(await page.evaluate(()=>({
+  const measured=await page.evaluate(()=>({
    hp:heroCurrentHp('Vaelis'),x:heroPos('Vaelis').x,armor:ascStatusRules33627.body(g,'Vaelis').armorDefense1061?.rounds.EQ087,
-   hits:enemyAudit1074.armorHits,log:g.adventureLog,
-  }))).toMatchObject({hp:before,x:2,armor:3,hits:[{incoming:1,dealt:0}],
+   hits:enemyAudit1074.armorHits,previews:enemyAudit1074.armorPreviewHits,log:g.adventureLog,
+  }));
+  await info.attach('eq087-live-vs-preview-damage',{body:JSON.stringify(measured,null,2),contentType:'application/json'});
+  expect(measured).toMatchObject({hp:before,x:2,armor:3,hits:[{incoming:1,dealt:0}],
    log:expect.arrayContaining([expect.stringMatching(/Tidebound Gunner.*Attack against.*Vaelis.*ends before damage/)])});
+  expect(measured.previews).toContainEqual({incoming:1,liveUnchanged:true});
+  expect(measured.previews.every(hit=>hit.liveUnchanged)).toBe(true);
  }finally{await room.close()}
 });
 
