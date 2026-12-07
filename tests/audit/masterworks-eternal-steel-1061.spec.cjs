@@ -186,6 +186,22 @@ test('Production Eternal Steel changes the exact equipped copy through the typed
  const before = await read(), baseline = await page.evaluate(() => heroArmorValue('Rowan'));
  const command = {id:'typed-eternal-steel',hero,op:'MASTERWORKS_INSTALL',type:'MasterworksInstall',
   token:preparation.token(before),...installChoice(before)};
+ // Only the typed Masterworks install and the ordinary rune route may carry a target.
+ for (const invalid of [
+  {...command,id:'typed-ordinary-steel',op:'ACTIVITY',type:'Craft'},
+  {...command,id:'typed-wrong-steel-type',type:'CraftRecipe'},
+  {...command,id:'typed-missing-steel-target',targetReference:undefined},
+  {...command,id:'typed-empty-steel-target',targetReference:''},
+  {...command,id:'typed-oversized-steel-target',targetReference:'x'.repeat(2501)},
+ ]) {
+  const rejected = await request(invalid);
+  expect(rejected.type).toBe('DOWNTIME_COMMAND_REJECTED');
+  expect(rejected.data.reason).toMatch(/Choose the exact Equipment to enhance/);
+  const unchanged = await read();
+  expect(unchanged.gold).toBe(before.gold);
+  expect(unchanged.inventory).toEqual(before.inventory);
+  expect(unchanged.lootDiscard).toEqual(before.lootDiscard);
+ }
  const stale = await request({...command,id:'typed-stale-steel',targetReference:'stale'});
  expect(stale.type).toBe('DOWNTIME_COMMAND_REJECTED');
  expect((await read()).gold).toBe(before.gold);
