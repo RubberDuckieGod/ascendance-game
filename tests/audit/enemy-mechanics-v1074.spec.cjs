@@ -820,7 +820,14 @@ test('H004-012 hosted native Master of Reality repeats Arcane Intellect through 
   const paid=await read(peer),[echo]=paid.echoes;
   await discard('Shock Cartridge');
   await expect.poll(()=>read(peer)).toMatchObject({recipient:null,discarded:[first.deck[0]]});
+  const activation=await owner.evaluate(()=>ascRoomTurn33618.state()?.startSeqByHero?.Vaelis);
+  expect(activation).toEqual(expect.any(Number));
   await reload(room,0,{claimTurn:false});
+  await owner.getByRole('button',{name:'Start My Turn',exact:true}).click();
+  await expect.poll(()=>owner.evaluate(()=>({
+   turn:ascRoomTurn33618.turnHero(),activation:ascRoomTurn33618.state()?.startSeqByHero?.Vaelis,actions:heroActionCount('Vaelis'),
+  }))).toEqual({turn:'Vaelis',activation,actions:1});
+  await expect(owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Echo: Arcane Intellect/})).toBeEnabled();
   await cast(/^Echo: Arcane Intellect/);
   const waiting={...paid,held:[],echoes:[{...echo,used:true}],mira:[...first.mira,...first.deck.slice(1)],
    deck:[],discarded:[first.deck[0]]};
