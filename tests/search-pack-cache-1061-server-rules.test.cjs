@@ -13,6 +13,8 @@ const cardData={
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD059:{id:'SD059',name:'Stinging Swarm',elig:['Forest','Marsh','Meadow'],
+  text:'The exploring Hero suffers 1 damage and cannot recover Health until the end of their turn.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
   text:'Choose: gain 25 Gold for letting the deserter flee, or draw 1 Travel Encounter at -1 Severity and gain 1 Loot after resolving it.'},
 };
@@ -24,7 +26,7 @@ const stock={id:'LT002',qty:2},sealed={id:'LT002',qty:1,sealed:true};
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
- deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[]}={}){
+ deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],startingActions=1}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -56,7 +58,7 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  t.after(async()=>{for(const socket of sockets)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})});
  const owner=await join('Aldric'),peer=await join('Rowan');
  assert.equal((await owner.socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
- for(let i=0;i<2;i++)assert.equal((await owner.socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+ for(let i=startingActions;i<3;i++)assert.equal((await owner.socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
  return {owner,peer,file,read:()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game,join,
   async reset(){for(const socket of sockets)socket.close();await stop(proc);proc=await start(dir,p);},
   async draw(){return search(owner.socket,'SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:[id]})}
@@ -403,4 +405,64 @@ test('SD019 makes only two random draws, moves unkept copies below untouched sto
  assert.deepEqual(armory.settle(g,'Aldric',offer),{kept:null,gold:30,drawn:['EQ010','EQ005'],returned:['EQ010','EQ005']});
  assert.deepEqual(g.equipmentDecks.Rare,['EQ009','EQ012','EQ010','EQ005']);
  assert.equal(g.gold,47);
+});
+
+test('SD059 living Forest searcher loses one Health, blocks a real Rest after reconnect, and clears at own turn end',async t=>{
+ const r=await room(t,'SD059',{startingActions:3});
+ const owner=r.owner.socket,peer=r.peer.socket,command={id:'swarm-own-turn'};
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,2);
+ const done=ack(await search(owner,'SEARCH_RESOLVE',command));
+ const swarm=done.result.stingingSwarm1061;
+ assert.deepEqual(swarm,{hero:'Aldric',damage:1,locked:true},JSON.stringify({swarm,damage:r.read().hp,flag:r.read().noHealUntilTurnEnd}));
+ assert.equal(r.read().hp,3);assert.equal(r.read().noHealUntilTurnEnd,true);
+ assert.equal(r.read().heroRuntimeStates.Rowan.hp,9);assert.equal(r.read().heroRuntimeStates.Rowan.noHealUntilTurnEnd,undefined);
+ assert.equal(r.read().tiles['0,0'].searchCount,1);
+ assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD059]);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',command)).duplicate,true);
+ const disconnected=once(owner.ws,'close');
+ owner.close();await disconnected;
+ const {socket:restored}=await r.join('Aldric',r.owner.token);
+ const saved=(await restored.canonical()).data.game;
+ assert.equal(saved.noHealUntilTurnEnd,true);assert.equal(saved.hp,3);assert.equal(saved.round,1);
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const rest=await restored.rpc('MECHANICS_COMMAND','REST');
+ assert.equal(rest.type,'MECHANICS_COMMAND_ACK',rest.data.reason);assert.equal(rest.data.result.heal,0);
+ assert.equal(r.read().hp,3);
+ if(r.read().roomAuthority3300.turnHero==='Aldric'){
+  const passed=await restored.rpc('TURN_COMMAND','PASS');
+  assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+ }
+ const after=(await peer.canonical()).data.game;
+ assert.equal(after.round,1);assert.equal(after.noHealUntilTurnEnd,undefined);
+ assert.equal(after.hp,3);assert.equal(after.heroRuntimeStates.Rowan.hp,9);
+});
+
+for(const row of [
+ {name:'Marsh prevention saves the owner lock but keeps their Health',location:'L038',terrain:'Marsh',conditions:['Protected'],damage:0},
+ {name:'Meadow last paid Action clears the lock after settling damage',location:'L043',terrain:'Meadow',last:true,damage:1},
+ {name:'Road draw rejects the physically ineligible card',location:'L047',terrain:'Road',ineligible:true},
+])test('SD059 '+row.name,async t=>{
+ const r=await room(t,'SD059',{...row,startingActions:row.last?1:3});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const drawn=ack(await r.draw());
+ if(row.ineligible){
+  assert.equal(drawn.result.noEligible,true);
+  assert.equal(drawn.turn.actions.Aldric,3);
+  assert.equal(r.read().hp,4);assert.deepEqual(r.read().searchDeck,[cardData.SD059]);
+  return;
+ }
+ assert.equal(drawn.turn.actions.Aldric,row.last?0:2);
+ const baseline=r.read(),command={id:'swarm-saved'};
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  assert.match((await search(owner,'SEARCH_RESOLVE',command)).data.reason,/could not be saved/);
+  assert.deepEqual(r.read(),baseline);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const done=ack(await search(owner,'SEARCH_RESOLVE',command));
+ assert.equal(done.result.stingingSwarm1061.damage,row.damage);
+ const after=(await peer.canonical()).data.game;
+ assert.equal(after.hp,4-row.damage);assert.deepEqual(after.conditions,[]);
+ assert.equal(after.noHealUntilTurnEnd,row.last?undefined:true);
+ assert.equal(after.roomAuthority3300.turnHero,row.last?null:'Aldric');
+ assert.equal(after.tiles['0,0'].searchCount,1);
 });
