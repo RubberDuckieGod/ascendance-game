@@ -1008,7 +1008,8 @@ for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attribu
  }
 });
 
-function prepareSharedCaveInMovement({rocket=false}={}){
+function prepareSharedCaveInMovement(settings){
+ const rocket=settings?.rocket===true;
  const mine=structuredClone(LOCS.find(tile=>tile.id==='L018'));
  const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
  const echo=rocket?structuredClone(LOCS.find(tile=>tile.id==='L034')):null;
