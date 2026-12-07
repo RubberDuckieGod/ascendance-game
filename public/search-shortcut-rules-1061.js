@@ -34,7 +34,7 @@ function freeMovePlan(g,h,to){
     H.moveError(g,h)||E?.tax(g,from,to).cost||!W.edges(g,from).some(edge=>edge.key===to&&!edge.blocked&&!edge.fractured))return null;
  const movement=W.moveCost(g,h,to,{free:true,moveAction:true,caveInMove:true});
  if(!movement.allowed)return null;
- const difficult=(tile.id==='L038'||(tile.traits||[]).includes('Difficult Terrain'))&&!body.difficultPrepared;
+ const difficult=M.separateDifficultDeparture(tile)&&!body.difficultPrepared;
  const sureFooting=difficult&&M.terrainFree(g,h,tile,false);
  const terrainCost=Number(difficult&&!sureFooting);
  if(S.heavyMoveError(g,h,1+terrainCost+Number(movement.caveInDeparture?.cost||0)))return null;

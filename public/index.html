@@ -13252,7 +13252,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function tileCoreApply(dst,src){
    if(!dst||!src)return;const fields=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','ritualTokens','ritualRound1061','ritualReveal1061','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627'];
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
-   for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed','rubbleSearch'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
+   for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed','rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
  let waitingBattlefieldAssessment1061=false;

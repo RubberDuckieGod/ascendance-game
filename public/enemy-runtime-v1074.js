@@ -5006,7 +5006,7 @@ function wrapMove(name,hero){
   }
   if(!cost.allowed){log(cost.error);return false}
   const start=gg.tiles?.[from],terrain=window.ascMerchantTerrainRules33627;
-  const needsPreparation=(start?.id==='L038'||(start?.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared&&!terrain?.terrainFree(gg,h,start,false);
+  const needsPreparation=terrain?.separateDifficultDeparture(start)&&!b.difficultPrepared&&!terrain.terrainFree(gg,h,start,false);
   const heavyError=S.heavyMoveError(gg,h,1+Number(needsPreparation)+Number(cost.caveInDeparture?.cost||0));
   if(heavyError){log(heavyError);return false}
   const needed=1+cost.cost+Number(!!cost.caveInDeparture&&needsPreparation);

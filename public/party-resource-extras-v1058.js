@@ -442,7 +442,12 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  }
  if(p.source==='L029_DEBRIS'&&n>=3)damage(p.victim||actor,1,p.source);
  if(p.source==='L017_STRUCTURE'&&n===6||p.source==='L031_CHARGES'&&n>=4)allDamage();
- if(p.source==='L018_RUBBLE'&&n>=5&&!t.rubbleSearch){t.rubble1058=true;t.traits=[...new Set([...(t.traits||[]),'Difficult Terrain'])];exploration=true;}
+ if(p.source==='L018_RUBBLE'&&n>=5&&!t.rubbleSearch&&!t.rubble1058){
+  t.rubbleIntroducedDifficultTerrain1058=!(t.traits||[]).includes('Difficult Terrain');
+  t.rubble1058=true;
+  if(t.rubbleIntroducedDifficultTerrain1058)(t.traits??=[]).push('Difficult Terrain');
+  exploration=true;
+ }
  if(p.source==='L033_BURST'&&n===1||p.source==='L035_FORGE'&&n===1)damage(actor,1,p.source);
  if(p.source==='Q032_TONE'){const s=g.campaign.c34Quest,o=s.objectives[p.tone];if(!o||o.hp<=0)return fail('Tone already resolved.');let die=n;if(die<=2&&(g.campaign.c3EddaSupport||g.campaign.c3EddaRescued)&&!s.flags?.eddaTone1058){(s.flags??={}).eddaTone1058=true;die=3;}if(die<=2)damage(actor,1,p.source);else if(die>=5)heal(actor,1);o.hp=0;const done=Object.values(s.objectives).filter(x=>x.loc==='L113'&&x.hp<=0).length,total=Object.values(s.objectives).filter(x=>x.loc==='L113').length;if(done>=total){g.partyQuestItems??=[];if(!holdsPartyQuestItem(g,'LT170'))g.partyQuestItems.push('LT170');g.campaign.c3Instability=Math.max(0,Number(g.campaign.c3Instability??2)-1);}if((g.partyHeroes||[]).length>=3&&done<=((g.partyHeroes||[]).length>=4?2:1))spawn(t,'E061');}
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}

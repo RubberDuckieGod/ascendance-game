@@ -3867,31 +3867,36 @@ function caveInView(game=g){
  const tile=game.tiles['0,0'];
  return {round:game.round,rubble:tile.rubbleSearch===true,searches:tile.searchCount,limit:tile.searchLimit,
   discards:(game.partySearchDiscard1058||[]).map(card=>card.id),
-  marker:ascBattlefieldInspectorRules1061.location(game,'0,0').pieces.some(piece=>piece.definition==='SD058'),
+  markers:ascBattlefieldInspectorRules1061.location(game,'0,0').pieces.filter(piece=>piece.definition==='SD058').length,
+  weakSupports:!!tile.rubble1058,difficult:tile.traits.includes('Difficult Terrain'),
   heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
    const unit=ascStatusRules33627.body(game,hero);
-   return [hero,{x:unit.x,y:unit.y,actions:unit.actions}];
+   return [hero,{x:unit.x,y:unit.y,actions:unit.actions,prepared:!!unit.difficultPrepared}];
   }))};
 }
 
-for(const online of [false,true])for(const insufficient of [false,true])signalTest(
- `SD058 actual paid Cave-In ${insufficient?'holds through an unaffordable Move then clears for another Hero':'clears on a two-Action Move'} in ${online?'two clients':'solo'}`,
+for(const shared of [false,true])for(const online of [false,true])for(const insufficient of [false,true])signalTest(
+ `SD058 actual paid Cave-In${shared?' shares Weak Supports Rubble at Abandoned Mine and':''} ${insufficient?'holds through an unaffordable Move then clears for another Hero':'clears on a two-Action Move'} in ${online?'two clients':'solo'}`,
  async({page,browser,server},info)=>{
  const errors=[],peerContext=online?await browser.newContext():null;
  const peer=peerContext?await peerContext.newPage():null;
- const file=path.join(server.dir,room+'.json'),actions=insufficient?2:3;
+ const file=path.join(server.dir,room+'.json'),actions=insufficient?2:3,x=shared?1:-1;
+ const location=shared?'L018':'L012';
  try{
   await open(page,server.url,errors);
-  const initial=await seed(page,{search:'SD058',location:'L012',quest:'Q009',event:'WE003',online,actions,
+  const initial=await seed(page,{search:'SD058',location,quest:'Q009',event:'WE003',online,actions,
    searchLimit:1,party:['Garruk','Rowan']});
-  const prepared=await page.evaluate(()=>{
+  const prepared=await page.evaluate(({shared,x,location})=>{
    const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
    Object.assign(cavern,{revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0});
-   g.tiles['0,0'].edges={N:0,E:0,S:1,W:1};g.tiles['-1,0']=cavern;
-   if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0','-1,0'))throw Error('The rotated Cave Entrance must connect to Crystal Cavern.');
-   g.pool=g.pool.filter(tile=>tile.id!=='L012'&&tile.id!=='L026');
+   const origin=g.tiles['0,0'],to=`${x},0`;
+   if(shared){origin.rubble1058=1;origin.traits=[...new Set([...origin.traits,'Difficult Terrain'])];}
+   else origin.edges={N:0,E:0,S:1,W:1};
+   g.tiles[to]=cavern;
+   if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0',to))throw Error(`${location} must connect to Crystal Cavern.`);
+   g.pool=g.pool.filter(tile=>tile.id!==location&&tile.id!=='L026');
    render();return structuredClone({tiles:g.tiles,pool:g.pool});
-  });
+  },{shared,x,location});
   Object.assign(initial.game,prepared);
   if(peer){
    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
@@ -3899,10 +3904,10 @@ for(const online of [false,true])for(const insufficient of [false,true])signalTe
   }
   const check=(client,expected)=>expect.poll(()=>client.evaluate(caveInView)).toMatchObject(expected);
   const before=await page.evaluate(caveInView);
-  expect(before).toMatchObject({round:10,limit:1,searches:0,rubble:false,marker:false,discards:[]});
+  expect(before).toMatchObject({round:10,limit:1,searches:0,rubble:false,markers:0,weakSupports:shared,difficult:shared,discards:[]});
   await drawSearch(page,'SD058','Cave-In');await page.locator('#resolveSearch').click();
-  const staged={round:10,limit:1,searches:1,rubble:true,marker:true,discards:['SD058'],
-   heroes:{Garruk:{x:0,y:0,actions:actions-1}}};
+  const staged={round:10,limit:1,searches:1,rubble:true,markers:1,weakSupports:shared,difficult:shared,
+   discards:['SD058'],heroes:{Garruk:{x:0,y:0,actions:actions-1,prepared:false}}};
   await check(page,staged);
   if(peer)await check(peer,staged);
   else{
@@ -3912,7 +3917,7 @@ for(const online of [false,true])for(const insufficient of [false,true])signalTe
   for(const client of [page,...(peer?[peer]:[])])await client.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
   let payer=page,hero='Garruk';
   if(insufficient){
-   await page.evaluate(()=>runtimeHeroMove(-1,0));
+   await page.evaluate(x=>runtimeHeroMove(x,0),x);
    await check(page,staged);
    expect(await page.evaluate(()=>g.adventureLog.some(message=>message.includes('Move needs 2 Actions')))).toBe(true);
    if(peer){
@@ -3925,16 +3930,17 @@ for(const online of [false,true])for(const insufficient of [false,true])signalTe
   }
   expect(await payer.evaluate(()=>controlledHero())).toBe(hero);
   const preMove=(await payer.evaluate(caveInView)).heroes[hero].actions;
-  await payer.evaluate(()=>runtimeHeroMove(-1,0));
-  const settled={round:10,limit:1,searches:1,rubble:false,marker:false,discards:['SD058'],
-   heroes:{[hero]:{x:-1,y:0,actions:preMove-2}}};
+  await payer.evaluate(x=>runtimeHeroMove(x,0),x);
+  const settled={round:10,limit:1,searches:1,rubble:false,markers:0,weakSupports:false,difficult:false,
+   discards:['SD058'],heroes:{[hero]:{x,y:0,actions:preMove-2,prepared:false}}};
   await check(payer,settled);
   if(peer){
    await check(payer===page?peer:page,settled);
    expect(await payer.evaluate(caveInView,(await canonical(payer)).game)).toMatchObject(settled);
   }
   expect(errors).toEqual([]);
-  await info.attach('cave-in-native-receipt',{contentType:'application/json',body:JSON.stringify({online,insufficient,before,staged,settled})});
+  await info.attach('cave-in-native-receipt',{contentType:'application/json',body:JSON.stringify({shared,online,insufficient,before,staged,settled,
+   verified:await payer.evaluate(caveInView)})});
  }finally{if(peerContext)await peerContext.close();}
 });
 

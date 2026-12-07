@@ -213,3 +213,74 @@ test('SD058 already-placed Rubble prevents a second Weak Supports marker on a su
  assert.equal(mine.rubbleSearch,true);assert.equal(mine.rubble1058,undefined);
  assert.deepEqual(mine.traits,['Underground','Mine']);
 });
+
+function caveInSharedGame(){
+ const game=shamanicGame(),mine=game.tiles['0,0'];
+ Object.assign(game,{actions:2,activeHero:'Aldric'});
+ Object.assign(mine,{id:'L018',terrain:'Mine',traits:['Underground','Mine'],edges:{N:true,E:true,W:true}});
+ Object.assign(game.tiles['1,0'],{id:'L026',edges:{N:true,E:true,S:true,W:true}});
+ return game;
+}
+
+test('SD058 merges actual Weak Supports with one Rubble, preserves it through Force and clears the derived terrain through a paid Move',()=>{
+ const world=require('../public/enemy-world-v1074.js'),extras=require('../public/party-resource-extras-v1058.js');
+ const terrain=require('../public/merchant-terrain-rules-33627.js');
+ const shortcut=require('../public/search-shortcut-rules-1061.js');
+ const inspector=require('../public/battlefield-inspector-rules-1061.js');
+ const game=caveInSharedGame(),mine=game.tiles['0,0'];
+ assert.equal(extras.attack(game,'Aldric','mine-heavy-attack',()=>6,true).source,'L018_RUBBLE');
+ assert.equal(extras.finishRoll(game,'Aldric').roll,6);
+ assert.equal(mine.rubbleIntroducedDifficultTerrain1058,true);
+ assert.equal(terrain.separateDifficultDeparture(mine),true);
+ mine.rubbleSearch=true;
+ assert.equal(terrain.separateDifficultDeparture(mine),false);
+ assert.equal(inspector.location(game,'0,0').pieces.filter(piece=>piece.definition==='SD058').length,1);
+ assert.equal(world.moveCost(game,'Aldric','1,0',{moveAction:true,caveInMove:true}).cost,1);
+ const moved=structuredClone(game);
+ assert.equal(world.apply(moved,{type:'moveHero',targetId:'Aldric',toKey:'1,0',forced:true,ability:'Push'}),true);
+ assert.equal(moved.actions,2);assert.equal(moved.tiles['0,0'].rubbleSearch,true);assert.equal(moved.tiles['0,0'].rubble1058,true);
+ shortcut.grant(game,'Aldric');
+ assert.equal(shortcut.plan(game,'Aldric','1,0').total,1);
+ const quote=world.moveCost(game,'Aldric','1,0',{free:true,moveAction:true,caveInMove:true});
+ game.actions-=quote.cost;game.hero.x=1;
+ world.heroMoved(game,'Aldric','0,0',{caveInDeparture:quote.caveInDeparture,moveGrant1061:'SD033'});
+ assert.deepEqual(mine.traits,['Underground','Mine']);
+ for(const field of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(mine[field],undefined);
+ assert.equal(game.actions,1);assert.equal(shortcut.available(game,'Aldric'),false);
+});
+
+test('SD058 shared Rubble respects preparation and each applicable waiver without consuming the wrong relief',()=>{
+ const world=require('../public/enemy-world-v1074.js'),terrain=require('../public/merchant-terrain-rules-33627.js');
+ function scenario({prepared=false,surefooted=false,independent=false}={}){
+  const game=caveInSharedGame(),mine=game.tiles['0,0'];
+  mine.traits.push('Difficult Terrain');
+  Object.assign(mine,{rubble1058:1,rubbleSearch:true});
+  if(independent)mine.rubbleIntroducedDifficultTerrain1058=false;
+  game.difficultPrepared=prepared;
+  game.equipped={Aldric:{Accessory:['EQ098']}};
+  if(surefooted){
+   game.conditions=['Surefooted'];
+   game.statusActivation33627={surefootedTerrainMove1061:'already spent'};
+  }
+  const quote=world.moveCost(game,'Aldric','1,0',{moveAction:true,caveInMove:true});
+  assert.equal(terrain.charmAvailable(game,'Aldric'),true);
+  game.hero.x=1;
+  world.heroMoved(game,'Aldric','0,0',{caveInDeparture:quote.caveInDeparture});
+  assert.equal(mine.rubble1058,undefined);assert.equal(mine.rubbleSearch,undefined);
+  assert.equal(mine.traits.includes('Difficult Terrain'),independent);
+  return {game,depart:quote.caveInDeparture};
+ }
+ const prepared=scenario({prepared:true,surefooted:true});
+ assert.equal(prepared.depart.waiver,'prepared');assert.equal(prepared.depart.cost,0);
+ assert.equal(prepared.game.statusActivation33627.surefootedTerrainMove1061,'already spent');
+ assert.equal(terrain.charmAvailable(prepared.game,'Aldric'),true);
+ const surefooted=scenario({surefooted:true});
+ assert.equal(surefooted.depart.waiver,'surefooted-difficulty');assert.equal(surefooted.depart.cost,0);
+ assert.equal(surefooted.game.statusActivation33627.surefootedTerrainMove1061,'already spent');
+ assert.equal(terrain.charmAvailable(surefooted.game,'Aldric'),true);
+ const charm=scenario();
+ assert.equal(charm.depart.waiver,'travelers-charm');assert.equal(charm.depart.cost,0);
+ assert.equal(terrain.charmAvailable(charm.game,'Aldric'),false);
+ const independent=scenario({independent:true});
+ assert.equal(independent.depart.cost,1);assert.equal(independent.depart.waiver,undefined);
+});

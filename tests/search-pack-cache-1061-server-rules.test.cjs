@@ -36,7 +36,7 @@ const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
  deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],
- startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false,locationPool,locationShape,crystalCavern=false}={}){
+ startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false,locationPool,locationShape,crystalCavern=false,weakSupports=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -59,8 +59,9 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
   q002:{caravanRevealed:true,manifestClaimed:false}});
  g.heroRuntimeStates.Rowan.x=0;
  if(crystalCavern){
-  g.tiles['0,0'].edges={N:false,E:false,S:true,W:true};
-  g.tiles['-1,0']={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Cave'],
+  g.tiles['0,0'].edges=weakSupports?{N:true,E:true,S:false,W:true}:{N:false,E:false,S:true,W:true};
+  if(weakSupports)g.tiles['0,0'].rubble1058=1;
+  g.tiles[weakSupports?'1,0':'-1,0']={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Cave'],
    edges:{N:true,E:true,S:true,W:true},revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
  }
  if(rowanAtGate){
@@ -401,10 +402,12 @@ test('SD032 direct preview reuses placement legality and neither rotates nor mut
  assert.deepEqual(preview(),[]);
 });
 
-test('SD058 Cave Entrance Search persists the Rubble and requires the exact paid departure before clearing it',async t=>{
+for(const shared of [false,true])test(`SD058 ${shared?'Abandoned Mine shared Weak Supports':'Cave Entrance'} Search persists the Rubble and requires the exact paid departure before clearing it`,async t=>{
  const world=require('../public/enemy-world-v1074.js');
- const r=await room(t,'SD058',{quest:'Q009',event:'WE003',location:'L012',terrain:'Cave',locationTraits:['Outdoor','Cave Entrance'],
-  crystalCavern:true,startingActions:3,searchLimit:1});
+ const traits=shared?['Underground','Mine']:['Outdoor','Cave Entrance'],x=shared?1:-1,
+  destination=`${x},0`,locationName=shared?'Abandoned Mine':'Cave Entrance';
+ const r=await room(t,'SD058',{quest:'Q009',event:'WE003',location:shared?'L018':'L012',terrain:shared?'Mine':'Cave',
+  locationTraits:shared?[...traits,'Difficult Terrain']:traits,weakSupports:shared,crystalCavern:true,startingActions:3,searchLimit:1});
  const owner=r.owner.socket,peer=r.peer.socket;
  assert.equal(ack(await r.draw()).turn.actions.Aldric,2);
  const resolve={id:'cave-in-search-resolve'};
@@ -412,27 +415,33 @@ test('SD058 Cave Entrance Search persists the Rubble and requires the exact paid
  try{assert.match((await search(owner,'SEARCH_RESOLVE',resolve)).data.reason,/could not be saved/);}
  finally{fs.rmdirSync(r.file+'.tmp');}
  assert.equal(r.read().tiles['0,0'].rubbleSearch,undefined);
- assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).result.caveInSearch1061,'Cave Entrance');
+ assert.equal(r.read().tiles['0,0'].rubble1058,shared?1:undefined);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).result.caveInSearch1061,locationName);
  assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).duplicate,true);
  const staged=(await peer.canonical()).data.game;
  assert.equal(staged.tiles['0,0'].rubbleSearch,true);
  assert.equal(staged.tiles['0,0'].searchCount,1);
  assert.deepEqual(staged.partySearchDiscard1058,[cardData.SD058]);
- const cost=world.moveCost(staged,'Aldric','-1,0',{moveAction:true,caveInMove:true});
+ const cost=world.moveCost(staged,'Aldric',destination,{moveAction:true,caveInMove:true});
  assert.equal(cost.cost,1);
- const payment={from:'0,0',to:'-1,0',quote:cost.caveInDeparture,free:false};
+ assert.equal(cost.caveInDeparture.shared,shared?true:undefined);
+ const payment={from:'0,0',to:destination,quote:cost.caveInDeparture,free:false};
  const pay=(socket,id,delta=-2)=>socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{id,delta,
   reason:'cave-in-move-payment',caveInMovePayment1061:payment});
- const move=(socket,id)=>socket.rpc('HERO_COMMAND','',{id,changes:[{hero:'Aldric',to:{x:-1,y:0}}],
-  enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:'-1,0',ordinaryPaid1061:true,forced:false,surcharge:1,
+ const move=(socket,id)=>socket.rpc('HERO_COMMAND','',{id,changes:[{hero:'Aldric',to:{x,y:0}}],
+  enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:destination,ordinaryPaid1061:true,forced:false,surcharge:1,
    entryHpDelta:0,caveInDeparture:cost.caveInDeparture}],sourceHash1074:require('../public/enemy-catalog-v1074.js').source.sha256});
- const read=async socket=>{const game=(await socket.canonical()).data.game;return {pos:game.hero,actions:game.actions,rubble:game.tiles['0,0'].rubbleSearch};};
- const before={pos:{x:0,y:0},actions:2,rubble:true};
+ const view=game=>{const tile=game.tiles['0,0'];return {pos:game.hero,actions:game.actions,rubble:tile.rubbleSearch,
+  weakSupports:tile.rubble1058,traits:tile.traits};};
+ const read=async socket=>view((await socket.canonical()).data.game);
+ const before={pos:{x:0,y:0},actions:2,rubble:true,weakSupports:shared?1:undefined,
+  traits:shared?[...traits,'Difficult Terrain']:traits};
  assert.deepEqual(await read(owner),before);
- const bare=await owner.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x:-1,y:0}}]});
+ const bare=await owner.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x,y:0}}]});
  assert.match(bare.data.reason,/Cave-In needs its Move receipt/);
  assert.match((await move(owner,'cave-in-unpaid')).data.reason,/paid general Actions/);
  assert.equal((await pay(owner,'cave-in-underpaid',-1)).type,'TURN_COMMAND_REJECTED');
+ if(shared)assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-terrain-preparation'})).type,'TURN_COMMAND_REJECTED');
  assert.deepEqual(await read(owner),before);
  fs.mkdirSync(r.file+'.tmp');
  try{assert.match((await pay(owner,'cave-in-paid-first')).data.reason,/could not be saved/);}
@@ -452,8 +461,9 @@ test('SD058 Cave Entrance Search persists the Rubble and requires the exact paid
  const settled=await move(restored,'cave-in-paid-move');
  assert.equal(settled.type,'HERO_COMMAND_ACK',settled.data.reason);
  assert.equal((await move(restored,'cave-in-paid-move')).data.duplicate,true);
- assert.deepEqual(await read(peer),{pos:{x:-1,y:0},actions:0,rubble:undefined});
- assert.equal(r.read().tiles['0,0'].rubbleSearch,undefined);
+ const after={pos:{x,y:0},actions:0,rubble:undefined,weakSupports:undefined,traits};
+ assert.deepEqual(await read(peer),after);
+ assert.deepEqual(view(r.read()),after);
 });
 
 test('SD058 printed Mine activates Rubble and a plain Forest refuses the same card',async t=>{

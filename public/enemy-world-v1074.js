@@ -20,6 +20,7 @@ const q004Journal=()=>typeof module==='object'&&module.exports?require('./q004-s
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
+const terrainRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
 const twinfangFlurry=()=>typeof module==='object'&&module.exports?require('./twinfang-flurry-1061.js'):globalThis.ascTwinfangFlurry1061;
 const shadowfangFadeAway=()=>typeof module==='object'&&module.exports?require('./shadowfang-fade-away-1061.js'):globalThis.ascShadowfangFadeAway1061;
@@ -937,14 +938,29 @@ function forgeHeatEntry1061(g,hero,fromKey,to,options){
 function caveInDeparture(g,h,from,to){
  const tile=g.tiles?.[from],unit=body(g,h);
  if(tile?.rubbleSearch!==true||!unit||!openRevealedConnection(g,from,to))return null;
- const turn=S.activationToken(g,h);
- const waived=S.has(unit,'Surefooted')&&unit.statusActivation33627?.surefootedTerrainMove1061!==turn;
- return {from,to,location:tile.id,cost:waived?0:1};
+ const terrain=terrainRules(),shared=terrain.sharedWeakSupportsRubble(tile),surefooted=S.has(unit,'Surefooted');
+ let waiver;
+ if(shared){
+  const separateDifficulty=terrain.separateDifficultDeparture(tile);
+  if(!separateDifficulty&&unit.difficultPrepared)waiver='prepared';
+  else if(surefooted)waiver='surefooted-difficulty';
+  else if((!separateDifficulty||unit.difficultPrepared)&&terrain.charmAvailable(g,h))waiver='travelers-charm';
+ }else if(surefooted&&unit.statusActivation33627?.surefootedTerrainMove1061!==S.activationToken(g,h)){
+  waiver='surefooted-extra';
+ }
+ return {from,to,location:tile.id,cost:waiver?0:1,...(shared?{shared:true}:{}),...(waiver?{waiver}:{})};
 }
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
  const rubble=options.caveInDeparture,origin=g.tiles?.[fromKey];
  if(!forced&&origin?.rubbleSearch===true&&rubble?.from===fromKey&&rubble.to===to&&rubble.location===origin.id){
-  if(!rubble.cost)(body(g,h).statusActivation33627??={}).surefootedTerrainMove1061=S.activationToken(g,h);
+  const terrain=terrainRules();
+  if(rubble.waiver==='surefooted-extra')(body(g,h).statusActivation33627??={}).surefootedTerrainMove1061=S.activationToken(g,h);
+  if(rubble.waiver==='travelers-charm')terrain.useCharm(g,h);
+  if(terrain.sharedWeakSupportsRubble(origin)){
+   if(terrain.weakSupportsOwnsDifficulty(origin))origin.traits=origin.traits.filter(trait=>trait!=='Difficult Terrain');
+   delete origin.rubble1058;
+   delete origin.rubbleIntroducedDifficultTerrain1058;
+  }
   delete origin.rubbleSearch;
   log(options,`Cave-In: ${h} clears the Rubble on departure.`);
  }

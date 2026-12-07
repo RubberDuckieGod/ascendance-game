@@ -9812,7 +9812,7 @@ function mergeCanonicalExploration3305(r,incoming){
  C1058.preserveWarPlans(c,ig);
  if(c.explorationDiscard3304)ig.explorationDiscard3304=clone3301(c.explorationDiscard3304);else delete ig.explorationDiscard3304;
  ig.tiles=ig.tiles&&typeof ig.tiles==='object'?ig.tiles:{};
- const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','rubble1058','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','royalHighwayRound1063','eclipseStatusRound1063'];
+ const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','royalHighwayRound1063','eclipseStatusRound1063'];
  const q063=c.campaign?.currentQuest==='Q063'&&c.campaign.activeEvent==='WE021';
  const safeguardedRoute=['Q035','Q038','Q039','Q045','Q047'].includes(c.campaign?.currentQuest);
  for(const k of Object.keys(ig.tiles))if(!Object.prototype.hasOwnProperty.call(c.tiles||{},k))delete ig.tiles[k];
@@ -9822,7 +9822,9 @@ function mergeCanonicalExploration3305(r,incoming){
      if(ct.wellStockedCabinUsed)ig.tiles[k].wellStockedCabinUsed=true;
      else delete ig.tiles[k].wellStockedCabinUsed;
    }
-   if(ct.rubbleSearch===true)ig.tiles[k].rubbleSearch=true;else delete ig.tiles[k].rubbleSearch;
+   for(const field of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058']){
+    if(Object.hasOwn(ct,field))ig.tiles[k][field]=ct[field];else delete ig.tiles[k][field];
+   }
    if(ct.gatewayStabilized1063===true)ig.tiles[k].gatewayStabilized1063=true;
    else delete ig.tiles[k].gatewayStabilized1063;
    if(firstVisitCache1061.isCache(ct))for(const f of ['visited','revealed','unrevealed','faceDown']){
@@ -13765,7 +13767,7 @@ wss.on('connection',ws=>{
      if(cmd.caveInMovePayment1061)caveInBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
      if(cmd.reason==='ordinary-terrain-preparation'){
       const unit=statusRules33627.body(g,hero),tile=g.tiles[enemyWorld1074.key(statusRules33627.position(g,hero))];
-      const difficult=tile?.id==='L038'||(tile?.traits||[]).includes('Difficult Terrain');
+      const difficult=merchantTerrain33627.separateDifficultDeparture(tile);
       const heavyError=statusRules33627.heavyMoveError(g,hero,2),bulky=towerShield1061.cost(g,hero);
       if(heavyError||delta!==-(1+bulky)||t.turnHero!==hero||!difficult||unit.difficultPrepared||
          before-Number(unit.attackOnlyActions||0)<2+bulky||merchantTerrain33627.terrainFree(g,hero,tile,false)||healingSummons33627.moveError(g,hero)){

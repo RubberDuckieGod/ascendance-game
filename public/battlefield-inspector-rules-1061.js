@@ -147,7 +147,9 @@ function project(game){
   if(!publicTile(tile))continue;
   if(tile.rubbleSearch===true)add(key,{id:`search-rubble:${key}`,definition:'SD058',name:'Rubble',source:'Cave-In · SD058',quantity:1,
    duration:'Until the next Hero’s Move out of this Location',
-   rules:'The next Hero to Move out of this Location must use 1 additional Move Action. Then remove this marker.'});
+   rules:tile.id==='L018'&&tile.rubble1058
+    ?'The next Hero to complete a legal Move out must use 1 additional Move Action for shared Rubble. Then remove this marker and the Difficult Terrain granted by Weak Supports.'
+    :'The next Hero to Move out of this Location must use 1 additional Move Action. Then remove this marker.'});
   const trap=tile.snare32526;
   if(publicRecord(trap))add(key,{id:`snare:${trap.id||key}`,definition:'H005-009',name:'Snare',source:'Set Snare · H005-009',owner:trap.owner||'Rowan',quantity:1,charges:1,
    ...numericFields({createdRound:trap.placedRound},['createdRound']),duration:'Until it triggers or is removed',rules:'The first Enemy entering this Location suffers 2 damage and gains Rooted. Remove the Snare after it triggers.'});
