@@ -464,7 +464,10 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(bloodFrenzy){bonus+=bloodFrenzy;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
  if(eq(h,'EQ026')&&enemyArmor(en)>=3)ignore=99
- if(eq(h,'EQ033')&&moves>=2)post+=2
+ const lanceFrame=globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.();
+ if(eq(h,'EQ033')&&moves>=2&&!(lanceFrame?.dragonLanceBasic1061&&
+    globalThis.ascEnemyRuntime1074?.handles(en)&&
+    globalThis.ascEnemyWorld1074?.dragonLanceBasicAttack(G(),en,{...lanceFrame,attackerKind:'hero'})))post+=2
  const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
  if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1

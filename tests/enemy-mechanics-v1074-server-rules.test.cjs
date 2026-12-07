@@ -34,6 +34,45 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+for(const equipped of [false,true])
+test(`EQ117 room Hold Formation uses the exact ${equipped?'equipped':'carried-only'} Warblade and the ally’s paid movement`,async()=>{
+ const item={id:'EQ117',key:'equipment:EQ117',kind:'equipment',qty:1};
+ const {a:lyra,b:aldric,name}=await room('E011',{setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].enemies=[enemy];
+  g.baseArmor=3;
+  g.equipped.Aldric.Weapon=equipped?'EQ117':null;
+  g.inventory.Aldric=[item];
+  g.equipmentDecks={Epic:[]};
+ }});
+ const read=async peer=>(await peer.canonical()).data.game;
+ function verify(g,location,actions,formation){
+  assert.equal(S.position(g,'Lyra').x,location);
+  assert.equal(S.body(g,'Lyra').actions,actions);
+  assert.equal(W.captainsWarbladeArmor1061(g,'Aldric'),formation);
+  assert.equal(W.normalHero(g,'Aldric').armor,3+formation);
+  assert.equal(W.captainsWarbladeArmor1061(g,'Lyra'),0);
+  assert.deepEqual(g.inventory.Aldric,[item]);
+  assert.deepEqual(g.equipmentDecks.Epic,[]);
+ }
+ verify(await read(aldric),0,3,Number(equipped));
+ for(const [to,actions] of [[1,2],[0,1]]){
+  const paid=await lyra.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-move-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const move=await lyra.rpc('HERO_COMMAND','',{changes:[{hero:'Lyra',to:{x:to,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  verify(await read(aldric),to,actions,Number(equipped&&to===0));
+ }
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ verify(saved,0,1,Number(equipped));
+ const credential=(await aldric.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(aldric.ws,'close');aldric.ws.terminate();await closed;
+ const restored=await connect(name,'Aldric');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ verify(await read(restored),0,1,Number(equipped));
+});
+
 async function masterEngineerRoom1061({potions=false,relic=false}={}){
  const hero='Mira',engineer={id:'H010-019',uid:'authored-master-engineer',name:'Master Engineer',cost:2,speed:'Action'};
  const deploy={id:'H010-009',uid:'previous-deployment',name:'Deploy Turret',cost:2,speed:'Action'};
@@ -290,6 +329,64 @@ test('EQ017 hosted Basic Attack spends the current paid marker and applies the e
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   assert.equal(W.find(saved,enemyId,false)?.en.hp??0,hp-damage);
   assert.equal(saved.enemyRules1074.heroActionSpends[hero].executionerBasic1061,undefined);
+ }
+});
+
+test('EQ033 Dragon Lance adds two Damage after two paid Locations in the same Hero turn',async t=>{
+ const hero='Lyra',scenarios=[{steps:0,damage:1},{steps:1,damage:1},{steps:2,damage:3}];
+ for(const {steps,damage} of scenarios){
+  const {a:owner,b:peer,name}=await room('E001',{enemy:{hp:12,max:12,maxHp:12},setup(game,enemy){
+   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   game.equipped[hero].Weapon='EQ033';
+   game.tiles['0,0'].enemies=[];
+   game.tiles[steps+',0'].enemies=[enemy];
+  }});
+  const read=async()=>(await peer.canonical()).data.game;
+  const pay=(reason,extra={})=>owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason,...extra});
+  const before=await read();
+  for(let index=0;index<steps;index++){
+   const fromKey=index+',0',toKey=(index+1)+',0';
+   assert.equal((await pay('move')).type,'TURN_COMMAND_ACK');
+   const move=await owner.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:index+1,y:0}}],enemyMoves1074:[{
+    hero,fromKey,toKey,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0,
+   }]});
+   assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  }
+  const arrived=await read(),enemy=one(arrived),enemyId=enemy.roomEnemyId3301;
+  assert.equal(W.key(S.position(arrived,hero)),steps+',0');
+  assert.equal(S.body(arrived,hero).actions,S.body(before,hero).actions-steps);
+  const marker=require('node:crypto').randomUUID();
+  const attack={eventId:'eq033-attack-'+steps,dragonLanceBasic1061:marker,equipmentCard1061:'BASIC',
+   weaponId:'EQ033',attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical'};
+  const hit={id:'eq033-hit-'+steps,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
+   enemyId,beforeState:enemy.enemyState1074||{},incoming:1,afterDamage:damage,attack,
+  }]};
+  const cast=(client=owner,command=hit)=>client.rpc('COMBAT_COMMAND','',command);
+  assert.equal((await pay('dragon-lance-basic-attack-payment',{dragonLanceBasic1061:marker,
+   combatPending33621:true,transaction:'33621'})).type,'TURN_COMMAND_ACK');
+  const funded=await read();
+  assert.equal(S.body(funded,hero).actions,S.body(arrived,hero).actions-1);
+  if(steps===2){
+   assert.equal((await cast(peer)).type,'COMBAT_COMMAND_REJECTED');
+   const invalid=copy(hit);
+   invalid.enemyEvents1074[0].attack.dragonLanceBasic1061=require('node:crypto').randomUUID();
+   assert.equal((await cast(owner,invalid)).type,'COMBAT_COMMAND_REJECTED');
+   const file=path.join(dir,name+'.json');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await cast();
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(await read(),funded);
+   }finally{fs.rmdirSync(file+'.tmp');}
+  }
+  const settled=await cast();
+  assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+  assert.equal((await cast()).data.duplicate,true);
+  const after=await read(),file=path.join(dir,name+'.json');
+  assert.equal(one(after).hp,12-damage);
+  assert.equal(one(JSON.parse(fs.readFileSync(file,'utf8')).state.game).hp,12-damage);
+  assert.equal(S.body(after,hero).actions,S.body(funded,hero).actions);
+  t.diagnostic(JSON.stringify({steps,damage,position:W.key(S.position(after,hero)),actions:S.body(after,hero).actions}));
  }
 });
 

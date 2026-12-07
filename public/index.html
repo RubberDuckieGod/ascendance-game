@@ -7678,9 +7678,8 @@ function hasEq321(hero,id){return eqIds321(hero).includes(id)}
 function heroHp321(hero){let st=searchHeroState(hero);return st?st.hp:0}
 function baseMaxHp321(hero){if(isRuntimeHero(hero))return runtimeHeroState(hero)?.maxHp||HERO_RUNTIME_DATA[hero]?.maxHp||9;if(hero==='Lyra')return g.lyra?.maxHp||8;if(hero==='Seraphine')return g.seraphine?.maxHp||11;return g.maxHp||12}
 const _heroMaxHp321=heroMaxHp;heroMaxHp=function(hero){return baseMaxHp321(hero)+(hasEq321(hero,'EQ097')?2:0)};
-function allySame321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y)}
 function spearAlly321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y&&equippedDefinitions(h).some(e=>['Spear','Polearm'].includes(e.family)))}
-function equipmentConditionalArmor321(hero){let n=0;n+=globalThis.ascKnightsLongsword1061?.armor(g,hero)||0;if(globalThis.ascEnemyWorld1074?.defenderSwordGrip(g,hero)==='shield')n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;if(hasEq321(hero,'EQ117')&&allySame321(hero))n++;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
+function equipmentConditionalArmor321(hero){let n=0;n+=globalThis.ascKnightsLongsword1061?.armor(g,hero)||0;if(globalThis.ascEnemyWorld1074?.defenderSwordGrip(g,hero)==='shield')n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;n+=globalThis.ascEnemyWorld1074?.captainsWarbladeArmor1061(g,hero)||0;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e,card){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
@@ -12860,7 +12859,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const momentumAttack=window.ascGarrukRecklessMomentum1061?.eligible(g,h)&&
         g.pendingEnemyEvents1074?.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===h);
        const executionerBasic1061=paymentReason.startsWith('executioner-basic-attack-payment:');
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),...(caveInMovePayment1061?{caveInMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true||executionerBasic1061,...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,
+       const dragonLanceBasic1061=g.pendingEnemyEvents1074?.find(event=>event.attack?.attackerId===h&&event.attack.dragonLanceBasic1061)?.attack.dragonLanceBasic1061;
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),...(caveInMovePayment1061?{caveInMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true||executionerBasic1061||!!dragonLanceBasic1061,...(dragonLanceBasic1061?{dragonLanceBasic1061}:{}),...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,
         ...(ascendantStrikePayment1061?{ascendantStrikePayment1061}:{}),transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
@@ -13134,6 +13134,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'perfect-sequence-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.vanguard1061&&event.attack.attackerId===mpRole&&!event.attack.grant))
        window.ascRoomTurn33618?.commitSpent(mpRole,'vanguard-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.dragonLanceBasic1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'dragon-lance-basic-attack-payment');
      if(window.ascGarrukRecklessMomentum1061?.eligible(g,mpRole)&&
         enemyEvents1074.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===mpRole))
       window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-momentum-attack-payment');
