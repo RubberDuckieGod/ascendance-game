@@ -4949,16 +4949,17 @@ function earlyForgeHeat1061(hero,from,to){
 function recordMove(h,from,forced,cost,free=false,source={}){
  const gg=G(),to=W.key(S.position(gg,h));if(!to||from===to)return;
  const ordinary=source.ordinaryPaid||source.freeMoveAction;
- if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0));}
+ if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0)+Number(source.caveInDeparture?.cost||0));}
  if(h==='Kael'&&ordinary&&!forced&&!online())window.ascKaelPerfectSequence1061?.recordLocal(gg,h,'Move');
  const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061,
-  vanguardMove:!!ordinary&&!source.specialMove1061});
+  vanguardMove:!!ordinary&&!source.specialMove1061,caveInDeparture:online()?undefined:source.caveInDeparture});
  if(online()&&gg.phase==='Hero Phase'){
   const earlyHeat=moving?.hero===h&&moving.from===from?num(moving.forgeHeatDamage):0;
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp-earlyHeat};
   if(free&&['Q047','Q055','Q059','Q071'].includes(gg.campaign?.currentQuest))event.free=true;
   if(source.choked)event.q047Choked=true;
   if(source.oasisTax)event.q071OasisTax=source.oasisTax;
+  if(source.caveInDeparture){event.caveInDeparture=source.caveInDeparture;if(free)event.free=true;}
   if(source.freeMoveAction)event.heavySwingFree1061=true;
   if(source.moveGrant1061)event.moveGrant1061=source.moveGrant1061;
   if(source.shortcutTerrain)event.shortcutTerrain1061=source.shortcutTerrain;
@@ -4973,14 +4974,14 @@ function recordMove(h,from,forced,cost,free=false,source={}){
 }
 function availableMovementActions(g,h,cost){
  const unit=S.body(g,h),kind={Q055:'Gale',Q059:'Crushed'}[g?.campaign?.currentQuest];
- const scoped=cost.tower>0||cost.arrows?.cost>0||cost.markers?.choked||cost.markers?.oasisTax||cost.markers?.reasons?.some(reason=>
+ const scoped=cost.tower>0||cost.arrows?.cost>0||cost.caveInDeparture||cost.markers?.choked||cost.markers?.oasisTax||cost.markers?.reasons?.some(reason=>
   reason.kind===kind||reason.kind==='Heat'||reason.source==='Encounter Deck!I77:J77');
  return num(unit?.actions)-(scoped?num(unit?.attackOnlyActions):0);
 }
 function localFreeMoveQuote1061(game,hero,to){
  if(G()!==game||online()||moving||!W.openRevealedConnection(game,W.key(S.position(game,hero)),to)||
     S.movementError(S.body(game,hero))||S.heavyMoveError(game,hero,1))return null;
- const cost=W.moveCost(game,hero,to,{free:true,moveAction:true});
+ const cost=W.moveCost(game,hero,to,{free:true,moveAction:true,caveInMove:true});
  return cost.allowed&&availableMovementActions(game,hero,cost)>=cost.cost?cost:null;
 }
 function wrapMove(name,hero){
@@ -4988,7 +4989,7 @@ function wrapMove(name,hero){
  window[name]=function(x,y){
   const h=typeof hero==='function'?hero():hero,gg=G(),b=S.body(gg,h);
   if(!gg||!b)return before.apply(this,arguments);
-  const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to,{moveAction:true}),shortcut=window.ascSearchShortcut1061;
+  const from=W.key(S.position(gg,h)),to=x+','+y,cost=W.moveCost(gg,h,to,{moveAction:true,caveInMove:true}),shortcut=window.ascSearchShortcut1061;
   const canAct=gg.phase==='Hero Phase'&&!gg.passedHeroes32521?.[h]&&(!online()||window.ascRoomTurn33618?.state()?.turnHero===h);
   const pathfinder=canAct&&h===controlledHero()&&!window.busy?.()&&shortcut?.pathfinderPlan(gg,h,to);
   const plan=pathfinder||(canAct&&shortcut?.plan(gg,h,to));
@@ -5005,10 +5006,11 @@ function wrapMove(name,hero){
   }
   if(!cost.allowed){log(cost.error);return false}
   const start=gg.tiles?.[from],terrain=window.ascMerchantTerrainRules33627;
-  const needsPreparation=(start?.id==='L038'||(start?.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared&&!terrain?.terrainFree(gg,h,start,false);
-  const heavyError=S.heavyMoveError(gg,h,1+Number(needsPreparation));
+  const needsPreparation=terrain?.separateDifficultDeparture(start)&&!b.difficultPrepared&&!terrain.terrainFree(gg,h,start,false);
+  const heavyError=S.heavyMoveError(gg,h,1+Number(needsPreparation)+Number(cost.caveInDeparture?.cost||0));
   if(heavyError){log(heavyError);return false}
-  if(availableMovementActions(gg,h,cost)<1+cost.cost){log('Move needs '+(1+cost.cost)+' Actions, including movement penalties.');return false}
+  const needed=1+cost.cost+Number(!!cost.caveInDeparture&&needsPreparation);
+  if(availableMovementActions(gg,h,cost)<needed){log('Move needs '+needed+' Actions, including movement penalties.');return false}
   const previous=moving,transaction={hero:h,from,schedule:false},guard=window.ascActionGuard33621,ownsGuard=guard&&guard.depth()===0;
   if(ownsGuard)guard.begin(h,name);
   moving=transaction;window.ascEnemyMoveTransaction1074=true;
@@ -5017,7 +5019,7 @@ function wrapMove(name,hero){
    const out=before.apply(this,arguments);
    if(W.key(S.position(gg,h))!==from){
     recordMove(h,from,false,cost.cost,false,{ordinaryPaid:true,towerCharge1061:cost.tower,arrows:cost.arrows,
-     choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax});render();mpScheduleState();
+     choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax,caveInDeparture:cost.caveInDeparture});render();mpScheduleState();
    }else if(needsPreparation&&b.difficultPrepared){
     b.actions+=cost.cost-cost.tower;
     if(online())window.ascRoomTurn33618?.commitSpent(h,'ordinary-terrain-preparation');
@@ -6044,8 +6046,6 @@ function install(){
   const from=W.key(heroPos(h)),forced=source.forced??/push|pull|forced|knockback|enemy|crushing command/i.test(label);
   const specialMove1061=/^(Teleport|Blink|Dimension Door)(?: \(Spell Echo\))?$/i.exec(label)?.[1];
   if(source.freeMoveAction&&!forced&&window.heroMayMoveFree33621?.(h)===false)return false;
-  const heavyMove=source.freeMoveAction&&!forced&&S.heavyMoveError(G(),h,1+Number(source.shortcutTerrain||0));
-  if(heavyMove){log(heavyMove);return false}
   if(forced&&window.ascAldricLegendaryBastion1061?.active(G(),h)){
    log('Legendary Bastion prevents the forced movement.');return false;
   }
@@ -6056,8 +6056,10 @@ function install(){
   const moveAction=!moving&&source.freeMoveAction===true;
   const arrowsMove=!specialMove1061&&(!boundObjectiveRoom()||G().phase==='Hero Phase'&&!window.ascEnemyImmediateWorker1074);
   const forcedKind=source.forcedKind||label;
-  const cost=W.moveCost(G(),h,x+','+y,{forced,forcedKind,free:!moving,moveAction,arrowsMove});
+  const cost=W.moveCost(G(),h,x+','+y,{forced,forcedKind,free:!moving,moveAction,caveInMove:moveAction&&!specialMove1061,arrowsMove});
   if(!cost.allowed){log(cost.error);return false}
+  const heavyMove=source.freeMoveAction&&!forced&&S.heavyMoveError(G(),h,1+Number(source.shortcutTerrain||0)+Number(cost.caveInDeparture?.cost||0));
+  if(heavyMove){log(heavyMove);return false}
   if(!moving&&!forced&&availableMovementActions(G(),h,cost)<cost.cost){log('This Move needs '+cost.cost+' additional Action.');return false}
   if(moving)return entry.apply(this,arguments);
   const transaction={hero:h,from,schedule:false};moving=transaction;window.ascEnemyMoveTransaction1074=true;
@@ -6072,7 +6074,7 @@ function install(){
      body.difficultPrepared=false;
     }
     recordMove(h,from,forced,cost.cost,true,{...source,towerCharge1061:plannedFreeMove?0:cost.tower,arrows:cost.arrows,
-     specialMove1061,choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax});
+     specialMove1061,choked:cost.markers?.choked,oasisTax:cost.markers?.oasisTax,caveInDeparture:cost.caveInDeparture});
    }
    return out;
   }finally{moving=null;window.ascEnemyMoveTransaction1074=false;if(transaction.schedule)mpScheduleState()}

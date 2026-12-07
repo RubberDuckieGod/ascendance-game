@@ -18,6 +18,8 @@ const cardData={
  SD055:{id:'SD055',name:'Burning Embers',elig:['Goblin Camp','Fortress','Forge'],text:'The exploring Hero gains Burning.'},
  SD056:{id:'SD056',name:'Cursed Trinket',elig:['Ruins','Crypt','Shrine'],
   text:'The exploring Hero becomes Weakened until they Rest or an effect removes the Condition. Then draw 1 Loot card.'},
+ SD058:{id:'SD058',name:'Cave-In',elig:['Cave','Mine'],
+  text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'},
  SD059:{id:'SD059',name:'Stinging Swarm',elig:['Forest','Marsh','Meadow'],
   text:'The exploring Hero suffers 1 damage and cannot recover Health until the end of their turn.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
@@ -34,7 +36,7 @@ const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
  deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],
- startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false,locationPool,locationShape}={}){
+ startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false,locationPool,locationShape,crystalCavern=false,weakSupports=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -43,7 +45,7 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  g.encDeck=travel;
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L036:"Hunter's Lodge",
-  L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
+  L018:'Abandoned Mine',L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
   searchCount:0,searchLimit,...locationShape}};
  if(locationPool)g.pool=structuredClone(locationPool);
@@ -56,6 +58,12 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  if(quest==='Q002')Object.assign(g.campaign,{currentQuest:quest,questStatus:{[quest]:'Available'},
   q002:{caravanRevealed:true,manifestClaimed:false}});
  g.heroRuntimeStates.Rowan.x=0;
+ if(crystalCavern){
+  g.tiles['0,0'].edges=weakSupports?{N:true,E:true,S:false,W:true}:{N:false,E:false,S:true,W:true};
+  if(weakSupports)g.tiles['0,0'].rubble1058=1;
+  g.tiles[weakSupports?'1,0':'-1,0']={id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Cave'],
+   edges:{N:true,E:true,S:true,W:true},revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+ }
  if(rowanAtGate){
   g.tiles['0,2']={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',type:'Fortress',traits:['Outdoor','Fortress'],
    edges:{N:true,E:false,S:true,W:false},revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
@@ -392,6 +400,111 @@ test('SD032 direct preview reuses placement legality and neither rotates nor mut
  game.tiles['-1,0']={...vantageLocationCards.L036,revealed:true};
  game.tiles['0,0'].edges.E={open:true,blocked:true};
  assert.deepEqual(preview(),[]);
+});
+
+for(const shared of [false,true])test(`SD058 ${shared?'Abandoned Mine shared Weak Supports':'Cave Entrance'} Search persists the Rubble and requires the exact paid departure before clearing it`,async t=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const traits=shared?['Underground','Mine']:['Outdoor','Cave Entrance'],x=shared?1:-1,
+  destination=`${x},0`,locationName=shared?'Abandoned Mine':'Cave Entrance';
+ const r=await room(t,'SD058',{quest:'Q009',event:'WE003',location:shared?'L018':'L012',terrain:shared?'Mine':'Cave',
+  locationTraits:shared?[...traits,'Difficult Terrain']:traits,weakSupports:shared,crystalCavern:true,startingActions:3,searchLimit:1});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,2);
+ const resolve={id:'cave-in-search-resolve'};
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await search(owner,'SEARCH_RESOLVE',resolve)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.equal(r.read().tiles['0,0'].rubbleSearch,undefined);
+ assert.equal(r.read().tiles['0,0'].rubble1058,shared?1:undefined);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).result.caveInSearch1061,locationName);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).duplicate,true);
+ const staged=(await peer.canonical()).data.game;
+ assert.equal(staged.tiles['0,0'].rubbleSearch,true);
+ assert.equal(staged.tiles['0,0'].searchCount,1);
+ assert.deepEqual(staged.partySearchDiscard1058,[cardData.SD058]);
+ const cost=world.moveCost(staged,'Aldric',destination,{moveAction:true,caveInMove:true});
+ assert.equal(cost.cost,1);
+ assert.equal(cost.caveInDeparture.shared,shared?true:undefined);
+ const payment={from:'0,0',to:destination,quote:cost.caveInDeparture,free:false};
+ const pay=(socket,id,delta=-2)=>socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{id,delta,
+  reason:'cave-in-move-payment',caveInMovePayment1061:payment});
+ const move=(socket,id)=>socket.rpc('HERO_COMMAND','',{id,changes:[{hero:'Aldric',to:{x,y:0}}],
+  enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:destination,ordinaryPaid1061:true,forced:false,surcharge:1,
+   entryHpDelta:0,caveInDeparture:cost.caveInDeparture}],sourceHash1074:require('../public/enemy-catalog-v1074.js').source.sha256});
+ const view=game=>{const tile=game.tiles['0,0'];return {pos:game.hero,actions:game.actions,rubble:tile.rubbleSearch,
+  weakSupports:tile.rubble1058,traits:tile.traits};};
+ const read=async socket=>view((await socket.canonical()).data.game);
+ const before={pos:{x:0,y:0},actions:2,rubble:true,weakSupports:shared?1:undefined,
+  traits:shared?[...traits,'Difficult Terrain']:traits};
+ assert.deepEqual(await read(owner),before);
+ const bare=await owner.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x,y:0}}]});
+ assert.match(bare.data.reason,/Cave-In needs its Move receipt/);
+ assert.match((await move(owner,'cave-in-unpaid')).data.reason,/paid general Actions/);
+ assert.equal((await pay(owner,'cave-in-underpaid',-1)).type,'TURN_COMMAND_REJECTED');
+ if(shared)assert.equal((await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-terrain-preparation'})).type,'TURN_COMMAND_REJECTED');
+ assert.deepEqual(await read(owner),before);
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await pay(owner,'cave-in-paid-first')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(await read(peer),before);
+ assert.equal((await pay(owner,'cave-in-paid-first')).type,'TURN_COMMAND_ACK');
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await move(owner,'cave-in-paid-move')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(await read(peer),before);
+ assert.equal((await pay(owner,'cave-in-before-rejoin')).type,'TURN_COMMAND_ACK');
+ const closed=once(owner.ws,'close');owner.close();await closed;
+ const {socket:restored}=await r.join('Aldric',r.owner.token);
+ assert.deepEqual(await read(restored),before);
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal((await pay(restored,'cave-in-paid-retry')).type,'TURN_COMMAND_ACK');
+ const settled=await move(restored,'cave-in-paid-move');
+ assert.equal(settled.type,'HERO_COMMAND_ACK',settled.data.reason);
+ assert.equal((await move(restored,'cave-in-paid-move')).data.duplicate,true);
+ const after={pos:{x,y:0},actions:0,rubble:undefined,weakSupports:undefined,traits};
+ assert.deepEqual(await read(peer),after);
+ assert.deepEqual(view(r.read()),after);
+});
+
+test('SD058 printed Mine activates Rubble and a plain Forest refuses the same card',async t=>{
+ const forest=await room(t,'SD058',{location:'L001',terrain:'Forest',startingActions:3,searchLimit:1});
+ const refused=ack(await forest.draw());assert.equal(refused.result.noEligible,true);assert.equal(refused.turn.actions.Aldric,3);
+ const mine=await room(t,'SD058',{quest:'Q009',event:'WE003',location:'L018',terrain:'Mine',locationTraits:['Underground','Mine'],
+  startingActions:3,searchLimit:1});
+ assert.equal(ack(await mine.draw()).turn.actions.Aldric,2);
+ assert.equal(ack(await search(mine.owner.socket,'SEARCH_RESOLVE')).result.caveInSearch1061,'Abandoned Mine');
+ assert.equal(mine.read().tiles['0,0'].rubbleSearch,true);
+ assert.equal(mine.read().tiles['0,0'].rubble1058,undefined);
+});
+
+test('SD058 shared Rubble honors prior paid Weak Supports preparation during an authentic LT140 free Move',async t=>{
+ const world=require('../public/enemy-world-v1074.js'),shortcut=require('../public/search-shortcut-rules-1061.js');
+ const r=await room(t,'SD058',{quest:'Q009',event:'WE003',location:'L018',terrain:'Mine',
+  locationTraits:['Underground','Mine','Difficult Terrain'],weakSupports:true,crystalCavern:true,
+  holding:[loot('LT140',1)],startingActions:3,searchLimit:1});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const prep=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'ordinary-terrain-preparation'});
+ assert.equal(prep.type,'TURN_COMMAND_ACK',prep.data.reason);
+ assert.equal(r.read().difficultPrepared,true);
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,1);
+ ack(await search(owner,'SEARCH_RESOLVE'));
+ const before=(await peer.canonical()).data.game;
+ assert.equal(shortcut.pathfinderPlan(before,'Aldric','1,0').total,0);
+ const move=world.moveCost(before,'Aldric','1,0',{free:true,moveAction:true,caveInMove:true});
+ assert.equal(move.caveInDeparture.waiver,'prepared');
+ const command={id:'cave-in-ring-departure',changes:[{hero:'Aldric',to:{x:1,y:0}}],
+  enemyMoves1074:[{hero:'Aldric',fromKey:'0,0',toKey:'1,0',moveGrant1061:'LT140',heavySwingFree1061:true,
+   forced:false,free:true,surcharge:0,entryHpDelta:0,caveInDeparture:move.caveInDeparture}],
+  sourceHash1074:require('../public/enemy-catalog-v1074.js').source.sha256};
+ const settled=await owner.rpc('HERO_COMMAND','',command);
+ assert.equal(settled.type,'HERO_COMMAND_ACK',settled.data.reason);
+ assert.equal((await owner.rpc('HERO_COMMAND','',command)).data.duplicate,true);
+ const after=r.read();
+ assert.deepEqual(after.hero,{x:1,y:0});
+ assert.equal(after.actions,1);assert.equal(after.difficultPrepared,false);
+ assert.equal(shortcut.movedVoluntarilyThisRound(after,'Aldric'),true);
+ assert.deepEqual(after.tiles['0,0'].traits,['Underground','Mine']);
+ assert.equal(after.tiles['0,0'].rubble1058,undefined);assert.equal(after.tiles['0,0'].rubbleSearch,undefined);
 });
 
 for(const scenario of [

@@ -20,6 +20,7 @@ const q004Journal=()=>typeof module==='object'&&module.exports?require('./q004-s
 const healingRules=()=>typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
 const firstVisitRules=()=>typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
 const movementRules=()=>typeof module==='object'&&module.exports?require('./search-shortcut-rules-1061.js'):globalThis.ascSearchShortcut1061;
+const terrainRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 const momentumRules=()=>typeof module==='object'&&module.exports?require('./garruk-reckless-momentum-1061.js'):globalThis.ascGarrukRecklessMomentum1061;
 const twinfangFlurry=()=>typeof module==='object'&&module.exports?require('./twinfang-flurry-1061.js'):globalThis.ascTwinfangFlurry1061;
 const shadowfangFadeAway=()=>typeof module==='object'&&module.exports?require('./shadowfang-fade-away-1061.js'):globalThis.ascShadowfangFadeAway1061;
@@ -934,7 +935,35 @@ function forgeHeatEntry1061(g,hero,fromKey,to,options){
  log(options,'Forge Heat: '+hero+' suffers '+receipt.damage+(unavoidable?' unavoidable':'')+' damage.');
  return receipt;
 }
+function caveInDeparture(g,h,from,to){
+ const tile=g.tiles?.[from],unit=body(g,h);
+ if(tile?.rubbleSearch!==true||!unit||!openRevealedConnection(g,from,to))return null;
+ const terrain=terrainRules(),shared=terrain.sharedWeakSupportsRubble(tile),surefooted=S.has(unit,'Surefooted');
+ let waiver;
+ if(shared){
+  const separateDifficulty=terrain.separateDifficultDeparture(tile);
+  if(!separateDifficulty&&unit.difficultPrepared)waiver='prepared';
+  else if(surefooted)waiver='surefooted-difficulty';
+  else if((!separateDifficulty||unit.difficultPrepared)&&terrain.charmAvailable(g,h))waiver='travelers-charm';
+ }else if(surefooted&&unit.statusActivation33627?.surefootedTerrainMove1061!==S.activationToken(g,h)){
+  waiver='surefooted-extra';
+ }
+ return {from,to,location:tile.id,cost:waiver?0:1,...(shared?{shared:true}:{}),...(waiver?{waiver}:{})};
+}
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+ const rubble=options.caveInDeparture,origin=g.tiles?.[fromKey];
+ if(!forced&&origin?.rubbleSearch===true&&rubble?.from===fromKey&&rubble.to===to&&rubble.location===origin.id){
+  const terrain=terrainRules();
+  if(rubble.waiver==='surefooted-extra')(body(g,h).statusActivation33627??={}).surefootedTerrainMove1061=S.activationToken(g,h);
+  if(rubble.waiver==='travelers-charm')terrain.useCharm(g,h);
+  if(terrain.sharedWeakSupportsRubble(origin)){
+   if(terrain.weakSupportsOwnsDifficulty(origin))origin.traits=origin.traits.filter(trait=>trait!=='Difficult Terrain');
+   delete origin.rubble1058;
+   delete origin.rubbleIntroducedDifficultTerrain1058;
+  }
+  delete origin.rubbleSearch;
+  log(options,`Cave-In: ${h} clears the Rubble on departure.`);
+ }
  forgeHeatEntry1061(g,h,fromKey,to,options);
  if(!options.quickStrike1061)quickStrikeRules()?.forfeit(g,h);
  if(!options.shadowfangFadeAway1061)shadowfangFadeAway()?.forfeit(g,h);
@@ -966,9 +995,11 @@ function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,
  healingRules()?.prayerOfShelter(g,h,to,options);
  if(options.scoutCompass!==false&&openRevealedConnection(g,fromKey,to))scoutCompass()?.record(g,h,fromKey,to);
  reconcileTethers(g);return true}
-function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced){if(fortressPlatePreventsMove(g,h,forcedKind))return {allowed:false,cost:0,error:fortressPlateMoveBlocked};return {allowed:true,cost:0}}if(movementEnded(g,h))return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
+function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false,caveInMove=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced){if(fortressPlatePreventsMove(g,h,forcedKind))return {allowed:false,cost:0,error:fortressPlateMoveBlocked};return {allowed:true,cost:0}}if(movementEnded(g,h))return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
  const arrows=arrowsMove&&encounterEffects()?.arrowsMove(g,fromKey,toKey);
- return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0),penalties,barricade,markers,tower,...(arrows?{arrows}:{})}}
+ const rubble=caveInMove?caveInDeparture(g,h,fromKey,toKey):null;
+ return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0)+(rubble?.cost||0),penalties,barricade,markers,tower,
+  ...(arrows?{arrows}:{}),...(rubble?{caveInDeparture:rubble}:{})}}
 function holdLineAllowsEnemyMove(g,enemy,ctx,move){
  if(!Support.holdLineArmor(g,'Aldric')||move.forced)return true;
  const cardAllowsDeparture=A.movement(ctx).ignoreEngagement||

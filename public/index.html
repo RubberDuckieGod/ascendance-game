@@ -6624,7 +6624,9 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
    duration:'endCurrentHeroActivation',round:Number(g.round||1)});
   log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
   break;
- case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':{
+ case'SD057':g.gold+=10;trigger={mod:0};break;
+ case'SD058':t.rubbleSearch=true;log(`Cave-In: Rubble blocks easy departure from ${t.name}.`);break;
+ case'SD059':{
   const result=window.ascStatusRules33627.stingingSwarm1061(g,h,{log});
   describeStingingSwarm1061(result);
   if(heroDefeated(h))handleHeroZero(h);
@@ -7167,7 +7169,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
- else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||c.id==='SD059'||
+ else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -12432,7 +12434,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    const data={id:commandId3300(op),op,hero:mpRole,round:Number(roomTurn3300.round||g?.round||0),clientVersion:V,...extra};
    rawSend3300('TURN_COMMAND',data);diag3300('TURN_COMMAND_SENT_3300',data);return true;
  }
- function flushTurn3300(reason='sync',completedSpend=false,arrowsMovePayment1061,oasisMovePayment1061){
+ function flushTurn3300(reason='sync',completedSpend=false,arrowsMovePayment1061,oasisMovePayment1061,caveInMovePayment1061){
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascQuestRewards33622?.resolving?.()||window.ascMechanics33621?.commandPending?.())return;
    if(!remote3300()||!roomTurn3300||!g||resolve3300||roomTurn3300.resolving||!adventureActive3300())return;
    if(Number(g.round||0)!==Number(roomTurn3300.round||0)){rawSend3300('REQUEST_TURN_STATE',{});return}
@@ -12459,7 +12461,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        const recklessAssault1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.recklessAssault1061===true&&!event.attack.grant&&event.attack.attackerId===h);
        const momentumAttack=window.ascGarrukRecklessMomentum1061?.eligible(g,h)&&
         g.pendingEnemyEvents1074?.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===h);
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true,...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),...(caveInMovePayment1061?{caveInMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true,...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
    const localPassed=!!g.passedHeroes32521?.[h],authPassed=!!roomTurn3300.passed?.[h];
@@ -12568,7 +12570,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  setInterval(()=>{if(remote3300()&&adventureActive3300()&&!roomTurn3300)rawSend3300('REQUEST_TURN_STATE',{})},1500);
  window.ascRoomTurn33618={
    online:()=>remote3300(),
-   commitSpent:(hero,reason='completed-card-payment',arrowsMovePayment1061,oasisMovePayment1061)=>{if(hero!==mpRole)return false;const guard=window.ascActionGuard33621;if(guard?.depth?.()>0&&!guard.checkpoint?.(hero,reason))return false;flushTurn3300(reason,true,arrowsMovePayment1061,oasisMovePayment1061);return true},
+   commitSpent:(hero,reason='completed-card-payment',arrowsMovePayment1061,oasisMovePayment1061,caveInMovePayment1061)=>{if(hero!==mpRole)return false;const guard=window.ascActionGuard33621;if(guard?.depth?.()>0&&!guard.checkpoint?.(hero,reason))return false;flushTurn3300(reason,true,arrowsMovePayment1061,oasisMovePayment1061,caveInMovePayment1061);return true},
    state:()=>roomTurn3300?JSON.parse(JSON.stringify(roomTurn3300)):null,
    claim:()=>sendCmd3300('CLAIM_TURN',{reason:'manual-start'}),
    end:()=>sendCmd3300('PASS',{reason:'end-hero-turn',heldActions:localActions3300(mpRole)}),
@@ -12968,8 +12970,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const oasis=moves.find(event=>event.q071OasisTax&&!event.moveGrant1061);
      const oasisPayment=oasis&&{fromKey:oasis.fromKey,toKey:oasis.toKey,quote:oasis.q071OasisTax,
        ordinary:oasis.ordinaryPaid1061===true,free:oasis.free===true};
-     if(oasisPayment){window.ascRoomTurn33618?.commitSpent(mpRole,oasis.towerCharge1061>0?'tower-shield-move-payment':
-       window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&oasis.ordinaryPaid1061?'skullcrusher-move-payment':'q071-oasis-move-payment',payment,oasisPayment);}
+     const rubble=moves.find(event=>event.caveInDeparture&&!event.moveGrant1061);
+     const rubblePayment=rubble&&{from:rubble.fromKey,to:rubble.toKey,quote:rubble.caveInDeparture,free:rubble.free===true};
+     const pricedMove=oasis||rubble;
+     if(pricedMove){window.ascRoomTurn33618?.commitSpent(mpRole,pricedMove.towerCharge1061>0?'tower-shield-move-payment':
+       window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&pricedMove.ordinaryPaid1061?'skullcrusher-move-payment':
+       pricedMove.q047Choked?'q047-choked-move-payment':oasis?'q071-oasis-move-payment':'cave-in-move-payment',payment,oasisPayment,rubblePayment);}
      else if(moves.some(event=>event.towerCharge1061>0))window.ascRoomTurn33618?.commitSpent(mpRole,'tower-shield-move-payment',payment);
      else if(window.ascMechanicsRules33621?.equipped(g,mpRole,'EQ025')&&moves.some(event=>event.ordinaryPaid1061))
        window.ascRoomTurn33618?.commitSpent(mpRole,'skullcrusher-move-payment',payment);
@@ -13246,7 +13252,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function tileCoreApply(dst,src){
    if(!dst||!src)return;const fields=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','ritualTokens','ritualRound1061','ritualReveal1061','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627'];
    for(const f of fields)if(Object.prototype.hasOwnProperty.call(src,f))dst[f]=clone(src[f]);
-   for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
+   for(const field of ['weatheredMapReveal1061','caltrops','traps','wellStockedCabinUsed','rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])if(Object.hasOwn(src,field))dst[field]=src[field];else delete dst[field];
  }
  function ownPending(){return roomPending?.[mpRole]||null}
  let waitingBattlefieldAssessment1061=false;
@@ -14336,6 +14342,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'village-scout');
     log(`${searchCard.name}: the next Travel Encounter this Round has −1 Severity.`);
+    return true;
+   }
+   if(ack.result?.caveInSearch1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'cave-in-search');
+    log(`Cave-In: Rubble blocks easy departure from ${ack.result.caveInSearch1061}.`);
     return true;
    }
    if(ack.result?.shamanicMarkings1061){
