@@ -1024,6 +1024,11 @@ function prepareSharedCaveInMovement(settings){
  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
  g.searchDeck=[{...SEARCH.find(card=>card.id==='SD058'),uid:'movement-shared-cave-in'}];
  g.partySearchDiscard1058=[];
+ if(settings?.wings){
+  mine.rubbleSearch=true;mine.searchCount=1;mine.enemies=[encounterEnemy320('E001')];
+  g.partySearchDiscard1058=g.searchDeck.splice(0);
+  g.hero.x=1;g.hero.y=0;g.hp=4;g.conditions=['Bleeding','Poisoned'];
+ }
  if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0','1,0'))throw Error('Abandoned Mine must connect to Crystal Cavern.');
  if(echo&&!ascEnemyWorld1074.openRevealedConnection(g,'1,0','2,0'))throw Error('Crystal Cavern must connect to Echoing Chamber.');
  render();
@@ -1140,6 +1145,49 @@ test('H003-015 Guided Path heals Elara and does not draw on ordinary ground in a
   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
   await expect.poll(()=>peer.evaluate(view)).toEqual(expected);
  }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H003-017 Wings of Mercy clears saved SD058 shared Rubble while Engaged in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const settings={wings:true};
+ const room=hosted?await nativeRoom(browser,'Elara','H003-017',prepareSharedCaveInMovement,settings):null;
+ if(!room){await solo(page,'Elara','H003-017');await page.evaluate(prepareSharedCaveInMovement,settings);}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const view=()=>{
+  const hero=runtimeHeroState('Elara'),mine=g.tiles['0,0'],ground=g.tiles['1,0'].consecratedAuthority33627;
+  return {position:[hero.x,hero.y],actions:hero.actions,hp:hero.hp,hand:hero.hand.map(card=>card.uid),discard:hero.discard.map(card=>card.uid),
+   allyHealth:g.hp,allyConditions:g.conditions,allyPosition:[g.hero.x,g.hero.y],
+   weak:!!mine.rubble1058,rubble:!!mine.rubbleSearch,traits:mine.traits,hostile:mine.enemies[0]?.hp,
+   searches:mine.searchCount,searchDiscard:g.partySearchDiscard1058.map(card=>card.id),holy:ground?.active===true};
+ };
+ const check=(client,expected)=>expect.poll(()=>client.evaluate(view)).toEqual(expected);
+ try{
+  const initial=await owner.evaluate(view);
+  expect(initial).toMatchObject({position:[0,0],actions:3,allyPosition:[1,0],allyHealth:4,weak:true,rubble:true,
+   hostile:expect.any(Number),searches:1,searchDiscard:['SD058'],holy:false});
+  expect(initial.hostile).toBeGreaterThan(0);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Wings of Mercy/}).click();
+  await owner.getByRole('dialog',{name:/^Wings of Mercy: choose connected Location/})
+   .getByRole('button',{name:'Crystal Cavern',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Wings of Mercy: choose the effect after moving'})
+   .getByRole('button',{name:hosted?'Recover Health':'Remove Condition',exact:true}).click();
+  if(hosted)await owner.getByRole('dialog',{name:/^Wings of Mercy: choose allied Hero in the destination/})
+   .getByRole('button',{name:/Aldric/}).click();
+  else await owner.getByRole('dialog',{name:/^Wings of Mercy: choose Condition on/})
+   .getByRole('button',{name:'Remove Poisoned',exact:true}).click();
+  const effects=hosted?{allyHealth:6}:{allyConditions:['Bleeding']};
+  const settled={...initial,position:[1,0],actions:0,weak:false,rubble:false,holy:true,...effects,
+   traits:initial.traits.filter(trait=>trait!=='Difficult Terrain'),
+   hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...initial.discard,'healing-summon-card']};
+  for(const client of pages)await check(client,settled);
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await check(peer??owner,settled);
+  for(const client of pages)expect(client.healSummonErrors).toEqual([]);
+  await info.attach('wings-of-mercy-shared-rubble',{body:JSON.stringify({hosted,initial,settled}),contentType:'application/json'});
+ }finally{await room?.close()}
 });
 
 test('H003-017 Wings of Mercy cleanses every eligible destination ally and consecrates until Elara’s next turn',async({page})=>{

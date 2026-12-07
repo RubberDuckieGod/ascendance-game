@@ -872,6 +872,36 @@ test('Wings of Mercy: moves while Engaged, heals only chosen destination ally an
  const r=R.playCard(g,'Elara',{cardId:'H003-017',tileKey:'1,0',mode:'heal',healHero:'Aldric'});
  assert.equal(r.error,undefined);assert.equal(g.hp,7);assert.equal(g.heroRuntimeStates.Elara.hp,5);assert.equal(g.heroRuntimeStates.Elara.x,1);assert.equal(g.heroRuntimeStates.Elara.actions,1);assert.equal(g.tiles['1,0'].consecratedBy,'Elara');
 });
+for(const scenario of ['heal','cleanse','unaffordable','blocked route'])test(`Wings of Mercy and SD058 shared Rubble: ${scenario}`,()=>{
+ const g=elaraCard('H003-017'),b=g.heroRuntimeStates.Elara,mine=g.tiles['0,0'],destination=g.tiles['1,0'];
+ Object.assign(mine,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubble1058:true,rubbleSearch:true,rubbleIntroducedDifficultTerrain1058:true,enemies:[{id:'E001',hp:5}]});
+ Object.assign(destination,{id:'L026',name:'Crystal Cavern',terrain:'Cave',visited:true});
+ g.hero.x=1;g.conditions=['Bleeding','Poisoned'];g.partyHeroes.push('Lyra');
+ g.lyra={hp:5,maxHp:10,x:1,y:0,conditions:['Burning','Rooted']};
+ b.actions=scenario==='unaffordable'?2:3;
+ if(scenario==='blocked route')mine.edges.E={open:true,blocked:true};
+ const view=()=>({position:[b.x,b.y],hp:b.hp,actions:b.actions,hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),
+  allyHealth:g.hp,allyConditions:[...g.conditions],lyraHealth:g.lyra.hp,lyraConditions:[...g.lyra.conditions],
+  weak:mine.rubble1058,rubble:mine.rubbleSearch,traits:mine.traits,hostile:mine.enemies[0].hp,
+  ground:destination.consecratedAuthority33627});
+ const before=view(),mode=scenario==='cleanse'?'cleanse':'heal';
+ const selection=mode==='cleanse'?{cleanse:{Aldric:'Poisoned',Lyra:'Burning'}}:{healHero:'Aldric'};
+ const result=R.playCard(g,'Elara',{cardId:'H003-017',cardUid:'extra',tileKey:'1,0',mode,...selection});
+ if(scenario==='unaffordable'||scenario==='blocked route'){
+  assert.match(result.error,scenario==='unaffordable'?/needs 1 additional Action/:/connected revealed Location/);
+  assert.deepEqual(view(),before);return;
+ }
+ assert.equal(result.error,undefined);
+ const ground=destination.consecratedAuthority33627;
+ assert.equal(ground.owner,'Elara');assert.equal(ground.cardId,'H003-017');assert.equal(ground.active,true);
+ const effects=mode==='heal'?{allyHealth:before.allyHealth+2}:{allyConditions:['Bleeding'],lyraConditions:['Rooted']};
+ assert.deepEqual(view(),{...before,position:[1,0],actions:0,hand:[],discard:['extra'],...effects,
+  weak:undefined,rubble:undefined,traits:['Underground','Mine'],ground});
+ assert.equal(R.expireOnHeroStart(g,'Aldric',{token:'other-turn'}).expired,0);
+ assert.equal(R.expireOnHeroStart(g,'Elara',{token:'next-elara-turn'}).expired,1);
+ assert.equal(R.consecrated(g,'1,0'),false);
+});
 test('Wings of Mercy: cleanse removes one selected Condition per destination ally',()=>{
  const g=elaraCard('H003-017');g.hero.x=1;g.conditions=['Bleeding','Poisoned'];
  const r=R.playCard(g,'Elara',{cardId:'H003-017',tileKey:'1,0',mode:'cleanse',cleanse:{Aldric:'Poisoned'}});assert.equal(r.error,undefined);assert.deepEqual(g.conditions,['Bleeding']);assert.equal(g.hp,5);

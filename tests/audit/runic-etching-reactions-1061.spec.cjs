@@ -954,17 +954,18 @@ test('EQ007 Lyra’s owned room Uncanny Reflexes drains during the Goblin King�
 });
 
 function immediateAcrobaticArena(paired){
- init('Q003',['Aldric','Lyra']);lobbyClose();
- g.campaign.instanceId32537='native-immediate-acrobatic-escape';
- for(const [hero,id,rarity] of [['Aldric','EQ045','Common'],['Lyra','EQ093','Epic']]){
+ const evasive=paired==='evasive';
+ init(evasive?'Q012':'Q003',['Aldric','Lyra']);lobbyClose();
+ g.campaign.instanceId32537=evasive?'native-q012-evasive':'native-immediate-acrobatic-escape';
+ for(const [hero,id,rarity] of evasive?[['Aldric','EQ045','Common']]:[['Aldric','EQ045','Common'],['Lyra','EQ093','Epic']]){
   const deck=g.equipmentDecks[rarity],index=deck.indexOf(id);
   if(index<0)throw new Error('Expected the finite equipped copy of '+id);
   deck.splice(index,1);addInventoryItem(hero,id,'equipment',1);equipInventoryItem(hero,'equipment:'+id);
  }
- if(g.equipped.Aldric.Weapon!=='EQ045'||g.equipped.Lyra.Armor!=='EQ093'||lyraArmor()<6){
+ if(g.equipped.Aldric.Weapon!=='EQ045'||!evasive&&(g.equipped.Lyra.Armor!=='EQ093'||lyraArmor()<6)){
   throw new Error('The Last Stand fixture needs the physical Bow and Plate and at least 6 Armor.');
  }
- const ids=paired?['H002-008','H002-011']:['H002-011'];
+ const ids=evasive?['H002-007']:paired?['H002-008','H002-011']:['H002-011'];
  const cards=[...g.lyraHand,...g.lyraDeck,...g.lyraDiscard];
  const held=ids.map(id=>cards.find(card=>card.id===id));
  if(held.some(card=>!card?.uid))throw new Error('Expected Lyra’s physical Reactions.');
@@ -973,10 +974,18 @@ function immediateAcrobaticArena(paired){
  const deck=[...remaining.filter(card=>card.speed!=='Reaction'),...remaining.filter(card=>card.speed==='Reaction')];
  const location=(id,edges)=>({...structuredClone(LOCS.find(row=>row.id===id)),traits:[],edges,
   revealed:true,visited:true,revealResolved:true,enc:false,enemies:[]});
- const throne=location('L021',{E:true,S:true});
- throne.enemies=[{...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'acrobatic-escape-king',hp:17,attack:0,armor:0,conditions:[]}];
- const ruins=location('L005',{N:true});
- Object.assign(g,{tiles:{'0,0':throne,'1,0':location('L001',{W:true}),'0,1':ruins},hero:{x:1,y:0},hp:12,actions:3,conditions:[],heroHand:[],
+ const throne=location('L021',evasive?{S:true}:{E:true,S:true});
+ throne.enemies=[{...encounterEnemy320('E032'),enemyId:'E032',enemyUid1074:'acrobatic-escape-king',
+  ...(evasive?{hp:15}:{hp:17,attack:0,armor:0}),conditions:[]}];
+ const ruins=location(evasive?'L020':'L005',{N:true});
+ const tiles={'0,0':throne,'0,1':ruins};
+ if(evasive){
+  g.equipped.Lyra.Armor=null;
+  g.campaign.questStatus.Q012='Available';
+  g.campaign.genericQuest={id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:0}};
+  g.q012BannerAuthority1061={tileKey:'0,0',remaining:0,payments:[],legacy:true};
+ }else tiles['1,0']=location('L001',{W:true});
+ Object.assign(g,{tiles,hero:evasive?{x:0,y:1}:{x:1,y:0},hp:12,actions:3,conditions:[],heroHand:[],
   lyraHand:[...held],lyraDeck:deck,lyraDiscard:[],round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',
   adventureStarted32723:true,adventureLog:[]});
  Object.assign(g.lyra,{x:0,y:0,hp:8,actions:3,conditions:[],stealth:false});
@@ -1068,6 +1077,73 @@ for(const paired of [false,true])test(
  }catch(error){
   await info.attach('acrobatic-immediate-wire',{contentType:'application/json',body:JSON.stringify({wire,native})});
   throw error;
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+function immediateEvasiveResult(game,uid){
+ const king=game.tiles['0,0'].enemies.find(enemy=>enemy.enemyUid1074==='acrobatic-escape-king');
+ const attack=(game.adventureLog||[]).find(line=>/Goblin King.*Lyra Armor.*damage to Lyra/.test(line));
+ return {round:game.round,phase:game.phase,kingHp:king?.hp,lastStand:king?.enemyState1074?.lastStand===true,
+  health:game.lyra.hp,actions:game.lyra.actions,aldricActions:game.actions,attack,
+  held:game.lyraHand.some(card=>card.uid===uid),discard:game.lyraDiscard.filter(card=>card.uid===uid).length};
+}
+
+for(const online of [false,true])test(`H002-007 Evasive Maneuver adds Armor to the real immediate Q012 Last Stand Attack in ${online?'two clients':'solo'}`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [worker,owner=worker]=await Promise.all(contexts.map(context=>context.newPage())),wire=[],dialogs=[];
+ const read=(page,uid)=>page.evaluate(({fn,uid})=>(0,eval)('('+fn+')')(g,uid),{fn:immediateEvasiveResult.toString(),uid});
+ try{
+  for(const page of new Set([worker,owner])){
+   page.on('websocket',socket=>{
+    for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+     let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+     if(/^(?:ENEMY_CHOICE|ENEMY_ACTIVATION)/.test(packet.type))wire.push({direction,...packet});
+    });
+   });
+   await open(page);
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());void dialog.dismiss()});
+  }
+  const code='EVASIVELASTSTAND'+Date.now(),file=path.join(server.dir,code+'.json');
+  const {state,copyIds:[uid]}=await worker.evaluate(immediateAcrobaticArena,'evasive');
+  if(online){
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(worker,code,'Aldric');await join(owner,code,'Lyra');
+   await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Aldric');
+  }else await worker.evaluate(()=>{lobbySetMultiplayerControls('local','LOCAL-EVASIVE','Aldric');lobbyClose();render()});
+  const before=await read(owner,uid),armor=await owner.evaluate(()=>lyraArmor());
+  expect(before).toMatchObject({round:1,phase:'Hero Phase',kingHp:15,lastStand:false,health:8,actions:3,aldricActions:3,held:true,discard:0});
+  await worker.locator('#attack').click();
+  let offer;
+  const prompt=online?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Evasive Maneuver',exact:true});
+  if(online){
+   offer=await reactionOffer(owner,'H002-007.EvasiveManeuver');
+   expect(offer).toMatchObject({responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'evasive'});
+   await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  }
+  await prompt.getByRole('button',{name:'Gain +2 Armor against this Attack (1 Action)',exact:true}).click();
+  if(online)await expect.poll(()=>wire.some(packet=>packet.type==='ENEMY_ACTIVATION_ACK1074'&&!packet.data.duplicate)).toBe(true);
+  await expect.poll(()=>read(owner,uid)).toMatchObject({lastStand:true,actions:2,aldricActions:2,held:false,discard:1});
+  const after=await read(owner,uid);
+  const hit=after.attack?.match(/(\d+) \+ Attack (\d+) − Lyra Armor (\d+) = (\d+) damage to Lyra/);
+  expect(hit).toBeTruthy();
+  const [die,attack,usedArmor,damage]=hit.slice(1).map(Number);
+  expect(usedArmor).toBe(armor+2);
+  expect(damage).toBe(Math.max(1,die+attack-usedArmor));
+  expect(after.health).toBe(before.health-damage);
+  if(online){
+   const activation=wire.find(packet=>packet.type==='ENEMY_ACTIVATION_RESOLVE1074').data;
+   expect(activation.effect.ability).toBe('E032.TheKingsLastStand');
+   const settled=wire.find(packet=>packet.type==='ENEMY_CHOICE_REQUEST1074'&&packet.data.lyraStage==='settle-evasive').data;
+   expect(settled).toMatchObject({phaseTxnId:activation.token,priorId:offer.id,cardUid:uid,
+    evasiveResult:{beforeActions:3,afterActions:2,to:null}});
+   expect(immediateEvasiveResult(JSON.parse(fs.readFileSync(file,'utf8')).state.game,uid)).toEqual(after);
+   await open(owner);await join(owner,code,'Lyra');
+   await expect.poll(()=>read(owner,uid)).toEqual(after);
+  }
+  expect(dialogs).toEqual([]);
+  await info.attach('evasive-last-stand',{contentType:'application/json',body:JSON.stringify({online,before,after,armor,offer})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

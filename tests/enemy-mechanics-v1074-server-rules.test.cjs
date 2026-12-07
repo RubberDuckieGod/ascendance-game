@@ -1168,7 +1168,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -1230,7 +1230,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   take(runtime,'function aldricDefenseWitness1061(', 'async function aldricProtectionChoice1061('),
   take(runtime,'function enemyHitId1061(', 'async function postDamageCounter1061('),
  ])vm.runInContext(source,ctx);
- if(closeGuard||cloak){
+ if(closeGuard||cloak||lyraReaction){
   Object.assign(box,{
    ascCloakVanish1061:require('../public/cloak-vanish-1061.js'),
    ascQuickStrike1061:require('../public/quick-strike-rules-1061.js'),
@@ -1257,6 +1257,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   vm.runInContext(take(index,'function findLyraCard(', '\n')+'\n'+
    take(index,'async function lyraDeclaredReactionWindow(', 'async function lyraAcrobaticEscape1061('),ctx);
   vm.runInContext(take(runtime,'function closeGuardAttackArmor1061(', 'async function legendaryBastionRetaliation1061('),ctx);
+  if(lyraReaction)box.lyraDeclaredReactionWindow=()=>lyraReaction;
  }
  if(ballistas){
   box.ascStatusRules33627=S;box.ascEnemyWorld1074=W;
@@ -14668,6 +14669,90 @@ test('Immediate Last Stand authenticates Smoke Bomb and Acrobatic Escape on the 
   assert.deepEqual(current.lyraDiscard,[smoke,escape]);assert.deepEqual(current.lyraHand,[]);
   assert.deepEqual([current.lyra.hp,current.lyra.x,current.lyra.actions], [8,1,startActions-2]);
   assert.equal(current.lyra.stealth,true);
+ }
+});
+
+test('H002-007 Evasive Maneuver pays for the original immediate Q012 Last Stand Attack',async()=>{
+ const E=require('../public/encounter-effects-v1070.js'),name='Q012-EVASIVE-LAST-STAND';
+ const card={id:'H002-007',uid:'q012-evasive-physical',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
+ const seeded=fixture('E032',{enemy:{hp:15},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},
+   genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:0}}});
+  Object.assign(g,{activeHero:'Aldric',actions:3,hero:{x:0,y:1},adventureStarted32723:true});
+  Object.assign(g.tiles['0,0'],{id:'L021',name:'Goblin Throne Room',terrain:'Fortress',edges:{S:1},revealed:true});
+  g.tiles['0,0'].enemies.push({...C.get('E001'),enemyId:'E001',enemyUid1074:'other-finale-goblin',conditions:[]});
+  g.tiles['0,1']={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',edges:{N:1,S:1},revealed:true,visited:true,enemies:[]};
+  delete g.tiles['1,0'];delete g.tiles['2,0'];
+  g.lyra.actions=3;g.lyraHand=[card];g.equipped.Aldric.Weapon='EQ045';
+  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:true},
+   actions:{Aldric:3,Lyra:3},startSeqByHero:{Aldric:1,Lyra:1},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ }});
+ const file=path.join(dir,name+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const worker=await connect(name,'Aldric'),owner=await connect(name,'Lyra');
+ for(const client of [worker,owner])await client.wait(client.send('JOIN',{}),event=>event.type==='ROOM_STATE');
+ assert.equal((await worker.canonical()).data.game.q012BannerAuthority1061.remaining,0);
+ const paid=await worker.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const strike=await hit(worker,1,{attackerId:'Aldric',ranged:true,melee:false,weaponId:'EQ045'});
+ assert.equal(strike.ack.type,'COMBAT_COMMAND_ACK',strike.ack.data.reason);
+ const jobAt=worker.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256});
+ const job=(await worker.wait(jobAt,event=>event.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.ability,'E032.TheKingsLastStand');
+ const state=copy(job.state),game=state.game,source=W.find(game,job.enemyId,false);
+ assert.equal(source.en.hp,14);
+ const activation=`${W.phaseToken(game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
+ const witness={activation,hitId:`${activation}/1`,from:'0,0',enemyKey:'0,0',actions:3};
+ const base={phaseTxnId:job.token,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:card.uid};
+ const reply=id=>event=>event.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(event.type);
+ const request=(id,extra={})=>worker.send('ENEMY_CHOICE_REQUEST1074',{...base,id,lyraStage:'evasive',evasiveProof:witness,...extra});
+ const other=game.tiles['0,0'].enemies.find(enemy=>enemy!==source.en);
+ assert.equal((await worker.wait(request('other-goblin',{sourceUid:other.roomEnemyId3301}),reply('other-goblin'))).data.optionId,'decline');
+ assert.equal((await worker.wait(request('stale-hit',{evasiveProof:{...witness,hitId:'old-attack'}}),reply('stale-hit'))).data.optionId,'decline');
+ const id='q012-evasive-owned',peerAt=owner.messages.length,sent=request(id);
+ const offer=await Promise.race([owner.wait(peerAt,event=>event.type==='ENEMY_CHOICE_OFFER1074'&&event.data?.id===id),
+  worker.wait(sent,reply(id))]);
+ assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offer.data));
+ assert.equal(offer.data.responderRole,'Lyra');
+ assert.ok(offer.data.options.some(row=>row.id==='armor'&&row.label==='Gain +2 Armor against this Attack (1 Action)'));
+ const response={id,optionId:'armor'};
+ assert.equal((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),reply(id))).type,'ENEMY_CHOICE_REJECTED1074');
+ const ownerAt=worker.messages.length;owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+ const approval=(await worker.wait(ownerAt,reply(id))).data;
+ assert.equal(approval.answeredBy,'Lyra');
+ const outcome=E.applyArrowsEvasive(game,card.uid,approval.evasiveOption);
+ assert.deepEqual(outcome,{beforeActions:3,afterActions:2,to:null});
+ const settle=(id,evasiveResult)=>worker.wait(request(id,{lyraStage:'settle-evasive',priorId:offer.data.id,evasiveResult}),reply(id));
+ assert.match((await settle('unpaid-evasive',{...outcome,afterActions:3})).data.reason,/full saved Action cost/);
+ assert.equal((await settle('paid-evasive',outcome)).data.evasiveSettled,true);
+ game.lyraTimingReceipts1061={[id]:{cardUid:card.uid,optionId:'armor',discardUid:null}};
+ const attack={attackerId:base.sourceUid,target:'Lyra'},unarmored=copy(game),health=game.lyra.hp;
+ await resolvePrintedDodgeAttack(unarmored,{...attack,lyraReaction:{armorBonus:0}});
+ const actual=await resolvePrintedDodgeAttack(game,{...attack,lyraReaction:{armorBonus:2}});
+ assert.equal(game.lyra.hp,unarmored.lyra.hp+2,actual.log.join('\n'));
+ assert.ok(game.lyra.hp<health);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationEnd(game,source.en);
+ const finish={token:job.token,beforeDigest:job.beforeDigest,enemyId:job.enemyId,sourceHash1074:C.source.sha256,state};
+ const done=()=>worker.wait(worker.send('ENEMY_ACTIVATION_RESULT1074',finish),
+  event=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(event.type));
+ game.lyra.actions=3;
+ assert.match((await done()).data.reason,/spend its approved saved Actions/);
+ game.lyra.actions=2;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await done()).data.reason,/could not be saved/);}finally{fs.rmdirSync(file+'.tmp');}
+ const rolledBack=(await owner.canonical()).data.game;
+ assert.deepEqual([rolledBack.lyra.hp,rolledBack.lyra.actions,rolledBack.lyraHand],[health,3,[card]]);
+ const saved=await done();assert.equal(saved.type,'ENEMY_ACTIVATION_ACK1074',saved.data.reason);
+ assert.equal((await done()).data.duplicate,true);
+ const token=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ owner.ws.terminate();
+ const resumed=await connect(name,'Lyra');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ for(const current of [(await resumed.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual([current.round,current.phase,current.lyra.hp,current.lyra.actions],[1,'Hero Phase',game.lyra.hp,2]);
+  assert.deepEqual(current.lyraDiscard,[card]);assert.deepEqual(current.lyraHand,[]);
+  assert.equal(current.lyraTimingReceipts1061,undefined);
  }
 });
 
