@@ -23833,3 +23833,105 @@ for(const scenario of ['Stealth', 'Hidden only', 'Ethereal Form', 'lethal Backst
  assert.equal(W.find(disk,enemyId,false).en.hp,enemy.hp);
  t.diagnostic(JSON.stringify({paid:card.uid,stealth,primary:primary.event.afterDamage,twin:livingEnemy.hp-enemy.hp}));
 });
+
+for(const scenario of ['Twin Strike defeat','Ethereal Form','original Attack defeat','decline after rejoin','Hidden without Stealth'])test(
+ `EQ041 Lyra’s paid Shadow Ambush preserves the correct Attack and Move (${scenario})`,async t=>{
+ const rules=require('../public/twinfang-flurry-1061.js'),healing=require('../public/healing-summons-rules-33627.js');
+ const hero='Lyra',ethereal=scenario==='Ethereal Form',primaryDefeat=scenario==='original Attack defeat';
+ const decline=scenario==='decline after rejoin',stealth=scenario!=='Hidden without Stealth';
+ const card={id:'H002-005',uid:'physical-shadow-ambush',name:'Shadow Ambush',speed:'Action',cost:2};
+ const held=['H002-001','H002-003','H002-006','H002-012'].map(id=>({id,uid:`held-${id}`}));
+ const stock=['H002-002','H002-004','H002-010','H002-011'].map(id=>({id,uid:`deck-${id}`}));
+ const route=rules.cardRoute(hero,card.id),hp=ethereal?7:primaryDefeat?9:16;
+ const {a,b,name}=await room(ethereal?'E031':'E001',{enemy:{hp,max:hp,armor:0,conditions:decline?['Exposed']:[]},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+  game.equippedInstances1061={Lyra:{Weapon:{id:'EQ041',instanceId:'physical-ambush-blades'}}};
+  Object.assign(game.lyra,{conditions:[stealth?'Stealth':'Hidden'],stealth});
+  game.lyraHand=[card,...held];game.lyraDeck=stock;enemy.activatedRound=game.round;
+  game.tiles['2,0'].enemies=[{...copy(C.get('E001')),hp:20,max:20,enemyId:'E001',enemyUid1074:'other-ambush-target'}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const starting=await read();
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-starting.lyra.actions,reason:'prepare-shadow-ambush-budget'})).type,'TURN_COMMAND_ACK');
+ const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ assert.equal(S.has(before.lyra,stealth?'Stealth':'Hidden'),true);
+ const [top,...remaining]=before.lyraDeck,kept=before.lyraHand.filter(row=>row.uid!==card.uid);
+ assert.ok(top?.uid);
+ const primary=damagePacket(before,11+Number(decline),{attackerKind:'hero',equipmentCard1061:card.id,
+  shadowAmbushCard1061:{cardUid:card.uid,selectedEnemyId:enemyId}},enemyId);
+ const request={id:'shadow-ambush-primary',changes:[],enemyEvents1074:[primary.event],
+  ...(primaryDefeat?{}:{weaponAttack33621:{[route.claim]:{cardUid:card.uid}}})};
+ if(!stealth){
+  assert.equal((await a.rpc('COMBAT_COMMAND','',request)).type,'COMBAT_COMMAND_REJECTED');
+  const after=await read();assert.equal(after.lyra.actions,2);
+  assert.equal(S.has(after.lyra,'Hidden'),true);assert.equal(one(after).hp,hp);
+  assert.deepEqual(after.lyraHand,before.lyraHand);return;
+ }
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...request,hero})).type,'COMBAT_COMMAND_REJECTED');
+ if(!primaryDefeat){
+  const wrongCard={...request,weaponAttack33621:{[route.claim]:{cardUid:'other-copy'}}};
+  assert.match((await a.rpc('COMBAT_COMMAND','',wrongCard)).data.reason,/exact paid Shadow Ambush/);
+ }
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await a.rpc('COMBAT_COMMAND','',request)).data.reason,/Shadow Ambush could not be saved/);
+  const rolledBack=await read();
+  assert.equal(S.has(rolledBack.lyra,'Stealth'),true);
+  assert.equal(one(rolledBack).hp,hp);assert.equal(rolledBack.lyra.actions,2);
+  assert.deepEqual(rolledBack.lyraHand,before.lyraHand);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const paid=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
+ const pending=await read(),offer=rules.cardOffer(pending,hero),passive=healing.passiveChoices(pending,hero);
+ assert.equal(pending.lyra.actions,0);assert.equal(S.isConcealed(pending.lyra),false);
+ assert.deepEqual(pending.lyraDiscard.map(row=>row.uid),[card.uid]);
+ assert.deepEqual(pending.lyraHand,primaryDefeat?[...kept,top]:kept);
+ assert.deepEqual(pending.lyraDeck,primaryDefeat?remaining:before.lyraDeck);
+ if(primaryDefeat){
+  assert.equal(pending.tiles['0,0'].enemies.length,0);assert.equal(offer,null);assert.equal(rules.offer(pending,hero),null);
+  assert.equal(passive.length,1);assert.equal(passive[0].cardId,card.id);
+ }else{
+  assert.equal(one(pending).hp,hp-(ethereal?0:11+Number(decline)));
+  assert.equal(S.has(one(pending),'Exposed'),false);
+  assert.equal(passive.length,0);assert.equal(rules.offer(pending,hero),null);
+  assert.deepEqual([offer?.cardId,offer?.cardUid,offer?.eventId,offer?.enemyId,offer?.weapon],
+   [card.id,card.uid,primary.eventId,enemyId,'physical-ambush-blades']);
+ }
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const joined=await read(resumed);
+ assert.deepEqual(rules.cardOffer(joined,hero),offer);
+ assert.deepEqual(healing.passiveChoices(joined,hero),passive);
+ if(primaryDefeat){
+  const moved=await resumed.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:passive[0].id,tileKey:'1,0'});
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);assert.equal(moved.data.result.cost,0);
+  const final=await read();assert.equal(final.lyra.x,1);assert.deepEqual(final.lyraHand,[...kept,top]);return;
+ }
+ const {receiptId,eventId}=offer;
+ if(decline){
+  const declined=await resumed.rpc('MECHANICS_COMMAND',route.decline,{receiptId,eventId});
+  assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+  const final=await read();assert.equal(one(final).hp,one(pending).hp);
+  assert.equal(rules.cardOffer(final,hero),null);assert.equal(rules.offer(final,hero),null);
+  assert.deepEqual(final.lyraDeck,before.lyraDeck);assert.deepEqual(final.lyraHand,kept);return;
+ }
+ const command={id:'shadow-ambush-twin',changes:[],weaponAttack33621:{[route.accept]:{receiptId,eventId,enemyId}}};
+ const attack=await resumed.rpc('COMBAT_COMMAND','',command);
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ assert.equal((await resumed.rpc('COMBAT_COMMAND','',command)).data.duplicate,true);
+ const after=await read(),flurry=rules.offer(after,hero);
+ assert.equal(after.tiles['0,0'].enemies.length,0);assert.equal(after.tiles['2,0'].enemies[0].hp,20);
+ assert.equal(after.lyra.actions,0);assert.deepEqual(after.lyraHand,kept);assert.deepEqual(after.lyraDeck,before.lyraDeck);
+ assert.deepEqual(after.lyraDiscard,pending.lyraDiscard);
+ assert.deepEqual(healing.passiveChoices(after,hero),[]);
+ assert.equal(flurry?.secondEventId,route.eventPrefix+command.id);
+ const moved=await resumed.rpc('MECHANICS_COMMAND',rules.op,{eventId:flurry.secondEventId,tileKey:'1,0'});
+ assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);assert.equal(moved.data.result.cost,0);
+ assert.equal((await read()).lyra.x,1);
+ t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,flurry:flurry.secondEventId,cardMove:false}));
+});

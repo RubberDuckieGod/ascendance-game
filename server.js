@@ -2652,15 +2652,16 @@ function planTwinfangPrecisionPrimary1061(game,cmd,hero,receipt){
 }
 function planTwinfangLyraCardPrimary1061(game,cmd,hero,strike){
  const payment=cmd.weaponAttack33621;
- const claims=['twinfangQuickStrike1061','twinfangExposeWeakness1061','twinfangBackstab1061'].filter(claim=>payment?.[claim]!==undefined);
+ const claimNames={twinfangQuickStrike1061:'Quick Strike',twinfangExposeWeakness1061:'Expose Weakness',
+  twinfangBackstab1061:'Backstab',twinfangShadowAmbush1061:'Shadow Ambush'};
+ const claims=Object.keys(claimNames).filter(claim=>payment?.[claim]!==undefined);
  if(!claims.length)return strike?.cardId==='H002-002'?{error:'This Backstab needs the paid Twinfang Blades Attack.'}:null;
  const card=strike&&game.lyraHand?.find(held=>held.uid===strike.cardUid&&held.id===strike.cardId);
  const route=card&&twinfangFlurry1061.cardRoute(hero,card.id);
  const event=cmd.enemyEvents1074?.length===1&&cmd.enemyEvents1074[0];
  if(claims.length!==1||route?.claim!==claims[0]||!event||!twinfangFlurry1061.lyraCardReady(game,hero,card)||
     !isDeepStrictEqual(payment[route.claim],{cardUid:card.uid})||event.attack?.eventId!==strike.eventId||event.enemyId!==strike.enemyId){
-  const name=claims[0]==='twinfangQuickStrike1061'?'Quick Strike':claims[0]==='twinfangBackstab1061'?'Backstab':'Expose Weakness';
-  return {error:`Twin Strike requires Lyra’s exact paid ${name} and its current Enemy.`};
+  return {error:`Twin Strike requires Lyra’s exact paid ${claimNames[claims[0]]} and its current Enemy.`};
  }
  return {receiptId:cmd.id,cardUid:card.uid,cardId:card.id,eventId:strike.eventId,enemyId:strike.enemyId,event};
 }
@@ -2668,7 +2669,8 @@ function planCardTwinStrike1061(game,cmd,hero){
  const present=cmd.weaponAttack33621,pending=twinfangFlurry1061.cardOffer(game,hero);
  const route=twinfangFlurry1061.cardRoute(hero,pending?.cardId);
  const requested=present?.acceptTwinfangPrecision1061!==undefined||present?.acceptTwinfangQuickStrike1061!==undefined||
-  present?.acceptTwinfangExposeWeakness1061!==undefined||present?.acceptTwinfangBackstab1061!==undefined;
+  present?.acceptTwinfangExposeWeakness1061!==undefined||present?.acceptTwinfangBackstab1061!==undefined||
+  present?.acceptTwinfangShadowAmbush1061!==undefined;
  if(!pending&&!requested)return null;
  const fail={error:'Choose or decline Twin Strike against the same surviving Enemy before starting another Attack.'};
  if(!route||!pending||!isDeepStrictEqual(present,{[route.accept]:{
@@ -3534,7 +3536,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
-  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003'].includes(precisionTwin.pending.cardId)||
+  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003','H002-005'].includes(precisionTwin.pending.cardId)||
     result.error===enemyWorld1074.wargHunterSlowReload))return {error:result.error};
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
@@ -13916,7 +13918,7 @@ wss.on('connection',ws=>{
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
-    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||['H002-002','H002-003'].includes(twinfangLyraCard?.cardId))){
+    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||['H002-002','H002-003','H002-005'].includes(twinfangLyraCard?.cardId))){
      statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
     }
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){

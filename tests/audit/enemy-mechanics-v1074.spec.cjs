@@ -13467,3 +13467,85 @@ for(const multi of [false,true])test(`EN065 native ${multi?'hosted':'solo'} Paci
   await info.attach('bound-spirit-free-pacify-after-defeat',{body:JSON.stringify({initial,after:await read(owner)}),contentType:'application/json'});
  }finally{await room.close()}
 });
+
+for(const multi of [false,true])for(const scenario of ['weapon defeat','Ethereal Form','card defeat'])test(
+ `EQ041 native ${multi?'hosted':'solo'} Lyra Shadow Ambush keeps the exact defeat Move (${scenario})`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-005',ethereal=scenario==='Ethereal Form',cardDefeat=scenario==='card defeat';
+ const health=ethereal?7:cardDefeat?9:16;
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:2},
+  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},equipped:{[hero]:{Weapon:'EQ041'}},
+  cards:{[hero]:[cardId,'H002-001','H002-003','H002-006','H002-012']},
+  deckCards:{[hero]:['H002-002','H002-004','H002-010','H002-011']},tiles:{'1,0':{name:'Ambush Road',visited:true,revealed:true}},enemies:[
+   {id:ethereal?'E031':'E001',key:'0,0',patch:{name:'Chosen Shadow Ambush Enemy',hp:health,max:health,armor:0,activatedRound:3}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const enemy=g.tiles['0,0'].enemies.find(row=>row.name==='Chosen Shadow Ambush Enemy');
+  return {turn:g.roomAuthority3300?.turnHero??g.activeHero,round:String(g.round),actions:heroActionCount('Lyra'),x:g.lyra.x,
+   concealed:ascStatusRules33627.isConcealed(g.lyra),hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),
+   discard:g.lyraDiscard.map(card=>card.uid),offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+   cardMove:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(row=>row.cardId==='H002-005')?.id??null,
+   ethereal:enemy?.enemyState1074?.receipts?.EtherealForm??null,
+   health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp])))};
+ });
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Shadow Ambush Enemy · 0 Actions',exact:true});
+ const cardMove=owner.getByRole('button',{name:'Resolve Shadow Ambush',exact:true});
+ const flurry=owner.getByRole('button',{name:'Flurry → Ambush Road · 0 Actions',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({turn:hero,actions:2,x:0,concealed:true,discard:[],offer:null,cardMove:null,flurry:null});
+  expect(before.deck[0]).toBeTruthy();
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Shadow Ambush/}).click();
+  await expect(cardDefeat?cardMove:twin).toBeEnabled();
+  await expect(cardDefeat?twin:cardMove).toHaveCount(0);
+  await expect(flurry).toHaveCount(0);
+  const pending=await read(owner);
+  expect(pending).toMatchObject({turn:hero,actions:0,concealed:false,discard:[uid],flurry:null,
+   cardMove:cardDefeat?expect.any(String):null,offer:cardDefeat?null:{cardId,cardUid:uid},
+   hand:cardDefeat?[...before.hand.slice(1),before.deck[0]]:before.hand.slice(1),deck:cardDefeat?before.deck.slice(1):before.deck});
+  const expectedHealth={...before.health};
+  if(cardDefeat)delete expectedHealth['Chosen Shadow Ambush Enemy'];
+  else if(!ethereal)expectedHealth['Chosen Shadow Ambush Enemy']=5;
+  expect(pending.health).toEqual(expectedHealth);
+  if(ethereal)expect(pending.ethereal).toBe(pending.round);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   const first=(await commands(owner)).find(packet=>packet.data.enemyEvents1074?.some(hit=>hit.attack?.shadowAmbushCard1061));
+   const [hit]=first?.data.enemyEvents1074??[];
+   expect(hit).toMatchObject({incoming:11,attack:{shadowAmbushCard1061:{cardUid:uid}}});
+   if(cardDefeat)expect(first.data.weaponAttack33621.twinfangShadowAmbush1061).toBeUndefined();
+   else expect(first.data.weaponAttack33621.twinfangShadowAmbush1061).toEqual({cardUid:uid});
+   wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  if(cardDefeat){
+   await cardMove.click();
+   const chooser=owner.getByRole('dialog',{name:'Shadow Ambush: choose a connected revealed Location',exact:true});
+   await chooser.getByRole('button',{name:'Ambush Road',exact:true}).click();
+  }else{
+   await twin.click();
+   await expect(flurry).toBeEnabled();
+   await expect(cardMove).toHaveCount(0);
+   const struck=await read(owner);delete expectedHealth['Chosen Shadow Ambush Enemy'];
+   expect(struck).toMatchObject({actions:0,offer:null,cardMove:null,hand:before.hand.slice(1),deck:before.deck,discard:[uid]});
+   expect(struck.health).toEqual(expectedHealth);
+   if(peer){
+    await expect.poll(()=>read(peer)).toEqual(struck);
+    const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangShadowAmbush1061);
+    expect(second?.data.weaponAttack33621.acceptTwinfangShadowAmbush1061).toEqual({
+     receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+    expect(second.data.enemyEvents1074).toBeUndefined();wire.push(second);
+   }
+   await flurry.click();
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,cardMove:null,offer:null,flurry:null});
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('lyra-shadow-ambush-twinfang',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});
