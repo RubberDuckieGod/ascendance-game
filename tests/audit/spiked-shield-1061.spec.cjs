@@ -282,14 +282,10 @@ test('Approved Spiked Shield Bash pays Trophy Hunter after the actual room Gobli
 test('Two-client Brutal Counter offers the Push to the Shield wearer and commits the chosen Location',async({browser},info)=>{
  test.setTimeout(75000);
  const server=await startServer();
- const pushPrompts=[];
+ const nativeDialogs=[];
  let room;
  try{
-  const onDialog=dialog=>{
-   if(!/Brutal Counter/.test(dialog.message()))return dialog.dismiss();
-   pushPrompts.push(dialog.message());
-   return dialog.accept('2');
-  };
+  const onDialog=dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()};
   room=await startRoom(browser,server,{push:true,onDialog});
   const {wearer,peer,code}=room;
   const initial=await canonical(wearer);
@@ -298,12 +294,15 @@ test('Two-client Brutal Counter offers the Push to the Shield wearer and commits
   expect(enemyId).toBeTruthy();
   await hold(wearer,'Aldric');await hold(peer,'Lyra');
   expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
+  const push=wearer.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
+  await expect(push.getByRole('button',{name:'Decline Push',exact:true})).toBeVisible();
+  await push.getByRole('button',{name:tile.name,exact:true}).click();
   await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
   const ability='EQ080.BrutalCounter';
   const offered=await wearer.evaluate(ability=>shieldPackets.filter(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability===ability).map(message=>message.data),ability);
   expect(offered).toHaveLength(1);
   expect(offered[0]).toMatchObject({hero:'Aldric',responderRole:'Aldric',options:[{id:'decline'},{id:destination,label:tile.name}]});
-  expect(pushPrompts).toHaveLength(1);
+  expect(nativeDialogs).toEqual([]);
   expect(await peer.evaluate(ability=>shieldPackets.some(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability===ability),ability)).toBe(false);
   const result=await canonical(peer),saved=JSON.parse(fs.readFileSync(path.join(server.dir,code+'.json'),'utf8')).state.game;
   for(const state of [result,saved]){
@@ -321,13 +320,15 @@ test('EQ015 native Shield Bash sunders the attacker before its owner-authorized 
  const server=await startServer();
  let room;
  try{
-  room=await startRoom(browser,server,{weapon:'EQ015',push:true,onDialog:dialog=>
-   /Brutal Counter/.test(dialog.message())?dialog.accept('2'):dialog.dismiss()});
+  const nativeDialogs=[];
+  room=await startRoom(browser,server,{weapon:'EQ015',push:true,onDialog:dialog=>{
+   nativeDialogs.push(dialog.message());return dialog.dismiss();
+  }});
   const {wearer,peer,code}=room,before=await canonical(peer);
   expect(before.equipped.Aldric).toMatchObject({Weapon:'EQ015',Shield:'EQ080'});
   expect(before.equipmentDecks.Uncommon).not.toContain('EQ015');
   const [attacker]=before.tiles['0,0'].enemies;
-  const [destination]=Object.entries(before.tiles).find(([,tile])=>tile.id==='L053');
+  const [destination,tile]=Object.entries(before.tiles).find(([,tile])=>tile.id==='L053');
   const read=page=>page.evaluate(id=>{
    const enemy=Object.values(g.tiles).flatMap(tile=>tile.enemies).find(row=>row.roomEnemyId3301===id);
    return {base:enemy?.armor,effective:enemy?effArmor(enemy):null,hp:enemy?.hp,receipt:g.steelBattleAxe1061,round:g.round};
@@ -336,7 +337,10 @@ test('EQ015 native Shield Bash sunders the attacker before its owner-authorized 
   expect(initial.hp).toBe(2);expect(initial.base).toBeGreaterThan(0);expect(initial.receipt).toBeUndefined();
   await hold(wearer,'Aldric');await hold(peer,'Lyra');
   expect(await declineDefenses(wearer,1)).toEqual(['Gravebound Soldier']);
+  await wearer.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'})
+   .getByRole('button',{name:tile.name,exact:true}).click();
   await wearer.waitForFunction(()=>shieldPackets.some(message=>message.type==='ROUND_RESOLVE_ACK'));
+  expect(nativeDialogs).toEqual([]);
   const saved=await canonical(peer),result=await read(peer),uses=Object.values(saved.steelBattleAxe1061.uses);
   expect(saved.tiles[destination].enemies).toMatchObject([{roomEnemyId3301:attacker.roomEnemyId3301,hp:1,armor:initial.base}]);
   expect(uses).toEqual([{hero:'Aldric',enemyId:attacker.roomEnemyId3301,eventId:expect.stringMatching(/^shield-bash:/),applied:true}]);
@@ -351,27 +355,27 @@ test('EQ015 native Shield Bash sunders the attacker before its owner-authorized 
 
 test('Spiked Shield Brutal Counter can push a surviving attacker along a legal connection',async({page},info)=>{
  const server=await startServer();
- const pushPrompts=[];
+ const nativeDialogs=[];
  try{
-  await open(page,server.url,dialog=>{
-   if(!/Brutal Counter/.test(dialog.message()))return dialog.dismiss();
-   pushPrompts.push(dialog.message());
-   return dialog.accept('2');
-  });
+  await open(page,server.url,dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
   await page.evaluate(seed=>{
    init('Q013',['Aldric']);(0,eval)('('+seed+')')('EQ002',true);
    lobbySetMultiplayerControls('local','SOLO-BRUTAL','Aldric');lobbyClose();render();
   },seedSpikedEncounter.toString());
+  const destination=await page.evaluate(()=>Object.values(g.tiles).find(tile=>tile.id==='L053').name);
   await page.locator('#pass32521').click();
   expect(await declineDefenses(page,1)).toEqual(['Gravebound Soldier']);
+  const push=page.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
+  const options=await push.getByRole('button').allTextContents();
+  await expect(push.getByRole('button',{name:'Decline Push',exact:true})).toBeVisible();
+  await push.getByRole('button',{name:`Push to ${destination}`,exact:true}).click();
   await page.waitForFunction(()=>g.round===2&&g.phase==='Hero Phase');
   const result=await page.evaluate(()=>{
    const target=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemy.enemyUid1074==='spiked-soldier'));
    return {id:target?.[1].id,hp:target?.[1].enemies[0].hp,hero:heroPos('Aldric'),heroHp:g.hp,kills:g.heroKills3259.Aldric};
   });
-  expect(pushPrompts).toHaveLength(1);
-  expect(pushPrompts[0]).toMatch(/1\. Decline Push\s+2\. Push to /);
+  expect(nativeDialogs).toEqual([]);
   expect(result).toMatchObject({id:'L053',hp:1,hero:{x:0,y:0},heroHp:7,kills:0});
-  await info.attach('brutal-counter-route',{contentType:'application/json',body:JSON.stringify({prompt:pushPrompts[0],result})});
+  await info.attach('brutal-counter-route',{contentType:'application/json',body:JSON.stringify({options,result})});
  }finally{await server.close()}
 });

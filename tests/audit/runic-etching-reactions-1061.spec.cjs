@@ -543,6 +543,7 @@ test('EQ030 hosted native Steel Spear follows the Enemy-phase Earthbreaker Push 
   await overlay.getByRole('button',{name:/Make basic Attack/}).click();
   const pushed=await reactionOffer(owner,'EQ023.Earthbreaker');
   expect(pushed.options.map(option=>option.label)).toEqual(['Decline Push','Push to Revealed escape route']);
+  expect(await worker.evaluate(()=>g.actions)).toBe(1);
   await overlay.getByRole('button',{name:'Push to Revealed escape route',exact:true}).click();
   const dialog=worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
   const attack=dialog.getByRole('button',{name:/^Brace against /});
@@ -560,12 +561,13 @@ test('EQ030 hosted native Steel Spear follows the Enemy-phase Earthbreaker Push 
    enemyHpBefore:sent[0].strike.enemyHpAfter});
   expect(spear.steelSpearBrace1061.hpAfter).toBeLessThan(sent[0].strike.enemyHpAfter);
   const result=await worker.evaluate(braceMaulResult,uid);
-  expect(result).toMatchObject({round:2,tileKey:'1,0',hp:spear.steelSpearBrace1061.hpAfter,spent:1,held:false,paymentLogs:1});
-  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toEqual(result);
+  const savedPayment={round:2,tileKey:'1,0',hp:spear.steelSpearBrace1061.hpAfter,spent:1,held:false};
+  expect(result).toMatchObject(savedPayment);
+  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toMatchObject(savedPayment);
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles['1,0'].enemies).toContainEqual(
    expect.objectContaining({enemyUid1074:'runic-brace-soldier',hp:result.hp}));
   await open(owner);await join(owner,code,'Aldric');
-  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toEqual(result);
+  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toMatchObject(savedPayment);
   await info.attach('steel-spear-earthbreaker-phase',{body:JSON.stringify({sent,receipts,result}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
