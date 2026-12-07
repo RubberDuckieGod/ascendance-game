@@ -14105,3 +14105,47 @@ for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethere
   await room.close();
  }
 });
+
+test('H005-018 hosted Q051 native Dodge Roll guards Rowan’s one paid final Bell Lock Attack',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],actor:'Lyra',turnActions:{Lyra:2,Rowan:0},
+  cards:{Rowan:['H005-018']},heroes:{Lyra:{hp:50,maxHp:50},Rowan:{hp:25,maxHp:25}},keepStartingEquipment:'Rowan',
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
+    'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2}}}}},true);
+ const [actor,owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const copies=rows=>rows.filter(card=>card.id==='H005-018').map(card=>card.uid);
+  return {round:g.round,lock:g.campaign.c56Quest.objectives['L176#2'].hp,hp:unit.hp,armor:heroArmorValue('Rowan'),
+   guarded:ascStatusRules33627.has(unit,'Guarded'),temporary:ascDodgeRoll1061.active(unit),
+   actions:unit.actions,lyraHp:g.lyra.hp,lyraActions:g.lyra.actions,held:copies(unit.hand),discard:copies(unit.discard)};
+ });
+ const button=owner.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+ try{
+  const before=await read(owner),[card]=before.held;
+  expect(before).toMatchObject({hp:25,actions:0,lyraHp:50,lyraActions:2,lock:1,guarded:false,temporary:false,discard:[]});
+  expect(card).toEqual(expect.any(String));
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect(button).toBeVisible();
+  await expect(actor.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true})).toHaveCount(0);
+  expect(await read(owner)).toMatchObject({lock:0,lyraActions:1,hp:before.hp,actions:0,held:[card],discard:[]});
+  await reload(room,1,{claimTurn:false});
+  await expect(button).toBeVisible();
+  await button.click();
+  const result={...before,lock:0,lyraActions:1,held:[],discard:[card]};
+  delete result.hp;
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  const after=await read(owner);
+  expect(after.hp).toBeLessThan(before.hp);
+  const awarded=await actor.evaluate(()=>enemyAudit1074.packets.filter(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&
+   message.data?.dodgeRoll1061).map(message=>message.data.dodgeRoll1061));
+  expect(awarded).toEqual([expect.objectContaining({cardUid:card,hitId:expect.stringMatching(/\/1$/)})]);
+  const actual=await canonical(owner);
+  expect(actual.campaign.c56Quest.objectives['L176#2'].hp).toBe(0);
+  expect(actual.heroRuntimeStates.Rowan).toMatchObject({hp:after.hp,actions:0,discard:[expect.objectContaining({uid:card})]});
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('rowan-dodge-roll-paid-final-bell-lock',{contentType:'application/json',body:JSON.stringify({before,after,awarded})});
+ }finally{await room.close()}
+});
