@@ -848,3 +848,67 @@ for(const regulator of [false,true])gameTest(`WE011 native ${regulator?'Heartsto
   await info.attach('forge-heat-and-magma-vent',{body:JSON.stringify({before,entered,after:await read(peer)}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+for(const recycle of [false,true])gameTest(`EN052 hosted paid Echoing Causeway First Visit ${recycle?'recycles the eligible discard':'draws the eligible deck card'} after the Move`,async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]),wire=[];
+ const [actor,peer]=await Promise.all(contexts.map(context=>context.newPage())),room='CAUSEWAYFIRSTVISIT'+Date.now();
+ const file=path.join(server.dir,room+'.json');
+ actor.on('websocket',socket=>{
+  for(const direction of ['framesent','framereceived'])socket.on(direction,({payload})=>{
+   let packet;try{packet=JSON.parse(String(payload))}catch(_){return;}
+   if(/^(HERO_COMMAND|EXPLORATION_COMMAND)/.test(packet.type))wire.push({direction,...packet});
+  });
+ });
+ try{
+  await Promise.all([open(actor,server),open(peer,server)]);
+  const state=await actor.evaluate(recycle=>{
+   init('Q028',['Aldric','Lyra']);lobbyClose();
+   const tile=(id,visited)=>{
+    const printed=LOCS.find(row=>row.id===id);
+    if(!printed)throw Error('Expected Deep Road Location '+id);
+    return {...structuredClone(printed),enemies:[],revealed:true,revealResolved:true,visited};
+   };
+   const stock=ascEncounterDeckRules33624.catalog(g);
+   const fracture=stock.find(card=>card.id==='EN052'),magma=stock.find(card=>card.id==='EN056');
+   if(!fracture||!magma)throw Error('Expected the printed Ironspine Encounter cards.');
+   g.tiles={'0,0':tile('L102',true),'1,0':tile('L103',false),'1,-1':tile('L104',true),'1,1':tile('L105',true)};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0});
+   const physical={...fracture,uid:'first-visit-fractured-causeway',fixedSeverity:7};
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,adventureStarted32723:true,
+    encDeck:recycle?[{...magma,uid:'ineligible-magma-vent'}]:[physical],encDiscard:recycle?[physical]:[]});
+   Object.assign(g.campaign,{activeEvent:'WE010',c3Instability:2,c3SurveyNetworkRestored:false});
+   return serializableGameState();
+  },recycle);
+  fs.writeFileSync(file,JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  const opening=actor.locator('#firstVisitDialog1061[data-first-visit-feature1061="L102"]');
+  if(await opening.isVisible()){
+   await opening.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(opening).toBeHidden();
+  }
+  const read=page=>page.evaluate(()=>({position:ascEnemyWorld1074.key(g.hero),actions:g.actions,pending:pEnc?.card?.uid??null,
+   visited:g.tiles['1,0'].visited,discard:g.encDiscard.map(card=>card.uid),fractures:Object.values(g.encounterHazards1070||{}).flatMap(row=>row.tokens)
+    .filter(token=>token.kind==='fracture').map(token=>g.tiles[token.tileKey]?.id).sort()}));
+  await expect.poll(()=>read(peer)).toMatchObject({position:'0,0',actions:3,visited:false,fractures:[]});
+  await actor.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Fractured Causeway');
+  await expect(actor.locator('#severity')).toContainText('7 (Fixed');
+  await expect.poll(()=>read(actor)).toMatchObject({position:'1,0',actions:2,visited:false,pending:'first-visit-fractured-causeway'});
+  await expect.poll(()=>read(peer)).toMatchObject({position:'1,0',actions:2,visited:false,pending:null});
+  const move=wire.findIndex(row=>row.type==='HERO_COMMAND'&&row.data.changes?.some(change=>change.hero==='Aldric'&&change.to?.x===1));
+  const draw=wire.findIndex(row=>row.type==='EXPLORATION_COMMAND'&&row.data.op==='ENCOUNTER_DRAW'&&row.data.source==='First Visit');
+  expect(move).toBeGreaterThanOrEqual(0);
+  expect(draw).toBeGreaterThan(move);
+  expect(wire[draw].data.origin).toMatchObject({hero:'Aldric',firstVisitTileKey:'1,0'});
+  expect(wire.some(row=>row.type==='EXPLORATION_COMMAND_REJECTED'&&row.data.id===wire[draw].data.id)).toBe(false);
+  await resolve(actor);
+  const choice=encounterPicker(actor,'Fractured Causeway');
+  await choice.getByRole('button',{name:'Deep Road Threshold',exact:true}).click();
+  await choice.getByRole('button',{name:'Chasm Bridge',exact:true}).click();
+  const expected={position:'1,0',actions:2,pending:null,visited:true,discard:['first-visit-fractured-causeway'],fractures:['L102','L105']};
+  for(const page of [actor,peer])await expect.poll(()=>read(page)).toEqual(expected);
+  await open(peer,server);await join(peer,room,'Lyra');
+  await expect.poll(()=>read(peer)).toEqual(expected);
+  await info.attach('causeway-first-visit-order',{contentType:'application/json',body:JSON.stringify({move,draw,wire,after:await read(peer)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

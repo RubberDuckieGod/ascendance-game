@@ -14254,29 +14254,26 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const encounterBefore=window.startEncounter;
  window.startEncounter=function(source,origin=null){
    if(!remote())return encounterBefore.apply(this,arguments);const hero=(origin?.hero&&isPartyHero(origin.hero))?origin.hero:controlledHero();if(hero!==mpRole){diag('ENCOUNTER_NONOWNER_IGNORED_3305',{hero,role:mpRole,source});return}
-   const roomOrigin=clone(origin||{});if(source==='First Visit'&&!roomOrigin.firstVisitTileKey)roomOrigin.firstVisitTileKey=key(Number(roomOrigin.x||0),Number(roomOrigin.y||0));
+   const firstVisit=source==='First Visit';
+   const roomOrigin=clone(origin||{});if(firstVisit&&!roomOrigin.firstVisitTileKey)roomOrigin.firstVisitTileKey=key(Number(roomOrigin.x||0),Number(roomOrigin.y||0));
    if((pEnc&&!pEnc.roomWaiting3305)||encounterDraw33026)return;
    const draw={id:`${mpRole}-${Date.now()}-${Math.random()}`,hero,room:mpRoom};encounterDraw33026=draw;
-   const firstVisitTile=g.tiles?.[roomOrigin.firstVisitTileKey],features=window.ascFirstVisit1061;
-   const cacheEntry=source==='First Visit'&&(features?.cacheName(firstVisitTile)||features?.afterEncounterRewardName?.(firstVisitTile));
-   const encounterTerrain=window.ascMerchantTerrainRules33627;
-   const nextFirstVisitCard=source==='First Visit'&&encounterTerrain&&
-    g.encDeck[encounterTerrain.eligibleEncounterIndex(g.encDeck,firstVisitTile)];
-   const checksEntryPosition=card=>['EN035','EN037','EN040','EN056','EN064','EN065','EN085'].includes(card.id);
-   const checkedEntry=source==='First Visit'&&encounterTerrain&&(nextFirstVisitCard?checksEntryPosition(nextFirstVisitCard):
-    g.encDiscard.some(card=>checksEntryPosition(card)&&encounterTerrain.eligibleEncounterIndex([card],firstVisitTile)===0));
    pEnc={roomWaiting3305:true,roomHero3300:hero,encounterRequest33026:draw.id,source,origin:roomOrigin,text:'Waiting for room Encounter draw…'};render();
    const submit=()=>sendCommand('ENCOUNTER_DRAW',{source,origin:roomOrigin,fixedSeverity:roomOrigin?.fixedSeverity??roomOrigin?.severity??null,worldModifier:typeof worldEncounterSeverityModifier==='function'?worldEncounterSeverityModifier():0},true).then(ack=>{
      if(encounterDraw33026!==draw)return;encounterDraw33026=null;
-     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if((cacheEntry||checkedEntry)&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
+     if(!ack||ack.rejected){if(pEnc?.encounterRequest33026===draw.id)pEnc=null;if(firstVisit&&ack?.reason)log(ack.reason);sendBefore.call(this,'REQUEST_EXPLORATION_STATE',{});render();return}
      if(ack.exploration)apply(ack.exploration,'encounter-draw-ack');
      clearOwnedUiIfServerCleared();restorePendingUi();render();
    });
-   if(cacheEntry||checkedEntry||source==='First Visit'&&window.ascHotfix1067?.hiddenTrailPending(g)){
-     // The Move transaction must emit its Hero ledger update before the room validates entry.
+   if(firstVisit){
+     // Finish and send the Move before the room selects the card and checks the Hero's Location.
      queueMicrotask(()=>{
        if(encounterDraw33026!==draw)return;
-       if(draw.room!==mpRoom||draw.hero!==mpRole){encounterDraw33026=null;return}
+       if(!remote()||draw.room!==mpRoom||draw.hero!==mpRole){
+         encounterDraw33026=null;
+         if(pEnc?.encounterRequest33026===draw.id)pEnc=null;
+         return;
+       }
        window.ascHeroLedger33621?.flush('first-visit-entry');void submit();
      });
    }else void submit();
