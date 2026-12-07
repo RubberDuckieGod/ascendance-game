@@ -1963,8 +1963,9 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
  const turn=hosted?window.ascRoomTurn33618?.state():null;
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
  const namedArcaneBolt=hosted&&kind==='wand-of-curses-card'&&!!target?.roomEnemyId3301;
- const zoneBefore=namedArcaneBolt?runtimeHeroState(hero):null;
- const resetArcaneBolt=zoneBefore&&{actions:zoneBefore.actions,attackOnlyActions:zoneBefore.attackOnlyActions,
+ const paidQuickShot=hosted&&weaponKind==='recurve-bow'&&card?.id==='H005-002';
+ const zoneBefore=namedArcaneBolt||paidQuickShot?runtimeHeroState(hero):null;
+ const beforeCardPayment=zoneBefore&&{actions:zoneBefore.actions,attackOnlyActions:zoneBefore.attackOnlyActions,
   playedSpellRound:zoneBefore.playedSpellRound,hand:[...zoneBefore.hand],deck:[...zoneBefore.deck],discard:[...zoneBefore.discard]};
  const followUp={hero,game,kind,weaponKind,card,target,namedArcaneBolt,room,actionsBefore:heroActionCount(hero),deferredPayment:true,
   controller:new AbortController(),saveBefore:hosted?null:JSON.parse(JSON.stringify(game)),
@@ -1985,10 +1986,13 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
    if(g===game&&!followUp.abandoned){
     followUp.releasing=true;
     if(namedArcaneBolt&&followUp.attackEvent){
-     Object.assign(runtimeHeroState(hero),resetArcaneBolt);
+     Object.assign(runtimeHeroState(hero),beforeCardPayment);
      if(!window.ascCombat33621?.flush(kind+'-attack'))followUp.abandoned=true;
     }else if(weaponKind){
-     if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
+     if(paidQuickShot){
+      Object.assign(runtimeHeroState(hero),beforeCardPayment);
+      if(!window.ascCombat33621?.flush('quick-shot-attack'))followUp.abandoned=true;
+     }else if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
      window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
      window.ascCombat33621?.flush(kind+'-attack');
@@ -10220,7 +10224,7 @@ if(typeof addHeroCondition==='function'){
   };
   if(card.id==='H004-003'&&window.ascEnemyRuntime1074?.canPlaySoloFrostNova1061?.(h,card))
    return window.ascEnemyRuntime1074.playSoloFrostNova1061(card,play);
-  return card.id==='H004-001'?resolveAttackFollowUp1061(h,play,card,targets?.[0]?.en):play();
+  return ['H004-001','H005-002'].includes(card.id)?resolveAttackFollowUp1061(h,play,card,targets?.[0]?.en):play();
  }
  function takeHandAttackPlan(h,card,location=false){
   const selected=selectedHandAttack;
@@ -12693,9 +12697,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(weaponAttack33621?.mordrenSpell1061)window.ascEnemyRuntime1074?.reserveMordrenSpell1061(data.id);
      if(data.enemyEvents1074.some(event=>event.attack?.sacrificialPower1061))window.ascEnemyRuntime1074?.reserveSacrificialAttack1061(data.id);
      const localStrike=enemyEvents1074.find(event=>event.attack?.defensiveSlash1061||event.attack?.pommelStrike1061||
-       event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||
+       event.attack?.quickStrikeCard1061||event.attack?.exposeWeaknessCard1061||event.attack?.throwingKnifeCard1061||event.attack?.quickShotCard1061||
        event.attack?.hitAndRunCard1061||event.attack?.shadowAmbushCard1061||event.attack?.deathFromShadowsCard1061||event.attack?.drivingAssault1061);
-     if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId);
+     if(localStrike)window.ascEnemyRuntime1074?.reservePaidLocalStrike1061(data.id,localStrike.attack.eventId,!!localStrike.attack.quickShotCard1061);
      if(shieldCharge)shieldCharge.id=data.id;
      sendBefore3301.call(this,'COMBAT_COMMAND',data);
      diag3301('COMBAT_COMMAND_SENT_3301',{id:data.id,reason,round:data.round,changes});

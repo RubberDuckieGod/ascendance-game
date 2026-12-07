@@ -120,6 +120,9 @@ function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
  if(card){
+  if(hero==='Rowan'&&card.id==='H005-002'&&card.speed==='Action'&&Number(card.cost)===1&&
+     status?.wearWeapon(game,hero,'EQ048')&&!globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ048'))
+   return 'recurve-bow';
   if(hero==='Lyra'&&card.id==='H002-006'&&status?.wearWeapon(game,hero,'EQ048')&&
      !globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ048')&&!rapidShotUsed1061(hero))return 'recurve-bow';
   const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
@@ -135,8 +138,13 @@ function basicWeaponFollowUpKind1061(hero,card){
 function runBasicWeaponFollowUp1061(hero,resolve,followUp){
  const prior=basicWeaponFollowUp1061;
  const game=G(),paid=followUp.card&&globalThis.ascHealingSummonsRules33627?.grandReceipt(game,hero);
- basicWeaponFollowUp1061={game,hero,followUp,paid};
- try{return resolve()}finally{basicWeaponFollowUp1061=prior}
+ const attempt={game,hero,followUp,paid};
+ basicWeaponFollowUp1061=attempt;
+ try{
+  const result=resolve();
+  if(attempt.quickShot)return chooseBasicRapidShot1061(hero,attempt.quickShot.primary,attempt,attempt.quickShot.attack);
+  return result;
+ }finally{basicWeaponFollowUp1061=prior}
 }
 function resolveRapidShot1061(hero,target,previous,namedBasic=false){
  const game=G(),activation=equipmentFollowUpActivation1061(hero),inFlight=hero+':EQ048';
@@ -179,11 +187,11 @@ function rapidShotTargets1061(hero,primary){
  return globalThis.ascEnemyWorld1074.all(game,false).filter(({en,key})=>en!==primary&&!status.isConcealed(en)&&
   globalThis.ascGoblinbaneOil1061.equippedWeaponAttack(game,hero,{basic:true,tileKey:key})?.weaponId==='EQ048');
 }
-function chooseBasicRapidShot1061(hero,primary,attempt){
+function chooseBasicRapidShot1061(hero,primary,attempt,retainedAttack){
  const available=()=>rapidShotTargets1061(hero,primary.en);
  return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ048',available,resolve:resolveRapidShot1061,
   eligible:()=>!rapidShotUsed1061(hero),title:'Recurve Bow — Rapid Shot',
-  message:'Choose a different Enemy for a second ranged Attack at −1 Damage.'});
+  message:'Choose a different Enemy for a second ranged Attack at −1 Damage.',retainedAttack});
 }
 function chooseThrowingKnifeRapidShot1061(primary,card){
  const attempt=basicWeaponFollowUp1061;
@@ -591,6 +599,14 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  }
  if(eq(h,'EQ048')&&ctx?.ranged&&!equipmentFollowupsInFlight.has(h+':EQ048')&&!rapidShotUsed1061(h)){
   const named=basicWeaponFollowUp1061;
+  if(h==='Rowan'&&c.id==='H005-002'&&named?.hero===h&&named.game===G()&&
+     named.followUp.card?.uid===c.uid){
+   if(globalThis.ascEnemyRuntime1074?.rapidShotPrimaryHit1061(h,en)){
+    const attack=globalThis.ascEnemyRuntime1074.retainBasicAttackFrame1061(target=>resolveRapidShot1061(h,target,en,true));
+    if(attack)named.quickShot={primary:q,attack};
+   }
+   return;
+  }
   if(forBasic&&c.id==='BASIC'&&named?.hero===h&&named.game===G()){
    if(damage>0||globalThis.ascEnemyRuntime1074?.rapidShotPrimaryHit1061?.(h,en))return chooseBasicRapidShot1061(h,q,named);
    return;

@@ -1624,19 +1624,20 @@ const paidLocalStrikes1061={
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
  'H002-016':{hero:'Lyra',name:'Hit and Run',claim:'hitAndRunCard1061'},
  'H002-020':{hero:'Lyra',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2},
+ 'H005-002':{hero:'Rowan',name:'Quick Shot',claim:'quickShotCard1061',recurveBow:true},
 };
 const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.claim);
 function planPaidLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
  const rows=events.filter(event=>{const attack=event?.attack;return attack&&(localStrikeClaims1061.some(claim=>attack[claim]!==undefined)||
-  typeof attack.equipmentCard1061==='string'&&attack.equipmentCard1061!=='H002-002'&&
+  typeof attack.equipmentCard1061==='string'&&!['H002-002','H005-002'].includes(attack.equipmentCard1061)&&
    Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
  const cost=card?.cost??1,followUp=card&&healingSummons33627.lyraStrikeFollowUp1061(cardId);
  const claim=card&&attack[card.claim],uid=claim?.cardUid;
- const location=card?.connected?'a connected revealed Location':'your Location';
+ const location=card?.recurveBow?'a revealed Location within three connections':card?.connected?'a connected revealed Location':'your Location';
  const refuse={error:`${card?.name||'This Attack'} needs your current Hero turn, one held card, and one Enemy in ${location}.`};
  if(rows.length!==1||card?.hero!==hero||!t||t.turnHero!==hero||t.round!==Number(command.round)||t.resolving||t.passed?.[hero]||
     g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!(t.actions[hero]>=cost)||
@@ -1645,21 +1646,28 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     localStrikeClaims1061.some(key=>key!==card.claim&&attack[key]!==undefined)||
     attack.isAttack!==true||attack.attackerKind!=='hero'||attack.grant||attack.equipmentRider1061||hit.kind&&hit.kind!=='damage'||
     typeof attack.eventId!=='string'||!attack.eventId||!Number.isSafeInteger(hit.incoming)||hit.incoming<=0)return refuse;
- if(!heroCardZones3310(g,hero).hand.some(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost))return refuse;
+ const held=heroCardZones3310(g,hero).hand.find(held=>held.uid===uid&&held.id===cardId&&held.speed==='Action'&&Number(held.cost)===cost);
+ if(!held)return refuse;
  const map=enemyMap3301(g),target=map.get(String(hit.enemyId));
- const lyra=hero==='Lyra',chosen=lyra?map.get(claim.selectedEnemyId):target;
- if(!target||!chosen||!card.connected&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
+ const lyra=hero==='Lyra',chosen=lyra||card.recurveBow?map.get(claim.selectedEnemyId):target;
+ if(!target||!chosen||!card.connected&&!card.recurveBow&&chosen.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     chosen.tile.revealed===false||chosen.tile.unrevealed||chosen.tile.faceDown||
     !(chosen.enemy.hp>0)||statusRules33627.isConcealed(chosen.enemy)||
     card.connected&&!enemyWorld1074.throwingKnifeTargets1061(g).some(row=>row.en===chosen.enemy))return refuse;
- if(lyra){
+ let recurveBow;
+ if(card.recurveBow){
+  const equipped=goblinbaneOil1061.equippedWeaponAttack(g,hero,{tileKey:chosen.tileKey,card:held},{cardRange:'Within 3 Connections'});
+  if(equipped?.weaponId!=='EQ048'||equipmentInstances1061.weaponEtchingDamage(g,hero,'EQ048'))return refuse;
+  recurveBow={weaponId:equipped.weaponId,instanceId:equipped.instanceId};
+ }
+ if(lyra||card.recurveBow){
   const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,chosen.enemy),attack).redirectUid;
   const expected=redirect?enemyWorld1074.find(g,redirect,false)?.en:chosen.enemy;
   const unit=statusRules33627.body(g,hero);
   const attacks=events.filter(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061);
-  const rapidShot=cardId==='H002-006'&&attacks.length===2&&attacks[0]===hit&&
+  const rapidShot=(cardId==='H002-006'||card.recurveBow)&&attacks.length===2&&attacks[0]===hit&&
    attacks[1].attack.rapidShot1061?.priorEventId===attack.eventId;
-  if(expected!==target.enemy||expected===chosen.enemy&&(card.connected?attack.ranged!==true:attack.ranged)||statusRules33627.actionError(unit)||
+  if(expected!==target.enemy||expected===chosen.enemy&&(card.connected||card.recurveBow?attack.ranged!==true:attack.ranged)||statusRules33627.actionError(unit)||
      followUp?.requiresStealth&&!unit?.stealth&&!statusRules33627.has(unit,'Stealth')||
      attacks.length!==1&&!rapidShot)return refuse;
  }else if(attack.ranged)return refuse;
@@ -1668,6 +1676,7 @@ function planPaidLocalStrike1061(r,g,t,hero,command){
     Array.isArray(row?.addConditions)&&row.addConditions.some(value=>statusRules33627.name(value)===status)))
   return {error:`${card.name}’s ${status} must come from the verified Attack damage.`};
  return {cardId,cardName:card.name,cardUid:uid,enemyId:String(hit.enemyId),eventId:attack.eventId,cost,followUp,
+  ...(recurveBow?{recurveBow}:{}),
   ...(lyra?{lyra:true,wasExposed:statusRules33627.has(target.enemy,'Exposed'),activated:target.enemy.activatedRound===g.round}:{})};
 }
 function validateEnemyAttackActor1074(g,attack,actor,q,commandId){
@@ -3624,11 +3633,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(result.dragonfire&&!attack.grant&&paidEmber)emberPayment.dragonfirePaid1061--;
   const recurvePayment=store.heroActionSpends?.[hero];
   const paidRecurveBasic=(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&cmd.weaponAttack33621?.enemyId===id;
-  const paidThrowingKnife=localStrike?.cardId==='H002-006'&&localStrike.eventId===eventId&&localStrike.enemyId===id;
+  const paidBowCard=['H002-006','H005-002'].includes(localStrike?.cardId)&&localStrike.eventId===eventId&&localStrike.enemyId===id;
   if(!result.error&&attack.attackerId===hero&&attack.attackerKind==='hero'&&attack.isAttack===true&&
-     !attack.grant&&!attack.equipmentRider1061&&(paidRecurveBasic||paidThrowingKnife)&&trial.roomAuthority3300?.turnHero===hero&&
+     !attack.grant&&!attack.equipmentRider1061&&(paidRecurveBasic||paidBowCard)&&trial.roomAuthority3300?.turnHero===hero&&
      recurvePayment?.activation===enemyGrantActivation1074(trial,hero)&&recurvePayment.recurveBowPaid1061>0){
-   const held=heroAttackValue1074.unetchedRecurveBow1061(trial,hero,q.tileKey);
+   const held=(paidBowCard&&localStrike.recurveBow)||heroAttackValue1074.unetchedRecurveBow1061(trial,hero,q.tileKey);
    if(held){
     recurvePayment.recurveBowPaid1061--;
     recurveBowPrimaryHits1061.set(eventId,{enemyId:id,...held});
@@ -14170,7 +14179,7 @@ wss.on('connection',ws=>{
     recordEnemyActionSpend1074(combatInput,hero,localStrike.cost,{combatPending33621:true});
     const unit=statusRules33627.body(combatInput,hero);unit.difficultPrepared=false;
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
-    if(localStrike.followUp||localStrike.cardId==='H002-006')statusRules33627.breakConcealment(unit);
+    if(localStrike.followUp||['H002-006','H005-002'].includes(localStrike.cardId))statusRules33627.breakConcealment(unit);
     combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});

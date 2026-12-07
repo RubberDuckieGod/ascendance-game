@@ -25045,6 +25045,67 @@ test('EQ048 ordinary Rowan Runtime Hero pays one Move and one Attack for two nam
  assert.deepEqual(after.tiles['2,0'].enemies.map(en=>en.hp),[24-amount,25-amount]);
  assert.equal(after.enemyRules1074.heroActionSpends[hero].etchedFollowups1061.EQ048,true);
 });
+
+for(const [prevented,accepted] of [[false,true],[true,true],[false,false]])test(
+ `EQ048 paid Quick Shot preserves its own range and one physical card (${accepted?(prevented?'prevented opening':'damaging opening'):'decline'})`,async()=>{
+ const hero='Rowan',weaponId='EQ048',instanceId='rowan-quick-shot-bow';
+ const card={id:'H005-002',uid:'rowan-paid-quick-shot',category:'Attack',speed:'Action',cost:1,
+  traits:'Martial; Bow; Ranger',keywords:'Ranged; Quick',range:'Within 3 Connections'};
+ const {a,b,name}=await room(prevented?'E031':'E001',{owner:hero,peer:'Lyra',enemy:{hp:24,max:24,armor:0},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Lyra'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:9,maxHp:9,x:0,y:0,actions:3,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:weaponId,Accessory:[]};g.inventory[hero]=[];
+  g.equippedInstances1061={[hero]:{Weapon:{kind:'equipment',id:weaponId,key:`equipment:${weaponId}`,qty:1,instanceId}}};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=1;
+  const roomTile=g.tiles['2,0'];
+  const second={...copy(C.get('E001')),enemyId:'E001',enemyUid1074:'quick-shot-second',hp:24,max:24,armor:0,conditions:[]};
+  g.tiles['3,0']={...roomTile,edges:{W:1,E:1},enemies:[second]};
+  g.tiles['4,0']={...roomTile,edges:{W:1},enemies:[enemy,{...second,enemyUid1074:'quick-shot-far'}]};
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-move-payment'})).type,'TURN_COMMAND_ACK');
+ assert.equal((await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}]})).type,'HERO_COMMAND_ACK');
+ const before=await read(),[opening,far]=before.tiles['4,0'].enemies,[second]=before.tiles['3,0'].enemies;
+ const amount=require('../public/hero-reference-33628.js').get(hero).attack+3;
+ const ranged={attackerId:hero,attackerKind:'hero',ranged:true,melee:false};
+ const cardAttack=(cardUid=card.uid)=>damagePacket(before,amount,{...ranged,equipmentCard1061:card.id,
+  quickShotCard1061:{cardUid,selectedEnemyId:opening.roomEnemyId3301}},opening.roomEnemyId3301);
+ const primary=cardAttack();
+ const rapid=(target,copy=instanceId)=>damagePacket(before,amount,{...ranged,equipmentCard1061:'BASIC-EQ',
+  rapidShot1061:{priorEventId:primary.eventId,weaponId,instanceId:copy}},target.roomEnemyId3301);
+ const act=(id,packets,client=a)=>client.rpc('COMBAT_COMMAND','',{id,enemyEvents1074:packets.map(packet=>packet.event),
+  changes:packets.flatMap(packet=>packet.changes)});
+ assert.equal((await act('quick-shot-unheld',[cardAttack('different-copy')])).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await act('quick-shot-other-wearer',[primary,rapid(second,'different-bow')])).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await act('quick-shot-secondary-outside-bow-range',[primary,rapid(far)])).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await act('quick-shot-secondary-without-card',[rapid(second)])).type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(await read(),before);
+ const submitted=accepted?[primary,rapid(second)]:[primary];
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await act('paid-rowan-quick-shot',submitted)).data.reason,/could not be saved/);
+  assert.deepEqual(await read(),before);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const saved=await act('paid-rowan-quick-shot',submitted);
+ assert.equal(saved.type,'COMBAT_COMMAND_ACK',saved.data.reason);
+ assert.equal((await act('paid-rowan-quick-shot',submitted)).data.duplicate,true);
+ const after=await read();
+ assert.deepEqual([S.position(after,hero).x,S.body(after,hero).actions],[1,1]);
+ assert.deepEqual(S.body(after,hero).hand,[]);
+ assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[card.uid]);
+ assert.deepEqual(after.tiles['4,0'].enemies.map(row=>row.hp),[prevented?24:24-amount,24]);
+ assert.equal(after.tiles['3,0'].enemies[0].hp,accepted?24-amount:24);
+ assert.equal(!!after.enemyRules1074.heroActionSpends[hero].etchedFollowups1061?.EQ048,accepted);
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ assert.deepEqual((await rejoined.canonical()).data.game.heroRuntimeStates[hero].discard,S.body(after,hero).discard);
+});
+
 for(const scenario of ['Exposed hit','Ethereal prevention','original Attack defeat','decline','Hidden only'])test(
  `EQ041 Lyra’s paid Death from the Shadows keeps its primary effects (${scenario})`,async t=>{
  const rules=require('../public/twinfang-flurry-1061.js'),healing=require('../public/healing-summons-rules-33627.js');
