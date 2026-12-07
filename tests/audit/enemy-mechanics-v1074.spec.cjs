@@ -699,6 +699,159 @@ test('H004-012 hosted native Time Stop grants a named Arcane Intellect with no A
  }finally{await room.close()}
 });
 
+for(const [weapon,record] of [['EQ061','runicApprenticeCasts1061'],['EQ074','runicWandCasts1061']])test(
+ `H004-012 hosted native ${weapon} prices the first Encounter Arcane Intellect at 0`,async({browser},info)=>{
+ const token='first-arcane-intellect-'+weapon;
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:1},
+  equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-012','H004-012'],Mira:['H010-001']},
+  deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},activeEncounterToken:token,
+  enemies:[{id:'E001',key:'1,0'}],tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',
+   traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(field=>({actions:heroActionCount('Vaelis'),
+  held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  discount:g.enemyRules1074?.[field]?.Vaelis??null}),record);
+ try{
+  const cast=async()=>{
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).first().click();
+   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  };
+  const before=await read(peer),[first,second]=before.held;
+  expect(before).toMatchObject({actions:1,held:[expect.any(String),expect.any(String)],discount:null});
+  await cast();
+  const discounted={...before,held:[second],paid:[first],mira:[...before.mira,...before.deck.slice(0,2)],deck:before.deck.slice(2),
+   discount:{cardId:'H004-012',cardUid:first,encounter:token,attack:false}};
+  await expect.poll(()=>read(peer)).toEqual(discounted);
+  await cast();
+  const paid={...discounted,actions:0,held:[],paid:[first,second],mira:[...before.mira,...before.deck],deck:[]};
+  await expect.poll(()=>read(peer)).toEqual(paid);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-encounter-discount',{body:JSON.stringify({weapon,before,discounted,paid}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intellect and keeps the ally’s discard',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:3},
+  heroLevels:{Vaelis:14},heroXp:{Vaelis:10400},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-020','H004-012','H004-012'],Mira:['H010-001']},
+  deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  level:g.levels.Vaelis,round:g.round,actions:heroActionCount('Vaelis'),
+  held:runtimeHeroState('Vaelis').hand.map(({id,uid})=>({id,uid})),
+  paid:runtimeHeroState('Vaelis').discard.map(({id,uid})=>({id,uid})),
+  intact:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),
+  progress:g.enemyRules1074?.runicVaelisSpells1061??null,timed:g.runicTimeStopOffer1061?.id??null,
+  pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+ }));
+ try{
+  const first=await read(peer),[timeStop,intellect,ordinary]=first.held;
+  expect(first).toMatchObject({level:14,actions:3,held:[{id:'H004-020'},{id:'H004-012'},{id:'H004-012'}],deck:Array(4).fill(expect.any(String))});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Time Stop/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,paid:[timeStop],timed:expect.any(String)});
+  await owner.locator('#runicTimeStopOffer1061 [data-time-stop-decline]').click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,timed:null});
+  const cast=async({refresh=false}={})=>{
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).first().click();
+   const target=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/});
+   if(refresh){
+    await expect(target).toBeVisible();
+    await owner.evaluate(()=>{window.parallelIntellectOpenGame=g});
+    const saved=await canonical(owner);
+    expect(saved.roomAuthority3300).toMatchObject({turnHero:'Vaelis',actions:{Vaelis:1}});
+    await owner.waitForFunction(()=>g!==window.parallelIntellectOpenGame);
+   }
+   await target.click();
+  };
+  await cast();
+  const credited=[timeStop,intellect].map(({id,uid})=>({cardId:id,cardUid:uid}));
+  const parallel={round:first.round,firstCardId:timeStop.id,firstCardUid:timeStop.uid,cardId:intellect.id,cardUid:intellect.uid};
+  const discounted={...first,actions:1,held:[ordinary],paid:[timeStop,intellect],intact:[...first.intact,...first.deck.slice(0,2)],
+   deck:first.deck.slice(2),progress:{round:first.round,resolved:credited,parallel},pending:'Mira'};
+  await expect.poll(()=>read(peer)).toEqual(discounted);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await expect(owner.locator('#arcaneIntellectDiscard1061')).toHaveCount(0);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(discounted);
+  const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+  await peer.locator('#arcaneIntellectDiscard1061').click();
+  await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+  for(const client of [owner,peer])await expect.poll(()=>read(client)).toMatchObject({pending:null,discarded:[first.deck[0]]});
+  await cast({refresh:true});
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,held:[],paid:[timeStop,intellect,ordinary],pending:'Mira',
+   progress:{parallel,resolved:[...credited,{cardId:ordinary.id,cardUid:ordinary.uid}]}});
+  await peer.locator('#arcaneIntellectDiscard1061').click();
+  await discard.getByRole('button',{name:'Armor Breaker',exact:true}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,pending:null,discarded:[first.deck[0],first.deck[3]]});
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-parallel-casting',{body:JSON.stringify({first,discounted,final:await read(peer)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-012 hosted native Master of Reality repeats Arcane Intellect through the ally’s named discard',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:3},
+  heroLevels:{Vaelis:16},heroXp:{Vaelis:13500},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  level:g.levels.Vaelis,actions:heroActionCount('Vaelis'),reality:!!g.runicMasterReality1061,
+  echoes:Object.values(g.runicMasterReality1061?.echoes||{}),held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),
+  paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),recipient:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),
+ }));
+ try{
+  const first=await read(peer),[sourceUid]=first.held;
+  expect(first).toMatchObject({level:16,actions:3,reality:false,held:[expect.any(String)],deck:Array(4).fill(expect.any(String))});
+  await owner.locator('#heroAbilities3360 button[data-lv3360="16"]').click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:2,reality:true,echoes:[]});
+  const cast=async label=>{
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:label}).click();
+   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  };
+  const discard=async label=>{
+   await peer.locator('#arcaneIntellectDiscard1061').click();
+   await peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/})
+    .getByRole('button',{name:label,exact:true}).click();
+  };
+  await cast(/^Arcane Intellect/);
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,paid:[sourceUid],recipient:'Mira',
+   echoes:[{uid:expect.stringMatching(/^RUNICECHO-/),sourceUid,cardId:'H004-012',used:false}]});
+  const paid=await read(peer),[echo]=paid.echoes;
+  await discard('Shock Cartridge');
+  await expect.poll(()=>read(peer)).toMatchObject({recipient:null,discarded:[first.deck[0]]});
+  const activation=await owner.evaluate(()=>ascRoomTurn33618.state()?.startSeqByHero?.Vaelis);
+  expect(activation).toEqual(expect.any(Number));
+  await reload(room,0,{claimTurn:false});
+  await owner.getByRole('button',{name:'Start My Turn',exact:true}).click();
+  await expect.poll(()=>owner.evaluate(()=>({
+   turn:ascRoomTurn33618.turnHero(),activation:ascRoomTurn33618.state()?.startSeqByHero?.Vaelis,actions:heroActionCount('Vaelis'),
+  }))).toEqual({turn:'Vaelis',activation,actions:1});
+  await expect(owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Echo: Arcane Intellect/})).toBeEnabled();
+  await cast(/^Echo: Arcane Intellect/);
+  const waiting={...paid,held:[],echoes:[{...echo,used:true}],mira:[...first.mira,...first.deck.slice(1)],
+   deck:[],discarded:[first.deck[0]]};
+  await expect.poll(()=>read(peer)).toEqual(waiting);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await expect(owner.locator('#arcaneIntellectDiscard1061')).toHaveCount(0);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(waiting);
+  await discard('Armor Breaker');
+  const final={...waiting,recipient:null,mira:waiting.mira.filter(uid=>uid!==first.deck[3]),discarded:[first.deck[0],first.deck[3]]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-master-reality-echo',{body:JSON.stringify({first,paid,waiting,final}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},

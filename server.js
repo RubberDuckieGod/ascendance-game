@@ -355,7 +355,7 @@ function rousingVerseCommand1061(r,rn,ws,cmd){
 
 function arcaneIntellectCommand1061(r,rn,ws,cmd){
  const rules=healingSummons33627,actor='Vaelis',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
- const {id,hero,round,op,cardUid,recipient,offerId,discardUid,timeStopOfferId}=cmd;
+ const {id,hero,round,op,cardUid,recipient,offerId,discardUid,timeStopOfferId,realitySourceUid}=cmd;
  const cast=op===rules.arcaneIntellectCastOp1061;
  const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
  const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
@@ -363,7 +363,8 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   reject('Arcane Intellect requires the authenticated Hero owner.');return;
  }
  const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid,
-  ...(timeStopOfferId===undefined?[]:[timeStopOfferId])]);
+  ...(timeStopOfferId===undefined?[]:[timeStopOfferId]),
+  ...(realitySourceUid===undefined?[]:[{realitySourceUid}])]);
  const ledger=game[rules.arcaneIntellectReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
  if(prior){
   if(prior.signature!==signature){reject('That Arcane Intellect command id already belongs to another choice.');return}
@@ -377,6 +378,9 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   {offerId:timeStopOfferId,cardUid,cardId:'H004-012'});
  const freeTimeStop=!!timeStopCard&&rules.timeStopArcaneIntellect1061(game,timeStopCard)===timeStopOfferId;
  if(timeStopOfferId!==undefined&&!freeTimeStop){reject('Choose the held Arcane Intellect for the current Time Stop offer.');return}
+ const realityCard=cast&&realitySourceUid!==undefined&&timeStopOfferId===undefined&&
+  !runicTimeStopOffer1061(game,actor)&&runicRealityEchoCard1061(game,actor,{cardId:'H004-012',cardUid,sourceUid:realitySourceUid});
+ if(realitySourceUid!==undefined&&!realityCard){reject('Choose the exact Arcane Intellect echo from Master of Reality.');return}
  if(cast&&(hero!==actor||heroDefeated3300(game,actor)||!freeTimeStop&&turn.pendingByHero[actor]||rules.hasPending(game,actor)||
     resourceRollPending1058(game)||firstVisit1061.blocking(game,actor)||r.enemyActivation1074||
     pendingEnemyActivation1074(game)||canonicalChoicePending1074(r)||r.explorePending3305?.[actor])){
@@ -388,16 +392,31 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  if(cast){
   const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
   const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
-  if(!freeTimeStop&&!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
+  if(!freeTimeStop&&!realityCard&&!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
    reject('Choose an exact held paid Arcane Intellect card.');return;
   }
   const actionError=statusRules33627.actionError(caster);
   if(actionError){reject(actionError);return;}
-  if(!freeTimeStop&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1){
+  const encounter=encounterCompletion33627.capture(trial);
+  const freeCast=freeTimeStop||!!realityCard;
+  const {staff,wand}=freeCast?{}:arcaneWard1061.priceArcaneAction(trial,caster,{
+   printedCost:card.cost,encounterToken:encounter?.aliveCount?encounter.token:null});
+  const spellClaim={cardId:card.id,cardUid:card.uid,round:trial.round};
+  const firstSpell=runicSpellweaverScope1061(trial,actor,card,spellClaim);
+  const innate=!!firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round;
+  const parallel=!freeCast&&!wand&&runicVaelisParallel1061(trial,actor,card);
+  const cost=freeCast||wand?0:runicVaelisPrice1061(trial,actor,card,{staff:!!staff,innate,
+   parallel:!!parallel,progression:!!runicVaelisDiscount1061(trial,actor,card)});
+  if(cost&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<cost){
    reject('Vaelis needs one general Action to play Arcane Intellect.');return;
   }
   result=withEnemyRules1074(trial,()=>rules.drawArcaneIntellect1061(trial,recipient,card.uid,context));
-  if(!result.error&&freeTimeStop){
+  if(!result.error&&realityCard){
+   if(!useRunicRealityEcho1061(trial,actor,card)){
+    reject('This Arcane Intellect echo is already used.');return;
+   }
+   result={...result,realityEcho:true,cost:0};
+  }else if(!result.error&&freeTimeStop){
    if(!settleRunicTimeStopCard1061(trial,actor,card)){
     reject('The additional Time Stop card is no longer held.');return;
    }
@@ -407,14 +426,20 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   }else if(!result.error){
    const after=heroCardZones3310(trial,actor);
    writeHeroCardZones3310(trial,actor,{...after,hand:after.hand.filter(row=>row.uid!==card.uid),discard:[...after.discard,card]});
-   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-1);
-   quickStrike1061.forfeit(trial,actor);
-   const firstSpell=runicSpellweaverScope1061(trial,actor,card,{cardId:card.id,cardUid:card.uid,round:trial.round});
-   if(firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round)
-    firstSpell.store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:false};
+   setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-cost);
+   if(cost)quickStrike1061.forfeit(trial,actor);
+   if(staff||wand){
+    const field=staff?'runicApprenticeCasts1061':'runicWandCasts1061',token=staff||wand;
+    caster[staff?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612']=token;
+    (enemyStore1074(trial)[field]??={})[actor]={cardId:card.id,cardUid:card.uid,encounter:token,attack:false};
+    result={...result,cost};
+   }
+   recordRunicVaelisSpell1061(trial,actor,card,{parallel});
+   if(innate)firstSpell.store.runicSpellweaver1061={...spellClaim,attack:false};
    caster.playedSpellRound=trial.round;
    if(caster.leylineDiscount32517){caster.leylineDiscount32517=false;caster.nextCardDiscount=0}
    apprenticeWand1061.record(trial,actor,apprenticeWand1061.firstCast(trial,actor,card));
+   grantRunicEcho1061(trial,actor,card);
    runicTimeStopLog1061(trial,'Vaelis plays Arcane Intellect.');
   }
  }else result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);

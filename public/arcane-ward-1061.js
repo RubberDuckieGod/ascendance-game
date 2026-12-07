@@ -52,10 +52,10 @@
   if(context.log)context.log(message);
   else {const history=g.adventureLog??=[];history.unshift(message);history.length=Math.min(history.length,250);}
  }
- function price(g,body,{free,encounterToken}={}){
+ function priceArcaneAction(g,body,{free,encounterToken,printedCost=2}={}){
   const archmage=status().wearWeapon(g,hero,'EQ067')&&body.archmageStaffRound32612!==g.round;
   if(free)return {cost:0,archmage};
-  const base=Math.max(1,2-Math.max(0,Number(body.nextCardDiscount)||0));
+  const base=Math.max(1,printedCost-Math.max(0,Number(body.nextCardDiscount)||0));
   if(archmage)return {cost:base-1,archmage};
   const enemies=world().all(g),encounter=g.activeEncounter320,weapon=g.equipped?.[hero]?.Weapon;
   const quest=g.campaign?.currentQuest||g.scenario;
@@ -73,7 +73,7 @@
  }
  function actionCost(g){
   const body=status().body(g,hero);
-  return body?price(g,body).cost:2;
+  return body?priceArcaneAction(g,body).cost:2;
  }
  function place(g,actor,{tileKey,cardUid}={},context={}){
   const S=status(),body=S.body(g,hero),actions=Number(body?.actions||0);
@@ -88,7 +88,7 @@
   const copies=Array.isArray(body.hand)&&typeof cardUid==='string'&&cardUid?(body.hand.filter(card=>card.uid===cardUid)):[];
   const card=copies.length===1?copies[0]:null;
   if(card?.id!==cardId||card.cost!==2||card.speed!=='Action')return {error:'Vaelis must hold the exact printed Arcane Ward card.'};
-  const {cost,staff,wand,archmage}=price(g,body,context);
+  const {cost,staff,wand,archmage}=priceArcaneAction(g,body,context);
   if(cost&&actions-Number(body.attackOnlyActions||0)<cost)return {error:`Arcane Ward requires ${cost} general Action${cost===1?'':'s'}.`};
   if(typeof context.commandId!=='string'||!context.commandId)return {error:'Arcane Ward requires a placement identifier.'};
   const replaced=!!active(g);
@@ -152,5 +152,5 @@
   const arrivals=q058CrisisArrivals(g);
   return arrivals?.enemies.length?enter(g,arrivals.enemies[0],null,arrivals.tileKey,{...context,entryRound:arrivals.round}):null;
  }
- return {field,hero,cardId,op,active,sync,restore,preserve,locations,actionCost,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave,damageEventId};
+ return {field,hero,cardId,op,active,sync,restore,preserve,locations,actionCost,priceArcaneAction,place,ready,enter,q058CrisisArrivals,enterQ058CrisisWave,damageEventId};
 });

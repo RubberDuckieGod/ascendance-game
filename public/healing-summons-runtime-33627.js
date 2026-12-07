@@ -365,20 +365,28 @@ async function playArcaneIntellect1061(card,legacyPlay){
  const game=g,h='Vaelis',actor=R.body(game,h),online=remote();
  if(pending||R.hasPending(game,h)||!permitted(h)||!actor||window.busy())return false;
  const timeStopOfferId=online&&R.timeStopArcaneIntellect1061(game,card);
- const stillHeld=()=>actor.hand.find(held=>held.id===card.id&&held.uid===card.uid);
- const eligible=()=>g===game&&R.body(game,h)===actor&&permitted(h)&&!!stillHeld()&&
-  (timeStopOfferId?R.timeStopArcaneIntellect1061(game,stillHeld())===timeStopOfferId:
-   Number(actor.actions||0)-Number(actor.attackOnlyActions||0)>=extraCardActionCost32611(h,stillHeld(),actor));
- const choices=actionChoices(h,eligible);
+ const realityEcho=online&&window.ascEnemyRuntime1074?.realityEchoCard1061(h,card);
+ // Room snapshots refresh the Hero objects even when the activation is unchanged.
+ const availableCard=()=>{
+  const current=R.body(g,h);
+  if(!current||!permitted(h)||R.hasPending(g,h)||!online&&(g!==game||current!==actor))return null;
+  const held=current.hand.find(candidate=>candidate.id===card.id&&candidate.uid===card.uid);
+  if(!held)return null;
+  if(timeStopOfferId)return R.timeStopArcaneIntellect1061(g,held)===timeStopOfferId?held:null;
+  if(realityEcho)return window.ascEnemyRuntime1074?.realityEchoCard1061(h,held)?.sourceUid===realityEcho.sourceUid?held:null;
+  if(online&&!R.ordinaryHostedArcaneIntellect1061(g,held))return null;
+  return Number(current.actions||0)-Number(current.attackOnlyActions||0)>=extraCardActionCost32611(h,held,current)?held:null;
+ };
+ const choices=actionChoices(h,()=>!!availableCard());
  pending=true;
  let result;
  try{
   const recipient=await choices.choose(R.arcaneIntellectTargets1061(game),'Arcane Intellect: choose a Hero',heroDisplayName,false,'Keep card');
-  if(!recipient||!eligible()||!R.arcaneIntellectTargets1061(game).includes(recipient))return {cancelled:true};
-  const held=stillHeld();
+  const held=availableCard();
+  if(!recipient||!held||!R.arcaneIntellectTargets1061(g).includes(recipient))return {cancelled:true};
   if(online){
-   if(!timeStopOfferId&&!R.ordinaryHostedArcaneIntellect1061(game,held))return false;
-   result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient,...(timeStopOfferId?{timeStopOfferId}:{})});
+   result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient,
+    ...(timeStopOfferId?{timeStopOfferId}:{}),...(realityEcho?{realitySourceUid:realityEcho.sourceUid}:{})});
   }else{
    arcaneIntellectSelection={game,recipient,uid:held.uid};
    result=await legacyPlay(held);

@@ -98,15 +98,18 @@ function rousingVerseFixture(g,kind){
    g.tiles['1,0'].enemies=[goblin('Adjacent')];
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
+ if(level===14)g.xp.Vaelis=10400;
+ if(level===16)g.xp.Vaelis=13500;
  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
  g.heroRuntimeStates.Vaelis={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
   hand:['intellect-one','intellect-two'].map(uid=>({id:'H004-012',uid,name:'Arcane Intellect',cost:1,category:'Support',
    speed:'Action',traits:'Arcane; Divination; Spell'}))};
  g.hero.x=adjacent?1:0;
  g.heroHand=[{id:'H001-001',uid:'aldric-old',name:'Shield Bash'}];
- g.heroDeck=['draw-top','draw-next','deck-bottom'].map(uid=>({id:'H001-001',uid,name:'Shield Bash'}));
+ g.heroDeck=[['H001-002','draw-top','Longsword Strike'],['H001-003','draw-next','Defensive Slash'],
+  ['H001-004','deck-bottom','Pommel Strike']].map(([id,uid,name])=>({id,uid,name}));
  Object.assign(g.tiles['0,0'],printed?
   {id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}:
   {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']});
@@ -117,6 +120,11 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
  }
  if(timeStop)g.heroRuntimeStates.Vaelis.hand.push({id:'H004-020',uid:'intellect-time-stop',name:'Time Stop',
   cost:3,speed:'Action',category:'Signature',traits:'Arcane; Time; Legendary Spell'});
+ if(encounter){
+  g.activeEncounter320={id:'EN001',token:'arcane-intellect-equipment-encounter'};
+  g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:7,maxHp:7,conditions:[],encounterToken:g.activeEncounter320.token}];
+  g.heroDeck.push({id:'H001-005',uid:'extra-printed-draw',name:'Driving Assault'});
+ }
 }
 function eagleEyeFixture(g,variant){
  g.activeHero='Rowan';g.partyHeroes=['Rowan','Aldric'];g.levels.Rowan=1;
@@ -536,6 +544,123 @@ test('H004-012 spends an actual Time Stop offer at 0 Actions and preserves the a
   assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-next']);
   assert.deepEqual(uids(settled.heroDiscard),['draw-top']);
   assert.equal((await r.a.turn()).passed.Vaelis,true);
+ }finally{await r.close()}
+});
+
+for(const [weapon,field,bodyField] of [['EQ061','runicApprenticeCasts1061','apprenticeStaffUsedEncounter32611'],
+ ['EQ074','runicWandCasts1061','wandTimeEncounter32612']])test(
+ `H004-012 ${weapon} prices only the first Arcane card in the current Encounter at zero`,{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon,encounter:true,printed:true}});
+ try{
+  const read=async()=>(await r.b.canonical()).data.game,before=await read(),token=before.activeEncounter320?.token;
+  assert.equal(token,'arcane-intellect-equipment-encounter');
+  const cast=(cardUid)=>r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:weapon+':'+cardUid,cardUid,recipient:'Aldric'});
+  const first=await cast('intellect-one');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.deepEqual(first.data.result,{cardsDrawn:2,waived:true,cost:0});
+  const afterFirst=await read(),receipt={cardId:'H004-012',cardUid:'intellect-one',encounter:token,attack:false};
+  assert.equal(R.body(afterFirst,'Vaelis').actions,R.body(before,'Vaelis').actions);
+  assert.equal(R.body(afterFirst,'Vaelis')[bodyField],token);
+  assert.deepEqual(afterFirst.enemyRules1074[field].Vaelis,receipt);
+  assert.deepEqual(uids(afterFirst.heroHand),['aldric-old','draw-top','draw-next']);
+  assert.equal((await cast('intellect-one')).data.duplicate,true);
+  const second=await cast('intellect-two');
+  assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+  assert.deepEqual(second.data.result,{cardsDrawn:2,waived:true});
+  const settled=await read();
+  assert.equal(R.body(settled,'Vaelis').actions,R.body(before,'Vaelis').actions-1);
+  assert.deepEqual(uids(R.body(settled,'Vaelis').hand),[]);
+  assert.deepEqual(uids(R.body(settled,'Vaelis').discard),['intellect-one','intellect-two']);
+  assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-top','draw-next','deck-bottom','extra-printed-draw']);
+  assert.deepEqual(settled.enemyRules1074[field].Vaelis,receipt);
+ }finally{await r.close()}
+});
+
+test('H004-012 high-level Parallel Cast uses the exact different first Spell and keeps its discard pending',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{level:14,timeStop:true}});
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const initial=await read();assert.equal(initial.levels.Vaelis,14);
+  const stop=await r.a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:'intellect-time-stop'});
+  assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
+  const stopped=await read(),offer=stopped.runicTimeStopOffer1061;
+  assert.ok(offer?.id);
+  const declined=await r.a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_DECLINE_1061',{offerId:offer.id});
+  assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+  const ready=await read(),before=R.body(ready,'Vaelis').actions;
+  const paid=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:'parallel-intellect-one',cardUid:'intellect-one',recipient:'Aldric'});
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result,{cardsDrawn:2,awaitingDiscard:true});
+  const pending=await read(),discard=R.currentArcaneIntellect1061(pending),progress=pending.enemyRules1074.runicVaelisSpells1061;
+  assert.equal(R.body(pending,'Vaelis').actions,before);
+  assert.deepEqual(uids(R.body(pending,'Vaelis').discard),['intellect-time-stop','intellect-one']);
+  assert.deepEqual(progress.resolved,[{cardId:'H004-020',cardUid:'intellect-time-stop'},{cardId:'H004-012',cardUid:'intellect-one'}]);
+  assert.equal(progress.parallel.cardUid,'intellect-one');
+  assert.equal(discard.recipient,'Aldric');
+  const answer=(offer,uid)=>r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,{offerId:offer.id,discardUid:uid});
+  assert.equal((await answer(discard,'draw-top')).type,'MECHANICS_COMMAND_ACK');
+  const next=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:'parallel-intellect-two',cardUid:'intellect-two',recipient:'Aldric'});
+  assert.equal(next.type,'MECHANICS_COMMAND_ACK',next.data.reason);
+  const paidSecond=await read();
+  assert.equal(R.body(paidSecond,'Vaelis').actions,before-1);
+  assert.equal(paidSecond.enemyRules1074.runicVaelisSpells1061.parallel.cardUid,'intellect-one');
+  assert.equal((await answer(R.currentArcaneIntellect1061(paidSecond),'draw-next')).type,'MECHANICS_COMMAND_ACK');
+ }finally{await r.close()}
+});
+
+test('H004-012 Master of Reality settles one proven free echo and saves the recipient’s second discard',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{level:16,encounter:true}});
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const initial=await read(),sourceUid='intellect-one';
+  assert.equal(initial.levels.Vaelis,16);
+  const start=await r.a.rpc('MECHANICS_COMMAND','RUNIC_MASTER_REALITY_1061',{id:'intellect-reality-start'});
+  assert.equal(start.type,'MECHANICS_COMMAND_ACK',start.data.reason);
+  assert.equal(start.data.result.cost,1);
+  const cast={id:'intellect-reality-paid',cardUid:sourceUid,recipient:'Aldric'};
+  const original=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,cast);
+  assert.equal(original.type,'MECHANICS_COMMAND_ACK',original.data.reason);
+  const after=await read(),originalOffer=R.currentArcaneIntellect1061(after);
+  const [echo]=Object.values(after.runicMasterReality1061.echoes);
+  assert.equal(echo.sourceUid,sourceUid);
+  assert.equal(echo.used,false);
+  assert.equal(R.body(after,'Vaelis').actions,R.body(initial,'Vaelis').actions-2);
+  const copy={id:'intellect-use-reality-echo',cardUid:echo.uid,recipient:'Aldric',realitySourceUid:echo.sourceUid};
+  const use=(client,data=copy)=>client.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,data);
+  const answer=(offer,discardUid)=>r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,{offerId:offer.id,discardUid});
+  assert.equal((await use(r.a)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await answer(originalOffer,'draw-top')).type,'MECHANICS_COMMAND_ACK');
+  const beforeEcho=await read();
+  assert.equal((await use(r.b)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await use(r.a,{...copy,realitySourceUid:'intellect-two'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await use(r.a,{...copy,realitySourceUid:undefined})).type,'MECHANICS_COMMAND_REJECTED');
+  const file=path.join(r.dir,r.name+'.json');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await use(r.a);
+   assert.match(failure.data.reason,/could not be saved/);
+   assert.deepEqual(await read(),beforeEcho);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const free=await use(r.a);
+  assert.equal(free.type,'MECHANICS_COMMAND_ACK',free.data.reason);
+  assert.deepEqual(free.data.result,{cardsDrawn:2,awaitingDiscard:true,realityEcho:true,cost:0});
+  const pending=await read(),pendingOffer=R.currentArcaneIntellect1061(pending);
+  const owner=R.body(pending,'Vaelis');
+  assert.equal(owner.actions,R.body(after,'Vaelis').actions);
+  assert.deepEqual(uids(owner.discard),[sourceUid]);
+  assert.deepEqual(uids(owner.hand),['intellect-two']);
+  assert.deepEqual(Object.values(pending.runicMasterReality1061.echoes),[{...echo,used:true}]);
+  assert.deepEqual(pending.enemyRules1074.runicVaelisSpells1061,after.enemyRules1074.runicVaelisSpells1061);
+  assert.deepEqual(uids(pending.heroHand),['aldric-old','draw-next','deck-bottom','extra-printed-draw']);
+  assert.equal((await use(r.a)).data.duplicate,true);
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,
+   {offerId:pendingOffer.id,discardUid:'extra-printed-draw'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await answer(pendingOffer,'extra-printed-draw')).type,'MECHANICS_COMMAND_ACK');
+  assert.equal((await use(r.a,{...copy,id:'replay-consumed-echo'})).type,'MECHANICS_COMMAND_REJECTED');
+  const settled=await read();
+  assert.equal(R.currentArcaneIntellect1061(settled),null);
+  assert.deepEqual(uids(settled.heroDiscard),['draw-top','extra-printed-draw']);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).state.game.runicMasterReality1061.echoes[echo.uid].used,true);
  }finally{await r.close()}
 });
 
