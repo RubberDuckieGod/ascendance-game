@@ -35,7 +35,8 @@ function seed(options){
  const online=typeof options==='boolean'?options:options.online,archmage=options?.archmage===true;
  const encounterWeapon=options?.encounterWeapon,freeMissile=archmage||!!encounterWeapon;
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
- const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ045':'EQ007'),id='H004-002';
+ const hero='Vaelis',lens=options?.lens===true,weapon=encounterWeapon??(archmage?'EQ067':lens?'EQ045':'EQ007');
+ const id=options?.frost?'H004-003':'H004-002',cost=options?.frost?2:1;
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
   if(index<0)throw Error('The fixture needs the physical '+weapon);
@@ -55,7 +56,7 @@ function seed(options){
  }
  const held=runtimeHeroState(hero);
  const [card,spare]=[...held.hand,...held.deck,...held.discard].filter(row=>row.id===id);
- if(!card?.uid||card.cost!==1)throw Error('The fixture needs the actual printed one-Action Arcane Missile.');
+ if(!card?.uid||card.cost!==cost)throw Error(`The fixture needs the exact printed ${id} card and cost.`);
  if(encounterWeapon&&(!spare?.uid||spare.uid===card.uid||spare.cost!==1))throw Error('The fixture needs both physical copies of Arcane Missile.');
  const tile=(id,edges)=>{
   const source=LOCS.find(row=>row.id===id);
@@ -65,8 +66,8 @@ function seed(options){
  const arcane=options?.arcane!==false,origin=tile(arcane?'L068':'L001',{E:true}),
   destination=tile(options?.arcaneTarget?'L068':'L052',{W:true});
  if(!!origin.traits.includes('Arcane')!==arcane)throw Error('The source Location must have its authored traits.');
- if(arcane)origin.arcaneUntilRound=g.round;
- if(options?.arcaneTarget)destination.arcaneUntilRound=g.round;
+ if(arcane&&!options?.frost)origin.arcaneUntilRound=g.round;
+ if(options?.arcaneTarget&&!options?.frost)destination.arcaneUntilRound=g.round;
  destination.enemies=[
   {...encounterEnemy320(freeMissile||lens?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
   {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile||lens?20:1,maxHp:freeMissile||lens?20:1,armor:0},
@@ -81,12 +82,20 @@ function seed(options){
  Object.assign(held,{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:encounter?[card,spare]:[card],discard:[],deck:[]});
  Object.assign(g.campaign,{instanceId32537:'native-vampiric-missile',downtime:false});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:hero,turnHero:hero,adventureStarted32723:true,adventureLog:[]});
+ if(options?.frost){
+  const enemy=(id,name,uid)=>({...encounterEnemy320(id),name:`Frost ${name}`,enemyUid1074:uid,hp:20,maxHp:20,armor:0});
+  origin.enemies=[enemy('E001','Raider','raider'),enemy('E002','Archer','archer'),
+   enemy('E031','Spirit','spirit'),enemy('E005','Shaman','shaman')];
+  destination.enemies=[enemy('E001','Across the edge','far')];
+  origin.edges.S={blocked:true};g.tiles['0,1']=tile('L053',{N:{blocked:true}});
+  held.playedSpellRound=g.round;
+ }
  if(online)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:hero,started:{Vaelis:true,Aldric:false},
   actions:{Vaelis:3,Aldric:0},startSeqByHero:{Vaelis:1,Aldric:0},passed:{Vaelis:false,Aldric:false},activationSeq:1,seq:4};
  else lobbySetMultiplayerControls('local','LOCAL-VAMPIRIC-MISSILE',hero);
  render();
  const state=serializableGameState();state.adventureStarted32723=true;
- return {state,uid:card.uid,spareUid:encounter?spare.uid:null,encounter};
+ return {state,uid:card.uid,spareUid:encounter?spare.uid:null,encounter,destination:destination.name};
 }
 
 function snapshot(game,uid){
@@ -315,6 +324,58 @@ for(const online of [false,true])test(`EQ106 Arcane Lens modifies both paid Arca
   await expect.poll(()=>local(owner,uid)).toMatchObject(expected);
   await info.attach('arcane-lens-missile',{contentType:'application/json',body:JSON.stringify({after:await local(owner,uid),wire})});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const arcane of [true,false])test(`EQ106 paid solo Frost Nova names its targets and saves its ${arcane?'two Arcane':'one ordinary'} damage-qualified Moves`,async({page},info)=>{
+ await open(page);
+ const dialogs=[];
+ page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const {uid,destination}=await page.evaluate(seed,{online:false,lens:true,frost:true,arcane,arcaneTarget:!arcane});
+ const card=page.locator('#runtimeHeroHand').getByRole('button',{name:'Frost Nova · 2',exact:true});
+ const base=await page.evaluate(()=>extraAttack('Vaelis'));
+ const view=()=>page.evaluate(uid=>{
+  const body=runtimeHeroState('Vaelis');
+  return {actions:body.actions,hand:body.hand.filter(card=>card.uid===uid).length,
+   discard:body.discard.filter(card=>card.uid===uid).length,move:g.soloFrostNovaMoves1061??null,
+   enemies:Object.fromEntries(Object.entries(g.tiles).flatMap(([location,tile])=>tile.enemies.map(enemy=>
+    [enemy.enemyUid1074,{location,hp:enemy.hp}])))};
+ },uid);
+ const first=page.getByRole('dialog',{name:'Frost Nova: choose an Enemy'});
+ const another=page.getByRole('dialog',{name:'Frost Nova: choose another Enemy'});
+ await card.click();
+ await expect(first.getByRole('button',{name:'Frost Across the edge',exact:true})).toHaveCount(0);
+ await first.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await view()).toMatchObject({actions:3,hand:1,discard:0,move:null});
+ await card.click();
+ await first.getByRole('button',{name:'Frost Raider',exact:true}).click();
+ await expect(another.getByRole('button',{name:'Frost Raider',exact:true})).toHaveCount(0);
+ await another.getByRole('button',{name:'Frost Archer',exact:true}).click();
+ await another.getByRole('button',{name:'Frost Spirit',exact:true}).click();
+ const move=page.getByRole('dialog',{name:'Frost Nova: move a damaged Enemy'});
+ await expect(move).toBeVisible();
+ const hitHp=20-base-Number(arcane);
+ expect(await view()).toMatchObject({actions:1,hand:0,discard:1,move:{cardUid:uid,remaining:arcane?2:1},
+  enemies:{raider:{location:'0,0',hp:hitHp},archer:{location:'0,0',hp:hitHp},
+   spirit:{location:'0,0',hp:20},shaman:{location:'0,0',hp:20},far:{location:'1,0',hp:20}}});
+ await expect(move.locator('.asc-game-choice-option')).toHaveCount(2);
+ await expect(move.getByRole('button',{name:'Finish Frost Nova',exact:true})).toHaveCount(Number(arcane));
+ await move.getByRole('button',{name:`Frost Raider → ${destination}`,exact:true}).click();
+ if(arcane){
+  await expect(move.locator('.asc-game-choice-option')).toHaveCount(1);
+  const saved=await page.evaluate(()=>JSON.stringify(buildSaveFile('Frost Nova after the first Move')));
+  await open(page);
+  await page.evaluate(raw=>{
+   lobbySetMultiplayerControls('local','LOCAL-VAMPIRIC-MISSILE','Vaelis');lobbyClose();applyLoadedSave(JSON.parse(raw));
+  },saved);
+  await expect(move.locator('.asc-game-choice-option')).toHaveCount(1);
+  await expect(move.getByRole('button',{name:`Frost Raider → ${destination}`,exact:true})).toHaveCount(0);
+  await move.getByRole('button',{name:`Frost Archer → ${destination}`,exact:true}).click();
+ }
+ await expect.poll(view).toMatchObject({actions:1,hand:0,discard:1,move:null,
+  enemies:{raider:{location:'1,0',hp:hitHp},archer:{location:arcane?'1,0':'0,0',hp:hitHp},
+   spirit:{location:'0,0',hp:20},shaman:{location:'0,0',hp:20},far:{location:'1,0',hp:20}}});
+ expect(dialogs).toEqual([]);
+ await info.attach('frost-nova-paid-card',{contentType:'application/json',body:JSON.stringify(await view())});
 });
 
 for(const [online,arcane] of [[false,true],[true,true],[true,false]])test(

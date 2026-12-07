@@ -385,11 +385,12 @@ function localPendingExtra(h){
  const pending=S(h).pendingNight;if(!pending)return;
  return localExtra(h,'EQ044',typeof pending==='string'?pending:undefined);
 }
-function attackMods(h,c,q,{preserveConcealment=false}={}){
+function attackMods(h,c,q,{preserveConcealment=false,sharedAttackValue=false}={}){
  const s=S(h),enc=R.encounter(g),mods={bonus:0,post:0},enemyId=q.en?.roomEnemyId3301,traits=String(c?.traits||'');
  const priorWhetstone=g.pendingWeaponAttack33621?.whetstone1061,priorFletching=g.pendingWeaponAttack33621?.owlbearFletching1061,priorOil=g.pendingWeaponAttack33621?.goblinbaneOil1061;
  s.lastAttackData={weaponAttack:true,traits};
  g.pendingWeaponAttack33621={enemyId,traits,...(priorWhetstone?{whetstone1061:priorWhetstone}:{}),...(priorFletching?{owlbearFletching1061:priorFletching}:{}),...(priorOil?{goblinbaneOil1061:priorOil}:{})};
+ if(sharedAttackValue)return mods;
  const weaponId=g.equipped?.[h]?.Weapon;
  if(q.en?.hp>0&&weaponId&&window.ascWhetstone1061?.bonus(g,h,{weaponId,consume:true})){
   mods.bonus++;
@@ -898,7 +899,8 @@ function install(){
    const label=name==='playCard'?args[0]:args[1],row=WORKBOOK_DATABASE['Hero Deck Cards'].find(c=>c.Name===label),card={id:row?.['Card ID']||'BASIC',name:label||'Basic Attack',traits:row?.Traits||'',rules:row?.['Rules Text']||'',category:'Attack'},q={en,t:ref.t};
    const preserveConcealment=name==='lyraAttackEnemy'&&args[3]?.roomStrike&&
     !!globalThis.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(args[3].card?.id);
-   const mods=attackMods(h,card,q,{preserveConcealment}),before=en.hp,base=window.aldricBaseAttackValue;
+   const sharedAttackValue=name==='lyraAttackEnemy'&&args[3]?.twinfangRoute?.cardId==='H002-002';
+   const mods=attackMods(h,card,q,{preserveConcealment,sharedAttackValue}),before=en.hp,base=window.aldricBaseAttackValue;
    if(bonusIndex!==null)args[bonusIndex]=Number(args[bonusIndex]||0)+mods.bonus;else window.aldricBaseAttackValue=function(){return base.apply(this,arguments)+mods.bonus};
    legacyDepth++;let out;try{out=old.apply(this,args)}finally{legacyDepth--;if(bonusIndex===null)window.aldricBaseAttackValue=base}
    if(mods.post&&en.hp>0){en.hp=Math.max(0,en.hp-mods.post);if(!en.hp){q.t.enemies=q.t.enemies.filter(e=>e!==en);recordKill32521?.(h,en,'Weapon damage');q001AfterEnemyDefeat?.()}}

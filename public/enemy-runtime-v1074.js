@@ -80,7 +80,7 @@ const lavaAttackFrames=new WeakMap();
 const aldricDefeatCards1061=new Set(['H001-001','H001-002']);
 const paidLocalStrikeClaims1061={
  'H001-003':'defensiveSlash1061','H001-004':'pommelStrike1061',
- 'H002-001':'quickStrikeCard1061','H002-003':'exposeWeaknessCard1061','H002-006':'throwingKnifeCard1061',
+ 'H002-001':'quickStrikeCard1061','H002-002':'backstabCard1061','H002-003':'exposeWeaknessCard1061','H002-006':'throwingKnifeCard1061',
  'H002-005':'shadowAmbushCard1061','H002-016':'hitAndRunCard1061','H002-020':'deathFromShadowsCard1061',
 };
 let aldricDefeatPayment1061=null;
@@ -140,6 +140,7 @@ const etchedWeaponFrames=new WeakMap(),etchedWeaponHits=new WeakMap(),legacyEtch
 const etchedCardOrigins=new WeakMap(),etchedCardHits=new WeakMap(),unverifiedEtchingCardCosts=new Set();
 const activeRunicCasts=new Map(),savedRunicCasts=new WeakMap(),activeRunicCardPlays=new Set();
 let arcaneMissilePlay1061=null,arcaneLensMissile1061=null;
+let soloFrostNovaCast1061=null,soloFrostNovaChoice1061=null;
 let twinBladesPlay1061=null;
 function beginTwinBlades1061(card,mode,targets){
  const game=G(),weapon=game&&W.starterCounterWeapon(game,'Lyra');
@@ -917,6 +918,10 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   recordStormcleaverRoll1061,
   recordDeepWoundsRoll1061:(kind,roll)=>{deepWoundsRolls[kind]=roll},
   recordFlamingLongswordRolls:(kind,roll)=>{flamingLongswordRolls[kind]=roll}}))}finally{damageDepth--}
+ const frost=soloFrostNovaCast1061;
+ if(frost?.game===gg&&lensCard?.id==='H004-003'&&lensCard.uid===frost.cardUid&&
+    event.attackerId==='Vaelis'&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+    Number(result.primaryDamage??result.damage)>0&&en.hp>0)frost.damaged.add(W.uid(gg,en));
  if(paidMordrenSpell&&!result.error)mordrenSpell.hit=true;
  if(sacrifice&&!result.error&&mechanics.consumeSacrificialPower(gg,event.attackerId,sacrifice.cardUid))
   log('Sacrificial Power: +4 Attack on Mordren’s current Attack.');
@@ -4372,10 +4377,13 @@ function wrapAttack(name,identify){
   const piercingWeapon=primaryWeapon==='EQ053'||primaryWeapon==='EQ054'&&
    (info.weaponAttack===true||gear.crossbowCard(G(),info.hero,info.card)||['BASIC','BASIC-EQ'].includes(info.card?.id)||
     prior?.attackerId===info.hero&&prior.weaponId==='EQ054'||weaponCard(info.hero,info.card,info.label)===true&&!info.card);
+  const frostLens=name==='runtimeHeroAttackEnemy'&&info.hero==='Vaelis'&&!activeGrant&&
+   printedId==='H004-003'&&soloFrostNovaCast1061?.game===G()&&
+   soloFrostNovaCast1061.cardUid===cardUid?{id:printedId,uid:cardUid}:null;
   const lensSource=printedId==='H004-002'&&arcaneLensMissile1061?.game===G()&&
    arcaneLensMissile1061.card.uid===cardUid?arcaneLensMissile1061.card:
    printedId==='H002-006'&&name==='lyraAttackEnemy'&&info.card?.uid&&
-   cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:null;
+   cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:frostLens;
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
@@ -4531,6 +4539,81 @@ function forceEnemy(en,toKey,h=controlledHero(),coordinationId,shieldChargeCardU
  if(!allowed&&!pending)log(en.name+' prevents the forced movement.');
  if(pending)render();
  scheduleDrain();return allowed;
+}
+
+function canPlaySoloFrostNova1061(hero,card){
+ const game=G(),body=S.body(game,hero);
+ return hero==='Vaelis'&&card?.id==='H004-003'&&card.speed==='Action'&&card.category==='Attack'&&
+  Number(card.cost)===2&&!!card.uid&&!boundObjectiveRoom()&&game?.phase==='Hero Phase'&&
+  !game.campaign?.downtime&&!game.campaign?.campaignEnded&&!currentSoloFrostNovaMoves1061(game)&&
+  !!body?.hand?.includes(card)&&Number(body.actions)>=2&&window.extraCardActionCost32611?.(hero,card,body)===2;
+}
+function currentSoloFrostNovaMoves1061(game){
+ const move=game?.soloFrostNovaMoves1061,body=S.body(game,'Vaelis');
+ return move&&move.scope===W.scope(game)&&move.turn===S.activationToken(game,'Vaelis')&&
+  game.phase==='Hero Phase'&&!boundObjectiveRoom()&&controlledHero()==='Vaelis'&&
+  Number(body?.hp)>0&&body.discard?.some(card=>card.id==='H004-003'&&card.uid===move.cardUid)&&
+  Array.isArray(move.damaged)&&move.origin===W.key(S.position(game,'Vaelis'))?move:null;
+}
+function soloFrostNovaDestinations1061(game,move){
+ return move.damaged.flatMap(id=>{
+  const target=W.find(game,id,false);
+  if(target?.key!==move.origin||S.isConcealed(target.en))return [];
+  return W.edges(game,target.key).filter(edge=>W.openRevealedConnection(game,target.key,edge.key))
+   .map(edge=>({enemy:target.en,to:edge.key,id}));
+ });
+}
+async function resumeSoloFrostNova1061(){
+ const game=G(),move=currentSoloFrostNovaMoves1061(game);
+ if(!move||soloFrostNovaChoice1061)return;
+ const current=()=>G()===game&&currentSoloFrostNovaMoves1061(game)===move;
+ const controller=new AbortController();
+ soloFrostNovaChoice1061=controller;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ try{
+  while(current()&&move.remaining>0){
+   const destinations=soloFrostNovaDestinations1061(game,move);
+   if(!destinations.length)break;
+   const picked=await window.ascGameChoice.choose({title:'Frost Nova: move a damaged Enemy',
+    message:move.arcane?`${move.remaining} Enemy Move${move.remaining===1?'':'s'} available.`:'Choose one damaged Enemy and its connected Location.',
+    options:destinations.map(({enemy,to},id)=>({id,label:`${enemy.name} → ${game.tiles[to].name}`})),
+    cancelLabel:move.arcane?'Finish Frost Nova':null,signal:controller.signal});
+   if(!current())return;
+   if(picked===null)break;
+   const chosen=destinations[picked];
+   const legal=chosen&&soloFrostNovaDestinations1061(game,move).find(({id,to})=>id===chosen.id&&to===chosen.to);
+   if(!legal)continue;
+   if(forceEnemy(legal.enemy,legal.to,'Vaelis'))
+    log(`Frost Nova: ${legal.enemy.name} moves to ${game.tiles[legal.to].name}.`);
+   move.remaining--;
+   move.damaged=move.damaged.filter(id=>id!==legal.id);
+   mpScheduleState();
+  }
+  if(current())delete game.soloFrostNovaMoves1061;
+ }finally{
+  clearInterval(monitor);controller.abort();soloFrostNovaChoice1061=null;
+  if(G()===game){render();mpScheduleState()}
+  else if(currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());
+ }
+}
+async function playSoloFrostNova1061(card,dispatch){
+ const game=G(),hero='Vaelis',body=S.body(game,hero);
+ if(!canPlaySoloFrostNova1061(hero,card)||soloFrostNovaCast1061)return false;
+ const origin=W.key(S.position(game,hero)),arcane=W.arcaneLocation(game,origin)||window.extraArcaneHere?.(hero);
+ const turn=S.activationToken(game,hero);
+ const cast={game,cardUid:card.uid,damaged:new Set()};
+ soloFrostNovaCast1061=cast;
+ let result;
+ try{result=dispatch();if(result?.then)result=await result}
+ finally{soloFrostNovaCast1061=null}
+ if(G()!==game||body.hand.some(held=>held.uid===card.uid)||!body.discard.some(held=>held.uid===card.uid))return result;
+ if(cast.damaged.size){
+  game.soloFrostNovaMoves1061={scope:W.scope(game),turn,origin,arcane,cardUid:card.uid,
+   remaining:arcane?2:1,damaged:[...cast.damaged]};
+  mpScheduleState();
+  await resumeSoloFrostNova1061();
+ }
+ return result;
 }
 
 let answeringHoldLineDeparture=false;
@@ -5831,8 +5914,8 @@ function install(){
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
- window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())};
- const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
+ window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||!!currentSoloFrostNovaMoves1061(G())};
+ const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};
  const complete=window.encounterCompletion320;if(complete)window.encounterCompletion320=function(){const token=G()?.activeEncounter320?.token,out=complete.apply(this,arguments);if(token&&!G()?.activeEncounter320?.token){W.encounterEnd(G(),options());scheduleDrain()}return out};
  const command=ascMechanics33621.command;ascMechanics33621.command=async function(op,args,h){if(op==='ENEMY_INTERACT_1074'&&!online())return interact(args.interaction?.kind||args.kind,args.interaction?.id||args.id);if(op==='Q030_CHAIN_LOCK_1074'&&!online())return chainLock(args.lockId);return command.apply(this,arguments)};
@@ -6273,6 +6356,7 @@ window.ascEnemyRuntime1074={earlyForgeHeat1061,recordImmediatePatienceDefeat,sol
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},
  interact,commandTheFallen,automaticCountermeasure,staticReprisalAttack1061,deferStarterCounter1061,payFinalObjectiveAttack,q072Ward,q072WardEligibility,chainLock,q010AttackFortress,q033Node,q035Lift,q038Action,q039Vein,q048Root,q048CanRecoverTrinket,q048RecoverTrinket,q052Repair,q052RepairEligibility,q053ResolveAnchor,q053AnchorEligibility,covenantObjective,covenantObjectiveEligibility,q054Bell,q054BellEligibility,q056RestoreLens,q056LensEligibility,q057DamageAnchor,q057AnchorEligibility,q058ChooseSites,q058SaveSite,q058SiteEligibility,q060DamageChain,q060ChainEligibility,forceEnemy,entryLoot,drain,takeAldricDefeatPayment1061,reservePaidLocalStrike1061,beginDrivingAssault1061,drivingAttackReady1061,owesAldricDefeatCredit1061:enemy=>aldricDefeatPayment1061?.enemy===enemy&&aldricDefeatPayment1061.game===G()||paidLocalStrikePending1061?.enemy===enemy&&paidLocalStrikePending1061.game===G(),pending:()=>pending.length||draining||immediatePending||choiceWaiters.size>0,ensure,damage:incoming,arcaneMissileDamage1061,reserveArcaneMissile1061,beginTwinBlades1061,withEtchedEquipmentAttack,withEtchedCardContinuation,etchedWandCastClaim,etchedWandCastUsed,apprenticeCastClaim,apprenticeCastUsed,apprenticeQuickCastClaim,spellweaverCastClaim,spellweaverCastUsed,runicVaelisProgression1061,runicVaelisParallel1061,runicVaelisSpellClaim1061,runicCardCombatPending,duelistTempoCard1061,timeStopFreeCard1061,timeStopUtilityClaim1061,realityEchoCard1061,realityUtilityClaim1061,noteWhetstone,noteOwlbearFletching,objectiveDamage:(obj,n,h)=>W.objectiveDamage(G(),obj,n,h,options()),objectiveAfterDamage:(obj,n,h)=>W.objectiveAfterDamage(G(),obj,n,h,options())};
 Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBasicWandFollowUp1061,finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withMordrenArea1061,reserveMordrenAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
+Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;

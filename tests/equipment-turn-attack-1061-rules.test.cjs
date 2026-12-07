@@ -177,7 +177,7 @@ test('EQ124 Rooted Stance counts the first melee Attack, including Reach, during
  assert.equal(S.takeRootedStance(game,'Aldric',true),1);
 });
 
-function lensCardHit({hero='Vaelis',lens=true,marker='own',listedCard=true,attack={},followUp=false}={}){
+function lensCardHit({hero='Vaelis',lens=true,marker='own',listedCard=true,attack={},followUp=false,cardId}={}){
  const game=fixture('EQ001');
  game.partyHeroes.push('Vaelis','Lyra');
  game.heroRuntimeStates={Vaelis:{hp:7,maxHp:7,x:0,y:0,conditions:[]}};
@@ -188,6 +188,7 @@ function lensCardHit({hero='Vaelis',lens=true,marker='own',listedCard=true,attac
  game.tiles['1,0'].enemies.push(enemy);
  if(marker==='target')game.tiles['1,0'].arcaneUntilRound=2;
  if(marker==='own')game.tiles['0,0'].arcaneUntilRound=2;
+ if(marker==='printed')game.tiles['0,0'].traits=['Arcane'];
  if(marker==='expired')game.tiles['0,0'].tempArcane33612UntilRound=1;
  if(marker==='ward'){
   const ward=require('../public/arcane-ward-1061.js');
@@ -195,7 +196,7 @@ function lensCardHit({hero='Vaelis',lens=true,marker='own',listedCard=true,attac
   assert.equal(ward.restore(game)?.locationKey,'0,0');
  }
  if(marker==='unrevealed')Object.assign(game.tiles['0,0'],{arcaneUntilRound:2,revealed:false});
- const id=hero==='Lyra'?'H002-006':'H004-002',logs=[];
+ const id=cardId??(hero==='Lyra'?'H002-006':'H004-002'),logs=[];
  const result=W.damageEnemy(game,enemy,followUp?1:2,{
   attackerId:hero,attackerKind:'hero',isAttack:!followUp,ranged:!followUp,weaponAttack:false,...attack,
  },{arcaneLensCard1061:listedCard?{id,uid:'actual-hand-copy',missileFollowUp:followUp}:undefined,log:line=>logs.push(line)});
@@ -216,6 +217,15 @@ test('EQ106 Arcane Focus uses the equipped Hero’s revealed source and excludes
  assert.deepEqual(lensCardHit({listedCard:false,attack:{weaponAttack:true}}),unchanged);
  assert.deepEqual(lensCardHit({attack:{equipmentRider1061:'other-equipment'}}),unchanged);
  assert.deepEqual(lensCardHit({attack:{attackerId:'Aldric'}}),unchanged);
+});
+
+test('EQ106 Frost Nova uses Arcane at Vaelis’s source and only applies to its exact card Attack',()=>{
+ const cardId='H004-003';
+ assert.deepEqual(lensCardHit({cardId,marker:'printed'}),{damage:3,remaining:7,lensLogs:1});
+ for(const marker of ['target','expired','unrevealed'])
+  assert.deepEqual(lensCardHit({cardId,marker}),{damage:2,remaining:8,lensLogs:0});
+ assert.deepEqual(lensCardHit({cardId,attack:{equipmentRider1061:'other-equipment'}}),{damage:2,remaining:8,lensLogs:0});
+ assert.deepEqual(lensCardHit({cardId,followUp:true}),{damage:1,remaining:9,lensLogs:0});
 });
 
 test('EQ106 legacy equipment context omits Basic and leaves an already typed card to its own damage resolver',()=>{

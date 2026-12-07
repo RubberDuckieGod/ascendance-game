@@ -970,3 +970,59 @@ gameTest('L107 native paid Forge-Shrine entry protects both Heroes from Magma Ve
   await info.attach('forge-shrine-rite',{body:JSON.stringify(settled),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
+
+gameTest('EQ108 blocked Poisoned native turn in a live Encounter grants Hidden before recovery and survives rejoin',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,wearer]=await Promise.all(contexts.map(context=>context.newPage())),room='POISONVANISH'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(wearer,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q003',['Aldric','Lyra']);lobbyClose();
+   const tile=id=>{
+    const row=LOCS.find(tile=>tile.id===id);
+    if(!row)throw Error('Missing '+id);
+    return {...structuredClone(row),revealed:true,revealResolved:true,visited:true,enemies:[]};
+   };
+   g.tiles={'0,0':tile('L001'),'1,0':tile('L003')};
+   g.hero={x:0,y:0};
+   Object.assign(g.lyra,{x:0,y:0,hp:7,conditions:['Poisoned','Regenerating','Rooted']});
+   const epic=g.equipmentDecks.Epic,cloak=epic.indexOf('EQ108');
+   if(cloak<0)throw Error('Missing physical Cloak of Vanishing');
+   epic.splice(cloak,1);g.equipped.Lyra.Accessory=['EQ108'];
+   (g.equippedInstances1061??={}).Lyra={'Accessory:0':{
+    id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'native-poison-cloak',
+   }};
+   if(g.lyraDeck.length<2)throw Error('Missing the opening Hero cards');
+   g.lyraDeck=g.lyraDeck.slice(0,2);g.lyraHand=[];g.lyraDiscard=[];
+   const hunt=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN005');
+   if(!hunt)throw Error('Missing Warg Hunt');
+   delete g.activeEncounter320;
+   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,adventureStarted32723:true,
+    encDeck:[{...hunt,uid:'native-poison-hunt',fixedSeverity:3}],encDiscard:[]});
+   return serializableGameState();
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(wearer,room,'Lyra');await claim(actor);
+  const read=page=>page.evaluate(()=>({
+   hp:g.lyra.hp,actions:g.lyra.actions,pos:g.lyra.x+','+g.lyra.y,hidden:ascStatusRules33627.has(g.lyra,'Hidden'),
+   hand:g.lyraHand.map(row=>row.uid),uses:g.cloakVanish1061?.uses?.Lyra?.length||0,
+   token:g.activeEncounter320?.token??null,live:g.tiles['0,0'].enemies.some(row=>row.hp>0&&row.encounterToken===g.activeEncounter320?.token),
+  }));
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(actor.locator('#encName')).toHaveText('Warg Hunt');
+  await resolve(actor);
+  await expect.poll(async()=>await read(wearer)).toMatchObject({hp:7,pos:'0,0',hidden:false,hand:[],uses:0,live:true});
+  const before=await read(wearer);
+  await actor.evaluate(()=>ascRoomTurn33618.end());
+  await expect.poll(()=>wearer.evaluate(()=>ascRoomTurn33618.state()?.turnHero===null)).toBe(true);
+  await wearer.evaluate(()=>ascRoomTurn33618.claim());
+  await expect.poll(()=>read(wearer)).toMatchObject({...before,hp:7,actions:3,hidden:true,uses:1,
+   hand:state.game.lyraDeck.map(card=>card.uid)});
+  const settled=await read(wearer);
+  expect(settled.hand).toHaveLength(2);
+  await expect(wearer.getByRole('dialog').filter({hasText:'Cloak of Vanishing'})).toHaveCount(0);
+  await open(wearer,server);await join(wearer,room,'Lyra');
+  await expect.poll(()=>read(wearer)).toEqual(settled);
+  await info.attach('poisoned-vanish',{body:JSON.stringify({before,after:settled}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

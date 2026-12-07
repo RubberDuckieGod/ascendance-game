@@ -39,6 +39,16 @@
   if(p)return 'Resolve the current prompt first.';
   return null;
  }
+ function selectableDryads(gg,h){
+  return S.boundSpiritOptions(gg,h).filter(enemy=>S.boundSpiritPacifyCost(gg,h,enemy.roomEnemyId3301)===0||
+   heroActionCount(h)>0&&!(typeof heroHasCondition==='function'&&heroHasCondition(h,'Stunned')));
+ }
+ function canPacify(gg,h){
+  const turn=remote()?window.ascRoomTurn33618?.state?.():null;
+  return ready()&&gg.phase==='Hero Phase'&&!currentPending(gg,h)&&
+   (remote()?turn?.turnHero===h&&!turn.resolving&&!turn.passed?.[h]:
+    gg.activeHero===h&&!gg.passedHeroes32521?.[h]&&!gg.autoRoundResolving3259)&&selectableDryads(gg,h).length>0;
+ }
  const copy=v=>JSON.parse(JSON.stringify(v));
  const die=s=>1+Math.floor(Math.random()*s);
  function settleLocalEntry(h,from,to){
@@ -56,7 +66,7 @@
  async function encounterChoice(gg,p){
   const id=p.card.id,severity=Number(p.severity??p.roll),title=p.card.name||'Encounter choice';
   if(!C.choiceNeeded(p))return {kind:'immediate'};
-  if(id==='EN065'&&(severity<=4||severity>=7)&&S.boundSpiritAllied(gg))return {kind:'pacify'};
+  if(id==='EN065'&&(severity<=4||severity>=7)&&(p.boundSpiritAutomatic1061??S.boundSpiritAllied(gg)))return {kind:'pacify'};
   if(id==='EN065'){
    if(severity>=5&&severity<=6)return {kind:'fight'};
    const kind=await choice(title,[{id:'pacify',label:'Pacify one Bound Dryad'},
@@ -110,7 +120,19 @@
    const p=localPending();
    if(use==='WITNESS_KEEP'){const r=S.witnessResolve(gg,hero());if(!r.error){window.render?.();window.mpScheduleState?.();}return Promise.resolve(r);}
    const trial=copy(gg),extraPending=C.pending(trial),trialPending=extraPending||((p?.kind==='quest-roll'&&p?.source==='Q015_HUNTERS')?trial.partyResourceSources1058.witness:p?copy(p):null);
-   if(['ATTUNE_TONE','PACIFY_SPIRIT','HAZARD_KEEP'].includes(use)){if(use!=='HAZARD_KEEP'&&heroActionCount(hero())<1)return Promise.resolve({error:'One Action is required.'});const out=use==='ATTUNE_TONE'?C.attune(gg,hero(),rand):use==='PACIFY_SPIRIT'?C.pacify(gg,hero(),extra.enemyId):C.finishRoll(gg,hero(),rollEnv);if(!out?.error&&out){if(use!=='HAZARD_KEEP'){const st=searchHeroState(hero());if(st)st.actions=Math.max(0,Number(st.actions||0)-1);}window.render?.();window.mpScheduleState?.();}return Promise.resolve(out||{error:'No eligible effect.'});}
+   if(['ATTUNE_TONE','PACIFY_SPIRIT','HAZARD_KEEP'].includes(use)){
+    if(use==='ATTUNE_TONE'&&heroActionCount(hero())<1)return Promise.resolve({error:'One Action is required.'});
+    if(use==='PACIFY_SPIRIT'&&!canPacify(gg,hero()))return Promise.resolve({error:'Choose an eligible Bound Dryad during your Hero’s turn.'});
+    const cost=use==='ATTUNE_TONE'?1:use==='PACIFY_SPIRIT'?S.boundSpiritPacifyCost(gg,hero(),extra.enemyId):0;
+    const out=use==='ATTUNE_TONE'?C.attune(gg,hero(),rand):use==='PACIFY_SPIRIT'?C.pacify(gg,hero(),extra.enemyId):C.finishRoll(gg,hero(),rollEnv);
+    if(!out?.error&&out){
+     if(cost){
+      const st=searchHeroState(hero());if(st)st.actions=Math.max(0,Number(st.actions||0)-cost);
+     }
+     window.render?.();window.mpScheduleState?.();
+    }
+    return Promise.resolve(out||{error:'No eligible effect.'});
+   }
    const r=R.execute(trial,cmd,{actor:hero(),peek:localPeek,pending:trialPending,maxHealth:(x,h)=>typeof heroMaxHp==='function'?heroMaxHp(h):undefined,roll:rand});
    if(!r.error){if(use==='SECOND_INTERPRETATION'&&(extraPending||trialPending?.kind==='quest-roll')){const out=extraPending?C.finishRoll(trial,hero(),rollEnv):S.witnessResolve(trial,hero());if(out.error)return Promise.resolve(out);Object.assign(r,out);}
     Object.assign(gg,trial);if(use==='FOREWARNED'&&typeof pEnc!=='undefined'&&pEnc){Object.assign(pEnc,trialPending,{roll:trialPending.severity});const a=document.getElementById('severity'),b=document.getElementById('encEffect');if(a)a.textContent=String(pEnc.severity)+' (Forewarned)';if(b)b.textContent=pEnc.text;}
@@ -127,9 +149,11 @@
    const extra={},origin=game(),actor=hero(),round=origin.round,scope=R.scope(origin);
    const current=()=>game()===origin&&hero()===actor&&origin.round===round&&R.scope(origin)===scope&&ready();
    if(use==='PACIFY_SPIRIT'){
-    const eligible=()=>S.boundSpiritOptions(game(),hero());
-    extra.enemyId=await choice('Choose a Bound Dryad to pacify',eligible().map(e=>({id:e.roomEnemyId3301,label:e.name||'Bound Dryad'})));
-    if(!extra.enemyId||!eligible().some(e=>e.roomEnemyId3301===extra.enemyId))return;
+    if(!canPacify(origin,actor))return;
+    const eligible=()=>selectableDryads(game(),hero()),targets=eligible();
+    extra.enemyId=await choice('Choose a Bound Dryad to pacify',targets.map(e=>({id:e.roomEnemyId3301,
+     label:e.name||'Bound Dryad',description:`${e.hp} Health${S.boundSpiritPacifyCost(origin,actor,e.roomEnemyId3301)?' · 1 Action':''}`})));
+    if(!extra.enemyId||!current()||!canPacify(origin,actor)||!eligible().some(e=>e.roomEnemyId3301===extra.enemyId))return;
    }
    if(use==='DECIPHER'){
     extra.deck=await choice('Decipher which stack?',[{id:'search',label:'Search Deck'},{id:'location',label:'Location stack'}]);
@@ -199,7 +223,18 @@
   if(search?.kind==='search-choice1058')search.cards.forEach((c,i)=>add('Choose '+(c.name||c.id),()=>explore('LOST_HISTORY_CHOOSE1058',{index:i})));
   else if(extra.lostHistory?.status==='available'&&!search){const tile=Object.entries(gg.tiles||{}).find(([,t])=>t.id==='L084');if(tile)add('Draw two Lost History Search cards',()=>explore('LOST_HISTORY_DRAW1058',{tileKey:tile[0]}));}
   for(const [id,r] of Object.entries(extra.searchRewards||{}))if(r.status==='available'&&r.actor===hero()&&!search)add('Resolve '+r.source+' Search reward',()=>explore('RESOURCE_SEARCH_REWARD1058',{rewardId:id}));
-  if(S.boundSpiritOptions(gg,hero()).length)add('Pacify Bound Dryad · 1 Action',()=>useAbility('PACIFY_SPIRIT'));
+  let pacifyButton=document.getElementById('boundSpiritPacify1061');
+  const dryads=S.boundSpiritOptions(gg,actor);
+  if(!dryads.length)pacifyButton?.remove();
+  else{
+   if(!pacifyButton){
+    pacifyButton=make('button','Pacify Bound Dryad');pacifyButton.id='boundSpiritPacify1061';pacifyButton.type='button';
+    pacifyButton.onclick=()=>useAbility('PACIFY_SPIRIT');panel.after(pacifyButton);
+   }
+   pacifyButton.textContent=dryads.some(enemy=>S.boundSpiritPacifyCost(gg,actor,enemy.roomEnemyId3301)===0)?
+    'Pacify Bound Dryad':'Pacify Bound Dryad · 1 Action';
+   pacifyButton.disabled=busy||!canPacify(gg,actor);
+  }
   if(w?.actor===hero()){const d=make('div','Witness Hunters: d6 '+w.result+' (1–2 Hunters; 3–4 no effect; 5–6 Evidence). Keep or use Second Interpretation.');const keep=make('button','Keep Witness roll');keep.disabled=busy||!ready();keep.onclick=()=>useAbility('WITNESS_KEEP');panel.append(d,keep);}
  }
  function install(){

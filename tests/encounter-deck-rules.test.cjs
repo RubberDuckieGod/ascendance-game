@@ -80,6 +80,33 @@ test('Regional repair preserves legal deck/discard order, duplicate copies, and 
  const first=rules.repair(g);assert.deepEqual(g.encDeck.map(c=>c.uid||c.id),['a','b','EN002']);assert.deepEqual(g.encDiscard,[{id:'EN001'}]);
  const snapshot=clone(g);assert.equal(first.changed,true);assert.equal(rules.repair(g).changed,false);assert.deepEqual(g,snapshot);
 });
+test('EN065 repair refreshes saved Bound Spirit text without changing card custody or battle state',()=>{
+ const approved=rules.catalog(game('Q043')).find(card=>card.id==='EN065');
+ const old={...approved,uid:'saved-bound-spirit',c:'1 E081 + 1 E083; may Pacify E081 after E083 defeated',
+  failure:'Defeating every pacifiable Spirit may cost 1 Spirit Court Reputation if tracked.',
+  scaling:'Free Spirits Allied makes first Pacify automatic.'};
+ const updated={...approved,uid:old.uid};
+ for(const zone of ['encDeck','encDiscard','pending','battle']){
+  const g=game('Q043'),card=clone(old),options={};
+  const next=rules.catalog(g).find(card=>card.id==='EN066');
+  g.encDeck=[next];
+  if(zone==='pending')options.localPending={card,kind:'encounter',severity:5,text:old.c};
+  else if(zone==='battle'){
+   g.activeEncounter320={id:'EN065',failure:old.failure,token:'saved-encounter'};
+   g.partyResourceSources1058={battles:{saved:{card,remaining:['saved-dryad'],pacified:0}}};
+  }else g[zone].unshift(card);
+  assert.equal(rules.repair(g,options).changed,true);
+  assert.deepEqual(card,updated);
+  assert.equal(g.encDeck.at(-1),next);
+  assert.equal(g.actions,2);
+  assert.equal(rules.repair(g,options).changed,false);
+  if(zone==='pending')assert.equal(options.localPending.text,updated.c);
+  if(zone==='battle'){
+   assert.deepEqual(g.activeEncounter320,{id:'EN065',failure:updated.failure,token:'saved-encounter'});
+   assert.deepEqual(g.partyResourceSources1058.battles.saved,{card,remaining:['saved-dryad'],pacified:0});
+  }
+ }
+});
 test('A clean legitimately exhausted deck remains empty',()=>{
  const g=game('Q001');assert.equal(rules.repair(g).changed,false);assert.deepEqual(g.encDeck,[]);assert.deepEqual(g.encDiscard,[]);
 });

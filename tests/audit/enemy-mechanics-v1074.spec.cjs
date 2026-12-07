@@ -13290,3 +13290,128 @@ for(const {multi,prevented=false,decline=false} of [
   await room.close();
  }
 });
+
+for(const {multi,ethereal=false,decline=false} of [
+ {multi:false},{multi:false,ethereal:true},{multi:true},{multi:true,ethereal:true},{multi:true,decline:true},
+])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Backstab ${decline?'keeps Stealth on Keep Card and can decline Twin Strike':ethereal?'can follow a Stealth hit prevented by Ethereal Form':'uses Stealth on the initial Attack only'}`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-002',health=ethereal?7:24,actions=ethereal?1:2;
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:actions},
+  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId,cardId]},
+  deckCards:{[hero]:['H002-001','H002-004']},tiles:{'1,0':{name:'Flurry Road',visited:true,revealed:true}},enemies:[
+   {id:ethereal?'E031':'E001',key:'0,0',patch:{name:'Chosen Backstab Enemy',hp:health,max:health,armor:0,activatedRound:3}},
+   ...(decline?[{id:'E001',key:'0,0',patch:{name:'Other Local Raider',hp:24,max:24,armor:0,activatedRound:3}}]:[]),
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const enemy=g.tiles['0,0'].enemies.find(row=>row.name==='Chosen Backstab Enemy');
+  return {turn:g.roomAuthority3300?.turnHero??g.activeHero,round:String(g.round),actions:heroActionCount('Lyra'),x:g.lyra.x,
+   concealed:ascStatusRules33627.isConcealed(g.lyra),hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),
+   discard:g.lyraDiscard.map(card=>card.uid),offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+   ethereal:enemy?.enemyState1074?.receipts?.EtherealForm??null,
+   health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp])))};
+ });
+ const play=owner.locator('#lyraHand').getByRole('button',{name:/^Backstab/}).first();
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Backstab Enemy · 0 Actions',exact:true});
+ const dismiss=owner.getByRole('button',{name:'Decline Twin Strike',exact:true});
+ const flurry=owner.getByRole('button',{name:'Flurry → Flurry Road · 0 Actions',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({turn:hero,actions,x:0,concealed:true,discard:[],offer:null,flurry:null});
+  if(decline){
+   const chooser=owner.getByRole('dialog',{name:'Backstab: Choose an Enemy',exact:true});
+   await play.click();await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await play.click();await chooser.getByRole('button',{name:'Chosen Backstab Enemy',exact:true}).click();
+  }else await play.click();
+  await expect(twin).toBeEnabled();await expect(dismiss).toBeEnabled();
+  const pending=await read(owner);
+  expect(pending).toMatchObject({turn:hero,actions:actions-1,concealed:false,hand:before.hand.slice(1),deck:before.deck,discard:[uid],
+   offer:{cardId,cardUid:uid},flurry:null,health:{...before.health,'Chosen Backstab Enemy':ethereal?health:14}});
+  if(ethereal)expect(pending.ethereal).toBe(pending.round);
+  if(peer){
+   await expect(peer.getByRole('button',{name:/Twin Strike →|Decline Twin Strike/})).toHaveCount(0);
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   const first=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.twinfangBackstab1061);
+   expect(first?.data.weaponAttack33621.twinfangBackstab1061).toEqual({cardUid:uid});
+   expect(first.data.enemyEvents1074).toHaveLength(1);
+   const [hit]=first.data.enemyEvents1074;
+   expect(hit).toMatchObject({incoming:10,attack:{eventId:pending.offer.eventId,backstabCard1061:{cardUid:uid,selectedEnemyId:pending.offer.enemyId}}});
+   wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  await (decline?dismiss:twin).click();
+  await expect(twin).toHaveCount(0);
+  const expectedHealth={...pending.health};
+  if(ethereal)delete expectedHealth['Chosen Backstab Enemy'];
+  else if(!decline)expectedHealth['Chosen Backstab Enemy']=7;
+  const expected={...pending,offer:null,ethereal:null,health:expectedHealth};
+  if(ethereal)delete expected.flurry;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  expect((await read(owner)).health).toEqual(expectedHealth);
+  if(peer&&!decline){
+   const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangBackstab1061);
+   expect(second?.data.weaponAttack33621.acceptTwinfangBackstab1061).toEqual({
+    receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+   expect(second.data.enemyEvents1074).toBeUndefined();wire.push(second);
+  }
+  if(ethereal){
+   await expect(flurry).toBeEnabled();await flurry.click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,offer:null,flurry:null});
+  }else await expect(flurry).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('lyra-backstab-twinfang',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});
+
+for(const multi of [false,true])test(`EN065 native ${multi?'hosted':'solo'} Pacify after the Rot Spirit is a named choice at zero Actions`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q043',party:['Aldric','Lyra'],turnActions:{Aldric:5,Lyra:2},
+  heroes:{Aldric:{key:'1,0'}},equipped:{Aldric:{Weapon:'EQ026'}},encounterCard:'EN065',encounterFixedSeverity:5,
+  tiles:{'1,0':{id:'L150',name:'Ancient Canopy',terrain:'Ancient Forest',traits:['Verdant Reach','Ancient Forest']},
+   '0,0':{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',traits:['Verdant Reach','Hollow Grove'],enc:true,
+    revealed:true,revealResolved:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({actions:g.actions,round:g.round,active:g.activeHero,
+  reputation:Number(g.campaign.factionReputation3342?.spiritCourt||0),lore:ascPartyResources1058.balances(g).lore,
+  enemies:g.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp})),
+  discarded:g.encDiscard.filter(card=>card.id==='EN065').length}));
+ try{
+  const initial=await read(owner),launcher=owner.locator('#boundSpiritPacify1061');
+  await owner.evaluate(()=>move(0,0));
+  await expect(owner.locator('#encName')).toHaveText('Bound Spirit');
+  const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L147"]');
+  const declineArrival=async()=>{
+   await expect(arrival).toBeVisible();
+   await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+   await expect(arrival).toBeHidden();
+  };
+  if(multi)await expect(arrival).toBeHidden();
+  else await declineArrival();
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(async()=>(await read(owner)).enemies.map(enemy=>enemy.id)).toEqual(['E081','E083']);
+  if(multi)await declineArrival();
+  await expect(launcher).toHaveCount(0);
+  for(let strike=0;strike<4;strike++){
+   const before=(await read(owner)).enemies.find(enemy=>enemy.id==='E083');
+   if(!before)break;
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Rot Spirit');
+   await expect.poll(async()=>(await read(owner)).enemies.find(enemy=>enemy.id==='E083')?.hp||0).toBeLessThan(before.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({actions:0,round:initial.round,active:'Aldric',
+   enemies:[{id:'E081',hp:14}],lore:initial.lore,reputation:initial.reputation,discarded:0});
+  if(peer)await expect(peer.locator('#boundSpiritPacify1061')).toBeDisabled();
+  await expect(launcher).toHaveText('Pacify Bound Dryad');
+  await launcher.click();
+  await owner.getByRole('dialog',{name:'Choose a Bound Dryad to pacify',exact:true}).getByRole('button',{name:/^Bound Dryad\b/}).click();
+  const expected={actions:0,round:initial.round,enemies:[],reputation:initial.reputation+1,lore:initial.lore+1,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await expect(launcher).toHaveCount(0);
+  await info.attach('bound-spirit-free-pacify-after-defeat',{body:JSON.stringify({initial,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});

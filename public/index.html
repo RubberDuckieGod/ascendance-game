@@ -1073,16 +1073,25 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
  log(`Shadow Signal: ${heroName} is the first allied Hero this round to defeat an Exposed Enemy and draws 1 card.`);
 }
 function lyraAttackEnemy(e,label,bonus=0,source){
+ const world=window.ascEnemyWorld1074;
+ const backstab=source?.twinfangRoute?.cardId==='H002-002'&&window.ascTwinfangFlurry1061.backstabPrimary(g,'Lyra',{
+  key:world.find(g,e).key,en:e,
+ },window.ascEnemyRuntime1074.equipmentAttackSource());
  // These paid room strikes reveal and settle any new Stealth in the same transaction.
- if(!source?.roomStrike||!window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(source.card?.id))clearHiddenOnAttack('Lyra');
- bonus+=legacyEquipmentAttackBonus('Lyra')+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Lyra',e)||0);
+ if(!backstab&&(!source?.roomStrike||!window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(source.card?.id)))clearHiddenOnAttack('Lyra');
+ if(!backstab)bonus+=legacyEquipmentAttackBonus('Lyra')+(world?.bloodFrenzy(g,'Lyra',e)||0);
  if(!source?.roomStrike)triggerLyraOpportunist(e);
  if(source?.card?.id==='H002-006'){
   const from=g.tiles[key(g.lyra.x,g.lyra.y)],to=findE(e)?.t;
   bonus+=Number(hasCond(e,'Exposed'))+locationRangedAttackModifier(from,to,'Lyra').mod;
  }
  if(source?.card?.id==='H002-020'&&hasCond(e,'Exposed'))bonus++;
- let divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;let exposed=hasCond(e,'Exposed'),av=lyraAttackValue()+bonus+divine+(exposed?1:0)+(g.shadowSignal&&exposed?1:0),armor=effArmor(e),dmg=Math.max(1,av-armor);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor:armor}});else e.hp=Math.max(0,e.hp-dmg);
+ const divine=g.divineBlessing_Lyra||0;g.divineBlessing_Lyra=0;
+ const exposed=hasCond(e,'Exposed');
+ const av=backstab?.attackValue??lyraAttackValue()+bonus+divine+Number(exposed)+Number(!!g.shadowSignal&&exposed);
+ const armor=backstab?.armor??effArmor(e);
+ let dmg=backstab?.damage??Math.max(1,av-armor);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-armor,minimum:1,armor}});else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Lyra.`)}
@@ -1231,7 +1240,10 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
  const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
- const paidBasic=!!followUp||['H002-001','H002-003','H002-006'].includes(c.id);
+ const twinfang=window.ascTwinfangFlurry1061;
+ const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
+ const twinfangBackstab=twinfangRoute?.cardId==='H002-002';
+ const paidBasic=!!followUp||twinfangBackstab||['H002-001','H002-003','H002-006'].includes(c.id);
  const roomStrike=paidBasic&&mpMode==='remote'&&!!mpRoom;
  if(paidBasic){
   c=g.lyraHand.find(held=>held.id===c.id&&held.uid===c.uid);
@@ -1262,14 +1274,13 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if(!roomStrike)g.lyra.actions-=c.cost;
    if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
-   const twinfang=window.ascTwinfangFlurry1061;
-   const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
    const strike=paidBasic?{card:c,roomStrike,twinfangRoute}:undefined;
-   const bonus=c.name==='Backstab'&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
+   const bonus=c.name==='Backstab'&&!twinfangBackstab&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    twinfangHit=strike?.twinfangHit;
    if(roomStrike){
-    if(twinfangHit&&g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack?.eventId===twinfangHit.eventId)
+    const attack=g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack;
+    if(attack&&(twinfangHit&&attack.eventId===twinfangHit.eventId||twinfangBackstab&&attack.backstabCard1061?.cardUid===c.uid))
      (g.pendingWeaponAttack33621??={})[twinfangRoute.claim]={cardUid:c.uid};
     window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
    }
@@ -6235,6 +6246,7 @@ function extraAttackOnce(h,c,q,bonus=0,ignore=0){let before=q.en.hp,dead=runtime
 function extraChooseFrom(qs,label,optional=false){if(!qs.length)return null;if(qs.length===1)return qs[0];let raw=prompt(label+'\n'+qs.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name}`).join('\n')+(optional?'\n0. Done':''));if(optional&&parseInt(raw,10)===0)return null;return qs[parseInt(raw,10)-1]||null}
 function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extraTileForHero(h), local=livingEnemies(here).map(en=>({en,t:here,dist:0}));let q,rs=[],bonus=0,ignore=0;
  const missile=c.id==='H004-002'?window.ascTakeHandArcaneMissile?.(h,c):null;
+ const frostNova=c.id==='H004-003'?window.ascTakeHandFrostNova?.(h,c):null;
  // Explicit selection before Attack/cost mutations; obey the printed target cap.
  const chooseMany=(options,max)=>{const chosen=[],remaining=[...options];while(remaining.length&&chosen.length<max){let picked;if(remaining.length===1&&chosen.length===0)picked=remaining[0];else{const answer=prompt(c.name+': choose Enemy '+(chosen.length+1)+' of up to '+max+' (0 = Done)\n'+remaining.map((x,i)=>(i+1)+'. '+x.en.name).join('\n'));if(answer===null||answer==='0')break;picked=remaining[Number(answer)-1]}if(!picked)break;chosen.push(picked);remaining.splice(remaining.indexOf(picked),1)}return chosen};
  const cap=String(c.target||'').match(/Up to (\d+) Enemies/i);
@@ -6244,7 +6256,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
   q=extraChooseFrom(targets,c.name+': choose one Enemy');
   if(!q){if(!targets.length)log(c.name+': no legal Enemy target.');return false}
   rs=[q];
- }else if(cap)rs=chooseMany(pool,Number(cap[1]));
+ }else if(cap)rs=frostNova??chooseMany(pool,Number(cap[1]));
  else if(/All Enemies/i.test(c.target||'')) rs=/Your Location/i.test(c.range||'')?local:pool;
  else if(/One Location/i.test(c.target||'')){
   const declared=c.id==='H004-006'?window.ascTakeHandLocationAttack?.(h,c):null;
@@ -6283,7 +6295,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H003-005'&&hit.length){let who=choosePartyHero(heroesAt(h,false),'Judgment of the Faithful: choose allied Hero to gain Inspired');if(who)addHeroCondition(who,'Inspired');if(extraEnemyTrait(primary.q.en,/undead|cursed/i))drawHeroRuntimeCards(h,1)}
  if(id==='H003-006'&&hit.length){let pool=heroesAt(h,false),chosen=[];for(let i=0;i<2&&pool.length;i++){let raw=prompt(`Beacon of Hope: choose allied Hero ${i+1} to recover 1 Health (0 = Done)\n`+pool.map((x,j)=>`${j+1}. ${heroDisplayName(x)}`).join('\n'));if(raw===null||parseInt(raw,10)===0)break;let z=pool[parseInt(raw,10)-1];if(!z)break;chosen.push(z);pool=pool.filter(x=>x!==z)}for(const z of chosen)healHeroBy(z,1,'Beacon of Hope')}
  if(id==='H004-002')resolveArcaneMissileSecondary1061(h,c,primary.q.en,missile);
- if(id==='H004-003'&&hit.length)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
+ if(id==='H004-003'&&hit.length&&!frostNova)moveDamagedEnemyPrompt(h,c,hit.map(x=>x.q),extraArcaneHere(h)?2:1);
  if(id==='H004-004'&&hit.length){let others=livingEnemies(primary.q.t).filter(e=>e!==primary.q.en).map(en=>({en,t:primary.q.t}));if(extraArcaneHere(h)){let z=extraChooseFrom(others,'Arcane Surge: choose another Enemy for 1 damage',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c);moveDamagedEnemyPrompt(h,c,[primary.q],1)}else if(confirm('Arcane Surge: deal 1 damage to another Enemy?')){let z=extraChooseFrom(others,'Choose Enemy',true);if(z)extraDealDirect({...z,attackerId:h},1,'Arcane Surge',c)}else moveDamagedEnemyPrompt(h,c,[primary.q],1)}
  if(id==='H004-006'&&ascEnemyWorld1074.arcaneLocation(g,ascEnemyWorld1074.key(heroPos(h))))
   for(const x of hit)if(x.q.en.hp>0)addCond(x.q.en,'Burning',id);
@@ -8437,7 +8449,7 @@ mpEnsureLocalHero3256=function(){
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
   function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
-  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
+  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h)))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
   const _end32521=endTurn;
   endTurn=async function(){let r=await _end32521();if(g?.phase==='Hero Phase'){clearVaelisTempArcane32521();g.passedHeroes32521={};render();mpScheduleState()}return r};
@@ -9835,7 +9847,7 @@ if(typeof addHeroCondition==='function'){
     (!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
      (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
       !window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
-      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h))));
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h))));
  }
  function reconcile(){
    if(!ready()||resolvingRound===g.round||g.autoRoundResolving3259)return;
@@ -10138,6 +10150,9 @@ if(typeof addHeroCondition==='function'){
   if(pendingHandAttack&&!pendingHandAttack.isCurrent())pendingHandAttack.controller.abort();
  };
  function handAttackTargets(h,card){
+  if(card.id==='H004-003')return extraLegalEnemyTargets(h,card).filter(({t,en})=>
+   t.revealed!==false&&!t.unrevealed&&!t.faceDown&&!window.ascStatusRules33627?.isConcealed(en))
+   .map(target=>({...target,key:key(target.x,target.y)}));
   if(card.id==='H004-002'||clickableExactTargetAttacks.has(card.id)){
    const crane=h==='Kael'&&card.category==='Attack'&&st(h)?.connectedAttackThisTurn&&
     !(Number(String(card.range||'').match(/\d+/)?.[0])>0);
@@ -10167,6 +10182,8 @@ if(typeof addHeroCondition==='function'){
    selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
    try{return playExtraCard(card)}finally{selectedHandAttack=null}
   };
+  if(card.id==='H004-003'&&window.ascEnemyRuntime1074?.canPlaySoloFrostNova1061?.(h,card))
+   return window.ascEnemyRuntime1074.playSoloFrostNova1061(card,play);
   return card.id==='H004-001'?resolveAttackFollowUp1061(h,play,card,targets?.[0]?.en):play();
  }
  function takeHandAttackPlan(h,card,location=false){
@@ -10183,6 +10200,7 @@ if(typeof addHeroCondition==='function'){
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
   takeHandAttackSelection(hero,card)?.[0]:null;
  window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackSelection(hero,card):null;
+ window.ascTakeHandFrostNova=(hero,card)=>card.id==='H004-003'?takeHandAttackSelection(hero,card):null;
  window.ascTakeHandCataclysmOverload=(hero,card)=>card.id==='H011-020'?
   takeHandAttackPlan(hero,card)?.overloadAttack:undefined;
  function arcaneMissileSecondTargets(hero,options,first){
@@ -10212,6 +10230,19 @@ if(typeof addHeroCondition==='function'){
   const choice=await chooser.choose({title,options,cancelLabel,signal});
   return targets[options.findIndex(row=>row.id===choice)];
  }
+ async function chooseCappedHandTargets(chooser,card,enemies,cap,stillMine,signal){
+  const picked=[],remaining=[...enemies];
+  while(remaining.length&&picked.length<cap){
+   const count=picked.length;
+   const enemy=remaining.length===1&&!count?remaining[0]:await chooseHandAttackTarget(chooser,
+    `${card.name}: choose ${count?'another':'an'} Enemy`,remaining,count?'Resolve Attack':'Cancel',signal);
+   if(!stillMine())return null;
+   if(!enemy)break;
+   picked.push(enemy);
+   remaining.splice(remaining.indexOf(enemy),1);
+  }
+  return picked.length?picked:null;
+ }
  async function chooseHandLocationAttack(hero,card,chooser,stillMine,signal){
   const locations=handAttackLocations(hero,card),corpse=card.id==='H014-007';
   if(!locations.length){log(`${card.name}: ${corpse?'no Bone Servant within 2 connections.':'no legal Location target.'}`);return false}
@@ -10224,18 +10255,8 @@ if(typeof addHeroCondition==='function'){
   const enemies=areaEnemyTargets(site),cap=locationAttackCaps[card.id];
   let picked=null;
   if(cap){
-   picked=[];
-   const remaining=[...enemies];
-   while(remaining.length&&picked.length<cap){
-    const count=picked.length;
-    const enemy=remaining.length===1&&!count?remaining[0]:await chooseHandAttackTarget(chooser,
-     `${card.name}: choose ${count?'another':'an'} Enemy`,remaining,count?'Resolve Attack':'Cancel',signal);
-    if(!stillMine())return false;
-    if(!enemy)break;
-    picked.push(enemy);
-    remaining.splice(remaining.indexOf(enemy),1);
-   }
-   if(!picked.length)return false;
+   picked=await chooseCappedHandTargets(chooser,card,enemies,cap,stillMine,signal);
+   if(!picked)return false;
   }else if((corpse||card.id==='H014-004')&&enemies.length>1&&window.ascMechanicsRules33621?.sacrificialPower(g,hero)){
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose the first Attack for Sacrificial Power`,enemies,'Cancel',signal);
    if(!first)return false;
@@ -10335,7 +10356,8 @@ if(typeof addHeroCondition==='function'){
   const sequential=clickableSequentialAttacks.has(card.id);
   const area=clickableLocationAttacks.has(card.id);
   const missile=card.id==='H004-002';
-  if((!area&&!twoTargets&&!sequential&&!missile&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
+  const frostNova=card.id==='H004-003'&&window.ascEnemyRuntime1074?.canPlaySoloFrostNova1061?.(h,card);
+  if((!area&&!twoTargets&&!sequential&&!missile&&!frostNova&&!clickableSingleTargetAttacks.has(card.id)&&!clickableExactTargetAttacks.has(card.id))||
      card.speed!=='Action')return playExtraCard(card);
   const game=g;
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
@@ -10353,6 +10375,12 @@ if(typeof addHeroCondition==='function'){
   try{
    if(area)return await chooseHandLocationAttack(h,card,chooser,stillMine,controller.signal);
    if(sequential)return await chooseSequentialHandAttack(h,card,targets,chooser,stillMine,controller.signal);
+   if(frostNova){
+    const picked=await chooseCappedHandTargets(chooser,card,targets,3,stillMine,controller.signal);
+    if(!picked||!stillMine())return false;
+    const ready=handAttackTargets(h,card),legal=picked.map(pick=>ready.find(target=>sameHandAttackTarget(target,pick)));
+    return legal.every(Boolean)&&playAgainstHandTargets(h,card,legal);
+   }
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
    const current=handAttackTargets(h,card);

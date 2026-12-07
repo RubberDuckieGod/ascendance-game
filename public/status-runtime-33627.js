@@ -38,6 +38,7 @@ function applyRoomMetadata(message){
   R.preserveSmoke?.(source,gg);
   R.preserveHollowPressure(source,gg);
   R.preserveArmorDefense1061(source,gg);
+  globalThis.ascCloakVanish1061?.preserve(source,gg);
   globalThis.ascHealingSummonsRules33627?.preservePrayerOfShelter(source,gg);
   for(const h of gg.partyHeroes||[]){
    if(!(source.partyHeroes||[]).includes(h))continue;
@@ -173,7 +174,8 @@ function heroStart(h,{extra=false}={}){
   return protectedFromDefeat;
  }:undefined;
  // Before the new Action grant, Mordren can spend a retained Action to protect an ally.
- const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,
+ const afterStatusDamage=!extra?(status,before,after)=>window.ascCloakVanish1061?.blockedPoisonedVanish(gg,h,status,before,after,log):undefined;
+ const out=R.heroStart(gg,h,{token,maxHp:heroMaxHp(h),baseActions:Number(b.actions||3),log,beforeStatusDefeat,afterStatusDamage,
   beforeStatusDamage:bone.reaction?.beforeStatusDamage,random:bone.random,onDefeat:()=>handleHeroZero(h)});
  out.actions=Math.max(0,out.actions-spent);b.actions=out.actions;logEvents(heroDisplayName(h),out);
  if(!out.alive||out.stunned){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}

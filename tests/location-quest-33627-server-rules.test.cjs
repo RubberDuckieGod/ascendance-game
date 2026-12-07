@@ -2937,3 +2937,78 @@ test('L107 room pays exact entry, saves each Forge-Rite use, and offers Phoenix 
   assert.deepEqual(after.encDiscard.map(row=>row.uid),['l107-physical-magma']);
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EQ108 blocked Poisoned hosted Claim records real loss and recovery in an actual Encounter with rollback and rejoin',{timeout:18000},async()=>{
+ const initial=game(false),victim='Rowan',actorName='Aldric';
+ const openingCards=[{id:'H005-001',name:"Hunter's Shot",uid:'poison-opening-hunter'},{id:'H005-002',name:'Quick Shot',uid:'poison-opening-shot'}];
+ Object.assign(initial,{activeHero:actorName,hero:{x:0,y:0},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],visited:true,revealed:true,enemies:[],edges:{E:1}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',revealed:true,visited:true,enemies:[],edges:{W:1}}}});
+ Object.assign(initial.heroRuntimeStates[victim],{x:0,y:0,hp:7,conditions:['Poisoned','Regenerating','Rooted'],deck:openingCards});
+ initial.equipped[victim].Accessory=['EQ108'];
+ initial.equippedInstances1061={[victim]:{'Accessory:0':{
+  id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'poison-activation-cloak',
+ }}};
+ delete initial.activeEncounter320;
+ const hunt=require('../public/encounter-deck-rules-33624.js').catalog(initial).find(card=>card.id==='EN005');
+ initial.encDeck=[{...hunt,uid:'poison-live-hunt',fixedSeverity:3}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-poison-vanish-room-')),listen=await port(),room='POISONED-VANISH',sockets=[];
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const join=async(hero,token)=>{
+  const socket=await client(listen,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ let server;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  server=await start(dir,listen);
+  const first=await join(actorName),second=await join(victim),leader=first.socket,wearer=second.socket;
+  assert.equal((await leader.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await leader.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:0,y:0}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'poison-live-hunt');
+  const started=await leader.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:draw.data.result.pending.encounterSerial33621});
+  assert.equal(started.type,'EXPLORATION_COMMAND_ACK',started.data.reason);
+  assert.equal((await leader.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+  const opening=read(),encounter=opening.game.activeEncounter320;
+  assert.equal(encounter.id,'EN005');
+  assert.ok(opening.game.tiles['0,0'].enemies.some(enemy=>enemy.hp>0&&enemy.encounterToken===encounter.token));
+  assert.equal(opening.game.heroRuntimeStates[victim].hp,7);
+  assert.equal(opening.game.cloakVanish1061,undefined);
+  const claim=()=>wearer.rpc('TURN_COMMAND','CLAIM_TURN',{id:'poison-vanish-turn'});
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await claim();
+   assert.equal(failed.type,'TURN_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/Poisoned Vanish could not be saved/);
+   assert.deepEqual(read(),opening);
+   assert.equal((await wearer.canonical()).data.game.cloakVanish1061,undefined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const granted=await claim();
+  assert.equal(granted.type,'TURN_COMMAND_ACK',granted.data.reason);
+  assert.equal((await claim()).data.duplicate,true);
+  const after=read().game,unit=after.heroRuntimeStates[victim],cloak=require('../public/cloak-vanish-1061.js');
+  assert.equal(unit.hp,7);
+  assert.equal(unit.actions,3);
+  assert.ok(unit.conditions.includes('Hidden'));
+  assert.ok(unit.conditions.includes('Poisoned'));
+  assert.ok(unit.conditions.includes('Rooted'));
+  assert.deepEqual([unit.x,unit.y],[0,0]);
+  assert.deepEqual(unit.hand.map(card=>card.uid),openingCards.map(card=>card.uid));
+  const attacker=after.tiles['0,0'].enemies.find(enemy=>enemy.hp>0&&enemy.encounterToken===encounter.token);
+  assert.deepEqual(after.cloakVanish1061.uses[victim],[cloak.encounter(after,attacker)]);
+  for(const socket of sockets)socket.close();
+  await stop(server);server=await start(dir,listen);
+  const restored=(await join(victim,second.token)).socket;
+  const loaded=(await restored.canonical()).data.game;
+  assert.deepEqual(loaded.cloakVanish1061,after.cloakVanish1061);
+  assert.equal(loaded.heroRuntimeStates[victim].hp,7);
+  assert.deepEqual(loaded.heroRuntimeStates[victim].hand,unit.hand);
+  const continued=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{id:'claim-after-poison-rejoin'});
+  assert.equal(continued.type,'TURN_COMMAND_ACK',continued.data.reason);
+  assert.deepEqual(read().game.cloakVanish1061,after.cloakVanish1061);
+  assert.deepEqual(read().game.heroRuntimeStates[victim].hand,unit.hand);
+ }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});

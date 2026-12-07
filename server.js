@@ -782,14 +782,18 @@ function prepareHeroTurnStatuses33621(g,t,hero){
  healingSummons33627.expireOnHeroStart?.(g,hero,{token});
  return token;
 }
-function startHeroTurn33621(r,hero,reaction=null){
+function startHeroTurn33621(r,hero,reaction=null,normalTurn=false){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
  if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
  const statusToken=prepareHeroTurnStatuses33621(g,t,hero);
  temporalStasis1061.returnAtStart(g,hero,statusToken,{draw:target=>drawHeroStartCards33621(g,target,1)});
  const bone=reaction?.bone;
+ let poisonVanish=false;
+ const afterStatusDamage=normalTurn?(status,before,after)=>{
+  if(cloakVanish1061.blockedPoisonedVanish(g,hero,status,before,after,line=>(g.adventureLog??=[]).unshift(line)))poisonVanish=true;
+ }:undefined;
  const status=statusRules33627.heroStart(g,hero,{token:statusToken,random:reaction?.random,beforeStatusDefeat:reaction?.beforeStatusDefeat,
-  beforeStatusDamage:bone?.beforeStatusDamage,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+  beforeStatusDamage:bone?.beforeStatusDamage,afterStatusDamage,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  status.actions=Math.max(0,status.actions-(reaction?.spent?.()||0));
  setHeroActions3300(g,hero,status.actions);
  if(bone?.spent())t.actions[boneStatus1071.hero]=getHeroActions3300(g,boneStatus1071.hero);
@@ -802,7 +806,7 @@ function startHeroTurn33621(r,hero,reaction=null){
  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};if(r.latestState.game)r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
  ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;
  debugEvent('ROOM_HERO_TURN_START_33621',{hero,round:t.round,actions:3,drawn,startSeq:t.startSeqByHero[hero]});
- return {started:true,drawn,canActivate,status};
+ return {started:true,drawn,canActivate,status,poisonVanish};
 }
 function endActiveStunnedHero33627(r){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r),hero=t?.turnHero;
@@ -1110,6 +1114,7 @@ function autoCompleteSpentHero3300(r,settledHero=null){
  if(scoutCompass1061.candidate(g,h))return false;
  if(currentGarrukStatusOffer1061(r)?.extraTurnSource)return false;
  if(merchantTerrain33627.hasLostMerchantChoice(g,h))return false;
+ if(partyResourceSources1058.boundSpiritFreePacify(g,h))return false;
  if(rockyPassRewardReady1061(g,h)||locationQuest33627.revealChoiceSite(g,h)||pendingWeatheredMapReveal3305(g,h)||Object.values(g.tiles||{}).some(tile=>unresolvedAncientRuinsReveal3305(g,h,tile)))return false;
  if(Number(t.actions?.[h]||0)>0||t.pendingByHero?.[h]||lucienStorm1061.pending(g,h)||noWitnesses1061.pending(g,h)||kaelBeyond1061.pending(g,h)||garrukRampage1061.current(g,h)||drivingAssault1061.current(g,h)||garrukTitan1061.pending(g,h)||garrukFury1061.pending(g,h)||garrukMomentum1061.pending(g,h)||runicRealityPending1061(g,h)||roomPending[h]||h==='Lyra'&&g.caseAreaFollowUp1061||resourceRollPending1058(g)||firstVisit1061.blocking(g,h)||searchShortcut1061.canMove(g,h)||searchShortcut1061.pathfinderCanMove(g,h)||quickStrike1061.moves(g,h).length||shadowfangFadeAway1061.pending(g,h)||twinfangFlurry1061.pending(g,h)||firstForgeMasterCraft1061.moves(g,h).length||wandShadows1061.offer(g,h)||archmageEcho1061.offer(g,h)||worldTreeBow1061.pending(g,h))return false;
  if(h==='Kael'&&!kaelSequence1061.offer(g,h,{turnHero:h,room:true}).error)return false;
@@ -1594,6 +1599,7 @@ const paidLocalStrikes1061={
  'H001-003':{hero:'Aldric',name:'Defensive Slash',claim:'defensiveSlash1061'},
  'H001-004':{hero:'Aldric',name:'Pommel Strike',claim:'pommelStrike1061'},
  'H002-001':{hero:'Lyra',name:'Quick Strike',claim:'quickStrikeCard1061'},
+ 'H002-002':{hero:'Lyra',name:'Backstab',claim:'backstabCard1061'},
  'H002-003':{hero:'Lyra',name:'Expose Weakness',claim:'exposeWeaknessCard1061'},
  'H002-005':{hero:'Lyra',name:'Shadow Ambush',claim:'shadowAmbushCard1061',cost:2},
  'H002-006':{hero:'Lyra',name:'Throwing Knife',claim:'throwingKnifeCard1061',connected:true},
@@ -1604,7 +1610,8 @@ const localStrikeClaims1061=Object.values(paidLocalStrikes1061).map(card=>card.c
 function planPaidLocalStrike1061(r,g,t,hero,command){
  const events=Array.isArray(command.enemyEvents1074)?command.enemyEvents1074:[];
  const rows=events.filter(event=>{const attack=event?.attack;return attack&&(localStrikeClaims1061.some(claim=>attack[claim]!==undefined)||
-  typeof attack.equipmentCard1061==='string'&&Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
+  typeof attack.equipmentCard1061==='string'&&attack.equipmentCard1061!=='H002-002'&&
+   Object.hasOwn(paidLocalStrikes1061,attack.equipmentCard1061)&&!attack.equipmentRider1061);});
  if(!rows.length)return null;
  const [hit]=rows,attack=hit.attack,cardId=attack.equipmentCard1061;
  const card=typeof cardId==='string'&&Object.hasOwn(paidLocalStrikes1061,cardId)?paidLocalStrikes1061[cardId]:null;
@@ -2644,14 +2651,15 @@ function planTwinfangPrecisionPrimary1061(game,cmd,hero,receipt){
  return {receiptId:receipt.id,cardUid:card.uid,eventId:attack.eventId,enemyId:event.enemyId,event};
 }
 function planTwinfangLyraCardPrimary1061(game,cmd,hero,strike){
- const payment=cmd.weaponAttack33621,claims=['twinfangQuickStrike1061','twinfangExposeWeakness1061'].filter(claim=>payment?.[claim]!==undefined);
- if(!claims.length)return null;
+ const payment=cmd.weaponAttack33621;
+ const claims=['twinfangQuickStrike1061','twinfangExposeWeakness1061','twinfangBackstab1061'].filter(claim=>payment?.[claim]!==undefined);
+ if(!claims.length)return strike?.cardId==='H002-002'?{error:'This Backstab needs the paid Twinfang Blades Attack.'}:null;
  const card=strike&&game.lyraHand?.find(held=>held.uid===strike.cardUid&&held.id===strike.cardId);
  const route=card&&twinfangFlurry1061.cardRoute(hero,card.id);
  const event=cmd.enemyEvents1074?.length===1&&cmd.enemyEvents1074[0];
  if(claims.length!==1||route?.claim!==claims[0]||!event||!twinfangFlurry1061.lyraCardReady(game,hero,card)||
     !isDeepStrictEqual(payment[route.claim],{cardUid:card.uid})||event.attack?.eventId!==strike.eventId||event.enemyId!==strike.enemyId){
-  const name=claims[0]==='twinfangQuickStrike1061'?'Quick Strike':'Expose Weakness';
+  const name=claims[0]==='twinfangQuickStrike1061'?'Quick Strike':claims[0]==='twinfangBackstab1061'?'Backstab':'Expose Weakness';
   return {error:`Twin Strike requires Lyra’s exact paid ${name} and its current Enemy.`};
  }
  return {receiptId:cmd.id,cardUid:card.uid,cardId:card.id,eventId:strike.eventId,enemyId:strike.enemyId,event};
@@ -2660,7 +2668,7 @@ function planCardTwinStrike1061(game,cmd,hero){
  const present=cmd.weaponAttack33621,pending=twinfangFlurry1061.cardOffer(game,hero);
  const route=twinfangFlurry1061.cardRoute(hero,pending?.cardId);
  const requested=present?.acceptTwinfangPrecision1061!==undefined||present?.acceptTwinfangQuickStrike1061!==undefined||
-  present?.acceptTwinfangExposeWeakness1061!==undefined;
+  present?.acceptTwinfangExposeWeakness1061!==undefined||present?.acceptTwinfangBackstab1061!==undefined;
  if(!pending&&!requested)return null;
  const fail={error:'Choose or decline Twin Strike against the same surviving Enemy before starting another Attack.'};
  if(!route||!pending||!isDeepStrictEqual(present,{[route.accept]:{
@@ -2948,6 +2956,10 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(precisionSecond)incoming=twinfangFlurry1061.cardAttackAmount(trial,hero,{key:q.tileKey,en:q.enemy},attack,precisionTwin.pending);
+  if(ev===precisionPrimary?.event&&precisionPrimary.cardId==='H002-002'){
+   const backstab=twinfangFlurry1061.backstabPrimary(trial,hero,{key:q.tileKey,en:q.enemy},attack);
+   if(incoming!==backstab.damage)return {error:'Backstab damage must match Lyra’s current Attack and Stealth.'};
+  }
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!precisionSecond&&
      (!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999))return {error:'Invalid Enemy damage receipt amount.'};
   const sacrifice=settleSacrificialAttack1061(trial,hero,attack,incoming);
@@ -3520,7 +3532,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
-  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&precisionTwin.pending.cardId==='H002-003'||
+  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003'].includes(precisionTwin.pending.cardId)||
     result.error===enemyWorld1074.wargHunterSlowReload))return {error:result.error};
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
@@ -10888,6 +10900,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  statusRules33627.migrateAncientScales1061(g);
  const mechanics=mechanics33621.state(g);mechanics.encounterSerial=Number(mechanics.encounterSerial||0)+1;
  const pending={kind:'encounter',hero,effectSeed1070:crypto.randomBytes(12).toString('hex'),encounterSerial33621:mechanics.encounterSerial,round:Number(g.round||1),card:clone3301(card),source,origin,severity,baseRoll:base,worldModifier:mod,fixedSeverity:fixed,severityMode,text};
+ if(card.id==='EN065')pending.boundSpiritAutomatic1061=partyResourceSources1058.boundSpiritAllied(g);
  if(villageScoutReduction)pending.villageScoutReduction1061=villageScoutReduction;
  if(patrolScheduleReduction)pending.goblinPatrolScheduleReduction1061=patrolScheduleReduction;
  if(supplyRouteReduction)pending.supplyRouteReduction1061=supplyRouteReduction;
@@ -13199,7 +13212,7 @@ wss.on('connection',ws=>{
    if(pendingStatus&&(hero!==garrukStatusReaction1061.hero||op!==pendingStatus.op||id!==pendingStatus.commandId)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Garruk’s pending damage Reaction.',turn:turnPublic3300(r)}});return;
    }
-   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
+   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,poisonVanishBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
    }
@@ -13269,7 +13282,11 @@ wss.on('connection',ws=>{
          temporalReturnBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
        }
       }
-      const life=startHeroTurn33621(r,hero,{...statusReaction?.reaction,bone:boneStatus?.reaction});lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
+      if(!t.started?.[hero]&&cloakVanish1061.poisonedEncounter(g,hero))
+       poisonVanishBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
+      const life=startHeroTurn33621(r,hero,{...statusReaction?.reaction,bone:boneStatus?.reaction},true);
+      if(!life.poisonVanish)poisonVanishBaseline=null;
+      lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
      const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
      if(Number(cmd.delta)<0&&locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before spending another Action.',turn:turnPublic3300(r)}});return}
@@ -13421,11 +13438,12 @@ wss.on('connection',ws=>{
    if(changed||statusReaction?.pending||boneStatus?.offer){
     if(changed)t.seq++;
     applyTurnAuthorityToGame3300(r);
-    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||temporalReturnBaseline||boneStatus?.baseline||statusReaction?.baseline||timeShiftBaseline;
+    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||temporalReturnBaseline||boneStatus?.baseline||statusReaction?.baseline||timeShiftBaseline||poisonVanishBaseline;
     if(!saveRoomState(rn,r.latestState)&&baseline){
      Object.assign(r,baseline);
      const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':oasisBaseline?'Mirage or Heat movement payment':
-      temporalReturnBaseline?'Temporal Stasis return':boneStatus?.offer?'Bone Servant Reaction':timeShiftBaseline?'Temporal Shift window':'damage Reaction';
+      temporalReturnBaseline?'Temporal Stasis return':boneStatus?.offer?'Bone Servant Reaction':timeShiftBaseline?'Temporal Shift window':
+      poisonVanishBaseline?'Poisoned Vanish':'damage Reaction';
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The '+source+' could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
     }
    }
@@ -13896,7 +13914,7 @@ wss.on('connection',ws=>{
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
-    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||twinfangLyraCard?.cardId==='H002-003')){
+    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||['H002-002','H002-003'].includes(twinfangLyraCard?.cardId))){
      statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
     }
     if(applied.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){

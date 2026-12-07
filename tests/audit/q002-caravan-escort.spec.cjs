@@ -85,11 +85,10 @@ test('Q002 Caravan: real room reveal, travel and paid Wagon escort with Goblins 
   expect(await owner.evaluate(()=>heroActionCount('Aldric'))).toBe(1);
   await expect(escort).toBeEnabled();
 
-  const prompt=owner.waitForEvent('dialog').then(async dialog=>{
-   const message=dialog.message();await dialog.accept('1');return message;
-  });
   await escort.click();
-  expect(await prompt).toContain('Choose Wagon');
+  const wagonChoice=owner.getByRole('dialog',{name:'Choose a Wagon to escort',exact:true});
+  await expect(wagonChoice.getByRole('button',{name:'Wagon 2',exact:true})).toBeEnabled();
+  await wagonChoice.getByRole('button',{name:'Wagon 1',exact:true}).click();
   const publicState=page=>page.evaluate(()=>({wagons:g.campaign.q002.wagons,actions:ascRoomTurn33618.state()?.actions?.Aldric}));
   const [x,y]=caravanKey.split(',').map(Number);
   const expected={actions:0,wagons:[{id:1,x:0,y:0,supply:3,rescued:true,destroyed:false},{id:2,x,y,supply:3,rescued:false,destroyed:false}]};
