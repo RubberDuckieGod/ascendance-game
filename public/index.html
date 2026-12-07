@@ -10372,7 +10372,8 @@ if(typeof addHeroCondition==='function'){
  window.ascPlayTargetedHandAttack=async function(card){
   const h=controlledHero(),mechanics=window.ascMechanics33621;
   if(h==='Vaelis'&&card.id==='H004-012'&&card.speed==='Action'&&
-     (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)))
+     (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)||
+      window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(g,card)))
    return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
   if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action'&&
      (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))

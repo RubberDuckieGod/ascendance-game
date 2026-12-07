@@ -653,6 +653,47 @@ test('H004-012 solo legacy Ward save restores a scoped mark before waiving the d
  }finally{await room.close()}
 });
 
+test('H004-012 hosted native Time Stop grants a named Arcane Intellect with no Actions left',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:2},
+  cards:{Vaelis:['H004-020','H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Vaelis'),
+  held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),
+  timeStop:g.runicTimeStopOffer1061?.id??null,discard:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null}));
+ try{
+  const before=await read(peer),[timeStop,intellect]=before.held;
+  expect(before).toMatchObject({actions:2,held:[expect.any(String),expect.any(String)],deck:[expect.any(String),expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Time Stop/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,held:[intellect],paid:[timeStop],timeStop:expect.any(String)});
+  const stopped=await read(peer);
+  const offeredCard=owner.locator('#runicTimeStopOffer1061 [data-time-stop-card="H004-012"]');
+  const chooser=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
+  await offeredCard.click();
+  await chooser.getByRole('button',{name:'Keep card',exact:true}).click();
+  expect(await read(peer)).toEqual(stopped);
+  await offeredCard.click();
+  await chooser.getByRole('button',{name:/Mira/}).click();
+  const awaiting={...stopped,held:[],paid:[timeStop,intellect],mira:[...before.mira,...before.deck],
+   deck:[],timeStop:null,discard:'Mira'};
+  await expect.poll(()=>read(peer)).toEqual(awaiting);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await expect(owner.locator('#arcaneIntellectDiscard1061')).toHaveCount(0);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(awaiting);
+  await peer.locator('#arcaneIntellectDiscard1061').click();
+  const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+  await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+  const settled={...awaiting,mira:[...before.mira,before.deck[1]],discarded:[before.deck[0]],discard:null};
+  await expect.poll(()=>read(peer)).toEqual(settled);
+  expect(native).toEqual([]);
+  await info.attach('time-stop-arcane-intellect',{body:JSON.stringify({before,stopped,awaiting,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},

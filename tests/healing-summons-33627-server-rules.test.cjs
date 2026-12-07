@@ -98,7 +98,7 @@ function rousingVerseFixture(g,kind){
    g.tiles['1,0'].enemies=[goblin('Adjacent')];
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
  g.heroRuntimeStates.Vaelis={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
@@ -115,6 +115,8 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
   g.heroRuntimeStates.Vaelis.deck=['H004-001','H004-004','H004-002','H004-006','H004-007','H004-008']
    .map(id=>({id,uid:`vaelis-draw-${id}`,name:id}));
  }
+ if(timeStop)g.heroRuntimeStates.Vaelis.hand.push({id:'H004-020',uid:'intellect-time-stop',name:'Time Stop',
+  cost:3,speed:'Action',category:'Signature',traits:'Arcane; Time; Legendary Spell'});
 }
 function eagleEyeFixture(g,variant){
  g.activeHero='Rowan';g.partyHeroes=['Rowan','Aldric'];g.levels.Rowan=1;
@@ -490,6 +492,50 @@ test('H004-012 hosted Scholar’s Row waives the ally discard from its authored 
   assert.deepEqual(uids(saved.heroHand),['aldric-old','draw-top','draw-next']);
   assert.deepEqual(uids(saved.heroDeck),['deck-bottom']);
   assert.equal(R.currentArcaneIntellect1061(saved),null);
+ }finally{await r.close()}
+});
+
+test('H004-012 spends an actual Time Stop offer at 0 Actions and preserves the ally’s own discard',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{timeStop:true}});
+ const file=path.join(r.dir,r.name+'.json'),op=R.arcaneIntellectCastOp1061;
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const before=await read(),start={id:'arcane-intellect-after-time-stop',cardUid:'intellect-two',recipient:'Aldric'};
+  const denied=await r.a.rpc('MECHANICS_COMMAND',op,{...start,timeStopOfferId:'forged-offer'});
+  assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/current Time Stop/);
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-R.body(before,'Vaelis').actions})).type,'TURN_COMMAND_ACK');
+  const stop=await r.a.rpc('MECHANICS_COMMAND','RUNIC_TIME_STOP_START_1061',{cardUid:'intellect-time-stop'});
+  assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);assert.equal(stop.data.result.cost,2);
+  const stopped=await read(),offer=stopped.runicTimeStopOffer1061;
+  assert.equal(R.body(stopped,'Vaelis').actions,0);assert.ok(offer?.id);
+  assert.equal(R.timeStopArcaneIntellect1061(stopped,R.body(stopped,'Vaelis').hand.find(card=>card.uid===start.cardUid)),offer.id);
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',op,start)).type,'MECHANICS_COMMAND_REJECTED');
+  const command={...start,timeStopOfferId:offer.id};
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND',op,command)).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await r.a.rpc('MECHANICS_COMMAND',op,command)).data.reason,/could not be saved/);
+   assert.deepEqual((await read()).runicTimeStopOffer1061,offer);
+   assert.deepEqual(uids((await read()).heroHand),['aldric-old']);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const result=await r.a.rpc('MECHANICS_COMMAND',op,command);
+  assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
+  assert.deepEqual(result.data.result,{cardsDrawn:2,awaitingDiscard:true,timeStop:true,cost:0});
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',op,command)).data.duplicate,true);
+  const saved=await read(),discard=R.currentArcaneIntellect1061(saved);
+  assert.equal(saved.runicTimeStopOffer1061,undefined);
+  assert.equal(R.body(saved,'Vaelis').actions,0);
+  assert.deepEqual(uids(R.body(saved,'Vaelis').hand),['intellect-one']);
+  assert.deepEqual(uids(R.body(saved,'Vaelis').discard),['intellect-time-stop','intellect-two']);
+  assert.deepEqual(uids(saved.heroHand),['aldric-old','draw-top','draw-next']);
+  assert.equal(discard.recipient,'Aldric');
+  const answer={offerId:discard.id,discardUid:'draw-top'};
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,answer)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,answer)).type,'MECHANICS_COMMAND_ACK');
+  const settled=await read();
+  assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-next']);
+  assert.deepEqual(uids(settled.heroDiscard),['draw-top']);
+  assert.equal((await r.a.turn()).passed.Vaelis,true);
  }finally{await r.close()}
 });
 
