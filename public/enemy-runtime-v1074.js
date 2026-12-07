@@ -997,11 +997,11 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   event[paidLocalStrikeClaims1061[lyraCard.cardId]]={cardUid:lyraCard.cardUid,selectedEnemyId:lyraCard.selectedEnemyId};
   paidLocalStrikePending1061={game:gg,eventId:event.eventId,id:null,enemy:en};
  }
- const lyraQuickTwin=heroAttack?.lyraQuickTwin1061;
- delete event.lyraQuickTwin1061;
- if(lyraQuickTwin&&!result.error&&!result.defeated&&event.isAttack===true&&event.attackerId==='Lyra'&&
+ const lyraCardTwin=heroAttack?.lyraCardTwin1061;
+ delete event.lyraCardTwin1061;
+ if(lyraCardTwin&&!result.error&&!result.defeated&&event.isAttack===true&&event.attackerId==='Lyra'&&
     heroAttack.targetUid===W.uid(gg,en)&&W.find(gg,en,false)?.key===W.key(S.position(gg,'Lyra'))){
-  lyraQuickTwin.twinfangHit={eventId:event.eventId,enemyId:en.roomEnemyId3301||W.uid(gg,en),hpAfter:num(en.hp),
+  lyraCardTwin.twinfangHit={eventId:event.eventId,enemyId:en.roomEnemyId3301||W.uid(gg,en),hpAfter:num(en.hp),
    tileAfter:W.key(S.position(gg,'Lyra'))};
  }
  const driving=heroAttack?.drivingAssaultCard1061;
@@ -4414,7 +4414,7 @@ function wrapAttack(name,identify){
    frame.aldricDefeat1061={cardId:info.card.id,cardUid:String(info.card.uid),resolutionId:crypto.randomUUID()};
   }
   if(name==='playCard'&&paidLocalStrikeClaims1061[info.card?.id]&&info.card.uid)frame.aldricLocalCard1061=info.card;
-  if(name==='lyraAttackEnemy'&&info.card?.id==='H002-001'&&info.source?.twinfangReady)frame.lyraQuickTwin1061=info.source;
+  if(name==='lyraAttackEnemy'&&info.source?.twinfangRoute?.cardId===info.card?.id&&info.card?.id)frame.lyraCardTwin1061=info.source;
  if(name==='playCard'&&info.card?.id==='H001-005')frame.drivingAssaultCard1061=globalThis.ascAldricDrivingAssault1061?.current(G());
   const finaleRules=globalThis.ascHealingSummonsRules33627;
   const finale=info.card?.id==='H015-020'&&globalThis.ascHealingSummons33627?.playingPerfectFinaleAttack()&&

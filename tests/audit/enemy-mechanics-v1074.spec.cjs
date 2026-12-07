@@ -13218,3 +13218,75 @@ for(const {multi,prevented=false,decline=false} of [
   await room.close();
  }
 });
+
+for(const {multi,prevented=false,decline=false} of [
+ {multi:false},{multi:false,prevented:true},{multi:true},{multi:true,prevented:true},{multi:true,decline:true},
+])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Expose Weakness ${decline?'keeps Exposed when declining Twin Strike':prevented?'offers Twin Strike without Exposed after an Ethereal Form hit':'consumes Exposed on the exact named Twin Strike'}`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-003';
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:2},
+  equipped:{[hero]:{Weapon:'EQ041'}},cards:{[hero]:[cardId,cardId]},deckCards:{[hero]:['H002-002','H002-004']},enemies:[
+   {id:prevented?'E031':'E001',key:'0,0',patch:{name:'Chosen Expose Weakness Enemy',hp:24,max:24,armor:0,activatedRound:3}},
+   ...(decline?[{id:'E001',key:'0,0',patch:{name:'Other Local Raider',hp:24,max:24,armor:0,activatedRound:3}}]:[]),
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const enemy=g.tiles['0,0'].enemies.find(enemy=>enemy.name==='Chosen Expose Weakness Enemy');
+  return {turn:g.roomAuthority3300?.turnHero??g.activeHero,actions:heroActionCount('Lyra'),round:String(g.round),
+   hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+   offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+   exposed:ascStatusRules33627.has(enemy,'Exposed'),exposeReceipt:Object.values(enemy?.statusDurations33628||{}).find(meta=>meta.source==='H002-003')??null,
+   ethereal:enemy?.enemyState1074?.receipts?.EtherealForm??null,
+   health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+ });
+ const play=owner.locator('#lyraHand').getByRole('button',{name:/^Expose Weakness/}).first();
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Expose Weakness Enemy · 0 Actions',exact:true});
+ const dismiss=owner.getByRole('button',{name:'Decline Twin Strike',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({turn:hero,actions:2,discard:[],offer:null,flurry:null,exposed:false,exposeReceipt:null});
+  if(decline){
+   const chooser=owner.getByRole('dialog',{name:'Expose Weakness: Choose an Enemy',exact:true});
+   await play.click();await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await play.click();await chooser.getByRole('button',{name:'Chosen Expose Weakness Enemy',exact:true}).click();
+  }else await play.click();
+  await expect(twin).toBeEnabled();await expect(dismiss).toBeEnabled();
+  if(peer)await expect(peer.getByRole('button',{name:/Twin Strike →|Decline Twin Strike/})).toHaveCount(0);
+  const pending=await read(owner);
+  expect(pending).toMatchObject({turn:hero,actions:1,hand:before.hand.slice(1),deck:before.deck,discard:[uid],
+   offer:{cardId,cardUid:uid},flurry:null,exposed:!prevented,health:{...before.health,'Chosen Expose Weakness Enemy':prevented?24:16}});
+  if(prevented){
+   expect(pending.ethereal).toBe(pending.round);
+   expect(pending.exposeReceipt).toBeNull();
+  }else expect(pending.exposeReceipt).toMatchObject({source:cardId});
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   const first=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.twinfangExposeWeakness1061);
+   expect(first?.data.weaponAttack33621.twinfangExposeWeakness1061).toEqual({cardUid:uid});
+   expect(first.data.enemyEvents1074).toHaveLength(1);
+   const [hit]=first.data.enemyEvents1074;
+   expect(hit.attack.exposeWeaknessCard1061).toEqual({cardUid:uid,selectedEnemyId:pending.offer.enemyId});
+   expect(pending.offer.eventId).toBe(hit.attack.eventId);wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  await (decline?dismiss:twin).click();
+  await expect(twin).toHaveCount(0);
+  const expected={...pending,offer:null,exposed:decline,exposeReceipt:decline?pending.exposeReceipt:null,
+   health:{...pending.health,'Chosen Expose Weakness Enemy':decline?16:prevented?17:8}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(peer&&!decline){
+   const command=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangExposeWeakness1061);
+   expect(command?.data.weaponAttack33621.acceptTwinfangExposeWeakness1061).toEqual({
+    receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+   expect(command.data.enemyEvents1074).toBeUndefined();wire.push(command);
+  }
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('lyra-expose-weakness-twinfang',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});

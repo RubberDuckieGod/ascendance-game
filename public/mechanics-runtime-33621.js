@@ -693,21 +693,23 @@ function renderWeaponMove1061(h,add,panel,{rules,label,selector}){
  panel.lastElementChild.dataset[selector]='finish';
 }
 let cardTwinInFlight1061=false;
-function localQuickStrikeTwin1061(hero,rules,offer){
+function localLyraCardTwin1061(hero,rules,offer){
  const game=G(),target=rules.cardTarget(game,hero),world=window.ascEnemyWorld1074,runtime=window.ascEnemyRuntime1074;
  if(!target||!runtime?.handles(target.en)||window.ascStatusRules33627.actionError(window.ascStatusRules33627.body(game,hero)))
   return fail('The surviving Enemy is no longer available for Twin Strike.');
- const eventId=rules.cardRoute(hero).eventPrefix+offer.eventId;
+ const eventId=rules.cardRoute(hero,offer.cardId).eventPrefix+offer.eventId;
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,ranged:false,
   damageType:window.ascEnemyHeroAttack1074.basicDamageType(game,hero),equipmentCard1061:'BASIC-EQ',eventId};
  const redirect=world.A.redirectTarget(world.context(game,target.en),attack).redirectUid;
  if(redirect&&world.find(game,redirect,false)?.en!==target.en)return fail('Twin Strike must hit the same Enemy.');
- const amount=rules.cardAttackAmount(game,hero,target,attack);
+ const amount=rules.cardAttackAmount(game,hero,target,attack,offer);
  window.clearHiddenOnAttack?.(hero);
  const damage=runtime.damage(target.en,amount,attack);
  if(damage===null)return fail('Twin Strike could not resolve its Attack.');
+ const exposed=rules.consumeTwinStrikeExposed(offer,target.en);
  rules.completeCard(game,hero,offer,eventId);
  log(`Twinfang Blades — Twin Strike: ${target.en.name} suffers ${damage} Damage.`);
+ if(exposed)window.shadowSignalDefeatDraw?.(hero,true,target.en.hp<=0);
  if(target.en.hp<=0){
   (window.recordKill32521||window.creditKill3259)?.(hero,target.en,'Twin Strike');
   target.t.enemies=target.t.enemies.filter(enemy=>enemy!==target.en);
@@ -716,21 +718,22 @@ function localQuickStrikeTwin1061(hero,rules,offer){
  return {cost:0,damage};
 }
 function renderCardTwinStrike1061(h,add,panel){
- const rules=window.ascTwinfangFlurry1061,hosted=remote(),game=G(),route=rules?.cardRoute(h);
- const offer=route&&(!boundRoom()||hosted)&&rules.cardOffer(game,h);
- if(!offer||!canAct(h)||cardTwinInFlight1061||pLoc||pSearch||pEnc||window.ascPartyResourceExtras1058?.pending(game))return;
+ const rules=window.ascTwinfangFlurry1061,hosted=remote(),game=G();
+ const offer=(!boundRoom()||hosted)&&rules?.cardOffer(game,h);
+ const route=offer&&rules.cardRoute(h,offer.cardId);
+ if(!route||!canAct(h)||cardTwinInFlight1061||pLoc||pSearch||pEnc||window.ascPartyResourceExtras1058?.pending(game))return;
  const target=rules.cardTarget(game,h),room=mpRoom,socket=mpSocket;
  const choose=async accept=>{
   if(cardTwinInFlight1061||!canAct(h)||remote()!==hosted||
      (hosted?mpRoom!==room||mpSocket!==socket:G()!==game)||pLoc||pSearch||pEnc)return;
   const current=rules.cardOffer(G(),h);
-  if(current?.receiptId!==offer.receiptId||current.eventId!==offer.eventId||current.enemyId!==offer.enemyId||
+  if(current?.receiptId!==offer.receiptId||current.eventId!==offer.eventId||current.enemyId!==offer.enemyId||current.cardId!==offer.cardId||
      accept&&!rules.cardTarget(G(),h))return;
   const {receiptId,eventId,enemyId}=current;
   cardTwinInFlight1061=true;
   renderControls();
   try{
-   if(!hosted)return accept?localQuickStrikeTwin1061(h,rules,current):rules.declineCard(game,h,{id:crypto.randomUUID(),receiptId,eventId});
+   if(!hosted)return accept?localLyraCardTwin1061(h,rules,current):rules.declineCard(game,h,{id:crypto.randomUUID(),receiptId,eventId});
    const outcome=accept?await rpc('COMBAT_COMMAND','',{changes:[],weaponAttack33621:{[route.accept]:{receiptId,eventId,enemyId}}}):
     await command(route.decline,{receiptId,eventId},h);
    if(accept&&outcome?.error&&mpRoom===room&&mpSocket===socket){log(outcome.error);mpSend('REQUEST_STATE',{});}

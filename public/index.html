@@ -1262,13 +1262,15 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    if(!e||roomStrike&&!e.roomEnemyId3301)return;
    if(!roomStrike)g.lyra.actions-=c.cost;
    if(paidBasic&&!roomStrike){g.lyra.difficultPrepared=false;g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-c.cost)}
-   const strike=paidBasic?{card:c,roomStrike,twinfangReady:window.ascTwinfangFlurry1061?.quickStrikeReady(g,'Lyra',c)}:undefined;
+   const twinfang=window.ascTwinfangFlurry1061;
+   const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
+   const strike=paidBasic?{card:c,roomStrike,twinfangRoute}:undefined;
    const bonus=c.name==='Backstab'&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    twinfangHit=strike?.twinfangHit;
    if(roomStrike){
     if(twinfangHit&&g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack?.eventId===twinfangHit.eventId)
-     (g.pendingWeaponAttack33621??={}).twinfangQuickStrike1061={cardUid:c.uid};
+     (g.pendingWeaponAttack33621??={})[twinfangRoute.claim]={cardUid:c.uid};
     window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
    }
    if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
@@ -1315,7 +1317,7 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    return caseAreaResolve1061(c);
  }else return;
  discardLyraCard(c);
- if(twinfangHit)window.ascTwinfangFlurry1061.armCard(g,'Lyra',{...twinfangHit,receiptId:twinfangHit.eventId,cardUid:c.uid},twinfangHit);
+ if(twinfangHit)window.ascTwinfangFlurry1061.armCard(g,'Lyra',{...twinfangHit,receiptId:twinfangHit.eventId,cardUid:c.uid,cardId:c.id},twinfangHit);
  log(`${c.name} resolves and enters Lyra's discard pile.`);render();
 }
 function buildAldricDeck(){let d=[];ALDRIC_CARDS.forEach(c=>{for(let i=0;i<c.copies;i++)d.push({...c,uid:c.id+'-'+i})});return shuffle(d)}
