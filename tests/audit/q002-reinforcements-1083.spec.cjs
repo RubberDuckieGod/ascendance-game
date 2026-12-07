@@ -106,8 +106,10 @@ test('solo Q002 starts no second reinforcement on the intervening even Round',as
 test('room Q002 commits one wave per phase, processes Rooted entry once, and stops after the Captain wave',async({browser},info)=>{
  test.setTimeout(60000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ let players=[];
  try{
-  const players=await Promise.all(contexts.map(open)),[rowan,lyra]=players,code='Q002WAVES'+Date.now();
+  players=await Promise.all(contexts.map(open));
+  const [rowan,lyra]=players,code='Q002WAVES'+Date.now();
   const state=await fixture(rowan.page,['Rowan','Lyra'],{snare:true}),file=path.join(host.dir,code+'.json');
   await fs.writeFile(file,JSON.stringify({room:code,state}));
   for(const [player,hero] of [[rowan,'Rowan'],[lyra,'Lyra']]){
@@ -140,6 +142,7 @@ test('room Q002 commits one wave per phase, processes Rooted entry once, and sto
   expect(rowan.packets.filter(packet=>packet.type==='ROUND_RESOLVE_REJECTED')).toEqual([]);
   for(const player of players)expect(player.errors).toEqual([]);
  }finally{
+  await info.attach('q002-room-phase-rejections',{body:JSON.stringify(players.flatMap(player=>player.packets.filter(packet=>packet.type==='ROUND_RESOLVE_REJECTED').map(packet=>packet.data))),contentType:'application/json'});
   await info.attach('q002-room-server-log',{body:host.log(),contentType:'text/plain'});
   await Promise.allSettled(contexts.map(context=>context.close()));
  }

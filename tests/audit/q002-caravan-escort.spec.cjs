@@ -138,9 +138,10 @@ const wagonRaidState=page=>page.evaluate(()=>({
 for(const {multi,attended} of [{multi:false,attended:false},{multi:false,attended:true},{multi:true,attended:false}]){
  test(`Q002 native ${multi?'hosted':'solo'} Goblin activations ${attended?'protect attended Wagons':'raid unattended Wagons before Stunned or standing skips'}`,async({browser},info)=>{
   const server=await startServer(),pages=[];
+  const ownerContext=await browser.newContext();
   const code='Q002RAID'+Date.now();
   try{
-   const owner=await browser.newPage();pages.push(owner);
+   const owner=await ownerContext.newPage();pages.push(owner);
    const peer=multi?await browser.newPage():null;if(peer)pages.push(peer);
    await Promise.all(pages.map(page=>load(page,server.url)));
    const setup=await owner.evaluate(prepareWagonRaid,{room:multi?code:null,attended});
@@ -173,7 +174,8 @@ for(const {multi,attended} of [{multi:false,attended:false},{multi:false,attende
    const after=await wagonRaidState(owner);
    expect(after.log.filter(line=>line.includes('UNATTENDED WAGON'))).toHaveLength(attended?0:3);
    if(multi){
-    const rejoined=await browser.newPage();pages.push(rejoined);
+    await owner.close();
+    const rejoined=await ownerContext.newPage();pages.push(rejoined);
     await load(rejoined,server.url);await join(rejoined,code,'Aldric');
     await expect.poll(()=>wagonRaidState(rejoined)).toMatchObject(expected);
     await expect.poll(()=>JSON.parse(fs.readFileSync(file)).state.game.campaign.q002.wagons.map(({id,supply,destroyed})=>({id,supply,destroyed}))).toEqual(expected.wagons);
@@ -183,7 +185,7 @@ for(const {multi,attended} of [{multi:false,attended:false},{multi:false,attende
    const state=await Promise.allSettled(pages.map(page=>page.evaluate(()=>({phase:g.phase,round:g.round,
     passed:g.passedHeroes32521,log:g.adventureLog.slice(0,24),wagons:g.campaign.q002.wagons}))));
    await info.attach('q002-wagon-activation-at-exit',{contentType:'application/json',body:JSON.stringify(state)});
-   await Promise.all(pages.map(page=>page.close()));await server.close();
+   await Promise.all(pages.map(page=>page.close()));await ownerContext.close();await server.close();
   }
  });
 }

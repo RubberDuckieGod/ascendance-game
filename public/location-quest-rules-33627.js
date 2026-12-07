@@ -1276,6 +1276,8 @@ function preserve(before,next,context={}){
    return [en.roomEnemyId3301,en.enemyUid1074].filter(Boolean).map(id=>[id,origin]);
   })));
   const enIdentity=en=>en.roomEnemyId3301||en.enemyUid1074;
+  const sweep=before.enemyRules1074?.receipts?.wolfRiderSweep1070||{};
+  const activatedBySweep=en=>[en.roomEnemyId3301,en.enemyUid1074].some(id=>id&&sweep[id]===round);
   const immediate=immediateEnemy?goblins.get(immediateEnemy):null;
   const immediateAlive=immediate&&statusRules().start(copy(immediate.en),{
    token:'q002-wagon-start-check',maxHp:immediate.en.max||immediate.en.maxHp,
@@ -1290,7 +1292,8 @@ function preserve(before,next,context={}){
    }
    const source=raid?.enemyId&&goblins.get(raid.enemyId);
    if(!source||source.key!==raid.from||raid.enemyId!==enIdentity(source.en)||seen.has(raid.enemyId)||
-      (immediateEnemy?immediate!==source||!immediateDue:wagonAttended(before,raid.from)&&wagonAttended(next,raid.from)))return error;
+      (immediateEnemy?immediate!==source||!immediateDue:
+       activatedBySweep(source.en)||wagonAttended(before,raid.from)&&wagonAttended(next,raid.from)))return error;
    const wagon=activeWagonAt(wagons,raid.from);
    if(!wagon||raid.wagonId!==wagon.id||raid.supplyBefore!==Number(wagon.supply)||raid.supplyAfter!==Number(wagon.supply)-1)return error;
    seen.add(raid.enemyId);
@@ -1310,7 +1313,7 @@ function preserve(before,next,context={}){
    const enemies=before.tiles?.[from]?.enemies||[];
    if(enemies.some(en=>{
     const id=enIdentity(en);
-    return goblins.has(id)&&!seen.has(id)&&next.tiles?.[from]?.enemies?.some(nextEnemy=>enIdentity(nextEnemy)===id&&Number(nextEnemy.hp)>0);
+    return goblins.has(id)&&!seen.has(id)&&!activatedBySweep(en)&&next.tiles?.[from]?.enemies?.some(nextEnemy=>enIdentity(nextEnemy)===id&&Number(nextEnemy.hp)>0);
    }))return error;
   }
   return null;
