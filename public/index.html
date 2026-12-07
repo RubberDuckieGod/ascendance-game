@@ -2675,7 +2675,8 @@ function merchantSyncControls3351(base){
 function renderMerchant(){
  let hero=inventoryHero(),st=merchantAccess(hero),s=$('#merchantStatus'),list=$('#merchantList'),count=$('#merchantResultCount3351');if(!s||!list)return;
  let rt=reputationTier(),special='';if(window.ascMerchantTerrainRules33627?.offer(g,hero)?.sourceCard==='EN011')rt={...rt,label:g.campaign?.activeEvent==='WE002'?'Listed Value +25%':'Listed Value'};if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
- const stashService=!st.ok&&g.campaign?.downtime!==true&&window.ascMasterworksDowntimeCapability1061?.enabled(g)&&window.ascPartyStashAllocation1061?.adventureService(g,hero);
+ const stashRules=window.ascPartyStashAllocation1061;
+ const stashService=!st.ok&&g.campaign?.downtime!==true&&stashRules?.enabled(g)&&stashRules.adventureService(g,hero);
  s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${stashService?`${stashService.name} · Party Stash available`:st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
  const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=st.partyStock||['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);

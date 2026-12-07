@@ -64,6 +64,7 @@ const masterworksForge1061=require('./public/masterworks-forge-1061.js');
 const equipmentInstances1061=require('./public/equipment-instances-1061.js');
 const masterworksSalvage1061=require('./public/masterworks-salvage-1061.js');
 const masterworksRemembrance1061=require('./public/masterworks-remembrance-1061.js');
+const clericResurrection1061=require('./public/cleric-resurrection-1061.js');
 const partyStashAllocation1061=require('./public/party-stash-allocation-1061.js');
 const merchantTerrain33627=require('./public/merchant-terrain-rules-33627.js');
 const statusRules33627=require('./public/status-rules-33627.js');
@@ -8639,6 +8640,7 @@ function clearFreshDowntime1061(game){
  for(const field of preparationFields1061)delete game.campaign[field];
  masterworksForge1061.preserve(null,game);
  masterworksRemembrance1061.preserve(null,game);
+ clericResurrection1061.preserve(null,game,{freshCampaign:true});
  delete game.downtimeAuthority33622;
 }
 function typedDowntime1061(op,type,cmd,token){
@@ -8656,6 +8658,10 @@ function typedDowntime1061(op,type,cmd,token){
   case 'VILLAGE_SERVICES/StonebrookRecovery':
    if(!['recover','cleanse'].includes(cmd.service))return null;
    return {apply:masterworksPreparation1061.useVillageService,choice:{token,service:cmd.service}};
+  case clericResurrection1061.op+'/'+clericResurrection1061.type:
+   if(!Object.values(clericResurrection1061.services).includes(cmd.serviceId)||
+      typeof cmd.offerId!=='string'||!cmd.offerId||cmd.offerId.length>2500)return null;
+   return {apply:clericResurrection1061.resurrect,choice:{serviceId:cmd.serviceId,offerId:cmd.offerId}};
   case 'MASTERWORKS_INSTALL/MasterworksInstall':
    if(typeof cmd.reference!=='string'||cmd.reference.length>32000||typeof cmd.targetReference!=='string'||cmd.targetReference.length>2500)return null;
    return {apply:masterworksForge1061.playerCraftAndInstall,choice:{token,commandId:cmd.id,recipeId:cmd.recipeId,
@@ -8766,8 +8772,11 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  questRewards33622.preserveFallenSun(current,next,{phaseResult});
  masterworksDowntimeCapability1061.preserve(current,next);
  masterworksForge1061.preserve(current,next);
+ if(current.campaign?.instanceId32537===next.campaign?.instanceId32537&&Object.hasOwn(current.campaign||{},'partyStash1061'))
+  next.campaign.partyStash1061=clone3301(current.campaign.partyStash1061);
+ else delete next.campaign.partyStash1061;
  if(masterworksDowntimeCapability1061.enabled(current)){
-  for(const field of ['partyStash1061',...preparationFields1061]){
+  for(const field of preparationFields1061){
    if(Object.hasOwn(current.campaign,field))next.campaign[field]=clone3301(current.campaign[field]);
    else delete next.campaign[field];
   }
@@ -8776,6 +8785,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
   delete next.campaign[masterworksRecon1061.key];
   delete next.campaign[masterworksPreparation1061.runeChapelAccessKey];
  }
+ clericResurrection1061.preserve(current,next,{freshCampaign:current.campaign?.instanceId32537!==next.campaign?.instanceId32537});
  questTransition33626.sealStartingItems(next,current);
  preservePartyResources1058(current,next);
  firstVisit1061.preserve(current,next);
@@ -11331,9 +11341,10 @@ wss.on('connection',ws=>{
     healingSummons33627.preserveBattleRoar1061(null,m.data.game);
     healingSummons33627.preserveEagleEye1061(null,m.data.game);
     masterworksDowntimeCapability1061.preserve(null,m.data.game);
+    clericResurrection1061.preserve(null,m.data.game,{freshCampaign:true});
+    if(m.data.game.campaign)delete m.data.game.campaign.partyStash1061;
     if(optIn&&!masterworksDowntimeCapability1061.activateFresh(m.data.game)){deny('Masterworks Downtime requires a fresh campaign.');return}
     if(optIn){
-     delete m.data.game.campaign.partyStash1061;
      delete m.data.game.equippedInstances1061;
      clearFreshDowntime1061(m.data.game);
     }
@@ -11854,7 +11865,12 @@ wss.on('connection',ws=>{
     reject('Choose the exact Equipment to strip.');return;
    }
    const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE'||runeStrip,modern=masterworksDowntimeCapability1061.enabled(g);
-   const typed=legacy||!modern?null:typedDowntime1061(op,type,cmd,token);
+   const resurrection=op===clericResurrection1061.op;
+   if(resurrection&&(!ws.joinReady||!r.clients.has(ws)||cmd.questEpoch33626!==questEpoch33626(r))){
+    reject('The Quest changed. Refresh the current Cleric service.');return;
+   }
+   const clericStash=op==='STASH_ALLOCATE'&&partyStashAllocation1061.enabled(g);
+   const typed=!legacy&&(modern||resurrection||clericStash)?typedDowntime1061(op,type,cmd,token):null;
    if(!legacy&&!typed){
     reject(op==='PREPARATION'?'Choose an authorized preparation activity.':'Choose an authorized Downtime operation.');return;
    }
@@ -11871,9 +11887,17 @@ wss.on('connection',ws=>{
        r.explorePending3305?.[hero]||turn?.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){
     reject('Resolve the current effect before allocating from the Party Stash.');return;
    }
-   // Stash allocation validates its own service token and keeps Downtime replays compatible.
+   const cityResurrection=resurrection&&typed.choice.serviceId!==clericResurrection1061.services.downtime;
+   if(cityResurrection&&(turn?.turnHero!==hero||turn.passed?.[hero]||heroDefeated3300(g,hero))){
+    reject('Visit the Cleric during your own active Hero turn.');return;
+   }
+   if(cityResurrection&&(r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g)||
+      pendingTimeShift1061(r)||r.explorePending3305?.[hero]||turn.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){
+    reject('Resolve the current effect before paying the Cleric.');return;
+   }
+   // Stash and Cleric services validate their own exact site or offer.
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
-   if(!stashAllocation&&token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
+   if(!stashAllocation&&!resurrection&&token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
    // Commit crafting inputs, output, and its replay receipt only after the save succeeds.
    const staged=typed||op==='CRAFT_RECIPE'||runeStrip||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
@@ -11882,15 +11906,33 @@ wss.on('connection',ws=>{
    let result;
    const villageService=op==='VILLAGE_SERVICES';
    if(villageService)result=withEnemyRules1074(game,()=>typed.apply(game,hero,typed.choice));
+   else if(resurrection)result=typed.apply(game,hero,typed.choice,{commandId:id});
    else if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
    else if(runeStrip)result=masterworksForge1061.stripCrafted(game,hero,{commandId:id,targetId});
    else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);
    if(result.error){reject(result.error);return}
+   if(resurrection&&result.duplicate){
+    const {duplicate,...prior}=result;
+    send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate,result:prior,...downtimePublic33622(r)}});
+    return;
+   }
    rememberDowntime33622(game,id,{signature,result:clone3301(result)});
    const baseline=staged?{latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,
     heroSeq3303:r.heroSeq3303,combatSeq3301:r.combatSeq3301,enemySeq3301:r.enemySeq3301,
-    goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067}:null;
-   if(villageService){ensureHeroStore3303(r);r.heroSeq3303++}
+    goldLedger1067:r.goldLedger1067,goldContext1067:r.goldContext1067,turnAuthority3300:r.turnAuthority3300}:null;
+   if(villageService||resurrection){ensureHeroStore3303(r);r.heroSeq3303++}
+   if(resurrection){
+    r.turnAuthority3300=clone3301(turn);
+    const returned=result.hero;
+    r.turnAuthority3300.actions[returned]=0;
+    if(cityResurrection){
+     r.turnAuthority3300.started[returned]=true;
+     r.turnAuthority3300.passed[returned]=true;
+    }
+    r.turnAuthority3300.seq++;
+    applyTurnAuthorityToGame3300(r,next);
+    r.goldContext1067={source:'Cleric service',hero,cardId:result.serviceId,detail:'Resurrect '+returned};
+   }
    r.resourceSeq3310++;
    next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};game.resourceAuthority3310={...next.resourceAuthority3310};
    r.latestState=next;r.revision=(r.revision||0)+1;
@@ -11899,6 +11941,10 @@ wss.on('connection',ws=>{
    }
    debugEvent('DOWNTIME_COMMAND_33622',{room:rn,hero,id,token,op,type,profession,recipeId,gold:g.gold,resourceSeq:r.resourceSeq3310});
    if(villageService)broadcastHero3303(r,rn,{reason:'village-services',by:hero});
+   if(resurrection){
+    broadcastHero3303(r,rn,{reason:'cleric-resurrection',by:hero});
+    broadcastTurn3300(r,rn,{reason:'cleric-resurrection',by:hero});
+   }
    const packet=downtimePublic33622(r);
    send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,result,...packet}});
    for(const peer of r.clients){send(peer,{type:'DOWNTIME_STATE',room:rn,from:'SERVER',revision:r.revision,data:packet});send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState})}
@@ -13092,11 +13138,17 @@ wss.on('connection',ws=>{
       if(r.adventureStarted&&openingGame?.campaign&&openingGame.campaign.instanceId32537===snap.game.campaign?.instanceId32537)
        preserveLootStockVersions1061(openingGame,snap.game);
       masterworksDowntimeCapability1061.preserve(gameFromRoom3300(r),snap.game);
+      clericResurrection1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshCampaign:!r.adventureStarted});
+      if(snap.game.campaign){
+       if(r.adventureStarted&&openingGame?.campaign?.instanceId32537===snap.game.campaign.instanceId32537&&
+          Object.hasOwn(openingGame?.campaign||{},'partyStash1061'))
+        snap.game.campaign.partyStash1061=clone3301(openingGame.campaign.partyStash1061);
+       else delete snap.game.campaign.partyStash1061;
+      }
       if(masterworksDowntimeCapability1061.enabled(snap.game)){
        if(!masterworksDowntimeCapability1061.activateFresh(snap.game)){
         send(ws,{type:'START_DENIED',room:rn,from:'SERVER',data:{reason:'Masterworks Downtime requires a fresh starting board.'}});return;
        }
-       delete snap.game.campaign.partyStash1061;
        delete snap.game.equippedInstances1061;
        clearFreshDowntime1061(snap.game);
       }

@@ -243,7 +243,7 @@ async function requestStashAllocation(hero,{token,stashId,quantity}={}){
  resetRoom();
  const game=G();
  const stash=window.ascPartyStashAllocation1061;
- if(window.ascMasterworksDowntimeCapability1061?.enabled(game)!==true||!stash)return {error:'Party Stash allocation is unavailable.'};
+ if(!stash?.enabled(game))return {error:'Party Stash allocation is unavailable.'};
  if(typeof mpCanControl==='function'&&!mpCanControl(hero))return fail('Allocate items to your own Hero.');
  if(!connected())return fail('Reconnect to the party before allocating an item.');
  if([...requests.values()].some(entry=>entry.hero===hero))return {pending:true};

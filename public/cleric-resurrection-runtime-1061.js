@@ -62,7 +62,7 @@
   const next=JSON.stringify([rows,pending]);
   if(next===signature)return;
   signature=next;
-  description.textContent=rows.length?`${rows[0].serviceName} · 50 Gold per Hero Level.`:'';
+  description.textContent=rows.length?`${rows[0].serviceName} · ${rules().goldPerLevel} Gold per Hero Level.`:'';
   choices.replaceChildren(...rows.map(offer=>{
    const row=element('div');row.className='invCard';
    const button=element('button',`${heroDisplayName(offer.hero)} — ${offer.price} Gold`);
