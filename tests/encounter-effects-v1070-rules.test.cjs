@@ -3228,3 +3228,43 @@ test('EN032 randomly includes either living Hero before setup and preserves that
  }
  assert.deepEqual(hitHeroes,new Set(['Aldric','Rowan']));
 });
+
+test('WE005 Curfew waits for enemy-producing Urban Travel, then persists one bound Cutthroat through the same Quest',()=>{
+ const crossbows=card('EN032'),checkpoint=card('EN033'),base=fixture(crossbows);
+ Object.assign(base.campaign,{currentQuest:'Q014',activeEvent:'WE005',questStatus:{Q014:'Available'}});
+ Object.assign(base.tiles['0,0'],{id:'L069',name:'Low Ward',terrain:'Urban',revealed:true});
+ const travel=(draw,severity,serial,source='Travel')=>({...pending(draw,severity),encounterSerial33621:serial,source});
+ const noncombat=E.resolve(base,travel(checkpoint,1,1),{},env);
+ assert.equal(noncombat.error,undefined);
+ assert.deepEqual(noncombat.result.spawned,[]);
+ assert.equal(E.valewatchCurfewReady(noncombat.game,travel(crossbows,2,2)),true);
+
+ for(const source of ['Quest Script','Quest Reveal']){
+  const scripted=E.resolve(noncombat.game,travel(crossbows,2,2,source),{},env);
+  assert.equal(scripted.error,undefined);
+  assert.deepEqual(scripted.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034']);
+  assert.equal(E.valewatchCurfewReady(scripted.game,travel(crossbows,2,3)),true);
+ }
+ const road=structuredClone(noncombat.game);
+ Object.assign(road.tiles['0,0'],{id:'L052',name:"King's Road",terrain:'Road',traits:['Outdoor','Road']});
+ const roadCombat=E.resolve(road,travel(crossbows,2,2),{},env);
+ assert.deepEqual(roadCombat.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034']);
+ assert.equal(roadCombat.game.valewatchCurfewWE005,undefined);
+ const urban=travel(crossbows,2,2,'First Visit');
+ const alert=E.resolve(noncombat.game,urban,{},env),settled=alert.game;
+ assert.deepEqual(settled.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034','E033']);
+ assert.ok(settled.tiles['0,0'].enemies.every(enemy=>enemy.encounterToken===settled.activeEncounter320.token));
+ assert.equal(E.valewatchCurfewReady(settled,urban),false);
+ assert.equal(E.resolve(settled,urban,{},env).error,'This Encounter already resolved.');
+
+ const stale=structuredClone(noncombat.game);
+ E.preserve(settled,stale);
+ assert.equal(E.valewatchCurfewReady(stale,travel(crossbows,2,3)),false);
+ const later=E.resolve(stale,travel(crossbows,2,3),{},env);
+ assert.deepEqual(later.game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034']);
+ const next=structuredClone(stale);
+ Object.assign(next.campaign,{currentQuest:'Q015',questStatus:{Q015:'Available'}});
+ E.preserve(settled,next,{freshAttempt:true});
+ assert.equal(E.valewatchCurfewReady(next,travel(crossbows,2,1)),true);
+ assert.deepEqual(E.resolve(next,travel(crossbows,2,1),{},env).game.tiles['0,0'].enemies.map(enemy=>enemy.workbookId),['E034','E033']);
+});

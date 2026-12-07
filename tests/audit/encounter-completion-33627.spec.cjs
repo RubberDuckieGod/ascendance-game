@@ -30,7 +30,8 @@ function prepareEncounter(config){
   g.tiles['0,0']={...site,visited:true,revealed:true,revealResolved:true,enemies:[]};
   g.pool=g.pool.filter(tile=>tile.id!==site.id);
   const physical={...card,uid:'native-crossbows-above',fixedSeverity:config.severity};
-  g.encDeck=[physical];g.encDiscard=[];g.activeEncounter320=null;
+  const noncombat=config.curfew?[{...structuredClone(ENCS.find(entry=>entry.id==='EN033')),uid:'native-curfew-pass',fixedSeverity:1}]:[];
+  g.encDeck=[...noncombat,physical];g.encDiscard=[];g.activeEncounter320=null;
   g.hp=12;g.lyra.hp=8;g.conditions=[];g.lyra.conditions=[];
   if(config.severity<5){
    g.inventory.Aldric=[{key:'equipment:EQ008',kind:'equipment',id:'EQ008',qty:1}];
@@ -236,6 +237,42 @@ for(const online of [false,true])test(`EN032 actual Crossbows Above ${online?'ro
   await info.attach('crossbows-above-native-receipt',{contentType:'application/json',body:JSON.stringify({
    config,online,before,opened,settled:await actor.evaluate(crossbowsAboveView)
   })});
+ }finally{if(room)await room.close();await server.close();}
+});
+
+for(const online of [false,true])test(`WE005 Curfew actual noncombat then first Urban Crossbows Above in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN032',site:'L069',quest:'Q014',severity:2,crossbowsAbove:true,curfew:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const observe=game=>game.valewatchCurfewWE005??null;
+  const travel=async(id,name)=>{
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await actor.waitForFunction(id=>pEnc?.card?.id===id,id);
+   await expect(actor.locator('#encName')).toHaveText(name);
+   await actor.locator('#resolveEnc').click();
+   await actor.waitForFunction(()=>!pEnc);
+  };
+  const before=await actor.evaluate(crossbowsAboveView);
+  await travel('EN033','Watch Checkpoint');
+  const passing=await actor.evaluate(crossbowsAboveView);
+  expect(passing).toEqual({...before,physical:[['EN033','native-curfew-pass']]});
+  expect(await actor.evaluate(()=>g.valewatchCurfewWE005??null)).toBeNull();
+  if(peer)expect(observe(await canonical(peer))).toBeNull();
+  await travel('EN032','Crossbows Above');
+  const active={...passing,enemies:['E034','E033'],active:'EN032',held:'native-crossbows-above'};
+  await expect.poll(()=>actor.evaluate(crossbowsAboveView)).toEqual(active);
+  const receipt=await actor.evaluate(()=>g.valewatchCurfewWE005);
+  expect(receipt).toMatch(/^Q014:/);
+  if(peer){
+   const saved=await canonical(peer);
+   expect(await peer.evaluate(crossbowsAboveView,saved)).toEqual(active);
+   expect(observe(saved)).toEqual(receipt);
+  }
+  expect(room.errors).toEqual([]);
+  await info.attach('valewatch-curfew-native-receipt',{contentType:'application/json',body:JSON.stringify({online,passing,active,receipt})});
  }finally{if(room)await room.close();await server.close();}
 });
 
