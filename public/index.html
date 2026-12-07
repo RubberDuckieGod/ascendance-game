@@ -3945,7 +3945,7 @@ async function q002OpenStrongbox(){
  if(loot)showLootNotice(`${hero} gained ${loot.name}`,`${loot.category} · ${loot.rarity}<br>${loot.effect||''}`);
  render();if(!room)mpScheduleState();return true;
 }
-function q002EnemyWagonRaid(en,p){
+function q002EnemyWagonRaid(en,p,{deferDefeat=false}={}){
  if(!q002Active())return false;
  const reference=enemyReference1071(en).data;
  const enemyId=en.roomEnemyId3301||en.enemyUid1074||window.ascEnemyWorld1074?.uid(g,en);
@@ -3953,7 +3953,8 @@ function q002EnemyWagonRaid(en,p){
  if(!wagon)return false;
  log(`Q002 — UNATTENDED WAGON: ${en.name} removes 1 Supply from Wagon ${wagon.id}. ${wagon.supply} Supply remain.`);
  if(wagon.destroyed)log(`Q002: Wagon ${wagon.id} is destroyed.`);
- checkQ002Objective();return true;
+ if(!deferDefeat)checkQ002Objective();
+ return true;
 }
 function q002EndEnemyPhase(){
  if(!q002Active())return;
@@ -12438,6 +12439,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       if(!partyAllDefeated())throw new Error('Goblin Trap quest defeat is waiting for the authoritative Hero Health.');
       log(`${g.campaign.currentQuest} FAILED: all Heroes are defeated.`);
       resolveQuestAttempt('Failed');
+     }else if(data.reason==='q002-wagons-destroyed'){
+      if(!window.ascLocationQuestRules33627.q002WagonsDestroyed(g))throw new Error('Q002 defeat is waiting for the authoritative Wagon Supply.');
+      checkQ002Objective();
      }else await endTurn({__roomAuthority3300:true,token:data.token,phaseTxnId:data.phaseTxnId||null});
      worker3300.executing=false;
      const failureReset33625=g?.campaign?.downtime===true&&g?.campaign?.lastQuestOutcome?.outcome==='Failed'&&g?.campaign?.lastQuestOutcome?.quest===worker3300.quest&&Number(g?.round)===1;

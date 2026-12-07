@@ -23944,12 +23944,12 @@ for(const scenario of ['Twin Strike defeat','Ethereal Form','original Attack def
  t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,flurry:flurry.secondEventId,cardMove:false}));
 });
 
-test('Q002 hosted Wolf Rider Sweep removes a Supply at the real immediate activation start',{timeout:15000},async()=>{
+for(const terminal of [false,true])test(`Q002 hosted Wolf Rider Sweep ${terminal?'ends an attempt when the final Wagon is destroyed':'removes a Supply at the real immediate activation start'}`,{timeout:15000},async()=>{
  const R=require('../public/location-quest-rules-33627.js');
  const name='Q002-WOLF-RIDER-WAGON-'+(++roomSerial),file=path.join(dir,name+'.json'),from='1,0';
  const game=fixture('E013',{setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q002',questStatus:{Q002:'Available'},q002:{resolved:false,caravanRevealed:true,
-   wagons:[{id:1,x:1,y:0,supply:3,rescued:false,destroyed:false},{id:2,x:1,y:0,supply:3,rescued:false,destroyed:false}]}});
+   wagons:[{id:1,x:1,y:0,supply:terminal?1:3,rescued:false,destroyed:false},{id:2,x:1,y:0,supply:terminal?0:3,rescued:false,destroyed:terminal}]}});
   Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook',enemies:[]});
   Object.assign(g.tiles[from],{id:'L047',name:'Merchant Caravan',enemies:[enemy]});
   enemy.conditions=['Stunned'];
@@ -23972,7 +23972,7 @@ test('Q002 hosted Wolf Rider Sweep removes a Supply at the real immediate activa
   const opts={token:`q002-worker-enemy:${enemy.statusEnemySerial33627}`,round:1,maxHp:enemy.max};
   const status=S.start(enemy,opts);
   assert.equal(status.alive,true);assert.equal(status.stunned,true);
-  if(shouldRaid)assert.equal(R.raidQ002WagonAtStart(state.game,from,W.C.get(W.enemyId(enemy)).traits,{enemyId:enemy.roomEnemyId3301}).supply,2);
+  if(shouldRaid)assert.equal(R.raidQ002WagonAtStart(state.game,from,W.C.get(W.enemyId(enemy)).traits,{enemyId:enemy.roomEnemyId3301}).supply,terminal?0:2);
   S.end(enemy,opts);
   W.state(state.game).pending=W.state(state.game).pending.filter(effect=>effect.id!==job.effect.id);
   return {token:job.token,beforeDigest:job.beforeDigest,state,sourceHash1074:C.source.sha256,wolfRiderActivationSerial:1};
@@ -23987,14 +23987,38 @@ test('Q002 hosted Wolf Rider Sweep removes a Supply at the real immediate activa
   assert.match((await submit(worker,valid)).data.reason,/Wolf Rider Sweep could not be saved/);
   assert.deepEqual(read(await current()),before);
  }finally{fs.rmdirSync(blocker)}
+ const phaseAt=worker.messages.length;
  const committed=await submit(worker,valid);
  assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.deepEqual(read(await current()),read(saved));
- assert.deepEqual(read(saved),{...before,wagons:[2,3],raids:{round:1,raids:[{
-  enemyId:one(saved).roomEnemyId3301,from,wagonId:1,supplyBefore:3,supplyAfter:2,
+ assert.deepEqual(read(saved),{...before,wagons:terminal?[0,0]:[2,3],raids:{round:1,raids:[{
+  enemyId:one(saved).roomEnemyId3301,from,wagonId:1,supplyBefore:terminal?1:3,supplyAfter:terminal?0:2,
  }]}});
  assert.equal((await submit(worker,valid)).data.duplicate,true);
+ if(terminal){
+  const job=(await worker.wait(phaseAt,m=>m.type==='ROUND_RESOLVE')).data;
+  assert.equal(job.reason,'q002-wagons-destroyed');
+  const state=(await worker.canonical()).data,board=state.game;
+  const day=board.campaign.day,outcome={quest:'Q002',outcome:'Failed',day};
+  Object.assign(board,{phase:'Hero Phase',round:1,passedHeroes32521:{}});
+  for(const tile of Object.values(board.tiles))tile.enemies=[];
+  Object.assign(board.campaign,{downtime:true,day:day+1,lastQuestOutcome:outcome,q002:{wagons:[],caravanRevealed:false,resolved:false}});
+  board.campaign.history.push({event:'WE001',...outcome});
+  const commit=proposal=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+   beforeDigest:job.beforeDigest,fromRound:job.round,state:proposal}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+  const declined=copy(state);declined.game.campaign.lastQuestOutcome.outcome='Completed';
+  assert.match((await commit(declined)).data.reason,/failed Q002 attempt/);
+  const done=await commit(state);
+  assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+  const failed=await current();
+  assert.equal(failed.campaign.downtime,true);
+  assert.equal(failed.campaign.day,day+1);
+  assert.deepEqual(failed.campaign.lastQuestOutcome,outcome);
+  assert.deepEqual(failed.campaign.q002.wagons,[]);
+  return;
+ }
+
  const credential=(await worker.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const closed=once(worker.ws,'close');worker.ws.terminate();await closed;
  const resumed=await connect(name,'Lyra');

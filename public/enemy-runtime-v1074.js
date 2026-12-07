@@ -1390,7 +1390,13 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
  if(!started){
   if(!statusAlreadyStarted){
    const from=findE(en),st=ascStatus33627.enemyStart(en,from);ownStatus=true;
-   if(st.alive&&from)q002EnemyWagonRaid(en,from);
+   if(st.alive&&from&&q002EnemyWagonRaid(en,from,{deferDefeat:immediate&&online()})){
+    if(G()!==gg)return;
+    if(window.ascLocationQuestRules33627.q002WagonsDestroyed(gg)){
+     ascStatus33627.enemyEnd(en,from);
+     return;
+    }
+   }
    if(!st.alive||st.stunned||st.standing){
     if(st.removedStatus)await offerMaleficEcho(en,st.removedStatus);
     ascStatus33627.enemyEnd(en,findE(en));return;
