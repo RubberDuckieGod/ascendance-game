@@ -2094,8 +2094,15 @@ function playCard(g,h,args={},context={}){
   return playMoveCardBenefit(g,h,args,context);
  const plan=preview(g,h,args);if(plan.error)return plan;
  context={...context,actor:h,enemyEntries1074:[]};
- const b=body(g,h),card=plan.card;b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
- const finish=result=>{(b.discard??=[]).push(card);return {...result,enemyEntries1074:context.enemyEntries1074}};
+ const b=body(g,h),card=plan.card,statuses=enemyRules1074().S;
+ const will=CARDS[card.id]?.cost===2&&statuses.ascendantWillPrepare1061(g,h,card);
+ b.actions-=plan.cost;b.nextCardDiscount=0;b.hand.splice(plan.index,1);
+ const finish=result=>{
+  (b.discard??=[]).push(card);
+  const ascendantWill=statuses.ascendantWillSettle1061(g,will,plan.cost);
+  if(ascendantWill?.gained)log(g,'Relic of Ascendance — Ascendant Will: recover 1 Action.',context);
+  return {...result,enemyEntries1074:context.enemyEntries1074,...(ascendantWill?{ascendantWill}:{})};
+ };
  if(args.cardId==='H003-018'){
   const holyInsight=applyHolyInsight1061(g,plan,context),drawn=plan.drawOnConsecrated?draw(g,h,1,context):0;
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,holyInsight,drawn,enemyChanged1074:!!holyInsight.suspect?.spawned});

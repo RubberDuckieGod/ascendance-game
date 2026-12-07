@@ -47,6 +47,46 @@ test('Animal Speech uses the short normal Exploration Deck and can keep its orig
 
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('EQ110 Ascendant Will follows an exact committed two-Action card, one use per Round, and the three-Action ceiling',()=>{
+ const S=require('../public/status-rules-33627.js'),hero='Mira';
+ const engineer={id:'H010-019',uid:'engineer-physical',cost:2,speed:'Action'};
+ const turret={id:'H010-009',uid:'turret-physical',cost:2,speed:'Action'};
+ const grand={id:'H010-020',uid:'grand-physical',cost:3,speed:'Action'};
+ const fixture=(actions=3,discount=0)=>{
+  const g=game();g.partyHeroes=[hero];g.activeHero=hero;g.equipped[hero]={Accessory:['EQ110']};
+  g.heroRuntimeStates[hero]={x:0,y:0,hp:8,actions,conditions:[],hand:[engineer,turret,grand],discard:[],nextCardDiscount:discount};
+  return g;
+ };
+ const play=(g,card,args={})=>R.playCard(g,hero,{cardId:card.id,cardUid:card.uid,...args});
+ const g=fixture(),unit=S.body(g,hero),opening=structuredClone(g);
+ assert.match(play(g,engineer,{cardUid:'forged-card'}).error,/card must be in/);
+ assert.equal(S.ascendantWillSettle1061(g,S.ascendantWillPrepare1061(g,hero,engineer),2),null);
+ assert.deepEqual(g,opening);
+ const first=play(g,engineer);
+ assert.equal(first.cost,2);
+ assert.deepEqual(first.ascendantWill,{cardUid:engineer.uid,gained:1});
+ assert.equal(unit.actions,2);
+ assert.deepEqual(unit.discard,[engineer]);
+ const restored=JSON.parse(JSON.stringify(g));
+ assert.equal(play(restored,turret).ascendantWill,undefined);
+ assert.equal(S.body(restored,hero).actions,0);
+ assert.deepEqual(S.body(restored,hero).discard.map(row=>row.uid),[engineer.uid,turret.uid]);
+ g.round++;unit.actions=3;
+ assert.deepEqual(play(g,turret).ascendantWill,{cardUid:turret.uid,gained:1});
+ const three=fixture();assert.equal(play(three,grand).ascendantWill,undefined);assert.equal(S.body(three,hero).actions,0);
+ for(const [actions,discount,expected] of [[5,0,3],[6,0,4],[3,2,3],[3,1,2]]){
+  const game=fixture(actions,discount);
+  assert.equal(play(game,engineer).ascendantWill,undefined);
+  assert.equal(S.body(game,hero).actions,expected);
+  assert.equal(game.ascendantWill1061,undefined);
+ }
+ const old=fixture();S.body(old,hero).equipmentLoot33612={'eq110:round':1};
+ assert.equal(play(old,engineer).ascendantWill,undefined);
+ const legacyRound=structuredClone(old);delete S.body(legacyRound,hero).equipmentLoot33612;
+ S.preserveAscendantWill1061(old,legacyRound);
+ assert.deepEqual(legacyRound.ascendantWill1061.used[hero],{legacy:true});
+});
+
 test('Meditate uses printed recovery and exactly one eligible harmful Status even at maximum Health',()=>{
  const S=require('../public/status-rules-33627.js');
  for(const [conditions,condition,missingHealth,want] of [
