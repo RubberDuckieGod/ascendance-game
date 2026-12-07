@@ -11765,6 +11765,70 @@ function answerCoordinated(client,id,optionId){
  return client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>
   m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
 }
+for(const first of ['Unyielding Stand','Coordinated Strike'])test(`EQ110 hosted ${first} commits the one Ascendant Will refund before either follow-up`,async()=>{
+ const stand={id:'H001-011',uid:'will-stand',name:'Unyielding Stand',cost:2,speed:'Action'};
+ const strike=grantCard('H001-013','will-strike');
+ const firstCard=first===stand.name?stand:strike,secondCard=firstCard===stand?strike:stand;
+ const {a:owner,b:ally,name}=await room('E001',{owner:'Aldric',peer:'Lyra',setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.heroHand=[stand,strike];
+  g.equipped.Aldric={Accessory:['EQ110']};g.equipmentDecks={Mythic:[]};
+ }});
+ const read=async actor=>(await actor.canonical()).data.game;
+ const play=(actor,card,id,extra={})=>actor.rpc('MECHANICS_COMMAND',card===stand?'PLAY_UNYIELDING_STAND_1071':Coordinated.op,
+  {cardUid:card.uid,id,...(card===strike?{ally:'Lyra'}:{}),...extra});
+ const before=await read(owner);
+ assert.equal(before.actions,3);
+ assert.equal((await play(ally,firstCard,'wrong-wearer')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await play(owner,firstCard,'wrong-card',{cardUid:secondCard.uid})).type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(await read(owner),before);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await play(owner,firstCard,'first-paid-card')).data.reason,/could not be saved/);
+  assert.deepEqual(await read(owner),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const firstResult=await play(owner,firstCard,'first-paid-card');
+ assert.equal(firstResult.type,'MECHANICS_COMMAND_ACK',firstResult.data.reason);
+ assert.equal(firstResult.data.result.cost,2);
+ assert.deepEqual(firstResult.data.result.ascendantWill,{cardUid:firstCard.uid,gained:1});
+ const paid=await read(ally),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(paid.actions,2);
+ assert.deepEqual(saved.heroDiscard,[firstCard]);
+ assert.deepEqual(saved.ascendantWill1061,paid.ascendantWill1061);
+ const decline=async()=>{
+  const choice=coordinatedChoice(await read(ally),Coordinated.attackAbility);
+  assert.ok(choice);
+  const offer=await requestCoordinated(ally,choice);
+  assert.equal(offer.type,'ENEMY_CHOICE_OFFER1074',offer.data.reason);
+  assert.equal((await answerCoordinated(ally,offer.data.id,'decline')).type,'ENEMY_CHOICE_RESULT1074');
+  assert.equal(Coordinated.current(await read(ally)),null);
+ };
+ if(firstCard===strike)await decline();
+ else assert.equal(paid.unyieldingStand1071.cardUid,stand.uid);
+ assert.equal((await play(owner,firstCard,'first-paid-card')).data.duplicate,true);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const restored=await connect(name,'Aldric');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const claim=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:before.round});
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const rejoined=await read(restored);
+ assert.equal(rejoined.round,before.round);
+ assert.equal(rejoined.actions,2);
+ assert.deepEqual(rejoined.ascendantWill1061,paid.ascendantWill1061);
+ const secondResult=await play(restored,secondCard,'same-round-card');
+ assert.equal(secondResult.type,'MECHANICS_COMMAND_ACK',secondResult.data.reason);
+ assert.equal(secondResult.data.result.cost,2);
+ assert.equal(secondResult.data.result.ascendantWill,undefined);
+ if(secondCard===strike)await decline();
+ const final=await read(ally);
+ assert.equal(final.round,before.round);
+ assert.equal(final.actions,0);
+ assert.deepEqual(final.heroDiscard,[firstCard,secondCard]);
+ assert.deepEqual(final.ascendantWill1061,paid.ascendantWill1061);
+ assert.equal(final.unyieldingStand1071.cardUid,stand.uid);
+ assert.equal(final.tiles['0,0'].enemies[0].hp,before.tiles['0,0'].enemies[0].hp);
+});
 async function authorizeCoordinated(sponsor,ally,cardUid,resolutionId,targetUid){
  const ack=await sponsor.rpc('MECHANICS_COMMAND',Coordinated.op,{id:resolutionId,cardUid,ally:ally.hero});
  assert.equal(ack.type,'MECHANICS_COMMAND_ACK',ack.data.reason);

@@ -2225,13 +2225,33 @@ test('CR175 preserves the authorized Stonebrook record through compatibility syn
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
   players.push(aldric,lyra);
   const initial=await aldric.state();
+  const printed=legacy.recipe('CR175'),inputs=[['LT073',3],['LT106',1],['LT069',1]];
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId,printed.unlock],
+   ['Tailoring','III','Stonebrook',4,35,'Campaign','Complete Q001']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  for(const [alter,error] of [
+   [trial=>{trial.campaign.questStatus.Q001='Available';},/Complete Q001/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=3;},/Blacksmithing Tier III/],
+   [trial=>{trial.inventory.Aldric.find(row=>row.id==='LT073').qty=2;},/Missing Goblin Banner Scrap/],
+  ]){
+   const trial=structuredClone(initial.data.game);alter(trial);const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR175').error,error);
+   assert.deepEqual(trial,unchanged);
+  }
   const command={id:'craft-stonebrook-victory-banner',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR175'};
   const refused=await lyra.command({...command,id:'not-at-stonebrook'});
   assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
   assert.match(refused.data.reason,/Travel to Stonebrook/);
+  await fs.mkdir(file+'.tmp');
+  try {
+   assert.match((await aldric.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await lyra.state()).data.game,initial.data.game);
+  } finally {await fs.rmdir(file+'.tmp');}
   const accepted=await aldric.command(command);
   assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
   assert.equal(accepted.data.result.goldSpent,35);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.match((await aldric.command({...command,id:'cr175-spent-scraps'})).data.reason,/Missing Goblin Banner Scrap/);
   const canon=await lyra.state(),before=canon.data.game;
   assert.equal(before.gold,65);
   assert.equal(before.actions,initial.data.game.actions);
@@ -2252,8 +2272,11 @@ test('CR175 preserves the authorized Stonebrook record through compatibility syn
   host=await startHost(dir,port);
   const restored=await connect(port,'Aldric',aldric.token);
   players.push(restored);
-  assert.equal((await restored.command(command)).data.duplicate,true);
-  assert.deepEqual((await restored.state()).data.game.craftedSpecials,before.craftedSpecials);
+  const replay=await restored.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,accepted.data.result);
+  for(const saved of [(await restored.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game])
+   for(const field of ['gold','actions','reputation','inventory','lootDeck','lootDiscard','craftedSpecials'])assert.deepEqual(saved[field],before[field]);
  }finally{
   for(const player of players)player.socket.terminate();
   await stopHost(host);
@@ -4368,6 +4391,53 @@ async function connect(port, hero, rejoinToken3321) {
   throw error;
  }
 }
+
+test('LT073 ordinary Stonebrook sale removes one physical Scrap for the rounded 0 Gold and survives restart', {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-banner-scrap-sale-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const completion={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',day:3,lastQuestOutcome:completion,
+   questStatus:{Q004:'Completed'},history:[completion],goblinBannerScrapStock1061:3});
+  game.tiles['0,0']={id:'L000',name:'Stonebrook',revealed:true,traits:['Settlement'],enemies:[]};
+  game.inventory.Aldric=[item('LT073',2),item('LT049',1)];
+  game.lootDeck=['LT031','LT073','LT034'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await peer.state()).data.game;
+  const merchant=require('../public/merchant-terrain-rules-33627.js'),definition=merchant.definition('LT073','loot');
+  assert.equal(definition.value,8);
+  assert.equal(merchant.salePrice(definition),0);
+  const snapshot=(await owner.wait(owner.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE')).data;
+  const resources=structuredClone(snapshot.resources);
+  for(const field of ['goldLedger1067','lore','evidence','partyResources1058','mechanics33621','extraTurns33621','activeMerchant'])delete resources[field];
+  resources.inventory.Aldric.find(row=>row.id==='LT073').qty=1;
+  const command={id:'sell-one-banner-scrap',hero:'Aldric',round:game.round,questEpoch33626:epoch,baseSeq:snapshot.seq,resources};
+  const send=data=>owner.wait(owner.send('RESOURCE_COMMAND',data),
+   packet=>/^RESOURCE_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data.id===data.id);
+  const invalid=await send({...command,id:'banner-not-full-listed-value',resources:{...resources,gold:before.gold+8}});
+  assert.equal(invalid.type,'RESOURCE_COMMAND_REJECTED');
+  assert.match(invalid.data.reason,/legal shop purchase, sale/);
+  assert.deepEqual((await peer.state()).data.game,before);
+  const sale=await send(command);
+  assert.equal(sale.type,'RESOURCE_COMMAND_ACK',sale.data.reason);
+  assert.equal((await send(command)).type,'RESOURCE_COMMAND_ACK');
+  const sold=(await peer.state()).data.game;
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',owner.token);players.push(resumed);
+  for(const saved of [sold,(await resumed.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   assert.deepEqual(saved.inventory.Aldric,[item('LT073',1),item('LT049',1)]);
+   assert.deepEqual(saved.inventory.Lyra,before.inventory.Lyra);
+   for(const field of ['gold','actions','reputation','lootDeck','lootDiscard'])assert.deepEqual(saved[field],before[field]);
+  }
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
 
 test('LT113 Royal Seal is protected from the ordinary room sale command', {timeout:20000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-royal-seal-room-'));

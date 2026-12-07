@@ -278,3 +278,60 @@ test('Authenticated Guildhall Search cancel and wrong entrance cannot advance th
  assert.equal(placed.tiles['1,0'].c2SupplyCache,true);
  assert.equal(countLedger(placed),0);
 });
+test('SD027 owner discards the saved physical Key for the Guildhall Gate only after a successful paid Search', {timeout:15000},async t=>{
+ const port=await openPort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forgotten-key-gate-')),room='FORGOTTEN-KEY-CELLAR';
+ const seed=lateRaid(),game=seed.game;
+ game.hero={x:0,y:0};
+ game.pool=['L076','L077','L078','L084'].map(id=>({...tile(id),revealed:false,visited:false}));
+ game.tiles={'0,0':tile('L075')};
+ game.searchDeck=[{id:'SD002',name:'Forgotten Coin Purse',effect:'workbook',text:'Gain 15 Gold.',elig:['Any']}];
+ const keyCard={id:'SD027',uid:'physical-forgotten-key',name:'Forgotten Key',elig:['Ruins','Fortress','Crypt']};
+ game.campaign.keptForgottenKey1061={hero:'Aldric',card:keyCard};
+ game.campaign.genericQuest={id:'Q017',resolved:false,counters:{caches:0,cacheTarget:3,roundsSinceCache:0},
+  flags:{cellarSearched:false,cellarUnlocked:false,cacheLocs:[]}};
+ const file=path.join(dir,room+'.json');
+ fs.writeFileSync(file,JSON.stringify({state:seed}));
+ const host=await launch(port,dir),aldric=await connect(port,room,'Aldric'),lyra=await connect(port,room,'Lyra');
+ t.after(async()=>{aldric.ws.terminate();lyra.ws.terminate();await stop(host);fs.rmSync(dir,{recursive:true,force:true})});
+ const before=await aldric.game();
+ const explore=(op,args)=>action(aldric,before,'EXPLORATION_COMMAND',op,args);
+ const open=(actor,entranceId,options={})=>action(actor,before,'MECHANICS_COMMAND','Q017_SUPPLY_NETWORK_1061',
+  {action:'cellar',tileKey:'0,0',entranceId,useForgottenKey:true,...options});
+ accepted(await action(aldric,before,'TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+ assert.match(refused(await open(aldric,'L078'),'MECHANICS_COMMAND'),/Complete a Search/);
+ assert.ok(refused(await open(lyra,'L078'),'MECHANICS_COMMAND'));
+ accepted(await explore('SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD002']}),'EXPLORATION_COMMAND');
+ accepted(await explore('SEARCH_RESOLVE',{}),'EXPLORATION_COMMAND');
+ assert.match(refused(await open(aldric,'L077'),'MECHANICS_COMMAND'),/Choose Sewer Junction or Smuggler Tunnel/);
+ const searched=await aldric.game();
+ assert.equal(searched.actions,2);
+ assert.equal(progress(searched).flags.cellarSearched,true);
+ assert.deepEqual(searched.campaign.keptForgottenKey1061,{hero:'Aldric',card:keyCard});
+ const choice={id:'spend-physical-forgotten-key'};
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match(refused(await open(aldric,'L078',choice),'MECHANICS_COMMAND'),/Guildhall objective could not be saved/);
+  const rolledBack=await lyra.game();
+  assert.equal(rolledBack.actions,2);
+  assert.equal(progress(rolledBack).flags.cellarUnlocked,false);
+  assert.deepEqual(rolledBack.campaign.keptForgottenKey1061,{hero:'Aldric',card:keyCard});
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const result=accepted(await open(aldric,'L078',choice),'MECHANICS_COMMAND');
+ assert.equal(result.cost,0);
+ assert.equal(result.forgottenKeyDiscarded1061,'SD027');
+ function verify(opened){
+  assert.equal(opened.actions,2);
+  assert.equal(progress(opened).flags.cellarUnlocked,true);
+  assert.equal(progress(opened).flags.cellarEntrance1061,'L078');
+  assert.deepEqual(progress(opened).flags.cacheLocs,[]);
+  assert.equal(opened.campaign.keptForgottenKey1061,undefined);
+  assert.deepEqual(opened.partySearchDiscard1058.filter(card=>card.id==='SD027'),[keyCard]);
+ }
+ verify(await lyra.game());
+ verify(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ assert.equal((await open(aldric,'L078',choice)).data.duplicate,true);
+ assert.match(refused(await open(aldric,'L076'),'MECHANICS_COMMAND'),/Only its owner/);
+ assert.match(refused(await explore('EXPLORE_DRAW',{validTileIds:['L076']}),'EXPLORATION_COMMAND'),/No legal/);
+ const drawn=accepted(await explore('EXPLORE_DRAW',{validTileIds:['L078']}),'EXPLORATION_COMMAND');
+ assert.equal(drawn.pending.tile.id,'L078');
+});

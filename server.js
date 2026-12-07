@@ -8752,7 +8752,7 @@ function preserveSnares33622(r,incoming,phaseResult=false,freshAttempt=false,wea
  enemyWorld1074.preserveMilitiaSpearBrace(old,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveCloseGuard(old,next,{phaseResult,freshAttempt});
  enemyWorld1074.preserveArcLightningChoices(old,next,{freshAttempt});
- C1058.preserveTravelReductions(old,next,freshAttempt);C1058.preserveWarPlans(old,next);
+ C1058.preserveTravelReductions(old,next,freshAttempt);C1058.preserveWarPlans(old,next);partyResourceSources1058.preserveForgottenKey(old,next);
  snares33622.reconcilePieces(next);locationQuest33627.preserve(old,next,{phaseResult,freshAttempt,weatheredFogPhase});encounterCompletion33627.preserve(old,next,{freshAttempt});if(!phaseResult)encounterGold1065.preserve(old,next,freshAttempt);return preserveBlightPatches33624(r,incoming,phaseResult);
 }
 function preserveBlightPatches33624(r,incoming,phaseResult=false){
@@ -10004,7 +10004,7 @@ function roomPathfinderOffers1061(r){
 function explorationPublic3305(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureExploreStore3305(r);
  const tiles={};for(const [k,t] of Object.entries(g.tiles||{}))tiles[k]=explorationTile3305(t);
- return {version:ROOM_EXPLORATION_VERSION_3305,seq:Number(r.exploreSeq3305||0),round:Number(g.round||1),pool:clone3301(g.pool||[]),explorationDiscard3304:clone3301(g.explorationDiscard3304||[]),compassUsed1061:clone3301(g.relicQuest3304?.compassUsed||{}),explorationRelics1061:clone3301(g[explorationRelics1061.field]||null),searchShortcut1061:clone3301(g[searchShortcut1061.field]||null),searchDeck:clone3301(g.searchDeck||[]),partySearchDiscard1058:clone3301(g.partySearchDiscard1058||[]),keptGoblinWarPlans1061:clone3301(C1058.warPlans(g)),encDeck:clone3301(g.encDeck||[]),encDiscard:clone3301(g.encDiscard||[]),tiles,pendingByHero:clone3301(r.explorePending3305),caseAreaFollowUp1061:clone3301(g.caseAreaFollowUp1061||null),encounterDeckRepair33624:clone3301(g.encounterDeckRepair33624||null),firstVisit1061:clone3301(g.firstVisit1061||null),pathfinder1061:roomPathfinderOffers1061(r)};
+ return {version:ROOM_EXPLORATION_VERSION_3305,seq:Number(r.exploreSeq3305||0),round:Number(g.round||1),pool:clone3301(g.pool||[]),explorationDiscard3304:clone3301(g.explorationDiscard3304||[]),compassUsed1061:clone3301(g.relicQuest3304?.compassUsed||{}),explorationRelics1061:clone3301(g[explorationRelics1061.field]||null),searchShortcut1061:clone3301(g[searchShortcut1061.field]||null),searchDeck:clone3301(g.searchDeck||[]),partySearchDiscard1058:clone3301(g.partySearchDiscard1058||[]),keptGoblinWarPlans1061:clone3301(C1058.warPlans(g)),keptForgottenKey1061:clone3301(partyResourceSources1058.forgottenKey(g)),encDeck:clone3301(g.encDeck||[]),encDiscard:clone3301(g.encDiscard||[]),tiles,pendingByHero:clone3301(r.explorePending3305),caseAreaFollowUp1061:clone3301(g.caseAreaFollowUp1061||null),encounterDeckRepair33624:clone3301(g.encounterDeckRepair33624||null),firstVisit1061:clone3301(g.firstVisit1061||null),pathfinder1061:roomPathfinderOffers1061(r)};
 }
 function broadcastExploration3305(r,rn,extra={}){const data=explorationPublic3305(r);if(!data)return;for(const peer of r.clients)send(peer,{type:'EXPLORATION_STATE',room:rn,from:'SERVER',data:{...data,...extra}})}
 function pruneExploreCommands3305(r){ensureExploreStore3305(r);while(r.processedExplore3305.size>2000){const k=r.processedExplore3305.keys().next().value;r.processedExplore3305.delete(k)}}
@@ -10074,7 +10074,7 @@ function recoverScoutClaim1061(r,hero,oldClaim,newClaim){
 }
 function clearFreshScoutSeed1061(state){
  preparedAmbush1061.preserve(null,state.game,true);
- C1058.preserveTravelReductions(null,state.game,true);C1058.preserveWarPlans(null,state.game);
+ C1058.preserveTravelReductions(null,state.game,true);C1058.preserveWarPlans(null,state.game);partyResourceSources1058.preserveForgottenKey(null,state.game);
  enemyWorld1074.preserveMilitiaSpearBrace(null,state.game,{freshAttempt:true});
  enemyWorld1074.preserveCloseGuard(null,state.game,{freshAttempt:true});
  enemyWorld1074.preserveArcLightningChoices(null,state.game,{freshAttempt:true});
@@ -10097,7 +10097,7 @@ function mergeCanonicalExploration3305(r,incoming){
  else delete ig.goblinTrapQuestDefeat1061;
   ig.pool=clone3301(c.pool||[]);ig.searchDeck=clone3301(c.searchDeck||[]);ig.partySearchDiscard1058=clone3301(c.partySearchDiscard1058||[]);ig.encDeck=clone3301(c.encDeck||[]);ig.encDiscard=clone3301(c.encDiscard||[]);
   ig.encounterDeckRepair33624=clone3301(c.encounterDeckRepair33624||null);
- C1058.preserveWarPlans(c,ig);
+ C1058.preserveWarPlans(c,ig);partyResourceSources1058.preserveForgottenKey(c,ig);
  if(c.explorationDiscard3304)ig.explorationDiscard3304=clone3301(c.explorationDiscard3304);else delete ig.explorationDiscard3304;
  ig.tiles=ig.tiles&&typeof ig.tiles==='object'?ig.tiles:{};
  const structural=['id','name','terrain','can','traits','type','edges','required','searchLimit','searchCount','visited','enc','encounterLevel','reveal','ongoing','special','revealResolved','firstReveal33627','revealingHero33627','revealedRound33627','passageCleared1063','passageCleared','gatewayActivated1063','gatewayActivated','royalHighwayRound1063','eclipseStatusRound1063'];
@@ -10536,6 +10536,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
  if(tile.weatheredMapReveal1061&&pending.source==='Forgotten Remains'&&!ruinsRevealSearch)
   return {error:'Only the actual entrant may answer the deferred Forgotten Remains Reveal.'};
  C1058.excludeKeptWarPlans(g);
+ partyResourceSources1058.excludeKeptForgottenKey(g);
  if(scatteredDebris1061.applies(tile,consumeSearch)){
   if(!local)return {error:'Search Old Battlefield at the searching Hero’s current Location.'};
   const site=scatteredDebris1061.site(tile);
@@ -10543,6 +10544,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
    (!searchGoldRewards1061.handles(card.id)||searchGoldRewards1061.eligible(card.id,site))&&
    (!searchTravelGold1061.handles(card.id)||searchTravelGold1061.eligible(card.id,site))&&
    (card.id!==C1058.warPlansId||C1058.eligible({elig:C1058.warPlansTerrain},site))&&
+   (card.id!==partyResourceSources1058.forgottenKeyId||C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (card.id!==forgottenArmory1061.id||forgottenArmory1061.eligible(site))&&
    (card.id!=='SD030'||rareFindSource)&&
@@ -10584,6 +10586,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
      (!searchTravelGold1061.handles(id)||local&&searchTravelGold1061.eligible(id,tile))&&
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
+     (id!==partyResourceSources1058.forgottenKeyId||(local||ruinsRevealSearch)&&C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},tile))&&
      (id!==forgottenArmory1061.id||(local||ruinsRevealSearch)&&forgottenArmory1061.eligible(tile))&&
      (id!=='SD030'||rareFindSource)&&
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
@@ -10834,6 +10837,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
     !C1058.eligible({elig:C1058.warPlansTerrain},searchSite)||tile.revealed===false||tile.unrevealed||tile.faceDown||
     !p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))return {error:'Resolve Goblin War Plans at its current eligible Search Location.'};
+ const keySearch=!cancel&&!manifest&&searchId===partyResourceSources1058.forgottenKeyId;
+ if(keySearch&&(partyResourceSources1058.forgottenKey(g)||p.hero!==hero||p.round!==Number(g.round||1)||
+    !C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},searchSite)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+    !p.free&&(p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))))
+  return {error:'Resolve Forgotten Key at its current eligible Search Location.'};
  const spoilsSearch=!cancel&&!manifest&&searchId===searchGoldRewards1061.spoilsId;
  const spoilsChoice=cmd.oldBattlefieldSpoilsChoice;
  if((spoilsSearch||spoilsChoice!==undefined)&&(!spoilsSearch||!p.oldBattlefieldSpoilsToken1061||!searchGoldRewards1061.spoilsChoice(spoilsChoice)||
@@ -11365,8 +11373,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
  const merchant=!cancel&&!manifest&&merchantTerrain33627.searchOffer(g,p);
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
+ const keptKey=keySearch?partyResourceSources1058.keepForgottenKey(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
- else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
+ else if(!special&&(keptWarPlans||keptKey))g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
  else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||rareFind||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
@@ -11459,6 +11468,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(weatheredMap?{weatheredMapStage1061:'done'}:{}),
   ...(hunterResult?{woundedHunter1061:hunterResult,fullStateChanged:true,...(hunterResult.paid?{resourceChanged:true}:{})}:{}),
   ...(keptWarPlans?{keptGoblinWarPlans1061:keptWarPlans,fullStateChanged:true}:{}),
+  ...(keptKey?{keptForgottenKey1061:keptKey,fullStateChanged:true}:{}),
   ...(villageScout?{villageScout1061:C1058.grantVillageScout(g),fullStateChanged:true}:{}),
   ...(unstableGround?{unstableGround1061:true,fullStateChanged:true,combatChanged:true}:{}),
   ...(footpathResult?{secretFootpath1061:footpathResult,fullStateChanged:true,
@@ -12805,6 +12815,7 @@ wss.on('connection',ws=>{
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
    const q010FortressAttack=cmd.op===enemyWorld1074.q010FortressAttackOp;
    const playCoordinatedStrike=cmd.op===coordinatedStrike1061.op;
+   const playUnyieldingStand=cmd.op==='PLAY_UNYIELDING_STAND_1071';
    const playHeroicCharge=cmd.op===heroicCharge1061.op;
    const playAldricHoldLine=cmd.op===battlefield1071.holdLineOp;
    const holdLineChoice=cmd.op===enemyWorld1074.holdLineChoiceOp;
@@ -13078,7 +13089,7 @@ wss.on('connection',ws=>{
     reject('Resolve the current effect before continuing Flurry.');return;
    }
    const ascendantWillCard=cmd.op==='PLAY_HEAL_SUMMON'&&g.equipped?.[hero]?.Accessory?.includes('EQ110');
-   const mechanicsBaseline1061=ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(ascendantWillCard||areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -13672,7 +13683,7 @@ wss.on('connection',ws=>{
        }
       }
      }
-    }else if(cmd.op==='PLAY_UNYIELDING_STAND_1071'){
+    }else if(playUnyieldingStand){
      result=battlefield1071.playStand(trial,hero,{cardUid:cmd.cardUid,turnHero:t.turnHero,pending:!!t.pendingByHero[hero]||!!resourceRollPending1058(g)});
     }else if(playAldricHoldLine){
      const pending=!!(t.pendingByHero?.[hero]||resourceRollPending1058(g)||firstVisit1061.blocking(g,hero)||r.enemyActivation1074||pendingEnemyActivation1074(g));
@@ -13900,6 +13911,7 @@ wss.on('connection',ws=>{
     if(ballistaObjectAttack){reject('The Arcane Ballista object Attack could not be saved. Retry the same action.');return}
     if(playLocalSupport){reject(`${healingSummons33627.CARDS[cmd.cardId].name} could not be saved. Retry the same card.`);return}
     if(playMoveCard||caveInCardMove||chooseMoveBenefit){reject('The movement card could not be saved. Retry the same action.');return}
+    if(playUnyieldingStand){reject('Unyielding Stand could not be saved. Retry the same card.');return;}
     if(playAldricHoldLine||holdLineChoice){reject('Hold the Line could not be saved. Retry the same action.');return}
     if(playDeathPatience||result.deathPatience){reject('Death’s Patience could not be saved. Retry the same action.');return}
     if(sacrificialPower){reject('Sacrificial Power could not be saved. Retry the same action.');return}
@@ -15880,11 +15892,14 @@ wss.on('connection',ws=>{
      const cardId=exploreCardKey3305(card);
      return ['SD021','SD079'].includes(cardId)&&cmd.eligibleCardIds.includes(cardId);
     });
-   const searchRewardTransaction=shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rareFindDraw||rareFindCancel||rangerSearchDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const forgottenKeyDraw=op==='SEARCH_DRAW'&&cmd.eligibleCardIds?.includes?.(partyResourceSources1058.forgottenKeyId)&&
+    C1058.eligible({elig:partyResourceSources1058.forgottenKeyTerrain},g.tiles?.[cmd.tileKey])&&
+    (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)===partyResourceSources1058.forgottenKeyId);
+   const searchRewardTransaction=forgottenKeyDraw||shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rareFindDraw||rareFindCancel||rangerSearchDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD021','SD022',searchShortcut1061.cardId,'SD030','SD032','SD042','SD043','SD045','SD054','SD058','SD059','SD076','SD079','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD021','SD022',searchShortcut1061.cardId,'SD030','SD032','SD042','SD043','SD045','SD054','SD058','SD059','SD076','SD079','SD080','SD081',partyResourceSources1058.forgottenKeyId,C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||

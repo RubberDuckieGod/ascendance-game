@@ -23,6 +23,31 @@ function revealed(g,key,tile){
  return S.questLedgerReveal(g,key);
 }
 
+test('SD027 custody follows the same campaign and the zero-cost Gate does not pay for a Supply Cache',()=>{
+ const before=begin(),card={id:'SD027',uid:'same-key',name:'Forgotten Key'};
+ assert.deepEqual(S.keepForgottenKey(before,'Aldric',card),{hero:'Aldric',card});
+ assert.equal(S.keepForgottenKey(before,'Aldric',{...card,uid:'duplicate'}),null);
+ const game=begin();
+ game.searchDeck=[{id:'SD002'},card];
+ game.partySearchDiscard1058=[card];
+ S.preserveForgottenKey(before,game);
+ assert.deepEqual(game.searchDeck,[{id:'SD002'}]);
+ assert.deepEqual(game.partySearchDiscard1058,[]);
+ const fresh=begin();
+ fresh.campaign.instanceId32537='different-campaign';
+ S.preserveForgottenKey(before,fresh);
+ assert.equal(S.forgottenKey(fresh),null);
+ assert.equal(S.questLedgerSearch(game,'Aldric','0,0'),true);
+ game.actions=0;
+ assert.match(interact(game,{action:'cache',useForgottenKey:true}).error,/Only its owner/);
+ assert.deepEqual(S.forgottenKey(game),{hero:'Aldric',card});
+ assert.match(interact(game,{action:'cellar',entranceId:'L078'}).error,/requires 1 general Action/);
+ assert.equal(interact(game,{action:'cellar',entranceId:'L078',useForgottenKey:true}).cost,0);
+ assert.equal(game.actions,0);
+ assert.deepEqual(game.partySearchDiscard1058,[card]);
+ assert.equal(S.forgottenKey(game),null);
+});
+
 test('Q017 owns the paid entrance, last scaled Cache reward and actual Urban escape',()=>{
  const g=begin();
  assert.equal(S.questLedgerLocationAvailable(g,g.pool[0]),false);

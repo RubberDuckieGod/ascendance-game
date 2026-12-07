@@ -3411,7 +3411,7 @@ function compassPlacements1061(tile,origin){
  return legal(tile,origin).filter(option=>!rules?.q063RoutePlacementIssue(g,tile,option.x,option.y,option.edges));
 }
 function terms(t){return [t.terrain,t.type,...(t.traits||[]),...(t.poi||[]),...(t.resources||[])].filter(Boolean)}
-function valid(c,t){const armory=window.ascForgottenArmory1061;if(armory&&c.id===armory.id)return armory.eligible(t);const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);if(c.id==='SD042'&&inspection)return inspection.patrolScheduleEligible(t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
+function valid(c,t){const keyRules=window.ascPartyResourceSources1058;if(c.id===keyRules?.forgottenKeyId)return window.ascPartyResourceExtras1058.eligible({elig:keyRules.forgottenKeyTerrain},t);const armory=window.ascForgottenArmory1061;if(armory&&c.id===armory.id)return armory.eligible(t);const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);if(c.id==='SD042'&&inspection)return inspection.patrolScheduleEligible(t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
 function enemy(type){
  if(type==='Scout')return {type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]};
  if(type==='Archer')return {type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]};
@@ -4397,7 +4397,7 @@ function startCampaignQuest(qid){
  init(qid,party);
  const campField=window.ascQ004ScoutJournal1061?.campField;
  const heldWarCamp=qid==='Q004'&&campField?g.campaign.genericQuest?.flags?.[campField]:null;
- g.campaign=keep.campaign;window.ascPartyResourceExtras1058?.excludeKeptWarPlans(g);g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
+ g.campaign=keep.campaign;window.ascPartyResourceExtras1058?.excludeKeptWarPlans(g);window.ascPartyResourceSources1058?.excludeKeptForgottenKey(g);g.campaign.currentQuest=qid;g.campaign.downtime=false;resetQuestRuntime(qid);
  if(heldWarCamp)g.campaign.genericQuest.flags[campField]=heldWarCamp;
  g.gold=keep.gold;g.reputation=keep.reputation;g.xp=keep.xp;g.levels=keep.levels||{};g.inventory=keep.inventory;g.equipped=keep.equipped;window.ascEquipmentInstances1061?.apply(g,keep);
  g.partyQuestItems=keep.partyQuestItems;g.lootDeck=keep.lootDeck;g.lootDiscard=keep.lootDiscard;g.equipmentDecks=keep.equipmentDecks;g.craftedSpecials=keep.craftedSpecials;g.heroKills3259=cloneCampaignValue(keep.heroKills3259||{});partyHeroes().forEach(h=>{if(g.heroKills3259[h]==null)g.heroKills3259[h]=0});
@@ -5362,6 +5362,7 @@ function resolveEnc(){let x=pEnc.text;
  if(x.includes('Gain 2 Gold'))g.gold+=2;else if(x.includes('Gain 1 Gold'))g.gold+=1;if(x.includes('Goblin Raider'))spawn('Raider',pEnc.origin);if(x.includes('Goblin Scout'))spawn('Scout',pEnc.origin);g.encDiscard.push(pEnc.card);log(`Encounter resolved: ${x}`);pEnc=null;$('#encPanel').classList.add('hidden');render()}
 function refillSearchDeckFromDiscard1061(){
  window.ascPartyResourceExtras1058?.excludeKeptWarPlans(g);
+ window.ascPartyResourceSources1058?.excludeKeptForgottenKey(g);
  if(!g.searchDeck?.length&&g.partySearchDiscard1058?.length){
   g.searchDeck=shuffle(g.partySearchDiscard1058);
   g.partySearchDiscard1058=[];
@@ -5399,7 +5400,7 @@ async function search(){if(window.ascFirstVisit1061?.ritualSearchBlocked(activeT
 function cancelSearch(){
  if(!pSearch)return;
  if(pSearch.source==='Weathered Headstone'||pSearch.source===window.ascFirstVisit1061?.rockyPassSearchSource){log(`Resolve the Search from ${pSearch.source}.`);return false;}
- g.searchDeck.push(...skipSearch,pSearch);shuffle(g.searchDeck);
+ g.searchDeck.push(...skipSearch,pSearch.card?.id===window.ascPartyResourceSources1058?.forgottenKeyId?pSearch.card:pSearch);shuffle(g.searchDeck);
  let wasFree=!!pSearch.free,searchHero=pSearch.hero;
  skipSearch=[];pSearch=null;
  if(!wasFree){if(searchHero==='Lyra')g.lyra.actions=Math.min(3,g.lyra.actions+1);else if(searchHero==='Seraphine')g.seraphine.actions=Math.min(3,g.seraphine.actions+1);else if(typeof isRuntimeHero==='function'&&isRuntimeHero(searchHero)){let st=runtimeHeroState(searchHero);if(st)st.actions=Math.min(3,Number(st.actions||0)+1)}else g.actions=Math.min(3,g.actions+1)}
@@ -6835,7 +6836,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
   break;
  }
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
- case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
+ case'SD027':if(window.ascPartyResourceSources1058?.keepForgottenKey(g,h,c))log('Forgotten Key kept: one Locked, Sealed, Gate, or Trap restriction may be ignored later.');break;
  case'SD030':{
   ensureLootState();
   const reward=window.ascFirstVisit1061.drawRewardEquipment(g,h,Math.random);
@@ -7446,7 +7447,7 @@ resolveSearch=function(packChoice){
  if(!rangerSignal&&!oldRanger&&!vantagePoint&&!recoverySearch&&!rules?.handles(c.id)&&t.id==='L036'&&!t.wellStockedCabinUsed){t.wellStockedCabinUsed=true;drawItemLootForHero(state.hero)}
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
- }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
+ }else if(!q002Manifest&&(c.id===extras.warPlansId||c.id===window.ascPartyResourceSources1058?.forgottenKeyId))g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
  else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD030'||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
    c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
@@ -13882,6 +13883,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       if(data.keptGoblinWarPlans1061)g.campaign.keptGoblinWarPlans1061=clone(data.keptGoblinWarPlans1061);
       else delete g.campaign.keptGoblinWarPlans1061;
      }
+     if(Object.hasOwn(data,'keptForgottenKey1061')){
+      if(data.keptForgottenKey1061)g.campaign.keptForgottenKey1061=clone(data.keptForgottenKey1061);
+      else delete g.campaign.keptForgottenKey1061;
+     }
      if(Array.isArray(data.explorationDiscard3304))g.explorationDiscard3304=clone(data.explorationDiscard3304);
      if(Object.hasOwn(data,'compassUsed1061'))(g.relicQuest3304??={}).compassUsed=clone(data.compassUsed1061);
      if(Object.hasOwn(data,'explorationRelics1061')){
@@ -14776,6 +14781,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'rare-find');
     describeRareFind1061(searchingHero,ack.result.rareFindEquipment1061.itemId);
     if(ack.result.journalCabinLoot?.itemId)showSearchLootReward(searchingHero,ack.result.journalCabinLoot);
+    return true;
+   }
+   if(ack.result?.keptForgottenKey1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'forgotten-key-kept');
+    log('Forgotten Key kept: one Locked, Sealed, Gate, or Trap restriction may be ignored later.');
     return true;
    }
    if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){

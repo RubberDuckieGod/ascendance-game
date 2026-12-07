@@ -48,15 +48,18 @@
   const card=game.heroHand?.find(held=>held.id===cardId&&held.uid===cardUid);
   if(!id||typeof cardUid!=='string'||!card||!eligibleAllies(game).includes(ally))
    return {error:'Choose the held Coordinated Strike card and one eligible allied Hero within two connections.'};
+  const will=S.ascendantWillPrepare1061(game,actor,card);
   game.actions-=price;game.nextCardDiscount=0;game.leylineDiscount32517=false;
   (game.heroDiscard??=[]).push(game.heroHand.splice(game.heroHand.indexOf(card),1)[0]);
+  const ascendantWill=S.ascendantWillSettle1061(game,will,price);
+  if(ascendantWill?.gained)(game.adventureLog??=[]).unshift('Relic of Ascendance — Ascendant Will: recover 1 Action.');
   const available=connected?targets(game,ally):[];
   if(available.length){
    const store=W.state(game),cycle=Number(store.grantPlayCycles?.[JSON.stringify(cardUid)]||0);
    const record=store[field]={id,scope:W.scope(game),round:game.round,stage:'ally',cardUid,cycle,ally,cost:price};
    queue(game,record,'ally',available.map(row=>({id:row.uid,label:`Attack ${row.en.name}`})));
   }
-  return {cost:price,ally,offered:available.length>0};
+  return {cost:price,ally,offered:available.length>0,...(ascendantWill?{ascendantWill}:{})};
  }
  function answer(game,choice,optionId){
   const W=world(),record=current(game),store=W.state(game);

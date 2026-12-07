@@ -9,6 +9,47 @@ test('each Servant has separate Health and removal targets just one',()=>{const 
 test('stale compatibility updates cannot restore defeated pieces or heal survivors',()=>{const g=game();R.reconcile(g);const stale=clone(g);R.damage(g,'legacy',1);const proposal=clone(stale);R.preserveBones(g,proposal);assert.equal(R.target(proposal,1,0).hp,1);R.damage(g,'legacy',1);R.preserveBones(g,stale);assert.equal(R.total(stale),0);assert.equal(R.pieces(stale).length,0)});
 test('phase result conserves Health and rejects stale resurrected identities',()=>{const g=game();R.reconcile(g);const next=clone(g);R.damage(next,'legacy',1);assert.equal(R.validatePhaseBones(g,next),null);const forged=clone(next);forged.heroCreatedPieces3294.find(p=>p.id==='legacy').hp=2;assert.match(R.validatePhaseBones(next,forged),/heal/);const dead=clone(g);R.damage(dead,'legacy',2);assert.match(R.validatePhaseBones(dead,g),/identity/);assert.equal(R.validatePhaseBones(g,dead),null)});
 test('Unyielding Stand is an exact card/Action transaction and buffs all living co-located Heroes, without double stacking',()=>{const g=game();assert.equal(R.playStand(g,'Aldric',{cardUid:'stand'}).cost,2);assert.equal(g.actions,1);assert.equal(g.heroHand.length,0);assert.equal(g.heroDiscard[0].uid,'stand');assert.equal(R.standBonus(g,'Aldric'),2);for(const h of ['Lyra','Seraphine','Rowan'])assert.equal(R.standBonus(g,h),1);assert.equal(R.standBonus(g,'Mordren'),0);assert.ok(R.playStand(g,'Aldric',{cardUid:'stand'}).error);assert.equal(g.actions,1)});
+test('EQ110 exact Unyielding Stand and Coordinated Strike share the first paid play once in Aldric’s Round',()=>{
+ const C=require('../public/coordinated-strike-1061.js'),W=require('../public/enemy-world-v1074.js');
+ const coordination={id:'H001-013',uid:'coordination',name:'Coordinated Strike',cost:2,speed:'Action'};
+ const setup=()=>{
+  const g=game();g.equipped={Aldric:{Accessory:['EQ110']},Lyra:{Accessory:[]}};
+  g.heroHand.push(coordination);
+  g.tiles['0,0']={name:'Road',id:'L001',revealed:true,edges:{E:1},enemies:[{
+   ...clone(W.C.get('E001')),enemyId:'E001',roomEnemyId3301:'target',conditions:[],enemyState1074:{},
+  }]};
+  return g;
+ };
+ const start={stand:g=>R.playStand(g,'Aldric',{cardUid:'stand'}),
+  strike:g=>C.start(g,'Aldric',{id:'paid-strike',cardUid:coordination.uid,ally:'Lyra'},{turnHero:'Aldric'})};
+ for(const [first,second,uid] of [['stand','strike','stand'],['strike','stand',coordination.uid]]){
+  const g=setup();
+  assert.equal(R.playStand(g,'Aldric',{cardUid:'not-held'}).error,'Unyielding Stand is not in Aldric’s hand.');
+  assert.equal(g.actions,3);
+  const accepted=start[first](g);
+  assert.equal(accepted.cost,2);
+  assert.deepEqual(accepted.ascendantWill,{cardUid:uid,gained:1});
+  assert.equal(g.actions,2);
+  assert.deepEqual(g.heroDiscard.map(card=>card.uid),[uid]);
+  if(first==='strike'){
+   const choice=W.state(g).pending.find(C.isChoice);
+   assert.ok(choice);
+   assert.equal(C.answer(g,choice,'decline'),true);
+   assert.equal(g.actions,2);
+  }
+  const saved=JSON.parse(JSON.stringify(g));
+  assert.equal(start[second](saved).ascendantWill,undefined);
+  assert.equal(saved.actions,0);
+  assert.deepEqual(saved.ascendantWill1061,g.ascendantWill1061);
+ }
+ for(const play of Object.values(start)){
+  const g=setup();g.leylineDiscount32517=true;
+  const result=play(g);
+  assert.equal(result.cost,1);
+  assert.equal(result.ascendantWill,undefined);
+  assert.equal(g.actions,2);
+ }
+});
 test('stand aura follows Aldric, lasts across round boundary, ends at his next activation, never applies to dead Heroes',()=>{const g=game();R.playStand(g,'Aldric',{cardUid:'stand'});g.heroRuntimeStates.Rowan.x=1;assert.equal(R.standBonus(g,'Rowan'),0);g.hero.x=1;assert.equal(R.standBonus(g,'Rowan'),1);assert.equal(R.canRedirect(g,'Rowan'),true);g.heroRuntimeStates.Rowan.hp=0;assert.equal(R.standBonus(g,'Rowan'),0);g.round++;assert.equal(R.standBonus(g,'Aldric'),2);R.expireStand(g);assert.equal(R.standBonus(g,'Aldric'),0);assert.equal(R.canRedirect(g,'Rowan'),false)});
 test('stand validates card owner, phase, turn, sufficient general Actions and applies existing discount once',()=>{for(const edit of [g=>g.phase='Enemy Phase',g=>g.activeHero='Rowan',g=>g.actions=1,g=>g.attackOnlyActions=2,g=>g.conditions=['Stunned']]){const g=game();edit(g);const before=clone(g);assert.ok(R.playStand(g,'Aldric',{cardUid:'stand'}).error);assert.deepEqual(g,before)}const g=game();g.leylineDiscount32517=true;assert.equal(R.playStand(g,'Aldric',{cardUid:'stand'}).cost,1);assert.equal(g.leylineDiscount32517,false);assert.ok(R.playStand(g,'Rowan',{cardUid:'stand'}).error)});
 test('room-owned aura survives a compatibility snapshot but cannot be restored after expiry or carried into next Quest',()=>{const g=game();R.playStand(g,'Aldric',{cardUid:'stand'});const next=clone(g);delete next.unyieldingStand1071;next.unyielding=false;R.preserveStand(g,next);assert.equal(R.standBonus(next,'Rowan'),1);R.expireStand(g);R.preserveStand(g,next);assert.equal(R.standBonus(next,'Rowan'),0);R.playStand(g,'Aldric',{cardUid:'stand'});const newQuest=clone(next);newQuest.campaign.currentQuest='Q004';R.preserveStand(next,newQuest);assert.equal(R.standBonus(newQuest,'Aldric'),0)});

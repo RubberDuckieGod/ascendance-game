@@ -30,6 +30,29 @@ function preserveTestimony(before,next,{award=false}={}){
 }
 const ledgerId='LT163';
 const cellarEntrances=['L076','L078'];
+const forgottenKeyId='SD027',forgottenKeyTerrain=['Ruins','Fortress','Crypt'];
+function forgottenKey(g) {
+ const held=g?.campaign?.keptForgottenKey1061;
+ return held?.card?.id===forgottenKeyId&&typeof held.hero==='string'?held:null;
+}
+function excludeKeptForgottenKey(g) {
+ if(!forgottenKey(g))return;
+ for(const field of ['searchDeck','partySearchDiscard1058'])
+  if(g[field]?.some(card=>card.id===forgottenKeyId))
+   g[field]=g[field].filter(card=>card.id!==forgottenKeyId);
+}
+function keepForgottenKey(g,hero,card) {
+ if(!g?.campaign||!g.partyHeroes?.includes(hero)||card?.id!==forgottenKeyId||forgottenKey(g))return null;
+ return g.campaign.keptForgottenKey1061={hero,card:clone(card)};
+}
+function preserveForgottenKey(before,next) {
+ if(!next?.campaign)return;
+ const held=forgottenKey(before);
+ if(held&&before.campaign.instanceId32537===next.campaign.instanceId32537)
+  next.campaign.keptForgottenKey1061=clone(held);
+ else delete next.campaign.keptForgottenKey1061;
+ excludeKeptForgottenKey(next);
+}
 const suppliesActive=g=>quest(g)==='Q017'&&g.campaign.activeEvent==='WE006'&&active(g)&&q(g)&&!q(g).resolved;
 const hasQuietLedger=g=>(Array.isArray(g?.partyQuestItems)?g.partyQuestItems:[]).some(item=>questItemId(item)===ledgerId);
 const underground=tile=>tile?.terrain==='Underground'||(tile?.traits||[]).includes('Underground');
@@ -188,23 +211,31 @@ function questLedgerReveal(g,tileKey) {
  return true;
 }
 
-function useQuestLedgerAction(g,hero,{tileKey,action,entranceId}={},options={}) {
+function useQuestLedgerAction(g,hero,{tileKey,action,entranceId,useForgottenKey=false}={},options={}) {
  const a=q(g), tile=g?.tiles?.[tileKey], body=statusRules().body(g,hero);
  if(!suppliesActive(g)||g.phase!=='Hero Phase'||hero!==(options.turnHero??g.activeHero)||
     !living(g).includes(hero)||key(pos(g,hero))!==tileKey||!isRevealed(tile)) return {error:'Only the living active Hero at this Location can use the Q017 objective.'};
  if(options.pending) return {error:'Resolve the current effect before taking this Action.'};
  const blocked=statusRules().actionError(body);
  if(blocked) return {error:blocked};
- if(!(Number(body.actions||0)-Number(body.attackOnlyActions||0)>=1)) return {error:'This objective requires 1 general Action.'};
- const flags=a.flags??={},counters=a.counters??={},cost=1;
+ const held=useForgottenKey===true&&action==='cellar'&&forgottenKey(g);
+ if(useForgottenKey&&held?.hero!==hero) return {error:'Only its owner can discard Forgotten Key to open the Guildhall cellar.'};
+ const cost=held?0:1;
+ if(cost&&!(Number(body.actions||0)-Number(body.attackOnlyActions||0)>=cost)) return {error:'This objective requires 1 general Action.'};
+ const flags=a.flags??={},counters=a.counters??={};
  if(action==='cellar') {
   if(tile.id!=='L075'||!flags.cellarSearched||flags.cellarUnlocked) return {error:'Complete a Search at Guildhall to open the Hidden Cellar.'};
   if(!cellarEntrances.includes(entranceId)||(g.pool||[]).every(t=>t.id!==entranceId)) return {error:'Choose Sewer Junction or Smuggler Tunnel from the available Locations.'};
   flags.cellarUnlocked=true;
   flags.cellarEntrance1061=entranceId;
   body.actions-=cost;
-  logSupply(g,'Guildhall cellar opened toward '+(g.pool||[]).find(t=>t.id===entranceId).name+'.');
-  return {changed:true,cost,entranceId};
+  if(held){
+   delete g.campaign.keptForgottenKey1061;
+   (g.partySearchDiscard1058??=[]).push(held.card);
+  }
+  logSupply(g,'Guildhall cellar opened toward '+(g.pool||[]).find(t=>t.id===entranceId).name+
+   (held?' using Forgotten Key.':'.'));
+  return {changed:true,cost,entranceId,...(held?{forgottenKeyDiscarded1061:held.card.id}:{})};
  }
  const destroyed=Number(counters.caches||0)+1;
  if(action!=='cache'||!flags.cellarUnlocked||tile.c2SupplyCache!==true||
@@ -543,5 +574,5 @@ function question(g,actor){const a=q(g),tile=tileAt(g,actor),suspect=a?.flags?.s
 const barracks={id:'L073',name:'Watch Barracks',terrain:'Urban',can:['Urban','Road'],traits:['Urban','Military'],type:'Military',edges:{N:1,E:0,S:1,W:1},required:null,special:'Secure Courtyard — If the Crown Watch is allied and the Quest permits it, Heroes here gain +1 Armor against the first Enemy Attack each Round.',reveal:'Resupply — Gain 1 Supply or recover 1 Health.',ongoing:'Secure Courtyard.',encounterLevel:2,searchLimit:1,enc:true,region:'Valewatch',keywords:['Guarded','Safe Room'],searchCount:0,visited:false,enemies:[]};
 function onRevealQuest(g,tile){if(!active(g))return 0;const a=q(g);if(!a)return 0;if(quest(g)==='Q015'&&tile.terrain==='Urban'&&tile.id!=='L069'){a.flags??={};const f=a.flags;f.urbanEntered=revealedWitnessDistricts(g);if(f.urbanEntered>=3&&!Object.values(g.tiles||{}).some(t=>t.id==='L073')&&!(g.pool||[]).some(t=>t.id==='L073'))(g.pool??=[]).unshift(clone(barracks));if(!f.firstHunters1058){f.firstHunters1058=true;return spawn(tile,'E033',2);}}if(quest(g)==='Q016'){const s=a.flags?.suspects?.[tile.id];if(s?.spawnPending1058){delete s.spawnPending1058;return spawn(tile,'E035')+((g.partyHeroes||[]).length>=4&&suspectCount(g)===3&&!a.flags.enforcer1058?(a.flags.enforcer1058=true,spawn(tile,'E037')):0);}}return 0;}
 function preserve(prior,next){if(!prior||!next||R.scope(prior)!==R.scope(next))return; if(prior.partyResourceSources1058)next.partyResourceSources1058=clone(prior.partyResourceSources1058);else delete next.partyResourceSources1058;const p=q(prior),n=q(next);if(p&&n&&quest(prior)==='Q014'&&p.flags?.bossSpawned){n.flags??={};n.flags.bossSpawned=true;}if(p&&n&&quest(prior)==='Q016'){n.flags??={};n.counters??={};for(const k of ['suspects','testimonyIgnored','we006Evidence1058','suspicion3Spawned','suspicion5Resolved','enforcer1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);else delete n.flags[k];n.counters.suspicion=p.counters.suspicion;}if(p&&n&&['Q017','Q018'].includes(quest(prior))){n.flags??={};n.counters??={};for(const k of ['testimonyIgnored','we006Evidence1058','suspicion3Spawned'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);if(own(p.counters,'suspicion'))n.counters.suspicion=p.counters.suspicion;}if(p&&n&&quest(prior)==='Q015'){n.flags??={};for(const k of ['hunterSpawns1058','urbanEntered','witnessCarrier','firstHunters1058'])if(own(p.flags,k))n.flags[k]=clone(p.flags[k]);}sync(next);}
-return {revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,usesEvidence,search,reveal,encounterSpec,encounter,combat,boundSpiritAllied,useBoundSpiritAutomatic,boundSpiritFavor,boundSpiritOptions,boundSpiritPacifyCost,boundSpiritFreePacify,chooseBoundSpirit,recordBoundSpiritDefeat,quietCrownVictory,legacyQuietCrownEvidence,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
+return {forgottenKeyId,forgottenKeyTerrain,forgottenKey,keepForgottenKey,excludeKeptForgottenKey,preserveForgottenKey,revealCaravanCoachHouse,rescueCaravanSurvivor,recordCaravanAmbushDefeat,recoverLegacyCaravanAmbush,caravanEndPhase,caravanAmbushVictory,preserveCaravanProgress,preserveCaravanSeal,resetQuestLedger,questLedgerSearch,questLedgerLocationAvailable,questLedgerPlacementIssue,questLedgerReveal,useQuestLedgerAction,questLedgerEscape,questLedgerVictory,questLedgerEndPhase,rememberQuietNetwork,migrateQuietNetwork,quietNetworkDestroyed,quietCathedralReveal,preserveQuestLedger,store,migrate,sync,objective,usesEvidence,search,reveal,encounterSpec,encounter,combat,boundSpiritAllied,useBoundSpiritAutomatic,boundSpiritFavor,boundSpiritOptions,boundSpiritPacifyCost,boundSpiritFreePacify,chooseBoundSpirit,recordBoundSpiritDefeat,quietCrownVictory,legacyQuietCrownEvidence,witnessStart,witnessResolve,witnessVictory,hasTestimony,preserveTestimony,placeSuspicion,question,suspectCount,onRevealQuest,preserve,spawn,farthestUrban,exposeKiller,tileAt,connected};
 });

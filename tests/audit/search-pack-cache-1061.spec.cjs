@@ -104,6 +104,51 @@ async function connect(page,room,hero,fresh){
  await page.waitForFunction(hero=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&
   ascendancePartyLobby32759().players.some(player=>player.hero===hero),hero);
 }
+test('SD027 hosted keeps the exact Ancient Ruins Search card through live owner rejoin',async({browser})=>{
+ const first=await browser.newContext(),second=await browser.newContext();
+ const owner=await first.newPage(),peer=await second.newPage(),room='FORGOTTENKEY'+Date.now();
+ try{
+  const errors=[...await prepare(owner),...await prepare(peer)];
+  owner.on('pageerror',error=>errors.push(error.message));peer.on('pageerror',error=>errors.push(error.message));
+  await owner.evaluate(source=>{
+   const seed=(0,eval)('('+source+')'),previous=init;
+   init=function(){
+    const result=previous.apply(this,arguments);
+    seed({id:'SD027',site:'L005',actions:3});
+    g.searchDeck[0].uid='native-forgotten-key';
+    return result;
+   };
+   init('Q003',['Rowan']);lobbyClose();
+  },checkpoint.toString());
+  await connect(owner,room,'Rowan',true);
+  await connect(peer,room,'Aldric',false);
+  for(const page of [owner,peer])await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
+  await expect.poll(()=>owner.evaluate(()=>ascendancePartyLobby32759().players.filter(row=>row.ready).length)).toBe(2);
+  await owner.evaluate(()=>partyStart32716());
+  for(const page of [owner,peer])await page.waitForFunction(()=>document.body.dataset.ascAdventureActive==='1'&&ascRoomTurn33618.state()?.phase==='Hero Phase');
+  await owner.evaluate(()=>ascRoomTurn33618.claim());
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
+  await owner.getByRole('button',{name:'Decline this feature'}).click({timeout:5000});
+  await owner.evaluate(()=>ascRoomTurn33618.adjust(-2,{reason:'Prepared final Search Action'}));
+  await owner.waitForFunction(()=>ascRoomTurn33618.state()?.actions.Rowan===1);
+  await search(owner,controls.desktop,'SD027');
+  const state=()=>({
+   held:g.campaign.keptForgottenKey1061,actions:runtimeHeroState('Rowan').actions,search:g.tiles['0,0'].searchCount,
+   duplicate:[...g.searchDeck,...(g.partySearchDiscard1058||[])].some(card=>card.id==='SD027')
+  });
+  const expected={held:{hero:'Rowan',card:{id:'SD027',uid:'native-forgotten-key'}},actions:0,search:1,duplicate:false};
+  await expect.poll(()=>owner.evaluate(state)).toMatchObject(expected);
+  await expect.poll(()=>peer.evaluate(state)).toMatchObject(expected);
+  await owner.close();
+  const rejoined=await first.newPage();
+  rejoined.on('pageerror',error=>errors.push(error.message));
+  await prepare(rejoined);
+  await connect(rejoined,room,'Rowan',false);
+  await expect.poll(()=>rejoined.evaluate(state)).toMatchObject(expected);
+  expect(errors).toEqual([]);
+ }finally{await Promise.allSettled([first.close(),second.close()])}
+});
+
 for(const id of ['SD003','SD008'])test(`${id} hosted ${id==='SD003'?'mobile choice survives rejoin':'desktop recovery reaches the peer'} after the final paid Search Action`,async({browser})=>{
  const mobile=id==='SD003',ui=controls[mobile?'mobile':'desktop'];
  const first=await browser.newContext(mobile?{viewport:{width:390,height:780},isMobile:true,hasTouch:true}:{}),second=await browser.newContext();
