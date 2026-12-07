@@ -700,3 +700,129 @@ test('EQ016 Reckless Assault pays exactly one actual Health before adding two Da
  assert.equal(W.damageEnemy(game,enemy,2,attack).damage,4);
  assert.equal(game.hp,9);
 });
+
+test('EQ030 Steel Spear names and optionally resolves each connected Enemy entry without paying for Aldric’s Brace card',async()=>{
+ const g=fixture(),weaponCopy='steel-spear-crafted-copy',source='1,0',destination='0,0';
+ g.phase='World Phase';
+ g.actions=0;
+ g.heroHand=[{id:'H001-010',uid:'held-brace-card'}];
+ g.heroDiscard=[];
+ g.equipped.Aldric.Weapon='EQ030';
+ g.equippedInstances1061={Aldric:{Weapon:{id:'EQ030',instanceId:weaponCopy}}};
+ g.tiles[destination].edges.E=1;
+ const enemy=(uid,armor)=>({...W.C.get('E001'),name:uid,enemyId:'E001',enemyUid1074:uid,
+  hp:16,max:16,armor,conditions:[],enemyState1074:{}});
+ const first=enemy('First Raider',1),second=enemy('Second Raider',2),third=enemy('Third Raider',0);
+ g.tiles[source]={id:'L007',name:'Camp',revealed:true,edges:{W:1},enemies:[first,second,third]};
+ const choices=[],logs=[],answers=[false,true,true];
+ const runtime={
+  G:()=>g,W,window:null,boundObjectiveRoom:()=>false,equipmentPhaseId:()=>null,
+  ascGameChoice:{async confirm(choice){choices.push(choice);return answers.shift()}},
+  heroDisplayName:()=> 'Sir Aldric',crypto:{randomUUID:()=> 'local-steel-spear'},damageDepth:0,
+  options:()=>({}),recordRiposteDragonfire1061(){},log(line){logs.push(line)},
+ };
+ runtime.window=runtime;
+ const code=fs.readFileSync(path.resolve(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+ const start=code.indexOf('function confirmSteelSpearBrace1061('),end=code.indexOf('async function moveEnemy(',start);
+ assert.ok(start>=0&&end>start);
+ require('node:vm').runInNewContext(code.slice(start,end),runtime);
+ const route=[source,destination],brace=en=>runtime.steelSpearBrace1061(en,route);
+ const move=en=>W.moveUnit(g,{type:'moveEnemy',targetUid:en.enemyUid1074,fromKey:source,toKey:destination});
+ await brace(first);
+ assert.deepEqual(choices,[],'current origin is not an entry');
+ assert.equal(move(first),true);
+ assert.equal(W.steelSpearBraceEntry1061(g,'Aldric',first,[destination,destination]),null,'same tile is not an entry');
+ g.tiles[source].edges.W={open:false};
+ assert.equal(W.steelSpearBraceEntry1061(g,'Aldric',first,route),null,'both sides of the connection must remain open');
+ g.tiles[source].edges.W=1;
+ g.conditions=['Disarmed'];
+ await brace(first);
+ assert.deepEqual(choices,[]);
+ g.conditions=['Hidden'];
+ await brace(first);
+ assert.deepEqual({...choices[0]},{title:'Steel Spear — Brace',message:'First Raider entered Clearing. Sir Aldric may make a free melee Attack.',
+  acceptLabel:'Brace against First Raider',declineLabel:'Decline Brace',signal:undefined});
+ assert.equal(first.hp,16,'decline leaves the Enemy alone');
+ assert.equal(S.has(g,'Hidden'),true,'decline never reveals the wearer');
+
+ assert.equal(move(second),true);
+ assert.equal(W.steelSpearBraceEntry1061(g,'Aldric',second,route).copy,weaponCopy);
+ const expected=Math.max(1,A.resolve(g,'Aldric',{key:destination},{primaryWeaponOnly:true}).attackValue-second.armor);
+ await brace(second);
+ assert.equal(second.hp,16-expected);
+ assert.equal(S.has(g,'Hidden'),false,'a resolved Reaction Attack reveals its wearer');
+ assert.equal(move(third),true);
+ const expectedThird=A.resolve(g,'Aldric',{key:destination},{primaryWeaponOnly:true}).attackValue;
+ await brace(third);
+ assert.equal(third.hp,16-expectedThird,'same Round allows a later Enemy to trigger Brace too');
+ assert.deepEqual(choices.map(c=>c.acceptLabel),['Brace against First Raider','Brace against Second Raider','Brace against Third Raider']);
+ assert.deepEqual(logs,[`Steel Spear — Brace: Second Raider suffers ${expected} Damage.`,
+  `Steel Spear — Brace: Third Raider suffers ${expectedThird} Damage.`]);
+ assert.deepEqual(g.heroHand.map(c=>c.uid),['held-brace-card']);
+ assert.deepEqual(g.heroDiscard,[]);
+ assert.equal(g.actions,0);
+});
+
+test('EQ030 Steel Spear hosted modal answers a voluntary cancel as Decline Brace and aborts a stale owner prompt',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/enemy-runtime-v1074.js'),'utf8');
+ const extract=(start,end)=>{
+  const a=source.indexOf(start),b=source.indexOf(end,a);
+  assert.ok(a>=0&&b>a);return source.slice(a,b);
+ };
+ const choices=[],responses=[];
+ let release;
+ const context={
+  AbortController,mpRoom:'spear-room',choiceAnswers:new Map(),enemyChoicePickers:new Map(),
+  Coordinated:{},Charge:{},unyieldingStandAbility1061:'H001.UnyieldingStand',
+  mpSend(type,payload){responses.push({type,...payload})},
+  window:{ascGameChoice:{confirm(choice){choices.push(choice);return new Promise(resolve=>{release=resolve})}}},
+ };
+ vm.runInNewContext(extract('function confirmSteelSpearBrace1061(','async function steelSpearBrace1061(')+
+  extract('async function answerRoomEnemyChoice1074(','function installRoom('),context);
+ const offer=id=>context.answerRoomEnemyChoice1074({id,hero:'Aldric',ability:'EQ030.Brace',prompt:'An Enemy enters.',
+  options:[{id:'brace',label:'Brace against Goblin Raider'},{id:'decline',label:'Decline Brace'}]},'spear-room');
+ const declined=offer('named-choice');
+ assert.equal(choices[0]?.title,'Steel Spear — Brace');
+ assert.equal(choices[0]?.declineLabel,'Decline Brace');
+ release(false);
+ await declined;
+ assert.deepEqual(responses,[{type:'ENEMY_CHOICE_RESPONSE1074',id:'named-choice',optionId:'decline'}]);
+ const stale=offer('stale-choice');
+ context.enemyChoicePickers.get('stale-choice').abort();
+ release(true);
+ await stale;
+ assert.deepEqual(responses,[{type:'ENEMY_CHOICE_RESPONSE1074',id:'named-choice',optionId:'decline'}]);
+});
+
+test('EQ030 Steel Spear stages an actual forced move after entry and rejects stale or closed connections',()=>{
+ const g=fixture(),origin='1,0',to='0,0';
+ g.actions=0;g.equipped.Aldric.Weapon='EQ030';
+ g.tiles[to].edges.E=1;
+ const en={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'spear-forced-target',hp:10,max:10,armor:0,conditions:[],enemyState1074:{}};
+ g.tiles[origin]={id:'L007',name:'Camp',revealed:true,edges:{W:1},enemies:[en]};
+ const entry={entryId:'legal-push',sourceHero:'Aldric',from:origin,to};
+ assert.equal(W.stageSteelSpearForced1061(g,en,entry),null);
+ assert.equal(W.equipmentMeleeReachTarget(g,'Aldric',origin),true);
+ const closed=structuredClone(g);
+ closed.tiles[origin].edges.W=false;
+ assert.equal(W.equipmentMeleeReachTarget(closed,'Aldric',origin),false);
+ assert.equal(W.moveUnit(closed,{type:'moveEnemy',targetUid:en.enemyUid1074,fromKey:origin,toKey:to,forced:true}),false);
+ assert.equal(W.stageSteelSpearForced1061(closed,W.find(closed,en.enemyUid1074).en,entry),null);
+ assert.equal(W.moveUnit(g,{type:'moveEnemy',targetUid:en.enemyUid1074,fromKey:origin,toKey:to,forced:true}),true);
+ assert.ok(W.stageSteelSpearForced1061(g,en,entry));
+ const pending=W.steelSpearForcedPending1061(g);
+ assert.deepEqual([pending.wearer.hero,pending.wearer.copy,pending.from,pending.to],['Aldric','EQ030',origin,to]);
+ const restored=structuredClone(g);
+ assert.deepEqual(W.steelSpearForcedPending1061(restored),pending);
+ restored.equipped.Aldric.Weapon='EQ029';
+ assert.equal(W.steelSpearForcedPending1061(restored),null);
+ const advanced=structuredClone(g);advanced.round++;
+ assert.equal(W.steelSpearForcedPending1061(advanced),null);
+ assert.match(W.resolveSteelSpearForced1061(g,'Aldric',{entryId:'different',accept:true}).error,/current Enemy entry/);
+ assert.match(W.resolveSteelSpearForced1061(g,'Lyra',{entryId:entry.entryId,accept:true}).error,/wearer/);
+ assert.equal(W.resolveSteelSpearForced1061(g,'Aldric',{entryId:entry.entryId,accept:false}).declined,true);
+ assert.equal(en.hp,10);
+ assert.equal(g.actions,0);
+ assert.equal(W.steelSpearForcedPending1061(g),null);
+});

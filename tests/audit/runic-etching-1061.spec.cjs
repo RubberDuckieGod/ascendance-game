@@ -1171,3 +1171,87 @@ for(const [online,prevented] of [[false,false],[true,false],[false,true],[true,t
  await expect(page.getByRole('button',{name:'Finish Flurry',exact:true})).toHaveCount(0);
  expect(nativeDialogs).toEqual([]);
 });
+
+for(const [online,prevented,hero='Aldric'] of [[false,false],[true,false],[false,true],[true,true],[false,false,'Rowan'],[true,false,'Rowan']])
+test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refresh in the same Round (${online?'room':'solo'}${prevented?', prevented opening':''}${hero==='Rowan'?', Rowan Runtime Hero':''})`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [page,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const dialogs=[],wire=[];
+ page.on('websocket',socket=>socket.on('framesent',({payload})=>{
+  try{const packet=JSON.parse(payload);if(packet.type==='COMBAT_COMMAND')wire.push(packet.data)}catch(_){}
+ }));
+ try{
+ await Promise.all([open(page),...(peer?[open(peer)]:[])]);
+ page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const seed=await page.evaluate(({online,prevented,hero})=>{
+  init('Q003',online?[hero,'Lyra']:[hero]);lobbyClose();
+  if(!online)lobbySetMultiplayerControls('local','LOCALRECURVEBOW',hero);
+  Object.assign(g.campaign,{instanceId32537:'rapid-shot-actual-turn',downtime:false,day:2});
+  Object.assign(g,{round:2,activeHero:hero,adventureStarted32723:true,hero:{x:0,y:0}});
+  const owner=ascStatusRules33627.body(g,hero);
+  owner.actions=5;
+  Object.assign(g.equipped[hero],{Weapon:null,Shield:null,Offhand:null,Accessory:[]});
+  const bow=g.equipmentDecks.Rare.indexOf('EQ048'),orb=g.lootDeck.indexOf('LT150');
+  if(bow<0||orb<0)throw Error('Missing the physical Recurve Bow or Orb of Time.');
+  g.equipmentDecks.Rare.splice(bow,1);g.lootDeck.splice(orb,1);
+  addInventoryItem(hero,'EQ048','equipment',1);equipInventoryItem(hero,'equipment:EQ048');
+  addInventoryItem(hero,'LT150','loot',1);
+  const tile=(id,name,edges)=>({...structuredClone(LOCS.find(row=>row.id===id)),name,edges,enemies:[],enc:false,
+   visited:true,revealed:true,revealResolved:true});
+  g.tiles={'0,0':tile('L001','Recurve starting road',{E:true}),
+   '1,0':tile('L005','Recurve firing road',{W:true,E:true}),'2,0':tile('L013','Recurve target road',{W:true})};
+  g.tiles['2,0'].enemies=['First Raider','Second Raider'].map((name,index)=>({...encounterEnemy320(!index&&prevented?'E031':'E001'),
+   name,enemyUid1074:`named-recurve-raider-${index}`,hp:50,max:50,maxHp:50,armor:0}));
+  ascStatus33627.syncSolo();render();
+  const state=serializableGameState();state.adventureStarted32723=true;
+  if(online)state.game.roomAuthority3300={round:g.round,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
+   actions:{[hero]:5,Lyra:3},started:{[hero]:true,Lyra:false},passed:{[hero]:false,Lyra:false},startSeqByHero:{[hero]:1,Lyra:0}};
+  return {state,base:heroAttackValueFor(hero)};
+ },{online,prevented,hero});
+ const {base}=seed,room='RECURVEBOW'+Date.now();
+ const openingDamage=prevented?0:base;
+ if(peer){
+  await fs.writeFile(path.join(server.dir,room+'.json'),JSON.stringify({room,state:seed.state}));
+  await join(page,room,hero);await join(peer,room,'Lyra');
+ }
+ const view=()=> (peer||page).evaluate(hero=>{
+  const S=ascStatusRules33627,unit=S.body(g,hero);
+  return {round:g.round,actions:unit.actions,x:S.position(g,hero).x,
+   activation:g.roomAuthority3300?S.activationToken(g,hero):unit.statusActivation33627?.start,
+   health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ },hero);
+ const initial=await view();expect(initial).toMatchObject({actions:5,x:0,health:{'First Raider':50,'Second Raider':50}});
+ await page.locator('#board .tile[data-key="1,0"] .tname').click();
+ await expect.poll(view).toMatchObject({actions:4,x:1});
+ const target=page.getByRole('dialog',{name:'Choose attack target',exact:true});
+ const rapid=page.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true});
+ const strike=async()=>{await page.locator('#attack').click();await target.getByRole('button',{name:'First Raider',exact:true}).click()};
+ await strike();
+ await expect(rapid.getByRole('button',{name:'First Raider',exact:true})).toHaveCount(0);
+ await rapid.getByRole('button',{name:'Keep first Attack',exact:true}).click();
+ await expect.poll(view).toMatchObject({actions:3,x:1,health:{'First Raider':50-openingDamage,'Second Raider':50}});
+ await strike();await rapid.getByRole('button',{name:'Second Raider',exact:true}).click();
+ const after={...initial,actions:2,x:1,health:{'First Raider':50-openingDamage-base,'Second Raider':51-base}};
+ await expect.poll(view).toEqual(after);
+ if(peer){
+  const shot=wire.find(message=>message.enemyEvents1074?.some(row=>row.attack?.rapidShot1061));
+  expect(shot?.enemyEvents1074).toHaveLength(2);
+  expect(shot?.enemyEvents1074[1].attack.rapidShot1061).toMatchObject({weaponId:'EQ048',priorEventId:shot?.enemyEvents1074[0].attack.eventId});
+  await open(page);await join(page,room,hero);
+ }else{
+  const save=await page.evaluate(()=>buildSaveFile('Recurve Bow after using Rapid Shot'));
+  await page.evaluate(payload=>applyLoadedSave(payload),save);
+ }
+ await expect.poll(view).toEqual(after);
+ await strike();
+ await expect.poll(view).toMatchObject({actions:1,health:{'First Raider':50-openingDamage-2*base,'Second Raider':51-base}});
+ await expect(rapid).toHaveCount(0);
+ await page.evaluate(hero=>extraTurn33621(hero),hero);
+ await expect.poll(async()=>(await view()).activation).not.toBe(initial.activation);
+ const extra=await view();expect(extra.round).toBe(initial.round);
+ await strike();await rapid.getByRole('button',{name:'Second Raider',exact:true}).click();
+ await expect.poll(view).toMatchObject({round:initial.round,actions:extra.actions-1,x:1,
+  health:{'First Raider':50-openingDamage-3*base,'Second Raider':52-2*base}});
+ expect(dialogs).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

@@ -1076,6 +1076,7 @@ function shadowSignalDefeatDraw(heroName,wasExposed,dead){
 }
 function lyraAttackEnemy(e,label,bonus=0,source){
  const world=window.ascEnemyWorld1074;
+ const throwingKnife=source?.card?.id==='H002-006'&&world.find(g,e);
  const backstab=source?.twinfangRoute?.cardId==='H002-002'&&window.ascTwinfangFlurry1061.backstabPrimary(g,'Lyra',{
   key:world.find(g,e).key,en:e,
  },window.ascEnemyRuntime1074.equipmentAttackSource());
@@ -1101,7 +1102,9 @@ function lyraAttackEnemy(e,label,bonus=0,source){
   shadowSignalDefeatDraw('Lyra',exposed,dead);
   if(dead)q001AfterEnemyDefeat();
  }
- return {dmg,dead,wasExposed:exposed};
+ const rapidShot=throwingKnife&&window.ascBasicWeaponFollowUp1061?.chooseThrowingKnifeRapidShot1061(
+  {en:e,t:g.tiles[throwingKnife.key]},source.card);
+ return {dmg,dead,wasExposed:exposed,rapidShot};
 }
 function lyraEnemyHere(label){return chooseEnemyAtTile(g.tiles[key(g.lyra.x,g.lyra.y)],label)}
 function lyraMoveChoice(label,maxSteps=1,freeMoveAction=false){
@@ -1306,7 +1309,12 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
     g.lyra.difficultPrepared=false;
     g.lyra.attackOnlyActions=Math.max(0,Number(g.lyra.attackOnlyActions||0)-1);
    }
-   lyraAttackEnemy(target.en,c.name,0,{card:c,roomStrike});
+   const {rapidShot}=lyraAttackEnemy(target.en,c.name,0,{card:c,roomStrike})||{};
+   if(rapidShot)return rapidShot.then(result=>{
+    if(result===false)return false;
+    if(!roomStrike){discardLyraCard(c);log(`${c.name} resolves and enters Lyra's discard pile.`);}
+    render();
+   });
    if(roomStrike){window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return}
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
@@ -1522,6 +1530,8 @@ async function playLegacyHandButton1061(hero,card,play){
   const held=hand.find(c=>c.id===card.id&&c.uid===card.uid);
   if(!held||!targets.every(Boolean)){log(`${card.name}: the card or target is no longer available.`);return}
   const choice={mode:twinMode,targets,destinationKey};
+  if(knife&&window.ascBasicWeaponFollowUp1061?.kind(hero,held)==='recurve-bow')
+   return await resolveAttackFollowUp1061(hero,()=>play(held,choice),held,targets[0]);
   if(hero!=='Aldric'||!['H001-001','H001-002','H001-006'].includes(held.id))return play(held,choice);
   const game=g;
   legacyAttackFollowUp1061={hero,game,actionsBefore:heroActionCount(hero),deferredPayment:!shieldCharge,
@@ -1859,7 +1869,7 @@ function equipmentRange(hero){
  if(r.includes('ranged'))return 1;
  return 0
 }
-function equipmentRangeLabel(hero){if(['EQ029','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
+function equipmentRangeLabel(hero){if(['EQ029','EQ030','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
 function equippedAbilityText(hero){
  return equippedDefinitions(hero).flatMap(e=>[e.ability1,e.ability2].filter(Boolean).map(x=>`${e.name}: ${x}`))
 }
@@ -5716,8 +5726,11 @@ async function endTurn(){
     if(window.ascEnemyRuntime1074?.entryLoot(en)?.stopMovement)m=0;
     if(en.hp>0)await extraEnemyEntryReactionWindow(en,p,entryRoute);
     if(en.hp<=0){p=findE(en);if(p)p.t.enemies=p.t.enemies.filter(x=>x!==en);log(`${en.name} is Defeated before completing its activation.`);break}
-    const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);if(intercepted){target=intercepted;d=0;break}
-    let vanishedOnEntry=await lyraEnemyEntryReactionWindow(en);
+    const intercepted=window.ascBattlefieldSupport1071.target(g,p.x,p.y);
+    const vanishedOnEntry=!intercepted&&await lyraEnemyEntryReactionWindow(en);
+    if(en.hp>0)await window.ascEnemyRuntime1074?.steelSpearBrace1061(en,entryRoute);
+    if(en.hp<=0)break;
+    if(intercepted){target=intercepted;d=0;break}
     if(vanishedOnEntry){
       // The triggering movement against Lyra ends. Re-evaluate target from the Enemy's new Location.
       target=chooseEnemyTarget(en,p.x,p.y);

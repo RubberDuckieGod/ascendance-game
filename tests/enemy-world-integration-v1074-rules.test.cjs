@@ -8,6 +8,58 @@ function fixture(id,quest='Q024'){
  return {g,enemy};
 }
 
+test('EQ120 Starfall marks an empty in-range Location, preserves other Arcane sources, and renews on a new Encounter',()=>{
+ const {g,enemy}=fixture('E001','Q003'),staff=W.starfallStaff1061;
+ g.equipped={Aldric:{Weapon:'EQ120'},Lyra:{}};
+ g.activeEncounter320={token:'original-starfall-encounter'};
+ g.tiles['0,0'].traits=['Arcane'];
+ const start=structuredClone(g),claim={...staff.ready(g,'Aldric'),tileKey:'1,0'};
+ assert.deepEqual(staff.choices(g,'Aldric').map(({tileKey,count})=>[tileKey,count]),[['0,0',1],['1,0',0]]);
+ assert.match(staff.cast(g,'Aldric',{...claim,tileKey:'2,0'},{roll:2}).error,/in-range/);
+ assert.deepEqual(g,start);
+ const result=staff.cast(g,'Aldric',claim,{roll:2,commandId:'empty-starfall'});
+ assert.deepEqual(result.starfall,{tileKey:'1,0',roll:2,bonus:6,throughRound:2});
+ assert.deepEqual(result.enemyDamage,[]);
+ assert.equal(g.actions,start.actions);
+ assert.equal(enemy.hp,start.tiles['0,0'].enemies[0].hp);
+ assert.equal(W.arcaneLocation(g,'1,0'),true);
+ assert.equal(staff.ready(g,'Aldric'),null);
+ const transferred=structuredClone(g);
+ delete transferred.equipped.Aldric.Weapon;transferred.equipped.Lyra.Weapon='EQ120';
+ assert.equal(staff.ready(transferred,'Lyra'),null);
+ const next=structuredClone(g);next.round=2;
+ next.tiles['1,0'].tempArcane33612UntilRound=10;delete next.starfallStaff1061;
+ staff.preserve(g,next);
+ assert.equal(next.tiles['1,0'].tempArcane33612UntilRound,2);
+ assert.equal(staff.ready(next,'Aldric'),null);
+ const expired=structuredClone(next);expired.round=3;
+ staff.preserve(next,expired);
+ assert.equal(W.arcaneLocation(expired,'1,0'),false);
+ assert.equal(W.arcaneLocation(expired,'0,0'),true);
+ assert.equal(staff.ready(expired,'Aldric'),null);
+ expired.activeEncounter320.token='next-starfall-encounter';
+ assert.equal(staff.ready(expired,'Aldric').encounter,'next-starfall-encounter');
+ expired.conditions=['Disarmed'];
+ assert.equal(staff.ready(expired,'Aldric'),null);
+});
+
+test('EQ120 Starfall follows an open, revealed route and rejects a blocked or concealed Location',()=>{
+ const {g}=fixture('E001','Q003'),staff=W.starfallStaff1061;
+ g.equipped={Aldric:{Weapon:'EQ120'}};
+ g.tiles['1,0'].edges.E=1;
+ g.tiles['2,0']={name:'Long range Location',revealed:true,edges:{W:1},enemies:[]};
+ const targets=()=>staff.choices(g,'Aldric').map(({tileKey})=>tileKey);
+ assert.deepEqual(targets(),['0,0','1,0','2,0']);
+ g.blockedConnections={'1,0>2,0':true};
+ assert.deepEqual(targets(),['0,0','1,0']);
+ delete g.blockedConnections;
+ g.tiles['1,0'].faceDown=true;
+ assert.deepEqual(targets(),['0,0']);
+ g.tiles['1,0'].faceDown=false;
+ g.tiles['1,0'].edges.E={open:false};
+ assert.deepEqual(targets(),['0,0','1,0']);
+});
+
 test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
  const {g,enemy}=fixture('E037','Q003'),S=W.S;
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};

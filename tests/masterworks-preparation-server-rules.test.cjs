@@ -2021,15 +2021,20 @@ function mountainHeartRoomFixture(instance){
  return game;
 }
 
-test('CR098 at the earned Legendary Forge settles the finite Wardblade once and retains Q036 loot', {timeout: 20000}, async () => {
+for(const {id,card,title,cost,materials,retained} of [
+ {id:'CR098',card:'EQ119',title:'CR098 at the earned Legendary Forge settles the finite Wardblade once and retains Q036 loot',
+  cost:250,materials:[['LT070',2],['LT095',1],['LT068',2],['LT100',1]],retained:['LT155','LT159']},
+ {id:'CR099',card:'EQ120',title:'CR099 at the earned Legendary Forge settles the finite Starfall Staff and keeps its earned Ember',
+  cost:275,materials:[['LT062',2],['LT103',1],['LT105',1],['LT159',1]],retained:['LT155']},
+])test(title, {timeout: 20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-ashen-wardblade-room-'));
  const players=[];
  let host;
  try{
   const instance='ashen-wardblade-room',port=await reservePort(),game=mountainHeartRoomFixture(instance),file=path.join(dir,room+'.json');
   game.gold=300;
-  game.inventory.Aldric=[item('LT070',2),item('LT095',1),item('LT068',2),item('LT100',1)];
-  game.lootDeck=['LT159','LT155'];game.equipmentDecks={Legendary:['EQ008','EQ027','EQ119']};
+  game.inventory.Aldric=materials.filter(([material])=>material!=='LT159').map(([material,qty])=>item(material,qty));
+  game.lootDeck=['LT159','LT155'];game.equipmentDecks={Legendary:['EQ008','EQ027',card]};
   Object.assign(game.campaign,{spiritEssenceStock1061:2,blessedSilverStock1061:3,
    ancientBarkStock1061:2,aetherBloomStock1061:2,wargHideStock1061:2});
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
@@ -2043,7 +2048,7 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
   const token=legacy.token((await aldric.state()).data.game);
   assert.equal((await aldric.command({id:'ashen-wardblade-activity',op:'ACTIVITY',type:'Craft',token})).type,'DOWNTIME_COMMAND_ACK');
   const before=(await aldric.state()).data.game;
-  const craft={id:'ashen-wardblade-craft',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR098',craftSite:'L089',token};
+  const craft={id:'legendary-forge-craft',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:id,craftSite:'L089',token};
   await fs.mkdir(file+'.tmp');
   const failed=await aldric.command(craft);
   assert.match(failed.data.reason,/could not be saved/);
@@ -2051,7 +2056,7 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
   await fs.rmdir(file+'.tmp');
   const success=await aldric.command(craft);
   assert.equal(success.type,'DOWNTIME_COMMAND_ACK',success.data.reason);
-  assert.equal(success.data.result.goldSpent,250);
+  assert.equal(success.data.result.goldSpent,cost);
   assert.equal(success.data.result.materialSubstitution,null);
   const peer=(await lyra.state()).data.game;
   for(const player of players)player.socket.terminate();
@@ -2060,12 +2065,12 @@ test('CR098 at the earned Legendary Forge settles the finite Wardblade once and 
   const replay=await rejoined.command(craft);assert.equal(replay.data.duplicate,true);
   assert.deepEqual(replay.data.result,success.data.result);
   for(const saved of [peer,(await rejoined.state()).data.game]){
-   assert.equal(saved.gold,before.gold-250);
+   assert.equal(saved.gold,before.gold-cost);
    assert.equal(saved.actions,before.actions);assert.deepEqual(saved.tiles,before.tiles);
-   assert.deepEqual(saved.lootDiscard,['LT070','LT070','LT095','LT068','LT068','LT100']);
+   assert.deepEqual(saved.lootDiscard,materials.flatMap(([material,qty])=>Array(qty).fill(material)));
    assert.deepEqual(saved.equipmentDecks.Legendary,[]);
-   assert.deepEqual(saved.inventory.Aldric.filter(row=>['LT155','LT159','EQ119'].includes(row.id)),
-    [item('LT155',1),item('LT159',1),{key:'equipment:EQ119',kind:'equipment',id:'EQ119',qty:1}]);
+   assert.deepEqual(saved.inventory.Aldric.filter(row=>['LT155','LT159',card].includes(row.id)),
+    [...retained.map(material=>item(material,1)),{key:`equipment:${card}`,kind:'equipment',id:card,qty:1}]);
    assert.deepEqual(questRewards.mountainHeartChoiceReceipt(saved),earned.data.receipt);
   }
  }finally{
@@ -4672,13 +4677,15 @@ test('EQ134 DT09 returns the physical Balanced Daggers and transfers one stocked
  }
 });
 
-test('EQ094 DT09 preserves the Dragonhide Cuirass as an unmapped Artifact-valued copy',{timeout:20000},async()=>{
+for(const [card,name] of [['EQ094','Dragonhide Cuirass'],['EQ120','Starfall Staff']])test(
+ `${card} DT09 preserves the ${name} as an unmapped Artifact-valued copy`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-eq094-dt09-')),players=[];
  let host;
  try{
   const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
   game.equipmentDecks.Legendary=[];
-  game.inventory.Aldric=[{key:'equipment:EQ094',kind:'equipment',id:'EQ094',qty:1}];
+  const provedCopy={key:`equipment:${card}`,kind:'equipment',id:card,qty:1};
+  game.inventory.Aldric=[provedCopy];
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
   const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
@@ -4687,8 +4694,8 @@ test('EQ094 DT09 preserves the Dragonhide Cuirass as an unmapped Artifact-valued
   assert.equal(available.error,undefined);
   assert.deepEqual(available.options,[]);
   assert.deepEqual(available.unavailable,[]);
-  const itemRef=JSON.stringify(['inventory',0,'equipment:EQ094',null,1,1,before.resourceAuthority3310?.seq??null]);
-  const refused=await owner.command({id:'eq094-keeps-stock',type:'DT09',token,itemRef});
+  const itemRef=JSON.stringify(['inventory',0,provedCopy.key,null,1,1,before.resourceAuthority3310?.seq??null]);
+  const refused=await owner.command({id:card+'-keeps-stock',type:'DT09',token,itemRef});
   assert.equal(refused.type,'DOWNTIME_COMMAND_REJECTED');
   assert.match(refused.data.reason,/salvage copy or its material is unavailable/);
   for(const state of [(await peer.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
