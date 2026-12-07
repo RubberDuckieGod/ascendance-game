@@ -9243,6 +9243,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  locationQuest33627.preserveQ047Gate(current,next,{freshAttempt,phaseResult});
  arcaneWard1061.preserve(current,next,{freshAttempt});
  enemyWorld1074.starfallStaff1061.preserve(current,next,{freshAttempt});
+ enemyWorld1074.earthshatter1061.preserve(current,next,{freshAttempt});
  if(!phaseResult||freshAttempt)temporalStasis1061.preserve(current,next,{freshAttempt});
  preserveLootStockVersions1061(current,next);
  preserveRunicTimeStop1061(current,next,{phaseResult,freshAttempt});
@@ -12802,6 +12803,7 @@ wss.on('connection',ws=>{
    const startTimeStop=cmd.op==='RUNIC_TIME_STOP_START_1061',declineTimeStop=cmd.op==='RUNIC_TIME_STOP_DECLINE_1061';
    const declineArchmageEcho=cmd.op===archmageEcho1061.declineOp;
    const placeArcaneWard=cmd.op===arcaneWard1061.op,starfallCast=cmd.op===enemyWorld1074.starfallStaff1061.op;
+   const earthshatterCast=cmd.op===enemyWorld1074.earthshatter1061.op,areaEquipmentCast=starfallCast||earthshatterCast;
    const startReality=cmd.op==='RUNIC_MASTER_REALITY_1061';
    const titanStart=cmd.op==='TITAN_UNBOUND_START_1061',titanExtra=cmd.op==='TITAN_UNBOUND_EXTRA_1061';
    const aldricDefenseStart=[legendaryBastion1061,legendaryBastion1061.lastCitadel].find(rules=>rules.op===cmd.op);
@@ -13035,9 +13037,9 @@ wss.on('connection',ws=>{
    if(flurryChoice&&(t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g))){
     reject('Resolve the current effect before continuing Flurry.');return;
    }
-   const mechanicsBaseline1061=starfallCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
-     ...(starfallCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
+     ...(areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
    if(extraTurnSource){
     result=beginExtraTurn33621(r,hero,extraTurnSource,extraReaction?.sourceOptions);
@@ -13047,15 +13049,18 @@ wss.on('connection',ws=>{
    else{
     const trial=clone3301(g);setHeroActions3300(trial,hero,t.actions[hero]);
     const typedDivineResolve=[];
-    if(starfallCast){
+    if(areaEquipmentCast){
      if(!ws.joinReady||!ws.rejoinToken3321||t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||
         firstVisit1061.blocking(g,hero)||resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g)){
-      reject('Finish the current effect before using Starfall.');return;
+      reject(`Finish the current effect before using ${earthshatterCast?'Earthshatter':'Starfall'}.`);return;
      }
+     if(earthshatterCast&&cmd.activationSeq!==t.activationSeq){reject('Choose Earthshatter during the current turn.');return;}
      const before=encounterCompletion33627.capture(trial);
      const log=text=>(trial.adventureLog??=[]).unshift(text);
-     result=withEnemyRules1074(trial,()=>enemyWorld1074.starfallStaff1061.cast(trial,hero,cmd,
-      {roll:crypto.randomInt(1,7),commandId:id,log}));
+     const d6=()=>crypto.randomInt(1,7);
+     result=withEnemyRules1074(trial,()=>earthshatterCast?
+      enemyWorld1074.earthshatter1061.cast(trial,hero,cmd,{d6,commandId:id,log}):
+      enemyWorld1074.starfallStaff1061.cast(trial,hero,cmd,{roll:d6(),commandId:id,log}));
      if(!result.error){
       for(const hit of result.enemyDamage.filter(row=>row.removed)){
        const found=enemyWorld1074.find(trial,hit.enemyId,true);
@@ -13839,6 +13844,7 @@ wss.on('connection',ws=>{
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
     if(starfallCast){reject('Starfall Staff could not be saved. Retry the same choice.');return;}
+    if(earthshatterCast){reject('Worldsplitter Earthshatter could not be saved. Retry the same choice.');return;}
     if(disguiseMove){reject('The Goblin Disguise Kit Move could not be saved. Retry the same Move.');return;}
     if(relayApproach){reject('The Relay Vault approach action could not be saved. Try the same action again.');return}
     if(swiftCraftMove){reject('Swift Craft could not be saved. Retry the same Move.');return}

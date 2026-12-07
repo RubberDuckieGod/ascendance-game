@@ -734,11 +734,35 @@ function installDefenseHealing(){
 }
 
 const activeEquipmentAbilities33612={
- EQ020:{name:'Worldsplitter — Earthshatter',use:'eq020Enc'},
+ EQ020:{name:'Worldsplitter — Earthshatter'},
  EQ051:{name:'Starfall Longbow — Falling Star',use:'eq051Enc'},
  EQ120:{name:'Starfall Staff — Starfall',use:'eq120Enc'},
 };
 let activeEquipmentChoice33612=false;
+async function useEarthshatter33612(hero,prompt){
+ const game=G(),world=globalThis.ascEnemyWorld1074,ability=world.earthshatter1061,claim=ability.ready(game,hero);
+ if(!claim){logx('Worldsplitter — Earthshatter requires a living Enemy here and an unused Encounter ability.');return false}
+ const round=game.round,activationSeq=game.roomAuthority3300?.activationSeq;
+ const accepted=await prompt.confirm({title:activeEquipmentAbilities33612.EQ020.name,
+  message:`At ${game.tiles[claim.origin].name}, deal 4 Physical Damage to every Enemy and Knock Down survivors.`,
+  acceptLabel:'Use Earthshatter',declineLabel:'Cancel'});
+ if(!accepted||G()!==game||game.round!==round||game.roomAuthority3300?.activationSeq!==activationSeq||
+    globalThis.controlledHero?.()!==hero)return false;
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom){
+  if(!globalThis.mpConnected?.()){logx('Reconnect before using Earthshatter.');return false}
+  return !!(await globalThis.ascMechanics33621?.command(ability.op,{...claim,activationSeq},hero))?.earthshatter;
+ }
+ const result=ability.cast(game,hero,claim,{commandId:crypto.randomUUID(),log:logx});
+ if(result.error){logx(result.error);return false}
+ for(const hit of result.enemyDamage.filter(row=>row.removed)){
+  const found=world.find(game,hit.enemyId);
+  if(!found)continue;
+  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,activeEquipmentAbilities33612.EQ020.name);
+  found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
+  globalThis.q001AfterEnemyDefeat?.();
+ }
+ renderx();return true;
+}
 async function useStarfallStaff33612(hero,prompt){
  const game=G(),world=globalThis.ascEnemyWorld1074,staff=world.starfallStaff1061,ready=staff.ready(game,hero);
  if(!ready){logx('Starfall Staff — Starfall is unavailable.');return false}
@@ -774,6 +798,10 @@ async function activeEquipmentAbility33612(h,id){
  if(game?.phase!=='Hero Phase'){logx('EQUIPMENT: active abilities may be used during the Hero Phase.');return false}
  const prompt=globalThis.ascGameChoice;
  if(!prompt){logx('EQUIPMENT: choices are still loading.');return false}
+ if(id==='EQ020'){
+  activeEquipmentChoice33612=true;
+  try{return await useEarthshatter33612(h,prompt)}finally{activeEquipmentChoice33612=false}
+ }
  if(id==='EQ120'){
   activeEquipmentChoice33612=true;
   try{return await useStarfallStaff33612(h,prompt)}finally{activeEquipmentChoice33612=false}
@@ -781,46 +809,33 @@ async function activeEquipmentAbility33612(h,id){
  const actor=globalThis.controlledHero?.(),round=game.round,enc=encKey(),p=pos(h),origin=kxy(p.x,p.y);
  const turn=game.roomAuthority3300?.activationSeq,range=Number(globalThis.equipmentRange?.(h)||0);
  if(es(h)[ability.use]===enc){logx(`${ability.name} has already been used this encounter.`);return false}
- const local=id==='EQ020';
  const choices=new Map();
  for(const [key,tile] of Object.entries(game.tiles||{})){
-  const [x,y]=key.split(',').map(Number),distance=local?0:dist(p,{x,y});
-  if(local?key!==origin:distance>range)continue;
+  const [x,y]=key.split(',').map(Number),distance=dist(p,{x,y});
+  if(distance>range)continue;
   const targets=[...(globalThis.livingEnemies?.(tile)||[])];
   if(targets.length)choices.set(key,{tile,distance,targets});
  }
- if(!choices.size){if(local)logx(`${ability.name} requires at least one Enemy in your Location.`);return false}
+ if(!choices.size)return false;
  const enemies=count=>`${count} Enem${count===1?'y':'ies'}`;
  activeEquipmentChoice33612=true;
  try{
-  let destination;
-  if(local){
-   const count=choices.get(origin).targets.length;
-   const accepted=await prompt.confirm({title:ability.name,message:`Deal 4 Physical Damage to all ${enemies(count)} here and Knock Down survivors.`,
-    acceptLabel:'Use Earthshatter',declineLabel:'Cancel'});
-   if(!accepted)return false;
-   destination=origin;
-  }else{
-   const message='Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
-   destination=await prompt.choose({title:ability.name,message,options:[...choices].map(([key,row])=>({
+  const message='Choose a Location. Deal 4 Radiant Damage to each Enemy there.';
+  const destination=await prompt.choose({title:ability.name,message,options:[...choices].map(([key,row])=>({
     id:key,label:row.tile.name,description:enemies(row.targets.length),
-   })),cancelLabel:'Cancel'});
-  }
+  })),cancelLabel:'Cancel'});
   const selected=choices.get(destination);
   if(!selected)return false;
   const current=pos(h),targets=globalThis.livingEnemies?.(selected.tile)||[];
   if(G()!==game||game.phase!=='Hero Phase'||game.round!==round||encKey()!==enc||game.roomAuthority3300?.activationSeq!==turn||
      globalThis.controlledHero?.()!==actor||!eq(h,id)||globalThis.heroDefeated?.(h)||es(h)[ability.use]===enc||
      kxy(current.x,current.y)!==origin||game.tiles?.[destination]!==selected.tile||
-     (!local&&selected.distance>Number(globalThis.equipmentRange?.(h)||0))||targets.length!==selected.targets.length||
+     selected.distance>Number(globalThis.equipmentRange?.(h)||0)||targets.length!==selected.targets.length||
      !targets.every(enemy=>selected.targets.includes(enemy))){
    logx(`EQUIPMENT: ${ability.name} is no longer available for that choice.`);return false;
   }
   es(h)[ability.use]=enc;
-  for(const en of selected.targets){
-   directEnemy(h,{en,t:selected.tile,dist:selected.distance},4,ability.name,id==='EQ051'?'Radiant':'');
-   if(local&&en.hp>0)globalThis.addCond?.(en,'Knocked Down');
-  }
+  for(const en of selected.targets)directEnemy(h,{en,t:selected.tile,dist:selected.distance},4,ability.name,'Radiant');
   renderx();return true;
  }finally{activeEquipmentChoice33612=false}
 }

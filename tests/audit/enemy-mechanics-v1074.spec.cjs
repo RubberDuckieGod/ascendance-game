@@ -143,6 +143,9 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
+  if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
+   throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
+  }
   if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
@@ -314,7 +317,7 @@ for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Ba
 
 for(const multi of [false,true]){
  const mode=multi?'room':'solo';
- test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser})=>{
+ test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser},info)=>{
   const room=await setup(browser,{party:multi?['Aldric','Lyra']:['Aldric'],actor:'Aldric',equipped:{Aldric:{Weapon:'EQ026'}},
    cards:{Aldric:['H001-003']},enemies:[
     {id:'E037',patch:{hp:24,max:24}},{id:'E059',patch:{hp:24,max:24}},
@@ -335,11 +338,13 @@ for(const multi of [false,true]){
    const expected={...basic,actions:1,health:{...basic.health,E059:24-before.base},held:null,discard:[before.held]};
    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
    await reload(room,multi?1:0,{claimTurn:false});
-   await expect.poll(()=>read(room.pages[multi?1:0])).toMatchObject(expected);
+   const reopened=room.pages[multi?1:0];
+   await expect.poll(()=>read(reopened)).toMatchObject(expected);
+   await info.attach('hammer-of-justice-judgment',{body:JSON.stringify({mode,before,basic,after:await read(reopened)}),contentType:'application/json'});
   }finally{await room.close()}
  });
 
- test(`EQ026 ${mode} native Protector’s Oath follows the actual Cut Dead Weight Exhausted choice`,async({browser})=>{
+ test(`EQ026 ${mode} native Protector’s Oath follows the actual Cut Dead Weight Exhausted choice`,async({browser},info)=>{
   const room=await setup(browser,{quest:'Q071',round:1,party:['Aldric','Lyra'],actor:'Aldric',equipped:{Aldric:{Weapon:'EQ026'}},
    heroes:{Aldric:{conditions:['Slowed']}},cards:{Aldric:['H001-001']},
    tiles:{'0,0':{id:'L228',name:'Fallen Sun Road',terrain:'Ruins',revealed:true}}},multi);
@@ -363,6 +368,33 @@ for(const multi of [false,true]){
    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
    await reload(room,peer?1:0,{claimTurn:false});
    await expect.poll(()=>read(peer||owner)).toEqual(after);
+   await info.attach('hammer-of-justice-exhausted',{body:JSON.stringify({mode,before,after:await read(peer||owner)}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+
+ test(`EQ026 ${mode} native Protector’s Oath resumes after Tool Balance removes Disarmed`,async({browser},info)=>{
+  const room=await setup(browser,{quest:'Q055',round:1,party:['Aldric','Lyra'],actor:'Aldric',gold:6,
+   equipped:{Aldric:{Weapon:'EQ026'}},heroes:{Aldric:{conditions:['Disarmed']},Lyra:{key:'1,0'}},
+   tiles:{'1,0':{id:'L189',name:'Leviathan Chainworks',terrain:'Ruins',revealed:true,revealResolved:true,
+    visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>({holder:heroArmorValue('Aldric'),ally:heroArmorValue('Lyra'),
+   oath:ascEnemyWorld1074.protectorsOathArmor1061(g,'Lyra'),actions:g.actions,gold:g.gold,
+   weapon:g.equipped.Aldric.Weapon,condition:g.conditions.map(ascStatusRules33627.name)}));
+  try{
+   const arrival=owner.locator('#firstVisitDialog1061');
+   await expect.poll(()=>read(owner)).toMatchObject({weapon:'EQ026',condition:['Disarmed'],oath:0,actions:3});
+   await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+   await expect(arrival.getByRole('heading',{name:'Tool Balance',exact:true})).toBeVisible();
+   const before=await read(owner);
+   expect(before).toMatchObject({weapon:'EQ026',condition:['Disarmed'],oath:0,gold:6,actions:2});
+   await arrival.getByRole('button',{name:/^Aldric — .*5 Gold/}).click();
+   await expect(arrival).toBeHidden();
+   const after={...before,ally:before.ally+1,oath:1,gold:1,condition:[]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   await reload(room,peer?1:0,{claimTurn:false});
+   await expect.poll(()=>read(peer||owner)).toEqual(after);
+   await info.attach('hammer-of-justice-disarmed',{body:JSON.stringify({mode,before,after:await read(peer||owner)}),contentType:'application/json'});
   }finally{await room.close()}
  });
 }
@@ -1281,6 +1313,38 @@ test('EQ120 Starfall marks the Location for the next Round and enables Arcane In
   await reload(room);
   await expect.poll(read).toMatchObject(mark);
   await info.attach('starfall-arcane-location',{contentType:'application/json',body:JSON.stringify({before,after:await read()})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ020 ${multi?'hosted':'solo'} Earthshatter confirms the named local group and saves one Encounter use`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Lyra',equipped:{Lyra:{Weapon:'EQ020'}},
+  enemies:[{id:'E001',patch:{hp:9,max:9,armor:9,conditions:['Hidden']}},
+   {id:'E002',patch:{hp:3,max:3,armor:7}},
+   {id:'E003',key:'1,0',patch:{hp:10,max:10}}]},multi);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Lyra'),local:g.tiles['0,0'].enemies.map(enemy=>({
+   id:enemyId322(enemy),hp:enemy.hp,down:ascStatusRules33627.has(enemy,'Knocked Down'),
+  })),
+  adjacent:g.tiles['1,0'].enemies[0].hp,ready:!!ascEnemyWorld1074.earthshatter1061.ready(g,'Lyra'),
+ }));
+ try{
+  const before=await read(owner),use=owner.locator('#equippedList [data-active-eq="EQ020"]');
+  const chooser=owner.getByRole('dialog',{name:'Worldsplitter — Earthshatter',exact:true});
+  expect(before).toMatchObject({local:[{id:'E001',hp:9,down:false},{id:'E002',hp:3,down:false}],adjacent:10,ready:true});
+  await owner.locator('#inventoryBtn').click();
+  await use.click();
+  await expect(chooser).toContainText('Enemy rules road 0');
+  await chooser.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await read(owner)).toEqual(before);
+  await use.click();
+  await chooser.getByRole('button',{name:'Use Earthshatter',exact:true}).click();
+  const after={...before,local:[{id:'E001',hp:5,down:true}],ready:false};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  const restored=multi?1:0;
+  await reload(room,restored,{claimTurn:false});
+  await expect.poll(()=>read(room.pages[restored])).toEqual(after);
+  await info.attach('worldsplitter-local-earthshatter',{contentType:'application/json',body:JSON.stringify({before,after})});
  }finally{await room.close()}
 });
 

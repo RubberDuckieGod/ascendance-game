@@ -1348,8 +1348,8 @@ for(const use of ['craft','sale'])test(`LT092 earns its physical Fetish from the
  assert.equal((await claim(rowan)).type,'MECHANICS_COMMAND_REJECTED');
  const prepared=r.read().game,noDefeat=structuredClone(prepared);
  const recipe=crafted.recipe('CR167');
- assert.equal(recipe.tool,'Enchanting Table');
- assert.equal(recipe.tier,'III');
+ assert.deepEqual([recipe.profession,recipe.tier,recipe.tool,recipe.actions,recipe.gold,recipe.result],
+  ['Enchanting','III','Enchanting Table',4,45,'Shaman Ward Token']);
  noDefeat.campaign.downtime=true;
  noDefeat.hero={x:0,y:0};
  Object.assign(noDefeat.heroRuntimeStates.Rowan,{x:0,y:0});
@@ -1442,6 +1442,14 @@ for(const use of ['craft','sale'])test(`LT092 earns its physical Fetish from the
  assert.match(crafted.craftState(brokenTable,'Rowan','CR167').error,/Requires Enchanting Table/);
  const request={id:'PAY-CR167-WARD-TOKEN',token,type:'CraftRecipe',recipeId:'CR167'};
  const submit=()=>rowan.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',request);
+ fs.mkdirSync(blocker);
+ try{
+  const failed=await submit();
+  assert.equal(failed.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Downtime choice could not be saved/);
+  const preserved=r.read().game;
+  for(const field of ['lootDeck','lootDiscard','inventory','partyQuestItems','gold'])assert.deepEqual(preserved[field],before[field],field);
+ }finally{fs.rmdirSync(blocker)}
  const accepted=await submit();
  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
  assert.equal(accepted.data.result.goldSpent,45);
