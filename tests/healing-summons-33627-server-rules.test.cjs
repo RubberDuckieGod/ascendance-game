@@ -157,7 +157,7 @@ function rousingVerseFixture(g,kind){
    }
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  if(level===14)g.xp.Vaelis=10400;
  if(level===16)g.xp.Vaelis=13500;
@@ -172,6 +172,7 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
  Object.assign(g.tiles['0,0'],printed?
   {id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}:
   {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']});
+ if(marked)g.tiles['0,0'].arcaneUntilRound=g.round;
  if(arcane){
   g.heroRuntimeStates.Vaelis.hand.push({id:'H004-019',uid:'intellect-ward',name:'Arcane Ward',cost:2,speed:'Action'});
   g.heroRuntimeStates.Vaelis.deck=['H004-001','H004-004','H004-002','H004-006','H004-007','H004-008']
@@ -657,22 +658,26 @@ test('H004-012 hosted Vaelis can reconnect to his own discard after paying the l
  }finally{resumed?.close();await r.close()}
 });
 
-test('H004-012 hosted Scholar’s Row waives the ally discard from its authored Arcane trait', {timeout:20000},async()=>{
+test('H004-012 hosted Scholar’s Row keeps the ally discard until it has an active Arcane mark', {timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{printed:true}});
  try{
   const before=(await r.b.canonical()).data.game;
   assert.equal(before.tiles['0,0'].id,'L068');assert.equal(before.arcaneWard3259,undefined);
-  assert.equal(require('../public/enemy-world-v1074.js').arcaneLocation(before,'0,0'),true);
+  assert.equal(require('../public/enemy-world-v1074.js').arcaneLocation(before,'0,0'),false);
   const cast=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{
    id:'arcane-intellect-authored-location',cardUid:'intellect-two',recipient:'Aldric'});
   assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
-  assert.deepEqual(cast.data.result,{cardsDrawn:2,waived:true});
+  assert.deepEqual(cast.data.result,{cardsDrawn:2,awaitingDiscard:true});
   const saved=(await r.b.canonical()).data.game;
   assert.equal(R.body(saved,'Vaelis').actions,R.body(before,'Vaelis').actions-1);
   assert.deepEqual(uids(R.body(saved,'Vaelis').discard),['intellect-two']);
   assert.deepEqual(uids(saved.heroHand),['aldric-old','draw-top','draw-next']);
   assert.deepEqual(uids(saved.heroDeck),['deck-bottom']);
-  assert.equal(R.currentArcaneIntellect1061(saved),null);
+  const offer=R.currentArcaneIntellect1061(saved);
+  assert.equal(offer?.recipient,'Aldric');
+  const answer=await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,{offerId:offer.id,discardUid:'draw-top'});
+  assert.equal(answer.type,'MECHANICS_COMMAND_ACK',answer.data.reason);
+  assert.deepEqual(uids((await r.b.canonical()).data.game.heroDiscard),['draw-top']);
  }finally{await r.close()}
 });
 
@@ -723,7 +728,7 @@ test('H004-012 spends an actual Time Stop offer at 0 Actions and preserves the a
 for(const [weapon,field,bodyField] of [['EQ061','runicApprenticeCasts1061','apprenticeStaffUsedEncounter32611'],
  ['EQ074','runicWandCasts1061','wandTimeEncounter32612']])test(
  `H004-012 ${weapon} prices only the first Arcane card in the current Encounter at zero`,{timeout:20000},async()=>{
- const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon,encounter:true,printed:true}});
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon,encounter:true,printed:true,marked:true}});
  try{
   const read=async()=>(await r.b.canonical()).data.game,before=await read(),token=before.activeEncounter320?.token;
   assert.equal(token,'arcane-intellect-equipment-encounter');
@@ -837,10 +842,10 @@ test('H004-012 Master of Reality settles one proven free echo and saves the reci
  }finally{await r.close()}
 });
 
-for(const printed of [false,true])test(`H004-012 EQ072 arms one free Shadow Step ${printed?'after a waived discard':'after the ally’s exact discard'}`,
+for(const marked of [false,true])test(`H004-012 EQ072 arms one free Shadow Step ${marked?'after a waived discard':'after the ally’s exact discard'}`,
  {timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),Wand=require('../public/wand-shadows-1061.js');
- const S=require('../public/status-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ072',printed}});
+ const S=require('../public/status-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ072',marked}});
  try{
   const read=async()=>(await r.b.canonical()).data.game;
   const first=await read();
@@ -858,7 +863,7 @@ for(const printed of [false,true])test(`H004-012 EQ072 arms one free Shadow Step
   assert.equal((await r.a.turn()).pendingByHero.Vaelis,true);
   const step={id:'intellect-shadow-movement',offerId:cast.id,tileKey:'1,0'};
   const move=(actor,args=step)=>actor.rpc('MECHANICS_COMMAND','SHADOW_STEP_1061',args);
-  if(!printed){
+  if(!marked){
    assert.equal(Wand.offer(game,'Vaelis'),null);
    assert.equal((await move(r.a)).type,'MECHANICS_COMMAND_REJECTED');
    const offer=R.currentArcaneIntellect1061(game);

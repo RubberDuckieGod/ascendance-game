@@ -12,7 +12,7 @@ test('EQ120 Starfall marks an empty in-range Location, preserves other Arcane so
  const {g,enemy}=fixture('E001','Q003'),staff=W.starfallStaff1061;
  g.equipped={Aldric:{Weapon:'EQ120'},Lyra:{}};
  g.activeEncounter320={token:'original-starfall-encounter'};
- g.tiles['0,0'].traits=['Arcane'];
+ g.tiles['0,0'].arcaneUntilRound=3;
  const start=structuredClone(g),claim={...staff.ready(g,'Aldric'),tileKey:'1,0'};
  assert.deepEqual(staff.choices(g,'Aldric').map(({tileKey,count})=>[tileKey,count]),[['0,0',1],['1,0',0]]);
  assert.match(staff.cast(g,'Aldric',{...claim,tileKey:'2,0'},{roll:2}).error,/in-range/);

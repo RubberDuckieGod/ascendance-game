@@ -627,9 +627,9 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native M
 });
 
 for(const multi of [false,true])for(const site of ['ordinary','ward','printed'])test(
- `H004-012 ${multi?'hosted':'solo'} native Arcane Intellect ${site==='ordinary'?'persists the ally’s physical discard':site==='ward'?'waives the ally discard at an active Arcane Ward':'waives the ally discard at printed Scholar’s Row'}`,
+ `H004-012 ${multi?'hosted':'solo'} native Arcane Intellect ${site==='ordinary'?'persists the ally’s physical discard':site==='ward'?'waives the ally discard at an active Arcane Ward':'requires the ally’s discard at unmarked Scholar’s Row'}`,
  async({browser},info)=>{
-  const paidWard=site==='ward',printed=site==='printed',arcane=paidWard||printed;
+  const paidWard=site==='ward',printed=site==='printed',arcane=paidWard;
   const location=printed?{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}:
    {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']};
   const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',
@@ -648,7 +648,7 @@ for(const multi of [false,true])for(const site of ['ordinary','ward','printed'])
    pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
   }));
   try{
-   expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(printed);
+   expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(false);
    if(paidWard){
     const ward=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-019').uid);
     await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Ward · 2',exact:true}).click();
@@ -760,7 +760,7 @@ for(const [weapon,record] of [['EQ061','runicApprenticeCasts1061'],['EQ074','run
   equipped:{Vaelis:{Weapon:weapon}},cards:{Vaelis:['H004-012','H004-012'],Mira:['H010-001']},
   deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},activeEncounterToken:token,
   enemies:[{id:'E001',key:'1,0'}],tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',
-   traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}}},true);
+   traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation'],arcaneUntilRound:3}}},true);
  const [owner,peer]=room.pages,native=[];
  for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
  const read=page=>page.evaluate(field=>({actions:heroActionCount('Vaelis'),
@@ -2815,7 +2815,7 @@ for(const {multi,lensPlace} of [{multi:false},{multi:true},{multi:true,lensPlace
 test(lensPlace?`EQ106 hosted paid Arcane Bolt with Arcane at its ${lensPlace} settles damage and the chosen Hex`:
  `${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
  const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider',distant='Outside Arcane Bolt range';
- const arcaneTile={id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']};
+ const arcaneTile={id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:3};
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
   tiles:lensPlace?{[lensPlace==='source'?'0,0':'1,0']:arcaneTile}:undefined,
   cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon,Accessory:lensPlace?['EQ106']:[]}},enemies:[
@@ -3073,16 +3073,18 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Stormcleaver chain
  }finally{await room.close()}
 });
 
-for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds the printed Attack at the caster’s current Location`,async({browser},info)=>{
- const hero='Vaelis',weapon='EQ116',channel=multi?2:1;
+for(const [multi,arcane] of [[true,true],[true,false],[false,false]])test(`${multi?'Room':'Solo'}: EQ116 Channel adds the printed Attack at the caster’s current Location${multi&&!arcane?' (printed trait only)':''}`,async({browser},info)=>{
+ const hero='Vaelis',weapon='EQ116',channel=arcane?2:1;
+ const tiles=multi?{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],
+  ...(arcane?{arcaneUntilRound:3}:{})}}:undefined;
  const room=await setup(browser,{quest:multi?'Q014':'Q003',party:multi?[hero,'Aldric']:[hero],
-  turnActions:{Vaelis:5},equipped:{Vaelis:{Weapon:weapon}},searchLocation:multi?'L068':undefined,
+  turnActions:{Vaelis:5},equipped:{Vaelis:{Weapon:weapon}},tiles,
   cards:{Vaelis:['H004-001','H004-001']},enemies:[{id:'E001',patch:{hp:45,max:45}}]},multi);
  const [owner,peer]=room.pages;
  const read=page=>page.evaluate(()=>{
   const hero='Vaelis',unit=runtimeHeroState(hero),tile=g.tiles[ascEnemyWorld1074.key(ascStatusRules33627.position(g,hero))];
   const enemy=ascEnemyWorld1074.all(g).find(q=>q.en.enemyUid1074==='fixture-E001-0')?.en;
-  return {round:g.round,tile:tile.id,traits:tile.traits,actions:unit.actions,weapon:g.equipped[hero].Weapon,
+  return {round:g.round,tile:tile.id,traits:tile.traits,arcane:extraArcaneHere(hero),actions:unit.actions,weapon:g.equipped[hero].Weapon,
    receipt:g.enemyRules1074?.receipts?.channelAttack1061?.[hero]??null,
    hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),hp:enemy?.hp,
    base:enemy?Math.max(0,extraAttack(hero)+Number(extraArcaneHere(hero))-effArmor(enemy)):null};
@@ -3090,7 +3092,7 @@ for(const multi of [true,false])test(`${multi?'Room':'Solo'}: EQ116 Channel adds
  const bolt=()=>owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Bolt/}).first();
  try{
   const start=await read(owner);
-  expect(start).toMatchObject({weapon,hp:45,actions:5,receipt:null});
+  expect(start).toMatchObject({weapon,hp:45,actions:5,receipt:null,arcane});
   if(multi)expect(start).toMatchObject({tile:'L068',traits:expect.arrayContaining(['Arcane'])});
   await owner.locator('#attack').click();
   await expect.poll(()=>read(owner)).toMatchObject({actions:4,receipt:null});

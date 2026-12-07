@@ -25,6 +25,18 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.quietRoad){
+  const forest=structuredClone(LOCS.find(tile=>tile.id==='L001'));
+  g.tiles['0,0']={...forest,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L001');
+  g.encDeck=[{...card,fixedSeverity:config.severity},
+   {...structuredClone(ENCS.find(entry=>entry.id==='EN028')),fixedSeverity:1},
+   structuredClone(ENCS.find(entry=>entry.id==='EN020'))];
+  g.encDiscard=[];g.activeEncounter320=null;g.round=2;
+  g.hp=4;g.conditions=['Regrouped','Shaken','Poisoned'];
+  g.inventory.Aldric=[{key:'loot:LT012',kind:'loot',id:'LT012',qty:1}];
+  render();return;
+ }
  if(config.oasisEcho){
   const settledLocation=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),visited:true,revealed:true,revealResolved:true,enemies:[]});
   const oasis=settledLocation('L220'),moonwell=settledLocation('L218');
@@ -341,5 +353,56 @@ for(const online of [false,true])for(const severity of [5,7])test(
   expect(room.errors).toEqual([]);
   await info.attach('oasis-echo-native-receipt',{contentType:'application/json',body:JSON.stringify({online,severity,before,
    settled:await actor.evaluate(oasisEchoView)})});
+ }finally{if(room)await room.close();await server.close()}
+});
+
+function quietRoadView(game=g){
+ const ids=cards=>(cards||[]).map(card=>card.uid||card.id);
+ return {hp:game.hp,actions:game.actions,conditions:game.conditions.map(ascStatusRules33627.name).sort(),
+  rations:game.inventory.Aldric.filter(item=>item.id==='LT012').map(item=>item.qty),lootDiscard:game.lootDiscard,
+  deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+  hand:ids(game.heroHand),heroDeck:ids(game.heroDeck),bonus:game.searchNextEncounterMod||0,
+  restTurn:game.mechanics33621?.heroes?.Aldric?.restTurn||null};
+}
+
+for(const online of [false,true])for(const severity of [3,7])test(
+ `EN030 actual Quiet Road ${severity===3?'resolves a full free Rest':'reserves one bonus for the next rolled Travel'} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN030',severity,quest:'Q003',quietRoad:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(quietRoadView);
+  expect(before).toMatchObject({conditions:['Poisoned','Regrouped','Shaken'],rations:[1],lootDiscard:[],
+   deck:['EN030','EN028','EN020'],discard:[],bonus:0,restTurn:null});
+  expect(before.hp).toBeLessThanOrEqual(7);
+  const draw=async id=>{
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await actor.waitForFunction(wanted=>pEnc?.card?.id===wanted,id);
+   return actor.evaluate(()=>({severity:pEnc.severity,base:pEnc.baseRoll,mode:pEnc.severityMode}));
+  };
+  expect(await draw('EN030')).toMatchObject({severity,mode:'fixed'});
+  await actor.locator('#resolveEnc').click();
+  if(severity===3)await actor.getByRole('dialog',{name:'Quiet Road'}).getByRole('button',{name:'Aldric',exact:true}).click();
+  const expected={...before,deck:['EN028','EN020'],discard:['EN030'],hp:before.hp+(severity===3?5:2)};
+  if(severity===3)Object.assign(expected,{conditions:['Poisoned'],rations:[],lootDiscard:['LT012'],
+   hand:[...before.hand,before.heroDeck[0]],heroDeck:before.heroDeck.slice(1),restTurn:expect.stringMatching(/^2:/)});
+  else expected.bonus=1;
+  await expect.poll(()=>actor.evaluate(quietRoadView)).toEqual(expected);
+  const after=await actor.evaluate(quietRoadView);
+  if(peer)expect(await peer.evaluate(quietRoadView,await canonical(peer))).toEqual(after);
+  let fixed=null,rolled=null;
+  if(severity===7){
+   fixed=await draw('EN028');expect(fixed).toMatchObject({severity:1,mode:'fixed'});
+   expect((await actor.evaluate(quietRoadView)).bonus).toBe(1);
+   await actor.locator('#resolveEnc').click();
+   await actor.waitForFunction(()=>!pEnc);
+   rolled=await draw('EN020');expect(rolled).toEqual({severity:rolled.base+2,base:rolled.base,mode:'rolled'});
+   expect((await actor.evaluate(quietRoadView)).bonus).toBe(0);
+   if(peer)expect((await canonical(peer)).searchNextEncounterMod).toBe(0);
+  }
+  expect(room.errors).toEqual([]);
+  await info.attach('quiet-road-native-receipt',{contentType:'application/json',body:JSON.stringify({online,severity,before,after,fixed,rolled})});
  }finally{if(room)await room.close();await server.close()}
 });

@@ -283,8 +283,8 @@ test('H004-012 preserves its resolving physical card through a self draw and wai
  Object.assign(printed.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],
   keywords:['Arcane','Investigation'],tempArcane33612UntilRound:printed.round-1,arcaneWard32527:{triggers:3}});
  assert.deepEqual(R.drawArcaneIntellect1061(expired,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
- assert.deepEqual(R.drawArcaneIntellect1061(printed,'Aldric',card.uid),{cardsDrawn:2,waived:true});
- assert.equal(R.currentArcaneIntellect1061(printed),null);
+ assert.deepEqual(R.drawArcaneIntellect1061(printed,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
+ assert.equal(R.currentArcaneIntellect1061(printed).recipient,'Aldric');
  assert.deepEqual(R.drawArcaneIntellect1061(arcane,'Aldric',card.uid),{cardsDrawn:2,waived:true});
  assert.deepEqual(arcane.heroHand,[old,{...old,uid:'other'}]);assert.deepEqual(arcane.heroDeck,[]);
  assert.equal(R.currentArcaneIntellect1061(arcane),null);

@@ -4713,7 +4713,7 @@ test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one
  assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
 });
 
-for(const lensPlace of [null,'source','target'])test(lensPlace?`EQ106 named Arcane Bolt ${lensPlace==='source'?'gains one damage from printed Arcane terrain':'gains no damage when only the target is Arcane'}`:
+for(const lensPlace of [null,'source','target','printed source'])test(lensPlace?`EQ106 named Arcane Bolt ${lensPlace==='source'?'gains one damage from its marked Arcane source':lensPlace==='target'?'gains no damage when only the target is Arcane':'gains no damage from a printed Arcane trait alone'}`:
  'EQ073 named Arcane Bolt saves the exact card, Action, damage and Hex as one room transaction',async()=>{
  const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
  const printed=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8')
@@ -4725,7 +4725,9 @@ for(const lensPlace of [null,'source','target'])test(lensPlace?`EQ106 named Arca
   g.equipped[hero]={Weapon:'EQ073',Accessory:lensPlace?['EQ106']:[]};
   g.inventory[hero]=lensPlace?[{id:'EQ106',key:'equipment:EQ106',kind:'equipment',qty:1}]:[];
   if(lensPlace){
-   Object.assign(g.tiles[lensPlace==='source'?'0,0':'1,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+   const tile=g.tiles[lensPlace==='target'?'1,0':'0,0'];
+   Object.assign(tile,{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+   if(lensPlace!=='printed source')tile.arcaneUntilRound=g.round;
    g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies.push(enemy);
    g.tiles['2,0'].enemies.push({...copy(enemy),enemyUid1074:'bolt-outside-printed-range'});
   }
@@ -5879,7 +5881,7 @@ for(const arcane of [true,false])test(`EQ121 paid Meteor Shard's positive select
  }
 });
 
-for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles the first Hero card Attack in its ${mode} case`,async()=>{
+for(const mode of ['ordinary','arcane','printed trait only','parallel'])test(`EQ116 Channel settles the first Hero card Attack in its ${mode} case`,async()=>{
  const arcane=mode==='arcane',parallel=mode==='parallel';
  const hero='Vaelis',owned={id:'H004-001',uid:'channeling-arcane-bolt-1',name:'Arcane Bolt',category:'Attack',
   speed:'Action',cost:1,traits:'Arcane; Spell',keywords:'Arcane',rules:'Make a basic Attack against an enemy in your Location or a connected Location.'};
@@ -5887,8 +5889,8 @@ for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles t
  const intellect={id:'H004-012',uid:'prior-arcane-intellect',name:'Arcane Intellect',category:'Support',
   speed:'Action',cost:1,traits:'Arcane; Spell',keywords:'Arcane',rules:'Draw 2 cards.'};
  const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:20,max:20},setup(g,enemy){
-  const quest=arcane?'Q014':'Q003';
-  Object.assign(g.campaign,{currentQuest:quest,activeEvent:arcane?'WE005':'WE001',questStatus:{[quest]:'Available'}});
+  const scholarsRow=arcane||mode==='printed trait only',quest=scholarsRow?'Q014':'Q003';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:scholarsRow?'WE005':'WE001',questStatus:{[quest]:'Available'}});
   g.activeHero=hero;g.partyHeroes=[hero,'Aldric'];g.levels[hero]=1;
   g.heroRuntimeStates={[hero]:{x:0,y:0,hp:7,maxHp:7,actions:0,conditions:[],deck:[],hand:[owned,another],discard:[]}};
   g.equipped[hero]={Weapon:'EQ116',Accessory:[]};
@@ -5897,7 +5899,8 @@ for(const mode of ['ordinary','arcane','parallel'])test(`EQ116 Channel settles t
    const unit=g.heroRuntimeStates[hero];unit.discard=[intellect];unit.playedSpellRound=g.round;
    W.state(g).runicVaelisSpells1061={round:g.round,resolved:[{cardId:intellect.id,cardUid:intellect.uid}]};
   }
-  if(arcane)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round});
+  if(scholarsRow)Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+  if(arcane)g.tiles['0,0'].arcaneUntilRound=g.round;
   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies=[enemy];
  }});
  const read=async client=>(await client.canonical()).data.game;
@@ -10231,7 +10234,7 @@ test('EQ096 Arcane Thread follows the paid Arcane Ward in authenticated room Arm
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';g.hero.x=1;
   g.heroRuntimeStates={Vaelis:{hp:12,maxHp:12,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
-  Object.assign(g.tiles['0,0'],{id:'L024',name:'Ritual Circle',traits:['Ritual Site'],keywords:['Arcane','Corrupted']});
+  Object.assign(g.tiles['0,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']});
   g.equipped.Vaelis={Armor:'EQ096',Accessory:[]};g.inventory.Vaelis=[];
  }});
  const base=require('../public/hero-reference-33628.js').get('Vaelis',1).armor;

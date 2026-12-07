@@ -7406,3 +7406,108 @@ test('EN096 authenticated Oasis Echo preserves exact targets, Critical Sunfall, 
   assert.deepEqual(read().game.encDiscard,saved.encDiscard);
  });
 });
+
+test('EN030 authenticated Quiet Road verifies all health, Rest, chosen Status and later rolled Severity',async t=>{
+ const cases=[
+  {name:'1–2 recovers one Health per living Hero',severity:1,hp:[8,4]},
+  {name:'3–4 offers ordinary zero-Action Rest and saves its real healing, draw and ration spend',severity:3,
+   rest:true,answers:{rest:'Lyra'},hp:[7,8],rejoin:true},
+  {name:'3–4 can decline without healing, treating or spending rations',severity:4,answers:{rest:'decline'},hp:[7,3]},
+  {name:'5–6 recovers one for everyone and removes only the selected Condition',severity:5,
+   answers:{'cleanse-hero':'Lyra',cleanse:'Poisoned'},hp:[8,4],cleanse:true},
+  {name:'7+ recovers two and preserves its +1 through a fixed draw until the next rolled Travel',severity:7,hp:[9,5],later:true},
+  {name:'WE001 adds its own one to the ordinary rolled draw',rolled:true,modifier:1},
+  {name:'WE002 adds no roll increase or Goblin when there are no Enemies to replace',rolled:true,quest:'Q004',event:'WE002',modifier:0},
+  {name:'The WE003 missed-path penalty still adds its printed one to the Quiet Road roll',rolled:true,quest:'Q007',event:'WE003',modifier:1},
+  {name:'WE004 still suppresses the ordinary Travel draw and keeps the card',severity:7,suppressed:true,quest:'Q010',event:'WE004'},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-quiet-road-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ const forest={...regionalEncounterSites.FOREST,visited:true,revealed:true,edges:{N:1},enemies:[]};
+ const deeper={id:'L002',name:'Dense Woods',terrain:'Forest',traits:['Outdoor','Forest'],visited:true,revealed:true,edges:{S:1},enemies:[]};
+ const caravan={id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Road'],visited:true,revealed:true,edges:{N:1},enemies:[]};
+ const regroupedCard={id:'H002-001',uid:'quiet-road-regrouped-card',name:'Quick Stab'};
+ const ration={key:'loot:LT012',kind:'loot',id:'LT012',qty:1};
+ for(const [index,spec] of cases.entries()){
+  const g=fixture(),quest=spec.quest||'Q003',event=spec.event||'WE001';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+  if(event==='WE003')g.worldEventAuthority33627={settlements:{[g.campaign.instanceId32537+'|WE002']:{event:'WE002',required:false}}};
+  g.tiles={'0,0':event==='WE003'?caravan:forest,'0,-1':deeper};
+  g.activeEncounter320=null;g.gold=37;g.hp=7;g.lyra.hp=3;g.lyra.y=-1;
+  g.conditions=['Weakened'];g.lyra.conditions=['Regrouped','Poisoned','Shaken'];
+  g.lyraDeck=[regroupedCard];g.inventory.Lyra=[ration];g.actions=3;g.lyra.actions=0;
+  const cards=regionalEncounterCards.catalog(g),byId=id=>cards.find(card=>card.id===id);
+  g.encDeck=[{...byId('EN030'),...(spec.rolled?{}:{fixedSeverity:spec.severity})}];
+  if(spec.later)g.encDeck.push({...byId('EN028'),fixedSeverity:1},byId('EN020'));
+  g.encDiscard=[];
+  fs.writeFileSync(path.join(dir,`QUIET-${index}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,spec] of cases.entries())await t.test(spec.name,async()=>{
+  const room=`QUIET-${index}`,file=path.join(dir,room+'.json'),saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,message=>message.type==='ROOM_STATE');
+   return {client,token:(await client.wait(at,message=>message.type==='REJOIN_CREDENTIAL')).data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const before=saved().game;
+  async function draw(id){return actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id,source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});}
+  const first=await draw('quiet-road-draw');
+  assert.equal(first.type,'EXPLORATION_COMMAND_ACK',first.data.reason);
+  if(spec.suppressed){
+   assert.equal(first.data.result.skipped,true);assert.deepEqual(saved().game,before);return;
+  }
+  const pending=first.data.result.pending;
+  assert.equal(pending.card.id,'EN030');
+  if(spec.rolled){
+   assert.equal(pending.severityMode,'rolled');assert.equal(pending.worldModifier,spec.modifier);
+   assert.equal(pending.severity,pending.baseRoll+spec.modifier);
+   assert.deepEqual(saved().game.tiles['0,0'].enemies,[]);return;
+  }
+  assert.equal(pending.severity,spec.severity);
+  const resolve={id:'quiet-road-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:spec.answers||{}};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(spec.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const snapshot=(await actor.canonical()).data;
+   assert.equal(snapshot.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN030');
+   if(snapshot.game.roomAuthority3300.turnHero!=='Aldric')assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const held=saved();fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(saved(),held);
+  }
+  const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve);
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',resolve)).data.duplicate,true);
+  const game=(await peer.canonical()).data.game;
+  assert.deepEqual([game.hp,game.lyra.hp],spec.hp);assert.deepEqual([game.actions,game.lyra.actions],[before.actions,before.lyra.actions]);
+  assert.deepEqual(game.conditions,before.conditions);
+  assert.deepEqual(game.lyra.conditions,spec.rest?['Poisoned']:spec.cleanse?['Regrouped','Shaken']:before.lyra.conditions);
+  assert.deepEqual(game.lyraHand,spec.rest?[regroupedCard]:before.lyraHand);
+  assert.deepEqual(game.inventory.Lyra,spec.rest?[]:[ration]);
+  assert.deepEqual(game.lootDiscard,spec.rest?['LT012']:before.lootDiscard);
+  assert.deepEqual(game.encDiscard.map(card=>card.id),['EN030']);
+  if(spec.rest)assert.equal(game.mechanics33621.heroes.Lyra.restTurn,'1:1');
+  if(spec.later){
+   assert.equal(game.searchNextEncounterMod,1);
+   const fixed=await draw('quiet-road-fixed');assert.equal(fixed.type,'EXPLORATION_COMMAND_ACK',fixed.data.reason);
+   const fixedCard=fixed.data.result.pending;
+   assert.equal(fixedCard.card.id,'EN028');assert.equal(fixedCard.severity,1);
+   assert.equal(saved().game.searchNextEncounterMod,1);
+   const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'quiet-road-fixed-resolve',encounterSerial33621:fixedCard.encounterSerial33621,encounterChoices1070:{}});
+   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+   const increase=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'quiet-road-rolled',source:'Travel',worldModifier:1,origin:{x:0,y:0,hero:'Aldric'}});
+   assert.equal(increase.type,'EXPLORATION_COMMAND_ACK',increase.data.reason);
+   assert.equal(increase.data.result.pending.card.id,'EN020');
+   assert.equal(increase.data.result.pending.severity,increase.data.result.pending.baseRoll+2);
+   assert.equal(saved().game.searchNextEncounterMod,0);
+  }
+ });
+});
