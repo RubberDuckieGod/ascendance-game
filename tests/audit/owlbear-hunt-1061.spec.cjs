@@ -340,7 +340,7 @@ test('CR179 solo uses earned feathers and preserves the crafted bundle through a
  await page.evaluate(({arena})=>{const save=buildSaveFile('Prepared for ranged combat');(0,eval)('('+arena+')')(save.state.game);closeInventory();applyLoadedSave(save);lobbyClose();render()},{arena:fletchingArena.toString()});
  await prepareBundle(page);
  const before=await page.evaluate(fletchingStock);
- await chooseFletchingAttack(page,'Cancel Attack');
+ await chooseFletchingAttack(page,'Cancel');
  await expect.poll(()=>page.evaluate(fletchingStock)).toEqual(before);
  await chooseFletchingAttack(page,'Primary target');
  await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
@@ -404,7 +404,7 @@ test('CR179 room stores the crafted bundle and spends it once across an authenti
   await openFletchingRoom(owner);await join(owner,code,'Aldric');await claimFletchingTurn(owner);
   const before=await owner.evaluate(fletchingStock);
   expect(before).toMatchObject({bundle:1,armed:true,actions:3});
-  await chooseFletchingAttack(owner,'Cancel Attack');
+  await chooseFletchingAttack(owner,'Cancel');
   await expect.poll(()=>peer.evaluate(fletchingStock)).toEqual(before);
   await chooseFletchingAttack(owner,'Primary target');
   await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
