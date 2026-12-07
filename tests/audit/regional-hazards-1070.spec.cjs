@@ -740,7 +740,7 @@ gameTest('EQ108 EN056 two-client native wearer answers Vanish after the Phoenix 
     return {...structuredClone(row),revealed:true,revealResolved:true,visited:true,enemies:[]};
    };
    g.tiles={'0,0':tile('L106'),'1,0':tile('L107')};
-   g.hero={x:1,y:0};Object.assign(g.lyra,{x:1,y:0,hp:8,conditions:[]});
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:[]});
    const epic=g.equipmentDecks.Epic,copyIndex=epic.indexOf('EQ108');
    if(copyIndex<0)throw Error('Missing physical Cloak of Vanishing');
    epic.splice(copyIndex,1);g.equipped.Lyra.Accessory=['EQ108'];
@@ -763,27 +763,27 @@ gameTest('EQ108 EN056 two-client native wearer answers Vanish after the Phoenix 
    hidden:ascStatusRules33627.has(g.lyra,'Hidden'),uses:g.cloakVanish1061?.uses?.Lyra?.length||0,
    heart:g.campaign.magmaVentPhoenixHeart1061?.target||null,
    fire:g.inventory.Aldric?.find(row=>row.id==='LT034')?.qty||0,
-   enemy:g.tiles['1,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,
+   enemy:g.tiles['0,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,
    discard:g.encDiscard.map(row=>row.uid),
   }));
-  await actor.evaluate(()=>startEncounter('Travel',{x:1,y:0,hero:'Aldric'}));
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
   await expect(actor.locator('#encName')).toHaveText('Magma Vent');
   await expect(actor.locator('#severity')).toContainText('7 (Fixed');
   const before=await read(wearer),button=(page,name)=>page.locator('.hazard-owner-choice1070').getByRole('button',{name,exact:true});
-  expect(before).toMatchObject({hp:1,lyra:8,pos:1,hidden:false,uses:0,heart:null,fire:0,enemy:0,discard:[]});
+  expect(before).toMatchObject({hp:1,lyra:8,pos:0,hidden:false,uses:0,heart:null,fire:0,enemy:0,discard:[]});
   await expect(button(wearer,'Use Phoenix Heart for Aldric')).toBeVisible();
-  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await expect(button(wearer,'Vanish · Forge-Shrine')).toHaveCount(0);
   await button(wearer,'Use Phoenix Heart for Aldric').click();
-  await expect(button(wearer,'Vanish · Crystal Fault')).toBeVisible();
-  await expect(button(actor,'Vanish · Crystal Fault')).toHaveCount(0);
-  await button(wearer,'Vanish · Crystal Fault').click();
-  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await expect(button(wearer,'Vanish · Forge-Shrine')).toBeVisible();
+  await expect(button(actor,'Vanish · Forge-Shrine')).toHaveCount(0);
+  await button(wearer,'Vanish · Forge-Shrine').click();
+  await expect(button(wearer,'Vanish · Forge-Shrine')).toHaveCount(0);
   await expect.poll(()=>read(wearer)).toEqual(before);
   await open(wearer,server);await join(wearer,room,'Lyra');
   await expect.poll(()=>read(wearer)).toEqual(before);
-  await expect(button(wearer,'Vanish · Crystal Fault')).toHaveCount(0);
+  await expect(button(wearer,'Vanish · Forge-Shrine')).toHaveCount(0);
   await resolve(actor);
-  const settled={...before,hp:before.max,lyra:6,pos:0,hidden:true,uses:1,heart:'Aldric',fire:1,enemy:1,discard:['native-magma-vent']};
+  const settled={...before,hp:before.max,lyra:6,pos:1,hidden:true,uses:1,heart:'Aldric',fire:1,enemy:1,discard:['native-magma-vent']};
   for(const page of [actor,wearer])await expect.poll(()=>read(page)).toEqual(settled);
   await info.attach('magma-vent-wearer',{body:JSON.stringify({before,after:await read(wearer)}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
@@ -912,5 +912,61 @@ for(const recycle of [false,true])gameTest(`EN052 hosted paid Echoing Causeway F
   await open(peer,server);await join(peer,room,'Lyra');
   await expect.poll(()=>read(peer)).toEqual(expected);
   await info.attach('causeway-first-visit-order',{contentType:'application/json',body:JSON.stringify({move,draw,wire,after:await read(peer)})});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+gameTest('L107 native paid Forge-Shrine entry protects both Heroes from Magma Vent and keeps the saved rite',async({browser,server},info)=>{
+ const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
+ const [actor,wearer]=await Promise.all(contexts.map(context=>context.newPage())),room='NATIVEFORGERITE'+Date.now();
+ try{
+  await Promise.all([open(actor,server),open(wearer,server)]);
+  const state=await actor.evaluate(()=>{
+   init('Q029',['Aldric','Lyra']);lobbyClose();
+   const tile=(id,visited)=>{
+    const authored=LOCS.find(row=>row.id===id);
+    if(!authored)throw Error('Missing '+id);
+    return {...structuredClone(authored),enemies:[],revealed:true,revealResolved:true,visited};
+   };
+   g.tiles={'0,0':tile('L106',true),'1,0':tile('L107',false)};
+   g.hero={x:0,y:0};Object.assign(g.lyra,{x:1,y:0,hp:8,conditions:[]});
+   const epic=g.equipmentDecks.Epic,cloak=epic.indexOf('EQ108');
+   if(cloak<0)throw Error('Missing physical Cloak of Vanishing');
+   epic.splice(cloak,1);g.equipped.Lyra.Accessory=['EQ108'];
+   (g.equippedInstances1061??={}).Lyra={'Accessory:0':{
+    id:'EQ108',key:'equipment:EQ108',kind:'equipment',qty:1,instanceId:'l107-native-cloak',
+   }};
+   g.inventory.Aldric=[];
+   g.inventory.Lyra=[{id:'LT157',key:'loot:LT157',kind:'loot',qty:1}];
+   const vent=ascEncounterDeckRules33624.catalog(g).find(row=>row.id==='EN056');
+   if(!vent)throw Error('Missing Magma Vent');
+   Object.assign(g,{activeHero:'Aldric',round:3,phase:'Hero Phase',actions:3,hp:1,conditions:[],
+    lootDeck:['LT031','LT034'],encDeck:[{...vent,uid:'l107-native-magma',fixedSeverity:3}],encDiscard:[],adventureStarted32723:true});
+   Object.assign(g.campaign,{activeEvent:'WE010',c3Instability:2});
+   return serializableGameState();
+  });
+  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state}));
+  await join(actor,room,'Aldric');await join(wearer,room,'Lyra');await claim(actor);
+  const read=page=>page.evaluate(()=>({
+   hp:g.hp,lyra:g.lyra.hp,actions:g.actions,location:ascEnemyWorld1074.key(g.hero),
+   rite:g.enemyRules1074?.receipts?.ancestralForgeRite1061??null,heart:g.campaign.phoenixHeartSpent33612??false,
+   hidden:ascStatusRules33627.has(g.lyra,'Hidden'),vanish:g.cloakVanish1061?.uses?.Lyra?.length||0,
+   fire:g.inventory.Aldric?.find(row=>row.id==='LT034')?.qty||0,discard:g.encDiscard.map(row=>row.uid),
+  }));
+  const startingChoice=actor.locator('#firstVisitDialog1061[open]');
+  if(await startingChoice.isVisible())await startingChoice.getByRole('button',{name:/Decline this feature|No eligible option — continue/}).click();
+  await expect.poll(()=>read(wearer)).toEqual({hp:1,lyra:8,actions:3,location:'0,0',rite:null,
+   heart:false,hidden:false,vanish:0,fire:0,discard:[]});
+  await actor.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText('Magma Vent');
+  await expect(actor.locator('#severity')).toContainText('3 (Fixed');
+  await expect(wearer.locator('.hazard-owner-choice1070').getByRole('button',{name:/Phoenix Heart|Vanish/})).toHaveCount(0);
+  await resolve(actor);
+  const settled={hp:1,lyra:8,actions:2,location:'1,0',rite:{round:3,byHero:{
+   Aldric:{tileKey:'1,0',type:'heat',prevented:1},Lyra:{tileKey:'1,0',type:'heat',prevented:1},
+  }},heart:false,hidden:false,vanish:0,fire:1,discard:['l107-native-magma']};
+  for(const page of [actor,wearer])await expect.poll(()=>read(page)).toEqual(settled);
+  await open(wearer,server);await join(wearer,room,'Lyra');
+  await expect.poll(()=>read(wearer)).toEqual(settled);
+  await info.attach('forge-shrine-rite',{body:JSON.stringify(settled),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

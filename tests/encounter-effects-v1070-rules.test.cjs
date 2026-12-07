@@ -2540,7 +2540,7 @@ function magmaVanishFixture(severity,{hero='Rowan',rowanAtVent=true,heart=false}
  const vent=card('EN056'),g=fixture(vent);
  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010'});
  g.tiles={
-  '0,0':{id:'L107',name:'Sacred Forge',terrain:'Forge',revealed:true,visited:true,enemies:[],edges:{W:1}},
+  '0,0':{id:'L114',name:'Magma Channel',terrain:'Magma',revealed:true,visited:true,enemies:[],edges:{W:1}},
   '-1,0':{id:'L106',name:'Crystal Fault',terrain:'Cavern',revealed:true,visited:false,enemies:[],edges:{E:1}},
  };
  g.equipped[hero]={Accessory:['EQ108']};
@@ -2641,4 +2641,86 @@ test('EN056 terrain filters new draws and preserves a legacy reserved physical c
  g.tiles['0,0'].terrain='Magma';
  g.tiles['0,0'].faceDown=true;
  assert.match(E.resolve(g,p,{},env).error,/acting Hero’s revealed Encounter Location/);
+});
+
+function forgeRiteFixture(severity){
+ const {g,p}=magmaVanishFixture(severity);
+ const {gameRuntime}=require('./ironspine-survey-fixture.cjs'),runtime=gameRuntime();
+ runtime.init('Q029',['Aldric']);
+ const authored=(id,visited)=>({...structuredClone(runtime.LOCS.find(tile=>tile.id===id)),revealed:true,visited,enemies:[]});
+ g.tiles={'0,0':authored('L106',true),'1,0':authored('L107',false)};
+ p.origin={x:1,y:0};p.firstVisitTileKey='1,0';
+ return {g,p};
+}
+
+test('L107 Ancestral Forge-Rite prevents each present Hero’s first Magma Vent damage before Phoenix Heart or Vanish',()=>{
+ const W=require('../public/enemy-world-v1074.js'),{g,p}=forgeRiteFixture(3);
+ g.hero.x=1;W.heroMoved(g,'Aldric','0,0');
+ g.heroRuntimeStates.Rowan.x=1;
+ g.hp=1;g.inventory.Rowan=[{id:'LT157',kind:'loot',key:'loot:LT157',qty:1}];
+ assert.deepEqual(E.hazardOwnerOptions(g,p,'Rowan'),[]);
+ assert.equal(g.enemyRules1074?.receipts.ancestralForgeRite1061,undefined);
+ const result=E.resolve(g,p,{},env),game=result.game;
+ assert.ok(game,result.error);
+ assert.equal(game.hp,1);
+ assert.equal(game.heroRuntimeStates.Rowan.hp,g.heroRuntimeStates.Rowan.hp);
+ assert.deepEqual(game.enemyRules1074.receipts.ancestralForgeRite1061,{round:1,byHero:{
+  Aldric:{tileKey:'1,0',type:'heat',prevented:1},Rowan:{tileKey:'1,0',type:'heat',prevented:1},
+ }});
+ assert.equal(game.campaign.phoenixHeartSpent33612,undefined);
+ assert.equal(game.cloakVanish1061,undefined);
+ assert.equal(game.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
+ assert.deepEqual(game.encDiscard.map(row=>row.uid),['live-magma']);
+ assert.match(E.resolve(game,p,{},env).error,/already resolved/);
+ const loaded=JSON.parse(JSON.stringify(game)),later={...p,source:'Travel',encounterSerial33621:2,firstVisitTileKey:null};
+ assert.deepEqual(E.hazardOwnerOptions(loaded,later,'Rowan').map(option=>option.value),[
+  'use-phoenix-heart:Aldric','decline-phoenix-heart',
+ ]);
+ const saved=E.resolve(loaded,later,{'phoenix-heart':'use-phoenix-heart:Aldric','magma-vanish-Rowan':'stay'},env).game;
+ assert.equal(saved.hp,S.maxHp(game,'Aldric'));
+ assert.equal(saved.heroRuntimeStates.Rowan.hp,loaded.heroRuntimeStates.Rowan.hp-1);
+ assert.ok(S.has(saved.heroRuntimeStates.Rowan,'Hidden'));
+ assert.equal(saved.cloakVanish1061.uses.Rowan.length,1);
+});
+
+test('L107 Ancestral Forge-Rite retains its first reduction after no loss and unavoidable Heat',()=>{
+ const W=require('../public/enemy-world-v1074.js'),{g,p}=forgeRiteFixture(5);
+ g.hero.x=1;W.heroMoved(g,'Aldric','0,0');
+ g.conditions=['Guarded','Protected'];
+ const result=E.resolve(g,p,{},env),after=result.game;
+ assert.ok(after,result.error);
+ assert.equal(after.hp,g.hp-1);
+ assert.ok(S.has(after,'Guarded'));
+ assert.ok(S.has(after,'Protected'));
+ assert.equal(after.enemyRules1074.receipts.ancestralForgeRite1061,undefined);
+ assert.equal(after.tiles['1,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,1);
+ const next={...p,severity:1,source:'Travel',firstVisitTileKey:null,encounterSerial33621:2};
+ const zero=E.resolve(after,next,{},env).game;
+ assert.equal(zero.hp,after.hp);
+ assert.ok(!S.has(zero,'Protected'));
+ assert.equal(zero.enemyRules1074.receipts.ancestralForgeRite1061,undefined);
+ const ready=E.resolve(zero,{...next,encounterSerial33621:3},{},env).game;
+ assert.equal(ready.hp,zero.hp);
+ assert.equal(ready.enemyRules1074.receipts.ancestralForgeRite1061.byHero.Aldric.prevented,1);
+ assert.ok(S.has(ready,'Guarded'));
+});
+
+test('L107 an actual Fire entry consumes the same Hero reduction as Heat and a new Round restores it',()=>{
+ const W=require('../public/enemy-world-v1074.js'),{g,p}=forgeRiteFixture(1);
+ W.state(g).pieces.push({id:'forge-fire',kind:'Fire',key:'1,0',sourceId:'E014',sourceUid:'forge-bomber',
+  ability:'E014.FireBomb',active:true});
+ g.hero.x=1;W.heroMoved(g,'Aldric','0,0');
+ assert.equal(g.hp,7);
+ assert.deepEqual(W.state(g).receipts.ancestralForgeRite1061.byHero.Aldric,{tileKey:'1,0',type:'fire',prevented:1});
+ const after=E.resolve(g,p,{},env).game;
+ assert.equal(after.hp,6);
+ assert.equal(after.enemyRules1074.receipts.ancestralForgeRite1061.byHero.Aldric.type,'fire');
+ const loaded=JSON.parse(JSON.stringify(after));
+ W.preserve(after,loaded);
+ loaded.round++;
+ const next=E.resolve(loaded,{...p,source:'Travel',firstVisitTileKey:null,encounterSerial33621:2},{},env).game;
+ assert.equal(next.hp,6);
+ assert.deepEqual(next.enemyRules1074.receipts.ancestralForgeRite1061,{round:2,byHero:{
+  Aldric:{tileKey:'1,0',type:'heat',prevented:1},
+ }});
 });

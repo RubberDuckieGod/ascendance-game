@@ -839,7 +839,7 @@ function phoenixHeartDamagePlan(g,p){
  const encounter=/\bHazard\b/i.test(String(p.card.type||''))?
   'ENC1070-'+R.sourceReceipt(g,'encounter-effect-1070',String(serial)):null;
  const targets=living(g).filter(h=>!S.offBoard(body(g,h))&&at(pos(g,h))===origin&&(!activeHeroOnly||h===actor));
- return {actor,origin,activeHeroOnly,targets,amount:magmaVent&&severity===3?2:1,context:{encounter,unavoidable:magmaVent&&severity===2}};
+ return {actor,origin,activeHeroOnly,targets,amount:magmaVent&&severity===3?2:1,context:{encounter,unavoidable:magmaVent&&severity===2,...(magmaVent?{damageType:'Heat'}:{})}};
 }
 function encounterPhoenixHeart(g,p,{origin,activeHeroOnly,targets,amount,context}){
  if(context.unavoidable||p.truePaths33621?.chosen===null||g.campaign?.[phoenixHeartSpent]||g.phase!=='Hero Phase')return null;
@@ -1106,12 +1106,12 @@ function continueUndertow(current,actor,{serial,choices={}}={},env={}){
   return {game:g,result:{changed:true,heroChanged:true,resourceChanged:true,fullStateChanged:true,messages,undertow:progress}};
  }catch(err){return err?.choice?{choice:err.choice}:{error:err?.error||String(err?.message||err)}}
 }
-function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly,phoenixHeart,weatheredSource1061=false}){
+function dealEncounterDamage(g,h,n,{encounter,unavoidable=false,log,hasLivingAlly,phoenixHeart,weatheredSource1061=false,damageType}){
  const b=body(g,h);if(!b||b.hp<=0)return;
  const before=Number(b.hp),amount=encounter?S.trailwiseDamage(g,h,n,{encounter,unavoidable,log}):n;
  let saved=false;
  if(unavoidable){b.hp=Math.max(0,before-amount);S.lastCitadelHealthLoss1061(g,h,before,b.hp,encounter||'Encounter damage')}
- else if(amount)S.heroDamage(g,h,amount,{log,damageSource1061:encounter||'Encounter damage',weatheredSource1061,
+ else if(amount)S.heroDamage(g,h,amount,{log,damageType,damageSource1061:encounter||'Encounter damage',weatheredSource1061,
   beforeDefeat:phoenixHeart?()=>{saved=true;return true;}:undefined});
  if(saved){
   const {receipt,...record}=phoenixHeart;

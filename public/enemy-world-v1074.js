@@ -863,7 +863,7 @@ function forgeHeatEntry1061(g,hero,fromKey,to,options){
   log(options,'Forge Heat: '+hero+' is Guarded.');
   return receipt;
  }
- const damageOptions={unavoidable,...(unavoidable?{preventDamage:false}:{}),damageSource1061:'WE011 Forge Heat'};
+ const damageOptions={unavoidable,...(unavoidable?{preventDamage:false}:{}),damageType:'Heat',damageSource1061:'WE011 Forge Heat'};
  const completedQ032=campaign.questStatus?.Q032==='Completed'||campaign.history?.some(row=>row.quest==='Q032'&&row.outcome==='Completed');
  if(completedQ032&&partyHoldsQuestItem(g,'LT170')&&receipts.forgeHeatRegulator1061?.round!==round){
   receipts.forgeHeatRegulator1061={round,hero,to,item:'LT170',prevented:1};
