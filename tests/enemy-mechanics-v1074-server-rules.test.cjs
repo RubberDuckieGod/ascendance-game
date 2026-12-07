@@ -24980,3 +24980,95 @@ for(const scenario of ['Exposed hit','Ethereal prevention','original Attack defe
  }else assert.equal(rules.offer(after,hero),null);
  t.diagnostic(JSON.stringify({opening:paid.event.afterDamage,secondary:alive.hp-(remaining?.hp??0),card:card.uid}));
 });
+
+for(const [quest,event,location,boss,op,field,tileKey] of [
+ ['Q051','WE017','L176','E097','Q051_FINAL_BELL_LOCK_1074','lockId','0,0'],
+ ['Q063','WE021','L215','E115','Q063_FINAL_SOLAR_SEAL_1074','sealId','1,0'],
+ ['Q066','WE022','L224','E120','Q066_FINAL_MIRROR_WARD_1074','wardId','0,2'],
+])test(`H005-018 hosted ${quest} offers the declared final-objective Attack to Rowan’s held Dodge Roll`,{timeout:14000},async()=>{
+ const rule=require('../public/dodge-roll-1061.js');
+ const palace=quest==='Q066',sourceKey=palace?'0,1':tileKey,prior=quest==='Q063',accept=!palace;
+ const objectives=palace?['L223#0','L223#1','L224#0']:[0,1,2].map(index=>location+'#'+index);
+ const name=quest+'-DODGE-ROLL-PAID-FINAL',save=path.join(dir,name+'.json');
+ const seeded=fixture(boss,{setup(g,enemy){
+  rowanDodgeFixture(g);
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},
+   c56Quest:{id:quest,resolved:false,counters:{},flags:{revealed:{[location]:true,...(palace?{L223:true}:{})}},
+    objectives:Object.fromEntries(objectives.map((id,index)=>[id,{loc:id.split('#')[0],hp:Number(index===2),max:2}]))}});
+  g.tiles['0,0'].enemies=[];
+  if(palace){
+   const [origin,throne,hall]=Object.values(g.tiles);
+   g.tiles={'0,0':{...origin,id:'L219',edges:{S:1},enemies:[]},
+    '0,1':{...throne,id:'L223',edges:{N:1,S:1},revealed:true,enemies:[enemy]},
+    '0,2':{...hall,id:'L224',edges:{N:1},revealed:true,enemies:[]}};
+  }else Object.assign(g.tiles[tileKey],{id:location,revealed:true,enemies:[enemy]});
+  const [x,y]=tileKey.split(',').map(Number),[rx,ry]=sourceKey.split(',').map(Number);
+  g.partyHeroes=['Lyra','Rowan'];g.activeHero='Lyra';
+  Object.assign(g.lyra,{x,y,hp:50,maxHp:50,actions:2});
+  const rowan=S.body(g,'Rowan');Object.assign(rowan,{x:rx,y:ry,hp:25,maxHp:25,conditions:prior?['Guarded']:[]});
+  if(prior)S.recordApplication(rowan,'Guarded',{round:g.round,duration:'Until the end of your next activation.',
+   sourceHero:'Lyra',sourceToken:'previous-guard-source'});
+  g.roomAuthority3300={version:'3.36.21',round:1,turnHero:'Lyra',started:{Lyra:true,Rowan:true},
+   actions:{Lyra:2,Rowan:0}};
+ }});
+ fs.writeFileSync(save,JSON.stringify({state:{game:seeded,adventureStarted32723:true}}));
+ const actor=await connect(name,'Lyra'),owner=await connect(name,'Rowan');
+ for(const socket of [actor,owner])await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ const paid=await actor.rpc('MECHANICS_COMMAND',op,{id:quest+'-PAY-FINAL-DODGE',tileKey,[field]:objectives[2]});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const enemyId=paid.data.result.enemyId;
+ const reply=await actor.wait(actor.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074');
+ const {effect,state,token,beforeDigest}=reply.data,game=state.game,rowan=S.body(game,'Rowan');
+ const previous=copy(rowan.statusDurations33628?.Guarded),hp=rowan.hp;
+ const trace=await resolvePrintedDodgeAttack(game,{target:'Rowan',objectiveEffect:effect,async requestChoice(hero,_phase,category,proof){
+  assert.equal(hero,'Rowan');assert.equal(category,'dodgeRoll1061');
+  assert.equal(proof.enemyId,enemyId);assert.equal(proof.enemyKey,sourceKey);
+  assert.equal(proof.cardUid,dodgeRollCard.uid);assert.match(proof.hitId,/\/1$/);
+  assert.equal(rowan.hp,hp);
+  const packet=(id,request=proof)=>({id,phaseTxnId:token,sourceUid:enemyId,targetId:'Rowan',
+   sourceHash1074:C.source.sha256,dodgeRoll1061:request});
+  const invalid=quest+'-DOES-NOT-EXIST-SECOND-ATTACK',ownerBefore=owner.messages.length;
+  const sent=actor.send('ENEMY_CHOICE_REQUEST1074',packet(invalid,{...proof,hitId:proof.hitId.replace(/1$/,'2')}));
+  const refused=await Promise.race([
+   owner.wait(ownerBefore,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===invalid),
+   actor.wait(sent,m=>/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(m.type)&&m.data?.id===invalid),
+  ]);
+  assert.equal(refused.type,'ENEMY_CHOICE_REJECTED1074',JSON.stringify(refused.data));
+  assert.match(refused.data.reason,/one Attack/);
+  const id=quest+'-DECLARED-ROWAN-DODGE',at=owner.messages.length;
+  const workerAt=actor.send('ENEMY_CHOICE_REQUEST1074',packet(id));
+  const offered=await Promise.race([
+   owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data?.id===id),
+   actor.wait(workerAt,m=>/^ENEMY_CHOICE_(RESULT|REJECTED)1074$/.test(m.type)&&m.data?.id===id),
+  ]);
+  assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(offered.data));
+  assert.equal(offered.data.responderRole,'Rowan');
+  assert.match(offered.data.prompt,/targets Rowan/);
+  const optionId=accept?'dodge':'decline';
+  const wrong=await actor.wait(actor.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId}),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data?.id===id);
+  assert.match(wrong.data.reason,/owner/i);
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+  const approved=await actor.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+  assert.deepEqual(approved.data.dodgeRoll1061,accept?{enemyId,hitId:proof.hitId,cardUid:dodgeRollCard.uid}:undefined);
+  return approved.data;
+ }});
+ assert.equal(game.lyra.hp,50,trace.log.join('\n'));
+ assert.ok(rowan.hp<hp,trace.log.join('\n'));
+ assert.equal(rowan.actions,0);
+ assert.deepEqual(rowan.hand,accept?[]:[dodgeRollCard]);
+ assert.deepEqual(rowan.discard,accept?[dodgeRollCard]:[]);
+ assert.deepEqual(rowan.statusDurations33628?.Guarded,previous);
+ assert.equal(S.has(rowan,'Guarded'),prior);
+ assert.equal(rule.active(rowan),false);
+ const done=await actor.wait(actor.send('ENEMY_ACTIVATION_RESULT1074',{token,beforeDigest,sourceHash1074:C.source.sha256,state}),
+  m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ assert.equal(done.type,'ENEMY_ACTIVATION_ACK1074',done.data.reason);
+ const saved=JSON.parse(fs.readFileSync(save,'utf8')).state.game,stored=S.body(saved,'Rowan');
+ assert.equal(stored.hp,rowan.hp);
+ assert.equal(saved.lyra.actions,1);
+ assert.deepEqual(stored.hand,rowan.hand);
+ assert.deepEqual(stored.discard,rowan.discard);
+ assert.deepEqual(stored.statusDurations33628?.Guarded,previous);
+ assert.equal(W.state(saved).pending.some(W.isFinalObjectiveAttack),false);
+});

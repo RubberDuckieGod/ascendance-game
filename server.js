@@ -7329,8 +7329,19 @@ function dodgeRollChoice1061(r,rn,ws,id,cmd,g,reject){
  if(!job||cmd.targetId!==rule.hero||!request||request.enemyId!==cmd.sourceUid){
   reject('Dodge Roll requires Rowan’s declared Attack in the current Enemy job.');return;
  }
+ const W=enemyWorld1074,immediate=job===r.enemyActivation1074;
+ const immediateSource=immediate?W.find(g,job.enemyId,false):null;
+ const immediateEnemy=immediateSource?.en.roomEnemyId3301;
+ if(W.isFinalObjectiveAttack(job.effect)){
+  const en=immediateSource?.en;
+  const hitId=en&&W.phaseToken(g)+':'+W.uid(g,en)+':'+(Number(en.enemyState1074?.activationSerial||0)+1)+'/1';
+  if(!en||request.enemyId!==immediateEnemy||request.hitId!==hitId||request.enemyKey!==job.effect.key||
+     request.route!==undefined||request.command!==undefined){
+   const spec=W.finalObjectiveAttackSpec(g);
+   reject(`The final ${spec.label} grants the ${spec.attacker} one Attack at the paid Location.`);return;
+  }
+ }
  const plays=job.dodgeRollPlays1061??=new Map();
- const immediateEnemy=job===r.enemyActivation1074?enemyWorld1074.find(g,job.enemyId,false)?.en.roomEnemyId3301:null;
  const ballista=Object.hasOwn(request,'ballistaIndex');
  const shot=ballista&&job===r.phaseTxn3320&&enemyWorld1074.q010BallistaShot(g,request.ballistaIndex);
  const redirect=job.holdTheLine1061?.get(request.hitId);
