@@ -13686,3 +13686,111 @@ for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'so
   expect(after.lyra).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
  }
 });
+
+for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethereal opening','original card defeat'])test(
+ `EQ041 native ${multi?'hosted':'solo'} Lyra Death from the Shadows separates its own rewards from Twin Strike (${scenario})`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-020',ethereal=scenario==='Ethereal opening',cardDefeat=scenario==='original card defeat';
+ const targetName='Chosen Signature Enemy',hp=ethereal?7:cardDefeat?9:28,actions=ethereal?2:3;
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:actions},
+  heroes:{[hero]:{conditions:['Hidden','Stealth'],stealth:true}},equipped:{[hero]:{Weapon:'EQ041'}},
+  cards:{[hero]:[cardId,'H002-001','H002-003','H002-006','H002-012']},
+  deckCards:{[hero]:['H002-002','H002-004','H002-010','H002-011']},
+  tiles:{'1,0':{name:'Signature Road',visited:true,revealed:true}},enemies:[
+   {id:ethereal?'E031':'E001',key:'0,0',patch:{name:targetName,hp,max:hp,armor:0,conditions:cardDefeat?[]:['Exposed'],activatedRound:3}},
+   ...(!ethereal?[{id:'E001',key:'0,0',patch:{name:'Other Local Raider',hp:24,max:24,armor:0,activatedRound:3}}]:[]),
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,prompts=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(name=>{
+  const status=ascStatusRules33627,enemy=g.tiles['0,0'].enemies.find(row=>row.name===name);
+  return {turn:g.roomAuthority3300?.turnHero??g.activeHero,round:String(g.round),actions:heroActionCount('Lyra'),x:g.lyra.x,
+   hidden:status.has(g.lyra,'Hidden'),stealth:!!g.lyra.stealth||status.has(g.lyra,'Stealth'),exposed:status.has(enemy,'Exposed'),
+   hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),
+   offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+   signatureMove:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(row=>row.cardId==='H002-020')?.id??null,
+   ethereal:enemy?.enemyState1074?.receipts?.EtherealForm??null,
+   health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp])))};
+ },targetName);
+ const play=owner.locator('#lyraHand').getByRole('button',{name:/^Death from the Shadows/});
+ const targetChooser=owner.getByRole('dialog',{name:'Death from the Shadows: Choose an Enemy',exact:true});
+ const twin=owner.getByRole('button',{name:`Twin Strike → ${targetName} · 0 Actions`,exact:true});
+ const signatureMove=owner.getByRole('button',{name:'Resolve Death from the Shadows',exact:true});
+ const flurry=owner.getByRole('button',{name:'Flurry → Signature Road · 0 Actions',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0],held=before.hand.slice(1);
+  expect(before).toMatchObject({turn:hero,actions,x:0,hidden:true,stealth:true,exposed:!cardDefeat,
+   discard:[],offer:null,signatureMove:null,flurry:null});
+  expect(uid).toMatch(/^H002-020-/);
+  expect(before.deck[0]).toBeTruthy();
+  await play.click();
+  if(!ethereal){
+   await expect(targetChooser.getByRole('button',{name:'Other Local Raider',exact:true})).toBeEnabled();
+   if(!cardDefeat){
+    await targetChooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+    expect(await read(owner)).toEqual(before);
+    await play.click();
+   }
+   await targetChooser.getByRole('button',{name:targetName,exact:true}).click();
+  }
+  await expect(cardDefeat?signatureMove:twin).toBeEnabled();
+  await expect(cardDefeat?twin:signatureMove).toHaveCount(0);
+  await expect(flurry).toHaveCount(0);
+  const pending=await read(owner),firstHealth={...before.health};
+  if(cardDefeat)delete firstHealth[targetName];
+  else if(!ethereal)firstHealth[targetName]=14;
+  expect(pending).toMatchObject({turn:hero,actions:actions-2,hidden:false,stealth:cardDefeat,exposed:false,discard:[uid],flurry:null,
+   signatureMove:cardDefeat?expect.any(String):null,offer:cardDefeat?null:{cardId,cardUid:uid},
+   hand:cardDefeat?[...held,before.deck[0]]:held,deck:cardDefeat?before.deck.slice(1):before.deck});
+  expect(pending.health).toEqual(firstHealth);
+  if(ethereal)expect(pending.ethereal).toBe(pending.round);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   await expect(peer.getByRole('button',{name:/^Twin Strike →|^Resolve Death from the Shadows$/})).toHaveCount(0);
+   const first=(await commands(owner)).find(packet=>packet.data.enemyEvents1074?.some(hit=>hit.attack?.deathFromShadowsCard1061));
+   const [hit]=first?.data.enemyEvents1074??[];
+   expect(hit).toMatchObject({incoming:cardDefeat?12:14,attack:{deathFromShadowsCard1061:{cardUid:uid}}});
+   if(cardDefeat)expect(first.data.weaponAttack33621?.twinfangDeathFromShadows1061).toBeUndefined();
+   else{
+    expect(first.data.weaponAttack33621.twinfangDeathFromShadows1061).toEqual({cardUid:uid});
+    expect(hit.enemyId).toEqual(pending.offer.enemyId);
+   }
+   wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  if(cardDefeat){
+   await signatureMove.click();
+   const destination=owner.getByRole('dialog',{name:'Death from the Shadows: choose a connected revealed Location',exact:true});
+   await destination.getByRole('button',{name:'Signature Road',exact:true}).click();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,actions:1,stealth:true,
+    hand:pending.hand,deck:pending.deck,signatureMove:null,flurry:null,offer:null,health:firstHealth});
+  }else{
+   await twin.click();await expect(twin).toHaveCount(0);
+   await expect(signatureMove).toHaveCount(0);
+   const struckHealth={...firstHealth};
+   if(ethereal)delete struckHealth[targetName];
+   else struckHealth[targetName]=7;
+   for(const page of room.pages){
+    await expect.poll(()=>read(page)).toMatchObject({actions:actions-2,hidden:false,stealth:false,exposed:false,offer:null,
+     signatureMove:null,hand:held,deck:before.deck,discard:[uid]});
+    expect((await read(page)).health).toEqual(struckHealth);
+   }
+   if(peer){
+    const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangDeathFromShadows1061);
+    expect(second?.data.weaponAttack33621.acceptTwinfangDeathFromShadows1061).toEqual({
+     receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+    expect(second.data.enemyEvents1074).toBeUndefined();wire.push(second);
+   }
+   if(ethereal){
+    await expect(flurry).toBeEnabled();await flurry.click();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,signatureMove:null,offer:null,flurry:null});
+   }else await expect(flurry).toHaveCount(0);
+  }
+  expect(prompts).toEqual([]);
+ }finally{
+  await info.attach('lyra-death-from-the-shadows-twinfang',{body:JSON.stringify({wire,prompts,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});
