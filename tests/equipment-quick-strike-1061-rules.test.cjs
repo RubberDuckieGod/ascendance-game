@@ -374,7 +374,7 @@ test('EQ041 replaces the legacy prompt only for the exact saved Precision Bolt e
 test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload without another card draw or Action',()=>{
  const fs=require('node:fs'),vm=require('node:vm'),attack=require('../public/enemy-hero-attack-v1074.js');
  const source=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
- const start=source.indexOf('function localQuickStrikeTwin1061('),end=source.indexOf('function renderCardTwinStrike1061(',start);
+ const start=source.indexOf('function localLyraCardTwin1061('),end=source.indexOf('function renderCardTwinStrike1061(',start);
  assert.ok(start>=0&&end>start);
  const original=game(),hero='Lyra',card={id:'H002-001',uid:'paid-quick-strike'};
  original.activeHero=hero;
@@ -404,7 +404,7 @@ test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload wi
   ascEnemyHeroAttack1074:attack,recordKill32521:(actor,enemy,label)=>deaths.push({actor,id:enemy.enemyUid1074,label})}};
  vm.runInNewContext(source.slice(start,end),sandbox);
  const ready=Flurry.cardOffer(restored,hero);
- const result=sandbox.localQuickStrikeTwin1061(hero,Flurry,ready);
+ const result=sandbox.localLyraCardTwin1061(hero,Flurry,ready);
  assert.equal(result.cost,0);
  assert.equal(result.damage,3);
  assert.deepEqual(deaths,[{actor:hero,id:enemy.enemyUid1074,label:'Twin Strike'}]);
@@ -421,4 +421,40 @@ test('EQ041 solo Quick Strike can take its saved zero-Damage hit after reload wi
  statusSandbox.syncSolo();
  assert.deepEqual(ends,[hero]);
  assert.ok(logs.some(line=>line.includes('Twin Strike')));
+});
+
+for(const prevented of [false,true])test(`EQ041 solo Expose Weakness ${prevented?'keeps Exposed absent on an Ethereal Form hit':'spends the exact Exposed bonus on its named Twin Strike'}`,()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),attack=require('../public/enemy-hero-attack-v1074.js');
+ const source=fs.readFileSync(require.resolve('../public/mechanics-runtime-33621.js'),'utf8');
+ const start=source.indexOf('function localLyraCardTwin1061('),end=source.indexOf('function renderCardTwinStrike1061(',start);
+ assert.ok(start>=0&&end>start);
+ const g=game(),hero='Lyra',card={id:'H002-003',uid:'paid-expose-weakness'};
+ g.activeHero=hero;Object.assign(g.lyra,{x:0,actions:1,statusActivation33627:{start:'lyra-turn'}});
+ g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};g.lyraDiscard=[card];
+ g.lyraHand=[{...card,uid:'reserve-expose-weakness'}];g.lyraDeck=[{id:'H002-002',uid:'draw-pile-backstab'}];
+ const id=prevented?'E031':'E001';
+ const enemy={...structuredClone(W.C.get(id)),enemyId:id,enemyUid1074:'chosen-weak-point-target',hp:24,armor:0};
+ g.tiles['0,0'].enemies.push(enemy);
+ const primary=W.damageEnemy(g,enemy,3,{attackerId:hero,attackerKind:'hero',isAttack:true,eventId:'weak-point-primary'});
+ assert.equal(primary.damage,prevented?0:3);
+ assert.equal(W.exposeWeakness1061(g,enemy,primary.damage),!prevented);
+ const hit={enemyId:enemy.enemyUid1074,hpAfter:enemy.hp,tileAfter:'0,0',eventId:'weak-point-primary'};
+ assert.ok(Flurry.armCard(g,hero,{...hit,receiptId:hit.eventId,cardUid:card.uid,cardId:card.id},hit));
+ const restored=JSON.parse(JSON.stringify(g)),target=restored.tiles['0,0'].enemies[0];
+ const sandbox={G:()=>restored,fail:error=>({error}),log(){},window:{ascEnemyWorld1074:W,ascStatusRules33627:S,
+  ascEnemyRuntime1074:{handles:()=>true,damage:(en,amount,frame)=>W.damageEnemy(restored,en,amount,frame).damage},ascEnemyHeroAttack1074:attack}};
+ vm.runInNewContext(source.slice(start,end),sandbox);
+ const offer=Flurry.cardOffer(restored,hero);
+ assert.equal(offer.cardId,card.id);
+ assert.equal(S.has(target,'Exposed'),!prevented);
+ const base=attack.resolve(restored,hero,{key:'0,0'},{enemy:target}).attackValue;
+ const result=sandbox.localLyraCardTwin1061(hero,Flurry,offer);
+ assert.equal(result.damage,base+Number(!prevented)-1);
+ assert.equal(target.hp,hit.hpAfter-result.damage);
+ assert.equal(S.has(target,'Exposed'),false);
+ assert.equal(Object.values(target.statusDurations33628||{}).some(meta=>meta.source===card.id),false);
+ assert.equal(restored.lyra.actions,1);
+ for(const list of ['lyraHand','lyraDiscard','lyraDeck'])assert.deepEqual(restored[list],g[list]);
+ assert.equal(Flurry.cardOffer(restored,hero),null);
+ assert.equal(Flurry.used(restored,hero),true);
 });

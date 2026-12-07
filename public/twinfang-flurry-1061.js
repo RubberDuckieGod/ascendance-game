@@ -11,9 +11,18 @@
  const precisionField='twinfangPrecisionBolt1061',declinePrecisionOp='DECLINE_TWINFANG_PRECISION_1061';
  const cardRoutes=Object.freeze({
   Mira:{cardId:'H010-001',accept:'acceptTwinfangPrecision1061',decline:declinePrecisionOp,eventPrefix:'TWINFANG-PRECISION:'},
-  Lyra:{cardId:'H002-001',accept:'acceptTwinfangQuickStrike1061',decline:'DECLINE_TWINFANG_QUICK_STRIKE_1061',eventPrefix:'TWINFANG-QUICK-STRIKE:'},
+  Lyra:{cardId:'H002-001',claim:'twinfangQuickStrike1061',accept:'acceptTwinfangQuickStrike1061',decline:'DECLINE_TWINFANG_QUICK_STRIKE_1061',eventPrefix:'TWINFANG-QUICK-STRIKE:'},
  });
- const cardRoute=hero=>Object.hasOwn(cardRoutes,hero)?cardRoutes[hero]:null;
+ const exposeWeaknessRoute={cardId:'H002-003',claim:'twinfangExposeWeakness1061',accept:'acceptTwinfangExposeWeakness1061',
+  decline:'DECLINE_TWINFANG_EXPOSE_WEAKNESS_1061',eventPrefix:'TWINFANG-EXPOSE-WEAKNESS:'};
+ function cardRoute(hero,cardId){
+  if(hero==='Lyra'&&cardId===exposeWeaknessRoute.cardId)return exposeWeaknessRoute;
+  const route=Object.hasOwn(cardRoutes,hero)?cardRoutes[hero]:null;
+  return route&&(cardId===undefined||route.cardId===cardId)?route:null;
+ }
+ function cardDeclineOp(hero,op){
+  return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&op===exposeWeaknessRoute.decline);
+ }
  const location=(game,hero)=>W().key(S().position(game,hero));
  function copyId(game,hero){
   if(!S().wearWeapon(game,hero,'EQ041'))return null;
@@ -30,12 +39,12 @@
   return ready&&!ready.finished&&ready.from===location(game,hero)&&ready.weapon===copyId(game,hero)&&
    ready.actions===Number(S().body(game,hero)?.actions)?ready:null;
  }
- function paidCard(game,hero,cardUid){
-  const route=cardRoute(hero),discard=hero==='Lyra'?game?.lyraDiscard:S().body(game,hero)?.discard;
+ function paidCard(game,hero,cardUid,cardId){
+  const route=cardRoute(hero,cardId),discard=hero==='Lyra'?game?.lyraDiscard:S().body(game,hero)?.discard;
   return !!route&&typeof cardUid==='string'&&!!cardUid&&discard?.some(card=>card.id===route.cardId&&card.uid===cardUid);
  }
- function quickStrikeReady(game,hero,card){
-  return hero==='Lyra'&&card?.id===cardRoutes.Lyra.cardId&&card.speed==='Action'&&Number(card.cost)===1&&!!card.uid&&
+ function lyraCardReady(game,hero,card){
+  return hero==='Lyra'&&card&&!!cardRoute(hero,card.id)&&card.speed==='Action'&&Number(card.cost)===1&&!!card.uid&&
    !!copyId(game,hero)&&!used(game,hero)&&!I().weaponEtchingDamage(game,hero,'EQ041')&&
    !cardOffer(game,hero)&&game.lyraHand?.some(held=>held.uid===card.uid&&held.id===card.id);
  }
@@ -56,7 +65,7 @@
      (game.roomAuthority3300?.turnHero??game.activeHero)!==hero||game.campaign?.downtime||game.campaign?.campaignEnded||
      entry.activation!==Q().activation(game,hero)?.start||entry.actions!==Number(body?.actions)||
      entry.weapon!==copyId(game,hero)||I().weaponEtchingDamage(game,hero,'EQ041')||used(game,hero)||
-     entry.from!==location(game,hero)||!paidCard(game,hero,entry.cardUid)||!(Number(body?.hp)>0)||S().offBoard(body))return null;
+     entry.from!==location(game,hero)||!paidCard(game,hero,entry.cardUid,entry.cardId)||!(Number(body?.hp)>0)||S().offBoard(body))return null;
   return entry;
  }
  function cardTarget(game,hero){
@@ -66,19 +75,28 @@
   return target?.key===entry.from&&target.t.revealed!==false&&!target.t.unrevealed&&!target.t.faceDown&&
    !S().isConcealed(target.en)?target:null;
  }
- function cardAttackAmount(game,hero,{key,en},attack){
+ function exposedForTwinStrike(offer,enemy){
+  return offer?.cardId===exposeWeaknessRoute.cardId&&S().has(enemy,'Exposed');
+ }
+ function consumeTwinStrikeExposed(offer,enemy){
+  if(!exposedForTwinStrike(offer,enemy))return false;
+  S().remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
+  return true;
+ }
+ function cardAttackAmount(game,hero,{key,en},attack,offer){
   const value=load('./enemy-hero-attack-v1074.js','ascEnemyHeroAttack1074');
   const base=value.resolve(game,hero,{key},{enemy:en,starterEventId:attack.eventId}).attackValue;
-  const world=W(),armor=world.effectiveEnemyArmor(game,en,attack);
-  return Math.max(1,base-world.enemyAttackPenalty(game,en,attack)-armor)-1;
+  const world=W(),armor=world.effectiveEnemyArmor(game,en,attack),exposed=exposedForTwinStrike(offer,en);
+  return Math.max(1,base+Number(exposed)+Number(exposed&&!!game.shadowSignal)-world.enemyAttackPenalty(game,en,attack)-armor)-1;
  }
  function cardDeclineReceipt(game,hero,commandId){
   const store=game?.enemyRules1074,entry=store?.[precisionField]?.[hero];
   return entry&&store.scope===W().scope(game)&&entry.declineCommand===commandId?entry:null;
  }
- function declineCard(game,hero,{id,receiptId,eventId}={}){
+ function declineCard(game,hero,{id,receiptId,eventId,op}={}){
   const pending=cardOffer(game,hero);
-  if(!pending||!id||pending.receiptId!==receiptId||pending.eventId!==eventId)return {error:'This Twin Strike choice has expired.'};
+  if(!pending||!id||pending.receiptId!==receiptId||pending.eventId!==eventId||op&&cardRoute(hero,pending.cardId)?.decline!==op)
+   return {error:'This Twin Strike choice has expired.'};
   pending.declineCommand=id;
   return {cost:0,declined:true,receiptId,eventId};
  }
@@ -89,13 +107,14 @@
   arm(game,hero,{firstEventId:entry.eventId,secondEventId:strikeEventId,enemyId:entry.enemyId});
   return true;
  }
- function armCard(game,hero,{receiptId,cardUid,eventId,enemyId},hit){
+ function armCard(game,hero,{receiptId,cardUid,cardId,eventId,enemyId},hit){
   const activation=Q().activation(game,hero)?.start,weapon=copyId(game,hero),from=location(game,hero);
-  if(!activation||!weapon||!receiptId||!eventId||!enemyId||used(game,hero)||!paidCard(game,hero,cardUid)||
+  if(!activation||!weapon||!receiptId||!eventId||!enemyId||used(game,hero)||!paidCard(game,hero,cardUid,cardId)||
      hit?.eventId!==eventId||hit.enemyId!==enemyId||hit.hpAfter<=0||hit.tileAfter!==from)return null;
   const store=W().state(game),entries=store[precisionField]??={};
   if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
   entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};
+  if(cardId===exposeWeaknessRoute.cardId)entries[hero].cardId=cardId;
   if(cardTarget(game,hero))return entries[hero];
   delete entries[hero];
   return null;
@@ -140,8 +159,8 @@
   if(context.log)context.log(message);else (game.adventureLog??=[]).unshift(message);
   return result;
  }
- const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,cardRoute,quickStrikeReady,cardOffer,cardTarget,
-  armCard,completeCard,declineCard,cardDeclineReceipt,cardAttackAmount,precisionPrimaryEvent,
+ const api={field,op,precisionField,declinePrecisionOp,copyId,used,offer,cardRoute,lyraCardReady,cardOffer,cardTarget,
+  armCard,completeCard,declineCard,cardDeclineReceipt,cardDeclineOp,cardAttackAmount,consumeTwinStrikeExposed,precisionPrimaryEvent,
   precisionOffer:cardOffer,precisionTarget:cardTarget,pending,moves,arm,forfeit,decide};
  if(node)module.exports=api;else root.ascTwinfangFlurry1061=api;
 })(globalThis);

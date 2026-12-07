@@ -23609,3 +23609,119 @@ for(const route of ['damaging hit','Ethereal Form prevents damage','lethal hit',
  assert.equal(rules.offer(moved,hero),null);
  t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,secondEvent:flurry.secondEventId,moveCost:move.data.result.cost}));
 });
+
+for(const scenario of ['positive hit consumes Exposed', 'Ethereal Form leaves no Exposed', 'decline preserves Exposed'])test(
+ `EQ041 Lyra’s paid Expose Weakness saves the exact Twin Strike option (${scenario})`,async t=>{
+ const rules=require('../public/twinfang-flurry-1061.js'),basis=require('../public/enemy-hero-attack-v1074.js');
+ const hero='Lyra',prevented=scenario.startsWith('Ethereal'),decline=scenario.startsWith('decline');
+ const card={id:'H002-003',uid:'chosen-expose-weakness',name:'Expose Weakness',speed:'Action',cost:1};
+ const spare={...card,uid:'spare-expose-weakness'},route=rules.cardRoute(hero,card.id);
+ const enemyHp=prevented?3:20;
+ const {a,b,name}=await room(prevented?'E031':'E001',{enemy:{hp:enemyHp,max:enemyHp,armor:0},setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  game.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+  game.equippedInstances1061={Lyra:{Weapon:{id:'EQ041',instanceId:'exact-expose-weakness-blades'}}};
+  game.lyraHand=[card,spare];game.lyraDeck=[{id:'H002-002',uid:'next-backstab'}];enemy.activatedRound=game.round;
+  game.tiles['2,0'].enemies=[{...copy(C.get('E001')),hp:20,max:20,enemyId:'E001',enemyUid1074:'distant-raider'}];
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const starting=await read();
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-starting.lyra.actions,reason:'prepare-expose-weakness-budget'})).type,'TURN_COMMAND_ACK');
+ const before=await read(),id=one(before).roomEnemyId3301;
+ const primary=damagePacket(before,3,{attackerKind:'hero',equipmentCard1061:card.id,
+  exposeWeaknessCard1061:{cardUid:card.uid,selectedEnemyId:id}},id);
+ const request={id:'expose-weakness-primary',weaponAttack33621:{[route.claim]:{cardUid:card.uid}},changes:[],enemyEvents1074:[primary.event]};
+ const wrongCard={...request,weaponAttack33621:{[route.claim]:{cardUid:spare.uid}}};
+ assert.match((await a.rpc('COMBAT_COMMAND','',wrongCard)).data.reason,/exact paid Expose Weakness/);
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...request,hero})).type,'COMBAT_COMMAND_REJECTED');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await a.rpc('COMBAT_COMMAND','',request)).data.reason,/Expose Weakness could not be saved/);
+  const rolledBack=await read();
+  assert.equal(one(rolledBack).hp,enemyHp);
+  assert.equal(S.has(one(rolledBack),'Exposed'),false);
+  assert.deepEqual(rolledBack.lyraHand,before.lyraHand);
+  assert.equal(rolledBack.lyra.actions,1);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const paid=await a.rpc('COMBAT_COMMAND','',request);
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ assert.equal((await a.rpc('COMBAT_COMMAND','',request)).data.duplicate,true);
+ const settled=await read(),hit=one(settled),offer=rules.cardOffer(settled,hero);
+ const sourceExposed=unit=>unit?.statusDurations33628?.Exposed;
+ assert.equal(hit.hp,enemyHp-(prevented?0:3));
+ assert.equal(S.has(hit,'Exposed'),!prevented);
+ if(prevented){
+  assert.equal(sourceExposed(hit),undefined);
+  assert.equal(hit.enemyState1074.receipts.EtherealForm,String(settled.round));
+ }else assert.deepEqual([sourceExposed(hit)?.source,sourceExposed(hit)?.duration],[card.id,'Until the end of Lyra’s next turn.']);
+ assert.deepEqual([offer?.cardId,offer?.cardUid,offer?.receiptId,offer?.eventId,offer?.enemyId,offer?.weapon],
+  [card.id,card.uid,request.id,primary.eventId,id,'exact-expose-weakness-blades']);
+ assert.equal(rules.offer(settled,hero),null);
+ assert.equal(settled.lyra.actions,0);
+ assert.deepEqual(settled.lyraDiscard.map(row=>row.uid),[card.uid]);
+ assert.ok(settled.lyraHand.some(row=>row.uid===spare.uid));
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const saved=await read(resumed);
+ assert.equal(saved.roomAuthority3300.turnHero,hero);
+ assert.deepEqual(rules.cardOffer(saved,hero),offer);
+ assert.equal(S.has(one(saved),'Exposed'),!prevented);
+ const {receiptId,eventId,enemyId}=offer,choice={receiptId,eventId,enemyId};
+ const wrongRoute=rules.cardRoute(hero);
+ const wrongDecline=await resumed.rpc('MECHANICS_COMMAND',wrongRoute.decline,{receiptId,eventId});
+ assert.match(wrongDecline.data.reason,/choice has expired/);
+ assert.deepEqual(rules.cardOffer(await read(),hero),offer);
+ if(decline){
+  const options={id:'decline-expose-weakness-twin',receiptId,eventId};
+  const reply=await resumed.rpc('MECHANICS_COMMAND',route.decline,options);
+  assert.equal(reply.type,'MECHANICS_COMMAND_ACK',reply.data.reason);
+  assert.equal((await resumed.rpc('MECHANICS_COMMAND',route.decline,options)).data.duplicate,true);
+  assert.match((await resumed.rpc('MECHANICS_COMMAND',wrongRoute.decline,options)).data.reason,/belongs to another Twin Strike choice/);
+  const after=await read();
+  assert.equal(one(after).hp,hit.hp);
+  assert.equal(S.has(one(after),'Exposed'),true);
+  assert.deepEqual(sourceExposed(one(after)),sourceExposed(hit));
+  assert.equal(rules.cardOffer(after,hero),null);
+  assert.equal(rules.used(after,hero),false);
+  return;
+ }
+ const respond=(player,attempt,selection=choice,field=route.accept)=>player.rpc('COMBAT_COMMAND','',{
+  id:attempt,changes:[],weaponAttack33621:{[field]:selection}});
+ assert.equal((await respond(b,'foreign-expose-weakness-twin')).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await respond(resumed,'different-card-route',choice,wrongRoute.accept)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await respond(resumed,'different-enemy',{...choice,enemyId:saved.tiles['2,0'].enemies[0].roomEnemyId3301})).type,'COMBAT_COMMAND_REJECTED');
+ const secondEvent='accept-expose-weakness-twin';
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await respond(resumed,secondEvent)).data.reason,/Twin Strike could not be saved/);
+  const rolledBack=await read();
+  assert.deepEqual(rules.cardOffer(rolledBack,hero),offer);
+  assert.equal(S.has(one(rolledBack),'Exposed'),!prevented);
+  assert.equal(one(rolledBack).hp,hit.hp);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await respond(resumed,secondEvent);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await respond(resumed,secondEvent)).data.duplicate,true);
+ const after=await read(),target=W.find(after,id,false)?.en;
+ const basic=basis.resolve(settled,hero,{key:'0,0'},{enemy:hit}).attackValue;
+ assert.equal(target?.hp??0,Math.max(0,hit.hp-(basic+Number(!prevented)-1)));
+ assert.equal(S.has(target,'Exposed'),false);
+ assert.equal(sourceExposed(target),undefined);
+ assert.equal(after.tiles['2,0'].enemies[0].hp,20);
+ assert.equal(after.lyra.actions,0);
+ for(const list of ['lyraHand','lyraDiscard','lyraDeck'])assert.deepEqual(after[list],settled[list]);
+ assert.equal(rules.cardOffer(after,hero),null);
+ if(prevented){
+  const flurry=rules.offer(after,hero);
+  assert.equal(flurry?.secondEventId,route.eventPrefix+secondEvent);
+  const move=await resumed.rpc('MECHANICS_COMMAND',rules.op,{eventId:flurry.secondEventId,tileKey:'1,0'});
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  assert.equal(move.data.result.cost,0);
+ }else assert.equal(rules.offer(after,hero),null);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(S.has(W.find(persisted,id,false)?.en,'Exposed'),false);
+ t.diagnostic(JSON.stringify({paid:card.uid,firstDamage:primary.event.afterDamage,basic,hitHp:hit.hp,afterHp:target?.hp??0}));
+});
