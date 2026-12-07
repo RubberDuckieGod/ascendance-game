@@ -421,7 +421,7 @@ function settle(g,approved,strike,uses=[],options={}){
   ...(wandCurseProof1061?{wandCurseProof1061}:{}),...(damage.flamingLongsword?{flamingLongsword:damage.flamingLongsword}:{}),
   ...(maulWeapon&&current.immediate?{maulAfterHp:Number(enemy.hp)}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{enemyId:current.enemyId,activation:Number(enemy.enemyState1074?.activationSerial||0),
-   moves:Number(enemy.enemyState1074?.movedThisActivation||0)}}:{}),
+   moves:Number(enemy.enemyState1074?.movedThisActivation||0),hpAfter:Number(enemy.hp)}}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:current.enemyId,
   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
  if(Object.hasOwn(damage.flamingLongsword||{},'ignite'))options.onIgniteProtection?.({enemyId:current.enemyId,

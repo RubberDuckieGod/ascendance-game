@@ -1347,7 +1347,7 @@ function entryLoot(en){
 function confirmSteelSpearBrace1061(message,acceptLabel,signal){
  return window.ascGameChoice.confirm({title:'Steel Spear — Brace',message,acceptLabel,declineLabel:'Decline Brace',signal});
 }
-async function steelSpearBrace1061(en,route){
+async function steelSpearBrace1061(en,route,{forcedEntryId}={}){
  const game=G(),hosted=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
  if(hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return;
  for(const hero of W.party(game)){
@@ -1358,6 +1358,7 @@ async function steelSpearBrace1061(en,route){
    const answer=await roomEquipmentDamage(hero,phaseTxnId,'steelSpearBrace1061',{
     enemyId:en.roomEnemyId3301,route,copy:entry.copy,enemyHpBefore:num(en.hp),beforeState:copy(en.enemyState1074||{}),
     heroConditions:copy(S.body(game,hero).conditions||[]),enemyConditions:copy(en.conditions||[]),
+    ...(forcedEntryId?{forcedEntryId}:{}),
    });
    if(answer.optionId!=='brace'||!answer.steelSpearBrace1061)continue;
    approved=answer.steelSpearBrace1061;
@@ -2984,6 +2985,8 @@ async function damagedEnemyTidalPull(game,enemy,hero,damage,sourceId){
  if(result.moved){
   if(enemy.hp>0)await moveArcaneWard1061(game,enemy,offer.from,destination,[offer.from,destination],{forced:true});
   log(`Tidal Pull: ${enemy.name} moves to ${game.tiles[destination].name}.`);
+  if(enemy.hp>0&&(!boundObjectiveRoom()||sourceId&&response.id))
+   await steelSpearBrace1061(enemy,[offer.from,destination],{forcedEntryId:sourceId?response.id:undefined});
  }
  if(sourceId)(game[rules.phaseProofField]??={})[sourceId]=receipt;
 }
@@ -3215,6 +3218,7 @@ async function spikedShield(en,hero,heroHpBefore,heroHpAfter){
  if(en.hp<=0){q001AfterEnemyDefeat();return}
  if(answer?.optionId&&answer.optionId!=='decline'&&W.key(S.position(game,hero))===W.find(game,en)?.key&&forceEnemy(en,answer.optionId,hero)){
   log(`Spiked Shield — Brutal Counter: ${en.name} is pushed to ${game.tiles[answer.optionId]?.name}.`);
+  if(en.hp>0&&(!room||answer.id))await steelSpearBrace1061(en,[enemyKey,answer.optionId],{forcedEntryId:room?answer.id:undefined});
  }
 }
 function questEffect(e){const gg=G();if(e.kind&&e.key&&gg.tiles[e.key])gg.tiles[e.key]['enemy'+e.kind+'1074']=true;}
@@ -3494,7 +3498,7 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
   ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
-function applyPhaseMaulChoice1061(game,hero,enemyId,result){
+async function applyPhaseMaulChoice1061(game,hero,enemyId,result){
  if(!result.maulCounter)return;
  const maul=globalThis.ascMaulOfTheMountain1061,{offer,destination}=result.maulCounter;
  const target=W.find(game,offer.target,false)?.en;
@@ -3502,7 +3506,10 @@ function applyPhaseMaulChoice1061(game,hero,enemyId,result){
  const applied=maul.decide(game,hero,offer.id,destination,options());
  if(applied.error)throw Error(applied.error);
  (game[maul.phaseReceipts]??={})[offer.id]={hero,enemyId,destination};
- if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+ if(applied.moved){
+  log(`Earthbreaker: ${target.name} moves to ${game.tiles[applied.tileKey].name}.`);
+  if(target.hp>0)await steelSpearBrace1061(target,[offer.from,applied.tileKey],{forcedEntryId:offer.id});
+ }
 }
 async function chooseLocalPhaseMaul1061(game,hero){
  const maul=globalThis.ascMaulOfTheMountain1061,offer=maul?.pending(game,hero)[0];
@@ -3512,7 +3519,10 @@ async function chooseLocalPhaseMaul1061(game,hero){
   prompt:`Earthbreaker — Push ${target?.name||'the Enemy'}?`,options:[{id:maul.decline,label:'Decline Push'},...offer.moves.map(move=>({id:move.tileKey,label:`Push to ${move.name}`}))]});
  const destination=answer?.optionId||maul.decline,applied=maul.decide(game,hero,offer.id,destination,options());
  if(applied.error)throw Error(applied.error);
- if(applied.moved)log(`Earthbreaker: ${target.name} moves to ${game.tiles[destination].name}.`);
+ if(applied.moved){
+  log(`Earthbreaker: ${target.name} moves to ${game.tiles[applied.tileKey].name}.`);
+  if(target.hp>0)await steelSpearBrace1061(target,[offer.from,applied.tileKey]);
+ }
 }
 async function uncannyReflexesStrike(enemy,reaction){
  const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
@@ -3549,7 +3559,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
   rememberPhaseStrikeDamage1061(game,exchange.target,result);
   if(exchange.vampiric)applyPhaseVampiricCounter(game,'Lyra',exchange.target,exchange.receipt,result.vampiricUncanny);
-  applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
+  await applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
   applyPhaseDivineResolve1061(game,'Lyra',exchange.target,result.divineResolve);
  }
 }
@@ -3898,7 +3908,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  applyPhaseDragonfire(game,en,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
  rememberPhaseStrikeDamage1061(game,en,result);
  if(exchange.vampiric)applyPhaseVampiricCounter(game,'Aldric',en,exchange.receipt,result.vampiricBrace);
- applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
+ await applyPhaseMaulChoice1061(game,'Aldric',exchange.receipt.enemyId,result);
  if(result.used&&G()===game)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
 }
 const postDamageCounters1061={
@@ -4045,7 +4055,7 @@ async function postDamageCounter1061(en,hero,hit){
   if(strike.receipt)applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
   rememberPhaseStrikeDamage1061(game,strike.enemy,result);
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
-  applyPhaseMaulChoice1061(game,hero,sourceUid,result);
+  await applyPhaseMaulChoice1061(game,hero,sourceUid,result);
   applyPhaseDivineResolve1061(game,hero,strike.enemy,result.divineResolve);
  }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }

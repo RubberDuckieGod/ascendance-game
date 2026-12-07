@@ -102,3 +102,59 @@ test('SD056 Rest retires only Cursed Trinket Weakened and can be paid at full He
  assert.equal(rest.heal,0);assert.equal(rest.cost,2);
  assert.deepEqual(game.conditions,[]);assert.equal(game.statusDurations33628?.Weakened,undefined);
 });
+
+function shamanicGame(){
+ return {partyHeroes:['Aldric','Rowan'],hp:8,hero:{x:0,y:0},conditions:[],round:3,phase:'Hero Phase',
+  heroRuntimeStates:{Rowan:{hp:7,maxHp:9,x:1,y:0,conditions:[]}},
+  tiles:{'0,0':{id:'L012',terrain:'Cave',edges:{E:true},enemies:[]},
+   '1,0':{id:'L028',terrain:'Cave',edges:{W:true},enemies:[]}},
+  campaign:{currentQuest:'Q009',day:1,questAttempt:1,questStatus:{Q009:'Available'}}};
+}
+
+test('SD092 prevents the next Mushroom Grove Poisoned at a different Hero’s Location, once for the whole party',()=>{
+ const extras=require('../public/party-resource-extras-v1058.js');
+ const world=require('../public/enemy-world-v1074.js');
+ const game=shamanicGame(),rowan=rules.body(game,'Rowan');
+ rules.grantShamanicMarkings(game);
+ const [hazard]=extras.entry(game,'Rowan',{x:0,y:0},{x:1,y:0},()=>2);
+ assert.equal(hazard.source,'L028_SPORES');assert.equal(hazard.result,2);
+ const resolved=extras.finishRoll(game,'Rowan');
+ assert.equal(resolved.heroChanged,true);assert.deepEqual(rowan.conditions,[]);
+ assert.equal(rowan.statusDurations33628?.Poisoned,undefined);
+ assert.equal(rules.shamanicMarkingsReceipt(game),null);
+ assert.equal(world.apply(game,{type:'status',status:'Burning',targetId:'Aldric',sourceId:'SD055',ability:'Burning Embers'}),true);
+ assert.deepEqual(game.conditions,['Burning']);assert.deepEqual(rowan.conditions,[]);
+});
+
+test('SD092 preserves its charge through unrelated effects and already prevented Conditions, then blocks Vile Hex Weakened',()=>{
+ const world=require('../public/enemy-world-v1074.js');
+ const game=shamanicGame(),rowan=rules.body(game,'Rowan');
+ rules.grantShamanicMarkings(game);
+ const grant=(hero,status)=>world.apply(game,{type:'status',targetId:hero,status,sourceId:'E017',ability:'E017.VileHex'});
+ assert.equal(grant('Aldric','Vulnerable'),true);
+ rowan.conditions.push('Ward','Fireproof','Venomproof');
+ assert.equal(grant('Rowan','Burning'),false);
+ assert.equal(grant('Rowan','Poisoned'),false);
+ assert.equal(grant('Rowan','Weakened'),false);
+ assert.deepEqual(rowan.conditions,['Fireproof','Venomproof']);assert.ok(rules.shamanicMarkingsReceipt(game));
+ game.equipped={Aldric:{Accessory:['EQ109']}};
+ assert.equal(grant('Aldric','Weakened'),false);assert.ok(rules.shamanicMarkingsReceipt(game));
+ assert.equal(grant('Rowan','Weakened'),false);assert.equal(rules.shamanicMarkingsReceipt(game),null);
+ assert.deepEqual(game.conditions,['Vulnerable']);assert.deepEqual(rowan.conditions,['Fireproof','Venomproof']);
+});
+
+test('SD092 scope persists in the same saved Round, rejects stale receipts, and expires unused at Round end',()=>{
+ const game=shamanicGame();rules.grantShamanicMarkings(game);
+ const saved=JSON.parse(JSON.stringify(game));
+ assert.deepEqual(rules.shamanicMarkingsReceipt(saved),rules.shamanicMarkingsReceipt(game));
+ const next=structuredClone(saved);next.campaign.questAttempt=2;
+ rules.preserveShamanicMarkings(saved,next);assert.equal(next.shamanicMarkings1061,undefined);
+ rules.expireRound(saved,3);assert.equal(rules.shamanicMarkingsReceipt(saved),null);
+ saved.round++;
+ assert.equal(rules.application(saved,'Poisoned',{game:saved,hero:'Aldric'}).allowed,true);
+ const legacy=shamanicGame();legacy.searchConditionWardRound=3;
+ assert.equal(rules.shamanicMarkingsReceipt(legacy),null);
+ legacy.partySearchDiscard1058=[{id:'SD092'}];
+ assert.equal(rules.application(legacy,'Burning',{game:legacy,hero:'Aldric'}).blockedBy,'Shamanic Markings');
+ assert.equal(rules.shamanicMarkingsReceipt(legacy),null);
+});

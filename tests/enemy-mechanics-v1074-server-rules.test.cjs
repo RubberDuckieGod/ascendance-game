@@ -8313,12 +8313,14 @@ for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Count
  assert.equal(saved[Rule.proofField],undefined);
 });
 
-test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
+for(const brace of [false,true])test(brace?'EQ030 room Steel Spear follows Mira’s exact Enemy-turn Tidal Pull':
+ 'Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
  const reaction=require('../public/automatic-countermeasure-1061.js'),trident=require('../public/trident-of-the-tides-1061.js');
  const card={id:reaction.cardId,uid:'trident-enemy-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:4},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  if(brace)g.equipped.Aldric.Weapon='EQ030';
   g.equipped.Mira={Weapon:trident.id,Accessory:[]};g.inventory.Mira=[];
   g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -8356,9 +8358,10 @@ test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exa
  assert.equal((await answer(a,'0,0')).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await answer(b,'2,1')).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await result(a,'MIRA-TRIDENT-FRESH-ID',tidal)).type,'ENEMY_CHOICE_REJECTED1074');
- approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'0,0'});
+ const destination=brace?'2,0':'0,0';
+ approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:destination});
  const moved=(await a.wait(approval,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data.phaseTidalPull1061;
- assert.deepEqual(moved,{enemyId,destination:'0,0',turn});
+ assert.deepEqual(moved,{enemyId,destination,turn});
  const pending=trident.record(trial,'Mira',enemy,{eventId:`${attackId}:tidal`,hpBefore:4,enemyTurn:turn});
  const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state:{...initial,game:{...trial,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
@@ -8366,10 +8369,30 @@ test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exa
  assert.equal(trident.decide(trial,'Mira',{offerId:pending.id,destination:moved.destination},{enemyTurn:turn}).moved,true);
  assert.match((await finish()).data.reason,/must commit the approved Tidal Pull choice/);
  trial[trident.phaseProofField]={[attackId]:moved};
+ if(brace){
+  const id='spear-after-mira-tidal-pull',forcedRoute=['1,0',destination],actions=trial.actions;
+  const witness={enemyId,route:forcedRoute,copy:'EQ030',enemyHpBefore:enemy.hp,forcedEntryId:tidalId,
+   beforeState:copy(enemy.enemyState1074),heroConditions:copy(trial.conditions),enemyConditions:copy(enemy.conditions)};
+  const ask={id,targetId:'Aldric',sourceUid:enemyId,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,steelSpearBrace1061:witness};
+  const denial=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...ask,id:'countermeasure-id-is-not-push-id',
+   steelSpearBrace1061:{...witness,forcedEntryId:attackId}}),m=>m.data?.id==='countermeasure-id-is-not-push-id');
+  assert.equal(denial.data.optionId,'decline');
+  const opening=a.send('ENEMY_CHOICE_REQUEST1074',ask);
+  const spear=(await a.wait(opening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.equal(spear.ability,'EQ030.Brace');
+  const accepted=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'brace'}),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+  const strike=W.steelSpearBraceAttack1061(trial,'Aldric',enemy,forcedRoute,id);
+  assert.deepEqual(accepted.data.steelSpearBrace1061,strike);assert.equal(strike.defeated,true);assert.equal(trial.actions,actions);
+  trial.tiles[destination].enemies=[];trial.heroKills3259={Aldric:1};
+ }
  assert.equal((await finish()).type,'ROUND_RESOLVE_ACK');
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.tiles['0,0'].enemies[0].hp,2);
- assert.equal(saved.tiles['0,0'].enemies[0].roomEnemyId3301,enemyId);assert.deepEqual(saved.tiles['1,0'].enemies,[]);
+ if(brace){assert.equal(W.find(saved,enemyId),null);assert.equal(saved.heroKills3259.Aldric,1);}
+ else{
+  assert.equal(saved.tiles[destination].enemies[0].hp,2);
+  assert.equal(saved.tiles[destination].enemies[0].roomEnemyId3301,enemyId);
+ }
+ assert.deepEqual(saved.tiles['1,0'].enemies,[]);
  assert.equal(saved.heroRuntimeStates.Mira.hp,8);assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);
  assert.equal(saved[trident.phaseProofField],undefined);
 });
@@ -24542,6 +24565,147 @@ test('EQ030 room Reach commits exactly one Action for a melee Basic Attack throu
  assert.deepEqual([settled.lyra.x,settled.lyra.actions,one(settled).hp],[0,initial.lyra.actions-1,20-damage]);
  assert.equal((await strike(wearer,'REPEAT-WITHOUT-PAYMENT')).type,'COMBAT_COMMAND_REJECTED');
 });
+
+test('EQ030 room Brace binds the exact Spiked Shield Enemy-phase Push and the receiving wearer',async()=>{
+ const from='0,0',to='1,0',bearer='Lyra',pushId='shield-push-into-steel-spear',braceId='spear-brace-after-shield-push';
+ const {a:worker,b:wearer}=await room('E001',{owner:'Aldric',peer:bearer,enemy:{hp:3,max:3,armor:0,attack:0,move:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.hero.x=0;g.lyra.x=1;g.equipped.Aldric.Shield='EQ080';g.equipped.Lyra.Weapon='EQ030';
+  g.lyraHand=[{id:'H002-001',uid:'stays-in-lyra-hand'}];g.lyraDiscard=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=worker.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(started,packet=>packet.type==='ROUND_RESOLVE')).data;
+ const state=copy((await worker.canonical()).data),game=state.game;
+ game.phase='World Phase';
+ const enemy=one(game),enemyId=enemy.roomEnemyId3301,actions=S.body(game,bearer).actions;
+ W.activationStart(game,enemy);
+ const request=(id,targetId,field)=>({id,targetId,sourceUid:enemyId,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,...field});
+ const result=id=>packet=>packet.data?.id===id&&packet.type==='ENEMY_CHOICE_RESULT1074';
+ const witness={enemyId,activeEnemyId:enemyId,turnId:enemy.enemyState1074.activationToken,heroHpBefore:game.hp,heroHpAfter:game.hp,
+  heroKey:from,enemyKey:from,enemyHpBefore:3,enemyHpAfter:2,beforeState:copy(enemy.enemyState1074),
+  heroConditions:copy(game.conditions),enemyConditions:copy(enemy.conditions)};
+ const shield=worker.send('ENEMY_CHOICE_REQUEST1074',request(pushId,'Aldric',{shieldBash:witness}));
+ const offer=(await worker.wait(shield,packet=>packet.data?.id===pushId&&packet.type==='ENEMY_CHOICE_OFFER1074')).data;
+ assert.equal(offer.ability,'EQ080.BrutalCounter');assert.ok(offer.options.some(option=>option.id===to));
+ const beforePush=worker.messages.length;
+ worker.send('ENEMY_CHOICE_RESPONSE1074',{id:pushId,optionId:to});
+ const push=(await worker.wait(beforePush,result(pushId))).data;
+ assert.equal(push.optionId,to);
+ assert.equal(W.damageEnemy(game,enemy,1,{attackerId:'Aldric',attackerKind:'hero',isAttack:false,damageType:'Physical'}).damage,1);
+ assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:enemyId,fromKey:from,toKey:to,forced:true},{forcedMove:{byHero:true}}),true);
+ const evidence={enemyId,route:[from,to],forcedEntryId:push.id,copy:'EQ030',enemyHpBefore:enemy.hp,
+  beforeState:copy(enemy.enemyState1074),heroConditions:copy(game.lyra.conditions),enemyConditions:copy(enemy.conditions)};
+ for(const [id,proof] of [['wrong-push',{...evidence,forcedEntryId:'missing'}],['wrong-edge',{...evidence,route:['2,0',to]}],
+  ['unapproved-plain-route',{...evidence,forcedEntryId:undefined}]]){
+  const at=worker.send('ENEMY_CHOICE_REQUEST1074',request(id,bearer,{steelSpearBrace1061:proof}));
+  assert.equal((await worker.wait(at,result(id))).data.optionId,'decline');
+ }
+ const at=wearer.messages.length;
+ const waiting=worker.send('ENEMY_CHOICE_REQUEST1074',request(braceId,bearer,{steelSpearBrace1061:evidence}));
+ const offered=(await wearer.wait(at,packet=>packet.data?.id===braceId&&packet.type==='ENEMY_CHOICE_OFFER1074')).data;
+ assert.equal(offered.ability,'EQ030.Brace');
+ const wrong=worker.send('ENEMY_CHOICE_RESPONSE1074',{id:braceId,optionId:'brace'});
+ assert.equal((await worker.wait(wrong,packet=>packet.data?.id===braceId&&packet.type==='ENEMY_CHOICE_REJECTED1074')).type,
+  'ENEMY_CHOICE_REJECTED1074');
+ wearer.send('ENEMY_CHOICE_RESPONSE1074',{id:braceId,optionId:'brace'});
+ const approval=(await worker.wait(waiting,result(braceId))).data.steelSpearBrace1061;
+ const settled=W.steelSpearBraceAttack1061(game,bearer,enemy,[from,to],braceId);
+ assert.deepEqual(settled,approval);assert.equal(settled.defeated,true);
+ assert.equal(S.body(game,bearer).actions,actions);
+ assert.deepEqual(game.lyraHand.map(card=>card.uid),['stays-in-lyra-hand']);
+ assert.deepEqual(game.lyraDiscard,[]);
+ game.heroKills3259={...game.heroKills3259,Lyra:1};game.tiles[to].enemies=[];
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const persisted=(await wearer.canonical()).data.game;
+ assert.equal(W.find(persisted,enemyId),null);assert.equal(persisted.heroKills3259.Lyra,1);
+});
+
+for(const push of [true,false])test(`EQ030 room Brace requires the accepted Earthbreaker Enemy-phase Push (${push?'accepted':'declined'})`,async()=>{
+ const from='0,0',to='1,0',hero='Aldric',bearer='Lyra',maul=require('../public/maul-of-the-mountain-1061.js');
+ const card={id:'H001-010',uid:'phase-earthbreaker-source-brace',name:'Brace',cost:2,speed:'Reaction'};
+ const {a:worker,b:wearer,name}=await room('E001',{owner:hero,peer:bearer,enemy:{hp:8,max:8,armor:0},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.heroHand=[card];g.lyra.x=1;g.equipped.Aldric.Weapon='EQ023';g.equipped.Lyra.Weapon='EQ030';
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=worker.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(started,packet=>packet.type==='ROUND_RESOLVE')).data;
+ const state=copy((await worker.canonical()).data),game=state.game,enemy=one(game),enemyId=enemy.roomEnemyId3301;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const activationToken=enemy.enemyState1074.activationToken,hitId=activationToken+'/1';
+ const request=(id,fields)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,sourceUid:enemyId,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,cardUid:card.uid,...fields});
+ const response=(id,optionId,actor=worker)=>actor.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ const choice=id=>packet=>packet.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(packet.type);
+ const approved=(label,fields)=>worker.wait(request(label,fields),packet=>packet.data?.id===label&&packet.type==='ENEMY_CHOICE_OFFER1074');
+ const preHit=await approved('EARTHBREAKER-DECLARE',{braceStage:'play',generalActions:3,damage:7,attack:{hitId,heroKey:from,enemyKey:from}});
+ assert.ok(preHit.data.options.some(option=>option.id==='brace'));
+ assert.equal((await worker.wait(response(preHit.data.id,'brace'),choice(preHit.data.id))).type,'ENEMY_CHOICE_RESULT1074');
+ const counter=await approved('EARTHBREAKER-COUNTER',{braceStage:'counter',hit:{heroHpBefore:12,heroHpAfter:8,
+  heroKey:from,enemyKey:from,heroConditions:[],hitId,attackResolved:true}});
+ assert.equal((await worker.wait(response(counter.data.id,'counter'),choice(counter.data.id))).type,'ENEMY_CHOICE_RESULT1074');
+ const attack={attackerId:hero,isAttack:true,weaponAttack:true,ranged:false,damageType:'Physical',eventId:'PAID-BRACE-EARTHBREAKER'};
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:8,enemyHpAfter:4,incoming:4,afterDamage:4,beforeState:{activationToken},
+  heroConditions:[],enemyConditions:[],maulWeapon1061:maul.weapon(game,hero),attack};
+ const settleId='EARTHBREAKER-SETTLE';
+ const waiting=request(settleId,{braceStage:'settle',strike});
+ const option=(await worker.wait(waiting,packet=>packet.data?.ability==='EQ023.Earthbreaker'||choice(settleId)(packet)));
+ assert.equal(option.type,'ENEMY_CHOICE_OFFER1074',option.data.reason);
+ assert.equal(option.data.hero,hero);
+ assert.ok(option.data.options.some(candidate=>candidate.id===to));
+ const selection=push?to:'decline';
+ response(option.data.id,selection);
+ const settled=(await worker.wait(waiting,choice(settleId))).data;
+ const {offer,destination}=settled.maulCounter;
+ assert.equal(destination,selection);
+ assert.equal(settled.maulBefore.hpAfter,4);
+ Object.assign(game,{hp:8,actions:1,heroHand:[],heroDiscard:[card]});
+ enemy.hp=settled.maulBefore.hpAfter;
+ assert.equal(maul.record(game,offer),true);
+ const landed=maul.decide(game,hero,offer.id,destination);
+ assert.equal(landed.moved??false,push);
+ game[maul.phaseReceipts]={[offer.id]:{hero,enemyId,destination}};
+ const evidence={enemyId,route:[from,to],forcedEntryId:offer.id,copy:'EQ030',
+  enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),heroConditions:[],enemyConditions:[]};
+ const ask=(id,proof)=>request(id,{targetId:bearer,steelSpearBrace1061:proof});
+ assert.equal((await worker.wait(ask('EARTHBREAKER-RPC-IS-NOT-ENTRY',{...evidence,forcedEntryId:option.data.id}),
+  choice('EARTHBREAKER-RPC-IS-NOT-ENTRY'))).data.optionId,'decline');
+ const id='BRACE-AFTER-EARTHBREAKER';
+ if(push){
+  const offerAt=wearer.messages.length,braceAt=ask(id,evidence),savedActions=game.lyra.actions;
+  const brace=(await wearer.wait(offerAt,packet=>packet.data?.id===id&&packet.type==='ENEMY_CHOICE_OFFER1074')).data;
+  assert.equal(brace.ability,'EQ030.Brace');
+  assert.equal(brace.hero,bearer);
+  response(id,'brace',wearer);
+  const receipt=(await worker.wait(braceAt,choice(id))).data.steelSpearBrace1061;
+  assert.deepEqual(W.steelSpearBraceAttack1061(game,bearer,enemy,[from,to],id),receipt);
+  assert.equal(receipt.defeated,true);
+  assert.equal(game.lyra.actions,savedActions);
+  game.heroKills3259={...game.heroKills3259,Lyra:1};game.tiles[to].enemies=[];
+ }else{
+  const answer=await worker.wait(ask(id,evidence),choice(id));
+  assert.equal(answer.data.optionId,'decline');
+ }
+ Object.assign(game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const commit=(await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),packet=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)));
+ assert.equal(commit.type,'ROUND_RESOLVE_ACK',commit.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(saved.heroDiscard[0].uid,card.uid);
+ assert.equal(saved.heroHand.length,0);
+ assert.equal(W.find(saved,enemyId)?.key??null,push?null:from);
+ assert.equal(saved.heroKills3259?.Lyra??0,push?1:0);
+});
+
 for(const [etched,prevented] of [[true,false],[false,false],[true,true],[false,true]])test(
  `EQ048 ${etched?'etched':'ordinary'} Rapid Shot ${prevented?'after a fully prevented Attack ':''}survives rejoin and refreshes on a second activation without waiting a Round`,async()=>{
  const hero='Lyra',bow='EQ048';let weapon;

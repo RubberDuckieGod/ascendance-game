@@ -253,7 +253,7 @@ for(const prevented of [false,true])test(`EQ058 room Overwatch ${prevented?'exha
  }finally{await Promise.all(contexts.map(context=>context.close()))}
 });
 
-function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=true}){
+function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=true,receivingSpear=false}){
  init('Q013',online?['Aldric','Lyra']:['Aldric']);lobbyClose();
  g.campaign.instanceId32537='native-brace-etching';
  if(maul)equipReactionMaul('Aldric','Lyra');
@@ -269,6 +269,14 @@ function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=tr
   for(const rarity of Object.keys(g.equipmentDecks))g.equipmentDecks[rarity]=g.equipmentDecks[rarity].filter(id=>id!=='EQ024');
  }
  if(etched)installReactionEtching('Aldric');
+ if(receivingSpear){
+  const deck=Object.values(g.equipmentDecks).find(cards=>cards.includes('EQ030'));
+  if(!deck)throw Error('Expected the stocked Steel Spear.');
+  deck.splice(deck.indexOf('EQ030'),1);
+  addInventoryItem('Lyra','EQ030','equipment',1);
+  equipInventoryItem('Lyra','equipment:EQ030');
+  if(g.equipped.Lyra.Weapon!=='EQ030')throw Error('Lyra must wear the physical Steel Spear.');
+ }
  const road=g.pool.find(tile=>tile.id==='L052');
  if(!road)throw Error('Expected the Campaign II road.');
  const soldier={...encounterEnemy320('E040'),attack:8,hp,maxHp:35,encounterToken:'runic-brace',enemyUid1074:'runic-brace-soldier'};
@@ -286,7 +294,7 @@ function braceArena({etched,hp,maul=false,vampiric=false,blocked=false,online=tr
  Object.assign(g,{hero:{x:0,y:0},hp:11,actions:3,conditions:[],heroHand:[brace],heroDeck:online?[]:cards.filter(card=>card.uid!==brace.uid),heroDiscard:[],
   round:1,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',lyraHand:[],adventureStarted32723:true,
   activeEncounter320:{id:'EN039',name:'Gravebound Patrol',token:'runic-brace',origin:{x:0,y:0}}});
- Object.assign(g.lyra,{x:2,y:0,actions:0});
+ Object.assign(g.lyra,{x:receivingSpear?1:2,y:0,actions:0});
  if(online)g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Lyra:false},
   actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
  render();
@@ -505,6 +513,62 @@ test('EQ023 authentic Aldric Brace owns Earthbreaker and adds one damage only wh
   const pushed=await run('push'),declined=await run('decline'),blocked=await run('blocked');
   expect(declined).toBe(pushed);
   expect(blocked).toBe(pushed-1);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+test('EQ030 hosted native Steel Spear follows the Enemy-phase Earthbreaker Push from Aldric’s paid Brace',async({browser},info)=>{
+ test.setTimeout(90000);
+ const contexts=[await browser.newContext(),await browser.newContext()];
+ try{
+  const [worker,owner]=await Promise.all(contexts.map(context=>context.newPage())),sent=[];
+  worker.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   const packet=JSON.parse(String(payload));
+   if(packet.type==='ENEMY_CHOICE_REQUEST1074'&&(packet.data.braceStage==='settle'||packet.data.steelSpearBrace1061))
+    sent.push(packet.data);
+  }));
+  await Promise.all([open(worker),open(owner)]);
+  const code=`SPEARMAUL${Date.now()}`,file=path.join(server.dir,code+'.json');
+  const {state,uid}=await worker.evaluate(braceArena,{etched:true,hp:35,maul:true,receivingSpear:true});
+  fs.writeFileSync(file,JSON.stringify({room:code,state}));
+  await join(worker,code,'Lyra');await join(owner,code,'Aldric');
+  await owner.evaluate(()=>ascRoomTurn33618.end());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()===null);
+  await worker.evaluate(()=>ascRoomTurn33618.claim());
+  await worker.waitForFunction(()=>ascRoomTurn33618.turnHero()==='Lyra');
+  await worker.evaluate(()=>ascRoomTurn33618.end());
+  const overlay=owner.locator('#reactionOverlay');
+  await reactionOffer(owner,'H001-010.Brace');
+  await overlay.getByRole('button',{name:/Use Brace/}).click();
+  await reactionOffer(owner,'H001-010.Counter');
+  await overlay.getByRole('button',{name:/Make basic Attack/}).click();
+  const pushed=await reactionOffer(owner,'EQ023.Earthbreaker');
+  expect(pushed.options.map(option=>option.label)).toEqual(['Decline Push','Push to Revealed escape route']);
+  expect(await worker.evaluate(()=>g.actions)).toBe(1);
+  await overlay.getByRole('button',{name:'Push to Revealed escape route',exact:true}).click();
+  const dialog=worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+  const attack=dialog.getByRole('button',{name:/^Brace against /});
+  await expect(attack).toBeVisible();
+  await expect(owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  await attack.click();
+  await worker.waitForFunction(()=>runicReactionPackets.some(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.data.toRound===2));
+  const receipts=await worker.evaluate(()=>runicReactionPackets.flatMap(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&
+   (packet.data.maulCounter||packet.data.steelSpearBrace1061)?[packet.data]:[]));
+  const maul=receipts.find(result=>result.maulCounter),spear=receipts.find(result=>result.steelSpearBrace1061);
+  expect(maul.maulCounter.destination).toBe('1,0');
+  expect(spear).toMatchObject({optionId:'brace',answeredBy:'Lyra',steelSpearBrace1061:{hero:'Lyra',copy:'EQ030',defeated:false}});
+  expect(sent).toHaveLength(2);
+  expect(sent[1].steelSpearBrace1061).toMatchObject({forcedEntryId:maul.maulCounter.offer.id,route:['0,0','1,0'],
+   enemyHpBefore:sent[0].strike.enemyHpAfter});
+  expect(spear.steelSpearBrace1061.hpAfter).toBeLessThan(sent[0].strike.enemyHpAfter);
+  const result=await worker.evaluate(braceMaulResult,uid);
+  const savedPayment={round:2,tileKey:'1,0',hp:spear.steelSpearBrace1061.hpAfter,spent:1,held:false};
+  expect(result).toMatchObject(savedPayment);
+  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toMatchObject(savedPayment);
+  expect(JSON.parse(fs.readFileSync(file,'utf8')).state.game.tiles['1,0'].enemies).toContainEqual(
+   expect.objectContaining({enemyUid1074:'runic-brace-soldier',hp:result.hp}));
+  await open(owner);await join(owner,code,'Aldric');
+  await expect.poll(()=>owner.evaluate(braceMaulResult,uid)).toMatchObject(savedPayment);
+  await info.attach('steel-spear-earthbreaker-phase',{body:JSON.stringify({sent,receipts,result}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

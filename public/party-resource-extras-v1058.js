@@ -73,6 +73,7 @@ const searchConditionCards={
  SD055:{elig:['Goblin Camp','Fortress','Forge'],condition:'Burning',duration:'Until removed.',actorOnly:true},
  SD056:{elig:['Ruins','Crypt','Shrine'],condition:'Weakened',duration:'Until you Rest or an effect removes it.',actorOnly:true},
 };
+const shamanicMarkingsEligible=tile=>eligible({elig:['Ruins','Ritual Site','Goblin Camp']},tile);
 const handlesSearchCondition=id=>Object.hasOwn(searchConditionCards,id);
 const searchConditionEligible=(id,tile)=>eligible(searchConditionCards[id],tile);
 const searchConditionName=id=>searchConditionCards[id]?.condition;
@@ -146,7 +147,7 @@ function applySearchCondition(g,id,tileKey,{actor,gain,random,log,turnToken,prev
    }
    if(applied===false||!status.has(unit,condition))return [];
   }else{
-   if(!status.application(unit,condition,{game:g,hero,random}).allowed)return [];
+   if(!status.application(unit,condition,{game:g,hero,random,log}).allowed)return [];
    if(prevent?.(hero))return [];
    if(!prior)(unit.conditions??=[]).push(condition);
    if(!prior&&status.hollowPressure(g,hero,condition,{random,log})?.lost)return [];
@@ -419,7 +420,13 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  const spawn=(tile,id,count=1)=>{if(typeof env.spawn!=='function')throw Error('Missing authorized Enemy factory');const x=env.spawn(tile,id,count);spawned+=x;combatChanged||=x>0;};
  const allDamage=()=>{for(const h of living(g))if(at(pos(g,h))===p.tileKey)damage(h,1,p.source);for(const e of t.enemies||[])if(Number(e.hp)>0){e.hp=Math.max(0,e.hp-1);combatChanged=true;}};
  if(p.source==='L025_TRAP'&&n<=3){damage(actor,2,p.source);st.locationMovementEndedRound=g.round;st.partyMoveBlocked1058={round:g.round,activation:g.roomAuthority3300?.activationSeq??null};}
- if(p.source==='L028_SPORES'&&n<=3){if(env.status)env.status(g,actor,'Poisoned');else{st.conditions??=[];if(!st.conditions.includes('Poisoned'))st.conditions.push('Poisoned');}heroChanged=true;}
+ if(p.source==='L028_SPORES'&&n<=3){
+  const status=searchStatusRules();
+  if(status.application(st,'Poisoned',{game:g,hero:actor,log:env.log}).allowed&&!status.has(st,'Poisoned')){
+   (st.conditions??=[]).push('Poisoned');status.recordApplication(st,'Poisoned',{round:g.round});
+  }
+  heroChanged=true;
+ }
  if(p.source==='L029_DEBRIS'&&n>=3)damage(p.victim||actor,1,p.source);
  if(p.source==='L017_STRUCTURE'&&n===6||p.source==='L031_CHARGES'&&n>=4)allDamage();
  if(p.source==='L018_RUBBLE'&&n>=5){t.rubble1058=true;t.traits=[...new Set([...(t.traits||[]),'Difficult Terrain'])];exploration=true;}
@@ -428,5 +435,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,shamanicMarkingsEligible,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

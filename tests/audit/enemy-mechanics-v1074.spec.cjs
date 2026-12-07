@@ -137,6 +137,11 @@ function fixture(options={}){
    if(index<0)throw Error('Expected the stocked Common Equipment.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Shield==='EQ080'){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ080');
+   if(index<0)throw Error('Expected the stocked Spiked Shield.');
+   stock.splice(index,1);
+  }
   const weapon=g.equipped[hero].Weapon;
   if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
@@ -13855,6 +13860,52 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
   await reload(room,multi?1:0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toMatchObject(after);
   await info.attach('steel-spear-native-entry',{contentType:'application/json',body:JSON.stringify({before,after,receipt})});
+ }finally{await room.close();await finished?.catch(()=>{})}
+});
+
+for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Steel Spear answers an Enemy-phase Spiked Shield Push`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+  heroes:{Aldric:{hp:7,conditions:['Protected','Barrier']},Lyra:{key:'1,0'}},
+  equipped:{Aldric:{Shield:'EQ080',Armor:'EQ093',Accessory:['EQ102']},Lyra:{Weapon:'EQ030'}},cards:{Lyra:['H002-001']},
+  tiles:{'0,0':{edges:{E:1}},'1,0':{name:'Steel Spear Crossing'}},enemies:[{id:'E040',key:'0,0',
+   patch:{name:'Shield-Pushed Soldier',hp:2,max:2,maxHp:2}}]},multi);
+ const [worker,wearer=worker]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({round:g.round,hp:g.hp,lyraKills:g.heroKills3259?.Lyra||0,
+  enemy:ascEnemyWorld1074.find(g,'fixture-E040-0',false)?.key??null,
+  retained:g.lyraHand.find(card=>card.id==='H002-001')?.uid??null,discard:g.lyraDiscard.map(card=>card.uid)}));
+ const push=worker.getByRole('dialog',{name:/^Enemy decision/}).filter({hasText:'Brutal Counter'});
+ const brace=wearer.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+ let finished;
+ try{
+  const before=await read(wearer);
+  expect(before).toMatchObject({hp:7,enemy:'0,0',lyraKills:0,retained:expect.any(String),discard:[]});
+  finished=finishRound(room);finished.catch(()=>{});
+  const defenses=worker.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await push.isVisible()||await defenses.isVisible()).toBe(true);
+  if(!await push.isVisible())await defenses.click();
+  await push.getByRole('button',{name:/Steel Spear Crossing/}).click();
+  const attack=brace.getByRole('button',{name:'Brace against Shield-Pushed Soldier',exact:true});
+  await expect(attack).toBeVisible();
+  if(multi)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+  await attack.click();
+  const after={...before,round:await finished,enemy:null,lyraKills:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  let packets;
+  if(multi){
+   packets=await worker.evaluate(()=>enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'));
+   expect(packets.find(packet=>packet.data?.steelSpearBrace1061)?.data).toMatchObject({answeredBy:'Lyra',optionId:'brace',
+    steelSpearBrace1061:{hero:'Lyra',copy:'EQ030',hpBefore:1,hpAfter:0,defeated:true}});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>read(wearer)).toEqual(after);
+  }
+  expect(native).toEqual([]);
+  await info.attach('steel-spear-spiked-shield-entry',{body:JSON.stringify({before,after,packets}),contentType:'application/json'});
+ }catch(error){
+  const checkpoint=await worker.evaluate(()=>({round:g.round,phase:g.phase,log:g.adventureLog.slice(-15),
+   decisions:enemyAudit1074.packets.filter(packet=>/^ENEMY_CHOICE/.test(packet.type)).slice(-8)}));
+  await info.attach('steel-spear-shield-checkpoint',{body:JSON.stringify({checkpoint,native}),contentType:'application/json'});
+  throw error;
  }finally{await room.close();await finished?.catch(()=>{})}
 });
 
