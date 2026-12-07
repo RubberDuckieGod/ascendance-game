@@ -23,14 +23,18 @@ function handle(room,cmd,env){
  if(hazardUse||attune||pacify){
   if(cmd.op!=='COMMIT'||t.phase!=='Hero Phase')return fail('A Hero-phase resource command is required.');
   if(hazardUse&&(!hazard||hazard.actor!==actor||hazard.round!==Number(g.round)))return fail('No unresolved authored roll for this Hero.');
-  if((attune||pacify||use==='SECOND_INTERPRETATION')&&(t.turnHero!==actor||t.passed?.[actor]||env.downed(g,actor)||env.stunned?.(g,actor)))return fail('Use this ability during your living Hero’s active turn.');
-  if((attune||pacify)&&(hazard||witness&&!witness.resolved||room.explorePending3305?.[actor]||env.otherPending?.(g,actor)||Number(t.actions?.[actor]||0)<1))return fail('Resolve pending effects and have one Action available.');
+  const pacifyCost=pacify?S.boundSpiritPacifyCost(g,actor,cmd.enemyId):null;
+  if((attune||pacify||use==='SECOND_INTERPRETATION')&&(t.turnHero!==actor||t.passed?.[actor]||env.downed(g,actor)||
+     (!pacify||pacifyCost>0)&&env.stunned?.(g,actor)))return fail('Use this ability during your living Hero’s active turn.');
+  if((attune||pacify)&&(hazard||witness&&!witness.resolved||room.explorePending3305?.[actor]||env.otherPending?.(g,actor)))
+   return fail('Resolve pending effects first.');
+  if((attune||pacifyCost>0)&&Number(t.actions?.[actor]||0)<1)return fail(attune?'Attune requires one Action.':'Pacifying before the Rot Spirit is defeated requires one Action.');
   const trial=clone(g);let outcome,spend={};
   if(attune)outcome=C.attune(trial,actor,env.roll);
   else if(pacify)outcome=C.pacify(trial,actor,String(cmd.enemyId||''));
   else{if(use==='SECOND_INTERPRETATION'){spend=R.execute(trial,cmd,{actor,pending:C.pending(trial),roll:env.roll});if(spend.error||spend.duplicate)return spend;}outcome=C.finishRoll(trial,actor,env);}
   if(!outcome||outcome.error)return outcome||fail('No valid authored resource effect.');
-  const result={...spend,...outcome,changed:true,actionsSpent:attune||pacify?1:0};
+  const result={...spend,...outcome,changed:true,actionsSpent:attune?1:pacifyCost??0};
   trial.partyResourceCommands1058??={};trial.partyResourceCommands1058[cmd.id]={scope:R.scope(trial),actor,use,
    ...(pacify?{enemyId:cmd.enemyId}:{}),result:{...result,changed:false}};room.latestState.game=trial;return result;
  }

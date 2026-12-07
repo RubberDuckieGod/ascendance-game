@@ -13368,3 +13368,43 @@ for(const {multi,ethereal=false,decline=false} of [
   await room.close();
  }
 });
+
+for(const multi of [false,true])test(`EN065 native ${multi?'hosted':'solo'} Pacify after the Rot Spirit is a named choice at zero Actions`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q043',party:['Aldric','Lyra'],turnActions:{Aldric:5,Lyra:2},
+  heroes:{Aldric:{key:'1,0'}},equipped:{Aldric:{Weapon:'EQ026'}},encounterCard:'EN065',encounterFixedSeverity:5,
+  tiles:{'1,0':{id:'L150',name:'Ancient Canopy',terrain:'Ancient Forest',traits:['Verdant Reach','Ancient Forest']},
+   '0,0':{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',traits:['Verdant Reach','Hollow Grove'],enc:true,
+    revealed:true,revealResolved:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({actions:g.actions,round:g.round,active:g.activeHero,
+  reputation:Number(g.campaign.factionReputation3342?.spiritCourt||0),lore:ascPartyResources1058.balances(g).lore,
+  enemies:g.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp})),
+  discarded:g.encDiscard.filter(card=>card.id==='EN065').length}));
+ try{
+  const initial=await read(owner),launcher=owner.locator('#boundSpiritPacify1061');
+  await owner.evaluate(()=>move(0,0));
+  await expect(owner.locator('#encName')).toHaveText('Bound Spirit');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(async()=>(await read(owner)).enemies.map(enemy=>enemy.id)).toEqual(['E081','E083']);
+  await expect(launcher).toHaveCount(0);
+  const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L147"]');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  for(let strike=0;strike<4;strike++){
+   const before=(await read(owner)).enemies.find(enemy=>enemy.id==='E083');
+   if(!before)break;
+   await owner.locator('#attack').click();
+   await chooseAttackTarget(owner,'Choose attack target','Rot Spirit');
+   await expect.poll(async()=>(await read(owner)).enemies.find(enemy=>enemy.id==='E083')?.hp||0).toBeLessThan(before.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({actions:0,round:initial.round,active:'Aldric',
+   enemies:[{id:'E081',hp:14}],lore:initial.lore,reputation:initial.reputation,discarded:0});
+  if(peer)await expect(peer.locator('#boundSpiritPacify1061')).toBeDisabled();
+  await expect(launcher).toHaveText('Pacify Bound Dryad');
+  await launcher.click();
+  await owner.getByRole('dialog',{name:'Choose a Bound Dryad to pacify',exact:true}).getByRole('button',{name:/^Bound Dryad\b/}).click();
+  const expected={actions:0,round:initial.round,enemies:[],reputation:initial.reputation+1,lore:initial.lore+1,discarded:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await expect(launcher).toHaveCount(0);
+  await info.attach('bound-spirit-free-pacify-after-defeat',{body:JSON.stringify({initial,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});

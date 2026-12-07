@@ -6468,17 +6468,18 @@ const boundSpiritLocations=JSON.parse(fs.readFileSync(path.resolve(__dirname,'..
 const boundSpiritIds=g=>g.tiles['0,0'].enemies.filter(e=>e.hp>0).map(e=>e.workbookId).sort();
 const boundSpiritLore=g=>boundSpiritResources.balances(g).lore;
 const boundSpiritRep=g=>g.campaign.factionReputation3342.spiritCourt;
-function boundSpiritGame({room,quest='Q043',site='L147',severity,allied=false,faceDown=false,firstVisit=false,solo=false}){
+function boundSpiritGame({room,quest='Q043',site='L147',severity,allied=false,faceDown=false,firstVisit=false,solo=false,
+ actions=3,trackReputation=true,startingReputation=1}){
  const g=fixture();
  const location=id=>{const printed=boundSpiritLocations.find(entry=>entry.id===id);assert.ok(printed);return structuredClone(printed);};
  const event=quest==='Q039'?'WE013':quest==='Q041'?'WE014':'WE015';
  Object.assign(g.campaign,{instanceId32537:room,currentQuest:quest,activeEvent:event,c4Blight:2,
   c4FreeSpiritsAllied:allied,questStatus:{[quest]:'Available',...(allied?{Q044:'Completed'}:{})},
-  factionReputation3342:{spiritCourt:1}});
+  factionReputation3342:trackReputation?{spiritCourt:startingReputation}:{elders:0}});
  const card=regionalEncounterCards.catalog(g).find(entry=>entry.id==='EN065');
  assert.ok(card);
  Object.assign(g,{encDeck:[{...card,uid:'bound-spirit-copy',fixedSeverity:severity}],encDiscard:[],activeEncounter320:null,
-  actions:3,partyLore1058:0,inspired:true,tiles:{
+  actions,partyLore1058:0,inspired:true,tiles:{
    '0,0':{...location(site),enemies:[],visited:!firstVisit,revealed:!faceDown,faceDown,revealResolved:true},
    '1,0':{...location(site==='L147'?'L149':'L147'),enemies:[],visited:true,revealed:true},
   }});
@@ -6487,18 +6488,18 @@ function boundSpiritGame({room,quest='Q043',site='L147',severity,allied=false,fa
  g.inventory.Aldric.push({id:'EQ008',kind:'equipment',key:'equipment:EQ008',qty:1});
  return g;
 }
+function boundSpiritEnemy(id){
+ const definition=boundSpiritWorld.C.get(id);assert.ok(definition);
+ return {type:id,workbookId:id,name:definition.name,hp:definition.hp,max:definition.hp,armor:definition.armor,
+  traits:definition.traits,difficulty:definition.difficulty,conditions:[]};
+}
 
 test('EN065 solos use the exact Elite roster and settle both manual and allied deferred Pacify',()=>{
- const makeEnemy=id=>{
-  const definition=boundSpiritWorld.C.get(id);assert.ok(definition);
-  return {type:id,workbookId:id,name:definition.name,hp:definition.hp,max:definition.hp,armor:definition.armor,
-   traits:definition.traits,difficulty:definition.difficulty,conditions:[]};
- };
  for(const allied of [false,true]){
-  const g=boundSpiritGame({room:`EN065-SOLO-${allied}`,severity:6,allied,solo:true});
+  const g=boundSpiritGame({room:`EN065-SOLO-${allied}`,severity:6,allied,solo:true,actions:0});
   const [card]=g.encDeck.splice(0);
   const p={card,hero:'Aldric',severity:6,encounterSerial33621:1,origin:{x:0,y:0}};
-  assert.equal(boundSpiritExtras.resolveSpecial(g,p,{kind:'fight'},'Aldric',{makeEnemy}).changed,true);
+  assert.equal(boundSpiritExtras.resolveSpecial(g,p,{kind:'fight'},'Aldric',{makeEnemy:boundSpiritEnemy}).changed,true);
   assert.deepEqual(boundSpiritIds(g),['E081','E083']);
   assert.deepEqual(g.encDiscard,[]);
   const [dryad,rot]=g.tiles['0,0'].enemies;
@@ -6513,8 +6514,70 @@ test('EN065 solos use the exact Elite roster and settle both manual and allied d
   assert.deepEqual(boundSpiritIds(g),[]);
   assert.equal(boundSpiritLore(g),1);
   assert.equal(boundSpiritRep(g),2);
+  assert.equal(g.actions,0);
   assert.deepEqual(g.encDiscard.map(entry=>entry.uid),['bound-spirit-copy']);
  }
+});
+
+test('EN065 Free Spirits Allied spends one shared automatic Pacify per Quest and refreshes on a new Quest',()=>{
+ const g=boundSpiritGame({room:'BOUND-SHARED-AUTO',severity:3,allied:true,solo:true});
+ const draw=(serial,severity)=>{
+  const card=g.encDeck.shift()||g.encDiscard.pop();assert.ok(card);
+  const pending={card,hero:g.activeHero,severity,encounterSerial33621:serial,origin:{x:0,y:0}};
+  assert.equal(boundSpiritExtras.resolveSpecial(g,pending,{kind:'fight'},g.activeHero,{makeEnemy:boundSpiritEnemy}).changed,true);
+ };
+ draw(1,3);
+ assert.deepEqual(boundSpiritIds(g),[]);
+ assert.equal(boundSpiritRep(g),2);
+ assert.equal(boundSpiritSources.boundSpiritAllied(g),false);
+ g.partyHeroes.push('Lyra');g.activeHero='Lyra';
+ draw(2,3);
+ assert.deepEqual(boundSpiritIds(g),['E081']);
+ assert.equal(boundSpiritRep(g),2);
+ const [dryad]=g.tiles['0,0'].enemies;
+ boundSpiritWorld.damageEnemy(g,dryad,dryad.hp,{attackerId:'Lyra',attackerKind:'hero'});
+ assert.equal(boundSpiritRep(g),1);
+ assert.equal(boundSpiritSources.boundSpiritAllied(g),false);
+ g.campaign.currentQuest='Q045';g.campaign.questStatus.Q045='Available';
+ assert.equal(boundSpiritSources.boundSpiritAllied(g),true);
+ draw(3,3);
+ assert.deepEqual(boundSpiritIds(g),[]);
+ assert.equal(boundSpiritRep(g),2);
+ assert.equal(boundSpiritSources.boundSpiritAllied(g),false);
+});
+
+test('EN065 automatic Pacify leaves the EN080 Ghost Fleet marker independent',()=>{
+ const g=boundSpiritGame({room:'BOUND-GHOST-INDEPENDENCE',severity:3,allied:true,solo:true});
+ g.campaign.currentQuest='Q050';g.campaign.activeEvent='WE018';g.campaign.c5GhostFleetReleased=true;
+ Object.assign(g.tiles['0,0'],{id:'L182',name:'Wreckfield',terrain:'Sea',traits:['Storm Coast','Wreck']});
+ const store=boundSpiritSources.store(g);
+ store.extra1058={boundSpiritAutoPacified1061:true};
+ const card=regionalEncounterCards.catalog(g).find(entry=>entry.id==='EN080');assert.ok(card);
+ const pending={card,hero:'Aldric',severity:3,encounterSerial33621:1,origin:{x:0,y:0}};
+ const result=boundSpiritExtras.resolveSpecial(g,pending,{kind:'fight'},'Aldric',{makeEnemy:boundSpiritEnemy});
+ assert.equal(result.changed,true);assert.deepEqual(boundSpiritIds(g),[]);
+ assert.equal(store.extra1058.boundSpiritAutoPacified1061,true);
+ assert.equal(store.extra1058.autoPacify1058,true);
+});
+
+test('EN065 settles tracked loss after exact pacifiable defeats and keeps other Spirits independent',()=>{
+ const g=boundSpiritGame({room:'BOUND-EXACT-DEFEATS',severity:7,solo:true});
+ const [card]=g.encDeck.splice(0),pending={card,hero:'Aldric',severity:7,encounterSerial33621:1,origin:{x:0,y:0}};
+ assert.equal(boundSpiritExtras.resolveSpecial(g,pending,{kind:'fight'},'Aldric',{makeEnemy:boundSpiritEnemy}).changed,true);
+ const [first,second,rot]=g.tiles['0,0'].enemies;
+ assert.equal(boundSpiritSources.boundSpiritPacifyCost(g,'Aldric',first.roomEnemyId3301),1);
+ const unrelated={...boundSpiritEnemy('E081'),roomEnemyId3301:'independent-E081'};
+ g.tiles['0,0'].enemies.push(unrelated);
+ const defeat=unit=>boundSpiritWorld.damageEnemy(g,unit,unit.hp,{attackerId:'Aldric',attackerKind:'hero'});
+ defeat(unrelated);defeat(first);
+ assert.equal(boundSpiritRep(g),1);
+ defeat(second);
+ assert.equal(boundSpiritRep(g),0);assert.equal(boundSpiritLore(g),0);
+ assert.deepEqual(boundSpiritIds(g),['E083']);assert.deepEqual(g.encDiscard,[]);
+ defeat(rot);
+ assert.equal(boundSpiritRep(g),0);assert.equal(boundSpiritLore(g),1);
+ assert.deepEqual(g.encDiscard.map(entry=>entry.uid),['bound-spirit-copy']);
+ assert.equal(g.adventureLog.filter(line=>line.includes('loses 1 Spirit Court Reputation')).length,1);
 });
 
 test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify',{timeout:45000},async t=>{
@@ -6522,10 +6585,15 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
   {room:'BOUND-LORE',quest:'Q039',site:'L138',severity:1,roster:[],lore:1},
   {room:'BOUND-RELEASE',quest:'Q041',site:'L142',severity:3,choice:'pacify',roster:[],lore:1,rep:2},
   {room:'BOUND-FIRST-VISIT',quest:'Q041',site:'L142',firstVisit:true,severity:4,choice:'pacify',roster:[],lore:1,rep:2},
-  {room:'BOUND-FIGHT',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1},
-  {room:'BOUND-MANUAL',severity:5,choice:'fight',roster:['E081','E083'],kill:'E083',manual:true},
+  {room:'BOUND-FIGHT',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1,earnedRep:0},
+  {room:'BOUND-TRACKED-ZERO',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1,startingReputation:0,earnedRep:-1},
+  {room:'BOUND-FLOOR',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1,startingReputation:-5,earnedRep:-5},
+  {room:'BOUND-UNTRACKED',severity:4,choice:'fight',roster:['E081'],kill:'E081',earned:1,trackReputation:false},
+  {room:'BOUND-MANUAL',severity:5,choice:'fight',roster:['E081','E083'],kill:'E083',manual:true,actions:2},
   {room:'BOUND-ALLIED',quest:'Q045',site:'L151',severity:6,choice:'fight',allied:true,roster:['E081','E083'],kill:'E083',earned:1,earnedRep:2},
+  {room:'BOUND-SAME-QUEST',quest:'Q045',site:'L151',severity:3,choice:'fight',allied:true,roster:[],lore:1,rep:2,secondManual:true},
   {room:'BOUND-HIGH-FIGHT',severity:7,choice:'fight',roster:['E081','E081','E083']},
+  {room:'BOUND-HIGH-PAID',severity:7,choice:'fight',roster:['E081','E081','E083'],earlyPaid:true},
   {room:'BOUND-HIGH-PACIFY',severity:7,choice:'pacify',roster:['E081','E083'],rep:2},
   {room:'BOUND-HIGH-ALLIED',quest:'Q045',site:'L151',severity:7,choice:'fight',allied:true,roster:['E081','E083'],rep:2},
   {room:'BOUND-INELIGIBLE',quest:'Q039',site:'L136',severity:3,invalid:/No eligible Travel Encounter/},
@@ -6544,8 +6612,8 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
   await client.wait(client.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
   return client;
  }
- async function defeat(actor,id){
-  for(let strike=1;strike<=2;strike++){
+ async function defeat(actor,id,{strikes=2,finishes=true}={}){
+  for(let strike=1;strike<=strikes;strike++){
    const spent=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
    assert.equal(spent.type,'TURN_COMMAND_ACK',spent.data.reason);
    const game=await read(actor),target=game.tiles['0,0'].enemies.find(e=>e.workbookId===id);
@@ -6560,9 +6628,9 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
     changes:[{enemyId:target.roomEnemyId3301,hpDelta:-hit.damage,remove:hit.defeated===true}],
     enemyEvents1074:[{enemyId:target.roomEnemyId3301,incoming,afterDamage:hit.damage,beforeState,attack}]});
    assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
-   if(hit.defeated)return;
+   if(hit.defeated){assert.equal(finishes,true);return;}
   }
-  assert.fail(`Two paid strikes should defeat ${id}.`);
+  assert.equal(finishes,false,`Two paid strikes should defeat ${id}.`);
  }
  try{
   for(const row of scenarios)fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game:boundSpiritGame(row),adventureStarted32723:true}}));
@@ -6579,6 +6647,7 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
    const draw=await drawAt({x:0,y:0});assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
    const p=draw.data.result.pending;
    assert.equal(p.card.id,'EN065');assert.equal(p.severity,row.severity);
+   assert.equal(p.boundSpiritAutomatic1061,!!row.allied);
    const finish={id:row.room+'-resolve',encounterSerial33621:p.encounterSerial33621,
     resourceChoice1058:{kind:row.choice||'immediate'}};
    assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,encounterSerial33621:0})).data.reason,/current Bound Spirit/);
@@ -6588,7 +6657,7 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
    const opened=await read(peer);
    assert.deepEqual(boundSpiritIds(opened),row.roster);
    assert.equal(boundSpiritLore(opened),row.lore||0);
-   assert.equal(boundSpiritRep(opened),row.rep||1);
+   assert.equal(boundSpiritRep(opened),row.trackReputation===false?undefined:row.rep??row.startingReputation??1);
    assert.deepEqual(opened.encDiscard.map(card=>card.uid),row.roster.length?[]:['bound-spirit-copy']);
    if(row.firstVisit){assert.equal(p.firstVisitTileKey,'0,0');assert.equal(opened.tiles['0,0'].visited,true);}
    if(row.roster.length){
@@ -6597,6 +6666,15 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
    }
    const manual={id:row.room+'-pacify',use:'PACIFY_SPIRIT',scope:boundSpiritResources.scope(opened),
     enemyId:opened.tiles['0,0'].enemies.find(e=>e.workbookId==='E081')?.roomEnemyId3301};
+   if(row.earlyPaid){
+    const released=await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual);
+    assert.equal(released.type,'PARTY_LORE_ACK',released.data.reason);
+    assert.equal(released.data.actionsSpent,1);
+    const after=await read(peer);
+    assert.equal(after.actions,opened.actions-1);assert.equal(boundSpiritRep(after),2);
+    assert.deepEqual(boundSpiritIds(after),['E081','E083']);
+    assert.deepEqual(boundSpiritSources.boundSpiritOptions(after,'Aldric'),[]);
+   }
    if(row.manual){
     assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/eligible Bound Dryad/);
     assert.match((await peer.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/active turn/);
@@ -6605,12 +6683,14 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
     await defeat(actor,row.kill);
     const fought=await read(peer);
     assert.equal(boundSpiritLore(fought),row.earned||0);
-    assert.equal(boundSpiritRep(fought),row.earnedRep||1);
+    assert.equal(boundSpiritRep(fought),row.trackReputation===false?undefined:row.earnedRep??1);
     assert.deepEqual(boundSpiritIds(fought),row.manual?['E081']:[]);
     assert.deepEqual(fought.encDiscard.map(card=>card.uid),row.manual?[]:['bound-spirit-copy']);
    }
    if(row.manual){
+    await defeat(actor,'E081',{strikes:1,finishes:false});
     const file=path.join(dir,row.room+'.json'),before=await read(peer);
+    assert.equal(before.actions,0);
     fs.mkdirSync(file+'.tmp');
     try{
      assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.reason,/could not be saved/);
@@ -6631,14 +6711,24 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
     assert.equal(Object.values(restored.partyResourceSources1058.battles)[0].card.uid,'bound-spirit-copy');
     const released=await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual);
     assert.equal(released.type,'PARTY_LORE_ACK',released.data.reason);
+    assert.equal(released.data.actionsSpent,0);
     assert.equal((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',manual)).data.duplicate,true);
     assert.match((await actor.rpc('PARTY_LORE_COMMAND','COMMIT',{...manual,enemyId:'unrelated-dryad'})).data.reason,/belongs to another request/);
     const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
     for(const final of [await read(actor),await read(peer),saved]){
      assert.deepEqual(boundSpiritIds(final),[]);assert.equal(boundSpiritLore(final),1);assert.equal(boundSpiritRep(final),2);
-     assert.equal(final.actions,before.actions-1);assert.equal(final.activeEncounter320,null);
+     assert.equal(final.actions,before.actions);assert.equal(final.activeEncounter320,null);
      assert.deepEqual(final.encDiscard.map(card=>card.uid),['bound-spirit-copy']);
     }
+   }
+   if(row.secondManual){
+    const repeated=await drawAt({x:0,y:0});assert.equal(repeated.type,'EXPLORATION_COMMAND_ACK',repeated.data.reason);
+    const next=repeated.data.result.pending;
+    assert.equal(next.card.uid,'bound-spirit-copy');assert.equal(next.boundSpiritAutomatic1061,false);
+    const settle={id:row.room+'-next',encounterSerial33621:next.encounterSerial33621};
+    assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',settle)).data.reason,/permitted Pacify/);
+    assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...settle,resourceChoice1058:{kind:'fight'}})).type,'EXPLORATION_COMMAND_ACK');
+    assert.deepEqual(boundSpiritIds(await read(peer)),['E081']);assert.equal(boundSpiritRep(await read(peer)),2);
    }
    sub.diagnostic(JSON.stringify({severity:row.severity,site:opened.tiles['0,0'].id,roster:row.roster,
     lore:boundSpiritLore(await read(peer)),reputation:boundSpiritRep(await read(peer))}));
