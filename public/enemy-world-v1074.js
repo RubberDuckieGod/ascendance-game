@@ -1728,8 +1728,11 @@ function guidingLightDamage(amount,quote){return roundAttackBonusDamage(amount,q
 function damageEnemyFromAttack(g,en,withoutBonus,minimum,attack,options={}){
  const amount=Math.max(minimum,withoutBonus);
  const guide=guidingLightQuote(g,en,attack,amount,{minimum,withoutBonus});
- return guide?damageEnemy(g,en,amount+guidingLightDamage(amount,guide),attack,{...options,guidingLightApplied1061:true}):
-  damageEnemy(g,en,amount,attack,options);
+ if(!guide)return damageEnemy(g,en,amount,attack,options);
+ const damageBonus=guidingLightDamage(amount,guide);
+ const hit=damageEnemy(g,en,amount+damageBonus,attack,{...options,guidingLightApplied1061:true});
+ const usedBy=guidingLightUses(g)?.[guide.owner]?.usedBy;
+ return usedBy===attack.attackerId?{...hit,guidingLight1061:{...guide,usedBy,damageBonus}}:hit;
 }
 const skirmishShotMessage='Hunter’s Shortbow — Skirmish Shot: +1 Attack.';
 const hexFocusMessage='Hexwood Wand — Hex Focus: +1 Attack.';
@@ -2400,7 +2403,7 @@ function meleeRiposteBasic(g,hero,en,weapon,target,eventId,options){
  if(exposed){S.remove(en,'Exposed');delete en.exposedExpiresRound}
  const dragonfire=result.dragonfire?clone(g[dragonfireField][hero]):null;
  return {hpBefore,damage:result.damage-(result.dragonfire?.damage||0),defeated:result.defeated,
-  etched:!!frame.etchedWeapon1061,tempo,dragonfire};
+  etched:!!frame.etchedWeapon1061,tempo,dragonfire,guidingLight1061:result.guidingLight1061};
 }
 function steelSpearBraceEntry1061(g,hero,en,route){
  const target=find(g,en,false),unit=body(g,hero);
@@ -2482,8 +2485,9 @@ function steelLongswordRiposte(g,hero,en,hit,options={}){
   hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
  if(!plan)return null;
  const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
- const {hpBefore,damage,defeated,etched,tempo,dragonfire}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
+ const {hpBefore,damage,defeated,etched,tempo,dragonfire,guidingLight1061}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
  const receipt={scope,round,hero,enemyId,weapon,hitId:eventId,hpBefore,hpAfter:num(en.hp),damage,etched,
+  ...(guidingLight1061?{guidingLight1061}:{}),
   ...(dragonfire?{dragonfire}:{}),
   ...(hit.command?{command:{sourceId:hit.command.sourceId,ability:hit.command.ability}}:{})};
  g[steelLongswordRiposteField]=receipt;

@@ -3191,10 +3191,13 @@ test('EQ108 blocked Poisoned hosted Claim records real loss and recovery in an a
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('LT073 Q004 Signal Flags room binds the printed Captain and settles one physical Loot with rollback and replay', {timeout:25000}, async()=>{
+for(const craftReplica of [false,true])test(craftReplica?
+ 'CR166 room earns all three physical ingredients and saves the paid party Replica at Ironhaven':
+ 'LT073 Q004 Signal Flags room binds the printed Captain and settles one physical Loot with rollback and replay', {timeout:35000}, async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-signal-captain-')),p=await port(),room='LT073-SIGNAL-CAPTAIN',clients=[];
  const file=path.join(dir,room+'.json');
  const world=require('../public/enemy-world-v1074.js');
+ const item=id=>({key:`loot:${id}`,kind:'loot',id,qty:1});
  let proc;
  try{
   const initial=game(false);
@@ -3208,14 +3211,17 @@ test('LT073 Q004 Signal Flags room binds the printed Captain and settles one phy
    text:'Draw 1 Travel Encounter at +1 Severity. After resolving it, draw 1 Loot card.'}];
   initial.encDeck=[{id:'EN001',name:'Goblin Roadblock',type:'Combat',a:'1 E001',b:'2 E001',c:'2 E001 + 1 E003',
    d:'1 E006 + 2 E001',reward:'15 Gold; +5 Gold per Elite defeated',fixedSeverity:7}];
-  const stock=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078'];
+  const stock=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078',
+   ...(craftReplica?['LT032','LT032','LT069','LT069']:[])];
   initial.lootDeck=stock;
+  if(craftReplica)initial.gold=30;
   fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
   proc=await start(dir,p);
-  const [actor,peer]=await Promise.all([client(p,room,'Rowan'),client(p,room,'Aldric')]);
+  let [actor,peer]=await Promise.all([client(p,room,'Rowan'),client(p,room,'Aldric')]);
   clients.push(actor,peer);
   for(const player of clients)await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
   const token=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const peerToken=craftReplica?(await peer.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token:null;
   const read=async()=>(await peer.canonical()).data.game;
   assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD069']});
@@ -3279,12 +3285,12 @@ test('LT073 Q004 Signal Flags room binds the printed Captain and settles one phy
   }
   assert.equal((await peer.rpc('COMBAT_COMMAND',null,finalAttack)).data.duplicate,true);
   const complete=await read();
-  assert.deepEqual(complete.lootDeck,[{id:'LT073',qty:1},stock[1],'LT078']);
+  assert.deepEqual(complete.lootDeck,[{id:'LT073',qty:1},...stock.slice(1)]);
   assert.deepEqual(complete.inventory.Rowan,[{key:'loot:LT073',kind:'loot',id:'LT073',qty:1}]);
   assert.deepEqual(complete.inventory.Aldric,[]);
   assert.equal(complete.goblinSignalBattles1061,undefined);
   assert.equal(complete.campaign.goblinSignalMethods1061,true);
-  assert.equal(complete.gold,20);
+  assert.equal(complete.gold,initial.gold+20);
   assert.deepEqual(complete.encDiscard.map(card=>card.id),['EN001']);
   const closed=once(actor.ws,'close');actor.close();await closed;
   const restored=await client(p,room,'Rowan');clients.push(restored);
@@ -3293,5 +3299,106 @@ test('LT073 Q004 Signal Flags room binds the printed Captain and settles one phy
   assert.deepEqual(rejoined.inventory,complete.inventory);
   assert.deepEqual(rejoined.lootDeck,complete.lootDeck);
   assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.inventory,complete.inventory);
+  if(!craftReplica)return;
+
+  actor=restored;
+  const recipe=require('../public/downtime-rules-33622.js');
+  const printed=recipe.recipe('CR166');
+  const inputs=[['LT032',1],['LT073',1],['LT069',1]];
+  const replica='CRAFT:CR166:Goblin Signal Replica';
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId,printed.unlock],
+   ['Tinkering','III','Workbench',3,25,'Quest Item','Discover Goblin signal methods']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+
+  async function resumeCheckpoint({quest,event,tile,day,downtime=false}){
+   const previous=await read();
+   actor.close();peer.close();await stop(proc);
+   const disk=JSON.parse(fs.readFileSync(file,'utf8')),state=disk.state,next=state.game,c=next.campaign;
+   Object.assign(next,{activeHero:'Rowan',turnHero:'Rowan',round:1,phase:'Hero Phase',hero:{x:0,y:0},actions:3,
+    passedHeroes32521:{},tiles:{'0,0':{...tile,enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1}}});
+   Object.assign(next.heroRuntimeStates.Rowan,{x:0,y:0,actions:3});
+   delete next.roomAuthority3300;
+   delete state.roomAuthority3300;
+   delete state.explorationAuthority3305;
+   Object.assign(c,{currentQuest:quest,activeEvent:event,day,downtime,afterQuestExplore32920:{active:false}});
+   c.questStatus[quest]=downtime?'Completed':'Available';
+   if(downtime){
+    const outcome={quest,event,day:day-1,outcome:'Completed'};
+    Object.assign(c,{lastQuestOutcome:outcome,history:[...c.history,outcome],afterQuestExploreDismissed32920:{[quest]:true},
+     serviceAccess:{L088:true},professionMastery3280:{Artificing:4}});
+   }else next.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
+   fs.writeFileSync(file,JSON.stringify(disk));
+   proc=await start(dir,p);
+   [actor,peer]=await Promise.all([client(p,room,'Rowan'),client(p,room,'Aldric')]);
+   clients.push(actor,peer);
+   for(const [player,credential] of [[actor,token],[peer,peerToken]])
+    await player.wait(player.send('JOIN',{rejoinToken3321:credential}),packet=>packet.type==='ROOM_STATE');
+   const loaded=await read();
+   for(const field of ['inventory','lootDeck','lootDiscard','gold','partyQuestItems'])assert.deepEqual(loaded[field],previous[field]);
+   assert.equal(loaded.campaign.instanceId32537,complete.campaign.instanceId32537);
+   assert.equal(loaded.campaign.goblinSignalMethods1061,true);
+   return loaded;
+  }
+
+  for(const checkpoint of [
+   {quest:'Q009',event:'WE003',day:5,itemId:'LT032',tile:{id:'L031',name:'Goblin Mines',type:'Mine',terrain:'Mine',traits:['Underground','Goblin Mine']}},
+   {quest:'Q014',event:'WE005',day:10,itemId:'LT069',tile:{id:'L068',name:"Scholar's Row",type:'District',terrain:'Urban',traits:['Urban','Academic','Arcane']}},
+  ]){
+   const before=await resumeCheckpoint(checkpoint);
+   const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const search=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001']});
+   assert.equal(search.type,'EXPLORATION_COMMAND_ACK',search.data.reason);
+   assert.equal(search.data.turn.actions.Rowan,claim.data.turn.actions.Rowan-1);
+   const hidden=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+   assert.equal(hidden.type,'EXPLORATION_COMMAND_ACK',hidden.data.reason);
+   assert.equal(hidden.data.result.hiddenCacheReward.itemId,checkpoint.itemId);
+   const after=await read();
+   assert.deepEqual(after.inventory.Rowan,[...before.inventory.Rowan,item(checkpoint.itemId)]);
+   assert.equal(after.lootDeck.filter(id=>id===checkpoint.itemId).length,1);
+   assert.equal(after.gold,before.gold);
+  }
+
+  const workbench=await resumeCheckpoint({quest:'Q025',event:'WE009',day:16,downtime:true,
+   tile:{id:'L088',name:'Ironhaven',type:'City',terrain:'Urban',traits:['City','Hub']}});
+  t.diagnostic('The same campaign resumes at revealed, cleared Goblin Mines, Scholar’s Row and the Ironhaven Downtime; travel, intervening quests and mastery gains are staged. The three paid acquisitions and the craft settle on the host.');
+  assert.equal(recipe.availableTool(workbench,'Rowan','Workbench')?.id,'L088');
+  assert.deepEqual(workbench.inventory.Rowan,['LT073','LT032','LT069'].map(item));
+  assert.deepEqual(workbench.partyQuestItems,[]);
+  const downtimeToken=recipe.token(workbench);
+  const startCraft=await actor.rpc('DOWNTIME_COMMAND','ACTIVITY',{id:'cr166-choose-craft',type:'Craft',token:downtimeToken});
+  assert.equal(startCraft.type,'DOWNTIME_COMMAND_ACK',startCraft.data.reason);
+  const before=await read();
+  const command={id:'cr166-one-replica',type:'CraftRecipe',recipeId:'CR166',token:downtimeToken};
+  assert.match((await peer.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,hero:'Rowan'})).data.reason,/own connected Hero/);
+  assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,token:'stale'})).data.reason,/Downtime has changed/);
+  fs.mkdirSync(file+'.tmp');
+  try {
+   const refused=await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command);
+   assert.match(refused.data.reason,/could not be saved/);
+   assert.deepEqual(await read(),before);
+  } finally {fs.rmdirSync(file+'.tmp');}
+  const granted=await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command);
+  assert.equal(granted.type,'DOWNTIME_COMMAND_ACK',granted.data.reason);
+  assert.equal(granted.data.result.goldSpent,25);
+  assert.deepEqual(granted.data.result.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...command,id:'cr166-already-spent'})).data.reason,/Missing Copper Ore/);
+  const crafted=await read();
+  for(const state of [crafted,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(state.lootDiscard,[...before.lootDiscard,...inputs.map(([id])=>id)]);
+   assert.deepEqual(state.inventory,{Rowan:[],Aldric:[]});
+   assert.deepEqual(state.partyQuestItems,[replica]);
+   assert.equal(state.gold,before.gold-25);
+   assert.deepEqual(state.roomAuthority3300.actions,before.roomAuthority3300.actions);
+  }
+  actor.close();peer.close();await stop(proc);proc=await start(dir,p);
+  actor=await client(p,room,'Rowan');clients.push(actor);
+  await actor.wait(actor.send('JOIN',{rejoinToken3321:token}),packet=>packet.type==='ROOM_STATE');
+  const replay=await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,granted.data.result);
+  const final=(await actor.canonical()).data.game;
+  for(const field of ['inventory','lootDeck','lootDiscard','partyQuestItems','gold'])assert.deepEqual(final[field],crafted[field]);
  }finally{for(const player of clients)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
 });
