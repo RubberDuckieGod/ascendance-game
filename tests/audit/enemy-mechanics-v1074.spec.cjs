@@ -774,7 +774,7 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
   const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
   await peer.locator('#arcaneIntellectDiscard1061').click();
   await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
-  await expect.poll(()=>read(peer)).toMatchObject({pending:null,discarded:[first.deck[0]]});
+  for(const client of [owner,peer])await expect.poll(()=>read(client)).toMatchObject({pending:null,discarded:[first.deck[0]]});
   await cast();
   await expect.poll(()=>read(peer)).toMatchObject({actions:0,held:[],paid:[timeStop,intellect,ordinary],pending:'Mira',
    progress:{parallel,resolved:[...credited,{cardId:ordinary.id,cardUid:ordinary.uid}]}});
