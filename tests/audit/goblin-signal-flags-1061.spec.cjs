@@ -2482,7 +2482,8 @@ function stonebrookRefugeesView(game=g){
    const unit=game.heroRuntimeStates[hero];
    return [hero,{hp:unit.hp,actions:unit.actions,x:unit.x,y:unit.y}];
   })),encounters:game.encDeck.map(card=>card.id),encounterDiscard:game.encDiscard.map(card=>card.id),
-  searchDeck:game.searchDeck.map(card=>card.id),effects:game.campaign.effects??[]};
+  searchDeck:game.searchDeck.map(card=>card.id),searchDiscard:(game.partySearchDiscard1058??[]).map(card=>card.id),
+  effects:game.campaign.effects??[]};
 }
 
 for(const scenario of [
@@ -2512,11 +2513,11 @@ for(const scenario of [
   }
   const before=await page.evaluate(stonebrookRefugeesView);
   expect(before).toMatchObject({gold:100,searches:0,actors:{Garruk:{actions:2},Rowan:{x:0,y:0}},
-   encounters:['EN001'],encounterDiscard:[],searchDeck:['SD087']});
+   encounters:['EN001'],encounterDiscard:[],searchDeck:['SD087'],searchDiscard:[]});
   await drawSearch(page,'SD087','Stonebrook Refugees');
   await page.locator('#resolveSearch').click();await page.waitForFunction(()=>!pSearch&&!pEnc);
   const heal=scenario.siege||scenario.fallen?0:1;
-  const expected={gold:100+(scenario.siege?20:0),searches:1,encounters:['EN001'],encounterDiscard:[],searchDeck:['SD087'],
+  const expected={gold:100+(scenario.siege?20:0),searches:1,encounters:['EN001'],encounterDiscard:[],searchDeck:[],searchDiscard:['SD087'],
    actors:{Garruk:{hp:before.actors.Garruk.hp+heal,actions:1},Rowan:{hp:before.actors.Rowan.hp+heal}},effects:before.effects};
   const check=client=>expect.poll(()=>client.evaluate(stonebrookRefugeesView)).toMatchObject(expected);
   await check(page);

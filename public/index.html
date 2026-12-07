@@ -7494,7 +7494,7 @@ resolveSearch=function(packChoice){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(c.id===extras.warPlansId||c.id===window.ascPartyResourceSources1058?.forgottenKeyId))g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
  else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD030'||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
-   c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
+   c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD087','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -7559,6 +7559,11 @@ function encRemoveCondition320(h){let s=searchHeroState(h),a=s?.conditions||[];i
 function encChoiceHero320(label){let hs=encHeroes320();if(!hs.length)return null;let n=prompt(`${label}
 `+hs.map((h,i)=>`${i+1}. ${h}`).join('\n'));return hs[Number(n)-1]||hs[0]}
 function encStartCombat320(card,sev,text,origin,token){let spawned=encParseSpawns320(text,origin,token);if(spawned<1){log(`ENCOUNTER SPAWN ERROR: ${card.id} ${card.name} contains an enemy spawn expression but created 0 enemies. The Encounter remains unresolved.`);try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type:'ENCOUNTER_SPAWN_FAILED_3350',detail:{id:card.id,name:card.name,severity:sev,text:String(text||''),token}})}catch(_){}return 0}g.activeEncounter320={token,id:card.id,name:card.name,severity:sev,origin,reward:card.reward,failure:card.failure};
+ if(!(mpMode==='remote'&&mpRoom)&&
+    window.ascEncounterEffects1070?.applyValewatchCurfew(g,pEnc,spawned,()=>encSpawn320('E033',1,origin,token)===1)){
+  spawned++;
+  log('Valewatch Curfew adds one Street Cutthroat to this Encounter.');
+ }
  if(!(mpMode==='remote'&&mpRoom)&&window.ascScoutPatrol1061?.warDrumsArmed(g)){
   const world=window.ascEnemyWorld1074;
   const receipt=()=>world.all(g).filter(({en})=>en.encounterToken===token).map(({key,en})=>({roomEnemyId:world.uid(g,en),tileKey:key}));

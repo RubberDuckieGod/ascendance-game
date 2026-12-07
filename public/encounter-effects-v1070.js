@@ -48,6 +48,22 @@ const copy=v=>JSON.parse(JSON.stringify(v)),band=p=>Number(p.severity??p.roll)<=
 const supports=p=>!!supported[p?.card?.id]?.includes(band(p));
 const crossbowsAbove='EN032';
 const crossbowsRosters=[['E034'],['E034','E034'],['E034','E034','E033'],['E034','E034','E036']];
+const valewatchCurfewField='valewatchCurfewWE005';
+const curfewTravelSources=new Set(['travel','encounter','first visit','search card','first visit follow-up','search card follow-up']);
+function valewatchCurfewReady(g,p){
+ if(g?.campaign?.activeEvent!=='WE005'||R.terminal(g)||g[valewatchCurfewField]===R.scope(g)||
+    !curfewTravelSources.has(String(p?.source||'').trim().toLowerCase())||!p.card||
+    p.card.scripted===true||p.card.sealed===true)return false;
+ const tile=g.tiles?.[at(p.origin)];
+ return !!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown&&
+  [tile.terrain,tile.type,tile.traits].flat().filter(Boolean).flatMap(tag=>String(tag).split(';'))
+   .some(tag=>tag.trim().toLowerCase()==='urban');
+}
+function applyValewatchCurfew(g,p,enemyCount,spawn){
+ if(!enemyCount||!valewatchCurfewReady(g,p)||!spawn())return false;
+ g[valewatchCurfewField]=R.scope(g);
+ return true;
+}
 const quietCrownCell='EN035';
 const quietCrownCellRosters=[['E035'],['E035','E035'],['E037','E035','E035'],['E046','E037','E035','E035']];
 function quietCrownCellRoster(band,partySize){
@@ -407,7 +423,7 @@ function preserve(before,next,{freshAttempt=false}={}){
    ((perks.quest??={})[current.quest]??={}).glassTrustedHazard=true;
   }
  }else delete next[heatMiragePressureField];
- const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope,deepRoadFractureField];
+ const fields=['encounterEffectReceipts1070','encounterHazards1070',undertowKey,beastRewardKey,hazardCombatKey,surveyFractureScope,deepRoadFractureField,valewatchCurfewField];
  for(const field of fields){if(!freshAttempt&&sameAttempt(before,next)&&before[field])next[field]=copy(before[field]);else delete next[field]}
  if(freshAttempt||!sameAttempt(before,next))return;
  for(const [tileKey,incoming] of Object.entries(next.tiles||{})){
@@ -1899,6 +1915,8 @@ function resolve(current,p,choices={},env={}){
    }break;
    default:throw {error:'Unsupported Encounter.'};
   }
+  if(applyValewatchCurfew(g,p,spawned.length,()=>{spawn('E033');return true;}))
+   log('Valewatch Curfew adds one Street Cutthroat to this Encounter.');
   applyWarDrums();
   loreOrEvidence();
   if(id==='EN053'&&!spawned.length)Extra.queueSearch(g,actor,'Clan Memory',serial);
@@ -1960,5 +1978,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,valewatchCurfewReady,applyValewatchCurfew,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });
