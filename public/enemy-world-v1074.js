@@ -2143,7 +2143,9 @@ function damageCondition(g,en,status,options,roll,duration){
  return true;
 }
 function thunderCrash(g,q,hero,attack,options){
- if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+ const phaseCounter=options.stormcleaverCounter1061===true&&attack.isAttack===true&&attack.weaponAttack===true&&
+  ['World Phase','Enemy Phase'].includes(g.phase);
+ if((!phaseCounter&&g.phase!=='Hero Phase')||g.campaign?.downtime||g.campaign?.campaignEnded||
     ['enemy','environment'].includes(attack.attackerKind)||!party(g).includes(hero)||
     num(body(g,hero)?.hp)<=0||!S.wearWeapon(g,hero,'EQ018'))return null;
  const active=damageEncounter(g,q.en);
@@ -2152,7 +2154,7 @@ function thunderCrash(g,q,hero,attack,options){
  const legacy=g.activeEncounter320?.token||`${g.campaign?.currentQuest||'QUEST'}:${g.campaign?.day??0}:${g.campaign?.questAttempt??g.campaign?.attempt??0}`;
  if(used.includes(active)||body(g,hero)?.equipmentLoot33612?.eq018CrashEnc===legacy)return null;
  used.push(active);
- const targets=[];
+ const targets=[],wardSpent=[];
  for(const unit of q.t.enemies||[]){
   if(unit===q.en||num(unit.hp)<=0)continue;
   const enemyId=arcLightningTargetId(g,unit);
@@ -2162,12 +2164,14 @@ function thunderCrash(g,q,hero,attack,options){
    options.recordStormcleaverRoll1061?.(enemyId,kind,face);
    return face;
   };
+  const ward=options.stormcleaverCounter1061===true&&S.has(unit,'Ward');
   const applied=S.has(unit,'Staggered')||damageCondition(g,unit,'Staggered',options,roll);
+  if(ward&&!S.has(unit,'Ward'))wardSpent.push(enemyId);
   targets.push({enemyId,applied});
   log(options,applied?`Stormcleaver — Thunder Crash: ${unit.name} is Staggered.`:
    `Stormcleaver — Thunder Crash: ${unit.name} resists Staggered.`);
  }
- return {encounter:active,targets};
+ return {encounter:active,targets,...(wardSpent.length?{wardSpent}:{})};
 }
 function bloodletterAxe(g,hero){
  const hands=g?.equipped?.[hero],wearer=body(g,hero);

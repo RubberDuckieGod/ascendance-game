@@ -219,6 +219,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  }
 
  const weapon=trial.equipped?.[hero]?.Weapon;
+ const stormcleaverCounter1061=approved.stormcleaverCounter1061===World.scope(trial)&&Status.wearWeapon(trial,hero,'EQ018');
+ if(stormcleaverCounter1061&&attack.weaponAttack!==true)
+  return {error:'Blood for Blood requires the equipped Stormcleaver Basic Weapon Attack.'};
  const weaponUsable=HeroAttack.equipment[weapon]?.weapon&&Status.wearWeapon(trial,hero,weapon)||World.steelDaggerEquipped(trial,hero);
  if(attack.weaponAttack===true&&!weaponUsable)return {error:'The Reaction cannot apply an unequipped or disabled Weapon.'};
  const heavyCrossbow=HeroAttack.reloadableCrossbow(trial,hero,'EQ054');
@@ -263,15 +266,20 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(starter.error)return starter;
  let missingRoll=false;
  const rolls=flamingSword?strike.flamingLongswordRolls1061:null;
+ const stormRolls={};
  if(steelBasic)for(const use of priorSteelDamage)World.rememberSteelDamage(trial,use);
  const wound=Bloodletter.damage(trial,enemy,hero,strike.deepWoundsRolls1061,rules=>withRules(trial,()=>World.damageEnemy(trial,enemy,channel.incoming+starter.damage,frame,{...rules,dragonfireAttack:false,maulAttack:!!maulWeapon,
   ...(steelBasic?{sunderingBlow:true}:{}),
   flamingLongswordTurn:current.immediate?World.flamingLongswordTurn(game):null,
   vampiricLongsword:false,
+  ...(stormcleaverCounter1061?{stormcleaverCounter1061,stormcleaverRolls1061:strike.stormcleaverRolls1061,
+   recordStormcleaverRoll1061:(enemyId,kind,face)=>{(stormRolls[enemyId]??={})[kind]=face}}:{}),
   flamingLongswordRolls:rolls,recordFlamingLongswordRolls:(kind,roll)=>{if(rolls?.[kind]!==roll)missingRoll=true},
  })));
  if(wound.error)return wound;
  const base=wound.result;
+ if(stormcleaverCounter1061&&!isDeepStrictEqual(strike.stormcleaverRolls1061??{},stormRolls))
+  return {error:'Thunder Crash requires the actual harmful Condition rolls for its local Enemies.'};
  if(missingRoll||base.damage!==afterDamage||enemy.hp!==enemyHpAfter){
   return {error:'The Basic Attack damage no longer matches the Enemy’s defenses.'};
  }
@@ -296,6 +304,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
   ...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
   ...(approved.heavyCrossbowCopy&&!heavyCrossbow&&Status.has(unit,'Disarmed')?{heavyCrossbowDisarmed:true}:{}),
   ...(wound.proof?{deepWounds:wound.proof}:{}),...(dragonfire?{dragonfire}:{}),...(resolve?{divineResolve:resolve}:{}),
+  ...(stormcleaverCounter1061&&base.thunderCrash?{thunderCrash:base.thunderCrash}:{}),
   ...(vampiricCounter?{vampiricCounter}:{}),
   ...(maulOffer?{maulOffer,maulBefore:{activation:Number(enemy.enemyState1074?.activationSerial||0),
    moves:Number(enemy.enemyState1074?.movedThisActivation||0),hpAfter:Number(enemy.hp)}}:{}),

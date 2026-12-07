@@ -68,7 +68,7 @@ const reactions={
  Lucien:{id:'H015-005',name:'Riposte',cost:1},
 };
 
-function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false,channel=false,starter,ballista=false}){
+function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,commonWeapon=false,maul=null,emberWithMaul=false,vampiric=false,preventEnemyHit=false,channel=false,starter,ballista=false,stormcleaver=false}){
  const garruk=hero==='Garruk',kael=hero==='Kael',cardId=garruk?'H012-018':kael?'H009-018':'H015-005';
  const actions=kael&&(!online||immediate)?0:3;
  init('Q003',immediate?['Aldric',hero]:online?[hero,'Lyra']:[hero]);
@@ -79,7 +79,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  g.phase='Hero Phase';
  const road=g.pool.find(tile=>tile.id==='L001');
  if(!road)throw Error('Missing the printed counterattack Location.');
- const attackerId=immediate?'E032':maul&&!garruk?'E025':kael?'E001':'E006';
+ const attackerId=immediate?'E032':maul&&!garruk?'E025':kael||stormcleaver?'E001':'E006';
  const enemy={...encounterEnemy320(attackerId),enemyUid1074:'native-counter-attacker'};
  if(maul==='blocked'&&!kael)enemy.conditions=['Immovable'];
  const tile={...road,revealed:true,visited:true,revealResolved:true,enc:false,edges:{},enemies:[enemy]};
@@ -88,6 +88,7 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
   Object.assign(enemy,{hp:15,armor:0,attack:0,range:0});
   Object.assign(tile,{id:'L021',name:'Goblin Throne Room',edges:{E:true}});
  }else if(vampiric)enemy.hp=2;
+ else if(stormcleaver)enemy.hp=1;
  const unit=ascStatusRules33627.body(g,hero);
  Object.assign(unit,{x:0,y:0,actions,conditions:garruk||wrong?[]:['Protected',{name:'Barrier',remaining:2}]});
  if(vampiric)unit.hp-=3;
@@ -100,17 +101,35 @@ function seed({hero,online,wrong,emptyDeck=false,immediate=false,etched=false,co
  if(!card?.uid)throw Error('Missing the actual authored Reaction card.');
  const others=cards.filter(row=>row.uid!==card.uid);
  Object.assign(unit,{hand:[card],deck:emptyDeck?[]:others,discard:emptyDeck?others:[]});
- const armorStock=g.equipmentDecks.Epic,armorIndex=armorStock.indexOf('EQ093');
- const emberIndex=g.lootDeck.indexOf('LT147');
- if(armorIndex<0||emberIndex<0)throw Error('Missing the physical plate or Dragonfire Ember.');
- armorStock.splice(armorIndex,1);
- g.lootDeck.splice(emberIndex,1);
- if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
- g.equipped[hero].Armor='EQ093';
- if(ballista){
-  const index=armorStock.indexOf('EQ058');
+ const epicStock=g.equipmentDecks.Epic;
+ if(!stormcleaver){
+  const armorIndex=epicStock.indexOf('EQ093'),emberIndex=g.lootDeck.indexOf('LT147');
+  if(armorIndex<0||emberIndex<0)throw Error('Missing the physical plate or Dragonfire Ember.');
+  epicStock.splice(armorIndex,1);
+  g.lootDeck.splice(emberIndex,1);
+  if(g.equipped[hero].Armor)addInventoryItem(hero,g.equipped[hero].Armor,'equipment',1);
+  g.equipped[hero].Armor='EQ093';
+ }
+ if(stormcleaver){
+  const index=epicStock.indexOf('EQ018');
+  if(index<0)throw Error('Missing the physical Epic Stormcleaver.');
+  epicStock.splice(index,1);
+  addInventoryItem(hero,'EQ018','equipment',1);
+  equipInventoryItem(hero,'equipment:EQ018');
+  if(g.equipped[hero].Weapon!=='EQ018')throw Error('Garruk could not equip Stormcleaver.');
+  const token='native-stormcleaver-counter-encounter';
+  const survivor=(id,conditions)=>({...encounterEnemy320('E001'),enemyUid1074:`native-stormcleaver-${id}`,
+   encounterToken:token,conditions});
+  enemy.encounterToken=token;
+  tile.enemies.push(survivor('local',['Stunned']),survivor('ward',['Stunned','Ward']));
+  tile.edges.E=true;
+  g.tiles['1,0']={...tile,id:'L003',name:'Connected Woodlands',edges:{W:true},enemies:[survivor('distant',['Stunned'])]};
+  g.activeEncounter320={id:'EN001',token};
+  (g.mechanics33621??={}).encounterSerial=0;
+ }else if(ballista){
+  const index=epicStock.indexOf('EQ058');
   if(index<0)throw Error('Missing the physical Arcane Ballista.');
-  armorStock.splice(index,1);g.lootDeck.push('LT147');
+  epicStock.splice(index,1);g.lootDeck.push('LT147');
   addInventoryItem(hero,'EQ058','equipment',1);
   equipInventoryItem(hero,'equipment:EQ058');
   if(g.equipped[hero].Weapon!=='EQ058')throw Error('Lucien could not equip the Arcane Ballista.');
@@ -399,6 +418,75 @@ async function playRoom(browser,server,hero,info,{decline=false,emptyDeck=false,
   throw error;
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 }
+
+function stormcleaverCounterView(game,cardUid){
+ const hero='Garruk',unit=game.heroRuntimeStates[hero];
+ const find=id=>Object.values(game.tiles).flatMap(tile=>tile.enemies||[]).find(enemy=>enemy.enemyUid1074===id);
+ const state=id=>{
+  const enemy=find(`native-stormcleaver-${id}`);
+  const conditions=(enemy?.conditions||[]).map(condition=>typeof condition==='string'?condition:condition.name);
+  return {hp:enemy?.hp??0,staggered:conditions.includes('Staggered'),ward:conditions.includes('Ward')};
+ };
+ return {round:game.round,heroHp:unit.hp,sourceHp:find('native-counter-attacker')?.hp??0,
+  local:state('local'),protected:state('ward'),distant:state('distant'),
+  held:unit.hand.some(card=>card.uid===cardUid),discard:unit.discard.filter(card=>card.uid===cardUid).length,
+  counterPayments:game.adventureLog.filter(line=>line.includes('Garruk spends 1 Action to React.')).length,
+  crash:game.enemyRules1074?.receipts?.stormcleaverCrash1061??[],
+  weapon:game.equipped[hero].Weapon,stock:game.equipmentDecks.Epic.filter(id=>id==='EQ018').length,
+  copies:game.inventory[hero].filter(item=>item.id==='EQ018').reduce((quantity,item)=>quantity+Number(item.qty),
+   Number(game.equipped[hero].Weapon==='EQ018')),
+  ember:game.inventory[hero].some(item=>item.id==='LT147'),
+ };
+}
+
+for(const hosted of [false,true])phaseTest(`EQ018 ${hosted?'hosted':'solo'} Blood for Blood triggers Thunder Crash in the Enemy phase`,async({browser,server},info)=>{
+ const code=`STORMCLEAVERCOUNTER${Date.now()}`,file=path.join(server.dir,code+'.json');
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const pages=[owner,...(peer?[peer]:[])];
+ const hero='Garruk',reaction=reactions[hero];
+ try{
+  await Promise.all(pages.map(page=>open(page,server.url)));
+  const {state,cardUid}=await owner.evaluate(seed,{hero,online:hosted,stormcleaver:true});
+  const local=page=>page.evaluate(({source,cardUid})=>(0,eval)(`(${source})`)(g,cardUid),
+   {source:stormcleaverCounterView.toString(),cardUid});
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room:code,state}));
+   await join(owner,code,hero);await join(peer,code,'Lyra');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }
+  const before=peer?stormcleaverCounterView(await canonical(owner),cardUid):await local(owner);
+  expect(before).toMatchObject({round:1,sourceHp:1,held:true,discard:0,counterPayments:0,
+   weapon:'EQ018',stock:0,copies:1,ember:false,crash:[],local:{staggered:false},protected:{ward:true,staggered:false},distant:{staggered:false}});
+  await pass(owner);
+  if(peer){
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero===null);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+   await pass(peer);
+   const pending=await offer(owner,reaction.id+'.Counter');
+   expect(pending).toMatchObject({hero,responderRole:hero,postDamageCounter1061:true});
+   expect(Number(pending.prompt.match(/dealt (\d+) damage/)?.[1])).toBeGreaterThan(0);
+  }
+  const choice=peer?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:reaction.name,exact:true});
+  await choice.getByRole('button',{name:'Use Blood for Blood (1 Action)',exact:true}).click();
+  const read=peer?async()=>stormcleaverCounterView(await canonical(peer),cardUid):()=>local(owner);
+  await expect.poll(read,{timeout:20000}).toMatchObject({round:2,sourceHp:0,held:false,discard:1,counterPayments:1});
+  const after=await read();
+  expect(after.heroHp).toBeLessThan(before.heroHp);
+  expect(after).toMatchObject({weapon:before.weapon,stock:before.stock,copies:before.copies,ember:false,
+   local:{...before.local,staggered:true},protected:{...before.protected,ward:false},distant:before.distant});
+  expect(after.crash).toHaveLength(1);
+  expect(JSON.parse(after.crash[0]).slice(-2)).toEqual(['travel','native-stormcleaver-counter-encounter']);
+  if(peer){
+   expect(stormcleaverCounterView(JSON.parse(fs.readFileSync(file,'utf8')).state.game,cardUid)).toEqual(after);
+   await open(owner,server.url);
+   await join(owner,code,hero);
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>local(owner)).toEqual(after);
+  await info.attach('stormcleaver-enemy-phase-counter',{body:JSON.stringify({before,after}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
 
 phaseTest('EQ058 Solo native paid Riposte fires after Lucien actually takes zero damage',async({browser,server},info)=>{
  const settled=await playSolo(browser,server,'Lucien',{ballista:true});
