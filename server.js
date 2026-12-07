@@ -2655,7 +2655,7 @@ function planTwinfangPrecisionPrimary1061(game,cmd,hero,receipt){
 function planTwinfangLyraCardPrimary1061(game,cmd,hero,strike){
  const payment=cmd.weaponAttack33621;
  const claimNames={twinfangQuickStrike1061:'Quick Strike',twinfangExposeWeakness1061:'Expose Weakness',
-  twinfangBackstab1061:'Backstab',twinfangShadowAmbush1061:'Shadow Ambush'};
+  twinfangBackstab1061:'Backstab',twinfangShadowAmbush1061:'Shadow Ambush',twinfangDeathFromShadows1061:'Death from the Shadows'};
  const claims=Object.keys(claimNames).filter(claim=>payment?.[claim]!==undefined);
  if(!claims.length)return strike?.cardId==='H002-002'?{error:'This Backstab needs the paid Twinfang Blades Attack.'}:null;
  const card=strike&&game.lyraHand?.find(held=>held.uid===strike.cardUid&&held.id===strike.cardId);
@@ -2672,7 +2672,7 @@ function planCardTwinStrike1061(game,cmd,hero){
  const route=twinfangFlurry1061.cardRoute(hero,pending?.cardId);
  const requested=present?.acceptTwinfangPrecision1061!==undefined||present?.acceptTwinfangQuickStrike1061!==undefined||
   present?.acceptTwinfangExposeWeakness1061!==undefined||present?.acceptTwinfangBackstab1061!==undefined||
-  present?.acceptTwinfangShadowAmbush1061!==undefined;
+  present?.acceptTwinfangShadowAmbush1061!==undefined||present?.acceptTwinfangDeathFromShadows1061!==undefined;
  if(!pending&&!requested)return null;
  const fail={error:'Choose or decline Twin Strike against the same surviving Enemy before starting another Attack.'};
  if(!route||!pending||!isDeepStrictEqual(present,{[route.accept]:{
@@ -3538,7 +3538,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     recordConcussiveRoll1061:(kind,value)=>{usedConcussiveRolls[kind]=value},
     recordDeepWoundsRoll1061:(kind,value)=>{usedDeepWoundsRolls[kind]=value},
     recordFlamingLongswordRolls:kind=>{if(flamingLongswordRolls?.[kind]===undefined)missingIgniteRoll=true}}));
-  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003','H002-005'].includes(precisionTwin.pending.cardId)||
+  if(result.error&&(ev===precisionPrimary?.event||precisionSecond&&['H002-002','H002-003','H002-005','H002-020'].includes(precisionTwin.pending.cardId)||
     result.error===enemyWorld1074.wargHunterSlowReload))return {error:result.error};
   if(firstTwinfangHit){
    delete twinfangPaid.twinfangBasic1061;
