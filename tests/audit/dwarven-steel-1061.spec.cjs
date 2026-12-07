@@ -173,14 +173,14 @@ isolated('A paid solo Hidden Cache finds Dwarven Steel only at the printed Rare 
   held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,
   stock:g.lootDeck.length,actions:g.actions,searched:g.tiles['0,0'].searchCount,
  }));
- for(const [location,quest,awarded] of [['L018','Q009',1],['L031','Q009',1],['L095','Q025',0]]){
+ for(const [location,quest,awarded] of [['L018','Q009',1],['L031','Q009',1],['L098','Q025',1],['L095','Q025',0]]){
   await page.evaluate(({location,quest})=>{
    init(quest,['Aldric']);
    const tile=structuredClone(LOCS.find(row=>row.id===location));
    const search=g.searchDeck.find(row=>row.id==='SD001');
    const bars=g.lootDeck.filter(id=>id==='LT100');
    if(tile?.terrain!=='Mine'||!search||bars.length!==3)throw Error('Expected the printed Mine and three stocked bars.');
-   if(quest==='Q009'&&!g.pool.some(row=>row.id===location))throw Error('Expected the Mine in the authored Q009 pool.');
+   if(!g.pool.some(row=>row.id===location))throw Error('Expected the Mine in its authored Quest pool.');
    g.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[],searchCount:0}};
    g.pool=g.pool.filter(row=>row.id!==location);
    g.hero={x:0,y:0};g.activeHero='Aldric';g.actions=3;

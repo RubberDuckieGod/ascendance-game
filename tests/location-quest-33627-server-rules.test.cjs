@@ -619,7 +619,8 @@ function authoredCampaignLocations(file, registry){
 }
 
 for(const [location,quest,event,expected] of [
- ['L018','Q009','WE003','LT100'],['L031','Q009','WE003','LT100'],['L095','Q025','WE009',null],
+ ['L018','Q009','WE003','LT100'],['L031','Q009','WE003','LT100'],
+ ['L098','Q025','WE009','LT100'],['L095','Q025','WE009',null],
 ])test(`LT100 paid ${location} Hidden Cache applies the printed Rare Mine source`,{timeout:16000},async()=>{
  const old=authoredCampaignLocations('core-locations-3363.js','CORE_LOCATIONS_3363');
  const ironspine=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
