@@ -11156,6 +11156,49 @@ test('Room: Aldric owns Brace against the legacy Spiderling and rejoins the save
  }
 });
 
+test('SD043 native paid Search protects Rowan from the actual legacy Spiderling Attack',async({browser},info)=>{
+ const uid='prepared-spiderling-physical-search-copy';
+ const room=await setup(browser,{quest:'Q003',party:['Aldric','Rowan'],actor:'Rowan',turnActions:{Aldric:3,Rowan:3},
+  searchLocation:'L005',searchCard:'SD043',searchCardUid:uid,
+  heroes:{Aldric:{key:'-2,0'},Rowan:{hp:25,maxHp:25}},
+  enemies:[{id:'E023',key:'2,0',patch:{attack:0,move:0,range:0}}],savedBrood:'2,0'},true);
+ const [worker,owner]=room.pages;
+ const read=(game=g)=>{
+  const unit=game.heroRuntimeStates.Rowan,site=game.tiles['0,0'];
+  return {round:game.round,hp:unit.hp,actions:unit.actions,count:site.searchCount,
+   receipt:ascStatusRules33627.preparedPositionReceipt(game,'0,0'),
+   stock:game.searchDeck.map(card=>card.uid),discard:(game.partySearchDiscard1058||[]).map(card=>card.uid)};
+ };
+ try{
+  const before=await owner.evaluate(read),armor=await owner.evaluate(()=>heroArmorValue('Rowan'));
+  expect(before).toMatchObject({hp:25,actions:3,count:0,receipt:null,stock:[uid],discard:[]});
+  expect(armor).toBe(1);
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  expect(await owner.evaluate(read)).toMatchObject({actions:2,count:0,receipt:null});
+  await owner.locator('#resolveSearch').click();
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(read)).toMatchObject({
+   hp:25,actions:2,count:1,receipt:{round:before.round,used:[]},discard:[uid],
+  });
+  await finishRound(room);
+  const logs=await worker.evaluate(()=>g.adventureLog.filter(line=>line.startsWith('Spiderling: ')&&line.includes('damage to Rowan')));
+  expect(logs).toHaveLength(1);
+  const hit=logs[0].match(/Spiderling: (\d+) \+ Attack (\d+) − Rowan Greenward Armor (\d+) = (\d+) damage to Rowan Greenward/);
+  expect(hit).toBeTruthy();
+  const [die,attack,defense,damage]=hit.slice(1).map(Number);
+  expect(attack).toBe(1);
+  expect(defense).toBe(armor+1);
+  expect(damage).toBe(Math.max(1,die+attack-defense));
+  const expected={hp:25-damage,round:before.round+1,count:1,receipt:null,discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(read)).toMatchObject(expected);
+  expect(await owner.evaluate(read,await canonical(owner))).toMatchObject(expected);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>owner.evaluate(read)).toMatchObject(expected);
+  await info.attach('prepared-position-legacy-spiderling',{contentType:'application/json',
+   body:JSON.stringify({before,expected,attack:logs[0]},null,2)});
+ }finally{await room.close();}
+});
+
 test('H005-018 hosted native Dodge Roll guards the actual legacy Spiderling Attack on Rowan',async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Rowan'],turnActions:{Aldric:3,Rowan:3},cards:{Rowan:['H005-018']},
   deckCards:{Rowan:['H005-001','H005-002','H005-003','H005-004','H005-005']},keepStartingEquipment:'Rowan',
