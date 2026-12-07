@@ -1389,6 +1389,8 @@ signalTest('SD069 room pays one stocked Loot only after its last real Scout fall
     expect(new Set(measured.started.battle).size).toBe(2);
 
     await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+    await actor.getByRole('dialog',{name:'Choose attack target',exact:true})
+      .getByRole('button',{name:/^Goblin Scout/}).first().click();
     await expect.poll(async()=>{const state=await read();return [state.scouts.length,state.actions]}).toEqual([1,1]);
     measured.afterFirst = await read();
     expect(measured.afterFirst).toMatchObject({reward:waiting,battle:measured.started.battle});
@@ -4255,3 +4257,98 @@ for(const scenario of [
   await info.attach('cursed-trinket-native-receipt',{contentType:'application/json',body:JSON.stringify({online,scenario,before,staged,expected})});
  }finally{if(peerContext)await peerContext.close();}
 });
+
+function signalCaptainView(game=g){
+ return {
+  quest:game.campaign.currentQuest,site:game.tiles['0,0'].id,searches:game.tiles['0,0'].searchCount,
+  enemies:game.tiles['0,0'].enemies.filter(enemy=>enemy.hp>0).map(enemy=>[enemy.enemyId||enemy.workbookId,enemy.hp]),
+  learned:game.campaign.goblinSignalMethods1061===true,stock:game.lootDeck,
+  banner:Object.fromEntries(game.partyHeroes.map(hero=>[hero,(game.inventory[hero]||[])
+   .filter(item=>item.id==='LT073').reduce((count,item)=>count+item.qty,0)])),
+ };
+}
+
+for(const online of [false,true]){
+ signalTest(online?'LT073 Q004 Signal Flags grants one eligible copy after its own Captain in a room':
+  'LT073 Q004 Signal Flags grants one eligible copy after its own Captain in solo',async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  let peer=peerContext?await peerContext.newPage():null;
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{online,quest:'Q004',location:'L006',encounter:'EN001',fixed:7,searchLimit:1});
+   const adjusted=await page.evaluate(online=>{
+    g.pool=g.pool.filter(tile=>tile.id!=='L006');
+    g.lootDeck=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078'];
+    // Use physical equipped weapons and the Longsword’s named declaration for the full-health Captain.
+    for(const [hero,weapon] of [['Garruk','EQ008'],...(online?[['Rowan','EQ020']]:[])]){
+     g.equipped[hero]={Weapon:weapon,Accessory:[]};
+     g.inventory[hero]=[{key:'equipment:'+weapon,kind:'equipment',id:weapon,qty:1}];
+    }
+    render();
+    return serializableGameState().game;
+   },online);
+   for(const key of ['pool','lootDeck','equipped','inventory','heroRuntimeStates'])initial.game[key]=adjusted[key];
+   const before=await page.evaluate(signalCaptainView);
+   const file=path.join(server.dir,room+'.json');
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }
+   await drawSearch(page,'SD069','Goblin Signal Flags');
+   await page.locator('#resolveSearch').click();
+   await encounterPending(page,'EN001','Goblin Roadblock');
+   expect(await page.evaluate(()=>pEnc.severity)).toBe(7);
+   await page.locator('#resolveEnc').click();
+   await page.waitForFunction(()=>!pEnc&&g.tiles['0,0'].enemies.length===3);
+   const read=async()=>peer
+    ?peer.evaluate(signalCaptainView,(await canonical(peer)).game)
+    :page.evaluate(signalCaptainView);
+   const fighting={...before,searches:1,enemies:[['E006',10],['E001',6],['E001',6]]};
+   await expect.poll(read).toEqual(fighting);
+
+   const strike=async(client,left)=>{
+    const beforeStrike=await read();
+    await expect(client.locator('#attack')).toBeEnabled();
+    await client.locator('#attack').click();
+    if(left>0)await client.getByRole('dialog',{name:'Choose attack target',exact:true})
+     .getByRole('button',{name:left===2?/^Goblin Captain/:/^Goblin Raider/}).first().click();
+    if(left===2)await client.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true})
+     .getByRole('button',{name:'Use Dragon Strike',exact:true}).click();
+    await expect.poll(async()=>(await read()).enemies).toEqual(beforeStrike.enemies.slice(1));
+   };
+   await strike(page,2);
+   const afterCaptain={...fighting,enemies:[['E001',6],['E001',6]]};
+   await expect.poll(read).toEqual(afterCaptain);
+   await strike(page,1);
+   const oneLeft={...fighting,enemies:[['E001',6]]};
+   await expect.poll(read).toEqual(oneLeft);
+   if(peer)await claimInspiredSearchTurn(peer,'Rowan',10);
+   else{
+    const saved=path.join(server.dir,'signal-captain-combat.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await expect.poll(read).toEqual(oneLeft);
+    await page.evaluate(()=>{
+     if(g.phase==='Hero Phase'&&runtimeHeroState('Garruk').actions===0)return endTurn();
+    });
+    await page.waitForFunction(()=>g.phase==='Hero Phase'&&runtimeHeroState('Garruk').actions>0);
+   }
+   await strike(peer??page,0);
+   const earned={...oneLeft,enemies:[],learned:true,stock:[{id:'LT073',qty:1},before.stock[1],'LT078'],
+    banner:{...before.banner,Garruk:1}};
+   await expect.poll(read).toEqual(earned);
+   if(peer){
+    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+    await expect.poll(read).toEqual(earned);
+    expect(await peer.evaluate(signalCaptainView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(earned);
+   }else{
+    const saved=path.join(server.dir,'signal-captain-earned.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await expect.poll(read).toEqual(earned);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('lt073-q004-signal-captain-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,before,fighting,afterCaptain,earned:await read()})});
+  }finally{if(peerContext)await peerContext.close();}
+ });
+}

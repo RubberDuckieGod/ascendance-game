@@ -3012,3 +3012,108 @@ test('EQ108 blocked Poisoned hosted Claim records real loss and recovery in an a
   assert.deepEqual(read().game.heroRuntimeStates[victim].hand,unit.hand);
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('LT073 Q004 Signal Flags room binds the printed Captain and settles one physical Loot with rollback and replay', {timeout:25000}, async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-signal-captain-')),p=await port(),room='LT073-SIGNAL-CAPTAIN',clients=[];
+ const file=path.join(dir,room+'.json');
+ const world=require('../public/enemy-world-v1074.js');
+ let proc;
+ try{
+  const initial=game(false);
+  Object.assign(initial.campaign,{currentQuest:'Q004',questStatus:{Q004:'Available'}});
+  delete initial.campaign.q003;
+  initial.hero={x:0,y:0};Object.assign(initial.heroRuntimeStates.Rowan,{x:0,y:0,actions:4});
+  initial.tiles={'0,0':{id:'L006',name:'Goblin Lookout',terrain:'Forest',traits:['Outdoor','Goblin Structure'],
+   edges:{},enemies:[],visited:true,revealResolved:true,searchCount:0,searchLimit:1}};
+  initial.pool=[];
+  initial.searchDeck=[{id:'SD069',name:'Goblin Signal Flags',elig:['Goblin Structure','Fortress'],
+   text:'Draw 1 Travel Encounter at +1 Severity. After resolving it, draw 1 Loot card.'}];
+  initial.encDeck=[{id:'EN001',name:'Goblin Roadblock',type:'Combat',a:'1 E001',b:'2 E001',c:'2 E001 + 1 E003',
+   d:'1 E006 + 2 E001',reward:'15 Gold; +5 Gold per Elite defeated',fixedSeverity:7}];
+  const stock=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078'];
+  initial.lootDeck=stock;
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  const [actor,peer]=await Promise.all([client(p,room,'Rowan'),client(p,room,'Aldric')]);
+  clients.push(actor,peer);
+  for(const player of clients)await player.wait(player.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const token=(await actor.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const read=async()=>(await peer.canonical()).data.game;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD069']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const searchToken=draw.data.exploration.pendingByHero.Rowan.goblinSignalSearchToken1061;
+  const paid=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{goblinSignalSearchToken1061:searchToken});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  const pending=paid.data.exploration.pendingByHero.Rowan;
+  assert.equal(pending.severity,7);
+  assert.equal(pending.card.id,'EN001');
+  const {encounterSerial33621}=pending;
+  const spawnedEnemies=['E006','E001','E001'].map((id,n)=>({tileKey:'0,0',clientSpawnId:'roadblock-'+n,
+   enemy:{workbookId:id,type:id,hp:1,name:world.C.get(id).name,encounterToken:'signal-roadblock'}}));
+  const partial=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies:spawnedEnemies.slice(0,1)});
+  assert.match(partial.data.reason,/exact Goblin Roadblock roster/);
+  const opened=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621,spawnedEnemies});
+  assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
+  const fighting=await read(),enemies=fighting.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>[enemy.enemyId,enemy.hp]),[['E006',10],['E001',6],['E001',6]]);
+  const battle=fighting.goblinSignalBattles1061[encounterSerial33621];
+  assert.equal(battle.captainId,enemies[0].roomEnemyId3301);
+  assert.deepEqual(fighting.lootDeck,stock);
+  const bareRemove=await actor.rpc('COMBAT_COMMAND',null,{id:'forged-captain-remove',
+   changes:[{enemyId:battle.captainId,remove:true}]});
+  assert.match(bareRemove.data.reason,/current rules receipt/);
+
+  let finalAttack;
+  for(const [index,enemy] of enemies.entries()){
+   const attacker=index===2?peer:actor,hero=index===2?'Aldric':'Rowan';
+   if(index===2){
+    const claim=await peer.rpc('TURN_COMMAND','CLAIM_TURN');
+    assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   }
+   const pay=await attacker.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+   assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+   const id='signal-attack-'+index,target=(await read()).tiles['0,0'].enemies.find(e=>e.roomEnemyId3301===enemy.roomEnemyId3301);
+   const enemyId=target.roomEnemyId3301,damage=target.hp;
+   const attack={id,sourceHash1074:world.C.source.sha256,changes:[{enemyId,hpDelta:-damage,remove:true}],
+    enemyEvents1074:[{enemyId,incoming:damage,afterDamage:damage,beforeState:target.enemyState1074||{},
+     attack:{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,eventId:id}}]};
+   if(index===2){
+    const beforeFailure=await read();
+    fs.mkdirSync(file+'.tmp');
+    try{assert.match((await attacker.rpc('COMBAT_COMMAND',null,attack)).data.reason,/Encounter combat could not be saved/);}
+    finally{fs.rmdirSync(file+'.tmp');}
+    const retry=await read();
+    assert.deepEqual(retry.lootDeck,stock);
+    assert.deepEqual(retry.inventory,beforeFailure.inventory);
+    assert.deepEqual(retry.goblinSignalBattles1061,beforeFailure.goblinSignalBattles1061);
+    assert.deepEqual(retry.tiles['0,0'].enemies,beforeFailure.tiles['0,0'].enemies);
+    finalAttack=attack;
+   }
+   const hit=await attacker.rpc('COMBAT_COMMAND',null,attack);
+   assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const state=await read();
+   if(index<2){
+    assert.equal(state.goblinSignalBattles1061[encounterSerial33621].captainDefeated,true);
+    assert.deepEqual(state.lootDeck,stock);
+    assert.deepEqual(state.inventory.Rowan,[]);
+   }
+  }
+  assert.equal((await peer.rpc('COMBAT_COMMAND',null,finalAttack)).data.duplicate,true);
+  const complete=await read();
+  assert.deepEqual(complete.lootDeck,[{id:'LT073',qty:1},stock[1],'LT078']);
+  assert.deepEqual(complete.inventory.Rowan,[{key:'loot:LT073',kind:'loot',id:'LT073',qty:1}]);
+  assert.deepEqual(complete.inventory.Aldric,[]);
+  assert.equal(complete.goblinSignalBattles1061,undefined);
+  assert.equal(complete.campaign.goblinSignalMethods1061,true);
+  assert.equal(complete.gold,20);
+  assert.deepEqual(complete.encDiscard.map(card=>card.id),['EN001']);
+  const closed=once(actor.ws,'close');actor.close();await closed;
+  const restored=await client(p,room,'Rowan');clients.push(restored);
+  await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+  const rejoined=(await restored.canonical()).data.game;
+  assert.deepEqual(rejoined.inventory,complete.inventory);
+  assert.deepEqual(rejoined.lootDeck,complete.lootDeck);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game.inventory,complete.inventory);
+ }finally{for(const player of clients)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
+});

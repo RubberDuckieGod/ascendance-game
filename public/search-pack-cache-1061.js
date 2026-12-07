@@ -23,14 +23,25 @@ function eligible(id,tile){
   .flatMap(field=>String(field).split(/[;|]/)).map(tag=>tag.trim().toLowerCase());
  return tags.some(tag=>terrain[id].includes(tag==='cavern'&&id!==alcoveId?'cave':tag));
 }
-function drawLoot(game,hero,tile,roll,{physical=false}={}){
- const E=encounters(),M=stockRules(),stock=physical?(game.lootDeck??[]):M.lootStock(game);
+function signalCaptainSource(game,tile,cardId,severity){
+ return game?.campaign?.currentQuest==='Q004'&&tile?.id==='L006'&&cardId==='EN001'&&Number(severity)>=7;
+}
+function recordLocalSignalCaptainDefeat(game,enemy){
+ const id=enemy.roomEnemyId3301||enemy.enemyUid1074;
+ if(!id)return;
+ for(const battle of game.goblinSignalLocalBattles1061||[]){
+  if(battle.captainId===id)battle.captainDefeated=true;
+ }
+}
+function drawLoot(game,hero,tile,roll,{physical=false,signalCaptain=false}={}){
+ const E=encounters(),M=stockRules(),stock=physical&&!signalCaptain?(game.lootDeck??[]):M.lootStock(game);
  const matches=E.locationLootFilter(tile);
  const choices=[];
  let total=0;
  for(const row of stock){
   const id=typeof row==='string'?row:row?.id,definition=E.LOOT[id];
-  if(id==='LT151'?!E.availableFirstKingCrown(game,hero,tile):!matches(definition,id))continue;
+  const banner=signalCaptain&&physical&&signalCaptainSource(game,tile,'EN001',7)&&id==='LT073';
+  if(id==='LT151'?!E.availableFirstKingCrown(game,hero,tile):!banner&&!matches(definition,id))continue;
   if(!status().canGainArmorRelic(game,hero,id)||!physical&&!firstVisit().cacheLootFits(game,hero,id,definition.stack))continue;
   const count=M.lootCopyCount(row,id);
   if(!count)continue;
@@ -90,5 +101,5 @@ function recover(game,hero){
  if(amount)unit.hp=hp+amount;
  return amount;
 }
-return {packId,cacheId,alcoveId,handles,eligible,drawLoot,cabinLoot,prepareHand,payment,pay,recover};
+return {packId,cacheId,alcoveId,handles,eligible,signalCaptainSource,recordLocalSignalCaptainDefeat,drawLoot,cabinLoot,prepareHand,payment,pay,recover};
 });

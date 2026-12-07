@@ -1,5 +1,8 @@
 'use strict';
 
+const {signalCaptainSource}=require('../public/search-pack-cache-1061.js');
+const enemyWorld=require('../public/enemy-world-v1074.js');
+
 const searchCardId='SD069';
 const pendingKey='goblinSignalSearch1061';
 const tokenKey='goblinSignalSearchToken1061';
@@ -37,7 +40,8 @@ function award(g,receipt,drawLoot){
  g.campaign??={};
  const unlocked=g.campaign[discoveryKey]!==true;
  g.campaign[discoveryKey]=true;
- const itemId=drawLoot(g,receipt.hero,g.tiles?.[receipt.tileKey]).itemId;
+ const options=receipt.captainDefeated===true?{physical:true,signalCaptain:true}:undefined;
+ const itemId=drawLoot(g,receipt.hero,g.tiles?.[receipt.tileKey],options).itemId;
  const log=g.adventureLog??=[];
  if(itemId)log.unshift(`Goblin Signal Flags: ${receipt.hero} gains ${itemId}.`);
  if(unlocked)log.unshift('The party discovered Goblin signal methods. Goblin Signal Replica is unlocked.');
@@ -45,15 +49,30 @@ function award(g,receipt,drawLoot){
  return {hero:receipt.hero,itemId,encounterId:receipt.encounterId,unlocked};
 }
 
-function bind(g,pending,spawned,drawLoot){
+function bind(g,pending,spawned,drawLoot,spawnScopeField){
  const live=living(g),enemyIds=[...new Set((spawned||[]).map(e=>e.roomEnemyId).filter(id=>!!id&&live.has(id)))];
  const receipt={...pending[pendingKey],encounterId:pending.card.id,enemyIds};
  if(!enemyIds.length)return [award(g,receipt,drawLoot)];
+ const tile=g.tiles?.[receipt.tileKey];
+ if(signalCaptainSource(g,tile,pending.card.id,pending.severity??pending.roll)){
+  const captain=(tile.enemies||[]).find(enemy=>enemyIds.includes(enemy.roomEnemyId3301)&&
+   enemy[spawnScopeField]===`ROOM-ENCOUNTER-${pending.encounterSerial33621}`&&!enemy.summoned1074&&!enemy.noLoot1074&&!enemy.noXp1074&&enemyWorld.enemyId(enemy)==='E006');
+  if(captain)receipt.captainId=captain.roomEnemyId3301;
+ }
  const battles=g[rosterKey]??={};
  battles[pending.encounterSerial33621]=receipt;
  return [];
 }
 
+function captainBattles(g){
+ return Object.values(g?.[rosterKey]||{}).filter(receipt=>receipt.scope===scope(g)&&receipt.captainId);
+}
+function recordDefeats(g,hits=[]){
+ for(const receipt of captainBattles(g)){
+  if(hits.some(hit=>hit.enemyId===receipt.captainId&&Number(hit.hpBefore)>0&&hit.hpAfter!=null&&Number(hit.hpAfter)===0))
+   receipt.captainDefeated=true;
+ }
+}
 function settle(g,drawLoot){
  const battles=g?.[rosterKey];
  if(!battles)return [];
@@ -88,4 +107,4 @@ function clearSeed(state){
  }
 }
 
-module.exports={searchCardId,pendingKey,tokenKey,discoveryKey,rosterKey,eligible,rolledModifier,rolledSearchContextModifier,stamp,matches,bind,settle,preserve,clearSeed};
+module.exports={searchCardId,pendingKey,tokenKey,discoveryKey,rosterKey,eligible,rolledModifier,rolledSearchContextModifier,stamp,matches,bind,captainBattles,recordDefeats,settle,preserve,clearSeed};

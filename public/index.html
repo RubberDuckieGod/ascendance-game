@@ -5167,22 +5167,28 @@ function settleGoblinSignalSearch1061(){
    delete discarded.goblinSignalLocal1061;
    if(draw.scope===scope){
      const tokens=live.filter(token=>!draw.priorTokens.includes(token));
-     if(tokens.length)waiting.push({scope,hero:draw.hero,tokens});else ready.push(draw.hero);
+     if(tokens.length)waiting.push({scope,hero:draw.hero,tokens,tileKey:draw.tileKey,captainId:draw.captainId});
+     else ready.push(draw);
    }
  }
  for(const battle of battles||[]){
    if(battle.scope!==scope)continue;
-   if(battle.tokens.some(token=>live.includes(token)))waiting.push(battle);else ready.push(battle.hero);
+   if(battle.tokens.some(token=>live.includes(token)))waiting.push(battle);else ready.push(battle);
  }
  if(waiting.length)g.goblinSignalLocalBattles1061=waiting;else delete g.goblinSignalLocalBattles1061;
  const outcome=g.campaign?.lastQuestOutcome;
  if(g.phase==='Defeat'||(outcome&&g.campaign?.downtime&&outcome.quest===g.campaign.currentQuest&&outcome.outcome!=='Completed')||!partyHeroes().some(h=>!heroDefeated(h)))return;
- for(const h of ready){
+ for(const battle of ready){
+   const h=battle.hero;
    if(g.campaign&&g.campaign.goblinSignalMethods1061!==true){
      g.campaign.goblinSignalMethods1061=true;
      log('Goblin signal methods discovered. Goblin Signal Replica recipe unlocked.');
    }
-   drawLootForHero(h,{tags:['Exploration']});
+   if(battle.captainDefeated){
+     const reward=window.ascSearchPackCache1061.drawLoot(g,h,g.tiles[battle.tileKey],
+       total=>Math.floor(Math.random()*total),{physical:true,signalCaptain:true});
+     describeSearchRecoveryLoot1061(h,'Goblin Signal Flags',reward);
+   }else drawLootForHero(h,{tags:['Exploration']});
    mpScheduleState();
  }
 }
@@ -6487,7 +6493,8 @@ function searchStartEncounter(state,c,mod=0,after=null){
  if(c.id==='SD071'||c.id==='SD075')origin.directSearchSeverityIncrease1061=1;
  if(c.id==='SD069'){
    if(scoutKitRoomMode1061())return;
-   origin.goblinSignalLocal1061={scope:goblinSignalScope1061(),hero:state.hero,priorTokens:goblinSignalEnemyTokens1061()};
+   origin.goblinSignalLocal1061={scope:goblinSignalScope1061(),hero:state.hero,tileKey:key(state.x,state.y),
+     priorTokens:goblinSignalEnemyTokens1061()};
  }
  g.searchEncounterAfter=after;
  startEncounter('Search Card',origin);
@@ -7445,7 +7452,15 @@ function encResolveSimple3352(card,text,actor){
 resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll,o=pEnc.origin||activePos(),txt=encounterText320(c,s),h=controlledHero(),token=`${c.id}-${Date.now()}-${Math.random()}`;
  let combat=/E\d{3}/.test(txt),handled=true;
  switch(c.id){
- case'EN001':encStartCombat320(c,s,txt,o,token);break;
+ case'EN001':{
+  encStartCombat320(c,s,txt,o,token);
+  const draw=c.goblinSignalLocal1061,tile=g.tiles[key(o.x,o.y)],world=window.ascEnemyWorld1074;
+  if(draw?.tileKey===key(o.x,o.y)&&window.ascSearchPackCache1061?.signalCaptainSource(g,tile,c.id,s)){
+   const captain=(tile.enemies||[]).find(enemy=>enemy.encounterToken===token&&world?.enemyId(enemy)==='E006');
+   if(captain)draw.captainId=captain.roomEnemyId3301||world.uid(g,captain);
+  }
+  break;
+ }
  case'EN002':if(s>=5)encDamageAll320(1,c.name,token);encStartCombat320(c,s,txt,o,token);break;
  case'EN003':encStartCombat320(c,s,txt,o,token);break;
  case'EN004':encStartCombat320(c,s,txt,o,token);break;

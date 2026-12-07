@@ -228,6 +228,10 @@ function recordCraftingDefeat(g,en){
  const campaign=g?.campaign,source=C.byId[enemyId(en)];
  if(!campaign||!source||Number(en.hp)!==0||en.craftingDefeat1061||en.summoned1074||en.noXp1074||en.noLoot1074)return false;
  en.craftingDefeat1061=true;
+ if(source.id==='E006'&&g.goblinSignalLocalBattles1061){
+  const search=typeof module==='object'&&module.exports?require('./search-pack-cache-1061.js'):globalThis.ascSearchPackCache1061;
+  search?.recordLocalSignalCaptainDefeat(g,en);
+ }
  const names=Array.isArray(campaign.defeatedEnemyNames)?campaign.defeatedEnemyNames:(campaign.defeatedEnemyNames=[]);
  if(!names.includes(source.name))names.push(source.name);
  if(source.type==='Goblin'){
