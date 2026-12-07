@@ -156,7 +156,7 @@ const disguiseBefore = {
 };
 const disguiseAfter = { ...disguiseBefore, position: { x: 1, y: 0 }, actions: 2, items: ['LT121'] };
 
-questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the saved Prison Pens position', async ({ page, server }) => {
+questTest('CR165 frees and escorts the fourth Q006 Prisoner to Stonebrook before crafting', async ({ page, server }) => {
   const errors = [];
   await open(page, server, errors);
   await page.waitForFunction(() => window.ascQuestTransition33626?.ready());
@@ -185,17 +185,38 @@ questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the
     g.campaign.currentQuest, g.campaign.downtime, g.campaign.professionMastery3280.Blacksmithing,
   ])).toEqual(['Q006', false, 4]);
   await page.evaluate(() => {
-    const pens = structuredClone(LOCS.find(location => location.id === 'L023'));
-    Object.assign(pens, { revealed: true, visited: true, revealResolved: true, enemies: [] });
-    g.tiles['1,0'] = pens;
-    Object.assign(g.hero, { x: 1, y: 0 });
+    const route = ['L010', 'L019', 'L023'];
+    for (const [index, id] of route.entries()) {
+      const location = structuredClone(LOCS.find(location => location.id === id));
+      Object.assign(location, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+      g.tiles[`${index + 1},0`] = location;
+    }
+    g.pool = g.pool.filter(location => !route.includes(location.id));
+    Object.assign(g.hero, { x: 3, y: 0 });
     g.actions = 3;
-    // Restore the point after defeating the Captain and rescuing the first three Prisoners.
+    // Resume after the Captain and earlier waves are defeated and three Prisoners already reached Stonebrook.
     Object.assign(g.campaign.genericQuest, { flags: { pens: true }, counters: { captive: 3, freed: 3, rescued: 3, executed: 0 } });
     render();
   });
-  await page.locator('#questObjectiveStatus').getByRole('button', { name: 'Quest Interaction · 1 Action', exact: true }).click();
+  await page.locator('#questObjectiveStatus').getByRole('button', { name: 'Free Prisoner · 1 Action', exact: true }).click();
+  const escort = () => page.evaluate(() => ({
+    ...ascQ006Prisoners1061.snapshot(g), actions: heroActionCount('Aldric'), status: g.campaign.questStatus.Q006,
+  }));
+  await expect.poll(escort).toMatchObject({ captive: 2, rescued: 3, escorts: { Aldric: 1 }, actions: 2, status: 'Available' });
+  const move = async x => {
+    await page.locator(`#board .tile[data-key="${x},0"] .tname`).click();
+    await page.waitForFunction(x => heroPos('Aldric').x === x, x);
+  };
+  await move(2);
+  await expect.poll(escort).toMatchObject({ rescued: 3, escorts: { Aldric: 1 }, actions: 1 });
+  const round = await page.evaluate(() => g.round);
+  await page.locator('#pass32521').click();
+  await page.waitForFunction(round => g.round > round && g.phase === 'Hero Phase', round);
+  await move(1);
+  await expect.poll(escort).toMatchObject({ rescued: 3, escorts: { Aldric: 1 } });
+  await move(0);
   await expect.poll(() => page.evaluate(() => g.campaign.questStatus.Q006)).toBe('Completed');
+  expect(await page.evaluate(() => g.campaign.genericQuest.counters.rescued)).toBe(4);
   await proceed.click();
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabDowntime').click();
@@ -211,7 +232,7 @@ questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the
   await expect.poll(() => page.evaluate(() => ({
     gold: g.gold, actions: g.actions, position: g.hero, item: g.partyQuestItems.includes(ascQ005Supply1061.disguise),
   }))).toEqual({ ...beforeCraft, gold: beforeCraft.gold - 25, item: true });
-  expect(beforeCraft.position).toEqual({ x: 1, y: 0 });
+  expect(beforeCraft.position).toEqual({ x: 0, y: 0 });
   expect(errors).toEqual([]);
 });
 

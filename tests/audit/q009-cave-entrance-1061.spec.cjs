@@ -245,9 +245,10 @@ caveTest('Q006 explores from Stonebrook through the War Camp to Prison Pens in a
     hero: heroPos('Aldric'), board: Object.values(g.tiles).map(tile => tile.id),
     pensCopies: [...Object.values(g.tiles), ...g.pool].filter(tile => tile.id === 'L023').length,
     captive: g.campaign.genericQuest.counters.captive, gateStillInPool: g.pool.some(tile => tile.id === 'L020'),
+    defenders: g.tiles['3,0'].enemies.map(enemy => enemy.workbookId ?? enemy.enemyId).sort(),
   }))).toEqual({
     hero: { x: 2, y: 0 }, board: ['L000', 'L010', 'L019', 'L023'],
-    pensCopies: 1, captive: 6, gateStillInPool: true,
+    pensCopies: 1, captive: 6, gateStillInPool: true, defenders: ['E001', 'E002', 'E006'],
   });
 });
 
