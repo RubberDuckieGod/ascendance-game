@@ -164,7 +164,7 @@ function rousingVerseFixture(g,kind){
    }
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false,maestro=0}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false,maestro=0,staffEcho=false}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  if(level===14)g.xp.Vaelis=10400;
  if(level===16)g.xp.Vaelis=13500;
@@ -192,6 +192,13 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjac
   g.activeEncounter320={id:'EN001',token:'arcane-intellect-equipment-encounter'};
   g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:7,maxHp:7,conditions:[],encounterToken:g.activeEncounter320.token}];
   g.heroDeck.push({id:'H001-005',uid:'extra-printed-draw',name:'Driving Assault'});
+ }
+ if(staffEcho){
+  g.heroRuntimeStates.Vaelis.hand[1]={id:'H004-002',uid:'staff-missile',name:'Arcane Missile',cost:1,
+   category:'Attack',speed:'Action',traits:'Arcane; Spell'};
+  g.tiles['1,0'].enemies[0].hp=12;
+  g.tiles['1,0'].enemies[0].maxHp=12;
+  g.tiles['1,0'].enemies[0].armor=0;
  }
  if(maestro){
   g.partyHeroes=['Vaelis','Cassian'];g.levels.Cassian=maestro;g.xp.Cassian=maestro===5?1400:2000;
@@ -893,6 +900,92 @@ test('H004-012 Archmage’s Staff keeps the Encounter Spell Echo route separate'
   assert.match(cast.data.reason,/exact held paid Arcane Intellect/);
   assert.deepEqual((await r.b.canonical()).data.game,before);
  }finally{await r.close()}
+});
+
+for(const waiver of [false,true])test(`H004-012 Spell Echo follows ${waiver?'the Arcane waiver and Cassian’s declined Maestro':'the owned discard and Cassian’s accepted Maestro'}`,{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),Echo=require('../public/archmage-spell-echo-1061.js');
+ const r=await room({arcaneIntellect:{weapon:'EQ067',encounter:true,staffEcho:true,maestro:6,marked:waiver}});
+ const file=path.join(r.dir,r.name+'.json'),hero='Vaelis',bard='Cassian';
+ let resumed;
+ try{
+  const read=async()=>(await r.a.canonical()).data.game;
+  const before=await read();
+  const castCommand={id:'open-cast',cardUid:'intellect-one',recipient:bard};
+  const cast=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,castCommand);
+  assert.equal(cast.type,'MECHANICS_COMMAND_ACK',cast.data.reason);
+  assert.equal(cast.data.result.cost,0);
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,castCommand)).data.duplicate,true);
+  let middle=await read();
+  assert.equal(Echo.offer(middle,hero),null);
+  if(!waiver){
+   assert.equal(R.currentArcaneIntellectMaestro1061(middle),null);
+   const discard=R.currentArcaneIntellect1061(middle),card=R.body(middle,bard).hand.at(-1);
+   const command={id:'owned-recipient-discard',offerId:discard.id,discardUid:card.uid};
+   assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,command)).type,'MECHANICS_COMMAND_REJECTED');
+   assert.equal((await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,command)).type,'MECHANICS_COMMAND_ACK');
+   middle=await read();
+  }
+  const maestro=R.currentArcaneIntellectMaestro1061(middle);
+  assert.ok(maestro);
+  assert.equal(Echo.offer(middle,hero),null);
+  const maestroReply={id:'owned-maestro',offerId:maestro.id,accept:!waiver};
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectMaestroOp1061,maestroReply)).type,'MECHANICS_COMMAND_REJECTED');
+  const paid=await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectMaestroOp1061,maestroReply);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.awaitingSpellEcho,true);
+  middle=await read();
+  assert.equal(R.currentArcaneIntellectMaestro1061(middle),null);
+  assert.equal(R.body(middle,bard).hand.length,R.body(before,bard).hand.length+2);
+  const offer=Echo.offer(middle,hero),enemy=middle.tiles['1,0'].enemies[0];
+  assert.equal(offer.sourceUid,'intellect-one');
+  assert.equal(offer.sourceId,'H004-012');
+  assert.deepEqual(Echo.cards(middle,hero).map(card=>card.uid),['staff-missile']);
+  const [enemyId,eventId]=[enemy.roomEnemyId3301,'staff-echo-missile-hit'];
+  const packet={
+   id:'staff-echo-missile',
+   sourceHash1074:require('../public/enemy-world-v1074.js').C.source.sha256,
+   weaponAttack33621:{arcaneMissile1061:{cardUid:'staff-missile',primaryEventId:eventId,spellEchoId:offer.id}},
+   enemyEvents1074:[{enemyId,incoming:3,afterDamage:3,beforeState:enemy.enemyState1074||{},attack:{eventId,attackerId:hero,
+    attackerKind:'hero',isAttack:true,weaponAttack:false,ranged:true,damageType:'Physical',
+    equipmentCard1061:'H004-002',arcaneMissileCardUid1061:'staff-missile'}}],
+   changes:[{enemyId,hpDelta:-3}],
+  };
+  if(waiver){
+   const decline={id:'decline-staff-echo',offerId:offer.id};
+   assert.equal((await r.a.rpc('MECHANICS_COMMAND',Echo.declineOp,decline)).type,'MECHANICS_COMMAND_ACK');
+   const settled=await read();
+   assert.equal(settled[Echo.field],undefined);
+   assert.deepEqual(R.body(settled,hero),R.body(middle,hero));
+   assert.equal((await r.a.rpc('COMBAT_COMMAND',undefined,packet)).type,'COMBAT_COMMAND_REJECTED');
+   return;
+  }
+  const forged=clone(packet);
+  forged.weaponAttack33621.arcaneMissile1061.spellEchoId='another-source';
+  assert.equal((await r.a.rpc('COMBAT_COMMAND',undefined,forged)).type,'COMBAT_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await r.a.rpc('COMBAT_COMMAND',undefined,packet)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),middle);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const echoed=await r.a.rpc('COMBAT_COMMAND',undefined,packet);
+  assert.equal(echoed.type,'COMBAT_COMMAND_ACK',echoed.data.reason);
+  assert.equal((await r.a.rpc('COMBAT_COMMAND',undefined,packet)).data.duplicate,true);
+  assert.equal((await r.a.rpc('COMBAT_COMMAND',undefined,forged)).type,'COMBAT_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc('COMBAT_COMMAND',undefined,{...packet,hero})).type,'COMBAT_COMMAND_REJECTED');
+  const after=await read(),vaelis=R.body(after,hero);
+  assert.equal(vaelis.actions,R.body(middle,hero).actions);
+  assert.equal(vaelis.archmageStaffRound32612,middle.round);
+  assert.deepEqual(uids(vaelis.discard),['intellect-one','staff-missile']);
+  assert.deepEqual(after[Echo.field].used,{sourceUid:'intellect-one',cardUid:'staff-missile'});
+  assert.equal(after.tiles['1,0'].enemies[0].hp,enemy.hp-3);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).state.game[Echo.field],after[Echo.field]);
+  const original=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.a.ws.url).port),r.name,hero);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:original}),message=>message.type==='ROOM_STATE');
+  assert.equal((await resumed.rpc('COMBAT_COMMAND',undefined,packet)).data.duplicate,true);
+  assert.deepEqual((await resumed.canonical()).data.game[Echo.field],after[Echo.field]);
+ }finally{resumed?.close();await r.close()}
 });
 
 for(const marked of [false,true])test(`H004-012 hosted Maestro ${marked?'level 6 waits for a decision and can be offered again after declining':'level 5 draws only after the recipient’s discard'}`,{timeout:20000},async()=>{

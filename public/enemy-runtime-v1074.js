@@ -206,8 +206,18 @@ function playRoomMordrenArea1061(card,dispatch){
 let mordrenSpellPlay1061=null,mordrenSpellPending1061=null,currentMordrenSpell1061=null;
 let archmageEchoPlay1061=null;
 function archmageEchoFreeCard1061(hero,card){
- const current=archmageEchoPlay1061;
- return !!current&&current.game===G()&&current.hero===hero&&current.cardUid===card?.uid;
+ const current=archmageEchoPlay1061,game=G();
+ if(!current||current.hero!==hero||current.cardUid!==card?.uid)return false;
+ if(hero==='Vaelis'&&boundObjectiveRoom()){
+  return online()&&mpJoinReady&&current.room===mpRoom&&current.scope===W.scope(game)&&
+   !!window.ascArchmageSpellEcho1061?.choice(game,hero,current.offer.id,card);
+ }
+ return current.game===game;
+}
+function localVaelisEchoPending1061(){
+ const game=G();
+ return !boundObjectiveRoom()&&controlledHero()==='Vaelis'&&archmageEchoPlay1061?.game!==game&&
+  !!window.ascArchmageSpellEcho1061?.offer(game,'Vaelis');
 }
 const pendingSacrificialAttacks1061=new Set();
 function reserveSacrificialAttack1061(id){pendingSacrificialAttacks1061.add(id)}
@@ -4270,6 +4280,7 @@ function claimArcaneMissile1061(play,primary,secondary){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
  (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
   ...(play.encounter?{encounter:play.encounter}:{}),
+  ...(play.spellEchoId?{spellEchoId:play.spellEchoId}:{}),
   primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -4323,15 +4334,15 @@ function renderTimeStop1061(){
  decline.onclick=()=>window.ascMechanics33621.command('RUNIC_TIME_STOP_DECLINE_1061',{offerId:offer.id},'Vaelis');
  panel.append(decline);
 }
-function playArchmageEcho1061(hero,offerId,cardUid){
+async function playArchmageEcho1061(hero,offerId,cardUid){
  const game=G(),rules=window.ascArchmageSpellEcho1061;
  const card=cardHand(hero).find(held=>held.uid===cardUid),offer=rules.choice(game,hero,offerId,card);
  if(archmageEchoPlay1061||!offer)return false;
- archmageEchoPlay1061={game,hero,cardUid:card.uid,offer};
+ archmageEchoPlay1061={game,hero,cardUid:card.uid,offer,room:mpRoom,scope:W.scope(game)};
  try{
-  const result=window.playExtraCard(card);
-  if(!boundObjectiveRoom()&&G()===game&&!cardHand(hero).some(held=>held.uid===card.uid)){
-   rules.spend(game,offer,card);
+  const result=hero==='Vaelis'?await window.ascPlayTargetedHandAttack(card):window.playExtraCard(card);
+  if(!boundObjectiveRoom()&&G()===game&&!cardHand(hero).some(held=>held.uid===card.uid)&&
+     rules.spend(game,offer,card,{settledLocal:true})){
    log(`Archmage's Staff — Spell Echo: ${card.name} resolves for 0 Actions.`);
    render();mpScheduleState();
   }
@@ -4345,13 +4356,16 @@ function renderArchmageEcho1061(){
  const offer=rules.offer(game,hero);
  if(!offer){panel?.remove();return}
  if(!panel){panel=document.createElement('section');panel.id='archmageSpellEchoOffer1061';parent.prepend(panel)}
- const disabled=!!busy();
+ const disabled=!!busy({forVaelisSpellEcho1061:true});
  if(panel.dataset.offer===offer.id){for(const button of panel.querySelectorAll('button'))button.disabled=disabled;return}
  panel.dataset.offer=offer.id;panel.replaceChildren();
  const title=document.createElement('p');title.textContent='Spell Echo · Play one additional Arcane card for 0 Actions';
  panel.append(title);
- for(const card of rules.cards(game,hero)){
-  const button=document.createElement('button');button.type='button';button.textContent=`${card.name} · 0 Actions`;
+ const cards=rules.cards(game,hero);
+ for(const card of cards){
+  const copies=hero==='Vaelis'?cards.filter(held=>held.name===card.name):[];
+  const label=copies.length>1?`${card.name} · Copy ${copies.indexOf(card)+1}`:card.name;
+  const button=document.createElement('button');button.type='button';button.textContent=`${label} · 0 Actions`;
   button.disabled=disabled;
   button.onclick=()=>playArchmageEcho1061(hero,offer.id,card.uid);panel.append(button);
  }
@@ -5872,12 +5886,13 @@ function install(){
   const caster=(ownMissile||soloMissile)&&S.body(game,hero);
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
   const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
-  const archmageMissile=freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
+  const echoMissile=freeHeldMissile&&archmageEchoFreeCard1061(hero,card)?archmageEchoPlay1061.offer:null;
+  const archmageMissile=!echoMissile&&freeHeldMissile&&window.archmageStaffDiscountAvailable32612?.(hero,card,caster);
   const token=game?.activeEncounter320?.token;
   const encounterMissile=freeHeldMissile&&!wearsRune&&token&&(staff?.encounter===token||
    soloMissile&&window.apprenticeStaffDiscountAvailable32611?.(hero,card)||
    S.wearWeapon(game,hero,'EQ074')&&caster.wandTimeEncounter32612!==token&&!etchedWandCastUsed(hero,token));
-  const freeWeaponMissile=ownMissile&&(archmageMissile||encounterMissile);
+  const freeWeaponMissile=ownMissile&&(echoMissile||archmageMissile||encounterMissile);
   const heldLensMissile=(ownMissile||soloMissile)&&wearingLens&&card.speed==='Action'&&
    cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!parallel;
   const paidLensMissile=ownMissile&&heldLensMissile&&missileCost===1;
@@ -5892,7 +5907,7 @@ function install(){
    apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612,
    ...(paidLensMissile?{actions:caster.actions,attackOnlyActions:caster.attackOnlyActions,difficultPrepared:caster.difficultPrepared}:{})};
   if(arcaneMissile)arcaneMissilePlay1061={game,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
-   encounter:encounterMissile?token:null};
+   encounter:encounterMissile?token:null,spellEchoId:echoMissile?.id};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
@@ -6111,7 +6126,8 @@ function install(){
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
- window.busy=function(){return busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||
+ window.busy=function(options){return (!options?.forVaelisSpellEcho1061&&localVaelisEchoPending1061())||
+  busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||
   !!currentSoloFrostNovaMoves1061(G())||!!W.steelSpearForcedPending1061(G())||!!window.ascCombat33621?.lungingRubblePending?.()};
  const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderSteelSpearForced1061();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
  const init0=window.init;window.init=function(){const out=init0.apply(this,arguments);ensure();return out};

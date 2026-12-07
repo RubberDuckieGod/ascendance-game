@@ -888,6 +888,118 @@ test('H004-012 hosted native Archmage’s Staff discounts only the first paid Ar
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`H004-012 ${hosted?'hosted':'solo'} named Spell Echo waits for discard and Maestro, then resolves a different Arcane Missile`,async({browser},info)=>{
+ const hero='Vaelis',token='native-intellect-echo';
+ const room=await setup(browser,{party:[hero,'Cassian'],actor:hero,turnActions:{Vaelis:1},
+  cards:{Vaelis:['H004-012','H004-002'],Cassian:['H008-001']},deckCards:{Cassian:['H008-002','H008-003','H008-004']},
+  heroes:{Vaelis:{conditions:['Inspired']}},heroLevels:{Cassian:5},heroXp:{Cassian:1400},
+  equipped:{Vaelis:{Weapon:'EQ067'}},equippedInstances:{Vaelis:{Weapon:{id:'EQ067',instanceId:'native-intellect-staff-echo'}}},
+  activeEncounterToken:token,enemies:[
+   {id:'E001',key:'1,0',patch:{hp:20,max:20}},
+   {id:'E002',key:'-1,0',patch:{hp:20,max:20}},
+  ]},hosted);
+ const owner=room.pages[0],recipient=hosted?room.pages[1]:owner,native=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const vaelis=runtimeHeroState('Vaelis'),bard=runtimeHeroState('Cassian'),rules=ascHealingSummonsRules33627;
+  const echo=ascArchmageSpellEcho1061,rows=cards=>cards.map(({uid,name})=>({uid,name}));
+  return {round:g.round,actions:vaelis.actions,mastery:vaelis.archmageStaffRound32612??null,
+   held:rows(vaelis.hand),discard:rows(vaelis.discard),bardHand:rows(bard.hand),bardDeck:rows(bard.deck),bardDiscard:rows(bard.discard),
+   health:['-1,0','1,0'].map(key=>g.tiles[key].enemies[0]?.hp),
+   eligibleDiscard:rules.currentArcaneIntellect1061(g)?.recipient??null,maestro:!!rules.currentArcaneIntellectMaestro1061(g),
+   maestroSpent:g.heroAbilityRuntime3362?.round?.['Cassian::Maestro Draw']??null,
+   offer:echo.offer(g,'Vaelis')?.sourceUid??null,spent:g[echo.field]?.used??null};
+ });
+ const cast=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/});
+ const discardButton=recipient.getByRole('button',{name:/Arcane Intellect — discard for .*Cassian/});
+ const discard=recipient.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Cassian.* to discard/});
+ const maestroButton=recipient.getByRole('button',{name:'Answer Cassian’s Maestro',exact:true});
+ const maestro=recipient.getByRole('dialog',{name:'Maestro after Arcane Intellect',exact:true});
+ const echo=owner.getByRole('button',{name:'Arcane Missile · 0 Actions',exact:true});
+ const target=owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy',exact:true});
+ try{
+  const before=await read(owner),[intellect,missile]=before.held;
+  await cast.click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Cassian/}).click();
+  if(hosted)await discardButton.click();
+  const drawn={...before,mastery:before.round,held:[missile],discard:[intellect],
+   bardHand:[...before.bardHand,...before.bardDeck.slice(0,2)],bardDeck:before.bardDeck.slice(2),eligibleDiscard:'Cassian'};
+  await expect.poll(()=>read(recipient)).toEqual(drawn);
+  await expect(echo).toBeHidden();
+  await discard.getByRole('button',{name:'Choose later',exact:true}).click();
+  await expect.poll(()=>read(recipient)).toEqual(drawn);
+  await discardButton.click();
+  await discard.getByRole('button',{name:before.bardDeck[0].name,exact:true}).click();
+  if(hosted)await maestroButton.click();
+  await expect(maestro).toBeVisible();
+  const waiting={...drawn,bardHand:[before.bardHand[0],before.bardDeck[1]],bardDiscard:[before.bardDeck[0]],
+   eligibleDiscard:null,maestro:true};
+  await expect.poll(()=>read(owner)).toEqual(waiting);
+  await expect(echo).toBeHidden();
+  await maestro.getByRole('button',{name:'Choose later',exact:true}).click();
+  await expect.poll(()=>read(owner)).toEqual(waiting);
+  await maestroButton.click();
+  await maestro.getByRole('button',{name:'Draw 1 card',exact:true}).click();
+  const offered={...waiting,bardHand:[...waiting.bardHand,...waiting.bardDeck],bardDeck:[],
+   maestro:false,maestroSpent:before.round,offer:intellect.uid};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(offered);
+  await echo.click();
+  await target.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect.poll(()=>read(owner)).toEqual(offered);
+  await echo.click();
+  await target.getByRole('button',{name:/Goblin Raider/}).click();
+  await expect.poll(async()=>(await read(owner)).spent).toEqual({sourceUid:intellect.uid,cardUid:missile.uid});
+  const settled=await read(owner);
+  expect(settled.health[1]).toBeLessThan(offered.health[1]);
+  expect(settled).toEqual({...offered,held:[],discard:[intellect,missile],health:[offered.health[0],settled.health[1]],
+   offer:null,spent:{sourceUid:intellect.uid,cardUid:missile.uid}});
+  if(hosted)await expect.poll(()=>read(recipient)).toEqual(settled);
+  await expect(echo).toBeHidden();
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-staff-echo',{body:JSON.stringify({hosted,before,drawn,waiting,offered,settled}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-012 solo named Spell Echo respects the Arcane waiver and explicit Maestro and Staff declines',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Cassian'],actor:'Vaelis',turnActions:{Vaelis:1},
+  cards:{Vaelis:['H004-012','H004-002'],Cassian:['H008-001']},deckCards:{Cassian:['H008-002','H008-003','H008-004']},
+  heroes:{Vaelis:{conditions:['Inspired']}},heroLevels:{Cassian:5},heroXp:{Cassian:1400},
+  equipped:{Vaelis:{Weapon:'EQ067'}},equippedInstances:{Vaelis:{Weapon:{id:'EQ067',instanceId:'native-intellect-staff-decline'}}},
+  activeEncounterToken:'native-intellect-echo-waiver',enemies:[{id:'E001',key:'1,0',patch:{hp:20,max:20}}],
+  tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:3}}});
+ const page=room.pages[0],native=[];
+ page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+ const read=()=>page.evaluate(()=>{
+  const vaelis=runtimeHeroState('Vaelis'),bard=runtimeHeroState('Cassian'),rows=cards=>cards.map(card=>card.uid);
+  const echo=ascArchmageSpellEcho1061,rules=ascHealingSummonsRules33627;
+  return {held:rows(vaelis.hand),discard:rows(vaelis.discard),actions:vaelis.actions,bardHand:rows(bard.hand),
+   bardDeck:rows(bard.deck),bardDiscard:rows(bard.discard),hp:g.tiles['1,0'].enemies[0].hp,
+   recipient:rules.currentArcaneIntellect1061(g)?.recipient??null,maestro:!!rules.currentArcaneIntellectMaestro1061(g),
+   maestroSpent:g.heroAbilityRuntime3362?.round?.['Cassian::Maestro Draw']??null,
+   offer:echo.offer(g,'Vaelis')?.sourceUid??null,spent:g[echo.field]?.used??null};
+ });
+ try{
+  const before=await read(),[intellect,missile]=before.held;
+  await page.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+  await page.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Cassian/}).click();
+  const maestro=page.getByRole('dialog',{name:'Maestro after Arcane Intellect',exact:true});
+  await expect(maestro).toBeVisible();
+  const waived={...before,held:[missile],discard:[intellect],bardHand:[...before.bardHand,...before.bardDeck.slice(0,2)],
+   bardDeck:before.bardDeck.slice(2),maestro:true};
+  await expect.poll(read).toEqual(waived);
+  await maestro.getByRole('button',{name:'Decline',exact:true}).click();
+  const offered={...waived,maestro:false,offer:intellect};
+  await expect.poll(read).toEqual(offered);
+  await page.getByRole('button',{name:'Decline Spell Echo',exact:true}).click();
+  await expect.poll(read).toEqual({...offered,offer:null});
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-staff-echo-declines',{body:JSON.stringify({before,waived,offered,settled:await read()}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('H004-012 hosted native Maestro draws only after Cassian resolves the named Arcane Intellect discard',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Cassian'],actor:'Vaelis',turnActions:{Vaelis:2},
   cards:{Vaelis:['H004-012'],Cassian:['H008-001']},deckCards:{Cassian:['H008-002','H008-003','H008-004']},

@@ -1090,15 +1090,20 @@ function timeStopArcaneIntellect1061(g,card){
  const activation=[enemyRules1074().scope(g),g.round,'Vaelis',g.roomAuthority3300?.startSeqByHero?.Vaelis||0].join(':');
  return offer.activation===activation?offer.id:null;
 }
+function archmageEcho1061(){
+ return typeof module==='object'&&module.exports?require('./archmage-spell-echo-1061.js'):globalThis.ascArchmageSpellEcho1061;
+}
 function ordinaryHostedArcaneIntellect1061(g,card){
  const h='Vaelis',unit=body(g,h),weapon=g?.equipped?.[h]?.Weapon;
  const cassianLevel=eagleEyeCassianLevel1061(g,h);
  const otherMaestroEffects=cassianLevel>=7||weapon==='EQ072'&&arcaneIntellectMaestroReady1061(g);
- // An encounter can also grant Spell Echo. Its choice has a separate settlement.
- const staffEcho=weapon==='EQ067'&&!!g.activeEncounter320?.token;
+ const staffEcho=weapon==='EQ067'&&!!g.activeEncounter320?.token&&!archmageEcho1061()?.vaelisIntellect(g,card);
  return physicalArcaneIntellect1061(card)&&
   !!unit&&!otherMaestroEffects&&!staffEcho&&!g.runicTimeStopOffer1061&&
   unit.arcaneConduitFreeCard32612!==card.uid&&weapon!=='EQ076';
+}
+function scopedArcaneIntellectStaffEcho1061(g,card){
+ return ordinaryHostedArcaneIntellect1061(g,card)&&archmageEcho1061()?.vaelisIntellect(g,card);
 }
 function arcaneIntellectScope1061(g){
  const c=g?.campaign;
@@ -1130,6 +1135,24 @@ function answerArcaneIntellectMaestro1061(g,hero,{offerId,accept},context={}){
  delete g.arcaneIntellectMaestro1061;
  if(accept&&!arcaneIntellectMaestroReady1061(g))return {skipped:true};
  return resolveExplorationCardMaestro1061(g,hero,accept,context);
+}
+function advanceArcaneIntellect1061(g,result,{maestroSource,staffSource}={}){
+ if(result.error)return result;
+ const discard=currentArcaneIntellect1061(g);
+ if(discard){
+  if(maestroSource)discard.maestro=true;
+  if(staffSource)discard.staffSource=staffSource;
+  return result;
+ }
+ if(maestroSource&&armArcaneIntellectMaestro1061(g,maestroSource)){
+  if(staffSource)currentArcaneIntellectMaestro1061(g).staffSource=staffSource;
+  return {...result,awaitingMaestro:true};
+ }
+ if(staffSource){
+  const source=body(g,'Vaelis')?.discard?.find(card=>card.uid===staffSource.cardUid);
+  if(archmageEcho1061()?.arm(g,'Vaelis',source,staffSource.id))return {...result,awaitingSpellEcho:true};
+ }
+ return result;
 }
 function arcaneIntellectChoices1061(g,offer){
  if(!offer)return [];
@@ -2405,5 +2428,6 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
 return {arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
+ advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
  animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

@@ -63,8 +63,8 @@ function markers(){
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
  const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
  const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
- const intellectMaestro=remote()&&R.currentArcaneIntellectMaestro1061(g);
- const intellectMaestroControls=intellectMaestro&&(h==='Cassian'||h==='Vaelis');
+ const intellectMaestro=R.currentArcaneIntellectMaestro1061(g),intellectMaestroOwner=remote()?'Cassian':'Vaelis';
+ const intellectMaestroControls=intellectMaestro&&(h===intellectMaestroOwner||h==='Vaelis');
  const eagleEffect=R.currentEagleEye1061(g),eagleEye=h==='Rowan'&&eagleEffect?.[R.eagleEyePrivateKey1061];
  const maestro=eagleEffect?.maestro,maestroOwner=remote()?'Cassian':'Rowan';
  const maestroControls=maestro&&(h==='Rowan'||h===maestroOwner);
@@ -121,13 +121,15 @@ function markers(){
   }
  }
  if(panel&&intellectMaestroControls){
-  if(h==='Cassian'){
+  if(h===intellectMaestroOwner){
    const button=document.createElement('button');button.type='button';button.id='arcaneIntellectMaestro1061';
-   button.textContent='Answer Cassian’s Maestro';button.disabled=pending||!mpConnected()||!mpJoinReady;
+   button.textContent='Answer Cassian’s Maestro';button.disabled=pending||remote()&&(!mpConnected()||!mpJoinReady);
    button.onclick=()=>answerArcaneIntellectMaestro1061(intellectMaestro);panel.appendChild(button);
   }else{
    const status=document.createElement('span');status.setAttribute('role','status');
    status.textContent='Maestro: waiting for Cassian’s draw choice.';panel.appendChild(status);
+  }
+  if(h==='Vaelis'){
    for(const id of ['pass32521','end','attack']){
     const control=document.getElementById(id);if(control)control.disabled=true;
    }
@@ -382,24 +384,36 @@ async function answerArcaneIntellect1061(offer){
   if(card){
    const reply={offerId:offer.id,discardUid:card.uid};
    if(online)await choices.send(R.arcaneIntellectDiscardOp1061,reply);
-   else R.discardArcaneIntellect1061(g,offer.recipient,reply,{log});
+   else R.advanceArcaneIntellect1061(g,R.discardArcaneIntellect1061(g,offer.recipient,reply,{log}),
+    {maestroSource:offer.maestro?offer.id:null,staffSource:offer.staffSource});
   }
  }finally{choices.close();pending=false;render();mpScheduleState()}
+ const maestro=!online&&R.currentArcaneIntellectMaestro1061(g);
+ if(maestro)await answerArcaneIntellectMaestro1061(maestro);
 }
 async function answerArcaneIntellectMaestro1061(offer){
- const hero='Cassian';
- if(pending||!remote()||controlledHero()!==hero||R.currentArcaneIntellectMaestro1061(g)?.id!==offer.id)return;
+ const online=remote(),hero=online?'Cassian':'Vaelis';
+ if(pending||controlledHero()!==hero||R.currentArcaneIntellectMaestro1061(g)?.id!==offer.id)return;
  const choices=actionChoices(hero,()=>R.currentArcaneIntellectMaestro1061(g)?.id===offer.id);
  pending=true;
  try{
-  const accept=await choices.confirm('Maestro after Arcane Intellect','Draw 1 card','Decline');
-  await choices.send(R.arcaneIntellectMaestroOp1061,{offerId:offer.id,accept});
- }finally{choices.close();pending=false;render()}
+  const accept=await choices.choose([true,false],'Maestro after Arcane Intellect',
+   value=>value?'Draw 1 card':'Decline',true,'Choose later');
+  if(accept===null)return;
+  const reply={offerId:offer.id,accept};
+  if(online)await choices.send(R.arcaneIntellectMaestroOp1061,reply);
+  else R.advanceArcaneIntellect1061(g,R.answerArcaneIntellectMaestro1061(g,'Cassian',reply,{log}),{staffSource:offer.staffSource});
+ }finally{choices.close();pending=false;render();mpScheduleState()}
+}
+function defersArcaneIntellectMaestro1061(hero,card){
+ const selection=arcaneIntellectSelection;
+ return hero==='Vaelis'&&!!selection?.staffSource&&selection.game===g&&selection.uid===card?.uid;
 }
 function drawSelectedArcaneIntellect1061(h,card){
  const selection=arcaneIntellectSelection;
  if(remote()||h!=='Vaelis'||!selection||selection.game!==g||selection.uid!==card.uid)return undefined;
- return R.drawArcaneIntellect1061(g,selection.recipient,card.uid,{log});
+ selection.draw=R.drawArcaneIntellect1061(g,selection.recipient,card.uid,{log,commandId:selection.staffSource?.id});
+ return selection.draw;
 }
 async function playArcaneIntellect1061(card,legacyPlay){
  const game=g,h='Vaelis',actor=R.body(game,h),online=remote();
@@ -428,12 +442,20 @@ async function playArcaneIntellect1061(card,legacyPlay){
    result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient,
     ...(timeStopOfferId?{timeStopOfferId}:{}),...(realityEcho?{realitySourceUid:realityEcho.sourceUid}:{})});
   }else{
-   arcaneIntellectSelection={game,recipient,uid:held.uid};
+   const staffSource=R.scopedArcaneIntellectStaffEcho1061(game,held)?{id:crypto.randomUUID(),cardUid:held.uid}:null;
+   arcaneIntellectSelection={game,recipient,uid:held.uid,staffSource};
    result=await legacyPlay(held);
+   const draw=arcaneIntellectSelection.draw;
+   if(staffSource&&g===game&&draw&&!draw.error&&R.body(game,h)?.discard?.some(copy=>copy.uid===held.uid))
+    R.advanceArcaneIntellect1061(game,draw,{staffSource,maestroSource:R.arcaneIntellectMaestroReady1061(game)?staffSource.id:null});
   }
  }finally{arcaneIntellectSelection=null;choices.close();pending=false;render()}
  const offer=R.currentArcaneIntellect1061(g);
  if(offer?.cardUid===card.uid&&(!online||offer.recipient===h))await answerArcaneIntellect1061(offer);
+ else if(!online){
+  const maestro=R.currentArcaneIntellectMaestro1061(g);
+  if(maestro)await answerArcaneIntellectMaestro1061(maestro);
+ }
  return result;
 }
 async function explorationDeckCardCommand1061(op,args,name='Eagle Eye'){
@@ -982,12 +1004,14 @@ function install(){
  };
  const busyBefore=window.busy;
  window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||
-  h==='Rowan'&&!!R.currentEagleEye1061(g)||h==='Thorne'&&!!R.currentAnimalSpeech1061(g)||h==='Vaelis'&&!remote()&&!!R.currentArcaneIntellect1061(g)||
+  h==='Rowan'&&!!R.currentEagleEye1061(g)||h==='Thorne'&&!!R.currentAnimalSpeech1061(g)||
+  h==='Vaelis'&&!remote()&&!!(R.currentArcaneIntellect1061(g)||R.currentArcaneIntellectMaestro1061(g))||
   h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
   if(controlledHero()==='Thorne'&&R.currentAnimalSpeech1061(g)){log('Finish Animal Speech before ending Thorne’s turn.');return}
-  if(controlledHero()==='Vaelis'&&!remote()&&R.currentArcaneIntellect1061(g)){log('Finish Arcane Intellect before ending Vaelis’s turn.');return}
+  if(controlledHero()==='Vaelis'&&!remote()&&(R.currentArcaneIntellect1061(g)||R.currentArcaneIntellectMaestro1061(g)||
+     window.ascArchmageSpellEcho1061?.offer(g,'Vaelis'))){log('Finish Arcane Intellect and its follow-up choices before ending Vaelis’s turn.');return}
   if(controlledHero()==='Cassian'&&R.currentRousingVerse1061(g)){log('Finish Rousing Verse before ending Cassian’s turn.');return}
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
   if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
@@ -1014,7 +1038,7 @@ function install(){
   const entry=entries?.[controlledHero()]||(undertow?.actor===controlledHero()&&entries?.[undertow.entry?.hero])||
    (!remote()&&Object.values(entries||{}).find(receipt=>receipt.magmaVanishActor1061===controlledHero()));
   if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
- globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,playEagleEye1061,playAnimalSpeech1061,
+ globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,defersArcaneIntellectMaestro1061,playEagleEye1061,playAnimalSpeech1061,
   defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(install,160),{once:true});else install();
