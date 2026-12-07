@@ -3139,6 +3139,55 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ133 and EQ143 qualify on the move within paid Lunging Strike`,async({browser},info)=>{
+ const hero='Lucien',name='Lunge target Raider',results=[];
+ for(const startingGear of [true,false]){
+  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{Lucien:3},
+   ...(startingGear?{keepStartingEquipment:hero}:{equipped:{Lucien:{Weapon:'EQ003',Accessory:[]}}}),
+   cards:{Lucien:['H015-002']},heroes:{Aldric:{key:'-2,0'}},
+   tiles:{'0,0':{edges:{E:true}},'1,0':{edges:{W:true}}},
+   enemies:[{id:'E001',key:'1,0',patch:{name,hp:30,max:30,armor:0}}]},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const body=runtimeHeroState('Lucien'),receipts=g.enemyRules1074?.receipts;
+   return {round:g.round,x:body.x,actions:body.actions,hp:g.tiles['1,0'].enemies[0].hp,
+    weapon:g.equipped.Lucien.Weapon,accessories:g.equipped.Lucien.Accessory,
+    moveStamp:receipts?.duelistTempoMoves1061?.Lucien??null,
+    used:receipts?.starterAttackBonuses1061?.Lucien||{},
+    hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+  });
+  try{
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toMatchObject({actions:3,x:0,hp:30,used:{},discard:[]});
+   expect(uid).toEqual(expect.any(String));
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Lunging Strike · 1',exact:true}).click();
+   const paid={actions:2,x:1,hand:[],discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paid);
+   const after=await read(owner);
+   expect(after.hp).toBeLessThan(30);
+   if(startingGear){
+    expect(after.weapon).toBe('EQ133');
+    expect(after.accessories).toContain('EQ143');
+    expect(after.moveStamp).toEqual(expect.any(String));
+    expect(Object.keys(after.used).sort()).toEqual(['EQ133','EQ143']);
+    expect(after.used.EQ133).toMatchObject({round:before.round});
+    expect(after.used.EQ133).toEqual(after.used.EQ143);
+   }else expect(after.used).toEqual({});
+   if(peer){
+    const attacks=await owner.evaluate(uid=>enemyAudit1074.commands
+     .flatMap(({message})=>message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCardUid1061===uid),uid);
+    expect(attacks).toHaveLength(1);
+    expect(attacks[0].afterDamage).toBe(before.hp-after.hp);
+   }
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toEqual(after);
+   results.push({before,after});
+  }finally{await room.close();}
+ }
+ expect(results[0].after.hp).toBe(results[1].after.hp-2);
+ await info.attach('starter-lunging-strike',{contentType:'application/json',body:JSON.stringify(results,null,2)});
+});
+
 test('Room: H001-008 pays for Aldric’s Armor and preserves the Archer’s printed departure',async({browser},info)=>{
  const measurements=[];
  for(const played of [false,true]){
