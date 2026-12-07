@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js'),S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
 const catalog=[...new Map(D.catalog({}).map(c=>[c.id,c])).values()];
-function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':card.id==='EN074'?'Spirit':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':card.id==='EN074'?'Spirit':card.id==='EN079'?'Dock':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
 function causewayTiles(){return {
  '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],revealed:true,visited:true,enemies:[],edges:{N:1,S:1,W:1}},
  '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -2921,4 +2921,43 @@ test('EN074 applies the first qualifying Hollow Pressure roll without duplicatin
   assert.equal(result.game.heroRuntimeStates.Rowan.hp,6);
   assert.deepEqual(result.game.partyQuestItems,game.partyQuestItems);
  }
+});
+
+test('EN079 Hostile standing is a no-effect result in every printed band and respects saved standing',()=>{
+ const sloop=card('EN079');
+ for(const severity of [1,3,5,7])for(const oldSave of [false,true]){
+  const current=fixture(sloop);
+  current.campaign.currentQuest='Q050';current.campaign.activeEvent='WE017';
+  current.campaign[oldSave?'reputation3342':'factionReputation3342']={freewake:-3};
+  current.tiles['0,0'].c56Flood=true;
+  const before=structuredClone(current);
+  const settled=E.resolve(current,pending(sloop,severity),{},env);
+  assert.ok(settled.game,settled.error);
+  assert.deepEqual(current,before);
+  assert.equal(settled.game.gold,before.gold);
+  assert.equal(settled.game.tiles['0,0'].c56Flood,true);
+  assert.deepEqual(settled.game.heroHand,before.heroHand);
+  assert.deepEqual(settled.game.heroDeck,before.heroDeck);
+  assert.deepEqual(settled.game.encDiscard,[sloop]);
+  assert.match(settled.result.messages.join(' '),/Hostile. No effect/);
+ }
+ const distrusted=fixture(sloop);
+ distrusted.campaign.factionReputation3342={freewake:-2};
+ distrusted.campaign.reputation3342={freewake:-5};
+ const settled=E.resolve(distrusted,pending(sloop,1),{},env);
+ assert.equal(settled.game.gold,distrusted.gold+15);
+});
+
+test('EN079 Coast or Dock excludes an Urban Storm Coast hub and a moved resolving Hero',()=>{
+ const sloop=card('EN079'),terrain=require('../public/merchant-terrain-rules-33627.js');
+ const g=fixture(sloop);
+ const ash={id:'L162',terrain:'Urban',type:'Campaign Hub',traits:['Storm Coast','City','Harbor']};
+ assert.equal(terrain.eligibleEncounterIndex([sloop],ash),-1);
+ for(const site of [{id:'L168',terrain:'Dock'},{id:'L173',terrain:'Coast'}]){
+  assert.equal(terrain.eligibleEncounterIndex([sloop],site),0);
+  g.tiles['0,0']={...site,revealed:true,enemies:[]};
+  assert.ok(E.resolve(g,pending(sloop,1),{},env).game);
+ }
+ g.hero.x=1;
+ assert.match(E.resolve(g,pending(sloop,1),{},env).error,/revealed Coast or Dock/);
 });

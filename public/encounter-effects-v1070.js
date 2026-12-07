@@ -1204,6 +1204,9 @@ function resolve(current,p,choices={},env={}){
  if(id==='EN074'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Spirit Lanterns at the Hero’s revealed Spirit or Grove Location.'};
+ if(id==='EN079'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Freewake Sloop at the Hero’s revealed Coast or Dock Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
@@ -1753,7 +1756,25 @@ function resolve(current,p,choices={},env={}){
      for(const h of n===3?all:here)damage(h,1,n===3);
     }
     break;
-   case 'EN079':if(n===0)gold(15);else if(n===1){if(choose('freewake','Choose Gold or inspect Encounters',[opt('gold','Gain 25 Gold'),opt('inspect','Inspect top 2 Encounter cards')])==='gold')gold(25);else inspect(g.encDeck,2,'Top Encounters')}else if(n===2){const have=Object.values(g.tiles).some(t=>t.c56Flood);if(choose('freewake-flood','Remove Flood or gain 30 Gold',[...(have?[opt('marker','Remove Flood')]:[]),opt('gold','Gain 30 Gold')])==='marker')marker('Flood',['c56Flood']);else gold(30)}else{marker('Flood',['c56Flood']);cycle(actor,2,'freewake-discard')}break;
+   case 'EN079':{
+    const standing=g.campaign?.factionReputation3342?.freewake??g.campaign?.reputation3342?.freewake??0;
+    if(Number(standing)<=-3){log('The Freewake Consortium is Hostile. No effect.');break;}
+    if(n===0)gold(15);
+    else if(n===1){
+     const reward=choose('freewake','Choose Gold or inspect Encounters',[opt('gold','Gain 25 Gold'),opt('inspect','Inspect top 2 Encounter cards')]);
+     if(reward==='gold')gold(25);else inspect(g.encDeck,2,'Top Encounters');
+    }else if(n===2){
+     const haveFlood=Object.values(g.tiles).some(tile=>tile.c56Flood);
+     const reward=choose('freewake-flood','Remove Flood or gain 30 Gold',[
+      ...(haveFlood?[opt('marker','Remove Flood')]:[]),opt('gold','Gain 30 Gold'),
+     ]);
+     if(reward==='marker')marker('Flood',['c56Flood']);else gold(30);
+    }else{
+     marker('Flood',['c56Flood']);
+     cycle(actor,2,'freewake-discard');
+    }
+    break;
+   }
    case tempestHerald:for(const enemyId of tempestHeraldRoster(n,all.length))spawn(enemyId);break;
    case 'EN084':{
     if(undertow(g))throw {error:'Finish the pending Undertow first.'};
