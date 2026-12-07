@@ -132,6 +132,54 @@ test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor K
  assert.equal(ability.ready(reopened,hero),null);
 });
 
+test('EQ051 hosted Falling Star saves fixed Radiant damage to the named group and holds usage across rejoin',async()=>{
+ const ability=W.fallingStarLongbow1061,hero='Lyra';
+ const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12,conditions:['Hidden']},setup(g,first){
+  first.encounterToken='falling-star-room';
+  g.equipped[hero].Weapon='EQ051';
+  g.equipmentDecks={Legendary:['EQ119']};
+  g.activeEncounter320={token:'falling-star-room'};
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[{...structuredClone(first),hp:10,name:'Nearby Raider',enemyUid1074:'nearby-falling-star'}];
+  g.tiles['2,0'].enemies=[first,{...structuredClone(first),hp:3,conditions:[],name:'Far Scout',enemyUid1074:'fallen-falling-star'}];
+  g.tiles['2,0'].edges.E=1;
+  g.tiles['3,0']={...structuredClone(g.tiles['1,0']),name:'Beyond Long Range',enemies:[],edges:{W:1}};
+ }});
+ const read=async()=>(await wearer.canonical()).data.game,before=await read();
+ const ready=ability.ready(before,hero),selection=ability.choices(before,hero).find(row=>row.tileKey==='2,0');
+ const command={...ready,...selection,activationSeq:before.roomAuthority3300.activationSeq,id:'room-falling-star',damage:99};
+ const cast=(data=command,actor=wearer)=>actor.rpc('MECHANICS_COMMAND',ability.op,data);
+ assert.equal((await cast({...command,id:'wrong-bow-owner'},peer)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await cast({...command,id:'wrong-bow-turn',activationSeq:0})).data.reason,/current turn/);
+ assert.match((await cast({...command,id:'wrong-bow-copy',copy:'another-copy'})).data.reason,/current Starfall Longbow/);
+ assert.match((await cast({...command,id:'wrong-bow-range',tileKey:'3,0'})).data.reason,/in-range Location/);
+ assert.match((await cast({...command,id:'wrong-bow-targets',targets:[selection.targets[1]]})).data.reason,/in-range Location/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await cast()).data.reason,/Falling Star could not be saved/);
+  assert.deepEqual(await read(),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await cast();
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.enemyDamage.map(({hpAfter,removed})=>[hpAfter,removed]),[[5,false],[0,true]]);
+ const after=await read();
+ assert.deepEqual(after.tiles['2,0'].enemies.map(({hp})=>hp),[5]);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,10);
+ assert.equal(S.body(after,hero).actions,S.body(before,hero).actions);
+ assert.equal(after.heroKills3259[hero],1);
+ assert.equal((await cast()).data.duplicate,true);
+ assert.match((await cast({...command,id:'blocked-second-bow-use'})).data.reason,/current Starfall Longbow/);
+ assert.deepEqual((await peer.canonical()).data.game,after);
+ const credential=(await wearer.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game,reopened=(await restored.canonical()).data.game;
+ assert.deepEqual(reopened.fallingStarLongbow1061,saved.fallingStarLongbow1061);
+ assert.deepEqual(reopened.tiles,saved.tiles);
+ assert.equal(ability.ready(reopened,hero),null);
+});
+
 test('EQ120 hosted Starfall saves one grouped roll and expires the exact Afterglow after two round advances',async()=>{
  const staff=W.starfallStaff1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:40,max:40,armor:1},setup(g,first){

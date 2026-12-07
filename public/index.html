@@ -1974,9 +1974,9 @@ function equippedAbilityText(hero){
 function heroHasEquipped(hero,id){let s=g.equipped?.[hero]||{};return [s.Weapon,s.Offhand,s.Shield,s.Armor,...(s.Accessory||[])].includes(id)}
 function heroWeaponDef(hero){let id=g.equipped?.[hero]?.Weapon;return id&&equipmentById(id)}
 function isRangedHeroAttack(hero){return equipmentRange(hero)>0}
-function locationRangedAttackModifier(from,to,hero=controlledHero()){
+function locationRangedAttackModifier(from,to,hero=controlledHero(),weaponAttack=false){
  let mod=0,notes=[];
- const penalty=window.ascLightingLoot1061?.denseWoodsPenalty(g,hero,from,to)??0;
+ const penalty=window.ascLightingLoot1061?.denseWoodsPenalty(g,hero,from,to,{weaponAttack})??0;
  if(penalty){mod+=penalty;notes.push('Dense Woods −1')}
  if(from?.id==='L003'||to?.id==='L003'){mod+=1;notes.push('Woodland Clearing +1')}
  return {mod,notes}
@@ -1986,15 +1986,15 @@ function rangedHeroMaxRange(hero,from){
  if(n>0&&from?.id==='L017')n+=1; // Broken High Ground +1 Range
  return n
 }
-function locationRangedAttackRange(hero,range,from,to){
- return window.ascLightingLoot1061?.attackRange(g,hero,range,from,to)??range;
+function locationRangedAttackRange(hero,range,from,to,weaponAttack=false){
+ return window.ascLightingLoot1061?.attackRange(g,hero,range,from,to,{weaponAttack})??range;
 }
 function enemiesInWeaponRange(hero){
  let p=heroPos(hero),from=g.tiles[key(p.x,p.y)],max=rangedHeroMaxRange(hero,from),out=[];
  const enemyWorld=window.ascEnemyWorld1074,reach=enemyWorld?.equipmentMeleeReachWeapon(g,hero);
  for(let [k,t] of Object.entries(g.tiles)){
   let [x,y]=k.split(',').map(Number),d=distance(p.x,p.y,x,y);
-  if(reach?!enemyWorld.equipmentMeleeReachTarget(g,hero,k):d>locationRangedAttackRange(hero,max,from,t))continue;
+  if(reach?!enemyWorld.equipmentMeleeReachTarget(g,hero,k):d>locationRangedAttackRange(hero,max,from,t,true))continue;
   livingEnemies(t).forEach(en=>out.push({en,t,x,y,d,...(reach?{equipmentReach1061:true}:{})}));
  }
  return out
@@ -5439,7 +5439,7 @@ function attack(){
  globalThis.ascQuickStrike1061?.forfeit(g,hero);
  spendActiveAction(1);
  if(hero==='Aldric')g.difficultPrepared=false;else if(hero==='Lyra')g.lyra.difficultPrepared=false;else if(hero==='Seraphine')g.seraphine.difficultPrepared=false;else if(isRuntimeHero(hero))runtimeHeroState(hero).difficultPrepared=false;
- let ranged=!q.equipmentReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero):{mod:0,notes:[]};
+ let ranged=!q.equipmentReach1061&&(q.d>0||isRangedHeroAttack(hero)),loc=ranged?locationRangedAttackModifier(from,t,hero,true):{mod:0,notes:[]};
  let blessing=hero==='Aldric'?(g.divineBlessing_Aldric||0):hero==='Lyra'?(g.divineBlessing_Lyra||0):hero==='Seraphine'?(g.seraphine.blessedAttack||0):0;
  const actor=window.ascStatusRules33627?.body(g,hero),savedTimeStop=Number(Number(actor?.whetstoneBonus)>0);
  if(savedTimeStop)delete actor.whetstoneBonus;
@@ -5453,7 +5453,7 @@ function attack(){
    globalThis.ascRoomTurn33618.commitSpent(hero,'equipment-basic-attack-payment');
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;
- if(ranged&&locationGrantsCover(t))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
+ if(ranged&&locationGrantsCover(t)&&!window.ascLightingLoot1061?.celestialAim(g,hero))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
  let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0));
  const remainingArmor=Math.max(0,effArmor(en)-totalIgnore);
  const markedBonus=hasCond(en,'Marked')&&Number(en.markedUntilRound||0)>=Number(g.round||0)?1:0;

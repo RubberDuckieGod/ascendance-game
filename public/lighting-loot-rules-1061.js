@@ -69,12 +69,16 @@ function searchAmbush(g,searchId,encounter,hero,tileKey){
  const bearer=lanternBearerAt(g,tileKey);
  return bearer?{modifier:0,bearer}:{modifier:1};
 }
-function attackRange(g,h,range,from,to){
+const celestialAim=(g,h)=>statuses().wearWeapon(g,h,'EQ051');
+function attackRange(g,h,range,from,to,{weaponAttack=false}={}){
+ if(weaponAttack&&celestialAim(g,h))return Math.max(0,Number(range));
  const dark=Number(endpoint('L012',from,to)&&!ignoresCaveDark(g,h));
  const cap=endpoint('L043',from,to)&&!ignores(g,h,'dense-fog')?1:Infinity;
  return Math.max(0,Math.min(Number(range)-dark,cap));
 }
-function denseWoodsPenalty(g,h,from,to){return endpoint('L002',from,to)&&!ignores(g,h,'dense-woods')?-1:0;}
+function denseWoodsPenalty(g,h,from,to,{weaponAttack=false}={}){
+ return endpoint('L002',from,to)&&!ignores(g,h,'dense-woods')&&!(weaponAttack&&celestialAim(g,h))?-1:0;
+}
 function fireOptions(g,origin,tile){
  const out=[];
  const intrinsicHeat=tile.id==='L033'||tile.id==='L114'||tile.terrain==='Magma';
@@ -183,5 +187,5 @@ function preserve(before,next){
   for(const flag of ['burning','extinguishableBurning'])if(Object.hasOwn(prior,flag))tile[flag]=prior[flag];else delete tile[flag];
  }
 }
-return {field,ambushField,restrictions,options,use,ignores,attackRange,denseWoodsPenalty,roomActivationToken,ownerActivationToken,expireHeroEnd,searchAmbush,preserve};
+return {field,ambushField,restrictions,options,use,ignores,celestialAim,attackRange,denseWoodsPenalty,roomActivationToken,ownerActivationToken,expireHeroEnd,searchAmbush,preserve};
 });
