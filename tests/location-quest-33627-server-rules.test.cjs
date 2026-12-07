@@ -614,9 +614,51 @@ test('actual room: each stocked gem and LT113 Royal Seal come from one paid sour
 
 function authoredCampaignLocations(file, registry){
  const data=fs.readFileSync(path.join(__dirname,'../public',file),'utf8');
- const line=data.split('\n').find(row=>row.startsWith(`const ${registry}=`));
+ const line=data.split('\n').find(row=>row.trimStart().startsWith(`const ${registry}=`));
  return Object.fromEntries(JSON.parse(line.slice(line.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
 }
+
+for(const [location,quest,event,expected] of [
+ ['L018','Q009','WE003','LT100'],['L031','Q009','WE003','LT100'],['L095','Q025','WE009',null],
+])test(`LT100 paid ${location} Hidden Cache applies the printed Rare Mine source`,{timeout:16000},async()=>{
+ const old=authoredCampaignLocations('core-locations-3363.js','CORE_LOCATIONS_3363');
+ const ironspine=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
+ const tile=old[location]||ironspine[location],g=game(false);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-rare-mine-dwarven-steel-')),p=await port(),sockets=[];
+ const room=`RARE-MINE-${location}`,file=path.join(dir,room+'.json');
+ const stock=['LT100','LT100','LT100'];
+ Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'},dwarvenSteelStock1061:3});
+ delete g.campaign.q003;
+ Object.assign(g,{activeHero:'Aldric',lootDeck:stock,searchDeck:[{id:'SD001',name:'Hidden Cache',elig:['Any'],
+  text:'Draw 1 Loot card.',followUp:'Loot'}]});
+ g.tiles['1,0']={...tile,edges:{W:1},enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0};
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const [actor,peer]=await Promise.all(['Aldric','Rowan'].map(hero=>client(p,room,hero)));
+  sockets.push(actor,peer);
+  for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),row=>row.type==='ROOM_STATE');
+  const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD001');
+  const actions=claim.data.turn.actions.Aldric-1;
+  assert.equal(draw.data.turn.actions.Aldric,actions);
+  const resolve={id:`resolve-${location}-rare-mine-cache`,canonicalHiddenCache1061:true};
+  const award=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve);
+  assert.equal(award.type,'EXPLORATION_COMMAND_ACK',award.data.reason);
+  assert.deepEqual(award.data.result.hiddenCacheReward,{kind:'loot',itemId:expected});
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',resolve)).data.duplicate,true);
+  for(const state of [(await peer.canonical()).data.game,JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+   assert.deepEqual(state.inventory.Aldric,expected?[{key:'loot:LT100',id:'LT100',kind:'loot',qty:1}]:[]);
+   assert.deepEqual(state.lootDeck,expected?stock.slice(1):stock);
+   assert.equal(state.tiles['1,0'].searchCount,1);
+   assert.equal(state.roomAuthority3300.actions.Aldric,actions);
+  }
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
 
 for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 room Magma Vent severity ${severity} saves the holder’s ${use?'use':'decline'} decision before committing lethal damage`,{timeout:20000},async()=>{
  const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
