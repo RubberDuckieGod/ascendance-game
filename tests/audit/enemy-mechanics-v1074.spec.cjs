@@ -3200,7 +3200,7 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser})=>{
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser},info)=>{
  const hero='Lucien',tiles={
   '0,0':{edges:{W:true,E:true,N:true}},
   '-1,0':{name:'West road',edges:{E:true}},
@@ -3208,7 +3208,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging S
   '0,-1':{name:'Empty north road',edges:{S:true}},
  };
  const enemy=(key,name)=>({id:'E001',key,patch:{name,hp:30,max:30,armor:0}});
- const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{Lucien:1},keepStartingEquipment:hero,
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{Lucien:1,Aldric:3},keepStartingEquipment:hero,
   cards:{Lucien:['H015-002']},heroes:{Aldric:{key:'-2,0'}},tiles,enemies:[
    enemy('-1,0','West Raider'),enemy('1,0','East Vanguard'),enemy('1,0','East Rearguard'),
   ]},multi);
@@ -3252,6 +3252,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging S
   expect(native).toEqual([]);
   await reload(room,0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('named-lunging-strike',{contentType:'application/json',body:JSON.stringify({hosted:multi,cardUid:uid,before,settled:after})});
  }finally{await room.close()}
 });
 
