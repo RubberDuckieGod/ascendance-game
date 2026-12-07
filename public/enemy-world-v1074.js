@@ -270,7 +270,7 @@ function arcaneLocation(g,origin){
  const tile=g.tiles?.[origin];
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return false;
  const round=Number(g.round||1);
- return tile.traits?.includes('Arcane')||Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
+ return Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
   activeArcaneWardAt(g,origin);
 }
 const starfallStaff1061=(()=>{

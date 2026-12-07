@@ -3910,9 +3910,9 @@ function encounterSeverityResolution(source,origin={},card=null){
      fixed=normalizeFixedEncounterSeverity(explicit);
  if(fixed!==null){return {mode:'fixed',severity:fixed,baseRoll:null,modifier:0,label:`Fixed Severity ${explicit}`}}
  const terrain=['EN035','EN037','EN040'].includes(card?.id)&&window.ascMerchantTerrainRules33627;
- const camp=card?.id==='EN009'&&window.ascEncounterDeckRules33624;
+ const goblinTravel=['EN009','EN030'].includes(card?.id)&&window.ascEncounterDeckRules33624;
  const modifier=terrain?terrain.terrainTravelWorldModifier(g,g.tiles[key(origin.x,origin.y)]):
-  camp?camp.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();
+  goblinTravel?goblinTravel.abandonedCampWorldRoll(g):worldEncounterSeverityModifier();
  const baseRoll=1+Math.floor(Math.random()*6),severity=Math.max(1,baseRoll+modifier);
  return {mode:'rolled',severity,baseRoll,modifier,label:`Severity Roll ${baseRoll}${modifier?` ${modifier>0?'+':''}${modifier}`:''} = ${severity}`}
 }
@@ -6342,7 +6342,7 @@ const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlled
 
 // 3.17.0 — Hero Mechanics Audit, Pass 1: H003-H010 Attack cards
 function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
-function extraArcaneHere(h){let t=extraTileForHero(h);return !!t && ((t.traits||[]).some(x=>/arcane/i.test(String(x))) || (t.arcaneUntilRound||0)>=g.round)}
+function extraArcaneHere(h){const p=heroPos(h);return !!p&&!!globalThis.ascEnemyWorld1074?.arcaneLocation(g,key(p.x,p.y))}
 function extraEnemyTrait(en,rx){return rx.test(String(en?.traits||'')+' '+String(en?.name||''))}
 function extraHarmful(en){return ['Stunned','Rooted','Weakened','Burning','Poisoned','Bleeding','Shaken','Knocked Down','Slowed'].some(x=>hasCond(en,x))}
 function extraDealDirect(q,n,label,card){
@@ -7513,7 +7513,7 @@ const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _eq
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e,card){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
  if(ids.includes('EQ059')&&/(boss|elite)/.test(tags))post+=3;
- if(ids.includes('EQ106')&&/^H\d{3}-\d{3}$/.test(card?.id||'')&&currentHeroTile(hero)?.traits?.includes('Arcane')){
+ if(ids.includes('EQ106')&&/^H\d{3}-\d{3}$/.test(card?.id||'')&&extraArcaneHere(hero)){
   const runtime=globalThis.ascEnemyRuntime1074,attack=runtime?.equipmentAttackSource(),focus=attack?.arcaneLensCard1061;
   const typed=focus&&attack.attackerId===hero&&focus.id===card.id&&focus.uid===card.uid&&runtime.handles(e);
   if(!typed)b+=1;

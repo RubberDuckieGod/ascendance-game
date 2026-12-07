@@ -813,6 +813,47 @@ function placeBoardLoot1061(g,h,itemId,itemKey,{turnHero,firstVisit=false}={}){
  (g.adventureLog??=[]).unshift(message);
  return {cost,free,itemId,patchChanged:true,message};
 }
+function restPlan(g,h,maximum,free){
+ const b=body(g,h),t=tile(g,h),status=typeof module==='object'&&module.exports?
+  require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
+ if(free){
+  if(!g.partyHeroes?.includes(h)||!t||!b||b.hp<=0||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded)
+   return {error:'A living Hero in the adventure may Rest.'};
+  const blocked=status.actionError(b);
+  if(blocked)return {error:blocked};
+  if(healingRules33627().hasPending(g,h))return {error:'Resolve the current card entry or passive choice before Rest.'};
+ }
+ if((t?.enemies||[]).some(e=>e.hp>0))return {error:'Cannot Rest while Engaged.'};
+ const saved=g.mechanics33621?.heroes?.[h],cond=status.conditions(b),cost=free||status.has(b,'Prepared')?0:2;
+ if(b.actions<cost)return {error:'Rest needs 2 Actions.'};
+ const activation=turn(g,h);
+ if(saved?.restTurn===activation)return {error:'Already Rested this turn.'};
+ const max=Number(status.woundActive(g,h)?status.maxHp(g,h):(maximum||status.maxHp(g,h)));
+ const extra=status.blessedLinksRestOptions1061(g,h);
+ if(b.hp>=max&&!extra.length&&!status.hasRestExpiry(b)&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(status.name(c))))
+  return {error:'No recovery is needed.'};
+ return {b,status,activation,cost,max,extra};
+}
+function settleRest(g,h,plan,selected){
+ if(plan.error)return plan;
+ const {b,status,activation,cost,max,extra}=plan;
+ const condition=selected??(extra.length===1?extra[0]:undefined);
+ if(condition!==undefined&&!extra.includes(condition)||extra.length>1&&condition===undefined)
+  return {error:'Choose one eligible harmful Condition for Blessed Links.'};
+ const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT012'),rations=item>=0;
+ const regrouped=status.has(b,'Regrouped'),state=hero(g,h);
+ const lifeStance=equipped(g,h,'EQ068')&&state.stance==='Life'&&state.stanceEncounter===encounter(g);
+ const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
+ const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
+ b.hp+=heal;b.actions-=cost;state.restTurn=activation;
+ b.conditions=status.conditions(b).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(status.name(c)));
+ status.expire(b,'rest');
+ if(condition)status.remove(b,condition);
+ if(rations)discardUsedLoot(g,inventory,item);
+ return {heal,draw:Number(regrouped),cost,rations,...(condition?{blessedLinksCondition1061:condition}:{})};
+}
+const freeRestOptions=(g,h)=>restPlan(g,h,undefined,true);
+const freeRest=(g,h,condition)=>settleRest(g,h,freeRestOptions(g,h),condition);
 function action(g,h,op,args={}){
  if(op==='CHOOSE_LIVING_ARROW_1061'){
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
@@ -931,29 +972,7 @@ function action(g,h,op,args={}){
   statuses.recordTemporaryApplication(b,'Inspired',{wasPresent:existing,source:'LT009',round:g.round,token:b.statusActivation33627?.start||statuses.activationToken(g,h),duration:'Until the end of your next turn.'});
   return {cost:1,inspired:statuses.has(b,'Inspired'),preservedExisting:existing};
  }
- if(op==='REST'){
-  if((t?.enemies||[]).some(e=>e.hp>0))return {error:'Cannot Rest while Engaged.'};
-  const cond=h==='Aldric'?(g.conditions||[]):(b.conditions||[]),prepared=cond.some(c=>(typeof c==='string'?c:c?.name)==='Prepared'),cost=prepared?0:2;
-  if(b.actions<cost)return {error:'Rest needs 2 Actions.'};if(s.restTurn===turn(g,h))return {error:'Already Rested this turn.'};
-  const hpRules=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
-  const inventory=g.inventory?.[h]||[],item=consumableIndex(inventory,'LT012'),rations=item>=0;
-  const max=Number(hpRules.woundActive(g,h)?hpRules.maxHp(g,h):(args.maxHp||hpRules.maxHp(g,h))),regrouped=cond.some(c=>(typeof c==='string'?c:c?.name)==='Regrouped');
-  const status=hpRules,extra=status.blessedLinksRestOptions1061(g,h);
-  const condition=args.blessedLinksCondition1061??(extra.length===1?extra[0]:undefined);
-  if(condition!==undefined&&!extra.includes(condition)||extra.length>1&&condition===undefined)
-   return {error:'Choose one eligible harmful Condition for Blessed Links.'};
-  if(b.hp>=max&&!condition&&!status.hasRestExpiry(b)&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
-  const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
-  const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
-  const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
-  b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
-  const cleaned=status.conditions(b).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(status.name(c)));
-  if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;
-  status.expire(b,'rest');
-  if(condition)status.remove(b,condition);
-  if(rations)discardUsedLoot(g,inventory,item);
-  return {heal,draw:Number(regrouped),cost,rations,...(condition?{blessedLinksCondition1061:condition}:{})};
- }
+ if(op==='REST')return settleRest(g,h,restPlan(g,h,args.maxHp,false),args.blessedLinksCondition1061);
  if(op==='RELOAD_EXPLOSIVE_CROSSBOW_1061'||op==='RELOAD_HEAVY_CROSSBOW_1061'){
   const attack=typeof module==='object'&&module.exports?require('./enemy-hero-attack-v1074.js'):globalThis.ascEnemyHeroAttack1074;
   return attack.reloadCrossbow(g,h,{turnHero:args.turnHero,weaponId:op==='RELOAD_HEAVY_CROSSBOW_1061'?'EQ054':'EQ057'});
@@ -1060,5 +1079,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,visibleEnemiesWithinTwoConnections,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,freeRestOptions,freeRest,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,visibleEnemiesWithinTwoConnections,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

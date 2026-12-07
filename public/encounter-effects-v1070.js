@@ -1340,13 +1340,7 @@ function resolve(current,p,choices={},env={}){
  const nearestForge=()=>{const visited=new Map([[k,0]]),queue=[k];for(const key of queue){const [x,y]=key.split(',').map(Number);for(const [dx,dy,dir,back] of [[1,0,'E','W'],[-1,0,'W','E'],[0,1,'S','N'],[0,-1,'N','S']]){const q=(x+dx)+','+(y+dy),tile=g.tiles[q];if(tile&&!visited.has(q)&&g.tiles[key].edges?.[dir]&&tile.edges?.[back]){visited.set(q,visited.get(key)+1);queue.push(q)}}}const eligible=queue.filter(key=>/\b(?:Ancient|Forge)\b/i.test([g.tiles[key].name,g.tiles[key].terrain,g.tiles[key].type,...(g.tiles[key].traits||[])].join(' ')));if(!eligible.length)return k;const distance=visited.get(eligible[0]);return choose('nearest-forge','Choose a nearest legal Ancient/Forge Location',eligible.filter(key=>visited.get(key)===distance).map(key=>opt(key,g.tiles[key].name)))||k};
  const perkTrack=key=>Number(g.campaign?.[key]??2);
  const boon=()=>{if(n<2){const h=hero('boon-hero','Choose one Hero');status(h,n===0?'Guarded':'Inspired')}else for(const h of n===2?selected('boon-',2):all){const s=choose('boon-status-'+h,'Choose '+h+'’s Status',[opt('Guarded'),opt('Inspired')]);status(h,s)}};
- const rest=h=>{
-  const extra=S.blessedLinksRestOptions1061(g,h);
-  const condition=choose('blessed-links-'+h,'Blessed Chain — choose one additional Condition for '+h,extra.map(status=>opt(status)));
-  heal(h,3+H.chaliceRestBonus(g,h));
-  for(const status of ['Bleeding','Shaken','Mana Burn'])remove(h,status);
-  if(condition)remove(h,condition);
- };
+
  const loreOrEvidence=()=>{Sources.migrate(g);const r=Sources.encounter(g,{...p,hero:actor,encounterSerial33621:serial},spawned);if(r.granted)log('Party gains '+r.granted+' printed resource.');Extra.ensureBattle(g,{...p,hero:actor,encounterSerial33621:serial},spawned.map(e=>e.roomEnemyId));};
  try{
   switch(id){
@@ -1551,8 +1545,19 @@ function resolve(current,p,choices={},env={}){
    case 'EN030':{
     if(n===0)all.forEach(h=>heal(h,1));
     else if(n===1){
-     const h=choose('rest','One Hero may Rest without spending an Action',[...all.map(h=>opt(h)),opt('decline','Continue without Rest')]);
-     if(h&&h!=='decline')rest(h);
+     const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+     const eligible=all.map(hero=>({hero,plan:mechanics.freeRestOptions(g,hero)})).filter(({plan})=>!plan.error);
+     const h=choose('rest','One Hero may Rest without spending an Action',[
+      ...eligible.map(({hero})=>opt(hero)),opt('decline','Continue without Rest'),
+     ]);
+     if(h&&h!=='decline'){
+      const {extra}=eligible.find(({hero})=>hero===h).plan;
+      const condition=choose('blessed-links-'+h,'Blessed Chain — choose one additional Condition for '+h,extra.map(status=>opt(status)));
+      const result=mechanics.freeRest(g,h,condition);
+      if(result.error)throw result;
+      if(result.draw)draw(h,result.draw);
+      log(h+' Rests without spending an Action and recovers '+result.heal+' Health.');
+     }
     }else if(n===2){
      all.forEach(h=>heal(h,1));
      const withCondition=all.filter(h=>S.conditions(body(g,h)).length>0);

@@ -213,7 +213,7 @@ test('EQ106 Arcane Focus adds one Damage to each exact paid Missile and Throwing
 test('EQ106 Arcane Focus uses the equipped Hero’s revealed source and excludes Basic and equipment damage',()=>{
  const unchanged={damage:2,remaining:8,lensLogs:0};
  assert.deepEqual(lensCardHit({lens:false}),unchanged);
- for(const marker of ['target','expired','unrevealed'])assert.deepEqual(lensCardHit({marker}),unchanged);
+ for(const marker of ['target','printed','expired','unrevealed'])assert.deepEqual(lensCardHit({marker}),unchanged);
  assert.deepEqual(lensCardHit({listedCard:false,attack:{weaponAttack:true}}),unchanged);
  assert.deepEqual(lensCardHit({attack:{equipmentRider1061:'other-equipment'}}),unchanged);
  assert.deepEqual(lensCardHit({attack:{attackerId:'Aldric'}}),unchanged);
@@ -221,8 +221,8 @@ test('EQ106 Arcane Focus uses the equipped Hero’s revealed source and excludes
 
 test('EQ106 Frost Nova uses Arcane at Vaelis’s source and only applies to its exact card Attack',()=>{
  const cardId='H004-003';
- assert.deepEqual(lensCardHit({cardId,marker:'printed'}),{damage:3,remaining:7,lensLogs:1});
- for(const marker of ['target','expired','unrevealed'])
+ assert.deepEqual(lensCardHit({cardId}),{damage:3,remaining:7,lensLogs:1});
+ for(const marker of ['target','printed','expired','unrevealed'])
   assert.deepEqual(lensCardHit({cardId,marker}),{damage:2,remaining:8,lensLogs:0});
  assert.deepEqual(lensCardHit({cardId,attack:{equipmentRider1061:'other-equipment'}}),{damage:2,remaining:8,lensLogs:0});
  assert.deepEqual(lensCardHit({cardId,followUp:true}),{damage:1,remaining:9,lensLogs:0});
@@ -238,7 +238,8 @@ test('EQ106 legacy equipment context omits Basic and leaves an already typed car
  };
  const card={id:'H004-002',uid:'typed-missile'},enemy={id:'E001',hp:10},origin={traits:['Arcane']};
  let attack,handled=true,lens=true,bonus;
- const sandbox={g:{},eqIds321:()=>lens?['EQ106']:[],enemyTags321:()=>'',currentHeroTile:()=>origin,
+ const sandbox={g:{},eqIds321:()=>lens?['EQ106']:[],enemyTags321:()=>'',
+  extraArcaneHere:()=>W.arcaneLocation({round:2,tiles:{'0,0':origin}},'0,0'),
   ascEnemyRuntime1074:{equipmentAttackSource:()=>attack,handles:target=>target===enemy&&handled},
   ascEnemyHeroAttack1074:{watchtowerLongbowBonus:()=>0},
   runtimeHeroAttackEnemy(hero,held,target,value){bonus=value;return false;},equipmentAfterDamage321(){}};
@@ -251,6 +252,8 @@ test('EQ106 legacy equipment context omits Basic and leaves an already typed car
   sandbox.runtimeHeroAttackEnemy('Vaelis',current,{en:enemy},2);
   assert.equal(bonus,expected);
  };
+ call(card,2);
+ origin.arcaneUntilRound=2;
  call(card,3);
  attack={attackerId:'Vaelis',arcaneLensCard1061:card};
  call(card,2);

@@ -455,6 +455,30 @@ test('EN052 final Fracture reward once, invalid choice and missing Actions leave
 
 test('Watch Checkpoint, Flooded Passage and Fractured Causeway spawn their printed enemies using the actual server registry',()=>{for(const [id,severity,expected] of [['EN033',5,['E038']],['EN033',7,['E036','E038','E038']],['EN037',7,['E039']]]){const c=card(id),out=play(fixture(c),pending(c,severity));assert.ok(!out.error,out.error);assert.deepEqual(Object.values(out.game.tiles).flatMap(t=>t.enemies.map(e=>e.workbookId)).sort(),expected);}const c=card('EN052'),out=play(fixture(c),pending(c,5));assert.ok(!out.error,out.error);assert.ok(out.result.spawned.length>0);});
 
+test('EN030 free Rest retains the exact normal recovery, Regrouped, ration and Rest use',()=>{
+ const quiet=card('EN030'),g=fixture(quiet),p=pending(quiet,3),hero=g.heroRuntimeStates.Rowan;
+ g.tiles['0,0'].traits=['Outdoor'];g.conditions=['Poisoned'];
+ hero.hp=2;hero.actions=0;hero.conditions=['Regrouped','Shaken','Mana Burn','Poisoned'];
+ g.inventory.Rowan=[{key:'loot:LT012',kind:'loot',id:'LT012',qty:1}];
+ const before=structuredClone(g),opening=E.resolve(g,p,{},env);
+ assert.deepEqual(opening.choice.options.map(option=>option.value),['Aldric','Rowan','decline']);
+ assert.deepEqual(g,before);
+ const declined=play(g,p,{rest:'decline'}).game;
+ assert.deepEqual(declined.heroRuntimeStates.Rowan,hero);assert.deepEqual(declined.inventory.Rowan,g.inventory.Rowan);
+ const out=play(g,p,{rest:'Rowan'}).game,result=out.heroRuntimeStates.Rowan;
+ assert.equal(result.hp,7);assert.equal(result.actions,0);assert.equal(out.actions,3);assert.equal(out.hp,8);
+ assert.deepEqual(result.conditions,['Poisoned']);
+ assert.deepEqual(result.hand,[...hero.hand,hero.deck[0]]);assert.deepEqual(result.deck,[hero.deck[1]]);
+ assert.deepEqual(out.inventory.Rowan,[]);assert.deepEqual(out.lootDiscard,['LT012']);
+ const again=E.resolve(out,{...p,encounterSerial33621:2},{},env);
+ assert.deepEqual(again.choice.options.map(option=>option.value),['Aldric','decline']);
+ g.tiles['1,0'].enemies=[{hp:1}];hero.x=1;
+ assert.deepEqual(E.resolve(g,p,{},env).choice.options.map(option=>option.value),['Aldric','decline']);
+ g.conditions=['Stunned'];
+ const neither=E.resolve(g,p,{},env).game;
+ assert.deepEqual(neither.heroRuntimeStates.Rowan,hero);assert.deepEqual(neither.encDiscard,[quiet]);
+});
+
 test('LT141 increases Quiet Road’s explicit free Rest but leaves its ordinary healing bands unchanged',()=>{
  const c=card('EN030'),g=fixture(c),rowan=g.heroRuntimeStates.Rowan;
  g.inventory.Aldric.push({key:'loot:LT141',kind:'loot',id:'LT141',qty:1});

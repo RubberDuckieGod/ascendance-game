@@ -46,8 +46,7 @@
   function movedThisTurn(h){const s=S();return !!s&&s.movedRound[h]===Number(g.round||0)}
   function markMoved(h){const s=S();if(s)s.movedRound[h]=Number(g.round||0)}
   function pos(h){try{return heroPos(h)}catch(_){return null}}
-  function tile(h){const p=pos(h);try{return p&&g.tiles&&g.tiles[key(p.x,p.y)]}catch(_){return null}}
-  function arcaneHere(h){const t=tile(h);if(!t)return false;return !!((t.traits||[]).some(x=>/arcane/i.test(String(x)))||(t.arcaneSources32521||[]).length||Number(t.arcaneUntilRound||0)>=Number(g.round||0)||(g.arcaneWard3259&&g.arcaneWard3259.locationKey===key(pos(h).x,pos(h).y)))}
+  function arcaneHere(h){return !!globalThis.extraArcaneHere?.(h)}
   function cardUsesWeapon(card){if(!card)return false;const cat=String(card.category||''),rules=String(card.rules||'');return /^Attack$/i.test(cat)||/\bmake (?:a|an|one|up to|two|three)?\s*Attack/i.test(rules)||/\bAttack with\b/i.test(rules)}
 
   function prepare(h,en,opt={}){

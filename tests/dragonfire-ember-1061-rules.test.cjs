@@ -114,7 +114,7 @@ test('The accepted Brace counterattack produces a separately verified post-hit E
 test('EQ116 Channel verifies Aldric’s exact Brace and applies at the attacking Location',()=>{
  const brace=require('../room-brace-reaction-1061.js'),g=state(),hero='Aldric',target=enemy('staff-brace');
  g.tiles['1,0']={id:'L003',terrain:'Road',revealed:true,edges:{W:1},enemies:[target]};
- Object.assign(g.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane'],edges:{E:1}});
+ Object.assign(g.tiles['0,0'],{id:'L068',traits:['Urban','Academic','Arcane'],arcaneUntilRound:g.round,edges:{E:1}});
  g.equipped[hero].Weapon='EQ116';
  const card={id:'H001-010',uid:'held-channel-brace'};g.heroHand=[card];
  const played=brace.play(g,'staff-brace',card.uid);
