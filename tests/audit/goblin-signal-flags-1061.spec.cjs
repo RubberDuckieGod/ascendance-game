@@ -69,6 +69,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
     const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit });
+    if (search === 'SD079') g.tiles['0,1'] = g.tiles['0,0'];
     g.tiles['0,0'] = tile;
     if(ambushTarget||villageTrail){
       tile.edges={E:true};
@@ -3559,8 +3560,6 @@ for(const online of [false,true])for(const reveal of [false,true])signalTest(
    const ids=['L049','L003','L043','L036','L009'];
    const candidates=ids.map(id=>g.pool.find(tile=>tile.id===id));
    if(candidates.some(tile=>!tile))throw Error('Q003 must supply all five authored pool Locations.');
-   const town=structuredClone(LOCS.find(tile=>tile.id==='L000'));
-   g.tiles['0,1']={...town,revealed:true,visited:true,revealResolved:true,enemies:[]};
    g.pool=candidates;
    return structuredClone({tiles:g.tiles,pool:g.pool});
   });
