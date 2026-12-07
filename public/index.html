@@ -7678,8 +7678,7 @@ function hasEq321(hero,id){return eqIds321(hero).includes(id)}
 function heroHp321(hero){let st=searchHeroState(hero);return st?st.hp:0}
 function baseMaxHp321(hero){if(isRuntimeHero(hero))return runtimeHeroState(hero)?.maxHp||HERO_RUNTIME_DATA[hero]?.maxHp||9;if(hero==='Lyra')return g.lyra?.maxHp||8;if(hero==='Seraphine')return g.seraphine?.maxHp||11;return g.maxHp||12}
 const _heroMaxHp321=heroMaxHp;heroMaxHp=function(hero){return baseMaxHp321(hero)+(hasEq321(hero,'EQ097')?2:0)};
-function spearAlly321(hero){let p=heroPos(hero);return partyHeroes().some(h=>h!==hero&&!heroDefeated(h)&&heroPos(h).x===p.x&&heroPos(h).y===p.y&&equippedDefinitions(h).some(e=>['Spear','Polearm'].includes(e.family)))}
-function equipmentConditionalArmor321(hero){let n=0;n+=globalThis.ascKnightsLongsword1061?.armor(g,hero)||0;if(globalThis.ascEnemyWorld1074?.defenderSwordGrip(g,hero)==='shield')n++;if(hasEq321(hero,'EQ031')&&spearAlly321(hero))n++;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;n+=globalThis.ascEnemyWorld1074?.captainsWarbladeArmor1061(g,hero)||0;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
+function equipmentConditionalArmor321(hero){let n=0;n+=globalThis.ascKnightsLongsword1061?.armor(g,hero)||0;if(globalThis.ascEnemyWorld1074?.defenderSwordGrip(g,hero)==='shield')n++;n+=globalThis.ascEnemyWorld1074?.pikePhalanxArmor1061(g,hero)||0;if(hasEq321(hero,'EQ102')&&heroHp321(hero)<=5)n++;n+=globalThis.ascEnemyWorld1074?.captainsWarbladeArmor1061(g,hero)||0;return n+(globalThis.ascStatusRules33627?.carriedRelicArmor(g,hero)||0)}
 const _equipmentArmor321=equipmentArmor;equipmentArmor=function(hero){return _equipmentArmor321(hero)+equipmentConditionalArmor321(hero)};
 function enemyTags321(e){return String([e?.type,e?.family,e?.traits,e?.name].flat().join(' ')).toLowerCase()}
 function equipmentAttackContext321(hero,e,card){let ids=eqIds321(hero),tags=enemyTags321(e),b=0,ignore=0,post=0;
