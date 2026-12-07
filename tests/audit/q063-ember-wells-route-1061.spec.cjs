@@ -56,7 +56,7 @@ async function seed(page, legacy = false) {
   return page.evaluate(legacy => {
     init('Q063', ['Aldric']);
     if (g.tiles['0,0'].id !== 'L214') throw Error('Expected the authored Whispering Dunes start.');
-    const encounters = ['EN096', 'EN102'].map(id => structuredClone(ENCS.find(card => card.id === id)));
+    const encounters = ['EN091', 'EN102'].map(id => ({ ...structuredClone(ENCS.find(card => card.id === id)), fixedSeverity: 3 }));
     g.encDeck = encounters;
     g.encDiscard = [];
     g.campaign.activeEvent = 'WE021';
@@ -154,7 +154,7 @@ async function followRoute(page) {
   });
   await drawAndPlace(page, 'L208', 'Scorched Road', 90, '1,0');
   expect((await inspect(page)).hero).toEqual({ x: 0, y: 0 });
-  await enterAndResolve(page, '1,0', 'EN096', 'Oasis Echo');
+  await enterAndResolve(page, '1,0', 'EN091', 'Heat Mirage');
   await declineFirstVisit(page, 'Shade Stop');
   await drawAndPlace(page, 'L211', 'Ember Wells', 0, '2,0');
   await page.waitForFunction(round => g.round > round && g.phase === 'Hero Phase', start.round);
@@ -198,12 +198,12 @@ routeTest('Q063 imports a pre-fix ongoing save and restores one usable Scorched 
 
 routeTest('EQ142 native Oasis Echo restores an ally without spending the exploring Hero’s Pilgrim Symbol', async ({ page, server }) => {
   const errors = [];
-  await open(page, server, errors, message => /Choose one Hero/.test(message) && /Rowan/.test(message) ? '2' : '1');
+  await open(page, server, errors);
   await page.evaluate(() => {
-    init('Q063', ['Aldric', 'Rowan']);
-    lobbySetMultiplayerControls('local', 'LOCAL-Q063-OASIS', 'Aldric');
+    init('Q065', ['Aldric', 'Rowan']);
+    lobbySetMultiplayerControls('local', 'LOCAL-Q065-OASIS', 'Aldric');
     lobbyClose();
-    g.campaign.activeEvent = 'WE021';
+    g.campaign.activeEvent = 'WE022';
     g.campaign.c6Sunfall = 2;
     g.encDeck = [{...ENCS.find(card => card.id === 'EN096'), fixedSeverity: 1}];
     g.encDiscard = [];
@@ -216,12 +216,16 @@ routeTest('EQ142 native Oasis Echo restores an ally without spending the explori
     addInventoryItem('Aldric', 'EQ142', 'equipment', 1);
     equipInventoryItem('Aldric', 'equipment:EQ142');
     if (!g.equipped.Aldric.Accessory.includes('EQ142')) throw Error('Aldric could not equip the Holy Symbol.');
-    g.pool = [...g.pool.filter(tile => tile.id === 'L208'), ...g.pool.filter(tile => tile.id !== 'L208')];
+    if (g.tiles['0,0'].id !== 'L218') throw Error('Expected the authored Moonwell Ruins start.');
     render();
   });
-  await declineFirstVisit(page, 'Close Your Eyes');
-  await drawAndPlace(page, 'L208', 'Scorched Road', 90, '1,0');
-  await enterAndResolve(page, '1,0', 'EN096', 'Oasis Echo');
+  const firstVisit = page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L218"]');
+  if (await firstVisit.isVisible()) await firstVisit.getByRole('button', { name: /Decline this feature|No eligible option/ }).click();
+  await page.evaluate(() => startEncounter('Travel', { x: 0, y: 0, hero: 'Aldric' }));
+  await page.waitForFunction(() => pEnc?.card?.id === 'EN096');
+  await page.locator('#resolveEnc').click();
+  await page.getByRole('dialog', { name: 'Oasis Echo' }).getByRole('button', { name: 'Rowan', exact: true }).click();
+  await page.waitForFunction(() => !pEnc && g.encDiscard.some(card => card.id === 'EN096'));
   const actual = await page.evaluate(() => ({
     hp: runtimeHeroState('Rowan').hp,
     protection: runtimeHeroState('Rowan').equipmentLoot33612?.steadfastPrayerRound ?? null,

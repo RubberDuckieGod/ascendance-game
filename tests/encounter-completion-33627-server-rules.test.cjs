@@ -7309,3 +7309,100 @@ test('EN079 authenticated Freewake Sloop proves each reward, Hostile refusal, ph
   assert.equal(saved.tiles['0,0'].enemies.length,0);
  });
 });
+
+test('EN096 authenticated Oasis Echo preserves exact targets, Critical Sunfall, custody and recovery on reconnect',async t=>{
+ const scenarios=[
+  {label:'1–2 lets the drawer heal a remote Hero',band:1,choices:{oasis:'Lyra'},heal:[0,2]},
+  {label:'3–4 heals two distinct Heroes with the Critical Sunfall reduction',band:3,sunfall:6,choices:{'oasis-0':'Lyra'},heal:[1,1]},
+  {label:'5–6 cleanses only the co-located Hero and leaves Health unchanged',band:5,choices:{'oasis-cleanse-Aldric':'Bleeding'},cleanse:[true,false]},
+  {label:'7+ cleanses and heals both separated Heroes, with persisted choice and retry',band:7,sunfall:7,
+   choices:{'oasis-cleanse-Aldric':'Bleeding'},cleanse:[true,true],heal:[1,1],rejoin:true},
+  {label:'Q065 completed restores the two-point recovery at Sunfall 6 on a later eligible route',band:1,sunfall:6,
+   restored:true,priorEclipse:true,choices:{oasis:'Lyra'},heal:[0,2]},
+  {label:'Q065 restoration does not waive separate WE023 first recovery pressure',band:1,sunfall:6,
+   restored:true,choices:{oasis:'Lyra'},heal:[0,1],eclipse:true},
+  {label:'ordinary Desert cannot take the physical Oasis/Spirit card',band:1,forbidden:true},
+  {label:'an older saved physical card held before the terrain filter still settles',band:1,legacy:true,choices:{oasis:'Lyra'},heal:[0,2]},
+  {label:'a remote Hero cannot claim an unoccupied eligible draw origin',band:3,offsite:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-oasis-echo-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ const moonwell={id:'L218',name:'Moonwell Ruins',terrain:'Ruins',type:'Spirit Ruin',traits:['Sunscar','Moonwell'],keywords:['Spirit','Cool'],edges:{N:1,E:1,S:1,W:0},revealed:true,visited:true,enemies:[]};
+ const oasis={...moonwell,id:'L220',name:'Ashen Oasis',terrain:'Grove',type:'Oasis',traits:['Sunscar','Oasis'],keywords:['Spirit','Healing'],edges:{N:1,E:1,S:1,W:0}};
+ const observatory={...moonwell,id:'L221',name:'Solar Observatory',terrain:'Ruins',type:'Observatory',traits:['Sunscar','Observatory'],keywords:['Solar','Arcane'],edges:{N:1,E:0,S:1,W:1}};
+ const temple={...moonwell,id:'L204',name:'First Dawn Temple',terrain:'Sacred',type:'Temple',traits:['Sunspire','First Dawn'],keywords:['Sacred','Solar'],edges:{N:1,E:0,S:1,W:1}};
+ const road={...moonwell,id:'L208',name:'Scorched Road',terrain:'Desert',type:'Road',traits:['Sunscar','Road'],keywords:['Desert','Road','Ruins']};
+ for(const [index,scenario] of scenarios.entries()){
+  const g=fixture();
+  const onRoad=scenario.forbidden||scenario.legacy,quest=onRoad?'Q063':scenario.restored?'Q068':'Q065';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:onRoad?'WE021':scenario.restored?'WE023':'WE022',
+   questStatus:{[quest]:'Available',...(scenario.restored?{Q065:'Completed'}:{})},c6Sunfall:scenario.sunfall??2});
+  if(scenario.restored){g.campaign.c6OasisCovenant=true;g.partyQuestItems=['LT187'];}
+  if(scenario.priorEclipse)g.campaign.parity3360={round:{'sunHeal:1:Lyra':true}};
+  g.tiles=onRoad?{'0,0':road}:scenario.offsite?{'0,0':observatory,'1,0':oasis}:
+   {'0,0':scenario.restored?moonwell:oasis,'1,0':scenario.restored?temple:{...moonwell,edges:{N:1,E:0,S:1,W:1}}};
+  g.hp=8;g.lyra.hp=4;g.lyra.x=1;g.actions=g.lyra.actions=3;
+  g.conditions=['Bleeding','Weakened','Guarded'];g.lyra.conditions=['Poisoned','Inspired'];
+  const card={...regionalEncounterCards.catalog(g).find(row=>row.id==='EN096'),fixedSeverity:scenario.band};
+  g.encDeck=scenario.legacy?[]:[card];g.encDiscard=[];g.activeEncounter320=null;
+  const state={game:g,adventureStarted32723:true};
+  if(scenario.legacy){
+   g.lyra.x=0;g.mechanics33621={heroes:{},encounterSerial:1};
+   state.explorationAuthority3305={version:'3.30.7',seq:1,pendingByHero:{Aldric:{kind:'encounter',hero:'Aldric',
+    encounterSerial33621:1,round:1,card,source:'Travel',origin:{x:0,y:0,hero:'Aldric'},severity:1,severityMode:'fixed'}}};
+  }
+  fs.writeFileSync(path.join(dir,`OASIS-${index}.json`),JSON.stringify({state}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,scenario] of scenarios.entries())await t.test(scenario.label,async()=>{
+  const room=`OASIS-${index}`,file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,packet=>packet.type==='ROOM_STATE');
+   const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   return {client,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const before=read().game;
+  const draw=scenario.legacy?null:await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'oasis-draw',source:'Travel',origin:{x:scenario.offsite?1:0,y:0,hero:'Aldric'}});
+  if(scenario.forbidden||scenario.offsite){
+   assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED',draw.data.reason);
+   assert.match(draw.data.reason,scenario.forbidden?/No eligible Travel Encounter/:/Enter the revealed Oasis or Spirit/);
+   assert.deepEqual(read().game,before);
+   return;
+  }
+  if(draw)assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw?.data.result.pending||(await actor.canonical()).data.explorationAuthority3305.pendingByHero.Aldric;
+  assert.equal(pending.card.id,'EN096');assert.equal(pending.severity,scenario.band);
+  const command={id:'oasis-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:scenario.choices||{}};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(scenario.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const restored=(await actor.canonical()).data;
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN096');
+   if(restored.game.roomAuthority3300.turnHero!=='Aldric')assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const unresolved=read().game;
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(read().game,unresolved);
+  }
+  const settled=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  if(scenario.eclipse)assert.match(settled.data.result.messages.join(' '),/Eclipse Pressure reduces/);
+  const saved=(await peer.canonical()).data.game;
+  const [localHeal,remoteHeal]=scenario.heal||[0,0],[localCleanse,remoteCleanse]=scenario.cleanse||[false,false];
+  assert.equal(saved.hp,before.hp+localHeal);assert.equal(saved.lyra.hp,before.lyra.hp+remoteHeal);
+  assert.deepEqual(saved.conditions,localCleanse?['Weakened','Guarded']:before.conditions);
+  assert.deepEqual(saved.lyra.conditions,remoteCleanse?['Inspired']:before.lyra.conditions);
+  assert.equal(saved.actions,before.actions);assert.equal(saved.gold,before.gold);
+  assert.deepEqual(saved.encDeck,[]);assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN096']);
+  assert.deepEqual(read().game.encDiscard,saved.encDiscard);
+ });
+});

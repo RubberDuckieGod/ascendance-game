@@ -9464,7 +9464,8 @@ for(const [weapon,usedBefore] of [['EQ070',false],['EQ122',false],['EQ122',true]
  const {a,b,name}=await room('E093',{owner:'Aldric',peer:hero,enemy:{hp:20,max:20},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero={x:2,y:0};
-  g.equipped[hero]={Weapon:weapon,Accessory:[]};g.inventory[hero]=[];
+  g.equipped[hero]=weapon==='EQ070'?{Weapon:weapon,Armor:'EQ136',Accessory:['EQ139']}:{Weapon:weapon,Accessory:[]};
+  g.inventory[hero]=[];
   g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:1,conditions:[],deck:[],hand:usedBefore?[card,lance]:[card],discard:[]}};
   const raider=C.get('E001');
   for(const [uid,hp] of [['wand-reprisal-first',10],['wand-reprisal-second',8]])
@@ -9550,6 +9551,12 @@ for(const [weapon,usedBefore] of [['EQ070',false],['EQ122',false],['EQ122',true]
  assert.equal(saved.heroRuntimeStates[hero].hp,9);
  assert.equal(saved.heroRuntimeStates[hero].discard.filter(held=>held.uid===card.uid).length,1);
  assert.equal(saved[W.arcLightningPhaseField],undefined);
+ if(weapon==='EQ070'){
+  assert.equal(saved.equipped[hero].Armor,'EQ136');
+  assert.deepEqual(saved.equipped[hero].Accessory,['EQ139']);
+  for(const equipment of ['EQ136','EQ139'])assert.equal(starterUsed(saved,hero,equipment),undefined,
+   'Static Reprisal deals fixed Lightning damage without making an Attack.');
+ }
  if(weapon==='EQ122'){
   assert.deepEqual(saved.enemyRules1074.receipts.staticFocus1061,{round:1,heroes:['Malachar']});
   assert.equal(W.staticFocusUsed(saved,hero),false);
@@ -22063,6 +22070,56 @@ for(const [cardId,cardName,printed] of [['H014-004','Grave Burst',2],['H014-003'
  const rejoined=S.body((await owner.canonical()).data.game,hero);
  assert.equal(rejoined.archmageStaffRound32612,before.round);
  assert.deepEqual(rejoined.discard,body.discard);
+});
+
+test('EQ139 Mordren’s held Grave Burst saves one Focused Casting receipt and leaves Deathly Touch unboosted',async()=>{
+ const hero='Mordren',header='const EXTRA_CARDS=';
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const line=source.split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero];
+ const physical=id=>({...printed.find(row=>row.id===id),uid:'focus-card-'+id});
+ const burst=physical('H014-004'),touch=physical('H014-003');
+ const {a,file,canonical,restored}=await starterAttackRoom('FOCUS-MORDREN-GRAVE-BURST',(game,enemy)=>{
+  game.heroRuntimeStates[hero].hand=[burst,touch];
+  game.tiles['1,0'].enemies=[{...copy(enemy),enemyUid1074:'focus-grave-burst-first'},
+   {...copy(enemy),enemyUid1074:'focus-grave-burst-second'}];
+ },hero);
+ const before=await canonical(),gear=before.equipped[hero].Accessory;
+ assert.ok(gear.includes('EQ139'));
+ assert.deepEqual(W.starterSpellBonuses(before,hero,burst),['EQ139']);
+ const createHit=(card,en,incoming,eventId,area)=>({enemyId:en.roomEnemyId3301,incoming,afterDamage:incoming,beforeState:en.enemyState1074||{},attack:{
+  eventId,attackerId:hero,attackerKind:'hero',equipmentCard1061:card.id,equipmentCardUid1061:card.uid,isAttack:true,
+  weaponAttack:false,ranged:area,melee:!area,damageType:'Physical',...(area?{graveBurstArea1061:true,graveBurstTarget1061:en.roomEnemyId3301}:
+   {mordrenSelectedEnemy1061:en.roomEnemyId3301}),
+ }});
+ const enemies=before.tiles['1,0'].enemies,ids=enemies.map(en=>en.roomEnemyId3301);
+ const first={id:'focus-paid-grave-burst',weaponAttack33621:{graveBurst1061:{cardUid:burst.uid,locationKey:'1,0',targets:ids}},
+  enemyEvents1074:enemies.map((en,index)=>createHit(burst,en,4,'focus-burst-hit-'+index,true)),changes:[]};
+ const blocked=file+'.tmp';fs.mkdirSync(blocked);
+ try{assert.match((await a.rpc('COMBAT_COMMAND','',first)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(blocked);}
+ const unchanged=await canonical();
+ assert.equal(S.body(unchanged,hero).actions,3);
+ assert.equal(starterUsed(unchanged,hero,'EQ139'),undefined);
+ const accepted=await a.rpc('COMBAT_COMMAND','',first);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ const paid=await canonical(),use=starterUsed(paid,hero,'EQ139');
+ assert.deepEqual(use,{round:1,eventId:'focus-burst-hit-0'});
+ assert.deepEqual(paid.tiles['1,0'].enemies.map(en=>en.hp),[31,31]);
+ assert.deepEqual(W.starterSpellBonuses(paid,hero,touch),[]);
+ const target=paid.tiles['0,0'].enemies[0];
+ const later=await a.rpc('COMBAT_COMMAND','',{weaponAttack33621:{mordrenSpell1061:{cardUid:touch.uid,selectedEnemyId:target.roomEnemyId3301}},
+  enemyEvents1074:[createHit(touch,target,3,'focus-touch-later',false)],changes:[]});
+ assert.equal(later.type,'COMBAT_COMMAND_ACK',later.data.reason);
+ for(const game of [await canonical(),await restored()]){
+  const unit=S.body(game,hero);
+  assert.equal(unit.actions,0);
+  assert.deepEqual(unit.hand,[]);
+  assert.deepEqual(unit.discard.map(row=>row.uid),[burst.uid,touch.uid]);
+  assert.equal(game.tiles['0,0'].enemies[0].hp,32);
+  assert.deepEqual(game.tiles['1,0'].enemies.map(en=>en.hp),[31,31]);
+  assert.deepEqual(starterUsed(game,hero,'EQ139'),use);
+ }
 });
 
 for(const clear of [false,true])test(`Grave Burst saves the second physical copy and ${clear?'its legal clear Location':'every Enemy in the chosen Area'}`,async()=>{

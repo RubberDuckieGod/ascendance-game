@@ -11478,6 +11478,9 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   return {error:'Enter the revealed Storm or Coast Location before drawing Tempest Herald.'};
  if(arrows&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Location before drawing Arrows of the Dead.'};
+ if(g.encDeck[index]?.id==='EN096'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
+    encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
+  return {error:'Enter the revealed Oasis or Spirit Location before drawing Oasis Echo.'};
  if(g.encDeck[index]?.id==='EN052'&&(!actor||`${actor.x},${actor.y}`!==encounterTileKey||
     encounterLocation.revealed===false||encounterLocation.unrevealed||encounterLocation.faceDown))
   return {error:'Enter the revealed Ancient, Deep Road, or Bridge Location before drawing Fractured Causeway.'};

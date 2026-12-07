@@ -1190,6 +1190,8 @@ function resolve(current,p,choices={},env={}){
  if(id==='EN016'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve War Drums at the acting Hero’s revealed Outdoor Location.'};
+ if(id==='EN096'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
+  return {error:'Resolve Oasis Echo at the Hero’s revealed Encounter Location.'};
  if(id==='EN052'&&merchantRules().eligibleEncounterIndex([p.card],t)!==0)
   return {error:'Resolve Fractured Causeway at its revealed Ancient, Deep Road, or Bridge Location.'};
  if(id===quietCrownCell&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
@@ -1849,7 +1851,18 @@ function resolve(current,p,choices={},env={}){
     for(const h of n===1&&all.length>2?selected('starfire-target-',2):n===2?here:all)
      damage(h,1,n===3);
     break;
-   case 'EN096':{const amount=perkTrack('c6Sunfall')>=6&&!g.campaign?.c6OasisCovenantRestored?1:2;if(n===0)heal(hero('oasis','Choose one Hero'),amount);else if(n===1)selected('oasis-',2).forEach(h=>heal(h,amount));else for(const h of here){if(n===3)heal(h,amount);cleanse(h,'oasis-cleanse-'+h,true)}}break;
+   case 'EN096':{
+    const campaign=g.campaign;
+    const covenant=campaign?.c6OasisCovenant===true||campaign?.questStatus?.Q065==='Completed'||
+     campaign?.c6OasisCovenantRestored===true;
+    const amount=perkTrack('c6Sunfall')>=6&&!covenant?1:2;
+    if(n===0)heal(hero('oasis','Choose one Hero'),amount);
+    else if(n===1)selected('oasis-',2).forEach(h=>heal(h,amount));
+    else for(const h of n===2?here:all){
+     if(n===3)heal(h,amount);
+     cleanse(h,'oasis-cleanse-'+h,true);
+    }
+   }break;
    default:throw {error:'Unsupported Encounter.'};
   }
   applyWarDrums();
