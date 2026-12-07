@@ -70,39 +70,41 @@ async function connect(page,room,hero,fresh){
   ascendancePartyLobby32759().players.some(player=>player.hero===hero),hero);
 }
 
-for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
- `SD082 ${multi?'hosted':'solo'} Goblin Deserter cancels cleanly and ${choice==='gold'?'lets the deserter flee for 25 Gold':'draws a reduced Encounter before awarding one Loot'}`,
+for(const multi of [false,true])for(const {choice,finale=false} of [{choice:'gold'},{choice:'encounter'},{choice:'gold',finale:true}])test(
+ `SD082 ${multi?'hosted':'solo'} Goblin Deserter ${finale?'disables the WE004 Travel choice and lets the deserter flee':choice==='gold'?'cancels cleanly and lets the deserter flee for 25 Gold':'cancels cleanly and draws a reduced Encounter before awarding one Loot'}`,
  async({browser},info)=>{
  const first=await browser.newContext(),second=multi?await browser.newContext():null;
  const owner=await first.newPage(),peer=await second?.newPage(),players=peer?[owner,peer]:[owner],native=[];
  const room='GOBLINDESERTER'+Date.now()+Math.floor(Math.random()*100000);
  const read=page=>page.evaluate(()=>{
   const tally=rows=>rows.reduce((qty,row)=>qty+(row==='LT002'?1:row.id==='LT002'?Number(row.qty||0):0),0);
-  return {gold:g.gold,search:pSearch?.card?.id??null,searchCount:g.tiles['0,0'].searchCount,
+  return {gold:g.gold,actions:heroActionCount('Rowan'),quest:g.campaign.currentQuest,search:pSearch?.card?.id??null,searchCount:g.tiles['0,0'].searchCount,
    encounter:pEnc?.card?.id??null,severity:pEnc?.severity??null,loot:tally(g.lootDeck),held:tally(g.inventory.Rowan),
-   encounterDeck:g.encDeck.map(card=>card.id),encounterDiscard:g.encDiscard.map(card=>card.id)};
+   encounterDeck:g.encDeck.map(card=>card.id),encounterDiscard:g.encDiscard.map(card=>card.id),
+   searchDeck:g.searchDeck.map(card=>card.id),searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id)};
  });
  try{
   for(const page of players){
    page.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
    await page.goto('/');await page.waitForFunction(()=>window.ascGameChoice&&window.ascRoomTurn33618);
   }
-  await owner.evaluate(multi=>{
+  await owner.evaluate(({multi,finale})=>{
    function seed(){
     Object.assign(g.tiles['0,0'],{id:'L001',name:'Forest Path',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
      edges:{N:true},searchCount:0,searchLimit:1,visited:true,revealed:true,revealResolved:true,enemies:[],special:'None',ongoing:'None'});
-    g.campaign.activeEvent='WE002';g.gold=25;g.lootDeck=['LT002','LT002'];g.inventory.Rowan=[];
+    g.campaign.activeEvent=finale?'WE004':'WE002';g.gold=25;g.lootDeck=['LT002','LT002'];g.inventory.Rowan=[];
     const visits=window.ascFirstVisit1061.store(g);
     visits.entries.L001={id:'L001',key:'0,0',hero:'Rowan',stage:'used',round:1,arrived:true};
     g.searchDeck=[structuredClone(SEARCH.find(card=>card.id==='SD082'))];
     g.encDeck=[{id:'EN030',name:'Quiet Road',type:'Respite',fixedSeverity:2,a:'Recover 1 Health each',b:'One Hero may Rest'}];
     g.encDiscard=[];
+    if(finale)g.pool=g.pool.filter(tile=>tile.id!=='L001');
    }
    if(multi){const before=init;init=function(){const result=before.apply(this,arguments);seed();return result;};}
-   init('Q003',multi?['Rowan','Aldric']:['Rowan']);
+   init(finale?'Q010':'Q003',multi?['Rowan','Aldric']:['Rowan']);
    if(!multi){lobbySetMultiplayerControls('local','','Rowan');seed();Object.assign(runtimeHeroState('Rowan'),{actions:1,x:0,y:0});}
    lobbyClose();render();
-  },multi);
+  },{multi,finale});
   if(multi){
    await connect(owner,room,'Rowan',true);await connect(peer,room,'Aldric',false);
    for(const player of players)await player.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -112,11 +114,18 @@ for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
    await owner.evaluate(()=>ascRoomTurn33618.claim());
    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
   }
+  const actions=(await read(owner)).actions;
   await owner.locator('#search').click();
   await expect.poll(async()=> (await read(owner)).search).toBe('SD082');
   const before=await read(owner),dialog=owner.getByRole('dialog',{name:'Goblin Deserter',exact:true});
   expect(before).toMatchObject({gold:25,searchCount:0,encounter:null,loot:2,held:0,encounterDeck:['EN030'],encounterDiscard:[]});
   await owner.locator('#resolveSearch').click();
+  if(finale){
+   expect(before).toMatchObject({actions:actions-1,quest:'Q010'});
+   const draw=dialog.getByRole('button',{name:'Draw a Travel Encounter',exact:true});
+   await expect(draw).toBeDisabled();
+   await expect(draw).toHaveAccessibleDescription('The Goblin King prevents Travel Encounters.');
+  }
   if(peer)await expect(peer.getByRole('dialog',{name:'Goblin Deserter',exact:true})).toBeHidden();
   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(dialog).toBeHidden();
@@ -131,6 +140,7 @@ for(const multi of [false,true])for(const choice of ['gold','encounter'])test(
    {gold:25,search:null,searchCount:1,encounter:null,loot:1,held:1,encounterDeck:[],encounterDiscard:['EN030']};
   await expect.poll(()=>read(owner)).toMatchObject(expected);
   if(peer)await expect.poll(()=>read(peer)).toMatchObject(expected);
+  if(finale)expect(await read(owner)).toMatchObject({actions:actions-1,searchDeck:[],searchDiscard:['SD082']});
   expect(native).toEqual([]);
   await info.attach('goblin-deserter-search-evidence',{contentType:'application/json',body:JSON.stringify({before,after:await read(owner)})});
  }finally{await Promise.allSettled([first.close(),second?.close()]);}

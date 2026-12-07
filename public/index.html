@@ -6964,15 +6964,18 @@ const localSearchChoices1061=new WeakMap();
 async function chooseGoblinDeserter1061(tile,current){
  if(!current())return null;
  const terrain=window.ascMerchantTerrainRules33627;
- const hasEncounter=[g.encDeck,g.encDiscard].some(deck=>terrain.eligibleEncounterIndex(deck,tile)>=0);
+ const suppressed=()=>window.ascEncounterDeckRules33624.suppressedSearchTravel(g,'SD082');
+ const blockedByEvent=suppressed();
+ const hasEncounter=!blockedByEvent&&[g.encDeck,g.encDiscard].some(deck=>terrain.eligibleEncounterIndex(deck,tile)>=0);
+ const description=blockedByEvent?'The Goblin King prevents Travel Encounters.':hasEncounter?
+  '−1 Severity, minimum 1. Gain 1 Loot after resolving it.':'No eligible Travel Encounter is available here.';
  const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort();},100);
  try{
   const choice=await window.ascGameChoice.choose({title:'Goblin Deserter',message:'Choose what to do with the deserter.',options:[
    {id:'gold',label:'Let the deserter flee',description:'Gain 25 Gold.'},
-   {id:'encounter',label:'Draw a Travel Encounter',description:hasEncounter?
-    '−1 Severity, minimum 1. Gain 1 Loot after resolving it.':'No eligible Travel Encounter is available here.',disabled:!hasEncounter},
+   {id:'encounter',label:'Draw a Travel Encounter',description,disabled:!hasEncounter},
   ],cancelLabel:'Cancel',signal:controller.signal});
-  return current()?choice:null;
+  return current()&&(choice!=='encounter'||!suppressed())?choice:null;
  }finally{clearInterval(monitor);}
 }
 const rootedSearch1061=id=>id==='SD046'||id==='SD053';
@@ -7324,7 +7327,7 @@ resolveSearch=function(packChoice){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
  else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
+   c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);

@@ -869,6 +869,66 @@ test('LT111: Q013 Roadside Shrine awards the only Dragon Incense and Valewatch b
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
+test('LT111: the first paid Q032 Forge-Shrine Search retries the finite Dragon Incense after a failed save',{timeout:20000},async t=>{
+ const shrine=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS').L107;
+ const hidden={id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'};
+ const stock=['LT107','LT111','LT153'],g=game(false),sockets=[];
+ Object.assign(g,{activeHero:'Aldric',hero:{x:0,y:0},actions:2,lootDeck:[...stock],searchDeck:[hidden],
+  tiles:{'0,0':{...shrine,visited:true,revealResolved:true,revealed:true,enemies:[],searchCount:0}},pool:[]});
+ Object.assign(g.heroRuntimeStates.Rowan,{x:0,y:0});
+ g.campaign={currentQuest:'Q032',activeEvent:'WE011',instanceId32537:'forge-shrine-incense',day:1,
+  questStatus:{Q032:'Available'},c34Quest:{id:'Q032',flags:{}},history:[]};
+ g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true},
+  actions:{Aldric:2},startSeqByHero:{Aldric:1}};
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forge-shrine-incense-')),p=await port(),room='FORGE-SHRINE-INCENSE';
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const join=async(hero,token)=>{
+  const socket=await client(p,room,hero);sockets.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ let child;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,p);
+  const owner=await join('Aldric'),peer=await join('Rowan');
+  const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=await owner.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'SD001');
+  const claim={id:'forge-shrine-incense-cache',canonicalHiddenCache1061:true};
+  const resolve=socket=>socket.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',claim);
+  const pending=read();
+  assert.equal((await resolve(peer)).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await resolve(owner);
+   assert.equal(rejected.type,'EXPLORATION_COMMAND_REJECTED');
+   assert.match(rejected.data.reason,/could not be saved/);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const preserved=read();
+  assert.deepEqual(preserved,pending);
+  assert.deepEqual(preserved.lootDeck,stock);
+  assert.deepEqual(preserved.inventory,{Aldric:[],Rowan:[]});
+  const earned=await resolve(owner);
+  assert.equal(earned.type,'EXPLORATION_COMMAND_ACK',earned.data.reason);
+  assert.deepEqual(earned.data.result.hiddenCacheReward,{kind:'loot',itemId:'LT111'});
+  assert.equal((await resolve(owner)).data.duplicate,true);
+  const check=saved=>{
+   assert.equal(saved.tiles['0,0'].searchCount,1);
+   assert.equal(saved.actions,1);
+   assert.deepEqual(saved.lootDeck,['LT107','LT153']);
+   assert.deepEqual(saved.inventory,{Aldric:[{key:'loot:LT111',kind:'loot',id:'LT111',qty:1}],Rowan:[]});
+  };
+  check(read());
+  check((await peer.canonical()).data.game);
+  await stop(child);child=await start(dir,p);
+  check((await (await join('Aldric',token)).canonical()).data.game);
+  t.diagnostic('Q032 consumes one Search Action and the finite Incense; both unrelated cards survive retry and restart.');
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
 test('actual room: Forest and Settlement Hidden Caches transfer only one physical Resin Clump or Wool Cloth', { timeout: 18000 }, async () => {
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-resin-wool-room-')),p=await port(),sockets=[];
  const sources=[
@@ -2439,7 +2499,7 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
   questStatus:{Q051:'Available'},c56Quest:{id:'Q051',flags:{revealed:{L174:true}},objectives:{}},history:[]};
  g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true},actions:{Aldric:5},startSeqByHero:{Aldric:1}};
  const cards=require('../public/encounter-deck-rules-33624.js').catalog(g);
- g.encDeck=['EN079','EN080'].map(id=>({...cards.find(card=>card.id===id),fixedSeverity:1}));
+ g.encDeck=['EN090','EN080'].map(id=>({...cards.find(card=>card.id===id),fixedSeverity:1}));
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-drowned-shrine-room-')),p=await port(),room='DROWNED-SHRINE',sockets=[];
  const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  let child;
@@ -2469,7 +2529,7 @@ test('LT111: Q051 connects Drowned Shrine to Bell Cavern before a paid Search ca
   assert.equal((await peer.canonical()).data.game.actions,5);
   assert.equal((await draw(0,'L175')).data.result.pending.tile.id,'L175');
   assert.equal((await place('L175',-1)).type,'EXPLORATION_COMMAND_ACK');
-  await arrive(-1,'L175','EN079');
+  await arrive(-1,'L175','EN090');
   const shrine=await draw(-1,'L177');
   assert.equal(shrine.type,'EXPLORATION_COMMAND_ACK',shrine.data.reason);
   assert.equal(shrine.data.result.pending.tile.id,'L177');

@@ -236,7 +236,7 @@ async function command(op,args={},h=controlledHero()){
   if(ack.error)return fail(ack.error);
   return ack.result||ack;
  }
- if(op===cardRules?.arcaneIntellectCastOp1061||op===cardRules?.arcaneIntellectDiscardOp1061){
+ if(op===cardRules?.arcaneIntellectCastOp1061||op===cardRules?.arcaneIntellectDiscardOp1061||op===cardRules?.arcaneIntellectMaestroOp1061){
   if(!remote()||!roomReady()||h!==controlledHero()||!mpCanControl(h))
    return fail('Reconnect as the Hero making this Arcane Intellect choice.');
   const ack=await rpc('MECHANICS_COMMAND',op,args);
