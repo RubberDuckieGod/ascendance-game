@@ -10499,6 +10499,57 @@ test('H005-018 Room Fortress Gate Ballista sends the zero-Action Dodge Roll to R
  }finally{await room.close()}
 });
 
+for(const ballistas of [false,true])test(`H005-018 native hosted ${ballistas?'Q010 Ballista':'Goblin Raider'} retargets the second hit after Aldric falls`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const route=ballistas?{quest:'Q010',tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
+  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,ballistaRepairPending:-1}}}}:
+  {quest:'Q003',enemies:[{id:'E001',patch:{name:'First Goblin Raider'}},{id:'E001',patch:{name:'Second Goblin Raider'}}]};
+ const room=await setup(browser,{...route,party:['Aldric','Rowan'],turnActions:{Aldric:3,Rowan:3},cards:{Rowan:['H005-018']},
+  keepStartingEquipment:'Rowan',heroes:{Aldric:{hp:1,maxHp:12},Rowan:{hp:9,maxHp:9}}},true);
+ const [worker,owner]=room.pages;
+ let advance;
+ try{
+  await observeDodgeRoll(worker);
+  const before=await owner.evaluate(rowanDodgeState),[uid]=before.hand;
+  expect(before).toMatchObject({hp:9,actions:3,guarded:false,temporary:false,discard:[]});
+  expect(uid).toEqual(expect.any(String));
+  advance=finishRound(room);advance.catch(()=>{});
+  const choose=page=>page.locator('#reactionOverlay').getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+  await expect(choose(owner)).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText(ballistas?'Fortress Gate Ballista 2 targets Rowan':'Second Goblin Raider targets Rowan');
+  await expect(choose(worker)).toHaveCount(0);
+  expect(await owner.evaluate(()=>heroCurrentHp('Aldric'))).toBe(1);
+  expect(await worker.evaluate(()=>heroCurrentHp('Aldric'))).toBe(0);
+  expect(await owner.evaluate(rowanDodgeState)).toMatchObject({hp:9,guarded:false,hand:[uid]});
+  await choose(owner).click();
+  await advance;
+  const log=await worker.evaluate(()=>g.adventureLog);
+  const first=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 1')&&line.includes('Aldric'):
+   line.includes('ENEMY ATTACK — First Goblin Raider → Sir Aldric'));
+  const second=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 2')&&line.includes('Rowan'):
+   line.includes('ENEMY ATTACK — Second Goblin Raider → Rowan'));
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(second).toBeGreaterThan(first);
+  const observed=await worker.evaluate(()=>enemyAudit1074.dodgeRoll);
+  expect(observed).toHaveLength(1);
+  expect(observed[0]).toMatchObject({after:observed[0].before,cardUid:uid,guarded:true,armor:3});
+  const after=await owner.evaluate(rowanDodgeState);
+  expect(after.hp).toBeLessThan(before.hp);
+  expect(after).toMatchObject({guarded:false,temporary:false,hand:[],discard:[uid]});
+  const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(disk.hp).toBe(0);
+  expect(disk.heroRuntimeStates.Rowan).toMatchObject({hp:after.hp,conditions:[]});
+  expect(disk.dodgeRollProof1061).toBeUndefined();
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>owner.evaluate(rowanDodgeState)).toMatchObject({hp:after.hp,guarded:false,temporary:false,discard:[uid]});
+  await info.attach('rowan-dodge-roll-ordered-retarget',{contentType:'application/json',
+   body:JSON.stringify({before,after,observed,first:log[first],second:log[second]},null,2)});
+ }finally{
+  await advance?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Toll redirects damage only after the affected Hero chooses it`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},cards:{Lyra:['Evasive Maneuver']},
