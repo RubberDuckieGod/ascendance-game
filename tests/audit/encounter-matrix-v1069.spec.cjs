@@ -15,7 +15,14 @@ function prepare({card,campaign,severity}){
  const printedSites={
   EN004:['L001','L003'],
   EN009:['L001','L003'],
+  EN011:['L047','L003'],
   EN012:['L001','L003'],
+  EN015:['L047','L003'],
+  EN019:['L047','L003'],
+  EN022:['L047','L003'],
+  EN023:['L047','L003'],
+  EN027:['L047','L003'],
+  EN029:['L047','L003'],
   EN037:['L076','L077'],
   EN040:['L082','L080'],
   EN064:['L138','L136'],
@@ -85,6 +92,17 @@ async function run(browser,scenario,mode){
   };
   const locationFeature={EN037:'L076',EN064:'L138',EN065:'L147'}[scenario.card.id];
   if(locationFeature)for(const page of pages)await declineLocationFeature(page,locationFeature);
+  if(['EN011','EN015','EN019','EN022','EN023','EN027','EN029'].includes(scenario.card.id)){
+   // Check the authored road fixture survived actual solo initialization or room start.
+   // Do not force a draw or override the shared terrain selector.
+   output.terrainSites=[];
+   for(const page of pages){
+    const site=await page.evaluate(card=>({origin:g.tiles['0,0']?.id,terrain:g.tiles['0,0']?.terrain,destination:g.tiles['1,0']?.id,
+     eligible:ascMerchantTerrainRules33627.eligibleEncounterIndex([card],g.tiles['0,0'])}),scenario.card);
+    output.terrainSites.push(site);
+    expect(site).toEqual({origin:'L047',terrain:'Road',destination:'L003',eligible:0});
+   }
+  }
   const before=await actor.evaluate(measure);output.before=before;
   await actor.evaluate(({severity})=>startEncounter('Matrix fixed-severity audit',{x:0,y:0,hero:'Aldric',fixedSeverity:severity}),scenario);
   await actor.waitForFunction(({card,severity})=>pEnc?.card?.id===card.id&&Number(pEnc.severity??pEnc.roll)===severity,scenario,{timeout:8000});
