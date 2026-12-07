@@ -2,15 +2,17 @@
 (function(root,factory){
  const node=typeof module==='object'&&module.exports;
  const api=factory(()=>node?require('./enemy-world-v1074.js'):root.ascEnemyWorld1074,
-  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061);
+  ()=>node?require('./masterworks-downtime-rules-1061.js'):root.ascMasterworksDowntime1061,
+  ()=>node?require('./encounter-deck-rules-33624.js'):root.ascEncounterDeck33624);
  if(node)module.exports=api;else root.ascScoutPatrol1061=api;
-})(globalThis,(world,materials)=>{
+})(globalThis,(world,materials,encounterDeck)=>{
 'use strict';
 
 const field='scoutPatrol1061';
 const encounterRules={
  EN003:{name:'Scout Patrol',gold:10,bands:[['E004'],['E004','E004'],['E004','E004','E001'],['E011','E004','E004']]},
  EN015:{name:'Goblin Toll Collectors',bands:[['E001'],['E001','E001'],['E006','E001'],['E006','E003','E003']],tolls:[5,10,15,0]},
+ EN016:{name:'War Drums in the Distance',gold:20,bands:[[],[],[],['E008','E001','E001']]},
  EN019:{name:'Lost Child',bands:[[],[],['E020'],['E021','E020']]},
  EN022:{name:'Watchtower Patrol',gold:25,bands:[['E004'],['E002','E004'],['E006','E002'],['E006','E002','E002','E004']]},
  EN026:{name:"Chieftain's Scouts",gold:20,bands:[['E004'],['E004','E004'],['E011','E004'],['E018','E004','E004']]},
@@ -28,8 +30,8 @@ const demandedToll=band=>encounterRules.EN015.tolls[band];
 
 function roster(band,partySize,id='EN003'){
  const enemies=encounterRules[id].bands[band].slice();
- if(id==='EN015'){
-  const ordinary=band===3?'E003':'E001';
+ if(id==='EN015'||id==='EN016'){
+  const ordinary=id==='EN015'&&band===3?'E003':'E001';
   if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf(ordinary),1);
   else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill(ordinary));
   return enemies;
@@ -50,6 +52,39 @@ function roster(band,partySize,id='EN003'){
  if(partySize===1&&enemies.length>1)enemies.splice(enemies.lastIndexOf('E004'),1);
  else if(partySize>2)enemies.push(...Array(Math.min(2,partySize-2)).fill('E004'));
  return enemies;
+}
+
+function armWarDrums(g,p,band){
+ const current=state(g);
+ if(current.warDrums)return false;
+ current.warDrums={card:structuredClone(p.card),serial:serial(p),effect:band===1?'movement':'reinforcement'};
+ return true;
+}
+const warDrumsArmed=g=>!!stored(g)?.warDrums&&!stored(g).warDrums.enemyIds;
+const goblin=id=>world().C.byId[id]?.type==='Goblin';
+function warDrumsEncounter(g,p,spawned,spawnExtra){
+ const severity=Number(p.severity??p.roll);
+ const printed=String(p.card?.[severity<=2?'a':severity<=4?'b':severity<=6?'c':'d']||p.text||'').match(/\bE\d{3}\b/g)||[];
+ const row=stored(g)?.warDrums;
+ if(!warDrumsArmed(g)||!spawned.length||!encounterDeck().isGoblinTravelEncounter(p.card)||!printed.length||!printed.every(goblin))return null;
+ const W=world(),byId=id=>W.all(g).find(({en})=>matchesEnemy(en,id))?.en;
+ const enemies=spawned.map(({roomEnemyId})=>byId(roomEnemyId));
+ if(!enemies.every(enemy=>enemy&&goblin(W.enemyId(enemy))))return null;
+ if(row.effect==='reinforcement'){
+  if(!spawnExtra(spawned[0].tileKey,enemies[0].encounterToken))return null;
+ }else for(const enemy of enemies){
+  W.apply(g,{type:'buff',stat:'movement',amount:1,targetUid:W.uid(g,enemy),duration:'round',
+   stackingKey:'EN016 War Drums',ability:encounterRules.EN016.name});
+ }
+ row.enemyIds=spawned.map(enemy=>enemy.roomEnemyId);
+ return row.effect;
+}
+function settleWarDrums(g){
+ const data=stored(g),row=data?.warDrums;
+ if(!row?.enemyIds||world().all(g).some(({en})=>Number(en.hp)>0&&row.enemyIds.some(id=>matchesEnemy(en,id))))return null;
+ (g.encDiscard??=[]).push(row.card);
+ delete data.warDrums;
+ return {cardId:'EN016',name:encounterRules.EN016.name};
 }
 
 function start(g,p,receipt,spawned,options={}){
@@ -121,9 +156,10 @@ function claimTrackingMap(g,row){
 }
 function settle(g){
  if(closed(g))return [];
+ const drums=settleWarDrums(g),results=drums?[drums]:[];
  const open=rows(g).filter(row=>row.stage==='combat');
- if(!open.length)return [];
- const map=world().all(g,true).map(({en})=>en),results=[];
+ if(!open.length)return results;
+ const map=world().all(g,true).map(({en})=>en);
  for(const row of open){
   const id=cardId(row),rule=encounterRules[id];
   const found=id=>map.find(en=>matchesEnemy(en,id));
@@ -214,5 +250,5 @@ function preserve(before,next,fresh=false){
  if(!fresh&&prior&&scope(before)===scope(next))next[field]=structuredClone(prior);
  else delete next[field];
 }
-return {field,handles,roster,demandedToll,start,recordDefeats,settle,failLostChildRescues,lostChildRescues,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve};
+return {field,handles,roster,demandedToll,start,recordDefeats,settle,failLostChildRescues,lostChildRescues,owns,active,blocksSearchReward,offer,choose,watchtowerPending,rollBonus,takeRollBonus,addQuietRoadIncrease,forgetQuietRoadIncreases,cancelPendingIncreases,preserve,armWarDrums,warDrumsArmed,warDrumsEncounter};
 });

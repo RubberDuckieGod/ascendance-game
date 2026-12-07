@@ -187,6 +187,7 @@ function eligibleEncounterIndex(deck,location){
  const printedTerrain=String(location?.terrain||'').trim().toLowerCase();
  return (deck||[]).findIndex(card=>{
   if(regionalTerrainEncounter(card.id))return regionalEncounterTerrain[card.id].some(tag=>terrain.includes(tag));
+  if(card.id==='EN016')return terrain.includes('outdoor');
   if(card.id==='EN040')return arrowsTerrain.some(tag=>terrain.includes(tag));
   if(card.id==='EN037')return ['underground','river','sewer'].some(tag=>terrain.includes(tag))||['L004','L027'].includes(location?.id);
   if(card.id==='EN004')return ['forest','plains'].includes(printedTerrain);
