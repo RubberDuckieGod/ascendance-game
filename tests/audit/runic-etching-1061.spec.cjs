@@ -1232,9 +1232,15 @@ test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refres
  await expect.poll(view).toMatchObject({actions:3,x:1,health:{'First Raider':50-openingDamage,'Second Raider':50}});
  await strike();await rapid.getByRole('button',{name:'Second Raider',exact:true}).click();
  const after={...initial,actions:2,x:1,health:{'First Raider':50-openingDamage-base,'Second Raider':51-base}};
+ const paidRapidShot=()=>wire.find(message=>message.enemyEvents1074?.some(row=>row.attack?.rapidShot1061));
+ if(peer){
+  await expect.poll(paidRapidShot).toBeTruthy();
+  const shot=paidRapidShot();
+  expect(shot.weaponAttack33621?.enemyId).toBe(shot.enemyEvents1074[0].enemyId);
+ }
  await expect.poll(view).toEqual(after);
  if(peer){
-  const shot=wire.find(message=>message.enemyEvents1074?.some(row=>row.attack?.rapidShot1061));
+  const shot=paidRapidShot();
   expect(shot?.enemyEvents1074).toHaveLength(2);
   expect(shot?.enemyEvents1074[1].attack.rapidShot1061).toMatchObject({weaponId:'EQ048',priorEventId:shot?.enemyEvents1074[0].attack.eventId});
   await open(page);await join(page,room,hero);

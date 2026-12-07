@@ -24502,10 +24502,14 @@ test('EQ030 room Brace reads the exact paid Shield Charge entry, never the old o
  const move=(event,id)=>aldric.rpc('COMBAT_COMMAND','',{id,changes:[],enemyEvents1074:[event]});
  assert.equal((await move({...entry,toKey:'1,0'},'WRONG-SPEAR-CHARGE-DESTINATION')).type,'COMBAT_COMMAND_REJECTED');
  assert.equal(W.steelSpearForcedPending1061(await read(lyra)),null);
+ const announced=lyra.messages.length;
  const pushed=await move(entry,'PAID-SHIELD-CHARGE-FOR-SPEAR');
  assert.equal(pushed.type,'COMBAT_COMMAND_ACK',pushed.data.reason);
+ const packet=await lyra.wait(announced,m=>m.type==='COMBAT_STATE'&&m.data?.[W.steelSpearForcedField1061]?.enemyId===enemyId);
  const arrived=await read(lyra),pending=W.steelSpearForcedPending1061(arrived);
- assert.deepEqual([pending.enemyId,pending.wearer.hero,pending.from,pending.to],[enemyId,'Lyra','1,0','2,0']);
+ const {wearer,...receipt}=pending;
+ assert.deepEqual(packet.data[W.steelSpearForcedField1061],receipt);
+ assert.deepEqual([pending.enemyId,wearer.hero,pending.from,pending.to],[enemyId,'Lyra','1,0','2,0']);
  assert.equal((await aldric.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
  const accepted=await lyra.rpc('MECHANICS_COMMAND',W.steelSpearForcedOp1061,{entryId:pending.entryId,accept:true});
  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
@@ -24575,7 +24579,7 @@ for(const [etched,prevented] of [[true,false],[false,false],[true,true],[false,t
  const position=game=>S.position(game,hero).x;
  const health=game=>[one(game).hp,game.tiles['2,0'].enemies[0].hp];
  const used=game=>game.enemyRules1074?.heroActionSpends?.[hero]?.etchedFollowups1061?.EQ048===true;
- const submit=(id,packets)=>owner.rpc('COMBAT_COMMAND','',{id,weaponAttack33621:{enemyId:packets[0].event.enemyId},
+ const submit=(id,packets,paidTarget=packets[0].event.enemyId)=>owner.rpc('COMBAT_COMMAND','',{id,weaponAttack33621:{enemyId:paidTarget},
   changes:packets.flatMap(packet=>packet.changes),
   enemyEvents1074:packets.map(packet=>packet.event)});
  const initial=await read();assert.equal(initial.lyra.actions,3);
@@ -24607,6 +24611,10 @@ for(const [etched,prevented] of [[true,false],[false,false],[true,true],[false,t
  assert.match((await submit('two-rapid-shots-in-one-turn',[first,follow,twice])).data.reason,etched?/actual Attack with this etched Weapon/:/once this Hero turn/);
  assert.deepEqual(health(await read()),[35,35]);
  if(!etched){
+  const wrongPaidTarget=await submit('second-target-cannot-replace-opening',[first,follow],follow.event.enemyId);
+  assert.equal(wrongPaidTarget.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(wrongPaidTarget.data.reason,/current paid Recurve Bow Attack/);
+  assert.deepEqual(health(await read()),[35,35]);
   const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
   try{
    assert.match((await submit('first-rapid-shot',[first,follow])).data.reason,/Rapid Shot could not be saved/);

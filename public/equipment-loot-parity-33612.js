@@ -140,10 +140,16 @@ function runBasicWeaponFollowUp1061(hero,resolve,followUp){
 }
 function resolveRapidShot1061(hero,target,previous,namedBasic=false){
  const game=G(),activation=equipmentFollowUpActivation1061(hero),inFlight=hero+':EQ048';
+ const paidAttack=namedBasic?game.pendingWeaponAttack33621:null;
  equipmentFollowUpState1061(game,hero).eq048Turn1061=activation;
  equipmentFollowupsInFlight.add(inFlight);
  try{return freeBasic33612(hero,target,'Rapid Shot',-1,previous,namedBasic)}
- finally{equipmentFollowupsInFlight.delete(inFlight);equipmentFollowUpState1061(game,hero).eq048Turn1061=activation}
+ finally{
+  // The second shot records its own damage event. Keep the paid Attack attached to the opening target.
+  if(paidAttack?.enemyId)game.pendingWeaponAttack33621=paidAttack;
+  equipmentFollowupsInFlight.delete(inFlight);
+  equipmentFollowUpState1061(game,hero).eq048Turn1061=activation;
+ }
 }
 function resolveTwinStrike1061(hero,target,previous,namedBasic=false){
  const inFlight=hero+':EQ041',activation=equipmentFollowUpActivation1061(hero);
@@ -725,7 +731,7 @@ async function useStarfallStaff33612(hero,prompt){
   options,cancelLabel:'Cancel'});
  if(!tileKey||G()!==game||game.round!==round||game.roomAuthority3300?.activationSeq!==turn||globalThis.controlledHero?.()!==hero)return false;
  const claim={copy:ready.copy,encounter:ready.encounter,origin:ready.origin,tileKey};
- if(typeof mpMode!=='undefined'&&mpMode==='remote'){
+ if(typeof mpMode!=='undefined'&&mpMode==='remote'&&mpRoom){
   if(!globalThis.mpConnected?.()){logx('Reconnect before using Starfall.');return false}
   return !!(await globalThis.ascMechanics33621?.command(staff.op,claim,hero))?.starfall;
  }
@@ -734,7 +740,7 @@ async function useStarfallStaff33612(hero,prompt){
  for(const hit of result.enemyDamage.filter(row=>row.removed)){
   const found=world.find(game,hit.enemyId);
   if(!found)continue;
-  globalThis.recordKill32521?.(hero,found.en,activeEquipmentAbilities33612.EQ120.name);
+  (globalThis.recordKill32521||globalThis.creditKill3259)?.(hero,found.en,activeEquipmentAbilities33612.EQ120.name);
   found.t.enemies=found.t.enemies.filter(enemy=>enemy!==found.en);
   globalThis.q001AfterEnemyDefeat?.();
  }

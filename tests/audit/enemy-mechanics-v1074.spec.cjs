@@ -653,22 +653,28 @@ test('H004-012 solo legacy Ward save restores a scoped mark before waiving the d
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
-  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40}}]},false);
+  enemies:[{id:'E001',key:'0,0',patch:{hp:40,max:40,armor:0}},{id:'E002',key:'0,0',patch:{hp:1,max:1,armor:0}}]},false);
  const [owner]=room.pages;
  const read=()=>owner.evaluate(()=>({round:g.round,arcane:ascEnemyWorld1074.arcaneLocation(g,'0,0'),
   afterglow:g.tiles['0,0'].tempArcane33612UntilRound,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ120').length,
-  enemy:g.tiles['0,0'].enemies[0]?.hp,hand:runtimeHeroState('Mira').hand.map(card=>card.uid),
+  enemy:g.tiles['0,0'].enemies.find(en=>enemyId322(en)==='E001')?.hp,
+  archer:g.tiles['0,0'].enemies.some(en=>enemyId322(en)==='E002'),
+  actions:runtimeHeroState('Vaelis').actions,kills:g.heroKills3259?.Vaelis||0,
+  hand:runtimeHeroState('Mira').hand.map(card=>card.uid),
   deck:runtimeHeroState('Mira').deck.map(card=>card.uid)}));
  try{
   const before=await read();
-  expect(before).toMatchObject({arcane:false,stock:0,enemy:40});
+  expect(before).toMatchObject({arcane:false,stock:0,enemy:40,archer:true});
   const location=await owner.evaluate(()=>g.tiles['0,0'].name);
   await owner.locator('#inventoryBtn').click();
   await owner.locator('#equippedList [data-active-eq="EQ120"]').click();
   await owner.getByRole('dialog',{name:'Starfall Staff — Starfall'}).getByRole('button',{name:new RegExp(location)}).click();
-  const mark={arcane:true,afterglow:before.round+1,stock:0};
+  const mark={arcane:true,afterglow:before.round+1,stock:0,archer:false,kills:before.kills+1};
   await expect.poll(read).toMatchObject(mark);
-  expect((await read()).enemy).toBeLessThan(before.enemy);
+  const afterCast=await read();
+  expect(before.enemy-afterCast.enemy).toBeGreaterThanOrEqual(7);
+  expect(before.enemy-afterCast.enemy).toBeLessThanOrEqual(12);
+  expect(afterCast.actions).toBe(before.actions);
   await owner.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
@@ -13774,19 +13780,22 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
  let finished;
  try{
   const before=await read(owner);
-  expect(before).toMatchObject({actions:0,weapon:'EQ030',first:{key:'2,0',hp:18},second:{key:'2,0',hp:1},defeats:0,discard:[]});
+  expect(before).toMatchObject({actions:multi?0:3,weapon:'EQ030',first:{key:'2,0',hp:18},second:{key:'2,0',hp:1},defeats:0,discard:[]});
   expect(before.hand).toHaveLength(1);
   finished=finishRound(room);finished.catch(()=>{});
   await expect(picker.getByRole('button',{name:'Brace against First Steel Spear Raider',exact:true})).toBeVisible();
   if(multi)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
   await picker.getByRole('button',{name:'Decline Brace',exact:true}).click();
-  // A normal surviving Enemy still attacks. The optional defensive prompt
-  // belongs to that Attack, not the Steel Spear Reaction that just declined.
-  const defense=owner.locator('#reactionOverlay #declineReaction');
-  await expect(defense.or(second)).toBeVisible();
-  if(await defense.isVisible())await defense.click();
+  // With no payable room defense the phase worker can show the existing
+  // Attack confirmation after the owner has declined the separate Brace.
+  const defenses=room.pages.map(page=>page.locator('#reactionOverlay:visible #declineReaction'));
+  await expect.poll(async()=>await second.isVisible()||
+   (await Promise.all(defenses.map(button=>button.isVisible()))).some(Boolean)).toBe(true);
+  if(!await second.isVisible())for(const defense of defenses){
+   if(await defense.isVisible()){await defense.click();break;}
+  }
   await expect(second).toBeVisible();
-  expect(await read(owner)).toMatchObject({round:before.round,actions:0,hand:before.hand,discard:[]});
+  expect(await read(owner)).toMatchObject({round:before.round,actions:before.actions,hand:before.hand,discard:[]});
   await second.click();
   const round=await finished;
   const after={round,weapon:'EQ030',first:{key:'1,0',hp:18},second:null,defeats:1,hand:before.hand,discard:[]};

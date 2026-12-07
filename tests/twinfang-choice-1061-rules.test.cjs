@@ -32,6 +32,7 @@ function fixture({choose,hosted=false,weapon='EQ041'}){
   ascGameChoice:{async choose(choice){choices.push(choice);return choose({choice,state,enemy,other,swap:()=>{copy={instanceId:'different-weapons'}}})}},
   confirm:message=>{confirmation.push(message);return false},
   freeBasic33612:(hero,target,label,modifier,prior,typed)=>{
+   if(game.pendingWeaponAttack33621)game.pendingWeaponAttack33621={enemyId:'second-enemy'};
    attacks.push({hero,enemy:target.en,prior,label,modifier,typed});target.en.hp-=3;
   }
  };
@@ -112,12 +113,15 @@ test('EQ041 Basic offers a zero-Damage first hit only from the exact current att
 for(const hosted of [false,true])test(`EQ048 names a different Enemy and refreshes Rapid Shot on the next activation in the same Round (${hosted?'hosted':'solo'})`,async()=>{
  const choose=({choice})=>choice.options[0].id;
  const view=fixture({choose,hosted,weapon:'EQ048'});
+ const paid={enemyId:'first-enemy',traits:'Ranged'};
+ view.game.pendingWeaponAttack33621=paid;
  assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),'recurve-bow');
  await view.apply();
  assert.deepEqual(Array.from(view.choices[0].options,row=>row.label),['Second target']);
  assert.equal(view.choices[0].cancelLabel,'Keep first Attack');
  assert.equal(view.attacks[0].enemy,view.other);
  assert.equal(view.attacks[0].modifier,-1);
+ assert.equal(view.game.pendingWeaponAttack33621,paid);
  assert.equal(view.state.actions,2);
  assert.equal(view.methods.basicWeaponFollowUpKind1061('Aldric'),null);
  if(hosted){

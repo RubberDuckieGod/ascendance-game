@@ -12761,10 +12761,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      if(tidalField&&Object.hasOwn(data,tidalField)){
        if(data[tidalField])g[tidalField]=clone(data[tidalField]);else delete g[tidalField];
      }
-     const commandTheFallenField=window.ascCommandTheFallen1061?.forcedField;
-     if(commandTheFallenField&&Object.hasOwn(data,commandTheFallenField)){
-       if(data[commandTheFallenField])g[commandTheFallenField]=structuredClone(data[commandTheFallenField]);
-       else delete g[commandTheFallenField];
+     for(const field of [window.ascCommandTheFallen1061?.forcedField,window.ascEnemyWorld1074?.steelSpearForcedField1061]){
+       if(!field||!Object.hasOwn(data,field))continue;
+       if(data[field])g[field]=structuredClone(data[field]);else delete g[field];
      }
      if(quickField&&data.quickStrike1061){
        for(const [h,offer] of Object.entries(data.quickStrike1061)){
