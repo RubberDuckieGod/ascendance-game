@@ -1244,6 +1244,13 @@ test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refres
   expect(shot?.enemyEvents1074).toHaveLength(2);
   expect(shot?.enemyEvents1074[1].attack.rapidShot1061).toMatchObject({weaponId:'EQ048',priorEventId:shot?.enemyEvents1074[0].attack.eventId});
   await open(page);await join(page,room,hero);
+  if((await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero))!==hero){
+   await page.evaluate(()=>ascRoomTurn33618.claim());
+  }
+  await page.waitForFunction(hero=>{
+   const turn=ascRoomTurn33618.state();
+   return turn?.turnHero===hero&&!turn.resolving&&turn.actions?.[hero]===2;
+  },hero);
  }else{
   const save=await page.evaluate(()=>buildSaveFile('Recurve Bow after using Rapid Shot'));
   await page.evaluate(payload=>applyLoadedSave(payload),save);
