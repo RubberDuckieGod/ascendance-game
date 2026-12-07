@@ -538,6 +538,60 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const discard of [false,true]){
+ test(`H007-011 Animal Speech ${discard?'discards one named Exploration Location':'keeps both named Exploration Locations'} in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Thorne','Aldric']:['Thorne'],turnActions:{Thorne:2},
+   cards:{Thorne:['H007-011']},poolCards:['L004','L005','L006','L007'],searchCard:'SD001'},multi);
+  const [owner,peer]=room.pages,prompts=[];
+  const record=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  };
+  room.pages.forEach(record);
+  const view=state=>({actions:state.heroRuntimeStates.Thorne.actions,hand:state.heroRuntimeStates.Thorne.hand.map(card=>card.uid),
+   played:state.heroRuntimeStates.Thorne.discard.map(card=>card.uid),pool:state.pool.map(tile=>tile.id),
+   discarded:(state.explorationDiscard3304||[]).map(tile=>tile.id),search:state.searchDeck.map(card=>card.id),
+   tiles:Object.keys(state.tiles)});
+  const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const choose=owner.getByRole('dialog',{name:'Animal Speech: Choose what to keep',exact:true});
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({actions:2,search:['SD001']});
+   expect(before.pool.slice(0,4)).toEqual(['L004','L005','L006','L007']);
+   const [played]=before.hand;
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Animal Speech/}).click();
+   await expect(choose.getByRole('button',{name:'Discard River Crossing · L004',exact:true})).toBeVisible();
+   await expect(choose.getByRole('button',{name:'Discard Ancient Ruins · L005',exact:true})).toBeVisible();
+   await expect(choose.getByRole('button',{name:/Goblin Lookout|Hidden Cache/})).toHaveCount(0);
+   const paid={...before,actions:1,hand:before.hand.slice(1)};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+   if(peer){
+    await expect(peer.getByRole('dialog',{name:/Animal Speech/})).toHaveCount(0);
+    expect((await canonical(peer)).animalSpeechOffer1061?.animalSpeechPrivate1061).toBeUndefined();
+   }
+   await choose.getByRole('button',{name:'Choose later',exact:true}).click();
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Animal Speech pending inspection'));
+    await open(owner);
+    await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','ANIMAL-SPEECH-RELOAD','Thorne');lobbyClose();applyLoadedSave(payload)},saved);
+   }
+   record(owner);
+   await owner.getByRole('button',{name:'Finish Animal Speech',exact:true}).click();
+   await choose.getByRole('button',{name:discard?'Discard River Crossing · L004':'Keep the inspected cards in order',exact:true}).click();
+   const settled={...paid,played:[...before.played,played]};
+   const expected=discard?{...settled,pool:paid.pool.slice(1),discarded:[...paid.discarded,'L004']}:settled;
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(expected);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   expect(prompts).toEqual([]);
+   await info.attach('animal-speech-physical-cards',{body:JSON.stringify({before,paid,expected}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native Maestro waits for the Eagle Eye order`,async({browser})=>{
  const room=await setup(browser,{party:['Rowan','Cassian'],actor:'Rowan',cards:{Rowan:['H005-012'],Cassian:[]},
   deckCards:{Cassian:['H008-001','H008-002']},heroLevels:{Cassian:5},heroXp:{Cassian:1400},

@@ -20,6 +20,31 @@ test('Eagle Eye allows the unchanged or permuted top at short Exploration deck s
   assert.equal(R.currentEagleEye1061(g),null);
  }
 });
+
+test('Animal Speech uses the short normal Exploration Deck and can keep its original order or discard one physical Location',()=>{
+ for(const [size,discardIndex] of [[0,null],[1,0],[2,null],[4,0],[4,1]]){
+  const g=game(),card={id:'H007-011',uid:'animal-one',cost:1,speed:'Action'};
+  g.partyHeroes=['Thorne'];g.activeHero='Thorne';
+  g.heroRuntimeStates.Thorne={x:0,y:0,hp:8,actions:1,hand:[card],discard:[]};
+  const cards=Array.from({length:size},(_,index)=>({id:`L00${index+4}`,name:`Location ${index+1}`}));
+  g.pool=cards.slice();g.searchDeck=[{id:'SD001'}];
+  assert.match(R.startAnimalSpeech1061({...g,scriptedExplorationDeck:true},'Thorne',card.uid).error,/unscripted/);
+  assert.deepEqual(R.startAnimalSpeech1061(g,'Thorne',card.uid),{awaitingChoice:size>0});
+  if(size){
+   g.heroRuntimeStates.Thorne.hand=[];
+   const offer=R.currentAnimalSpeech1061(g)[R.animalSpeechPrivate1061];
+   assert.deepEqual(offer.options.map(row=>row.id),cards.slice(0,2).map(row=>row.id));
+   assert.match(R.answerAnimalSpeech1061(g,'Thorne',{token:offer.token,discardIndex:2}).error,/discard one/);
+   assert.deepEqual(g.pool,cards);
+   assert.deepEqual(R.answerAnimalSpeech1061(g,'Thorne',{token:offer.token,discardIndex}),{discarded:discardIndex!==null});
+  }
+  assert.deepEqual(g.pool,cards.filter((_,index)=>index!==discardIndex));
+  assert.deepEqual(g.explorationDiscard3304||[],discardIndex===null?[]:[cards[discardIndex]]);
+  assert.deepEqual(g.searchDeck,[{id:'SD001'}]);
+  assert.equal(R.currentAnimalSpeech1061(g),null);
+ }
+});
+
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
 test('Rowan Camouflage spends one held copy and expires at his next activation, including one in the same Round',()=>{
@@ -337,6 +362,122 @@ function ashaSupportGame(){
  return g;
 }
 
+function wildGrowthCardFixture(){
+ const g=game();g.partyHeroes=['Thorne','Aldric','Elara'];g.activeHero='Thorne';g.heroRuntimeStates.Elara.x=1;
+ g.heroRuntimeStates.Thorne={x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],deck:[],discard:[],
+  hand:[{id:'H007-010',uid:'growth-copy',name:'Wild Growth',cost:1,speed:'Action',category:'Support'}]};
+ return g;
+}
+for(const target of ['Thorne','Aldric'])test(`H007-010 Wild Growth pays one card, heals only ${target} at next start, and expires at next end`,()=>{
+ const g=wildGrowthCardFixture(),S=require('../public/status-rules-33627.js'),owner=g.heroRuntimeStates.Thorne;
+ const body=S.body(g,target),other=S.body(g,target==='Thorne'?'Aldric':'Thorne'),initialHp=body.hp;
+ S.heroStart(g,target,{token:'current'});
+ const args={cardId:'H007-010',cardUid:'growth-copy',targetHero:target},result=R.playCard(g,'Thorne',args);
+ assert.equal(result.regenerating,true);assert.equal(body.hp,initialHp);assert.equal(owner.actions,2);
+ assert.deepEqual(owner.hand,[]);assert.deepEqual(owner.discard.map(card=>card.uid),['growth-copy']);
+ assert.equal(S.has(other,'Regenerating'),false);assert.equal(S.has(g.heroRuntimeStates.Elara,'Regenerating'),false);
+ assert.deepEqual(body.statusDurations33628.Regenerating.sources,[{source:'H007-010:growth-copy',appliedToken:'current',round:1,duration:'Until the end of your next turn.'}]);
+ S.heroEnd(g,target,{token:'current'});assert.equal(S.has(body,'Regenerating'),true);
+ S.heroStart(g,target,{token:'next'});assert.equal(body.hp,initialHp+1);
+ S.heroStart(g,target,{token:'next'});assert.equal(body.hp,initialHp+1);
+ S.heroEnd(g,target,{token:'next'});assert.equal(S.has(body,'Regenerating'),false);
+ S.heroStart(g,target,{token:'later'});assert.equal(body.hp,initialHp+1);
+});
+test('H007-010 Wild Growth keeps an independent Regenerating source',()=>{
+ const g=wildGrowthCardFixture(),S=require('../public/status-rules-33627.js');g.conditions=['Regenerating'];
+ S.recordApplication(g,'Regenerating',{source:'existing-permanent'});
+ const args={cardId:'H007-010',cardUid:'growth-copy',targetHero:'Aldric'};
+ assert.equal(R.playCard(g,'Thorne',args).regenerating,true);
+ assert.deepEqual(g.statusDurations33628.Regenerating.sources.map(entry=>entry.source),['existing-permanent','H007-010:growth-copy']);
+ S.heroStart(g,'Aldric',{token:'next'});assert.equal(g.hp,6);
+ S.heroEnd(g,'Aldric',{token:'next'});assert.equal(S.has(g,'Regenerating'),true);
+ assert.deepEqual(g.statusDurations33628.Regenerating.sources.map(entry=>entry.source),['existing-permanent']);
+});
+test('H007-010 Wild Growth keeps the card grant through an older movement-grant expiry',()=>{
+ const g=wildGrowthCardFixture(),S=require('../public/status-rules-33627.js'),owner=g.heroRuntimeStates.Thorne;
+ S.heroStart(g,'Thorne',{token:'current'});owner.conditions=['Regenerating'];
+ owner.wildGrowthRegenerating33627={appliedToken:'previous',owner:'Thorne'};
+ assert.equal(R.playCard(g,'Thorne',{cardId:'H007-010',cardUid:'growth-copy',targetHero:'Thorne'}).regenerating,true);
+ assert.deepEqual(owner.statusDurations33628.Regenerating.sources.map(entry=>entry.source),['Thorne::Wild Growth','H007-010:growth-copy']);
+ S.heroEnd(g,'Thorne',{token:'current'});assert.deepEqual(owner.statusDurations33628.Regenerating.sources.map(entry=>entry.source),['H007-010:growth-copy']);
+ S.heroStart(g,'Thorne',{token:'next'});assert.equal(owner.hp,6);
+ S.heroEnd(g,'Thorne',{token:'next'});assert.equal(S.has(owner,'Regenerating'),false);
+});
+test('H007-010 Wild Growth spends distinct copies without making Regenerating heal twice',()=>{
+ const g=wildGrowthCardFixture(),S=require('../public/status-rules-33627.js'),owner=g.heroRuntimeStates.Thorne;
+ owner.hand.push({...owner.hand[0],uid:'second-growth-copy'});
+ const args={cardId:'H007-010',cardUid:'growth-copy',targetHero:'Aldric'};
+ assert.equal(R.playCard(g,'Thorne',args).regenerating,true);
+ assert.equal(R.playCard(g,'Thorne',{...args,cardUid:'second-growth-copy'}).regenerating,true);
+ assert.equal(owner.actions,1);assert.deepEqual(owner.discard.map(card=>card.uid),['growth-copy','second-growth-copy']);
+ assert.deepEqual(g.statusDurations33628.Regenerating.sources.map(entry=>entry.source),['H007-010:growth-copy','H007-010:second-growth-copy']);
+ S.heroStart(g,'Aldric',{token:'next'});assert.equal(g.hp,6);
+ S.heroEnd(g,'Aldric',{token:'next'});assert.equal(S.has(g,'Regenerating'),false);
+});
+test('H007-010 Wild Growth refuses a remote, unaffordable, or forged choice before spending',()=>{
+ for(const [changes,actions,error] of [[{targetHero:'Elara'},3,/living Hero in Thorne/],[{},0,/needs 1 general Action/],[{cardUid:'false-copy'},3,/actual Wild Growth card/]]){
+  const g=wildGrowthCardFixture();g.heroRuntimeStates.Thorne.actions=actions;const before=structuredClone(g);
+  assert.match(R.playCard(g,'Thorne',{cardId:'H007-010',cardUid:'growth-copy',targetHero:'Aldric',...changes}).error,error);
+  assert.deepEqual(g,before);
+ }
+});
+function inspiringBalladFixture(){
+ const g=game();g.partyHeroes=['Cassian','Aldric','Elara'];g.activeHero='Cassian';g.heroRuntimeStates.Elara.x=1;
+ g.heroRuntimeStates.Cassian={x:0,y:0,hp:5,maxHp:9,actions:3,conditions:[],deck:[],discard:[],
+  hand:['ballad-first','ballad-second'].map(uid=>({id:'H008-009',uid,name:'Inspiring Ballad',speed:'Action',category:'Support',cost:1}))};
+ return g;
+}
+test('H008-009 Inspiring Ballad applies one Attack bonus to all local Heroes until Cassian’s next start',()=>{
+ const g=inspiringBalladFixture(),S=require('../public/status-rules-33627.js'),A=require('../public/enemy-hero-attack-v1074.js');
+ const singer=g.heroRuntimeStates.Cassian,ordinary=A.preview(g,'Aldric',{key:'0,0'}).attackValue;
+ S.heroStart(g,'Cassian',{token:'cassian-current'});
+ const args={cardId:'H008-009',cardUid:'ballad-first',verseHero:'Aldric'},cast=R.playCard(g,'Cassian',args);
+ assert.deepEqual(cast.inspired,['Cassian','Aldric']);assert.equal(singer.actions,2);
+ assert.deepEqual(singer.discard.map(card=>card.uid),['ballad-first']);
+ assert.equal(S.has(g.heroRuntimeStates.Elara,'Inspired'),false);
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(status=>status.source),['H008-009','Rousing Verse:ballad-first']);
+ const next=R.playCard(g,'Cassian',{cardId:args.cardId,cardUid:'ballad-second'});
+ assert.equal(next.error,undefined);assert.equal(singer.actions,1);
+ assert.deepEqual(singer.discard.map(card=>card.uid),['ballad-first','ballad-second']);
+ S.heroStart(g,'Cassian',{token:'cassian-current'});assert.equal(S.has(singer,'Inspired'),true);
+ S.heroEnd(g,'Cassian',{token:'cassian-current'});assert.equal(S.has(singer,'Inspired'),true);
+ S.heroStart(g,'Aldric',{token:'aldric-turn'});
+ assert.equal(A.resolve(g,'Aldric',{key:'0,0'}).attackValue,ordinary+1);
+ assert.equal(A.resolve(g,'Aldric',{key:'0,0'}).attackValue,ordinary+1);
+ S.heroEnd(g,'Aldric',{token:'aldric-turn'});
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(status=>status.source),['H008-009']);
+ S.heroStart(g,'Cassian',{token:'cassian-next'});
+ assert.equal(S.has(singer,'Inspired'),false);assert.equal(S.has(g,'Inspired'),false);
+ assert.equal(A.preview(g,'Aldric',{key:'0,0'}).attackValue,ordinary);
+});
+test('H008-009 Inspiring Ballad expires independently of a pre-existing Inspired source',()=>{
+ const g=inspiringBalladFixture(),S=require('../public/status-rules-33627.js'),singer=g.heroRuntimeStates.Cassian;
+ singer.supportInnateRound=g.round;
+ g.conditions=['Inspired'];g.inspired=true;S.recordApplication(g,'Inspired',{source:'preexisting-inspired'});
+ S.heroStart(g,'Cassian',{token:'cassian-current'});
+ assert.deepEqual(R.playCard(g,'Cassian',{cardId:'H008-009',cardUid:'ballad-first'}).inspired,['Cassian','Aldric']);
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(status=>status.source),['preexisting-inspired','H008-009']);
+ S.heroEnd(g,'Cassian',{token:'cassian-current'});S.heroStart(g,'Cassian',{token:'cassian-next'});
+ assert.equal(S.has(singer,'Inspired'),false);assert.equal(S.has(g,'Inspired'),true);
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(status=>status.source),['preexisting-inspired']);
+});
+test('H008-009 Inspiring Ballad preserves Cassian’s eligible Inspiring Presence and separate verse duration',()=>{
+ const g=inspiringBalladFixture();g.levels={Cassian:2};
+ const result=R.playCard(g,'Cassian',{cardId:'H008-009',cardUid:'ballad-first',verseHero:'Aldric'},{commandId:'paid-ballad'});
+ assert.equal(result.awaitingVerse,'Aldric');
+ assert.match(R.currentRousingVerse1061(g).name,/Inspiring Presence/);
+ assert.deepEqual(g.statusDurations33628.Inspired.sources.map(status=>status.duration),[
+  'Until the start of Cassian’s next turn.','Until the end of your next turn.',
+ ]);
+ assert.deepEqual(R.replyRousingVerse1061(g,'Aldric',{offerId:'paid-ballad',accept:false}),{declined:true});
+});
+test('H008-009 Inspiring Ballad refuses a forged copy or remote verse recipient without spending',()=>{
+ for(const changes of [{cardUid:'wrong-card'},{verseHero:'Elara'}]){
+  const g=inspiringBalladFixture(),before=structuredClone(g);
+  assert.ok(R.playCard(g,'Cassian',{cardId:'H008-009',cardUid:'ballad-first',verseHero:'Aldric',...changes}).error);
+  assert.deepEqual(g,before);
+ }
+});
 test('H016-011 inspires only the chosen local Hero and retains each actual next-turn expiry',()=>{
  const S=require('../public/status-rules-33627.js'),g=ashaSupportGame(),asha=R.body(g,'Asha');
  S.heroStart(g,'Asha',{token:'asha-now'});

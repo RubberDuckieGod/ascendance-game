@@ -19,6 +19,120 @@ async function solo(page,hero,id,party=[hero,'Aldric']){
  await open(page);await page.evaluate(({hero,id,party,prepare})=>{init('Q003',party);(0,eval)('('+prepare+')')({hero,id})},{hero,id,party,prepare:prepare.toString()});
 }
 async function play(page){return page.evaluate(async()=>playExtraCard(runtimeHeroState(controlledHero()).hand.find(c=>c.uid==='healing-summon-card')))}
+function prepareWildGrowthCard(settings){
+ if(settings?.solo){g.round=3;g.activeHero='Thorne';}
+ g.tiles['0,0'].enemies=[];g.hero.x=0;g.hero.y=0;g.hp=4;g.conditions=[];g.levels.Thorne=1;g.xp.Thorne=0;render();
+}
+for(const hosted of [false,true])test(`H007-010 Wild Growth pays and expires after the chosen Hero’s next turn in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const room=hosted?await nativeRoom(browser,'Thorne','H007-010',prepareWildGrowthCard):null;
+ if(!room){await solo(page,'Thorne','H007-010');await page.evaluate(prepareWildGrowthCard,{solo:true});}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const view=()=>{
+  const actor=runtimeHeroState('Thorne'),sources=g.statusDurations33628?.Regenerating?.sources||[];
+  return {actions:actor.actions,hand:actor.hand.map(card=>card.uid),discard:actor.discard.map(card=>card.uid),
+   hp:g.hp,conditions:g.conditions,ownerConditions:actor.conditions,innateUsed:g.heroAbilityRuntime3362?.round?.['Thorne::Wild Growth']??null,
+   grant:sources.find(entry=>entry.source==='H007-010:healing-summon-card')??null};
+ };
+ const check=(client,snapshot)=>expect.poll(()=>client.evaluate(view)).toEqual(snapshot);
+ const action=owner.locator('#runtimeHeroHand').getByRole('button',{name:/Wild Growth/});
+ const choice=owner.getByRole('dialog',{name:'Wild Growth: choose one Hero in Thorne’s Location'});
+ try{
+  const initial=await owner.evaluate(view);
+  expect(initial).toMatchObject({actions:3,hp:4,conditions:[],grant:null,innateUsed:null});
+  if(!hosted)expect(await owner.evaluate(()=>({hero:controlledHero(),recipientStarted:g.statusHeroes33627?.started?.Aldric===true})))
+   .toEqual({hero:'Thorne',recipientStarted:false});
+  await action.click();await choice.getByRole('button',{name:'Cancel',exact:true}).click();await check(owner,initial);
+  await action.click();await choice.getByRole('button',{name:/Aldric/}).click();
+  await expect.poll(async()=>((await owner.evaluate(view)).grant?.duration)).toBe('Until the end of your next turn.');
+  const paid={...initial,actions:2,hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),
+   discard:[...initial.discard,'healing-summon-card'],conditions:['Regenerating'],grant:(await owner.evaluate(view)).grant};
+  for(const client of pages)await check(client,paid);
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await check(peer,paid);
+   await owner.evaluate(()=>ascRoomTurn33618.end());
+   await peer.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());
+   await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else{
+   await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});await check(owner,paid);
+   await owner.evaluate(()=>{passHero32521();switchHero('Aldric')});
+   await expect.poll(()=>owner.evaluate(()=>g.statusHeroes33627?.tokens?.Aldric)).toEqual(expect.any(String));
+   expect(await owner.evaluate(()=>g.statusHeroes33627.tokens.Aldric)).not.toBe(paid.grant.appliedToken);
+  }
+  const started={...paid,hp:5};for(const client of pages)await check(client,started);
+  if(peer)await peer.evaluate(()=>ascRoomTurn33618.end());
+  else await owner.evaluate(()=>passHero32521());
+  for(const client of pages)await expect.poll(()=>client.evaluate(view)).toMatchObject({hp:5,conditions:[],grant:null,innateUsed:null});
+  for(const client of pages)expect(client.healSummonErrors).toEqual([]);
+  await info.attach('wild-growth-card',{
+   body:JSON.stringify({hosted,initial,paid,started,expired:await (peer??owner).evaluate(view)}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
+function prepareInspiringBalladCard({independent}){
+ g.round=3;g.levels.Cassian=1;g.xp.Cassian=0;g.hero.x=0;g.hero.y=0;g.tiles['0,0'].enemies=[];
+ g.conditions=independent?['Inspired']:[];g.inspired=independent;
+ if(independent)ascStatusRules33627.recordApplication(g,'Inspired',{source:'existing-inspiration'});
+ render();
+}
+for(const hosted of [false,true])test(`H008-009 Inspiring Ballad lasts until Cassian’s next start in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const settings={independent:hosted};
+ const room=hosted?await nativeRoom(browser,'Cassian','H008-009',prepareInspiringBalladCard,settings):null;
+ if(!room){await solo(page,'Cassian','H008-009');await page.evaluate(prepareInspiringBalladCard,settings);}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const view=()=>{
+  const actor=runtimeHeroState('Cassian'),read=unit=>{
+   const status=unit.statusDurations33628?.Inspired;
+   return {inspired:ascStatusRules33627.has(unit,'Inspired'),sources:status?(status.sources??[status]).map(entry=>entry.source).filter(Boolean):[]};
+  };
+  return {round:g.round,actions:actor.actions,hand:actor.hand.map(card=>card.uid),discard:actor.discard.map(card=>card.uid),
+   singer:read(actor),ally:read(g)};
+ };
+ const check=(client,snapshot)=>expect.poll(()=>client.evaluate(view)).toEqual(snapshot);
+ try{
+  const initial=await owner.evaluate(view),prior=hosted?['existing-inspiration']:[];
+  expect(initial).toMatchObject({round:3,actions:3,singer:{inspired:false,sources:[]},ally:{inspired:hosted,sources:prior}});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Inspiring Ballad/}).click();
+  await owner.getByRole('dialog',{name:'Rousing Verse: choose another Hero in Cassian’s Location'})
+   .getByRole('button',{name:/Aldric/}).click();
+  const paid={...initial,actions:2,hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),
+   discard:[...initial.discard,'healing-summon-card'],singer:{inspired:true,sources:['H008-009']},
+   ally:{inspired:true,sources:[...prior,'H008-009','Rousing Verse:healing-summon-card']}};
+  for(const client of pages)await check(client,paid);
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+   await check(peer,paid);
+   await owner.evaluate(()=>ascRoomTurn33618.end());await peer.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   await peer.evaluate(()=>ascRoomTurn33618.claim());await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+  }else{
+   await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});await check(owner,paid);
+   await owner.evaluate(()=>{passHero32521();switchHero('Aldric')});
+  }
+  for(const client of pages)await expect.poll(()=>client.evaluate(view)).toMatchObject({singer:paid.singer,ally:paid.ally});
+  if(peer)await peer.evaluate(()=>ascRoomTurn33618.end());
+  else await owner.evaluate(()=>passHero32521());
+  await owner.waitForFunction(round=>g.round>round&&g.phase==='Hero Phase',initial.round);
+  if(peer){
+   await owner.waitForFunction(previous=>{
+    const turn=ascRoomTurn33618.state();
+    return turn?.round===g.round&&turn.round>previous&&turn.phase==='Hero Phase'&&!turn.resolving&&
+     !turn.passed?.Cassian&&(!turn.turnHero||turn.turnHero==='Cassian');
+   },initial.round);
+   if(await owner.evaluate(()=>ascRoomTurn33618.state()?.turnHero!=='Cassian'))
+    expect(await owner.evaluate(()=>ascRoomTurn33618.claim())).toBe(true);
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Cassian');
+  }else await owner.evaluate(()=>switchHero('Cassian'));
+  const expired={singer:{inspired:false,sources:[]},ally:{inspired:hosted,sources:prior}};
+  for(const client of pages)await expect.poll(()=>client.evaluate(view)).toMatchObject(expired);
+  for(const client of pages)expect(client.healSummonErrors).toEqual([]);
+  await info.attach('inspiring-ballad-card',{
+   body:JSON.stringify({hosted,initial,paid,expired:await (peer??owner).evaluate(view)}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
 for(const recipient of ['Elara','Aldric'])test(`Shepherd the Faithful: acting Elara chooses ${recipient} for the exact 1 Health after moving both Heroes`,async({page},info)=>{
  await solo(page,'Elara','H003-016');const prompts=[];
  page.on('dialog',d=>{prompts.push(d.message());return d.accept(d.message().includes('recovers 1 Health')?(recipient==='Elara'?'1':'2'):'1')});

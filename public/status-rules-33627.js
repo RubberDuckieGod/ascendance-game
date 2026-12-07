@@ -997,6 +997,10 @@ function heroStart(g,h,options={}){
    const bastion=typeof module==='object'&&module.exports?require('./aldric-legendary-bastion-1061.js'):globalThis.ascAldricLegendaryBastion1061;
    bastion?.heroStart(g,h,opts.token);
   }
+  if(h==='Cassian'){
+   const recipients=new Set([...(g.partyHeroes||[]),...Object.keys(g.awayHeroes32534||{}).filter(who=>g.awayHeroes32534[who]?.away===true)]);
+   for(const who of recipients)expire(body(g,who),'source',{source:'H008-009'});
+  }
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.moveActions1061=0;

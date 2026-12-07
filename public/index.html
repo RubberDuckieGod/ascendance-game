@@ -6314,12 +6314,10 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H010-011'){let who=chooseHeroHere(h,true,c.name+': choose Hero to recover 2 Health');if(who)healHeroBy(who,2,c.name);return true}
  if(id==='H010-009'){st.turret={x:st.x,y:st.y,usedRound:0,damage:2,hp:4,maxHp:4,armor:1};log('Deploy Turret: Turret placed in Mira’s Location.');return true}
  if(id==='H010-010'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.miraTrap=(loc.t.miraTrap||0)+1;log(`Mechanical Trap placed at ${loc.t.name}.`)}return true}
- if(id==='H008-009'){heroesAt(h,true).forEach(x=>addHeroCondition(x,'Inspired'));return true}
  if(id==='H008-012'){heroesAt(h,true).forEach(x=>healHeroBy(x,1,c.name));return true}
  if(id==='H008-013'){heroesAt(h,true).forEach(x=>drawCardsForHero(x,1));return true}
  if(id==='H008-014'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1}return true}
  if(id==='H008-010'){let q=chooseExtraEnemy(h,c);if(q)addCond(q.en,'Weakened');return true}
- if(id==='H007-010'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who)addHeroCondition(who,'Regenerating');return true}
  if(id==='H007-012'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){healHeroBy(who,1,c.name);removeHeroCondition(who,'Bleeding');removeHeroCondition(who,'Burning')}return true}
  if(id==='H007-014'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who)drawCardsForHero(who,2);return true}
  if(id==='H007-013'){st.forestShelterUntilRound=g.round+1;return true}
@@ -8845,7 +8843,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
   if(id==='H005-016'){moveExtraByCard(h,c,1,true);if(!livingEnemies(extraTileForHero(h)).length)drawCardsForHero(h,1);return true}
   if(id==='H007-006'){q=chooseExtraEnemy(h,{...c,range:'Your Location'});if(q){extraDealDirect(q,2,c.name);st.spiritWolf32526={x:st.x,y:st.y,hp:2,damage:2}}return true}
   if(id==='H007-009'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.vineTerrain32526={owner:h,triggered:{}};log(`${c.name}: Vine Terrain placed at ${loc.t.name}.`)}return true}
-  if(id==='H007-011'){topDeckOrder32526(g.searchDeck,2,c.name,false,true);return true}
   if(id==='H007-015'){moveExtraByCard(h,c,2,true);return true}
   if(id==='H008-011'){who=chooseHeroHere(h,true,c.name+': choose Hero');if(who)supportFromDiscard32526(who,c.name);return true}
   if(id==='H008-015'){heroesAt(h,false).forEach(x=>addHeroCondition(x,'Inspired'));moveExtraByCard(h,c,1,true);return true}
@@ -10619,6 +10616,7 @@ if(typeof addHeroCondition==='function'){
      (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)||
       window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(g,card)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,card)))
    return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
+  if(h==='Thorne'&&card.id==='H007-011'&&card.speed==='Action')return window.ascHealingSummons33627?.playAnimalSpeech1061(card);
   if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action'&&
      (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))
    return window.ascHealingSummons33627?.playEagleEye1061(card,playExtraCard);
