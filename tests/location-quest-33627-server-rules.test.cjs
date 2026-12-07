@@ -450,15 +450,16 @@ for(const scenario of [{card:'SD044',name:'Lucky Break',actions:1,hp:14},{card:'
 
 for(const {kind,itemId,price,event} of [
  {kind:'loot',itemId:'LT096',price:8,event:'WE001'},
+ {kind:'loot',itemId:'LT075',price:0,event:'WE001'},
  {kind:'equipment',itemId:'EQ097',price:72,event:'WE002'},
-])test(`actual room: SD080 holds the final Search for one stocked purchase and rolls back a failed write (${itemId}, ${event})`,{timeout:20000},async()=>{
+])test(`actual room: SD080 holds the final Search for one stocked purchase and rolls back a failed write (${itemId}, ${event})`,{timeout:20000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-lost-merchant-room-')),p=await port(),sockets=[];
  const room='SD080-LOST-MERCHANT',file=path.join(dir,room+'.json'),g=game(false);
  g.activeHero='Aldric';g.gold=100;g.actions=1;
  if(event==='WE002')Object.assign(g.campaign,{activeEvent:event,currentQuest:'Q004',questStatus:{Q004:'Available'}});
  g.tiles['1,0']={id:'L001',name:'Forest Path',terrain:'Forest',enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1};
  g.searchDeck=[{id:'SD080',name:'Lost Merchant',elig:['Forest']}];
- g.lootDeck=['LT096'];g.equipmentDecks={Common:['EQ097']};
+ g.lootDeck=[kind==='loot'?itemId:'LT096'];g.equipmentDecks={Common:['EQ097']};
  g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Aldric',started:{Aldric:true,Rowan:false},
   actions:{Aldric:1,Rowan:0},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:1,Rowan:0},activationSeq:1,seq:4};
  let child;
@@ -469,6 +470,7 @@ for(const {kind,itemId,price,event} of [
   for(const socket of sockets)await socket.wait(socket.send('JOIN',{}),packet=>packet.type==='ROOM_STATE');
   const [actor,peer]=sockets;
   const credential=(await actor.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
+  const peerCredential=(await peer.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token;
   const draw=await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD080']});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   assert.equal(draw.data.turn.actions.Aldric,0);
@@ -505,6 +507,53 @@ for(const {kind,itemId,price,event} of [
    assert.deepEqual(settled.equipmentDecks.Common,kind==='equipment'?[]:['EQ097']);
    assert.deepEqual(settled.inventory.Aldric,[{key:`${kind}:${itemId}`,kind,id:itemId,qty:1}]);
    assert.equal(settled.tiles['1,0'].searchCount,1);
+  }
+  if(itemId==='LT075'){
+   // Open only the between-Quest services on the saved inventory from the paid Search.
+   resumed.close();await stop(child);
+   const checkpoint=JSON.parse(fs.readFileSync(file,'utf8')),campaign=checkpoint.state.game.campaign;
+   const completion={quest:'Q003',event:'WE001',day:1,outcome:'Completed'};
+   Object.assign(campaign,{downtime:true,day:2,lastQuestOutcome:completion,history:[completion],
+    afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q003:true}});
+   campaign.questStatus.Q003='Completed';
+   fs.writeFileSync(file,JSON.stringify(checkpoint));child=await start(dir,p);
+   const rejoin=async(hero,token)=>{
+    const socket=await client(p,room,hero);sockets.push(socket);
+    await socket.wait(socket.send('JOIN',{rejoinToken3321:token}),packet=>packet.type==='ROOM_STATE');
+    return socket;
+   };
+   const donor=await rejoin('Aldric',credential),recipient=await rejoin('Rowan',peerCredential);
+   const resourceChange=async(socket,change,reason,id)=>{
+    const packet=await socket.wait(socket.send('REQUEST_RESOURCE_STATE',{}),m=>m.type==='RESOURCE_STATE');
+    const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(packet.data.resources);
+    change(resources);
+    return {id,baseSeq:packet.data.seq,resources,reason};
+   };
+   const paint={key:'loot:LT075',kind:'loot',id:'LT075',qty:1};
+   const trade=await resourceChange(donor,resources=>{
+    assert.deepEqual(resources.inventory.Aldric.splice(0,1),[paint]);
+    resources.inventory.Rowan.push(paint);
+   },'inventory-trade','trade-earned-paint');
+   assert.equal((await recipient.rpc('RESOURCE_COMMAND',null,trade)).type,'RESOURCE_COMMAND_REJECTED');
+   const transferred=await donor.rpc('RESOURCE_COMMAND',null,trade);
+   assert.equal(transferred.type,'RESOURCE_COMMAND_ACK',transferred.data.reason);
+   assert.equal((await donor.rpc('RESOURCE_COMMAND',null,trade)).data.duplicate,true);
+   const carried=(await donor.canonical()).data.game;
+   assert.deepEqual(carried.inventory,{Aldric:[],Rowan:[paint]});
+   const sale=await resourceChange(recipient,resources=>{
+    assert.deepEqual(resources.inventory.Rowan.splice(0,1),[paint]);
+   },'inventory-sale','sell-earned-paint');
+   const inflated={...sale,id:'overpriced-paint',resources:{...sale.resources,gold:101}};
+   assert.equal((await recipient.rpc('RESOURCE_COMMAND',null,inflated)).type,'RESOURCE_COMMAND_REJECTED');
+   const sold=await recipient.rpc('RESOURCE_COMMAND',null,sale);
+   assert.equal(sold.type,'RESOURCE_COMMAND_ACK',sold.data.reason);
+   assert.equal((await recipient.rpc('RESOURCE_COMMAND',null,sale)).data.duplicate,true);
+   const final=(await donor.canonical()).data.game,saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   for(const state of [final,saved]){
+    assert.equal(state.gold,100);assert.deepEqual(state.lootDeck,[]);
+    assert.deepEqual(state.inventory,{Aldric:[],Rowan:[]});
+   }
+   t.diagnostic('Paid Forest Search bought the only Paint for 0 Gold; a prepared Stonebrook Downtime used that same copy for a living ally transfer and its printed 0-Gold sale.');
   }
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });

@@ -3247,14 +3247,18 @@ test('LT091 Spider Matriarch Fang transfers once after the bound EN012 E023 is d
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
-test('LT077 room clears both Burning Cart fires and earns one stocked Bowstring after its Goblin Archer falls',{timeout:20000},async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-archer-bowstring-')),port=await freePort(),room='BURNING-CART-LOOT',clients=[];
+for(const {name,severity,roster,itemId} of [
+ {name:'LT077 room clears both Burning Cart fires and earns one stocked Bowstring after its Goblin Archer falls',severity:7,roster:['E014','E002'],itemId:'LT077'},
+ {name:'LT075 room clears the Burning Cart fire and earns one stocked Paint after its Goblin Raider falls',severity:3,roster:['E001'],itemId:'LT075'},
+])test(name,{timeout:20000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-room-burning-cart-loot-')),port=await freePort(),room='BURNING-CART-LOOT',clients=[];
  const effects=require('../public/encounter-effects-v1070.js'),save=fixture(),file=path.join(dir,room+'.json');
  const printed=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN007');
  assert.ok(printed);
  save.tiles['0,0']={id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Caravan'],visited:true,revealed:true,enemies:[]};
- save.encDeck=[{...printed,fixedSeverity:7}];save.encDiscard=[];save.activeEncounter320=null;
- save.lootDeck=['LT066','LT077'];
+ save.encDeck=[{...printed,fixedSeverity:severity}];save.encDiscard=[];save.activeEncounter320=null;
+ const otherId=itemId==='LT075'?'LT077':'LT075';
+ save.lootDeck=['LT066',otherId,itemId];
  fs.writeFileSync(file,JSON.stringify({state:{game:save,adventureStarted32723:true}}));
  let child;
  const join=async(hero,token)=>{
@@ -3273,19 +3277,19 @@ test('LT077 room clears both Burning Cart fires and earns one stocked Bowstring 
   const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',travel);
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   assert.equal(draw.data.result.pending.card.id,'EN007');
-  assert.equal(draw.data.result.pending.severity,7);
+  assert.equal(draw.data.result.pending.severity,severity);
   const resolved=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:draw.data.result.pending.encounterSerial33621});
   assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
-  const before=await game(peer),[firestarter,archer]=before.tiles['0,0'].enemies;
-  assert.deepEqual([firestarter.workbookId,archer.workbookId],['E014','E002']);
+  const before=await game(peer),enemies=before.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(enemy=>enemy.workbookId),roster);
   const fires=effects.hazardsAt(before,'0,0');
-  assert.equal(fires.length,2);
+  assert.equal(fires.length,roster.length);
   for(const {id:tokenId} of fires){
    const cleared=await actor.rpc('MECHANICS_COMMAND','CLEAR_ENCOUNTER_HAZARD',{tokenId});
    assert.equal(cleared.type,'MECHANICS_COMMAND_ACK',cleared.data.reason);
    assert.equal(cleared.data.result.cost,1);
   }
-  assert.equal((await game(peer)).actions,before.actions-2);
+  assert.equal((await game(peer)).actions,before.actions-fires.length);
   const defeat=async(socket,enemy)=>{
    const payment=await socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
    assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
@@ -3294,20 +3298,23 @@ test('LT077 room clears both Burning Cart fires and earns one stocked Bowstring 
    assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
    return attack;
   };
-  await defeat(actor,firestarter);
+  if(roster.length===2)await defeat(actor,enemies[0]);
   const waiting=await game(peer);
   assert.deepEqual(waiting.lootDeck,save.lootDeck);
   assert.deepEqual(waiting.inventory,save.inventory);
   assert.equal(waiting.gold,before.gold);
-  const peerTurn=await peer.rpc('TURN_COMMAND','CLAIM_TURN');
-  assert.equal(peerTurn.type,'TURN_COMMAND_ACK',peerTurn.data.reason);
-  const finalAttack=await defeat(peer,archer);
+  const finisher=roster.length===2?peer:actor;
+  if(finisher===peer){
+   const peerTurn=await peer.rpc('TURN_COMMAND','CLAIM_TURN');
+   assert.equal(peerTurn.type,'TURN_COMMAND_ACK',peerTurn.data.reason);
+  }
+  const finalAttack=await defeat(finisher,enemies.at(-1));
   const earned=await game(actor);
-  assert.deepEqual(earned.lootDeck,['LT066']);
-  assert.deepEqual(earned.inventory,{Aldric:[{id:'LT077',key:'loot:LT077',kind:'loot',qty:1}],Lyra:[]});
+  assert.deepEqual(earned.lootDeck,['LT066',otherId]);
+  assert.deepEqual(earned.inventory,{Aldric:[{id:itemId,key:`loot:${itemId}`,kind:'loot',qty:1}],Lyra:[]});
   assert.equal(earned.gold,before.gold+25);
   assert.equal(earned.activeEncounter320,null);
-  assert.equal((await peer.rpc('COMBAT_COMMAND',null,finalAttack)).data.duplicate,true);
+  assert.equal((await finisher.rpc('COMBAT_COMMAND',null,finalAttack)).data.duplicate,true);
   for(const socket of clients)socket.close();
   await stop(child);child=await start(dir,port);
   const {socket:rejoined}=await join('Aldric',token),restored=await game(rejoined),disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;

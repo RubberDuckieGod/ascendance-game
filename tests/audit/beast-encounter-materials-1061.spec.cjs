@@ -42,7 +42,8 @@ function stageBeastEncounter({id,severity,loot,carried,weapon,quest='Q003',prior
   if(loot.includes('LT078')&&g.lootDeck.filter(card=>card==='LT078').length!==1)throw Error('Expected one printed Captain Crest.');
   if(loot.includes('LT091')&&g.lootDeck.filter(card=>card==='LT091').length!==1)throw Error('Expected one printed Spider Matriarch Fang.');
   if(id==='EN007'){
-   if(g.lootDeck.filter(card=>card==='LT077').length!==1)throw Error('Expected one printed Archer Bowstring.');
+   if(['LT075','LT077'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
+    throw Error('Expected one printed Raider War Paint and one Archer Bowstring.');
    g.tiles['0,0'].enemies=[];
   }
   if(id==='EN004'&&['LT079','LT080'].some(item=>g.lootDeck.filter(card=>card===item).length!==1))
@@ -393,39 +394,45 @@ test('LT076 solo Scout Patrol awards its stocked Map through the normal Encounte
  await info.attach('scout-patrol-earned-map',{contentType:'application/json',body:JSON.stringify(won)});
 });
 
-test('LT077 solo Burning Cart awards the stocked Archer Bowstring for a 5-Gold Stonebrook sale',async({page},info)=>{
- const item={id:'LT077',name:'Archer Bowstring',price:5,encounterId:'EN007'},stock=['LT066','LT077'];
- await openEncounter(page,'EN007',7,stock,[],'EQ008',{quest:'Q001',actions:5});
- expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(['E014','E002']);
+for(const {id,name,price,roster,severity} of [
+ {id:'LT077',name:'Archer Bowstring',price:5,roster:['E014','E002'],severity:7},
+ {id:'LT075',name:'Raider War Paint',price:0,roster:['E001'],severity:3},
+])test(`${id} solo Burning Cart awards the stocked ${name} for a ${price}-Gold Stonebrook sale`,async({page},info)=>{
+ const item={id,name,price,encounterId:'EN007'},otherId=id==='LT075'?'LT077':'LT075',stock=['LT066',otherId,id];
+ await openEncounter(page,'EN007',severity,stock,[],'EQ008',{quest:'Q001',actions:5});
+ expect(await page.evaluate(()=>g.tiles['1,0'].enemies.map(enemy=>enemy.workbookId))).toEqual(roster);
  const firstVisit=page.locator('#firstVisitDialog1061');
  if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:'Decline this feature'}).click();
  const fires=page.getByRole('button',{name:'Extinguish Fire Token (1 Action)',exact:true});
- await expect(fires).toHaveCount(2);
+ await expect(fires).toHaveCount(roster.length);
  const beforeFire=await page.evaluate(()=>g.actions);
- for(const remaining of [1,0]){
+ for(let remaining=roster.length-1;remaining>=0;remaining--){
   await fires.first().click();
   await expect(fires).toHaveCount(remaining);
-  expect(await page.evaluate(()=>g.actions)).toBe(beforeFire-2+remaining);
+  expect(await page.evaluate(()=>g.actions)).toBe(beforeFire-roster.length+remaining);
  }
- await defeats(page,2,async left=>{
+ expect(await held(page,item.id)).toBe(0);
+ expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
+ await defeats(page,roster.length,async left=>{
   if(left===1){
    expect(await held(page,item.id)).toBe(0);
    expect(await page.evaluate(()=>g.lootDeck)).toEqual(stock);
   }
  });
- const earned=await page.evaluate(()=>buildSaveFile('Earned the Archer Bowstring'));
+ const earned=await page.evaluate(name=>buildSaveFile('Earned '+name),name);
  const observation=trophyState({game:earned.state.game,item});
- expect(observation).toMatchObject({owner:1,stock:['LT066'],gold:425});
+ expect(observation).toMatchObject({owner:1,stock:['LT066',otherId],gold:425});
  const sale=await page.evaluate(beastMaterialSaleCheckpoint,earned.state);
  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},{...earned,state:sale});
  const before=await page.evaluate(trophyState,{item});
  await tradeBeastTrophy(page,item);
- const sold={...before,owner:0,gold:430};
+ const sold={...before,owner:0,gold:425+price};
  await expect.poll(()=>page.evaluate(trophyState,{item})).toEqual(sold);
- const saved=await page.evaluate(()=>buildSaveFile('Sold the earned Archer Bowstring'));
+ const saved=await page.evaluate(name=>buildSaveFile('Sold the earned '+name),name);
  await page.evaluate(save=>{closeInventory();applyLoadedSave(save);lobbyClose()},saved);
  expect(await page.evaluate(trophyState,{item})).toEqual(sold);
- await info.attach('archer-bowstring-earned-and-sold',{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
+ const attachment=id==='LT077'?'archer-bowstring-earned-and-sold':'raider-war-paint-earned-and-sold';
+ await info.attach(attachment,{contentType:'application/json',body:JSON.stringify({observation,before,sold})});
 });
 
 test('LT082 Warg Hunt transfers one physical Thick Beast Hide and Fortress Plate spends it with one Thick Hide',async({page})=>{

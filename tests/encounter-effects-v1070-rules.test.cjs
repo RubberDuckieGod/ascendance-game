@@ -1497,6 +1497,54 @@ test('LT077 matches the bound Burning Cart Goblin Archer after both fires and bo
  }
 });
 
+test('LT075 matches only the bound Burning Cart Goblin Raider after the fire and fight',()=>{
+ const encounter=card('EN007'),g=fixture(encounter),sealed={id:'LT075',qty:1,sealed:true};
+ Object.assign(g.tiles['0,0'],{id:'L047',name:'Merchant Caravan',terrain:'Road',traits:['Outdoor','Caravan']});
+ g.lootDeck=['LT066','LT075',sealed];
+ const game=play(g,pending(encounter,3)).game;
+ const [raider]=game.tiles['0,0'].enemies;
+ assert.equal(raider.workbookId,'E001');
+ const [fire]=E.hazardsAt(game,'0,0');
+ const missedFire=structuredClone(game);
+ missedFire.tiles['0,0'].enemies=[];
+ assert.equal(E.settleHazardCombat(missedFire)[0].itemId,undefined);
+ assert.deepEqual(missedFire.lootDeck,g.lootDeck);
+
+ assert.equal(E.clearHazard(game,'Aldric',{tokenId:fire.id}).cost,1);
+ assert.deepEqual(E.settleHazardCombat(game),[]);
+ assert.deepEqual(game.lootDeck,g.lootDeck);
+ game.tiles['0,0'].enemies=[];
+ const legacy=structuredClone(game);
+ const [legacyReceipt]=Object.values(legacy.printedHazardCombat1070);
+ delete legacyReceipt.burningCartLootTags;
+ const wrongEncounter=structuredClone(legacy);
+ wrongEncounter.activeEncounter320.token='another-encounter';
+ assert.equal(E.settleHazardCombat(wrongEncounter)[0].itemId,undefined);
+ assert.deepEqual(wrongEncounter.lootDeck,g.lootDeck);
+ assert.equal(E.settleHazardCombat(legacy,{random:()=>0})[0].itemId,'LT075');
+ assert.deepEqual(legacy.lootDeck,['LT066',sealed]);
+ const exhausted=structuredClone(game);
+ exhausted.lootDeck=['LT066',sealed];
+ assert.equal(E.settleHazardCombat(exhausted)[0].itemId,undefined);
+ assert.deepEqual(exhausted.lootDeck,['LT066',sealed]);
+ const [reward]=E.settleHazardCombat(game,{random:()=>0});
+ assert.equal(reward.itemId,'LT075');
+ assert.equal(reward.gold,25);
+ assert.deepEqual(game.lootDeck,['LT066',sealed]);
+ assert.deepEqual(game.inventory.Aldric,[...g.inventory.Aldric,{kind:'loot',id:'LT075',key:'loot:LT075',qty:1}]);
+ assert.deepEqual(E.settleHazardCombat(game),[]);
+
+ for(const severity of [5,7]){
+  const otherRoster=play(g,pending(encounter,severity)).game;
+  for(const token of E.hazardsAt(otherRoster,'0,0')){
+   assert.equal(E.clearHazard(otherRoster,'Aldric',{tokenId:token.id}).cost,1);
+  }
+  otherRoster.tiles['0,0'].enemies=[{...raider,roomEnemyId3301:'unrelated-raider'}];
+  assert.equal(E.settleHazardCombat(otherRoster)[0].itemId,undefined);
+  assert.deepEqual(otherRoster.lootDeck,g.lootDeck);
+ }
+});
+
 test('Broken Bridge room requires each authenticated choice and its party payment remains an alternative',()=>{
  const encounter=card('EN010'),g=fixture(encounter);
  const p={...pending(encounter,3),kind:'encounter'};
