@@ -46,9 +46,16 @@ function prepare({card,campaign,severity}){
 function measure(){
  const heroes=Object.fromEntries([...partyHeroes()].sort().map(h=>{const b=ascStatusRules33627.body(g,h),pos=heroPos(h),hand=h==='Aldric'?g.heroHand:runtimeHeroState(h).hand,disc=h==='Aldric'?g.heroDiscard:runtimeHeroState(h).discard;return [h,{hp:b.hp,actions:heroActionCount(h),position:[pos.x,pos.y],conditions:(b.conditions||[]).map(ascStatusRules33627.name).sort(),hand:hand.length,discard:disc.length,items:(g.inventory?.[h]||[]).reduce((sum,x)=>sum+Number(x.qty||0),0)}]}));
  const enemies=Object.entries(g.tiles).flatMap(([tile,t])=>(t.enemies||[]).map(e=>({tile,id:e.workbookId||e.enemyId||e.type||e.id,hp:e.hp,max:e.max??e.maxHp,conditions:(e.conditions||[]).map(ascStatusRules33627.name).sort()}))).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+ const liveEnemies=Object.values(g.tiles).flatMap(tile=>tile.enemies||[]).filter(enemy=>Number(enemy.hp)>0);
+ const scoutPatrol=Object.values(g.scoutPatrol1061?.entries||{}).filter(row=>row.card?.id==='EN003'||row.cardId==='EN003').map(row=>({
+  card:row.card?.id||null,stage:row.stage,hero:row.hero,
+  bound:row.enemyIds?.length||0,unique:new Set(row.enemyIds||[]).size,
+  liveBound:(row.enemyIds||[]).filter(id=>liveEnemies.some(enemy=>enemy.roomEnemyId3301===id||enemy.enemyUid1074===id)).length,
+  defeated:row.defeatedIds?.length||0,escaped:row.escapedIds?.length||0
+ }));
  const boundSpirit={reputation:Number(g.campaign?.factionReputation3342?.spiritCourt||0),
   held:Object.values(g.partyResourceSources1058?.battles||{}).filter(row=>row.cardId==='EN065'&&row.card?.id==='EN065').length};
- return {gold:Number(g.gold||0),reputation:Number(g.reputation||0),resources:ascPartyResources1058.balances(g),heroes,enemies,discard:g.encDiscard.map(c=>c.id),deck:g.encDeck.map(c=>c.id),pending:pEnc?.card?.id||null,boundSpirit};
+ return {gold:Number(g.gold||0),reputation:Number(g.reputation||0),resources:ascPartyResources1058.balances(g),heroes,enemies,discard:g.encDiscard.map(c=>c.id),deck:g.encDeck.map(c=>c.id),pending:pEnc?.card?.id||null,boundSpirit,scoutPatrol};
 }
 async function ready(page,errors){
  page.on('pageerror',e=>errors.push(e.message));
@@ -156,8 +163,11 @@ async function run(browser,scenario,mode){
   if(mode==='multiplayer'){
    // Wait for the actual room acknowledgement and actor/peer discard rather
    // than crediting a local animation as a committed result.
-   await expect.poll(async()=>{const v=await pages[1].evaluate(measure);return v.discard.filter(id=>id===scenario.card.id).length+
-    (scenario.card.id==='EN065'?v.boundSpirit.held:0)},{timeout:5000}).toBe(1).catch(()=>{});
+   await expect.poll(async()=>{
+    const v=await pages[1].evaluate(measure);
+    if(scenario.card.id==='EN003')return v.scoutPatrol.filter(row=>row.card==='EN003'&&row.stage==='combat').length;
+    return v.discard.filter(id=>id===scenario.card.id).length+(scenario.card.id==='EN065'?v.boundSpirit.held:0);
+   },{timeout:5000}).toBe(1).catch(()=>{});
    const read=async page=>page.evaluate(async()=>{const before=mpHandleMessage;return new Promise((resolve,reject)=>{const timer=setTimeout(()=>{mpHandleMessage=before;reject(Error('Room state response timeout'))},4500);mpHandleMessage=function(m){const out=before.apply(this,arguments);if(m?.room===mpRoom&&m.type==='ROOM_STATE'){clearTimeout(timer);mpHandleMessage=before;resolve(true)}return out};mpSend('REQUEST_STATE',{})})});
    // Wait for matching applied state, not just for a socket send to finish.
    await Promise.all(pages.map(read));
@@ -180,7 +190,18 @@ function findings(scenario,out){
  if(out.error)errors.push(out.error);if(out.manual?.length)errors.push('manual fallback');if(out.pageErrors?.length)errors.push('page error: '+out.pageErrors.join('; '));if(out.nonOwnerPrompts?.length)errors.push('non-owner prompt');
  if(!out.after)return errors.length?errors:['no after state'];
  if(out.after.pending===card.id)errors.push('Encounter left pending');
- if(card.id==='EN065'){
+ if(card.id==='EN003'){
+  const expected=[['E004'],['E004','E004'],['E001','E004','E004'],['E004','E004','E011']][bands.indexOf(severity)];
+  for(const state of [out.after,out.peer].filter(Boolean)){
+   // Combat is not victory: require the actual held card, bound live enemies,
+   // unspent reward and preserved deck until the separately tested settlement.
+   const count=expected.length,held={card:'EN003',stage:'combat',hero:'Aldric',bound:count,unique:count,liveBound:count,defeated:0,escaped:0};
+   if(JSON.stringify(state.scoutPatrol)!==JSON.stringify([held])||state.discard.includes(card.id)||
+      JSON.stringify(state.deck)!==JSON.stringify(out.before.deck.slice(1)))errors.push('Scout Patrol combat custody mismatch');
+   if(JSON.stringify(state.enemies.map(e=>e.id).sort())!==JSON.stringify(expected))errors.push('Scout Patrol printed roster mismatch');
+   if(state.gold!==out.before.gold||state.heroes.Aldric.items!==out.before.heroes.Aldric.items)errors.push('Scout Patrol reward before victory');
+  }
+ }else if(card.id==='EN065'){
   const expected=severity>=5?['E081','E083']:[];
   const held=Number(severity>=5),paid=Number(severity<5),pacified=Number([3,7].includes(severity));
   for(const state of [out.after,out.peer].filter(Boolean)){
