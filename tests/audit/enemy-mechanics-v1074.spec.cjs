@@ -13384,11 +13384,13 @@ for(const multi of [false,true])test(`EN065 native ${multi?'hosted':'solo'} Paci
   const initial=await read(owner),launcher=owner.locator('#boundSpiritPacify1061');
   await owner.evaluate(()=>move(0,0));
   await expect(owner.locator('#encName')).toHaveText('Bound Spirit');
+  const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L147"]');
+  await expect(arrival).toBeVisible();
+  await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  await expect(arrival).toBeHidden();
   await owner.locator('#resolveEnc').click();
   await expect.poll(async()=>(await read(owner)).enemies.map(enemy=>enemy.id)).toEqual(['E081','E083']);
   await expect(launcher).toHaveCount(0);
-  const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L147"]');
-  if(await arrival.isVisible())await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
   for(let strike=0;strike<4;strike++){
    const before=(await read(owner)).enemies.find(enemy=>enemy.id==='E083');
    if(!before)break;
