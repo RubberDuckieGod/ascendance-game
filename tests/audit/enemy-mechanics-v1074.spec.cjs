@@ -105,7 +105,7 @@ function fixture(options={}){
   if(options.equippedInstances?.[hero])
    (g.equippedInstances1061??={})[hero]=structuredClone(options.equippedInstances[hero]);
   for(const item of [g.equipped[hero].Weapon,g.equipped[hero].Armor]){
-   if(!['EQ011','EQ041','EQ058','EQ073','EQ019','EQ026','EQ034','EQ090','EQ093'].includes(item))continue;
+  if(!['EQ011','EQ041','EQ058','EQ073','EQ019','EQ026','EQ033','EQ034','EQ090','EQ093'].includes(item))continue;
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
@@ -156,6 +156,12 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Common Duelist’s Token.');
    stock.splice(index,1);
    addInventoryItem(hero,'EQ143','equipment',1);
+  }
+  if(options.captainsWarbladeOwner===hero){
+   const stock=g.equipmentDecks.Epic,index=stock.indexOf('EQ117');
+   if(index<0)throw Error('Expected the one physical Epic Captain’s Warblade.');
+   stock.splice(index,1);
+   addInventoryItem(hero,'EQ117','equipment',1);
   }
   if(options.bannerOwner===hero){
    const index=g.lootDeck.indexOf('LT142');
@@ -404,6 +410,50 @@ for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Ba
   await check(defended);
   expect(native).toEqual([]);
   await info.attach('executioner-axe-basic-threshold',{body:JSON.stringify({hosted,before,above,exact,defended}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon Lance adds two Damage after two paid named Moves`,async({browser},info)=>{
+ const hero='Aldric';
+ const room=await setup(browser,{party:hosted?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:3},
+  equipped:{[hero]:{Weapon:'EQ033'}},tiles:{'1,0':{name:'First Charge Crossing'},'2,0':{name:'Second Charge Crossing'}},
+  enemies:[{id:'E001',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}}]},hosted);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>({
+  position:ascEnemyWorld1074.key(ascStatusRules33627.position(g,'Aldric')),
+  actions:heroActionCount('Aldric'),locations:ascStatusRules33627.equipmentLocationsMoved1061(g,'Aldric'),
+  hp:ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E001')?.en.hp,
+  stock:g.equipmentDecks.Epic.filter(id=>id==='EQ033').length,
+ }));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ try{
+  const before={position:'0,0',actions:3,locations:0,hp:12,stock:0};
+  await check(before);
+  const moves=[];
+  for(const [index,name] of ['First Charge Crossing','Second Charge Crossing'].entries()){
+   const steps=index+1,position=`${steps},0`;
+   const tile=owner.locator(`#board .tile[data-key="${position}"] .tname`);
+   await expect(tile).toHaveText(name);
+   await tile.click();
+   const moved={...before,position,actions:3-steps,locations:steps};
+   if(hosted)await expect.poll(()=>read(owner)).toEqual(moved);
+   else await check(moved);
+   moves.push(moved);
+  }
+  await owner.locator('#attack').click();
+  await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
+  const settled={...moves.at(-1),actions:0,hp:9};
+  await check(settled);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('dragon-lance-charge-receipt',{body:JSON.stringify({hosted,before,moves,settled}),contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -7280,6 +7330,33 @@ for(const hosted of [false,true])test(`EQ110 ${hosted?'hosted':'solo'} Ascendant
   await reload(room,hosted?1:0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await info.attach('ascendant-ward-saboteur-target',{contentType:'application/json',body:JSON.stringify({before,after,attacks})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const equipped of [false,true])
+test(`EQ117 Hold Formation ${equipped?'tracks an ally’s actual Move':'gives no Armor from carried stock'} in ${hosted?'two clients':'solo'}`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Lyra',
+  equipped:{Aldric:{Weapon:equipped?'EQ117':null}},captainsWarbladeOwner:'Aldric',enemies:[]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  armor:heroArmorValue('Aldric'),passive:ascEnemyWorld1074.captainsWarbladeArmor1061(g,'Aldric'),
+  allyArmor:heroArmorValue('Lyra'),lyra:[g.lyra.x,g.lyra.y],actions:g.lyra.actions,
+  equipped:g.equipped.Aldric.Weapon,held:g.inventory.Aldric.filter(row=>row.id==='EQ117').length,
+  inStock:g.equipmentDecks.Epic.filter(id=>id==='EQ117').length
+ }));
+ try{
+  const start=await read(owner);
+  expect(start).toMatchObject({armor:3+Number(equipped),passive:Number(equipped),lyra:[0,0],
+   actions:3,equipped:equipped?'EQ117':null,held:1,inStock:0});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const apart={...start,armor:3,passive:0,lyra:[1,0],actions:2};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(apart);
+  await owner.locator('#board .tile[data-key="0,0"] .tname').click();
+  const together={...start,actions:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(together);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(together);
+  await info.attach('captains-warblade-hold-formation',{contentType:'application/json',body:JSON.stringify({start,apart,together})});
  }finally{await room.close()}
 });
 

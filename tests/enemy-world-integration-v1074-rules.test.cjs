@@ -182,6 +182,34 @@ test('EQ110 Ascendant Ward adds one to its distinct printed Armor without doubli
  assert.equal(exposed(g),'Lyra');
 });
 
+test('EQ117 Hold Formation requires the equipped usable Warblade and another Hero present at the wearer’s Location',()=>{
+ const {g,enemy}=fixture('E011','Q003');
+ g.baseArmor=3;
+ g.equipped={Aldric:{Weapon:null},Lyra:{}};
+ g.inventory={Aldric:[{id:'EQ117',key:'equipment:EQ117',kind:'equipment',qty:1}]};
+ const armor=()=>W.context(g,enemy).heroes.find(row=>row.id==='Aldric').armor;
+ g.lyra.x=0;
+ assert.equal(armor(),3,'A carried Warblade gives no Armor.');
+ g.equipped.Aldric.Weapon='EQ117';
+ assert.equal(armor(),4);
+ assert.equal(W.captainsWarbladeArmor1061(g,'Lyra'),0);
+ assert.equal(W.normalHero(g,'Aldric',{heroStats:()=>({armor:4})}).armor,4);
+ g.lyra.x=1;
+ assert.equal(armor(),3);
+ g.lyra.x=0;
+ g.conditions=['Disarmed'];
+ assert.equal(armor(),3);
+ g.conditions=[];
+ g.lyra.temporalStasis33611={};
+ assert.equal(armor(),3);
+ delete g.lyra.temporalStasis33611;
+ g.lyra.hp=0;
+ g.campaign.heroFates={Lyra:{status:'Downed'}};
+ assert.equal(armor(),4,'A Downed figure remains at its Location.');
+ g.campaign.heroFates.Lyra.status='Lost';
+ assert.equal(armor(),3,'A lost figure no longer occupies its last coordinates.');
+});
+
 test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
  const {g,enemy}=fixture('E037','Q003'),S=W.S;
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};

@@ -5435,6 +5435,157 @@ test('CR184 room owns the exact Armor across rollback, replay, strip and restart
  }
 });
 
+test('CR184 room earns all the Ink and Crystal before mounting one saved Protective Armor Rune',{timeout:25000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-earned-armor-rune-')),players=[];
+ const port=await reservePort(),file=path.join(dir,room+'.json'),drawControl=path.join(dir,'eligible-loot-roll.cjs');
+ const game=fixture(),equipment=require('../public/equipment-instances-1061.js');
+ const tile=(id,name,terrain,traits=[])=>({id,name,terrain,traits,revealed:true,visited:true,revealResolved:true,
+  enemies:[],edges:{},searchCount:0,searchLimit:1});
+ const coffer='SD028',cache='SD001';
+ const input=[['LT069',2],['LT061',1]],startStock=['LT069','LT069','LT061','LT061'];
+ Object.assign(game,{round:1,actions:3,gold:100,tiles:{'0,0':tile('L005','Ancient Ruins','Ruins',['Outdoor','Ruins'])},
+  searchDeck:[{id:coffer}],lootDeck:startStock,lootDiscard:[],inventory:{Aldric:[],Lyra:[]}});
+ game.lyra.x=0;
+ game.equipped={Aldric:{Weapon:'EQ003',Armor:'EQ082',Accessory:[]},Lyra:{Weapon:'EQ037',Armor:'EQ087',Accessory:[]}};
+ Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:1,downtime:false,lastQuestOutcome:null,history:[],
+  questStatus:{Q003:'Available'},professionMastery3280:{Enchanting:4}});
+ let host,owner,peer;
+ const rpc=(socket,type,id,fields)=>socket.wait(socket.send(type,{id,questEpoch33626:epoch,round:1,...fields}),
+  row=>row.data?.id===id&&[type+'_ACK',type+'_REJECTED'].includes(row.type));
+ const ack=(packet,type)=>{
+  assert.equal(packet.type,type+'_ACK',packet.data.reason);
+  return packet.data;
+ };
+ const read=async()=>(await peer.state()).data.game;
+ const search=async(id,expected)=>{
+  const turn=ack(await rpc(owner,'TURN_COMMAND','claim-'+id,{hero:'Aldric',op:'CLAIM_TURN'}),'TURN_COMMAND');
+  const draw=ack(await rpc(owner,'EXPLORATION_COMMAND','draw-'+id,
+   {hero:'Aldric',op:'SEARCH_DRAW',tileKey:'0,0',eligibleCardIds:[id]}),'EXPLORATION_COMMAND');
+  assert.equal(draw.result.pending.card.id,id);
+  assert.equal(draw.turn.actions.Aldric,turn.turn.actions.Aldric-1);
+  const resolve=ack(await rpc(owner,'EXPLORATION_COMMAND','resolve-'+id,
+   {hero:'Aldric',op:'SEARCH_RESOLVE',canonicalHiddenCache1061:id===cache}),'EXPLORATION_COMMAND');
+  const loot=id===cache?[resolve.result.hiddenCacheReward.itemId]:resolve.result.searchGoldReward.loot;
+  assert.deepEqual(loot,expected);
+  const settled=await read();
+  assert.equal(settled.tiles['0,0'].searchCount,1);
+  const second=await rpc(owner,'EXPLORATION_COMMAND','second-'+id,
+   {hero:'Aldric',op:'SEARCH_DRAW',tileKey:'0,0',eligibleCardIds:[id]});
+  assert.equal(second.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(second.data.reason,/reached its Search limit/);
+  assert.deepEqual(await read(),settled);
+  return {id,location:settled.tiles['0,0'].id,loot,actions:[turn.turn.actions.Aldric,draw.turn.actions.Aldric]};
+ };
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  // The prepared Search draws take the first matching physical card from the selected finite supply.
+  await fs.writeFile(drawControl,`const crypto=require('node:crypto'),original=crypto.randomInt;
+crypto.randomInt=function(n,...more){return !more.length&&new Error().stack.includes('drawSearchLoot3305')?0:original.call(this,n,...more);};`);
+  host=await startHost(dir,port,drawControl);
+  owner=await connect(port,'Aldric');peer=await connect(port,'Lyra');players.push(owner,peer);
+  const resume=async configure=>{
+   const disk=JSON.parse(await fs.readFile(file,'utf8')),next=disk.state.game,before=structuredClone(next);
+   owner.socket.terminate();peer.socket.terminate();await stopHost(host);
+   if(configure){
+    for(const key of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+     delete disk.state[key];delete next[key];
+    }
+    Object.assign(next,{activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{},actions:3,hero:{x:0,y:0}});
+    configure(next);
+    await fs.writeFile(file,JSON.stringify(disk));
+   }
+   host=await startHost(dir,port);
+   owner=await connect(port,'Aldric',owner.token);peer=await connect(port,'Lyra',peer.token);players.push(owner,peer);
+   const loaded=await read();
+   assert.equal(loaded.campaign.instanceId32537,game.campaign.instanceId32537);
+   for(const key of ['gold','lootDeck','lootDiscard','inventory','equipped'])assert.deepEqual(loaded[key],before[key],key);
+  };
+  const cofferReceipt=await search(coffer,['LT069','LT069']);
+  const ink=await read();
+  assert.deepEqual(ink.inventory.Aldric,[item('LT069',2)]);
+  assert.deepEqual(ink.lootDeck,['LT061','LT061']);
+  assert.equal(ink.gold,125);
+  await resume(g=>{
+   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',day:3,questStatus:{Q003:'Completed',Q009:'Available'}});
+   g.tiles={'0,0':tile('L026','Crystal Cavern','Cave',['Underground','Crystal Cavern'])};g.searchDeck=[{id:cache}];
+  });
+  const cacheReceipt=await search(cache,['LT061']);
+  const gathered=await read();
+  assert.deepEqual(gathered.inventory.Aldric,[item('LT069',2),item('LT061',1)]);
+  assert.deepEqual(gathered.lootDeck,['LT061']);
+  await resume(g=>{
+   const finished={quest:'Q046',event:'WE016',day:7,outcome:'Completed'};
+   Object.assign(g.campaign,{currentQuest:'Q046',activeEvent:'WE016',day:8,downtime:true,history:[finished],lastQuestOutcome:finished,
+    questStatus:{Q003:'Completed',Q009:'Completed',Q046:'Completed'},afterQuestExplore32920:{active:false},
+    afterQuestExploreDismissed32920:{Q046:true},factionReputation3342:{spiritCourt:1},
+    c4SavedSites:['L127','L128','L129'],serviceAccess:{L129:true}});
+   g.tiles={'0,0':tile('L129','Spirit Court','Urban',['Eldergrove','Spirit'])};
+  });
+  const before=await read(),token=legacy.token(before);
+  assert.equal(legacy.availableTool(before,'Aldric','Enchanting Table')?.id,'L129');
+  const printed=legacy.recipe('CR184');
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId],
+   ['Enchanting','III','Enchanting Table',4,50,'Upgrade']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),input);
+  ack(await owner.command({id:'choose-earned-rune-craft',type:'Craft',op:'ACTIVITY',token}),'DOWNTIME_COMMAND');
+  const ready=await read(),quote=legacy.craftState(ready,'Aldric','CR184');
+  assert.equal(quote.error,undefined);
+  assert.equal(quote.targets.length,1);
+  const target=quote.targets[0];
+  assert.equal(target.slot,'Armor');
+  const craft={id:'mount-earned-protective-rune',type:'CraftRecipe',op:'CRAFT_RECIPE',recipeId:'CR184',token,targetReference:target.reference};
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Enchanting=2},/Enchanting Tier III/],
+   [trial=>{trial.campaign.factionReputation3342.spiritCourt=-1},/Requires Enchanting Table/],
+   [trial=>{trial.campaign.facilityChanges={L129:{disabled:['Enchanting Table']}}},/Requires Enchanting Table/],
+   [trial=>{trial.gold=49},/Gold 49\/50/],
+   [trial=>{trial.inventory.Aldric[0].qty=1},/Missing Runic Ink: 1\/2/],
+   [trial=>{trial.inventory.Aldric.pop()},/Missing Crystal Shard: 0\/1/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR184',{targetReference:target.reference}).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.command({...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await owner.command({...craft,id:'earned-rune-stale-target',targetReference:'stale'})).data.reason,/selected Equipment changed/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const receipt=ack(await owner.command(craft),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,50);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),input);
+  const verify=g=>{
+   const armor=equipment.equippedAt(g,'Aldric','Armor');
+   assert.equal(armor.id,'EQ082');
+   assert.equal(armor.instanceId,receipt.attachment.targetId);
+   assert.equal(armor.attachment.id,'CR184');
+   assert.equal(equipment.protectiveRuneArmor(g,'Aldric'),1);
+   assert.equal(equipment.protectiveRuneArmor(g,'Lyra'),0);
+   assert.equal(g.gold,75);
+   assert.deepEqual(g.lootDeck,['LT061']);
+   assert.deepEqual(g.lootDiscard,['LT069','LT069','LT061']);
+   assert.deepEqual(g.inventory,{Aldric:[],Lyra:[]});
+   assert.deepEqual([g.actions,g.lyra.actions],[ready.actions,ready.lyra.actions]);
+  };
+  verify(await read());
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+  await resume();
+  const replay=ack(await owner.command(craft),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  verify(await read());
+  t.diagnostic('The same room earns both Runic Ink copies in a Q003 L005 Sealed Coffer and the Crystal Shard from a paid Q009 L026 Hidden Cache. Travel, outcomes, Armor custody, mastery and the Friendly Spirit Court checkpoint are declared.');
+  t.diagnostic(JSON.stringify({receipt,sources:[cofferReceipt,cacheReceipt],checkpoints:['Q003','Q009','Q046 Downtime'],
+   gold:[ready.gold,75],deck:['LT061'],discard:['LT069','LT069','LT061'],restarted:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('Runic Apprentice’s Staff consumes the exact Encounter discount only once in the authenticated room', {timeout:20000}, async()=>{
  const W=require('../public/enemy-world-v1074.js');
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-apprentice-room-')),players=[];
