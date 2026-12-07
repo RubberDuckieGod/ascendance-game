@@ -786,6 +786,57 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
  }finally{await room.close()}
 });
 
+test('H004-012 hosted native Master of Reality repeats Arcane Intellect through the ally’s named discard',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:3},
+  heroLevels:{Vaelis:16},heroXp:{Vaelis:13500},equipped:{Vaelis:{Weapon:'EQ069'}},
+  cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  level:g.levels.Vaelis,actions:heroActionCount('Vaelis'),reality:!!g.runicMasterReality1061,
+  echoes:Object.values(g.runicMasterReality1061?.echoes||{}),held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),
+  paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),recipient:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),
+ }));
+ try{
+  const first=await read(peer),[sourceUid]=first.held;
+  expect(first).toMatchObject({level:16,actions:3,reality:false,held:[expect.any(String)],deck:Array(4).fill(expect.any(String))});
+  await owner.locator('#heroAbilities3360 button[data-lv3360="16"]').click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:2,reality:true,echoes:[]});
+  const cast=async label=>{
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:label}).click();
+   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  };
+  const discard=async label=>{
+   await peer.locator('#arcaneIntellectDiscard1061').click();
+   await peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/})
+    .getByRole('button',{name:label,exact:true}).click();
+  };
+  await cast(/^Arcane Intellect/);
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,paid:[sourceUid],recipient:'Mira',
+   echoes:[{uid:expect.stringMatching(/^RUNICECHO-/),sourceUid,cardId:'H004-012',used:false}]});
+  const paid=await read(peer),[echo]=paid.echoes;
+  await discard('Shock Cartridge');
+  await expect.poll(()=>read(peer)).toMatchObject({recipient:null,discarded:[first.deck[0]]});
+  await reload(room,0,{claimTurn:false});
+  await cast(/^Echo: Arcane Intellect/);
+  const waiting={...paid,held:[],echoes:[{...echo,used:true}],mira:[...first.mira,...first.deck.slice(1)],
+   deck:[],discarded:[first.deck[0]]};
+  await expect.poll(()=>read(peer)).toEqual(waiting);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await expect(owner.locator('#arcaneIntellectDiscard1061')).toHaveCount(0);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(waiting);
+  await discard('Armor Breaker');
+  const final={...waiting,recipient:null,mira:waiting.mira.filter(uid=>uid!==first.deck[3]),discarded:[first.deck[0],first.deck[3]]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-master-reality-echo',{body:JSON.stringify({first,paid,waiting,final}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('EQ120 Starfall marks the Location for the next Round and enables Arcane Intellect in solo',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',equipped:{Vaelis:{Weapon:'EQ120'}},
   cards:{Vaelis:['H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
