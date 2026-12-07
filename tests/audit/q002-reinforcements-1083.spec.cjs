@@ -58,6 +58,13 @@ async function fixture(page,party,{snare=false}={}){
    const body=ascLocationQuestRules33627.body(g,hero),position=ascLocationQuestRules33627.pos(g,hero);
    body.hp=40;body.maxHp=40;
    position.x=hero==='Rowan'?0:1;position.y=0;
+   // Keep the phase test focused on reinforcements and the rooted entry.
+   const zones=ascPartyResources1058.zones(g,hero);
+   for(const zone of ['hand','deck']){
+    const reactions=zones[zone].filter(card=>card.speed==='Reaction');
+    zones[zone].splice(0,zones[zone].length,...zones[zone].filter(card=>card.speed!=='Reaction'));
+    zones.discard.push(...reactions);
+   }
   }
   if(snare)ascSnareRules33622.arm(g,'0,0','Rowan','q002-first-reinforcement-test');
   lobbyClose();
