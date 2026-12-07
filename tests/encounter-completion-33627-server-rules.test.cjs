@@ -7050,6 +7050,8 @@ test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the
   {label:'each living Hero gets one Status and the named ally recovers',band:7,allied:true,rejoin:true,
    choices:{'boon-status-Aldric':'Inspired','boon-status-Lyra':'Guarded','spirit-lanterns-recovery':'Lyra'},
    statuses:[['Inspired'],['Guarded']],heal:1},
+  {label:'Q045 Heartseed Hollow draws the printed Grove Encounter',band:3,allied:true,grove:true,
+   choices:{'boon-hero':'Lyra','spirit-lanterns-recovery':'Lyra'},statuses:[[],['Inspired']],heal:1},
   {label:'Ancient Canopy refuses a nonmatching Spirit or Grove draw',band:1,forbidden:true},
  ];
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-spirit-lanterns-')),port=await freePort(),clients=[];
@@ -7057,6 +7059,7 @@ test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the
  t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
  const site={id:'L151',name:'Spirit Grave',terrain:'Spirit',type:'Spirit Grave',traits:['Verdant Reach','Spirit Grave'],
   revealed:true,visited:true,enemies:[],edges:{N:1,E:1,S:1,W:0}};
+ const grove={...site,id:'L153',name:'Heartseed Hollow',terrain:'Grove',type:'Grove',traits:['Verdant Reach','Heartseed']};
  const canopy={...site,id:'L150',name:'Ancient Canopy',terrain:'Ancient Forest',type:'Canopy',traits:['Verdant Reach','Ancient Forest']};
  for(const [index,scenario] of scenarios.entries()){
   const game=fixture(),quest=scenario.allied?'Q045':'Q043';
@@ -7065,7 +7068,8 @@ test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the
    game.campaign.questStatus.Q044='Completed';game.campaign.c4FreeSpiritsAllied=true;game.partyQuestItems=['LT176'];
   }
   const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN074');
-  game.tiles={'0,0':scenario.forbidden?canopy:site,'1,0':{...canopy,edges:{W:1}}};
+  const origin=scenario.forbidden?canopy:scenario.grove?grove:site;
+  game.tiles={'0,0':origin,'1,0':{...canopy,edges:{W:1}}};
   game.lyra.x=1;game.lyra.hp=5;game.lyra.maxHp=8;game.lyra.actions=3;
   game.hp=8;game.maxHp=14;game.actions=3;game.gold=100;
   game.encDeck=[{...printed,fixedSeverity:scenario.band}];game.encDiscard=[];game.activeEncounter320=null;
@@ -7115,6 +7119,7 @@ test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the
   assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
   const settled=(await peer.canonical()).data.game;
+  if(scenario.grove)assert.equal(settled.tiles['0,0'].id,'L153');
   assert.deepEqual([settled.conditions,settled.lyra.conditions].map(zone=>zone.map(statusRules.name)),scenario.statuses);
   assert.equal(settled.lyra.hp,5+scenario.heal);assert.equal(settled.hp,8);
   assert.deepEqual(settled.encDiscard.map(card=>card.id),['EN074']);
