@@ -1008,7 +1008,7 @@ for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attribu
  }
 });
 
-function prepareGuidedPathRubble(){
+function prepareSharedCaveInMovement(){
  const mine=structuredClone(LOCS.find(tile=>tile.id==='L018'));
  const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
  for(const tile of [mine,cavern])Object.assign(tile,{revealed:true,visited:true,enc:false,enemies:[],
@@ -1019,39 +1019,47 @@ function prepareGuidedPathRubble(){
  g.pool=g.pool.filter(tile=>!['L018','L026'].includes(tile.id));
  g.round=10;
  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
- g.searchDeck=[{...SEARCH.find(card=>card.id==='SD058'),uid:'guided-path-cave-in'}];
+ g.searchDeck=[{...SEARCH.find(card=>card.id==='SD058'),uid:'movement-shared-cave-in'}];
  g.partySearchDiscard1058=[];
  if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0','1,0'))throw Error('Abandoned Mine must connect to Crystal Cavern.');
  render();
 }
-function guidedPathRubbleView(){
- const hero=runtimeHeroState('Elara'),mine=g.tiles['0,0'];
+function sharedCaveInMovementView(actor){
+ const hero=runtimeHeroState(actor),mine=g.tiles['0,0'];
  return {quest:g.campaign.currentQuest,position:[hero.x,hero.y],hp:hero.hp,actions:hero.actions,
   hand:hero.hand.map(card=>card.uid),discard:hero.discard.map(card=>card.uid),
   weak:!!mine.rubble1058,rubble:mine.rubbleSearch===true,traits:mine.traits,searches:mine.searchCount,
-  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id)};
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),rocketBonus:!!hero.rocketBootsBonus1068};
 }
 async function chooseGuidedPath(page,destination){
  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
  await page.getByRole('dialog',{name:/Guided Path: choose connected Location/}).getByRole('button',{name:destination,exact:true}).click();
  await page.getByRole('dialog',{name:'Guided Path: choose the effect after moving'}).getByRole('button',{name:'Recover Health',exact:true}).click();
 }
-for(const hosted of [false,true])test(`H003-015 Guided Path clears SD058 shared Rubble after a paid Search in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
+async function chooseGrappleLauncher(page,destination){
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Grapple Launcher/}).click();
+ await page.getByRole('dialog',{name:'Grapple Launcher: choose connected revealed Location'})
+  .getByRole('button',{name:destination,exact:true}).click();
+}
+for(const {actor,id,name,choose,recovery,attachment} of [
+ {actor:'Elara',id:'H003-015',name:'Guided Path',choose:chooseGuidedPath,recovery:1,attachment:'guided-path-shared-rubble'},
+ {actor:'Mira',id:'H010-015',name:'Grapple Launcher',choose:chooseGrappleLauncher,recovery:0,attachment:'grapple-launcher-shared-rubble'},
+])for(const hosted of [false,true])test(`${id} ${name} clears SD058 shared Rubble after a paid Search in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
  test.setTimeout(60000);
- const room=hosted?await nativeRoom(browser,'Elara','H003-015',prepareGuidedPathRubble):null;
- if(!room){await solo(page,'Elara','H003-015');await page.evaluate(prepareGuidedPathRubble);}
+ const room=hosted?await nativeRoom(browser,actor,id,prepareSharedCaveInMovement):null;
+ if(!room){await solo(page,actor,id);await page.evaluate(prepareSharedCaveInMovement);}
  const pages=room?.pages??[page],[owner,peer]=pages;
- const check=(client,snapshot)=>expect.poll(()=>client.evaluate(guidedPathRubbleView)).toEqual(snapshot);
+ const check=(client,snapshot)=>expect.poll(()=>client.evaluate(sharedCaveInMovementView,actor)).toEqual(snapshot);
  try{
-  const initial=await owner.evaluate(guidedPathRubbleView);
-  expect(initial).toMatchObject({quest:'Q009',position:[0,0],actions:3,weak:true,rubble:false,searches:0,searchDiscard:[]});
+  const initial=await owner.evaluate(sharedCaveInMovementView,actor);
+  expect(initial).toMatchObject({quest:'Q009',position:[0,0],actions:3,weak:true,rubble:false,searches:0,searchDiscard:[],rocketBonus:false});
   await owner.locator('#search').click();
   await owner.waitForFunction(()=>pSearch?.card?.id==='SD058');
   await owner.locator('#resolveSearch').click();
   const staged={...initial,actions:2,rubble:true,searches:1,searchDiscard:['SD058']};
   for(const client of pages)await check(client,staged);
-  await chooseGuidedPath(owner,'Crystal Cavern');
-  const settled={...staged,position:[1,0],actions:0,hp:initial.hp+1,weak:false,rubble:false,
+  await choose(owner,'Crystal Cavern');
+  const settled={...staged,position:[1,0],actions:0,hp:initial.hp+recovery,weak:false,rubble:false,
    traits:initial.traits.filter(trait=>trait!=='Difficult Terrain'),
    hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...initial.discard,'healing-summon-card']};
   for(const client of pages)await check(client,settled);
@@ -1061,7 +1069,7 @@ for(const hosted of [false,true])test(`H003-015 Guided Path clears SD058 shared 
   }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
   await check(peer??owner,settled);
   for(const client of pages)expect(client.healSummonErrors).toEqual([]);
-  await info.attach('guided-path-shared-rubble',{body:JSON.stringify({hosted,initial,staged,settled}),contentType:'application/json'});
+  await info.attach(attachment,{body:JSON.stringify({actor,hosted,initial,staged,settled}),contentType:'application/json'});
  }finally{await room?.close()}
 });
 

@@ -2690,7 +2690,7 @@ test('EQ136 and EQ139 preserve the first paid Lightning Lance’s receipts acros
  }
 });
 
-for(const id of ['H011-003','H011-007'])test(`EQ136 and EQ139 retain one receipt across the two settled ${id} hits and a later card`,async()=>{
+for(const id of ['H011-003','H011-004','H011-007'])test(`EQ136 and EQ139 retain one receipt across the two settled ${id} hits and a later card`,async()=>{
  const hero='Malachar',header='const EXTRA_CARDS=';
  const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
  const printed=JSON.parse(line.slice(header.length,-1))[hero];
@@ -2719,8 +2719,11 @@ for(const id of ['H011-003','H011-007'])test(`EQ136 and EQ139 retain one receipt
  const damageType=current.id==='H011-003'?'Fire':'Lightning';
  current.keywords=damageType;
  await pay(current);
- const first=targets.map(target=>hit(target,current,5,damageType==='Fire'?6:5,
-  damageType==='Fire'?{kindledFocus1061:{cardUid:current.uid,castId:'scorching-first-cast'}}:{}));
+ const first=targets.map((target,index)=>{
+  const amount=id==='H011-004'&&index===0?6:5;
+  return hit(target,current,amount,damageType==='Fire'?amount+1:amount,
+  damageType==='Fire'?{kindledFocus1061:{cardUid:current.uid,castId:'scorching-first-cast'}}:{});
+ });
  await fire(first);
  const initial=await canonical(),used={round:1,eventId:first[0].attack.eventId};
  for(const item of ['EQ136','EQ139'])assert.deepEqual(starterUsed(initial,hero,item),used);
@@ -2729,7 +2732,7 @@ for(const id of ['H011-003','H011-007'])test(`EQ136 and EQ139 retain one receipt
  const kindled=damageType==='Lightning'?{kindledFocus1061:{cardUid:later.uid,castId:'fire-after-lightning'}}:{};
  await fire([hit(initial.tiles['1,0'].enemies[0],later,4,kindled.kindledFocus1061?5:4,kindled)]);
  for(const save of [await canonical(),await restored()]){
-  assert.deepEqual(save.tiles['1,0'].enemies.map(enemy=>enemy.hp),[25,damageType==='Fire'?29:30]);
+  assert.deepEqual(save.tiles['1,0'].enemies.map(enemy=>enemy.hp),[id==='H011-004'?24:25,damageType==='Fire'?29:30]);
   for(const item of ['EQ136','EQ139'])assert.deepEqual(starterUsed(save,hero,item),used);
   assert.equal(S.body(save,hero).actions,0);
  }
