@@ -1017,6 +1017,7 @@ function prepareGuidedPathRubble(){
   traits:[...mine.traits,'Difficult Terrain']});
  g.tiles={'0,0':mine,'1,0':cavern};
  g.pool=g.pool.filter(tile=>!['L018','L026'].includes(tile.id));
+ g.round=10;
  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
  g.searchDeck=[{...SEARCH.find(card=>card.id==='SD058'),uid:'guided-path-cave-in'}];
  g.partySearchDiscard1058=[];
@@ -1030,12 +1031,16 @@ function guidedPathRubbleView(){
   weak:!!mine.rubble1058,rubble:mine.rubbleSearch===true,traits:mine.traits,searches:mine.searchCount,
   searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id)};
 }
+async function chooseGuidedPath(page,destination){
+ await page.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
+ await page.getByRole('dialog',{name:/Guided Path: choose connected Location/}).getByRole('button',{name:destination,exact:true}).click();
+ await page.getByRole('dialog',{name:'Guided Path: choose the effect after moving'}).getByRole('button',{name:'Recover Health',exact:true}).click();
+}
 for(const hosted of [false,true])test(`H003-015 Guided Path clears SD058 shared Rubble after a paid Search in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
  test.setTimeout(60000);
  const room=hosted?await nativeRoom(browser,'Elara','H003-015',prepareGuidedPathRubble):null;
  if(!room){await solo(page,'Elara','H003-015');await page.evaluate(prepareGuidedPathRubble);}
  const pages=room?.pages??[page],[owner,peer]=pages;
- owner.on('dialog',dialog=>dialog.accept('1'));
  const check=(client,snapshot)=>expect.poll(()=>client.evaluate(guidedPathRubbleView)).toEqual(snapshot);
  try{
   const initial=await owner.evaluate(guidedPathRubbleView);
@@ -1045,7 +1050,7 @@ for(const hosted of [false,true])test(`H003-015 Guided Path clears SD058 shared 
   await owner.locator('#resolveSearch').click();
   const staged={...initial,actions:2,rubble:true,searches:1,searchDiscard:['SD058']};
   for(const client of pages)await check(client,staged);
-  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
+  await chooseGuidedPath(owner,'Crystal Cavern');
   const settled={...staged,position:[1,0],actions:0,hp:initial.hp+1,weak:false,rubble:false,
    traits:initial.traits.filter(trait=>trait!=='Difficult Terrain'),
    hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...initial.discard,'healing-summon-card']};
@@ -1067,14 +1072,12 @@ test('H003-015 Guided Path heals Elara and does not draw on ordinary ground in a
   actor.deck=HERO_RUNTIME_CARDS.Elara.slice(0,4).map((card,index)=>({...card,uid:'guided-unholy-draw-'+index}));
  });
  const [actor,peer]=room.pages;
- const choose=dialog=>dialog.accept('1');
- actor.on('dialog',choose);
  try{
   const view=()=>{const h=runtimeHeroState('Elara');return {x:h.x,hp:h.hp,actions:h.actions,hand:h.hand.map(card=>card.uid),
    deck:h.deck.map(card=>card.uid),discard:h.discard.map(card=>card.uid)}};
   const before=await actor.evaluate(view);
   expect(before.deck.length).toBeGreaterThan(0);
-  await actor.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
+  await chooseGuidedPath(actor,'Healing Summons Test Glade');
   const expected={...before,x:1,hp:before.hp+1,actions:before.actions-1,
    hand:before.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...before.discard,'healing-summon-card']};
   for(const page of room.pages)await expect.poll(()=>page.evaluate(view)).toEqual(expected);
