@@ -120,9 +120,9 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Arcane Lens.');
    stock.splice(index,1);addInventoryItem(hero,'EQ106','equipment',1);
   }
-  if(g.equipped[hero].Weapon==='EQ016'){
-   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
-   if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
+  if(['EQ016','EQ048'].includes(g.equipped[hero].Weapon)){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf(g.equipped[hero].Weapon);
+   if(index<0)throw Error('Expected the stocked Rare Weapon '+g.equipped[hero].Weapon);
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
@@ -1791,6 +1791,81 @@ test('Room Temporal Stasis retains the Arcane draw when Vaelis moves away before
    marker:undefined,hand:[...waiting.hand,waiting.top]});
   await info.attach('temporal-stasis-arcane-cast',{body:JSON.stringify({waiting,returned:await read(victim)}),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const prevented of [false,true])test(
+ `EQ048 native paid Quick Shot uses a different named target ${prevented?'after a prevented opening':'after a paid Move'} in ${multi?'two clients':'solo'}`,
+ async({browser},info)=>{
+  const openingKey=prevented?'3,0':'4,0',secondaryKey=prevented?'2,0':'3,0';
+  const room=await setup(browser,{party:['Rowan','Aldric'],actor:'Rowan',turnActions:{Rowan:3},
+   cards:{Rowan:['H005-002']},equipped:{Rowan:{Weapon:'EQ048'}},equippedInstances:{Rowan:{Weapon:{
+    id:'EQ048',kind:'equipment',key:'equipment:EQ048',qty:1,instanceId:'native-rowan-quick-shot-bow'}}},
+   tiles:{'0,0':{id:'L004'},'1,0':{id:'L004'},'2,0':{id:'L004'},
+    '3,0':{id:'L004',edges:{W:true,E:!prevented}},'4,0':{id:'L004',name:'Quick Shot outer road',edges:{W:true}}},
+   enemies:[
+    {id:prevented?'E031':'E001',key:openingKey,patch:{name:'Quick Shot opener',hp:30,max:30,armor:0}},
+    {id:'E001',key:secondaryKey,patch:{name:'Rapid Shot target',hp:30,max:30,armor:0}},
+    {id:'E001',key:openingKey,patch:{name:'Beyond Recurve range',hp:30,max:30,armor:0}},
+   ]},multi);
+  const [owner,peer]=room.pages,dialogs=[];
+  owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const read=page=>page.evaluate(()=>{
+   const unit=runtimeHeroState('Rowan');
+   return {round:g.round,actions:heroActionCount('Rowan'),x:heroPos('Rowan').x,
+    hand:unit.hand.filter(card=>card.id==='H005-002').map(card=>card.uid),
+    discard:unit.discard.filter(card=>card.id==='H005-002').map(card=>card.uid),
+    stock:g.equipmentDecks.Rare.filter(id=>id==='EQ048').length,
+    health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+  });
+  const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+  const move=async()=>owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const target=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+  const rapid=owner.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true});
+  try{
+   const initially=await read(owner),[uid]=initially.hand;
+   expect(initially).toMatchObject({actions:3,x:0,discard:[]});
+   expect(uid).toMatch(/^H005-002-/);
+   if(!prevented){
+    await move();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:2,x:1});
+   }
+   const before=await read(owner);
+   const amount=await owner.evaluate(()=>heroAttackValueFor('Rowan')-1);
+   await play.click();
+   await target.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await play.click();await target.getByRole('button',{name:'Quick Shot opener',exact:true}).click();
+   await expect(rapid.getByRole('button',{name:'Quick Shot opener',exact:true})).toHaveCount(0);
+   await expect(rapid.getByRole('button',{name:'Beyond Recurve range',exact:true})).toHaveCount(0);
+   if(peer){
+    expect(await read(peer)).toEqual(before);
+    await expect(peer.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true})).toHaveCount(0);
+   }
+   await rapid.getByRole('button',{name:'Rapid Shot target',exact:true}).click();
+   const settled={...before,actions:before.actions-1,hand:[],discard:[uid],
+    health:{'Quick Shot opener':prevented?30:30-amount,'Rapid Shot target':30-amount,'Beyond Recurve range':30}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   let wire;
+   if(peer){
+    wire=await owner.evaluate(()=>enemyAudit1074.commands.map(row=>row.message.data)
+     .find(packet=>packet.enemyEvents1074?.some(row=>row.attack?.quickShotCard1061)));
+    expect(wire?.enemyEvents1074).toHaveLength(2);
+    const [opening,secondary]=wire.enemyEvents1074;
+    expect(opening.attack.quickShotCard1061).toEqual({cardUid:uid,selectedEnemyId:opening.enemyId});
+    expect(secondary.attack.rapidShot1061).toMatchObject({priorEventId:opening.attack.eventId,weaponId:'EQ048'});
+    expect(secondary.enemyId).not.toBe(opening.enemyId);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   if(prevented){
+    if(peer)await claim(room,'Rowan');
+    await move();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...settled,actions:1,x:1});
+   }
+   expect(dialogs).toEqual([]);
+   await info.attach('rowan-quick-shot-rapid-shot',{body:JSON.stringify({initially,before,settled,final:await read(owner),wire}),
+    contentType:'application/json'});
+  }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
