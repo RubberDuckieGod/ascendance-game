@@ -116,7 +116,10 @@ function c2searchResolved(tileId){
  if(!c2active())return;let q=c2q(),qid=c2qid();
  if(['Q013','Q014'].includes(qid)&&!c2resourceRemote1058()){const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);S?.search(g,c2tile(tileId)||{id:tileId});S?.exposeKiller(g);}
 
- if(qid==='Q017'&&tileId==='L075'&&!c2resourceRemote1058()){const h=controlledHero(),p=heroPos(h);globalThis.ascPartyResourceSources1058?.questLedgerSearch(g,h,key(p.x,p.y));}
+ if(qid==='Q017'&&tileId==='L075'&&!c2resourceRemote1058()){
+  const h=controlledHero(),p=heroPos(h);
+  if(globalThis.ascPartyResourceSources1058?.questLedgerSearch(g,h,key(p.x,p.y)))renderQuestObjective();
+ }
  c2check();
 }
 function c2reveal(t){
@@ -157,16 +160,25 @@ async function c2supplyAction1061(q,h,t,tileKey){
  let args={tileKey,action:'cache'};
  if(t.id==='L075'&&q.flags.cellarSearched&&!q.flags.cellarUnlocked){
   const round=g.round,room=mpRoom,online=c2resourceRemote1058(),scope=window.ascPartyResources1058.scope(g);
-  const entranceId=await window.ascGameChoice.choose({title:'Choose an Underground entrance',cancelLabel:'Cancel',
-   options:[{id:'L076',label:'Sewer Junction'},{id:'L078',label:'Smuggler Tunnel'}]});
-  if(entranceId===null)return;
+  const entrances=[{id:'L076',label:'Sewer Junction'},{id:'L078',label:'Smuggler Tunnel'}];
+  let options=entrances;
+  if(S?.forgottenKey(g)?.hero===h){
+   options=[
+    ...entrances.map(entrance=>({...entrance,description:'Spend 1 Action.',disabled:heroActionCount(h)<1})),
+    ...entrances.map(entrance=>({id:'key:'+entrance.id,label:'Use Forgotten Key: '+entrance.label,description:'Discard the kept Key instead of spending an Action.'}))
+   ];
+  }
+  const choice=await window.ascGameChoice.choose({title:'Choose an Underground entrance',cancelLabel:'Cancel',options});
+  if(choice===null)return;
+  const useForgottenKey=choice.startsWith('key:');
+  const entranceId=useForgottenKey?choice.slice(4):choice;
   const position=heroPos(h),current=c2qid()==='Q017'&&c2q();
   if(!current||controlledHero()!==h||!position||key(position.x,position.y)!==tileKey||g.round!==round||mpRoom!==room||
      c2resourceRemote1058()!==online||window.ascPartyResources1058.scope(g)!==scope||
      !current.flags.cellarSearched||current.flags.cellarUnlocked){
    c2log('The Underground entrance choice changed. Review the current Location.');return;
   }
-  args={tileKey,action:'cellar',entranceId};
+  args={tileKey,action:'cellar',entranceId,...(useForgottenKey?{useForgottenKey:true}:{})};
  }
  const result=c2resourceRemote1058()?
   await window.ascMechanics33621?.command('Q017_SUPPLY_NETWORK_1061',args,h):
@@ -186,8 +198,17 @@ async function c2rescueCaravan1061(hero,tileKey){
  c2check();render();
  if(!c2resourceRemote1058())mpScheduleState();
 }
+function c2forgottenKeyAtCellar(q,h,t){
+ return c2qid()==='Q017'&&t?.id==='L075'&&q?.flags?.cellarSearched&&!q.flags.cellarUnlocked&&
+  window.ascPartyResourceSources1058?.forgottenKey(g)?.hero===h;
+}
+function c2QuestInteractionLabel(){
+ const hero=controlledHero(),position=heroPos(hero);
+ return position&&c2forgottenKeyAtCellar(c2q(),hero,g.tiles[key(position.x,position.y)])?'Open Hidden Cellar':'Quest Interaction · 1 Action';
+}
 function c2action(){
- let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;if(heroActionCount(h)<1){c2log(heroDisplayName(h)+' needs 1 Action.');return}
+ let q=c2q(),qid=c2qid(),h=controlledHero(),p=heroPos(h),t=g.tiles[key(p.x,p.y)];if(!q||!t)return;
+ if(heroActionCount(h)<1&&!c2forgottenKeyAtCellar(q,h,t)){c2log(heroDisplayName(h)+' needs 1 Action.');return}
  let spent=false;
  if(qid==='Q013'&&t.id==='L055')return c2rescueCaravan1061(h,key(p.x,p.y));
  else if(qid==='Q016'){if(c2resourceRemote1058()){window.ascPartyResourceCommand1058?.('QUESTION_SUSPECT');return}const S=globalThis.ascPartyResourceSources1058;S?.migrate(g);const result=S?.question(g,h);if(!result||result.error){c2log(result?.error||'No eligible suspect here.');return}spent=c2spend(h,1)!==false;}
@@ -315,7 +336,7 @@ const c2action0=window.genericQuestAction;window.genericQuestAction=function(kin
 const c2end0=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=c2end0.apply(this,arguments);if(c2active())c2endPhase();return r};
 const c2check0=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=c2check0.apply(this,arguments);if(c2active())c2check();return r};
 const c2search0=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await c2search0.apply(this,arguments);if(st?.tile&&c2active()&&!pSearch?.packChoice1061)c2searchResolved(st.tile);return r};
-const c2objective0=window.renderQuestObjective;window.renderQuestObjective=function(){let r=c2objective0.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;c2renderCrownChoice(box);let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r};
+const c2objective0=window.renderQuestObjective;window.renderQuestObjective=function(){let r=c2objective0.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">${c2QuestInteractionLabel()}</button></div>`;c2renderCrownChoice(box);let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r};
 const c2transition0=window.renderQuestTransition;window.renderQuestTransition=function(){let r=c2transition0.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(b=>b.textContent.includes('Begin '+q.id))){let b=document.createElement('button');b.className='primary';b.textContent='Begin '+q.id+' — '+q.name;b.onclick=()=>startCampaignQuest(q.id);choose.prepend(b)}return r};
 
 const c2eventResolution0=window.applyWorldEventResolution;
@@ -377,7 +398,7 @@ function c2FinalInstall3330(){
  if(!has(window.genericQuestEndWorldPhase,'c2endPhase')){const b=window.genericQuestEndWorldPhase;window.genericQuestEndWorldPhase=function(){let r=b.apply(this,arguments);if(c2active())c2endPhase();return r}}
  if(!has(window.checkGenericQuestObjective,'c2check')){const b=window.checkGenericQuestObjective;window.checkGenericQuestObjective=function(){let r=b.apply(this,arguments);if(c2active())c2check();return r}}
  if(!has(window.resolveSearch,'c2searchResolved')){const b=window.resolveSearch;window.resolveSearch=async function(){let st=pSearch?{tile:(g.tiles[key(pSearch.x,pSearch.y)]||{}).id}:null,r=await b.apply(this,arguments);if(st?.tile&&c2active()&&!pSearch?.packChoice1061)c2searchResolved(st.tile);return r}}
- if(!has(window.renderQuestObjective,'c2details')){const b=window.renderQuestObjective;window.renderQuestObjective=function(){let r=b.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">Quest Interaction · 1 Action</button></div>`;c2renderCrownChoice(box);let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r}}
+ if(!has(window.renderQuestObjective,'c2details')){const b=window.renderQuestObjective;window.renderQuestObjective=function(){let r=b.apply(this,arguments);if(c2active()){let box=document.getElementById('questObjectiveStatus'),d=C2_QUESTS[c2qid()];if(box)box.innerHTML=`<b>Objectives</b><br><b>${c2details()}</b><br><span class="muted">Win: ${d.win}<br>Lose: ${d.lose}</span><div style="margin-top:8px"><button class="primary" onclick="genericQuestAction('primary')">${c2QuestInteractionLabel()}</button></div>`;c2renderCrownChoice(box);let ret=document.getElementById('campaignRetreatTop');if(ret)ret.disabled=c2qid()==='Q024'||c2q().resolved}return r}}
  if(!has(window.renderQuestTransition,'Begin '+"'+q.id+'")){const b=window.renderQuestTransition;window.renderQuestTransition=function(){let r=b.apply(this,arguments);if(!g?.campaign?.downtime)return r;let el=document.getElementById('questTransition'),ev=campaignEvent(),choose=el?.querySelector('.downtimeBox > div:last-child');if(!choose)return r;for(const q of ev.quests.filter(q=>questStatus(q.id)==='Available'))if(![...choose.querySelectorAll('button')].some(x=>x.textContent.includes('Begin '+q.id))){let x=document.createElement('button');x.className='primary';x.textContent='Begin '+q.id+' — '+q.name;x.onclick=()=>startCampaignQuest(q.id);choose.prepend(x)}return r}}
  if(!has(window.applyWorldEventResolution,'c2EventReward_')){const b=window.applyWorldEventResolution;window.applyWorldEventResolution=function(ev,forced){let all=ev?.quests?.every(q=>questStatus(q.id)==='Completed'),r=b.apply(this,arguments);if(all&&['WE005','WE006','WE007'].includes(ev.id)&&!g.campaign['c2EventReward_'+ev.id]){g.campaign['c2EventReward_'+ev.id]=true;let xp={WE005:50,WE006:75,WE007:100}[ev.id];awardPartyXp(xp);if(ev.id==='WE005')c2gainItem('LT162');if(ev.id==='WE006')g.campaign.c2WE006All=true;if(ev.id==='WE007'){g.campaign.c2RoyalSealRecovered=true;if(!c2hasItem('LT164'))c2gainItem('LT164')}c2log(ev.id+' completionist reward applied.')}return r}}
  if(!has(window.resolveQuestAttempt,'c2Reward_')){const b=window.resolveQuestAttempt;window.resolveQuestAttempt=function(outcome){let qid=c2qid(),was=C2_IDS.has(qid),already=was&&!!g?.campaign?.['c2Reward_'+qid];if(was&&qid==='Q024'&&outcome==='Retreated'){c2log('Q024: Retreat is not allowed.');return}if(was&&qid==='Q024'&&outcome==='Completed'&&!already){c2log('Choose the Veiled Crown’s fate after defeating the Veiled Sovereign.');return}let r=b.apply(this,arguments);if(was&&outcome==='Completed'&&!already&&!g.campaign['c2Reward_'+qid]){g.campaign['c2Reward_'+qid]=true;let rw=C2_REWARDS[qid];awardPartyXp(rw.xp,qid);let gg=c2gold(rw.gold);g.gold=(g.gold||0)+gg;g.reputation=(g.reputation||0)+(rw.rep||0);if(rw.equip==='AnyParty')c2anyEquipment();else if(rw.equip==='LegendaryEach')for(const h of partyHeroes())drawEquipmentReward('Legendary',h);else if(rw.equip)c2partyEquipment(rw.equip);if(rw.item&&qid!=='Q024')c2gainItem(rw.item);if(qid==='Q024'){g.campaign.campaignEnded=true;globalThis.ascQuestRewardRules33622?.settleWardens(g,g.campaign.lastQuestOutcome?.day)}c2log(qid+' reward applied: '+rw.xp+' XP each, '+gg+' scaled Party Gold.')}if(was&&qid==='Q024'&&outcome==='Failed'){g.campaign.campaignEnded=true;g.campaign.c2ValewatchFallen=true;g.campaign.downtime=true;recordCampaignEffect('Campaign II Defeat — Valewatch Fallen.');c2log('Q024 final defeat: Valewatch Fallen.')}try{render();mpScheduleState()}catch(_){}return r}}

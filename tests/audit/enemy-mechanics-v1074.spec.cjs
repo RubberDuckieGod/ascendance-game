@@ -326,6 +326,44 @@ test('EQ110 legacy solo Rallying Chorus recovers one Action after the physical c
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`EQ110 ${hosted?'hosted':'solo'} Aldric’s Unyielding Stand and Coordinated Strike share one Ascendant Will refund`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',
+  equipped:{Aldric:{Accessory:['EQ110']}},cards:{Aldric:['H001-011','H001-013']},enemies:[{id:'E001',patch:{hp:15,max:15}}]},hosted);
+ const [owner,ally=owner]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Aldric'),
+  hand:g.heroHand.map(({id,uid})=>({id,uid})),discard:g.heroDiscard.map(({id,uid})=>({id,uid})),
+  will:g.ascendantWill1061?.used?.Aldric??null,stand:g.unyieldingStand1071?.cardUid??null,
+  coordination:ascCoordinatedStrike1061.current(g)?.stage??null,enemyHp:g.tiles['0,0'].enemies[0].hp}));
+ const check=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ const hand=owner.locator('#hand');
+ const standButton=hand.getByRole('button',{name:/^Unyielding Stand\b/});
+ const strikeButton=hand.getByRole('button',{name:/^Coordinated Strike\b/});
+ const offer=ally.locator('#reactionOverlay');
+ const resume=async()=>{
+  await expect(offer.getByRole('button',{name:/^Attack Goblin Raider\b/})).toBeVisible();
+  await offer.getByRole('button',{name:'Decline',exact:true}).click();
+ };
+ try{
+  const before=await read(owner),[stand,strike]=before.hand;
+  expect(before).toMatchObject({actions:3,hand:[{id:'H001-011'},{id:'H001-013'}],discard:[],will:null,stand:null,coordination:null,enemyHp:15});
+  const first=hosted?strike:stand,second=hosted?stand:strike;
+  await (hosted?strikeButton:standButton).click();
+  const paid={...before,actions:2,hand:[second],discard:[first],will:{cardUid:first.uid,gained:1},
+   stand:hosted?null:stand.uid,coordination:hosted?'ally':null};
+  await check(paid);
+  if(hosted){await resume();await check({...paid,coordination:null});}
+  await (hosted?standButton:strikeButton).click();
+  const both={...paid,actions:0,hand:[],discard:[first,second],stand:stand.uid,coordination:hosted?null:'ally'};
+  await check(both);
+  if(!hosted)await resume();
+  const after={...both,coordination:null};
+  await check(after);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(after);
+  await info.attach('ascendant-will-aldric-cards',{contentType:'application/json',body:JSON.stringify({before,paid,both,after})});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Basic Attack uses the printed Executioner’s Axe Health threshold`,async({browser},info)=>{
  const room=await setup(browser,{party:hosted?['Aldric','Lyra']:['Aldric'],actor:'Aldric',turnActions:{Aldric:4},
   equipped:{Aldric:{Weapon:'EQ017'}},enemies:[

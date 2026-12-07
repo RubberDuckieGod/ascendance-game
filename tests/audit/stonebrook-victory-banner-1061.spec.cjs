@@ -70,13 +70,9 @@ function prepareCamp({quest,carried,teeth=false}){
    g.searchDeck=[cache];
    Object.assign(g.tiles['0,0'],{searchCount:0,searchLimit:1});
   }else{
-   for(const id of ['LT106','LT069']){
-    const index=g.lootDeck.indexOf(id);
-    if(index<0)throw Error('Expected the supporting stock '+id);
-    g.lootDeck.splice(index,1);
-    addInventoryItem('Aldric',id,'loot',1);
-   }
-   g.lootDeck=g.lootDeck.filter(id=>['LT073','LT100'].includes(id));
+   const stock=['LT073','LT106','LT069','LT100'].map(id=>g.lootDeck.filter(card=>card===id));
+   if(stock[1].length!==3||stock[2].length!==2)throw Error('Expected printed Fine Silk and Runic Ink stock.');
+   g.lootDeck=stock.flat();
   }
  }
  g.campaign.questStatus.Q001='Completed';
@@ -92,6 +88,16 @@ function inspect(game=g){
  return {inventory:['LT073','LT106','LT069'].map(count),stock:game.lootDeck.filter(id=>id==='LT073').length,
   gold:game.gold,actions:game.actions,reputation:game.reputation,discard:game.lootDiscard,
   banner:(game.craftedSpecials||[]).find(r=>r.recipeId==='CR175')||null};
+}
+
+function bannerRecipeState(){
+ const count=id=>g.lootDeck.filter(card=>card===id).length;
+ const held=id=>(g.inventory.Aldric||[]).filter(row=>row.id===id).reduce((sum,row)=>sum+row.qty,0);
+ const ids=['LT073','LT106','LT069'];
+ return {instance:g.campaign.instanceId32537,quest:g.campaign.currentQuest,site:g.tiles['0,0'].id,
+  q001:g.campaign.questStatus.Q001,stock:Object.fromEntries(ids.map(id=>[id,count(id)])),
+  held:Object.fromEntries(ids.map(id=>[id,held(id)])),gold:g.gold,actions:g.actions,reputation:g.reputation,
+  discard:g.lootDiscard,banner:(g.craftedSpecials||[]).filter(row=>row.recipeId==='CR175')};
 }
 
 function questBoardSave(online){
@@ -179,36 +185,67 @@ for(const online of [false,true])isolated(`LT073 actual Stonebrook Quest Board e
  }finally{if(peerContext)await peerContext.close()}
 });
 
-isolated('Q002 and Q004 Camp loot funds the Stonebrook Victory Banner displayed in Campaign Trophies',async({page,server})=>{
+isolated('CR175 earns every physical ingredient and records the Stonebrook Victory Banner in Campaign Trophies',async({page,server},info)=>{
+ info.setTimeout(65000);
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascFirstVisit1061?.cacheName?.({id:'L010'})==='Loot the Camp');
+ const camps=[],searches=[];
  let carried=null,stonebrook=null;
  for(const [quest,amount] of [['Q002',2],['Q004',1]]){
   const setup=await page.evaluate(prepareCamp,{quest,carried});
   if(quest==='Q002')stonebrook=setup.stonebrook;
-  const before=await page.evaluate(inspect);
+  const before=await page.evaluate(bannerRecipeState);
   await page.locator(`.tile[data-key="${setup.destination}"] .tname`).click();
   await page.waitForFunction(()=>pEnc?.card?.id==='EN017');
-  expect(await page.evaluate(inspect)).toMatchObject({stock:before.stock,inventory:before.inventory});
+  expect(await page.evaluate(bannerRecipeState)).toMatchObject({stock:before.stock,held:before.held});
   await page.locator('#resolveEnc').click();
   const expected={name:'Loot the Camp',itemIds:Array(amount).fill('LT073'),gold:50};
   await expect.poll(()=>page.evaluate(()=>g.firstVisitCacheSolo1061?.entries.L010?.reward)).toEqual(expected);
   const firstVisit=page.locator('#firstVisitDialog1061');
   if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
-  expect(await page.evaluate(inspect)).toMatchObject({inventory:[before.inventory[0]+amount,1,1],stock:before.stock-amount});
+  const after=await page.evaluate(bannerRecipeState);
+  expect(after).toMatchObject({held:{...before.held,LT073:before.held.LT073+amount},stock:{...before.stock,LT073:before.stock.LT073-amount}});
+  camps.push({before,after,reward:expected});
   carried=await page.evaluate(()=>serializableGameState().game);
+ }
+
+ for(const checkpoint of [
+  {quest:'Q007',event:'WE003',day:6,site:'L047',item:'LT106'},
+  {quest:'Q014',event:'WE005',day:12,site:'L068',item:'LT069'},
+ ]){
+  // Resume after traveling to each cleared, revealed site while carrying the earned stock.
+  await page.evaluate(({quest,event,day,site})=>{
+   const tile=structuredClone(LOCS.find(row=>row.id===site));
+   const cache=structuredClone(SEARCH.find(row=>row.id==='SD001'));
+   Object.assign(tile,{enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1});
+   Object.assign(g,{tiles:{'0,0':tile},hero:{x:0,y:0},pool:[],activeHero:'Aldric',phase:'Hero Phase',actions:3,searchDeck:[cache]});
+   Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,day,downtime:false,afterQuestExplore32920:{active:false}});
+   g.campaign.questStatus[quest]='Available';
+   Math.random=()=>0;
+   render();
+  },checkpoint);
+  const before=await page.evaluate(bannerRecipeState);
+  expect(before).toMatchObject({quest:checkpoint.quest,site:checkpoint.site,q001:'Completed'});
+  await page.locator('#search').click();
+  await expect(page.locator('#searchName')).toHaveText('Hidden Cache');
+  await page.locator('#resolveSearch').click();
+  await expect.poll(()=>page.evaluate(bannerRecipeState)).toEqual({...before,actions:before.actions-1,
+   held:{...before.held,[checkpoint.item]:1},stock:{...before.stock,[checkpoint.item]:before.stock[checkpoint.item]-1}});
+  searches.push({before,after:await page.evaluate(bannerRecipeState)});
  }
 
  await page.evaluate(tile=>{
   if(tile?.id!=='L000'||!tile.edges)throw Error('Expected the real Stonebrook starting Location.');
-  g.tiles['0,0']={...tile,revealed:true,revealResolved:true,visited:true,enemies:[]};
+  g.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[]}};
   g.hero={x:0,y:0};
-  const outcome={quest:'Q004',event:'WE002',day:4,outcome:'Completed'};
-  Object.assign(g.campaign,{day:5,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},
-   afterQuestExploreDismissed32920:{Q004:true},professionMastery3280:{Blacksmithing:4}});
-  g.campaign.questStatus.Q004='Completed';genericQuestState().resolved=true;render();
+  const outcome={quest:'Q014',event:'WE005',day:12,outcome:'Completed'};
+  Object.assign(g.campaign,{day:13,downtime:true,lastQuestOutcome:outcome,history:[outcome],afterQuestExplore32920:{active:false},
+   afterQuestExploreDismissed32920:{Q014:true},professionMastery3280:{Blacksmithing:4}});
+  g.campaign.questStatus.Q014='Completed';render();
  },stonebrook);
- const before=await page.evaluate(inspect);
+ const before=await page.evaluate(bannerRecipeState);
+ expect(before).toMatchObject({instance:camps[0].before.instance,site:'L000',q001:'Completed',
+  held:{LT073:3,LT106:1,LT069:1},stock:{LT073:0,LT106:2,LT069:1},banner:[]});
  const button=page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true});
  await button.click();
  await page.locator('#invTabDowntime').click();
@@ -218,17 +255,25 @@ isolated('Q002 and Q004 Camp loot funds the Stonebrook Victory Banner displayed 
  await page.locator('#invTabCrafting').click();
  await page.locator('#craftSearch').fill('CR175');
  const craft=page.locator('.craftRecipe').filter({hasText:'CR175 — Stonebrook Victory Banner'});
- await expect(craft).toContainText('35 Gold');
+ await expect(craft.locator('.craftMeta')).toContainText('Tier III · Downtime · 35 Gold · Tool: Stonebrook');
  await expect(craft).toContainText('Goblin Banner Scrap x3');
  await craft.getByRole('button',{name:'Craft',exact:true}).click();
  const result={recipeId:'CR175',name:'Stonebrook Victory Banner',owner:'Aldric',resultId:'Campaign'};
- await expect.poll(()=>page.evaluate(inspect)).toMatchObject({...before,inventory:[0,0,0],gold:before.gold-35,
-  discard:[...before.discard,'LT073','LT073','LT073','LT106','LT069'],banner:result});
+ await expect.poll(()=>page.evaluate(bannerRecipeState)).toMatchObject({...before,held:{LT073:0,LT106:0,LT069:0},gold:before.gold-35,
+  discard:[...before.discard,'LT073','LT073','LT073','LT106','LT069'],banner:[result]});
+ const after=await page.evaluate(bannerRecipeState);
+ await expect(craft.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
  await page.locator('#invTabInventory').click();
  const trophies=page.getByRole('region',{name:'Campaign Trophies'});
  await expect(trophies.getByRole('button',{name:'Stonebrook Victory Banner'})).toBeVisible();
  const save=await page.evaluate(()=>buildSaveFile('Stonebrook Victory Banner'));
  expect(inspect(save.state.game).banner).toMatchObject(result);
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisit1061);
+ await page.evaluate(save=>{lobbyClose();applyLoadedSave(save)},save);
+ await expect.poll(()=>page.evaluate(bannerRecipeState)).toEqual(after);
+ await info.attach('cr175-earned-stonebrook-victory-banner',{contentType:'application/json',
+  body:JSON.stringify({camps,searches,before,after,reopened:await page.evaluate(bannerRecipeState)})});
 });
 
 function toothState(game=g){

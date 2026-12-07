@@ -15,6 +15,8 @@ const cardData={
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
  SD021:{id:'SD021',name:'Old Ranger Signal',elig:['Forest','Outpost','Hills'],
   text:'Reveal 1 connected unrevealed Location. If it is a Goblin Structure, Goblin Camp, or Fortress, draw 1 Loot card.'},
+ SD027:{id:'SD027',uid:'physical-forgotten-key',name:'Forgotten Key',elig:['Ruins','Fortress','Crypt'],
+  text:'Keep this card. Discard it to ignore one Locked, Sealed, Gate, or Trap restriction that would otherwise require an Action or test.'},
  SD029:{id:'SD029',name:'Stolen Village Goods',elig:['Goblin Camp','Fortress','Mine'],
   text:'Gain 25 Gold and draw 1 Loot card. If Stonebrook is currently under a Quest attack, gain 10 additional Gold.'},
  SD030:{id:'SD030',name:'Rare Find',elig:['Any'],text:'Draw 1 Equipment card. You may keep it regardless of rarity.'},
@@ -106,6 +108,48 @@ function ack(reply){
  assert.equal(reply.type,'EXPLORATION_COMMAND_ACK',reply.data.reason);
  return reply.data;
 }
+test('SD027 pays a real Ancient Ruins Search and keeps one exact physical Key through a room restart',async t=>{
+ const fixture=await room(t,'SD027',{location:'L005',terrain:'Ruins',searchLimit:1});
+ const {owner,peer}=fixture;
+ assert.equal(ack(await fixture.draw()).result.pending.card.uid,'physical-forgotten-key');
+ const foreign=await search(peer.socket,'SEARCH_RESOLVE',{});
+ assert.equal(foreign.type,'EXPLORATION_COMMAND_REJECTED');
+ const choice={id:'forgotten-key-paid-search'};
+ fs.mkdirSync(fixture.file+'.tmp');
+ try{
+  const failed=await search(owner.socket,'SEARCH_RESOLVE',choice);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Search reward could not be saved/);
+  assert.equal(fixture.read().campaign.keptForgottenKey1061,undefined);
+  assert.equal(fixture.read().tiles['0,0'].searchCount,0);
+ }finally{fs.rmdirSync(fixture.file+'.tmp');}
+ assert.deepEqual(ack(await search(owner.socket,'SEARCH_RESOLVE',choice)).result.keptForgottenKey1061,
+  {hero:'Aldric',card:cardData.SD027});
+ function verify(game){
+  assert.equal(game.actions,0);
+  assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.deepEqual(game.campaign.keptForgottenKey1061,{hero:'Aldric',card:cardData.SD027});
+  assert.equal(game.searchDeck.some(card=>card.id==='SD027'),false);
+  assert.equal((game.partySearchDiscard1058||[]).some(card=>card.id==='SD027'),false);
+  assert.equal(game.gold,17);
+ }
+ verify(fixture.read());
+ assert.equal(ack(await search(owner.socket,'SEARCH_RESOLVE',choice)).duplicate,true);
+ await fixture.reset();
+ const reopened=await fixture.join('Aldric',owner.token);
+ verify((await reopened.socket.canonical()).data.game);
+});
+
+test('SD027 cannot be drawn at Forest Path despite a client-supplied eligible ID',async t=>{
+ const fixture=await room(t,'SD027',{startingActions:2});
+ const result=ack(await fixture.draw()).result;
+ assert.equal(result.noEligible,true);
+ const after=(await fixture.owner.socket.canonical()).data.game;
+ assert.equal(after.actions,2);
+ assert.equal(after.tiles['0,0'].searchCount,0);
+ assert.deepEqual(after.searchDeck,[cardData.SD027]);
+ assert.equal(after.campaign.keptForgottenKey1061,undefined);
+});
 for(const scenario of [
  {label:'Q006 cleared camp',quest:'Q006',event:'WE002',gold:25},
  {label:'Q008 before any Siege Engine',quest:'Q008',event:'WE003',gold:25},

@@ -182,10 +182,13 @@ function playStand(g,h,args={}){
  if(i<0||!args.cardUid)return {error:'Unyielding Stand is not in Aldric’s hand.'};
  const card=g.heroHand[i],discount=!!(g.leylineDiscount32517||g.nextCardDiscount),cost=Math.max(1,2-Number(discount));
  if(Number(g.actions||0)-Number(g.attackOnlyActions||0)<cost)return {error:'Unyielding Stand needs '+cost+' general Actions.'};
+ const will=S?.ascendantWillPrepare1061(g,h,card);
  g.actions-=cost;g.difficultPrepared=false;if(discount){g.leylineDiscount32517=false;g.nextCardDiscount=0}
  g.heroHand.splice(i,1);(g.heroDiscard??=[]).push(card);g.unyielding=true;g.unyieldingStand1071={scope:scope(g),round:Number(g.round||1),cardUid:card.uid};delete g.unyieldingHeroes;
  (g.adventureLog??=[]).unshift('CARD Unyielding Stand: Aldric gains +2 Armor; allied Heroes sharing his Location gain +1 Armor and he may redirect attacks targeting them until the start of his next turn.');
- return {cardId:'H001-011',cost,armor:2,allyArmor:1};
+ const ascendantWill=S?.ascendantWillSettle1061(g,will,cost);
+ if(ascendantWill?.gained)g.adventureLog.unshift('Relic of Ascendance — Ascendant Will: recover 1 Action.');
+ return {cardId:'H001-011',cost,armor:2,allyArmor:1,...(ascendantWill?{ascendantWill}:{})};
 }
 
 const holdLineOp='PLAY_ALDRIC_HOLD_LINE_1061';

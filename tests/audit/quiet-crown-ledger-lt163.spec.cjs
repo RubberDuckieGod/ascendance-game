@@ -49,6 +49,51 @@ function prepare(part){
  }
  render();
 }
+test('SD027 solo spends one physical Forgotten Key at the Guildhall Gate after the real paid Search',async({page})=>{
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q003',['Aldric']);lobbySetMultiplayerControls('local','','Aldric');lobbyClose();
+  const ruins=structuredClone(LOCS.find(tile=>tile.id==='L005'));
+  Object.assign(ruins,{visited:true,revealed:true,revealResolved:true,enemies:[],searchCount:0});
+  g.tiles['0,0']=ruins;g.hero={x:0,y:0};g.actions=3;
+  const card=g.searchDeck.find(card=>card.id==='SD027');
+  if(!card)throw Error('Expected one physical Forgotten Key in the authored Search Deck.');
+  card.uid='native-guildhall-key';g.searchDeck=[card];
+  render();
+ });
+ await page.locator('#search').click();
+ await expect(page.locator('#searchName')).toHaveText('Forgotten Key');
+ await page.locator('#resolveSearch').click();
+ await expect.poll(()=>page.evaluate(()=>({
+  actions:g.actions,count:g.tiles['0,0'].searchCount,held:g.campaign.keptForgottenKey1061,
+  inStock:[...g.searchDeck,...(g.partySearchDiscard1058||[])].some(card=>card.id==='SD027')
+ }))).toMatchObject({actions:2,count:1,held:{hero:'Aldric',card:{id:'SD027',uid:'native-guildhall-key'}},inStock:false});
+ await page.evaluate(source=>{
+  const held=structuredClone(g.campaign.keptForgottenKey1061);
+  // Set up the later Q017 checkpoint with the exact card earned in the preceding paid Search.
+  (0,eval)('('+source+')')('search');
+  g.campaign.keptForgottenKey1061=held;
+  window.ascPartyResourceSources1058.excludeKeptForgottenKey(g);
+  render();
+ },prepare.toString());
+ await page.locator('#search').click();
+ await page.locator('#resolveSearch').click();
+ await expect.poll(()=>page.evaluate(()=>g.campaign.genericQuest.flags.cellarSearched)).toBe(true);
+ const button=page.locator('#questObjectiveStatus').getByRole('button',{name:'Open Hidden Cellar',exact:true});
+ await button.click();
+ const choice=page.getByRole('dialog',{name:'Choose an Underground entrance'});
+ await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+ expect(await page.evaluate(()=>g.campaign.keptForgottenKey1061.card.uid)).toBe('native-guildhall-key');
+ await button.click();
+ await choice.getByRole('button',{name:'Use Forgotten Key: Smuggler Tunnel',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>({
+  actions:g.actions,held:g.campaign.keptForgottenKey1061??null,cellar:g.campaign.genericQuest.flags.cellarEntrance1061,
+  discarded:(g.partySearchDiscard1058||[]).filter(card=>card.id==='SD027').map(card=>card.uid)
+ }))).toEqual({actions:2,held:null,cellar:'L078',discarded:['native-guildhall-key']});
+ expect(errors).toEqual([]);
+});
+
 test('Solo Guildhall actual Search opens only the chosen Underground entrance and reveals the first Cache',async({page})=>{
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  page.on('dialog',async dialog=>dialog.type()==='prompt'&&/Underground entrance/.test(dialog.message())?dialog.accept('2'):dialog.dismiss());
