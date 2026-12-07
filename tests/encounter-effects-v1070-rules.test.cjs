@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js'),S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
 const catalog=[...new Map(D.catalog({}).map(c=>[c.id,c])).values()];
-function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':card.id==='EN074'?'Spirit':card.id==='EN079'?'Dock':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':card.id==='EN074'?'Spirit':card.id==='EN079'?'Dock':card.id==='EN096'?'Oasis':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
 function causewayTiles(){return {
  '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],revealed:true,visited:true,enemies:[],edges:{N:1,S:1,W:1}},
  '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -90,6 +90,32 @@ test('EQ142 Oasis Echo recovery does not spend the exploring Hero’s Pilgrim Sy
  assert.equal(settled.heroRuntimeStates.Rowan.hp,7);
  assert.equal(settled.heroRuntimeStates.Rowan.equipmentLoot33612?.steadfastPrayerRound,undefined);
  assert.equal(settled.equipmentLoot33612?.['eq142:round'],undefined);
+});
+test('EN096 distinguishes local cleansing from party-wide recovery and settles an older held card',()=>{
+ const oasis=card('EN096'),g=fixture(oasis),local=g.tiles['0,0'];
+ Object.assign(local,{id:'L218',name:'Moonwell Ruins',terrain:'Ruins',type:'Spirit Ruin',traits:['Spirit']});
+ g.heroRuntimeStates.Rowan.x=1;g.conditions=['Bleeding','Guarded'];g.campaign.c6Sunfall=6;
+ const high=play(g,pending(oasis,7),{'oasis-cleanse-Aldric':'Bleeding','oasis-cleanse-Rowan':'Poisoned'}).game;
+ assert.equal(high.hp,9);assert.equal(high.heroRuntimeStates.Rowan.hp,6);
+ assert.deepEqual(high.conditions,['Guarded']);assert.deepEqual(high.heroRuntimeStates.Rowan.conditions,[]);
+ const localOnly=play(g,pending(oasis,5),{'oasis-cleanse-Aldric':'Bleeding'}).game;
+ assert.equal(localOnly.hp,8);assert.equal(localOnly.heroRuntimeStates.Rowan.hp,5);
+ assert.deepEqual(localOnly.conditions,['Guarded']);assert.deepEqual(localOnly.heroRuntimeStates.Rowan.conditions,['Poisoned']);
+ Object.assign(local,{id:'L208',name:'Scorched Road',terrain:'Desert',type:'Road',traits:['Desert','Road']});
+ const heldBeforeTerrainRule=play(g,pending(oasis,1),{oasis:'Aldric'}).game;
+ assert.deepEqual(heldBeforeTerrainRule.encDiscard,[oasis]);
+ assert.equal(heldBeforeTerrainRule.hp,9);
+ assert.match(E.resolve(g,{...pending(oasis,1),origin:{x:1,y:0}},{oasis:'Aldric'},env).error,/revealed Encounter Location/);
+});
+test('EN096 earned Oasis Covenant restores full recovery at Critical Sunfall',()=>{
+ const oasis=card('EN096'),g=fixture(oasis);
+ Object.assign(g.tiles['0,0'],{id:'L220',name:'Ashen Oasis',terrain:'Grove',type:'Oasis',traits:['Spirit']});
+ g.campaign.c6Sunfall=6;g.campaign.c6OasisCovenant=true;
+ assert.equal(play(g,pending(oasis,1),{oasis:'Rowan'}).game.heroRuntimeStates.Rowan.hp,7);
+ delete g.campaign.c6OasisCovenant;g.campaign.questStatus.Q065='Completed';
+ assert.equal(play(g,pending(oasis,1),{oasis:'Rowan'}).game.heroRuntimeStates.Rowan.hp,7);
+ delete g.campaign.questStatus.Q065;
+ assert.equal(play(g,pending(oasis,1),{oasis:'Rowan'}).game.heroRuntimeStates.Rowan.hp,6);
 });
 test('LT157 saves the Hero from lethal Magma Vent once without removing Conditions or the held card',()=>{
  const vent=card('EN056'),g=fixture(vent),p={...pending(vent,1),kind:'encounter'};

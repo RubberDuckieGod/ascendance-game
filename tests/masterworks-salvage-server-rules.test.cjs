@@ -528,7 +528,7 @@ test('room Party Stash claims an exact balance, retries a failed save, and repla
  }
 });
 
-for(const id of ['EQ143','EQ142'])test(`Stonebrook Downtime buys the one physical ${id} through protected resources and stays sold out after rejoin`,async t=>{
+for(const [id,price] of [['EQ143',50],['EQ142',50],['EQ139',55],['EQ136',50]])test(`Stonebrook Downtime buys the one physical ${id} through protected resources and stays sold out after rejoin`,async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stonebrook-stock-')),players=[];
  let host;
  try{
@@ -546,7 +546,7 @@ for(const id of ['EQ143','EQ142'])test(`Stonebrook Downtime buys the one physica
   const buy=async(player,commandId,changeStock=false)=>{
    const {resource}=(await player.available()).data;
    const {lore,evidence,partyResources1058,goldLedger1067,...resources}=structuredClone(resource.resources);
-   resources.inventory.Aldric.push(item('equipment',id));resources.gold-=50;
+   resources.inventory.Aldric.push(item('equipment',id));resources.gold-=price;
    if(changeStock)resources.equipmentDecks.Common=[];
    return player.command({id:commandId,round:game.round,baseSeq:resource.seq,resources,reason:'inventory-change'},'RESOURCE_COMMAND');
   };
@@ -573,7 +573,7 @@ for(const id of ['EQ143','EQ142'])test(`Stonebrook Downtime buys the one physica
   const persisted=view(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game);
   const observed={settled,afterJoin,repeat:repeat.type,persisted};
   t.diagnostic(JSON.stringify(observed));
-  const expected={gold:100,stock:[],held:1,downtime:true};
+  const expected={gold:150-price,stock:[],held:1,downtime:true};
   assert.deepEqual(observed,{settled:expected,afterJoin:expected,repeat:'RESOURCE_COMMAND_REJECTED',persisted:expected});
  }finally{
   for(const player of players)player.socket.terminate();

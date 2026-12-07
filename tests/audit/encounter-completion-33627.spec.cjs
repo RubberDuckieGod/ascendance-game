@@ -25,6 +25,17 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.oasisEcho){
+  const settledLocation=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),visited:true,revealed:true,revealResolved:true,enemies:[]});
+  const oasis=settledLocation('L220'),moonwell=settledLocation('L218');
+  g.tiles={'0,0':oasis,'0,-1':moonwell};
+  g.pool=g.pool.filter(tile=>!['L218','L220'].includes(tile.id));
+  g.encDeck=[{...card,fixedSeverity:config.severity}];g.encDiscard=[];g.activeEncounter320=null;
+  g.round=2;g.campaign.c6Sunfall=6;
+  g.hp=8;g.lyra.hp=4;g.lyra.x=0;g.lyra.y=-1;
+  g.conditions=['Bleeding','Weakened','Guarded'];g.lyra.conditions=['Poisoned'];
+  render();return;
+ }
  if(config.freewakeSloop){
   const dock=structuredClone(LOCS.find(tile=>tile.id==='L168'));
   g.tiles['0,0']={...dock,visited:true,revealed:true,revealResolved:true,c56Flood:true,enemies:[]};
@@ -86,7 +97,7 @@ async function setup(browser,server,online,config){
  const errors=[],contexts=[],pages=[],count=online?2:1,code=`REP${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{
   for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page,server.url,errors)}
-  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&config.spiritLanterns?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
+  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&(config.spiritLanterns||config.oasisEcho)?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
   if(online){
    await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
    await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Lyra'));
@@ -297,4 +308,38 @@ for(const online of [false,true])for(const trusted of [false,true])test(
   await info.attach('clear-horizon-native-receipt',{contentType:'application/json',body:JSON.stringify({online,trusted,severity,before,
    settled:await actor.evaluate(clearHorizonView)})});
  }finally{if(room)await room.close();await server.close();}
+});
+
+function oasisEchoView(game=g){
+ const statuses=unit=>unit.conditions.map(ascStatusRules33627.name).sort();
+ return {site:game.tiles['0,0'].id,remote:[game.lyra.x,game.lyra.y],hp:[game.hp,game.lyra.hp],
+  gold:game.gold,actions:game.actions,conditions:[statuses(game),statuses(game.lyra)],
+  deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id)};
+}
+
+for(const online of [false,true])for(const severity of [5,7])test(
+ `EN096 actual Oasis Echo ${severity===5?'cleanses only the local Hero':'heals and cleanses separated Heroes'} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN096',severity,quest:'Q065',oasisEcho:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(oasisEchoView);
+  expect(before).toMatchObject({site:'L220',remote:[0,-1],hp:[7,4],gold:37,
+   conditions:[['Bleeding','Guarded','Weakened'],['Poisoned']],deck:['EN096'],discard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN096');
+  await actor.locator('#resolveEnc').click();
+  const choice=actor.getByRole('dialog',{name:'Oasis Echo'});
+  await choice.getByRole('button',{name:'Bleeding',exact:true}).click();
+  await expect(choice).toHaveCount(0);
+  const expected={...before,deck:[],discard:['EN096'],hp:severity===5?before.hp:before.hp.map(hp=>hp+1),
+   conditions:[['Guarded','Weakened'],severity===5?['Poisoned']:[]]};
+  await expect.poll(()=>actor.evaluate(oasisEchoView)).toEqual(expected);
+  if(peer)expect(await peer.evaluate(oasisEchoView,await canonical(peer))).toEqual(expected);
+  expect(room.errors).toEqual([]);
+  await info.attach('oasis-echo-native-receipt',{contentType:'application/json',body:JSON.stringify({online,severity,before,
+   settled:await actor.evaluate(oasisEchoView)})});
+ }finally{if(room)await room.close();await server.close()}
 });
