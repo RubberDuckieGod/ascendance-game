@@ -28,6 +28,8 @@ const cardData={
   text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'},
  SD059:{id:'SD059',name:'Stinging Swarm',elig:['Forest','Marsh','Meadow'],
   text:'The exploring Hero suffers 1 damage and cannot recover Health until the end of their turn.'},
+ SD079:{id:'SD079',name:'Old Ranger',elig:['Forest','Outpost','Hills'],
+  text:'Look at up to 2 unrevealed connected Locations. You may reveal one of them without spending an Action.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
   text:'Choose: gain 25 Gold for letting the deserter flee, or draw 1 Travel Encounter at -1 Severity and gain 1 Loot after resolving it.'},
  SD092:{id:'SD092',name:'Shamanic Markings',elig:['Ruins','Ritual Site','Goblin Camp'],
@@ -724,6 +726,73 @@ test('SD021 direct printed recipient types ignore connection permissions and the
  assert.equal(rules.oldRangerSignalTarget({terrain:'Forest',type:'Goblin Stronghold',can:['Goblin Camp','Fortress']}),false);
  assert.equal(rules.oldRangerSignalEligible({terrain:'Cave',can:['Forest','Hills']}),false);
  for(const terrain of ['Forest','Outpost','Hills'])assert.equal(rules.oldRangerSignalEligible({terrain}),true);
+});
+
+for(const option of ['leave','reveal','empty'])test(`SD079 room privately offers the legal physical cards and completes ${option} on the last paid Action`,async t=>{
+ const scout=require('../server/scout-kit-explore-1061.js'),world=require('../public/enemy-world-v1074.js');
+ const woods={id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],edges:{N:1,E:1,S:1,W:1},
+  can:['Forest','Road','Meadow','Hills'],enemies:[],searchLimit:1};
+ const pool=option==='empty'?vantagePool('L049'):[vantageLocationCards.L049,woods,...vantagePool('L043','L036','L009')];
+ const r=await room(t,'SD079',{location:'L001',terrain:'Forest',locationTraits:['Outdoor','Forest'],
+  locationShape:{type:'Trail',can:['Forest','Road','Meadow','Hills','River'],edges:{N:1,E:1,S:1,W:0}},
+  locationPool:pool,searchLimit:1,startingActions:1});
+ const owner=r.owner.socket,peer=r.peer.socket,initial=r.read();
+ const probe=(socket,id)=>search(socket,'SEARCH_RESOLVE',{id});
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,0);
+ const opened=ack(await probe(owner,'old-ranger-preview')).result.oldRangerPreview1061;
+ assert.deepEqual(opened.cards.map(card=>card.id),option==='empty'?[]:['L003','L043']);
+ assert.equal(JSON.stringify((await peer.canonical()).data).includes('oldRangerPreview1061'),false);
+ assert.equal(peer.messages.some(message=>message.data?.result?.oldRangerPreview1061),false);
+ assert.equal(r.read().tiles['0,0'].searchCount,0);
+ assert.deepEqual(r.read().pool,initial.pool);
+ const choice=(socket,id,choose,token=opened.token)=>search(socket,'SEARCH_RESOLVE',{id,oldRangerChoice1061:{id:choose,token}});
+ assert.equal((await choice(peer,'old-ranger-foreign','leave')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await choice(owner,'old-ranger-deep','L036')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await choice(owner,'old-ranger-stale','leave','stale')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await search(owner,'SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+ const gone=once(owner.ws,'close');owner.close();await gone;
+ const {socket:rejoined}=await r.join('Aldric',r.owner.token);
+ assert.deepEqual(ack(await probe(rejoined,'old-ranger-resume')).result.oldRangerPreview1061,opened);
+ if(option==='reveal'){
+  const chosen=ack(await choice(rejoined,'old-ranger-east','L043')).result.pending;
+  assert.equal(chosen.tile.id,'L043');assert.equal(chosen.oldRangerSearch1061.card.id,'SD079');
+  const retained=initial.pool.filter(candidate=>candidate.id!=='L043');
+  assert.deepEqual(r.read().pool,retained);assert.equal(r.read().tiles['0,0'].searchCount,0);
+  const placement=scout.legalPlacements(initial,'Aldric',chosen.tile,'E')[0];
+  assert.ok(placement);
+  const command={id:'old-ranger-place',tileId:'L043',x:placement.x,y:placement.y,edges:placement.edges};
+  assert.equal((await search(rejoined,'EXPLORE_PLACE',{...command,x:2})).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(r.file+'.tmp');
+  try{assert.match((await search(rejoined,'EXPLORE_PLACE',command)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(r.file+'.tmp');}
+  assert.equal(r.read().tiles['1,0'],undefined);assert.deepEqual(r.read().pool,retained);
+  assert.equal(ack(await search(rejoined,'EXPLORE_PLACE',command)).result.oldRangerFinished1061,true);
+  assert.equal(ack(await search(rejoined,'EXPLORE_PLACE',command)).duplicate,true);
+  assert.deepEqual(r.read().pool,retained);
+  const saved=(await peer.canonical()).data.game;
+  assert.equal(saved.tiles['1,0'].id,'L043');assert.equal(saved.tiles['1,0'].revealResolved,true);
+  assert.equal(!!saved.tiles['1,0'].visited,false);
+  const armor=world.heroEffects(saved,'Aldric','buff').filter(effect=>effect.stackingKey==='locationReveal:L043');
+  assert.deepEqual(armor.map(({stat,amount,duration})=>({stat,amount,duration})),[{stat:'armor',amount:1,duration:'startNextHeroActivation'}]);
+  assert.equal(world.heroEffects(saved,'Rowan','buff').length,0);
+ }else{
+  assert.equal(ack(await choice(rejoined,'old-ranger-leave','leave')).result.oldRangerFinished1061,true);
+  assert.equal(ack(await choice(rejoined,'old-ranger-leave','leave')).duplicate,true);
+  assert.deepEqual(r.read().pool,initial.pool);
+  assert.equal(r.read().tiles['1,0'],undefined);
+ }
+ const saved=r.read();
+ assert.deepEqual(saved.hero,{x:0,y:0});assert.equal(saved.actions,0);
+ assert.equal(saved.tiles['0,0'].searchCount,1);assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD079]);
+ assert.deepEqual(saved.lootDeck,initial.lootDeck);assert.deepEqual(saved.inventory,initial.inventory);
+ assert.deepEqual(saved.encDeck,initial.encDeck);
+});
+
+test('SD079 inspection cannot offer protected stack cards or inspect a connected but ineligible Ruins source',()=>{
+ const rules=require('../public/party-resource-extras-v1058.js');
+ const pool=[{id:'sealed',sealed:true},{id:'fixed',fixed:true},{id:'scripted',scripted:true},...vantagePool('L001','L043','L036')];
+ assert.deepEqual(rules.vantagePointOptions({pool},()=>true).map(card=>card.id),['L001','L043']);
+ assert.equal(rules.oldRangerSignalEligible({terrain:'Ruins',traits:['Outdoor','Ruins']}),false);
 });
 
 for(const scenario of [

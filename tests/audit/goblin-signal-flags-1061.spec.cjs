@@ -3539,6 +3539,64 @@ for(const online of [false,true])for(const qualified of [false,true])signalTest(
  }finally{if(peerContext)await peerContext.close();}
 });
 
+function oldRangerView(game=g){
+ const unit=game.heroRuntimeStates.Garruk,tile=game.tiles['1,0'];
+ return {actions:unit.actions,position:[unit.x,unit.y],searches:game.tiles['0,0'].searchCount,
+  pool:game.pool.map(card=>card.id),location:tile?.id||null,visited:!!tile?.visited,
+  discards:(game.partySearchDiscard1058||[]).map(card=>card.id),loot:game.lootDeck,encounters:game.encDeck.map(card=>card.id)};
+}
+
+for(const online of [false,true])for(const reveal of [false,true])signalTest(
+ `SD079 actual paid Old Ranger ${reveal?'reveals the second inspected Location':'explicitly leaves both inspected Locations'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD079',location:'L001',quest:'Q003',event:'WE001',online,actions:1,searchLimit:1,party:['Garruk','Rowan']});
+  const checkpoint=await page.evaluate(()=>{
+   const ids=['L049','L003','L043','L036','L009'];
+   const candidates=ids.map(id=>g.pool.find(tile=>tile.id===id));
+   if(candidates.some(tile=>!tile))throw Error('Q003 must supply all five authored pool Locations.');
+   const town=structuredClone(LOCS.find(tile=>tile.id==='L000'));
+   g.tiles['0,1']={...town,revealed:true,visited:true,revealResolved:true,enemies:[]};
+   g.pool=candidates;
+   return structuredClone({tiles:g.tiles,pool:g.pool});
+  });
+  Object.assign(initial.game,checkpoint);
+  if(peer){fs.writeFileSync(file,JSON.stringify({room,state:initial}));await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');}
+  const before=await page.evaluate(oldRangerView);
+  const armor=await page.evaluate(()=>heroArmorValue('Garruk'));
+  await drawSearch(page,'SD079','Old Ranger');await page.locator('#resolveSearch').click();
+  const dialog=page.getByRole('dialog',{name:'Old Ranger'});
+  await expect(dialog.getByRole('button',{name:'Reveal Woodland Clearing'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Reveal Foggy Meadow'})).toBeVisible();
+  await expect(dialog).not.toContainText(/Ancient Portal|Hunter.s Lodge|Rocky Pass/);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Old Ranger'})).toHaveCount(0);
+  await chooseSearchButton(page,'Old Ranger',reveal?'Reveal Foggy Meadow':'Leave Locations unrevealed',dialogs);
+  const expected={...before,actions:0,searches:1,discards:['SD079'],
+   ...(reveal?{pool:before.pool.filter(id=>id!=='L043'),location:'L043'}:{})};
+  if(reveal){
+   await page.waitForFunction(()=>pLoc?.id==='L043');
+   expect(await page.evaluate(oldRangerView)).toEqual({...before,actions:0,pool:expected.pool});
+   if(!peer){
+    const saved=path.join(server.dir,'old-ranger-held-location.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await page.waitForFunction(()=>pLoc?.id==='L043');
+   }
+   await page.locator('#placements').getByRole('button',{name:/^Place E · rotate/}).first().click();
+  }
+  const check=client=>expect.poll(()=>client.evaluate(oldRangerView)).toEqual(expected);
+  await check(page);
+  await expect.poll(()=>page.evaluate(()=>heroArmorValue('Garruk'))).toBe(armor+Number(reveal));
+  if(peer){await check(peer);expect(await peer.evaluate(oldRangerView,(await canonical(peer)).game)).toEqual(expected);}
+  expect(errors).toEqual([]);
+  await info.attach('old-ranger-native-receipt',{contentType:'application/json',body:JSON.stringify({online,reveal,dialogs,before,
+   settled:await (peer??page).evaluate(oldRangerView)})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 function weatheredMapView(game=g){
  const tile=game.tiles['1,0'];
  return {round:game.round,originSearches:game.tiles['0,0'].searchCount,
