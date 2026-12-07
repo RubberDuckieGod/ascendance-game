@@ -2473,6 +2473,101 @@ for(const solitary of [true,false])test(`EQ133 and EQ143 paid Lunging Strike ${s
  }
 });
 
+test('H015-002 Rubble quote matches the authenticated departure cost while the movement primitive leaves the card held',async()=>{
+ const hero='Lucien',index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const header='const EXTRA_CARDS=',line=index.split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-002');
+ const card={...printed,uid:'actual-lunging-rubble-copy'};
+ const {a,b,canonical,restored}=await starterAttackRoom('LUNGE-RUBBLE-MOVEMENT-BOUNDARY',(g,enemy)=>{
+  Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];
+  g.heroRuntimeStates[hero].hand=[card];
+ });
+ const initial=await canonical(),enemyId=initial.tiles['1,0'].enemies[0].roomEnemyId3301;
+ const plan=require('../public/healing-summons-rules-33627.js').lungingStrikeRubblePlan1061(initial,hero,{cardUid:card.uid,tileKey:'1,0',enemyId});
+ assert.equal(plan.totalCost,2);
+ assert.deepEqual(plan.move.caveInDeparture,{from:'0,0',to:'1,0',location:'L018',cost:1,shared:true});
+ const move=(sender,id)=>sender.rpc('HERO_COMMAND','',{id,hero,changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,free:true,heavySwingFree1061:true,surcharge:1,entryHpDelta:0,
+  caveInDeparture:plan.move.caveInDeparture,
+ }]});
+ assert.equal((await move(b,'peer-rubble-move')).type,'HERO_COMMAND_REJECTED');
+ assert.match((await move(a,'unpaid-rubble-move')).data.reason,/paid general Actions/);
+ const untouched=await canonical();
+ assert.equal(untouched.tiles['0,0'].rubbleSearch,true);
+ assert.equal(S.body(untouched,hero).actions,3);
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'cave-in-move-payment',caveInMovePayment1061:{
+  from:plan.from,to:plan.tileKey,quote:plan.move.caveInDeparture,free:true,
+ }});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const settled=await move(a,'paid-rubble-move');
+ assert.equal(settled.type,'HERO_COMMAND_ACK',settled.data.reason);
+ for(const game of [await canonical(),await restored()]){
+  const unit=S.body(game,hero),source=game.tiles['0,0'];
+  assert.equal(W.key(S.position(game,hero)),'1,0');
+  assert.equal(unit.actions,2);
+  assert.equal(source.rubbleSearch,undefined);
+  assert.equal(source.rubble1058,undefined);
+  assert.deepEqual(source.traits,['Underground','Mine']);
+  // This is the existing Move primitive only. An atomic card cast must also settle the card and hit.
+  assert.deepEqual(unit.hand.map(row=>row.uid),[card.uid]);
+  assert.deepEqual(unit.discard,[]);
+  assert.equal(game.tiles['1,0'].enemies[0].hp,35);
+ }
+});
+
+for(const smoke of [false,true])test(`H015-002 atomic Cave-In card ${smoke?'keeps the paid Move when the chosen E011 escapes':'commits its paid Move and one selected Attack'}`,async()=>{
+ const hero='Lucien',index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const header='const EXTRA_CARDS=',line=index.split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-002');
+ const card={...printed,uid:'held-atomic-rubble-lunge'};
+ const {a,b,file,canonical,restored}=await starterAttackRoom('LUNGE-RUBBLE-ATOMIC-'+(smoke?'ESCAPE':'HIT'),g=>{
+  Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,enemies:[]});
+  g.tiles['1,0'].enemies=[{...copy(C.get('E001')),enemyId:'E001',name:'Unchosen Raider',hp:35,max:35,
+   conditions:[],enemyUid1074:'unchosen-rubble-enemy'}];
+  const id=smoke?'E011':'E001';
+  g.tiles['1,0'].enemies.push({...copy(C.get(id)),enemyId:id,name:smoke?'Selected Assassin':'Selected Raider',
+   hp:35,max:35,conditions:[],enemyUid1074:'selected-rubble-enemy'});
+  g.heroRuntimeStates[hero].hand=[card];
+ });
+ const initial=await canonical(),[bystander,selected]=initial.tiles['1,0'].enemies;
+ const request={cardUid:card.uid,tileKey:'1,0',enemyId:selected.roomEnemyId3301},
+  eventId='lunging-rubble-main-'+(smoke?'escape':'hit');
+ const rules=require('../public/healing-summons-rules-33627.js'),trial=copy(initial);
+ const entry=rules.enterLungingStrikeRubble1061(trial,hero,rules.lungingStrikeRubblePlan1061(trial,hero,request));
+ assert.equal(entry.target?.en.roomEnemyId3301,smoke?undefined:request.enemyId);
+ const hit={enemyId:selected.roomEnemyId3301,incoming:8,afterDamage:8,beforeState:entry.target?.en.enemyState1074,
+  attack:{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,ranged:false,eventId,equipmentCard1061:'H015-002',
+   equipmentCardUid1061:card.uid,damageType:'Physical'}};
+ const cast=(sender,id,claim=request,events=smoke?[]:[hit])=>sender.rpc('COMBAT_COMMAND','',{id,hero,changes:[],
+  weaponAttack33621:{lungingStrikeRubble1061:claim},enemyEvents1074:events});
+ const view=g=>{const body=S.body(g,hero),source=g.tiles['0,0'];return {pos:W.key(S.position(g,hero)),actions:body.actions,
+  held:body.hand.map(row=>row.uid),discard:body.discard.map(row=>row.uid),rubble:source.rubbleSearch,weak:source.rubble1058,traits:source.traits,
+  selected:{hp:W.find(g,selected.roomEnemyId3301,false)?.en.hp,key:W.find(g,selected.roomEnemyId3301,false)?.key},
+  bystander:W.find(g,bystander.roomEnemyId3301,false)?.en.hp};};
+ const before=view(initial);
+ assert.equal((await cast(b,'rubble-wrong-owner')).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await cast(a,'rubble-wrong-copy',{...request,cardUid:'missing-card'})).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await cast(a,'rubble-wrong-target',request,smoke?[hit]:[])).type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(view(await canonical()),before);
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await cast(a,'rubble-paid')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(file+'.tmp');}
+ assert.deepEqual(view(await canonical()),before);
+ const accepted=await cast(a,'rubble-paid');
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await cast(a,'rubble-paid')).data.duplicate,true);
+ const expected={pos:'1,0',actions:1,held:[],discard:[card.uid],rubble:undefined,weak:undefined,traits:['Underground','Mine'],
+  selected:smoke?{hp:35,key:'0,0'}:{hp:27,key:'1,0'},bystander:35};
+ for(const game of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.deepEqual(view(game),expected);
+  if(smoke)assert.equal(starterUsed(game,hero,'EQ143'),undefined);
+  else assert.deepEqual(starterUsed(game,hero,'EQ143'),{round:1,eventId});
+ }
+});
+
 test('H015-002 room moves into the named branch and attacks its selected second Enemy only',async()=>{
  const hero='Lucien',index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
  const header='const EXTRA_CARDS=',line=index.split('\n').find(row=>row.trimStart().startsWith(header)).trim();

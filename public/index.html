@@ -1241,9 +1241,97 @@ function chooseTwinBladesTargets(enemies){
  const selected=indices.map(index=>visible[Number(index)-1]);
  return selected.every(Boolean)&&new Set(selected).size===selected.length?selected:[];
 }
+let scoutAheadDiscardPrompt1061=null;
+async function scoutAheadRoomCommand1061(op,details){
+ const ack=await window.ascExplorationCommand33615?.(op,details,true);
+ if(ack?.rejected){log(ack.reason);return false;}
+ if(!ack&&mpConnected())mpSend('REQUEST_STATE',{});
+ return !!ack;
+}
+async function restoreScoutAheadDraw1061(){
+ const mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room;
+ const pending=g?.scoutAheadDraw1061,offer=pending?.scoutAheadDrawPrivate1061;
+ const current=()=>offer&&g?.scoutAheadDraw1061?.scoutAheadDrawPrivate1061?.token===offer.token&&
+  g.phase==='Hero Phase'&&g.round===pending.round&&mpMode===mode&&mpRoom===room&&controlledHero()==='Lyra'&&
+  (hosted?mpRole==='Lyra'&&mpSocket?.readyState===WebSocket.OPEN&&mpJoinReady:!mpConnected()||mpCanControl('Lyra'));
+ if(!current()||scoutAheadDiscardPrompt1061?.token===offer.token&&scoutAheadDiscardPrompt1061.current())return false;
+ const controller=new AbortController(),prompt={token:offer.token,current,controller};
+ scoutAheadDiscardPrompt1061?.controller.abort();scoutAheadDiscardPrompt1061=prompt;
+ const monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ let retry=false;
+ try{
+  const options=offer.options.map((entry,index)=>({id:entry.uid,label:entry.name,
+   description:offer.options.some(other=>other!==entry&&other.name===entry.name)?`Hand position ${index+1}`:undefined}));
+  const uid=await window.ascGameChoice.choose({title:'Scout Ahead: Discard one card',message:'Choose one card from Lyra’s hand.',
+   options,cancelLabel:null,signal:controller.signal});
+  if(!uid||!current())return false;
+  if(hosted){
+   const resolved=await scoutAheadRoomCommand1061('SCOUT_AHEAD_DISCARD_1061',{token:offer.token,discardUid:uid});
+   retry=!resolved&&current();
+   return resolved;
+  }
+  const card=g.lyraHand.find(entry=>entry.uid===uid);
+  if(!card)return false;
+  discardLyraCard(card);
+  g.lyraDiscard.push(g.scoutAheadDraw1061.card);
+  delete g.scoutAheadDraw1061;
+  log(`Scout Ahead: Lyra discards ${card.name}.`);
+  render();mpScheduleState();return true;
+ }finally{
+  clearInterval(monitor);
+  if(scoutAheadDiscardPrompt1061===prompt)scoutAheadDiscardPrompt1061=null;
+  if(retry)setTimeout(()=>void restoreScoutAheadDraw1061(),0);
+ }
+}
+async function playScoutAhead1061(card){
+ if(legacyHandChoicePending1061||!card.uid)return false;
+ const mode=mpMode,room=mpRoom,hosted=mode==='remote'&&!!room,game=g,round=g.round;
+ const turn=()=>window.ascRoomTurn33618?.state(),activation=turn()?.activationSeq;
+ const canReveal=()=>g.pool.some(tile=>legal(tile,{x:g.lyra.x,y:g.lyra.y}).length);
+ const current=()=>{
+  const held=g.lyraHand.find(entry=>entry.uid===card.uid&&entry.id==='H002-012'&&entry.speed==='Action'&&Number(entry.cost)===1);
+  return held&&g.phase==='Hero Phase'&&g.round===round&&g.lyra.actions-Number(g.lyra.attackOnlyActions||0)>=1&&
+   mpMode===mode&&mpRoom===room&&controlledHero()==='Lyra'&&mpCanControl('Lyra')&&
+   !busy()&&!heroDefeated('Lyra')&&!window.ascStatusRules33627?.actionError(g.lyra)&&
+   (hosted?mpSocket?.readyState===WebSocket.OPEN&&mpJoinReady&&turn()?.turnHero==='Lyra'&&
+    turn()?.activationSeq===activation&&!turn()?.passed?.Lyra&&!turn()?.resolving:g===game)?held:null;
+ };
+ if(!current())return false;
+ const controller=new AbortController(),monitor=setInterval(()=>{if(!current())controller.abort()},100);
+ legacyHandChoicePending1061=true;
+ try{
+  const options=[{id:'reveal',label:'Reveal one connected Location',disabled:!canReveal()},
+   {id:'draw',label:'Draw 2 cards, then discard 1'}];
+  if(lyraStealth())options.push({id:'both',label:'Reveal and draw (Stealth)',disabled:!canReveal()});
+  const choice=await window.ascGameChoice.choose({title:'Scout Ahead',options,cancelLabel:'Keep Card',signal:controller.signal});
+  const held=current();
+  if(!held||!choice)return false;
+  if(choice==='reveal'||choice==='both'){
+   if(!canReveal()||choice==='both'&&!lyraStealth())return false;
+   return playLyraCard(held,{scoutAheadMode:choice==='reveal'?'1':'3'});
+  }
+  if(choice!=='draw')return false;
+  if(hosted)return scoutAheadRoomCommand1061('SCOUT_AHEAD_DRAW_1061',{cardUid:held.uid});
+  g.lyraHand.splice(g.lyraHand.indexOf(held),1);
+  g.lyra.actions--;g.lyra.difficultPrepared=false;
+  const before=g.lyraHand.length;
+  drawLyraCards(2);
+  const drawn=g.lyraHand.length-before;
+  log(`Scout Ahead: Lyra draws ${drawn} ${drawn===1?'card':'cards'}.`);
+  if(g.lyraHand.length){
+   const options=g.lyraHand.map(({uid,name})=>({uid,name}));
+   g.scoutAheadDraw1061={round,card:held,scoutAheadDrawPrivate1061:{token:held.uid,options}};
+  }else g.lyraDiscard.push(held);
+  render();mpScheduleState();
+  void restoreScoutAheadDraw1061();
+  return true;
+ }finally{clearInterval(monitor);legacyHandChoicePending1061=false;}
+}
+
 function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and cannot play Hero cards.');return}if(!mpCanControl('Lyra')){log(`MULTIPLAYER: ${mpRole} cannot play Lyra cards.`);return}
  if(controlledHero()!=='Lyra'||g.phase!=='Hero Phase'||g.lyra.actions<c.cost||busy())return;
  if(c.id==='H002-013'||c.id==='H002-015')return window.ascHealingSummons33627.play(c);
+ if(c.id==='H002-012'&&!choice?.scoutAheadMode)return playScoutAhead1061(c);
  const followUp=window.ascHealingSummonsRules33627?.lyraStrikeFollowUp1061(c.id);
  const twinfang=window.ascTwinfangFlurry1061;
  const twinfangRoute=twinfang?.lyraCardReady(g,'Lyra',c)?twinfang.cardRoute('Lyra',c.id):null;
@@ -1319,12 +1407,12 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
  }else if(c.name==='Shadow Signal'){g.lyra.actions-=c.cost;if(lyraStealth())window.ascStatusRules33627?.breakConcealment(g.lyra);g.shadowSignal=true;log('Shadow Signal: Lyra reveals herself. Exposed attacks gain the card’s team bonus until her next turn.');
  }else if(c.name==='Wall Runner'){g.lyra.actions-=c.cost;lyraMoveChoice('Wall Runner',2);if(!livingEnemies(g.tiles[key(g.lyra.x,g.lyra.y)]).length)g.lyra.stealth=true;
  }else if(c.name==='Scout Ahead'){
-   let p=prompt(`Scout Ahead — choose:\n1. Reveal one unrevealed Location connected to your Location\n2. Draw 2 cards, then discard 1 card${lyraStealth()?'\n3. Do both (Stealth)':''}`,'2');
+   const p=choice?.scoutAheadMode;
    if(p===null)return;
-   if(!['1','2','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
+   if(!['1','3'].includes(p)||(p==='3'&&!lyraStealth()))return;
    if((p==='1'||p==='3')&&!g.pool.some(x=>legal(x,{x:g.lyra.x,y:g.lyra.y}).length)){log('Scout Ahead: no legal unrevealed Location can be connected here. Card was not played.');render();return}
    g.lyra.actions-=c.cost;
-   if(p==='2'||p==='3'){
+   if(p==='3'){
      drawLyraCards(2);
      let cards=g.lyraHand.filter(x=>x.uid!==c.uid);
      let raw=prompt('Scout Ahead: choose 1 Lyra card to discard:\n'+cards.map((x,i)=>`${i+1}. ${x.name}`).join('\n'));
@@ -3261,7 +3349,7 @@ function renderAdventureLog(){let el=$('#log');if(!el||!g)return;let rows=Array.
 function log(x){let el=$('#log');if(g&&!/^STATE: restored shared-game snapshot/.test(String(x))){if(!Array.isArray(g.adventureLog))g.adventureLog=[];g.adventureLog.unshift(String(x));if(g.adventureLog.length>250)g.adventureLog.length=250;}if(el){let d=document.createElement('div');d.textContent=x;el.prepend(d)}}
 function rot(e,n){let x={...e};while(n--)x={N:x.W,E:x.N,S:x.E,W:x.S};return x}
 function livingEnemies(t){return (t.enemies||[]).filter(e=>e.hp>0)}
-function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(window.ascStatus33627?.boneStatusPending?.()||legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascLocationQuestRules33627?.revealChoiceSite(g,controlledHero())||forgottenRemainsSite1061(controlledHero())||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
+function isDifficult(t){return (t.traits||[]).includes('Difficult Terrain')} function engaged(){return livingEnemies(cur()).length>0} function busy(){return !!(window.ascStatus33627?.boneStatusPending?.()||legacyAttackFollowUp1061?.waiting||pendingCommandingViewInspection1061(g)||window.ascLocationQuestRules33627?.revealChoiceSite(g,controlledHero())||forgottenRemainsSite1061(controlledHero())||window.ascHeroAbilityRuntime3361?.inspectionPending?.(g)||window.ascLevel3360?.localNoWitnessesPending?.(g)||pLoc||pSearch||pEnc||g?.caseAreaRevealsRemaining||g?.battlefieldAssessment1061||g?.scoutAheadDraw1061||window.ascRoomBattlefieldAssessmentPending1061?.()||scoutKitLocalOffer1061()||window.ascRoomScoutKitPending1061?.()||window.ascRoomTrackingMapPending1061?.()||window.ascScoutTrackingMapRuntime1061?.pending()||window.ascTomeOffer1061?.()||window.ascEnemyWorld1074?.pendingHoldLineDeparture(g,controlledHero()))}
 function envTerms(t){return [t.terrain,t.type,...(t.traits||[])].filter(Boolean)}
 function accepts(a,b){let bt=envTerms(b);return (a.can||[]).some(x=>bt.includes(x))}
 function originCompatible(origin,newTile){const rules=window.ascLocationQuestRules33627;return accepts(origin,newTile)||rules?.q009RouteLink(g,origin,newTile)||rules?.q038RouteLink(g,origin,newTile)||rules?.q047RouteLink(g,origin,newTile)||rules?.q051ShrineRouteLink(g,origin,newTile)||rules?.q055RouteLink(g,origin,newTile)||rules?.q060RouteLink(g,origin,newTile)||rules?.q068RouteLink(g,origin,newTile)}
@@ -3648,6 +3736,7 @@ function applySerializedGameState(payload){
   const restored=g;
   setTimeout(()=>{if(g===restored)void chooseSecondCaseAreaReveal1061();},0);
  }
+ if(g.scoutAheadDraw1061)setTimeout(()=>void restoreScoutAheadDraw1061(),0);
  if(!scoutKitRoomMode1061())void restoreLocalBattlefieldAssessment1061();
  let s=$('#syncStatus');if(s)s.textContent=`State restored · ${payload.version||'legacy'}`;
 }
@@ -10265,21 +10354,57 @@ if(typeof addHeroCondition==='function'){
   return livingEnemies(tile).filter(en=>!window.ascStatusRules33627.isConcealed(en))
    .map(en=>({en,t:tile,dist:0,key:tileKey}));
  }
+ function lungingStrikeEnemyId(g,en){
+  return g.roomAuthority3300?en.roomEnemyId3301:window.ascEnemyWorld1074.uid(g,en);
+ }
  function lungingStrikeSites(h,card){
-  const world=window.ascEnemyWorld1074,body=st(h),origin=locKey(h);
-  if(window.ascHealingSummonsRules33627.moveError(g,h)||body.partyMoveBlocked1058?.round===g.round)return [];
+  const world=window.ascEnemyWorld1074,rules=window.ascHealingSummonsRules33627,body=st(h),origin=locKey(h);
+  if(rules.moveError(g,h)||body.partyMoveBlocked1058?.round===g.round)return [];
   const available=body.actions-Number(body.attackOnlyActions||0)-extraCardActionCost32611(h,card,body);
   return world.edges(g,origin).flatMap(({key:k})=>{
    if(!world.openRevealedConnection(g,origin,k))return [];
+   const t=g.tiles[k],targets=lungingStrikeTargets(t,k);
+   if(!targets.length)return [];
+   if(g.tiles[origin].rubbleSearch===true){
+    const rubble=rules.lungingStrikeRubblePlan1061(g,h,{cardUid:card.uid,tileKey:k,enemyId:lungingStrikeEnemyId(g,targets[0].en)});
+    return rubble.error?[]:[{k,t,targets,rubble}];
+   }
    const cost=world.moveCost(g,h,k,{free:true});
    if(!cost.allowed||cost.cost>available)return [];
-   const t=g.tiles[k],targets=lungingStrikeTargets(t,k);
-   return targets.length?[{k,t,targets}]:[];
+   return [{k,t,targets}];
   });
+ }
+ function playLungingStrikeRubble(h,c,claim,online){
+  const rules=window.ascHealingSummonsRules33627,world=window.ascEnemyWorld1074;
+  function resolve(){
+   const plan=rules.lungingStrikeRubblePlan1061(g,h,claim);
+   if(plan.error){log(plan.error);return false;}
+   const entered=rules.enterLungingStrikeRubble1061(g,h,plan,claim);
+   if(entered.error){log(entered.error);return false;}
+   if(entered.target){
+    const {en,t,key:k}=entered.target;
+    clearHiddenOnAttack(h);
+    atk(h,plan.card,{en,t,key:k,dist:0});
+   }
+   if(!online)finish(h,c,0);
+   return true;
+  }
+  if(!online)return resolve();
+  if(window.ascCombat33621?.lungingRubblePending?.())return false;
+  const game=g,prior=window.ascApplyingRoom33621,trial=structuredClone(game);
+  delete trial.pendingWeaponAttack33621;
+  trial.pendingEnemyEvents1074=[];
+  window.ascApplyingRoom33621=true;
+  try{g=trial;if(!resolve())return false;}
+  finally{g=game;window.ascApplyingRoom33621=prior;}
+  const events=trial.pendingEnemyEvents1074;
+  for(const event of events)if(event.attack?.equipmentCard1061==='H015-002'&&!event.attack.equipmentRider1061)
+   event.attack.equipmentCardUid1061=claim.cardUid;
+  return window.ascCombat33621.submitLungingRubble(claim,events,trial.pendingWeaponAttack33621,world.C.source.sha256);
  }
  async function chooseHandLungingStrike(h,card){
   const chooser=window.ascGameChoice,world=window.ascEnemyWorld1074;
-  if(!chooser?.choose||pendingHandAttack||!handAttackAvailable(h,card))return false;
+  if(!chooser?.choose||pendingHandAttack||window.ascCombat33621?.lungingRubblePending?.()||!handAttackAvailable(h,card))return false;
   const game=g,mode=mpMode,room=mpRoom,socket=mpSocket,round=g.round,origin=locKey(h);
   const online=mode==='remote'&&room,scope=world.scope(g),actions=heroActionCount(h);
   const activation=window.ascStatusRules33627.activationToken(g,h),weapon=g.equipped?.[h]?.Weapon;
@@ -10297,7 +10422,8 @@ if(typeof addHeroCondition==='function'){
    const sites=lungingStrikeSites(h,card);
    if(!sites.length){log(`${card.name}: no legal connected Location with an Enemy.`);return false}
    const picked=sites.length===1?sites[0].k:await chooser.choose({title:`${card.name}: choose a destination`,
-    options:sites.map(({k,t})=>({id:k,label:t.name})),cancelLabel:'Keep Card',signal:controller.signal});
+    options:sites.map(({k,t,rubble})=>({id:k,label:t.name,...(rubble?{description:`${rubble.totalCost} Actions including the Cave-In departure`}:{})})),
+    cancelLabel:'Keep Card',signal:controller.signal});
    const offered=sites.find(row=>row.k===picked);
    const currentSite=held=>offered&&lungingStrikeSites(h,held).find(row=>row.k===picked&&row.t.id===offered.t.id);
    const held=liveCard(),site=held&&currentSite(held);
@@ -10307,6 +10433,16 @@ if(typeof addHeroCondition==='function'){
    const current=target&&liveCard(),ready=current&&currentSite(current);
    const identity=online&&(target?.en.roomEnemyId3301||target?.en.enemyUid1074);
    const legal=ready?.targets.find(({en})=>identity?(en.roomEnemyId3301||en.enemyUid1074)===identity:en===target.en);
+   if(legal&&ready.rubble){
+    const claim={cardUid:current.uid,tileKey:ready.k,enemyId:lungingStrikeEnemyId(g,legal.en)};
+    if(ready.t.id==='L043'&&ready.t.hiddenMovementByHero33627?.[h]!==g.round&&ready.t.lastHiddenMovementStamp!==`${g.round}:${h}`){
+     const fog=await chooser.choose({title:'Foggy Meadow',options:[{id:'Hidden',label:'Gain Hidden'},
+      {id:'Armor',label:'Gain +1 Armor'}],cancelLabel:'Keep Card',signal:controller.signal});
+     if(!fog||!liveCard())return false;
+     claim.fog=fog;
+    }
+    return playLungingStrikeRubble(h,current,claim,online);
+   }
    return !!legal&&playAgainstHandTargets(h,current,[legal],ready);
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  }
@@ -10692,6 +10828,7 @@ if(typeof addHeroCondition==='function'){
      if(id==='H015-002'){
        const declared=takeHandAttackSelection(h,c,true);
        const site=declared&&lungingStrikeSites(h,c).find(row=>row.k===declared.site.k&&row.t===declared.site.t);
+       if(site?.rubble)return false;
        const target=site?.targets.find(row=>row.en===declared.targets[0].en);
        if(!target)return false;
        const [x,y]=site.k.split(',').map(Number);
@@ -12675,6 +12812,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 (()=>{
  const V='3.30.3';
  let baseline3301=new Map(),combatSeq3301=0,cmd3301=0,flushLock3301=false,shieldChargeAttack3301=null;
+ let lungingRubble3301=null;
  function remote3301(){try{return mpMode==='remote'&&mpConnected()&&!!mpRoom&&!!mpJoinReady}catch(_){return false}}
  function diag3301(type,detail={}){try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'COMBAT',type,detail,s:window.ascDebug3271.snap()})}catch(_){}}
  function condKey3301(v){try{return typeof v==='string'?v:JSON.stringify(v)}catch(_){return String(v)}}
@@ -12715,6 +12853,17 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  }
  function commandId3301(){cmd3301++;return `${mpRoom||'ROOM'}-R${g?.round||0}-${mpRole||'H'}-COMBAT-${Date.now().toString(36)}-${cmd3301.toString(36)}`}
  const sendBefore3301=mpSend;
+ function lungingRubblePending3301(){
+   return lungingRubble3301?.room===mpRoom&&lungingRubble3301.socket===mpSocket&&remote3301();
+ }
+ function submitLungingRubble3301(claim,enemyEvents1074,weaponAttack33621,sourceHash1074){
+   if(!remote3301()||lungingRubblePending3301()||mpRole!=='Lucien')return false;
+   const id=commandId3301();
+   lungingRubble3301={id,room:mpRoom,socket:mpSocket};
+   sendBefore3301('COMBAT_COMMAND',{id,hero:mpRole,round:Number(g.round),reason:'lunging-strike-cave-in',changes:[],
+    weaponAttack33621:{...weaponAttack33621,lungingStrikeRubble1061:claim},enemyEvents1074,sourceHash1074});
+   return true;
+ }
  function flushCombat3301(reason='state-send',shieldCharge=null){
    if(legacyAttackFollowUpHeld1061(mpRole)&&!legacyAttackFollowUp1061.releasing&&
       (!shieldCharge||shieldCharge!==shieldChargeAttack3301))return false;
@@ -12957,6 +13106,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  mpHandleMessage=function(m){
    if(m?.room===mpRoom&&m.type==='COMBAT_STATE'){applyCombat3301(m.data,'combat-state');return}
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_ACK'){
+     if(m.from==='SERVER'&&lungingRubble3301?.id===m.data?.id)lungingRubble3301=null;
      if(m.data?.combat)applyCombat3301(m.data.combat,'combat-ack');
      const request=shieldChargeAttack3301,receipt=m.data?.shieldCharge1061;
      if(request&&m.from==='SERVER'&&request.id===m.data?.id){
@@ -12968,6 +13118,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      return;
    }
    if(m?.room===mpRoom&&m.type==='COMBAT_COMMAND_REJECTED'){
+     if(m.from==='SERVER'&&lungingRubble3301?.id===m.data?.id){
+       lungingRubble3301=null;
+       log(m.data.reason||'Lunging Strike was refused.');
+     }
      if(m.data?.combat)applyCombat3301(m.data.combat,'combat-rejected');
      const request=shieldChargeAttack3301;
      if(request&&m.from==='SERVER'&&request.id===m.data?.id){
@@ -12986,6 +13140,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  // If a page hot-reloads into an already active room, establish the baseline immediately.
  setTimeout(()=>{capture3301('boot');if(remote3301())sendBefore3301('REQUEST_COMBAT_STATE',{})},250);
  window.ascCombat33621={flush:flushCombat3301,rebase:capture3301,settleShieldChargeAttack:settleShieldCharge3301,
+  lungingRubblePending:lungingRubblePending3301,submitLungingRubble:submitLungingRubble3301,
   settleShieldChargePush:(cardUid,eventId,signal)=>settleShieldCharge3301(cardUid,eventId,signal,true)};
  window.ascendance3301=()=>({build:V,authority:'room-combat-ledger',room:mpRoom,role:mpRole,revision:Number(mpRoomRevision||0),combatSeq:combatSeq3301,baselineEnemies:baseline3301.size,pendingDiff:diff3301()});
  window.ASCENDANCE_BUILD=V;

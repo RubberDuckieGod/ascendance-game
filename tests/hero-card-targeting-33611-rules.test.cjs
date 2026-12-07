@@ -71,6 +71,54 @@ function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=f
  return {card,unit,trace,menus,log,play:()=>context.chooseHandLungingStrike('Lucien',unit().hand[0])};
 }
 
+test('H015-002 physical departure quote charges one shared Rubble surcharge and excludes stale or illegal declarations',()=>{
+ const hero='Lucien',card={id:'H015-002',uid:'lunge-shared-rubble',name:'Lunging Strike',cost:1,speed:'Action',category:'Attack'};
+ const unit={x:0,y:0,hp:8,actions:2,hand:[card],discard:[],conditions:[]};
+ const start={id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  revealed:true,rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,edges:{E:true},enemies:[]};
+ const first={hp:6,name:'First Raider',roomEnemyId3301:'first',enemyUid1074:'first-local'};
+ const second={hp:6,name:'Second Raider',roomEnemyId3301:'second',enemyUid1074:'second-local'};
+ const g={phase:'Hero Phase',round:1,activeHero:hero,partyHeroes:[hero,'Aldric'],roomAuthority3300:{turnHero:hero},
+  campaign:{currentQuest:'Q009',instanceId32537:'lunge-shared-rubble'},heroRuntimeStates:{Lucien:unit},
+  tiles:{'0,0':start,'1,0':{id:'L003',name:'Road',revealed:true,edges:{W:true},enemies:[first,second]}}};
+ finaleWorld.state(g);
+ const request={cardUid:card.uid,tileKey:'1,0',enemyId:'second'};
+ const before=JSON.stringify(g),quote=claim=>finaleRules.lungingStrikeRubblePlan1061(g,hero,{...request,...claim});
+ const accepted=quote();
+ assert.equal(accepted.card,card);
+ assert.deepEqual(accepted.move.caveInDeparture,{from:'0,0',to:'1,0',location:'L018',cost:1,shared:true});
+ assert.equal(accepted.terrainCost,0);
+ assert.equal(accepted.totalCost,2);
+ assert.equal(JSON.stringify(g),before);
+ assert.match(quote({cardUid:'stale-physical-copy'}).error,/actual Lunging Strike/);
+ assert.match(quote({tileKey:'2,0'}).error,/open connected revealed Location/);
+ assert.match(quote({enemyId:'second-local'}).error,/visible Enemy/);
+ unit.attackOnlyActions=1;
+ assert.match(quote().error,/2 general Actions/);
+ delete unit.attackOnlyActions;
+ unit.actions=1;
+ assert.match(quote().error,/2 general Actions/);
+ unit.difficultPrepared=true;
+ assert.equal(quote().totalCost,1);
+ assert.equal(quote().move.caveInDeparture.waiver,'prepared');
+ unit.difficultPrepared=false;
+ unit.actions=3;
+ start.rubbleIntroducedDifficultTerrain1058=false;
+ assert.equal(quote().totalCost,3);
+ start.rubbleIntroducedDifficultTerrain1058=true;
+ unit.conditions=['Rooted'];
+ assert.match(quote().error,/cannot Move while Rooted/);
+ unit.conditions=[];
+ second.conditions=['Hidden'];
+ assert.match(quote().error,/visible Enemy/);
+ delete second.conditions;
+ g.roomAuthority3300.turnHero='Aldric';
+ assert.match(quote().error,/Lucien’s Hero turn/);
+ g.roomAuthority3300.turnHero=hero;
+ start.edges.E={open:false};
+ assert.match(quote().error,/open connected revealed Location/);
+});
+
 test('H015-002 requires both named choices before applying Move and one Basic Attack',async()=>{
  const expected=[0,0,3,'physical-lunging-strike'];
  for(const answers of [[null],['East road',null]]){

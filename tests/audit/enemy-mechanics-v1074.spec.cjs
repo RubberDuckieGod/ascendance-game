@@ -1143,6 +1143,69 @@ for(const multi of [false,true])for(const branch of ['draw','reveal']){
  });
 }
 
+for(const multi of [false,true]){
+ test(`H002-012 Scout Ahead draw uses a named mandatory discard in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Lyra'],turnActions:{Lyra:1},
+   cards:{Lyra:['H002-012','H002-012','H002-001']},deckCards:{Lyra:['H002-001','H002-017']},
+   discardCards:{Lyra:['H002-003']}},multi);
+  const [owner,peer]=room.pages,prompts=[];
+  const observeNative=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  };
+  room.pages.forEach(observeNative);
+  const view=game=>({actions:game.lyra.actions,position:[game.lyra.x,game.lyra.y],tiles:Object.keys(game.tiles),
+   hand:game.lyraHand.map(card=>card.uid),deck:game.lyraDeck.map(card=>card.uid),discard:game.lyraDiscard.map(card=>card.uid)});
+  const snapshot=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const play=()=>owner.locator('#lyraHand').getByRole('button',{name:/^Scout Ahead/}).nth(1).click();
+  const chooser=owner.getByRole('dialog',{name:'Scout Ahead',exact:true});
+  const choice=owner.getByRole('dialog',{name:'Scout Ahead: Discard one card',exact:true});
+  try{
+   const before=await snapshot(owner),played=before.hand[1],discarded=before.deck[0];
+   expect(before.actions).toBe(1);
+   expect(before.hand).toHaveLength(3);
+   expect(before.deck).toHaveLength(2);
+   await play();
+   await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await snapshot(owner)).toEqual(before);
+   await play();
+   await chooser.getByRole('button',{name:'Draw 2 cards, then discard 1',exact:true}).click();
+   await expect(choice.getByRole('button',{name:/^Quick Strike/})).toHaveCount(2);
+   await expect(choice.getByRole('button',{name:'Wall Runner',exact:true})).toBeVisible();
+   await owner.keyboard.press('Escape');
+   await expect(choice).toBeVisible();
+   const pending={...before,actions:0,hand:before.hand.filter(uid=>uid!==played)};
+   if(multi){
+    await expect(peer.getByRole('dialog',{name:/Scout Ahead/})).toHaveCount(0);
+    expect((await canonical(peer)).scoutAheadDraw1061?.scoutAheadDrawPrivate1061).toBeUndefined();
+   }else{
+    pending.hand.push(...before.deck);pending.deck=[];
+   }
+   await expect.poll(()=>snapshot(owner)).toEqual(pending);
+
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Scout Ahead pending discard'));
+    await open(owner);
+    await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','SCOUT-AHEAD-RELOAD','Lyra');lobbyClose();applyLoadedSave(payload)},saved);
+   }
+   observeNative(owner);
+   await expect(choice).toBeVisible();
+   await expect.poll(()=>snapshot(owner)).toEqual(pending);
+   await choice.getByRole('button',{name:/^Quick Strike/}).nth(1).click();
+   const expected={...pending,hand:[...before.hand.filter(uid=>uid!==played),before.deck[1]],
+    deck:[],discard:[...before.discard,discarded,played]};
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(expected);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   expect(prompts).toEqual([]);
+   await info.attach('scout-ahead-draw-physical-choices',{body:JSON.stringify({before,pending,expected}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'reveal'],[true,true,'both']]){
  test(`H002-019 Case the Area ${branch} uses named choices and one paid card in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const actions=branch==='inspect'?2:1;
@@ -3253,6 +3316,62 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging S
   await reload(room,0,{claimTurn:false});
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   await info.attach('named-lunging-strike',{contentType:'application/json',body:JSON.stringify({hosted:multi,cardUid:uid,before,settled:after})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const smoke of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike settles shared Cave-In ${smoke?'when the selected Assassin escapes':'before attacking the named Enemy'}`,async({browser},info)=>{
+ const hero='Lucien',tiles={
+  '0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',edges:{W:true,E:true},
+   traits:['Underground','Mine','Difficult Terrain'],rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true},
+  '-1,0':{name:'West passage',edges:{E:true}},
+  '1,0':{name:'East passage',edges:{W:true}},
+ };
+ const enemy=(key,name,id='E001')=>({id,key,patch:{name,hp:30,max:30,armor:0}});
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{Lucien:3},keepStartingEquipment:hero,
+  cards:{Lucien:['H015-002']},heroes:{Aldric:{key:'-2,0'}},tiles,enemies:[
+   enemy('-1,0','West Raider'),enemy('1,0','East lookout'),enemy('1,0','East rearguard',smoke?'E011':'E001'),
+  ]},multi);
+ const [owner,peer]=room.pages,native=[];
+ owner.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Lucien'),mine=g.tiles['0,0'];
+  return {x:body.x,actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   rubble:[mine.rubbleSearch??null,mine.rubble1058??null],traits:mine.traits,
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en,key})=>[en.name,{hp:en.hp,key}]))};
+ });
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Lunging Strike · 1',exact:true});
+ const site=owner.getByRole('dialog',{name:'Lunging Strike: choose a destination',exact:true});
+ const target=owner.getByRole('dialog',{name:'Lunging Strike: choose an Enemy',exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({x:0,actions:3,rubble:[true,1],traits:['Underground','Mine','Difficult Terrain'],
+   discard:[],enemies:{'West Raider':{hp:30,key:'-1,0'},'East lookout':{hp:30,key:'1,0'},'East rearguard':{hp:30,key:'1,0'}}});
+  await card.click();
+  await expect(site.getByRole('button',{name:/^West passage/})).toBeVisible();
+  await site.getByRole('button',{name:/^East passage/}).click();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Lunging Strike: choose an Enemy',exact:true})).toHaveCount(0);
+  await target.getByRole('button',{name:'Keep Card',exact:true}).click();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await card.click();
+  await site.getByRole('button',{name:/^East passage/}).click();
+  await target.getByRole('button',{name:/^East rearguard/}).click();
+  const expected={x:1,actions:1,hand:[],discard:[uid],rubble:[null,null],traits:['Underground','Mine'],
+   enemies:{...before.enemies,'East rearguard':smoke?{hp:30,key:'0,0'}:{hp:expect.any(Number),key:'1,0'}}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const settled=await read(owner);
+  if(!smoke)expect(settled.enemies['East rearguard'].hp).toBeLessThan(30);
+  if(peer){
+   const packets=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>
+    message.data?.weaponAttack33621?.lungingStrikeRubble1061).map(({message})=>message));
+   expect(packets).toHaveLength(1);
+   expect(packets[0].type).toBe('COMBAT_COMMAND');
+   expect(packets[0].data.weaponAttack33621.lungingStrikeRubble1061.cardUid).toBe(uid);
+   expect(packets[0].data.enemyEvents1074).toHaveLength(smoke?0:1);
+  }
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+  expect(native).toEqual([]);
+  await info.attach('lunging-strike-shared-rubble',{contentType:'application/json',body:JSON.stringify({hosted:multi,smoke,before,settled})});
  }finally{await room.close()}
 });
 
