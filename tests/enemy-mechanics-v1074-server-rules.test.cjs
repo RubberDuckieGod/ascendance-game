@@ -34,6 +34,58 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('EQ017 hosted Basic Attack spends the current paid marker and applies the exact threshold before Barrier',async()=>{
+ const scenarios=[
+  ['above',2,7,[],1],
+  ['threshold',2,8,[],2],
+  ['barrier',4,16,[{name:'Barrier',remaining:2}],2],
+ ];
+ for(const [label,hp,max,conditions,damage]of scenarios){
+  const hero='Lyra';
+  const {a,b,name}=await room('E001',{enemy:{hp,max,maxHp:max,conditions},setup(g){
+   g.equipped[hero].Weapon='EQ017';
+  }});
+  const read=async()=>(await b.canonical()).data.game;
+  const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+  const marker=require('node:crypto').randomUUID(),eventId='executioner-hit-'+label;
+  const attack={eventId,executionerBasic1061:marker,equipmentCard1061:'BASIC',attackerId:hero,attackerKind:'hero',
+   isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical'};
+  const proposal={id:'executioner-basic-'+label,changes:[{enemyId,hpDelta:-damage,remove:hp===damage}],
+   enemyEvents1074:[{enemyId,beforeState:enemy.enemyState1074||{},incoming:1,afterDamage:damage,attack}]};
+  const commit=(client=a,command=proposal)=>client.rpc('COMBAT_COMMAND','',command);
+  assert.match((await commit()).data.reason,/current paid Basic Attack/);
+  const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'executioner-basic-attack-payment:'+marker,
+   combatPending33621:true,transaction:'33621'});
+  assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+  const funded=await read();
+  assert.equal(S.body(funded,hero).actions,S.body(before,hero).actions-1);
+  assert.equal((await commit(b)).type,'COMBAT_COMMAND_REJECTED');
+  for(const changes of [{equipmentCard1061:'H004-002'},{equipmentRider1061:true},{executionerBasic1061:require('node:crypto').randomUUID()}]){
+   const forged=copy(proposal);Object.assign(forged.enemyEvents1074[0].attack,changes);
+   assert.equal((await commit(a,forged)).type,'COMBAT_COMMAND_REJECTED');
+  }
+  const file=path.join(dir,name+'.json');
+  if(label==='barrier'){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    assert.match((await commit()).data.reason,/could not be saved/);
+    assert.deepEqual(await read(),funded);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const settled=await commit();
+  assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+  assert.equal((await commit()).data.duplicate,true);
+  assert.equal((await commit(a,{...proposal,id:proposal.id+'-again'})).type,'COMBAT_COMMAND_REJECTED');
+  const after=await read(),remaining=W.find(after,enemyId,false)?.en;
+  assert.equal(S.body(after,hero).actions,S.body(funded,hero).actions);
+  assert.equal(remaining?.hp??0,hp-damage);
+  if(remaining)assert.equal(S.has(remaining,'Barrier'),false);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(W.find(saved,enemyId,false)?.en.hp??0,hp-damage);
+  assert.equal(saved.enemyRules1074.heroActionSpends[hero].executionerBasic1061,undefined);
+ }
+});
+
 test('EQ120 hosted Starfall saves one grouped roll and expires the exact Afterglow after two round advances',async()=>{
  const staff=W.starfallStaff1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:40,max:40,armor:1},setup(g,first){

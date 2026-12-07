@@ -18,6 +18,42 @@ function fixture(weapon) {
 }
 const bonus = (g) => A.resolve(g,'Aldric',target).breakdown.weapon;
 
+test('EQ017 Executioner’s Axe reads the exact pre-hit fraction and resolves its Basic Attack damage through Barrier',()=>{
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
+  equipmentCard1061:'BASIC',executionerBasic1061:'basic-executioner'};
+ const damage=(hp,max,conditions=[],changes={})=>{
+  const game=fixture('EQ017'),enemy={...W.C.get('E001'),enemyId:'E001',hp,max,conditions};
+  game.tiles['0,0'].enemies.push(enemy);
+  const result=W.damageEnemy(game,enemy,1,{...attack,...changes});
+  return [result.damage,result.defeated,enemy.hp,S.has(enemy,'Barrier')];
+ };
+ assert.deepEqual(damage(2,7),[1,false,1,false]);
+ assert.deepEqual(damage(2,8),[2,true,0,false]);
+ assert.deepEqual(damage(4,16,[{name:'Barrier',remaining:2}]),[2,false,2,false]);
+ assert.deepEqual(damage(4,15,[{name:'Barrier',remaining:2}]),[0,false,4,true]);
+ for(const source of [{weaponAttack:false},{equipmentCard1061:'H004-002'},{equipmentRider1061:true},
+  {isAttack:false},{grant:{cardId:'H001-020'}},{executionerBasic1061:undefined}]){
+  assert.deepEqual(damage(2,8,[],source),[1,false,1,false]);
+ }
+});
+
+test('EQ017 legacy context excludes the typed Basic Attack and Spells while retaining its exact Weapon card threshold',()=>{
+ const fs=require('node:fs'),vm=require('node:vm'),game=fixture('EQ017');
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const start=html.indexOf('function equipmentAttackContext321(');
+ const end=html.indexOf('function equipmentAfterDamage321(',start);
+ assert.ok(start>=0&&end>start);
+ const context={g:game,eqIds321:()=>['EQ017'],enemyTags321:()=>'',
+  ascEnemyWorld1074:W,ascStatusRules33627:S,ascMaulOfTheMountain1061:require('../public/maul-of-the-mountain-1061.js')};
+ vm.runInNewContext(html.slice(start,end),context);
+ const quote=(max,card)=>context.equipmentAttackContext321('Aldric',{hp:2,max},card).post;
+ const weapon={id:'H001-003',traits:'Martial',rules:'Make a basic Attack.'};
+ assert.equal(quote(8,weapon),3);
+ assert.equal(quote(7,weapon),0);
+ assert.equal(quote(8,{id:'BASIC'}),0);
+ assert.equal(quote(8,{id:'H004-002',traits:'Arcane; Spell',rules:'Make a basic Attack.'}),0);
+});
+
 test('EQ046 Deadly Aim follows accepted voluntary movement in the current Hero activation',()=>{
  const game = fixture('EQ046');
  S.heroStart(game,'Aldric',{token:'bow-1'});

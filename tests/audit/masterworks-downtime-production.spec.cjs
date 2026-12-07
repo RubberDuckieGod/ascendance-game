@@ -115,6 +115,41 @@ function runeChapelDowntime(state){
  return state;
 }
 
+function spiritCourtRunicDowntime(earned){
+ const carried=earned.game;
+ if(!carried.inventory.Aldric.some(item=>item.id==='LT064')||carried.campaign.runeChapelGathering1061?.quest!=='Q034'){
+  throw Error('Expected the Enchanted Dust gathered at Rune Chapel.');
+ }
+ init('Q046',carried.partyHeroes);
+ const court=LOCS.find(tile=>tile.id==='L129');
+ if(g.tiles['0,0']?.id!=='L125'||!court)throw Error('Expected the authored Eldergrove and Spirit Court.');
+ g.tiles['1,0']={...court,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>tile.id!==court.id);
+ g.hero={x:1,y:0};
+ if(g.lyra)Object.assign(g.lyra,{x:1,y:0});
+ for(const key of ['gold','lootDeck','lootDiscard','inventory','equipmentDecks','equipped','partyQuestItems']){
+  g[key]=structuredClone(carried[key]);
+ }
+ const completed={quest:'Q046',event:'WE016',day:8,outcome:'Completed'};
+ Object.assign(g.campaign,{day:9,downtime:true,
+  lastQuestOutcome:completed,history:[completed],questStatus:{Q046:'Completed'},
+  professionMastery3280:{Enchanting:2},factionReputation3342:{spiritCourt:1},c4SavedSites:['L129'],
+  serviceAccess:{L129:true},afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q046:true}});
+ ascMasterworksDowntimeCapability1061.preserve(carried,g);
+ if(!ascMasterworksDowntimeCapability1061.enabled(g))throw Error('Expected Masterworks crafting in the resumed campaign.');
+ ascFirstVisit1061.campaignState(g).used.L129={hero:'Aldric',quest:'Q046',day:8,declined:true};
+ const state=serializableGameState();
+ state.adventureStarted32723=state.game.adventureStarted32723=true;
+ return state;
+}
+
+async function openSpiritCourtActivities(page){
+ const firstVisit=page.locator('dialog[data-first-visit-feature1061="L125"]');
+ await firstVisit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await expect(firstVisit).not.toBeVisible();
+ await openActivities(page);
+}
+
 const runeChapelAccess=page=>page.evaluate(()=>g.campaign.runeChapelGathering1061??null);
 
 async function gatherRune(page,id,name,previousQuantity=0){
@@ -168,6 +203,12 @@ async function runeChapelSoloCraft(page,{materialId,materialName,startingMateria
   runeChapelDowntime(save.state);
   await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},save);
   await gatherRune(page,materialId,materialName,startingMaterials.filter(id=>id===materialId).length);
+  if(followUp){
+   const gathered=await page.evaluate(()=>serializableGameState());
+   const court=await page.evaluate(spiritCourtRunicDowntime,gathered);
+   await page.evaluate(state=>{closeInventory();lobbyClose();applyLoadedSave(state);},court);
+   await openSpiritCourtActivities(page);
+  }
   await craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold});
   if(followUp){
    await craftWithRuneChapelGathering(page,{...followUp,firstCraft:false});
@@ -191,7 +232,7 @@ for(const row of [
  await runeChapelSoloCraft(page,row);
 });
 
-test('LT069 solo pays CR152 and CR153 with the Rune Chapel supply and reloads the settled exchange',async({page})=>{
+test('LT069 solo pays CR152 and CR153 at Spirit Court with the Rune Chapel supply and reloads',async({page})=>{
  await runeChapelSoloCraft(page,{
   materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT057','LT052','LT061'],
   recipeId:'CR152',materials:['LT057','LT064','LT052'],resultId:'LT069',gold:15,
@@ -199,7 +240,7 @@ test('LT069 solo pays CR152 and CR153 with the Rune Chapel supply and reloads th
  });
 });
 
-test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the paid Runic Ink craft',async({browser})=>{
+test('Friendly hosted Spirit Court spends the Q034 Rune Chapel supply on CR152 and CR153',async({browser})=>{
  const server=await isolatedServer(),contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
   const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -220,9 +261,16 @@ test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the
   await join(owner,downtime,'Aldric');await join(peer,downtime,'Lyra');
   await gatherRune(owner,'LT064','Enchanted Dust');
   await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT064')?.qty)).toBe(1);
+  const gathered=JSON.parse(fs.readFileSync(path.join(server.dir,downtime+'.json'),'utf8')).state;
+  await Promise.all([load(owner,server),load(peer,server)]);
+  const court=await owner.evaluate(spiritCourtRunicDowntime,gathered);
+  const courtRoom=room+'COURT',courtFile=path.join(server.dir,`${courtRoom}.json`);
+  fs.writeFileSync(courtFile,JSON.stringify({room:courtRoom,state:court}));
+  await join(owner,courtRoom,'Aldric');await join(peer,courtRoom,'Lyra');
+  await openSpiritCourtActivities(owner);
   await craftWithRuneChapelGathering(owner,{recipeId:'CR152',materials:['LT057','LT064','LT052'],resultId:'LT069',gold:15});
   await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT069')?.qty)).toBe(1);
-  const persisted=JSON.parse(fs.readFileSync(path.join(server.dir,downtime+'.json'),'utf8')).state.game;
+  const persisted=JSON.parse(fs.readFileSync(courtFile,'utf8')).state.game;
   expect(persisted.inventory.Aldric).not.toContainEqual(expect.objectContaining({id:'LT064'}));
   expect(persisted.inventory.Aldric).toContainEqual(expect.objectContaining({id:'LT069',qty:1}));
   await craftWithRuneChapelGathering(owner,{recipeId:'CR153',materials:['LT061','LT069'],resultId:'LT064',gold:12,firstCraft:false});

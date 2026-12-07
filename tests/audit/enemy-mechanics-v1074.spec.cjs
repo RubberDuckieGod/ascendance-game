@@ -275,6 +275,43 @@ async function claim(room,hero){
  return page;
 }
 
+for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Basic Attack uses the printed Executioner’s Axe Health threshold`,async({browser},info)=>{
+ const room=await setup(browser,{party:hosted?['Aldric','Lyra']:['Aldric'],actor:'Aldric',turnActions:{Aldric:4},
+  equipped:{Aldric:{Weapon:'EQ017'}},enemies:[
+   {id:'E001',patch:{hp:2,max:7,armor:50}},
+   {id:'E002',patch:{hp:2,max:8,armor:50}},
+   {id:'E004',patch:{hp:4,max:16,armor:50,conditions:[{name:'Barrier',remaining:2}]}},
+  ]},hosted);
+ const [owner]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({actions:g.roomAuthority3300?.actions.Aldric??g.actions,
+  health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[enemyId322(en),en.hp])),
+  barriers:ascEnemyWorld1074.all(g).filter(({en})=>ascStatusRules33627.has(en,'Barrier')).map(({en})=>enemyId322(en)),
+  kills:g.heroKills3259?.Aldric??0}));
+ const attack=async target=>{
+  await owner.locator('#attack').click();
+  await chooseAttackTarget(owner,'Choose attack target',target);
+ };
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:4,health:{E001:2,E002:2,E004:4},barriers:['E004']});
+  await attack('Goblin Raider');
+  const above={...before,actions:3,health:{E001:1,E002:2,E004:4}};
+  await check(above);
+  await attack('Goblin Archer');
+  const exact={...above,actions:2,health:{E001:1,E004:4},kills:before.kills+1};
+  await check(exact);
+  await attack('Goblin Scout');
+  const defended={...exact,actions:1,health:{E001:1,E004:2},barriers:[]};
+  await check(defended);
+  expect(native).toEqual([]);
+  await info.attach('executioner-axe-basic-threshold',{body:JSON.stringify({hosted,before,above,exact,defended}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true]){
  const mode=multi?'room':'solo';
  test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser})=>{

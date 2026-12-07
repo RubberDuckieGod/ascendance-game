@@ -957,16 +957,42 @@ test('CR154 transfers either available Arcane Resin copy and refuses an exhauste
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR154'));
 });
 
-test('LT069 CR152 and CR153 exchange exact stocked results without recycling the spent copies',()=>{
+test('LT069 CR152 and CR153 require the working Enchanting Table and exchange exact stocked results',()=>{
  const g=crafter('CR152');
  const loot=id=>({key:'loot:'+id,kind:'loot',id,qty:1});
  g.campaign.professionMastery3280={Enchanting:2};
+ g.campaign.factionReputation3342={spiritCourt:1};
+ g.campaign.c4SavedSites=['L129'];
+ g.campaign.serviceAccess={L129:true};
  g.inventory.Rowan.push(loot('LT061'));
  g.inventory.Lyra=[loot('LT069')];
  g.lootDeck=['LT069','LT034','LT064'];
  g.lootDiscard=[];
- g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,facilities:['Enchanting Table'],enemies:[]}};
+ g.tiles={'0,0':{id:'L129',name:'Spirit Court',revealed:true,enemies:[]}};
+ g.heroRuntimeStates={Rowan:{x:0,y:0,hp:9,actions:2}};
  g.actions=2;
+ const checkRequirements=(game,id)=>{
+  const recipe=rules.recipe(id);
+  assert.deepEqual([recipe.tool,recipe.tier,recipe.actions],['Enchanting Table','II',2]);
+  const denied=[
+   [trial=>{trial.tiles['0,0']={id:'L174',name:'Tidecave Mouth',revealed:true,enemies:[]};},/Requires Enchanting Table/],
+   [trial=>{trial.tiles['0,0']={id:'L089',name:'High Forge',revealed:true,facilities:['Forge'],enemies:[]};},/Requires Enchanting Table/],
+   [trial=>{trial.campaign.facilityChanges={L129:{disabled:['Enchanting Table']}};},/Requires Enchanting Table/],
+   [trial=>{trial.campaign.factionReputation3342.spiritCourt=0;},/Requires Enchanting Table/],
+   [trial=>{trial.campaign.professionMastery3280.Enchanting=1;},/Enchanting Tier II/],
+   [trial=>{trial.gold=recipe.gold-1;trial.campaign.researchPrep3252={Rowan:{Blacksmithing:25}};},
+    new RegExp(`Gold ${recipe.gold-1}/${recipe.gold}`)],
+  ];
+  for(const {id:material} of recipe.materials){
+   denied.push([trial=>{trial.inventory.Rowan=trial.inventory.Rowan.filter(item=>item.id!==material);},/Missing .*0\/1/]);
+  }
+  for(const [mutate,reason] of denied){
+   const trial=structuredClone(game);mutate(trial);
+   assert.match(rules.craftState(trial,'Rowan',id).error,reason);
+   unchangedAfterError(trial,()=>rules.craft(trial,'Rowan',id));
+  }
+ };
+ checkRequirements(g,'CR152');
  const beforeGold=g.gold;
  const ink=rules.craft(g,'Rowan','CR152');
  assert.equal(ink.goldSpent,15);
@@ -974,6 +1000,7 @@ test('LT069 CR152 and CR153 exchange exact stocked results without recycling the
  assert.deepEqual(g.inventory.Rowan,[loot('LT061'),loot('LT069')]);
  assert.deepEqual(g.lootDeck,['LT034','LT064']);
  assert.deepEqual(g.lootDiscard,['LT057','LT064','LT052']);
+ checkRequirements(g,'CR153');
 
  const depleted=structuredClone(g);
  depleted.lootDiscard.push(depleted.lootDeck.pop());
