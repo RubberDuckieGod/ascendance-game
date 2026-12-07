@@ -35,6 +35,8 @@ const cardData={
   text:'Look at up to 2 unrevealed connected Locations. You may reveal one of them without spending an Action.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
   text:'Choose: gain 25 Gold for letting the deserter flee, or draw 1 Travel Encounter at -1 Severity and gain 1 Loot after resolving it.'},
+ SD085:{id:'SD085',uid:'printed-treasure-seeker',name:'Treasure Seeker',elig:['Ruins','Cave','Mine'],
+  text:'Draw 2 Exploration cards. Choose 1 to resolve and discard the other. Do not draw again for terrain mismatch.'},
  SD092:{id:'SD092',name:'Shamanic Markings',elig:['Ruins','Ritual Site','Goblin Camp'],
   text:'The next time a Hero would gain Burning, Poisoned, or Weakened this round, ignore that Condition.'},
 };
@@ -150,6 +152,93 @@ test('SD027 cannot be drawn at Forest Path despite a client-supplied eligible ID
  assert.deepEqual(after.searchDeck,[cardData.SD027]);
  assert.equal(after.campaign.keptForgottenKey1061,undefined);
 });
+
+
+const treasureSites=[
+ {id:'L002',name:'Dense Woods',terrain:'Forest',traits:['Outdoor','Forest'],can:['Forest','Meadow','River'],edges:{N:true,S:true}},
+ {id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine'],can:['Cave','Mine','Hills','Goblin Mine'],edges:{N:true,S:true}},
+ {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],can:['Forest','Road','Meadow','Hills','River'],edges:{N:true,S:true}},
+];
+test('SD085 a paid Treasure Seeker Search draws exactly the next two physical Locations',async t=>{
+ const r=await room(t,'SD085',{location:'L005',terrain:'Ruins',locationTraits:['Ruins'],locationPool:treasureSites,
+  locationShape:{can:['Forest','Hills','Road','Ruins']}});
+ const {socket:owner}=r.owner,{socket:peer}=r.peer;
+ const drawn=ack(await r.draw());
+ assert.equal(drawn.turn.actions.Aldric,0);
+ const opened=ack(await search(owner,'SEARCH_RESOLVE',{treasureSeekerDirection1061:'N'}));
+ const {token,cards}=opened.result.pending.treasureSeekerOffer1061;
+ assert.deepEqual(cards.map(({id,placeable})=>[id,placeable]),[['L002',true],['L018',false]]);
+ assert.deepEqual(r.read().pool.map(card=>card.id),['L002','L018','L001']);
+ const choose={id:'treasure-seeker-physical-pair',treasureSeekerChoice1061:{token,id:'L002'}};
+ assert.equal((await search(peer,'SEARCH_RESOLVE',choose)).type,'EXPLORATION_COMMAND_REJECTED');
+ for(const id of ['L018','L001'])assert.equal((await search(owner,'SEARCH_RESOLVE',{
+  ...choose,id:`treasure-seeker-reject-${id}`,treasureSeekerChoice1061:{token,id},
+ })).type,'EXPLORATION_COMMAND_REJECTED');
+ const reserved=r.read();
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await search(owner,'SEARCH_RESOLVE',choose)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(r.read(),reserved);
+ const picked=ack(await search(owner,'SEARCH_RESOLVE',choose));
+ assert.equal(picked.result.pending.tile.id,'L002');
+ assert.equal(picked.turn.actions.Aldric,0);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',choose)).duplicate,true);
+ assert.deepEqual(r.read().pool.map(card=>card.id),['L001']);
+ assert.deepEqual(r.read().explorationDiscard3304,[treasureSites[1]]);
+ const rejected=await search(owner,'EXPLORE_REPLACE',{tileId:'L001'});
+ assert.match(rejected.data.reason,/chosen through Treasure Seeker/);
+ await r.reset();
+ const {socket:restored}=await r.join('Aldric',r.owner.token);
+ const place={id:'treasure-seeker-placement',tileId:'L002',x:0,y:-1,edges:{N:true,E:false,S:true,W:false}};
+ const settled=ack(await search(restored,'EXPLORE_PLACE',place));
+ assert.equal(settled.result.treasureSeekerFinished1061,true);
+ assert.equal(settled.turn.actions.Aldric,0);
+ assert.equal(ack(await search(restored,'EXPLORE_PLACE',place)).duplicate,true);
+ const game=r.read();
+ assert.equal(game.tiles['0,-1'].id,'L002');
+ assert.deepEqual(game.hero,{x:0,y:0});
+ assert.equal(game.tiles['0,0'].searchCount,1);
+ assert.deepEqual(game.pool,[treasureSites[2]]);
+ assert.deepEqual(game.explorationDiscard3304,[treasureSites[1]]);
+ assert.deepEqual(game.partySearchDiscard1058,[cardData.SD085]);
+});
+
+
+for(const scenario of [
+ {label:'two incompatible Locations without inspecting the third',pool:[treasureSites[1],
+  {...treasureSites[1],id:'L031',name:'Goblin Mines'},treasureSites[0]],reason:/Neither drawn Location fits/},
+ {label:'one remaining Location',pool:[treasureSites[0]],reason:/requires two available Exploration cards/},
+])test(`SD085 preserves Search and pool custody with ${scenario.label}`,async t=>{
+ const r=await room(t,'SD085',{location:'L005',terrain:'Ruins',locationTraits:['Ruins'],locationPool:scenario.pool,
+  locationShape:{can:['Forest','Hills','Road','Ruins']}});
+ const {socket:owner}=r.owner,{socket:peer}=r.peer;
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,0);
+ const before=r.read();
+ const refused=await search(owner,'SEARCH_RESOLVE',{treasureSeekerDirection1061:'N'});
+ assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED');
+ assert.match(refused.data.reason,scenario.reason);
+ assert.deepEqual(r.read(),before);
+ const held=(await peer.canonical()).data;
+ assert.equal(held.game.roomAuthority3300.actions.Aldric,0);
+ assert.deepEqual(held.explorationAuthority3305.pendingByHero.Aldric.card,cardData.SD085);
+ assert.deepEqual(held.game.pool,scenario.pool);
+ assert.equal(held.game.tiles['0,0'].searchCount,0);
+ const command={id:'cancel-unresolveable-treasure-seeker'};
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await search(owner,'SEARCH_CANCEL',command)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(r.read(),before);
+ const returned=ack(await search(owner,'SEARCH_CANCEL',command));
+ assert.equal(returned.turn.actions.Aldric,1);
+ assert.equal(ack(await search(owner,'SEARCH_CANCEL',command)).duplicate,true);
+ const saved=r.read();
+ assert.equal(saved.tiles['0,0'].searchCount,0);
+ assert.deepEqual(saved.pool,scenario.pool);
+ assert.deepEqual(saved.explorationDiscard3304??[],[]);
+ assert.deepEqual(saved.searchDeck,[cardData.SD085]);
+ assert.deepEqual(saved.partySearchDiscard1058??[],[]);
+});
+
 for(const scenario of [
  {label:'Q006 cleared camp',quest:'Q006',event:'WE002',gold:25},
  {label:'Q008 before any Siege Engine',quest:'Q008',event:'WE003',gold:25},

@@ -110,20 +110,20 @@ async function defeats(page,count,onStep){
  }
 }
 
-async function forge(page,profession,recipe,tool,gold){
- await page.evaluate(profession=>{
+async function forge(page,profession,recipe,tool,gold,{siteId='L089',mastery=7}={}){
+ await page.evaluate(({profession,siteId,mastery})=>{
   const save=buildSaveFile('Earned beast materials'),game=save.state.game,c=game.campaign;
-  const tile=structuredClone(LOCS.find(tile=>tile.id==='L089'));
+  const tile=structuredClone(LOCS.find(tile=>tile.id===siteId));
   game.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[]}};
   game.hero={x:0,y:0};game.actions=3;
   const end={quest:'Q025',event:'WE009',day:1,outcome:'Completed'};
   Object.assign(c,{currentQuest:'Q025',activeEvent:'WE009',day:2,downtime:true,lastQuestOutcome:end,history:[end],
-   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q025:true},serviceAccess:{L089:true},c3SavedFacilities:{L089:true},
-   professionMastery3280:{[profession]:7},factionReputation3342:{}});
+   afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q025:true},serviceAccess:{[siteId]:true},c3SavedFacilities:{[siteId]:true},
+   professionMastery3280:{[profession]:mastery},factionReputation3342:{}});
   c.questStatus.Q025='Completed';
   c.questRewardReceipts33622={[c.instanceId32537+':WE009:Q025:1']:{quest:'Q025',event:'WE009',day:1,outcome:'Completed'}};
   closeInventory();lobbyClose();applyLoadedSave(save);
- },profession);
+ },{profession,siteId,mastery});
  await page.locator('#questTransition').getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').evaluate(button=>button.click());
  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).evaluate(button=>button.click());
@@ -579,6 +579,32 @@ test('LT050 Warg Hunt gives a stocked Thick Hide and Fortress Plate uses both or
  expect(await held(page,'LT050')).toBe(0);
  expect(await held(page,'LT082')).toBe(0);
  expect(await page.evaluate(()=>g.lootDiscard.filter(id=>id==='LT050'))).toEqual(['LT050','LT050']);
+});
+
+test('CR048 spends the last earned Thick Hide for stocked Iron Plate at the Ironhaven Forge',async({page},info)=>{
+ await openEncounter(page,'EN005',3,['LT084','LT050','LT039','LT039'],[['LT039',4],['LT050',1]]);
+ const inspect=()=>page.evaluate(()=>({instance:g.campaign.instanceId32537,gold:g.gold,actions:g.actions,
+  site:g.tiles['0,0'].id,stock:g.equipmentDecks.Uncommon.filter(id=>id==='EQ091').length,
+  carried:g.inventory.Aldric.filter(item=>['LT039','LT050','EQ091'].includes(item.id)).map(item=>[item.id,item.qty]),
+  discard:g.lootDiscard,deck:g.lootDeck}));
+ const before=await inspect();
+ expect(before).toMatchObject({stock:1,carried:[['LT039',4],['LT050',1]]});
+ await defeats(page,1);
+ const firstVisit=page.locator('#firstVisitDialog1061');
+ if(await firstVisit.isVisible())await firstVisit.getByRole('button',{name:'Decline this feature'}).click();
+ await page.locator('#beastEncounterReward1061').getByRole('button',{name:'Draw one source-matched Loot card'}).click();
+ await expect.poll(inspect).toMatchObject({carried:[['LT039',4],['LT050',2]],deck:['LT084','LT039','LT039']});
+ const earned=await inspect();
+ await forge(page,'Blacksmithing','CR048','Forge',55,{siteId:'L088',mastery:2});
+ await expect.poll(inspect).toMatchObject({instance:before.instance,site:'L088',gold:earned.gold-55,actions:3,
+  stock:0,carried:[['EQ091',1]],discard:[...earned.discard,'LT039','LT039','LT039','LT039','LT050','LT050'],deck:earned.deck});
+ const settled=await inspect();
+ const save=await page.evaluate(()=>buildSaveFile('Earned Iron Plate'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntimeRules33622?.craftState);
+ await page.evaluate(data=>{lobbyClose();applyLoadedSave(data)},save);
+ expect(await inspect()).toEqual(settled);
+ await info.attach('cr048-iron-plate-thick-hide',{contentType:'application/json',body:JSON.stringify({before,earned,settled,reopened:await inspect()})});
 });
 
 test('Wolf Pack naturally awards one stocked Wolf Fang after the second actual Wolf across a saved combat',async({page})=>{
