@@ -31,8 +31,18 @@ function prepareEncounter(config){
   g.pool=g.pool.filter(tile=>tile.id!==site.id);
   const physical={...card,uid:'native-crossbows-above',fixedSeverity:config.severity};
   const noncombat=config.curfew?[{...structuredClone(ENCS.find(entry=>entry.id==='EN033')),uid:'native-curfew-pass',fixedSeverity:1}]:[];
-  g.encDeck=[...noncombat,physical];g.encDiscard=[];g.activeEncounter320=null;
+  const threshold=config.crownGate?[{...structuredClone(ENCS.find(entry=>entry.id==='EN035')),uid:'native-suspicion-threshold',fixedSeverity:1}]:[];
+  g.encDeck=[...noncombat,...threshold,physical];g.encDiscard=[];g.activeEncounter320=null;
   g.hp=12;g.lyra.hp=8;g.conditions=[];g.lyra.conditions=[];
+  if(config.crownGate){
+   const gate=structuredClone(LOCS.find(tile=>tile.id==='L064'));
+   g.tiles['0,-1']={...gate,visited:true,revealed:true,revealResolved:true,enemies:[]};
+   g.pool=g.pool.filter(tile=>tile.id!=='L064');
+   g.campaign.genericQuest.counters.suspicion=2;
+   g.campaign.genericQuest.flags.we006Evidence1058=true;
+   g.partyEvidence1058=1;
+   g.inspired=true;
+  }
   if(config.severity<5){
    g.inventory.Aldric=[{key:'equipment:EQ008',kind:'equipment',id:'EQ008',qty:1}];
    g.equipped.Aldric.Weapon='EQ008';
@@ -273,6 +283,52 @@ for(const online of [false,true])test(`WE005 Curfew actual noncombat then first 
   }
   expect(room.errors).toEqual([]);
   await info.attach('valewatch-curfew-native-receipt',{contentType:'application/json',body:JSON.stringify({online,passing,active,receipt})});
+ }finally{if(room)await room.close();await server.close();}
+});
+
+function crownGateSuspicionView(game=g){
+ const read=tile=>tile.enemies.map(enemy=>ascEnemyWorld1074.enemyId(enemy));
+ return {
+  suspicion:game.campaign.genericQuest.counters.suspicion,queued:!!game.partyResourceSources1058?.extra1058?.suspicionReinforcement,
+  used:!!game.campaign.genericQuest.flags.suspicion3Spawned,ward:read(game.tiles['0,0']),gate:read(game.tiles['0,-1']),
+  gold:game.gold,active:game.activeEncounter320?.id||null
+ };
+}
+for(const online of [false,true])test(`EN032 WE006 actual paid threshold defeat sends the queued Veiled Agent through Crown Gate in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN032',site:'L066',quest:'Q016',severity:2,crossbowsAbove:true,crownGate:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  expect(await actor.evaluate(()=>ascEnemyWorld1074.openRevealedConnection(g,'0,0','0,-1'))).toBe(true);
+  const declineFirstVisit=actor.locator('#firstVisitDialog1061[open]').getByRole('button',{name:'Decline this feature',exact:true});
+  const travel=async(id,name)=>{
+   if(!online&&await declineFirstVisit.isVisible())await declineFirstVisit.click();
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await actor.waitForFunction(id=>pEnc?.card?.id===id,id);
+   await expect(actor.locator('#encName')).toHaveText(name);
+   if(!online&&await declineFirstVisit.isVisible())await declineFirstVisit.click();
+   await actor.locator('#resolveEnc').click();
+   await actor.waitForFunction(()=>!pEnc);
+  };
+  await travel('EN035','Quiet Crown Cell');
+  await expect.poll(()=>actor.evaluate(crownGateSuspicionView)).toMatchObject({suspicion:2,queued:false,used:false,ward:['E035'],gate:[]});
+  const actions=await actor.evaluate(()=>g.actions);
+  await actor.locator('#attack').click();
+  const dragonStrike=actor.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike'})
+   .getByRole('button',{name:'Use Dragon Strike',exact:true});
+  await expect.poll(async()=>await dragonStrike.isVisible()||(await actor.evaluate(crownGateSuspicionView)).queued).toBe(true);
+  if(await dragonStrike.isVisible())await dragonStrike.click();
+  const queued={suspicion:3,queued:true,used:false,ward:[],gate:[],gold:62,active:null};
+  await expect.poll(()=>actor.evaluate(crownGateSuspicionView)).toEqual(queued);
+  expect(await actor.evaluate(()=>g.actions)).toBe(actions-1);
+  await travel('EN032','Crossbows Above');
+  const opened={...queued,queued:false,used:true,ward:['E034'],gate:['E036'],active:'EN032'};
+  await expect.poll(()=>actor.evaluate(crownGateSuspicionView)).toEqual(opened);
+  if(peer)expect(await peer.evaluate(crownGateSuspicionView,await canonical(peer))).toEqual(opened);
+  expect(room.errors).toEqual([]);
+  await info.attach('crown-gate-suspicion-native-receipt',{contentType:'application/json',body:JSON.stringify({online,queued,opened})});
  }finally{if(room)await room.close();await server.close();}
 });
 
