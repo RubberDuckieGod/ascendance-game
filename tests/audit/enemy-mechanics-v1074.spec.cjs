@@ -278,6 +278,48 @@ async function claim(room,hero){
  return page;
 }
 
+for(const hosted of [false,true])test(`EQ110 ${hosted?'hosted':'solo'} typed Hero cards recover exactly one Ascendant Will Action per Round`,async({browser},info)=>{
+ const hero='Mira';
+ const room=await setup(browser,{party:hosted?[hero,'Aldric']:[hero],actor:hero,
+  equipped:{[hero]:{Accessory:['EQ110']}},cards:{[hero]:['H010-019','H010-009']}},hosted);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,actions:heroActionCount('Mira'),
+  hand:runtimeHeroState('Mira').hand.map(({id,uid})=>({id,uid})),discard:runtimeHeroState('Mira').discard.map(({id,uid})=>({id,uid})),
+  use:g.ascendantWill1061?.used?.Mira??null}));
+ try{
+  const before=await read(owner),[engineer,turret]=before.hand;
+  expect(before).toMatchObject({actions:3,discard:[],use:null});
+  expect([engineer.id,turret.id]).toEqual(['H010-019','H010-009']);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master Engineer\b/}).click();
+  const first={round:before.round,actions:2,hand:[turret],discard:[engineer],use:{cardUid:engineer.uid,gained:1}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(first);
+  await reload(room);
+  const rejoined=room.pages[0];
+  await expect.poll(()=>read(rejoined)).toEqual(first);
+  await rejoined.locator('#runtimeHeroHand').getByRole('button',{name:/^Deploy Turret\b/}).click();
+  const second={round:before.round,actions:0,hand:[],discard:[engineer,turret],use:first.use};
+  for(const page of [rejoined,...(peer?[peer]:[])])await expect.poll(()=>read(page)).toEqual(second);
+  await info.attach('ascendant-will-physical-card',{contentType:'application/json',body:JSON.stringify({before,first,second})});
+ }finally{await room.close()}
+});
+
+test('EQ110 legacy solo Rallying Chorus recovers one Action after the physical card resolves',async({browser},info)=>{
+ const hero='Cassian';
+ const room=await setup(browser,{party:[hero],actor:hero,equipped:{[hero]:{Accessory:['EQ110']}},
+  cards:{[hero]:['H008-013']},deckCards:{[hero]:['H008-009','H008-012']}});
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Cassian'),
+  hand:runtimeHeroState('Cassian').hand.map(({id,uid})=>({id,uid})),discard:runtimeHeroState('Cassian').discard.map(({id,uid})=>({id,uid})),
+  use:g.ascendantWill1061?.used?.Cassian??null}));
+ try{
+  const before=await read(owner),[chorus]=before.hand;
+  expect(before).toMatchObject({actions:3,hand:[{id:'H008-013'}],discard:[],use:null});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Rallying Chorus\b/}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,hand:[{id:'H008-009'}],discard:[chorus],use:{cardUid:chorus.uid,gained:1}});
+  await info.attach('ascendant-will-legacy-card',{contentType:'application/json',body:JSON.stringify({before,after:await read(owner)})});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Basic Attack uses the printed Executioner’s Axe Health threshold`,async({browser},info)=>{
  const room=await setup(browser,{party:hosted?['Aldric','Lyra']:['Aldric'],actor:'Aldric',turnActions:{Aldric:4},
   equipped:{Aldric:{Weapon:'EQ017'}},enemies:[

@@ -834,7 +834,7 @@ function installStatusAndCardHooks(){
  if(typeof globalThis.playExtraCard==='function'){
   const old=globalThis.playExtraCard;
   globalThis.playExtraCard=function(c){
-   const h=globalThis.controlledHero?.(),game=G(),beforeA=Number(globalThis.heroActionCount?.(h)||0);
+   const h=globalThis.controlledHero?.(),game=G();
    const wandSpell=apprenticeWandSpell(h,c)&&c?.uid&&st(h)?.hand?.some(card=>card.uid===c.uid);
    game.equipmentLootActingHero33612=h;
    const priorCast=equipmentCardCast1085;
@@ -849,9 +849,6 @@ function installStatusAndCardHooks(){
       const wand=globalThis.ascApprenticeWand1061;
       wand.record(game,h,wand.firstCast(game,h,c));
      }
-    }
-    if(eq(h,'EQ110')&&Number(c?.cost||0)>=2&&Number(globalThis.heroActionCount?.(h)||0)<beforeA&&markOnce(h,'eq110','round')){
-     addActions(h,1);logx('Relic of Ascendance — Ascendant Will: recover 1 Action after playing a 2-Action Hero card.');
     }
    }
   };

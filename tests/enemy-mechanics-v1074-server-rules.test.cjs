@@ -34,6 +34,58 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+test('EQ110 hosted Ascendant Will settles the held typed card, rolls back payment and survives rejoin',async()=>{
+ const hero='Mira';
+ const engineer={id:'H010-019',uid:'relic-engineer',name:'Master Engineer',cost:2,speed:'Action'};
+ const turret={id:'H010-009',uid:'relic-turret',name:'Deploy Turret',cost:2,speed:'Action'};
+ const {a:wearer,b:peer,name}=await room('E001',{owner:hero,setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,actions:0,x:0,y:0,conditions:[],hand:[engineer,turret],deck:[],discard:[]}};
+  g.equipped[hero]={Accessory:['EQ110']};g.inventory[hero]=[];g.equipmentDecks={Mythic:[]};
+  g.tiles['1,0'].enemies=g.tiles['0,0'].enemies;g.tiles['0,0'].enemies=[];
+ }});
+ const read=async actor=>(await actor.canonical()).data.game;
+ const before=await read(wearer);
+ const play=(actor,card,id,extra={})=>actor.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',
+  {cardId:card.id,cardUid:card.uid,id,...extra});
+ assert.equal(S.body(before,hero).actions,3);
+ assert.equal((await play(peer,engineer,'other-hero')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await play(wearer,engineer,'fake-copy',{cardUid:'fake'})).data.reason,/card must be in/);
+ assert.deepEqual(await read(wearer),before);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await play(wearer,engineer,'earned-will')).data.reason,/could not be saved/);
+  assert.deepEqual(await read(wearer),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await play(wearer,engineer,'earned-will');
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.equal(accepted.data.result.cost,2);
+ assert.deepEqual(accepted.data.result.ascendantWill,{cardUid:engineer.uid,gained:1});
+ assert.equal((await play(wearer,engineer,'earned-will')).data.duplicate,true);
+ const settled=await read(peer),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(S.body(settled,hero).actions,2);
+ assert.deepEqual(settled.ascendantWill1061,saved.ascendantWill1061);
+ assert.deepEqual(S.body(saved,hero).discard.map(row=>row.uid),[engineer.uid]);
+ const credential=(await wearer.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const resumed=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:settled.round});
+ assert.equal(resumed.type,'TURN_COMMAND_ACK',resumed.data.reason);
+ const rejoined=await read(restored);
+ assert.equal(rejoined.round,settled.round);
+ assert.equal(S.body(rejoined,hero).actions,2);
+ assert.deepEqual(rejoined.ascendantWill1061,settled.ascendantWill1061);
+ const second=await play(restored,turret,'same-round-second-card');
+ assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+ assert.equal(second.data.result.cost,2);
+ assert.equal(second.data.result.ascendantWill,undefined);
+ const after=await read(peer);
+ assert.equal(S.body(after,hero).actions,0);
+ assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[engineer.uid,turret.uid]);
+ assert.deepEqual(after.ascendantWill1061,settled.ascendantWill1061);
+});
+
 test('EQ017 hosted Basic Attack spends the current paid marker and applies the exact threshold before Barrier',async()=>{
  const scenarios=[
   ['above',2,7,[],1],

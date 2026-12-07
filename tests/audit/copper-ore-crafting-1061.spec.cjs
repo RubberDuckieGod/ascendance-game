@@ -10,8 +10,12 @@ const masterForgeRecipes = require('../master-forge-equipment-proof-data.cjs');
 
 const crossbow = masterForgeRecipes.find(recipe => recipe.id === 'CR031');
 const compass = {
-  id: 'CR051', name: "Scout's Compass", result: 'EQ100', kind: 'equipment', tool: 'Workbench', gold: 35, mastery: 2,
+  id: 'CR051', name: "Scout's Compass", result: 'EQ100', kind: 'equipment', rarity: 'Uncommon', tool: 'Workbench', gold: 35, mastery: 2,
   materials: [['LT032', 'Copper Ore', 1], ['LT051', 'Fine Leather', 1], ['LT069', 'Runic Ink', 1]],
+};
+const charm = {
+  id: 'CR049', name: "Traveler's Charm", result: 'EQ098', kind: 'equipment', rarity: 'Common', tool: 'Workbench', gold: 30, mastery: 2,
+  materials: [['LT051', 'Fine Leather', 1], ['LT063', 'Runestone Fragment', 1], ['LT047', 'Flexible Reed', 1]],
 };
 const lockpick = {
   id: 'CR143', name: 'Lockpick Set', result: 'LT026', kind: 'loot', tool: 'Forge', gold: 12, mastery: 2,
@@ -52,13 +56,18 @@ async function loadGame(page, server) {
   await page.waitForFunction(() => window.ascDowntime33622 && window.ascMasterworksDowntimeCapability1061);
 }
 
-async function seed(page, recipe, siteId, hero = 'Aldric') {
-  return page.evaluate(({ recipe, siteId, hero }) => {
+async function seed(page, recipe, siteId, hero = 'Aldric', { legacyMode = false } = {}) {
+  return page.evaluate(({ recipe, siteId, hero, legacyMode }) => {
     const quest = siteId === 'L000' ? 'Q001' : 'Q027';
     const party = hero === 'Aldric' ? ['Aldric'] : ['Aldric', 'Lyra'];
     init(quest, party);
     g.campaign.instanceId32537 = `copper-ore-${recipe.id}-${siteId}`;
-    if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error('The fixture did not activate Masterworks.');
+    if (legacyMode) {
+      delete g.campaign.masterworksDowntime1061;
+      delete g.campaign.masterworksDowntimeAuthority1061;
+    } else if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) {
+      throw Error('The fixture did not activate Masterworks.');
+    }
     const site = structuredClone(siteId === 'L000' ? g.tiles['0,0'] : LOCS.find(tile => tile.id === siteId));
     Object.assign(site, { revealed: true, visited: true, revealResolved: true, enemies: [] });
     g.tiles = { '0,0': site };
@@ -88,7 +97,7 @@ async function seed(page, recipe, siteId, hero = 'Aldric') {
     const state = serializableGameState();
     state.adventureStarted32723 = state.game.adventureStarted32723 = true;
     return state;
-  }, { recipe, siteId, hero });
+  }, { recipe, siteId, hero, legacyMode });
 }
 
 function snapshotWeb({ recipe, hero }) {
@@ -222,6 +231,20 @@ craftingTest('LT032 Scout’s Compass requires an available Workbench', async ({
   await open.button.click();
   await expect.poll(() => inspect(page, compass)).toEqual(afterCraft(before, compass));
   await expect(open.button).toBeDisabled();
+});
+
+for (const recipe of [charm, compass]) craftingTest(`${recipe.id} legacy Downtime cannot craft on Stonegate Pass without a Workbench`, async ({ page, server }, info) => {
+  await loadGame(page, server);
+  await seed(page, recipe, 'L094', 'Aldric', { legacyMode: true });
+  expect(await page.evaluate(() => ascMasterworksDowntimeCapability1061.enabled(g))).toBe(false);
+  const closed = await chooseRecipe(page, recipe);
+  const before = await inspect(page, recipe);
+  await expect(closed.card).toContainText(/Requires (?:an available )?Workbench/i);
+  await expect(closed.button).toBeDisabled();
+  const refused = await page.evaluate(id => craftRecipe(id), recipe.id);
+  expect(refused.error).toMatch(/Requires (?:an available )?Workbench/i);
+  expect(await inspect(page, recipe)).toEqual(before);
+  await info.attach('legacy-workbench-rejection', { contentType: 'application/json', body: JSON.stringify({ recipe: recipe.id, before, refused }) });
 });
 
 async function join(page, code, hero) {
