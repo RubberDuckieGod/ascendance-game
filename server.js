@@ -10518,7 +10518,7 @@ const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
 const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
 const stingingSwarmEligible3305=tile=>C1058.eligible({elig:['Forest','Marsh','Meadow']},tile);
 const firstVisitSearchSource3305=source=>source==='Weathered Headstone'||source===firstVisit1061.rockyPassSearchSource;
-function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
+function drawSearch3305(r,hero,cmd,{rockyPass=false,authorizedFree=false}={}){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
  const tileKey=String(cmd.tileKey||''),tile=g.tiles?.[tileKey];if(!tile)return {error:'Search Location is not revealed in the room.'};
  if(mechanics33621.restriction(tile))return {error:'Unlock this Location before Searching.'};
@@ -10532,6 +10532,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
  // Ancient Ruins can be Searched by the revealing Hero while they remain at the Explore origin.
  const ruinsRevealSearch=cmd.free===true&&consumeSearch&&pending.source==='Forgotten Remains'&&revealed&&
   unresolvedAncientRuinsReveal3305(g,hero,tile);
+ const rareFindSource=ruinsRevealSearch||local&&(cmd.free===true?authorizedFree:consumeSearch);
  if(tile.weatheredMapReveal1061&&pending.source==='Forgotten Remains'&&!ruinsRevealSearch)
   return {error:'Only the actual entrant may answer the deferred Forgotten Remains Reveal.'};
  C1058.excludeKeptWarPlans(g);
@@ -10544,6 +10545,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
    (card.id!==C1058.warPlansId||C1058.eligible({elig:C1058.warPlansTerrain},site))&&
    (!searchPackCache1061.handles(card.id)||searchPackCache1061.eligible(card.id,site))&&
    (card.id!==forgottenArmory1061.id||forgottenArmory1061.eligible(site))&&
+   (card.id!=='SD030'||rareFindSource)&&
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (card.id!=='SD092'||C1058.shamanicMarkingsEligible(site))&&
@@ -10565,6 +10567,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
    (card.id!==goblinSignal1061.searchCardId||goblinSignalSearchTile1061(g,hero,tileKey)));
   if(!drawn.cards.length)return {changed:true,noEligible:true};
   scatteredDebris1061.open(pending,drawn.cards,crypto.randomUUID());
+  if(drawn.cards.some(card=>card.id==='SD030'))pending.rareFindSource1061=true;
   assignSearchChoiceToken3305(pending);
   pending.skipped=drawn.skipped;
   r.explorePending3305[hero]=pending;
@@ -10582,6 +10585,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
      (!authoredTerrain||local&&C1058.eligible({elig:authoredTerrain},tile))&&
      (!searchPackCache1061.handles(id)||(local||id===searchPackCache1061.alcoveId&&ruinsRevealSearch)&&searchPackCache1061.eligible(id,tile))&&
      (id!==forgottenArmory1061.id||(local||ruinsRevealSearch)&&forgottenArmory1061.eligible(tile))&&
+     (id!=='SD030'||rareFindSource)&&
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (id!=='SD092'||(local||ruinsRevealSearch)&&C1058.shamanicMarkingsEligible(tile))&&
@@ -10606,6 +10610,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
  }
  if(!card){g.searchDeck=shuffle3305([...skipped,...(g.searchDeck||[])]);return {changed:true,noEligible:true}}
  pending.card=clone3301(card);pending.skipped=clone3301(skipped);
+ if(exploreCardKey3305(card)==='SD030')pending.rareFindSource1061=true;
  if(ruinsRevealSearch&&searchGoldRewards1061.handles(exploreCardKey3305(card)))pending.forgottenRemainsGold1061=true;
  if(ruinsRevealSearch&&exploreCardKey3305(card)===searchPackCache1061.alcoveId)pending.hiddenAlcoveReveal1061=true;
  if(exploreCardKey3305(card)===goblinSignal1061.searchCardId)pending[goblinSignal1061.tokenKey]=crypto.randomUUID();
@@ -10801,6 +10806,14 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const rareFind=!cancel&&!manifest&&searchId==='SD030';
+ if(rareFind){
+  const onSite=p.tileKey===enemyWorld1074.key(statusRules33627.position(g,hero));
+  const reveal=p.free&&p.consumeSearch&&p.source==='Forgotten Remains'&&tile&&unresolvedAncientRuinsReveal3305(g,hero,tile);
+  if(p.hero!==hero||p.round!==Number(g.round)||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
+     (p.free?!p.rareFindSource1061&&!reveal:!p.consumeSearch||!onSite||tile.enemies?.some(enemy=>Number(enemy.hp)>0)))
+   return {error:'Resolve Rare Find from the current authorized Search.'};
+ }
  const vantagePoint=!cancel&&!manifest&&searchId==='SD032';
  if(vantagePoint){
   const position=statusRules33627.position(g,hero);
@@ -11324,7 +11337,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
  const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
  if(prisonerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
- const journalCabinLoot=inspectedSearch||vantagePoint||rangerSignal||oldRanger?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
+ const journalCabinLoot=inspectedSearch||vantagePoint||rangerSignal||oldRanger||rareFind?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
  if(journalCabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let packCacheReward;
  if(packCache){
@@ -11346,6 +11359,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   if(armoryReward.error)return armoryReward;
   if(armoryReward.gold)r.goldContext1067={source:'Search reward',hero,cardId:searchId,detail:p.card.name};
  }
+ const rareEquipment=rareFind?firstVisit1061.drawRewardEquipment(g,hero,()=>crypto.randomInt(0,0x100000000)/0x100000000):null;
  if(!cancel&&p.consumeSearch!==false&&tile)tile.searchCount=Math.min(Number(tile.searchLimit??999),Number(tile.searchCount||0)+1);
  const hiddenCellar=!cancel&&tile?.id==='L075'&&p.hero===hero&&p.round===Number(g.round||1)&&
   partyResourceSources1058.questLedgerSearch(g,hero,p.tileKey);
@@ -11353,7 +11367,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||rareFind||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -11464,6 +11478,8 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
   ...(armoryReward?{forgottenArmoryReward1061:armoryReward,fullStateChanged:true,resourceChanged:true}:{}),
+  ...(rareEquipment?{rareFindEquipment1061:{itemId:rareEquipment.itemIds?.[0]??null},fullStateChanged:true,
+   resourceChanged:!!(rareEquipment.itemIds?.length||journalCabinLoot?.itemId)}:{}),
   ...(tinkerReward?{travelingTinkerReward1061:tinkerReward,fullStateChanged:true,resourceChanged:!!(tinkerReward.itemId||tinkerReward.cabinLoot?.itemId)}:{}),
   ...(compartmentReward?{hiddenCompartmentReward1061:compartmentReward,fullStateChanged:true,resourceChanged:!!compartmentReward.itemId}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
@@ -13813,7 +13829,8 @@ wss.on('connection',ws=>{
       const tileKey=rockyPass?firstVisitCache1061.entries(trial).L009.tileKey:`${p.x},${p.y}`;
       const headstone=firstVisitReward1061?.action==='headstone',firstVisitSearch=headstone||rockyPass;
       const draw=drawSearch3305(r,hero,{free:true,source:firstVisitSearch?result.search.source:'Lockpick Set',tileKey,
-       consumeSearch:!firstVisitSearch,eligibleCardIds:headstone?firstVisit1061.headstoneSearchIds(trial,trial.tiles[tileKey],{includeDiscard:true}):cmd.eligibleCardIds},{rockyPass});
+       consumeSearch:!firstVisitSearch,eligibleCardIds:headstone?firstVisit1061.headstoneSearchIds(trial,trial.tiles[tileKey],{includeDiscard:true}):cmd.eligibleCardIds},
+       {rockyPass,authorizedFree:true});
       if(rockyPass&&draw.noEligible){
        (trial.adventureLog??=[]).unshift(firstVisit1061.rockyPassFallback(trial,result.reward));
        delete result.search;
@@ -15849,6 +15866,9 @@ wss.on('connection',ws=>{
    const preparedPositionDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD043')&&
     C1058.preparedPositionEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD043');
+   const rareFindDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD030')&&
+    (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD030');
+   const rareFindCancel=op==='SEARCH_CANCEL'&&pending?.kind==='search'&&exploreCardKey3305(pending.card)==='SD030';
    const vantagePointDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD032')&&
     C1058.vantagePointEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD032');
@@ -15860,11 +15880,11 @@ wss.on('connection',ws=>{
      const cardId=exploreCardKey3305(card);
      return ['SD021','SD079'].includes(cardId)&&cmd.eligibleCardIds.includes(cardId);
     });
-   const searchRewardTransaction=shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rangerSearchDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const searchRewardTransaction=shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||rareFindDraw||rareFindCancel||rangerSearchDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||rangerSignalPlacement||oldRangerPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD021','SD022',searchShortcut1061.cardId,'SD032','SD042','SD043','SD045','SD054','SD058','SD059','SD076','SD079','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD021','SD022',searchShortcut1061.cardId,'SD030','SD032','SD042','SD043','SD045','SD054','SD058','SD059','SD076','SD079','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||

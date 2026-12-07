@@ -1753,6 +1753,77 @@ test('SD043 room carries the physical Search into the actual first damaging Enem
  assert.equal(S.body(saved,'Rowan').hp,unit.hp);
 });
 
+test('SD043 follows paid arrivals, expires with the Round and can be drawn at a new eligible Location',async()=>{
+ const card={id:'SD043',uid:'prepared-move-one-physical-card',name:'Prepared Position',elig:['Fortress','Ruins','Outpost']};
+ const {a:aldric,b:rowan,name}=await room('E001',{owner:'Aldric',peer:'Rowan',setup(game){
+  rowanDodgeFixture(game);
+  game.hero.x=0;
+  game.searchDeck=[card];
+  Object.assign(S.body(game,'Rowan'),{x:1,y:0,conditions:[],hand:[]});
+  for(const [tileKey,id,name] of [['0,0','L005','Ancient Ruins'],['1,0','L017','Fallen Watchtower']]){
+   Object.assign(game.tiles[tileKey],{id,name,terrain:'Ruins',traits:['Outdoor','Ruins'],
+    searchCount:0,searchLimit:1,enemies:[],revealed:true,visited:true,revealResolved:true});
+  }
+  game.tiles['0,0'].firstVisitUsed=true;
+  game.tiles['1,0'].firstVisitUsed=true;
+ }});
+ const canonical=async actor=>(await actor.canonical()).data.game;
+ const search=(actor,tileKey,round)=>actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey,round,eligibleCardIds:['SD043']});
+ const settle=(actor,round)=>actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{round});
+ const turn=(actor,op,round=1)=>actor.rpc('TURN_COMMAND',op,{round});
+ const draw=await search(aldric,'0,0',1);
+ assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+ assert.equal(draw.data.turn.actions.Aldric,2);
+ assert.equal((await settle(aldric,1)).data.result.preparedPosition1061,true);
+ const first=await canonical(rowan);
+ assert.deepEqual(first.partySearchDiscard1058,[card]);
+ assert.equal(S.preparedPositionArmor(first,'Aldric'),1);
+ assert.equal(S.preparedPositionArmor(first,'Rowan'),0);
+ assert.equal((await turn(aldric,'PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await turn(rowan,'CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ for(const [to,armor,actions] of [[0,1,2],[1,0,1]]){
+  assert.equal((await rowan.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-move-payment'})).type,'TURN_COMMAND_ACK');
+  const moved=await rowan.rpc('HERO_COMMAND','',{changes:[{hero:'Rowan',to:{x:to,y:0}}]});
+  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+  const at=await canonical(aldric);
+  assert.equal(S.position(at,'Rowan').x,to);
+  assert.equal(S.body(at,'Rowan').actions,actions);
+  assert.equal(S.preparedPositionArmor(at,'Rowan'),armor);
+  assert.equal(S.preparedPositionArmor(at,'Aldric'),1);
+ }
+ const start=aldric.messages.length;
+ assert.equal((await turn(rowan,'PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await aldric.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await aldric.canonical()).data;
+ S.expireRound(state.game,1);
+ Object.assign(state.game,{round:2,phase:'Hero Phase',passedHeroes32521:{},passRound32748:2});
+ const finished=await aldric.wait(aldric.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ assert.equal(finished.type,'ROUND_RESOLVE_ACK',finished.data.reason);
+ assert.equal(S.preparedPositionArmor(await canonical(rowan),'Aldric'),0);
+ const claimed=await turn(aldric,'CLAIM_TURN',2);
+ assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+ assert.match((await search(aldric,'0,0',2)).data.reason,/Search limit/);
+ assert.equal((await turn(aldric,'PASS',2)).type,'TURN_COMMAND_ACK');
+ assert.equal((await turn(rowan,'CLAIM_TURN',2)).type,'TURN_COMMAND_ACK');
+ const refreshed=await search(rowan,'1,0',2);
+ assert.equal(refreshed.type,'EXPLORATION_COMMAND_ACK',refreshed.data.reason);
+ assert.deepEqual(refreshed.data.result.pending.card,card);
+ assert.equal(refreshed.data.turn.actions.Rowan,2);
+ assert.equal((await settle(rowan,2)).data.result.preparedPosition1061,true);
+ const expected=await canonical(aldric),saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ for(const game of [expected,saved]){
+  assert.equal(game.round,2);
+  assert.equal(S.preparedPositionArmor(game,'Aldric'),0);
+  assert.equal(S.preparedPositionArmor(game,'Rowan'),1);
+  assert.equal(S.preparedPositionReceipt(game,'0,0'),null);
+  assert.deepEqual(S.preparedPositionReceipt(game,'1,0')?.used,[]);
+  assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.equal(game.tiles['1,0'].searchCount,1);
+  assert.deepEqual(game.partySearchDiscard1058,[card]);
+ }
+});
+
 test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack only',async t=>{
  const game=fixture('E001',{setup:rowanBallistaFixture}),rowan=S.body(game,'Rowan');
  game.phase='World Phase';
@@ -23249,7 +23320,7 @@ for(const redirect of [true,false])test(`H001-011 accepts only Aldric’s ${redi
  assert.equal(saved.heroRuntimeStates.Mira.hp,finalHealth.mira);
 });
 
-for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the declared target with ${armored?'equipped':'missing saved'} Armor`,async()=>{
+for(const armor of [null,'EQ086','EQ110'])test(`E011 Evasive Maneuver authenticates the declared target with ${armor==='EQ110'?'EQ110 Ascendant Ward':armor?'equipped Armor':'missing saved Armor'}`,async()=>{
  const physical={id:'H002-007',uid:'e011-exact-evasive',name:'Evasive Maneuver',cost:1,speed:'Reaction'};
  const {a:worker,b:lyra}=await room('E011',{owner:'Mira',peer:'Lyra',setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
@@ -23257,7 +23328,10 @@ for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the 
   g.heroRuntimeStates={Mira:{x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
   g.equipped.Mira={Accessory:[]};
   g.inventory.Mira=[];
-  if(armored)g.equipped.Lyra.Armor='EQ086';
+  if(armor==='EQ110'){
+   g.equipped.Lyra.Accessory=[armor];
+   g.equipmentDecks={Mythic:[]};
+  }else if(armor)g.equipped.Lyra.Armor=armor;
   else g.lyra.armor=1;
   g.lyraHand=[physical];
  }});
@@ -23268,16 +23342,23 @@ for(const armored of [false,true])test(`E011 Evasive Maneuver authenticates the 
  const job=(await worker.wait(at,message=>message.type==='ROUND_RESOLVE')).data;
  const game=(await worker.canonical()).data.game,source=W.all(game)[0];
  assert.equal(game.heroRuntimeStates.Mira.armor,undefined);
- assert.equal(game.lyra.armor,armored?undefined:1);
+ assert.equal(game.lyra.armor,armor?undefined:1);
+ if(armor==='EQ110')assert.deepEqual(game.equipped.Lyra.Accessory,['EQ110']);
  const activation=`${W.phaseToken(game)}:${source.uid}:${Number(source.en.enemyState1074?.activationSerial||0)+1}`;
  const common={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:source.en.roomEnemyId3301,cardUid:physical.uid};
  const id='E011-DECLARED-EVASIVE',responderAt=lyra.messages.length;
  const request=worker.send('ENEMY_CHOICE_REQUEST1074',{...common,id,lyraStage:'evasive',
   evasiveProof:{activation,hitId:activation+'/1',from:'0,0',enemyKey:'0,0',actions:3}});
  const result=m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id;
- if(armored){
-  assert.equal((await worker.wait(request,result)).data.optionId,'decline');
-  assert.equal(lyra.messages.slice(responderAt).some(m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),false);
+ if(armor){
+  const offered=m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id;
+  let response;
+  for(let attempt=0;attempt<400&&!response;attempt++){
+   response=worker.messages.slice(request).find(result)||lyra.messages.slice(responderAt).find(offered);
+   if(!response)await pause(10);
+  }
+  assert.equal(response?.type,'ENEMY_CHOICE_RESULT1074','Only the declared target may be offered Evasive Maneuver.');
+  assert.equal(response.data.optionId,'decline');
   return;
  }
  const offer=await lyra.wait(responderAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id);

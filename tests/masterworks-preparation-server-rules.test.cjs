@@ -4881,6 +4881,21 @@ test('CR052 room Workbench saves the exact talisman, materials and defeat eviden
   const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
   players.push(aldric,lyra);
   const initial=await lyra.state();
+  const printed=legacy.recipe('CR052');
+  const inputs=[['LT072',3],['LT049',1],['LT073',1]];
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId],
+   ['Leatherworking','II','Workbench',3,55,'EQ101']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  for(const [alter,error] of [
+   [trial=>{trial.campaign.goblinDefeatCount=2;},/Defeat at least 3 Goblins/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=1;},/Blacksmithing Tier II/],
+   [trial=>{trial.tiles['0,0'].functional=false;},/Requires Workbench/],
+   [trial=>{trial.equipmentDecks.Uncommon=['EQ079'];},/available card in the Uncommon Equipment Deck/],
+  ]){
+   const trial=structuredClone(initial.data.game);alter(trial);const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR052').error,error);
+   assert.deepEqual(trial,unchanged);
+  }
   const command={id:'goblin-fang-talisman',op:'CRAFT_RECIPE',type:'CraftRecipe',token:legacy.token(initial.data.game),recipeId:'CR052'};
   assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
   assert.match((await lyra.command(command)).data.reason,/Requires Workbench/);
@@ -4893,6 +4908,8 @@ test('CR052 room Workbench saves the exact talisman, materials and defeat eviden
   const accepted=await aldric.command(command);
   assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
   assert.equal(accepted.data.result.goldSpent,55);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.match((await aldric.command({...command,id:'goblin-fang-spent-stocks'})).data.reason,/Missing Goblin Tooth/);
   const committed=(await lyra.state()).data.game;
   assert.equal(committed.gold,20);
   assert.equal(committed.actions,initial.data.game.actions);

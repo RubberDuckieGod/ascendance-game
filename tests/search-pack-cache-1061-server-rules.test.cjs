@@ -17,6 +17,7 @@ const cardData={
   text:'Reveal 1 connected unrevealed Location. If it is a Goblin Structure, Goblin Camp, or Fortress, draw 1 Loot card.'},
  SD029:{id:'SD029',name:'Stolen Village Goods',elig:['Goblin Camp','Fortress','Mine'],
   text:'Gain 25 Gold and draw 1 Loot card. If Stonebrook is currently under a Quest attack, gain 10 additional Gold.'},
+ SD030:{id:'SD030',name:'Rare Find',elig:['Any'],text:'Draw 1 Equipment card. You may keep it regardless of rarity.'},
  SD032:{id:'SD032',name:'Clear Vantage Point',elig:['Any Outdoor'],
   text:'Look at up to 2 unrevealed Locations connected to the current Location. Return them unrevealed.'},
  SD043:{id:'SD043',uid:'printed-prepared-position',name:'Prepared Position',elig:['Fortress','Ruins','Outpost'],
@@ -361,6 +362,68 @@ for(const row of [
  assert.deepEqual(observed.lootDeck,[row.holding?stock:{...stock,qty:1},sealed,'LT033','LT123']);
 });
 
+for(const stocked of [true,false])test(`SD030 paid Rare Find ${stocked?'keeps one stocked Legendary Equipment':'forfeits an exhausted ordinary reward'}`,async t=>{
+ const equipmentDecks={Common:['EQ151'],Legendary:stocked?['EQ051']:[],
+  'Legendary Artifact':['EQ012'],'Mythic Artifact':['EQ076']};
+ const hold={key:'equipment:EQ151',kind:'equipment',id:'EQ151',qty:1};
+ const r=await room(t,'SD030',{terrain:'Forest',location:'L001',rowanAtGate:true,holding:[hold],equipmentDecks,searchLimit:1,startingActions:2});
+ const {socket:owner}=r.owner,{socket:peer}=r.peer;
+ const before=r.read();
+ const requested={tileKey:'0,2',eligibleCardIds:['SD030']};
+ for(const illegal of [requested,{...requested,tileKey:'0,0',free:true},{...requested,tileKey:'0,0',consumeSearch:false}]){
+  const refused=ack(await search(owner,'SEARCH_DRAW',illegal));
+  assert.equal(refused.result.noEligible,true);
+  assert.equal(refused.turn.actions.Aldric,2);
+  assert.deepEqual(r.read().searchDeck,[cardData.SD030]);
+ }
+ const cancelDraw=ack(await r.draw());
+ assert.equal(cancelDraw.turn.actions.Aldric,1);
+ const cd=ack(await search(owner,'SEARCH_CANCEL',{id:'rare-find-cancel'}));
+ assert.equal(cd.turn.actions.Aldric,2);
+ assert.equal(r.read().tiles['0,0'].searchCount,0);
+ assert.deepEqual(r.read().equipmentDecks,before.equipmentDecks);
+ assert.deepEqual(r.read().searchDeck,[cardData.SD030]);
+ if(stocked){
+  fs.mkdirSync(r.file+'.tmp');
+  try{assert.match((await r.draw()).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(r.file+'.tmp')}
+  assert.deepEqual(r.read().searchDeck,[cardData.SD030]);
+ }
+ const drawn=ack(await r.draw());
+ assert.equal(drawn.turn.actions.Aldric,1);
+ assert.deepEqual(drawn.result.pending.card,cardData.SD030);
+ assert.equal((await search(peer,'SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const waiting=r.read(),command={id:'rare-find-physical',itemId:'EQ012',recipient:'Rowan'};
+ if(stocked){
+  fs.mkdirSync(r.file+'.tmp');
+  try{assert.match((await search(owner,'SEARCH_RESOLVE',command)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(r.file+'.tmp')}
+  assert.deepEqual(r.read(),waiting);
+ }
+ const settled=ack(await search(owner,'SEARCH_RESOLVE',command));
+ assert.deepEqual(settled.result.rareFindEquipment1061,{itemId:stocked?'EQ051':null});
+ assert.equal(settled.turn.actions.Aldric,1);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',command)).duplicate,true);
+ assert.match((await r.draw()).data.reason,/Search limit/);
+ const check=game=>{
+  assert.deepEqual(game.inventory.Aldric,stocked?[hold,{key:'equipment:EQ051',kind:'equipment',id:'EQ051',qty:1}]:[hold]);
+  assert.deepEqual(game.inventory.Rowan,[]);
+  assert.deepEqual(game.equipped,before.equipped);
+  assert.deepEqual(game.equipmentDecks,{...before.equipmentDecks,Legendary:[]});
+  assert.equal(game.gold,before.gold);
+  assert.deepEqual(game.lootDeck,before.lootDeck);
+  assert.equal(game.tiles['0,0'].searchCount,1);
+  assert.deepEqual(game.searchDeck,[]);
+  assert.deepEqual(game.partySearchDiscard1058,[cardData.SD030]);
+ };
+ check(r.read());check((await peer.canonical()).data.game);
+ if(stocked){
+  await r.reset();
+  const {socket:restored}=await r.join('Aldric',r.owner.token);
+  check((await restored.canonical()).data.game);
+ }
+});
+
 for(const [name,location,terrain,locationTraits] of [
  ['Ruins','L005','Ruins',['Outdoor','Ruins']],
  ['Fortress','L020','Fortress',['Outdoor','Fortress']],
@@ -408,6 +471,24 @@ for(const [name,location,terrain,locationTraits] of [
   assert.deepEqual(S.preparedPositionReceipt(saved,'0,0'),receipt);
   assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD043]);
  }
+});
+
+test('SD030 earns its physical Equipment through the authorized Forgotten Remains Reveal Search',async t=>{
+ const equipmentDecks={Common:['EQ125'],'Legendary Artifact':['EQ012']};
+ const r=await room(t,'SD030',{location:'L005',terrain:'Ruins',ancientReveal:true,equipmentDecks,searchLimit:1});
+ const owner=r.owner.socket;
+ const drawn=ack(await search(owner,'SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD030'],free:true,source:'Forgotten Remains'}));
+ assert.equal(drawn.turn.actions.Aldric,1);
+ assert.deepEqual(drawn.result.pending.card,cardData.SD030);
+ const settled=ack(await search(owner,'SEARCH_RESOLVE'));
+ assert.equal(settled.turn.actions.Aldric,1);
+ assert.deepEqual(settled.result.rareFindEquipment1061,{itemId:'EQ125'});
+ const saved=r.read();
+ assert.deepEqual(saved.hero,{x:0,y:0});
+ assert.equal(saved.tiles['1,0'].searchCount,1);
+ assert.deepEqual(saved.equipmentDecks,{...equipmentDecks,Common:[]});
+ assert.deepEqual(saved.inventory.Aldric,[{key:'equipment:EQ125',kind:'equipment',id:'EQ125',qty:1}]);
+ assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD030]);
 });
 
 test('SD043 canonically skips a plain Forest even when a client lists the Search card as eligible',async t=>{

@@ -62,13 +62,22 @@ function prepareCamp({quest,carried,teeth=false}){
   }
   if(teeth&&(g.lootDeck.filter(id=>id==='LT072').length!==3||g.campaign.goblinToothStock1061!==3||
    g.equipmentDecks.Uncommon.filter(id=>id==='EQ101').length!==1))throw Error('Expected finite fresh Goblin Tooth and Talisman stock.');
-  for(const id of teeth?['LT049','LT073']:['LT106','LT069']){
-   const index=g.lootDeck.indexOf(id);
-   if(index<0)throw Error('Expected the supporting stock '+id);
-   g.lootDeck.splice(index,1);
-   addInventoryItem('Aldric',id,'loot',1);
+  if(teeth){
+   // Keep finite matching stock and a deterministic draw order. Earn every ingredient through play.
+   g.lootDeck=['LT072','LT073','LT049','LT100'].flatMap(id=>g.lootDeck.filter(card=>card===id));
+   const cache=g.searchDeck.find(card=>card.id==='SD001');
+   if(!cache||g.lootDeck.filter(id=>id==='LT049').length!==3)throw Error('Expected Hidden Cache and the printed Leather Hide stock.');
+   g.searchDeck=[cache];
+   Object.assign(g.tiles['0,0'],{searchCount:0,searchLimit:1});
+  }else{
+   for(const id of ['LT106','LT069']){
+    const index=g.lootDeck.indexOf(id);
+    if(index<0)throw Error('Expected the supporting stock '+id);
+    g.lootDeck.splice(index,1);
+    addInventoryItem('Aldric',id,'loot',1);
+   }
+   g.lootDeck=g.lootDeck.filter(id=>['LT073','LT100'].includes(id));
   }
-  g.lootDeck=g.lootDeck.filter(id=>[teeth?'LT072':'LT073','LT100'].includes(id));
  }
  g.campaign.questStatus.Q001='Completed';
  g.actions=teeth?4:3;
@@ -226,12 +235,14 @@ function toothState(game=g){
  const count=id=>(game.inventory.Aldric||[]).reduce((total,row)=>total+(row.id===id?row.qty:0),0);
  return {inventory:Object.fromEntries(['LT072','LT049','LT073','EQ101'].map(id=>[id,count(id)])),
   stock:game.lootDeck.filter(id=>id==='LT072').length,result:game.equipmentDecks.Uncommon.filter(id=>id==='EQ101').length,
+  supportStock:Object.fromEntries(['LT049','LT073'].map(id=>[id,game.lootDeck.filter(card=>card===id).length])),
+  instance:game.campaign.instanceId32537,quest:game.campaign.currentQuest,site:game.tiles['0,0'].id,
   gold:game.gold,actions:game.actions,defeats:game.campaign.goblinDefeatCount??0,discard:game.lootDiscard};
 }
 
-isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fang Talisman at Ironhaven Workbench',async({page,server})=>{
+isolated('CR052 Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fang Talisman at Ironhaven Workbench',async({page,server},info)=>{
  test.setTimeout(100000);
- page.on('dialog',dialog=>dialog.type()==='prompt'&&dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss());
+ page.on('dialog',dialog=>dialog.dismiss());
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>ascFirstVisit1061?.cacheName?.({id:'L010'})==='Loot the Camp'&&ascDowntime33622);
  const ironhaven=await page.evaluate(()=>{
@@ -239,9 +250,21 @@ isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fa
   return structuredClone(g.tiles['0,0']);
  });
  expect(ironhaven.id).toBe('L088');
- let carried=null,defeats=0;
- for(const [quest,enemies,amount] of [['Q002',1,2],['Q004',2,1]]){
+ let carried=null,defeats=0,hide;
+ const camps=[];
+ for(const [quest,enemies,items] of [['Q002',1,['LT072','LT072']],['Q004',2,['LT072','LT073']]]){
   const {destination}=await page.evaluate(prepareCamp,{quest,carried,teeth:true});
+  await page.evaluate(()=>{Math.random=()=>0});
+  if(quest==='Q002'){
+   const before=await page.evaluate(toothState);
+   await expect(page.locator('#search')).toBeEnabled();
+   await page.locator('#search').click();
+   await expect(page.locator('#searchName')).toHaveText('Hidden Cache');
+   await page.locator('#resolveSearch').click();
+   await expect.poll(()=>page.evaluate(toothState)).toEqual({...before,actions:before.actions-1,
+    inventory:{...before.inventory,LT049:1},supportStock:{LT049:2,LT073:3}});
+   hide={before,after:await page.evaluate(toothState)};
+  }
   const before=await page.evaluate(toothState);
   await page.locator(`.tile[data-key="${destination}"] .tname`).click();
   await page.waitForFunction(()=>pEnc?.card?.id==='EN001');
@@ -253,14 +276,22 @@ isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fa
   for(let i=0;i<enemies;i++){
    const attack=page.locator('#attack');
    await expect(attack).toBeEnabled();
+   const targets=await page.evaluate(()=>basicAttackTargetOptions('Aldric').map(row=>row.en.name));
+   expect(targets).toContain('Goblin Raider');
    await attack.evaluate(button=>button.click());
+   if(targets.length>1)await page.getByRole('dialog',{name:'Choose attack target',exact:true})
+    .getByRole('button',{name:'Goblin Raider',exact:true}).first().click();
    await expect.poll(()=>page.evaluate(()=>g.campaign.goblinDefeatCount),{timeout:15000}).toBe(++defeats);
   }
-  const reward={name:'Loot the Camp',itemIds:Array(amount).fill('LT072'),gold:50};
+  const reward={name:'Loot the Camp',itemIds:items,gold:50};
   await expect.poll(()=>page.evaluate(()=>g.firstVisitCacheSolo1061?.entries.L010?.reward),{timeout:15000}).toEqual(reward);
   const arrival=page.locator('#firstVisitDialog1061');
   if(await arrival.isVisible())await arrival.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
-  await expect.poll(()=>page.evaluate(toothState)).toMatchObject({defeats,stock:before.stock-amount,inventory:{LT072:before.inventory.LT072+amount}});
+  const teeth=items.filter(id=>id==='LT072').length,scraps=items.filter(id=>id==='LT073').length;
+  await expect.poll(()=>page.evaluate(toothState)).toMatchObject({defeats,stock:before.stock-teeth,
+   inventory:{LT072:before.inventory.LT072+teeth,LT049:1,LT073:before.inventory.LT073+scraps},
+   supportStock:{LT049:2,LT073:before.supportStock.LT073-scraps}});
+  camps.push({before,after:await page.evaluate(toothState),reward});
   carried=await page.evaluate(()=>serializableGameState().game);
  }
 
@@ -275,7 +306,8 @@ isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fa
   g.campaign.questStatus.Q025='Completed';genericQuestState().resolved=true;render();
  },ironhaven);
  const before=await page.evaluate(toothState);
- expect(before).toMatchObject({defeats:3,stock:0,result:1,inventory:{LT072:3,LT049:1,LT073:1,EQ101:0}});
+ expect(before).toMatchObject({quest:'Q025',site:'L088',defeats:3,stock:0,result:1,
+  inventory:{LT072:3,LT049:1,LT073:1,EQ101:0},supportStock:{LT049:2,LT073:2}});
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
  const activity=page.locator('[data-downtime-hero33622="Aldric"]');
@@ -295,6 +327,10 @@ isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fa
   discard:['LT072','LT072','LT072','LT049','LT073']};
  await expect.poll(()=>page.evaluate(toothState)).toEqual(after);
  const saved=await page.evaluate(()=>buildSaveFile('Goblin Fang Talisman'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisit1061);
  await page.evaluate(save=>{closeInventory();lobbyClose();applyLoadedSave(save)},saved);
  await expect.poll(()=>page.evaluate(toothState)).toEqual(after);
+ await info.attach('cr052-earned-goblin-fang-talisman',{contentType:'application/json',
+  body:JSON.stringify({hide,camps,before,after,reopened:await page.evaluate(toothState)})});
 });
