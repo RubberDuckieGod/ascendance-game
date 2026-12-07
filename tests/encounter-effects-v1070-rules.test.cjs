@@ -3013,3 +3013,55 @@ test('EN079 Coast or Dock excludes an Urban Storm Coast hub and a moved resolvin
  g.hero.x=1;
  assert.match(E.resolve(g,pending(sloop,1),{},env).error,/revealed Coast or Dock/);
 });
+
+test('LT073 Signal Flags preserves one finite draw and rejects escaped or unrelated Captain defeat',()=>{
+ const signal=require('../server/goblin-signal-1061.js');
+ const stockRules=require('../public/search-pack-cache-1061.js');
+ const make=(quest='Q004',site='L006',severity=7)=>{
+  const tile={id:site,name:'Goblin Lookout',terrain:'Forest',enemies:[
+   {id:'E006',hp:10,roomEnemyId3301:'bound-captain',spawnScope:'ROOM-ENCOUNTER-1'},
+   {id:'E001',hp:6,roomEnemyId3301:'bound-raider',spawnScope:'ROOM-ENCOUNTER-1'},
+   {id:'E006',hp:10,roomEnemyId3301:'unrelated-captain',spawnScope:'ROOM-ENCOUNTER-0'},
+  ]};
+  const game={campaign:{currentQuest:quest},lootDeck:['LT002',{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078'],
+   partyHeroes:['Aldric'],inventory:{Aldric:[]},tiles:{'0,0':tile}};
+  const pending={card:{id:'EN001'},severity,encounterSerial33621:1,
+   [signal.pendingKey]:signal.stamp(game,{hero:'Aldric',tileKey:'0,0'})};
+  const spawned=['bound-captain','bound-raider'].map(roomEnemyId=>({roomEnemyId}));
+  const draw=(g,hero,location,options)=>stockRules.drawLoot(g,hero,location,total=>total-1,{physical:true,...options});
+  assert.deepEqual(signal.bind(game,pending,spawned,draw,'spawnScope'),[]);
+  return {game,tile,draw};
+ };
+ const hit=enemyId=>({enemyId,hpBefore:10,hpAfter:0});
+ const completed=make();
+ signal.recordDefeats(completed.game,[hit('bound-captain')]);
+ completed.tile.enemies.shift();
+ assert.deepEqual(signal.settle(completed.game,completed.draw),[]);
+ completed.tile.enemies.shift();
+ assert.deepEqual(signal.settle(completed.game,completed.draw).map(r=>r.itemId),['LT073']);
+ assert.deepEqual(signal.settle(completed.game,completed.draw),[]);
+ assert.deepEqual(completed.game.lootDeck,['LT002',{id:'LT073',qty:1},{id:'LT073',qty:1,sealed:true},'LT078']);
+ assert.equal(completed.game.inventory.Aldric[0].qty,1);
+ for(const args of [[],['Q005'],['Q004','L007'],['Q004','L006',6]]){
+  const other=make(...args);
+  signal.recordDefeats(other.game,[hit('unrelated-captain'),{...hit('bound-captain'),hpAfter:null},
+   ...(args.length?[hit('bound-captain')]:[])]);
+  other.tile.enemies.splice(0,2);
+  assert.deepEqual(signal.settle(other.game,other.draw).map(r=>r.itemId),['LT002']);
+  assert.deepEqual(other.game.lootDeck,[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078']);
+ }
+ const sealed=make();
+ sealed.game.lootDeck.splice(0,2);
+ signal.recordDefeats(sealed.game,[hit('bound-captain')]);
+ sealed.tile.enemies.splice(0,2);
+ assert.deepEqual(signal.settle(sealed.game,sealed.draw).map(r=>r.itemId),[null]);
+ assert.deepEqual(sealed.game.lootDeck,[{id:'LT073',qty:1,sealed:true},'LT078']);
+ assert.deepEqual(sealed.game.inventory.Aldric,[]);
+ const local=make(),captain=local.tile.enemies[0],world=require('../public/enemy-world-v1074.js');
+ local.game.goblinSignalLocalBattles1061=[{captainId:'bound-captain'},{captainId:'unrelated-captain'}];
+ assert.equal(world.recordCraftingDefeat(local.game,captain),false);
+ captain.hp=0;
+ assert.equal(world.recordCraftingDefeat(local.game,captain),true);
+ assert.equal(local.game.goblinSignalLocalBattles1061[0].captainDefeated,true);
+ assert.equal(local.game.goblinSignalLocalBattles1061[1].captainDefeated,undefined);
+});

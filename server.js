@@ -3016,8 +3016,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  const trapMoves=new Set(events.filter(e=>e?.kind==='forcedMove'&&Number(g.tiles?.[e.toKey]?.traps)>0).map(e=>String(e.enemyId||'')));
  let entryLootChanged1061=false,whetstoneChanged1061=false,fletchingSpent1061=false,goblinbaneOilSpent1061=false;
  let arcLightningChanged1061=false;
+ const signalCaptains=new Set(goblinSignal1061.captainBattles(g).map(receipt=>receipt.captainId));
  for(const c of changes){const en=map.get(String(c?.enemyId||''))?.enemy;if(!en||Number(c.hpDelta||0)>=0&&!c.remove)continue;
-  if(!damaged.has(String(c.enemyId))&&(enemyNeedsProof1074(en)||q004Journal1061.isOpeningScout(g,en)||q004Journal1061.boundChief(g,en)||owlbearHunt1061.target(g,en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||enemyWorld1074.q072Boss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
+  if(!damaged.has(String(c.enemyId))&&(signalCaptains.has(String(c.enemyId))||enemyNeedsProof1074(en)||q004Journal1061.isOpeningScout(g,en)||q004Journal1061.boundChief(g,en)||owlbearHunt1061.target(g,en)||enemyWorld1074.q055IsGuard(g,en)||enemyWorld1074.q057IsBoss(g,en)||enemyWorld1074.q059IsGuard(g,en)||enemyWorld1074.q060IsBoss(g,en)||enemyWorld1074.q072Boss(g,en)||statusRules33627.isConcealed(en)))return {error:'This Enemy damage needs its current rules receipt.'};
  }
  for(const c of changes){const q=map.get(String(c?.enemyId||''));if(q&&c.toTileKey&&c.toTileKey!==q.tileKey&&!covered.has(String(c.enemyId)))return {error:'Enemy movement needs its current forced-movement receipt.'}}
  const igniteZeal=new Set();
@@ -10536,7 +10537,8 @@ function settleOldSupplyCrate3305(g,hero,tile,choice){
  }
  return drawSearchLoot3305(g,hero,tile);
 }
-function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=false,sourceTag}={}){
+function drawSearchLoot3305(g,hero,tile,{cache=false,physical=false,itemOnly=false,sourceTag,signalCaptain=false}={}){
+ if(signalCaptain)return {kind:'loot',...searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count),{physical,signalCaptain})};
  const definitions=encounterEffects1070.LOOT;
  const tags=new Set(encounterEffects1070.lootLocationTags(tile,[sourceTag]).map(tag=>String(tag).toLowerCase()));
  const matches=id=>Object.hasOwn(definitions,id)&&!definitions[id].quest&&!definitions[id].rewardOnly&&statusRules33627.canGainArmorRelic(g,hero,id)&&
@@ -11788,6 +11790,19 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
      (raw.clientSpawnId||raw.enemy.roomSpawnNonce3306)))return {error:'Resolve the printed First Visit Encounter Enemies first.'};
  }
  const signal=p[goblinSignal1061.pendingKey];
+ const signalTile=g.tiles?.[signal?.tileKey];
+ const signalCaptain=!!signal&&searchPackCache1061.signalCaptainSource(g,signalTile,p.card.id,p.severity??p.roll);
+ if(signalCaptain){
+  const incoming=Array.isArray(cmd.spawnedEnemies)?cmd.spawnedEnemies:[];
+  const nonces=incoming.map(raw=>String(raw?.enemy?.roomSpawnNonce3306||raw?.clientSpawnId||''));
+  const roster=incoming.map(raw=>enemyWorld1074.enemyId(raw?.enemy)).sort().join(',');
+  if(roster!=='E001,E001,E006'||incoming.some(raw=>raw.tileKey!==signal.tileKey)||
+     nonces.some(nonce=>!nonce||(signalTile.enemies||[]).some(enemy=>enemy.roomSpawnNonce3306===nonce))||
+     new Set(nonces).size!==nonces.length)return {error:'Set up the exact Goblin Roadblock roster at Goblin Lookout.'};
+  cmd={...cmd,spawnedEnemies:incoming.map((raw,i)=>({...raw,clientSpawnId:nonces[i],enemy:{
+   ...encounterEnemy1070(enemyWorld1074.enemyId(raw.enemy)),encounterToken:raw.enemy.encounterToken,roomSpawnNonce3306:nonces[i],
+  }}))};
+ }
  if(signal&&pureSpawn3350){
   const printedIds=new Set(String(p.text).match(/E\d{3}/g));
   if(!cmd.spawnedEnemies.some(raw=>raw?.tileKey===signal.tileKey&&Number(raw.enemy?.hp)>0&&printedIds.has(locationQuest33627.enemyPortraitId(raw.enemy))))return {error:'Resolve the printed Goblin Signal Flags Encounter Enemies first.'};
@@ -13649,6 +13664,7 @@ wss.on('connection',ws=>{
       if(gold1065.granted)result.encounterGold1065=gold1065.granted;
       r.goldContext1067=searchTravelGold1061.goldContext(gold1065.searchAwards)||{source:'Encounter reward',hero,detail:'Combat completion'};
      }
+     goblinSignal1061.recordDefeats(trial,result.enemyDamage||result.fvDamage);
      const signalAwards=goblinSignal1061.settle(trial,drawSearchLoot3305);if(signalAwards.length)result.goblinSignalLoot1061=signalAwards;
      const huntAward=owlbearHunt1061.settle(trial);if(huntAward)result.owlbearHuntVictory1061=huntAward;
      settleBeastRewards1061(r,trial);
@@ -14629,7 +14645,7 @@ wss.on('connection',ws=>{
    const boundSpiritBefore=remainingBoundSpirits();
    const boundSpiritCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>boundSpiritBefore.includes(event?.enemyId))||
     Array.isArray(cmd.changes)&&cmd.changes.some(change=>boundSpiritBefore.includes(change?.enemyId));
-   const searchEncounterCombat=ambushRetreatLocked||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||!!merchantTerrain33627.guardedMerchant(g)&&!g.pendingMerchant320.failed;
+   const searchEncounterCombat=goblinSignal1061.captainBattles(g).length>0||ambushRetreatLocked||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||!!merchantTerrain33627.guardedMerchant(g)&&!g.pendingMerchant320.failed;
    const wargHunterCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
     statusRules33627.wearWeapon(g,event.attack.attackerId,'EQ114'));
    const rotCloudCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
@@ -14947,6 +14963,7 @@ wss.on('connection',ws=>{
    searchTravelGold1061.recordDefeats(g,result.applied);
    scoutPatrol1061.recordDefeats(g,result.applied);
    encounterEffects1070.recordEncounterDefeats(g,result.applied);
+   goblinSignal1061.recordDefeats(g,result.applied);
    const gold1065=encounterGold1065.settle(g),signalAwards=goblinSignal1061.settle(g,drawSearchLoot3305);
    const deserterLoot=gold1065.searchAwards?.some(award=>award.loot?.itemId);
    const strongboxKeyAward1061=q002Strongbox1061.award(g,strongboxBefore1061,hero,result.applied);
@@ -15948,7 +15965,7 @@ wss.on('connection',ws=>{
     }
    }
    if(signalEncounter&&result?.changed&&!r.explorePending3305[hero]){
-    const awards=goblinSignal1061.bind(gameFromRoom3300(r),pendingBefore33010,result.spawned,drawSearchLoot3305);
+    const awards=goblinSignal1061.bind(gameFromRoom3300(r),pendingBefore33010,result.spawned,drawSearchLoot3305,divineResolveEnemyScope1061);
     result.fullStateChanged=true;
     if(awards.length){result.resourceChanged=true;result.goblinSignalLoot1061=awards;}
    }
@@ -16221,7 +16238,7 @@ wss.on('connection',ws=>{
     (phaseCounterWounds1061(phaseReactions).length?'Bloodletter Axe':null)||(spiritWolf?'Spirit Wolf damage':null)||(resolvedGame.campaign?.lastQuestOutcome?.q072Defeat||enemyWorld1074.q072VictoryEvidence(resolvedGame)?'The Fallen Sun outcome':null)||(enemyWorld1074.q024SovereignVictory(resolvedGame)?'The Veiled Sovereign defeat':null)||(priorGame.campaign?.currentQuest==='Q051'&&resolvedGame.campaign?.lastQuestOutcome?.quest==='Q051'&&resolvedGame.campaign.lastQuestOutcome.outcome==='Completed'?'Bellbreaker Key':null)||(priorGame.campaign?.currentQuest==='Q047'?'Briar Pursuit':null)||(crisisWard||phaseReactions?.arcaneWardEntry1061?'Arcane Ward':phaseReactions?.arcaneBarrierPlays1061?.size?'Arcane Barrier':phaseReactions?.spellReflectionPlays1061?.size?'Spell Reflection':phaseReactions?.blinkPlays1061?.size?'Blink':phaseReactions?.phaseShiftPlays1061?.size?'Phase Shift':phaseReactions?.temporalStasisPlays1061?.size?'Temporal Stasis':phaseReactions?.automaticCountermeasurePlays1061?.size?'Automatic Countermeasure':null)||(!failedQuestReset3302&&enemyWorld1074.M.routeAidUsed(priorGame,resolvedGame))||(!isDeepStrictEqual(priorGame[bearHidePadding1061.field],resolvedGame[bearHidePadding1061.field])?'Bear-Hide Padding':priorGame[wargHunterSalve1061.field]?'Warg-Hunter Salve':lavaPhase?'Scorching Heat':goblinVictory?'Q012 victory':chiefVictory?'Q004 victory':chiefProof&&q004ChiefDefeat?'The War Chief defeat':huntPhase?'The Owlbear Hunt':riteDue?'The Ash Druid Rite':phaseVampiricCounterUses1061(phaseReactions).length?'Vampiric Longsword':phaseDragonfireReceipts1061(phaseReactions).length?'Dragonfire Ember':encounterEffects1070.hazardCombatActive(priorGame)?'The Hazard Encounter':encounterEffects1070.beastCombatActive(priorGame)?'The Beast Encounter':phaseReactions?.stormwovenReprisals1061?.size?'Static Reprisal':
     reactionDefeats[0]?.reaction||(phaseReactions?.steelSpearBraces1061?.size?'Steel Spear Brace':null)||(phaseReactions?.shieldBashSteelScope1061?'Shield Bash':null)||(duelistRapierRipostes1061(phaseReactions).length?'Riposte Master':null)||(phaseReactions?.steelLongswordRiposte1061?'Steel Longsword Riposte':null)||(bracePlays.some(play=>play.settled?.recklessBrace1061)?'Reckless Assault':null)||(braceRewards.length?'The Brace counterattack':null)||(phaseReactions?.lyraPlays1061?.size?'Lyra’s Reaction':null)||(phaseReactions?.maleficEchoPlays1061?.size?'Malefic Echo':null)||(phaseReactions?.tooAngryToFall1061?'Too Angry to Fall':null)||(phaseReactions?.elaraDefensePlays1061?.size?'Elara’s Reaction':null))||
     (defenseCards.includes('H001-010')?'Brace':defenseCards.includes('H001-007')?'Raise Shield':defenseCards.includes('H001-009')?'Interpose':null);
-   const phaseSaveBaseline=trapDefeat||resolvedGame.campaign?.goblinUprisingDefeat1061||phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
+   const phaseSaveBaseline=goblinSignal1061.captainBattles(priorGame).length>0||trapDefeat||resolvedGame.campaign?.goblinUprisingDefeat1061||phaseSaveSource||preparedAmbush1061.blocked(priorGame)||captainsOrders1061.phaseProof(priorGame,resolvedGame)?{...scoutRoomBaseline1061(r),phaseSeq3311:r.phaseSeq3311,phaseTxn3320:phaseJob}:null;
    const phaseReward=questRewards33622.adoptPhaseResult(priorGame,resolvedGame,{actor:ws.role,goblinBannerEvidence:goblinVictory,q004ChiefDefeat});
    if(phaseReward.error){send(ws,{type:'ROUND_RESOLVE_REJECTED',room:rn,from:'SERVER',data:{reason:phaseReward.error,turn:turnPublic3300(r)}});return}
    if(!phaseReward.changed)questRewards33622.preserve(gameFromRoom3300(r),resolvedGame);
@@ -16264,7 +16281,10 @@ wss.on('connection',ws=>{
      if(writ.status==='awarded')(receipt.questItems??=[]).push(questRewards33622.heroWrit);
     }
    }
-   if(!failedQuestReset3302){goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleBeastRewards1061(r,merged.game,Number(t.round));settleFirstVisitCaches1061(r,merged.game);}
+   if(!failedQuestReset3302){
+    goblinSignal1061.recordDefeats(merged.game,[...reactionDefeats,...braceRewards].map(({enemyId})=>({enemyId,hpBefore:1,hpAfter:0})));
+    goblinSignal1061.settle(merged.game,drawSearchLoot3305);settleBeastRewards1061(r,merged.game,Number(t.round));settleFirstVisitCaches1061(r,merged.game);
+   }
    const rescueOutcome=merged.game.campaign?.lastQuestOutcome;
    const failedAcrossQuest=rescueOutcome?.outcome==='Failed'&&rescueOutcome.quest===priorGame.campaign?.currentQuest&&
     merged.game.campaign?.currentQuest!==priorGame.campaign?.currentQuest;
