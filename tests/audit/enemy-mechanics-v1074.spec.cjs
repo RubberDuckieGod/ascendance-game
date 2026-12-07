@@ -2197,7 +2197,7 @@ test(lensPlace?`EQ106 hosted paid Arcane Bolt with Arcane at its ${lensPlace} se
 
 test('EQ106 solo paid Arcane Bolt adds one damage from a temporary Arcane source with an ordinary weapon',async({browser},info)=>{
  const hero='Vaelis',primary='Arcane Bolt main target',secondary='Unhit Raider';
- const room=await setup(browser,{party:[hero],actor:hero,turnActions:{[hero]:1},cards:{[hero]:['H004-001']},
+ const room=await setup(browser,{party:[hero],actor:hero,turnActions:{[hero]:2},cards:{[hero]:['H004-001']},
   equipped:{[hero]:{Weapon:'EQ045',Accessory:['EQ106']}},tiles:{'0,0':{arcaneUntilRound:3}},enemies:[
    {id:'E001',key:'1,0',patch:{name:primary,hp:30,max:30,armor:0}},
    {id:'E001',key:'1,0',patch:{name:secondary,hp:30,max:30,armor:0}},
@@ -2210,15 +2210,19 @@ test('EQ106 solo paid Arcane Bolt adds one damage from a temporary Arcane source
    health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
  });
  try{
+  await owner.evaluate(()=>{g.campaign.instanceId32537||='native-paid-solo-lens-bolt';ascStatus33627.syncSolo()});
   const before=await state(),[uid]=before.hand,base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  expect(before.actions).toBe(2);
   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Bolt · 1',exact:true});
   const target=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
   await card.click();await target.getByRole('button',{name:'Cancel',exact:true}).click();
   expect(await state()).toEqual(before);
   await card.click();await target.getByRole('button',{name:primary,exact:true}).click();
-  const settled={actions:0,hand:[],discard:[uid],health:{[primary]:30-base-1,[secondary]:30}};
+  const settled={actions:1,hand:[],discard:[uid],health:{[primary]:30-base-1,[secondary]:30}};
   await expect.poll(state).toEqual(settled);
-  await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Arcane Lens paid Bolt')));
+  const save=await owner.evaluate(()=>buildSaveFile('Arcane Lens paid Bolt'));
+  expect(save.state.game.heroRuntimeStates.Vaelis).toMatchObject({actions:1,hand:[],discard:[expect.objectContaining({uid})]});
+  await owner.evaluate(payload=>applyLoadedSave(payload),save);
   await expect.poll(state).toEqual(settled);
   expect(dialogs).toEqual([]);
   await info.attach('paid-solo-arcane-lens-bolt',{contentType:'application/json',body:JSON.stringify({before,settled})});
