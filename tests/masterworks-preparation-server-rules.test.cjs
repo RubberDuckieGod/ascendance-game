@@ -1237,6 +1237,222 @@ test('LT031 room Forge craft rolls back a failed save and accepts one retried re
  }
 });
 
+test('CR114 room earns the Steel Dagger and all remaining inputs for one paid Venomfang',{timeout:30000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-earned-venomfang-')),players=[];
+ const file=path.join(dir,room+'.json'),roll=path.join(dir,'eligible-loot-roll.cjs'),port=await reservePort();
+ const game=fixture(),world=require('../public/enemy-world-v1074.js');
+ const site=(id,name,terrain,traits=[],edges={})=>({id,name,terrain,traits,edges,
+  revealed:true,revealResolved:true,visited:true,enemies:[],searchCount:0,searchLimit:1});
+ const cache=()=>[{id:'SD001'}],stock=(id,count)=>Array(count).fill(id);
+ const fine=stock('LT051',3),steel=stock('LT039',6),venom=stock('LT084',2),dust=stock('LT064',2);
+ const dagger={id:'EQ038',key:'equipment:EQ038',kind:'equipment',qty:1};
+ const venomfang={id:'EQ040',key:'equipment:EQ040',kind:'equipment',qty:1};
+ const daggerInputs=[['LT039',1],['LT051',1]],venomfangInputs=[['EQ038',1],['LT084',2],['LT064',1]];
+ Object.assign(game,{round:1,actions:3,gold:240,tiles:{'0,0':site('L047','Merchant Caravan','Road',['Outdoor','Caravan'])},
+  inventory:{Aldric:[],Lyra:[]},equipmentDecks:{Uncommon:['EQ038'],Epic:['EQ040']},searchDeck:cache(),
+  lootDeck:[...fine,...venom,...steel,...dust],lootDiscard:[]});
+ Object.assign(game.lyra,{x:0,y:0,actions:3});
+ game.equipped={Aldric:{Weapon:'EQ003',Accessory:[]},Lyra:{Weapon:'EQ037',Accessory:[]}};
+ Object.assign(game.campaign,{currentQuest:'Q007',activeEvent:'WE003',day:1,downtime:false,history:[],lastQuestOutcome:null,
+  questStatus:{Q007:'Available'},professionMastery3280:{Blacksmithing:2,Enchanting:7},steelIngotStock1061:6});
+ let host,owner,peer;
+ const read=async()=>(await peer.state()).data.game;
+ const rpc=(socket,type,id,fields)=>socket.wait(socket.send(type,{id,round:1,questEpoch33626:epoch,...fields}),
+  row=>row.data?.id===id&&[type+'_ACK',type+'_REJECTED'].includes(row.type));
+ const ack=(packet,type)=>{
+  assert.equal(packet.type,type+'_ACK',packet.data.reason);
+  return packet.data;
+ };
+ const claimTurn=async id=>ack(await rpc(owner,'TURN_COMMAND',id,{hero:'Aldric',op:'CLAIM_TURN'}),'TURN_COMMAND');
+ const move=async(id,x,y)=>{
+  ack(await rpc(owner,'TURN_COMMAND',id+'-pay',{hero:'Aldric',op:'ADJUST_ACTIONS',delta:-1}),'TURN_COMMAND');
+  ack(await rpc(owner,'HERO_COMMAND',id,{changes:[{hero:'Aldric',to:{x,y}}]}),'HERO_COMMAND');
+ };
+ const search=async(id,material)=>{
+  await claimTurn(id+'-claim');
+  const started=ack(await rpc(owner,'EXPLORATION_COMMAND',id+'-draw',{
+   hero:'Aldric',op:'SEARCH_DRAW',tileKey:'0,0',eligibleCardIds:['SD001']}),'EXPLORATION_COMMAND');
+  assert.equal(started.result.pending.card.id,'SD001');
+  assert.equal(started.turn.actions.Aldric,2);
+  const receipt=ack(await rpc(owner,'EXPLORATION_COMMAND',id+'-resolve',{
+   hero:'Aldric',op:'SEARCH_RESOLVE',canonicalHiddenCache1061:true}),'EXPLORATION_COMMAND').result.hiddenCacheReward;
+  assert.equal(receipt.itemId,material);
+  const resolved=await read();
+  assert.equal(resolved.tiles['0,0'].searchCount,1);
+  return {site:resolved.tiles['0,0'].id,item:receipt.itemId,actions:started.turn.actions.Aldric};
+ };
+ const chooseCraft=async(id,token)=>ack(await owner.command({id,type:'Craft',op:'ACTIVITY',token}),'DOWNTIME_COMMAND');
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  // Select the first already eligible copy without bypassing the stock or source restrictions.
+  await fs.writeFile(roll,`const crypto=require('node:crypto'),original=crypto.randomInt;
+crypto.randomInt=function(value,...rest){const stack=new Error().stack;
+ if(!rest.length&&stack.includes('drawSearchLoot3305')||value===0&&rest.length===1&&stack.includes('awardBeast'))return 0;
+ return original.call(this,value,...rest);};`);
+  host=await startHost(dir,port,roll);
+  owner=await connect(port,'Aldric');peer=await connect(port,'Lyra');players.push(owner,peer);
+  const resume=async configure=>{
+   const disk=JSON.parse(await fs.readFile(file,'utf8')),next=disk.state.game,before=structuredClone(next);
+   owner.socket.terminate();peer.socket.terminate();await stopHost(host);
+   if(configure){
+    for(const key of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+     delete disk.state[key];delete next[key];
+    }
+    Object.assign(next,{activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{},actions:3,hero:{x:0,y:0}});
+    Object.assign(next.lyra,{x:0,y:0,actions:3});
+    configure(next);
+    await fs.writeFile(file,JSON.stringify(disk));
+   }
+   host=await startHost(dir,port,roll);
+   owner=await connect(port,'Aldric',owner.token);peer=await connect(port,'Lyra',peer.token);players.push(owner,peer);
+   const loaded=await read();
+   assert.equal(loaded.campaign.instanceId32537,game.campaign.instanceId32537);
+   for(const key of ['gold','lootDeck','lootDiscard','inventory','equipmentDecks','beastEncounterRewards1061']){
+    assert.deepEqual(loaded[key],before[key],key);
+   }
+  };
+  const leatherSearch=await search('venomfang-caravan','LT051');
+  assert.deepEqual((await read()).inventory.Aldric,[item('LT051',1)]);
+  assert.deepEqual((await read()).lootDeck,[...fine.slice(1),...venom,...steel,...dust]);
+
+  const websCard=encounterDeck.catalog({}).find(card=>card.id==='EN012');
+  await resume(g=>{
+   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',day:2,questStatus:{Q007:'Completed',Q009:'Available'}});
+   g.tiles={'0,0':{...site('L026','Crystal Cavern','Cave',['Underground','Crystal Cavern']),type:'Cavern'}};
+   g.encDeck=[{...websCard,fixedSeverity:5}];g.encDiscard=[];
+  });
+  await claimTurn('venomfang-claim-spiders');
+  const travelling=ack(await rpc(owner,'EXPLORATION_COMMAND','venomfang-spider-draw',{
+   hero:'Aldric',op:'ENCOUNTER_DRAW',source:'Travel',origin:{x:0,y:0,hero:'Aldric'}}),'EXPLORATION_COMMAND').result.pending;
+  assert.equal(travelling.card.id,'EN012');
+  assert.equal(travelling.severity,5);
+  ack(await rpc(owner,'EXPLORATION_COMMAND','venomfang-spider-resolve',{
+   hero:'Aldric',op:'ENCOUNTER_RESOLVE',encounterSerial33621:travelling.encounterSerial33621}),'EXPLORATION_COMMAND');
+  const opening=await read(),spiders=opening.tiles['0,0'].enemies;
+  const webs=Object.values(opening.beastEncounterRewards1061).find(row=>row.cardId==='EN012');
+  assert.deepEqual(spiders.map(enemy=>enemy.workbookId),['E022','E022']);
+  assert.equal(webs.stage,'combat');
+  const cleared=ack(await rpc(owner,'MECHANICS_COMMAND','venomfang-clear-webs',{
+   hero:'Aldric',op:'CLEAR_BEAST_WEBS_1061',receipt:webs.id}),'MECHANICS_COMMAND').result;
+  assert.equal(cleared.cost,1);
+  for(const [index,spawned] of spiders.entries()){
+   const id=`venomfang-spider-${index+1}`,enemyId=spawned.roomEnemyId3301;
+   const enemy=(await read()).tiles['0,0'].enemies.find(row=>row.roomEnemyId3301===enemyId);
+   ack(await rpc(owner,'TURN_COMMAND',id+'-pay',{hero:'Aldric',op:'ADJUST_ACTIONS',delta:-1,
+    combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+   ack(await rpc(owner,'COMBAT_COMMAND',id,{sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId,hpDelta:-enemy.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:enemy.hp,afterDamage:enemy.hp,
+     beforeState:enemy.enemyState1074||{},attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,
+      melee:true,damageType:'Physical',eventId:id+'-hit'}}]}),'COMBAT_COMMAND');
+   const after=await read();
+   assert.equal(after.actions,1-index);
+   assert.equal(after.lootDeck.filter(itemId=>itemId==='LT084').length,index===0?2:0);
+  }
+  const spidersWon=await read(),webReward=spidersWon.beastEncounterRewards1061[webs.id].reward;
+  assert.deepEqual(webReward.lootIds,venom);
+  assert.deepEqual(spidersWon.inventory.Aldric,[item('LT051',1),item('LT084',2)]);
+
+  await resume(g=>{
+   Object.assign(g.campaign,{currentQuest:'Q011',activeEvent:'WE004',day:3,questStatus:{Q007:'Completed',Q009:'Completed',Q011:'Available'}});
+   g.tiles={'0,0':site('L020','Goblin Fortress Gate','Fortress',['Outdoor','Fortress'])};g.searchDeck=cache();
+  });
+  const steelSearch=await search('venomfang-fortress','LT039');
+  assert.deepEqual((await read()).inventory.Aldric,[item('LT051',1),item('LT084',2),item('LT039',1)]);
+  await resume(g=>{
+   const victory={quest:'Q011',event:'WE004',day:3,outcome:'Completed'};
+   Object.assign(g.campaign,{day:4,downtime:true,history:[victory],lastQuestOutcome:victory,
+    afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q011:true},serviceAccess:{L000:true}});
+   g.campaign.questStatus.Q011='Completed';
+   g.tiles={'0,0':site('L000','Stonebrook','Village',['Settlement','Safe Haven','Civilized'])};
+  });
+  const daggerStart=await read(),daggerToken=legacy.token(daggerStart),daggerRecipe=legacy.recipe('CR014');
+  assert.deepEqual([daggerRecipe.profession,daggerRecipe.tier,daggerRecipe.tool,daggerRecipe.actions,daggerRecipe.gold,daggerRecipe.resultId],
+   ['Blacksmithing','II','Forge',2,35,'EQ038']);
+  assert.deepEqual(daggerRecipe.materials.map(({id,qty})=>[id,qty]),daggerInputs);
+  assert.equal(legacy.availableTool(daggerStart,'Aldric','Forge')?.id,'L000');
+  await chooseCraft('venomfang-choose-dagger',daggerToken);
+  const daggerCommand={id:'venomfang-craft-steel-dagger',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR014',token:daggerToken};
+  const daggerReceipt=ack(await owner.command(daggerCommand),'DOWNTIME_COMMAND').result,daggerMade=await read();
+  assert.equal(daggerReceipt.goldSpent,35);
+  assert.deepEqual(daggerReceipt.materials.map(({id,qty})=>[id,qty]),daggerInputs);
+  assert.deepEqual(daggerMade.inventory.Aldric,[item('LT084',2),dagger]);
+  assert.deepEqual(daggerMade.equipmentDecks,{Uncommon:[],Epic:['EQ040']});
+  assert.deepEqual(daggerMade.lootDiscard,daggerInputs.map(([id])=>id));
+  assert.deepEqual([daggerMade.gold,daggerMade.actions,daggerMade.lyra.actions],[205,daggerStart.actions,daggerStart.lyra.actions]);
+
+  const q025={quest:'Q025',event:'WE009',day:5,outcome:'Completed',instance:game.campaign.instanceId32537};
+  await resume(g=>{
+   Object.assign(g.campaign,{currentQuest:'Q034',activeEvent:'WE012',day:6,downtime:false,history:[q025],lastQuestOutcome:q025,
+    questStatus:{...g.campaign.questStatus,Q025:'Completed',Q034:'Available'},questRewardReceipts33622:{q025},
+    serviceAccess:{L088:true,L089:true,L092:true},c3SavedFacilities:{L089:true},factionReputation3342:{stoneSinger:1}});
+   g.tiles={'0,0':site('L088','Ironhaven','Urban',['Ironspine','Settlement'],{E:1}),
+    '1,0':{...site('L092','Rune Chapel','Urban',['Ironspine','Sacred','Ancient'],{W:1}),visited:false}};
+  });
+  assert.equal((await read()).campaign[prep.runeChapelAccessKey],undefined);
+  await claimTurn('venomfang-claim-rune-chapel');
+  await move('venomfang-enter-rune-chapel',1,0);
+  assert.deepEqual((await read()).campaign[prep.runeChapelAccessKey],
+   {campaign:game.campaign.instanceId32537,quest:'Q034',hero:'Aldric',day:6});
+  await move('venomfang-return-to-ironhaven',0,0);
+  const arrived=await owner.state();
+  ack(await rpc(owner,'QUEST_RETREAT_1061','venomfang-open-downtime',{baseRevision:arrived.revision,
+   campaignId:game.campaign.instanceId32537,event:'WE012',quest:'Q034',day:6,round:undefined}),'QUEST_RETREAT_1061');
+  const downtime=await read();
+  assert.equal(downtime.campaign.lastQuestOutcome.outcome,'Retreated');
+  const gathered=ack(await owner.command({id:'venomfang-gather-enchanted-dust',type:'DT05',token:prep.token(downtime),
+   sourceId:'GS07',materialId:'LT064',quantity:1}),'DOWNTIME_COMMAND').result;
+  assert.equal(gathered.materialId,'LT064');
+  const token=legacy.token(await read()),finalRecipe=legacy.recipe('CR114');
+  assert.deepEqual([finalRecipe.profession,finalRecipe.tier,finalRecipe.tool,finalRecipe.actions,finalRecipe.gold,finalRecipe.resultId],
+   ['Enchanting','IV','Arcane Forge',5,205,'EQ040']);
+  assert.deepEqual(finalRecipe.materials.map(({id,qty})=>[id,qty]),venomfangInputs);
+  await chooseCraft('venomfang-choose-upgrade',token);
+  const craftSite='L089',ready=await read();
+  assert.equal(legacy.availableTool(ready,'Aldric','Arcane Forge',craftSite)?.id,craftSite);
+  assert.deepEqual(ready.inventory.Aldric,[item('LT084',2),dagger,item('LT064',1)]);
+  const craft={id:'venomfang-craft-stocked-epic',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR114',token,craftSite};
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Enchanting=4},/Enchanting Tier IV/],
+   [trial=>{delete trial.campaign.questRewardReceipts33622},/Requires Arcane Forge/],
+   [trial=>{trial.campaign.facilityChanges={L089:{disabled:['Arcane Forge']}}},/Requires Arcane Forge/],
+   [trial=>{trial.inventory.Aldric=trial.inventory.Aldric.filter(row=>row.id!=='EQ038')},/Missing Steel Dagger/],
+   [trial=>{trial.equipmentDecks.Epic=[]},/one available card/],
+   [trial=>{trial.gold=204},/Gold 204\/205/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR114',{craftSite}).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.command({...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const receipt=ack(await owner.command(craft),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,205);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),venomfangInputs);
+  const economy=g=>({inventory:g.inventory,deck:g.lootDeck,discard:g.lootDiscard,stock:g.equipmentDecks,
+   gold:g.gold,actions:[g.actions,g.lyra.actions]});
+  const settled={inventory:{Aldric:[venomfang],Lyra:[]},deck:[...fine.slice(1),...steel.slice(1),...dust.slice(1)],
+   discard:['LT039','LT051','LT084','LT084','LT064'],stock:{Uncommon:[],Epic:[]},gold:0,actions:[ready.actions,ready.lyra.actions]};
+  assert.deepEqual(economy(await read()),settled);
+  assert.deepEqual(economy(JSON.parse(await fs.readFile(file,'utf8')).state.game),settled);
+  await resume();
+  const replay=ack(await owner.command(craft),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(economy(await read()),settled);
+  t.diagnostic('The same saved party pays for Fine Leather and Steel Searches, both Q009 Spider defeats, and Q034 Rune Chapel travel and Gathering. The paid CR014 makes one physical Steel Dagger that CR114 consumes with the other earned materials. Travel between quests, intervening victories including Q025, the source decks and mastery are declared checkpoints.');
+  t.diagnostic(JSON.stringify({leatherSearch,steelSearch,webReward,daggerReceipt,gathered,receipt,settled,
+   checkpoints:['Q007','Q009','Q011','Q011 Downtime','Q034','Q034 Downtime'],restarted:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR084 room carries four earned ingredients into one stocked Staff of Embers', {timeout: 20000}, async t => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-earned-staff-of-embers-')),players=[];
  const file=path.join(dir,`${room}.json`),roll=path.join(dir,'cache-roll.cjs'),port=await reservePort(),game=fixture();
