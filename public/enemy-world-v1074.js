@@ -934,7 +934,20 @@ function forgeHeatEntry1061(g,hero,fromKey,to,options){
  log(options,'Forge Heat: '+hero+' suffers '+receipt.damage+(unavoidable?' unavoidable':'')+' damage.');
  return receipt;
 }
+function caveInDeparture(g,h,from,to){
+ const tile=g.tiles?.[from],unit=body(g,h);
+ if(tile?.rubbleSearch!==true||!unit||!openRevealedConnection(g,from,to))return null;
+ const turn=S.activationToken(g,h);
+ const waived=S.has(unit,'Surefooted')&&unit.statusActivation33627?.surefootedTerrainMove1061!==turn;
+ return {from,to,location:tile.id,cost:waived?0:1};
+}
 function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,h));if(!to||to===fromKey)return false;
+ const rubble=options.caveInDeparture,origin=g.tiles?.[fromKey];
+ if(!forced&&origin?.rubbleSearch===true&&rubble?.from===fromKey&&rubble.to===to&&rubble.location===origin.id){
+  if(!rubble.cost)(body(g,h).statusActivation33627??={}).surefootedTerrainMove1061=S.activationToken(g,h);
+  delete origin.rubbleSearch;
+  log(options,`Cave-In: ${h} clears the Rubble on departure.`);
+ }
  forgeHeatEntry1061(g,h,fromKey,to,options);
  if(!options.quickStrike1061)quickStrikeRules()?.forfeit(g,h);
  if(!options.shadowfangFadeAway1061)shadowfangFadeAway()?.forfeit(g,h);
@@ -966,9 +979,11 @@ function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,
  healingRules()?.prayerOfShelter(g,h,to,options);
  if(options.scoutCompass!==false&&openRevealedConnection(g,fromKey,to))scoutCompass()?.record(g,h,fromKey,to);
  reconcileTethers(g);return true}
-function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced){if(fortressPlatePreventsMove(g,h,forcedKind))return {allowed:false,cost:0,error:fortressPlateMoveBlocked};return {allowed:true,cost:0}}if(movementEnded(g,h))return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
+function moveCost(g,h,toKey,{forced=false,forcedKind,free=false,moveAction=false,caveInMove=false,arrowsMove=true,fromKey=key(pos(g,h))}={}){const b=body(g,h);if(!b||!g.tiles?.[toKey])return {allowed:false,cost:0,error:'Choose a revealed connected Location.'};if(forced){if(fortressPlatePreventsMove(g,h,forcedKind))return {allowed:false,cost:0,error:fortressPlateMoveBlocked};return {allowed:true,cost:0}}if(movementEnded(g,h))return {allowed:false,cost:0,error:'Movement has ended for this Hero this turn.'};if(free&&heroEffects(g,h,'suppressFreeMove').length)return {allowed:false,cost:0,error:'Suppressing Bolt prevents a free Move until the end of the next turn.'};const penalties=heroEffects(g,h,'movePenalty').reduce((n,e)=>n+num(e.amount),0),barricade=state(g).pieces.some(p=>p.kind==='Barricade'&&p.key===toKey&&p.active!==false)?1:0;const markers=M?.movementCost(g,h,fromKey,toKey,state(g).pieces)||{cost:0,reasons:[]};const tower=moveAction?towerShield()?.cost(g,h)||0:0;
  const arrows=arrowsMove&&encounterEffects()?.arrowsMove(g,fromKey,toKey);
- return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0),penalties,barricade,markers,tower,...(arrows?{arrows}:{})}}
+ const rubble=caveInMove?caveInDeparture(g,h,fromKey,toKey):null;
+ return {allowed:true,cost:penalties+barricade+markers.cost+tower+(arrows?.cost||0)+(rubble?.cost||0),penalties,barricade,markers,tower,
+  ...(arrows?{arrows}:{}),...(rubble?{caveInDeparture:rubble}:{})}}
 function holdLineAllowsEnemyMove(g,enemy,ctx,move){
  if(!Support.holdLineArmor(g,'Aldric')||move.forced)return true;
  const cardAllowsDeparture=A.movement(ctx).ignoreEngagement||

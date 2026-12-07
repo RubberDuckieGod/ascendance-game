@@ -3797,6 +3797,80 @@ function shamanicMarkingsView(game=g){
   }))};
 }
 
+function caveInView(game=g){
+ const tile=game.tiles['0,0'];
+ return {round:game.round,rubble:tile.rubbleSearch===true,searches:tile.searchCount,limit:tile.searchLimit,
+  discards:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  marker:ascBattlefieldInspectorRules1061.location(game,'0,0').pieces.some(piece=>piece.definition==='SD058'),
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=ascStatusRules33627.body(game,hero);
+   return [hero,{x:unit.x,y:unit.y,actions:unit.actions}];
+  }))};
+}
+
+for(const online of [false,true])for(const insufficient of [false,true])signalTest(
+ `SD058 actual paid Cave-In ${insufficient?'holds through an unaffordable Move then clears for another Hero':'clears on a two-Action Move'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),actions=insufficient?2:3;
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD058',location:'L012',quest:'Q009',event:'WE003',online,actions,
+   searchLimit:1,party:['Garruk','Rowan']});
+  const prepared=await page.evaluate(()=>{
+   const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
+   Object.assign(cavern,{revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0});
+   g.tiles['0,0'].edges={N:0,E:0,S:1,W:1};g.tiles['-1,0']=cavern;
+   if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0','-1,0'))throw Error('The rotated Cave Entrance must connect to Crystal Cavern.');
+   g.pool=g.pool.filter(tile=>tile.id!=='L012'&&tile.id!=='L026');
+   render();return structuredClone({tiles:g.tiles,pool:g.pool});
+  });
+  Object.assign(initial.game,prepared);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(caveInView)).toMatchObject(expected);
+  const before=await page.evaluate(caveInView);
+  expect(before).toMatchObject({round:10,limit:1,searches:0,rubble:false,marker:false,discards:[]});
+  await drawSearch(page,'SD058','Cave-In');await page.locator('#resolveSearch').click();
+  const staged={round:10,limit:1,searches:1,rubble:true,marker:true,discards:['SD058'],
+   heroes:{Garruk:{x:0,y:0,actions:actions-1}}};
+  await check(page,staged);
+  if(peer)await check(peer,staged);
+  else{
+   const save=path.join(server.dir,'cave-in.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page,staged);
+  }
+  let payer=page,hero='Garruk';
+  if(insufficient){
+   await page.evaluate(()=>runtimeHeroMove(-1,0));
+   await check(page,staged);
+   expect(await page.evaluate(()=>g.adventureLog.some(message=>message.includes('Move needs 2 Actions')))).toBe(true);
+   if(peer){
+    expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(peer,'Rowan',10);payer=peer;
+   }else{
+    await page.evaluate(()=>passHero32521());await page.evaluate(()=>switchHero('Rowan'));
+   }
+   hero='Rowan';
+  }
+  expect(await payer.evaluate(()=>controlledHero())).toBe(hero);
+  const preMove=(await payer.evaluate(caveInView)).heroes[hero].actions;
+  await payer.evaluate(()=>runtimeHeroMove(-1,0));
+  const settled={round:10,limit:1,searches:1,rubble:false,marker:false,discards:['SD058'],
+   heroes:{[hero]:{x:-1,y:0,actions:preMove-2}}};
+  await check(payer,settled);
+  if(peer){
+   await check(payer===page?peer:page,settled);
+   expect(await payer.evaluate(caveInView,(await canonical(payer)).game)).toMatchObject(settled);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('cave-in-native-receipt',{contentType:'application/json',body:JSON.stringify({online,insufficient,before,staged,settled})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 for(const online of [false,true])for(const expire of [false,true])signalTest(
  `SD092 actual paid Shamanic Markings ${expire?'expires before next-round Burning':'prevents one paid Burning'} in ${online?'two clients':'solo'}`,
  async({page,browser,server},info)=>{

@@ -158,3 +158,58 @@ test('SD092 scope persists in the same saved Round, rejects stale receipts, and 
  assert.equal(rules.application(legacy,'Burning',{game:legacy,hero:'Aldric'}).blockedBy,'Shamanic Markings');
  assert.equal(rules.shamanicMarkingsReceipt(legacy),null);
 });
+
+test('SD058 Rubble charges one connected departure, survives Forced Movement, and clears only on a paid Move',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const shortcut=require('../public/search-shortcut-rules-1061.js');
+ const inspector=require('../public/battlefield-inspector-rules-1061.js');
+ const game={partyHeroes:['Aldric','Rowan'],activeHero:'Aldric',hero:{x:0,y:0},hp:8,actions:3,conditions:[],phase:'Hero Phase',round:3,
+  equipped:{Aldric:{Accessory:['EQ098']}},heroRuntimeStates:{Rowan:{x:0,y:0,hp:7,actions:3,conditions:[]}},
+  tiles:{'0,0':{id:'L012',terrain:'Cave',edges:{S:1,W:1},rubbleSearch:true,enemies:[]},
+   '-1,0':{id:'L026',terrain:'Cave',edges:{N:1,E:1,S:1,W:1},enemies:[]}},
+  campaign:{currentQuest:'Q009',activeEvent:'WE003',day:1}};
+ const origin=game.tiles['0,0'];
+ assert.equal(inspector.location(game,'0,0').pieces.filter(piece=>piece.definition==='SD058').length,1);
+ assert.equal(W.moveCost(game,'Aldric','-1,0',{moveAction:true,caveInMove:true}).cost,1);
+ assert.equal(W.moveCost(game,'Aldric','-1,0',{free:true,arrowsMove:false}).cost,0);
+ assert.equal(W.moveCost(game,'Aldric','-1,0',{forced:true,caveInMove:true}).cost,0);
+ assert.equal(W.apply(game,{type:'moveHero',targetId:'Aldric',toKey:'-1,0',forced:true,ability:'Push'}),true);
+ assert.equal(game.actions,3);assert.equal(origin.rubbleSearch,true);
+ assert.equal(W.moveCost(game,'Aldric','0,0',{moveAction:true,caveInMove:true}).cost,0);
+ game.activeHero='Rowan';shortcut.grant(game,'Rowan');
+ assert.equal(shortcut.plan(game,'Rowan','-1,0').total,1);
+ const quote=W.moveCost(game,'Rowan','-1,0',{free:true,moveAction:true,caveInMove:true});
+ assert.equal(quote.cost,1);
+ const rowan=game.heroRuntimeStates.Rowan;rowan.actions-=quote.cost;rowan.x=-1;
+ W.heroMoved(game,'Rowan','0,0',{caveInDeparture:quote.caveInDeparture,moveGrant1061:'SD033'});
+ assert.equal(rowan.actions,2);assert.equal(origin.rubbleSearch,undefined);
+ assert.equal(inspector.location(game,'0,0').pieces.length,0);
+ assert.equal(shortcut.available(game,'Rowan'),false);
+});
+
+test('SD058 Surefooted waives one terrain surcharge during a turn and the completed Move still removes Rubble',()=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const game=shamanicGame();
+ game.conditions=['Surefooted'];game.actions=3;
+ game.tiles['0,0'].rubbleSearch=true;
+ const first=W.moveCost(game,'Aldric','1,0',{moveAction:true,caveInMove:true});
+ assert.equal(first.caveInDeparture.cost,0);
+ game.actions-=1;game.hero.x=1;
+ W.heroMoved(game,'Aldric','0,0',{caveInDeparture:first.caveInDeparture});
+ assert.equal(game.actions,2);assert.equal(game.tiles['0,0'].rubbleSearch,undefined);
+ game.tiles['1,0'].rubbleSearch=true;
+ assert.equal(W.moveCost(game,'Aldric','0,0',{moveAction:true,caveInMove:true}).caveInDeparture.cost,1);
+ game.round++;
+ assert.equal(W.moveCost(game,'Aldric','0,0',{moveAction:true,caveInMove:true}).caveInDeparture.cost,0);
+});
+
+test('SD058 already-placed Rubble prevents a second Weak Supports marker on a successful L018 roll',()=>{
+ const extras=require('../public/party-resource-extras-v1058.js');
+ const game=shamanicGame(),mine=game.tiles['0,0'];
+ Object.assign(mine,{id:'L018',terrain:'Mine',traits:['Underground','Mine'],rubbleSearch:true});
+ const pending=extras.attack(game,'Aldric','mine-heavy-attack',()=>6,true);
+ assert.equal(pending.source,'L018_RUBBLE');
+ assert.equal(extras.finishRoll(game,'Aldric').roll,6);
+ assert.equal(mine.rubbleSearch,true);assert.equal(mine.rubble1058,undefined);
+ assert.deepEqual(mine.traits,['Underground','Mine']);
+});
