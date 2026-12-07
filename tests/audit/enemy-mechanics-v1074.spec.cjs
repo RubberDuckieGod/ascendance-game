@@ -274,7 +274,9 @@ function fixture(options={}){
  return {save,party,actor};
 }
 async function connectAuditPeer(code,hero){
- const socket=new WebSocket(server.url.replace(/^http/,'ws')+'/ws');
+ const url=new URL('/ws',server.url);
+ url.protocol=url.protocol==='https:'?'wss:':'ws:';
+ const socket=new WebSocket(url);
  await once(socket,'open');
  const send=(type,data={})=>socket.send(JSON.stringify({room:code,from:hero,type,data}));
  const state=type=>new Promise((resolve,reject)=>{
