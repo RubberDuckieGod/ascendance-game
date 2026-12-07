@@ -13,6 +13,9 @@
 
 const preparationKey='masterworksPreparation1061';
 const runeChapelAccessKey='runeChapelGathering1061';
+const bannerTurnInOp='QUEST_BOARD_TURN_IN_1061';
+const bannerTurnInType='GoblinBannerScrap';
+const bannerScrap='LT073';
 const activities=new Set(['DT01','DT04','DT05','DT09']);
 const sources=[
  ['GS01','L001','Forest Path','Stonebrook Valley',['LT055','LT056']],
@@ -95,6 +98,44 @@ function villageServiceState(g,hero){
  if(body.stealth)conditions.add('Stealth');
  const missingHealth=Math.max(0,S.maxHp(g,hero)-Number(body.hp));
  return {atVillage:true,missingHealth,conditions:[...conditions]};
+}
+
+function bannerScrapRows(g,hero){
+ const rows=g.inventory?.[hero];
+ return Array.isArray(rows)?rows.filter(row=>row?.kind==='loot'&&row.id===bannerScrap&&row.key===`loot:${bannerScrap}`&&
+  Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0&&!row.bound&&!row.quest&&!row.sealed&&!row.scripted&&
+  !row.fixed&&!row.protected&&!row.questControlled&&row.transferable!==false):[];
+}
+
+function questBoardBannerOffer(g,hero,{turnHero,passed}={}){
+ const c=g?.campaign,S=status(),body=S?.body(g,hero);
+ if(!c?.currentQuest||c.campaignEnded||!g.partyHeroes?.includes(hero)||!(Number(body?.hp)>0)||
+    ['Downed','Lost','Dead'].includes(c.heroFates?.[hero]?.status))return null;
+ const position=S.position(g,hero),key=position&&`${position.x},${position.y}`,site=g.tiles?.[key];
+ if(site?.id!=='L000'||site.revealed===false||site.unrevealed||site.faceDown||site.questBoardAvailable===false||
+    c.questBoardAvailable===false||firstVisit()?.serviceAvailable(g,{id:site.id,key,hero})!==true)return null;
+ const downtime=c.downtime===true;
+ if(!downtime&&(g.phase!=='Hero Phase'||(turnHero??g.turnHero??g.activeHero)!==hero||passed||g.passedHeroes32521?.[hero]||
+    !(c.serviceAccess?.L000===true||c.hubServicesAvailable===true||site.hubServicesAvailable===true)))return null;
+ const raw=Number(g.reputation)||0,reputation=Math.max(-5,Math.min(6,raw));
+ const held=bannerScrapRows(g,hero).reduce((total,row)=>total+Number(row.qty),0);
+ const error=reputation>=6?'General Reputation is at its limit.':!held?'This Hero has no Goblin Banner Scrap.':null;
+ return {reputation,held,error,token:error?null:JSON.stringify([bannerTurnInOp,token(g),c.currentQuest,c.questAttempt,
+  g.questTransitionAuthority33626?.epoch,g.round,downtime,hero,key,raw,held])};
+}
+
+function turnInBannerScrap(g,hero,{token:expectedToken}={},context){
+ const offer=questBoardBannerOffer(g,hero,context);
+ if(!offer)return {error:'Visit the open Stonebrook Quest Board with your living Hero.'};
+ if(offer.error)return {error:offer.error};
+ if(expectedToken!==offer.token)return {error:'The Quest Board offer changed. Review the current turn-in.'};
+ if(g.lootDiscard!=null&&!Array.isArray(g.lootDiscard))return {error:'The Loot discard is unavailable.'};
+ const [copy]=bannerScrapRows(g,hero),inventory=g.inventory[hero];
+ if(Number(copy.qty)===1)inventory.splice(inventory.indexOf(copy),1);
+ else copy.qty=Number(copy.qty)-1;
+ (g.lootDiscard??=[]).push(bannerScrap);
+ g.reputation=offer.reputation+1;
+ return {itemId:bannerScrap,quantity:1,reputationGain:1,reputation:g.reputation};
 }
 
 function useVillageService(g,hero,{token:expectedToken,service}={}){
@@ -284,5 +325,6 @@ function gather(g,hero,choice,{canGatherAt}={}){
  return {...result,sourceId,materialId,quantity};
 }
 
-return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
+return {preparationKey,runeChapelAccessKey,rememberRuneChapelVisit,token,state,validatePreparation,recordPreparation,gatheringAvailability,gatherOptions,mappedGatherSources,gather,planMaterial,villageServiceState,useVillageService,
+ bannerTurnInOp,bannerTurnInType,questBoardBannerOffer,turnInBannerScrap,lootStock:stock,lootCopyCount:countLoot,takeLootCopies:takeCopies};
 });

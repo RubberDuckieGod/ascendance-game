@@ -9456,11 +9456,24 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
  }
  function draw(){
    const o=overlay(),b=o.querySelector('#qbBody32543'),c=camp(),eid=eventId(),ev=EVENT_DATA[eid],done=completed(),current=c.quest;
+   const hero=g&&controlledHero(),banner=window.ascMasterworksDowntime1061?.questBoardBannerOffer(g,hero);
+   const turnIn=banner?`<section class="qbCard32543"><h3>Stonebrook Quest Board</h3><button id="qbBannerTurnIn32543" ${banner.error?'disabled':''}>Turn in Goblin Banner Scrap · +1 Reputation</button><p id="qbBannerResult32543" role="status">${esc(banner.error||'')}</p></section>`:'';
    const cards=ev.quests.map(q=>{
     const st=status(q,done,current),cl=st==='Completed'?' qbDone32543':'',act=st==='Active'?' active':'';
     return `<div class="qbCard32543${cl}${act}" data-q="${q.id}"><div class="qbStatus32543 muted">${esc(q.kind)} · ${esc(st)}</div><h3 style="margin:4px 0">${esc(q.id)} — ${esc(qtitle(q))}</h3><div class="qbActions32543"><button data-a="brief">Briefing</button>${st==='Completed'?'<button disabled>Completed</button>':st==='Active'?'<button data-a="select">Current Quest</button>':'<button data-a="select">Select Quest</button>'}</div></div>`;
    }).join('');
-   b.innerHTML=`<div class="qbCard32543"><div class="qbHead32543"><div><div class="muted">${esc(eid)}</div><h2 style="margin:2px 0">${esc(ev.name)}</h2><div>${esc(c.name)}</div></div><div style="text-align:right"><div class="muted">CAMPAIGN DAY</div><b style="font-size:1.35em">${esc(c.day)}${ev.dayLimit?' / '+ev.dayLimit:''}</b></div></div><div style="margin-top:8px"><span class="muted">Campaign Roster:</span> ${(c.roster||[]).map(x=>esc(typeof heroDisplayName==='function'?heroDisplayName(x):x)).join(', ')||'None'}</div></div><div class="qbGrid32543">${cards}</div>`;
+   b.innerHTML=`<div class="qbCard32543"><div class="qbHead32543"><div><div class="muted">${esc(eid)}</div><h2 style="margin:2px 0">${esc(ev.name)}</h2><div>${esc(c.name)}</div></div><div style="text-align:right"><div class="muted">CAMPAIGN DAY</div><b style="font-size:1.35em">${esc(c.day)}${ev.dayLimit?' / '+ev.dayLimit:''}</b></div></div><div style="margin-top:8px"><span class="muted">Campaign Roster:</span> ${(c.roster||[]).map(x=>esc(typeof heroDisplayName==='function'?heroDisplayName(x):x)).join(', ')||'None'}</div></div>${turnIn}<div class="qbGrid32543">${cards}</div>`;
+   const bannerButton=b.querySelector('#qbBannerTurnIn32543');
+   if(bannerButton&&!bannerButton.disabled)bannerButton.onclick=async()=>{
+    bannerButton.disabled=true;
+    const result=await window.ascDowntime33622.turnInBannerScrap(hero,banner.token);
+    if(!b.isConnected)return;
+    draw();
+    const status=b.querySelector('#qbBannerResult32543');
+    if(status){
+     status.textContent=result.error||`Turned in one Goblin Banner Scrap. General Reputation is now ${result.reputation}.`;
+    }
+   };
    b.querySelectorAll('[data-q]').forEach(card=>card.querySelectorAll('button[data-a]').forEach(btn=>btn.onclick=()=>btn.dataset.a==='brief'?openBrief(card.dataset.q):selectQuest(card.dataset.q)));
  }
  function add(){
