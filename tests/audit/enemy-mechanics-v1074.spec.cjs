@@ -567,12 +567,15 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native M
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 ${multi?'hosted':'solo'} native Arcane Intellect names the ally ${arcane?'and waives the Arcane discard':'and persists their physical discard'}`,
+for(const multi of [false,true])for(const site of ['ordinary','ward','printed'])test(
+ `H004-012 ${multi?'hosted':'solo'} native Arcane Intellect ${site==='ordinary'?'persists the ally’s physical discard':site==='ward'?'waives the ally discard at an active Arcane Ward':'waives the ally discard at printed Scholar’s Row'}`,
  async({browser},info)=>{
+  const paidWard=site==='ward',printed=site==='printed',arcane=paidWard||printed;
+  const location=printed?{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}:
+   {id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']};
   const room=await setup(browser,{party:['Vaelis','Mira','Lyra'],actor:'Vaelis',
-   cards:{Vaelis:arcane?['H004-019','H004-012']:['H004-012'],Mira:['H010-001']},
-   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':{
-    id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],keywords:['Arcane','Investigation']}}},multi);
+   cards:{Vaelis:paidWard?['H004-019','H004-012']:['H004-012'],Mira:['H010-001']},
+   deckCards:{Mira:['H010-003','H010-004']},heroes:{Lyra:{key:'1,0'}},tiles:{'0,0':location}},multi);
   const [owner,peer=owner]=room.pages,dialogs=[];
   for(const page of room.pages){
    page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
@@ -586,15 +589,15 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
    pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
   }));
   try{
-   expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(false);
-   if(arcane){
+   expect(await owner.evaluate(()=>ascEnemyWorld1074.arcaneLocation(g,'0,0'))).toBe(printed);
+   if(paidWard){
     const ward=await owner.evaluate(()=>runtimeHeroState('Vaelis').hand.find(card=>card.id==='H004-019').uid);
     await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Ward · 2',exact:true}).click();
     await selectWardTile(owner);
     await expect.poll(read).toMatchObject({actions:1,paid:[ward]});
    }
    const before=await read();
-   expect(before).toMatchObject({actions:arcane?1:3,intellect:expect.any(String),deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
+   expect(before).toMatchObject({actions:paidWard?1:3,intellect:expect.any(String),deck:[{id:'H010-003'},{id:'H010-004'}],pending:null});
    await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
    const targets=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
    await expect(targets.getByRole('button',{name:/Vaelis/})).toBeVisible();
@@ -607,7 +610,7 @@ for(const multi of [false,true])for(const arcane of [false,true])test(`H004-012 
    const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
    const resume=peer.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/});
    const attach=async()=>info.attach('arcane-intellect-location-evidence',{contentType:'application/json',
-    body:JSON.stringify({multi,paidWard:arcane,location:'L068',before,after:await read(peer)})});
+    body:JSON.stringify({multi,paidWard,location:location.id,before,after:await read(peer)})});
    if(arcane){await expect(discard).toBeHidden();await expect(resume).toBeHidden();expect(dialogs).toEqual([]);await attach();return}
    if(multi){
     await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
@@ -647,6 +650,47 @@ test('H004-012 solo legacy Ward save restores a scoped mark before waiving the d
   await expect.poll(()=>owner.evaluate(()=>runtimeHeroState('Mira').hand.length)).toBe(before+2);
   expect(await owner.evaluate(()=>ascHealingSummonsRules33627.currentArcaneIntellect1061(g))).toBeNull();
   await info.attach('arcane-intellect-legacy-ward-save',{contentType:'application/json',body:JSON.stringify({legacy,restored,waived:true})});
+ }finally{await room.close()}
+});
+
+test('H004-012 hosted native Time Stop grants a named Arcane Intellect with no Actions left',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:2},
+  cards:{Vaelis:['H004-020','H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004']},
+  tiles:{'0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground']}}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({actions:heroActionCount('Vaelis'),
+  held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),
+  timeStop:g.runicTimeStopOffer1061?.id??null,discard:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null}));
+ try{
+  const before=await read(peer),[timeStop,intellect]=before.held;
+  expect(before).toMatchObject({actions:2,held:[expect.any(String),expect.any(String)],deck:[expect.any(String),expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Time Stop/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,held:[intellect],paid:[timeStop],timeStop:expect.any(String)});
+  const stopped=await read(peer);
+  const offeredCard=owner.locator('#runicTimeStopOffer1061 [data-time-stop-card="H004-012"]');
+  const chooser=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true});
+  await offeredCard.click();
+  await chooser.getByRole('button',{name:'Keep card',exact:true}).click();
+  expect(await read(peer)).toEqual(stopped);
+  await offeredCard.click();
+  await chooser.getByRole('button',{name:/Mira/}).click();
+  const awaiting={...stopped,held:[],paid:[timeStop,intellect],mira:[...before.mira,...before.deck],
+   deck:[],timeStop:null,discard:'Mira'};
+  await expect.poll(()=>read(peer)).toEqual(awaiting);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await expect(owner.locator('#arcaneIntellectDiscard1061')).toHaveCount(0);
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(awaiting);
+  await peer.locator('#arcaneIntellectDiscard1061').click();
+  const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+  await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+  const settled={...awaiting,mira:[...before.mira,before.deck[1]],discarded:[before.deck[0]],discard:null};
+  await expect.poll(()=>read(peer)).toEqual(settled);
+  expect(native).toEqual([]);
+  await info.attach('time-stop-arcane-intellect',{body:JSON.stringify({before,stopped,awaiting,settled}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

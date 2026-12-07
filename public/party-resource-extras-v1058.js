@@ -71,6 +71,7 @@ const searchConditionCards={
  SD052:{elig:['River','Cave','Marsh'],condition:'Slowed',duration:'Until the end of your next turn.'},
  SD053:{elig:['Cave','Forest','Beast Lair'],condition:'Rooted',duration:'Until removed.',actorOnly:true},
  SD055:{elig:['Goblin Camp','Fortress','Forge'],condition:'Burning',duration:'Until removed.',actorOnly:true},
+ SD056:{elig:['Ruins','Crypt','Shrine'],condition:'Weakened',duration:'Until you Rest or an effect removes it.',actorOnly:true},
 };
 const handlesSearchCondition=id=>Object.hasOwn(searchConditionCards,id);
 const searchConditionEligible=(id,tile)=>eligible(searchConditionCards[id],tile);

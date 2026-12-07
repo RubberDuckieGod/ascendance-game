@@ -6560,6 +6560,11 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
     return addHeroCondition(hero,condition,id);
    }});
   describeSearchCondition1061(c,recipients);
+  if(id==='SD056'){
+   ensureLootState();
+   const reward=window.ascSearchPackCache1061.drawLoot(g,h,t,count=>Math.floor(Math.random()*count));
+   describeSearchRecoveryLoot1061(heroDisplayName(h),c.name,reward);
+  }
   if(choice?.clearWebbedPassage1061&&recipients.includes(h)&&extras.canClearWebbedPassage(g,h)&&
      spendHeroActions(h,1)!==false&&extras.clearWebbedPassage(g,h))
    log(`${heroDisplayName(h)} spends 1 Action to cut free of the Webbed Passage.`);
@@ -6615,7 +6620,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
    duration:'endCurrentHeroActivation',round:Number(g.round||1)});
   log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
   break;
- case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':{
+ case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':{
   const result=window.ascStatusRules33627.stingingSwarm1061(g,h,{log});
   describeStingingSwarm1061(result);
   if(heroDefeated(h))handleHeroZero(h);
@@ -10367,7 +10372,8 @@ if(typeof addHeroCondition==='function'){
  window.ascPlayTargetedHandAttack=async function(card){
   const h=controlledHero(),mechanics=window.ascMechanics33621;
   if(h==='Vaelis'&&card.id==='H004-012'&&card.speed==='Action'&&
-     (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)))
+     (!(mpMode==='remote'&&mpRoom)||window.ascHealingSummonsRules33627?.ordinaryHostedArcaneIntellect1061(g,card)||
+      window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(g,card)))
    return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
   if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action'&&
      (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))
@@ -14290,10 +14296,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ack.result?.conditionSearch1061){
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
-    if(ack.result.standFirm1061&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if((ack.result.standFirm1061||ack.result.cursedTrinketLoot1061)&&ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
     if(ack.exploration)apply(ack.exploration,'search-condition');
     if(ack.result.standFirm1061)log('Stand Firm: Seraphine ignores Rooted.');
     describeSearchCondition1061(searchCard,ack.result.conditionSearch1061);
+    if(ack.result.cursedTrinketLoot1061)
+     describeSearchRecoveryLoot1061(heroDisplayName(searchingHero),searchCard.name,ack.result.cursedTrinketLoot1061);
     if(ack.result.webbedPassageCleared1061)log(`${heroDisplayName(searchingHero)} spends 1 Action to cut free of the Webbed Passage.`);
     return true;
    }

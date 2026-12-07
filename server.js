@@ -355,24 +355,29 @@ function rousingVerseCommand1061(r,rn,ws,cmd){
 
 function arcaneIntellectCommand1061(r,rn,ws,cmd){
  const rules=healingSummons33627,actor='Vaelis',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
- const {id,hero,round,op,cardUid,recipient,offerId,discardUid}=cmd;
+ const {id,hero,round,op,cardUid,recipient,offerId,discardUid,timeStopOfferId}=cmd;
  const cast=op===rules.arcaneIntellectCastOp1061;
  const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
  const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
  if(!game||typeof id!=='string'||!id.trim()||id.length>200||hero!==ws.role||!party3300(game).includes(hero)){
   reject('Arcane Intellect requires the authenticated Hero owner.');return;
  }
- const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid]);
+ const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid,
+  ...(timeStopOfferId===undefined?[]:[timeStopOfferId])]);
  const ledger=game[rules.arcaneIntellectReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
  if(prior){
   if(prior.signature!==signature){reject('That Arcane Intellect command id already belongs to another choice.');return}
   publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
  }
  if(!r.adventureStarted||turn?.phase!=='Hero Phase'||turn.resolving||Number(round)!==turn.round||
-    turn.turnHero!==actor||turn.passed[actor]||game.campaign?.downtime){
+    turn.turnHero!==actor||turn.passed[actor]||game.campaign?.downtime||game.campaign?.campaignEnded){
   reject('That Arcane Intellect choice is outside Vaelis’s current turn.');return;
  }
- if(cast&&(hero!==actor||heroDefeated3300(game,actor)||turn.pendingByHero[actor]||rules.hasPending(game,actor)||
+ const timeStopCard=cast&&timeStopOfferId!==undefined&&resolveRunicTimeStopCard1061(game,actor,
+  {offerId:timeStopOfferId,cardUid,cardId:'H004-012'});
+ const freeTimeStop=!!timeStopCard&&rules.timeStopArcaneIntellect1061(game,timeStopCard)===timeStopOfferId;
+ if(timeStopOfferId!==undefined&&!freeTimeStop){reject('Choose the held Arcane Intellect for the current Time Stop offer.');return}
+ if(cast&&(hero!==actor||heroDefeated3300(game,actor)||!freeTimeStop&&turn.pendingByHero[actor]||rules.hasPending(game,actor)||
     resourceRollPending1058(game)||firstVisit1061.blocking(game,actor)||r.enemyActivation1074||
     pendingEnemyActivation1074(game)||canonicalChoicePending1074(r)||r.explorePending3305?.[actor])){
   reject('Use Vaelis’s own turn and resolve any pending effect before playing Arcane Intellect.');return;
@@ -383,15 +388,23 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  if(cast){
   const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
   const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
-  if(!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
+  if(!freeTimeStop&&!rules.ordinaryHostedArcaneIntellect1061(trial,card)){
    reject('Choose an exact held paid Arcane Intellect card.');return;
   }
-  if(getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1||
-     ['Stunned','Knocked Down'].some(condition=>statusRules33627.has(caster,condition))){
+  const actionError=statusRules33627.actionError(caster);
+  if(actionError){reject(actionError);return;}
+  if(!freeTimeStop&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<1){
    reject('Vaelis needs one general Action to play Arcane Intellect.');return;
   }
   result=withEnemyRules1074(trial,()=>rules.drawArcaneIntellect1061(trial,recipient,card.uid,context));
-  if(!result.error){
+  if(!result.error&&freeTimeStop){
+   if(!settleRunicTimeStopCard1061(trial,actor,card)){
+    reject('The additional Time Stop card is no longer held.');return;
+   }
+   recordRunicVaelisSpell1061(trial,actor,card);
+   grantRunicEcho1061(trial,actor,card);
+   result={...result,timeStop:true,cost:0};
+  }else if(!result.error){
    const after=heroCardZones3310(trial,actor);
    writeHeroCardZones3310(trial,actor,{...after,hand:after.hand.filter(row=>row.uid!==card.uid),discard:[...after.discard,card]});
    setHeroActions3300(trial,actor,getHeroActions3300(trial,actor)-1);
@@ -10829,6 +10842,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return standFirm1061;
   },
  }):null;
+ const cursedTrinketLoot=conditionSearch&&searchId==='SD056'?
+  searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)):null;
+ if(cursedTrinketLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
  if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
@@ -10892,6 +10908,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true,
    ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{}),...(webbedPassageCleared1061?{webbedPassageCleared1061:true}:{})}:{}),
+  ...(cursedTrinketLoot?{cursedTrinketLoot1061:cursedTrinketLoot,resourceChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),

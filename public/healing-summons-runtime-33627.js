@@ -364,9 +364,11 @@ function drawSelectedArcaneIntellect1061(h,card){
 async function playArcaneIntellect1061(card,legacyPlay){
  const game=g,h='Vaelis',actor=R.body(game,h),online=remote();
  if(pending||R.hasPending(game,h)||!permitted(h)||!actor||window.busy())return false;
+ const timeStopOfferId=online&&R.timeStopArcaneIntellect1061(game,card);
  const stillHeld=()=>actor.hand.find(held=>held.id===card.id&&held.uid===card.uid);
  const eligible=()=>g===game&&R.body(game,h)===actor&&permitted(h)&&!!stillHeld()&&
-  Number(actor.actions||0)-Number(actor.attackOnlyActions||0)>=extraCardActionCost32611(h,stillHeld(),actor);
+  (timeStopOfferId?R.timeStopArcaneIntellect1061(game,stillHeld())===timeStopOfferId:
+   Number(actor.actions||0)-Number(actor.attackOnlyActions||0)>=extraCardActionCost32611(h,stillHeld(),actor));
  const choices=actionChoices(h,eligible);
  pending=true;
  let result;
@@ -375,8 +377,8 @@ async function playArcaneIntellect1061(card,legacyPlay){
   if(!recipient||!eligible()||!R.arcaneIntellectTargets1061(game).includes(recipient))return {cancelled:true};
   const held=stillHeld();
   if(online){
-   if(!R.ordinaryHostedArcaneIntellect1061(game,held))return false;
-   result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient});
+   if(!timeStopOfferId&&!R.ordinaryHostedArcaneIntellect1061(game,held))return false;
+   result=await choices.send(R.arcaneIntellectCastOp1061,{cardUid:held.uid,recipient,...(timeStopOfferId?{timeStopOfferId}:{})});
   }else{
    arcaneIntellectSelection={game,recipient,uid:held.uid};
    result=await legacyPlay(held);

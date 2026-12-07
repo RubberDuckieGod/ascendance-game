@@ -942,13 +942,14 @@ function action(g,h,op,args={}){
   const condition=args.blessedLinksCondition1061??(extra.length===1?extra[0]:undefined);
   if(condition!==undefined&&!extra.includes(condition)||extra.length>1&&condition===undefined)
    return {error:'Choose one eligible harmful Condition for Blessed Links.'};
-  if(b.hp>=max&&!condition&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
+  if(b.hp>=max&&!condition&&!status.hasRestExpiry(b)&&!cond.some(c=>['Bleeding','Shaken','Mana Burn'].includes(typeof c==='string'?c:c?.name)))return {error:'No recovery is needed.'};
   const lifeStance=equipped(g,h,'EQ068')&&s.stance==='Life'&&s.stanceEncounter===encounter(g);
   const amount=3+Number(rations)+Number(regrouped)+Number(equipped(g,h,'EQ099'))+2*Number(lifeStance)+healingRules33627().chaliceRestBonus(g,h);
   const heal=status.withRecovery(b,()=>status.recoveryAmount(b,amount,{capacity:max-b.hp,round:g.round,game:g,hero:h}));
   b.hp+=heal;b.actions-=cost;s.restTurn=turn(g,h);
   const cleaned=status.conditions(b).filter(c=>!['Bleeding','Shaken','Mana Burn','Prepared','Regrouped'].includes(status.name(c)));
   if(h==='Aldric')g.conditions=cleaned;else b.conditions=cleaned;
+  status.expire(b,'rest');
   if(condition)status.remove(b,condition);
   if(rations)discardUsedLoot(g,inventory,item);
   return {heal,draw:Number(regrouped),cost,rations,...(condition?{blessedLinksCondition1061:condition}:{})};

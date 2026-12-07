@@ -4275,7 +4275,9 @@ function renderTimeStop1061(){
  panel.append(title);
  for(const card of cardHand('Vaelis').filter(card=>/^H004-\d{3}$/.test(card.id)&&card.id!=='H004-020'&&!card._free3360&&card.speed==='Action')){
   const button=document.createElement('button');button.type='button';button.dataset.timeStopCard=card.id;button.textContent=card.name;
-  button.onclick=()=>window.playExtraCard(card);panel.append(button);
+  button.onclick=()=>card.id==='H004-012'&&window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(G(),card)?
+   window.ascHealingSummons33627.playArcaneIntellect1061(card,window.playExtraCard):window.playExtraCard(card);
+  panel.append(button);
  }
  const decline=document.createElement('button');decline.type='button';decline.dataset.timeStopDecline='true';decline.textContent='Decline';
  decline.onclick=()=>window.ascMechanics33621.command('RUNIC_TIME_STOP_DECLINE_1061',{offerId:offer.id},'Vaelis');

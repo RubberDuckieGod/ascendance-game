@@ -13,6 +13,8 @@ const cardData={
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD056:{id:'SD056',name:'Cursed Trinket',elig:['Ruins','Crypt','Shrine'],
+  text:'The exploring Hero becomes Weakened until they Rest or an effect removes the Condition. Then draw 1 Loot card.'},
  SD059:{id:'SD059',name:'Stinging Swarm',elig:['Forest','Marsh','Meadow'],
   text:'The exploring Hero suffers 1 damage and cannot recover Health until the end of their turn.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
@@ -465,4 +467,85 @@ for(const row of [
  assert.equal(after.noHealUntilTurnEnd,row.last?undefined:true);
  assert.equal(after.roomAuthority3300.turnHero,row.last?null:'Aldric');
  assert.equal(after.tiles['0,0'].searchCount,1);
+});
+
+test('SD056 paid Ruins Search applies one source-specific Weakened and transfers one physical Loot before a saved Rest',async t=>{
+ const deck=[stock,sealed,'LT123'],r=await room(t,'SD056',{location:'L005',terrain:'Ruins',startingActions:3,deck});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,2);
+ const command={id:'cursed-trinket-ruins'};
+ const resolved=ack(await search(owner,'SEARCH_RESOLVE',command));
+ assert.deepEqual(resolved.result.conditionSearch1061,['Aldric'],JSON.stringify(resolved.result));
+ assert.deepEqual(resolved.result.cursedTrinketLoot1061,{itemId:'LT002'});
+ assert.deepEqual(r.read().conditions,['Weakened']);
+ assert.deepEqual(r.read().heroRuntimeStates.Rowan.conditions,[]);
+ const sources=r.read().statusDurations33628.Weakened.sources;
+ assert.equal(sources[0].source,'SD056');
+ assert.equal(sources[0].duration,'Until you Rest or an effect removes it.');
+ assert.deepEqual(r.read().lootDeck,[{id:'LT002',qty:1},sealed,'LT123']);
+ assert.deepEqual(r.read().inventory.Aldric,[loot('LT002',1)]);
+ assert.equal(r.read().tiles['0,0'].searchCount,1);
+ assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD056]);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',command)).duplicate,true);
+ const closed=once(owner.ws,'close');
+ owner.close();await closed;
+ const {socket:restored}=await r.join('Aldric',r.owner.token);
+ const saved=(await restored.canonical()).data.game;
+ assert.deepEqual(saved.conditions,['Weakened']);assert.deepEqual(saved.statusDurations33628.Weakened.sources,sources);
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const beforeRest=r.read();
+ const rest=await restored.rpc('MECHANICS_COMMAND','REST');
+ assert.equal(rest.type,'MECHANICS_COMMAND_ACK',rest.data.reason);assert.equal(rest.data.result.heal,3);
+ const observed=(await peer.canonical()).data.game;
+ assert.equal(observed.hp,beforeRest.hp+3);assert.deepEqual(observed.conditions,[]);
+ assert.equal(observed.statusDurations33628?.Weakened,undefined);
+ assert.deepEqual(observed.inventory.Aldric,beforeRest.inventory.Aldric);
+});
+
+for(const row of [
+ {name:'offsite Ancient Ruins free Search spends Ward and still draws the exact Loot',location:'L005',terrain:'Ruins',ancientReveal:true,
+  ward:true,conditions:['Ward'],deck:[stock,sealed,'LT123']},
+ {name:'shrine trait permits a paid Search with depleted stock and Rest at full Health',location:'L177',terrain:'Sacred',
+  locationTraits:['Storm Coast','Shrine'],quest:'Q051',event:'WE017',hp:12,deck:[sealed,'LT123']},
+ {name:'Crypt Loot draw rolls back with the owned condition before an exact retry',location:'L079',terrain:'Crypt',
+  quest:'Q018',event:'WE006',deck:[stock,sealed,'LT123'],holding:[loot('LT007',1)],rollback:true},
+ {name:'Forest refuses to draw before spending an Action',location:'L001',terrain:'Forest',ineligible:true},
+])test('SD056 '+row.name,async t=>{
+ const r=await room(t,'SD056',{...row,startingActions:3});
+ const owner=r.owner.socket,tileKey=row.ancientReveal?'1,0':'0,0';
+ const drawn=ack(await search(owner,'SEARCH_DRAW',{tileKey,eligibleCardIds:['SD056'],
+  ...(row.ancientReveal?{free:true,source:'Forgotten Remains'}:{})}));
+ if(row.ineligible){
+  assert.equal(drawn.result.noEligible,true);assert.equal(drawn.turn.actions.Aldric,3);
+  assert.deepEqual(r.read().searchDeck,[cardData.SD056]);return;
+ }
+ assert.equal(drawn.turn.actions.Aldric,row.ancientReveal?3:2);
+ const pass={id:'cursed-trinket-resolution'};
+ if(row.rollback){
+  const before=r.read();
+  fs.mkdirSync(r.file+'.tmp');
+  try{
+   assert.match((await search(owner,'SEARCH_RESOLVE',pass)).data.reason,/could not be saved/);
+   assert.deepEqual((await r.peer.socket.canonical()).data.game.conditions,before.conditions);
+   assert.deepEqual(r.read(),before);
+  }finally{fs.rmdirSync(r.file+'.tmp');}
+ }
+ const acked=ack(await search(owner,'SEARCH_RESOLVE',pass));
+ assert.deepEqual(acked.result.conditionSearch1061,row.ward?[]:['Aldric']);
+ assert.equal(acked.result.cursedTrinketLoot1061.itemId,row.hp?null:'LT002');
+ assert.deepEqual(r.read().conditions,row.ward?[]:['Weakened']);assert.equal(r.read().tiles[tileKey].searchCount,1);
+ assert.equal(r.read().gold,17);
+ if(row.rollback){
+  const tonic=await owner.rpc('MECHANICS_COMMAND','RECOVERY_CONSUMABLE',{itemKey:'loot:LT007',targetHero:'Aldric'});
+  assert.equal(tonic.type,'MECHANICS_COMMAND_ACK',tonic.data.reason);
+  assert.equal(tonic.data.result.removedCondition,'Weakened');
+  assert.equal(r.read().statusDurations33628?.Weakened,undefined);
+  assert.deepEqual(r.read().inventory.Aldric,[loot('LT002',1)]);
+ }
+ if(row.hp){
+  const rest=await owner.rpc('MECHANICS_COMMAND','REST');
+  assert.equal(rest.type,'MECHANICS_COMMAND_ACK',rest.data.reason);assert.equal(rest.data.result.heal,0);
+  assert.deepEqual(r.read().conditions,[]);
+  assert.deepEqual(r.read().inventory.Aldric,[]);
+ }
 });
