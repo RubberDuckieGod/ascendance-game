@@ -86,8 +86,9 @@ const paidLocalStrikeClaims1061={
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;
-function reservePaidLocalStrike1061(id,eventId){
+function reservePaidLocalStrike1061(id,eventId,quickShot=false){
  if(paidLocalStrikePending1061?.game===G()&&paidLocalStrikePending1061.eventId===eventId)paidLocalStrikePending1061.id=id;
+ else if(quickShot)paidLocalStrikePending1061={game:G(),eventId,id};
 }
 function takeAldricDefeatPayment1061(){
  const payment=aldricDefeatPayment1061;
@@ -940,13 +941,15 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
+ const quickShot=heroAttack?.quickShotCard1061;
  const throwingKnifeBow=heroAttack?.equipmentCard1061==='H002-006'&&event.attackerId==='Lyra'&&
   goblinbaneSources.get(heroAttack)?.card?.id==='H002-006';
- if(!result.error&&(heroAttack?.owlbearBasic1061||throwingKnifeBow)&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+ if(!result.error&&(heroAttack?.owlbearBasic1061||throwingKnifeBow||quickShot)&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
     heroAttack.targetUid===W.uid(gg,en)&&S.wearWeapon(gg,event.attackerId,'EQ048')){
   const held=globalThis.ascGoblinbaneOil1061.weapon(gg,event.attackerId);
   if(held)recurveBowPrimaryHits1061.set(en,{game:gg,frame:heroAttack,hero:event.attackerId,eventId:event.eventId,...held});
  }
+ if(!online())delete event.quickShotCard1061;
  if(heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
     heroAttack.targetUid===W.uid(gg,en)&&W.dragonfireAvailable(gg,event.attackerId)){
   const target=W.find(gg,en,true),weapon=globalThis.ascGoblinbaneOil1061?.weapon(gg,event.attackerId);
@@ -1677,6 +1680,8 @@ async function resolveAttack(en,target,meta={}){
      if(G()!==gg)return;
      dmg=seraphineIntercession('Aldric',sanctuaryReduce('Aldric',Math.max(1,die+atk-defense.armor)));
      const blocked=await resolvedHeroDamage(en,p,target,dmg);
+     if(declaredHero==='Aldric'&&!redirect&&!interpose&&blocked.before===1&&blocked.after===0)
+      await recordDodgeRollPriorCasualty1061(gg,en,target.id);
      resolvedAttack=true;
      dmg=blocked.dealt;
      recoverShield(target.id,dmg);
@@ -2134,6 +2139,27 @@ async function blinkReaction1061(en,target,range){
  log(`Blink: Vaelis spends ${play.cost} Action${play.cost===1?'':'s'} to React.${play.arcane?' Entering an Arcane Location draws 1 card.':''}`);
  if(S.wearWeapon(game,rule.hero,'EQ072'))shadowReactions.push({game,hero:rule.hero,enemy:en,card,castId:choiceId});
  return {cancel:!blinkAttackApplies1061(game,en,range)};
+}
+function recordDodgeRollPriorCasualty1061(game,en,hero,ballistaIndex){
+ const phaseTxnId=window.ascRoomPhaseWorker33625?.id?.();
+ if(!phaseTxnId||G()!==game||!boundObjectiveRoom()||!online()||hero!=='Aldric'||
+    !window.ascDodgeRoll1061?.offer(game))return;
+ let proof;
+ if(ballistaIndex!==undefined){
+  const shot=W.q010BallistaShot(game,ballistaIndex);
+  if(!shot||ballistaIndex!==0)return;
+  proof={hero,ballistaIndex,enemyId:shot.sourceId,enemyKey:shot.sourceKey,hitId:shot.hitId};
+ }else{
+  if(game.campaign?.currentQuest!=='Q003'||W.enemyId(en)!=='E001'||!en.roomEnemyId3301||enemyAttack?.meta.riposteOrder1061)return;
+  const turn=enemyTurns.findLast(entry=>entry.enemy===en);
+  const enemyKey=W.find(game,en,false)?.key;
+  if(!enemyKey||turn?.game!==game||turn.immediate||enemyEntryRoutes1074.get(en)?.token===phaseTxnId)return;
+  proof={hero,enemyId:en.roomEnemyId3301,enemyKey,hitId:enemyHitId1061(en,turn)};
+ }
+ return roomEquipmentDamage(hero,phaseTxnId,'dodgeRollPriorCasualty1061',proof);
+}
+function q010DodgeRollPriorCasualty1061(game,index,hero,before,after){
+ if(before===1&&after===0)return recordDodgeRollPriorCasualty1061(game,null,hero,index);
 }
 async function dodgeRollReaction1061(en,target){
  const rule=window.ascDodgeRoll1061,game=G();
@@ -4574,6 +4600,10 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
+   const namedQuickShot=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
+   if(name==='runtimeHeroAttackEnemy'&&info.hero==='Rowan'&&printedId==='H005-002'&&info.card?.uid&&
+      namedQuickShot?.game===G()&&namedQuickShot.card?.uid===cardUid&&namedQuickShot.weaponKind==='recurve-bow')
+    frame.quickShotCard1061={cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy)};
    const mordrenSpell=currentMordrenSpell1061;
    if(mordrenSpell?.game===G()&&info.hero==='Mordren'&&mordrenSpell.cardUid===cardUid&&mordrenSpell.selected===selectedEnemy){
     frameMordrenSpell1061.set(frame,mordrenSpell);
@@ -4611,6 +4641,7 @@ function wrapAttack(name,identify){
      ...(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301?{selectedEnemyId:selectedEnemy.roomEnemyId3301}:{})};
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
+   if(frame.quickShotCard1061){frame.ranged=true;frame.melee=false}
    frame.equipmentMelee1061=!!frame.equipmentBasic1061||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
@@ -6513,7 +6544,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
  lavaVentRoundEnd:async()=>{const result=W.lavaVentRoundEnd(G(),options({heroDefeat:window.handleHeroZero}));await drain();return result},

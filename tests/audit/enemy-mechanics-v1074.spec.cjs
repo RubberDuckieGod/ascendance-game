@@ -120,9 +120,9 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Arcane Lens.');
    stock.splice(index,1);addInventoryItem(hero,'EQ106','equipment',1);
   }
-  if(g.equipped[hero].Weapon==='EQ016'){
-   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
-   if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
+  if(['EQ016','EQ048'].includes(g.equipped[hero].Weapon)){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf(g.equipped[hero].Weapon);
+   if(index<0)throw Error('Expected the stocked Rare Weapon '+g.equipped[hero].Weapon);
    stock.splice(index,1);
   }
   const rareArmor=g.equipped[hero].Armor;
@@ -1791,6 +1791,81 @@ test('Room Temporal Stasis retains the Arcane draw when Vaelis moves away before
    marker:undefined,hand:[...waiting.hand,waiting.top]});
   await info.attach('temporal-stasis-arcane-cast',{body:JSON.stringify({waiting,returned:await read(victim)}),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const prevented of [false,true])test(
+ `EQ048 native paid Quick Shot uses a different named target ${prevented?'after a prevented opening':'after a paid Move'} in ${multi?'two clients':'solo'}`,
+ async({browser},info)=>{
+  const openingKey=prevented?'3,0':'4,0',secondaryKey=prevented?'2,0':'3,0';
+  const room=await setup(browser,{party:['Rowan','Aldric'],actor:'Rowan',turnActions:{Rowan:3},
+   cards:{Rowan:['H005-002']},equipped:{Rowan:{Weapon:'EQ048'}},equippedInstances:{Rowan:{Weapon:{
+    id:'EQ048',kind:'equipment',key:'equipment:EQ048',qty:1,instanceId:'native-rowan-quick-shot-bow'}}},
+   tiles:{'0,0':{id:'L004'},'1,0':{id:'L004'},'2,0':{id:'L004'},
+    '3,0':{id:'L004',edges:{W:true,E:!prevented}},'4,0':{id:'L004',name:'Quick Shot outer road',edges:{W:true}}},
+   enemies:[
+    {id:prevented?'E031':'E001',key:openingKey,patch:{name:'Quick Shot opener',hp:30,max:30,armor:0}},
+    {id:'E001',key:secondaryKey,patch:{name:'Rapid Shot target',hp:30,max:30,armor:0}},
+    {id:'E001',key:openingKey,patch:{name:'Beyond Recurve range',hp:30,max:30,armor:0}},
+   ]},multi);
+  const [owner,peer]=room.pages,dialogs=[];
+  owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const read=page=>page.evaluate(()=>{
+   const unit=runtimeHeroState('Rowan');
+   return {round:g.round,actions:heroActionCount('Rowan'),x:heroPos('Rowan').x,
+    hand:unit.hand.filter(card=>card.id==='H005-002').map(card=>card.uid),
+    discard:unit.discard.filter(card=>card.id==='H005-002').map(card=>card.uid),
+    stock:g.equipmentDecks.Rare.filter(id=>id==='EQ048').length,
+    health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp])))};
+  });
+  const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+  const move=async()=>owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const target=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+  const rapid=owner.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true});
+  try{
+   const initially=await read(owner),[uid]=initially.hand;
+   expect(initially).toMatchObject({actions:3,x:0,discard:[]});
+   expect(uid).toMatch(/^H005-002-/);
+   if(!prevented){
+    await move();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:2,x:1});
+   }
+   const before=await read(owner);
+   const amount=await owner.evaluate(()=>heroAttackValueFor('Rowan')-1);
+   await play.click();
+   await target.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await play.click();await target.getByRole('button',{name:'Quick Shot opener',exact:true}).click();
+   await expect(rapid.getByRole('button',{name:'Quick Shot opener',exact:true})).toHaveCount(0);
+   await expect(rapid.getByRole('button',{name:'Beyond Recurve range',exact:true})).toHaveCount(0);
+   if(peer){
+    expect(await read(peer)).toEqual(before);
+    await expect(peer.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true})).toHaveCount(0);
+   }
+   await rapid.getByRole('button',{name:'Rapid Shot target',exact:true}).click();
+   const settled={...before,actions:before.actions-1,hand:[],discard:[uid],
+    health:{'Quick Shot opener':prevented?30:30-amount,'Rapid Shot target':30-amount,'Beyond Recurve range':30}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   let wire;
+   if(peer){
+    wire=await owner.evaluate(()=>enemyAudit1074.commands.map(row=>row.message.data)
+     .find(packet=>packet.enemyEvents1074?.some(row=>row.attack?.quickShotCard1061)));
+    expect(wire?.enemyEvents1074).toHaveLength(2);
+    const [opening,secondary]=wire.enemyEvents1074;
+    expect(opening.attack.quickShotCard1061).toEqual({cardUid:uid,selectedEnemyId:opening.enemyId});
+    expect(secondary.attack.rapidShot1061).toMatchObject({priorEventId:opening.attack.eventId,weaponId:'EQ048'});
+    expect(secondary.enemyId).not.toBe(opening.enemyId);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+   if(prevented){
+    if(peer)await claim(room,'Rowan');
+    await move();
+    for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...settled,actions:1,x:1});
+   }
+   expect(dialogs).toEqual([]);
+   await info.attach('rowan-quick-shot-rapid-shot',{body:JSON.stringify({initially,before,settled,final:await read(owner),wire}),
+    contentType:'application/json'});
+  }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
@@ -10499,6 +10574,64 @@ test('H005-018 Room Fortress Gate Ballista sends the zero-Action Dodge Roll to R
  }finally{await room.close()}
 });
 
+for(const ballistas of [false,true])test(`H005-018 native hosted ${ballistas?'Q010 Ballista':'Goblin Raider'} retargets the second hit after Aldric falls`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const route=ballistas?{quest:'Q010',tiles:{'0,0':{id:'L020',name:'Goblin Fortress Gate',revealed:true}},
+  questState:{genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,ballistaRepairPending:-1}}}}:
+  {quest:'Q003',enemies:[{id:'E001',patch:{name:'First Goblin Raider'}},{id:'E001',patch:{name:'Second Goblin Raider'}}]};
+ const room=await setup(browser,{...route,party:['Aldric','Rowan'],turnActions:{Aldric:3,Rowan:3},cards:{Rowan:['H005-018']},
+  keepStartingEquipment:'Rowan',heroes:{Aldric:{hp:1,maxHp:12},Rowan:{hp:9,maxHp:9}}},true);
+ const [worker,owner]=room.pages;
+ let advance;
+ try{
+  await observeDodgeRoll(worker);
+  const before=await owner.evaluate(rowanDodgeState),[uid]=before.hand;
+  expect(before).toMatchObject({hp:9,actions:3,guarded:false,temporary:false,discard:[]});
+  expect(uid).toEqual(expect.any(String));
+  advance=finishRound(room);advance.catch(()=>{});
+  if(!ballistas){
+   const defense=worker.locator('#reactionOverlay:visible');
+   await expect(defense.locator('#reactionText')).toContainText('First Goblin Raider is attacking Aldric.');
+   await expect(defense.locator('#useReaction')).toBeDisabled();
+   expect(await worker.evaluate(()=>heroCurrentHp('Aldric'))).toBe(1);
+   await defense.locator('#declineReaction').click();
+  }
+  const choose=page=>page.locator('#reactionOverlay').getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+  await expect(choose(owner)).toBeVisible();
+  await expect(owner.locator('#reactionText')).toContainText(ballistas?'Fortress Gate Ballista 2 targets Rowan':'Second Goblin Raider targets Rowan');
+  await expect(choose(worker)).toHaveCount(0);
+  expect(await owner.evaluate(()=>heroCurrentHp('Aldric'))).toBe(1);
+  expect(await worker.evaluate(()=>heroCurrentHp('Aldric'))).toBe(0);
+  expect(await owner.evaluate(rowanDodgeState)).toMatchObject({hp:9,guarded:false,hand:[uid]});
+  await choose(owner).click();
+  await advance;
+  const log=await worker.evaluate(()=>[...g.adventureLog].reverse());
+  const first=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 1')&&line.includes('Aldric'):
+   line.includes('ENEMY ATTACK — First Goblin Raider → Sir Aldric'));
+  const second=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 2')&&line.includes('Rowan'):
+   line.includes('ENEMY ATTACK — Second Goblin Raider → Rowan'));
+  expect(first).toBeGreaterThanOrEqual(0);
+  expect(second).toBeGreaterThan(first);
+  const observed=await worker.evaluate(()=>enemyAudit1074.dodgeRoll);
+  expect(observed).toHaveLength(1);
+  expect(observed[0]).toMatchObject({after:observed[0].before,cardUid:uid,guarded:true,armor:3});
+  const after=await owner.evaluate(rowanDodgeState);
+  expect(after.hp).toBeLessThan(before.hp);
+  expect(after).toMatchObject({guarded:false,temporary:false,hand:[],discard:[uid]});
+  const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  expect(disk.hp).toBe(0);
+  expect(disk.heroRuntimeStates.Rowan).toMatchObject({hp:after.hp,conditions:[]});
+  expect(disk.dodgeRollProof1061).toBeUndefined();
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>owner.evaluate(rowanDodgeState)).toMatchObject({hp:after.hp,guarded:false,temporary:false,discard:[uid]});
+  await info.attach('rowan-dodge-roll-ordered-retarget',{contentType:'application/json',
+   body:JSON.stringify({before,after,observed,first:log[first],second:log[second]},null,2)});
+ }finally{
+  await advance?.catch(()=>{});
+  await room.close();
+ }
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ005 Resonant Toll redirects damage only after the affected Hero chooses it`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],turnActions:{Lyra:2,Rowan:1},
   heroes:{Lyra:{hp:30,maxHp:30},Rowan:{hp:40,maxHp:40}},equipped:{Rowan:{Weapon:'EQ005'}},cards:{Lyra:['Evasive Maneuver']},
@@ -14104,4 +14237,48 @@ for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethere
   await info.attach('lyra-death-from-the-shadows-twinfang',{body:JSON.stringify({wire,prompts,final:await read(owner)}),contentType:'application/json'});
   await room.close();
  }
+});
+
+test('H005-018 hosted Q051 native Dodge Roll guards Rowan’s one paid final Bell Lock Attack',async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q051',party:['Lyra','Rowan'],actor:'Lyra',turnActions:{Lyra:2,Rowan:0},
+  cards:{Rowan:['H005-018']},heroes:{Lyra:{hp:50,maxHp:50},Rowan:{hp:25,maxHp:25}},keepStartingEquipment:'Rowan',
+  tiles:{'0,0':{id:'L176',name:'Drowned Bell Vault',revealed:true}},enemies:[{id:'E097'}],
+  questState:{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:{'L176#0':{loc:'L176',hp:0,max:2},
+    'L176#1':{loc:'L176',hp:0,max:2},'L176#2':{loc:'L176',hp:1,max:2}}}}},true);
+ const [actor,owner]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const copies=rows=>rows.filter(card=>card.id==='H005-018').map(card=>card.uid);
+  return {round:g.round,lock:g.campaign.c56Quest.objectives['L176#2'].hp,hp:unit.hp,armor:heroArmorValue('Rowan'),
+   guarded:ascStatusRules33627.has(unit,'Guarded'),temporary:ascDodgeRoll1061.active(unit),
+   actions:unit.actions,lyraHp:g.lyra.hp,lyraActions:g.lyra.actions,held:copies(unit.hand),discard:copies(unit.discard)};
+ });
+ const button=owner.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
+ try{
+  const before=await read(owner),[card]=before.held;
+  expect(before).toMatchObject({hp:25,actions:0,lyraHp:50,lyraActions:2,lock:1,guarded:false,temporary:false,discard:[]});
+  expect(card).toEqual(expect.any(String));
+  await actor.locator('#questObjectiveStatus').getByRole('button',{name:/Quest Interaction/}).click();
+  await expect(button).toBeVisible();
+  await expect(actor.getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true})).toHaveCount(0);
+  expect(await read(owner)).toMatchObject({lock:0,lyraActions:1,hp:before.hp,actions:0,held:[card],discard:[]});
+  await reload(room,1,{claimTurn:false});
+  await expect(button).toBeVisible();
+  await button.click();
+  const result={...before,lock:0,lyraActions:1,held:[],discard:[card]};
+  delete result.hp;
+  await expect.poll(()=>read(owner)).toMatchObject(result);
+  const after=await read(owner);
+  expect(after.hp).toBeLessThan(before.hp);
+  const awarded=await actor.evaluate(()=>enemyAudit1074.packets.filter(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&
+   message.data?.dodgeRoll1061).map(message=>message.data.dodgeRoll1061));
+  expect(awarded).toEqual([expect.objectContaining({cardUid:card,hitId:expect.stringMatching(/\/1$/)})]);
+  const actual=await canonical(owner);
+  expect(actual.campaign.c56Quest.objectives['L176#2'].hp).toBe(0);
+  expect(actual.heroRuntimeStates.Rowan).toMatchObject({hp:after.hp,actions:0,discard:[expect.objectContaining({uid:card})]});
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(after);
+  await info.attach('rowan-dodge-roll-paid-final-bell-lock',{contentType:'application/json',body:JSON.stringify({before,after,awarded})});
+ }finally{await room.close()}
 });
