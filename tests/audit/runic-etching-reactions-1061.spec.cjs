@@ -1118,7 +1118,7 @@ for(const online of [false,true])test(`H002-007 Evasive Maneuver adds Armor to t
   let offer;
   const prompt=online?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Evasive Maneuver',exact:true});
   if(online){
-   offer=await reactionOffer(owner,'H002-007.EvasiveManeuver');
+   offer=await reactionOffer(owner,'H002-007.Evasive');
    expect(offer).toMatchObject({responderRole:'Lyra',resolverRole:'Aldric',lyraStage:'evasive'});
    await expect(worker.locator('#reactionOverlay')).toBeHidden();
   }
