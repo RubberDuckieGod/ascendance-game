@@ -481,7 +481,7 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
   await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
   const settled={...moves.at(-1),actions:1,health:{...before.health,E001:9}};
   await check(settled);
-  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await reload(room,hosted&&!room.peer?1:0);
   await check(settled);
   expect(dialogs).toEqual([]);
   await info.attach('dragon-lance-charge-receipt',{body:JSON.stringify({hosted,socketPeer:!!room.peer,before,moves,settled}),contentType:'application/json'});
