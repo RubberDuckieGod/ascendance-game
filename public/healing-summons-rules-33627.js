@@ -1304,11 +1304,64 @@ function replyRestoration1061(g,hero,args={},context={}){
  if(result.error)g[restorationField1061]=draft;
  return result;
 }
+const masterEngineerChoiceOp1061='ANSWER_MASTER_ENGINEER_1061';
+const masterEngineerField1061='masterEngineerConsumables1061';
+const masterEngineerReceipts1061='masterEngineerConsumableReceipts1061';
+function masterEngineerScope1061(g){
+ const c=g?.campaign;
+ return JSON.stringify([c?.instanceId32537,c?.currentQuest,c?.day,c?.questAttempt,g?.questTransitionAuthority33626?.epoch]);
+}
+const masterEngineerMechanics1061=()=>typeof module==='object'&&module.exports?
+ require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
+function currentMasterEngineer1061(g){
+ const draft=g?.[masterEngineerField1061],turn=g?.roomAuthority3300;
+ return draft&&draft.scope===masterEngineerScope1061(g)&&draft.round===g.round&&g.phase==='Hero Phase'&&
+  draft.activation===enemyRules1074().S.activationToken(g,'Mira')&&
+  (turn?turn.turnHero==='Mira':g.activeHero==='Mira')&&!g.campaign?.downtime&&!g.campaign?.campaignEnded?draft:null;
+}
+function masterEngineerItems1061(g,hero,tileKey){
+ if(!alive(g,hero)||key(position(g,hero))!==tileKey)return [];
+ const M=masterEngineerMechanics1061(),option={masterEngineer:true};
+ return (g.inventory?.[hero]||[]).flatMap(row=>{
+  const potion=M.healingPotionOptions1082(g,hero,row.key,option);
+  const quote=potion.error?M.recoveryLootOptions(g,hero,row.key,option):potion;
+  return quote.error||quote.itemId!==row.id?[]:quote.targets.map(targetHero=>({
+   itemKey:row.key,targetHero,name:quote.name,recovery:!!potion.error,
+  }));
+ });
+}
+function masterEngineerOffer1061(g,hero){
+ const draft=currentMasterEngineer1061(g);
+ if(!draft?.remaining.includes(hero))return null;
+ return {id:draft.id,options:masterEngineerItems1061(g,hero,draft.origin)};
+}
+function answerMasterEngineer1061(g,hero,args={},context={}){
+ const draft=currentMasterEngineer1061(g),offer=masterEngineerOffer1061(g,hero);
+ if(!offer||args.offerId!==offer.id)return {error:'Choose your current Master Engineer consumable option.'};
+ let consumption=null;
+ if(args.decline!==true){
+  const item=offer.options.find(row=>row.itemKey===args.itemKey&&row.targetHero===args.targetHero);
+  if(!item)return {error:'Choose one eligible owned Consumable and its legal target, or decline.'};
+  const M=masterEngineerMechanics1061(),use=item.recovery?M.useRecoveryLoot:M.useHealingPotion1082;
+  consumption=use(g,hero,{itemKey:item.itemKey,targetHero:item.targetHero,random:context.random},{masterEngineer:true});
+  if(consumption.error)return consumption;
+ }
+ draft.remaining=draft.remaining.filter(recipient=>recipient!==hero);
+ const result={cardId:'H010-019',recipient:hero,declined:!consumption,consumption,pending:draft.remaining.length>0};
+ if(result.pending)return result;
+ delete g[masterEngineerField1061];
+ const mira=body(g,'Mira');
+ (mira.discard??=[]).push(draft.card);
+ const ascendantWill=enemyRules1074().S.ascendantWillSettle1061(g,draft.will,draft.cost);
+ if(ascendantWill?.gained)log(g,'Relic of Ascendance — Ascendant Will: recover 1 Action.',context);
+ return {...result,completed:true,...(ascendantWill?{ascendantWill}:{})};
+}
 function passiveChoices(g,h){return g?.healingPassiveChoices33627?.[h]||[]}
 function hasPending(g,h,{includeUndertow=true}={}){
  return h==='Rowan'&&!!currentEagleEye1061(g)||h==='Thorne'&&!!currentAnimalSpeech1061(g)||
   h==='Vaelis'&&!!(currentArcaneIntellect1061(g)||currentArcaneIntellectMaestro1061(g))||
-  h==='Elara'&&!!currentRestoration1061(g)||h==='Cassian'&&!!currentRousingVerse1061(g)||includeUndertow&&g.undertow1070?.round===g.round&&g.undertow1070.actor===h||
+  h==='Elara'&&!!currentRestoration1061(g)||h==='Mira'&&!!currentMasterEngineer1061(g)||
+  h==='Cassian'&&!!currentRousingVerse1061(g)||includeUndertow&&g.undertow1070?.round===g.round&&g.undertow1070.actor===h||
   !!g.healingEntries33627?.[h]||passiveChoices(g,h).length>0||!!(alive(g,h)&&(body(g,h)?.rocketBootsMove1068||
    body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069||perfectFinaleReceipt(g,h)));
 }
@@ -1697,6 +1750,7 @@ function completeEntry(g,h,args={},context={}){
 }
 function expireOnHeroStart(g,h,options={}){
  const b=body(g,h),token=String(options.token||'');if(!b||!token||b.statusActivation33627?.start===token)return {expired:0,duplicate:true};
+ delete b.freeConsumable32526;
  let count=0;if(h==='Mira'){for(const p of constructs(g)){const buff=p.engineerBonus33628;if(buff&&String(buff.token||'')!==token){p.maxHp=Math.max(1,Number(p.maxHp)-buff.amount);p.hp=Math.min(Number(p.hp),p.maxHp);p.damageBonus33628=Math.max(0,Number(p.damageBonus33628||0)-buff.amount);delete p.engineerBonus33628;count++}}reconcile(g)}
  for(const t of Object.values(g.tiles||{}))if(t.consecratedBy===h&&t.consecratedAuthority33627?.createdToken!==token){
   delete t.consecratedUntilRound;delete t.consecratedBy;if(t.consecratedAuthority33627)t.consecratedAuthority33627={...t.consecratedAuthority33627,active:false,expiredToken:token};count++;
@@ -2218,8 +2272,13 @@ function playCard(g,h,args={},context={}){
  if(args.cardId==='H010-019'){
   const token=b.statusActivation33627?.start||null;let boosted=0;
   for(const p of constructs(g).filter(p=>p.hp>0)){if(!p.engineerBonus33628){p.maxHp=Number(p.maxHp||p.hp)+2;p.hp=Number(p.hp)+2;p.damageBonus33628=Number(p.damageBonus33628||0)+2;boosted++}p.engineerBonus33628={token,amount:2}}
-  for(const who of here(g,plan.originKey))body(g,who).freeConsumable32526=true;
-  reconcile(g);return finish({cardId:args.cardId,cost:plan.cost,boosted});
+  reconcile(g);
+  const remaining=here(g,plan.originKey).filter(hero=>masterEngineerItems1061(g,hero,plan.originKey).length>0);
+  if(!remaining.length)return finish({cardId:args.cardId,cost:plan.cost,boosted});
+  const id=context.commandId||`MASTER-ENGINEER:${card.uid}`;
+  g[masterEngineerField1061]={id,origin:plan.originKey,scope:masterEngineerScope1061(g),round:g.round,
+   activation:statuses.activationToken(g,h),card,cost:plan.cost,will,remaining};
+  return {cardId:args.cardId,cost:plan.cost,boosted,pending:true};
  }
 
  if(args.cardId==='H010-009'){
@@ -2367,6 +2426,11 @@ function preserveCanonical(current,incoming,{phaseResult=false,spiritWolf=null}=
   if(current?.[field]&&restorationScope1061(current)===restorationScope1061(incoming))incoming[field]=structuredClone(current[field]);
   else delete incoming[field];
  }
+ for(const field of [masterEngineerField1061,masterEngineerReceipts1061]){
+  if(current?.[field]&&masterEngineerScope1061(current)===masterEngineerScope1061(incoming))incoming[field]=structuredClone(current[field]);
+  else delete incoming[field];
+ }
+ for(const hero of incoming.partyHeroes||[]){const unit=body(incoming,hero);if(unit)delete unit.freeConsumable32526;}
  if(!current)return incoming;
  delete incoming.sanctuaryProof1061;
  delete incoming.aegisOfDawnProof1061;
@@ -2434,7 +2498,7 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
  }
  if(oldCampaign.levelRuntime3360?.natureHealed){if(!record(incoming.campaign.levelRuntime3360))incoming.campaign.levelRuntime3360={quest:incoming.campaign.currentQuest,hero:{},groupDamage:{},round:0,roundStart:{}};const level=incoming.campaign.levelRuntime3360;if(!record(level.natureHealed))level.natureHealed={};trueFlags(oldCampaign.levelRuntime3360.natureHealed,level.natureHealed)}
 }
-return {arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
+return {masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
  animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

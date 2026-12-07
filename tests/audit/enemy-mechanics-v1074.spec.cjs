@@ -164,6 +164,12 @@ function fixture(options={}){
    addInventoryItem(hero,'LT142','loot',1);
   }
   if(options.orbOwner===hero)addInventoryItem(hero,'LT150');
+  if(options.masterEngineerPotionOwners?.includes(hero)){
+   const index=g.lootDeck.indexOf('LT001');
+   if(index<0)throw Error('Missing the stocked Minor Healing Potion.');
+   g.lootDeck.splice(index,1);
+   addInventoryItem(hero,'LT001','loot',1);
+  }
   if(options.emberOwner===hero){
    const index=g.lootDeck.indexOf('LT147');
    if(index<0)throw Error('Missing the physical Dragonfire Ember.');
@@ -2072,6 +2078,38 @@ for(const multi of [false,true])test(`EQ084 ${multi?'room':'solo'} native Fade A
   await expect.poll(()=>read(owner)).toEqual(engaged);
   if(peer)await expect.poll(()=>read(peer)).toEqual(engaged);
   await info.attach('shadowleather-coat-fade-away',{body:JSON.stringify({start,faded,restored,engaged}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const hosted of [false,true])test(`H010-019 ${hosted?'hosted':'solo'} Master Engineer offers named immediate Consumable use and decline`,async({browser},info)=>{
+ const hero='Mira',room=await setup(browser,{party:[hero,'Aldric'],actor:hero,
+  heroes:{Mira:{hp:5},Aldric:{hp:8}},cards:{Mira:['H010-019']},masterEngineerPotionOwners:[hero,'Aldric']},hosted);
+ const [owner,ally=owner]=room.pages;
+ const read=page=>page.evaluate(()=>({actions:{Mira:heroActionCount('Mira'),Aldric:heroActionCount('Aldric')},
+  hp:{Mira:heroCurrentHp('Mira'),Aldric:heroCurrentHp('Aldric')},
+  potions:Object.fromEntries(['Mira','Aldric'].map(hero=>[hero,countInventoryItem(hero,'LT001')])),
+  hand:runtimeHeroState('Mira').hand.map(({id,uid})=>({id,uid})),discard:runtimeHeroState('Mira').discard.map(({id,uid})=>({id,uid})),
+  remaining:ascHealingSummonsRules33627.currentMasterEngineer1061(g)?.remaining??null}));
+ try{
+  const before=await read(owner),[card]=before.hand;
+  expect(before).toMatchObject({actions:{Mira:3},hp:{Mira:5,Aldric:8},potions:{Mira:1,Aldric:1},hand:[{id:'H010-019'}],discard:[],remaining:null});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master Engineer\b/}).click();
+  const opened={...before,actions:{...before.actions,Mira:1},hand:[],remaining:['Mira','Aldric']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(opened);
+  const aldric=ally.getByRole('button',{name:/^Master Engineer.*Aldric/});
+  if(hosted)await expect(owner.getByRole('button',{name:/^Master Engineer.*Aldric/})).toHaveCount(0);
+  await aldric.click();
+  const alliedChoice=ally.getByRole('dialog',{name:/^Master Engineer.*Aldric/});
+  await alliedChoice.getByRole('button',{name:/^Minor Healing Potion.*Aldric/}).click();
+  const used={...opened,hp:{...opened.hp,Aldric:10},potions:{...opened.potions,Aldric:0},remaining:['Mira']};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(used);
+  await owner.getByRole('button',{name:/^Master Engineer.*Mira/}).click();
+  await owner.getByRole('dialog',{name:/^Master Engineer.*Mira/}).getByRole('button',{name:'Decline',exact:true}).click();
+  const completed={...used,discard:[card],remaining:null};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(completed);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(completed);
+  await info.attach('master-engineer-immediate-potions',{contentType:'application/json',body:JSON.stringify({before,opened,used,completed})});
  }finally{await room.close();}
 });
 

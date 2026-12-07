@@ -60,6 +60,8 @@ function markers(){
  const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
  const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
  const restorationControls=restoration&&(restorationOffer||h==='Elara');
+ const engineer=R.currentMasterEngineer1061(g),engineerRecipients=engineer?.remaining.filter(hero=>!remote()||hero===h)||[];
+ const engineerControls=engineer&&(h==='Mira'||engineerRecipients.length>0);
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
  const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
  const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
@@ -71,7 +73,7 @@ function markers(){
  const animalEffect=R.currentAnimalSpeech1061(g),animalSpeech=h==='Thorne'&&animalEffect?.[R.animalSpeechPrivate1061];
  const animalMaestro=animalEffect?.maestro,animalMaestroOwner=remote()?'Cassian':'Thorne';
  const animalControls=animalSpeech||animalMaestro&&(h==='Thorne'||h===animalMaestroOwner);
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||intellectMaestroControls||eagleEye||maestroControls||animalControls||verse&&(verseAnswer||h==='Cassian');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||engineerControls||intellectControls||intellectMaestroControls||eagleEye||maestroControls||animalControls||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -93,6 +95,22 @@ function markers(){
   };
   if(restorationOffer)button('restorationAnswer1061','Choose '+name,()=>answerRestoration1061(h,restorationOffer));
   button('restorationCancel1061','Cancel '+name,()=>cancelRestoration1061(h,restoration.id));
+ }
+ if(panel&&engineerControls){
+  if(h==='Mira')for(const id of ['pass32521','end','attack']){
+   const control=document.getElementById(id);if(control)control.disabled=true;
+  }
+  if(!engineerRecipients.length){
+   const status=document.createElement('span');status.setAttribute('role','status');
+   status.textContent=`Master Engineer: waiting for ${engineer.remaining.map(heroDisplayName).join(', ')}.`;
+   panel.appendChild(status);
+  }
+  for(const hero of engineerRecipients){
+   const button=document.createElement('button');button.type='button';
+   button.textContent=`Master Engineer — ${heroDisplayName(hero)}`;
+   button.disabled=pending||remote()&&(!mpConnected()||!mpJoinReady);
+   button.onclick=()=>answerMasterEngineer1061(hero,engineer.id);panel.appendChild(button);
+  }
  }
  if(panel&&verse&&(verseAnswer||h==='Cassian')){
   const name=verse.name,recipient=heroDisplayName(verse.recipient),state=document.createElement('span');
@@ -344,6 +362,20 @@ async function cancelRestoration1061(h,draftId){
  pending=true;
  try{await globalThis.ascMechanics33621.command('CANCEL_RESTORATION_1061',{draftId},h)}
  finally{pending=false;render()}
+}
+async function answerMasterEngineer1061(hero,offerId){
+ if(pending)return;
+ const offer=R.masterEngineerOffer1061(g,hero);
+ if(offer?.id!==offerId)return;
+ const choices=actionChoices(hero,()=>R.masterEngineerOffer1061(g,hero)?.id===offerId);
+ pending=true;
+ try{
+  const decline={decline:true};
+  const picked=await choices.choose([...offer.options,decline],`Master Engineer — ${heroDisplayName(hero)}`,
+   row=>row.decline?'Decline':`${row.name} → ${heroDisplayName(row.targetHero)}`,true,'Cancel');
+  if(!picked)return;
+  await choices.send(R.masterEngineerChoiceOp1061,{offerId,decline:picked.decline===true,itemKey:picked.itemKey,targetHero:picked.targetHero});
+ }finally{choices.close();pending=false;render();}
 }
 function canAnswerRousingVerse(h,offer){return !!offer&&h===(remote()?offer.recipient:'Cassian')}
 async function answerRousingVerse(h,offer){
@@ -1003,12 +1035,13 @@ function install(){
   return actionBefore.apply(this,arguments);
  };
  const busyBefore=window.busy;
- window.busy=function(){const h=controlledHero();return !!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||
+ window.busy=function(){const h=controlledHero();return !!R.currentMasterEngineer1061(g)||!!R.perfectFinaleReceipt(g,h)||moveCardChoicePending(h)||
   h==='Rowan'&&!!R.currentEagleEye1061(g)||h==='Thorne'&&!!R.currentAnimalSpeech1061(g)||
   h==='Vaelis'&&!remote()&&!!(R.currentArcaneIntellect1061(g)||R.currentArcaneIntellectMaestro1061(g))||
   h==='Cassian'&&!!R.currentRousingVerse1061(g)||busyBefore.apply(this,arguments)};
  const passBefore=window.passHero32521;
  window.passHero32521=function(){
+  if(R.currentMasterEngineer1061(g)){log('Finish the immediate Master Engineer choices first.');return;}
   if(controlledHero()==='Thorne'&&R.currentAnimalSpeech1061(g)){log('Finish Animal Speech before ending Thorne’s turn.');return}
   if(controlledHero()==='Vaelis'&&!remote()&&(R.currentArcaneIntellect1061(g)||R.currentArcaneIntellectMaestro1061(g)||
      window.ascArchmageSpellEcho1061?.offer(g,'Vaelis'))){log('Finish Arcane Intellect and its follow-up choices before ending Vaelis’s turn.');return}

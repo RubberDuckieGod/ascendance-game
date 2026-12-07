@@ -34,6 +34,161 @@ async function room(id,extra={}){
 }
 function one(g){return Object.values(g.tiles).flatMap(t=>t.enemies||[])[0]}
 
+async function masterEngineerRoom1061({potions=false,relic=false}={}){
+ const hero='Mira',engineer={id:'H010-019',uid:'authored-master-engineer',name:'Master Engineer',cost:2,speed:'Action'};
+ const deploy={id:'H010-009',uid:'previous-deployment',name:'Deploy Turret',cost:2,speed:'Action'};
+ const R=require('../public/healing-summons-rules-33627.js');
+ const clients=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:4,max:4,armor:12},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.hp=8;
+  const unit={hp:5,maxHp:9,actions:3,x:0,y:0,conditions:[],hand:[deploy],deck:[],discard:[]};
+  g.heroRuntimeStates={[hero]:unit};g.equipped[hero]={Accessory:[]};
+  for(const owner of g.partyHeroes)g.inventory[owner]=potions?[{id:'LT001',key:'loot:LT001',kind:'loot',qty:2}]:[];
+  g.lootDeck=[];
+  const placed=R.playCard(g,hero,{cardId:deploy.id,cardUid:deploy.uid},{commandId:'earned-in-previous-activation'});
+  assert.ok(placed.pieceId,placed.error);
+  if(relic)g.equipped[hero].Accessory=['EQ110'];
+  unit.hand.push(engineer);
+ }});
+ return {...clients,engineer};
+}
+
+test('H010-019 room Master Engineer boosts a placed Turret through rejoin and expires at Mira’s actual next turn',async()=>{
+ const {a:owner,b:ally,name,engineer}=await masterEngineerRoom1061(),hero='Mira';
+ const read=async actor=>(await actor.canonical()).data.game;
+ const piece=g=>g.heroCreatedPieces3294.find(row=>row.type==='turret');
+ const values=g=>[piece(g).hp,piece(g).maxHp,piece(g).damageBonus33628??0];
+ const before=await read(owner);
+ assert.deepEqual(values(before),[4,4,0]);
+ const play=async cardUid=>owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',
+  {cardId:engineer.id,cardUid,id:cardUid===engineer.uid?'master-engineer-card':'incorrect-copy'});
+ assert.match((await play('other-card')).data.reason,/card must be in/);
+ assert.deepEqual(await read(owner),before);
+ const played=await play(engineer.uid);
+ assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+ assert.deepEqual([played.data.result.cost,played.data.result.boosted],[2,1]);
+ assert.equal((await play(engineer.uid)).data.duplicate,true);
+ const boosted=await read(ally),old=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(boosted,hero).actions,1);
+ assert.equal(S.body(boosted,hero).discard.at(-1).uid,engineer.uid);
+ assert.deepEqual(values(boosted),[6,6,2]);
+ assert.deepEqual(piece(old),piece(boosted));
+ const proposed=copy((await owner.canonical()).data);
+ Object.assign(piece(proposed.game),{hp:1,maxHp:99,damageBonus33628:97});
+ await patch(owner,proposed);
+ assert.deepEqual(piece(await read(ally)),piece(boosted));
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:boosted.round})).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(values(await read(restored)),[6,6,2]);
+ const shot=await restored.rpc('MECHANICS_COMMAND','FIRE_TURRET',{pieceId:piece(boosted).id,enemyId:one(boosted).roomEnemyId3301});
+ assert.equal(shot.type,'MECHANICS_COMMAND_ACK',shot.data.reason);
+ assert.equal(shot.data.result.damage,4);
+ assert.equal((await read(ally)).tiles['0,0'].enemies.length,0);
+ assert.equal((await restored.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await ally.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.deepEqual(values(await read(ally)),[6,6,2]);
+ const observers=[restored,ally].map(actor=>({actor,at:actor.messages.length}));
+ assert.equal((await ally.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const {resolver,job}=await Promise.any(observers.map(async({actor,at})=>({
+  resolver:actor,job:(await actor.wait(at,m=>m.type==='ROUND_RESOLVE')).data,
+ })));
+ const state=(await resolver.canonical()).data;
+ Object.assign(state.game,{round:job.round+1,phase:'Hero Phase',passedHeroes32521:{}});
+ const finished=await resolver.wait(resolver.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(finished.type,'ROUND_RESOLVE_ACK',finished.data.reason);
+ const claim=await restored.rpc('TURN_COMMAND','CLAIM_TURN',{round:job.round+1});
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const expired=await read(ally);
+ assert.deepEqual(values(expired),[4,4,0]);
+ assert.equal(piece(expired).engineerBonus33628,undefined);
+ assert.equal(S.body(expired,hero).turret.damage,2);
+});
+
+test('H010-019 hosted Master Engineer gives each owner one immediate legal consumable or decline',async()=>{
+ const {a:owner,b:ally,name,engineer}=await masterEngineerRoom1061({potions:true,relic:true});
+ const R=require('../public/healing-summons-rules-33627.js'),itemKey='loot:LT001';
+ const read=async actor=>(await actor.canonical()).data.game;
+ const before=await read(owner),file=path.join(dir,name+'.json');
+ const play=()=>owner.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{
+  id:'master-engineer-pay',cardId:engineer.id,cardUid:engineer.uid,
+ });
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await play()).data.reason,/could not be saved/);
+  assert.deepEqual(await read(owner),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const opened=await play();
+ assert.equal(opened.type,'MECHANICS_COMMAND_ACK',opened.data.reason);
+ assert.deepEqual([opened.data.result.cost,opened.data.result.pending],[2,true]);
+ const opening=await read(ally),draft=R.currentMasterEngineer1061(opening);
+ assert.deepEqual(draft.remaining,['Mira','Aldric']);
+ assert.equal(S.body(opening,'Mira').actions,1);
+ assert.equal(S.body(opening,'Mira').discard.some(card=>card.uid===engineer.uid),false);
+ assert.equal(opening.ascendantWill1061,undefined);
+ const choose=(actor,args={},id='engineer-ally-choice')=>actor.rpc('MECHANICS_COMMAND',R.masterEngineerChoiceOp1061,
+  {offerId:draft.id,itemKey,targetHero:'Aldric',...args,id});
+ assert.match((await owner.rpc('TURN_COMMAND','PASS')).data.reason,/immediate Master Engineer choices/);
+ assert.match((await choose(ally,{hero:'Mira'},'wrong-owner')).data.reason,/authenticated Hero owner/);
+ assert.match((await choose(ally,{itemKey:'loot:LT002'},'wrong-stock')).data.reason,/eligible owned Consumable/);
+ assert.match((await choose(ally,{targetHero:'Rowan'},'wrong-target')).data.reason,/legal target/);
+ assert.deepEqual(await read(owner),opening);
+ const credential=(await ally.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(ally.ws,'close');ally.ws.terminate();await closed;
+ const restored=await connect(name,'Aldric');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(R.masterEngineerOffer1061(await read(restored),'Aldric'),R.masterEngineerOffer1061(opening,'Aldric'));
+ const rejoinedBefore=await read(owner);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await choose(restored)).data.reason,/could not be saved/);
+  assert.deepEqual(await read(owner),rejoinedBefore);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const used=await choose(restored);
+ assert.equal(used.type,'MECHANICS_COMMAND_ACK',used.data.reason);
+ assert.deepEqual([used.data.result.consumption.cost,used.data.result.consumption.heal,used.data.result.pending],[0,2,true]);
+ const partial=await read(owner);
+ assert.equal(partial.actions,opening.actions);
+ assert.equal(partial.hp,opening.hp+2);
+ assert.equal(partial.inventory.Aldric[0].qty,1);
+ assert.deepEqual(R.currentMasterEngineer1061(partial).remaining,['Mira']);
+ assert.equal((await choose(restored)).data.duplicate,true);
+ assert.match((await choose(restored,{},'second-item')).data.reason,/current Master Engineer consumable option/);
+ const declined=await choose(owner,{decline:true,itemKey:undefined,targetHero:undefined},'mira-decline');
+ assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+ assert.deepEqual(declined.data.result.ascendantWill,{cardUid:engineer.uid,gained:1});
+ assert.equal(declined.data.result.completed,true);
+ const after=await read(restored),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(R.currentMasterEngineer1061(after),null);
+ assert.equal(after.inventory.Mira[0].qty,2);
+ assert.equal(S.body(after,'Mira').actions,2);
+ assert.equal(S.body(after,'Mira').discard.at(-1).uid,engineer.uid);
+ assert.deepEqual(saved.masterEngineerConsumableReceipts1061,after.masterEngineerConsumableReceipts1061);
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const paid=await restored.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',{itemKey,targetHero:'Aldric'});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+ assert.equal((await read(restored)).actions,2);
+});
+
+test('H010-019 hosted compatibility patches cannot invent a free consumable',async()=>{
+ const {a:owner,b:ally}=await masterEngineerRoom1061({potions:true}),hero='Mira';
+ const proposal=copy((await owner.canonical()).data);
+ S.body(proposal.game,hero).freeConsumable32526=true;
+ proposal.game.heroCreatedPieces3294[0].damageBonus33628=97;
+ await patch(owner,proposal);
+ const canonical=(await ally.canonical()).data.game;
+ assert.equal(S.body(canonical,hero).freeConsumable32526,undefined);
+ assert.equal(canonical.heroCreatedPieces3294[0].damageBonus33628,undefined);
+ const paid=await owner.rpc('MECHANICS_COMMAND','HEALING_POTION_1082',{itemKey:'loot:LT001',targetHero:hero});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.equal(paid.data.result.cost,1);
+});
+
 test('EQ110 hosted Ascendant Will settles the held typed card, rolls back payment and survives rejoin',async()=>{
  const hero='Mira';
  const engineer={id:'H010-019',uid:'relic-engineer',name:'Master Engineer',cost:2,speed:'Action'};

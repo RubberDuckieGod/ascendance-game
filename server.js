@@ -264,6 +264,49 @@ function restorationCommand1061(r,rn,ws,cmd){
  maybeRequestRoundResolution3300(r,rn,'restoration-choice','Elara');
 }
 
+function masterEngineerCommand1061(r,rn,ws,cmd){
+ const rules=healingSummons33627,g=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
+ const {id,hero,round,offerId,decline,itemKey,targetHero}=cmd;
+ const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
+ const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
+ if(!g||typeof id!=='string'||!id.trim()||id.length>200||!ws.joinReady||hero!==ws.role||!party3300(g).includes(hero)){
+  reject('Choose Master Engineer as the authenticated Hero owner.');return;
+ }
+ const signature=JSON.stringify([hero,round,offerId,decline,itemKey,targetHero]);
+ const field=rules.masterEngineerReceipts1061,ledger=g[field]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
+ if(prior){
+  if(prior.signature!==signature){reject('That Master Engineer command id already belongs to another choice.');return;}
+  publish('MECHANICS_COMMAND_ACK',{duplicate:true,result:prior.result,turn:turnPublic3300(r)});return;
+ }
+ if(!r.adventureStarted||turn?.resolving||Number(round)!==turn?.round||!rules.currentMasterEngineer1061(g)){
+  reject('Master Engineer’s immediate consumable choice is no longer open.');return;
+ }
+ const next=clone3301(r.latestState),trial=next.game;
+ const result=withEnemyRules1074(trial,()=>rules.answerMasterEngineer1061(trial,hero,cmd,{random:Math.random}));
+ if(result.error){reject(result.error);return;}
+ const baseline=scoutRoomBaseline1061(r);
+ trial[field]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
+ r.latestState=next;
+ turn.actions.Mira=getHeroActions3300(trial,'Mira');
+ turn.pendingByHero.Mira=rules.hasPending(trial,'Mira');
+ turn.seq++;r.revision++;
+ r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
+ trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
+ r.heroSeq3303=Number(r.heroSeq3303||0)+1;
+ trial.heroAuthority3303=next.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};
+ applyTurnAuthorityToGame3300(r);
+ if(!turn.pendingByHero.Mira)autoCompleteSpentHero3300(r,'Mira');
+ if(!saveRoomState(rn,r.latestState)){
+  Object.assign(r,baseline);reject('The Master Engineer choice could not be saved. Retry the same choice.');return;
+ }
+ for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+ broadcastTurn3300(r,rn,{reason:'master-engineer-choice'});
+ broadcastResources3310(r,rn,{reason:'master-engineer-choice',by:hero});
+ broadcastHero3303(r,rn,{reason:'master-engineer-choice'});
+ publish('MECHANICS_COMMAND_ACK',{result,turn:turnPublic3300(r)});
+ maybeRequestRoundResolution3300(r,rn,'master-engineer-choice','Mira');
+}
+
 function firstForgeMasterCraftCommand1061(r,rn,ws,cmd){
  const rules=firstForgeMasterCraft1061,game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
  const {id,hero,round,encounterSerial33621,encounterId,mode}=cmd;
@@ -12394,6 +12437,13 @@ wss.on('connection',ws=>{
   if(m.type==='MECHANICS_COMMAND'&&restorationOps1061.has(m.data?.op)){
    restorationCommand1061(r,rn,ws,m.data);return;
   }
+  if(m.type==='MECHANICS_COMMAND'&&m.data?.op===healingSummons33627.masterEngineerChoiceOp1061){
+   masterEngineerCommand1061(r,rn,ws,m.data);return;
+  }
+  if(healingSummons33627.currentMasterEngineer1061(gameFromRoom3300(r))&&restorationMutations1061.has(m.type)){
+   const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish the immediate Master Engineer choices first.'}});return;
+  }
   if(m.type==='MECHANICS_COMMAND'&&m.data?.op===healingSummons33627.rousingVerseReplyOp1061){
    rousingVerseCommand1061(r,rn,ws,m.data);return;
   }
@@ -13136,7 +13186,8 @@ wss.on('connection',ws=>{
     reject('Resolve the current effect before continuing Flurry.');return;
    }
    const ascendantWillCard=cmd.op==='PLAY_HEAL_SUMMON'&&g.equipped?.[hero]?.Accessory?.includes('EQ110');
-   const mechanicsBaseline1061=playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const masterEngineerPlay=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-019';
+   const mechanicsBaseline1061=masterEngineerPlay||playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(ascendantWillCard||areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -13945,6 +13996,7 @@ wss.on('connection',ws=>{
    r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};r.latestState.game.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.heroSeq3303=Number(r.heroSeq3303||0)+1;r.latestState.heroAuthority3303={version:ROOM_HERO_VERSION_3303,seq:r.heroSeq3303};r.latestState.game.heroAuthority3303={...r.latestState.heroAuthority3303};r.revision=(r.revision||0)+1;
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
+    if(masterEngineerPlay){reject('Master Engineer could not be saved. Retry the same card.');return;}
     if(starfallCast){reject('Starfall Staff could not be saved. Retry the same choice.');return;}
     if(earthshatterCast){reject('Worldsplitter Earthshatter could not be saved. Retry the same choice.');return;}
     if(fallingStarCast){reject('Starfall Longbow Falling Star could not be saved. Retry the same choice.');return;}
@@ -16658,6 +16710,7 @@ wss.on('connection',ws=>{
    const settlingBell=Number(turn33618?.actions?.[ws.role])===0&&gameFromRoom3300(r)?.enemyRules1074?.pending?.some(e=>e.sourceId==='Q054'&&e.type==='choice');
    const settlingFinale=healingSummons33627.perfectFinaleReceipt(gameFromRoom3300(r),ws.role);
    const settlingRestoration=ws.role==='Elara'&&healingSummons33627.currentRestoration1061(gameFromRoom3300(r));
+   const settlingMasterEngineer=ws.role==='Mira'&&healingSummons33627.currentMasterEngineer1061(gameFromRoom3300(r));
    const settlingStatus=ws.role===garrukStatusReaction1061.hero&&currentGarrukStatusOffer1061(r);
    const settlingUndertow=encounterEffects1070.undertow(gameFromRoom3300(r))?.actor===ws.role;
    const game=gameFromRoom3300(r),settlingStorm=lucienStorm1061.pending(game,ws.role)||kaelBeyond1061.pending(game,ws.role),settlingRampage=garrukRampage1061.current(game,ws.role),settlingTitan=garrukTitan1061.pending(game,ws.role)||garrukFury1061.pending(game,ws.role),settlingTimeStop=runicTimeStopOffer1061(game,ws.role);
@@ -16680,7 +16733,7 @@ wss.on('connection',ws=>{
    const settlingAnimalSpeech=ws.role==='Thorne'&&healingSummons33627.currentAnimalSpeech1061(game);
    const settlingEagleEye=ws.role==='Rowan'&&healingSummons33627.currentEagleEye1061(game);
    const settlingArcaneIntellect=ws.role==='Vaelis'&&healingSummons33627.currentArcaneIntellect1061(game);
-   if(turn33618?.turnHero===ws.role&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
+   if(turn33618?.turnHero===ws.role&&!settlingScoutAhead&&!settlingAnimalSpeech&&!settlingEagleEye&&!settlingArcaneIntellect&&!r.explorePending3305?.[ws.role]&&!settlingBell&&!settlingFinale&&!settlingRestoration&&!settlingMasterEngineer&&!settlingStatus&&!settlingBow&&!settlingAncientRuins&&!rockyPassRewardReady1061(game,ws.role)&&!locationQuest33627.revealChoiceSite(game,ws.role)&&!settlingWeatheredMap&&!settlingFootpath&&!settlingUndertow&&!settlingStorm&&!noWitnesses1061.pending(game,ws.role)&&!settlingRampage&&!settlingCoordination&&!settlingShieldCharge&&!settlingFadeAway&&!settlingFlurry&&!drivingAssault1061.current(game,ws.role)&&!settlingTitan&&!settlingTimeStop&&!scoutCompass1061.candidate(game,ws.role)){
      turn33618.turnHero=null;turn33618.activationSeq=Number(turn33618.activationSeq||0)+1;turn33618.seq++;
      applyTurnAuthorityToGame3300(r);saveRoomState(rn,r.latestState);
      debugEvent('ROOM_TURN_RELEASE_33618',{room:rn,hero:ws.role||null,reason:'disconnect',activationSeq:turn33618.activationSeq});

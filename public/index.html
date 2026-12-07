@@ -6246,7 +6246,12 @@ function finishLocalAscendantWill1061(claim,cost){
  if(globalThis.ascStatusRules33627?.ascendantWillSettle1061(g,claim,cost)?.gained)
   log('Relic of Ascendance — Ascendant Will: recover 1 Action.');
 }
-function playExtraCard(c){let h=controlledHero();if(heroDefeated(h)){log(`${h} is Downed and cannot play Hero cards.`);return}let s=runtimeHeroState(h);if(!s||c.speed!=='Action'||g.phase!=='Hero Phase'||busy())return;let cost=extraCardActionCost32611(h,c,s);if(s.actions<cost)return;let staffPending32611=apprenticeStaffDiscountAvailable32611(h,c);
+function playExtraCard(c){
+ if(c?.id==='H010-019'){
+  if(window.ascHealingSummons33627)return window.ascHealingSummons33627.play(c);
+  log('Master Engineer rules are still loading.');return;
+ }
+ let h=controlledHero();if(heroDefeated(h)){log(`${h} is Downed and cannot play Hero cards.`);return}let s=runtimeHeroState(h);if(!s||c.speed!=='Action'||g.phase!=='Hero Phase'||busy())return;let cost=extraCardActionCost32611(h,c,s);if(s.actions<cost)return;let staffPending32611=apprenticeStaffDiscountAvailable32611(h,c);
  const will=prepareLocalAscendantWill1061(h,c),from=c.category==='Movement'&&will?[s.x,s.y]:null;
  let cat=String(c.category||'');if(cat==='Attack'){if(!resolveExtraAttackCard(h,c))return;s.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))s.playedSpellRound=g.round;
    if(h==='Kael'&&s.flowingStepRound!==g.round&&!livingEnemies(g.tiles[key(s.x,s.y)]).length&&window.heroMayMoveFree33621?.(h)!==false&&confirm('Flowing Step: Move to a connected revealed Location without spending an Action?')){s.flowingStepRound=g.round;let ns=neighbors(s.x,s.y);let raw=prompt('Flowing Step: choose Location\n'+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(n)enterHeroLocation(h,n.x,n.y,'Flowing Step',{freeMoveAction:true})}
@@ -9030,7 +9035,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
   if(id==='H008-015'){heroesAt(h,false).forEach(x=>addHeroCondition(x,'Inspired'));moveExtraByCard(h,c,1,true);return true}
   if(id==='H008-019'){heroesAt(h,true).forEach(x=>{addHeroCondition(x,'Inspired');healHeroBy(x,1,c.name);heroRuntimeState32526(x).cassianAttackBuffUntilRound=g.round+1});return true}
   if(id==='H010-012'){who=chooseHeroHere(h,true,c.name+': choose Hero');if(who)heroRuntimeState32526(who).equipmentDiscount32526=1;drawCardsForHero(h,1);return true}
-  if(id==='H010-019'){st.masterEngineerUntilRound=g.round+1;if(st.turret){st.turret.damage=(st.turret.damage||2)+2;st.turret.hp=(st.turret.hp||2)+2}for(const x of heroesAt(h,true))heroRuntimeState32526(x).freeConsumable32526=true;log('Master Engineer: each Hero here may use one Consumable without spending an Action.');return true}
   return _resolveExtraNonAttack32526(h,c)
 };
 const _auditedExtraAttack32526=auditedExtraAttack;

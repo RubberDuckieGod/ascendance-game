@@ -617,16 +617,16 @@ function useSmokeBomb1061(g,h,args){
 // inventory before spending, then debit AP and consume exactly one potion.
 const healingPotions1082={LT001:{name:'Minor Healing Potion',amount:2},LT002:{name:'Healing Potion',amount:4},LT003:{name:'Greater Healing Potion',amount:6}};
 const recoveryLoot={LT007:'Restorative Tonic',LT010:'Guarding Draught',LT029:'Emergency Supplies'};
-function recoveryLootOptions(g,h,itemKey){
+function recoveryLootOptions(g,h,itemKey,{masterEngineer=false}={}){
  const b=body(g,h),statuses=boneStatuses1059(),fates=g?.campaign?.heroFates||{};
  const available=hero=>{const unit=body(g,hero);return !!unit&&!unit.lost&&!unit.removed&&!['Dead','Lost','Removed'].includes(fates[hero]?.status)};
  if(!g?.partyHeroes?.includes(h)||!available(h)||Number(b.hp)<=0)return {error:'A living Hero must use this consumable.'};
- if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use this consumable during your Hero turn.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!masterEngineer&&g.passedHeroes32521?.[h])return {error:'Use this consumable during your Hero turn.'};
  const blocked=statuses.actionError(b);if(blocked)return {error:blocked};
  const inventory=g.inventory?.[h]||[],index=inventory.findIndex(row=>row.key===itemKey&&row.kind==='loot'&&
   Object.hasOwn(recoveryLoot,row.id)&&Number.isSafeInteger(Number(row.qty))&&Number(row.qty)>0);
  if(index<0)return {error:'That consumable is no longer in your Inventory.'};
- const free=b.freeConsumable32526===true,cost=free?0:1;
+ const free=masterEngineer||b.freeConsumable32526===true,cost=free?0:1;
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using this consumable requires 1 general Action.'};
  const itemId=inventory[index].id,origin=pos(g,h);
  const targets=itemId==='LT007'?g.partyHeroes.filter(hero=>{
@@ -638,8 +638,8 @@ function recoveryLootOptions(g,h,itemKey){
  if(!targets.length)return {error:'No Hero at this Location can recover Health or remove Weakened.'};
  return {index,itemId,name:recoveryLoot[itemId],cost,free,targets};
 }
-function useRecoveryLoot(g,h,args={}){
- const quote=recoveryLootOptions(g,h,args.itemKey);if(quote.error)return quote;
+function useRecoveryLoot(g,h,args={},options){
+ const quote=recoveryLootOptions(g,h,args.itemKey,options);if(quote.error)return quote;
  const target=args.targetHero||h;
  if(!quote.targets.includes(target))return {error:'Choose an eligible Hero at your Location.'};
  const statuses=boneStatuses1059(),healing=typeof module==='object'&&module.exports?require('./healing-summons-rules-33627.js'):globalThis.ascHealingSummonsRules33627;
@@ -668,17 +668,17 @@ function useRecoveryLoot(g,h,args={}){
  (g.adventureLog??=[]).unshift(message);
  return {cost:quote.cost,free:quote.free,itemId:quote.itemId,targetHero:target,heal:healed,removedCondition,guarded,cardsDrawn,patchChanged:true,message};
 }
-function healingPotionOptions1082(g,h,itemKey){
+function healingPotionOptions1082(g,h,itemKey,{masterEngineer=false}={}){
  const statuses=boneStatuses1059(),b=body(g,h),p=pos(g,h),fates=g?.campaign?.heroFates||{};
  if(!g?.partyHeroes?.includes(h)||!b||Number(b.hp)<=0||b.lost||b.removed||['Dead','Lost','Removed'].includes(fates[h]?.status))return {error:'A living Hero must use the potion.'};
- if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[h])return {error:'Use a Healing Potion during your Hero turn.'};
+ if(g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||!masterEngineer&&g.passedHeroes32521?.[h])return {error:'Use a Healing Potion during your Hero turn.'};
  const statusError=statuses.actionError(b);if(statusError)return {error:statusError};
  const row=(g.inventory?.[h]||[]).find(item=>{
   const quantity=Number(item?.qty);
   return Number.isSafeInteger(quantity)&&quantity>0&&item.key===itemKey&&item.kind==='loot'&&Object.hasOwn(healingPotions1082,item.id);
  });
  if(!row)return {error:'That Healing Potion is no longer in your Inventory.'};
- const free=b.freeConsumable32526===true,cost=free?0:1;
+ const free=masterEngineer||b.freeConsumable32526===true,cost=free?0:1;
  if(!free&&Number(b.actions||0)-Number(b.attackOnlyActions||0)<1)return {error:'Using a Healing Potion requires 1 general Action.'};
  const targets=(g.partyHeroes||[]).filter(target=>{
   const t=body(g,target),q=pos(g,target);
@@ -687,8 +687,8 @@ function healingPotionOptions1082(g,h,itemKey){
  if(!targets.length)return {error:'No injured or Downed Hero at this Location can recover Health.'};
  return {cost,free,targets,itemId:row.id,...healingPotions1082[row.id]};
 }
-function useHealingPotion1082(g,h,args={}){
- const quote=healingPotionOptions1082(g,h,args.itemKey);if(quote.error)return quote;
+function useHealingPotion1082(g,h,args={},options){
+ const quote=healingPotionOptions1082(g,h,args.itemKey,options);if(quote.error)return quote;
  const target=String(args.targetHero||'');if(!quote.targets.includes(target))return {error:'Choose an eligible injured or Downed Hero at your Location.'};
  const b=body(g,h),inventory=g.inventory[h],i=inventory.findIndex(r=>r.key===args.itemKey&&r.id===quote.itemId&&r.kind==='loot'&&r.qty>0);
  if(i<0)return {error:'Potion inventory changed.'};
@@ -1079,5 +1079,5 @@ function craftPlan(recipe,inventory,lookup,crystal){
  }
  return {materials:materials.filter(m=>m.qty>0),substitution,consumeCrystal:!!substitution&&(recipe.consumeCrystal33621===true||(recipe.consumeCrystal33621!==false&&!/\b(?:not|never)\s+(?:consume|discard)\b/i.test(recipe.rules||recipe.special||'')&&/\b(?:consume|discard)\s+(?:the\s+)?Crystal of Creation\b/i.test(recipe.rules||recipe.special||'')))};
 }
-return {state,hero,body,pos,tile,freeRestOptions,freeRest,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,visibleEnemiesWithinTwoConnections,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
+return {state,hero,body,pos,tile,freeRestOptions,freeRest,graveRecallOptions,harvestEssenceOptions,sacrificialPower,sacrificialAttackDamage,consumeSacrificialPower,expireSacrificialPower,preserveSacrificialPower,visibleEnemiesWithinTwoConnections,graspingDeadTargets,mordrenSpell1061,mordrenSpellTargets1061,servantAssaultOptions,activeBoneDamage1059,boneDefeat1059,activeDeathPatience,expireDeathPatience,preserveDeathPatience,resolveDeathPatience,resolveDeathPatienceDefeats,equipped,owns,consume,encounter,turn,markAttack,freeMoveAllowed,stunningBlow,orbScenarioKey,orbAvailable,carryExtraTurnUses,worldrootUsed,preserveWorldrootSeed,saintIconUsed,saintIconReceipt,saintIconOptions,preserveSaintIcon,worldTreeHeartUsed,worldTreeHeartReceipt,worldTreeHeartOptions,preserveWorldTreeHeart,neighbors,nearFeature,restriction,cooldowns,cooldownSnapshot,validateCooldownSnapshot,applyCooldowns,action,ropeMoves1061,recoveryLootOptions,useRecoveryLoot,healingPotionOptions1082,useHealingPotion1082,placeBoardLoot1061,craftPlan,boneCommandScope,boneCommandOptions,commandBoneServant,preserveBoneCommand};
 });

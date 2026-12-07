@@ -229,6 +229,18 @@ async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
  const cardRules=window.ascHealingSummonsRules33627;
  const encounter=window.ascEncounterEffects1070;
+ if(op===cardRules?.masterEngineerChoiceOp1061){
+  if(remote()){
+   if(!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as the Hero making this Master Engineer choice.');
+   const ack=await rpc('MECHANICS_COMMAND',op,args);
+   if(ack.error)return fail(ack.error);
+   render();return ack.result||ack;
+  }
+  if(boundRoom()||controlledHero()!=='Mira')return fail('Answer from the current Master Engineer effect.');
+  const result=cardRules.answerMasterEngineer1061(G(),h,args,{log});
+  if(result.error)return fail(result.error);
+  render();return result;
+ }
  if(op===encounter?.wolfPackDiscardOp){
   if(!remote()||!roomReady()||h!==mpRole||encounter.pendingWolfPackLoss(G(),h)?.id!==args.lossId)
    return fail('Reconnect as the defeated Hero to discard their Wolf Pack Consumable.');
