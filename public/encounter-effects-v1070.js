@@ -158,6 +158,7 @@ const beastmasterLootTags={
  E001:['Goblin','Goblin Raider'],E007:['Goblin','Goblin Beastmaster','Elite Goblin'],
  E020:['Wolf','Beast'],E021:['Wolf','Dire Wolf','Beast'],E029:['Warg','Large Beast','Beast'],
 };
+const burningCartLootTagByEnemy={E001:'Goblin Raider',E002:'Goblin Archer'};
 const beastRows=g=>Object.values(g?.[beastRewardKey]||{});
 const beastCombatActive=g=>beastRows(g).some(row=>row.stage==='combat');
 const wolfPackLossField='wolfPackDefeatLosses1061',wolfPackWitnessField='wolfPackDefeatWitnesses1061';
@@ -223,12 +224,22 @@ function discardWolfPackConsumable(g,hero,lossId,itemId,{log}={}){
  if(log)log(message);else (g.adventureLog??=[]).unshift(message);
  return {discarded:item.id};
 }
+function burningCartLootTags(g,row){
+ if(Array.isArray(row.burningCartLootTags))return row.burningCartLootTags;
+ // A saved pre-upgrade cart may still have its own active Encounter and printed band.
+ const active=g.activeEncounter320;
+ if(row.token&&active?.id==='EN007'&&active.token===row.token){
+  const severity=Number(active.severity);
+  if(severity>=3&&severity<=4)return ['Goblin Raider'];
+  if(severity>=5&&severity<=6)return [];
+ }
+ return row.enemyIds?.length===2?['Goblin Archer']:[];
+}
 function beastEligibleLoot(g,row){
  const tile=g.tiles?.[row.tileKey];if(!tile)return [];
  const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
  const tags=new Set((row.tags||[]).map(tag=>tag.toLowerCase()));
- // Only the two-Enemy Burning Cart roster spawns E002, including encounters already in a save.
- const sourceTags=row.cardId==='EN007'&&row.enemyIds?.length===2?[...(row.tags||[]),'Goblin Archer']:row.tags;
+ const sourceTags=row.cardId==='EN007'?[...(row.tags||[]),...burningCartLootTags(g,row)]:row.tags;
  // Wolf Pack and Bear Territory use the bound Enemy roster for Loot matching.
  const matches=['EN004','EN014'].includes(row.cardId)
   ?def=>!!def&&!def.quest&&!def.rewardOnly&&def.tags.some(tag=>tags.has(tag.toLowerCase()))
@@ -1907,10 +1918,14 @@ function resolve(current,p,choices={},env={}){
   const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
   const heldCombatCard=spawned.length>0&&(id===shamanicTotem||id===wolfRiderSweep||id===quietCrownCell||heldCrossing);
   if(spawned.length&&(id==='EN007'||arrowsOfDead(id)||heldCombatCard)){
+   const enemyIds=spawned.map(enemy=>enemy.roomEnemyId);
+   const cartLootTags=id==='EN007'?t.enemies.filter(enemy=>enemyIds.includes(enemy.roomEnemyId3301))
+    .map(enemy=>burningCartLootTagByEnemy[enemyRules().enemyId(enemy)]).filter(Boolean):null;
    (g[hazardCombatKey]??={})[receipt]={id:receipt,scope:R.scope(g),token:'ENC1070-'+receipt,cardId:id,name:p.card.name,
     hero:actor,tileKey:k,serial,firstVisitTileKey:p.firstVisitTileKey||null,
     tags:String(p.card.terrain||'').split(';').map(tag=>tag.trim()),round:g.round,stage:'combat',
-    enemyIds:spawned.map(enemy=>enemy.roomEnemyId),...(arrowsOfDead(id)?{severity:Number(p.severity??p.roll)}:{}),
+    enemyIds,...(cartLootTags?{burningCartLootTags:cartLootTags}:{}),
+    ...(arrowsOfDead(id)?{severity:Number(p.severity??p.roll)}:{}),
     ...(heldCombatCard?{card:copy(p.card)}:{})};
   }
   g.encounterEffectReceipts1070[receipt]=placedRouteMarker||id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
