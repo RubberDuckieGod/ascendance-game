@@ -115,6 +115,11 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Epic accessory '+item+'.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Accessory.includes('EQ106')){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ106');
+   if(index<0)throw Error('Missing the physical Arcane Lens.');
+   stock.splice(index,1);addInventoryItem(hero,'EQ106','equipment',1);
+  }
   if(g.equipped[hero].Weapon==='EQ016'){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
    if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
@@ -2103,12 +2108,17 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Car
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
- const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider';
+for(const {multi,lensPlace} of [{multi:false},{multi:true},{multi:true,lensPlace:'source'},{multi:true,lensPlace:'target'}])
+test(lensPlace?`EQ106 hosted paid Arcane Bolt with Arcane at its ${lensPlace} settles damage and the chosen Hex`:
+ `${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
+ const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider',distant='Outside Arcane Bolt range';
+ const arcaneTile={id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']};
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
-  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon}},enemies:[
-   {id:'E001',key:'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
+  tiles:lensPlace?{[lensPlace==='source'?'0,0':'1,0']:arcaneTile}:undefined,
+  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon,Accessory:lensPlace?['EQ106']:[]}},enemies:[
+   {id:'E001',key:lensPlace?'1,0':'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
    {id:'E001',key:'0,0',patch:{name:other,hp:30,max:30,armor:2}},
+   ...(lensPlace?[{id:'E001',key:'2,0',patch:{name:distant,hp:30,max:30,armor:2}}]:[]),
   ]},multi);
  const [owner,peer]=room.pages,legacyDialogs=[];
  owner.removeAllListeners('dialog');
@@ -2123,10 +2133,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
  try{
   if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-arcane-bolt-named-hex';ascStatus33627.syncSolo()});
   const before=await read(owner),cardUid=before.hand[0];
+  const base=lensPlace?await owner.evaluate(({hero,primary,arcane})=>{
+   const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name===primary).en;
+   return Math.max(0,extraAttack(hero)+Number(arcane)-effArmor(enemy));
+  },{hero,primary,arcane:lensPlace==='source'}):null;
   expect(before).toMatchObject({phase:'Hero Phase',actions:1,hand:[expect.any(String)],discard:[],hexes:[]});
   const start=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length}));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Bolt\b/}).click();
   const chooseTarget=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  if(lensPlace)await expect(chooseTarget.getByRole('button',{name:distant,exact:true})).toHaveCount(0);
   await chooseTarget.getByRole('button',{name:primary,exact:true}).click();
   const hex=owner.getByRole('dialog',{name:'Wand of Curses',exact:true});
   await expect(hex.getByRole('button')).toHaveCount(3);
@@ -2134,6 +2149,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
   const waiting=await read(owner);
   expect(waiting).toMatchObject({round:before.round,phase:'Hero Phase',actions:0,hand:[],discard:[cardUid],hexes:[]});
   expect(waiting.foes[primary].hp).toBeLessThan(before.foes[primary].hp);
+  if(lensPlace)expect(waiting.foes[primary].hp).toBe(before.foes[primary].hp-base-Number(lensPlace==='source'));
   expect(waiting.foes[other]).toEqual(before.foes[other]);
   if(peer){
    expect(await read(peer)).toMatchObject(before);
@@ -2164,12 +2180,48 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
    const receipt={hero,round:before.round,targetId:before.foes[primary].id,stat:'movement'};
    await expect.poll(wire).toEqual([{enemyId:receipt.targetId,hex:receipt,
     paidCard:expect.objectContaining({cardUid,targetId:receipt.targetId}),acknowledged:true}]);
+   if(lensPlace){
+    const wireDamage=await owner.evaluate(start=>enemyAudit1074.commands.slice(start).map(entry=>entry.message)
+     .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>data.enemyEvents1074||[])
+     .filter(event=>event.attack?.namedArcaneBolt1061).map(({incoming,afterDamage})=>({incoming,afterDamage})),start.commands);
+    expect(wireDamage).toEqual([{incoming:base,afterDamage:base+Number(lensPlace==='source')}]);
+   }
    await reload(room,1,{claimTurn:false});
    expect(await read(peer)).toMatchObject(expected);
   }
   expect(legacyDialogs).toEqual([]);
   await info.attach('paid-arcane-bolt-named-hex',{contentType:'application/json',
    body:JSON.stringify({before,waiting,settled:await read(observer)},null,2)});
+ }finally{await room.close()}
+});
+
+test('EQ106 solo paid Arcane Bolt adds one damage from a temporary Arcane source with an ordinary weapon',async({browser},info)=>{
+ const hero='Vaelis',primary='Arcane Bolt main target',secondary='Unhit Raider';
+ const room=await setup(browser,{party:[hero],actor:hero,turnActions:{[hero]:1},cards:{[hero]:['H004-001']},
+  equipped:{[hero]:{Weapon:'EQ045',Accessory:['EQ106']}},tiles:{'0,0':{arcaneUntilRound:3}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:primary,hp:30,max:30,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:secondary,hp:30,max:30,armor:0}},
+  ]});
+ const [owner]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const state=()=>owner.evaluate(()=>{
+  const body=runtimeHeroState('Vaelis');
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ try{
+  const before=await state(),[uid]=before.hand,base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Bolt · 1',exact:true});
+  const target=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  await card.click();await target.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await state()).toEqual(before);
+  await card.click();await target.getByRole('button',{name:primary,exact:true}).click();
+  const settled={actions:0,hand:[],discard:[uid],health:{[primary]:30-base-1,[secondary]:30}};
+  await expect.poll(state).toEqual(settled);
+  await owner.evaluate(()=>applyLoadedSave(buildSaveFile('Arcane Lens paid Bolt')));
+  await expect.poll(state).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('paid-solo-arcane-lens-bolt',{contentType:'application/json',body:JSON.stringify({before,settled})});
  }finally{await room.close()}
 });
 

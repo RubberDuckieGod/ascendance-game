@@ -2252,7 +2252,7 @@ function planNamedArcaneBolt1061(g,hero,events){
  const tagged=events.filter(event=>event?.attack?.namedArcaneBolt1061!==undefined);
  if(!tagged.length)return null;
  const [hit]=tagged,attack=hit.attack,claim=attack.namedArcaneBolt1061,body=statusRules33627.body(g,hero);
- const fail={error:'Wand of Curses requires Vaelis’s exact paid Arcane Bolt and its chosen Enemy within two connections.'};
+ const fail={error:'Wand of Curses requires Vaelis’s exact paid Arcane Bolt and its chosen Enemy in his Location or a connected Location.'};
  const weapon=equipmentInstances1061.equippedAt(g,hero,'Weapon');
  if(tagged.length!==1||hero!=='Vaelis'||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||
     g.roomAuthority3300.resolving||g.roomAuthority3300.passed?.[hero]||g.campaign?.downtime||g.campaign?.campaignEnded||
@@ -2268,10 +2268,10 @@ function planNamedArcaneBolt1061(g,hero,events){
     card._free3360||runicVaelisParallel1061(g,hero,card))return fail;
  const target=enemyWorld1074.find(g,claim.targetId,false);
  if(!target||statusRules33627.isConcealed(target.en)||target.t.revealed===false||target.t.unrevealed||target.t.faceDown||
-    !enemyWorld1074.combustionDistances1061(g,hero,2).has(target.key))return fail;
+    !enemyWorld1074.combustionDistances1061(g,hero,1).has(target.key))return fail;
  const redirect=enemyWorld1074.A.redirectTarget(enemyWorld1074.context(g,target.en),attack).redirectUid;
  const actual=redirect?enemyWorld1074.find(g,redirect,false)?.en:target.en;
- return actual?.roomEnemyId3301===hit.enemyId?{cardUid:card.uid}:fail;
+ return actual?.roomEnemyId3301===hit.enemyId?{cardUid:card.uid,hit}:fail;
 }
 function planArcaneMissile1061(g,cmd,hero,events){
  const claim=cmd.weaponAttack33621?.arcaneMissile1061;
@@ -3511,6 +3511,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   let lensCard;
   if(missile&&(ev===missile.primary||ev===missile.secondary))
    lensCard={id:missile.card.id,uid:missile.card.uid,missileFollowUp:ev===missile.secondary};
+  else if(ev===namedBolt?.hit)
+   lensCard={id:'H004-001',uid:namedBolt.cardUid};
   else if(localStrike?.cardId==='H002-006'&&eventId===localStrike.eventId&&id===localStrike.enemyId)
    lensCard={id:localStrike.cardId,uid:localStrike.cardUid};
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,

@@ -4073,13 +4073,22 @@ test('EQ111 Brace survives authentic Enemy entry, Round changes, rejoin, and one
  assert.equal((await read(owner)).data.game[W.militiaSpearField],undefined);
 });
 
-test('EQ073 named Arcane Bolt saves the exact card, Action, damage and Hex as one room transaction',async()=>{
- const hero='Vaelis',card={id:'H004-001',uid:'exact-arcane-bolt',name:'Arcane Bolt',category:'Attack',cost:1,speed:'Action',
-  range:'Within 2 Connections',target:'One Enemy',traits:'Arcane; Spell'};
- const {a:owner,b:peer,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30},setup(g){
+for(const lensPlace of [null,'source','target'])test(lensPlace?`EQ106 named Arcane Bolt ${lensPlace==='source'?'gains one damage from printed Arcane terrain':'gains no damage when only the target is Arcane'}`:
+ 'EQ073 named Arcane Bolt saves the exact card, Action, damage and Hex as one room transaction',async()=>{
+ const hero='Vaelis',header='const HERO_RUNTIME_CARDS=';
+ const printed=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8')
+  .split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+ const card={...JSON.parse(printed.slice(header.length,-1))[hero].find(row=>row.id==='H004-001'),uid:'exact-arcane-bolt'};
+ const {a:owner,b:peer,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30},setup(g,enemy){
   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,actions:1,x:0,y:0,conditions:[],hand:[card],deck:[],discard:[]}};
-  g.equipped[hero]={Weapon:'EQ073',Accessory:[]};g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ073',Accessory:lensPlace?['EQ106']:[]};
+  g.inventory[hero]=lensPlace?[{id:'EQ106',key:'equipment:EQ106',kind:'equipment',qty:1}]:[];
+  if(lensPlace){
+   Object.assign(g.tiles[lensPlace==='source'?'0,0':'1,0'],{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']});
+   g.tiles['0,0'].enemies=[];g.tiles['1,0'].enemies.push(enemy);
+   g.tiles['2,0'].enemies.push({...copy(enemy),enemyUid1074:'bolt-outside-printed-range'});
+  }
   Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
  }});
  const board=async client=>(await client.canonical()).data.game;
@@ -4090,16 +4099,22 @@ test('EQ073 named Arcane Bolt saves the exact card, Action, damage and Hex as on
  };
  const state=await board(owner),before=inspect(state),targetId=one(state).roomEnemyId3301;
  const claim={cardUid:card.uid,targetId,copyId:null};
- const send=(id,override={})=>{
+ const send=(id,override={},client=owner,enemyId=targetId)=>{
   const hit=damagePacket(state,4,{attackerId:hero,attackerKind:'hero',weaponAttack:false,equipmentCard1061:card.id,
-   namedArcaneBolt1061:{...claim,...override},wandCurseHex1061:{hero,round:1,targetId,stat:'movement'}});
-  return owner.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
+   namedArcaneBolt1061:{...claim,...override},wandCurseHex1061:{hero,round:1,targetId:enemyId,stat:'movement'}},enemyId);
+  if(lensPlace==='source'){hit.changes[0].hpDelta--;hit.event.afterDamage++}
+  return client.rpc('COMBAT_COMMAND','',{id,changes:hit.changes,enemyEvents1074:[hit.event]});
  };
  assert.deepEqual(before.hand,[card.uid]);
  assert.deepEqual(before.discard,[]);
  assert.ok(before.actions>0);
  assert.match((await send('BOLT-FOREIGN-CARD',{cardUid:'other-physical-copy'})).data.reason,/exact paid Arcane Bolt/);
  assert.match((await send('BOLT-FOREIGN-WAND',{copyId:'other-equipped-copy'})).data.reason,/exact paid Arcane Bolt/);
+ if(lensPlace){
+  const distant=W.find(state,'bolt-outside-printed-range').en.roomEnemyId3301;
+  assert.equal((await send('BOLT-FOREIGN-OWNER',{},peer)).type,'COMBAT_COMMAND_REJECTED');
+  assert.match((await send('BOLT-OUTSIDE-PRINTED-RANGE',{targetId:distant},owner,distant)).data.reason,/or a connected Location/);
+ }
  assert.deepEqual(inspect(await board(peer)),before);
  const file=path.join(dir,name+'.json.tmp');fs.mkdirSync(file);
  try{
@@ -4108,11 +4123,18 @@ test('EQ073 named Arcane Bolt saves the exact card, Action, damage and Hex as on
  }finally{fs.rmdirSync(file)}
  const done=await send('BOLT-HOSTED-SAVE');assert.equal(done.type,'COMBAT_COMMAND_ACK',done.data.reason);
  assert.equal((await send('BOLT-HOSTED-SAVE')).data.duplicate,true);
- const settled={actions:before.actions-1,hand:[],discard:[card.uid],hp:before.hp-4,hex:-2};
+ const settled={actions:before.actions-1,hand:[],discard:[card.uid],hp:before.hp-4-Number(lensPlace==='source'),hex:-2};
  assert.deepEqual(inspect(await board(owner)),settled);
  assert.deepEqual(inspect(await board(peer)),settled);
  assert.equal((await send('BOLT-ALREADY-COMMITTED')).type,'COMBAT_COMMAND_REJECTED');
  assert.deepEqual(inspect(await board(peer)),settled);
+ if(lensPlace){
+  const token=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(owner.ws,'close');owner.ws.close();await closed;
+  const rejoined=await connect(name,hero);
+  await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(inspect(await board(rejoined)),settled);
+ }
 });
 
 test('Stormcleaver Chain Lightning has one physical follow-up per turn across save failure and rejoin',async()=>{
