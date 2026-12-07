@@ -334,7 +334,6 @@
   const [key,tile]=visiting?(Object.entries(g.tiles||{}).find(([,t])=>t?.id===craftSite)||
    [craftSite,{id:craftSite,name:visitSiteNames[craftSite],revealed:true,enemies:[]}]) : [position,g.tiles?.[position]];
   if(!tile?.id||tile.revealed===false||tile.unrevealed||tile.faceDown||c.craftingPermitted===false||tile.craftingPermitted===false)return null;
-  if(tool==='Workbench'&&tile.id==='L000'&&!stonebrookWorkbench)return null;
   const changes=c.facilityChanges?.[tile.id],disabled=Array.isArray(changes?.disabled)?changes.disabled:[];
   const arcane=tool==='Arcane Forge';
   const legendary=tool==='Legendary Forge'&&tile.id==='L089';

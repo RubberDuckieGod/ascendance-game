@@ -177,7 +177,10 @@ questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the
     lobbyClose();
     render();
   });
+  const proceed = page.getByRole('button', { name: 'Proceed to Downtime →', exact: true });
+  await proceed.click();
   await page.getByRole('button', { name: 'Begin Q006 — Prisoners of the Horde', exact: true }).click();
+  await page.getByRole('button', { name: 'Begin Q006', exact: true }).click();
   await expect.poll(() => page.evaluate(() => [
     g.campaign.currentQuest, g.campaign.downtime, g.campaign.professionMastery3280.Blacksmithing,
   ])).toEqual(['Q006', false, 4]);
@@ -193,6 +196,7 @@ questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the
   });
   await page.locator('#questObjectiveStatus').getByRole('button', { name: 'Quest Interaction · 1 Action', exact: true }).click();
   await expect.poll(() => page.evaluate(() => g.campaign.questStatus.Q006)).toBe('Completed');
+  await proceed.click();
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabDowntime').click();
   const activity = page.locator('[data-downtime-hero33622="Aldric"]');
