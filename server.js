@@ -155,7 +155,7 @@ const q005Supply1061=require('./public/q005-supply-rules-1061.js');
 const q010MineCharge1061=require('./public/q010-mine-charge-rules-1061.js');
 const SERVER_BUILD_33621='3.36.21';
 
-const sabotageCharges1061=new Set([q005Supply1061.charge,q010MineCharge1061.charge]);
+const sabotageCharges1061=new Set([q005Supply1061.charge,q010MineCharge1061.charge,q005Supply1061.disguise]);
 
 function preserveSabotageCharges1061(before,next){
  const previous=Array.isArray(before?.partyQuestItems)?before.partyQuestItems:[];
@@ -12699,6 +12699,7 @@ wss.on('connection',ws=>{
    const clearEncounterHazard=cmd.op==='CLEAR_ENCOUNTER_HAZARD';
    const strongboxOpen1061=cmd.op==='OPEN_Q002_STRONGBOX';
    const startOwlbearHunt=cmd.op==='Q004_OWLBEAR_HUNT_1061';
+   const disguiseMove=cmd.op===q005Supply1061.disguiseMoveOp;
    const q005Crates1061=cmd.op==='Q005_SUPPLY_CRATE_1061';
    const q010Mine1061=cmd.op==='Q010_MINE_CHARGE_1061';
    const q010FortressAttack=cmd.op===enemyWorld1074.q010FortressAttackOp;
@@ -12717,7 +12718,7 @@ wss.on('connection',ws=>{
    const q038Herbalist1074=cmd.op==='Q038_HERBALIST_ACTION_1074';
    const q039Vein1074=cmd.op==='Q039_ROOT_VEIN_1074';
    const sampleInspect33624=cmd.op==='INSPECT_BLIGHT_SAMPLE_33624';
-   const sabotage1061=q005Crates1061||q010Mine1061;
+   const sabotage1061=q005Crates1061||q010Mine1061||disguiseMove;
    const placeEntryLoot1061=['PLACE_CALTROPS_1061','PLACE_HUNTING_TRAP_1061'].includes(cmd.op);
    const miraBallistaPlay=cmd.op==='PLAY_HEAL_SUMMON'&&heroAttackValue1074.arcaneBallistaMiraCard(cmd.cardId)&&
     heroAttackValue1074.arcaneBallistaCopy(g,hero);
@@ -12851,12 +12852,15 @@ wss.on('connection',ws=>{
     send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,
      result:clone3301(momentumCommand.result),turn:turnPublic3300(r)}});return;
    }
-   const sabotageQuest1061=q005Crates1061?'Q005':'Q010';
+   const sabotageQuest1061=q010Mine1061?'Q010':'Q005';
    const sabotageReceipt1061=sabotage1061&&Array.isArray(g?.sabotageActionReceipts1061)&&g.sabotageActionReceipts1061.find(receipt=>receipt.id===id);
    if(sabotageReceipt1061&&r.adventureStarted&&t&&!t.resolving&&t.phase==='Hero Phase'&&Number(cmd.round)===t.round&&g.campaign?.currentQuest===sabotageQuest1061){
     const requestedCharge=cmd.useCharge===undefined?false:cmd.useCharge;
     if(sabotageReceipt1061.hero!==hero||sabotageReceipt1061.op!==cmd.op||sabotageReceipt1061.tileKey!==cmd.tileKey||
-       sabotageReceipt1061.round!==t.round||sabotageReceipt1061.epoch!==questEpoch33626(r)||q005Crates1061&&sabotageReceipt1061.result.usedCharge!==requestedCharge){
+       sabotageReceipt1061.round!==t.round||sabotageReceipt1061.epoch!==questEpoch33626(r)||
+       q005Crates1061&&sabotageReceipt1061.result.usedCharge!==requestedCharge||
+       disguiseMove&&(sabotageReceipt1061.result.from!==cmd.fromKey||sabotageReceipt1061.result.to!==cmd.toKey||
+        sabotageReceipt1061.result.cost!==cmd.quotedCost||sabotageReceipt1061.activationSeq!==cmd.activationSeq)){
      reject('That command id belongs to a different sabotage action.');return;
     }
     send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:clone3301(sabotageReceipt1061.result),turn:turnPublic3300(r)}});return;
@@ -12970,7 +12974,7 @@ wss.on('connection',ws=>{
    if(flurryChoice&&(t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g))){
     reject('Resolve the current effect before continuing Flurry.');return;
    }
-   const mechanicsBaseline1061=starfallCast||relayApproach||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=starfallCast||relayApproach||disguiseMove||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(starfallCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -13586,12 +13590,15 @@ wss.on('connection',ws=>{
     }else if(clearEncounterHazard){
      result=encounterEffects1070.clearHazard(trial,hero,cmd);
      if(result.reward?.gold)r.goldContext1067={source:'Encounter reward',hero,cardId:'EN052',detail:'All Fractures cleared'};
-    }else if(relayApproach||cmd.op==='MOVE_ENCOUNTER_HAZARD'){
+    }else if(relayApproach||disguiseMove||cmd.op==='MOVE_ENCOUNTER_HAZARD'){
      const context={actor:hero,turnHero:t.turnHero,commandId:id,random:Math.random};
-     const blocked=resourceRollPending1058(g)||relayApproach&&
+     const blocked=resourceRollPending1058(g)||(relayApproach||disguiseMove)&&
       (t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero));
      if(blocked)result={error:'Resolve the pending hazard or prompt first.'};
+     else if(disguiseMove&&cmd.activationSeq!==t.activationSeq)result={error:'That Goblin Disguise Kit Move belongs to a different turn. Choose it again.'};
+     else if(disguiseMove)result=withEnemyRules1074(trial,()=>q005Supply1061.useDisguiseMove(trial,hero,cmd,context));
      else result=relayApproach?locationQuest33627.useQ027RelayApproach(trial,hero,cmd,context):encounterEffects1070.moveHazard(trial,hero,cmd,context);
+     if(disguiseMove&&!result.error)kaelSequence1061.record(trial,hero,'Move');
      if(!result.error&&result.moved){const [fx,fy]=result.from.split(',').map(Number),[x,y]=result.to.split(',').map(Number);partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058);C1058.entry(trial,hero,{x:fx,y:fy},{x,y},resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);if(trial.tiles[result.to]?.visited&&firstVisit1061.catalog[trial.tiles[result.to].id]?.campaign)firstVisit1061.entry(trial,result.to,hero);}
     }else if(cmd.op==='COMMAND_BONE_SERVANT'||damageConsumable1089||servantAssault){
      const encounterBefore=encounterCompletion33627.capture(g);
@@ -13713,7 +13720,7 @@ wss.on('connection',ws=>{
      }
      if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(momentumMove||swiftCraftMove||fadeAwayChoice||flurryChoice||cardTwinDecline)t.pendingByHero[hero]=
       healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero]||
-      !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukMomentum1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+      !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||disguiseMove||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukMomentum1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){
@@ -13741,7 +13748,8 @@ wss.on('connection',ws=>{
    r.latestState.game.mechanicsProcessed33621=[...r.mechanicsCommands33621];
    if(sabotage1061){
     const game=r.latestState.game,receipts=game.sabotageActionReceipts1061??=[];
-    receipts.push({id,hero,op:cmd.op,tileKey:cmd.tileKey,round:t.round,epoch:questEpoch33626(r),result:clone3301(result)});
+    receipts.push({id,hero,op:cmd.op,tileKey:cmd.tileKey,round:t.round,epoch:questEpoch33626(r),
+     ...(disguiseMove?{activationSeq:cmd.activationSeq}:{}),result:clone3301(result)});
     game.sabotageActionReceipts1061=receipts.slice(-100);
    }
    const enemyDamage=result.fvDamage||result.enemyDamage||[];
@@ -13756,6 +13764,7 @@ wss.on('connection',ws=>{
    if(!saveRoomState(rn,r.latestState)&&mechanicsBaseline1061){
     Object.assign(r,mechanicsBaseline1061);
     if(starfallCast){reject('Starfall Staff could not be saved. Retry the same choice.');return;}
+    if(disguiseMove){reject('The Goblin Disguise Kit Move could not be saved. Retry the same Move.');return;}
     if(relayApproach){reject('The Relay Vault approach action could not be saved. Try the same action again.');return}
     if(swiftCraftMove){reject('Swift Craft could not be saved. Retry the same Move.');return}
     if(timeShiftChoice){reject('Temporal Shift could not be saved. Retry the same choice.');return}

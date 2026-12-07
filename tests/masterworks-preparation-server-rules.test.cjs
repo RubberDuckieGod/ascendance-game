@@ -659,7 +659,7 @@ for(const proof of sacredForgeTrials)test(proof.title, {timeout: 20000}, async (
 test('LT095 CR156 and LT075 CR165 retain the held materials when the printed campaign requirements lack a tracked objective',()=>{
  for(const [recipeId,site,quest,mastery,tool,blocked] of [
   ['CR156','L107','Q032',{Enchanting:7},'Sacred Altar',/^Unlock: Complete the relevant purification objective/],
-  ['CR165','L088','Q016',{Blacksmithing:4},'Workbench',/^Unlock: Campaign allows infiltration/],
+  ['CR165','L088','Q016',{Blacksmithing:4},'Workbench',/^Unlock: Complete Q004/],
  ]){
   const game=fixture(),row=legacy.recipe(recipeId),completed={quest,day:12,outcome:'Completed'};
   Object.assign(game.campaign,{currentQuest:quest,questStatus:{[quest]:'Completed'},history:[completed],
@@ -2695,6 +2695,195 @@ test('Q005 room pays the Signet once after the real War Chief and final crate ar
   check(JSON.parse(await fs.readFile(file,'utf8')).state.game);
  }finally{
   for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+const disguiseRules = require('../public/q005-supply-rules-1061.js');
+const disguiseMaterials = [['LT073', 2], ['LT075', 1], ['LT052', 2]];
+
+function disguiseCraftFixture() {
+ const game=fixture();
+ const forest={quest:'Q004',event:'WE002',day:1,outcome:'Completed'};
+ const prison={quest:'Q006',event:'WE002',day:2,outcome:'Completed'};
+ Object.assign(game.campaign,{currentQuest:'Q006',activeEvent:'WE002',day:3,lastQuestOutcome:prison,
+  questStatus:{Q004:'Completed',Q006:'Completed'},history:[forest,prison],serviceAccess:{L000:true}});
+ game.tiles={
+  '0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]},
+  '1,0':{id:'L023',name:'Prison Pens',revealed:true,visited:true,enemies:[]},
+ };
+ game.hero.x=1;
+ game.lyra.x=0;
+ game.inventory.Aldric=disguiseMaterials.map(([id,qty])=>item(id,qty));
+ assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+ return game;
+}
+
+function disguiseMoveFixture(game=fixture()) {
+ game.campaign={currentQuest:'Q005',activeEvent:'WE002',instanceId32537:'q005-disguise-room',day:3,
+  downtime:false,history:[],questStatus:{Q004:'Completed',Q005:'Available'},
+  genericQuest:{id:'Q005',resolved:false,counters:{crates:4},flags:{camp:true}}};
+ const {C}=require('../public/enemy-world-v1074.js'), raider=C.get('E001');
+ game.tiles={
+  '0,0':{id:'L003',name:'Forest Path',revealed:true,visited:true,traits:['Difficult Terrain'],edges:{E:true},
+   enemies:[{enemyId:'E001',name:raider.name,hp:raider.hp}]},
+  '1,0':{id:'L019',name:'Goblin War Camp',revealed:true,visited:true,edges:{W:true},
+   enemies:[{enemyId:'E001',name:raider.name,hp:raider.hp}]},
+ };
+ game.partyQuestItems=['LT121',disguiseRules.disguise];
+ game.hero={x:0,y:0};
+ game.lyra.x=0;game.actions=3;game.round=2;
+ game.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+  passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ return game;
+}
+
+const disguiseQuote={fromKey:'0,0',toKey:'1,0',quotedCost:2};
+
+test('CR165 uses the printed Workbench, recipe and Q004 victory unlock',()=>{
+ const game=disguiseCraftFixture(),recipe=legacy.recipe('CR165');
+ assert.deepEqual([recipe.profession,recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result,recipe.unlock],
+  ['Tailoring','Workbench',3,25,'III','Goblin Disguise Kit','Complete Q004']);
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),disguiseMaterials);
+ const unfinished=structuredClone(game);unfinished.campaign.questStatus.Q004='Available';
+ assert.match(legacy.craftState(unfinished,'Aldric','CR165').error,/Unlock: Complete Q004/);
+ assert.equal(legacy.craftState(game,'Aldric','CR165').error,undefined);
+});
+
+test('Stonebrook Workbench requires Q004 and provides other eligible recipes in existing post-Q006 saves',()=>{
+ const game=disguiseCraftFixture(),quest=require('../public/quest-transition-rules-33626.js');
+ delete game.campaign.masterworksDowntime1061;
+ delete game.campaign.masterworksDowntimeAuthority1061;
+ assert.equal(quest.available(game,'Q005'),true);
+ assert.equal(quest.available(game,'Q006'),false);
+ assert.equal(quest.available({...game,campaign:{...game.campaign,currentQuest:'Q004',day:2,
+  questStatus:{Q004:'Completed'}}},'Q006'),true);
+ game.inventory.Aldric=[item('LT049',3),item('LT052',1)];
+ game.equipmentDecks.Common=['EQ082'];
+ const unlocked=trial=>legacy.availableTool(trial,'Aldric','Workbench');
+ assert.equal(unlocked(game)?.id,'L000');
+ for(const change of [
+  trial=>{trial.campaign.questStatus.Q004='Available'},
+  trial=>{trial.campaign.downtime=false},
+  trial=>{trial.campaign.serviceAccess.L000=false},
+  trial=>{trial.campaign.facilityChanges={L000:{disabled:['Workbench']}}},
+  trial=>{trial.tiles['0,0'].enemies=[{enemyId:'E001',hp:3}]},
+  trial=>{trial.tiles['0,0'].revealed=false},
+  trial=>{trial.tiles['0,0'].id='L001'},
+ ]){
+  const trial=structuredClone(game);change(trial);
+  assert.equal(unlocked(trial),null);
+ }
+ const before=structuredClone(game.hero), paid=legacy.craft(game,'Aldric','CR043');
+ assert.equal(paid.error,undefined);
+ assert.equal(game.gold,45);
+ assert.deepEqual(game.hero,before);
+ assert.deepEqual(game.equipmentDecks.Common,[]);
+ assert.deepEqual(game.inventory.Aldric,[{key:'equipment:EQ082',kind:'equipment',id:'EQ082',qty:1}]);
+});
+
+test('CR165 solo pays the ordinary difficult Move once and bypasses only departure Engagement',()=>{
+ const {useDisguiseMove}=disguiseRules;
+ for(const [change,reason]of [
+  [game=>{game.campaign.currentQuest='Q006'},/during Q005/],
+  [game=>{game.campaign.genericQuest.resolved=true},/during Q005/],
+  [game=>{game.hp=0},/living Hero/],
+  [game=>{game.conditions=['Rooted']},/Rooted/],
+  [game=>{game.tiles['0,0'].enemies=[]},/Engaged at departure/],
+  [game=>{game.tiles['1,0'].revealed=false},/revealed Goblin War Camp/],
+  [game=>{game.tiles['0,0'].edges.E={blocked:true}},/open connected edge/],
+  [game=>{game.tiles['1,0'].edges.W={fractured:true}},/open connected edge/],
+  [game=>{game.actions=1},/2 general Actions/],
+  [game=>{game.attackOnlyActions=2},/2 general Actions/],
+ ]){
+  const game=disguiseMoveFixture();change(game);
+  const before=[game.actions,structuredClone(game.partyQuestItems),structuredClone(game.hero)];
+  assert.match(useDisguiseMove(game,'Aldric',disguiseQuote).error,reason);
+  assert.deepEqual([game.actions,game.partyQuestItems,game.hero],before);
+ }
+ const game=disguiseMoveFixture();
+ assert.match(useDisguiseMove(game,'Aldric',{...disguiseQuote,quotedCost:1}).error,/Move changed/);
+ assert.match(useDisguiseMove(game,'Aldric',disguiseQuote,{pending:true}).error,/current effect/);
+ assert.equal(game.actions,3);
+ assert.deepEqual(game.partyQuestItems,['LT121',disguiseRules.disguise]);
+ const result=useDisguiseMove(game,'Aldric',disguiseQuote);
+ assert.deepEqual([result.from,result.to,result.cost],['0,0','1,0',2]);
+ assert.deepEqual([game.actions,game.hero,game.partyQuestItems],[1,{x:1,y:0},['LT121']]);
+ assert.equal(game.tiles['0,0'].enemies[0].enemyId,'E001');
+ assert.equal(game.tiles['1,0'].enemies[0].enemyId,'E001');
+
+ const firstVisit=disguiseMoveFixture();
+ Object.assign(firstVisit.tiles['1,0'],{visited:false,enemies:[]});
+ const arrival=useDisguiseMove(firstVisit,'Aldric',disguiseQuote);
+ assert.equal(firstVisit.movedTurn,true);
+ assert.deepEqual(arrival.entryReceipt,{id:'ENTRY-1',actor:'Aldric',tileKey:'1,0',round:2});
+ assert.deepEqual(firstVisit.healingEntries33627.Aldric,arrival.entryReceipt);
+});
+
+test('CR165 hosted crafts at a functioning Workbench and publishes one atomic paid Q005 Move after a failed save', {timeout: 20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-goblin-disguise-room-')),players=[];
+ let host;
+ try{
+  // Resume an ordinary post-Q006 Downtime at Tier III; the crafting Hero's adventure position stays in Prison Pens.
+  const game=disguiseCraftFixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  let actor=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(actor,peer);
+  const before=(await peer.state()).data.game;
+  const craft={id:'print-cr165',token:legacy.token(before),op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR165'};
+  const paid=await actor.command(craft);
+  assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result.materials.map(({id,qty})=>[id,qty]),disguiseMaterials);
+  const crafted=(await peer.state()).data.game;
+  assert.equal(crafted.gold,before.gold-25);
+  assert.equal(crafted.actions,before.actions);
+  assert.deepEqual(crafted.hero,{x:1,y:0});
+  assert.deepEqual(crafted.inventory.Aldric,[]);
+  assert.deepEqual(crafted.partyQuestItems,[disguiseRules.disguise]);
+  assert.deepEqual(crafted.lootDiscard,disguiseMaterials.flatMap(([id,qty])=>Array(qty).fill(id)));
+  for(const {socket}of players)socket.terminate();
+  await stopHost(host);
+
+  // Exercise the subsequent quest from a prepared legal room location and carry the paid Kit forward.
+  const saved=JSON.parse(await fs.readFile(file,'utf8'));
+  const items=saved.state.game.partyQuestItems;
+  disguiseMoveFixture(saved.state.game);
+  saved.state.game.partyQuestItems=['LT121',...items];
+  await fs.writeFile(file,JSON.stringify(saved));
+  host=await startHost(dir,port);
+  actor=await connect(port,'Aldric',actor.token);peer=await connect(port,'Lyra',peer.token);players.push(actor,peer);
+  const current=(await peer.state()).data.game;
+  const command={id:'use-printed-cr165',op:disguiseRules.disguiseMoveOp,hero:'Aldric',round:2,
+   activationSeq:current.roomAuthority3300.activationSeq,questEpoch33626:current.questTransitionAuthority33626.epoch,...disguiseQuote};
+  const rpc=(client,args=command)=>client.wait(client.send('MECHANICS_COMMAND',args),packet=>
+   packet.data?.id===args.id&&['MECHANICS_COMMAND_ACK','MECHANICS_COMMAND_REJECTED'].includes(packet.type));
+  const check=(state,actions,x,items)=>assert.deepEqual(
+   [state.roomAuthority3300.actions.Aldric,state.hero,state.partyQuestItems],[actions,{x,y:0},items]);
+  assert.match((await rpc(actor,{...command,quotedCost:1})).data.reason,/Move changed/);
+  assert.match((await rpc(actor,{...command,activationSeq:command.activationSeq-1})).data.reason,/different turn/);
+  assert.equal((await rpc(peer,{...command,hero:'Lyra'})).type,'MECHANICS_COMMAND_REJECTED');
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await rpc(actor)).data.reason,/could not be saved/);
+   check((await peer.state()).data.game,3,0,['LT121',disguiseRules.disguise]);
+   check(JSON.parse(await fs.readFile(file,'utf8')).state.game,3,0,['LT121',disguiseRules.disguise]);
+  }finally{await fs.rmdir(file+'.tmp')}
+  const moved=await rpc(actor);
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+  assert.deepEqual([moved.data.result.from,moved.data.result.to,moved.data.result.cost],['0,0','1,0',2]);
+  assert.equal((await rpc(actor)).data.duplicate,true);
+  assert.equal((await rpc(actor,{...command,quotedCost:1})).type,'MECHANICS_COMMAND_REJECTED');
+  check((await peer.state()).data.game,1,1,['LT121']);
+  for(const {socket}of players)socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',actor.token);players.push(resumed);
+  assert.equal((await rpc(resumed)).data.duplicate,true);
+  check((await resumed.state()).data.game,1,1,['LT121']);
+  check(JSON.parse(await fs.readFile(file,'utf8')).state.game,1,1,['LT121']);
+ }finally{
+  for(const {socket}of players)socket.terminate();
   await stopHost(host);
   await fs.rm(dir,{recursive:true,force:true});
  }

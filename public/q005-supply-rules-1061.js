@@ -13,6 +13,9 @@
  const signet = 'LT093';
  const defeatField = 'q005WarChiefDefeat1061';
  const charge = 'CRAFT:CR168:Sabotage Charges';
+ const disguise = 'CRAFT:CR165:Goblin Disguise Kit';
+ const disguiseMoveOp = 'Q005_DISGUISE_MOVE_1061';
+ const dependency = (path, global) => typeof module === 'object' && module.exports ? require(path) : globalThis[global];
  const opening = ['E001', 'E001', 'E002'];
  const waves = {
   2: ['E002', 'E013'],
@@ -152,6 +155,71 @@
   return {...result, changed: true, victory: victory(g)};
  }
 
- return {charge, signet, planCrates, resolveQ005Crates, revealQ005Camp, victory,
+ function disguiseMovePlan(g, hero, toKey, {turnHero = g?.activeHero, pending = false} = {}) {
+  if (!active(g) || g.phase !== 'Hero Phase' || !state(g)) return {error: 'Use the Goblin Disguise Kit during Q005.'};
+  const S = getStatus(), W = getEnemyWorld(), H = dependency('./healing-summons-rules-33627.js', 'ascHealingSummonsRules33627');
+  const b = S.body(g, hero), fromKey = W.key(S.position(g, hero)), origin = g.tiles?.[fromKey], destination = g.tiles?.[toKey];
+  if (hero !== turnHero || !H.alive(g, hero) || g.passedHeroes32521?.[hero]) {
+   return {error: 'Only the living Hero taking their turn can use the Goblin Disguise Kit.'};
+  }
+  const extras = dependency('./party-resource-extras-v1058.js', 'ascPartyResourceExtras1058');
+  if (pending || H.hasPending(g, hero) || extras.pending(g) || extras.moveBlocked(g, hero)) {
+   return {error: 'Resolve the current effect before moving with the Goblin Disguise Kit.'};
+  }
+  const movementError = S.movementError(b) || H.moveError(g, hero, true);
+  if (movementError) return {error: movementError};
+  if (!origin?.enemies?.some(enemy => Number(enemy.hp) > 0)) {
+   return {error: 'You must be Engaged at departure to use the Goblin Disguise Kit.'};
+  }
+  if (!revealedCamp(destination) || !W.openRevealedConnection(g, fromKey, toKey)) {
+   return {error: 'Choose an open connected edge into the revealed Goblin War Camp.'};
+  }
+  const FV = dependency('./first-visit-rules-v1061.js', 'ascFirstVisit1061');
+  if (origin.id === 'L029' && FV.gateNeeded(origin)) return {error: 'Clear Blocked Passage before leaving.'};
+  const kitIndex = (g.partyQuestItems || []).indexOf(disguise);
+  if (kitIndex < 0) return {error: 'The party has no crafted Goblin Disguise Kit.'};
+  const terrain = dependency('./merchant-terrain-rules-33627.js', 'ascMerchantTerrainRules33627');
+  const encounters = dependency('./encounter-effects-v1070.js', 'ascEncounterEffects1070');
+  const movement = W.moveCost(g, hero, toKey, {moveAction: true, caveInMove: true});
+  if (!movement.allowed) return {error: movement.error};
+  const hazard = encounters.tax(g, fromKey, toKey);
+  const difficult = terrain.separateDifficultDeparture(origin) && !b.difficultPrepared;
+  const sureFooting = difficult && terrain.terrainFree(g, hero, origin, false);
+  const terrainCost = Number(difficult && !sureFooting);
+  const moveActions = 1 + terrainCost + Number(movement.caveInDeparture?.cost || 0);
+  const heavyError = S.heavyMoveError(g, hero, moveActions);
+  if (heavyError) return {error: heavyError};
+  const cost = 1 + terrainCost + movement.cost + hazard.cost;
+  if (Number(b.actions || 0) - Number(b.attackOnlyActions || 0) < cost) {
+   return {error: `The Move requires ${cost} general Action${cost === 1 ? '' : 's'}.`};
+  }
+  return {fromKey, toKey, cost, movement, hazard, sureFooting, moveActions, kitIndex};
+ }
+
+ function useDisguiseMove(g, hero, args, context = {}) {
+  const plan = disguiseMovePlan(g, hero, args.toKey, context);
+  if (plan.error) return plan;
+  const {fromKey, toKey, cost, movement, hazard, sureFooting, moveActions, kitIndex} = plan;
+  if (args.fromKey !== fromKey || args.quotedCost !== cost) return {error: 'That Goblin Disguise Kit Move changed. Choose it again.'};
+  const S = getStatus(), W = getEnemyWorld(), H = dependency('./healing-summons-rules-33627.js', 'ascHealingSummonsRules33627');
+  const b = S.body(g, hero), [x, y] = toKey.split(',').map(Number);
+  const terrain = dependency('./merchant-terrain-rules-33627.js', 'ascMerchantTerrainRules33627');
+  if (sureFooting) terrain.terrainFree(g, hero, g.tiles[fromKey], true);
+  b.actions -= cost;
+  b.difficultPrepared = false;
+  S.recordMoveActions(g, hero, moveActions);
+  dependency('./tower-shield-1061.js', 'ascTowerShield1061').record(g, hero);
+  g.partyQuestItems.splice(kitIndex, 1);
+  Object.assign(S.position(g, hero), {x, y});
+  dependency('./encounter-effects-v1070.js', 'ascEncounterEffects1070').settleMoveTax(g, hazard.tokens);
+  W.heroMoved(g, hero, fromKey, {arrowsMove: movement.arrows, caveInDeparture: movement.caveInDeparture, vanguardMove: true});
+  if (H.alive(g, hero)) H.entryPassives(g, [hero], toKey, args, context, hero);
+  const entryReceipt = H.makeEntryReceipt(g, hero, toKey, context);
+  (g.adventureLog ??= []).unshift(`Goblin Disguise Kit: ${hero} enters Goblin War Camp for ${cost} Action${cost === 1 ? '' : 's'}.`);
+  return {cost, from: fromKey, to: toKey, moved: [hero], entryReceipt, enemyChanged1074: true, patchChanged: true,
+   enemyEntries1074: [{hero, fromKey, toKey}]};
+ }
+
+ return {charge, disguise, disguiseMoveOp, disguiseMovePlan, useDisguiseMove, signet, planCrates, resolveQ005Crates, revealQ005Camp, victory,
   recordWarChiefDefeat, signetVictory, preserveWarChiefDefeat};
 });

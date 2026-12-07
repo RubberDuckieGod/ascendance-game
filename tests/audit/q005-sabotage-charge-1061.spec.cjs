@@ -101,6 +101,170 @@ async function seed(page, { online = false, charged = true } = {}) {
   }, { online, charged, token, otherQuestItem, camp });
 }
 
+async function seedDisguise(page, online) {
+  return page.evaluate(({ online, camp }) => {
+    init('Q005', online ? ['Aldric', 'Lyra'] : ['Aldric']);
+    g.campaign.questStatus.Q004 = 'Completed';
+    const origin = g.tiles['0,0'];
+    origin.enemies = [encounterEnemy320('E001')];
+    origin.edges.E = true;
+    const tile = structuredClone(LOCS.find(location => location.id === 'L019'));
+    Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+    tile.edges.W = true;
+    g.tiles[camp] = tile;
+    if (!ascQ005Supply1061.revealQ005Camp(g, camp, { makeEnemy: encounterEnemy320 }).changed) {
+      throw Error('Expected the actual War Camp reveal.');
+    }
+    Object.assign(g, { round: 10, phase: 'Hero Phase', activeHero: 'Aldric', turnHero: 'Aldric', actions: 3 });
+    Object.assign(g.hero, { x: 0, y: 0 });
+    if (online) Object.assign(g.lyra, { x: 0, y: 0, actions: 0 });
+    g.partyQuestItems = ['LT121', ascQ005Supply1061.disguise];
+    if (!online) {
+      lobbySetMultiplayerControls('local', 'LOCAL-Q005-DISGUISE', 'Aldric');
+      lobbyClose();
+      render();
+    }
+    const state = serializableGameState();
+    state.adventureStarted32723 = state.game.adventureStarted32723 = true;
+    if (online) state.game.roomAuthority3300 = {
+      version: '3.36.21', round: 10, phase: 'Hero Phase', turnHero: 'Aldric',
+      started: { Aldric: true, Lyra: false }, actions: { Aldric: 3, Lyra: 0 },
+      startSeqByHero: { Aldric: 1, Lyra: 0 }, passed: { Aldric: false, Lyra: false }, activationSeq: 1, seq: 4,
+    };
+    return state;
+  }, { online, camp });
+}
+
+const disguiseButton = page => page.locator('#questObjectiveStatus [data-q005-disguise]');
+const disguiseDialog = page => page.getByRole('dialog', { name: 'Goblin Disguise Kit', exact: true });
+
+function disguiseStatus(game) {
+  return {
+    position: game.hero,
+    actions: game.roomAuthority3300?.actions?.Aldric ?? game.actions,
+    items: game.partyQuestItems,
+    originEnemies: game.tiles['0,0'].enemies.filter(enemy => enemy.hp > 0).length,
+    campDefenders: game.tiles['1,0'].enemies.filter(enemy => enemy.hp > 0).length,
+    crates: game.campaign.genericQuest.counters.crates,
+  };
+}
+
+const inspectDisguise = page => page.evaluate(source => (0, eval)(`(${source})`)(g), disguiseStatus.toString());
+const disguiseBefore = {
+  position: { x: 0, y: 0 }, actions: 3, items: ['LT121', 'CRAFT:CR165:Goblin Disguise Kit'],
+  originEnemies: 1, campDefenders: 3, crates: 4,
+};
+const disguiseAfter = { ...disguiseBefore, position: { x: 1, y: 0 }, actions: 2, items: ['LT121'] };
+
+questTest('CR165 takes the optional Q006 route and crafts at Stonebrook from the saved Prison Pens position', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server, errors);
+  await page.waitForFunction(() => window.ascQuestTransition33626?.ready());
+  await page.evaluate(() => {
+    init('Q004', ['Aldric']);
+    const result = { quest: 'Q004', event: 'WE002', day: 1, outcome: 'Completed' };
+    Object.assign(g.campaign, {
+      activeEvent: 'WE002', day: 2, downtime: true, lastQuestOutcome: result, history: [result],
+      questStatus: { Q004: 'Completed', Q005: 'Available', Q006: 'Available' },
+      professionMastery3280: { Blacksmithing: 3 },
+      professionCraftedThisDowntime3280: { Blacksmithing: true },
+    });
+    genericQuestState().resolved = true;
+    g.gold = 60;
+    g.inventory.Aldric = [];
+    for (const [id, qty] of [['LT073', 2], ['LT075', 1], ['LT052', 2]]) addInventoryItem('Aldric', id, 'loot', qty);
+    lobbySetMultiplayerControls('local', 'LOCAL-Q005-DISGUISE', 'Aldric');
+    lobbyClose();
+    render();
+  });
+  const proceed = page.getByRole('button', { name: 'Proceed to Downtime →', exact: true });
+  await proceed.click();
+  await page.getByRole('button', { name: 'Begin Q006 — Prisoners of the Horde', exact: true }).click();
+  await page.getByRole('button', { name: 'Begin Q006', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => [
+    g.campaign.currentQuest, g.campaign.downtime, g.campaign.professionMastery3280.Blacksmithing,
+  ])).toEqual(['Q006', false, 4]);
+  await page.evaluate(() => {
+    const pens = structuredClone(LOCS.find(location => location.id === 'L023'));
+    Object.assign(pens, { revealed: true, visited: true, revealResolved: true, enemies: [] });
+    g.tiles['1,0'] = pens;
+    Object.assign(g.hero, { x: 1, y: 0 });
+    g.actions = 3;
+    // Restore the point after defeating the Captain and rescuing the first three Prisoners.
+    Object.assign(g.campaign.genericQuest, { flags: { pens: true }, counters: { captive: 3, freed: 3, rescued: 3, executed: 0 } });
+    render();
+  });
+  await page.locator('#questObjectiveStatus').getByRole('button', { name: 'Quest Interaction · 1 Action', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => g.campaign.questStatus.Q006)).toBe('Completed');
+  await proceed.click();
+  await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
+  await page.locator('#invTabDowntime').click();
+  const activity = page.locator('[data-downtime-hero33622="Aldric"]');
+  await activity.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect(activity).toContainText('Chosen: Craft');
+  await page.locator('#invTabCrafting').click();
+  await page.locator('#craftSearch').fill('CR165');
+  await expect(page.locator('#craftLocation')).toContainText(/Stonebrook.*Workbench/);
+  const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR165 — Goblin Disguise Kit' });
+  const beforeCraft = await page.evaluate(() => ({ gold: g.gold, actions: g.actions, position: g.hero }));
+  await recipe.getByRole('button', { name: 'Craft', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => ({
+    gold: g.gold, actions: g.actions, position: g.hero, item: g.partyQuestItems.includes(ascQ005Supply1061.disguise),
+  }))).toEqual({ ...beforeCraft, gold: beforeCraft.gold - 25, item: true });
+  expect(beforeCraft.position).toEqual({ x: 1, y: 0 });
+  expect(errors).toEqual([]);
+});
+
+questTest('CR165 solo cancels or confirms the named Goblin Disguise Kit paid Move', async ({ page, server }) => {
+  const errors = [];
+  await open(page, server, errors);
+  await seedDisguise(page, false);
+  await expect.poll(() => inspectDisguise(page)).toEqual(disguiseBefore);
+  await disguiseButton(page).click();
+  await expect(disguiseDialog(page).getByRole('button', { name: 'Move into Goblin War Camp' }))
+    .toHaveAccessibleDescription('1 Action and one Goblin Disguise Kit');
+  await disguiseDialog(page).getByRole('button', { name: 'Keep Kit' }).click();
+  await expect.poll(() => inspectDisguise(page)).toEqual(disguiseBefore);
+  await disguiseButton(page).click();
+  await disguiseDialog(page).getByRole('button', { name: 'Move into Goblin War Camp' }).click();
+  await expect.poll(() => inspectDisguise(page)).toEqual(disguiseAfter);
+  await expect(disguiseButton(page)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+questTest('CR165 hosted named Goblin Disguise Kit Move updates both players and survives rejoin', async ({ browser, server }) => {
+  const errors = [];
+  const actorContext = await browser.newContext(), peerContext = await browser.newContext();
+  try {
+    let actor = await actorContext.newPage();
+    const peer = await peerContext.newPage();
+    await Promise.all([open(actor, server, errors), open(peer, server, errors)]);
+    const save = await seedDisguise(actor, true);
+    const file = path.join(server.dir, `${room}.json`);
+    fs.writeFileSync(file, JSON.stringify({ room, state: save }));
+    await join(actor, 'Aldric');
+    await join(peer, 'Lyra');
+    await expect.poll(() => inspectDisguise(actor)).toEqual(disguiseBefore);
+    await expect(disguiseButton(peer)).toHaveCount(0);
+    await disguiseButton(actor).click();
+    await disguiseDialog(actor).getByRole('button', { name: 'Keep Kit' }).click();
+    await expect.poll(() => inspectDisguise(peer)).toEqual(disguiseBefore);
+    await disguiseButton(actor).click();
+    await disguiseDialog(actor).getByRole('button', { name: 'Move into Goblin War Camp' }).click();
+    for (const client of [actor, peer]) await expect.poll(() => inspectDisguise(client)).toEqual(disguiseAfter);
+    await expect.poll(() => disguiseStatus(JSON.parse(fs.readFileSync(file, 'utf8')).state.game)).toEqual(disguiseAfter);
+    await actor.close();
+    actor = await actorContext.newPage();
+    await open(actor, server, errors);
+    await join(actor, 'Aldric');
+    await expect.poll(() => inspectDisguise(actor)).toEqual(disguiseAfter);
+    await expect(disguiseButton(actor)).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await Promise.all([actorContext.close(), peerContext.close()]);
+  }
+});
+
 function questState(game, camp) {
   return {
     actions: game.roomAuthority3300?.actions?.Aldric ?? game.actions,
