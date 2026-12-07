@@ -147,7 +147,8 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon||
+     options.pikePhalanx&&['EQ029','EQ031'].includes(weapon)){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -15087,6 +15088,76 @@ for(const {accept,prevented=false} of [{accept:false},{accept:true},{accept:true
  }
 });
 
+function miraPrintedAttacksView(game=g){
+ const mira=game.heroRuntimeStates.Mira;
+ const ids=new Set(['H010-001','H010-007']);
+ const copies=cards=>cards.filter(card=>ids.has(card.id)).map(({id,uid})=>({id,uid}));
+ return {actions:mira.actions,hand:copies(mira.hand),deck:copies(mira.deck),discard:copies(mira.discard),
+  pending:!!mira.miraAttack1069,health:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>
+   (tile.enemies||[]).map(enemy=>[enemy.name,enemy.hp])))};
+}
+
+for(const hosted of [false,true])test(`H010-001 and H010-007 Mira's printed paid Attacks at three connections in ${hosted?'a room':'solo'}`,async({browser},info)=>{
+ const mira='Mira',bolt='H010-001',cannon='H010-007';
+ const enemy=(id,key,name,armor=0,conditions=[])=>({id,key,patch:{name,hp:30,max:30,maxHp:30,armor,conditions}});
+ const room=await setup(browser,{party:hosted?[mira,'Aldric']:[mira],actor:mira,allowSocketPeer:true,cards:{Mira:[bolt,cannon]},
+  turnActions:{Mira:4},
+  tiles:{'1,0':{id:'L001',name:'Forest Path'},'2,0':{id:'L003',name:'Woodland Clearing'},
+   '3,0':{id:'L006',name:'Goblin Lookout',edges:{W:true,E:true}},
+   '4,0':{id:'L007',name:'Abandoned Campsite',edges:{W:true},enemies:[]}},
+  enemies:[enemy('E001','3,0','Inspired Lookout',0,['Inspired']),enemy('E002','3,0','Cannon Archer',1),
+   enemy('E001','3,0','Armored Raider',50),enemy('E004','3,0','Lookout Bystander'),
+   enemy('E001','2,0','Woodland Raider'),enemy('E004','4,0','Out-of-range Scout')]},hosted);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});}
+ const hand=owner.locator('#runtimeHeroHand');
+ const boltTarget=owner.getByRole('dialog',{name:'Precision Bolt: choose an Enemy',exact:true});
+ const cannonTarget=owner.getByRole('dialog',{name:'Arc Cannon: choose an Enemy',exact:true});
+ const cannonSecondary=owner.getByRole('dialog',{name:'Arc Cannon: choose the second Enemy to suffer 2 direct damage',exact:true});
+ const read=page=>page.evaluate(miraPrintedAttacksView);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>miraPrintedAttacksView(await room.peer.state())).toEqual(expected);
+ };
+ try{
+  const before=await read(owner),[heldBolt,heldCannon]=before.hand;
+  const print=await owner.evaluate(ids=>{
+   const deck=buildHeroRuntimeDeck('Mira');
+   return {baseAttack:extraAttack('Mira'),deckSize:deck.length,copies:ids.map(id=>deck.filter(card=>card.id===id).map(card=>card.uid))};
+  },[bolt,cannon]);
+  expect(print.deckSize).toBe(30);
+  expect(print.copies).toEqual([[heldBolt.uid],[heldCannon.uid]]);
+  expect([heldBolt.id,heldCannon.id]).toEqual([bolt,cannon]);
+  expect(before).toMatchObject({actions:4,deck:[],discard:[],pending:false,health:{
+   'Inspired Lookout':30,'Cannon Archer':30,'Armored Raider':30,'Lookout Bystander':30,'Woodland Raider':30,'Out-of-range Scout':30,
+  }});
+  await hand.getByRole('button',{name:/^Precision Bolt\b/}).click();
+  await expect(boltTarget.getByRole('button',{name:/Out-of-range Scout/})).toHaveCount(0);
+  await boltTarget.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await hand.getByRole('button',{name:/^Precision Bolt\b/}).click();
+  await chooseAttackTarget(owner,'Precision Bolt: choose an Enemy','Inspired Lookout');
+  const shot={...before,actions:3,hand:[heldCannon],discard:[heldBolt],
+   health:{...before.health,'Inspired Lookout':30-(print.baseAttack+1)}};
+  await check(shot);
+  await hand.getByRole('button',{name:/^Arc Cannon\b/}).click();
+  await expect(cannonTarget.getByRole('button',{name:/Out-of-range Scout/})).toHaveCount(0);
+  await chooseAttackTarget(owner,'Arc Cannon: choose an Enemy','Cannon Archer');
+  await expect(cannonSecondary.getByRole('button',{name:/Cannon Archer|Woodland Raider|Out-of-range Scout/})).toHaveCount(0);
+  await expect(cannonSecondary.getByRole('button',{name:'Lookout Bystander',exact:true})).toBeVisible();
+  await cannonSecondary.getByRole('button',{name:'Armored Raider',exact:true}).click();
+  const fired={...shot,actions:1,hand:[],discard:[heldBolt,heldCannon],
+   health:{...shot.health,'Cannon Archer':30-(print.baseAttack+2-1),'Armored Raider':28}};
+  await check(fired);
+  const resumedIndex=hosted&&!room.peer?1:0;
+  await reload(room,resumedIndex,{claimTurn:false});
+  await check(fired);
+  expect(dialogs).toEqual([]);
+  await info.attach('mira-named-printed-physical-attacks',{contentType:'application/json',
+   body:JSON.stringify({hosted,socketPeer:!!room.peer,print,before,shot,fired,restored:await read(room.pages[resumedIndex]),dialogs})});
+ }finally{await room.close();}
+});
+
 for(const {multi,prevented=false,decline=false} of [
  {multi:false},{multi:false,prevented:true},{multi:true},{multi:true,prevented:true},{multi:true,decline:true},
 ])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Quick Strike ${decline?'keeps the card on Cancel and can decline Twin Strike':prevented?'opens Twin Strike after an Ethereal Form hit':'opens Twin Strike after the paid hit'}`,async({browser},info)=>{
@@ -16032,5 +16103,42 @@ test('EQ125 hosted native paid Basic Attacks pass Guiding Light to one other Her
   expect(dialogs).toEqual([]);
   await info.attach('eq125-native-guiding-light',{contentType:'application/json',
    body:JSON.stringify({before,opened,wrongTarget,guided,finished,events})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ031 ${hosted?'hosted':'solo'} Phalanx gives both wielders Armor and follows ordinary Moves`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Garruk'],actor:'Aldric',
+  equipped:{Aldric:{Weapon:'EQ029'},Garruk:{Weapon:'EQ031'}},pikePhalanx:true,enemies:[],allowSocketPeer:true},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  armor:[heroArmorValue('Aldric'),heroArmorValue('Garruk')],
+  base:[3,HERO_RUNTIME_DATA.Garruk.baseArmor],actions:g.actions,
+  phalanx:['Aldric','Garruk'].map(hero=>ascEnemyWorld1074.pikePhalanxArmor1061(g,hero)),
+  positions:['Aldric','Garruk'].map(hero=>{const {x,y}=ascStatusRules33627.position(g,hero);return [x,y]}),
+  gear:[g.equipped.Aldric.Weapon,g.equipped.Garruk.Weapon],
+  stock:[g.equipmentDecks.Common.filter(id=>id==='EQ029').length,g.equipmentDecks.Rare.filter(id=>id==='EQ031').length],
+ }));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const game=await room.peer.state();
+   const heroes=['Aldric','Garruk'];
+   return {actions:game.actions,positions:heroes.map(hero=>{const {x,y}=world.S.position(game,hero);return [x,y]}),
+    phalanx:heroes.map(hero=>world.pikePhalanxArmor1061(game,hero)),gear:heroes.map(hero=>game.equipped[hero].Weapon)};
+  }).toEqual({actions:expected.actions,positions:expected.positions,phalanx:expected.phalanx,gear:expected.gear});
+ };
+ try{
+  const together=await read(owner);
+  expect(together).toMatchObject({armor:together.base.map(value=>value+1),actions:3,phalanx:[1,1],
+   positions:[[0,0],[0,0]],gear:['EQ029','EQ031'],stock:[0,0]});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const apart={...together,armor:together.base,actions:2,phalanx:[0,0],positions:[[1,0],[0,0]]};
+  await check(apart);
+  await owner.locator('#board .tile[data-key="0,0"] .tname').click();
+  const regrouped={...together,actions:1};
+  await check(regrouped);
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(regrouped);
+  await info.attach('eq031-phalanx',{contentType:'application/json',body:JSON.stringify({socketPeer:!!room.peer,together,apart,regrouped})});
  }finally{await room.close()}
 });

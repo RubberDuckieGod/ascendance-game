@@ -4152,6 +4152,161 @@ test('CR093 room earns every material and saves one paid Fortress Plate at the M
  }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('CR181 room earns the beast trophies and Cloth before mounting one paid Bear-Hide Padding',{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-earned-bear-padding-'));
+ const port=await freePort(),room='EARNED-BEAR-PADDING',file=path.join(dir,room+'.json'),sockets=[];
+ const recipes=require('../public/downtime-rules-33622.js'),world=require('../public/enemy-world-v1074.js');
+ const equipment=require('../public/equipment-instances-1061.js');
+ const {loot,tile,ack,move,search,stage}=earnedForgeActions();
+ const encounterDeck=id=>[{...regionalEncounterCards.catalog({}).find(card=>card.id===id),fixedSeverity:3}];
+ const forest=edges=>tile('L001','Forest Path','Forest',edges,{traits:['Outdoor','Forest'],type:'Trail'});
+ const brook=edges=>tile('L000','Stonebrook','Village',edges,{traits:['Settlement','Safe Haven','Civilized'],type:'Settlement'});
+ const approach=()=>({'0,0':brook({E:1}),'1,0':forest({W:1})});
+ const inputs=[['LT082',1],['LT088',1],['LT053',1]],preparedDiscard=['LT082'];
+ const setup=fixture();
+ Object.assign(setup,{gold:35,activeEncounter320:null,actions:3,hero:{x:1,y:0},tiles:approach(),
+  encDeck:encounterDeck('EN005'),encDiscard:[],lootDeck:['LT082','LT088','LT053','LT053'],lootDiscard:preparedDiscard});
+ Object.assign(setup.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+ delete setup.campaign.q002;
+ fs.writeFileSync(file,JSON.stringify({state:{game:setup,adventureStarted32723:true}}));
+ let child,actor,peer;
+ const read=async()=>(await peer.canonical()).data.game;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,row=>row.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,row=>row.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ try{
+  child=await start(dir,port);
+  const owner=await join('Aldric'),ally=await join('Lyra');actor=owner.socket;peer=ally.socket;
+  const resume=async configure=>{
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')),before=structuredClone(saved.state.game);
+   for(const socket of sockets)socket.close();
+   await stop(child);
+   if(configure){
+    for(const field of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+     delete saved.state[field];delete saved.state.game[field];
+    }
+    configure(saved.state.game);
+    fs.writeFileSync(file,JSON.stringify(saved));
+   }
+   child=await start(dir,port);
+   actor=(await join('Aldric',owner.token)).socket;peer=(await join('Lyra',ally.token)).socket;
+   const loaded=await read();
+   assert.equal(loaded.campaign.instanceId32537,setup.campaign.instanceId32537);
+   assert.deepEqual(loaded.campaign.defeatedEnemyNames,before.campaign.defeatedEnemyNames);
+   for(const key of ['inventory','lootDeck','lootDiscard','equipped','gold','beastEncounterRewards1061']){
+    assert.deepEqual(loaded[key],before[key],key);
+   }
+  };
+  const earn=async(cardId,species,itemId)=>{
+   const initial=await read(),known=Object.keys(initial.beastEncounterRewards1061||{});
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+   const visit=ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{
+    source:'Travel',origin:{x:1,y:0,hero:'Aldric'}}),'EXPLORATION_COMMAND').result.pending;
+   assert.equal(visit.card.id,cardId);
+   ack(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+    encounterSerial33621:visit.encounterSerial33621}),'EXPLORATION_COMMAND');
+   const active=await read(),enemies=active.tiles['1,0'].enemies;
+   assert.deepEqual(enemies.map(enemy=>enemy.workbookId),[species]);
+   const [enemy]=enemies,reward=Object.values(active.beastEncounterRewards1061).find(row=>!known.includes(row.id));
+   const claim={receipt:reward.id,choice:'loot'};
+   assert.equal(reward.cardId,cardId);
+   assert.equal((await actor.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',claim)).type,'MECHANICS_COMMAND_REJECTED');
+   ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'}),'TURN_COMMAND');
+   const enemyId=enemy.roomEnemyId3301,id=`padding-${cardId}-defeat`;
+   ack(await actor.rpc('COMBAT_COMMAND',null,{id,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId,hpDelta:-enemy.hp,remove:true}],enemyEvents1074:[{enemyId,incoming:enemy.hp,afterDamage:enemy.hp,
+     beforeState:enemy.enemyState1074||{},attack:{attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,
+      melee:true,damageType:'Physical',eventId:`${id}-hit`}}]}),'COMBAT_COMMAND');
+   const ready=await read();
+   assert.equal(ready.beastEncounterRewards1061[reward.id].stage,'ready');
+   assert.deepEqual(ready.beastEncounterRewards1061[reward.id].enemyIds,[enemyId]);
+   assert.ok(!ready.tiles['1,0'].enemies.some(row=>row.roomEnemyId3301===enemyId&&row.hp>0));
+   assert.equal((await peer.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',claim)).type,'MECHANICS_COMMAND_REJECTED');
+   const won=ack(await actor.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',claim),'MECHANICS_COMMAND').result.beastReward;
+   assert.deepEqual(won.lootIds,[itemId]);
+   return {cardId,species,itemId,enemyId};
+  };
+  const warg=await earn('EN005','E029','LT082');
+  assert.deepEqual((await read()).inventory.Aldric,[loot('LT082',1)]);
+  assert.ok(!(await read()).campaign.defeatedEnemyNames.includes('Cave Bear'));
+  await resume(stage('Q004','WE002',2,approach(),g=>{
+   g.hero.x=1;g.campaign.questStatus.Q003='Completed';g.encDeck=encounterDeck('EN014');g.encDiscard=[];g.searchDeck=[{id:'SD001'}];
+  }));
+  const bear=await earn('EN014','E025','LT088');
+  const trophies=await read();
+  assert.ok(trophies.campaign.defeatedEnemyNames.includes('Cave Bear'));
+  assert.deepEqual(trophies.inventory.Aldric,[loot('LT082',1),loot('LT088',1)]);
+  await move(actor,'Aldric','padding-return-to-stonebrook',{x:0,y:0});
+  await search(actor,'0,0','SD001',['LT053'],0);
+  const gathered=await read();
+  assert.equal(gathered.tiles['0,0'].searchCount,1);
+  assert.deepEqual(gathered.inventory.Aldric,inputs.map(([id,qty])=>loot(id,qty)));
+  assert.deepEqual(gathered.lootDeck,['LT053']);
+  await resume(stage('Q004','WE002',3,{'0,0':brook({})},g=>{
+   const finished={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
+   Object.assign(g.campaign,{downtime:true,history:[finished],lastQuestOutcome:finished,
+    afterQuestExploreDismissed32920:{Q004:true},serviceAccess:{L000:true},professionMastery3280:{Blacksmithing:4}});
+   g.campaign.questStatus.Q004='Completed';
+  }));
+  const before=await read(),token=recipes.token(before),printed=recipes.recipe('CR181');
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId,printed.unlock],
+   ['Leatherworking','III','Workbench',3,35,'Upgrade','Defeat a Cave Bear']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.equal(recipes.availableTool(before,'Aldric','Workbench')?.id,'L000');
+  ack(await actor.rpc('DOWNTIME_COMMAND','ACTIVITY',{type:'Craft',token}),'DOWNTIME_COMMAND');
+  const ready=await read(),quote=recipes.craftState(ready,'Aldric','CR181');
+  assert.equal(quote.error,undefined);
+  assert.equal(quote.targets.length,1);
+  const [target]=quote.targets;
+  assert.equal(target.slot,'Armor');
+  assert.equal(target.itemId,'EQ086');
+  const craft={id:'mount-earned-bear-hide-padding',type:'CraftRecipe',recipeId:'CR181',token,targetReference:target.reference};
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.defeatedEnemyNames=['Warg']},/Defeat a Cave Bear/],
+   [trial=>{trial.campaign.professionMastery3280.Blacksmithing=2},/Blacksmithing Tier III/],
+   [trial=>{trial.campaign.questStatus.Q004='Available'},/Requires Workbench/],
+   [trial=>{trial.campaign.facilityChanges={L000:{disabled:['Workbench']}}},/Requires Workbench/],
+   [trial=>{trial.gold=34},/Gold 34\/35/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(recipes.craft(trial,'Aldric','CR181',{targetReference:target.reference}).error,error);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...craft,id:'padding-stale-copy',targetReference:'stale'})).data.reason,
+   /selected Equipment changed/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const receipt=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,35);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),inputs);
+  const economy=g=>({inventory:g.inventory,deck:g.lootDeck,discard:g.lootDiscard,gold:g.gold,actions:g.roomAuthority3300.actions,
+   armor:equipment.equippedAt(g,'Aldric','Armor')});
+  const settled=economy(await read());
+  assert.equal(settled.armor.id,'EQ086');
+  assert.equal(settled.armor.instanceId,receipt.attachment.targetId);
+  assert.deepEqual(settled.armor.attachment,{id:'CR181'});
+  assert.deepEqual(settled,{...settled,inventory:{Aldric:[],Lyra:[]},deck:['LT053'],
+   discard:[...preparedDiscard,...inputs.map(([id])=>id)],gold:0,actions:ready.roomAuthority3300.actions});
+  assert.deepEqual(economy(JSON.parse(fs.readFileSync(file,'utf8')).state.game),settled);
+  await resume();
+  const replay=ack(await actor.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',craft),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(economy(await read()),settled);
+  t.diagnostic('The same saved room earns Thick Beast Hide from the Q003 Warg, Cave Bear Paw from the Q004 Cave Bear, and Wool Cloth from Stonebrook. The actual Cave Bear defeat unlocks Padding. Travel between quests, quest outcomes, mastery and equipped Armor are declared checkpoints. The other Hide is already in the prepared Loot discard.');
+  t.diagnostic(JSON.stringify({warg,bear,cloth:{source:'SD001',location:'L000',itemId:'LT053'},receipt,settled,
+   checkpoints:['Q003','Q004','Q004 Downtime'],restarted:true}));
+ }finally{for(const socket of sockets)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('CR110 room earns every material and saves one paid Dragon Lance at the Arcane Forge',{timeout:25000},async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-earned-dragon-lance-'));
  const port=await freePort(),room='EARNED-DRAGON-LANCE',file=path.join(dir,room+'.json'),sockets=[];

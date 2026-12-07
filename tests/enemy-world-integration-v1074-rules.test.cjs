@@ -1393,3 +1393,38 @@ test('LT170 Forge Heat checks real completion, finite custody and priority over 
   if(condition==='Protected')assert.ok(W.S.has(reconstructed,'Protected'));
  }
 });
+
+test('EQ031 Phalanx grants exactly one Armor to each living colocated member of a Pike and Spear pair',()=>{
+ const {g,enemy}=fixture('E011','Q003');
+ g.baseArmor=3;
+ Object.assign(g.lyra,{x:0,baseArmor:1});
+ g.equipped={Aldric:{Weapon:'EQ031'},Lyra:{Weapon:'EQ029'}};
+ const armor=game=>W.context(game,game.tiles['0,0'].enemies[0]).heroes.map(hero=>hero.armor);
+ for(const spear of ['EQ029','EQ030','EQ036','EQ111','EQ132']){
+  g.equipped.Lyra.Weapon=spear;
+  assert.deepEqual(armor(g),[4,2],spear);
+ }
+ assert.equal(W.normalHero(g,'Aldric',{heroStats:()=>({armor:4})}).armor,4);
+ assert.equal(W.normalHero(g,'Lyra',{heroStats:()=>({armor:2})}).armor,2);
+ g.equipped.Lyra.Weapon='EQ029';
+ assert.deepEqual(armor(JSON.parse(JSON.stringify(g))),[4,2]);
+ g.lyra.x=1;
+ assert.deepEqual(armor(g),[3,1]);
+ g.lyra.x=0;
+ g.conditions=['Disarmed'];
+ assert.deepEqual(armor(g),[3,1]);
+ g.conditions=[];
+ for(const state of [{conditions:['Disarmed']},{conditions:[],temporalStasis33611:{}},{conditions:[],hp:0}]){
+  const altered=structuredClone(g);
+  Object.assign(altered.lyra,state);
+  assert.deepEqual(['Aldric','Lyra'].map(hero=>W.normalHero(altered,hero).armor),[3,1]);
+ }
+ g.equipped.Lyra.Weapon='EQ003';
+ g.inventory={Lyra:[{id:'EQ029',key:'equipment:EQ029',kind:'equipment',qty:1}]};
+ assert.deepEqual(armor(g),[3,1]);
+ g.equipped.Lyra.Weapon='EQ117';
+ assert.equal(W.pikePhalanxArmor1061(g,'Aldric'),0);
+ assert.equal(W.pikePhalanxArmor1061(g,'Lyra'),0);
+ assert.deepEqual(armor(g),[3,2],'Only the Warblade wearer receives its independent Hold Formation Armor.');
+ assert.equal(enemy.hp,C.get('E011').hp);
+});

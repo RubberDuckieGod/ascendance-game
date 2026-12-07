@@ -27081,3 +27081,37 @@ for(const hero of ['Garruk','Lucien'])test(`EQ125 Guiding Light applies to ${her
  assert.equal(one(after).hp,28-damage);
  assert.deepEqual(after.enemyRules1074.receipts.guidingLight1061.Aldric,{round:1,enemyId,usedBy:hero});
 });
+
+test('EQ031 room Phalanx protects both wielders only while together after their paid moves and rejoin',async()=>{
+ const {a:spear,b:pike,name}=await room('E011',{owner:'Aldric',peer:'Garruk',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric','Garruk'];g.activeHero='Aldric';g.baseArmor=3;
+  g.heroRuntimeStates={Garruk:{hp:13,maxHp:13,x:0,y:0,actions:0,conditions:[],baseArmor:1,hand:[],deck:[],discard:[]}};
+  g.tiles['0,0'].enemies=[];g.tiles['2,0'].enemies=[enemy];
+  g.equipped={Aldric:{Weapon:'EQ029',Accessory:[]},Garruk:{Weapon:'EQ031',Accessory:[]}};
+  g.inventory={Aldric:[],Garruk:[]};g.equipmentDecks={Common:[],Rare:[]};
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const verify=(game,x,actions,bonus)=>{
+  assert.equal(S.position(game,'Aldric').x,x);
+  assert.equal(S.body(game,'Aldric').actions,actions);
+  assert.deepEqual(['Aldric','Garruk'].map(hero=>W.normalHero(game,hero).armor),[3+bonus,1+bonus]);
+  assert.deepEqual(['Aldric','Garruk'].map(hero=>game.equipped[hero].Weapon),['EQ029','EQ031']);
+  assert.equal(game.equipmentDecks.Common.includes('EQ029'),false);
+  assert.equal(game.equipmentDecks.Rare.includes('EQ031'),false);
+ };
+ verify(await read(pike),0,3,1);
+ for(const [x,actions] of [[1,2],[0,1]]){
+  const paid=await spear.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-move-payment'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const moved=await spear.rpc('HERO_COMMAND','',{changes:[{hero:'Aldric',to:{x,y:0}}]});
+  assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+  verify(await read(pike),x,actions,Number(x===0));
+ }
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game,0,1,1);
+ const credential=(await pike.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(pike.ws,'close');pike.ws.terminate();await closed;
+ const resumed=await connect(name,'Garruk');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ verify(await read(resumed),0,1,1);
+});
