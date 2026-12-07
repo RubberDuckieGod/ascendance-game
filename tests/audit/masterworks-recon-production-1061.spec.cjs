@@ -7,9 +7,9 @@ const {spawn}=require('node:child_process');
 const {once}=require('node:events');
 const {poolIds,locations}=require('../../server/masterworks-recon-locations-1061.json');
 
-async function isolatedServer({fixedReconOrder=false}={}){
- const dir=fs.mkdtempSync(path.join(tmpdir(),'asc-masterworks-prep-'));
- const port=await new Promise((resolve,reject)=>{
+async function isolatedServer({fixedReconOrder=false,legacyReconPool=false,existingDir,existingPort}={}){
+ const dir=existingDir||fs.mkdtempSync(path.join(tmpdir(),'asc-masterworks-prep-'));
+ const port=existingPort??await new Promise((resolve,reject)=>{
   const listener=net.createServer();listener.on('error',reject);
   listener.listen(0,'127.0.0.1',()=>{const selected=listener.address().port;listener.close(()=>resolve(selected))});
  });
@@ -26,18 +26,26 @@ Math.random=()=>new Error().stack.includes('at shuffleCopy')?0:random();
 `);
   args.unshift('--require',seed);
  }
+ // Test-only historical catalogue: the running server issues the genuine
+ // reservation, signature, owner claim and receipt; no saved fields are forged.
+ if(legacyReconPool){
+  const seed=path.join(dir,'legacy-q003-catalog.cjs');
+  const catalogue=path.resolve(__dirname,'../../server/masterworks-recon-locations-1061.json');
+  fs.writeFileSync(seed,"const catalogue=require("+JSON.stringify(catalogue)+");catalogue.poolIds.Q003=catalogue.poolIds.Q003.filter(id=>id!=='L049');");
+  args.unshift('--require',seed);
+ }
  const child=spawn(process.execPath,args,{cwd:path.resolve(__dirname,'../..'),env:{...process.env,PORT:String(port),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});
  let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{output=(output+data).slice(-15000)});
- async function close(){
-  if(child.exitCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
-  fs.rmSync(dir,{recursive:true,force:true});
+ async function close({preserve=false}={}){
+  if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended}
+  if(!preserve)fs.rmSync(dir,{recursive:true,force:true});
  }
  try{
   await expect.poll(async()=>{
    if(child.exitCode!==null)throw Error(output);
    try{return (await fetch(url+'health')).ok}catch(_){return false}
   },{timeout:15000}).toBe(true);
-  return {dir,url,close};
+  return {dir,url,port,close};
  }catch(error){await close();throw error}
 }
 
@@ -201,6 +209,8 @@ test('Masterworks solo Reconnaissance previews and applies the reserved swap to 
   await panel.getByRole('button',{name:'Inspect Q003'}).click();
   await expect(panel).toContainText('Private preview for Q003');
   const offer=await page.evaluate(()=>g.campaign[ascMasterworksRecon1061.key]);
+  expect(offer.tiles.map(tile=>tile.id)).not.toContain('L049');
+  expect(offer.privateSetup.pool.filter(tile=>tile.id==='L049')).toHaveLength(1);
   await beginQuest(page,'Q003');
   expect(await page.evaluate(()=>g.campaign.downtime)).toBe(true);
   await panel.getByRole('button',{name:'Swap order'}).click();
@@ -287,4 +297,96 @@ test('Masterworks room uses both confirmed Reconnaissance cards in successive no
   await page.waitForFunction(second=>pLoc?.id===second,order[1]);
   expect(await page.evaluate(()=>skipLoc.length)).toBe(0);
  }finally{await context.close();await server.close()}
+});
+
+test('Q003 room Reconnaissance retains the Ancient Portal and protects the reserved preview',async({browser})=>{
+ test.slow();
+ const server=await isolatedServer({fixedReconOrder:true}),context=await browser.newContext(),code=`MWRECONPORTAL${Date.now()}`;
+ try{
+  const page=await context.newPage();await load(page,server);
+  const save=await reconFixture(page),file=path.join(server.dir,code+'.json');
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(page,code,'Aldric');
+  const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const setup=require('../../server/masterworks-recon-setup-1061.js');
+  const oldIds=authoredRecon.poolIds.Q003.filter(id=>id!=='L049');
+  expect(setup.samePool('Q003',oldIds)).toBe(false);
+  const legacy=setup.build(persisted(),'Q003',{setupId:'legacy-portal',poolIds:oldIds});
+  expect(legacy.error).toBeUndefined();
+  expect(legacy.setup.pool.map(tile=>tile.id)).toEqual(oldIds);
+  expect(legacy.legacyPortal.id).toBe('L049');
+  expect(setup.build(persisted(),'Q003',{setupId:'forged',poolIds:oldIds.slice(1)}).error).toBeTruthy();
+  const panel=reconPanel(page);
+  await panel.getByRole('button',{name:'Inspect Q003'}).click();
+  await expect(panel).toContainText('Private preview for Q003');
+  const reserved=persisted().campaign.masterworksReconnaissance1061;
+  expect(reserved.tiles.map(tile=>tile.id)).not.toContain('L049');
+  expect(reserved.privateSetup.poolIds.filter(id=>id==='L049')).toHaveLength(1);
+  await panel.getByRole('button',{name:'Swap order'}).click();
+  await expect(panel).toContainText('Location order confirmed.');
+  await beginQuest(page,'Q003');
+  const order=reserved.privateSetup.poolIds.slice(),[i,k]=reserved.indices;
+  [order[i],order[k]]=[order[k],order[i]];
+  await expect.poll(()=>persisted().pool.map(tile=>tile.id)).toEqual(order);
+  expect(persisted().campaign.masterworksReconnaissance1061).toMatchObject({quest:'Q003',consumed:true});
+ }finally{await context.close();await server.close()}
+});
+
+test('Q003 room restores a signed eight-card reservation across restart and appends exactly one Ancient Portal',async({browser})=>{
+ test.slow();
+ let server=await isolatedServer({fixedReconOrder:true,legacyReconPool:true});
+ const contextA=await browser.newContext(),contextB=await browser.newContext(),code='MWRECONLEGACY'+Date.now();
+ const file=path.join(server.dir,code+'.json');
+ const persisted=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const record=()=>persisted().campaign.masterworksReconnaissance1061;
+ try{
+  let a=await contextA.newPage(),b=await contextB.newPage();
+  await load(a,server);await load(b,server);
+  const save=await reconFixture(a);
+  fs.writeFileSync(file,JSON.stringify({room:code,state:save}));
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  await reconPanel(a).getByRole('button',{name:'Inspect Q003'}).click();
+  await expect(reconPanel(a)).toContainText('Private preview for Q003');
+  await expect(reconPanel(b)).toContainText('Reconnaissance is reserved for Q003.');
+  expect(await b.evaluate(()=>Object.hasOwn(g.campaign,ascMasterworksRecon1061.key))).toBe(false);
+  const reservation=record();
+  expect(reservation.privateSetup.poolIds).toEqual(authoredRecon.poolIds.Q003.filter(id=>id!=='L049'));
+  expect(reservation.signature).toBeTruthy();
+  expect(reservation.ownerClaim).toBeTruthy();
+  await reconPanel(a).getByRole('button',{name:'Swap order'}).click();
+  await expect(reconPanel(a)).toContainText('Location order confirmed.');
+  const confirmed=record();
+  expect(confirmed.order).toBe('swap');
+  expect(confirmed.signature).toBe(reservation.signature);
+  const expected=confirmed.privateSetup.poolIds.slice(),[i,j]=confirmed.indices;
+  [expected[i],expected[j]]=[expected[j],expected[i]];
+  expected.push('L049');
+  const {dir,port}=server;
+  await a.close();await b.close();
+  await server.close({preserve:true});
+  server=await isolatedServer({existingDir:dir,existingPort:port});
+  a=await contextA.newPage();b=await contextB.newPage();
+  await load(a,server);await load(b,server);
+  await join(a,code,'Aldric');await join(b,code,'Lyra');
+  expect(record()).toEqual(confirmed);
+  await expect(reconPanel(b)).toContainText('Reconnaissance is reserved for Q003.');
+  expect(await b.evaluate(()=>Object.hasOwn(g.campaign,ascMasterworksRecon1061.key))).toBe(false);
+  const reopen=reconPanel(a).getByRole('button',{name:'View private preview for Q003'});
+  await expect(reopen).toBeEnabled();
+  await reopen.click();
+  await expect(reconPanel(a)).toContainText('Location order confirmed.');
+  expect(record()).toEqual(confirmed);
+  const host=await b.evaluate(()=>window.ascendancePartyLobby32759?.().players.find(player=>player.hero==='Lyra')?.isHost)?b:a;
+  await beginQuest(host,'Q003');
+  await expect.poll(()=>persisted().pool.map(tile=>tile.id)).toEqual(expected);
+  expect(record()).toMatchObject({quest:'Q003',consumed:true,token:confirmed.token,scope:confirmed.scope});
+  for(const page of [a,b])await expect.poll(()=>page.evaluate(()=>({quest:g.campaign.currentQuest,downtime:g.campaign.downtime,privateRecord:Object.hasOwn(g.campaign,ascMasterworksRecon1061.key)})))
+   .toEqual({quest:'Q003',downtime:false,privateRecord:false});
+  // Rejoining cannot append another Portal or apply the reserved swap twice.
+  await a.close();
+  a=await contextA.newPage();await load(a,server);await join(a,code,'Aldric');
+  expect(persisted().pool.map(tile=>tile.id)).toEqual(expected);
+  expect(persisted().pool.filter(tile=>tile.id==='L049')).toHaveLength(1);
+  expect(record()).toMatchObject({quest:'Q003',consumed:true});
+ }finally{await contextA.close();await contextB.close();await server.close()}
 });
