@@ -12,7 +12,7 @@ const MOVE_CARDS={
  'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
 };
 const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
-const caveInMovementCard=id=>id==='H003-015'||id==='H010-015'||id==='H010-016';
+const caveInMovementCard=id=>id==='H003-015'||id==='H003-017'||id==='H010-015'||id==='H010-016';
 const CARDS={
  ...MOVE_CARDS,
  ...Object.fromEntries(Object.entries(MIRA_ATTACKS).map(([id,d])=>[id,{hero:'Mira',name:d.name,cost:d.cost}])),

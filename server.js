@@ -6850,7 +6850,7 @@ function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  if(job===r.enemyActivation1074){
   const source=enemyWorld1074.find(g,cmd.sourceUid,false)?.en;
   const activating=enemyWorld1074.find(g,job.enemyId,false)?.en;
-  if(!(smoke||escape)||!source||source!==activating){answer({optionId:'decline'});return}
+  if(!isLyra||!source||source!==activating){answer({optionId:'decline'});return}
  }
  if(stage==='settle-evasive'||stage==='settle-smoke'||stage==='settle-escape'||cmd.sidestepStage==='settle'){
   const play=plays.get(cmd.cardUid),proof=play?.arrowsReaction,expected=proof&&{beforeActions:play.actionsBefore,
@@ -7044,7 +7044,12 @@ function validateLyraTiming1061(job,next,{immediate=false}={}){
    if(enemy&&Number(enemy.hp)>phaseChannelHealthLimit1061(job,next,play.settled,strike.targetId,strike.afterHp))
     return 'The result must include the approved Uncanny Reflexes damage.';
   }
-  if(play.arrowsReaction){const error=validateArrowsReaction1061(next,play.arrowsReaction);if(error)return error}
+  if(play.arrowsReaction){
+   const error=validateArrowsReaction1061(next,play.arrowsReaction);
+   if(error)return error;
+   if(immediate&&getHeroActions3300(next,'Lyra')>play.actionsBefore-play.arrowsReaction.option.cost)
+    return 'Lyra’s Reaction must spend its approved saved Actions.';
+  }
   if(play.uncannyCard){
    const zones=heroCardZones3310(next,'Lyra');
    const matches=[...zones.hand,...zones.discard,...zones.deck].filter(card=>card.uid===play.uncannyCard.uid);
@@ -7999,8 +8004,9 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   result.soulShield1061=proof;
  }
  if(c.arrowsReaction&&option.id!=='decline'){
-  const phase=['smoke','escape'].includes(c.lyraStage)?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
-  const proof=c.arrowsReaction,isLyra=proof.hero==='Lyra',plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
+  const proof=c.arrowsReaction,isLyra=proof.hero==='Lyra';
+  const phase=isLyra?(r.enemyActivation1074||r.phaseTxn3320):r.phaseTxn3320;
+  const plays=isLyra?phase?.lyraPlays1061:phase?.sidestepPlays1061;
   const selected=proof.options.find(entry=>entry.id===option.id);
   if(!selected||phase?.token!==c.jobToken||!plays||plays.has(proof.card.uid)||selected.arrows&&phaseArrowsMoves1061(phase).length||
      selected.firstVisit&&phaseArrowsMoves1061(phase,{surchargedOnly:false}).some(use=>use.option.firstVisit)){

@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -68,7 +68,7 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   g.levels.Elara=1;g.equipped.Elara.Accessory=[];
   if(wings){g.hero.x=1;g.conditions=['Bleeding','Poisoned'];}
  }
- if(caveInMovement||rocketCaveLeg){
+ if(caveInMovement||rocketCaveLeg||wingsCave){
   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',
    traits:['Underground','Mine','Difficult Terrain'],rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
@@ -76,6 +76,11 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   if(blockedCaveExit)g.tiles['0,0'].edges.E={open:true,blocked:true};
   g.searchDeck=[{id:'SD058',uid:'physical-cave-in',name:'Cave-In',elig:['Cave','Mine'],
    text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'}];
+  if(wingsCave){
+   g.partyHeroes=['Aldric','Elara','Rowan'];g.activeHero='Aldric';g.hero.x=0;g.actions=3;
+   g.heroRuntimeStates.Rowan={x:1,y:0,hp:3,maxHp:9,actions:3,conditions:['Burning','Poisoned'],hand:[],deck:[],discard:[]};
+   g.equipped.Rowan={Accessory:[]};g.inventory.Rowan=[];g.levels.Rowan=1;
+  }
   if(rocketCaveLeg==='first'){
    const cavern=g.tiles['1,0'];cavern.edges.E=true;
    g.tiles['2,0']={...clone(cavern),id:'L034',name:'Echoing Chamber',traits:['Underground','Echoing Chamber'],edges:{W:true}};
@@ -1421,6 +1426,64 @@ test(`${name} and SD058 shared Rubble: authenticated ${scenario}`,{timeout:20000
   assert.deepEqual(view((await r.a.canonical()).data.game),expected);
   assert.deepEqual(view((await r.b.canonical()).data.game),expected);
   assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ }finally{await r.close()}
+});
+
+for(const scenario of ['heal','cleanse','unaffordable','blocked'])
+test(`Wings of Mercy and SD058 shared Rubble: authenticated ${scenario}`,{timeout:20000},async()=>{
+ const r=await room({movementCard:'H003-017',wingsCave:true,blockedCaveExit:scenario==='blocked'});
+ const file=path.join(r.dir,r.name+'.json');
+ const view=g=>{
+  const hero=g.heroRuntimeStates.Elara,ally=g.heroRuntimeStates.Rowan,mine=g.tiles['0,0'];
+  return {position:[hero.x,hero.y],actions:hero.actions,hand:uids(hero.hand),discard:uids(hero.discard),
+   hp:hero.hp,allyHealth:ally.hp,allyConditions:ally.conditions,otherConditions:g.conditions,
+   consecrated:g.tiles['1,0'].consecratedAuthority33627?.active===true,
+   weak:mine.rubble1058,rubble:mine.rubbleSearch,traits:mine.traits,searches:mine.searchCount,
+   searchDiscard:uids(g.partySearchDiscard1058||[])};
+ };
+ const read=async(client=r.a)=>view((await client.canonical()).data.game);
+ const saved=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ try{
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD058']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'physical-cave-in');
+  const resolve=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(resolve.data.result.caveInSearch1061,'Abandoned Mine');
+  const passed=await r.a.rpc('TURN_COMMAND','PASS');assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+  const claim=await r.b.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+  if(scenario==='unaffordable'){
+   const prior=await r.b.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'wings-cave-in-prior-action'});
+   assert.equal(prior.type,'TURN_COMMAND_ACK',prior.data.reason);
+  }
+  const before=await read();
+  assert.equal(before.actions,scenario==='unaffordable'?2:3);assert.deepEqual(before.position,[0,0]);
+  assert.equal(before.weak,true);assert.equal(before.rubble,true);assert.equal(before.searches,1);
+  assert.deepEqual(before.searchDiscard,['physical-cave-in']);
+  const choice=scenario==='cleanse'?{mode:'cleanse',cleanse:{Rowan:'Poisoned'}}:{mode:'heal',healHero:'Rowan'};
+  const args={id:'wings-of-mercy-shared-rubble',cardId:'H003-017',cardUid:'exact-movement',tileKey:'1,0',...choice};
+  const play=changes=>r.b.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,...changes});
+  if(scenario==='unaffordable'||scenario==='blocked'){
+   const denied=await play();assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(denied.data.reason,scenario==='unaffordable'?/needs 1 additional Action/:/connected revealed Location/);
+   assert.deepEqual(await read(),before);assert.deepEqual(saved(),before);return;
+  }
+  if(scenario==='heal'){
+   const wrongAlly=await play({id:'wings-remote-ally',healHero:'Aldric'});
+   assert.equal(wrongAlly.type,'MECHANICS_COMMAND_REJECTED');assert.match(wrongAlly.data.reason,/allied Hero in the destination/);
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failedSave=await play();assert.equal(failedSave.type,'MECHANICS_COMMAND_REJECTED');
+    assert.match(failedSave.data.reason,/could not be saved/);
+   }finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(await read(),before);assert.deepEqual(saved(),before);
+  }
+  const played=await play();assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  assert.deepEqual(played.data.result.moved,['Elara']);
+  const effect=scenario==='heal'?{allyHealth:before.allyHealth+2}:{allyConditions:['Burning']};
+  const expected={...before,position:[1,0],actions:0,hand:before.hand.filter(uid=>uid!=='exact-movement'),
+   discard:[...before.discard,'exact-movement'],consecrated:true,...effect,
+   weak:undefined,rubble:undefined,traits:['Underground','Mine']};
+  assert.deepEqual(await read(),expected);assert.deepEqual(await read(r.b),expected);assert.deepEqual(saved(),expected);
  }finally{await r.close()}
 });
 
