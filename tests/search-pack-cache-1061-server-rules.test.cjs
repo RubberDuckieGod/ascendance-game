@@ -13,12 +13,15 @@ const cardData={
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD055:{id:'SD055',name:'Burning Embers',elig:['Goblin Camp','Fortress','Forge'],text:'The exploring Hero gains Burning.'},
  SD056:{id:'SD056',name:'Cursed Trinket',elig:['Ruins','Crypt','Shrine'],
   text:'The exploring Hero becomes Weakened until they Rest or an effect removes the Condition. Then draw 1 Loot card.'},
  SD059:{id:'SD059',name:'Stinging Swarm',elig:['Forest','Marsh','Meadow'],
   text:'The exploring Hero suffers 1 damage and cannot recover Health until the end of their turn.'},
  SD082:{id:'SD082',name:'Goblin Deserter',elig:['Forest','Road','Goblin Camp'],
   text:'Choose: gain 25 Gold for letting the deserter flee, or draw 1 Travel Encounter at -1 Severity and gain 1 Loot after resolving it.'},
+ SD092:{id:'SD092',name:'Shamanic Markings',elig:['Ruins','Ritual Site','Goblin Camp'],
+  text:'The next time a Hero would gain Burning, Poisoned, or Weakened this round, ignore that Condition.'},
 };
 const hand=[
  {id:'H001-001',uid:'same-first',name:'Strike'},
@@ -28,15 +31,15 @@ const stock={id:'LT002',qty:2},sealed={id:'LT002',qty:1,sealed:true};
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
- deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],startingActions=1}={}){
+ deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],startingActions=1,nextSearch=[]}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
  Object.assign(g,{activeHero:'Aldric',hp,maxHp:12,conditions,hero:{x:0,y:0},gold:treasury,
-  heroHand:cards,lootDeck:deck,searchDeck:[cardData[id]],inventory:{Aldric:holding,Rowan:[]}});
+  heroHand:cards,lootDeck:deck,searchDeck:[cardData[id],...nextSearch.map(id=>cardData[id])],inventory:{Aldric:holding,Rowan:[]}});
  g.encDeck=travel;
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
- const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L012:'Cave Entrance',L036:"Hunter's Lodge",
+ const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L012:'Cave Entrance',L036:"Hunter's Lodge",
   L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
   searchCount:0,searchLimit:2}};
@@ -217,6 +220,64 @@ for(const row of [
  assert.deepEqual(observed.inventory.Aldric,row.holding||[loot('LT002',1)]);
  assert.equal(observed.tiles['0,0'].searchCount,1);
  assert.deepEqual(observed.lootDeck,[row.holding?stock:{...stock,qty:1},sealed,'LT033','LT123']);
+});
+
+test('SD092 paid Goblin Lookout Search persists one party protection and another Hero spends it on paid Burning Embers',async t=>{
+ const r=await room(t,'SD092',{quest:'Q001',location:'L006',terrain:'Forest',
+  locationTraits:['Forest','Road','Goblin Camp','Ruins'],startingActions:3,nextSearch:['SD055']});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const beforeDraw=r.read();
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  const denied=await r.draw();
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');assert.match(denied.data.reason,/could not be saved/);
+  assert.deepEqual(r.read(),beforeDraw);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const marked=ack(await r.draw());
+ assert.equal(marked.result.pending.card.id,'SD092');assert.equal(marked.turn.actions.Aldric,2);
+ const before=r.read(),resolve={id:'shamanic-search-resolve'};
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  assert.match((await search(owner,'SEARCH_RESOLVE',resolve)).data.reason,/could not be saved/);
+  assert.deepEqual(r.read(),before);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const done=ack(await search(owner,'SEARCH_RESOLVE',resolve));
+ assert.equal(done.result.shamanicMarkings1061,true);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',resolve)).duplicate,true);
+ const receipt=r.read().shamanicMarkings1061;
+ assert.equal(receipt.round,1);assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD092]);
+ assert.equal(r.read().tiles['0,0'].searchCount,1);
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const closed=once(peer.ws,'close');peer.close();await closed;
+ const {socket:rowan}=await r.join('Rowan',r.peer.token);
+ assert.deepEqual((await rowan.canonical()).data.game.shamanicMarkings1061,receipt);
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const burning=ack(await search(rowan,'SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD055']}));
+ assert.equal(burning.result.pending.card.id,'SD055');assert.equal(burning.turn.actions.Rowan,2);
+ const beforeBurning=r.read(),burningResolve={id:'shamanic-burning-resolve'};
+ fs.mkdirSync(r.file+'.tmp');
+ try{
+  const denied=await search(rowan,'SEARCH_RESOLVE',burningResolve);
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');assert.match(denied.data.reason,/could not be saved/);
+  assert.deepEqual(r.read(),beforeBurning);
+  assert.deepEqual((await owner.canonical()).data.game.shamanicMarkings1061,receipt);
+ }finally{fs.rmdirSync(r.file+'.tmp');}
+ const hazard=ack(await search(rowan,'SEARCH_RESOLVE',burningResolve));
+ assert.deepEqual(hazard.result.conditionSearch1061,[]);
+ const state=(await owner.canonical()).data.game;
+ assert.deepEqual(state.conditions,[]);assert.deepEqual(state.heroRuntimeStates.Rowan.conditions,[]);
+ assert.equal(state.shamanicMarkings1061,undefined);assert.equal(state.tiles['0,0'].searchCount,2);
+ assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD092,cardData.SD055]);
+ assert.equal(r.read().shamanicMarkings1061,undefined);
+});
+
+test('SD092 plain Forest physically refuses the draw before payment',async t=>{
+ const r=await room(t,'SD092',{location:'L001',terrain:'Forest',startingActions:3});
+ const result=ack(await r.draw());
+ assert.equal(result.result.noEligible,true);
+ assert.equal(result.turn.actions.Aldric,3);
+ assert.deepEqual(r.read().searchDeck,[cardData.SD092]);
+ assert.equal(r.read().shamanicMarkings1061,undefined);
 });
 
 test('Both scoped Search cards reject ineligible terrain before paying the Action',async t=>{

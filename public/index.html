@@ -6645,7 +6645,9 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD085':log('Treasure Seeker: choose between the next two Exploration cards.');searchLookExploration(2);break;
  case'SD089':if(extras.keepWarPlans(g,h,c))log('Goblin War Plans kept: discard before resolving a Travel Encounter for −2 Severity.');break;
  case'SD090':trigger={mod:0};break;case'SD091':if(window.ascLocationQuestRules33627?.captiveRescueActive(g))searchActions(h,1);else drawSearchLootForHero(h,t);break;
- case'SD092':g.searchConditionWardRound=g.round;break;case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
+ case'SD092':
+  window.ascStatusRules33627.grantShamanicMarkings(g);log(`${c.name}: ${c.text}`);break;
+ case'SD095':window.ascPartyResourceExtras1058?.oldKingdomInscription(g,h,t);break;
  case'SD098':if(!window.ascLocationQuestRules33627?.grantBeaconInstructions(g))searchDrawHero(h,1);break;
  default:log(`${c.id} ${c.name}: ${c.text}`)
  }
@@ -7134,7 +7136,7 @@ resolveSearch=function(packChoice){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
  else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||c.id==='SD059'||
-   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(c.id)))
+   c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);
@@ -14269,6 +14271,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'village-scout');
     log(`${searchCard.name}: the next Travel Encounter this Round has −1 Severity.`);
+    return true;
+   }
+   if(ack.result?.shamanicMarkings1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'shamanic-markings');
+    log(`${searchCard.name}: ${searchCard.text}`);
     return true;
    }
    if(ack.result?.oldKingdomInscription1061){

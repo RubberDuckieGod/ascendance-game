@@ -3785,6 +3785,68 @@ function cursedTrinketView(game=g){
   encounters:game.encDeck.map(card=>card.id)};
 }
 
+function shamanicMarkingsView(game=g){
+ return {round:game.round,armed:!!ascStatusRules33627.shamanicMarkingsReceipt(game),
+  searches:game.tiles['0,0'].searchCount,discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  searchDeck:game.searchDeck.map(card=>card.id),encounters:game.encDeck.map(card=>card.id),
+  heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
+   const unit=ascStatusRules33627.body(game,hero);
+   return [hero,{actions:unit.actions,burning:ascStatusRules33627.has(unit,'Burning')}];
+  }))};
+}
+
+for(const online of [false,true])for(const expire of [false,true])signalTest(
+ `SD092 actual paid Shamanic Markings ${expire?'expires before next-round Burning':'prevents one paid Burning'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ let peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD092',nextSearch:['SD055'],location:'L006',quest:'Q001',event:'WE001',online});
+  initial.game.pool=await page.evaluate(()=>{g.pool=g.pool.filter(tile=>tile.id!=='L006');return structuredClone(g.pool)});
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(shamanicMarkingsView)).toMatchObject(expected);
+  const before=await page.evaluate(shamanicMarkingsView);
+  expect(before).toMatchObject({round:10,armed:false,searches:0,discard:[],searchDeck:['SD092','SD055']});
+  await drawSearch(page,'SD092','Shamanic Markings');await page.locator('#resolveSearch').click();
+  const staged={round:10,armed:true,searches:1,discard:['SD092'],searchDeck:['SD055'],encounters:before.encounters,
+   heroes:{Garruk:{actions:2,burning:false}}};
+  await check(page,staged);
+  let actor=page,target='Garruk';
+  if(peer){
+   await check(peer,staged);
+   await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
+   await check(peer,staged);
+   expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+   await claimInspiredSearchTurn(peer,'Rowan',10);
+   if(expire){
+    expect(await peer.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(page,'Garruk',11);
+   }else{actor=peer;target='Rowan';}
+  }else{
+   const save=path.join(server.dir,'shamanic-markings.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);await check(page,staged);
+   if(expire)await page.evaluate(()=>endTurn());
+  }
+  await check(actor,{round:expire?11:10,armed:!expire});
+  const actions=(await actor.evaluate(shamanicMarkingsView)).heroes[target].actions;
+  await drawSearch(actor,'SD055','Burning Embers');await actor.locator('#resolveSearch').click();
+  const final={round:expire?11:10,armed:false,searches:2,discard:['SD092','SD055'],searchDeck:[],
+   heroes:{[target]:{actions:actions-1,burning:expire}}};
+  await check(actor,final);
+  if(peer){
+   await check(actor===peer?page:peer,final);
+   expect(await actor.evaluate(shamanicMarkingsView,(await canonical(actor)).game)).toMatchObject(final);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('shamanic-markings-native-receipt',{contentType:'application/json',body:JSON.stringify({online,expire,before,staged,final:await actor.evaluate(shamanicMarkingsView)})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 for(const scenario of [
  {name:'transfers a physical Loot card and Rest removes its saved Weakened',location:'L005',quest:'Q003',event:'WE001'},
  {name:'resolves at full Health with an exhausted eligible pile and still allows Rest',location:'L079',quest:'Q018',event:'WE006',exhausted:true},

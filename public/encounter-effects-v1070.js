@@ -1250,7 +1250,7 @@ function resolve(current,p,choices={},env={}){
  const heal=(h,n)=>{if(h&&body(g,h)?.hp>0)H.heal(g,h,n,ctx,null)};
  const status=(h,name,duration)=>{
   const unit=body(g,h);
-  if(!unit||!S.application(unit,name,{game:g,hero:h,random:ctx.random}).allowed)return false;
+  if(!unit||!S.application(unit,name,{game:g,hero:h,random:ctx.random,log}).allowed)return false;
   const standFirm=id==='EN012'&&name==='Rooted'&&Extra.standFirmCard(g,h);
   if(standFirm&&choose('webs-stand-firm','Spider Webs would Root Seraphine. Play Stand Firm?',[
    opt(standFirm.uid,'Play Stand Firm (0 Actions)'),opt('decline','Decline Stand Firm'),

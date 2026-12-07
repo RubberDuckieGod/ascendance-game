@@ -625,7 +625,7 @@ function apply(g,e,options={}){
   if(e.targetId){for(const a of all(g)){const r=A.statusApplication?.(context(g,a.en,options),normalHero(g,e.targetId,options),n);if(r?.prevented||r?.allowed===false||r?.effects?.some(x=>x.type==='preventStatus')){remember(g,a.en,r);return false}}}
   const lingering=!e.targetId&&q&&lingeringWandCurse(g,q.en,e.sourceHero,n);
   if(q&&!lingering){const ctx=context(g,q.en,{...options,statusHarmful:S.isHarmful(n)}),rule=A.statusApplication(ctx,ctx.enemy,n);applyPlan(g,q.en,rule,options);if(rule.allowed!==true)return false;}
-  if(!lingering&&!S.application(unit,n,{game:g,hero:e.targetId}).allowed)return false;
+  if(!lingering&&!S.application(unit,n,{game:g,hero:e.targetId,log:options.log}).allowed)return false;
   if(!S.has(unit,n))(unit.conditions??=[]).push(n);
   const granted=grant(g,{...e,status:n});S.recordTemporaryApplication(unit,n,{wasPresent,source:'enemy1074:'+effectKey(granted),round:g.round,token:unit.statusActivation33627?.start??null,duration:e.duration==='endNextHeroActivation'?'Until the end of your next activation.':e.duration==='startNextHeroActivation'?'Until the start of your next activation.':'Until removed.'});
   if(source&&A.afterApply)run(g,source,'afterApply',[e,true],options);log(options,(e.targetId||q?.en.name)+' gains '+n+' ('+e.ability+').');
