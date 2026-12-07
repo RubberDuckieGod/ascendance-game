@@ -13,6 +13,8 @@ const cardData={
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD021:{id:'SD021',name:'Old Ranger Signal',elig:['Forest','Outpost','Hills'],
+  text:'Reveal 1 connected unrevealed Location. If it is a Goblin Structure, Goblin Camp, or Fortress, draw 1 Loot card.'},
  SD032:{id:'SD032',name:'Clear Vantage Point',elig:['Any Outdoor'],
   text:'Look at up to 2 unrevealed Locations connected to the current Location. Return them unrevealed.'},
  SD043:{id:'SD043',uid:'printed-prepared-position',name:'Prepared Position',elig:['Fortress','Ruins','Outpost'],
@@ -57,6 +59,7 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
   g.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',edges:{E:true},visited:true,revealed:true,enemies:[]};
  }
  Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+ if(id==='SD021'&&quest==='Q001')g.campaign.q001={captainSpawned:false,lookoutRevealed:false,resolved:false};
  if(quest==='Q002')Object.assign(g.campaign,{currentQuest:quest,questStatus:{[quest]:'Available'},
   q002:{caravanRevealed:true,manifestClaimed:false}});
  g.heroRuntimeStates.Rowan.x=0;
@@ -566,6 +569,88 @@ test('SD058 shared Rubble honors prior paid Weak Supports preparation during an 
  assert.equal(shortcut.movedVoluntarilyThisRound(after,'Aldric'),true);
  assert.deepEqual(after.tiles['0,0'].traits,['Underground','Mine']);
  assert.equal(after.tiles['0,0'].rubble1058,undefined);assert.equal(after.tiles['0,0'].rubbleSearch,undefined);
+});
+
+const rangerSignalLocations={
+ L001:{name:'Forest Path',type:'Trail',traits:['Outdoor','Forest'],
+  can:['Forest','Road','Meadow','Hills','River'],edges:{N:1,E:1,S:1,W:0},reveal:'Fresh Tracks — Choose 1 Enemy in a connected revealed Location.'},
+ L006:{name:'Goblin Lookout',type:'Goblin Structure',traits:['Outdoor','Goblin Structure'],
+  can:['Forest','Road','Goblin Camp','Ruins'],edges:{N:1,E:1,S:1,W:0},reveal:'Abandoned Supplies — Gain 10 Gold.'},
+ L010:{name:'Goblin Encampment',type:'Goblin Camp',traits:['Outdoor','Goblin Camp'],
+  can:['Forest','Road','Goblin Camp','Goblin Stronghold'],edges:{N:1,E:1,S:1,W:1},reveal:'Scattered Supplies — Draw 1 source-matched Loot.'},
+ L003:{name:'Woodland Clearing',type:'Wilderness',traits:['Outdoor','Forest'],
+  can:['Forest','Road','Meadow','Hills'],edges:{N:1,E:1,S:1,W:1},reveal:'Quiet Respite — Each Hero here may recover 1 Health.'},
+};
+for(const scenario of [
+ {id:'L006',copy:true},
+ {id:'L006',copy:false},
+ {id:'L010',copy:true,quest:'Q006',event:'WE002'},
+ {id:'L003',copy:true},
+ {id:'L003',copy:true,origin:'L006',quest:'Q006',event:'WE002'},
+ {id:'L001',copy:true,origin:'L036'},
+ {id:null,copy:true},
+])test(`SD021 room pays once from ${scenario.origin||'L001'} and settles ${scenario.id||'no legal Location'} with ${scenario.copy?'stock':'no physical Loot stock'}`,async t=>{
+ const {id,copy,origin='L001',quest='Q001',event='WE001'}=scenario,eligible=['L006','L010'].includes(id),cabin=origin==='L036';
+ const scout=require('../server/scout-kit-explore-1061.js');
+ const candidate=id?{id,terrain:'Forest',...rangerSignalLocations[id],enemies:[],searchCount:0,searchLimit:1}:null;
+ const deck=copy?[stock,sealed,'LT123']:[sealed,'LT123'];
+ const originShape=cabin?{type:'Structure',traits:['Outdoor','Structure'],can:['Forest','Road','Meadow'],edges:{N:1,E:1,S:1,W:0}}:
+  rangerSignalLocations[origin];
+ const r=await room(t,'SD021',{quest,event,location:origin,terrain:'Forest',locationShape:originShape,
+  locationPool:candidate?[candidate]:[],deck,searchLimit:1,startingActions:1});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const initial=r.read();
+ const place=id&&scout.legalPlacements(initial,'Aldric',candidate,'E')[0];
+ if(id)assert.ok(place,'the printed physical Location can attach east of Forest Path');
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await r.draw()).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(r.read().searchDeck,[cardData.SD021]);
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,0);
+ const direction={oldRangerSignalDirection1061:'E'};
+ assert.equal((await search(peer,'SEARCH_RESOLVE',direction)).type,'EXPLORATION_COMMAND_REJECTED');
+ const offer=ack(await search(owner,'SEARCH_RESOLVE',direction));
+ if(id){
+  assert.equal(offer.result.pending.tile.id,id);
+  assert.equal(offer.result.pending.oldRangerSignalSearch1061.card.id,'SD021');
+  assert.equal(r.read().tiles['0,0'].searchCount,0);
+  assert.deepEqual(r.read().lootDeck,deck);
+  const closed=once(owner.ws,'close');owner.close();await closed;
+  const {socket:rejoined}=await r.join('Aldric',r.owner.token);
+  assert.equal((await rejoined.canonical()).data.explorationAuthority3305.pendingByHero.Aldric.tile.id,id);
+  const command={id:'old-ranger-signal-place',tileId:id,x:place.x,y:place.y,edges:place.edges};
+  assert.equal((await search(rejoined,'EXPLORE_PLACE',{...command,x:2})).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(r.file+'.tmp');
+  try{assert.match((await search(rejoined,'EXPLORE_PLACE',command)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(r.file+'.tmp');}
+  assert.equal(r.read().tiles['1,0'],undefined);
+  assert.deepEqual(r.read().lootDeck,deck);
+  const settled=ack(await search(rejoined,'EXPLORE_PLACE',command));
+  assert.equal(settled.result.oldRangerSignalPlaced1061,true);
+  assert.equal(settled.result.oldRangerSignalLoot1061?.itemId,eligible?(copy?'LT002':null):undefined);
+  assert.equal(settled.result.journalCabinLoot?.itemId,cabin?'LT002':undefined);
+  assert.equal(ack(await search(rejoined,'EXPLORE_PLACE',command)).duplicate,true);
+  const destination=(await peer.canonical()).data.game.tiles['1,0'];
+  assert.equal(destination.id,id);assert.equal(destination.revealResolved,false);
+  if(id==='L006')assert.ok(destination.enemies.some(enemy=>[enemy.workbookId,enemy.enemyId,enemy.id].includes('E006')));
+ }else assert.equal(offer.result.pending,undefined);
+ const game=r.read();
+ assert.deepEqual(game.hero,{x:0,y:0});assert.equal(game.actions,0);
+ assert.equal(game.tiles['0,0'].searchCount,1);
+ assert.deepEqual(game.lootDeck,eligible&&copy||cabin?[{id:'LT002',qty:1},sealed,'LT123']:deck);
+ assert.deepEqual(game.inventory.Aldric,eligible&&copy||cabin?[loot('LT002',1)]:[]);
+ if(cabin)assert.equal(game.tiles['0,0'].wellStockedCabinUsed,true);
+ assert.deepEqual(game.inventory.Rowan,[]);
+ assert.deepEqual(game.partySearchDiscard1058,[cardData.SD021]);
+});
+
+test('SD021 direct printed recipient types ignore connection permissions and the Goblin Stronghold label',()=>{
+ const rules=require('../public/party-resource-extras-v1058.js');
+ for(const type of ['Goblin Structure','Goblin Camp','Fortress'])
+  assert.equal(rules.oldRangerSignalTarget({terrain:'Forest',type,traits:['Outdoor']}),true);
+ assert.equal(rules.oldRangerSignalTarget({terrain:'Forest',type:'Goblin Stronghold',can:['Goblin Camp','Fortress']}),false);
+ assert.equal(rules.oldRangerSignalEligible({terrain:'Cave',can:['Forest','Hills']}),false);
+ for(const terrain of ['Forest','Outpost','Hills'])assert.equal(rules.oldRangerSignalEligible({terrain}),true);
 });
 
 for(const scenario of [

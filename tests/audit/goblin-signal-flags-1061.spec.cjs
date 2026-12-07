@@ -3485,6 +3485,60 @@ for(const reveal of [false,true])for(const online of [false,true])signalTest(
   }finally{if(peerContext)await peerContext.close()}
  });
 
+function oldRangerSignalView(game=g){
+ const unit=game.heroRuntimeStates.Garruk,tile=game.tiles['1,0'];
+ return {actions:unit.actions,position:[unit.x,unit.y],originSearches:game.tiles['0,0'].searchCount,
+  location:tile?.id||null,visited:!!tile?.visited,
+  revealedCaptain:!!tile?.enemies?.some(enemy=>[enemy.workbookId,enemy.enemyId,enemy.id].includes('E006')),
+  deck:game.lootDeck,potions:(game.inventory.Garruk||[]).filter(row=>row.id==='LT002').reduce((total,row)=>total+row.qty,0),
+  discards:(game.partySearchDiscard1058||[]).map(card=>card.id)};
+}
+
+for(const online of [false,true])for(const qualified of [false,true])signalTest(
+ `SD021 actual paid Old Ranger Signal reveals ${qualified?'Goblin Lookout and draws one physical Loot':'Woodland Clearing without drawing Loot'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const destination=qualified?'L006':'L003',file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD021',location:'L001',quest:'Q001',event:'WE001',online,actions:1,searchLimit:1,party:['Garruk','Rowan']});
+  const resources=await page.evaluate(destination=>{
+   const candidate=g.pool.find(tile=>tile.id===destination);
+   if(!candidate||!legal(candidate,heroPos('Garruk')).some(option=>option.dir==='E'))throw Error(`Q001 must legally connect ${destination} east of Forest Path.`);
+   g.pool=[candidate];g.lootDeck=[{id:'LT002',qty:2},{id:'LT002',qty:1,sealed:true}];
+   return {pool:structuredClone(g.pool),lootDeck:structuredClone(g.lootDeck)};
+  },destination);
+  Object.assign(initial.game,resources);
+  if(peer){fs.writeFileSync(file,JSON.stringify({room,state:initial}));await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');}
+  const initialView=await page.evaluate(oldRangerSignalView);
+  await drawSearch(page,'SD021','Old Ranger Signal');await page.locator('#resolveSearch').click();
+  await chooseSearchButton(page,'Old Ranger Signal','East',dialogs);
+  await page.waitForFunction(id=>pLoc?.id===id,destination);
+  expect(await page.evaluate(oldRangerSignalView)).toEqual({...initialView,actions:0});
+  if(!peer){
+   const held=path.join(server.dir,'ranger-signal-held-location.ascendance.json');
+   const saved=await saveFile(page,held);
+   expect(saved.pending.explorationPlacement1061.tile.oldRangerSignalSearch1061.card.id).toBe('SD021');
+   await loadFileAfterReload(page,held);
+   await page.waitForFunction(id=>pLoc?.id===id,destination);
+  }
+  await page.locator('#placements').getByRole('button',{name:/^Place E · rotate/}).first().click();
+  const expected={...initialView,actions:0,originSearches:1,location:destination,revealedCaptain:qualified,discards:['SD021'],
+   ...(qualified?{potions:initialView.potions+1,deck:[{id:'LT002',qty:1},{id:'LT002',qty:1,sealed:true}]}:{})};
+  const check=client=>expect.poll(()=>client.evaluate(oldRangerSignalView)).toEqual(expected);
+  await check(page);
+  if(peer){await check(peer);expect(await peer.evaluate(oldRangerSignalView,(await canonical(peer)).game)).toEqual(expected);}
+  else{
+   const completed=path.join(server.dir,'ranger-signal-completed.ascendance.json');
+   await saveFile(page,completed);await loadFileAfterReload(page,completed);await check(page);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('old-ranger-signal-native-receipt',{contentType:'application/json',
+   body:JSON.stringify({online,qualified,before:initialView,settled:await (peer??page).evaluate(oldRangerSignalView)})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 function weatheredMapView(game=g){
  const tile=game.tiles['1,0'];
  return {round:game.round,originSearches:game.tiles['0,0'].searchCount,

@@ -1276,11 +1276,20 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   await box.resolveFinalObjectiveAttack(enemy,objectiveEffect);
  }else if(legacyRoute){
   box.enemyEntryRoutes1074.set(enemy,{token:box.equipmentPhaseId(),keys:legacyRoute});
-  const play=await box.dodgeRollReaction1061(enemy,box.heroTarget(target));
-  const armor=box.heroArmorValue(target),damage=Math.max(1,4+Number(enemy.attack)-armor);
-  S.heroDamage(game,target,damage);
-  log.push(`${enemy.name} attacks ${target}: Armor ${armor}, damage ${damage}.`);
-  if(play)box.finishDodgeRoll1061(game,play);
+  Object.assign(box,{
+   ascStatusRules33627:S,ascEnemyWorld1074:W,
+   ascEnemyRuntime1074:{dodgeRollReaction1061:box.dodgeRollReaction1061,finishDodgeRoll1061:box.finishDodgeRoll1061},
+   lyraArmor:()=>2,shieldWallRangedBonus:()=>0,enemyArmorIgnore322:()=>0,enemyAttackValue322:enemy=>enemy.attack,
+   parryEnemyDamage1061:(_hero,_enemy,damage)=>damage,heroPos:hero=>S.position(game,hero),
+   damageHero(target,damage){return S.heroDamage(game,target.id,damage,{isAttack:true,damageType:'Physical',meleeAttack:true})},
+   markEnemyHeroDamage(){},enemyAfterDamage322(){},
+  });
+  const declaration="  if(d<=effectiveEnemyRange){const dodgeGame=g;let dodgeRoll=";
+  vm.runInContext(`async function runLegacyAttack(en,p,target,effectiveEnemyRange){
+   const d=distance(p.x,p.y,target.x,target.y);
+   ${take(index,declaration,'\n  enemyEndActivation322(en,p,target);')}
+  }`,ctx);
+  await box.runLegacyAttack(enemy,box.findE(enemy),box.heroTarget(target),enemy.range);
  }else if(scriptedLabel){
   const campaign=fs.readFileSync(path.join(root,'campaign56-3350.js'),'utf8');
   Object.assign(box,{
@@ -18845,6 +18854,60 @@ for(const accept of [true,false])test(`H005-018 room Spiderling gives Rowan the 
  const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
  assert.deepEqual(S.body(disk,'Rowan').discard,accept?[dodgeRollCard]:[]);
  assert.equal(disk.dodgeRollProof1061,undefined);
+});
+
+for(const {label,barrier,armorBuff,damage} of [
+ {label:'spends protection on its positive damage',barrier:0,armorBuff:0,damage:2},
+ {label:'keeps protection when damage is prevented',barrier:2,armorBuff:0,damage:0},
+ {label:'retains the normal one-damage floor after Armor',barrier:0,armorBuff:2,damage:1},
+])test(`SD043 actual room Spiderling Attack ${label}`,async()=>{
+ const Sword=require('../public/knights-longsword-1061.js'),Brace=require('../room-brace-reaction-1061.js');
+ const card={id:'SD043',uid:'room-prepared-spiderling',name:'Prepared Position',elig:['Fortress','Ruins','Outpost']};
+ const {a:worker,b:rowan,name}=await room('E023',{owner:'Aldric',peer:'Rowan',setup(game,mother){
+  rowanDodgeFixture(game);
+  Object.assign(game.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Ruins'],searchCount:0,searchLimit:1,enemies:[]});
+  game.tiles['2,0'].enemies=[mother];
+  game.searchDeck=[card];
+  Object.assign(S.body(game,'Rowan'),{hp:9,maxHp:9,conditions:barrier?[{name:'Barrier',remaining:barrier}]:[],hand:[],
+   locationArmorBuff:armorBuff,locationArmorBuffExpiresRound:game.round});
+  W.activationStart(game,mother);
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const payment=await rowan.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD043']});
+ assert.equal(payment.type,'EXPLORATION_COMMAND_ACK',payment.data.reason);
+ assert.equal(payment.data.turn.actions.Rowan,2);
+ assert.deepEqual(payment.data.result.pending.card,card);
+ const settled=await rowan.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+ assert.equal(settled.data.result.preparedPosition1061,true);
+ const start=worker.messages.length;
+ assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,hero=S.body(game,'Rowan');
+ const source=W.all(game).find(row=>row.key==='1,0'&&Sword.legacyEnemy(row.en));
+ assert.ok(source);
+ const enemyId=source.en.roomEnemyId3301,legacyRoute=['1,0','0,0'];
+ assert.equal(Brace.legacySpiderlingDeclaredTarget(game,enemyId),'Rowan');
+ assert.equal(S.preparedPositionArmor(game,'Rowan'),1);
+ game.phase='World Phase';
+ assert.ok(W.moveUnit(game,{type:'moveEnemy',targetUid:enemyId,toKey:'0,0'}));
+ const executed=await resolvePrintedDodgeAttack(game,{attackerId:enemyId,legacyRoute,
+  requestChoice(){assert.fail('Prepared Position requires no Reaction offer.');},
+ });
+ assert.ok(executed.log.includes(`Spiderling: 4 + Attack 1 − Rowan Armor ${3+armorBuff} = ${damage} damage to Rowan.`),executed.log.join('\n'));
+ assert.equal(hero.hp,9-damage);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,damage?['Rowan']:[]);
+ assert.equal(S.has(hero,'Barrier'),false);
+ S.expireRound(game,game.round);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const confirmed=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ assert.equal(confirmed.type,'ROUND_RESOLVE_ACK',confirmed.data.reason);
+ const disk=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.equal(S.body(disk,'Rowan').hp,hero.hp);
+ assert.deepEqual(disk.partySearchDiscard1058,[card]);
+ assert.equal(S.preparedPositionReceipt(disk,'0,0'),null);
 });
 
 test('H002-011 authenticates legacy Spiderling Acrobatic Escape after the original hit',async()=>{
