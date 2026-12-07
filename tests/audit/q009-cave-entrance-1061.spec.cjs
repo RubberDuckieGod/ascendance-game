@@ -199,6 +199,58 @@ caveTest('Q009 starts at Stonebrook and opens a paid route through Rocky Pass to
   expect(await page.evaluate(() => g.tiles['2,0'].edges)).toEqual({ N: 1, E: 1, S: 1, W: 1 });
 });
 
+caveTest('Q006 explores from Stonebrook through the War Camp to Prison Pens in a fresh game', async ({ page, server }) => {
+  await open(page, server);
+  const starting = await page.evaluate(() => {
+    init('Q006', ['Aldric']);
+    const route = ['L010', 'L019', 'L023'].map(id => g.pool.find(tile => tile.id === id));
+    const pens = route[2];
+    // Pick a reproducible order from the actual quest pool and omit unrelated random encounters.
+    g.pool = [...route, ...g.pool.filter(tile => !route.includes(tile))];
+    g.encDeck = [];
+    g.encDiscard = [];
+    lobbySetMultiplayerControls('local', 'LOCAL-Q006-DIRECT-PENS', 'Aldric');
+    lobbyClose();
+    render();
+    return { round: g.round, pool: g.pool.map(tile => tile.id), routeFromTown: legal(pens, g.hero).length };
+  });
+  expect(starting.routeFromTown).toBe(0);
+  expect(starting.pool.slice(0, 3)).toEqual(['L010', 'L019', 'L023']);
+  expect(starting.pool).toContain('L020');
+  const explore = async (x, name, id) => {
+    const actions = await page.evaluate(() => heroActionCount('Aldric'));
+    await page.locator('#explore').click();
+    await expect(page.locator('#locName')).toHaveText(`${id} — ${name}`);
+    expect(await page.evaluate(() => heroActionCount('Aldric'))).toBe(actions - 1);
+    await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 0°', exact: true }).click();
+    await page.waitForFunction(({ x, id }) => !pLoc && g.tiles[`${x},0`]?.id === id, { x, id });
+  };
+  const enter = async (x, id) => {
+    await page.locator(`.tile[data-key="${x},0"] .tname`).click();
+    await page.waitForFunction(x => heroPos('Aldric').x === x && !pEnc && !pSearch, x);
+    const firstVisit = page.locator(`#firstVisitDialog1061[data-first-visit-feature1061="${id}"]`);
+    await firstVisit.getByRole('button', { name: /Decline this feature|No eligible option — continue/ }).click();
+    await expect(firstVisit).toBeHidden();
+  };
+  await explore(1, 'Goblin Encampment', 'L010');
+  await enter(1, 'L010');
+  await explore(2, 'Goblin War Camp', 'L019');
+  if (await page.evaluate(round => g.round === round && g.phase === 'Hero Phase', starting.round)) {
+    await page.locator('#pass32521').click();
+  }
+  await page.waitForFunction(round => g.round > round && g.phase === 'Hero Phase', starting.round);
+  await enter(2, 'L019');
+  await explore(3, 'Prison Pens', 'L023');
+  expect(await page.evaluate(() => ({
+    hero: heroPos('Aldric'), board: Object.values(g.tiles).map(tile => tile.id),
+    pensCopies: [...Object.values(g.tiles), ...g.pool].filter(tile => tile.id === 'L023').length,
+    captive: g.campaign.genericQuest.counters.captive, gateStillInPool: g.pool.some(tile => tile.id === 'L020'),
+  }))).toEqual({
+    hero: { x: 2, y: 0 }, board: ['L000', 'L010', 'L019', 'L023'],
+    pensCopies: 1, captive: 6, gateStillInPool: true,
+  });
+});
+
 caveTest('Q009 reveals Prison Pens from Goblin Mines, frees Roland for one Action and completes at Stonebrook', async ({ page, server }) => {
   await open(page, server);
   await page.evaluate(() => {

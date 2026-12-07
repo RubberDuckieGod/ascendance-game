@@ -4625,6 +4625,10 @@ for(const spec of [
   materials:[['LT042',1],['LT048',1],['LT052',1]]},
  {id:'CR145',result:'LT028',copies:2,tool:'Forge',profession:'Blacksmithing',mastery:0,tier:'I',time:1,gold:3,
   materials:[['LT040',1]]},
+ {id:'CR152',result:'LT069',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:15,
+  materials:[['LT057',1],['LT064',1],['LT052',1]],stockError:/requires one available Runic Ink in the Loot Deck/},
+ {id:'CR153',result:'LT064',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:12,
+  materials:[['LT061',1],['LT069',1]],stockError:/requires one available Enchanted Dust in the Loot Deck/},
 ]) test(`${spec.id} at Stonebrook pays the exact cost and preserves final Loot stock across rollback and rejoin`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-consumable-craft-room-')),players=[];
  let host;
@@ -4685,7 +4689,7 @@ for(const spec of [
   if(!spec.singleSupplied){
    const exhausted=await lyra.command({...craft,id:'another-hero-with-all-materials'});
    assert.equal(exhausted.type,'DOWNTIME_COMMAND_REJECTED');
-   assert.match(exhausted.data.reason,/requires one available card in the Loot Deck/);
+   assert.match(exhausted.data.reason,spec.stockError??/requires one available card in the Loot Deck/);
   }
   assert.deepEqual((await lyra.state()).data.game,visible.data.game);
 

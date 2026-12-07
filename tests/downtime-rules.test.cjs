@@ -957,6 +957,38 @@ test('CR154 transfers either available Arcane Resin copy and refuses an exhauste
  unchangedAfterError(g,()=>rules.craft(g,'Rowan','CR154'));
 });
 
+test('LT069 CR152 and CR153 exchange exact stocked results without recycling the spent copies',()=>{
+ const g=crafter('CR152');
+ const loot=id=>({key:'loot:'+id,kind:'loot',id,qty:1});
+ g.campaign.professionMastery3280={Enchanting:2};
+ g.inventory.Rowan.push(loot('LT061'));
+ g.inventory.Lyra=[loot('LT069')];
+ g.lootDeck=['LT069','LT034','LT064'];
+ g.lootDiscard=[];
+ g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,facilities:['Enchanting Table'],enemies:[]}};
+ g.actions=2;
+ const beforeGold=g.gold;
+ const ink=rules.craft(g,'Rowan','CR152');
+ assert.equal(ink.goldSpent,15);
+ assert.deepEqual(ink.materials.map(({id,qty})=>[id,qty]),[['LT057',1],['LT064',1],['LT052',1]]);
+ assert.deepEqual(g.inventory.Rowan,[loot('LT061'),loot('LT069')]);
+ assert.deepEqual(g.lootDeck,['LT034','LT064']);
+ assert.deepEqual(g.lootDiscard,['LT057','LT064','LT052']);
+
+ const depleted=structuredClone(g);
+ depleted.lootDiscard.push(depleted.lootDeck.pop());
+ assert.match(rules.craftState(depleted,'Rowan','CR153').error,/requires one available Enchanted Dust/);
+ unchangedAfterError(depleted,()=>rules.craft(depleted,'Rowan','CR153'));
+ const dust=rules.craft(g,'Rowan','CR153');
+ assert.equal(dust.goldSpent,12);
+ assert.deepEqual(dust.materials.map(({id,qty})=>[id,qty]),[['LT061',1],['LT069',1]]);
+ assert.deepEqual(g.inventory,{Rowan:[loot('LT064')],Lyra:[loot('LT069')]});
+ assert.deepEqual(g.lootDiscard,['LT057','LT064','LT052','LT061','LT069']);
+ assert.deepEqual(g.lootDeck,['LT034']);
+ assert.equal(g.gold,beforeGold-27);
+ assert.equal(g.actions,2);
+});
+
 test('Ordinary consumable recipes transfer one stocked result and leave paid costs unchanged',()=>{
  const ordinary=rules.listRecipes().filter(row=>/^LT\d{3}$/.test(row.resultId)&&Number(row.resultId.slice(2))<=30);
  assert.equal(ordinary.length,29);

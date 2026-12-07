@@ -156,7 +156,7 @@ async function craftWithRuneChapelGathering(page,{recipeId,materials,resultId,go
  await expect.poll(()=>resultStock(resultId)).toBe(stockBefore-1);
 }
 
-async function runeChapelSoloCraft(page,{materialId,materialName,startingMaterials,recipeId,materials,resultId,gold}){
+async function runeChapelSoloCraft(page,{materialId,materialName,startingMaterials,recipeId,materials,resultId,gold,followUp}){
  const server=await isolatedServer();
  try{
   page.on('dialog',dialog=>dialog.dismiss());await load(page,server);
@@ -169,6 +169,14 @@ async function runeChapelSoloCraft(page,{materialId,materialName,startingMateria
   await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},save);
   await gatherRune(page,materialId,materialName,startingMaterials.filter(id=>id===materialId).length);
   await craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold});
+  if(followUp){
+   await craftWithRuneChapelGathering(page,{...followUp,firstCraft:false});
+   const conserved=page=>page.evaluate(()=>({inventory:g.inventory.Aldric,stock:g.lootDeck,discard:g.lootDiscard,gold:g.gold,actions:g.actions}));
+   const before=await conserved(page),finalSave=await page.evaluate(()=>buildSaveFile('Runic Ink and Enchanted Dust'));
+   await load(page,server);
+   await page.evaluate(file=>{lobbyClose();applyLoadedSave(file)},finalSave);
+   await expect.poll(()=>conserved(page)).toEqual(before);
+  }
  }finally{await server.close()}
 }
 
@@ -181,6 +189,14 @@ for(const row of [
  {recipeId:'CR154',name:'Arcane Resin',materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT048','LT048','LT057'],materials:['LT048','LT048','LT064','LT057'],resultId:'LT065',gold:25},
 ])test(`Friendly solo Q034 visit takes one stocked ${row.name} for the paid ${row.recipeId} craft`,async({page})=>{
  await runeChapelSoloCraft(page,row);
+});
+
+test('LT069 solo pays CR152 and CR153 with the Rune Chapel supply and reloads the settled exchange',async({page})=>{
+ await runeChapelSoloCraft(page,{
+  materialId:'LT064',materialName:'Enchanted Dust',startingMaterials:['LT057','LT052','LT061'],
+  recipeId:'CR152',materials:['LT057','LT064','LT052'],resultId:'LT069',gold:15,
+  followUp:{recipeId:'CR153',materials:['LT061','LT069'],resultId:'LT064',gold:12},
+ });
 });
 
 test('Friendly room Q034 visit gathers Enchanted Dust after rejoin and saves the paid Runic Ink craft',async({browser})=>{

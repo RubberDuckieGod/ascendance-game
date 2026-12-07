@@ -156,6 +156,32 @@ test('Cave Entrance reserves a vacant printed exit and accepts only a reciprocal
  assert.equal(R.caveEntranceReservedIssue(g,forest,1,-1,forest.edges),'','the qualifying existing edge already meets the condition');
 });
 
+test('Q006 Prison Pens joins the War Camp through an open edge using a printed rotation',()=>{
+ const camp={id:'L019',terrain:'Camp',edges:{E:1},revealed:true};
+ const pens={id:'L023',terrain:'Fortress',edges:{N:1,E:1,S:0,W:1}};
+ const origin={x:0,y:0},g={campaign:{currentQuest:'Q006',questStatus:{Q006:'Available'}},tiles:{'0,0':camp}};
+ const placements=()=>require('../server/scout-kit-explore-1061.js').legalPlacements(g,'Aldric',pens,'E',origin);
+ assert.equal(R.q006PrisonPensRoute(g,camp,pens),true);
+ assert.equal(R.q006PrisonPensRoute(g,pens,camp),false);
+ assert.equal(R.q006PrisonPensRoute(g,camp,{id:'L020'}),false);
+ assert.ok(placements().some(({x,y,edges})=>x===1&&y===0&&edges.W===1));
+ assert.equal(placements().some(({edges})=>!edges.W),false);
+ camp.edges.E={open:true,blocked:true};
+ assert.deepEqual(placements(),[]);
+ camp.edges.E=1;
+ camp.revealed=false;
+ assert.deepEqual(placements(),[]);
+ camp.revealed=true;
+ g.tiles['1,0']={id:'L010'};
+ assert.deepEqual(placements(),[]);
+ delete g.tiles['1,0'];
+ g.campaign.downtime=true;
+ assert.deepEqual(placements(),[]);
+ g.campaign.downtime=false;
+ g.campaign.currentQuest='Q005';
+ assert.deepEqual(placements(),[]);
+});
+
 test('the Q009 Rocky Pass exception only applies from Stonebrook on reciprocal authored open edges',()=>{
  const stonebrook={id:'L000',edges:{E:1},can:['Forest','Road','River','Meadow']};
  const pass={id:'L009',terrain:'Hills',edges:{N:0,E:1,S:0,W:1}};
