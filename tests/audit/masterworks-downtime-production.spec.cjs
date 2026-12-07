@@ -131,15 +131,23 @@ function spiritCourtRunicDowntime(earned){
   g[key]=structuredClone(carried[key]);
  }
  const completed={quest:'Q046',event:'WE016',day:8,outcome:'Completed'};
- Object.assign(g.campaign,{instanceId32537:'runic-exchange-court',day:9,downtime:true,
+ Object.assign(g.campaign,{day:9,downtime:true,
   lastQuestOutcome:completed,history:[completed],questStatus:{Q046:'Completed'},
   professionMastery3280:{Enchanting:2},factionReputation3342:{spiritCourt:1},c4SavedSites:['L129'],
   serviceAccess:{L129:true},afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q046:true}});
- if(!ascMasterworksDowntimeCapability1061.activateFresh(g))throw Error('Expected Masterworks crafting in the resumed campaign.');
+ ascMasterworksDowntimeCapability1061.preserve(carried,g);
+ if(!ascMasterworksDowntimeCapability1061.enabled(g))throw Error('Expected Masterworks crafting in the resumed campaign.');
  ascFirstVisit1061.campaignState(g).used.L129={hero:'Aldric',quest:'Q046',day:8,declined:true};
  const state=serializableGameState();
  state.adventureStarted32723=state.game.adventureStarted32723=true;
  return state;
+}
+
+async function openSpiritCourtActivities(page){
+ const firstVisit=page.locator('dialog[data-first-visit-feature1061="L125"]');
+ await firstVisit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await expect(firstVisit).not.toBeVisible();
+ await openActivities(page);
 }
 
 const runeChapelAccess=page=>page.evaluate(()=>g.campaign.runeChapelGathering1061??null);
@@ -199,7 +207,7 @@ async function runeChapelSoloCraft(page,{materialId,materialName,startingMateria
    const gathered=await page.evaluate(()=>serializableGameState());
    const court=await page.evaluate(spiritCourtRunicDowntime,gathered);
    await page.evaluate(state=>{closeInventory();lobbyClose();applyLoadedSave(state);},court);
-   await openActivities(page);
+   await openSpiritCourtActivities(page);
   }
   await craftWithRuneChapelGathering(page,{recipeId,materials,resultId,gold});
   if(followUp){
@@ -259,7 +267,7 @@ test('Friendly hosted Spirit Court spends the Q034 Rune Chapel supply on CR152 a
   const courtRoom=room+'COURT',courtFile=path.join(server.dir,`${courtRoom}.json`);
   fs.writeFileSync(courtFile,JSON.stringify({room:courtRoom,state:court}));
   await join(owner,courtRoom,'Aldric');await join(peer,courtRoom,'Lyra');
-  await openActivities(owner);
+  await openSpiritCourtActivities(owner);
   await craftWithRuneChapelGathering(owner,{recipeId:'CR152',materials:['LT057','LT064','LT052'],resultId:'LT069',gold:15});
   await expect.poll(()=>peer.evaluate(()=>g.inventory.Aldric.find(item=>item.id==='LT069')?.qty)).toBe(1);
   const persisted=JSON.parse(fs.readFileSync(courtFile,'utf8')).state.game;
