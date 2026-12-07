@@ -13621,7 +13621,8 @@ for(const multi of [false,true])for(const scenario of ['weapon defeat','Ethereal
 
 for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'solo Gold'} follows Outer Mine First Visit and paid victory`,async({browser},info)=>{
  const party=multi?['Aldric','Lyra']:['Aldric'];
- const room=await setup(browser,{quest:'Q025',party,turnActions:{Aldric:6},equipped:{Aldric:{Weapon:'EQ026'}},
+ // Q027 also includes these two Locations and leaves Epic stock intact before the fixture equips the Hammer.
+ const room=await setup(browser,{quest:multi?'Q027':'Q025',party,turnActions:{Aldric:6},equipped:{Aldric:{Weapon:'EQ026'}},
   encounterCard:'EN054',encounterFixedSeverity:2,
   tiles:{'0,0':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain']},
    '1,0':{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine','Industrial'],enc:true,
@@ -13635,12 +13636,14 @@ for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'so
    const id=typeof entry==='string'?entry:entry.id;
    stock[id]=(stock[id]||0)+ascMasterworksDowntime1061.lootCopyCount(entry,id);
   }
-  return {gold:g.gold,actions:g.actions,stage:battle?.stage??null,held:battle?.card?.id??null,reward:battle?.reward??null,
+  return {gold:g.gold,actions:g.actions,weapon:g.equipped.Aldric.Weapon,hammerInStock:g.equipmentDecks.Epic.includes('EQ026'),
+   stage:battle?.stage??null,held:battle?.card?.id??null,reward:battle?.reward??null,
    enemy:enemy?{id:enemyId322(enemy),hp:enemy.hp}:null,stock,lyra:g.inventory.Lyra,
    discard:g.encDiscard.filter(card=>card.id==='EN054').length};
  });
  try{
   const initial=await read(owner),panel=owner.locator('#beastEncounterReward1061');
+  expect(initial).toMatchObject({weapon:'EQ026',hammerInStock:false});
   await owner.evaluate(()=>move(1,0));
   await expect(owner.locator('#encName')).toHaveText('Compact Roadblock');
   await owner.locator('#resolveEnc').click();
