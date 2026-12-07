@@ -18,10 +18,25 @@ function catalog(g){const c=campaign(g);return CATALOG.filter(x=>!c||cardCampaig
 function shuffle(cards,random=Math.random){const out=cards.slice();for(let i=out.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[out[i],out[j]]=[out[j],out[i]]}return out}
 function text(card,severity){return severity<=2?card.a:severity<=4?card.b:severity<=6?card.c:card.d}
 const goblinCampLootText='Draw 2 source-matched Loot cards.';
-function refreshGoblinCampText(card){
- if(card?.id!=='EN009'||card.c!=='Draw 1 Loot and 1 Item')return false;
- card.c=goblinCampLootText;
- return true;
+const oldGoblinCampLootText='Draw 1 Loot and 1 Item';
+const oldBoundSpiritText='1 E081 + 1 E083; may Pacify E081 after E083 defeated';
+const boundSpirit=CATALOG.find(card=>card.id==='EN065');
+const boundSpiritTextUpdates={
+ c:oldBoundSpiritText,
+ failure:'Defeating every pacifiable Spirit may cost 1 Spirit Court Reputation if tracked.',
+ scaling:'Free Spirits Allied makes first Pacify automatic.',
+};
+function refreshEncounterText(card){
+ if(card?.id==='EN009'&&card.c===oldGoblinCampLootText){
+  card.c=goblinCampLootText;
+  return true;
+ }
+ if(card?.id!=='EN065')return false;
+ let changed=false;
+ for(const [field,oldText] of Object.entries(boundSpiritTextUpdates)){
+  if(card[field]===oldText){card[field]=boundSpirit[field];changed=true}
+ }
+ return changed;
 }
 function repair(g,options={}){
  const scope=campaign(g);if(!g||!scope)return {changed:false,campaign:scope,removed:[],replaced:[]};
@@ -32,16 +47,24 @@ function repair(g,options={}){
  const visiblePending=new Set([...entries.map(([,p])=>p),local]);
  for(const p of visiblePending){
   if(!p?.card)continue;
-  if(refreshGoblinCampText(p.card))textChanged=true;
-  if(p.card.id==='EN009'&&p.text==='Draw 1 Loot and 1 Item'){
+  if(refreshEncounterText(p.card))textChanged=true;
+  if(p.card.id==='EN009'&&p.text===oldGoblinCampLootText){
    p.text=goblinCampLootText;
    textChanged=true;
   }
+  if(p.card.id==='EN065'&&p.text===oldBoundSpiritText){
+   p.text=boundSpirit.c;
+   textChanged=true;
+  }
+ }
+ if(refreshEncounterText(g.activeEncounter320))textChanged=true;
+ for(const battle of Object.values(g.partyResourceSources1058?.battles||{})){
+  if(refreshEncounterText(battle?.card))textChanged=true;
  }
  const foreignPending=entries.filter(([,p])=>!allowed(g,p.card)),removed=[];
  for(const field of ['encDeck','encDiscard']){
   if(!Array.isArray(g[field]))continue;
-  const keep=g[field].filter(card=>{if(allowed(g,card)){if(refreshGoblinCampText(card))textChanged=true;return true}removed.push({field,id:card.id});return false});
+  const keep=g[field].filter(card=>{if(allowed(g,card)){if(refreshEncounterText(card))textChanged=true;return true}removed.push({field,id:card.id});return false});
   if(keep.length!==g[field].length)g[field]=keep;
  }
  if(!removed.length&&!foreignPending.length)return {changed:textChanged,campaign:scope,removed:[],replaced:[]};
