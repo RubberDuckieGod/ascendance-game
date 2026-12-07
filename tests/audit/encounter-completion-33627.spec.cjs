@@ -25,6 +25,19 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.crossbowsAbove){
+  const site=structuredClone(LOCS.find(tile=>tile.id===config.site));
+  g.tiles['0,0']={...site,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!==site.id);
+  const physical={...card,uid:'native-crossbows-above',fixedSeverity:config.severity};
+  g.encDeck=[physical];g.encDiscard=[];g.activeEncounter320=null;
+  g.hp=12;g.lyra.hp=8;g.conditions=[];g.lyra.conditions=[];
+  if(config.severity<5){
+   g.inventory.Aldric=[{key:'equipment:EQ008',kind:'equipment',id:'EQ008',qty:1}];
+   g.equipped.Aldric.Weapon='EQ008';
+  }
+  render();return;
+ }
  if(config.quietRoad){
   const forest=structuredClone(LOCS.find(tile=>tile.id==='L001'));
   g.tiles['0,0']={...forest,visited:true,revealed:true,revealResolved:true,enemies:[]};
@@ -181,6 +194,49 @@ for(const online of [false,true])for(const severity of [2,3,5,7])test(
   await info.attach('war-drums-native-receipt',{contentType:'application/json',body:JSON.stringify({severity,online,
    outcome:await actor.evaluate(warDrumsNativeView)})});
  }finally{if(room)await room.close();await server.close()}
+});
+
+function crossbowsAboveView(game=g){
+ return {health:[game.hp,game.lyra.hp],gold:game.gold,enemies:game.tiles['0,0'].enemies.map(enemy=>ascEnemyWorld1074.enemyId(enemy)),
+  active:game.activeEncounter320?.id||null,
+  physical:[...game.encDiscard.map(card=>[card.id,card.uid])],
+  held:Object.values(game.printedHazardCombat1070||{}).find(row=>row.cardId==='EN032')?.card?.uid||null};
+}
+for(const online of [false,true])test(`EN032 actual Crossbows Above ${online?'room rolls one pre-setup hit':'solo pays the final Attack and settles one Gold reward'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  const config=online?{site:'L066',quest:'Q016',severity:5}:{site:'L052',quest:'Q013',severity:2};
+  room=await setup(browser,server,online,{...config,id:'EN032',crossbowsAbove:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(crossbowsAboveView);
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN032'&&pEnc.card.uid==='native-crossbows-above');
+  await expect(actor.locator('#encName')).toHaveText('Crossbows Above');
+  await actor.locator('#resolveEnc').click();
+  const expected={gold:37,enemies:online?['E034','E034','E033']:['E034'],active:'EN032',
+   physical:[],held:'native-crossbows-above'};
+  await expect.poll(()=>actor.evaluate(crossbowsAboveView)).toMatchObject(expected);
+  const opened=await actor.evaluate(crossbowsAboveView);
+  expect(before.health.map((hp,index)=>hp-opened.health[index]).sort()).toEqual([0,Number(online)]);
+  if(peer){
+   expect(await peer.evaluate(crossbowsAboveView,await canonical(peer))).toEqual(opened);
+  }else{
+   const beforeAttack=await actor.evaluate(()=>g.actions);
+   await actor.locator('#attack').click();
+   const dragon=actor.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike'});
+   await dragon.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+   await expect.poll(()=>actor.evaluate(crossbowsAboveView)).toEqual({
+    health:before.health,gold:57,enemies:[],active:null,physical:[['EN032','native-crossbows-above']],held:null
+   });
+   expect(await actor.evaluate(()=>g.actions)).toBe(beforeAttack-1);
+  }
+  expect(room.errors).toEqual([]);
+  await info.attach('crossbows-above-native-receipt',{contentType:'application/json',body:JSON.stringify({
+   config,online,before,opened,settled:await actor.evaluate(crossbowsAboveView)
+  })});
+ }finally{if(room)await room.close();await server.close();}
 });
 
 function spiritLanternsView(game=g){
