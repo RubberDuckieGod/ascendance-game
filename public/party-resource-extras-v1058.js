@@ -299,7 +299,43 @@ function settleSearch(g,p,cancel,shuffle){if(!p?.lostHistory1058)return null;con
 function suspicion(g,kind,source){if(!active(g)||g.campaign?.activeEvent!=='WE006')return {changed:false};const s=ext(g),key=kind==='first'?'first-objective':String(source);s.suspicionReceipts??={};if(own(s.suspicionReceipts,key))return {changed:false};const a=q(g);if(!a)return {changed:false};a.flags??={};a.counters??={};if(kind==='first'&&a.flags.we006Evidence1058){s.suspicionReceipts[key]=true;return {changed:false};}s.suspicionReceipts[key]=true;if(kind==='first')a.flags.we006Evidence1058=true;const marker=S.placeSuspicion(g);if(!marker.ignored&&marker.suspicion>=3&&!a.flags.suspicion3Spawned)s.suspicionReinforcement=true;return marker;}
 function evidenceGain(g,before,source){if(R.balances(g).evidence<=before)return {changed:false};return suspicion(g,'first',source);}
 function ledgerGain(g,before){if((g.partyQuestItems||[]).includes('LT163')&&!before?.includes('LT163'))return suspicion(g,'first','LT163');return {changed:false};}
-function reinforcement(g,tiles){if(!active(g)||g.campaign?.activeEvent!=='WE006')return 0;const s=ext(g),a=q(g);if(!s.suspicionReinforcement||a?.flags?.suspicion3Spawned)return 0;const target=(tiles||[]).find(t=>t&&Object.values(g.tiles||{}).includes(t));if(!target)return 0;const n=S.spawn(target,'E036',1);if(n){s.suspicionReinforcement=false;a.flags.suspicion3Spawned=true;}return n;}
+function reinforcement(g,tiles,place=tile=>S.spawn(tile,'E036',1)){
+ if(!active(g)||g.campaign?.activeEvent!=='WE006')return 0;
+ const s=ext(g),a=q(g);
+ if(!a||!s.suspicionReinforcement||a.flags?.suspicion3Spawned)return 0;
+ const target=(tiles||[]).find(tile=>tile&&Object.values(g.tiles||{}).includes(tile));
+ if(!target)return 0;
+ const count=place(target);
+ if(count){
+  s.suspicionReinforcement=false;
+  (a.flags??={}).suspicion3Spawned=true;
+ }
+ return count;
+}
+function crownGateSuspicionReinforcement(g,origin,makeEnemy){
+ const progress=q(g),sources=g.partyResourceSources1058;
+ if(quest(g)!=='Q016'||g.campaign.activeEvent!=='WE006'||sources?.scope!==R.scope(g)||
+    !sources.extra1058?.suspicionReinforcement||Number(progress?.counters?.suspicion||0)<3||
+    progress?.flags?.suspicion3Spawned)return null;
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const neighbors=world.edges(g,origin).filter(edge=>!edge.blocked&&!edge.fractured);
+ // A face-down neighbor can be an equally close entry. Keep the
+ // reinforcement pending until its placement is determined.
+ if(neighbors.some(({key})=>{
+  const tile=g.tiles[key];
+  return tile.revealed===false||tile.unrevealed||tile.faceDown;
+ }))return null;
+ const gates=neighbors.filter(({key})=>g.tiles[key].id==='L064'&&world.openRevealedConnection(g,origin,key));
+ if(gates.length!==1)return null;
+ const {key}=gates[0];
+ const count=reinforcement(g,[g.tiles[key]],()=>{
+  const enemy=makeEnemy('E036');
+  if(!enemy)return 0;
+  world.placeEnemy1061(g,key,enemy,{triggerCloseGuard:true});
+  return 1;
+ });
+ return count?{tileKey:key,enemyId:'E036'}:null;
+}
 function ensureBattle(g,p,ids){const s=S.store(g),serial=p.encounterSerial33621;if(p.card.id==='EN088'&&ids.length&&!s.battles[serial]&&!own(g.partyResourceReceipts1058,receipt(g,'encounter',serial)))s.battles[serial]={type:'lore',remaining:[...new Set(ids)]};if(s.battles[serial])Object.assign(s.battles[serial],{cardId:p.card.id,severity:p.severity,actor:p.hero,origin:p.origin});}
 function battleBefore(g){return Object.entries(S.store(g).battles||{}).map(([serial,b])=>({serial,card:b.cardId,type:b.type,actor:b.actor,origin:b.origin,severity:b.severity,remaining:[...(b.remaining||[])]}));}
 function afterCombat(g,previous){
@@ -457,5 +493,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,oldRangerSignalEligible,oldRangerSignalTarget,vantagePointEligible,vantagePointOptions,caveInSearchEligible,shamanicMarkingsEligible,preparedPositionEligible,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,oldRangerSignalEligible,oldRangerSignalTarget,vantagePointEligible,vantagePointOptions,caveInSearchEligible,shamanicMarkingsEligible,preparedPositionEligible,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,crownGateSuspicionReinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

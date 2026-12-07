@@ -1918,6 +1918,8 @@ function resolve(current,p,choices={},env={}){
   if(applyValewatchCurfew(g,p,spawned.length,()=>{spawn('E033');return true;}))
    log('Valewatch Curfew adds one Street Cutthroat to this Encounter.');
   applyWarDrums();
+  if(id===crossbowsAbove&&spawned.length&&Extra.crownGateSuspicionReinforcement(g,k,env.makeEnemy))
+   log('Suspicion sends one Veiled Agent through Crown Gate.');
   loreOrEvidence();
   if(id==='EN053'&&!spawned.length)Extra.queueSearch(g,actor,'Clan Memory',serial);
   if(beastEncounter(id)&&(id!=='EN014'||spawned.length)){
