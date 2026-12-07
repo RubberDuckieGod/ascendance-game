@@ -757,9 +757,17 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
   await expect.poll(()=>read(peer)).toMatchObject({actions:1,paid:[timeStop],timed:expect.any(String)});
   await owner.locator('#runicTimeStopOffer1061 [data-time-stop-decline]').click();
   await expect.poll(()=>read(peer)).toMatchObject({actions:1,timed:null});
-  const cast=async()=>{
+  const cast=async({refresh=false}={})=>{
    await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).first().click();
-   await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+   const target=owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/});
+   if(refresh){
+    await expect(target).toBeVisible();
+    await owner.evaluate(()=>{window.parallelIntellectOpenGame=g});
+    const saved=await canonical(owner);
+    expect(saved.roomAuthority3300).toMatchObject({turnHero:'Vaelis',actions:{Vaelis:1}});
+    await owner.waitForFunction(()=>g!==window.parallelIntellectOpenGame);
+   }
+   await target.click();
   };
   await cast();
   const credited=[timeStop,intellect].map(({id,uid})=>({cardId:id,cardUid:uid}));
@@ -775,7 +783,7 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
   await peer.locator('#arcaneIntellectDiscard1061').click();
   await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
   for(const client of [owner,peer])await expect.poll(()=>read(client)).toMatchObject({pending:null,discarded:[first.deck[0]]});
-  await cast();
+  await cast({refresh:true});
   await expect.poll(()=>read(peer)).toMatchObject({actions:0,held:[],paid:[timeStop,intellect,ordinary],pending:'Mira',
    progress:{parallel,resolved:[...credited,{cardId:ordinary.id,cardUid:ordinary.uid}]}});
   await peer.locator('#arcaneIntellectDiscard1061').click();
