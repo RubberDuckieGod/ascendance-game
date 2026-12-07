@@ -268,7 +268,7 @@ function arcaneLocation(g,origin){
  return tile.traits?.includes('Arcane')||Number(tile.arcaneUntilRound||0)>=round||Number(tile.tempArcane33612UntilRound||0)>=round||
   activeArcaneWardAt(g,origin);
 }
-const arcaneFocusCards1061=Object.freeze({'H004-002':'Vaelis','H004-003':'Vaelis','H002-006':'Lyra'});
+const arcaneFocusCards1061=Object.freeze({'H004-001':'Vaelis','H004-002':'Vaelis','H004-003':'Vaelis','H002-006':'Lyra'});
 function wearsArcaneLens1061(g,hero){
  return Array.isArray(g.equipped?.[hero]?.Accessory)&&g.equipped[hero].Accessory.includes('EQ106');
 }
@@ -2411,7 +2411,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
    const searchGold=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
    searchGold?.recordDefeats(g,[hit]);
   }
-  if(g.beastEncounterRewards1061)encounterEffects()?.recordHeraldDefeats(g,[hit]);
+  if(g.beastEncounterRewards1061)encounterEffects()?.recordEncounterDefeats(g,[hit]);
   if(g.scoutPatrol1061){
    const scout=typeof module==='object'&&module.exports?require('./scout-patrol-1061.js'):globalThis.ascScoutPatrol1061;
    scout?.recordDefeats(g,[hit]);

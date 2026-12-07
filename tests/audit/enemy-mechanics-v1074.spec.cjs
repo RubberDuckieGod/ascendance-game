@@ -115,6 +115,11 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Epic accessory '+item+'.');
    stock.splice(index,1);
   }
+  if(g.equipped[hero].Accessory.includes('EQ106')){
+   const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ106');
+   if(index<0)throw Error('Missing the physical Arcane Lens.');
+   stock.splice(index,1);addInventoryItem(hero,'EQ106','equipment',1);
+  }
   if(g.equipped[hero].Weapon==='EQ016'){
    const stock=g.equipmentDecks.Rare,index=stock.indexOf('EQ016');
    if(index<0)throw Error('Expected the one stocked Berserker’s Greataxe.');
@@ -2103,12 +2108,17 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H010-003 Shock Car
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
- const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider';
+for(const {multi,lensPlace} of [{multi:false},{multi:true},{multi:true,lensPlace:'source'},{multi:true,lensPlace:'target'}])
+test(lensPlace?`EQ106 hosted paid Arcane Bolt with Arcane at its ${lensPlace} settles damage and the chosen Hex`:
+ `${multi?'Room':'Solo'}: EQ073 Arcane Bolt holds paid damage for the owner’s named Hex`,async({browser},info)=>{
+ const hero='Vaelis',card='H004-001',weapon='EQ073',primary='Hex Target Raider',other='Uncursed Raider',distant='Outside Arcane Bolt range';
+ const arcaneTile={id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane']};
  const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:1},
-  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon}},enemies:[
-   {id:'E001',key:'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
+  tiles:lensPlace?{[lensPlace==='source'?'0,0':'1,0']:arcaneTile}:undefined,
+  cards:{[hero]:[card]},equipped:{[hero]:{Weapon:weapon,Accessory:lensPlace?['EQ106']:[]}},enemies:[
+   {id:'E001',key:lensPlace?'1,0':'0,0',patch:{name:primary,hp:30,max:30,armor:2}},
    {id:'E001',key:'0,0',patch:{name:other,hp:30,max:30,armor:2}},
+   ...(lensPlace?[{id:'E001',key:'2,0',patch:{name:distant,hp:30,max:30,armor:2}}]:[]),
   ]},multi);
  const [owner,peer]=room.pages,legacyDialogs=[];
  owner.removeAllListeners('dialog');
@@ -2123,10 +2133,15 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
  try{
   if(!multi)await owner.evaluate(()=>{g.campaign.instanceId32537||='native-arcane-bolt-named-hex';ascStatus33627.syncSolo()});
   const before=await read(owner),cardUid=before.hand[0];
+  const base=lensPlace?await owner.evaluate(({hero,primary,arcane})=>{
+   const enemy=ascEnemyWorld1074.all(g).find(({en})=>en.name===primary).en;
+   return Math.max(0,extraAttack(hero)+Number(arcane)-effArmor(enemy));
+  },{hero,primary,arcane:lensPlace==='source'}):null;
   expect(before).toMatchObject({phase:'Hero Phase',actions:1,hand:[expect.any(String)],discard:[],hexes:[]});
   const start=await owner.evaluate(()=>({commands:enemyAudit1074.commands.length,packets:enemyAudit1074.packets.length}));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Bolt\b/}).click();
   const chooseTarget=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  if(lensPlace)await expect(chooseTarget.getByRole('button',{name:distant,exact:true})).toHaveCount(0);
   await chooseTarget.getByRole('button',{name:primary,exact:true}).click();
   const hex=owner.getByRole('dialog',{name:'Wand of Curses',exact:true});
   await expect(hex.getByRole('button')).toHaveCount(3);
@@ -2134,6 +2149,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
   const waiting=await read(owner);
   expect(waiting).toMatchObject({round:before.round,phase:'Hero Phase',actions:0,hand:[],discard:[cardUid],hexes:[]});
   expect(waiting.foes[primary].hp).toBeLessThan(before.foes[primary].hp);
+  if(lensPlace)expect(waiting.foes[primary].hp).toBe(before.foes[primary].hp-base-Number(lensPlace==='source'));
   expect(waiting.foes[other]).toEqual(before.foes[other]);
   if(peer){
    expect(await read(peer)).toMatchObject(before);
@@ -2164,12 +2180,52 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ073 Arcane Bolt 
    const receipt={hero,round:before.round,targetId:before.foes[primary].id,stat:'movement'};
    await expect.poll(wire).toEqual([{enemyId:receipt.targetId,hex:receipt,
     paidCard:expect.objectContaining({cardUid,targetId:receipt.targetId}),acknowledged:true}]);
+   if(lensPlace){
+    const wireDamage=await owner.evaluate(start=>enemyAudit1074.commands.slice(start).map(entry=>entry.message)
+     .filter(message=>message.type==='COMBAT_COMMAND').flatMap(({data})=>data.enemyEvents1074||[])
+     .filter(event=>event.attack?.namedArcaneBolt1061).map(({incoming,afterDamage})=>({incoming,afterDamage})),start.commands);
+    expect(wireDamage).toEqual([{incoming:base,afterDamage:base+Number(lensPlace==='source')}]);
+   }
    await reload(room,1,{claimTurn:false});
    expect(await read(peer)).toMatchObject(expected);
   }
   expect(legacyDialogs).toEqual([]);
   await info.attach('paid-arcane-bolt-named-hex',{contentType:'application/json',
    body:JSON.stringify({before,waiting,settled:await read(observer)},null,2)});
+ }finally{await room.close()}
+});
+
+test('EQ106 solo paid Arcane Bolt adds one damage from a temporary Arcane source with an ordinary weapon',async({browser},info)=>{
+ const hero='Vaelis',primary='Arcane Bolt main target',secondary='Unhit Raider';
+ const room=await setup(browser,{party:[hero],actor:hero,turnActions:{[hero]:2},cards:{[hero]:['H004-001']},
+  equipped:{[hero]:{Weapon:'EQ045',Accessory:['EQ106']}},tiles:{'0,0':{arcaneUntilRound:3}},enemies:[
+   {id:'E001',key:'1,0',patch:{name:primary,hp:30,max:30,armor:0}},
+   {id:'E001',key:'1,0',patch:{name:secondary,hp:30,max:30,armor:0}},
+  ]});
+ const [owner]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const state=()=>owner.evaluate(()=>{
+  const body=runtimeHeroState('Vaelis');
+  return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ try{
+  await owner.evaluate(()=>{g.campaign.instanceId32537||='native-paid-solo-lens-bolt';ascStatus33627.syncSolo()});
+  const before=await state(),[uid]=before.hand,base=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  expect(before.actions).toBe(2);
+  const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arcane Bolt · 1',exact:true});
+  const target=owner.getByRole('dialog',{name:'Arcane Bolt: choose an Enemy',exact:true});
+  await card.click();await target.getByRole('button',{name:'Cancel',exact:true}).click();
+  expect(await state()).toEqual(before);
+  await card.click();await target.getByRole('button',{name:primary,exact:true}).click();
+  const settled={actions:1,hand:[],discard:[uid],health:{[primary]:30-base-1,[secondary]:30}};
+  await expect.poll(state).toEqual(settled);
+  const save=await owner.evaluate(()=>buildSaveFile('Arcane Lens paid Bolt'));
+  expect(save.state.game.heroRuntimeStates.Vaelis).toMatchObject({actions:1,hand:[],discard:[expect.objectContaining({uid})]});
+  await owner.evaluate(payload=>applyLoadedSave(payload),save);
+  await expect.poll(state).toEqual(settled);
+  expect(dialogs).toEqual([]);
+  await info.attach('paid-solo-arcane-lens-bolt',{contentType:'application/json',body:JSON.stringify({before,settled})});
  }finally{await room.close()}
 });
 
@@ -11874,6 +11930,70 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Falling Scree pays
  }finally{await room.close()}
 });
 
+for(const mode of ['solo','room with declined protection','room with paid protection'])test(
+ `EQ108 EN046 native ${mode} resolves the single Falling Scree wearer after protection`,async({browser},info)=>{
+ const multi=mode!=='solo',protectedHit=mode==='room with paid protection';
+ const room=await setup(browser,{quest:'Q025',party:multi?['Aldric','Mordren']:['Aldric'],actor:'Aldric',
+  questState:{c3Instability:2,activeEvent:'WE009'},turnActions:{Aldric:3,Mordren:2},
+  heroes:{Aldric:{hp:8,maxHp:12},Mordren:{hp:8,maxHp:12}},heroLevels:{Mordren:2},heroXp:{Mordren:200},
+  cards:{Aldric:['H001-001'],...(multi?{Mordren:['H014-013']}:{})},boneServants:multi?['0,0']:[],
+  equipped:{Aldric:{Accessory:['EQ108']}},equippedInstances:{Aldric:{'Accessory:0':{
+   id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'native-scree-cloak',
+  }}},encounterCard:'EN046',encounterFixedSeverity:1,
+  tiles:{'0,0':{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine'],revealed:true,edges:{S:1}},
+   '0,1':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain'],revealed:true,edges:{N:1}}},
+ },multi);
+ const [wearer,mordren]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const actor=g.inventory.Aldric||[],owner=partyHeroes().includes('Mordren')?runtimeHeroState('Mordren'):null;
+  return {hp:g.hp,position:ascEnemyWorld1074.key(g.hero),actions:g.actions,hidden:ascStatusRules33627.has(g,'Hidden'),
+   uses:g.cloakVanish1061?.uses.Aldric?.length??0,
+   ore:actor.filter(row=>['LT031','LT032','LT033','LT035','LT036','LT037'].includes(row.id)).reduce((sum,row)=>sum+row.qty,0),
+   stock:g.lootDeck.length,discard:g.encDiscard.filter(card=>card.id==='EN046').length,
+   bones:ascBattlefieldSupport1071.pieces(g).length,ownerActions:owner?.actions??null,
+   protection:owner?.discard.some(card=>card.id==='H014-013')??false};
+ });
+ try{
+  const opening=await read(wearer);
+  const ownHand=()=>wearer.evaluate(()=>g.heroHand.map(card=>card.uid));
+  const initialHand=await ownHand();
+  await wearer.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(wearer.locator('#encName')).toHaveText('Falling Scree');
+  const picker=wearer.getByRole('dialog',{name:'Falling Scree',exact:true});
+  const vanishing=picker.getByRole('button',{name:'Stonegate Pass',exact:true});
+  const resolve=wearer.locator('#resolveEnc');
+  await resolve.click();
+  await picker.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+  if(multi){
+   const choice=mordren.locator('.hazard-owner-choice1070').getByRole('button',{
+    name:protectedHit?/Aldric · Dead Interpose.*2\/2 Health/:/Finish Bone Servant Reactions/,
+   });
+   await expect(choice).toBeVisible();
+   await expect(vanishing).toHaveCount(0);
+   expect(await read(wearer)).toEqual(opening);
+   await choice.click();
+   await expect(choice).toHaveCount(0);
+   await resolve.click();
+  }
+  if(!protectedHit){
+   await expect(vanishing).toBeVisible();
+   await expect(picker.getByRole('button',{name:'Stay here',exact:true})).toBeVisible();
+   expect(await read(wearer)).toEqual(opening);
+   await vanishing.click();
+  }
+  const expected={...opening,hp:protectedHit?8:7,position:protectedHit?'0,0':'0,1',hidden:!protectedHit,
+   uses:Number(!protectedHit),ore:opening.ore+1,stock:opening.stock-1,discard:1,
+   bones:opening.bones-Number(protectedHit),ownerActions:multi?opening.ownerActions-Number(protectedHit):null,
+   protection:protectedHit};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(await ownHand()).toEqual(initialHand);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(wearer)).toEqual(expected);
+  await info.attach('falling-scree-physical-wearer',{body:JSON.stringify({mode,opening,expected,after:await read(wearer)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(
  `${multi?'Room':'Solo'}: Dead Interpose offers a fresh choice on the ally’s second start tick before Action gain`,
  async({browser},info)=>{
@@ -13414,4 +13534,155 @@ for(const multi of [false,true])test(`EN065 native ${multi?'hosted':'solo'} Paci
   await expect(launcher).toHaveCount(0);
   await info.attach('bound-spirit-free-pacify-after-defeat',{body:JSON.stringify({initial,after:await read(owner)}),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const scenario of ['weapon defeat','Ethereal Form','card defeat'])test(
+ `EQ041 native ${multi?'hosted':'solo'} Lyra Shadow Ambush keeps the exact defeat Move (${scenario})`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-005',ethereal=scenario==='Ethereal Form',cardDefeat=scenario==='card defeat';
+ const health=ethereal?7:cardDefeat?9:16;
+ const room=await setup(browser,{round:3,party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:2},
+  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},equipped:{[hero]:{Weapon:'EQ041'}},
+  cards:{[hero]:[cardId,'H002-001','H002-003','H002-006','H002-012']},
+  deckCards:{[hero]:['H002-002','H002-004','H002-010','H002-011']},tiles:{'1,0':{name:'Ambush Road',visited:true,revealed:true}},enemies:[
+   {id:ethereal?'E031':'E001',key:'0,0',patch:{name:'Chosen Shadow Ambush Enemy',hp:health,max:health,armor:0,activatedRound:3}},
+   {id:'E001',key:'2,0',patch:{name:'Distant Raider',hp:24,max:24,armor:0,activatedRound:3}},
+  ]},multi);
+ const [owner,peer]=room.pages,dialogs=[],wire=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const enemy=g.tiles['0,0'].enemies.find(row=>row.name==='Chosen Shadow Ambush Enemy');
+  return {turn:g.roomAuthority3300?.turnHero??g.activeHero,round:String(g.round),actions:heroActionCount('Lyra'),x:g.lyra.x,
+   concealed:ascStatusRules33627.isConcealed(g.lyra),hand:g.lyraHand.map(card=>card.uid),deck:g.lyraDeck.map(card=>card.uid),
+   discard:g.lyraDiscard.map(card=>card.uid),offer:ascTwinfangFlurry1061.cardOffer(g,'Lyra'),flurry:ascTwinfangFlurry1061.offer(g,'Lyra'),
+   cardMove:ascHealingSummonsRules33627.passiveChoices(g,'Lyra').find(row=>row.cardId==='H002-005')?.id??null,
+   ethereal:enemy?.enemyState1074?.receipts?.EtherealForm??null,
+   health:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp])))};
+ });
+ const twin=owner.getByRole('button',{name:'Twin Strike → Chosen Shadow Ambush Enemy · 0 Actions',exact:true});
+ const cardMove=owner.getByRole('button',{name:'Resolve Shadow Ambush',exact:true});
+ const flurry=owner.getByRole('button',{name:'Flurry → Ambush Road · 0 Actions',exact:true});
+ const commands=page=>page.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message));
+ try{
+  const before=await read(owner),uid=before.hand[0];
+  expect(before).toMatchObject({turn:hero,actions:2,x:0,concealed:true,discard:[],offer:null,cardMove:null,flurry:null});
+  expect(before.deck[0]).toBeTruthy();
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Shadow Ambush/}).click();
+  await expect(cardDefeat?cardMove:twin).toBeEnabled();
+  await expect(cardDefeat?twin:cardMove).toHaveCount(0);
+  await expect(flurry).toHaveCount(0);
+  const pending=await read(owner);
+  expect(pending).toMatchObject({turn:hero,actions:0,concealed:false,discard:[uid],flurry:null,
+   cardMove:cardDefeat?expect.any(String):null,offer:cardDefeat?null:{cardId,cardUid:uid},
+   hand:cardDefeat?[...before.hand.slice(1),before.deck[0]]:before.hand.slice(1),deck:cardDefeat?before.deck.slice(1):before.deck});
+  const expectedHealth={...before.health};
+  if(cardDefeat)delete expectedHealth['Chosen Shadow Ambush Enemy'];
+  else if(!ethereal)expectedHealth['Chosen Shadow Ambush Enemy']=5;
+  expect(pending.health).toEqual(expectedHealth);
+  if(ethereal)expect(pending.ethereal).toBe(pending.round);
+  if(peer){
+   await expect.poll(()=>read(peer)).toEqual(pending);
+   const first=(await commands(owner)).find(packet=>packet.data.enemyEvents1074?.some(hit=>hit.attack?.shadowAmbushCard1061));
+   const [hit]=first?.data.enemyEvents1074??[];
+   expect(hit).toMatchObject({incoming:11,attack:{shadowAmbushCard1061:{cardUid:uid}}});
+   if(cardDefeat)expect(first.data.weaponAttack33621.twinfangShadowAmbush1061).toBeUndefined();
+   else expect(first.data.weaponAttack33621.twinfangShadowAmbush1061).toEqual({cardUid:uid});
+   wire.push(first);
+  }
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(pending);
+  if(cardDefeat){
+   await cardMove.click();
+   const chooser=owner.getByRole('dialog',{name:'Shadow Ambush: choose a connected revealed Location',exact:true});
+   await chooser.getByRole('button',{name:'Ambush Road',exact:true}).click();
+  }else{
+   await twin.click();
+   await expect(flurry).toBeEnabled();
+   await expect(cardMove).toHaveCount(0);
+   const struck=await read(owner);delete expectedHealth['Chosen Shadow Ambush Enemy'];
+   expect(struck).toMatchObject({actions:0,offer:null,cardMove:null,hand:before.hand.slice(1),deck:before.deck,discard:[uid]});
+   expect(struck.health).toEqual(expectedHealth);
+   if(peer){
+    await expect.poll(()=>read(peer)).toEqual(struck);
+    const second=(await commands(owner)).find(packet=>packet.data.weaponAttack33621?.acceptTwinfangShadowAmbush1061);
+    expect(second?.data.weaponAttack33621.acceptTwinfangShadowAmbush1061).toEqual({
+     receiptId:pending.offer.receiptId,eventId:pending.offer.eventId,enemyId:pending.offer.enemyId});
+    expect(second.data.enemyEvents1074).toBeUndefined();wire.push(second);
+   }
+   await flurry.click();
+  }
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({x:1,cardMove:null,offer:null,flurry:null});
+  expect(dialogs).toEqual([]);
+ }finally{
+  await info.attach('lyra-shadow-ambush-twinfang',{body:JSON.stringify({wire,dialogs,final:await read(owner)}),contentType:'application/json'});
+  await room.close();
+ }
+});
+
+
+for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'solo Gold'} follows Outer Mine First Visit and paid victory`,async({browser},info)=>{
+ const party=multi?['Aldric','Lyra']:['Aldric'];
+ // Q027 also includes these two Locations and leaves Epic stock intact before the fixture equips the Hammer.
+ const room=await setup(browser,{quest:multi?'Q027':'Q025',party,turnActions:{Aldric:6},equipped:{Aldric:{Weapon:'EQ026'}},
+  encounterCard:'EN054',encounterFixedSeverity:2,
+  tiles:{'0,0':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain']},
+   '1,0':{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine','Industrial'],enc:true,
+    revealed:true,revealResolved:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const battle=Object.values(g[ascEncounterEffects1070.beastRewardKey]||{}).find(entry=>entry.cardId==='EN054');
+  const enemy=g.tiles['1,0'].enemies.find(unit=>unit.hp>0);
+  const stock={};
+  for(const entry of ascMasterworksDowntime1061.lootStock(g)){
+   const id=typeof entry==='string'?entry:entry.id;
+   stock[id]=(stock[id]||0)+ascMasterworksDowntime1061.lootCopyCount(entry,id);
+  }
+  return {gold:g.gold,actions:g.actions,weapon:g.equipped.Aldric.Weapon,hammerInStock:g.equipmentDecks.Epic.includes('EQ026'),
+   stage:battle?.stage??null,held:battle?.card?.id??null,reward:battle?.reward??null,
+   enemy:enemy?{id:enemyId322(enemy),hp:enemy.hp}:null,stock,lyra:g.inventory.Lyra,
+   discard:g.encDiscard.filter(card=>card.id==='EN054').length};
+ });
+ try{
+  const initial=await read(owner),panel=owner.locator('#beastEncounterReward1061');
+  expect(initial).toMatchObject({weapon:'EQ026',hammerInStock:false});
+  await owner.evaluate(()=>move(1,0));
+  await expect(owner.locator('#encName')).toHaveText('Compact Roadblock');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'combat',discard:0,held:'EN054',enemy:{id:'E059',hp:17}});
+  await expect(panel.getByRole('button',{name:'Gain 30 Gold',exact:true})).toHaveCount(0);
+  for(let attacks=0;attacks<5;attacks++){
+   const before=await read(owner);
+   if(!before.enemy)break;
+   await owner.locator('#attack').click();
+   await expect.poll(async()=>(await read(owner)).enemy?.hp??0).toBeLessThan(before.enemy.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'ready',discard:0,held:'EN054',enemy:null,gold:initial.gold});
+  if(peer)await expect(peer.locator('#beastEncounterReward1061').getByRole('button')).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  const nodule=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L095"]');
+  if(await nodule.isVisible())await nodule.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  const beforeClaim=await read(owner);
+  if(multi){
+   const material=panel.getByRole('button',{name:'Draw one source-matched Crafting Material',exact:true});
+   const recipient=owner.getByRole('dialog',{name:'Compact Roadblock',exact:true});
+   await material.click();
+   await recipient.getByRole('button',{name:'Cancel',exact:true}).click();
+   await expect(recipient).toBeHidden();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(beforeClaim);
+   await material.click();
+   await recipient.getByRole('button',{name:/^Lyra\b/}).click();
+  }else await panel.getByRole('button',{name:'Gain 30 Gold',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({stage:'resolved',held:null,discard:1,
+   gold:initial.gold+(multi?0:30),reward:{choice:multi?'loot':'gold',...(multi?{recipient:'Lyra'}:{})}});
+  const after=await read(owner);
+  assertNoDuplicateReward(after,beforeClaim);
+  await info.attach('compact-roadblock-physical-reward',{body:JSON.stringify({initial,beforeClaim,after}),contentType:'application/json'});
+ }finally{await room.close()}
+ function assertNoDuplicateReward(after,before){
+  expect(after.actions).toBe(before.actions);
+  if(!multi){expect(after.stock).toEqual(before.stock);return;}
+  expect(after.reward.lootIds).toHaveLength(1);
+  const [id]=after.reward.lootIds;
+  expect(after.stock[id]||0).toBe(before.stock[id]-1);
+  expect(after.lyra).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
+ }
 });

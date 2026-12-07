@@ -17,14 +17,18 @@
   decline:'DECLINE_TWINFANG_EXPOSE_WEAKNESS_1061',eventPrefix:'TWINFANG-EXPOSE-WEAKNESS:'};
  const backstabRoute={cardId:'H002-002',claim:'twinfangBackstab1061',accept:'acceptTwinfangBackstab1061',
   decline:'DECLINE_TWINFANG_BACKSTAB_1061',eventPrefix:'TWINFANG-BACKSTAB:'};
+ const shadowAmbushRoute={cardId:'H002-005',cost:2,requiresStealth:true,claim:'twinfangShadowAmbush1061',accept:'acceptTwinfangShadowAmbush1061',
+  decline:'DECLINE_TWINFANG_SHADOW_AMBUSH_1061',eventPrefix:'TWINFANG-SHADOW-AMBUSH:'};
  function cardRoute(hero,cardId){
   if(hero==='Lyra'&&cardId===exposeWeaknessRoute.cardId)return exposeWeaknessRoute;
   if(hero==='Lyra'&&cardId===backstabRoute.cardId)return backstabRoute;
+  if(hero==='Lyra'&&cardId===shadowAmbushRoute.cardId)return shadowAmbushRoute;
   const route=Object.hasOwn(cardRoutes,hero)?cardRoutes[hero]:null;
   return route&&(cardId===undefined||route.cardId===cardId)?route:null;
  }
  function cardDeclineOp(hero,op){
-  return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&[exposeWeaknessRoute.decline,backstabRoute.decline].includes(op));
+  return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&
+   [exposeWeaknessRoute.decline,backstabRoute.decline,shadowAmbushRoute.decline].includes(op));
  }
  const location=(game,hero)=>W().key(S().position(game,hero));
  function copyId(game,hero){
@@ -47,7 +51,9 @@
   return !!route&&typeof cardUid==='string'&&!!cardUid&&discard?.some(card=>card.id===route.cardId&&card.uid===cardUid);
  }
  function lyraCardReady(game,hero,card){
-  return hero==='Lyra'&&card&&!!cardRoute(hero,card.id)&&card.speed==='Action'&&Number(card.cost)===1&&!!card.uid&&
+  const route=card?.id&&cardRoute(hero,card.id),unit=S().body(game,hero);
+  return hero==='Lyra'&&!!route&&card.speed==='Action'&&Number(card.cost)===(route.cost??1)&&!!card.uid&&
+   (!route.requiresStealth||!!unit?.stealth||S().has(unit,'Stealth'))&&
    !!copyId(game,hero)&&!used(game,hero)&&!I().weaponEtchingDamage(game,hero,'EQ041')&&
    !cardOffer(game,hero)&&game.lyraHand?.some(held=>held.uid===card.uid&&held.id===card.id);
  }
@@ -128,7 +134,7 @@
   const store=W().state(game),entries=store[precisionField]??={};
   if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
   entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};
-  if(cardId===exposeWeaknessRoute.cardId||cardId===backstabRoute.cardId)entries[hero].cardId=cardId;
+  if([exposeWeaknessRoute.cardId,backstabRoute.cardId,shadowAmbushRoute.cardId].includes(cardId))entries[hero].cardId=cardId;
   if(cardTarget(game,hero))return entries[hero];
   delete entries[hero];
   return null;

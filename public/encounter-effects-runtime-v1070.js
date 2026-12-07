@@ -119,14 +119,28 @@ function install(){
    const canonical=online()&&window.ascHazardEncounterPending1070?.().find(row=>row.hero===h&&row.encounterSerial33621===pending.encounterSerial33621);
    const p={...pending,...canonical,hero:h,firstVisitTileKey:pending.firstVisitTileKey||(pending.source==='First Visit'&&pending.origin?pending.origin.x+','+pending.origin.y:null),encounterSerial33621:pending.encounterSerial33621||Number(g.mechanics33621?.encounterSerial||0)+1},choices={};
    const env={room:online(),boneOwnerAvailable1071:false,makeEnemy:id=>{const d=ENEMY_WORKBOOK_320[id];if(!d)return null;return {type:id,workbookId:id,enemyId:id,name:d.name,hp:Number(d.hp),max:Number(d.hp),armor:Number(d.armor),attack:Number(String(d.attack).split('/')[0])||1,move:Number(d.move),range:Number(d.range),behavior:d.behavior,conditions:[],traits:d.traits,abilities:d.abilities,enemyType:d.enemyType,difficulty:d.difficulty}}};
-   const preview=await choosePlan(p.card.name,choices,provided=>R.resolve(g,p,provided,env),current);
+   const hostedScree=env.room&&p.card.id==='EN046';
+   const preview=await choosePlan(p.card.name,choices,provided=>{
+    const out=R.resolve(g,p,provided,env);
+    // The room settles Mordren’s private protection before offering Vanish.
+    if(hostedScree&&out.choice?.key==='cloak-vanish')return {screeVanishProbe1071:true};
+    return out;
+   },current);
    if(preview.cancelled||!current())return {cancelled:true};
-   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage&&!preview?.healingSpring){
+   if(preview?.error||preview?.choice||!preview?.game&&!preview?.wardenPatrol&&!preview?.crownWhispers&&!preview?.floodedPassage&&!preview?.healingSpring&&!preview?.screeVanishProbe1071){
     const error=preview?.error||'Unresolved Encounter choices.';log(error);return {error}
    }
    let result;
    if(online()){
-    const ack=await window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{encounterChoices1070:choices,encounterSerial33621:p.encounterSerial33621},true);
+    const submit=(probe=false)=>window.ascExplorationCommand33615('ENCOUNTER_RESOLVE',{encounterChoices1070:choices,encounterSerial33621:p.encounterSerial33621,...(probe?{screeVanishProbe1071:true}:{})},true);
+    let ack=await submit(hostedScree);
+    const offered=ack?.result?.screeVanishChoice1071;
+    if(offered){
+     const selection=await choosePlan(p.card.name,choices,provided=>Object.hasOwn(provided,offered.key)?{}:{choice:offered},current);
+     if(selection.cancelled||!current())return {cancelled:true};
+     if(selection.error)return selection;
+     ack=await submit();
+    }
     if(!ack||ack.rejected){const error=ack?.reason||'The room did not commit this Encounter.';log(error);return {error}}
     applyEncounterAck(ack);
     result=ack.result;
@@ -468,6 +482,14 @@ function install(){
   try{
    if(boundRoom()&&!online())return log('Reconnect to claim the Encounter reward.');
    const cmd={receipt,choice};
+   const offer=R.beastRewardOffers(g,h).find(entry=>entry.id===receipt);
+   if(!offer)return;
+   if(choice==='loot'&&offer.recipients){
+    const current=encounterChoiceCurrent(()=>R.beastRewardOffers(g,h).some(entry=>entry.id===receipt));
+    cmd.recipient=await window.ascGameChoice.choose({title:offer.name,message:'Choose a Hero to receive the Crafting Material.',
+     options:offer.recipients.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Cancel'});
+    if(cmd.recipient===null||!current())return;
+   }
    let result;
    if(online())result=await window.ascMechanics33621.command('CLAIM_BEAST_ENCOUNTER_1061',cmd,h);
    else{
@@ -513,15 +535,20 @@ function install(){
    }
   });
  }
+ const renderedBeastReward=new WeakMap();
  function beastRewardUI(){
   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
   let panel=document.getElementById('beastEncounterReward1061');
   if(!panel){panel=document.createElement('div');panel.id='beastEncounterReward1061';host.appendChild(panel)}
   const h=boundRoom()?mpRole:controlledHero(),offers=R.beastRewardOffers(g,h),webs=R.spiderWebs(g,h);
+  const snapshot=JSON.stringify([h,mpRoom,g.round,g.phase,busy,online(),window.ascRoomTurn33618?.state()?.turnHero,
+   heroActionCount(h),offers,webs.map(row=>row.id)]);
+  if(renderedBeastReward.get(panel)===snapshot)return;
+  renderedBeastReward.set(panel,snapshot);
   panel.replaceChildren();panel.hidden=!offers.length&&!webs.length;
   for(const offer of offers){
    const line=document.createElement('div');line.textContent=`${offer.name} reward `;
-   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot','Draw one source-matched Loot card']]){
+   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot',offer.lootLabel||'Draw one source-matched Loot card']]){
     const button=document.createElement('button');button.textContent=label;
     button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
     button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);

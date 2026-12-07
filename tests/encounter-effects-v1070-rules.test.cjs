@@ -14,9 +14,9 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
- const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN054'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -2432,7 +2432,7 @@ test('EN035 a saved solo combat from the previous build can still award Evidence
 function ironspineVanish(id,pressure=6){
  const encounter=card(id),game=fixture(encounter);
  Object.assign(game.campaign,{currentQuest:'Q025',activeEvent:'WE009',c3Instability:pressure});
- const mine=id==='EN049';
+ const mine=['EN046','EN049'].includes(id);
  game.tiles={
   '0,0':{id:mine?'L095':'L089',name:mine?'Outer Mine':'High Forge',terrain:mine?'Mine':'Urban',
    traits:mine?['Ironspine','Mine']:['Ironspine','Forge'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -2446,6 +2446,54 @@ function ironspineVanish(id,pressure=6){
  game.lootDeck=mine?['LT001','LT060','LT065']:['LT037','LT065'];
  return {game,encounter};
 }
+
+test('EQ108 Falling Scree spends Vanish after the single surviving hit and before the physical Ore',()=>{
+ const {game,encounter}=ironspineVanish('EN046',6),plan=pending({...encounter,uid:'physical-falling-scree'},2);
+ game.lootDeck=['LT001','LT037'];
+ const before=structuredClone(game),damage={scree:'alternative'},move={'cloak-vanish':'0,1'};
+ assert.equal(E.resolve(game,plan).choice.key,'scree');
+ assert.deepEqual(E.resolve(game,plan,damage).choice.options,[
+  {value:'stay',label:'Stay here'},{value:'0,1',label:'Stonegate Pass'},
+ ]);
+ assert.deepEqual(game,before);
+ const settled=E.resolve(game,plan,{...damage,...move});
+ assert.ok(settled.game,settled.error);
+ assert.deepEqual(settled.game.hero,{x:0,y:1});
+ assert.equal(settled.game.actions,before.actions-1,'only the Critical Cave-In surcharge is due');
+ assert.equal(settled.game.hp,before.hp-1);
+ assert.equal(settled.game.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ assert.ok(S.has(settled.game,'Hidden'));
+ assert.equal(settled.game.cloakVanish1061.uses.Aldric.length,1);
+ assert.deepEqual(E.hazardsAt(settled.game,'0,0').map(token=>token.kind),['cave-in']);
+ assert.deepEqual(settled.game.lootDeck,['LT001']);
+ assert.equal(settled.game.inventory.Aldric.find(row=>row.id==='LT037').qty,1);
+ assert.deepEqual(settled.game.encDiscard.map(card=>card.uid),['physical-falling-scree']);
+ assert.match(settled.result.messages[0],/Aldric suffers 1 damage/);
+ assert.match(settled.result.messages[1],/Aldric gains Hidden/);
+ assert.match(settled.result.messages.at(-1),/Aldric gains/);
+ assert.match(E.resolve(settled.game,plan,{...damage,...move}).error,/already resolved/);
+});
+
+test('EQ108 Falling Scree discards, armor preventions and shifted group hits leave the narrow Vanish use untouched',()=>{
+ const {game,encounter}=ironspineVanish('EN046',2),plan=pending(encounter,1);
+ const alternate={scree:'alternative'},stay={'cloak-vanish':'stay'};
+ const discarded=E.resolve(game,plan,{scree:'0:a1'}).game;
+ assert.equal(discarded.hp,game.hp);
+ assert.deepEqual(discarded.heroDiscard.map(card=>card.uid),['a1']);
+ assert.equal(discarded.cloakVanish1061,undefined);
+ assert.match(E.resolve(game,plan,{scree:'0:a1',...stay}).error,/requires damage/);
+ game.equipped.Aldric.Armor='EQ137';
+ const weathered=E.resolve(game,plan,alternate).game;
+ assert.equal(weathered.hp,game.hp);
+ assert.equal(weathered.armorDefense1061.rounds.EQ137,game.round);
+ assert.equal(weathered.cloakVanish1061,undefined);
+ delete game.equipped.Aldric.Armor;
+ game.campaign.c3Instability=3;
+ const shifted=E.resolve(game,plan).game;
+ assert.equal(shifted.hp,game.hp-1);
+ assert.equal(shifted.heroRuntimeStates.Rowan.hp,game.heroRuntimeStates.Rowan.hp-1);
+ assert.equal(shifted.cloakVanish1061,undefined);
+});
 
 test('EQ108 EN049 Vanish follows an extracted reward and closes the optional legal Move',()=>{
  const {game,encounter}=ironspineVanish('EN049'),plan=pending({...encounter,uid:'physical-rich-ore'},5);

@@ -4133,6 +4133,18 @@ function arcaneMissileDamage1061(hero,card,original,target){
  claimArcaneMissile1061(play,primary,secondary);
  return result;
 }
+function paidArcaneBoltLens1061(card,enemy){
+ const game=G(),hero='Vaelis',body=S.body(game,hero),capture=basicWandCapture1061;
+ if(game?.phase!=='Hero Phase'||controlledHero()!==hero||!body||!W.wearsArcaneLens1061(game,hero)||
+    !card?.uid||Number(body?.actions)<1||S.actionError(body))return null;
+ const held=body.hand?.find(copy=>copy.id==='H004-001'&&copy.uid===card.uid);
+ if(!held||held.speed!=='Action'||held.category!=='Attack'||held.cost!==1||held._free3360||
+    window.extraCardActionCost32611?.(hero,held,body)!==1)return null;
+ if(boundObjectiveRoom()&&(capture?.game!==game||capture.hero!==hero||
+    capture.followUp.kind!=='wand-of-curses-card'||capture.followUp.card!==held||
+    capture.followUp.target!==enemy||!capture.followUp.namedArcaneBolt))return null;
+ return {id:held.id,uid:held.uid};
+}
 function renderTimeStop1061(){
  const parent=document.querySelector('#extraDeckPanel');
  if(!parent)return;
@@ -4406,6 +4418,10 @@ function wrapAttack(name,identify){
    eventId:'HA1074-'+(++sequence),damageType:lightningCard||wandBasic?'Lightning':
     /\bFire\b/i.test(String(info.card?.traits||info.card?.keywords||''))?'Fire':hexwoodBasic?'Shadow':prior?.damageType||'Physical',
    ...(activeGrant?{grant:copy(activeGrant)}:{})};
+  if(name==='runtimeHeroAttackEnemy'&&info.hero==='Vaelis'&&printedId==='H004-001'&&!activeGrant){
+   const boltLens=paidArcaneBoltLens1061(info.card,info.enemy);
+   if(boltLens)frame.arcaneLensCard1061=boltLens;
+  }
   if(info.label==='Brace counterattack'&&W.steelBattleAxe(G(),info.hero))frame.weaponAttack=true;
   if(ballista){
    const paidCardUid=twin?.cardUid||ballista.cardUid;

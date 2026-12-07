@@ -517,3 +517,26 @@ test('EQ041 native Backstab delegates its opening modifiers once and keeps comba
  assert.equal(g.pendingWeaponAttack33621.traits,'Martial; Melee');
  assert.deepEqual(afterHits,[{actor:hero,cardId:route.cardId,damage:12}]);
 });
+
+test('EQ041 Shadow Ambush needs the exact two-Action Stealth card and preserves Twin Strike after revealing',()=>{
+ const g=game(),hero='Lyra',card={id:'H002-005',uid:'paid-shadow-ambush',cost:2,speed:'Action'};
+ g.activeHero=hero;Object.assign(g.lyra,{x:0,actions:2,conditions:['Hidden'],statusActivation33627:{start:'lyra-turn'}});
+ g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};g.lyraHand=[card];g.lyraDiscard=[];
+ const target={...foe('E001','ambush-target'),hp:16,max:16,armor:0};g.tiles['0,0'].enemies.push(target);
+ assert.equal(Flurry.lyraCardReady(g,hero,card),false);
+ g.lyra.conditions.push('Stealth');
+ assert.equal(Flurry.lyraCardReady(g,hero,{...card,cost:1}),false);
+ assert.equal(Flurry.lyraCardReady(g,hero,{...card,uid:'different-copy'}),false);
+ assert.equal(Flurry.lyraCardReady(g,hero,card),true);
+ g.lyra.actions-=2;g.lyraDiscard.push(g.lyraHand.shift());S.breakConcealment(g.lyra);
+ const result=W.damageEnemy(g,target,11,{attackerId:hero,attackerKind:'hero',isAttack:true,eventId:'ambush-opening'});
+ assert.equal(result.damage,11);assert.equal(result.defeated,false);
+ const hit={eventId:'ambush-opening',enemyId:target.enemyUid1074,hpAfter:target.hp,tileAfter:'0,0'};
+ assert.ok(Flurry.armCard(g,hero,{...hit,receiptId:'exact-ambush',cardUid:card.uid,cardId:card.id},hit));
+ const restored=JSON.parse(JSON.stringify(g));
+ assert.equal(S.isConcealed(restored.lyra),false);
+ assert.equal(Flurry.cardOffer(restored,hero)?.cardId,card.id);
+ assert.equal(Flurry.cardTarget(restored,hero)?.en.hp,5);
+ assert.equal(Flurry.offer(restored,hero),null);
+ assert.deepEqual(Healing.passiveChoices(restored,hero),[]);
+});
