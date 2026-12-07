@@ -10523,7 +10523,7 @@ for(const ballistas of [false,true])test(`H005-018 native hosted ${ballistas?'Q0
   expect(await owner.evaluate(rowanDodgeState)).toMatchObject({hp:9,guarded:false,hand:[uid]});
   await choose(owner).click();
   await advance;
-  const log=await worker.evaluate(()=>g.adventureLog);
+  const log=await worker.evaluate(()=>[...g.adventureLog].reverse());
   const first=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 1')&&line.includes('Aldric'):
    line.includes('ENEMY ATTACK — First Goblin Raider → Sir Aldric'));
   const second=log.findIndex(line=>ballistas?line.startsWith('Q010 Ballista 2')&&line.includes('Rowan'):
