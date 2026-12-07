@@ -6603,7 +6603,13 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  const searchRewards=window.ascSearchGoldRewards1061;
  if(searchRewards?.handles(id)){
   const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
-  const reward=searchRewards.award(g,id,t,()=>({itemId:drawSearchLootForHero(h,t)?.id}),reward=>{
+  const drawLoot=()=>{
+   if(id!=='SD029')return {itemId:drawSearchLootForHero(h,t)?.id};
+   const result=window.ascSearchPackCache1061.drawLoot(g,h,t,count=>Math.floor(Math.random()*count),{physical:true});
+   describeSearchRecoveryLoot1061(heroDisplayName(h),c.name,result);
+   return result;
+  };
+  const reward=searchRewards.award(g,id,t,drawLoot,reward=>{
    window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:h,cardId:id,detail:reward.name});
    log(`${reward.name}: +${reward.gold} Gold.`);
   });
@@ -6631,7 +6637,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  }
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
- case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
+ case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':

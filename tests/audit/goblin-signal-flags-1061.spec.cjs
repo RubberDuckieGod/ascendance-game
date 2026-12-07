@@ -3776,6 +3776,76 @@ for(const scenario of [
   }finally{if(peerContext)await peerContext.close();}
  });
 
+function stolenVillageGoodsView(game=g){
+ const siege=game.campaign.genericQuest?.counters;
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  stock:game.lootDeck,held:game.inventory.Garruk,peerHeld:game.inventory.Rowan,
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encounters:game.encDeck.map(card=>card.id),engines:siege?.engines??0,wall:siege?.wall??null};
+}
+
+for(const scenario of [
+ {label:'at a cleared Q006 camp',quest:'Q006',event:'WE002',gold:25},
+ {label:'at a cleared Q008 camp before bombardment',quest:'Q008',event:'WE003',gold:25},
+ {label:'during active Q008 bombardment',quest:'Q008',event:'WE003',siege:true,gold:35},
+ {label:'during active Q008 bombardment with exhausted Loot',quest:'Q008',event:'WE003',siege:true,gold:35,empty:true},
+])for(const online of [false,true])signalTest(
+ `SD029 actual paid Stolen Village Goods ${scenario.label} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  const peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),actions=2;
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD029',location:'L010',quest:scenario.quest,event:scenario.event,online,
+    actions,searchLimit:1,party:['Garruk','Rowan']});
+   const excluded=[{id:'LT002',qty:1,sealed:true},'LT033','LT123'];
+   const stock=scenario.empty?excluded:[{id:'LT002',qty:2},...excluded];
+   const prepared=await page.evaluate(({siege,stock})=>{
+    g.pool=g.pool.filter(tile=>tile.id!=='L010'&&(!siege||tile.id!=='L006'));
+    if(siege){
+     const lookout=structuredClone(LOCS.find(tile=>tile.id==='L006'));
+     Object.assign(lookout,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+     g.tiles['0,-1']=lookout;
+     genericQuestReveal(lookout,0,-1);
+     genericQuestEndWorldPhase();
+    }
+    g.lootDeck=stock;g.inventory.Garruk=[];g.inventory.Rowan=[];
+    g.partySearchDiscard1058=[];
+    render();
+    return structuredClone({campaign:g.campaign,tiles:g.tiles,pool:g.pool,lootDeck:g.lootDeck,
+     inventory:g.inventory,partySearchDiscard1058:g.partySearchDiscard1058});
+   },{siege:!!scenario.siege,stock});
+   Object.assign(initial.game,prepared);
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(stolenVillageGoodsView);
+   expect(before).toMatchObject({actions,searches:0,gold:100,stock,held:[],peerHeld:[],search:['SD029'],discard:[],
+    engines:scenario.siege?1:0,wall:scenario.siege?5:null});
+   await drawSearch(page,'SD029','Stolen Village Goods');
+   await page.locator('#resolveSearch').click();
+   const expected={...before,actions:actions-1,searches:1,gold:100+scenario.gold,
+    stock:scenario.empty?excluded:[{id:'LT002',qty:1},...excluded],
+    held:scenario.empty?[]:[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}],search:[],discard:['SD029']};
+   const check=client=>expect.poll(()=>client.evaluate(stolenVillageGoodsView)).toEqual(expected);
+   await check(page);
+   if(peer){
+    await check(peer);
+    expect(await peer.evaluate(stolenVillageGoodsView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+    await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+    expect(await page.evaluate(stolenVillageGoodsView,(await canonical(page)).game)).toEqual(expected);
+   }else{
+    const saved=path.join(server.dir,'stolen-village-goods-settled.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('stolen-village-goods-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,scenario,before,settled:expected})});
+  }finally{if(peerContext)await peerContext.close();}
+ });
+
 function stingingSwarmView(game=g){
  const unit=game.heroRuntimeStates.Garruk,peer=game.heroRuntimeStates.Rowan;
  return {round:game.round,actions:unit.actions,hp:unit.hp,locked:!!unit.noHealUntilTurnEnd,
