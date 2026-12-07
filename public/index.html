@@ -6836,7 +6836,12 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  }
  case'SD020':{let who=choosePartyHero(searchHeroesAt(state.x,state.y),'Shrine Offering: choose Hero');if(who){if(confirm('OK = recover 2 Health; Cancel = remove one negative Condition.'))searchHeal(who,2,c.name);else searchRemoveNegative(who)}}break;
  case'SD027':g.searchKeys=g.searchKeys||{};g.searchKeys[h]=(g.searchKeys[h]||0)+1;log('Forgotten Key kept: one Locked/Sealed/Gate/Trap restriction may be ignored later.');break;
- case'SD030':searchDrawEquipment(h);break;
+ case'SD030':{
+  ensureLootState();
+  const reward=window.ascFirstVisit1061.drawRewardEquipment(g,h,Math.random);
+  describeRareFind1061(h,reward.itemIds?.[0]);
+  break;
+ }
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD043':
@@ -7118,6 +7123,12 @@ function describeForgottenArmory1061(hero,reward){
   log(`Forgotten Armory: ${heroDisplayName(hero)} keeps ${card.name}.`);
   showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.type} · ${card.rarity}`);
  }else log('Forgotten Armory: no drawn Equipment qualifies; +30 Gold.');
+}
+function describeRareFind1061(hero,itemId){
+ const card=itemId&&equipmentById(itemId);
+ if(!card){log('Rare Find: no eligible Equipment remains.');return}
+ log(`Rare Find: ${heroDisplayName(hero)} keeps ${card.name}.`);
+ showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.type} · ${card.rarity}`);
 }
 async function prepareLocalSearchChoices1061(state,current){
  const id=state.card.id,hunter=window.ascSearchWoundedHunter1061,rules=window.ascSearchRecovery1061;
@@ -7436,7 +7447,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
- else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
+ else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD030'||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
    c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -14616,7 +14627,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveSearchDeckInspection1061(inspectionId);
    if(inspectionId==='SD017'&&(scoutKitRoomMode1061()||pSearch?.roomAuthority3305))return resolveRoomOldBattlefieldSpoils1061();
-   if(['SD042','SD081'].includes(cardKey(pSearch?.card))&&pSearch.roomAuthority3305&&!remote()){
+   if(['SD030','SD042','SD081'].includes(cardKey(pSearch?.card))&&pSearch.roomAuthority3305&&!remote()){
     log(`Reconnect before resolving ${pSearch.card.name}.`);return false;
    }
    if(!(remote()&&pSearch?.roomAuthority3305)){
@@ -14757,6 +14768,14 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'goblin-war-plans-kept');
     log('Goblin War Plans kept: discard before resolving a Travel Encounter for −2 Severity.');
+    return true;
+   }
+   if(ack.result?.rareFindEquipment1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
+    if(ack.exploration)apply(ack.exploration,'rare-find');
+    describeRareFind1061(searchingHero,ack.result.rareFindEquipment1061.itemId);
+    if(ack.result.journalCabinLoot?.itemId)showSearchLootReward(searchingHero,ack.result.journalCabinLoot);
     return true;
    }
    if(ack.result?.villageScout1061||ack.result?.goblinPatrolSchedule1061){

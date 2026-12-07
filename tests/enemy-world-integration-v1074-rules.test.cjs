@@ -159,6 +159,29 @@ test('EQ051 Celestial Aim waives authored ranged visibility penalties only for a
  assert.equal(L.attackRange(g,'Aldric',2,cave,ruins,options),1);
 });
 
+test('EQ110 Ascendant Ward adds one to its distinct printed Armor without doubling an already-resolved Hero stat',()=>{
+ const {g,enemy}=fixture('E011','Q003');
+ g.partyHeroes=['Lyra','Mira'];g.activeHero='Lyra';
+ Object.assign(g.lyra,{x:0,hp:8,maxHp:8});
+ g.heroRuntimeStates={Mira:{x:0,y:0,hp:9,maxHp:9,conditions:[]}};
+ g.equipped={Lyra:{Accessory:[]},Mira:{Accessory:[]}};
+ const baseline={Lyra:1,Mira:2};
+ const options={missingHeroArmor:hero=>baseline[hero]+Number(g.equipped[hero].Accessory.includes('EQ110'))};
+ const exposed=game=>W.B.chooseTarget(W.context(game,game.tiles['0,0'].enemies[0],options)).id;
+ assert.equal(exposed(g),'Lyra');
+ g.equipped.Lyra.Accessory=['EQ110'];
+ assert.equal(W.ascendantWardArmor1061(g,'Lyra'),1);
+ assert.equal(W.normalHero(g,'Lyra',options).armor,3);
+ assert.equal(W.normalHero(g,'Lyra',{heroStats:()=>({armor:3})}).armor,3);
+ assert.equal(W.normalHero(g,'Mira',options).armor,2);
+ assert.equal(W.B.chooseTarget(W.context(g,enemy,options)).id,'Mira');
+ assert.equal(exposed(JSON.parse(JSON.stringify(g))),'Mira');
+ g.equipped.Lyra.Accessory=[];
+ g.inventory={Lyra:[{id:'EQ110',kind:'equipment',qty:1}]};
+ assert.equal(W.ascendantWardArmor1061(g,'Lyra'),0);
+ assert.equal(exposed(g),'Lyra');
+});
+
 test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
  const {g,enemy}=fixture('E037','Q003'),S=W.S;
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};

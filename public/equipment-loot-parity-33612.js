@@ -426,7 +426,7 @@ function installMovementAndStats(){
   globalThis.equipmentArmor=function(h){
    let armor=Number(old.apply(this,arguments)||0);
    armor+=globalThis.ascEquipmentInstances1061?.eternalSteelArmor(G(),h)||0;
-   if(eq(h,'EQ110'))armor++;
+   armor+=globalThis.ascEnemyWorld1074?.ascendantWardArmor1061(G(),h)||0;
    const origin=pos(h);
    if(eq(h,'EQ089')&&globalThis.ascHealingSummonsRules33627?.consecrated(G(),kxy(origin.x,origin.y)))armor++;
    armor+=globalThis.ascEnemyWorld1074?.fortressPlateArmor(G(),h)||0;

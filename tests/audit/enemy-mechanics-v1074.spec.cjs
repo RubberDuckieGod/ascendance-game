@@ -232,6 +232,12 @@ function fixture(options={}){
   g.searchDeck=[structuredClone(SEARCH.find(card=>card.id===options.searchCard))];
   if(options.searchCardUid)g.searchDeck[0].uid=options.searchCardUid;
  }
+ if(options.rareFindEquipment){
+  const item=ascFirstVisit1061.ordinaryRewardEquipment(g).find(row=>row.id===options.rareFindEquipment);
+  if(!item)throw Error('Expected a physical Rare Find Equipment copy.');
+  for(const [rarity,deck] of Object.entries(g.equipmentDecks))
+   g.equipmentDecks[rarity]=deck.filter((id,index)=>rarity===item.rarity&&index===item.index&&id===item.id);
+ }
  if(options.activeEncounterToken){
   g.activeEncounter320={id:'EN001',token:options.activeEncounterToken};
   (g.mechanics33621??={}).encounterSerial=0;
@@ -7176,6 +7182,31 @@ for(const multi of [false,true])for(const redirect of [true,false])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`EQ110 ${hosted?'hosted':'solo'} Ascendant Ward adds one Armor and the Saboteur attacks Mira`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Mira'],actor:'Lyra',
+  heroes:{Lyra:{hp:70},Mira:{hp:80}},equipped:{Lyra:{Accessory:['EQ110']}},
+  cards:{Lyra:['H002-007']},deckCards:{Lyra:['H002-001','H002-002']},enemies:[{id:'E011'}]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(()=>({round:g.round,armor:{Lyra:heroArmorValue('Lyra'),Mira:heroArmorValue('Mira')},
+  hp:{Lyra:heroCurrentHp('Lyra'),Mira:heroCurrentHp('Mira')},printed:equipmentById('EQ110').armor,
+  passive:ascEnemyWorld1074.ascendantWardArmor1061(g,'Lyra'),evasive:g.lyraHand.find(card=>card.id==='H002-007')?.uid??null}));
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({armor:{Lyra:3,Mira:2},hp:{Lyra:70,Mira:80},printed:1,passive:1});
+  expect(before.evasive).toBeTruthy();
+  await finishRound(room);
+  for(const page of room.pages)await expect.poll(async()=>(await read(page)).round).toBe(before.round+1);
+  const after=await read(owner);
+  expect(after).toMatchObject({armor:before.armor,hp:{Lyra:70},printed:before.printed,passive:before.passive,evasive:before.evasive});
+  expect(after.hp.Mira).toBeLessThan(80);
+  const attacks=await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.attacks.filter(attack=>attack.enemy==='E011'))));
+  expect([...new Set(attacks.flat().map(attack=>attack.hero))]).toEqual(['Mira']);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('ascendant-ward-saboteur-target',{contentType:'application/json',body:JSON.stringify({before,after,attacks})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: E011 actual damage suppresses later defensive Reactions until the Hero next activates`,async({browser},info)=>{
  const room=await setup(browser,{party:['Lyra','Mira'],heroes:{Lyra:{hp:70}},cards:{Lyra:['Evasive Maneuver']},enemies:[{id:'E011'},{id:'E001'}]},multi),prompts=[];
  try{
@@ -8177,6 +8208,31 @@ for(const multi of [false,true])for(const clear of [true,false])test(
   }
   await info.attach('webbed-passage-exact-clear-action',{body:JSON.stringify({before,settled,dialogs,afterPass},null,2),contentType:'application/json'});
  }finally{owner.off('dialog',answer);await room.close();}
+});
+
+for(const multi of [false,true])test(`SD030 native ${multi?'hosted':'solo'} Rare Find transfers one stocked Legendary Equipment`,async({browser},info)=>{
+ const uid='rare-find-physical-search-copy';
+ const room=await setup(browser,{quest:'Q003',party:multi?['Rowan','Aldric']:['Rowan'],actor:'Rowan',
+  searchLocation:'L005',searchCard:'SD030',searchCardUid:uid,rareFindEquipment:'EQ051',
+  turnActions:{Rowan:3,Aldric:3}},multi);
+ const [owner,peer=owner]=room.pages;
+ const view=page=>page.evaluate(()=>({actions:heroActionCount('Rowan'),gold:g.gold,searchCount:g.tiles['0,0'].searchCount,
+  owned:g.inventory.Rowan,weapon:g.equipped.Rowan.Weapon,deck:g.equipmentDecks.Legendary,
+  searchCards:g.searchDeck.map(card=>card.uid),discard:(g.partySearchDiscard1058||[]).map(card=>card.uid)}));
+ try{
+  const before=await view(owner);
+  expect(before).toMatchObject({actions:3,searchCount:0,owned:[],weapon:null,deck:['EQ051'],searchCards:[uid],discard:[]});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  const pending={...before,actions:2,searchCards:[]};
+  await expect.poll(()=>view(owner)).toEqual(pending);
+  await owner.locator('#resolveSearch').click();
+  const settled={...pending,searchCount:1,owned:[{key:'equipment:EQ051',kind:'equipment',id:'EQ051',qty:1}],deck:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(settled);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>view(peer)).toEqual(settled);
+  await info.attach('rare-find-stocked-legendary',{body:JSON.stringify({before,pending,settled}),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 for(const multi of [false,true])test(`SD043 Prepared Position protects only the first damaging Attack after a paid ${multi?'room':'solo'} Search`,async({browser},info)=>{
