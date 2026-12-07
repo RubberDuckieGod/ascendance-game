@@ -25,6 +25,18 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.spiritLanterns){
+  const grave=structuredClone(LOCS.find(tile=>tile.id==='L151'));
+  g.tiles['0,0']={...grave,visited:true,revealed:true,revealResolved:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L151');
+  g.encDeck=[{...card,fixedSeverity:config.severity}];g.encDiscard=[];g.activeEncounter320=null;
+  g.campaign.c4Blight=2;
+  if(config.allied){
+   g.campaign.questStatus.Q044='Completed';g.campaign.c4FreeSpiritsAllied=true;g.partyQuestItems=['LT176'];
+  }
+  g.hp=8;g.lyra.hp=5;g.conditions=[];g.lyra.conditions=[];g.inspired=false;g.lyra.inspired=false;
+  render();return;
+ }
  if(config.warDrums){
   const forest=structuredClone(LOCS.find(tile=>tile.id==='L001')),town=g.tiles['0,0'];
   g.tiles={'0,0':{...forest,visited:true,revealed:true,revealResolved:true,enemies:[]},'0,1':town};
@@ -49,7 +61,7 @@ async function setup(browser,server,online,config){
  const errors=[],contexts=[],pages=[],count=online?2:1,code=`REP${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{
   for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page,server.url,errors)}
-  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init('Q003',['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
+  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&config.spiritLanterns?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
   if(online){
    await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
    await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Lyra'));
@@ -100,6 +112,46 @@ for(const online of [false,true])for(const severity of [2,3,5,7])test(
   await info.attach('war-drums-native-receipt',{contentType:'application/json',body:JSON.stringify({severity,online,
    outcome:await actor.evaluate(warDrumsNativeView)})});
  }finally{if(room)await room.close();await server.close()}
+});
+
+function spiritLanternsView(game=g){
+ const S=ascStatusRules33627;
+ return {guarded:S.has(game.lyra,'Guarded'),inspired:S.has(game,'Inspired'),ownerGuarded:S.has(game,'Guarded'),
+  hp:game.hp,allyHp:game.lyra.hp,gold:game.gold,discard:game.encDiscard.map(card=>card.id),
+  enemies:game.tiles['0,0'].enemies.length,loot:game.lootDeck};
+}
+
+for(const online of [false,true])for(const allied of [false,true])test(
+ `EN074 actual Spirit Lanterns ${allied?'gives chosen Statuses and allied recovery':'gives Guarded without allied recovery'} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN074',severity:allied?7:1,quest:allied?'Q045':'Q043',spiritLanterns:true,allied});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(spiritLanternsView);
+  expect(before).toEqual({guarded:false,inspired:false,ownerGuarded:false,hp:8,allyHp:5,gold:37,discard:[],enemies:0,loot:['LT001']});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN074');
+  await actor.locator('#resolveEnc').click();
+  const dialog=actor.getByRole('dialog',{name:'Spirit Lanterns'});
+  if(allied){
+   await expect(dialog).toContainText('Choose Aldric’s Status');
+   await dialog.getByRole('button',{name:'Inspired',exact:true}).click();
+   await expect(dialog).toContainText('Choose Lyra’s Status');
+   await dialog.getByRole('button',{name:'Guarded',exact:true}).click();
+   await expect(dialog).toContainText('Free Spirits Allied');
+   await expect(dialog.getByRole('button',{name:'Decline recovery',exact:true})).toBeVisible();
+  }else await expect(dialog).toContainText('Choose one Hero');
+  if(peer)await expect(peer.getByRole('dialog',{name:'Spirit Lanterns'})).toHaveCount(0);
+  await dialog.getByRole('button',{name:'Lyra',exact:true}).click();
+  const expected={...before,guarded:true,inspired:allied,allyHp:5+Number(allied),discard:['EN074']};
+  await expect.poll(()=>actor.evaluate(spiritLanternsView)).toEqual(expected);
+  if(peer)expect(await peer.evaluate(spiritLanternsView,await canonical(peer))).toEqual(expected);
+  expect(room.errors).toEqual([]);
+  await info.attach('spirit-lanterns-native-receipt',{contentType:'application/json',body:JSON.stringify({allied,online,before,
+   settled:await actor.evaluate(spiritLanternsView)})});
+ }finally{if(room)await room.close();await server.close();}
 });
 
 async function envelope(page){
