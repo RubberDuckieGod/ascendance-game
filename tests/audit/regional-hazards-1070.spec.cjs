@@ -666,23 +666,32 @@ gameTest('EQ108 EN052 solo native Vanish names the Chasm Bridge after actual dam
  await info.attach('fractured-causeway-vanish',{body:JSON.stringify({opening,after:await read()}),contentType:'application/json'});
 });
 
-const ironspineVanishRoutes=[
+const regionalCacheVanishRoutes=[
  {id:'EN049',name:'Rich Ore Seam',site:'L095',severity:5,reward:'Uncommon material',item:'LT060',stock:['LT001','LT060','LT065'],
   remains:['LT001','LT065'],first:'reward',movement:'Stonegate Pass',position:'0,1'},
  {id:'EN059',name:'Lost Forge Cache',site:'L089',severity:7,reward:'Rare material',item:'LT065',stock:['LT037','LT065'],
   remains:['LT037'],first:'vanish',movement:'Stay here',position:'0,0'},
+ {id:'EN072',name:'Rare Herb Cache',quest:'Q039',event:'WE013',track:'c4Blight',site:'L138',dest:'L136',severity:5,
+  reward:'Uncommon material',item:'LT058',stock:['LT035','LT067','LT058'],remains:['LT035','LT067'],
+  first:'vanish',movement:'Rootway Crossing',position:'0,1'},
+ {id:'EN086',name:'Wreck Cache',quest:'Q050',event:'WE017',track:'c5Doomtide',site:'L173',dest:'L169',severity:5,
+  reward:'Uncommon material',item:'LT039',stock:['LT001','LT065','LT039'],remains:['LT001','LT065'],
+  first:'vanish',movement:'Breakwater',position:'0,1'},
+ {id:'EN098',name:'Glasswright Cache',quest:'Q061',event:'WE021',track:'c6Sunfall',site:'L207',dest:'L208',severity:6,
+  reward:'Uncommon material',item:'LT069',stock:['LT039','LT069','LT063'],remains:['LT039','LT063'],
+  first:'vanish',movement:'Stay here',position:'0,0'},
 ];
-for(const route of ironspineVanishRoutes)gameTest(`EQ108 ${route.id} solo native ${route.name} keeps its printed damage and reward order`,async({page,server},info)=>{
+for(const route of regionalCacheVanishRoutes)gameTest(`EQ108 ${route.id} solo native ${route.name} keeps its printed damage and reward order`,async({page,server},info)=>{
  await open(page,server);
- await page.evaluate(({id,site,severity,stock})=>{
-  init('Q025',['Aldric']);lobbyClose();
-  lobbySetMultiplayerControls('local','LOCALIRONSPINEVANISH','Aldric');
+ await page.evaluate(({id,site,severity,stock,quest='Q025',event='WE009',track='c3Instability',dest='L094'})=>{
+  init(quest,['Aldric']);lobbyClose();
+  lobbySetMultiplayerControls('local','LOCALCACHEVANISH','Aldric');
   const tile=code=>{
    const authored=LOCS.find(row=>row.id===code);
    if(!authored)throw Error('Missing '+code);
    return {...structuredClone(authored),enemies:[],revealed:true,revealResolved:true,visited:true};
   };
-  g.tiles={'0,0':tile(site),'0,1':tile('L094')};
+  g.tiles={'0,0':tile(site),'0,1':tile(dest)};
   g.hero={x:0,y:0};
   const epic=g.equipmentDecks.Epic,cloakIndex=epic.indexOf('EQ108');
   if(cloakIndex<0)throw Error('Missing the physical Cloak of Vanishing');
@@ -694,7 +703,7 @@ for(const route of ironspineVanishRoutes)gameTest(`EQ108 ${route.id} solo native
   if(!card)throw Error('Missing '+id);
   Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,hp:8,conditions:[],adventureStarted32723:true,
    lootDeck:stock,encDeck:[{...card,uid:'native-'+id,fixedSeverity:severity}],encDiscard:[]});
-  Object.assign(g.campaign,{c3Instability:6,activeEvent:'WE009'});
+  Object.assign(g.campaign,{[track]:6,activeEvent:event});
   render();startEncounter('Travel',{x:0,y:0,hero:'Aldric'});
  },route);
  const read=()=>page.evaluate(item=>({

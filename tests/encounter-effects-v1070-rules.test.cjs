@@ -2447,6 +2447,56 @@ function ironspineVanish(id,pressure=6){
  return {game,encounter};
 }
 
+for(const route of [
+ {id:'EN072',quest:'Q039',event:'WE013',track:'c4Blight',site:['L138','Moonherb Glade','Grove'],dest:['L136','Rootway Crossing','Forest'],
+  stock:['LT031','LT055','LT058'],item:'LT058',choice:'herb-cache',cure:true},
+ {id:'EN086',quest:'Q050',event:'WE017',track:'c5Doomtide',site:['L173',"Wreckers' Beach",'Coast'],dest:['L169','Breakwater','Coast'],
+  stock:['LT001','LT065','LT039'],item:'LT039',choice:'wreck-cache'},
+ {id:'EN098',quest:'Q061',event:'WE021',track:'c6Sunfall',site:['L207','Salt Dunes','Desert'],dest:['L208','Scorched Road','Desert'],
+  stock:['LT039','LT069','LT063'],item:'LT069',choice:'wreck-cache'},
+])test(`EQ108 ${route.id} surviving cache damage opens the connected Move before the printed reward`,()=>{
+ const encounter=card(route.id),game=fixture(encounter),plan=pending({...encounter,uid:'physical-'+route.id},5);
+ const tile=([id,name,terrain],edges)=>({id,name,terrain,revealed:true,visited:true,enemies:[],edges});
+ game.tiles={'0,0':tile(route.site,{S:1}),'0,1':tile(route.dest,{N:1})};
+ Object.assign(game.campaign,{currentQuest:route.quest,activeEvent:route.event,[route.track]:6});
+ game.equipped.Aldric={Accessory:['EQ108']};
+ game.equippedInstances1061={Aldric:{'Accessory:0':{
+  id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'physical-cache-cloak',
+ }}};
+ game.lootDeck=[...route.stock];
+ const before=structuredClone(game),wanted={[route.choice]:'material'},move={'cloak-vanish':'0,1'};
+ assert.deepEqual(E.resolve(game,plan,wanted).choice?.options,[{value:'stay',label:'Stay here'},{value:'0,1',label:route.dest[1]}]);
+ assert.equal(E.resolve(game,plan,move).choice.key,route.choice);
+ assert.deepEqual(game,before);
+ const result=E.resolve(game,plan,{...wanted,...move});
+ assert.ok(result.game,result.error);
+ const settled=result.game;
+ assert.deepEqual(settled.hero,{x:0,y:1});
+ assert.equal(settled.actions,before.actions);
+ assert.equal(settled.hp,before.hp-1);
+ assert.deepEqual(settled.heroRuntimeStates.Rowan,before.heroRuntimeStates.Rowan);
+ assert.equal(settled.cloakVanish1061.uses.Aldric.length,1);
+ assert.ok(S.has(settled,'Hidden'));
+ assert.deepEqual(settled.lootDeck,route.stock.filter(id=>id!==route.item));
+ assert.equal(settled.inventory.Aldric.find(row=>row.id===route.item).qty,1);
+ assert.deepEqual(settled.encDiscard.map(row=>row.uid),['physical-'+route.id]);
+ assert.match(E.resolve(settled,plan,{...wanted,...move}).error,/already resolved/);
+
+ if(route.cure)game.campaign.c4FirstCureDistilled=true;else game.conditions.push('Guarded');
+ const prevented=E.resolve(game,plan,wanted).game;
+ assert.equal(prevented.hp,before.hp);
+ assert.equal(prevented.cloakVanish1061,undefined);
+ assert.deepEqual(prevented.lootDeck,settled.lootDeck);
+ assert.match(E.resolve(game,plan,{...wanted,...move}).error,/requires damage/);
+
+ delete game.campaign.c4FirstCureDistilled;
+ game.conditions=before.conditions;
+ game.hp=1;
+ const defeated=E.resolve(game,plan,wanted).game;
+ assert.equal(defeated.hp,0);
+ assert.equal(defeated.cloakVanish1061,undefined);
+});
+
 test('EQ108 Falling Scree spends Vanish after the single surviving hit and before the physical Ore',()=>{
  const {game,encounter}=ironspineVanish('EN046',6),plan=pending({...encounter,uid:'physical-falling-scree'},2);
  game.lootDeck=['LT001','LT037'];

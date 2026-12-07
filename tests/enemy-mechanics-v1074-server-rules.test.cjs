@@ -24128,3 +24128,100 @@ test('Q002 paid Travel draws the Wolf Rider Sweep and a Scout raids only after i
  assert.deepEqual(advanced.campaign.q002.wagons.map(w=>w.supply),[2,3]);
  assert.deepEqual(advanced.campaign.q002[R.q002WagonRaidField],saved.campaign.q002[R.q002WagonRaidField]);
 });
+
+for(const scenario of ['Exposed hit','Ethereal prevention','original Attack defeat','decline','Hidden only'])test(
+ `EQ041 Lyra’s paid Death from the Shadows keeps its primary effects (${scenario})`,async t=>{
+ const rules=require('../public/twinfang-flurry-1061.js'),healing=require('../public/healing-summons-rules-33627.js');
+ const hero='Lyra',prevented=scenario==='Ethereal prevention',primaryDefeat=scenario==='original Attack defeat';
+ const noStealth=scenario==='Hidden only',exposed=!primaryDefeat,decline=scenario==='decline';
+ const card={id:'H002-020',uid:'physical-death-from-shadows',name:'Death from the Shadows',speed:'Action',cost:2};
+ const other=['H002-001','H002-003','H002-006','H002-012'].map(id=>({id,uid:`held-${id}`}));
+ const stock=['H002-002','H002-004','H002-010','H002-011'].map(id=>({id,uid:`deck-${id}`}));
+ const hp=primaryDefeat?9:prevented?7:28,route=rules.cardRoute(hero,card.id);
+ const {a,b,name}=await room(prevented?'E031':'E001',{enemy:{hp,max:hp,armor:0,conditions:exposed?['Exposed']:[]},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};
+  g.equippedInstances1061={Lyra:{Weapon:{id:'EQ041',instanceId:'exact-death-from-shadows-blades'}}};
+  Object.assign(g.lyra,{conditions:[noStealth?'Hidden':'Stealth'],stealth:!noStealth});
+  g.lyraHand=[card,...other];g.lyraDeck=stock;enemy.activatedRound=g.round;
+  g.tiles[primaryDefeat?'0,0':'2,0'].enemies.push({...copy(C.get('E001')),hp:20,max:20,enemyId:'E001',enemyUid1074:'unrelated-death-target'});
+ }});
+ const read=async(client=b)=>(await client.canonical()).data.game;
+ const opening=await read();
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-opening.lyra.actions,reason:'prepare-death-from-shadows-budget'})).type,'TURN_COMMAND_ACK');
+ const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ const held=before.lyraHand.filter(row=>row.uid!==card.uid),[top,...stockAfterDraw]=before.lyraDeck;
+ assert.ok(top?.uid);
+ const damage=12+2*Number(exposed);
+ const paid=damagePacket(before,damage,{attackerKind:'hero',equipmentCard1061:card.id,
+  deathFromShadowsCard1061:{cardUid:card.uid,selectedEnemyId:enemyId}},enemyId);
+ const wire={id:'death-from-shadows-primary',changes:[],enemyEvents1074:[paid.event],
+  ...(primaryDefeat?{}:{weaponAttack33621:{[route.claim]:{cardUid:card.uid}}})};
+ const pay=client=>client.rpc('COMBAT_COMMAND','',wire);
+ if(noStealth){
+  assert.equal((await pay(a)).type,'COMBAT_COMMAND_REJECTED');
+  const after=await read();assert.equal(after.lyra.actions,2);assert.equal(S.has(after.lyra,'Hidden'),true);
+  assert.equal(one(after).hp,hp);assert.deepEqual(after.lyraHand,before.lyraHand);return;
+ }
+ assert.equal((await b.rpc('COMBAT_COMMAND','',{...wire,hero})).type,'COMBAT_COMMAND_REJECTED');
+ if(!primaryDefeat){
+  const wrong=await a.rpc('COMBAT_COMMAND','',{...wire,weaponAttack33621:{[route.claim]:{cardUid:'not-the-signature'}}});
+  assert.match(wrong.data.reason,/exact paid Death from the Shadows/);
+ }
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await pay(a)).data.reason,/Death from the Shadows could not be saved/);
+  const rolledBack=await read();assert.equal(S.has(rolledBack.lyra,'Stealth'),true);
+  assert.equal(one(rolledBack).hp,hp);assert.equal(rolledBack.lyra.actions,2);
+  assert.deepEqual(rolledBack.lyraHand,before.lyraHand);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const ack=await pay(a);assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ assert.equal((await pay(a)).data.duplicate,true);
+ const pending=await read(),offer=rules.cardOffer(pending,hero),moves=healing.passiveChoices(pending,hero);
+ assert.equal(pending.lyra.actions,0);assert.equal(S.has(pending.lyra,'Stealth'),primaryDefeat);
+ assert.deepEqual(pending.lyraDiscard.map(row=>row.uid),[card.uid]);
+ assert.deepEqual(pending.lyraHand,primaryDefeat?[...held,top]:held);
+ assert.deepEqual(pending.lyraDeck,primaryDefeat?stockAfterDraw:before.lyraDeck);
+ const alive=W.find(pending,enemyId,false)?.en;
+ if(primaryDefeat){
+  assert.equal(alive,undefined);assert.equal(offer,null);assert.equal(moves.length,1);assert.equal(moves[0].cardId,card.id);
+ }else{
+  assert.equal(alive.hp,hp-(prevented?0:damage));assert.equal(S.has(alive,'Exposed'),false);assert.deepEqual(moves,[]);
+  assert.deepEqual([offer?.cardId,offer?.cardUid,offer?.eventId,offer?.enemyId,offer?.weapon],
+   [card.id,card.uid,paid.eventId,enemyId,'exact-death-from-shadows-blades']);
+ }
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.terminate();await closed;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const restored=await read(resumed);
+ assert.deepEqual(rules.cardOffer(restored,hero),offer);assert.deepEqual(healing.passiveChoices(restored,hero),moves);
+ if(primaryDefeat){
+  const moved=await resumed.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:moves[0].id,tileKey:'1,0'});
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+  assert.equal(moved.data.result.cost,0);
+  const finished=await read();assert.equal(finished.lyra.x,1);assert.equal(S.has(finished.lyra,'Stealth'),true);
+  assert.deepEqual(finished.lyraHand,[...held,top]);return;
+ }
+ const {receiptId,eventId}=offer;
+ if(decline){
+  const skipped=await resumed.rpc('MECHANICS_COMMAND',route.decline,{receiptId,eventId});
+  assert.equal(skipped.type,'MECHANICS_COMMAND_ACK',skipped.data.reason);
+  assert.equal(one(await read()).hp,alive.hp);return;
+ }
+ const reply=await resumed.rpc('COMBAT_COMMAND','',{id:'death-from-shadows-twin',changes:[],
+  weaponAttack33621:{[route.accept]:{receiptId,eventId,enemyId}}});
+ assert.equal(reply.type,'COMBAT_COMMAND_ACK',reply.data.reason);
+ const after=await read(),remaining=W.find(after,enemyId,false)?.en;
+ assert.equal(remaining?.hp??0,Math.max(0,alive.hp-7));
+ assert.equal(S.isConcealed(after.lyra),false);assert.deepEqual(healing.passiveChoices(after,hero),[]);
+ assert.deepEqual(after.lyraHand,held);assert.deepEqual(after.lyraDeck,before.lyraDeck);assert.equal(after.lyra.actions,0);
+ assert.equal(after.tiles['2,0'].enemies[0].hp,20);
+ if(prevented){
+  const flurry=rules.offer(after,hero);assert.equal(flurry?.secondEventId,route.eventPrefix+'death-from-shadows-twin');
+  const moved=await resumed.rpc('MECHANICS_COMMAND',rules.op,{eventId:flurry.secondEventId,tileKey:'1,0'});
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);assert.equal(moved.data.result.cost,0);
+ }else assert.equal(rules.offer(after,hero),null);
+ t.diagnostic(JSON.stringify({opening:paid.event.afterDamage,secondary:alive.hp-(remaining?.hp??0),card:card.uid}));
+});

@@ -540,3 +540,27 @@ test('EQ041 Shadow Ambush needs the exact two-Action Stealth card and preserves 
  assert.equal(Flurry.offer(restored,hero),null);
  assert.deepEqual(Healing.passiveChoices(restored,hero),[]);
 });
+
+test('EQ041 Death from the Shadows saves the weapon follow-up after spending the Stealth-only signature',()=>{
+ const g=game(),hero='Lyra',card={id:'H002-020',uid:'signature-paid',cost:2,speed:'Action'};
+ g.activeHero=hero;Object.assign(g.lyra,{x:0,actions:2,conditions:['Hidden'],statusActivation33627:{start:'lyra-turn'}});
+ g.equipped.Lyra={Weapon:'EQ041',Accessory:[]};g.lyraHand=[card];g.lyraDiscard=[];
+ const enemy={...foe('E001','original-defeat-target'),hp:28,max:28,armor:0,conditions:['Exposed']};
+ g.tiles['0,0'].enemies.push(enemy);
+ assert.equal(Flurry.lyraCardReady(g,hero,card),false);
+ g.lyra.conditions.push('Stealth');
+ assert.equal(Flurry.lyraCardReady(g,hero,{...card,cost:1}),false);
+ assert.equal(Flurry.lyraCardReady(g,hero,{...card,uid:'not-in-hand'}),false);
+ assert.equal(Flurry.lyraCardReady(g,hero,card),true);
+ g.lyra.actions=0;g.lyraDiscard.push(g.lyraHand.shift());S.breakConcealment(g.lyra);
+ assert.equal(W.damageEnemy(g,enemy,14,{attackerId:hero,attackerKind:'hero',isAttack:true}).damage,14);
+ S.remove(enemy,'Exposed');
+ const hit={eventId:'paid-signature-hit',enemyId:enemy.enemyUid1074,hpAfter:enemy.hp,tileAfter:'0,0'};
+ assert.ok(Flurry.armCard(g,hero,{...hit,receiptId:'paid-signature',cardUid:card.uid,cardId:card.id},hit));
+ const restored=JSON.parse(JSON.stringify(g)),offer=Flurry.cardOffer(restored,hero),route=Flurry.cardRoute(hero,offer.cardId);
+ assert.equal(offer.cardUid,card.uid);
+ assert.equal(S.isConcealed(restored.lyra),false);
+ assert.deepEqual(Healing.passiveChoices(restored,hero),[]);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,melee:true,equipmentCard1061:'BASIC-EQ',eventId:route.eventPrefix+hit.eventId};
+ assert.equal(Flurry.cardAttackAmount(restored,hero,Flurry.cardTarget(restored,hero),attack,offer),7);
+});

@@ -19,16 +19,19 @@
   decline:'DECLINE_TWINFANG_BACKSTAB_1061',eventPrefix:'TWINFANG-BACKSTAB:'};
  const shadowAmbushRoute={cardId:'H002-005',cost:2,requiresStealth:true,claim:'twinfangShadowAmbush1061',accept:'acceptTwinfangShadowAmbush1061',
   decline:'DECLINE_TWINFANG_SHADOW_AMBUSH_1061',eventPrefix:'TWINFANG-SHADOW-AMBUSH:'};
+ const deathFromShadowsRoute={cardId:'H002-020',cost:2,requiresStealth:true,claim:'twinfangDeathFromShadows1061',
+  accept:'acceptTwinfangDeathFromShadows1061',decline:'DECLINE_TWINFANG_DEATH_FROM_SHADOWS_1061',eventPrefix:'TWINFANG-DEATH-FROM-SHADOWS:'};
  function cardRoute(hero,cardId){
   if(hero==='Lyra'&&cardId===exposeWeaknessRoute.cardId)return exposeWeaknessRoute;
   if(hero==='Lyra'&&cardId===backstabRoute.cardId)return backstabRoute;
   if(hero==='Lyra'&&cardId===shadowAmbushRoute.cardId)return shadowAmbushRoute;
+  if(hero==='Lyra'&&cardId===deathFromShadowsRoute.cardId)return deathFromShadowsRoute;
   const route=Object.hasOwn(cardRoutes,hero)?cardRoutes[hero]:null;
   return route&&(cardId===undefined||route.cardId===cardId)?route:null;
  }
  function cardDeclineOp(hero,op){
   return typeof op==='string'&&(op===cardRoute(hero)?.decline||hero==='Lyra'&&
-   [exposeWeaknessRoute.decline,backstabRoute.decline,shadowAmbushRoute.decline].includes(op));
+   [exposeWeaknessRoute.decline,backstabRoute.decline,shadowAmbushRoute.decline,deathFromShadowsRoute.decline].includes(op));
  }
  const location=(game,hero)=>W().key(S().position(game,hero));
  function copyId(game,hero){
@@ -134,7 +137,8 @@
   const store=W().state(game),entries=store[precisionField]??={};
   if(entries[hero]?.activation===activation&&!entries[hero].declineCommand)return null;
   entries[hero]={receiptId,cardUid,eventId,enemyId,activation,weapon,from,round:game.round,actions:Number(S().body(game,hero).actions)};
-  if([exposeWeaknessRoute.cardId,backstabRoute.cardId,shadowAmbushRoute.cardId].includes(cardId))entries[hero].cardId=cardId;
+  if([exposeWeaknessRoute.cardId,backstabRoute.cardId,shadowAmbushRoute.cardId,deathFromShadowsRoute.cardId].includes(cardId))
+   entries[hero].cardId=cardId;
   if(cardTarget(game,hero))return entries[hero];
   delete entries[hero];
   return null;
