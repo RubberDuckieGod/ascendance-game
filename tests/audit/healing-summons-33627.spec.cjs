@@ -1008,20 +1008,24 @@ for(const {hero,card,name} of sunhammerSecondaries)test(`EQ115 Sunhammer attribu
  }
 });
 
-function prepareSharedCaveInMovement(){
+function prepareSharedCaveInMovement(settings){
+ const rocket=settings?.rocket===true;
  const mine=structuredClone(LOCS.find(tile=>tile.id==='L018'));
  const cavern=structuredClone(LOCS.find(tile=>tile.id==='L026'));
- for(const tile of [mine,cavern])Object.assign(tile,{revealed:true,visited:true,enc:false,enemies:[],
+ const echo=rocket?structuredClone(LOCS.find(tile=>tile.id==='L034')):null;
+ const route=echo?[mine,cavern,echo]:[mine,cavern];
+ for(const tile of route)Object.assign(tile,{revealed:true,visited:true,enc:false,enemies:[],
   revealResolved:true,firstVisitTriggered:true,firstVisitUsed:true,searchCount:0,searchLimit:1});
  Object.assign(mine,{rubble1058:true,rubbleIntroducedDifficultTerrain1058:true,
   traits:[...mine.traits,'Difficult Terrain']});
- g.tiles={'0,0':mine,'1,0':cavern};
- g.pool=g.pool.filter(tile=>!['L018','L026'].includes(tile.id));
+ g.tiles=Object.fromEntries(route.map((tile,index)=>[`${index},0`,tile]));
+ g.pool=g.pool.filter(tile=>!route.some(placed=>placed.id===tile.id));
  g.round=10;
  Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
  g.searchDeck=[{...SEARCH.find(card=>card.id==='SD058'),uid:'movement-shared-cave-in'}];
  g.partySearchDiscard1058=[];
  if(!ascEnemyWorld1074.openRevealedConnection(g,'0,0','1,0'))throw Error('Abandoned Mine must connect to Crystal Cavern.');
+ if(echo&&!ascEnemyWorld1074.openRevealedConnection(g,'1,0','2,0'))throw Error('Crystal Cavern must connect to Echoing Chamber.');
  render();
 }
 function sharedCaveInMovementView(actor){
@@ -1029,7 +1033,8 @@ function sharedCaveInMovementView(actor){
  return {quest:g.campaign.currentQuest,position:[hero.x,hero.y],hp:hero.hp,actions:hero.actions,
   hand:hero.hand.map(card=>card.uid),discard:hero.discard.map(card=>card.uid),
   weak:!!mine.rubble1058,rubble:mine.rubbleSearch===true,traits:mine.traits,searches:mine.searchCount,
-  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),rocketBonus:!!hero.rocketBootsBonus1068};
+  searchDiscard:(g.partySearchDiscard1058||[]).map(card=>card.id),rocketBonus:!!hero.rocketBootsBonus1068,
+  rocketPending:!!hero.rocketBootsMove1068};
 }
 async function chooseGuidedPath(page,destination){
  await page.locator('#runtimeHeroHand').getByRole('button',{name:/Guided Path/}).click();
@@ -1070,6 +1075,48 @@ for(const {actor,id,name,choose,recovery,attachment} of [
   await check(peer??owner,settled);
   for(const client of pages)expect(client.healSummonErrors).toEqual([]);
   await info.attach(attachment,{body:JSON.stringify({actor,hosted,initial,staged,settled}),contentType:'application/json'});
+ }finally{await room?.close()}
+});
+
+for(const hosted of [false,true])test(`H010-016 Rocket Boots pays SD058 shared Rubble once and completes both steps in ${hosted?'two clients':'solo'}`,async({browser,page},info)=>{
+ test.setTimeout(60000);
+ const settings={rocket:true};
+ const room=hosted?await nativeRoom(browser,'Mira','H010-016',prepareSharedCaveInMovement,settings):null;
+ if(!room){await solo(page,'Mira','H010-016');await page.evaluate(prepareSharedCaveInMovement,settings);}
+ const pages=room?.pages??[page],[owner,peer]=pages;
+ const read=client=>client.evaluate(sharedCaveInMovementView,'Mira');
+ const check=(client,snapshot)=>expect.poll(()=>read(client)).toEqual(snapshot);
+ try{
+  const initial=await read(owner);
+  expect(initial).toMatchObject({quest:'Q009',position:[0,0],actions:3,weak:true,rubble:false,rocketBonus:false,rocketPending:false});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(()=>pSearch?.card?.id==='SD058');
+  await owner.locator('#resolveSearch').click();
+  const armed={...initial,actions:2,rubble:true,searches:1,searchDiscard:['SD058']};
+  for(const client of pages)await check(client,armed);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Rocket Boots/}).click();
+  await owner.getByRole('dialog',{name:/Rocket Boots: choose your first connected Location/})
+   .getByRole('button',{name:'Crystal Cavern',exact:true}).click();
+  await owner.getByRole('dialog',{name:'Rocket Boots',exact:true})
+   .getByRole('button',{name:'Offer a second Move after entry',exact:true}).click();
+  const first={...armed,position:[1,0],actions:0,weak:false,rubble:false,rocketBonus:true,rocketPending:true,
+   traits:initial.traits.filter(trait=>trait!=='Difficult Terrain'),
+   hand:initial.hand.filter(uid=>uid!=='healing-summon-card'),discard:[...initial.discard,'healing-summon-card']};
+  for(const client of pages)await check(client,first);
+  await owner.locator('#rocketBootsContinue1068').click();
+  await owner.getByRole('dialog',{name:'Rocket Boots: choose your second connected Location'})
+   .getByRole('button',{name:'Echoing Chamber',exact:true}).click();
+  if(peer)await expect.poll(()=>owner.evaluate(()=>ascRoomTurn33618.state()?.passed?.Mira)).toBe(true);
+  const {rocketBonus,...firstMovement}=first;
+  const settled={...firstMovement,position:[2,0],rocketPending:false};
+  for(const client of pages)await expect.poll(()=>read(client)).toMatchObject(settled);
+  if(peer){
+   await peer.evaluate(()=>mpSocket.close());await peer.waitForFunction(()=>!mpConnected());
+   await peer.evaluate(()=>mpConnect());await peer.waitForFunction(()=>mpJoinReady&&mpConnected());
+  }else await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+  await expect.poll(()=>read(peer??owner)).toMatchObject(settled);
+  for(const client of pages)expect(client.healSummonErrors).toEqual([]);
+  await info.attach('rocket-boots-shared-rubble',{body:JSON.stringify({hosted,initial,armed,first,settled}),contentType:'application/json'});
  }finally{await room?.close()}
 });
 

@@ -24,6 +24,11 @@ test('The Dragon’s Perch Ancient Dragon Hoard draws the finite Ember only as a
  assert.equal(hoard.options(other,other.tiles['0,0'],'Aldric').length,0);
  const noEmber=state();noEmber.lootDeck=['LT023','LT001'];
  assert.deepEqual(hoard.award(noEmber,noEmber.tiles['0,0'],'Aldric','loot',{random:()=>0}).itemIds,['LT023','LT001']);
+ const sealed=state(),sealedEmber={id:'LT147',qty:1,sealed:true};
+ sealed.lootDeck=[sealedEmber,'LT023','LT001'];
+ assert.deepEqual(hoard.award(sealed,sealed.tiles['0,0'],'Aldric','loot',{random:()=>0}).itemIds,['LT023','LT001']);
+ assert.deepEqual(sealed.lootDeck,[sealedEmber]);
+ assert.equal(world.dragonfireAvailable(sealed,'Aldric'),false);
 });
 
 test('Dragonfire needs positive actual Attack damage to the same living target and adds one direct point once',()=>{

@@ -1242,6 +1242,9 @@ const catalogueCrafting=[
  {id:'CR018',site:['L000','Stonebrook'],tool:'Bowyer Bench',profession:'Blacksmithing',tier:'II',time:4,
   unlock:'Complete Q003 or restore Fallen Watchtower',materials:[['LT044',2],['LT054',1],['LT069',1]],
   result:'EQ113',rarity:'Uncommon',gold:38,discount:0,mastery:2},
+ {id:'CR026',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',time:5,
+  unlock:'Crafting Tier III',materials:[['LT039',2],['LT043',2],['LT069',1]],
+  result:'EQ031',rarity:'Rare',gold:70,discount:5,mastery:4,peerShortfall:'LT043'},
  {id:'CR036',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Blacksmithing',tier:'IV',time:6,
   unlock:'Crafting Tier IV',materials:[['LT039',3],['LT060',2],['LT068',1],['LT085',1]],
   result:'EQ007',rarity:'Epic',gold:150,discount:5,mastery:7},
@@ -1251,6 +1254,9 @@ const catalogueCrafting=[
  {id:'CR085',site:['L000','Stonebrook'],tool:'Enchanting Table',profession:'Enchanting',tier:'III',time:5,
   unlock:'Crafting Tier III',materials:[['LT043',2],['LT102',1],['LT061',2]],
   result:'EQ063',rarity:'Rare',gold:90,discount:0,mastery:4},
+ {id:'CR087',site:['L129','Spirit Court'],tool:'Enchanting Table',profession:'Enchanting',tier:'II',time:3,
+  unlock:'Crafting Tier II',materials:[['LT047',1],['LT061',1],['LT069',1]],
+  result:'EQ070',rarity:'Uncommon',gold:50,discount:0,mastery:2},
  {id:'CR088',site:['L000','Stonebrook'],tool:'Enchanting Table',profession:'Enchanting',tier:'III',time:4,
   unlock:'Crafting Tier III',materials:[['LT104',1],['LT061',1],['LT067',1]],
   result:'EQ071',rarity:'Rare',gold:85,discount:0,mastery:4},
@@ -1296,6 +1302,11 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},
    history:[completed],lastQuestOutcome:completed});
  }
+ if(siteId==='L129'){
+  const completed={quest:'Q046',event:'WE016',day:9,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:completed.quest,activeEvent:completed.event,day:10,questStatus:{Q046:'Completed'},
+   history:[completed],lastQuestOutcome:completed,c4SavedSites:['L129'],factionReputation3342:{spiritCourt:1}});
+ }
  if(['Arcane Forge','Master Workbench'].includes(spec.tool)){
   const completed={quest:'Q025',event:'WE009',day:12,outcome:'Completed'};
   game.campaign.history=unearned?[]:[completed];
@@ -1317,6 +1328,7 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  Object.assign(game.lyra,{x:0,actions:1});
  const materials=spec.materials.map(([id,qty])=>id.startsWith('EQ')?{key:`equipment:${id}`,kind:'equipment',id,qty}:item(id,qty));
  game.inventory={Aldric:structuredClone(materials),Lyra:structuredClone(materials.filter(row=>row.kind==='loot'))};
+ if(spec.peerShortfall)game.inventory.Lyra.find(row=>row.id===spec.peerShortfall).qty--;
  game.lootDiscard=['LT015'];
  const refinement=spec.result.startsWith('LT');
  game.lootDeck=refinement?['LT039',spec.result,'LT015']:['LT039'];
@@ -1377,6 +1389,9 @@ test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite
    [trial=>{trial.gold=price-1;},/Gold/],
   ];
   if(spec.id==='CR149')failedQuotes.push([trial=>{trial.campaign.professionMastery3280.Blacksmithing=3;},/Blacksmithing Tier III/]);
+  if(spec.peerShortfall)failedQuotes.push([trial=>{trial.equipmentDecks[spec.rarity]=[];},/available/]);
+  if(spec.id==='CR026')failedQuotes.push([
+   trial=>{trial.tiles['0,0']={id:'L094',name:'Stonegate Pass',revealed:true,enemies:[]};},/Requires Master Forge/]);
   const masteryProfession=spec.masteryProfession??spec.profession;
   if(spec.mastery)failedQuotes.push([trial=>{trial.campaign.professionMastery3280[masteryProfession]--;},
    new RegExp(`${masteryProfession} Tier ${spec.tier}`)]);
@@ -1417,7 +1432,7 @@ test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite
   const peer=await lyra.wait(0,packet=>packet.type==='STATE'&&packet.revision===accepted.revision);
   const empty=await lyra.command({...command,id:'second-hero-no-stock'});
   assert.equal(empty.type,'DOWNTIME_COMMAND_REJECTED');
-  assert.match(empty.data.reason,spec.equipmentSlot?/Missing/:/already has the only printed|available/);
+  assert.match(empty.data.reason,spec.equipmentSlot||spec.peerShortfall?/Missing/:/already has the only printed|available/);
   assert.deepEqual((await lyra.state()).data.game,peer.data.game);
   for(const player of players)player.socket.terminate();
   await stopHost(host);

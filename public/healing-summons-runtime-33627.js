@@ -536,7 +536,7 @@ async function continueRocketBoots(){
   !g.healingEntries33627?.[h]&&!R.passiveChoices(g,h).length);
  pending=true;
  try{
-  const options=R.moveError(g,h)?[]:R.neighbors(g,h);
+  const options=R.moveError(g,h)?[]:R.choices(g,h,'H010-016').locations;
   const choice=await choices.choose([{key:null,t:{name:'Stop moving'}},...options],'Rocket Boots: choose your second connected Location',q=>q.t.name,true);
   if(!choice)return {cancelled:true};
   const entryChoices=choice.key?await cardMoveEntryChoices(h,choice.key,choices,true):{[h]:{}};

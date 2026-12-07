@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -55,18 +55,20 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   Object.assign(g.tiles['1,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']});
   const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN009');g.encDeck=[{...card,fixedSeverity:en009}];
  }
- if(movementCard==='H010-015'){
+ if(movementCard==='H010-015'||movementCard==='H010-016'){
   g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';g.equipped.Mira={Accessory:[]};g.inventory.Mira=[];g.levels.Mira=1;
+  const name=movementCard==='H010-015'?'Grapple Launcher':'Rocket Boots';
   g.heroRuntimeStates.Mira={x:0,y:0,hp:5,maxHp:9,actions:3,conditions:[],discard:[],
-   hand:[{id:'H010-015',uid:'exact-movement',name:'Grapple Launcher',cost:1,speed:'Action',category:'Movement'}],
-   deck:[{id:'H010-001',uid:'opening-precision-bolt'},{id:'H010-002',uid:'opening-repeating-shot'}]};
+   hand:[{id:movementCard,uid:'exact-movement',name,cost:1,speed:'Action',category:'Movement'}],
+   deck:[{id:'H010-001',uid:'opening-precision-bolt',name:'Precision Bolt',cost:1,speed:'Action',category:'Attack'},
+    {id:'H010-002',uid:'opening-repeating-shot'}]};
  }else if(movementCard){
   const wings=movementCard==='H003-017';
   g.heroRuntimeStates.Elara.hand=[{id:movementCard,uid:'exact-movement',name:wings?'Wings of Mercy':'Guided Path',cost:wings?2:1,category:'Movement',speed:'Action'}];
   g.levels.Elara=1;g.equipped.Elara.Accessory=[];
   if(wings){g.hero.x=1;g.conditions=['Bleeding','Poisoned'];}
  }
- if(caveInMovement){
+ if(caveInMovement||rocketCaveLeg){
   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',
    traits:['Underground','Mine','Difficult Terrain'],rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
@@ -74,6 +76,17 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   if(blockedCaveExit)g.tiles['0,0'].edges.E={open:true,blocked:true};
   g.searchDeck=[{id:'SD058',uid:'physical-cave-in',name:'Cave-In',elig:['Cave','Mine'],
    text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'}];
+  if(rocketCaveLeg==='first'){
+   const cavern=g.tiles['1,0'];cavern.edges.E=true;
+   g.tiles['2,0']={...clone(cavern),id:'L034',name:'Echoing Chamber',traits:['Underground','Echoing Chamber'],edges:{W:true}};
+  }
+  if(rocketCaveLeg==='second'){
+   const mine=g.tiles['0,0'],cavern=g.tiles['1,0'];mine.edges.W=true;
+   cavern.enemies=[{id:'E001',name:'Goblin Raider',hp:12,maxHp:12,armor:0,conditions:[]}];
+   const entrance={...clone(cavern),id:'L012',name:'Cave Entrance',traits:['Outdoor','Cave Entrance'],edges:{E:true},enemies:[]};
+   g.tiles={'0,0':entrance,'1,0':mine,'2,0':cavern};
+   g.activeHero='Aldric';g.partyHeroes=['Aldric','Mira'];g.hero.x=1;g.actions=3;
+  }
  }
  if(lostChild){g.encDeck=[{id:'EN019',name:'Lost Child',type:'Story',a:'Return child: +1 Reputation',b:'Search: spend 1 Action next quest to gain +1 Reputation and 10 Gold',c:'1 E020 threatens child; defeat it for +1 Reputation',d:'1 E021 + 1 E020; rescue for +2 Reputation',reward:'Reputation and Gold as listed'}];}
  if(rally){
@@ -1408,6 +1421,109 @@ test(`${name} and SD058 shared Rubble: authenticated ${scenario}`,{timeout:20000
   assert.deepEqual(view((await r.a.canonical()).data.game),expected);
   assert.deepEqual(view((await r.b.canonical()).data.game),expected);
   assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+ }finally{await r.close()}
+});
+
+for(const {leg,scenario} of [
+ {leg:'first',scenario:'paid'},{leg:'first',scenario:'unaffordable'},
+ {leg:'second',scenario:'paid'},{leg:'second',scenario:'unaffordable'},{leg:'second',scenario:'blocked'},
+])test(`Rocket Boots and SD058 shared Rubble: authenticated ${leg} step ${scenario}`,{timeout:20000},async()=>{
+ const r=await room({movementCard:'H010-016',rocketCaveLeg:leg,blockedCaveExit:scenario==='blocked'});
+ const mineKey=leg==='first'?'0,0':'1,0',mira=leg==='first'?r.a:r.b,peer=leg==='first'?r.b:r.a;
+ const file=path.join(r.dir,r.name+'.json'),moveId='paid-cave-in-rocket-boots',continueId='second-cave-in-rocket-boots';
+ const view=g=>{
+  const hero=g.heroRuntimeStates.Mira,mine=g.tiles[mineKey];
+  return {x:hero.x,actions:hero.actions,hand:uids(hero.hand),discard:uids(hero.discard),
+   continuation:hero.rocketBootsMove1068?.id,bonus:hero.rocketBootsBonus1068?.token,end:hero.statusActivation33627?.end,
+   weak:mine.rubble1058,rubble:mine.rubbleSearch,traits:mine.traits,searches:mine.searchCount,
+   searchDiscard:uids(g.partySearchDiscard1058||[])};
+ };
+ const read=async actor=>view((await actor.canonical()).data.game);
+ const saved=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const adjust=async delta=>{
+  const result=await mira.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta,reason:'rocket-boots-prior-action'});
+  assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
+ };
+ try{
+  if(leg==='first'&&scenario==='unaffordable')await adjust(-1);
+  const draw=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:mineKey,eligibleCardIds:['SD058']});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.uid,'physical-cave-in');
+  const search=await r.a.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+  assert.equal(search.data.result.caveInSearch1061,'Abandoned Mine');
+  if(leg==='second'){
+   const passed=await r.a.rpc('TURN_COMMAND','PASS');assert.equal(passed.type,'TURN_COMMAND_ACK',passed.data.reason);
+   const claim=await mira.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   if(scenario==='unaffordable')await adjust(-2);
+  }
+  const before=await read(mira);
+  assert.equal(before.x,0);
+  assert.equal(before.actions,scenario==='unaffordable'?1:leg==='first'?2:3);
+  assert.equal(before.weak,true);assert.equal(before.rubble,true);assert.equal(before.searches,1);
+  assert.deepEqual(before.searchDiscard,['physical-cave-in']);
+  const played=await mira.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:moveId,cardId:'H010-016',cardUid:'exact-movement',tileKey:'1,0',continueMove:true});
+  if(leg==='first'&&scenario==='unaffordable'){
+   assert.equal(played.type,'MECHANICS_COMMAND_REJECTED');assert.match(played.data.reason,/needs 1 additional Action/);
+   assert.deepEqual(await read(peer),before);assert.deepEqual(saved(),before);return;
+  }
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);assert.equal(played.data.result.continueMove,true);
+  const staged=await read(peer);
+  assert.ok(staged.bonus);
+  assert.deepEqual(staged,{...before,x:1,actions:before.actions-(leg==='first'?2:1),hand:before.hand.filter(uid=>uid!=='exact-movement'),
+   discard:[...before.discard,'exact-movement'],continuation:moveId,bonus:staged.bonus,
+   ...(leg==='first'?{weak:undefined,rubble:undefined,traits:['Underground','Mine']}:{})});
+  const next=(tileKey='2,0',id=continueId)=>mira.rpc('MECHANICS_COMMAND','ROCKET_BOOTS_CONTINUE',{id,moveId,tileKey});
+  if(scenario!=='paid'){
+   const refused=await next();assert.equal(refused.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(refused.data.reason,scenario==='blocked'?/connected revealed Location/:/needs 1 additional Action/);
+   assert.deepEqual(await read(peer),staged);assert.deepEqual(saved(),staged);
+   const stop=await next(null,'stop-cave-in-rocket-boots');assert.equal(stop.type,'MECHANICS_COMMAND_ACK',stop.data.reason);
+   assert.equal(stop.data.result.stopped,true);
+   const turn=await peer.turn();
+   assert.equal(turn.passed.Mira,staged.actions===0);
+   const stopped={...staged,continuation:undefined,bonus:turn.passed.Mira?undefined:staged.bonus,
+    end:turn.passed.Mira?staged.bonus:staged.end};
+   assert.deepEqual(await read(peer),stopped);
+   assert.deepEqual(saved(),stopped);
+   return;
+  }
+  if(leg==='second'){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failedSave=await next();assert.equal(failedSave.type,'MECHANICS_COMMAND_REJECTED');
+    assert.match(failedSave.data.reason,/could not be saved/);
+   }finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(await read(peer),staged);assert.deepEqual(saved(),staged);
+  }
+  const completed=await next();assert.equal(completed.type,'MECHANICS_COMMAND_ACK',completed.data.reason);
+  const replay=await next();assert.ok(replay.data.duplicate||replay.type==='MECHANICS_COMMAND_REJECTED');
+  const turn=await peer.turn();
+  assert.equal(turn.passed.Mira,leg==='first');
+  const expected={...staged,x:2,actions:staged.actions-(leg==='second'?1:0),continuation:undefined,
+   bonus:turn.passed.Mira?undefined:staged.bonus,end:turn.passed.Mira?staged.bonus:staged.end,
+   weak:undefined,rubble:undefined,traits:['Underground','Mine']};
+  assert.deepEqual(await read(mira),expected);assert.deepEqual(await read(peer),expected);assert.deepEqual(saved(),expected);
+  if(leg==='second'){
+   const R=require('../public/healing-summons-rules-33627.js'),A=require('../public/enemy-hero-attack-v1074.js'),W=require('../public/enemy-world-v1074.js');
+   const state=(await mira.canonical()).data.game,cardId='H010-001',cardUid='opening-precision-bolt';
+   const [target]=R.miraTargets(state,'Mira',cardId);assert.equal(target.tileKey,'2,0');
+   const paidAttack=await mira.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId,cardUid,target});
+   assert.equal(paidAttack.type,'MECHANICS_COMMAND_ACK',paidAttack.data.reason);
+   const trial=(await mira.canonical()).data.game,receipt=R.grandReceipt(trial,'Mira'),enemy=trial.tiles['2,0'].enemies[0];
+   const plan=R.miraAttackPlan(trial,'Mira',receipt,target),base=A.preview(trial,'Mira',{key:target.tileKey});
+   assert.equal(base.breakdown.pending,1);assert.equal(plan.bonus,0);
+   const incoming=base.attackValue+plan.bonus,health=enemy.hp,beforeState=clone(enemy.enemyState1074||{});
+   const attack={eventId:'exact-rocket-boots-attack',attackerId:'Mira',attackerKind:'hero',isAttack:true,
+    ranged:true,melee:false,damageType:'Physical',equipmentCard1061:cardId,equipmentCardUid1061:cardUid};
+   const afterDamage=W.damageEnemy(trial,enemy,incoming,attack).damage;
+   const replayable={id:'exact-rocket-boots-attack-command',weaponAttack33621:{grandInventionId:receipt.id},changes:[],
+    sourceHash1074:W.C.source.sha256,enemyEvents1074:[{enemyId:enemy.roomEnemyId3301,incoming,attack,beforeState,afterDamage}]};
+   const hit=await mira.rpc('COMBAT_COMMAND','',replayable);assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+   const final=(await peer.canonical()).data.game;
+   assert.equal(final.tiles['2,0'].enemies[0].hp,health-afterDamage);
+   assert.equal(final.heroRuntimeStates.Mira.rocketBootsBonus1068,undefined);
+   assert.equal(A.preview(final,'Mira',{key:'2,0'}).breakdown.pending,0);
+  }
  }finally{await r.close()}
 });
 

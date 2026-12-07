@@ -2164,8 +2164,10 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
   const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason,combatPending33621:reason==='basic-attack-payment'||reason==='card-action-payment'});
   assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
  };
- const attack=async(tileKey,damage,card)=>{
-  if(card)await pay('card-action-payment',card.cost);else await pay();
+ const attack=async(tileKey,damage,card,alreadyPaid=false)=>{
+  if(!alreadyPaid){
+   if(card)await pay('card-action-payment',card.cost);else await pay();
+  }
   const state=await canonical(),target=state.tiles[tileKey].enemies[0],enemyId=target.roomEnemyId3301;
   const ranged=W.key(S.position(state,hero))!==tileKey,id='starter-attack-'+(++eventSerial);
   const result=await a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
@@ -2429,6 +2431,44 @@ test('EQ133 and EQ143 publish independent paid Attack receipts from real starter
  for(const save of [await canonical(),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
   assert.equal(one(save).hp,23);assert.equal(S.body(save,hero).actions,0);
   for(const id of ['EQ133','EQ143'])assert.deepEqual(starterUsed(save,hero,id),{round:1,eventId:first});
+ }
+});
+
+for(const solitary of [true,false])test(`EQ133 and EQ143 paid Lunging Strike ${solitary?'offers both on the only Enemy':'holds Single Combat with two Enemies'}`,async()=>{
+ const hero='Lucien',header='const EXTRA_CARDS=';
+ const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-002');
+ const card={...printed,uid:'lucien-original-lunging-strike'};
+ const {a,canonical,restored,attack}=await starterAttackRoom('LUNGING-STARTER-'+(solitary?'SINGLE':'MULTI'),(g,enemy)=>{
+  g.heroRuntimeStates[hero].hand=[card];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[enemy];
+  if(!solitary)g.tiles['1,0'].enemies.push({...copy(enemy),enemyUid1074:'second-lunge-enemy'});
+ });
+ const before=await canonical();
+ assert.equal(before.equipped[hero].Weapon,'EQ133');
+ assert.ok(before.equipped[hero].Accessory.includes('EQ143'));
+ assert.deepEqual(W.starterAttackBonuses(before,hero,before.tiles['1,0'].enemies[0],{isAttack:true,melee:true}),[]);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const current=await canonical(),expected=solitary?['EQ133','EQ143']:['EQ143'];
+ assert.equal(S.body(current,hero).actions,2);
+ assert.equal(S.body(current,hero).hand[0].uid,card.uid);
+ assert.deepEqual(W.starterAttackBonuses(current,hero,current.tiles['1,0'].enemies[0],{
+  isAttack:true,melee:W.starterMeleeCard(card,true),
+ }),expected);
+ const damage=solitary?9:8,eventId=await attack('1,0',damage,card,true);
+ for(const settled of [await canonical(),await restored()]){
+  assert.equal(S.body(settled,hero).actions,2);
+  assert.equal(S.body(settled,hero).x,1);
+  assert.equal(settled.tiles['1,0'].enemies[0].hp,35-damage);
+  assert.deepEqual(Object.keys(settled.enemyRules1074.receipts.starterAttackBonuses1061[hero]).sort(),expected);
+  for(const item of expected)assert.deepEqual(starterUsed(settled,hero,item),{round:1,eventId});
+  if(!solitary)assert.equal(settled.tiles['1,0'].enemies[1].hp,35);
  }
 });
 
@@ -2735,6 +2775,33 @@ for(const id of ['H011-003','H011-004','H011-007'])test(`EQ136 and EQ139 retain 
   assert.deepEqual(save.tiles['1,0'].enemies.map(enemy=>enemy.hp),[id==='H011-004'?24:25,damageType==='Fire'?29:30]);
   for(const item of ['EQ136','EQ139'])assert.deepEqual(starterUsed(save,hero,item),used);
   assert.equal(S.body(save,hero).actions,0);
+ }
+});
+
+test('H011-004 room accepts the one paid Chain Lightning hit at the third connection and saves the other Enemy',async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H011-004');
+ assert.equal(printed.cost,2);
+ assert.equal(printed.range,'Within 3 Connections');
+ const card={...printed,uid:'chain-lightning-single-at-three'};
+ const {canonical,restored,attack}=await starterAttackRoom('CHAIN-BOUNDARY',(g,enemy)=>{
+  g.equipped[hero]={Weapon:null,Armor:null,Accessory:[]};
+  g.heroRuntimeStates[hero].hand=[card];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:true,E:true},enemies:[enemy]};
+  g.tiles['4,0']={...copy(g.tiles['2,0']),edges:{W:true},enemies:[{...copy(enemy),enemyUid1074:'chain-outside-four'}]};
+ },hero);
+ const before=await canonical(),source=W.key(S.position(before,hero)),context=W.context(before,before.tiles['3,0'].enemies[0]);
+ assert.equal(W.B.distance(context,source,'3,0'),3);
+ assert.equal(W.B.distance(context,source,'4,0'),4);
+ assert.deepEqual(S.body(before,hero).hand,[card]);
+ await attack('3,0',4,card);
+ for(const game of [await canonical(),await restored()]){
+  assert.equal(S.body(game,hero).actions,1);
+  assert.equal(game.tiles['3,0'].enemies[0].hp,31);
+  assert.equal(game.tiles['4,0'].enemies[0].hp,35);
  }
 });
 

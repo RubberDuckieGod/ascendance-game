@@ -3057,6 +3057,67 @@ for(const [hero,id,title,multi,grouped] of [
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H011-004 Chain Lightning reaches exactly three connections and resolves a single eligible Enemy`,async({browser},info)=>{
+ const hero='Malachar',id='H011-004',third='Third Connection Raider',fourth='Fourth Connection Archer';
+ const measurements=[];
+ for(const inRange of [false,true]){
+  const enemies=[{id:'E002',key:'4,0',patch:{name:fourth,hp:30,max:30,armor:0}}];
+  if(inRange)enemies.unshift({id:'E001',key:'3,0',patch:{name:third,hp:30,max:30,armor:0}});
+  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:3},
+   cards:{[hero]:[id]},tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{edges:{W:true}}},enemies},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const body=runtimeHeroState('Malachar');
+   return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+  });
+  try{
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toMatchObject({actions:3,hand:[expect.any(String)],discard:[],
+    enemies:inRange?{[third]:30,[fourth]:30}:{[fourth]:30}});
+   const distances=await owner.evaluate(()=>[graphDistance(0,0,3,0),graphDistance(0,0,4,0)]);
+   expect(distances).toEqual([3,4]);
+   const attackValue=await owner.evaluate(()=>extraAttack('Malachar'));
+   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Chain Lightning · 2',exact:true});
+   await expect(card).toBeEnabled();
+   await card.click();
+   const overload=owner.getByRole('dialog',{name:'Arcane Overload'});
+   if(inRange){
+    await expect(overload).toBeVisible();
+    await expect(owner.getByRole('dialog',{name:'Chain Lightning: choose the first Enemy'})).toHaveCount(0);
+    await expect(owner.getByRole('dialog',{name:'Chain Lightning: choose the second Enemy'})).toHaveCount(0);
+    await expect(overload.getByRole('button',{name:'Overload the first Attack',exact:true})).toBeVisible();
+    await expect(overload.getByRole('button',{name:/Overload the second Attack/})).toHaveCount(0);
+    for(const page of room.pages)expect(await read(page)).toEqual(before);
+    await overload.getByRole('button',{name:'Cast without Overload',exact:true}).click();
+   }else{
+    await owner.waitForFunction(()=>g.adventureLog.includes('Chain Lightning: no legal Enemy.'));
+    await expect(overload).toHaveCount(0);
+   }
+   const after=inRange?{actions:1,hand:[],discard:[uid],enemies:{[third]:30-attackValue-2,[fourth]:30}}:before;
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   if(peer){
+    const events=await owner.evaluate(id=>enemyAudit1074.commands
+     .flatMap(({message})=>message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCard1061===id),id);
+    expect(events).toHaveLength(Number(inRange));
+    if(inRange){
+     expect(events[0].afterDamage).toBe(attackValue+2);
+     expect(events[0].attack).toMatchObject({attackerId:hero,equipmentCard1061:id,isAttack:true});
+     const actual=await canonical(peer);
+     expect(actual.tiles['3,0'].enemies[0].roomEnemyId3301).toBe(events[0].enemyId);
+     expect(actual.tiles['4,0'].enemies[0].hp).toBe(30);
+    }
+   }
+   if(inRange){
+    await reload(room,0,{claimTurn:false});
+    await expect.poll(()=>read(owner)).toEqual(after);
+   }
+   measurements.push({inRange,distances,before,after});
+  }finally{await room.close();}
+ }
+ await info.attach('chain-lightning-three-connection-scope',{contentType:'application/json',body:JSON.stringify(measurements,null,2)});
+});
+
 for(const multi of [false,true])for(const variant of ['repeat','fallback','chain','starter-chain'])test(`${multi?'Room':'Solo'}: ${variant==='starter-chain'?'EQ136 and EQ139 add one each to both paid Chain Lightning hits':variant==='chain'?'Chain Lightning limits its second Attack to a different Enemy at the first site':
  variant==='repeat'?'Scorching Ray can attack the surviving first Enemy twice':'Scorching Ray uses the chosen alternate when its first hit defeats the Enemy'}`,async({browser})=>{
  const hero='Malachar',starter=variant==='starter-chain',chain=starter||variant==='chain',id=chain?'H011-004':'H011-003',title=chain?'Chain Lightning':'Scorching Ray';
@@ -3137,6 +3198,56 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
   await reload(room);
   for(const page of room.pages)expect(await read(page)).toEqual(after);
  }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ133 and EQ143 qualify on the move within paid Lunging Strike`,async({browser},info)=>{
+ const hero='Lucien',name='Lunge target Raider',results=[];
+ for(const startingGear of [true,false]){
+  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{Lucien:3},
+   ...(startingGear?{keepStartingEquipment:hero}:{equipped:{Lucien:{Weapon:'EQ003',Accessory:[]}}}),
+   cards:{Lucien:['H015-002']},heroes:{Aldric:{key:'-2,0'}},
+   tiles:{'0,0':{edges:{E:true}},'1,0':{edges:{W:true}}},
+   enemies:[{id:'E001',key:'1,0',patch:{name,hp:30,max:30,armor:0}}]},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const body=runtimeHeroState('Lucien'),receipts=g.enemyRules1074?.receipts;
+   return {round:g.round,x:body.x,actions:body.actions,hp:g.tiles['1,0'].enemies[0].hp,
+    weapon:g.equipped.Lucien.Weapon,accessories:g.equipped.Lucien.Accessory,
+    moveStamp:receipts?.duelistTempoMoves1061?.Lucien??null,
+    used:receipts?.starterAttackBonuses1061?.Lucien||{},
+    hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid)};
+  });
+  try{
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toMatchObject({actions:3,x:0,hp:30,used:{},discard:[]});
+   expect(uid).toEqual(expect.any(String));
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Lunging Strike · 1',exact:true}).click();
+   const paid={actions:2,x:1,hand:[],discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paid);
+   const after=await read(owner);
+   expect(after.hp).toBeLessThan(30);
+   if(startingGear){
+    expect(after.weapon).toBe('EQ133');
+    expect(after.accessories).toContain('EQ143');
+    expect(after.moveStamp).toEqual(expect.any(String));
+    expect(Object.keys(after.used).sort()).toEqual(['EQ133','EQ143']);
+    expect(after.used.EQ133).toMatchObject({round:before.round});
+    expect(after.used.EQ133).toEqual(after.used.EQ143);
+   }else expect(after.used).toEqual({});
+   if(peer){
+    const attacks=await owner.evaluate(()=>enemyAudit1074.commands
+     .flatMap(({message})=>message.data.enemyEvents1074||[])
+     .filter(event=>event.attack?.attackerId==='Lucien'&&event.attack.equipmentCard1061==='H015-002'));
+    expect(attacks).toHaveLength(1);
+    expect(attacks[0].afterDamage).toBe(before.hp-after.hp);
+   }
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>read(owner)).toEqual(after);
+   results.push({before,after});
+  }finally{await room.close();}
+ }
+ expect(results[0].after.hp).toBe(results[1].after.hp-2);
+ await info.attach('starter-lunging-strike',{contentType:'application/json',body:JSON.stringify(results,null,2)});
 });
 
 test('Room: H001-008 pays for Aldric’s Armor and preserves the Archer’s printed departure',async({browser},info)=>{

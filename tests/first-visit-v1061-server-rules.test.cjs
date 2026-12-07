@@ -903,13 +903,19 @@ test('Goblin Encampment actual room clearance awards two scoped teeth and does n
  assert.equal(game.firstVisitCaches1061.entries.L010.stage,'resolved');
 });
 
-test('Q034 room places the Perch through Stonegate Pass and grants two fragments only after its actual Encounter', {timeout:20000},async t=>{
+for(const scenario of [
+ {choice:'dragon-scale',label:'two Dragon Scale Fragments',stock:['LT191','LT191','LT153'],
+  itemIds:['LT191','LT191'],held:[loot('LT191',2)],remaining:['LT153']},
+ {choice:'loot',label:'the stocked Dragonfire Ember and a source-matched Torch',
+  stock:[{id:'LT147',qty:1},'LT023','LT153','LT191','LT191'],itemIds:['LT023','LT147'],
+  held:[loot('LT023',1),loot('LT147',1)],remaining:['LT153','LT191','LT191']},
+])test(`Q034 room places the Perch through Stonegate Pass and grants ${scenario.label} only after its actual Encounter`, {timeout:20000},async t=>{
  const encounterDeck=require('../public/encounter-deck-rules-33624.js');
  const richOre=encounterDeck.catalog({campaign:{currentQuest:'Q034'}}).find(row=>row.id==='EN049');
  const encounter={...richOre,fixedSeverity:3};
  const perch={id:'L050',name:"Dragon's Perch",terrain:'Mountain',type:'Mountain Peak',can:['Mountain','Hills','Cliffside'],
   traits:['Outdoor','Mountain Peak'],edges:{N:1,E:0,S:1,W:1},enc:true,searchLimit:1,enemies:[]};
- const r=await cacheRoom(t,'L035',[encounter],['LT191','LT191','LT153'],[],null,game=>{
+ const r=await cacheRoom(t,'L035',[encounter],scenario.stock,[],null,game=>{
   Object.assign(game.campaign,{currentQuest:'Q034',activeEvent:'WE012',questStatus:{Q034:'Available'}});
   game.tiles={
    '0,0':{id:'L088',name:'Ironhaven',terrain:'Town',edges:{E:1},enemies:[],revealed:true},
@@ -930,8 +936,14 @@ test('Q034 room places the Perch through Stonegate Pass and grants two fragments
  const visit=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
  assert.equal(visit.type,'EXPLORATION_COMMAND_ACK',visit.data.reason);
  const encounterSerial33621=visit.data.result.pending.encounterSerial33621;
- const request={id:'dragon-scale-choice',feature:'L050',action:'dragon-hoard',option:'dragon-scale',encounterSerial33621};
+ const request={id:`dragon-hoard-${scenario.choice}`,feature:'L050',action:'dragon-hoard',option:scenario.choice,encounterSerial33621};
+ const unclaimed=()=>{
+  const game=r.read().game;
+  assert.deepEqual(game.lootDeck,scenario.stock);
+  assert.deepEqual(game.inventory.Rowan,[]);
+ };
  assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).type,'MECHANICS_COMMAND_REJECTED');
+ unclaimed();
  const resolved=await r.rowan.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621});
  assert.equal(resolved.type,'EXPLORATION_COMMAND_ACK',resolved.data.reason);
  assert.equal(resolved.data.result.firstVisitCache1061.stage,'ready');
@@ -939,26 +951,32 @@ test('Q034 room places the Perch through Stonegate Pass and grants two fragments
  assert.equal((await r.aldric.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).type,'MECHANICS_COMMAND_REJECTED');
  assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...request,encounterSerial33621:0})).type,'MECHANICS_COMMAND_REJECTED');
  fs.mkdirSync(r.file+'.tmp');
- assert.match((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).data.reason,/could not be saved/);
- assert.deepEqual(r.read().game.lootDeck,['LT191','LT191','LT153']);
- fs.rmdirSync(r.file+'.tmp');
+ try{assert.match((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ unclaimed();
  const result=await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request);
  assert.equal(result.type,'MECHANICS_COMMAND_ACK',result.data.reason);
- assert.deepEqual(result.data.result.reward,{name:'Ancient Dragon Hoard',choice:'dragon-scale',itemIds:['LT191','LT191']});
+ const reward=result.data.result.reward;
+ assert.deepEqual({...reward,itemIds:reward.itemIds.slice().sort()},
+  {name:'Ancient Dragon Hoard',choice:scenario.choice,itemIds:scenario.itemIds});
  assert.equal((await r.rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',request)).data.duplicate,true);
  const snapshot=(await r.aldric.canonical()).data.game;
- assert.deepEqual(snapshot.inventory.Rowan,[loot('LT191',2)]);
- assert.deepEqual(snapshot.lootDeck,['LT153']);
+ assert.deepEqual(snapshot.inventory.Rowan.slice().sort((a,b)=>a.id.localeCompare(b.id)),scenario.held);
+ assert.deepEqual(snapshot.inventory.Aldric,[]);
+ assert.deepEqual(snapshot.lootDeck,scenario.remaining);
  assert.equal(snapshot.heroRuntimeStates.Rowan.actions,1);
  assert.equal(snapshot.gold,goldAfterEncounter);
+ const token=r.rowan.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
 
  await r.restart();
- const rowan=await r.join('Rowan');
+ const rowan=await r.join('Rowan',token);
  const restored=(await rowan.canonical()).data.game;
  assert.deepEqual(restored.firstVisitCaches1061,snapshot.firstVisitCaches1061);
  assert.deepEqual(restored.inventory,snapshot.inventory);
  assert.deepEqual(restored.lootDeck,snapshot.lootDeck);
  assert.equal((await rowan.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{...request,id:'repeat-new-id'})).type,'MECHANICS_COMMAND_REJECTED');
+ t.diagnostic(JSON.stringify({quest:'Q034',approach:'L094',site:'L050',encounter:encounter.id,
+  choice:scenario.choice,awarded:scenario.itemIds,physicalStockAfter:restored.lootDeck,hero:'Rowan',restarted:true}));
 });
 
 for(const [feature,option,mover] of [['L052',0,'Rowan'],['L207',0,'Rowan'],['L219',1,'Aldric']]){
