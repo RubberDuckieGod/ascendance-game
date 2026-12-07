@@ -51,6 +51,9 @@ function linked(g,p){
   (row.wagonWreck===true)===(link.wagonWreck===true)?link:null;
 }
 function wagonFollowUp(p){return p?.card?.id==='EN027'&&Number(p.severity??p.roll)>=7}
+const suppressWagonFollowUp=g=>encounterDeck().suppressesOrdinaryTravel(g,'Travel');
+const wagonDrawSources=new Set(['Supply Wagon Wreck Follow-up','Search Card Follow-up','First Visit Follow-up','First Visit follow-up']);
+const suppressedWagonDraw=(g,source)=>wagonDrawSources.has(source)&&suppressWagonFollowUp(g);
 function wagonFirstVisitCache(g,p){
  if(!wagonFollowUp(p)||p.source!=='First Visit')return false;
  const firstVisit=typeof module==='object'&&module.exports?require('./first-visit-rules-v1061.js'):globalThis.ascFirstVisit1061;
@@ -86,6 +89,16 @@ function award(g,row){
  return {...row,enemyIds:row.enemyIds.slice()};
 }
 function bind(g,p,spawned=[],{standaloneWagon=false,tollPaid=0}={}){
+ if(wagonFollowUp(p)&&suppressWagonFollowUp(g)){
+  const source=linked(g,p),existing=source&&ledger(g)?.entries[source.serial];
+  if(existing?.status==='combat'&&existing.activeSerial===serial(p)){
+   existing.status='suppressed';existing.awaitingCard=false;existing.needsWagonFollowUp=false;
+   if(existing.heldCards?.length)(g.encDiscard??=[]).push(...existing.heldCards);
+   delete existing.heldCards;
+   return {registered:true,suppressed:true};
+  }
+  return {};
+ }
  const source=linked(g,p)||(standaloneWagon&&wagonFollowUp(p)?{searchId:null,serial:serial(p),wagonWreck:true}:null);
  if(!source||unavailable(g))return {};
  const rule=cards[source.searchId],storage=ledger(g)||{scope:scope(g),entries:{}};
@@ -147,5 +160,5 @@ function clearSeed(state){
  const pending=state.explorationAuthority3305?.pendingByHero||{};
  for(const [hero,entry] of Object.entries(pending))if(entry?.[field])delete pending[hero];
 }
-return {field,handles,eligible,link,linked,bind,wagonFollowUp,wagonFirstVisitCache,continueWith,recordDefeats,settle,goldContext,active,preserve,clearSeed};
+return {field,handles,eligible,link,linked,bind,wagonFollowUp,suppressWagonFollowUp,suppressedWagonDraw,wagonFirstVisitCache,continueWith,recordDefeats,settle,goldContext,active,preserve,clearSeed};
 });

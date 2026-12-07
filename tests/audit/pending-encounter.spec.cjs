@@ -959,3 +959,77 @@ for(const scenario of [
   await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
  }
 });
+
+for(const {mode,hosted,cache,paid} of [
+ {mode:'solo held parent'}, {mode:'hosted held parent',hosted:true},
+ {mode:'solo held First Visit parent',cache:true}, {mode:'solo already-paid First Visit parent',cache:true,paid:true},
+])test(`EN027 approved saved WE004 recovery closes the ${mode} and retains Quiet Road stock`,async({browser},info)=>{
+ const server=await isolatedServer(),room='WE004WAGON'+Date.now(),errors=[];
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ try{
+  await open(owner,server,errors);if(peer)await open(peer,server,errors);
+  const state=await seed(owner,server,room,{worldFinale:true});
+  const {card,mine}=await owner.evaluate(()=>({card:structuredClone(ENCS.find(row=>row.id==='EN027')),
+   mine:structuredClone(g.pool.find(tile=>tile.id==='L018'))}));
+  const tileKey='0,-1',game=state.game,gear={kind:'equipment',id:'EQ001',key:'equipment:EQ001',qty:1};
+  Object.assign(game.heroRuntimeStates.Garruk,{x:0,y:-1,actions:3});
+  for(const rarity of Object.keys(game.equipmentDecks))game.equipmentDecks[rarity]=[];
+  game.equipmentDecks.Common=paid?[]:['EQ001'];game.inventory.Garruk=paid?[gear]:[];game.inventory.Rowan=[];
+  game.mechanics33621={heroes:{},encounterSerial:1};
+  const parent={kind:'encounter',hero:'Garruk',round:10,card,source:cache?'First Visit':'Travel',origin:{x:0,y:-1,hero:'Garruk'},
+   severity:7,roll:7,severityMode:'fixed',fixedSeverity:7,encounterSerial33621:1,text:card.d,
+   ...(cache?{firstVisitTileKey:tileKey}:{})};
+  if(cache){
+   if(!mine?.id)throw Error('Expected authored Q010 Abandoned Mine in the Location pool.');
+   game.tiles[tileKey]={...mine,enc:true,visited:!!paid,revealed:true,revealResolved:true,enemies:[]};
+   game.pool=game.pool.filter(tile=>tile.id!==mine.id);
+   parent.card={...card,firstVisitCacheDraw1061:tileKey};
+   game.firstVisitCacheSolo1061={scope:await owner.evaluate(g=>ascFirstVisit1061.scope(g),game),
+    entries:{L018:{tileKey,hero:'Garruk',stage:'draw',priorTokens:[]}}};
+   if(paid){game.encDiscard=[parent.card];game.forceNextEncounterSeverity320=3;}
+  }
+  const disk=path.join(server.dir,room+'.json');
+  if(peer){
+   state.explorationAuthority3305.pendingByHero.Garruk=parent;
+   fs.writeFileSync(disk,JSON.stringify({room,state}));
+   await join(owner,room,'Garruk');await join(peer,room,'Rowan');
+   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else{
+   delete game.roomAuthority3300;
+   delete state.explorationAuthority3305;
+   if(!paid)state.pending.pEnc=parent;
+   const choosing=owner.waitForEvent('filechooser');
+   await owner.evaluate(()=>{lobbySetMultiplayerControls('local','LOCAL-RECOVERED-WAGON','Garruk');lobbyLoadGame()});
+   await (await choosing).setFiles({name:'older-goblin-king-wagon.ascendance.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    format:'ascendance-save',saveFileVersion:1,appVersion:'3.36.21',name:'Older Goblin King checkpoint',state,
+   }))});
+   await expect(owner.locator('#gameLobby')).toHaveClass(/\bhidden\b/);
+  }
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const read=(game=g)=>({deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),gold:game.gold,
+   stock:game.equipmentDecks.Common,equipment:[game.inventory.Garruk,game.inventory.Rowan],loot:game.lootDeck,
+   rewards:game.searchTravelGold1061??null,actions:game.heroRuntimeStates.Garruk.actions});
+  const before=await owner.evaluate(read);
+  if(!paid){
+   await owner.waitForFunction(()=>pEnc?.card?.id==='EN027');
+   expect(before).toMatchObject({deck:['EN030','EN028'],discard:[],gold:23,stock:['EQ001'],equipment:[[],[]],rewards:null,actions:3});
+   await expect(owner.locator('#encName')).toHaveText('Supply Wagon Wreck');
+   await expect(owner.locator('#resolveEnc')).toBeEnabled();
+   await owner.locator('#resolveEnc').click();
+   await owner.getByRole('dialog',{name:'Supply Wagon Wreck'}).getByRole('button',{name:hosted?'Rowan':'Garruk',exact:true}).click();
+  }
+  const expected={...before,deck:['EN030','EN028'],discard:['EN027'],gold:23,stock:[],
+   equipment:hosted?[[],[gear]]:[[gear],[]],loot:game.lootDeck,rewards:null,actions:3};
+  await owner.waitForFunction(()=>!pEnc);
+  await expect.poll(()=>owner.evaluate(read)).toEqual(expected);
+  if(cache)await expect.poll(()=>owner.evaluate(()=>({stage:g.firstVisitCacheSolo1061.entries.L018.stage,
+   marker:g.forceNextEncounterSeverity320??null,reward:g.firstVisitCacheSolo1061.entries.L018.reward??null}))).toEqual({stage:'suppressed',marker:null,reward:null});
+  if(peer){
+   expect(await peer.evaluate(read,await canonical(peer))).toEqual(expected);
+   expect(JSON.parse(fs.readFileSync(disk,'utf8')).state.explorationAuthority3305.pendingByHero.Garruk).toBeUndefined();
+  }
+  expect(errors).toEqual([]);
+  await info.attach('we004-approved-wagon-recovery',{body:JSON.stringify({mode,before,after:await owner.evaluate(read),closed:true}),contentType:'application/json'});
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()));await server.close()}
+});

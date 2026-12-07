@@ -5202,6 +5202,7 @@ function supplyRouteSeverityLabel1061(reduction){
  return reduction?` · Supply Route −${reduction} Severity`:'';
 }
 function startEncounter(source,origin=null){
+ if(window.ascSearchTravelGold1061?.suppressedWagonDraw?.(g,source))return false;
  if(window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,source))return false;
  const ctx=origin||activePos(),location=g.tiles[key(ctx.x,ctx.y)],merchant=window.ascMerchantTerrainRules33627;
  if(window.ascLocationQuestRules33627?.suppressesFinaleEncounter(g,location))return false;

@@ -50,6 +50,25 @@ function trackCacheDraw(gg){
  // The committed discard carries this marker through all Encounter resolvers and save files.
  if(p.card.firstVisitCacheDraw1061!==tileKey)p.card={...p.card,firstVisitCacheDraw1061:tileKey};
 }
+function closeSuppressedWagonCache(gg,row){
+ if(row.heldCards?.length)(gg.encDiscard??=[]).push(...row.heldCards);
+ delete row.heldCards;
+ delete row.priorTokens;
+ delete row.enemyTokens;
+ if(gg.forceNextEncounterSeverity320===3)delete gg.forceNextEncounterSeverity320;
+ row.stage='suppressed';
+ R.finish(gg,row.tileKey);
+}
+function suppressWagonCache(gg,pending){
+ const travel=globalThis.ascSearchTravelGold1061;
+ if(!travel?.wagonFirstVisitCache(gg,pending))return false;
+ const tileKey=pending.firstVisitTileKey||`${pending.origin?.x},${pending.origin?.y}`,tile=gg.tiles[tileKey];
+ const entries=cacheEntries(gg,true);
+ const row=entries[tile.id]??={tileKey,hero:pending.hero,stage:'draw'};
+ if(row.stage!=='draw')return false;
+ closeSuppressedWagonCache(gg,row);
+ return true;
+}
 function settleLocalCaches(gg){
  trackCacheDraw(gg);
  if(typeof pEnc!=='undefined'&&pEnc)return false;
@@ -62,8 +81,18 @@ function settleLocalCaches(gg){
   if(!R.cacheName(tile)&&!rewardName)continue;
   if(row.stage==='draw'){
    const discard=gg.encDiscard||[],index=discard.findIndex(card=>card?.firstVisitCacheDraw1061===row.tileKey);
-   if(index<0)continue;
+   const wagonSuppressed=gg.forceNextEncounterSeverity320===3&&globalThis.ascSearchTravelGold1061?.suppressWagonFollowUp(gg);
+   if(index<0){
+    if(wagonSuppressed&&row.followUp&&row.heldCards?.some(card=>card.id==='EN027')){
+     closeSuppressedWagonCache(gg,row);changed=true;
+    }
+    continue;
+   }
    const card=discard[index],followUp=card.id==='EN027'&&gg.forceNextEncounterSeverity320===3&&!row.followUp;
+   if(followUp&&wagonSuppressed){
+    delete card.firstVisitCacheDraw1061;
+    closeSuppressedWagonCache(gg,row);changed=true;continue;
+   }
    if(followUp&&!gg.encDeck?.length&&discard.length===1)continue;
    delete card.firstVisitCacheDraw1061;
    (row.heldCards??=[]).push(...discard.splice(index,1));
@@ -205,7 +234,7 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
   }
   box.append(list);
  }else{
-  const text=record?.stage==='resolved'?'Reward claimed.':record?.stage==='ready'?`The reward is reserved for ${record.hero}.`:record||!tile.visited?'Finish the First Visit Encounter to unlock the reward.':'The reward was available on the first visit.';
+  const text=record?.stage==='suppressed'?'The Goblin King prevented the required follow-up.':record?.stage==='resolved'?'Reward claimed.':record?.stage==='ready'?`The reward is reserved for ${record.hero}.`:record||!tile.visited?'Finish the First Visit Encounter to unlock the reward.':'The reward was available on the first visit.';
   const note=make('div',text);note.className='muted';box.append(note);
  }
  return box;
@@ -485,7 +514,7 @@ function install(){
   const before=window[name];if(typeof before!=='function')continue;
   window[name]=function(){if(['move','moveLyra','moveSeraphine','runtimeHeroMove'].includes(name)&&game()){const gg=game(),h=hero(),p=globalThis.ascStatusRules33627.position(gg,h),t=p&&gg.tiles?.[p.x+','+p.y];if(t?.id==='L029'&&R.gateNeeded(t)){msg('Clear Blocked Passage before voluntarily leaving.');return false}}if(!online()&&!pending()&&R.blocking(game(),hero())){msg('Resolve the current First Visit selection first.');schedule();return false}if(!online()&&(name==='endTurn'||name==='passHero32521'))R.expireReserved(game(),hero());return before.apply(this,arguments)}
  }
- globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule,holdsEntry};
+ globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule,holdsEntry,suppressWagonCache};
  schedule()
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();

@@ -7511,3 +7511,120 @@ test('EN030 authenticated Quiet Road verifies all health, Rest, chosen Status an
   }
  });
 });
+
+test('EN027 authentic saved WE004 Wagon Wreck grants once, closes and preserves previously drawn children',async t=>{
+ const scenarios=[
+  {name:'held parent saves the recipient’s one physical Equipment and then permits Pass',source:'Travel',rejoin:true},
+  {name:'held Missing Patrol parent closes without its separate 25 Gold',source:'Search Card',search:true},
+  {name:'held Abandoned Mine First Visit closes without paying its separate Miner’s Cache',source:'First Visit',cache:true},
+  {name:'empty Equipment stock closes without manufacturing a physical copy',source:'Travel',empty:true},
+  {name:'all saved follow-up source labels suppress a new unnamed draw',aliases:true},
+  {name:'an older already-drawn Quiet Road still resolves the valid paid chain',child:true},
+  {name:'an older already-drawn Wolf Rider Sweep still spawns and finishes its bound fight',child:true,combat:true},
+ ];
+ const travel=require('../public/search-travel-gold-1061.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-wagon-we004-recovery-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ for(const [index,spec] of scenarios.entries()){
+  const g=fixture();
+  Object.assign(g.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'}});
+  const mine={id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Mine','Underground'],enc:true};
+  const pass={id:'L009',name:'Rocky Pass',terrain:'Hills',traits:['Outdoor','Rocky']};
+  g.tiles={'0,0':{...(spec.cache?mine:spec.combat?pass:regionalEncounterSites.FOREST),visited:!spec.cache,revealed:true,revealResolved:true,enemies:[]}};
+  g.activeEncounter320=null;g.equipmentDecks={Common:spec.empty?[]:['EQ001']};g.gold=37;g.actions=3;
+  const cards=regionalEncounterCards.catalog(g),wreck=cards.find(card=>card.id==='EN027'),quiet=cards.find(card=>card.id==='EN030');
+  const origin={x:0,y:0,hero:'Aldric'};
+  const parent={kind:'encounter',hero:'Aldric',round:1,card:wreck,source:spec.source||'Travel',origin,encounterSerial33621:1,
+   severity:7,severityMode:'fixed',fixedSeverity:7,text:wreck.d,...(spec.cache?{firstVisitTileKey:'0,0'}:{})};
+  if(spec.search)assert.equal(travel.link(g,parent,'SD090'),true);
+  const childCard=spec.combat?cards.find(card=>card.id==='EN023'):quiet;
+  const next=spec.child?{...parent,card:childCard,source:'Supply Wagon Wreck Follow-up',encounterSerial33621:2,severity:3,fixedSeverity:3,text:childCard.b}:parent;
+  g.encDiscard=[];g.encDeck=spec.child?[]:[quiet];g.mechanics33621={heroes:{},encounterSerial:next.encounterSerial33621};
+  if(spec.child){
+   g.encDiscard=[wreck];g.equipmentDecks.Common=[];
+   g.inventory.Aldric=[{kind:'equipment',id:'EQ001',key:'equipment:EQ001',qty:1}];
+   // Rebuild the historical paid transaction under an event where the child was legal.
+   g.campaign.activeEvent='WE001';
+   assert.equal(travel.bind(g,parent,[],{standaloneWagon:true}).registered,true);
+   assert.equal(travel.continueWith(g,1,next),true);
+   g.campaign.activeEvent='WE004';
+  }
+  fs.writeFileSync(path.join(dir,`WAGON-WE004-${index}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true,
+   explorationAuthority3305:{version:'3.30.7',seq:1,pendingByHero:spec.aliases?{}:{Aldric:next}}}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,spec] of scenarios.entries())await t.test(spec.name,async()=>{
+  const room=`WAGON-WE004-${index}`,file=path.join(dir,room+'.json'),saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,message=>message.type==='ROOM_STATE');
+   return {client,token:(await client.wait(at,message=>message.type==='REJOIN_CREDENTIAL')).data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  if(spec.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const snapshot=(await actor.canonical()).data;
+   assert.equal(snapshot.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN027');
+   if(snapshot.game.roomAuthority3300.turnHero!=='Aldric')assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  }
+  const view=state=>{const game=state.game;return {pending:state.explorationAuthority3305.pendingByHero.Aldric?.card?.id??null,
+   deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),stock:game.equipmentDecks.Common,
+   equip:[game.inventory.Aldric,game.inventory.Lyra],loot:game.lootDeck,gold:game.gold,actions:game.actions,
+   reward:game.searchTravelGold1061??null,cache:game.firstVisitCaches1061?.entries?.L018??null};};
+  const before=view(saved());
+  if(spec.aliases){
+   for(const source of ['Supply Wagon Wreck Follow-up','Search Card Follow-up','First Visit Follow-up','First Visit follow-up']){
+    const result=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source,origin:{x:0,y:0,hero:'Aldric'},fixedSeverity:3});
+    assert.equal(result.type,'EXPLORATION_COMMAND_REJECTED',JSON.stringify(result.data.result?.pending));
+    assert.match(result.data.reason,/Goblin King prevents a new Supply Wagon Wreck/);
+   }
+   assert.deepEqual(view(saved()),before);
+   return;
+  }
+  const cmd={id:'legacy-wagon-resolution',encounterSerial33621:spec.child?2:1,
+   encounterChoices1070:spec.combat||spec.empty?{}:spec.child?{rest:'decline'}:{'wreck-equipment-hero':'Lyra'}};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(spec.rejoin){
+   assert.equal((await actor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(view(saved()),before);assert.deepEqual(view((await actor.canonical()).data),before);
+  }
+  const result=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd);
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',cmd)).data.duplicate,true);
+  if(!spec.child)assert.equal(result.data.result.wagonFollowUpSuppressed1061,true);
+  const after=view(saved());
+  assert.deepEqual(view((await peer.canonical()).data),after);
+  if(spec.combat){
+   assert.equal(after.pending,null);assert.deepEqual(after.equip,before.equip);assert.equal(after.gold,37);
+   assert.equal(after.reward.entries['1'].status,'combat');assert.ok(!after.discard.includes('EN027'));
+   const rider=saved().game.tiles['0,0'].enemies.find(enemy=>enemy.workbookId==='E013');
+   assert.ok(rider?.roomEnemyId3301);
+   const attack=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true});
+   assert.equal(attack.type,'TURN_COMMAND_ACK',attack.data.reason);
+   const defeat=await actor.rpc('COMBAT_COMMAND',null,{changes:[{enemyId:rider.roomEnemyId3301,hpDelta:-rider.hp,remove:true}]});
+   assert.equal(defeat.type,'COMBAT_COMMAND_ACK',defeat.data.reason);
+   const finished=view(saved());
+   assert.equal(finished.gold,67);assert.equal(finished.reward.entries['1'].status,'awarded');
+   assert.deepEqual(finished.equip,before.equip);assert.deepEqual(finished.discard.sort(),['EN023','EN027']);
+   assert.deepEqual(view((await peer.canonical()).data).discard.sort(),finished.discard);
+   return;
+  }
+  if(spec.child){
+   assert.deepEqual({...after,reward:null},{...before,reward:null,pending:null,discard:['EN030','EN027']});
+   assert.equal(after.reward.entries['1'].status,'awarded');
+   return;
+  }
+  assert.deepEqual(after,{...before,pending:null,stock:[],discard:['EN027'],equip:[[],spec.empty?[]:
+   [{kind:'equipment',id:'EQ001',key:'equipment:EQ001',qty:1}]]});
+  if(spec.cache)assert.equal(saved().game.tiles['0,0'].visited,true);
+  if(spec.rejoin)assert.equal((await actor.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ });
+});

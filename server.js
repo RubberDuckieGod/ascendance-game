@@ -10633,7 +10633,7 @@ function settleBeastRewards1061(r,game,completedRound){
 }
 function bindFirstVisitCache1061(r,pending,result){
  const game=gameFromRoom3300(r),tile=firstVisitCache1061.identify(game,pending);
- if(!tile)return result;
+ if(!tile||result.wagonFollowUpSuppressed1061)return result;
  // Keep cards out of the redraw deck until their linked combat/follow-up ends.
  const patrolCombat=scoutPatrol1061.handles(pending.card.id)&&result.spawned?.length>0;
  const last=game.encDiscard?.at(-1),heldCard=!patrolCombat&&
@@ -11421,6 +11421,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
  const g=gameFromRoom3300(r),prior=r.explorePending3305?.[hero];if(prior&&prior!==searchPending)return {error:'This Hero already has a room-owned prompt pending.'};
  if(scoutPatrol1061.watchtowerPending(g))return {error:'Finish the Watchtower Patrol Encounter Deck choice before drawing.'};
  const source=String(cmd.source||'Encounter'),origin=clone3301(cmd.origin||{});
+ if(searchTravelGold1061.suppressedWagonDraw(g,source))return {error:'The Goblin King prevents a new Supply Wagon Wreck Travel Encounter.'};
  const actor=locationQuest33627.pos(g,hero),encounterTileKey=encounterDrawTileKey3305(source,origin,actor,searchPending?.tileKey);
  const firstVisitTileKey=source==='First Visit'?encounterTileKey:'';
  const firstVisitTile=g.tiles?.[firstVisitTileKey];
@@ -15967,7 +15968,7 @@ wss.on('connection',ws=>{
     const bonus=searchTravelGold1061.bind(encounterGame,pendingBefore33010,result.spawned,
      {standaloneWagon:result.standaloneWagon,tollPaid:result.tollPaid});
     if(bonus.registered)result.fullStateChanged=true;
-    if(bonus.registered&&searchTravelGold1061.wagonFollowUp(pendingBefore33010)){
+    if(bonus.registered&&!bonus.suppressed&&searchTravelGold1061.wagonFollowUp(pendingBefore33010)){
      const source=result.standaloneWagon?'Supply Wagon Wreck Follow-up':'Search Card Follow-up';
      const followUp=drawEncounter3305(r,hero,{source,origin:pendingBefore33010.origin},null,3);
      if(followUp.error){Object.assign(r,explorationBaseline);reject(followUp.error);return}
