@@ -3508,17 +3508,36 @@ test('Quest transition: Q055 solo advances completed Cathedral Below, plays the 
  await endRound(3);
  await exploreMaelstrom(page,'L189','S');
  await expect.poll(()=>page.evaluate(inspectMaelstrom)).toMatchObject({enemies:[{id:'E102',hp:18,location:'L189'},{id:'E104',hp:19,location:'L189'}],storm:1});
+ // EQ079 makes the first Move of this activation cost two Actions.
+ // The real Chainworks arrival in #315 exhausted Aldric's remaining Actions.
+ expect(await page.evaluate(()=>heroActionCount('Aldric'))).toBe(2);
  await moveTo('-1,1');
+ expect(await page.evaluate(()=>({round:g.round,phase:g.phase,actions:g.actions,position:heroPos('Aldric')}))).toMatchObject({
+  round:3,phase:'Hero Phase',actions:0,position:{x:-1,y:1}
+ });
  const before=await page.evaluate(()=>({guards:g.campaign.c56Quest.flags.q055Guards,rep:g.campaign.factionReputation3342?.tidewardens||0}));
  const decline=page.locator('#reactionOverlay #declineReaction');
  const attack=page.locator('#attack');
  for(let attempt=0;attempt<10;attempt++){
   if(await page.evaluate(()=>questStatus('Q055')==='Completed'))break;
   await settleMaelstromArrival(page);
-  await attack.click();
+  // Do not attempt to click a disabled Attack or invent an Action. The native
+  // End Turn owns the phase transition when this solo activation is exhausted.
+  const turn=await page.evaluate(()=>({round:g.round,actions:g.actions}));
+  if(turn.actions===0){
+   await page.locator('#pass32521').click({timeout:5000});
+   await expect.poll(async()=>{
+    if(await decline.isVisible())await decline.click();
+    return page.evaluate(round=>questStatus('Q055')==='Completed'||g.round>round&&g.phase==='Hero Phase'&&g.actions>0,turn.round);
+   },{timeout:15000}).toBe(true);
+  }
+  if(await page.evaluate(()=>questStatus('Q055')==='Completed'))break;
+  const paidTurn=await page.evaluate(()=>({round:g.round,actions:g.actions}));
+  expect(paidTurn.actions).toBeGreaterThan(0);
+  await attack.click({timeout:5000});
   await expect.poll(async()=>{
    if(await decline.isVisible())await decline.click();
-   return page.evaluate(()=>questStatus('Q055')==='Completed'||g.phase==='Hero Phase'&&g.actions>0);
+   return page.evaluate(prior=>questStatus('Q055')==='Completed'||g.phase==='Hero Phase'&&!busy()&&(g.round>prior.round||g.actions<prior.actions),paidTurn);
   },{timeout:10000}).toBe(true);
  }
  const completed=await page.evaluate(inspectMaelstrom);
