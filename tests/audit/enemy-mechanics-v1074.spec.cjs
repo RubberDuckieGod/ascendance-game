@@ -13613,3 +13613,69 @@ for(const multi of [false,true])for(const scenario of ['weapon defeat','Ethereal
   await room.close();
  }
 });
+
+
+for(const multi of [false,true])test(`EN054 native ${multi?'hosted material':'solo Gold'} follows Outer Mine First Visit and paid victory`,async({browser},info)=>{
+ const party=multi?['Aldric','Lyra']:['Aldric'];
+ const room=await setup(browser,{quest:'Q025',party,turnActions:{Aldric:6},equipped:{Aldric:{Weapon:'EQ026'}},
+  encounterCard:'EN054',encounterFixedSeverity:2,
+  tiles:{'0,0':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain']},
+   '1,0':{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine','Industrial'],enc:true,
+    revealed:true,revealResolved:true,visited:false,firstVisitUsed:false,firstVisitTriggered:false}}},multi);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const battle=Object.values(g[ascEncounterEffects1070.beastRewardKey]||{}).find(entry=>entry.cardId==='EN054');
+  const enemy=g.tiles['1,0'].enemies.find(unit=>unit.hp>0);
+  const stock={};
+  for(const entry of ascMasterworksDowntime1061.lootStock(g)){
+   const id=typeof entry==='string'?entry:entry.id;
+   stock[id]=(stock[id]||0)+ascMasterworksDowntime1061.lootCopyCount(entry,id);
+  }
+  return {gold:g.gold,actions:g.actions,stage:battle?.stage??null,held:battle?.card?.id??null,reward:battle?.reward??null,
+   enemy:enemy?{id:enemyId322(enemy),hp:enemy.hp}:null,stock,lyra:g.inventory.Lyra,
+   discard:g.encDiscard.filter(card=>card.id==='EN054').length};
+ });
+ try{
+  const initial=await read(owner),panel=owner.locator('#beastEncounterReward1061');
+  await owner.evaluate(()=>move(1,0));
+  await expect(owner.locator('#encName')).toHaveText('Compact Roadblock');
+  await owner.locator('#resolveEnc').click();
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'combat',discard:0,held:'EN054',enemy:{id:'E059',hp:17}});
+  await expect(panel.getByRole('button',{name:'Gain 30 Gold',exact:true})).toHaveCount(0);
+  for(let attacks=0;attacks<5;attacks++){
+   const before=await read(owner);
+   if(!before.enemy)break;
+   await owner.locator('#attack').click();
+   await expect.poll(async()=>(await read(owner)).enemy?.hp??0).toBeLessThan(before.enemy.hp);
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({stage:'ready',discard:0,held:'EN054',enemy:null,gold:initial.gold});
+  if(peer)await expect(peer.locator('#beastEncounterReward1061').getByRole('button')).toHaveCount(0);
+  await reload(room,0,{claimTurn:false});
+  const nodule=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L095"]');
+  if(await nodule.isVisible())await nodule.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  const beforeClaim=await read(owner);
+  if(multi){
+   const material=panel.getByRole('button',{name:'Draw one source-matched Crafting Material',exact:true});
+   const recipient=owner.getByRole('dialog',{name:'Compact Roadblock',exact:true});
+   await material.click();
+   await recipient.getByRole('button',{name:'Cancel',exact:true}).click();
+   await expect(recipient).toBeHidden();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(beforeClaim);
+   await material.click();
+   await recipient.getByRole('button',{name:/^Lyra\b/}).click();
+  }else await panel.getByRole('button',{name:'Gain 30 Gold',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({stage:'resolved',held:null,discard:1,
+   gold:initial.gold+(multi?0:30),reward:{choice:multi?'loot':'gold',...(multi?{recipient:'Lyra'}:{})}});
+  const after=await read(owner);
+  assertNoDuplicateReward(after,beforeClaim);
+  await info.attach('compact-roadblock-physical-reward',{body:JSON.stringify({initial,beforeClaim,after}),contentType:'application/json'});
+ }finally{await room.close()}
+ function assertNoDuplicateReward(after,before){
+  expect(after.actions).toBe(before.actions);
+  if(!multi){expect(after.stock).toEqual(before.stock);return;}
+  expect(after.reward.lootIds).toHaveLength(1);
+  const [id]=after.reward.lootIds;
+  expect(after.stock[id]||0).toBe(before.stock[id]-1);
+  expect(after.lyra).toEqual(expect.arrayContaining([expect.objectContaining({id,kind:'loot',qty:1})]));
+ }
+});

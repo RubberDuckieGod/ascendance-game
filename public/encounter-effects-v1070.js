@@ -5,7 +5,7 @@ const LOOT={"LT001":{"name":"Minor Healing Potion","rarity":"Common","category":
 const supported={
  EN003:[0,1,2,3],EN004:[0,1,2,3],EN005:[0,1,2,3],EN007:[0,1,2,3],EN008:[1],EN009:[1,2,3],EN010:[0,1,2,3],EN011:[0,1,2,3],EN012:[0,1,2,3],EN014:[0,1,2,3],EN015:[0,1,2,3],EN017:[0,1],EN018:[0,1,2,3],EN019:[2,3],EN020:[0,1,2,3],EN021:[0,1,2,3],EN022:[0,1,2,3],EN023:[0,1,2,3],EN025:[0,1,2,3],EN026:[0,1,2,3],EN027:[0,1,2,3],EN030:[0,1,2,3],
  EN033:[0,1,2,3],EN034:[0,1],EN035:[0,1,2,3],EN037:[0,1,2,3],EN038:[0,1,2,3],EN040:[0,1,2,3],EN044:[0,1,2,3],
- EN046:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN056:[0,1,2,3],
+ EN046:[0,1,2,3],EN049:[0,1,2,3],EN050:[0,1,2,3],EN052:[0,1,2,3],EN053:[0,1],EN054:[0,1,2,3],EN056:[0,1,2,3],
  EN058:[0,1,2,3],EN059:[0,1,2,3],EN060:[0,1,2,3],EN064:[0,1,2,3],EN065:[0],
  EN067:[0,2,3],EN068:[0,1,2,3],EN070:[0,1,2,3],EN072:[0,1,2,3],EN074:[0,1,2,3],EN075:[0,1,2,3],
  EN076:[0,1,2,3],EN079:[0,1,2,3],EN080:[0],EN083:[0,1,2,3],EN084:[0,1,2,3],EN085:[0,1,2,3],EN086:[0,1,2,3],EN089:[0,1,2,3],EN090:[0,1,2,3],
@@ -123,9 +123,24 @@ function seeded(seed){let n=2166136261;for(const ch of String(seed)){n=Math.imul
 function sameAttempt(a,b){return R.scope(a)===R.scope(b)&&String(a?.campaign?.instanceId32537||'')===String(b?.campaign?.instanceId32537||'')}
 const beastRewardKey='beastEncounterRewards1061';
 const beastEncounter=id=>['EN004','EN005','EN012','EN014','EN025'].includes(id);
+const compactRoadblock='EN054';
+const compactRoadblockRosters=[['E059'],['E059','E057'],['E064','E059'],['E064','E059','E059']];
 const tempestHerald='EN085';
-const managesCombatReward=id=>beastEncounter(id)||id===tempestHerald;
-const beastChoiceGold=new Map([['EN005',25],['EN014',30],[tempestHerald,45]]);
+const needsBoundDefeats=id=>id===tempestHerald||id===compactRoadblock;
+const managesCombatReward=id=>beastEncounter(id)||needsBoundDefeats(id);
+const beastChoiceGold=new Map([['EN005',25],['EN014',30],[compactRoadblock,30],[tempestHerald,45]]);
+function compactRoadblockRoster(g,n,count){
+ const enemies=compactRoadblockRosters[n].slice(),standard=id=>enemyRules().C.get(id)?.difficulty==='Standard';
+ const hasAlliance=g.campaign?.c3EmberdeepAlliance===true&&['WE010','WE011','WE012'].includes(g.campaign?.activeEvent);
+ if(n>=2&&hasAlliance){
+  const remove=enemies.findIndex(standard);
+  if(remove>=0)enemies.splice(remove,1);
+ }
+ const ordinary=enemies.find(standard);
+ if(count===1&&ordinary&&enemies.length>1)enemies.splice(enemies.indexOf(ordinary),1);
+ else if(count>2&&ordinary)enemies.push(...Array(Math.min(2,count-2)).fill(ordinary));
+ return enemies;
+}
 function tempestHeraldRoster(n,count){
  const ally=[null,'E088','E090','E092'][n];
  if(!ally)return ['E104'];
@@ -217,7 +232,7 @@ function beastEligibleLoot(g,row){
  // Wolf Pack and Bear Territory use the bound Enemy roster for Loot matching.
  const matches=['EN004','EN014'].includes(row.cardId)
   ?def=>!!def&&!def.quest&&!def.rewardOnly&&def.tags.some(tag=>tags.has(tag.toLowerCase()))
-  :locationLootFilter(tile,sourceTags);
+  :locationLootFilter(tile,row.cardId===compactRoadblock?[...(sourceTags||[]),...(tile.keywords||[])]:sourceTags);
  return stock.lootStock(g).flatMap(entry=>{
   const id=typeof entry==='string'?entry:entry?.id,def=LOOT[id],copies=stock.lootCopyCount(entry,id);
   let matched;
@@ -228,38 +243,38 @@ function beastEligibleLoot(g,row){
    // The three-Enemy roster also identifies older, already-drawn copies of EN012.
    matched=tags.has('spider matriarch')||row.enemyIds?.length===3;
   }else matched=matches(def,id);
-  if(!copies||!matched)return [];
+  if(!copies||!matched||row.cardId===compactRoadblock&&def.category!=='Crafting Material')return [];
   const held=(g.inventory?.[row.hero]||[]).filter(item=>item.kind==='loot'&&item.id===id).reduce((sum,item)=>sum+Number(item.qty||0),0);
   return held<def.stack?Array(copies).fill(id):[];
  });
 }
-function awardBeast(g,row,choice,random){
+function awardBeast(g,row,choice,random,recipient=row.hero){
  const lootIds=[],gold=row.cardId==='EN025'?35:choice==='gold'?beastChoiceGold.get(row.cardId)||0:0;
  if(gold)g.gold=Number(g.gold||0)+gold;
  if(choice==='loot'){
   const stock=typeof module==='object'&&module.exports?require('./masterworks-downtime-rules-1061.js'):globalThis.ascMasterworksDowntime1061;
   for(let draw=0;draw<row.draws;draw++){
-   const eligible=beastEligibleLoot(g,row);if(!eligible.length)break;
+   const eligible=beastEligibleLoot(g,{...row,hero:recipient});if(!eligible.length)break;
    const roll=Math.max(0,Math.min(eligible.length-1,Math.floor(Number(random())*eligible.length)||0)),id=eligible[roll];
    g.lootDeck=stock.takeLootCopies(stock.lootStock(g),id,1);
-   const inventory=((g.inventory??={})[row.hero]??=[]),item=inventory.find(item=>item.kind==='loot'&&item.id===id&&!item.instanceId);
+   const inventory=((g.inventory??={})[recipient]??=[]),item=inventory.find(item=>item.kind==='loot'&&item.id===id&&!item.instanceId);
    if(item)item.qty=Number(item.qty||0)+1;else inventory.push({kind:'loot',id,key:'loot:'+id,qty:1});
    lootIds.push(id);
   }
  }
- row.stage='resolved';row.reward={choice,gold,lootIds};
+ row.stage='resolved';row.reward={choice,gold,lootIds,...(row.cardId===compactRoadblock&&choice==='loot'?{recipient}:{})};
  if(row.card){(g.encDiscard??=[]).push(row.card);delete row.card;}
  const detail=[
   ...(gold?[`the party gains ${gold} Gold`]:[]),
-  ...(choice==='loot'?[lootIds.length?`${row.hero} draws ${lootIds.map(id=>LOOT[id].name).join(' and ')}`:'no eligible Loot remains']:[]),
+  ...(choice==='loot'?[lootIds.length?`${recipient} draws ${lootIds.map(id=>LOOT[id].name).join(' and ')}`:'no eligible Loot remains']:[]),
  ].join(' · ');
  (g.adventureLog??=[]).unshift(`${row.name} — ${detail}.`);
  return {id:row.id,hero:row.hero,cardId:row.cardId,...row.reward};
 }
-function recordHeraldDefeats(g,hits=[]){
+function recordEncounterDefeats(g,hits=[]){
  const defeated=new Set(hits.filter(hit=>Number(hit.hpBefore)>0&&hit.hpAfter!=null&&Number(hit.hpAfter)===0).map(hit=>hit.enemyId));
  if(!defeated.size)return;
- for(const row of beastRows(g))if(row.cardId===tempestHerald&&row.stage==='combat'){
+ for(const row of beastRows(g))if(needsBoundDefeats(row.cardId)&&row.stage==='combat'){
   row.defeatedIds=[...new Set([...row.defeatedIds,...row.enemyIds.filter(id=>defeated.has(id))])];
  }
 }
@@ -268,7 +283,7 @@ function settleBeastRewards(g,{random=Math.random}={}){
  const settled=[];
  for(const row of beastRows(g)){
   if(row.stage!=='combat'||row.enemyIds.some(id=>live.has(id)))continue;
-  if(row.cardId===tempestHerald&&!row.enemyIds.every(id=>row.defeatedIds.includes(id))){
+  if(needsBoundDefeats(row.cardId)&&!row.enemyIds.every(id=>row.defeatedIds.includes(id))){
    row.stage='resolved';row.reward={choice:null,gold:0,lootIds:[]};
    if(row.card){(g.encDiscard??=[]).push(row.card);delete row.card;}
    settled.push({id:row.id,hero:row.hero,cardId:row.cardId});
@@ -279,17 +294,31 @@ function settleBeastRewards(g,{random=Math.random}={}){
  }
  return settled;
 }
+const beastRewardOwner=(g,row)=>row?.cardId===compactRoadblock?hazardFollowUpHero(g,row):row?.hero;
+const materialRecipients=(g,row)=>living(g).filter(hero=>beastEligibleLoot(g,{...row,hero}).length>0);
 function claimBeastReward(g,hero,cmd,{random=Math.random}={}){
  const row=g?.[beastRewardKey]?.[cmd?.receipt];
  const gold=beastChoiceGold.get(row?.cardId);
- if(row?.stage!=='ready'||row.hero!==hero||!gold||!living(g).includes(hero))return {error:'No Encounter reward is ready for this Hero.'};
+ if(row?.stage!=='ready'||beastRewardOwner(g,row)!==hero||!gold||!living(g).includes(hero))return {error:'No Encounter reward is ready for this Hero.'};
+ if(row.cardId===compactRoadblock){
+  if(!['gold','loot'].includes(cmd.choice))return {error:'Choose 30 Gold or draw one source-matched Crafting Material.'};
+  if(cmd.choice==='loot'&&!materialRecipients(g,row).includes(cmd.recipient))
+   return {error:'Choose a party Hero who can receive an available source-matched Crafting Material.'};
+  if(typeof cmd.id==='string')row.claim={id:cmd.id,hero,choice:cmd.choice,recipient:cmd.recipient??null};
+  return {beastReward:{...awardBeast(g,row,cmd.choice,random,cmd.recipient),name:row.name}};
+ }
  if(!['gold','loot'].includes(cmd.choice))return {error:`Choose ${gold} Gold or draw one source-matched Loot card.`};
  if(cmd.choice==='loot'&&!beastEligibleLoot(g,row).length)return {error:`No eligible Loot remains. The ${gold} Gold option is available.`};
  return {beastReward:{...awardBeast(g,row,cmd.choice,random),name:row.name}};
 }
 function beastRewardOffers(g,hero){
- return beastRows(g).filter(row=>row.stage==='ready'&&row.hero===hero&&beastChoiceGold.has(row.cardId))
-  .map(row=>({id:row.id,name:row.name,gold:beastChoiceGold.get(row.cardId),loot:beastEligibleLoot(g,row).length>0}));
+ return beastRows(g).filter(row=>row.stage==='ready'&&beastRewardOwner(g,row)===hero&&beastChoiceGold.has(row.cardId))
+  .map(row=>{
+   const offer={id:row.id,name:row.name,gold:beastChoiceGold.get(row.cardId)};
+   if(row.cardId!==compactRoadblock)return {...offer,loot:beastEligibleLoot(g,row).length>0};
+   const recipients=materialRecipients(g,row);
+   return {...offer,loot:recipients.length>0,recipients,lootLabel:'Draw one source-matched Crafting Material'};
+  });
 }
 function spiderWebs(g,hero){
  const sources=body(g,hero)?.statusDurations33628?.Rooted?.sources||[];
@@ -1163,6 +1192,9 @@ function resolve(current,p,choices={},env={}){
  if(id===quietCrownCell&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Quiet Crown Cell at the Hero’s revealed Urban, Structure, or Ruins Location.'};
+ if(id===compactRoadblock&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Compact Roadblock at the Hero’s revealed Deep Road, Mine, or Forge Location.'};
  if(id==='EN065'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Bound Spirit at the Hero’s revealed Spirit, Grove, or Ancient Forest Location.'};
@@ -1276,7 +1308,7 @@ function resolve(current,p,choices={},env={}){
    const en=env.makeEnemy(enemyId);if(!en)throw {error:'Unknown Enemy '+enemyId};
    en.encounterToken='ENC1070-'+receipt;en.roomEnemyId3301='ENC1070-'+receipt+'-'+spawned.length;
    if(env.room&&arrowsOfDead(id))en.roomDivineResolveEncounter1061='ROOM-ENCOUNTER-'+serial;
-   if(id===quietCrownCell)enemyRules().placeEnemy1061(g,targetKey,en,{triggerCloseGuard:true});
+   if(id===quietCrownCell||id===compactRoadblock)enemyRules().placeEnemy1061(g,targetKey,en,{triggerCloseGuard:true});
    else{
     (tile.enemies??=[]).push(en);
     enemyRules()?.closeGuardEntry(g,en,targetKey);
@@ -1595,6 +1627,9 @@ function resolve(current,p,choices={},env={}){
     break;
    }
    case 'EN053':if(n===1){const who=choose('clan-heal','One Hero may recover 1 Health',[...all.map(h=>opt(h)),opt('none','No recovery')]);if(who!=='none')heal(who,1)}break;
+   case 'EN054':
+    for(const enemy of compactRoadblockRoster(g,n,all.length))spawn(enemy);
+    break;
    case 'EN056':{
     if(env.room&&Object.keys(choices).some(key=>key.startsWith('magma-vanish-')))
      throw {error:'Only the Hero wearing the Cloak may choose their Vanish Move.'};
@@ -1757,6 +1792,13 @@ function resolve(current,p,choices={},env={}){
     tags:['Tempest Herald','Storm','Coast'],draws:1,stage:'combat',defeatedIds:[],
     enemyIds:spawned.map(enemy=>enemy.roomEnemyId),card:copy(p.card)};
   }
+  if(id===compactRoadblock&&spawned.length){
+   const enemyIds=spawned.map(enemy=>enemy.roomEnemyId),tags=[p.card.name];
+   for(const enemy of t.enemies.filter(unit=>enemyIds.includes(unit.roomEnemyId3301)))
+    tags.push(enemy.name,...[enemy.traits].flat().flatMap(value=>String(value||'').split(';').map(tag=>tag.trim())));
+   (g[beastRewardKey]??={})[receipt]={id:receipt,hero:actor,cardId:id,name:p.card.name,tileKey:k,
+    tags,draws:1,stage:'combat',defeatedIds:[],enemyIds,card:copy(p.card)};
+  }
   if(spawned.length){g.activeEncounter320={token:'ENC1070-'+receipt,id,name:p.card.name,severity:Number(p.severity??p.roll),origin:copy(origin),reward:p.card.reward,failure:p.card.failure}}
   if(masterCraft)masterCraft.finish(g,p,spawned.length?g.activeEncounter320.token:null);
   const heldCrossing=id==='EN021'&&n===3&&spawned.length>0;
@@ -1770,7 +1812,7 @@ function resolve(current,p,choices={},env={}){
   }
   g.encounterEffectReceipts1070[receipt]=placedRouteMarker||id==='EN091'&&n>=2?{id,tileKey:k,locationId:t.id}:true;
   g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
-  const heldRewardCard=spawned.length>0&&(id===tempestHerald||scoutPatrol()?.handles(id));
+  const heldRewardCard=spawned.length>0&&(needsBoundDefeats(id)||scoutPatrol()?.handles(id));
   if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
   return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(magmaVanishMoves1061?.length?{magmaVanishMoves1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
@@ -1781,5 +1823,5 @@ function resolve(current,p,choices={},env={}){
   return {error:err?.error||String(err?.message||err)};
  }
 }
-return {supports,supported,resolve,scoutCount,managesCombatReward,recordHeraldDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
+return {supports,supported,resolve,scoutCount,managesCombatReward,recordEncounterDefeats,arrowsOfDead,armedArrows,arrowsMove,arrowsMoveState,applyArrowsMoveState,settleArrowsMove,recordArrowsMove,arrowsReactions,arrowsReactionChoices,applyArrowsReaction,settleLyraTrailFirstVisit,arrowsEvasiveChoices,applyArrowsEvasive,heatMiragePressure,regionalHazardCard,canonicalRegionalHazard,protectedHazard,hazardOwnerOptions,recordHazardOwnerChoice,hazardCombatActive,hazardCombatOwns,pendingWolfRiderSweep,wolfRiderActivated,recordWolfRiderActivation,preserveWolfRiderActivations,preserveForestShrine,setupForestShrine,shamanicTotemAttack,markShamanicTotemAttack,preserveShamanicTotemAttack,settleHazardCombat,blocksSearchReward,hazardBlocksFirstVisit,hazardFollowUp,hazardFollowUpHero,completeHazardFollowUp,regionalPressure,pressureModifier,pressureLabel,phoenixHeartEncounter,wardenPatrolPrivateKey,crownWhispersPrivateKey,floodedPassagePrivateKey,floodedPassageOptions,healingSpringPrivateKey,undertow,undertowWaiting,continueUndertow,applyUndertowDamage,LOOT,lootLocationTags,forgottenKingCrownSource,availableFirstKingCrown,takeFirstKingCrown,preserveFirstKingCrown,preserve,hazardsAt,setupDeepRoadFractures,revealDeepRoadFracture,deepRoadFracturePending,deepRoadFractureSite,tax,settleMoveTax,hazardClearRewardOptions1070,clearHazard,moveHazard,dragonHoardField,settleDragonHoard,preserveDragonHoard,preservePhoenixHeart,dragonHoardEncounterReady,beastEncounter,beastRewardKey,beastCombatActive,wolfPackConsumables,wolfPackEncounter,pendingWolfPackLoss,beginWolfPackLoss,recordWolfPackLoss,preserveWolfPackLosses,discardWolfPackConsumable,wolfPackWitnessField,wolfPackDiscardOp,settleBeastRewards,claimBeastReward,beastRewardOffers,spiderWebs,clearSpiderWebs,locationLootFilter};
 });

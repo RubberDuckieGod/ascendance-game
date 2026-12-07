@@ -446,3 +446,25 @@ for(const branch of ['plays','keeps','changes the board','Spell Reflection goes 
  assert.deepEqual(unit.hand,branch==='plays'?[other]:[card,other]);
  assert.deepEqual(unit.discard,branch==='plays'?[card]:[]);
 });
+
+for(const finalChoice of ['gold','loot'])test(`EN054 ${finalChoice} uses a new reward decision after the material picker is cancelled`,async()=>{
+ const script=fs.readFileSync(path.join(__dirname,'../public/encounter-effects-runtime-v1070.js'),'utf8');
+ const source=script.slice(script.indexOf(' function encounterChoiceCurrent('),script.indexOf(' async function choosePlan('))+
+  script.slice(script.indexOf(' async function claimBeast('),script.indexOf(' let wolfPackPicker;'));
+ const sent=[],shown=[],answers=[null,'Lyra'];
+ const game={phase:'Hero Phase',round:2,quest:'Q025'};
+ const scope={g:game,busy:false,mpRoom:'ROOM',mpJoinReady:true,boundRoom:()=>true,online:()=>true,
+  controlledHero:()=> 'Aldric',heroDisplayName:hero=>hero,render(){},log(message){throw Error(message)},
+  R:{beastRewardOffers:(state,hero)=>state===game&&hero==='Aldric'?[{id:'earned-EN054',name:'Compact Roadblock',recipients:['Aldric','Lyra']}]:[]},
+  window:{ascEnemyWorld1074:{scope:state=>state.quest},ascGameChoice:{choose(options){shown.push(plain(options));return Promise.resolve(answers.shift());}},
+   ascMechanics33621:{command(op,args,hero){sent.push({op,args:plain(args),hero});return Promise.resolve({});}}}};
+ vm.createContext(scope);vm.runInContext(source,scope);
+ await scope.claimBeast('Aldric','earned-EN054','loot');
+ assert.deepEqual(sent,[]);assert.equal(scope.busy,false);
+ await scope.claimBeast('Aldric','earned-EN054',finalChoice);
+ assert.deepEqual(sent,[{op:'CLAIM_BEAST_ENCOUNTER_1061',hero:'Aldric',args:{receipt:'earned-EN054',choice:finalChoice,
+  ...(finalChoice==='loot'?{recipient:'Lyra'}:{})}}]);
+ assert.equal(shown.length,finalChoice==='loot'?2:1);
+ assert.deepEqual(shown[0].options,[{id:'Aldric',label:'Aldric'},{id:'Lyra',label:'Lyra'}]);
+ assert.equal(shown[0].cancelLabel,'Cancel');
+});

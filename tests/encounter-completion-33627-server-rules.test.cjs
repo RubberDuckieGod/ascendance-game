@@ -6752,3 +6752,189 @@ test('EN065 authentic Verdant draws, named outcomes and durable deferred Pacify'
   });
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+const roadblockWorld=require('../public/enemy-world-v1074.js');
+const roadblockLocations=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../public/campaign34-3340.js'),'utf8')
+ .match(/^const C34_LOCATIONS=(.*);$/m)[1]);
+function roadblockGame(options){
+ const {room,quest='Q025',event='WE009',site='L095',severity,alliance=false,firstVisit=false,faceDown=false,heroes=2}=options;
+ const game=fixture();
+ const location=id=>{const printed=roadblockLocations.find(tile=>tile.id===id);assert.ok(printed);return structuredClone(printed);};
+ Object.assign(game.campaign,{instanceId32537:room,currentQuest:quest,activeEvent:event,c3Instability:2,
+  c3EmberdeepAlliance:alliance,questStatus:{[quest]:'Available'}});
+ const card=regionalEncounterCards.catalog(game).find(row=>row.id==='EN054');assert.ok(card);
+ Object.assign(game,{encDeck:[{...card,uid:'compact-roadblock-copy',fixedSeverity:severity}],encDiscard:[],
+  activeEncounter320:null,actions:3,inspired:true,lootDeck:options.stock||['LT001','LT041','LT117','LT031','LT031'],
+  tiles:{'0,0':{...location(site),enemies:[],visited:!firstVisit,revealed:!faceDown,faceDown,revealResolved:true},
+   '1,0':{...location(site==='L095'?'L102':'L095'),enemies:[],visited:true,revealed:true}}});
+ game.equipped.Aldric.Weapon='EQ008';
+ game.inventory.Aldric.push({key:'equipment:EQ008',kind:'equipment',id:'EQ008',qty:1});
+ if(options.ironCap)game.inventory.Aldric.push({key:'loot:LT031',kind:'loot',id:'LT031',qty:10});
+ if(heroes===1)game.partyHeroes=['Aldric'];
+ if(heroes>2){
+  game.heroRuntimeStates={};
+  for(const hero of ['Rowan','Elara'].slice(0,heroes-2)){
+   game.partyHeroes.push(hero);
+   game.heroRuntimeStates[hero]={x:0,y:0,hp:8,maxHp:10,actions:0,conditions:[],hand:[],deck:[],discard:[]};
+   game.inventory[hero]=[];game.equipped[hero]={};
+  }
+ }
+ return game;
+}
+const roadblockBattle=game=>Object.values(game[regionalEncounterEffects.beastRewardKey]||{}).find(row=>row.cardId==='EN054');
+const roadblockStockRules=require('../public/masterworks-downtime-rules-1061.js');
+const roadblockStock=(game,id)=>roadblockStockRules.lootStock(game)
+ .reduce((total,row)=>total+roadblockStockRules.lootCopyCount(row,id),0);
+
+test('EN054 shared solo rules preserve Elite rosters, exact defeats and physical reward state',()=>{
+ const resolve=(args,override={})=>{
+  const game=roadblockGame({room:'ROADBLOCK-SOLO',...args}),[card]=game.encDeck.splice(0);
+  return regionalEncounterEffects.resolve(game,{card,hero:'Aldric',origin:{x:0,y:0},severity:args.severity,
+   encounterSerial33621:1,...override},{},{makeEnemy:id=>{const d=roadblockWorld.C.get(id);return {name:d.name,type:id,
+    workbookId:id,hp:d.hp,max:d.hp,armor:d.armor,traits:d.traits,difficulty:d.difficulty,conditions:[]};}});
+ };
+ for(const [heroes,expected] of [[1,1],[2,2],[3,3],[4,4]]){
+  const opened=resolve({severity:4,heroes}).game;
+  assert.deepEqual(opened.tiles['0,0'].enemies.map(row=>row.workbookId),['E059',...Array(expected-1).fill('E057')]);
+ }
+ assert.match(resolve({severity:1,site:'L113'}).error,/revealed Deep Road, Mine, or Forge/);
+ assert.match(resolve({severity:1},{origin:{x:1,y:0}}).error,/revealed Deep Road, Mine, or Forge/);
+ const opened=resolve({severity:7,quest:'Q031',event:'WE011',site:'L111',alliance:true}).game;
+ assert.deepEqual(opened.tiles['0,0'].enemies.map(row=>row.workbookId),['E064','E059','E059']);
+ assert.deepEqual(opened.encDiscard,[]);
+ assert.equal(roadblockBattle(opened).card.uid,'compact-roadblock-copy');
+ for(const unit of opened.tiles['0,0'].enemies.slice(0,2))assert.equal(roadblockWorld.damageEnemy(opened,unit,unit.hp).defeated,true);
+ assert.deepEqual(regionalEncounterEffects.settleBeastRewards(opened),[]);
+ opened.tiles['0,0'].enemies.pop();
+ regionalEncounterEffects.settleBeastRewards(opened);
+ assert.equal(roadblockBattle(opened).stage,'resolved');
+ assert.equal(roadblockBattle(opened).reward.gold,0);
+ assert.deepEqual(regionalEncounterEffects.beastRewardOffers(opened,'Aldric'),[]);
+ assert.deepEqual(opened.encDiscard.map(c=>c.uid),['compact-roadblock-copy']);
+});
+
+test('EN054 authored Ironspine draws and durable choice after actual paid victory',{timeout:60000},async t=>{
+ const scenarios=[
+  {room:'ROADBLOCK-MINE',severity:1,firstVisit:true,roster:['E059'],reward:'loot',ironCap:true,restart:true},
+  {room:'ROADBLOCK-GOLD',severity:2,roster:['E059'],reward:'gold',stock:['LT001','LT041','LT117']},
+  {room:'ROADBLOCK-DEEP',quest:'Q030',event:'WE010',site:'L104',severity:3,roster:['E059','E057']},
+  {room:'ROADBLOCK-FOUNDRY',quest:'Q031',event:'WE011',site:'L111',severity:5,alliance:true,roster:['E064','E059']},
+  {room:'ROADBLOCK-HIGH-BEFORE-ALLIANCE',quest:'Q030',event:'WE010',site:'L104',severity:7,roster:['E064','E059','E059']},
+  {room:'ROADBLOCK-HIGH-AFTER-ALLIANCE',quest:'Q031',event:'WE011',site:'L111',severity:7,alliance:true,roster:['E064','E059','E059']},
+  {room:'ROADBLOCK-UNPRINTED',quest:'Q032',event:'WE011',site:'L113',severity:1,invalid:/No eligible Travel Encounter/},
+  {room:'ROADBLOCK-HIDDEN',severity:1,faceDown:true,invalid:/Enter the revealed Deep Road, Mine, or Forge/},
+ ];
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(index.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const weapon=equipment.find(card=>card.id==='EQ008');
+ const basic=Number(index.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-compact-roadblock-')),port=await freePort(),clients=[];
+ let host;
+ const read=async client=>(await client.canonical()).data.game;
+ async function join(room,hero,rejoinToken3321){
+  const client=await connect(port,room,hero);clients.push(client);
+  await client.wait(client.send('JOIN',rejoinToken3321?{rejoinToken3321}:{}),packet=>packet.type==='ROOM_STATE');
+  return client;
+ }
+ async function hit(actor,id,strike){
+  const spend=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+  assert.equal(spend.type,'TURN_COMMAND_ACK',spend.data.reason);
+  const game=await read(actor),target=roadblockWorld.find(game,id).en;
+  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',
+   eventId:`compact-roadblock-paid-${strike}`};
+  assert.equal(roadblockWorld.dragonsteelLongsword(game,'Aldric'),true);
+  const incoming=Math.max(1,basic+weapon.attack+Number(game.inspired)-Math.max(0,target.armor-2));
+  const beforeState=structuredClone(target.enemyState1074||{}),damage=roadblockWorld.damageEnemy(game,target,incoming,attack);
+  assert.ok(damage.damage>0);
+  const command=await actor.rpc('COMBAT_COMMAND',null,{sourceHash1074:roadblockWorld.C.source.sha256,
+   changes:[{enemyId:id,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId:id,incoming,afterDamage:damage.damage,beforeState,attack}]});
+  assert.equal(command.type,'COMBAT_COMMAND_ACK',command.data.reason);
+  return damage.defeated;
+ }
+ try{
+  for(const row of scenarios)fs.writeFileSync(path.join(dir,row.room+'.json'),JSON.stringify({state:{game:roadblockGame(row),adventureStarted32723:true}}));
+  host=await start(dir,port,{confirmListeningChild:true});
+  for(const row of scenarios)await t.test(row.room,async sub=>{
+   let actor=await join(row.room,'Aldric'),peer=await join(row.room,'Lyra');
+   const claim=await actor.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+   const initial=await read(peer),site=initial.tiles['0,0'].id;
+   const drawAt=(origin,source=row.firstVisit?'First Visit':'Travel')=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source,origin});
+   if(row.invalid){
+    assert.match((await drawAt({x:0,y:0})).data.reason,row.invalid);
+    assert.match((await drawAt({x:1,y:0})).data.reason,/Enter the revealed Deep Road, Mine, or Forge/);
+    assert.deepEqual((await read(peer)).encDeck,initial.encDeck);return;
+   }
+   const draw=await drawAt({x:0,y:0});assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+   const p=draw.data.result.pending;
+   assert.equal(p.card.uid,'compact-roadblock-copy');assert.equal(p.severity,row.severity);
+   const finish={id:row.room+'-resolve',encounterSerial33621:p.encounterSerial33621};
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,encounterSerial33621:0})).data.reason,/current Compact Roadblock/);
+   assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...finish,spawnedEnemies:[{id:'E057'}]})).data.reason,/printed opponents/);
+   assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish)).type,'EXPLORATION_COMMAND_REJECTED');
+   const spawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish);assert.equal(spawn.type,'EXPLORATION_COMMAND_ACK',spawn.data.reason);
+   assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',finish)).data.duplicate,true);
+   const opened=await read(peer),battle=roadblockBattle(opened),roster=opened.tiles['0,0'].enemies;
+   assert.deepEqual(roster.map(row=>row.workbookId),row.roster);
+   assert.deepEqual(roster.map(row=>row.hp),row.roster.map(id=>roadblockWorld.C.get(id).hp));
+   assert.deepEqual(roster.map(unit=>unit.roomEnemyId3301),battle.enemyIds);
+   assert.equal(battle.stage,'combat');assert.equal(battle.card.uid,'compact-roadblock-copy');
+   assert.deepEqual(opened.encDiscard,[]);assert.equal(opened.gold,initial.gold);
+   assert.match((await drawAt({x:0,y:0},'Travel')).data.reason,/Encounter Deck is empty/);
+   if(row.firstVisit){assert.equal(p.firstVisitTileKey,'0,0');assert.equal(opened.tiles['0,0'].visited,true);}
+   const reward={receipt:battle.id,id:row.room+'-claim',choice:row.reward||'gold',...(row.reward==='loot'?{recipient:'Lyra'}:{})};
+   const pay=(client,request)=>client.rpc('MECHANICS_COMMAND','CLAIM_BEAST_ENCOUNTER_1061',request);
+   assert.match((await pay(actor,reward)).data.reason,/No Encounter reward is ready/);
+   if(!row.reward){sub.diagnostic(JSON.stringify({site,severity:row.severity,roster:row.roster,alliance:!!row.alliance}));return;}
+   assert.equal(await hit(actor,battle.enemyIds[0],1),false);
+   assert.equal(await hit(actor,battle.enemyIds[0],2),false);
+   assert.equal(roadblockBattle(await read(peer)).stage,'combat');
+   assert.equal(await hit(actor,battle.enemyIds[0],3),true);
+   let ready=await read(peer);
+   assert.equal(roadblockBattle(ready).stage,'ready');assert.equal(roadblockBattle(ready).card.uid,'compact-roadblock-copy');
+   assert.deepEqual(ready.encDiscard,[]);assert.equal(ready.gold,initial.gold);
+   const [offer]=regionalEncounterEffects.beastRewardOffers(ready,'Aldric');
+   assert.deepEqual(offer.recipients,row.reward==='loot'?['Lyra']:[]);
+   assert.equal(offer.loot,row.reward==='loot');assert.equal(offer.gold,30);
+   assert.match((await pay(peer,reward)).data.reason,/No Encounter reward is ready/);
+   const invalidRecipient={...reward,choice:'loot',recipient:'Aldric'};
+   assert.match((await pay(actor,invalidRecipient)).data.reason,/available source-matched Crafting Material/);
+   const file=path.join(dir,row.room+'.json');
+   if(row.restart){
+    fs.mkdirSync(file+'.tmp');
+    try{
+     assert.match((await pay(actor,reward)).data.reason,/Compact Roadblock reward could not be saved/);
+     const after=await read(peer);assert.deepEqual(roadblockBattle(after),roadblockBattle(ready));
+     assert.deepEqual(after.lootDeck,ready.lootDeck);assert.deepEqual(after.inventory,ready.inventory);
+    }finally{fs.rmdirSync(file+'.tmp');}
+    const [actorToken,peerToken]=await Promise.all([actor,peer].map(async client=>
+     (await client.wait(0,packet=>packet.type==='REJOIN_CREDENTIAL')).data.token));
+    actor.close();peer.close();await stop(host);
+    host=await start(dir,port,{confirmListeningChild:true});
+    actor=await join(row.room,'Aldric',actorToken);peer=await join(row.room,'Lyra',peerToken);
+    ready=await read(actor);assert.equal(roadblockBattle(ready).stage,'ready');
+    assert.equal(roadblockBattle(ready).card.uid,'compact-roadblock-copy');
+   }
+   const awarded=await pay(actor,reward);
+   assert.equal(awarded.type,'MECHANICS_COMMAND_ACK',awarded.data.reason);
+   assert.equal((await pay(actor,reward)).data.duplicate,true);
+   assert.match((await pay(actor,{...reward,choice:row.reward==='gold'?'loot':'gold'})).data.reason,/different Encounter reward choice/);
+   assert.match((await pay(actor,{...reward,id:row.room+'-claim-new'})).data.reason,/No Encounter reward is ready/);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   for(const complete of [await read(actor),await read(peer),saved]){
+    assert.equal(roadblockBattle(complete).stage,'resolved');
+    assert.deepEqual(complete.encDiscard.map(card=>card.uid),['compact-roadblock-copy']);
+    assert.equal(complete.actions,ready.actions);assert.equal(complete.reputation,initial.reputation);
+    assert.equal(complete.gold,initial.gold+(row.reward==='gold'?30:0));
+    if(row.reward==='gold')assert.deepEqual(complete.lootDeck,ready.lootDeck);
+    else{
+     assert.deepEqual(roadblockBattle(complete).reward,{choice:'loot',gold:0,lootIds:['LT031'],recipient:'Lyra'});
+     assert.equal(roadblockStock(complete,'LT031'),roadblockStock(ready,'LT031')-1);
+     assert.deepEqual(complete.inventory.Lyra,[{kind:'loot',id:'LT031',key:'loot:LT031',qty:1}]);
+     for(const item of ['LT001','LT041','LT117'])assert.equal(roadblockStock(complete,item),roadblockStock(ready,item));
+    }
+   }
+   sub.diagnostic(JSON.stringify({site,severity:row.severity,roster:row.roster,reward:roadblockBattle(saved).reward}));
+  });
+ }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
+});

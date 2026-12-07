@@ -482,6 +482,14 @@ function install(){
   try{
    if(boundRoom()&&!online())return log('Reconnect to claim the Encounter reward.');
    const cmd={receipt,choice};
+   const offer=R.beastRewardOffers(g,h).find(entry=>entry.id===receipt);
+   if(!offer)return;
+   if(choice==='loot'&&offer.recipients){
+    const current=encounterChoiceCurrent(()=>R.beastRewardOffers(g,h).some(entry=>entry.id===receipt));
+    cmd.recipient=await window.ascGameChoice.choose({title:offer.name,message:'Choose a Hero to receive the Crafting Material.',
+     options:offer.recipients.map(hero=>({id:hero,label:heroDisplayName(hero)})),cancelLabel:'Cancel'});
+    if(cmd.recipient===null||!current())return;
+   }
    let result;
    if(online())result=await window.ascMechanics33621.command('CLAIM_BEAST_ENCOUNTER_1061',cmd,h);
    else{
@@ -527,15 +535,20 @@ function install(){
    }
   });
  }
+ const renderedBeastReward=new WeakMap();
  function beastRewardUI(){
   const host=document.querySelector('#attack')?.parentElement;if(!host||!g)return;
   let panel=document.getElementById('beastEncounterReward1061');
   if(!panel){panel=document.createElement('div');panel.id='beastEncounterReward1061';host.appendChild(panel)}
   const h=boundRoom()?mpRole:controlledHero(),offers=R.beastRewardOffers(g,h),webs=R.spiderWebs(g,h);
+  const snapshot=JSON.stringify([h,mpRoom,g.round,g.phase,busy,online(),window.ascRoomTurn33618?.state()?.turnHero,
+   heroActionCount(h),offers,webs.map(row=>row.id)]);
+  if(renderedBeastReward.get(panel)===snapshot)return;
+  renderedBeastReward.set(panel,snapshot);
   panel.replaceChildren();panel.hidden=!offers.length&&!webs.length;
   for(const offer of offers){
    const line=document.createElement('div');line.textContent=`${offer.name} reward `;
-   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot','Draw one source-matched Loot card']]){
+   for(const [choice,label] of [['gold',`Gain ${offer.gold} Gold`],['loot',offer.lootLabel||'Draw one source-matched Loot card']]){
     const button=document.createElement('button');button.textContent=label;
     button.disabled=busy||g.phase!=='Hero Phase'||boundRoom()&&!online()||choice==='loot'&&!offer.loot;
     button.onclick=()=>claimBeast(h,offer.id,choice);line.appendChild(button);
