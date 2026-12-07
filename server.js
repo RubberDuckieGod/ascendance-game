@@ -14054,7 +14054,13 @@ wss.on('connection',ws=>{
     const hit=lethal&&cmd.enemyEvents1074.find(event=>event.enemyId===lethal.enemyId&&event.attack?.attackerId===hero&&event.attack.isAttack===true);
     if(hit)witnessOffer=noWitnesses1061.offer(g,hero,{enemyId:lethal.enemyId,eventId:hit.attack.eventId},{turnHero:t.turnHero});
    }
-   const mechanicsState=mechanics33621.hero(g,hero);if(mechanicsState.combatPending){delete mechanicsState.combatPending;t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||divineChoice||bloomChoice||rowanChoice||!!witnessOffer}
+   const mechanicsState=mechanics33621.hero(g,hero);
+   const combatPaymentSettled=!!mechanicsState.combatPending;
+   if(combatPaymentSettled){
+    delete mechanicsState.combatPending;
+    t.pendingByHero[hero]=!!mechanicsState.rapidPendingId||divineChoice||bloomChoice||rowanChoice||!!witnessOffer;
+    t.seq++;applyTurnAuthorityToGame3300(r);
+   }
    const twinfangPaymentSettled=!!mechanicsState.twinfangBasicPending1061;
    if(twinfangPaymentSettled){
     delete mechanicsState.twinfangBasicPending1061;
@@ -14314,6 +14320,7 @@ wss.on('connection',ws=>{
     broadcastTurn3300(r,rn,{reason:precisionTwin?'precision-twin-strike-completed':'precision-bolt-twin-strike',by:hero});
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    }
+   if(combatPaymentSettled)broadcastTurn3300(r,rn,{reason:'paid-combat-settled'});
    if(twinfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'Twin-Strike-completed'});
    if(shadowfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'fade-away-attack-completed'});
    if(hero==='Kael'&&result.changed&&kaelSequence1061.types(g,true).includes('Attack'))broadcastTurn3300(r,rn,{reason:'perfect-sequence-attack',by:hero});
