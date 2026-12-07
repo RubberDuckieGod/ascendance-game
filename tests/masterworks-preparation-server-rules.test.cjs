@@ -1396,6 +1396,156 @@ crypto.randomInt=function(a,...rest){return !rest.length&&new Error().stack.incl
  }
 });
 
+for(const spec of [
+ {id:'CR059',name:'Ring of Guarding',result:'EQ102',profession:'Jewelry',tool:"Jeweler's Bench",gold:75,
+  cacheId:'LT102',cacheCount:1,rune:'LT064',inputs:[['LT097',1],['LT102',1],['LT064',1]]},
+ {id:'CR082',name:'Lantern of True Paths',result:'EQ103',profession:'Enchanting',tool:'Enchanting Table',gold:80,
+  cacheId:'LT057',cacheCount:2,rune:'LT063',inputs:[['LT057',2],['LT063',1],['LT097',1]]},
+])test(`${spec.id} room crafts ${spec.name} with earned Ruins, Rune Chapel and refined Silver`,{timeout:20000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),`asc-earned-${spec.id.toLowerCase()}-`)),players=[];
+ const file=path.join(dir,`${room}.json`),roll=path.join(dir,'cache-roll.cjs'),port=await reservePort(),game=fixture();
+ const location=(id,name,terrain,edges,searchLimit=1)=>({id,name,terrain,edges,searchLimit,searchCount:0,
+  revealed:true,revealResolved:true,visited:true,enemies:[]});
+ const cache={id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'};
+ const output={id:spec.result,key:`equipment:${spec.result}`,kind:'equipment',qty:1};
+ Object.assign(game,{round:1,actions:3,hero:{x:0,y:-1},gold:140,inventory:{Aldric:[item('LT035',2),item('LT034',1)],Lyra:[]},
+  lootDeck:[...Array(spec.cacheCount).fill(spec.cacheId),'LT097',spec.rune,spec.rune],lootDiscard:[],
+  equipmentDecks:{Rare:[spec.result]},searchDeck:[cache,cache],tiles:{
+   '0,0':location('L000','Stonebrook','Village',{N:1},0),
+   '0,-1':location('L005','Ancient Ruins','Ruins',{S:1,E:1}),
+   '1,-1':location('L017','Fallen Watchtower','Ruins',{W:1}),
+  }});
+ Object.assign(game.lyra,{x:0,y:0,actions:0});
+ Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:1,downtime:false,history:[],lastQuestOutcome:null,
+  questStatus:{Q003:'Available'},serviceAccess:{L000:true},q003:{watchtowerRevealed:true,spawned:true,beaconLit:false},
+  professionMastery3280:{Blacksmithing:2,Enchanting:4}});
+ let host;
+ const ack=(packet,type)=>{
+  assert.equal(packet.type,`${type}_ACK`,packet.data.reason);
+  return packet.data;
+ };
+ const rpc=async(socket,type,id,fields={})=>ack(await socket.wait(socket.send(type,{id,questEpoch33626:epoch,round:1,...fields}),
+  packet=>[type+'_ACK',type+'_REJECTED'].includes(packet.type)&&packet.data.id===id),type);
+ const move=async(socket,id,to)=>{
+  await rpc(socket,'TURN_COMMAND',`${id}-pay`,{hero:'Aldric',op:'ADJUST_ACTIONS',delta:-1});
+  await rpc(socket,'HERO_COMMAND',id,{changes:[{hero:'Aldric',to}]});
+ };
+ const search=async(socket,tileKey,actions)=>{
+  const drawn=await rpc(socket,'EXPLORATION_COMMAND',`cache-${tileKey}`,{hero:'Aldric',op:'SEARCH_DRAW',tileKey,eligibleCardIds:['SD001']});
+  assert.equal(drawn.result.pending.card.id,'SD001');
+  assert.equal(drawn.turn.actions.Aldric,actions);
+  const found=await rpc(socket,'EXPLORATION_COMMAND',`loot-${tileKey}`,{hero:'Aldric',op:'SEARCH_RESOLVE',canonicalHiddenCache1061:true});
+  assert.equal(found.result.hiddenCacheReward.itemId,spec.cacheId);
+ };
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  // Choose the top match of each controlled Hidden Cache without replacing source or stock checks.
+  await fs.writeFile(roll,`const crypto=require('node:crypto'),original=crypto.randomInt;
+crypto.randomInt=function(a,...rest){return !rest.length&&new Error().stack.includes('drawSearchLoot3305')?0:original.call(this,a,...rest);};`);
+  host=await startHost(dir,port,roll);
+  let owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const read=async()=>(await peer.state()).data.game;
+  await rpc(owner,'TURN_COMMAND','claim-ruins',{hero:'Aldric',op:'CLAIM_TURN'});
+  await search(owner,'0,-1',2);
+  if(spec.cacheCount===2){
+   await move(owner,'ruins-to-watchtower',{x:1,y:-1});
+   await search(owner,'1,-1',0);
+  }
+  const earned=await read();
+  const found=item(spec.cacheId,spec.cacheCount);
+  assert.deepEqual(earned.inventory.Aldric,[...game.inventory.Aldric,found]);
+  assert.deepEqual(earned.lootDeck,['LT097',spec.rune,spec.rune]);
+
+  // Preserve the paid Search results in the same room, at a later staged quest checkpoint.
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);
+  const disk=JSON.parse(await fs.readFile(file,'utf8')),next=disk.state.game;
+  for(const key of ['roomAuthority3300','explorationAuthority3305','heroAuthority3303','phaseAuthority3311']){
+   delete disk.state[key];delete next[key];
+  }
+  Object.assign(next,{activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{},actions:3,hero:{x:0,y:0},tiles:{
+   '0,0':location('L088','Ironhaven','Urban',{E:1},0),
+   '1,0':{...location('L092','Rune Chapel','Urban',{W:1}),visited:false},
+  }});
+  Object.assign(next.campaign,{currentQuest:'Q034',activeEvent:'WE012',day:3,
+   questStatus:{Q003:'Completed',Q025:'Completed',Q034:'Available'},serviceAccess:{L088:true,L092:true},
+   factionReputation3342:{stoneSinger:1}});
+  await fs.writeFile(file,JSON.stringify(disk));
+  host=await startHost(dir,port);
+  owner=await connect(port,'Aldric',owner.token);peer=await connect(port,'Lyra',peer.token);players.push(owner,peer);
+  const resumed=await read();
+  for(const key of ['inventory','lootDeck','lootDiscard','gold'])assert.deepEqual(resumed[key],earned[key]);
+  assert.equal(resumed.campaign.instanceId32537,game.campaign.instanceId32537);
+  assert.equal(resumed.campaign[prep.runeChapelAccessKey],undefined);
+  await rpc(owner,'TURN_COMMAND','claim-rune-chapel',{hero:'Aldric',op:'CLAIM_TURN'});
+  await move(owner,'enter-rune-chapel',{x:1,y:0});
+  assert.deepEqual((await read()).campaign[prep.runeChapelAccessKey],
+   {campaign:game.campaign.instanceId32537,quest:'Q034',hero:'Aldric',day:3});
+  await move(owner,'return-to-ironhaven',{x:0,y:0});
+  const arrived=await owner.state();
+  await rpc(owner,'QUEST_RETREAT_1061','runic-downtime',{baseRevision:arrived.revision,
+   campaignId:game.campaign.instanceId32537,event:'WE012',quest:'Q034',day:3,round:undefined});
+  const downtime=await read();
+  assert.equal(downtime.campaign.lastQuestOutcome.outcome,'Retreated');
+  const gathered=ack(await owner.command({id:'gather-runic-material',type:'DT05',token:prep.token(downtime),
+   sourceId:'GS07',materialId:spec.rune,quantity:1}),'DOWNTIME_COMMAND');
+  assert.equal(gathered.result.materialId,spec.rune);
+  const token=legacy.token(await read()),command={id:`craft-${spec.id}`,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:spec.id,token};
+  ack(await owner.command({id:'choose-runic-craft',op:'ACTIVITY',type:'Craft',token}),'DOWNTIME_COMMAND');
+  assert.match((await owner.command({...command,id:'runic-no-ingot'})).data.reason,/Missing Silver Ingot/);
+  const refined=ack(await owner.command({...command,id:'refine-silver-for-runic',recipeId:'CR148'}),'DOWNTIME_COMMAND').result;
+  assert.equal(refined.resultName,'Silver Ingot');
+  assert.equal(refined.goldSpent,12);
+  assert.deepEqual(refined.materials.map(({id,qty})=>[id,qty]),[['LT035',2],['LT034',1]]);
+  const ready=await read();
+  assert.deepEqual(ready.inventory.Aldric,[found,item(spec.rune,1),item('LT097',1)]);
+  assert.deepEqual(ready.lootDeck,[spec.rune]);
+  assert.equal(ready.gold,128);
+  const printed=legacy.recipe(spec.id);
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId,printed.unlock],
+   [spec.profession,'III',spec.tool,4,spec.gold,spec.result,'Crafting Tier III']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),spec.inputs);
+  for(const [mutate,error] of [
+   [trial=>{trial.campaign.professionMastery3280.Enchanting=2},/Enchanting Tier III/],
+   [trial=>{trial.campaign.facilityChanges={L088:{disabled:[spec.tool]}}},new RegExp(`^Requires ${spec.tool}$`)],
+   [trial=>{trial.equipmentDecks.Rare=[]},/one available card/],
+   [trial=>{trial.gold=spec.gold-1},/Gold/],
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const before=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric',spec.id).error,error);
+   assert.deepEqual(trial,before);
+  }
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const receipt=ack(await owner.command(command),'DOWNTIME_COMMAND').result;
+  assert.equal(receipt.goldSpent,spec.gold);
+  assert.deepEqual(receipt.materials.map(({id,qty})=>[id,qty]),spec.inputs);
+  const economy=state=>({gold:state.gold,actions:[state.actions,state.lyra.actions],stock:state.lootDeck,
+   equipment:state.equipmentDecks.Rare,inventory:state.inventory,discard:state.lootDiscard});
+  const expected={...economy(ready),gold:128-spec.gold,equipment:[],inventory:{Aldric:[output],Lyra:[]},
+   discard:[...ready.lootDiscard,...spec.inputs.flatMap(([id,qty])=>Array(qty).fill(id))]};
+  assert.deepEqual(economy(await read()),expected);
+  assert.deepEqual(economy(JSON.parse(await fs.readFile(file,'utf8')).state.game),expected);
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);host=await startHost(dir,port);
+  owner=await connect(port,'Aldric',owner.token);players.push(owner);
+  const replay=ack(await owner.command(command),'DOWNTIME_COMMAND');
+  assert.equal(replay.duplicate,true);
+  assert.deepEqual(replay.result,receipt);
+  assert.deepEqual(economy((await owner.state()).data.game),expected);
+  t.diagnostic('Q003 starts with Ore and Coal held and uses controlled eligible Hidden Cache draws. The staged Q034 checkpoint preserves physical cards and supplies travel, mastery and Friendly standing. The live room pays for Rune Chapel entry and retreat, Gathering, CR148 refinement and the final craft.');
+  t.diagnostic(JSON.stringify({recipe:spec.id,caches:spec.cacheCount===1?['L005']:['L005','L017'],tool:spec.tool,craftTime:printed.actions,
+   silver:refined.materials,gathered:gathered.result,receipt,settled:expected,restarted:replay.duplicate}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR049 earns Rune Chapel and Salvage materials for one saved Traveler’s Charm at Ironhaven', {timeout: 20000}, async t => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-travelers-charm-room-')),players=[];
  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
