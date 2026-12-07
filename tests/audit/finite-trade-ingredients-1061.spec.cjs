@@ -595,7 +595,7 @@ test('CR174 pays the earned Merchant Ledger and both exact Quest documents at St
   expect(await page.evaluate(inspectDossier)).toEqual(after);
 });
 
-test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stonebrook', async ({ page }) => {
+test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stonebrook', async ({ page }, info) => {
   test.setTimeout(95000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.stack || error.message));
@@ -867,7 +867,7 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
     await page.locator('#invTabCrafting').click();
     await page.locator('#craftSearch').fill('CR174');
     const card = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR174 — Goblin Intelligence Dossier' });
-    await expect(card).toContainText('Downtime · 20 Gold · Tool: Stonebrook');
+    await expect(card.locator('.craftMeta')).toContainText('Tier III · Downtime · 20 Gold · Tool: Stonebrook');
     const before = await read();
     const craft = card.getByRole('button', { name: 'Craft', exact: true });
     if (!await craft.isEnabled()) {
@@ -885,11 +885,15 @@ test('Earned Q001 Orders and Ledger carry into Q004 and pay the Dossier at Stone
     const crafted = { gold: before.gold - 20, actions: before.actions, documents: [], inventory: 0, stock: 0, ledgerDiscard: 1,
       orders: q001.orders, journal: before.journal, dossier: 'Goblin Intelligence Dossier' };
     await expect.poll(read).toMatchObject(crafted);
+    const settled = await read();
     await expect(craft).toBeDisabled();
     const saved = await page.evaluate(() => buildSaveFile('Earned Goblin Intelligence Dossier'));
     await open(page);
     await page.evaluate(save => { applyLoadedSave(save); lobbyClose(); }, saved);
-    expect(await read()).toMatchObject(crafted);
+    const reopened = await read();
+    expect(reopened).toMatchObject(crafted);
+    await info.attach('cr174-earned-intelligence-dossier', {contentType:'application/json',
+      body:JSON.stringify({q001,before,settled,reopened})});
   });
 });
 

@@ -1731,8 +1731,11 @@ for(const [label,earnKey,hasEligibleLoot] of [
  }
 });
 
-test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed save', {timeout: 20000}, async () => {
- const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-bronze-caltrops-room-'));
+for(const {id,metal,alternate,name} of [
+ {id:'CR138',metal:'LT031',alternate:'CR201',name:'Iron'},
+ {id:'CR201',metal:'LT033',alternate:'CR138',name:'Tin'},
+]) test(`${id} room Forge craft spends Copper and ${name} once and rolls back a failed save`, {timeout: 20000}, async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-caltrops-forge-room-'));
  const players = [];
  let host;
  try {
@@ -1741,7 +1744,7 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
   delete game.campaign.masterworksDowntimeAuthority1061;
   game.inventory = {
    Aldric: [item('LT032', 2), item('LT033', 2), item('LT031', 1), item('LT021', 1)],
-   Lyra: [item('LT032', 1), item('LT033', 1)],
+   Lyra: [item('LT032', 1), item('LT033', 1), item('LT031', 1)],
   };
   game.lootDeck = ['LT021', 'LT042'];
   game.lootDiscard = ['LT015'];
@@ -1752,9 +1755,12 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
   const aldric = await connect(port, 'Aldric'), lyra = await connect(port, 'Lyra');
   players.push(aldric, lyra);
   const initial = await lyra.state();
-  const command = {id: 'craft-bronze-caltrops', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: 'CR201'};
+  const recipe=legacy.recipe(id);
+  assert.deepEqual([recipe.tool,recipe.tier,recipe.actions,recipe.gold,recipe.resultId],['Forge','I',1,5,'LT021']);
+  assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),[['LT032',1],[metal,1]]);
+  const command = {id: 'craft-stocked-caltrops', op: 'CRAFT_RECIPE', type: 'CraftRecipe', token: legacy.token(initial.data.game), recipeId: id};
 
-  const offSite = await lyra.command({...command, id: 'bronze-offsite'});
+  const offSite = await lyra.command({...command, id: 'forge-offsite'});
   assert.equal(offSite.type, 'DOWNTIME_COMMAND_REJECTED');
   assert.match(offSite.data.reason, /Requires Forge/);
   assert.match((await lyra.command({...command, hero: 'Aldric'})).data.reason, /own connected Hero/);
@@ -1772,10 +1778,15 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
 
   const accepted = await aldric.command(command);
   assert.equal(accepted.type, 'DOWNTIME_COMMAND_ACK', accepted.data.reason);
-  assert.equal(accepted.data.result.recipeId, 'CR201');
+  assert.equal(accepted.data.result.recipeId, id);
   assert.equal(accepted.data.result.goldSpent, 5);
-  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: 'LT032', qty: 1}, {id: 'LT033', qty: 1}]);
+  assert.deepEqual(accepted.data.result.materials.map(({id, qty}) => ({id, qty})), [{id: 'LT032', qty: 1}, {id: metal, qty: 1}]);
   assert.equal((await aldric.command(command)).data.duplicate, true);
+  const after=(await lyra.state()).data.game;
+  const other=await aldric.command({...command,id:'alternate-with-empty-output-stock',recipeId:alternate});
+  assert.equal(other.type,'DOWNTIME_COMMAND_REJECTED');
+  assert.match(other.data.reason,/available card in the Loot Deck/);
+  assert.deepEqual((await lyra.state()).data.game,after);
 
   for (const player of players) player.socket.terminate();
   await stopHost(host);
@@ -1788,10 +1799,11 @@ test('CR201 room Forge craft spends Copper and Tin once and rolls back a failed 
    assert.equal(state.game.gold, initial.data.game.gold - 5);
    assert.equal(state.game.actions, initial.data.game.actions);
    assert.deepEqual(state.game.lootDeck, ['LT042']);
-   assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT032', 'LT033']);
-   assert.deepEqual(state.game.inventory.Aldric, [item('LT032', 1), item('LT033', 1), item('LT031', 1), item('LT021', 2)]);
+   assert.deepEqual(state.game.lootDiscard, ['LT015', 'LT032', metal]);
+   const leftover=metal==='LT031'?[item('LT033',2)]:[item('LT033',1),item('LT031',1)];
+   assert.deepEqual(state.game.inventory.Aldric, [item('LT032', 1), ...leftover, item('LT021', 2)]);
    assert.deepEqual(state.game.inventory.Lyra, initial.data.game.inventory.Lyra);
-   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, 'CR201');
+   assert.equal(state.game.downtimeAuthority33622.commands[command.id].result.recipeId, id);
   }
  } finally {
   for (const player of players) player.socket.terminate();
@@ -5140,40 +5152,109 @@ for(const useCard of [false,true])test(`Relentless Fury authenticates the last-A
  }
 });
 
-test('CR174 room atomically spends party documents and keeps the Dossier on restart', {timeout:20000}, async()=>{
+test('CR174 room earns the Caravan Ledger, pays the three documents, and retains one Dossier on restart', {timeout:25000}, async t=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-goblin-dossier-room-'));
  const players=[];
  let host;
  try{
   const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
-  const outcome={quest:'Q004',event:'WE002',day:2,outcome:'Completed'};
+  const prior=[{quest:'Q001',event:'WE001',day:1,outcome:'Completed'},
+   {quest:'Q004',event:'WE002',day:2,outcome:'Completed'}];
   Object.assign(game.campaign,{instanceId32537:'goblin-dossier',masterworksDowntimeAuthority1061:'goblin-dossier',
-   currentQuest:'Q004',activeEvent:'WE002',day:3,history:[outcome],lastQuestOutcome:outcome,
-   questStatus:{Q004:'Completed'},professionMastery3280:{Artificing:4},serviceAccess:{L000:true}});
-  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[]}};
-  game.lyra.x=0;
-  game.inventory.Aldric=[item('LT114',1)];
+   currentQuest:'Q007',activeEvent:'WE003',day:3,history:prior,lastQuestOutcome:prior[1],downtime:false,
+   questStatus:{Q001:'Completed',Q004:'Completed',Q007:'Available'},professionMastery3280:{Artificing:4},serviceAccess:{L000:true}});
+  game.tiles={'0,0':{id:'L047',name:'Merchant Caravan',type:'Caravan',terrain:'Road',traits:['Outdoor','Caravan'],
+   revealed:true,revealResolved:true,visited:true,searchCount:0,searchLimit:1,enemies:[]}};
+  game.lyra.x=0;game.actions=3;
   game.partyQuestItems=['LT121','LT122','LT118'];
-  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
-  assert.equal(legacy.act(game,'Lyra','Craft').error,undefined);
+  game.lootDeck=['LT031','LT114','LT034'];
+  game.searchDeck=[{id:'SD001',name:'Hidden Cache',elig:['Any'],text:'Draw 1 Loot card.',followUp:'Loot'}];
   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await startHost(dir,port);
-  const al=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
+  let al=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');
   players.push(al,lyra);
+  const aldricToken=al.token,lyraToken=lyra.token;
+  const rpc=async(type,op,args={})=>{
+   const id=`cr174-${op}`;
+   const answer=await al.wait(al.send(type,{id,op,hero:'Aldric',round:game.round,questEpoch33626:epoch,...args}),
+    packet=>packet.data?.id===id&&[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type));
+   assert.equal(answer.type,`${type}_ACK`,answer.data.reason);
+   return answer.data;
+  };
+  const claim=await rpc('TURN_COMMAND','CLAIM_TURN');
+  assert.equal(claim.turn.actions.Aldric,3);
+  const search=await rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD001']});
+  assert.equal(search.turn.actions.Aldric,2);
+  assert.equal(search.result.pending.card.id,'SD001');
+  const award=await rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{canonicalHiddenCache1061:true});
+  assert.equal(award.result.hiddenCacheReward.itemId,'LT114');
+  const found=(await lyra.state()).data.game;
+  assert.deepEqual(found.inventory.Aldric,[item('LT114',1)]);
+  assert.deepEqual(found.partyQuestItems,['LT121','LT122','LT118']);
+  assert.deepEqual(found.lootDeck,['LT031','LT034']);
+
+  al.socket.terminate();lyra.socket.terminate();await stopHost(host);
+  const disk=JSON.parse(await fs.readFile(file,'utf8')),next=disk.state.game;
+  const outcome={quest:'Q007',event:'WE003',day:3,outcome:'Completed'};
+  Object.assign(next.campaign,{day:4,downtime:true,lastQuestOutcome:outcome,afterQuestExplore32920:{active:false},
+   afterQuestExploreDismissed32920:{Q007:true},history:[...prior,outcome]});
+  next.campaign.questStatus.Q007='Completed';
+  next.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]}};
+  await fs.writeFile(file,JSON.stringify(disk));
+  t.diagnostic('Hosted from a cleared Q007 Merchant Caravan with Q001 Orders and Q004 Journal already retained. Quest completion and the Stonebrook return are staged; the paid Ledger Search and Dossier craft settle in the same saved campaign.');
+  host=await startHost(dir,port);
+  al=await connect(port,'Aldric',aldricToken);lyra=await connect(port,'Lyra',lyraToken);players.push(al,lyra);
+  const ready=(await al.state()).data.game;
+  for(const field of ['inventory','partyQuestItems','lootDeck','lootDiscard','gold'])assert.deepEqual(ready[field],found[field]);
+  assert.equal(ready.campaign.instanceId32537,found.campaign.instanceId32537);
+  for(const player of [al,lyra]){
+   const activity=await player.command({id:player===al?'aldric-craft':'lyra-craft',op:'ACTIVITY',type:'Craft',token:legacy.token(ready)});
+   assert.equal(activity.type,'DOWNTIME_COMMAND_ACK',activity.data.reason);
+  }
   const before=(await al.state()).data.game;
+  const printed=legacy.recipe('CR174'),inputs=[['LT121',1],['LT122',1],['LT114',1]];
+  assert.deepEqual([printed.profession,printed.tier,printed.tool,printed.actions,printed.gold,printed.resultId],
+   ['Campcraft','III','Stonebrook',3,20,'Campaign']);
+  assert.deepEqual(printed.materials.map(({id,qty})=>[id,qty]),inputs);
+  for(const [change,error] of [
+   [trial=>{trial.campaign.downtime=false;},/during Campaign Downtime/],
+   [trial=>{trial.campaign.professionMastery3280.Artificing=3;},/Artificing Tier III/],
+   [trial=>{trial.tiles['0,0'].functional=false;},/Travel to Stonebrook/],
+   [trial=>{trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT121');},/Missing Scout's Journal/],
+   [trial=>{trial.partyQuestItems=trial.partyQuestItems.filter(id=>id!=='LT122');},/Missing Captain's Orders/],
+   [trial=>{trial.inventory.Aldric=[item('LT159',1)];},/Missing Merchant Ledger/],
+   [trial=>{trial.gold=19;},/Gold 19\/20/],
+  ]){
+   const trial=structuredClone(before);change(trial);const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric','CR174').error,error);
+   assert.deepEqual(trial,unchanged);
+  }
   const command={id:'pay-dossier',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR174',token:legacy.token(before)};
   const foreign=await lyra.command({...command,id:'missing-lyra-ledger'});
   assert.match(foreign.data.reason,/Missing Merchant Ledger/);
-  assert.deepEqual((await al.state()).data.game.partyQuestItems,before.partyQuestItems);
+  assert.match((await lyra.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await al.command({...command,token:'stale'})).data.reason,/Downtime has changed/);
+  assert.deepEqual((await al.state()).data.game,before);
+  await fs.mkdir(file+'.tmp');
+  try {
+   assert.match((await al.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await lyra.state()).data.game,before);
+   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')).state.game.partyQuestItems,before.partyQuestItems);
+  } finally {await fs.rmdir(file+'.tmp');}
   const result=await al.command(command);
   assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
   assert.equal(result.data.result.goldSpent,20);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),inputs);
+  assert.equal(result.data.result.materialSubstitution,null);
+  assert.match((await al.command({...command,id:'spent-dossier-inputs'})).data.reason,/Missing Scout's Journal/);
   const check=state=>{
    assert.equal(state.gold,before.gold-20);
    assert.equal(state.actions,before.actions);
    assert.deepEqual(state.partyQuestItems,['LT118']);
    assert.deepEqual(state.inventory.Aldric,[]);
-   assert.deepEqual(state.lootDiscard,['LT114']);
+   assert.deepEqual(state.inventory.Lyra,before.inventory.Lyra);
+   assert.deepEqual(state.lootDeck,before.lootDeck);
+   assert.deepEqual(state.lootDiscard,[...before.lootDiscard,'LT114']);
    assert.deepEqual(state.craftedSpecials.map(({recipeId,owner,name})=>({recipeId,owner,name})),
     [{recipeId:'CR174',owner:'Aldric',name:'Goblin Intelligence Dossier'}]);
   };
@@ -5186,6 +5267,7 @@ test('CR174 room atomically spends party documents and keeps the Dossier on rest
   players.push(resumed);
   const replay=await resumed.command(command);
   assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,result.data.result);
   check((await resumed.state()).data.game);
  }finally{
   for(const player of players)player.socket.terminate();
