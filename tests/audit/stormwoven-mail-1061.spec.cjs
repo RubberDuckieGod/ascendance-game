@@ -153,8 +153,13 @@ async function finishRound(page,room,round,attackCount,captureText=false){
  for(let index=0;index<attackCount;index++){
   await expect(decline).toBeVisible({timeout:12000});
   const prompt=await reaction.locator('#reactionText').innerText();
-  attacks.push({name:prompt.match(/^(.+?) is attacking Aldric/)?.[1],damage:Number(prompt.match(/=\s*(\d+) damage/)?.[1]),
-   ...(captureText?{prompt}:{})});
+  // The solo legacy dialog and authenticated Raise Shield/Brace offer
+  // report the same pre-Reaction damage with different authored wording.
+  const legacy=prompt.match(/^(.+?) is attacking Aldric\.[\s\S]*?=\s*(\d+) damage\./);
+  const hosted=prompt.match(/^(.+?) targets Aldric\. It would deal (\d+) damage before Reactions\. (?:Raise Shield adds 2 Armor(?: and Brace adds 3 Armor)?|Brace adds 3 Armor) against this Attack\.$/);
+  const hit=legacy||hosted;
+  if(!hit)throw Error('Unrecognized Aldric Attack prompt: '+JSON.stringify(prompt));
+  attacks.push({name:hit[1],damage:Number(hit[2]),...(captureText?{prompt}:{})});
   await decline.click();
  }
  await page.waitForFunction(round=>g.round===round&&g.phase==='Hero Phase',round);
