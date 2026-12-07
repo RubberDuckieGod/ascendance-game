@@ -171,7 +171,8 @@ function install(){
    }
    if(pEnc===pending||pEnc?.card?.id===p.card.id)pEnc=null;
    if(!pEnc)document.querySelector('#encPanel')?.classList.add('hidden');
-   if(!online()&&(result.standaloneWagon||localSearchGold&&searchGold.wagonFollowUp(p))&&!pEnc){
+   if(!online()&&result.wagonFollowUpSuppressed1061)window.ascFirstVisitRuntime1061?.suppressWagonCache?.(g,p);
+   if(!online()&&!result.wagonFollowUpSuppressed1061&&(result.standaloneWagon||localSearchGold&&searchGold.wagonFollowUp(p))&&!pEnc){
     const source=result.standaloneWagon?'Supply Wagon Wreck Follow-up':'Search Card Follow-up';
     window.startEncounter(source,{...p.origin,fixedSeverity:3,searchRewardFollowUp1061:p.encounterSerial33621});
    }

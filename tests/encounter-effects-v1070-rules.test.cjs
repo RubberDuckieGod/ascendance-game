@@ -493,6 +493,29 @@ test('EN030 free Rest retains the exact normal recovery, Regrouped, ration and R
  assert.deepEqual(neither.heroRuntimeStates.Rowan,hero);assert.deepEqual(neither.encDiscard,[quiet]);
 });
 
+test('EN027 saved WE004 high band awards ordinary Equipment once, discards, and preserves ordered child stock',()=>{
+ const wreck=card('EN027'),quiet=card('EN030'),other=card('EN028'),game=fixture(wreck),p={...pending(wreck,7),source:'Travel'};
+ const travel=require('../public/search-travel-gold-1061.js');
+ game.campaign.activeEvent='WE004';game.campaign.currentQuest='Q010';
+ game.encDeck=[quiet,other];game.equipmentDecks={Common:['EQ001']};game.tiles['0,0'].traits=['Outdoor'];
+ const before=structuredClone(game);
+ assert.deepEqual(E.resolve(game,p,{},env).choice.options.map(row=>row.value),['Aldric','Rowan']);
+ assert.deepEqual(game,before);
+ const settled=play(game,p,{'wreck-equipment-hero':'Rowan'});
+ assert.equal(settled.result.wagonFollowUpSuppressed1061,true);
+ assert.deepEqual(settled.game.encDeck,[quiet,other]);assert.deepEqual(settled.game.encDiscard,[wreck]);
+ assert.deepEqual(settled.game.equipmentDecks.Common,[]);
+ assert.deepEqual(settled.game.inventory.Rowan,[{kind:'equipment',id:'EQ001',key:'equipment:EQ001',qty:1}]);
+ assert.deepEqual([settled.game.gold,settled.game.actions],[before.gold,before.actions]);
+ assert.ok(E.resolve(settled.game,p,{},env).error);
+ for(const source of ['Supply Wagon Wreck Follow-up','Search Card Follow-up','First Visit Follow-up','First Visit follow-up'])
+  assert.equal(travel.suppressedWagonDraw(game,source),true);
+ assert.equal(travel.suppressedWagonDraw(game,'Scripted Quest'),false);
+ const lower=play(game,{...p,severity:1});
+ assert.equal(lower.result.wagonFollowUpSuppressed1061,undefined);
+ assert.equal(lower.game.gold,game.gold+10);assert.deepEqual(lower.game.equipmentDecks,game.equipmentDecks);
+});
+
 test('LT141 increases Quiet Road’s explicit free Rest but leaves its ordinary healing bands unchanged',()=>{
  const c=card('EN030'),g=fixture(c),rowan=g.heroRuntimeStates.Rowan;
  g.inventory.Aldric.push({key:'loot:LT141',kind:'loot',id:'LT141',qty:1});

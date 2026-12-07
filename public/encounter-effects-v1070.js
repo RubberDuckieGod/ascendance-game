@@ -1224,7 +1224,7 @@ function resolve(current,p,choices={},env={}){
    log('Place '+(kind==='Heat'?'a Heat Hazard':'a Gale Marker')+' at '+t.name+'.');
   }
  };
- let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon,cloakVanishMove1061,magmaVanishMoves1061;
+ let dragonHoard,undertowProgress,actionCost,tollPaid,standaloneWagon,wagonFollowUpSuppressed1061,cloakVanishMove1061,magmaVanishMoves1061;
  const choose=(key,label,options)=>chooseOption(choices,key,label,options);
  const hero=(key,label,pool=all)=>choose(key,label,pool.map(x=>opt(x)));
  const selected=(key,count,pool=all)=>{const remaining=[...pool],out=[];for(let i=0;i<Math.min(count,pool.length);i++){const h=hero(key+i,'Choose Hero '+(i+1),remaining);if(h){out.push(h);remaining.splice(remaining.indexOf(h),1)}}return out};
@@ -1526,11 +1526,17 @@ function resolve(current,p,choices={},env={}){
      }else{
       const travel=typeof module==='object'&&module.exports?require('./search-travel-gold-1061.js'):globalThis.ascSearchTravelGold1061;
       const cache=travel.wagonFirstVisitCache(g,p);
-      standaloneWagon=!cache&&!travel.linked(g,p);
-      const terrain=merchantRules();
-      if(standaloneWagon&&[g.encDeck,g.encDiscard].every(deck=>terrain.eligibleEncounterIndex(deck,t)<0))
-       throw {error:'No eligible Encounter remains for the Supply Wagon Wreck follow-up.'};
-      if(cache&&!env.room)g.forceNextEncounterSeverity320=3;
+      wagonFollowUpSuppressed1061=travel.suppressWagonFollowUp(g);
+      if(wagonFollowUpSuppressed1061){
+       if(cache&&g.forceNextEncounterSeverity320===3)delete g.forceNextEncounterSeverity320;
+       log('The Goblin King prevents the random follow-up. Close Supply Wagon Wreck after its Equipment reward.');
+      }else{
+       standaloneWagon=!cache&&!travel.linked(g,p);
+       const terrain=merchantRules();
+       if(standaloneWagon&&[g.encDeck,g.encDiscard].every(deck=>terrain.eligibleEncounterIndex(deck,t)<0))
+        throw {error:'No eligible Encounter remains for the Supply Wagon Wreck follow-up.'};
+       if(cache&&!env.room)g.forceNextEncounterSeverity320=3;
+      }
       const stock=firstVisit.ordinaryRewardEquipment(g);
       if(stock.length){
        const recipient=hero('wreck-equipment-hero','Choose the Hero who receives the random Equipment Card');
@@ -1911,9 +1917,14 @@ function resolve(current,p,choices={},env={}){
   g.mechanics33621??={heroes:{}};g.mechanics33621.encounterSerial=Math.max(Number(g.mechanics33621.encounterSerial||0),serial);
   const heldRewardCard=spawned.length>0&&(needsBoundDefeats(id)||scoutPatrol()?.handles(id));
   const heldWarDrums=id==='EN016'&&(n===1||n===2);
-  if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard&&!heldWarDrums)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
+  if(!undertowProgress?.continuing&&!heldCombatCard&&!guardedMerchant?.pending&&!heldRewardCard&&!heldWarDrums){
+   const discarded=copy(p.card);
+   if(wagonFollowUpSuppressed1061)delete discarded.firstVisitCacheDraw1061;
+   (g.encDiscard??=[]).push(discarded);
+  }
+  if(p.firstVisitTileKey&&g.tiles[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;
   const logRows=g.adventureLog??=[];for(const m of messages)logRows.unshift(id+' '+p.card.name+': '+m);if(logRows.length>1000)logRows.length=1000;
-  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(magmaVanishMoves1061?.length?{magmaVanishMoves1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
+  return {game:g,result:{changed:true,resourceChanged:true,heroChanged:true,fullStateChanged:true,combatChanged:spawned.length>0,spawned,messages,...(cloakVanishMove1061?{cloakVanishMove1061}:{}),...(magmaVanishMoves1061?.length?{magmaVanishMoves1061}:{}),...(undertowProgress?{undertow:undertowProgress}:{}),...(guardedMerchant?{guardedMerchant}:{}),...(tollPaid?{tollPaid}:{}),...(standaloneWagon?{standaloneWagon:true}:{}),...(wagonFollowUpSuppressed1061?{wagonFollowUpSuppressed1061:true}:{}),...(actionCost?{actionCost}:{}),firstVisitTileKey:p.firstVisitTileKey||null,...(dragonHoard?{[dragonHoardField]:dragonHoard}:{})}};
  }catch(err){
   if(err?.choice)return {choice:err.choice};
   if(err?.wardenPatrol)return {wardenPatrol:err.wardenPatrol};
