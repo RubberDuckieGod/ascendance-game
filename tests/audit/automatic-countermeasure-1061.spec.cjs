@@ -23,7 +23,7 @@ async function open(page,wire=[],role='solo'){
  page.on('websocket',socket=>{
   for(const direction of ['framereceived','framesent'])socket.on(direction,frame=>{
    let packet;try{packet=JSON.parse(frame.payload)}catch{return;}
-   if(packet.data?.automaticCountermeasure1061||packet.data?.phaseTidalPull1061||
+   if(packet.data?.automaticCountermeasure1061||packet.data?.phaseTidalPull1061||packet.data?.steelSpearBrace1061||
       ['H010-018.AutomaticCountermeasure','EQ034.TidalPull'].includes(packet.data?.ability)||['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(packet.type)||
       ['AUTOMATIC_COUNTERMEASURE_ENTRY_1061','TIDAL_PULL_1061'].includes(packet.data?.op)||packet.data?.result?.countermeasure||
       packet.data?.result?.moved&&packet.data?.result?.direction==='Push'||
@@ -34,7 +34,7 @@ async function open(page,wire=[],role='solo'){
  await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascAutomaticCountermeasure1061);
 }
-function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trident=false,weapon='EQ007',miraHp=4,enemyArmor}={}){
+function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trident=false,spear=false,weapon='EQ007',miraHp=4,enemyArmor}={}){
  const aldricActing=room||earthbreaker||drivingAssault||trident;
  init('Q003',aldricActing?['Aldric','Mira']:['Mira']);lobbyClose();
  const hero='Mira',stock=g.equipmentDecks[['EQ007','EQ019','EQ034'].includes(weapon)?'Epic':'Uncommon'],index=stock.indexOf(weapon);
@@ -74,6 +74,13 @@ function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trid
   g.equipped.Aldric={Weapon:'EQ034',Armor:null,Shield:null,Offhand:null,Accessory:[]};
   original.armor=aldricBaseAttackValue()-1;
  }
+ if(spear){
+  const supply=g.equipmentDecks.Uncommon,copy=supply.indexOf('EQ030');
+  if(copy<0)throw Error('Expected a physical Steel Spear.');
+  g.equipped.Aldric={Weapon:null,Armor:null,Shield:null,Offhand:null,Accessory:[]};
+  supply.splice(copy,1);addInventoryItem('Aldric','EQ030','equipment',1);equipInventoryItem('Aldric','equipment:EQ030');
+  if(g.equipped.Aldric.Weapon!=='EQ030')throw Error('Aldric must wear the Steel Spear at the Pull destination.');
+ }
  if(room){
   g.adventureStarted32723=true;
   g.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
@@ -84,7 +91,7 @@ function seed({room=false,enemyHp=2,earthbreaker=false,drivingAssault=false,trid
   Math.random=()=>0.01;
  }
  render();const state=serializableGameState();if(room)state.adventureStarted32723=true;
- return {uid:card.uid,origin:g.tiles['0,0'].name,destination:g.tiles[drivingAssault?'2,0':'1,0'].name,state};
+ return {uid:card.uid,origin:g.tiles['0,0'].name,destination:g.tiles[drivingAssault||spear?'2,0':'1,0'].name,state};
 }
 function view(uid){
  const actor=ascStatusRules33627.body(g,'Mira');
@@ -506,13 +513,14 @@ test('Enemy-turn Tidal Pull solo follows actual Countermeasure damage and pushes
  await expect.poll(()=>page.evaluate(view,uid)).toMatchObject({round:2,hp:4,discard:1,held:false,enemies:[{key:'0,0',hp:2}]});
  expect((await page.evaluate(view,uid)).log.some(line=>line.startsWith('ENEMY ATTACK — Goblin Raider → Mira'))).toBe(false);
 });
-test('Enemy-turn Tidal Pull room belongs to Mira after her actual Countermeasure and commits the surviving Enemy’s move',async({browser},info)=>{
+for(const spear of [false,true])test(spear?'EQ030 hosted native Steel Spear answers Mira’s Enemy-turn Tidal Pull':
+ 'Enemy-turn Tidal Pull room belongs to Mira after her actual Countermeasure and commits the surviving Enemy’s move',async({browser},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [aldric,mira]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  let uid;
  try{
   await Promise.all([open(aldric,wire,'Aldric'),open(mira,wire,'Mira')]);
-  const seeded=await aldric.evaluate(seed,{room:true,weapon:'EQ034',enemyHp:4});uid=seeded.uid;
+  const seeded=await aldric.evaluate(seed,{room:true,weapon:'EQ034',enemyHp:4,spear});uid=seeded.uid;
   const room='ENEMYTIDALPULL'+Date.now(),file=path.join(server.dir,room+'.json');
   await fs.writeFile(file,JSON.stringify({room,state:seeded.state,adventureStarted32723:true}));
   await join(aldric,room,'Aldric');await join(mira,room,'Mira');
@@ -523,14 +531,25 @@ test('Enemy-turn Tidal Pull room belongs to Mira after her actual Countermeasure
   await choice.getByRole('button',{name:'Play Automatic Countermeasure (0 Actions)'}).click();
   await expect(choice).toContainText('Tidal Pull');
   await expect(aldric.locator('#reactionOverlay')).toBeHidden();
-  await choice.getByRole('button',{name:`Push to ${seeded.origin}`}).click();
-  await expect.poll(()=>aldric.evaluate(view,uid)).toMatchObject({round:2,hp:4,discard:1,held:false,enemies:[{id:enemyId,key:'0,0',hp:2}]});
+  await choice.getByRole('button',{name:`Push to ${spear?seeded.destination:seeded.origin}`}).click();
+  const enemies=spear?[]:[{id:enemyId,key:'0,0',hp:2}];
+  if(spear){
+   const picker=aldric.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+   await expect(mira.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+   await picker.getByRole('button',{name:'Brace against Goblin Raider',exact:true}).click();
+  }
+  await expect.poll(()=>aldric.evaluate(view,uid)).toMatchObject({round:2,hp:4,discard:1,held:false,enemies});
   const approval=wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.phaseTidalPull1061)?.data;
-  expect(approval).toMatchObject({answeredBy:'Mira',phaseTidalPull1061:{enemyId,destination:'0,0'}});
+  expect(approval).toMatchObject({answeredBy:'Mira',phaseTidalPull1061:{enemyId,destination:spear?'2,0':'0,0'}});
+  if(spear)expect(wire.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.steelSpearBrace1061)?.data)
+   .toMatchObject({answeredBy:'Aldric',steelSpearBrace1061:{enemyId,hero:'Aldric',hpBefore:2,hpAfter:0,defeated:true}});
   await expect.poll(()=>wire.find(packet=>packet.type==='ROUND_RESOLVE_ACK'&&packet.direction==='framereceived')?.type).toBe('ROUND_RESOLVE_ACK');
-  await expect.poll(()=>mira.evaluate(view,uid)).toMatchObject({round:2,hp:4,discard:1,held:false,enemies:[{id:enemyId,key:'0,0',hp:2}]});
+  await expect.poll(()=>mira.evaluate(view,uid)).toMatchObject({round:2,hp:4,discard:1,held:false,enemies});
   const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
-  expect(saved.tiles['0,0'].enemies[0]).toMatchObject({roomEnemyId3301:enemyId,hp:2});
+  if(spear){
+   expect(saved.tiles['2,0'].enemies).toEqual([]);
+   expect(saved.heroKills3259.Aldric).toBe(1);
+  }else expect(saved.tiles['0,0'].enemies[0]).toMatchObject({roomEnemyId3301:enemyId,hp:2});
   expect(saved.heroRuntimeStates.Mira.discard.some(card=>card.uid===uid)).toBe(true);
  }catch(error){
   const views=await Promise.all([aldric,mira].map(page=>page.evaluate(view,uid).catch(()=>null)));

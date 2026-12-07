@@ -2985,6 +2985,8 @@ async function damagedEnemyTidalPull(game,enemy,hero,damage,sourceId){
  if(result.moved){
   if(enemy.hp>0)await moveArcaneWard1061(game,enemy,offer.from,destination,[offer.from,destination],{forced:true});
   log(`Tidal Pull: ${enemy.name} moves to ${game.tiles[destination].name}.`);
+  if(enemy.hp>0&&(!boundObjectiveRoom()||sourceId&&response.id))
+   await steelSpearBrace1061(enemy,[offer.from,destination],{forcedEntryId:sourceId?response.id:undefined});
  }
  if(sourceId)(game[rules.phaseProofField]??={})[sourceId]=receipt;
 }

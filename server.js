@@ -4907,7 +4907,7 @@ function phaseTidalPullOffer1061(job,game,hero,enemy,{source,hpBefore,turn,moved
  if([...(job.phaseTidalPulls1061?.values()||[])].some(play=>play.offer.hero===hero&&play.result?.turn===turn&&
     play.result.destination!==rules.decline))return null;
  const offer=rules.record(game,hero,enemy,{eventId:`${source}:tidal`,hpBefore,enemyTurn:turn});
- return offer&&{offer,enemyId:enemy.roomEnemyId3301,activation:Number(turn.split(':').at(-1)),movedBefore};
+ return offer&&{offer,enemyId:enemy.roomEnemyId3301,activation:Number(turn.split(':').at(-1)),movedBefore,hpAfter:Number(enemy.hp)};
 }
 function phaseTidalReprisalLandings1061(before,game,pull,enemyTurn,hitId){
  const W=enemyWorld1074,rules=tridentOfTheTides1061,original=W.find(before,pull.enemyId,false);
@@ -8096,6 +8096,8 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    reject('Only the Trident wielder may answer the current Tidal Pull choice.');return;
   }
   play.result={enemyId,destination:option.id,turn:play.offer.turn};result.phaseTidalPull1061=play.result;
+  if(option.id!==tridentOfTheTides1061.decline)
+   (job.steelSpearPhaseEntries1061??=new Map()).set(id,{enemyId,from:play.offer.from,to:option.id,hpAfter:play.hpAfter});
  }
  if(c.phasePathfinder1061){
   const job=r.phaseTxn3320,{playId,stage}=c.phasePathfinder1061,play=job?.scoutCompassPlays1061?.get(playId);

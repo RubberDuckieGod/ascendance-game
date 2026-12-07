@@ -8313,12 +8313,14 @@ for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Count
  assert.equal(saved[Rule.proofField],undefined);
 });
 
-test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
+for(const brace of [false,true])test(brace?'EQ030 room Steel Spear follows Mira’s exact Enemy-turn Tidal Pull':
+ 'Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exact owner choice',async()=>{
  const reaction=require('../public/automatic-countermeasure-1061.js'),trident=require('../public/trident-of-the-tides-1061.js');
  const card={id:reaction.cardId,uid:'trident-enemy-reaction',name:'Automatic Countermeasure',cost:0,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:'Mira',enemy:{hp:4},setup(g){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
   g.partyHeroes=['Aldric','Mira'];g.activeHero='Aldric';g.hero={x:2,y:0};
+  if(brace)g.equipped.Aldric.Weapon='EQ030';
   g.equipped.Mira={Weapon:trident.id,Accessory:[]};g.inventory.Mira=[];
   g.heroRuntimeStates={Mira:{hp:8,maxHp:9,x:1,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
  }});
@@ -8356,9 +8358,10 @@ test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exa
  assert.equal((await answer(a,'0,0')).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await answer(b,'2,1')).type,'ENEMY_CHOICE_REJECTED1074');
  assert.equal((await result(a,'MIRA-TRIDENT-FRESH-ID',tidal)).type,'ENEMY_CHOICE_REJECTED1074');
- approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:'0,0'});
+ const destination=brace?'2,0':'0,0';
+ approval=a.messages.length;b.send('ENEMY_CHOICE_RESPONSE1074',{id:tidalId,optionId:destination});
  const moved=(await a.wait(approval,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===tidalId)).data.phaseTidalPull1061;
- assert.deepEqual(moved,{enemyId,destination:'0,0',turn});
+ assert.deepEqual(moved,{enemyId,destination,turn});
  const pending=trident.record(trial,'Mira',enemy,{eventId:`${attackId}:tidal`,hpBefore:4,enemyTurn:turn});
  const finish=()=>a.wait(a.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
   fromRound:job.round,state:{...initial,game:{...trial,round:2,phase:'Hero Phase'}}}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
@@ -8366,10 +8369,30 @@ test('Enemy-turn Tidal Pull uses Mira’s approved Countermeasure damage and exa
  assert.equal(trident.decide(trial,'Mira',{offerId:pending.id,destination:moved.destination},{enemyTurn:turn}).moved,true);
  assert.match((await finish()).data.reason,/must commit the approved Tidal Pull choice/);
  trial[trident.phaseProofField]={[attackId]:moved};
+ if(brace){
+  const id='spear-after-mira-tidal-pull',forcedRoute=['1,0',destination],actions=trial.actions;
+  const witness={enemyId,route:forcedRoute,copy:'EQ030',enemyHpBefore:enemy.hp,forcedEntryId:tidalId,
+   beforeState:copy(enemy.enemyState1074),heroConditions:copy(trial.conditions),enemyConditions:copy(enemy.conditions)};
+  const ask={id,targetId:'Aldric',sourceUid:enemyId,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,steelSpearBrace1061:witness};
+  const denial=await a.wait(a.send('ENEMY_CHOICE_REQUEST1074',{...ask,id:'countermeasure-id-is-not-push-id',
+   steelSpearBrace1061:{...witness,forcedEntryId:attackId}}),m=>m.data?.id==='countermeasure-id-is-not-push-id');
+  assert.equal(denial.data.optionId,'decline');
+  const opening=a.send('ENEMY_CHOICE_REQUEST1074',ask);
+  const spear=(await a.wait(opening,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.equal(spear.ability,'EQ030.Brace');
+  const accepted=await a.wait(a.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'brace'}),m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id);
+  const strike=W.steelSpearBraceAttack1061(trial,'Aldric',enemy,forcedRoute,id);
+  assert.deepEqual(accepted.data.steelSpearBrace1061,strike);assert.equal(strike.defeated,true);assert.equal(trial.actions,actions);
+  trial.tiles[destination].enemies=[];trial.heroKills3259={Aldric:1};
+ }
  assert.equal((await finish()).type,'ROUND_RESOLVE_ACK');
  const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
- assert.equal(saved.tiles['0,0'].enemies[0].hp,2);
- assert.equal(saved.tiles['0,0'].enemies[0].roomEnemyId3301,enemyId);assert.deepEqual(saved.tiles['1,0'].enemies,[]);
+ if(brace){assert.equal(W.find(saved,enemyId),null);assert.equal(saved.heroKills3259.Aldric,1);}
+ else{
+  assert.equal(saved.tiles[destination].enemies[0].hp,2);
+  assert.equal(saved.tiles[destination].enemies[0].roomEnemyId3301,enemyId);
+ }
+ assert.deepEqual(saved.tiles['1,0'].enemies,[]);
  assert.equal(saved.heroRuntimeStates.Mira.hp,8);assert.deepEqual(saved.heroRuntimeStates.Mira.discard,[card]);
  assert.equal(saved[trident.phaseProofField],undefined);
 });
