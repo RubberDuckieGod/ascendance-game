@@ -995,7 +995,7 @@ function ordinaryHostedArcaneIntellect1061(g,card){
   here(g,key(position(g,h))).includes('Cassian');
  // Leave other Spell effects in the existing cast pipeline.
  return physicalArcaneIntellect1061(card)&&
-  !!unit&&Number(g.levels?.[h]||1)<7&&!maestro&&!g.runicTimeStopOffer1061&&
+  !!unit&&!maestro&&!g.runicTimeStopOffer1061&&
   unit.arcaneConduitFreeCard32612!==card.uid&&!['EQ067','EQ072','EQ076'].includes(weapon);
 }
 function arcaneIntellectScope1061(g){

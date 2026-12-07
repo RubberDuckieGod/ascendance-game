@@ -394,8 +394,14 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   const actionError=statusRules33627.actionError(caster);
   if(actionError){reject(actionError);return;}
   const encounter=encounterCompletion33627.capture(trial);
-  const {cost,staff,wand}=freeTimeStop?{cost:0}:arcaneWard1061.priceArcaneAction(trial,caster,{
+  const {staff,wand}=freeTimeStop?{}:arcaneWard1061.priceArcaneAction(trial,caster,{
    printedCost:card.cost,encounterToken:encounter?.aliveCount?encounter.token:null});
+  const spellClaim={cardId:card.id,cardUid:card.uid,round:trial.round};
+  const firstSpell=runicSpellweaverScope1061(trial,actor,card,spellClaim);
+  const innate=!!firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round;
+  const parallel=!freeTimeStop&&!wand&&runicVaelisParallel1061(trial,actor,card);
+  const cost=freeTimeStop||wand?0:runicVaelisPrice1061(trial,actor,card,{staff:!!staff,innate,
+   parallel:!!parallel,progression:!!runicVaelisDiscount1061(trial,actor,card)});
   if(cost&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<cost){
    reject('Vaelis needs one general Action to play Arcane Intellect.');return;
   }
@@ -418,12 +424,12 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
     (enemyStore1074(trial)[field]??={})[actor]={cardId:card.id,cardUid:card.uid,encounter:token,attack:false};
     result={...result,cost};
    }
-   const firstSpell=runicSpellweaverScope1061(trial,actor,card,{cardId:card.id,cardUid:card.uid,round:trial.round});
-   if(firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round)
-    firstSpell.store.runicSpellweaver1061={cardId:card.id,cardUid:card.uid,round:trial.round,attack:false};
+   recordRunicVaelisSpell1061(trial,actor,card,{parallel});
+   if(innate)firstSpell.store.runicSpellweaver1061={...spellClaim,attack:false};
    caster.playedSpellRound=trial.round;
    if(caster.leylineDiscount32517){caster.leylineDiscount32517=false;caster.nextCardDiscount=0}
    apprenticeWand1061.record(trial,actor,apprenticeWand1061.firstCast(trial,actor,card));
+   grantRunicEcho1061(trial,actor,card);
    runicTimeStopLog1061(trial,'Vaelis plays Arcane Intellect.');
   }
  }else result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
