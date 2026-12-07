@@ -10589,6 +10589,13 @@ for(const ballistas of [false,true])test(`H005-018 native hosted ${ballistas?'Q0
   expect(before).toMatchObject({hp:9,actions:3,guarded:false,temporary:false,discard:[]});
   expect(uid).toEqual(expect.any(String));
   advance=finishRound(room);advance.catch(()=>{});
+  if(!ballistas){
+   const defense=worker.locator('#reactionOverlay:visible');
+   await expect(defense.locator('#reactionText')).toContainText('First Goblin Raider is attacking Aldric.');
+   await expect(defense.locator('#useReaction')).toBeDisabled();
+   expect(await worker.evaluate(()=>heroCurrentHp('Aldric'))).toBe(1);
+   await defense.locator('#declineReaction').click();
+  }
   const choose=page=>page.locator('#reactionOverlay').getByRole('button',{name:'Play Dodge Roll (0 Actions)',exact:true});
   await expect(choose(owner)).toBeVisible();
   await expect(owner.locator('#reactionText')).toContainText(ballistas?'Fortress Gate Ballista 2 targets Rowan':'Second Goblin Raider targets Rowan');
