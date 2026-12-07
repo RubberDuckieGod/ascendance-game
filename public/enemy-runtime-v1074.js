@@ -575,6 +575,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   if(event.ranged&&gg.equipped?.[event.attackerId]?.Weapon==='EQ006')event.weaponAttack=false;
   if(event.weaponAttack)weaponHitFrames.add(heroAttack);
  }
+ if(event.executionerBasic1061&&!W.executionerBasicAttack(gg,en,event))delete event.executionerBasic1061;
  if(chooseRecklessAssault(gg,en,event))event.recklessAssault1061=true;
  const dragonStrike=heroAttack&&dragonStrikeFrames.get(heroAttack);
  if(event.weaponAttack&&dragonStrike?.enemy===en){
@@ -4537,6 +4538,7 @@ function wrapAttack(name,identify){
   const cardUid=info.card?.uid||(held.length===1?held[0].uid:null)||
    (printedId===prior?.equipmentCard1061?prior?.equipmentCardUid1061:null);
   const primaryWeapon=G()?.equipped?.[info.hero]?.Weapon;
+  const executionerBasic=name==='attack'&&!activeGrant&&W.executionerAxe(G(),info.hero)?crypto.randomUUID():undefined;
   const basicAttack=name==='attack'||info.owlbearBasic1061===true||info.card?.id==='BASIC'||info.label==='Basic Attack'||
    !printedId&&heroicChargeBasicActor===info.hero;
   const inheritBallista=!printedId&&prior?.attackerId===info.hero&&prior.arcaneBallista1061&&!prior.arcaneBallista1061.cardUid;
@@ -4575,7 +4577,8 @@ function wrapAttack(name,identify){
    ...((wandBasic||hexwoodBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||hexwoodBasic?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||executionerBasic?'BASIC':undefined),
+   executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
     (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
@@ -4584,7 +4587,8 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:wandBasic||hexwoodBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
+   weaponAttack:!!executionerBasic||!!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
+    wandBasic||hexwoodBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
     W.vampiricLongsword(G(),info.hero)||globalThis.ascMaulOfTheMountain1061?.weapon(G(),info.hero))&&
     (info.weaponAttack??weaponCard(info.hero,info.card,info.label)??(prior?.attackerId===info.hero&&prior?.weaponAttack===true)),

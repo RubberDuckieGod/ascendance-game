@@ -4792,21 +4792,29 @@ for(const spec of [
   materials:[['LT042',1],['LT048',1],['LT052',1]]},
  {id:'CR145',result:'LT028',copies:2,tool:'Forge',profession:'Blacksmithing',mastery:0,tier:'I',time:1,gold:3,
   materials:[['LT040',1]]},
- {id:'CR152',result:'LT069',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:15,
+ {id:'CR152',result:'LT069',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:15,spiritCourt:true,
   materials:[['LT057',1],['LT064',1],['LT052',1]],stockError:/requires one available Runic Ink in the Loot Deck/},
- {id:'CR153',result:'LT064',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:12,
+ {id:'CR153',result:'LT064',copies:2,tool:'Enchanting Table',profession:'Enchanting',mastery:2,tier:'II',time:2,gold:12,spiritCourt:true,
   materials:[['LT061',1],['LT069',1]],stockError:/requires one available Enchanted Dust in the Loot Deck/},
-]) test(`${spec.id} at Stonebrook pays the exact cost and preserves final Loot stock across rollback and rejoin`,{timeout:20000},async()=>{
+]) test(`${spec.id} at ${spec.spiritCourt?'Spirit Court':'Stonebrook'} pays the exact cost and preserves final Loot stock across rollback and rejoin`,{timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-consumable-craft-room-')),players=[];
  let host;
  try{
   const game=fixture(),port=await reservePort(),file=path.join(dir,`${room}.json`);
-  const completed={quest:'Q003',day:3,event:'WE001',outcome:'Completed'};
-  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:4,history:[completed],
-   lastQuestOutcome:completed,questStatus:{Q003:'Completed'},
-   professionMastery3280:{[spec.profession]:spec.mastery},serviceAccess:{L000:true}});
+  const site=spec.spiritCourt?'L129':'L000',quest=spec.spiritCourt?'Q046':'Q003',event=spec.spiritCourt?'WE016':'WE001';
+  const completed={quest,day:3,event,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:quest,activeEvent:event,day:4,history:[completed],
+   lastQuestOutcome:completed,questStatus:{[quest]:'Completed'},
+   professionMastery3280:{[spec.profession]:spec.mastery},serviceAccess:{[site]:true}});
   game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,traits:['Settlement'],enemies:[]}};
-  game.lyra.x=0;
+  if(spec.spiritCourt){
+   game.tiles={'0,0':{id:'L125',name:'Eldergrove',revealed:true,enemies:[]},
+    '1,0':{id:site,name:'Spirit Court',revealed:true,visited:true,enemies:[]}};
+   game.hero.x=1;
+   game.campaign.factionReputation3342={spiritCourt:1};
+   game.campaign.c4SavedSites=['L129'];
+  }
+  game.lyra.x=game.hero.x;
   game.gold=2*spec.gold+13;
   const ingredients=spec.materials.map(([id,qty])=>item(id,qty));
   const peerIngredients=spec.singleSupplied?[]:structuredClone(ingredients);
@@ -4829,7 +4837,8 @@ for(const spec of [
   assert.equal(recipe.actions,spec.time);
   assert.equal(legacy.tier(before,spec.profession),spec.tier);
   assert.equal(legacy.craftState(before,'Aldric',spec.id).error,undefined);
-  const unavailable=[[trial=>{trial.campaign.facilityChanges={L000:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)]];
+  const unavailable=[[trial=>{trial.campaign.facilityChanges={[site]:{disabled:[spec.tool]}}},new RegExp(`Requires ${spec.tool}`)]];
+  if(spec.spiritCourt)unavailable.push([trial=>{trial.hero.x=0;},/Requires Enchanting Table/]);
   if(spec.mastery>0)unavailable.push([
    trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`${spec.profession} Tier ${spec.tier}`)]);
   if(spec.singleSupplied)unavailable.push([
