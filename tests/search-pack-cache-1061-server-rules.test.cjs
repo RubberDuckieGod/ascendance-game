@@ -15,6 +15,8 @@ const cardData={
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
  SD032:{id:'SD032',name:'Clear Vantage Point',elig:['Any Outdoor'],
   text:'Look at up to 2 unrevealed Locations connected to the current Location. Return them unrevealed.'},
+ SD043:{id:'SD043',uid:'printed-prepared-position',name:'Prepared Position',elig:['Fortress','Ruins','Outpost'],
+  text:'Until the end of the round, Heroes in this Location gain +1 Armor against the first attack that damages them.'},
  SD055:{id:'SD055',name:'Burning Embers',elig:['Goblin Camp','Fortress','Forge'],text:'The exploring Hero gains Burning.'},
  SD056:{id:'SD056',name:'Cursed Trinket',elig:['Ruins','Crypt','Shrine'],
   text:'The exploring Hero becomes Weakened until they Rest or an effect removes the Condition. Then draw 1 Loot card.'},
@@ -44,8 +46,8 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
   heroHand:cards,lootDeck:deck,searchDeck:[cardData[id],...nextSearch.map(id=>cardData[id])],inventory:{Aldric:holding,Rowan:[]}});
  g.encDeck=travel;
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
- const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L036:"Hunter's Lodge",
-  L018:'Abandoned Mine',L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
+ const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L020:'Goblin Fortress Gate',L036:"Hunter's Lodge",
+  L018:'Abandoned Mine',L041:'Ranger Outpost',L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
   searchCount:0,searchLimit,...locationShape}};
  if(locationPool)g.pool=structuredClone(locationPool);
@@ -238,6 +240,65 @@ for(const row of [
  assert.deepEqual(observed.inventory.Aldric,row.holding||[loot('LT002',1)]);
  assert.equal(observed.tiles['0,0'].searchCount,1);
  assert.deepEqual(observed.lootDeck,[row.holding?stock:{...stock,qty:1},sealed,'LT033','LT123']);
+});
+
+for(const [name,location,terrain,locationTraits] of [
+ ['Ruins','L005','Ruins',['Outdoor','Ruins']],
+ ['Fortress','L020','Fortress',['Outdoor','Fortress']],
+ ['Outpost','L041','Forest',['Outdoor','Outpost']],
+])test(`SD043 canonical ${name} Search spends 1 Action and persists a shared Location effect from one physical card`,async t=>{
+ const S=require('../public/status-rules-33627.js');
+ const r=await room(t,'SD043',{location,terrain,locationTraits,startingActions:3,searchLimit:1});
+ const {socket:owner}=r.owner,{socket:peer}=r.peer;
+ const before=r.read();
+ if(name==='Ruins'){
+  fs.mkdirSync(r.file+'.tmp');
+  try{
+   assert.match((await r.draw()).data.reason,/could not be saved/);
+   assert.deepEqual(r.read(),before);
+  }finally{fs.rmdirSync(r.file+'.tmp');}
+ }
+ const drawn=ack(await r.draw());
+ assert.deepEqual(drawn.result.pending.card,cardData.SD043);
+ assert.equal(drawn.turn.actions.Aldric,2);
+ assert.equal(S.preparedPositionReceipt(r.read(),'0,0'),null);
+ assert.equal((await search(peer,'SEARCH_RESOLVE')).type,'EXPLORATION_COMMAND_REJECTED');
+ const drawnState=r.read(),id='sd043-resolve-owned';
+ if(name==='Ruins'){
+  fs.mkdirSync(r.file+'.tmp');
+  try{
+   assert.match((await search(owner,'SEARCH_RESOLVE',{id})).data.reason,/could not be saved/);
+   assert.deepEqual(r.read(),drawnState);
+  }finally{fs.rmdirSync(r.file+'.tmp');}
+ }
+ const settled=ack(await search(owner,'SEARCH_RESOLVE',{id}));
+ assert.equal(settled.turn.actions.Aldric,2);
+ assert.equal(settled.result.preparedPosition1061,true);
+ assert.equal(ack(await search(owner,'SEARCH_RESOLVE',{id})).duplicate,true);
+ const game=r.read(),receipt=S.preparedPositionReceipt(game,'0,0');
+ assert.deepEqual(receipt?.used,[]);
+ assert.deepEqual(game.partySearchDiscard1058,[cardData.SD043]);
+ assert.deepEqual(game.searchDeck,[]);
+ assert.equal(game.tiles['0,0'].searchCount,1);
+ assert.equal(S.preparedPositionArmor(game,'Rowan'),1);
+ assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
+ if(name==='Ruins'){
+  const closed=once(peer.ws,'close');peer.close();await closed;
+  const {socket:rejoined}=await r.join('Rowan',r.peer.token);
+  const saved=(await rejoined.canonical()).data.game;
+  assert.deepEqual(S.preparedPositionReceipt(saved,'0,0'),receipt);
+  assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD043]);
+ }
+});
+
+test('SD043 canonically skips a plain Forest even when a client lists the Search card as eligible',async t=>{
+ const r=await room(t,'SD043',{location:'L001',terrain:'Forest',locationTraits:['Outdoor'],startingActions:3});
+ const result=ack(await r.draw());
+ assert.equal(result.result.noEligible,true);
+ assert.equal(result.turn.actions.Aldric,3);
+ assert.deepEqual(r.read().searchDeck,[cardData.SD043]);
+ assert.equal(r.read().tiles['0,0'].preparedPosition1061,undefined);
+ assert.equal(r.read().tiles['0,0'].searchCount,0);
 });
 
 test('SD092 paid Goblin Encampment Search prevents another Hero’s paid Burning Embers at Fortress Gate',async t=>{
