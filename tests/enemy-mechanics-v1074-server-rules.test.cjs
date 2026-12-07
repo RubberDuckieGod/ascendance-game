@@ -20106,10 +20106,13 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
 test('Dead Interpose authenticates an ally’s second start tick before that Hero gains Actions',async()=>{
  const Battlefield=require('../public/battlefield-support-v1071.js'),hero='Mordren',victim='Aldric';
  const card={id:'H014-013',uid:'status-start-interpose',name:'Dead Interpose',cost:1,speed:'Reaction'};
- const {a:owner,b:actor,name:roomName}=await room('E001',{owner:hero,peer:victim,setup(g){
+ const {a:owner,b:actor,name:roomName}=await room('E001',{owner:hero,peer:victim,setup(g,enemy){
   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
-  g.partyHeroes=[hero,victim];g.activeHero=hero;g.levels[hero]=2;g.conditions=['Bleeding','Poisoned'];
+  g.partyHeroes=[hero,victim];g.activeHero=hero;g.levels[hero]=2;g.conditions=['Bleeding','Poisoned','Rooted'];
   g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  g.equipped.Aldric.Accessory=['EQ108'];
+  enemy.encounterToken='interpose-poison-live';
+  g.activeEncounter320={id:'EN005',token:enemy.encounterToken};
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:1,conditions:[],deck:[],hand:[card],discard:[]}};
   assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
   Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
@@ -20149,6 +20152,8 @@ test('Dead Interpose authenticates an ally’s second start tick before that Her
  const after={actions:before.actions-1,targetActions:3,hp:before.hp-1,hand:[],discard:[card],bones:[wounded],retired:[chosen.id]};
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.deepEqual(snapshot(saved),after);
+ assert.equal(saved.cloakVanish1061,undefined);
+ assert.ok(!S.has(saved,'Hidden'));
  assert.equal((await finish()).data.duplicate,true);
  const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
  const ended=once(owner.ws,'close');owner.ws.terminate();await ended;

@@ -71,12 +71,26 @@
   if(!result.error)pending.answered=true;
   return result;
  }
+ function poisonedEncounter(game,hero){
+  const token=game.activeEncounter320?.token,S=W().S;
+  if(typeof token!=='string'||!token||!copyId(game,hero)||!S.has(S.body(game,hero),'Poisoned'))return null;
+  return Object.values(game.tiles||{}).some(tile=>(tile.enemies||[]).some(enemy=>enemy.hp>0&&enemy.encounterToken===token))?token:null;
+ }
+ function blockedPoisonedVanish(game,hero,status,before,after,log){
+  if(status!=='Poisoned')return null;
+  const world=W(),S=world.S,unit=S.body(game,hero);
+  if(!S.movementError(unit)&&!world.movementEnded(game,hero)&&!S.has(unit,'Suppressed'))return null;
+  const token=poisonedEncounter(game,hero);
+  const witness=token&&begin(game,hero,{encounterToken:token},before,after);
+  if(witness)log?.(label+': '+hero+' gains Hidden after Poisoned damage.');
+  return witness||null;
+ }
  function preserve(before,next,{freshAttempt=false,phaseResult=false}={}){
   const old=before?.[field];
   if(!freshAttempt&&phaseResult)return;
   if(!freshAttempt&&old?.scope===W().scope(next))next[field]=JSON.parse(JSON.stringify(old));
   else delete next[field];
  }
- const api={field,label,copyId,encounter,spent,offer,begin,moves,options,decide,preserve};
+ const api={field,label,copyId,encounter,spent,offer,begin,moves,options,decide,poisonedEncounter,blockedPoisonedVanish,preserve};
  if(node)module.exports=api;else root.ascCloakVanish1061=api;
 })(globalThis);

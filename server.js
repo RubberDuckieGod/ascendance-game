@@ -782,14 +782,18 @@ function prepareHeroTurnStatuses33621(g,t,hero){
  healingSummons33627.expireOnHeroStart?.(g,hero,{token});
  return token;
 }
-function startHeroTurn33621(r,hero,reaction=null){
+function startHeroTurn33621(r,hero,reaction=null,normalTurn=false){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r);if(!t||!g)return {started:false,drawn:0,canActivate:false};
  if(t.started?.[hero])return {started:false,drawn:0,canActivate:!t.passed?.[hero]&&!heroDefeated3300(g,hero)&&!statusRules33627.has(statusRules33627.body(g,hero),'Stunned')};
  const statusToken=prepareHeroTurnStatuses33621(g,t,hero);
  temporalStasis1061.returnAtStart(g,hero,statusToken,{draw:target=>drawHeroStartCards33621(g,target,1)});
  const bone=reaction?.bone;
+ let poisonVanish=false;
+ const afterStatusDamage=normalTurn?(status,before,after)=>{
+  if(cloakVanish1061.blockedPoisonedVanish(g,hero,status,before,after,line=>(g.adventureLog??=[]).unshift(line)))poisonVanish=true;
+ }:undefined;
  const status=statusRules33627.heroStart(g,hero,{token:statusToken,random:reaction?.random,beforeStatusDefeat:reaction?.beforeStatusDefeat,
-  beforeStatusDamage:bone?.beforeStatusDamage,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
+  beforeStatusDamage:bone?.beforeStatusDamage,afterStatusDamage,reduceHealing:n=>blightRules33624.reduceHealing(g,hero,n)});
  status.actions=Math.max(0,status.actions-(reaction?.spent?.()||0));
  setHeroActions3300(g,hero,status.actions);
  if(bone?.spent())t.actions[boneStatus1071.hero]=getHeroActions3300(g,boneStatus1071.hero);
@@ -802,7 +806,7 @@ function startHeroTurn33621(r,hero,reaction=null){
  r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};if(r.latestState.game)r.latestState.game.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
  ensureHeroStore3303(r);r.heroSeq3303=Number(r.heroSeq3303||0)+1;
  debugEvent('ROOM_HERO_TURN_START_33621',{hero,round:t.round,actions:3,drawn,startSeq:t.startSeqByHero[hero]});
- return {started:true,drawn,canActivate,status};
+ return {started:true,drawn,canActivate,status,poisonVanish};
 }
 function endActiveStunnedHero33627(r){
  const t=r?.turnAuthority3300,g=gameFromRoom3300(r),hero=t?.turnHero;
@@ -13206,7 +13210,7 @@ wss.on('connection',ws=>{
    if(pendingStatus&&(hero!==garrukStatusReaction1061.hero||op!==pendingStatus.op||id!==pendingStatus.commandId)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Garruk’s pending damage Reaction.',turn:turnPublic3300(r)}});return;
    }
-   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
+   let changed=false,bannerBaseline=null,arrowsBaseline=null,oasisBaseline=null,temporalReturnBaseline=null,timeShiftBaseline=null,poisonVanishBaseline=null,aldricDefeatCredited=false,statusReaction=null,boneStatus=null;
    if(heroDefeated3300(g,hero)&&op!=='STATUS'){
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Downed Heroes cannot take Hero Phase Actions.',turn:turnPublic3300(r)}});return
    }
@@ -13276,7 +13280,11 @@ wss.on('connection',ws=>{
          temporalReturnBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
        }
       }
-      const life=startHeroTurn33621(r,hero,{...statusReaction?.reaction,bone:boneStatus?.reaction});lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
+      if(!t.started?.[hero]&&cloakVanish1061.poisonedEncounter(g,hero))
+       poisonVanishBaseline={...scoutRoomBaseline1061(r),processedCommands3300:new Map(r.processedCommands3300)};
+      const life=startHeroTurn33621(r,hero,{...statusReaction?.reaction,bone:boneStatus?.reaction},true);
+      if(!life.poisonVanish)poisonVanishBaseline=null;
+      lifecycleStarted33621=!!life.started;t.turnHero=life.canActivate?hero:null;t.activationSeq=Number(t.activationSeq||0)+1;changed=true;debugEvent('ROOM_TURN_CLAIM_33621',{room:rn,hero,round:t.round,activationSeq:t.activationSeq,id,firstStart:lifecycleStarted33621,drawn:life.drawn})}
    }else if(op==='ADJUST_ACTIONS'){
      const pendingReveal=locationQuest33627.revealChoiceSite(g,hero);
      if(Number(cmd.delta)<0&&locationQuest33627.recoveryRevealTitle(pendingReveal?.[1].id)){send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose the Location Reveal reward before spending another Action.',turn:turnPublic3300(r)}});return}
@@ -13428,11 +13436,12 @@ wss.on('connection',ws=>{
    if(changed||statusReaction?.pending||boneStatus?.offer){
     if(changed)t.seq++;
     applyTurnAuthorityToGame3300(r);
-    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||temporalReturnBaseline||boneStatus?.baseline||statusReaction?.baseline||timeShiftBaseline;
+    const baseline=bannerBaseline||arrowsBaseline||oasisBaseline||temporalReturnBaseline||boneStatus?.baseline||statusReaction?.baseline||timeShiftBaseline||poisonVanishBaseline;
     if(!saveRoomState(rn,r.latestState)&&baseline){
      Object.assign(r,baseline);
      const source=bannerBaseline?'Banner destruction':arrowsBaseline?'Arrows of the Dead movement payment':oasisBaseline?'Mirage or Heat movement payment':
-      temporalReturnBaseline?'Temporal Stasis return':boneStatus?.offer?'Bone Servant Reaction':timeShiftBaseline?'Temporal Shift window':'damage Reaction';
+      temporalReturnBaseline?'Temporal Stasis return':boneStatus?.offer?'Bone Servant Reaction':timeShiftBaseline?'Temporal Shift window':
+      poisonVanishBaseline?'Poisoned Vanish':'damage Reaction';
      send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'The '+source+' could not be saved. Retry from the current room state.',turn:turnPublic3300(r)}});return;
     }
    }

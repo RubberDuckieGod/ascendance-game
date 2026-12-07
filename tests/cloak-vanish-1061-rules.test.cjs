@@ -87,3 +87,67 @@ test('EQ108 zero, stale and defeated damage do not spend the physical Cloak and 
  assert.ok(Cloak.begin(game,'Lyra',enemy,8,6));
  assert.equal(Cloak.begin(game,'Lyra',enemy,8,6),null);
 });
+
+function poisonedActivation(health,conditions,{livingEnemy=true}={}){
+ const {game,enemy}=setup();
+ game.phase='Hero Phase';
+ game.activeEncounter320={id:'EN005',token:enemy.encounterToken};
+ if(!livingEnemy)enemy.hp=0;
+ Object.assign(game.lyra,{hp:health,maxHp:10,conditions});
+ return {game,enemy};
+}
+function startWithCloak(game,{token='poison-turn',preventPoison=false}={}){
+ const observations=[],uses=[];
+ const out=Status.heroStart(game,'Lyra',{token,baseActions:3,maxHp:10,
+  beforeStatusDamage:(status,value)=>preventPoison&&status==='Poisoned'?0:value,
+  afterStatusDamage:(status,before,after)=>{
+   if(Cloak.blockedPoisonedVanish(game,'Lyra',status,before,after))uses.push({status,before,after});
+   observations.push({status,before,after});
+  },
+ });
+ return {out,observations,uses};
+}
+
+test('EQ108 blocked normal Poisoned start uses the exact surviving hit before recovery and preserves the Action grant',()=>{
+ const {game,enemy}=poisonedActivation(6,['Poisoned','Regenerating','Rooted']);
+ const settled=startWithCloak(game);
+ assert.deepEqual(settled.observations,[{status:'Poisoned',before:6,after:5}]);
+ assert.deepEqual(settled.uses,settled.observations);
+ assert.deepEqual(settled.out.events.map(event=>[event.status,event.kind,event.amount]),[
+  ['Poisoned','damage',1],['Regenerating','heal',1],
+ ]);
+ assert.equal(game.lyra.hp,6);
+ assert.equal(settled.out.actions,3);
+ assert.deepEqual([game.lyra.x,game.lyra.y],[0,0]);
+ assert.ok(Status.has(game.lyra,'Hidden'));
+ assert.ok(Cloak.spent(game,'Lyra',enemy));
+ const loaded=JSON.parse(JSON.stringify(game));
+ Status.breakConcealment(loaded.lyra);
+ const next=startWithCloak(loaded,{token:'later-poison-turn'});
+ assert.equal(next.observations.length,1);
+ assert.deepEqual(next.uses,[]);
+ assert.ok(!Status.has(loaded.lyra,'Hidden'));
+});
+
+test('EQ108 blocked Poisoned ignores earlier Bleeding, prevention, defeat, and stale or unavailable Encounter scope',()=>{
+ const ordered=poisonedActivation(6,['Bleeding','Poisoned','Regenerating','Rooted']).game;
+ const started=startWithCloak(ordered);
+ assert.deepEqual(started.observations,[{status:'Bleeding',before:6,after:5},{status:'Poisoned',before:5,after:4}]);
+ assert.deepEqual(started.uses,[{status:'Poisoned',before:5,after:4}]);
+ assert.equal(ordered.lyra.hp,5);
+
+ const protectedGame=poisonedActivation(6,['Bleeding','Poisoned','Regenerating','Rooted']).game;
+ const protectedResult=startWithCloak(protectedGame,{preventPoison:true});
+ assert.deepEqual(protectedResult.observations,[{status:'Bleeding',before:6,after:5}]);
+ assert.deepEqual(protectedResult.uses,[]);
+ assert.equal(protectedGame[Cloak.field],undefined);
+
+ for(const missing of ['no token','empty token','lethal','unworn','legal move']){
+  const conditions=['Poisoned',...(missing!=='legal move'?['Rooted']:[])];
+  const {game}=poisonedActivation(missing==='lethal'?1:6,conditions,{livingEnemy:missing!=='empty token'});
+  if(missing==='no token')delete game.activeEncounter320;
+  if(missing==='unworn')game.equipped.Lyra.Accessory=[];
+  assert.deepEqual(startWithCloak(game).uses,[],missing);
+  assert.equal(game[Cloak.field],undefined,missing);
+ }
+});
