@@ -315,6 +315,21 @@ test('Runic Ink matches the authored Scholar’s Row alongside the existing Merc
  assert.equal(E.locationLootFilter({id:'L005',terrain:'Ruins'})(ink,'LT069'),true);
 });
 
+test('LT100 source-matched Loot keeps the printed Rare Mines and Ancient Forge distinct from other Locations',()=>{
+ const {LT100:bar,LT035:silverOre}=E.LOOT;
+ const matches=tile=>E.locationLootFilter(tile)(bar,'LT100');
+ assert.equal(matches({id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine']}),true);
+ assert.equal(matches({id:'L031',name:'Goblin Mines',terrain:'Mine',traits:['Underground','Goblin Mine']}),true);
+ assert.equal(matches({id:'L098',name:'Survey Chamber',terrain:'Mine',type:'Survey Station',traits:['Ironspine','Survey','Ancient']}),true);
+ assert.equal(matches({id:'L035',name:'Forgotten Forge',terrain:'Forge',traits:['Underground','Ancient Forge']}),true);
+ assert.equal(matches({id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine','Industrial']}),false);
+ assert.equal(matches({id:'L096',name:'Split Shaft',terrain:'Mine',traits:['Ironspine','Mine','Shaft']}),false);
+ assert.equal(matches({id:'L097',name:'Broken Gallery',terrain:'Mine',traits:['Ironspine','Mine','Collapse']}),false);
+ assert.equal(matches({id:'OTHER',name:'Goblin Mines',terrain:'Mine',type:'Goblin Mine'}),false);
+ assert.equal(matches({id:'L031',name:'Goblin Mines',terrain:'Cave'}),false);
+ assert.equal(E.locationLootFilter({id:'L095',terrain:'Mine'})(silverOre,'LT035'),true);
+});
+
 test('LT111 source-matched Hidden Caches recognize the three printed Shrines',()=>{
  const {LT111:incense}=E.LOOT;
  for(const tile of [

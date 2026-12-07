@@ -166,6 +166,39 @@ function expectedPlate(before){
   discard:[...before.discard,...Array(6).fill('LT039'),'LT100','LT100','LT050','LT050']};
 }
 
+isolated('A paid solo Hidden Cache finds Dwarven Steel only at the printed Rare Mines',async({page,server},info)=>{
+ await open(page,server);
+ const results=[];
+ const observe=()=>page.evaluate(()=>({
+  held:g.inventory.Aldric.find(row=>row.id==='LT100')?.qty??0,
+  stock:g.lootDeck.length,actions:g.actions,searched:g.tiles['0,0'].searchCount,
+ }));
+ for(const [location,quest,awarded] of [['L018','Q009',1],['L031','Q009',1],['L098','Q025',1],['L095','Q025',0]]){
+  await page.evaluate(({location,quest})=>{
+   init(quest,['Aldric']);
+   const tile=structuredClone(LOCS.find(row=>row.id===location));
+   const search=g.searchDeck.find(row=>row.id==='SD001');
+   const bars=g.lootDeck.filter(id=>id==='LT100');
+   if(tile?.terrain!=='Mine'||!search||bars.length!==3)throw Error('Expected the printed Mine and three stocked bars.');
+   if(!g.pool.some(row=>row.id===location))throw Error('Expected the Mine in its authored Quest pool.');
+   g.tiles={'0,0':{...tile,revealed:true,revealResolved:true,visited:true,enemies:[],searchCount:0}};
+   g.pool=g.pool.filter(row=>row.id!==location);
+   g.hero={x:0,y:0};g.activeHero='Aldric';g.actions=3;
+   g.searchDeck=[search];g.lootDeck=bars;g.lootDiscard=[];
+   lobbySetMultiplayerControls('local','LOCAL-RARE-MINE','Aldric');
+   lobbyClose();render();
+  },{location,quest});
+  const search=page.locator('#search');
+  await expect(search).toBeEnabled();
+  await search.click();
+  await page.waitForFunction(()=>pSearch?.card?.id==='SD001');
+  await page.locator('#resolveSearch').click();
+  await expect.poll(observe).toEqual({held:awarded,stock:3-awarded,actions:2,searched:1});
+  results.push({location,quest,...await observe()});
+ }
+ await info.attach('lt100-native-rare-mine-custody',{contentType:'application/json',body:JSON.stringify(results)});
+});
+
 isolated('Solo Workshop and paid Search supply both Dwarven Steel Bars for a Fortress Plate',async({page,server})=>{
  test.setTimeout(85000);
  await open(page,server);
