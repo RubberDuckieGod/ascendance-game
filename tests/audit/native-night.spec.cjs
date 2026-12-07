@@ -154,6 +154,10 @@ test('actual game clients: Night’s Whisper pays once and starts one full extra
   const afterSecond={owner:'Aldric',start:2,actions:2,localActions:2,pending:false,hand:hand+2,enemyHp:[],activeExtra:'EQ044',used};
   await expectBoth(pages,afterSecond);
   await expectNightPayment(room,second,3,2);
+  const secondFrames=()=>frames.slice(second);
+  const paid=secondFrames().find(frame=>frame.client===0&&frame.dir==='received'&&frame.type==='TURN_COMMAND_ACK'&&frame.data.turn?.pendingByHero?.Aldric===true&&frame.data.turn?.actions?.Aldric===2);
+  expect(paid).toBeDefined();
+  for(const client of [0,1])await expect.poll(()=>secondFrames().some(frame=>frame.client===client&&frame.dir==='received'&&frame.type==='TURN_STATE'&&frame.data.reason==='paid-combat-settled'&&frame.data.seq>paid.data.turn.seq&&frame.data.pendingByHero?.Aldric===false&&frame.data.turnHero==='Aldric'&&frame.data.startSeqByHero?.Aldric===2&&frame.data.actions?.Aldric===2)).toBe(true);
   await open(peer);
   await join(peer,room.code,'Lyra');
   await expectBoth(pages,afterSecond);
