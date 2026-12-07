@@ -31,7 +31,8 @@ const stock={id:'LT002',qty:2},sealed={id:'LT002',qty:1,sealed:true};
 const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
- deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],startingActions=1,nextSearch=[]}={}){
+ deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],
+ startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -39,10 +40,11 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
   heroHand:cards,lootDeck:deck,searchDeck:[cardData[id],...nextSearch.map(id=>cardData[id])],inventory:{Aldric:holding,Rowan:[]}});
  g.encDeck=travel;
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
- const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L012:'Cave Entrance',L036:"Hunter's Lodge",
+ const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L036:"Hunter's Lodge",
   L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
-  searchCount:0,searchLimit:2}};
+  searchCount:0,searchLimit}};
+ if(location==='L006')Object.assign(g.tiles['0,0'],{type:'Goblin Structure',can:['Forest','Road','Goblin Camp','Ruins']});
  if(ancientReveal){
   g.tiles['1,0']={...g.tiles['0,0'],edges:{W:true},revealResolved:false,revealingHero33627:'Aldric',revealedRound33627:1};
   g.tiles['0,0']={id:'L001',name:'Forest Path',terrain:'Forest',edges:{E:true},visited:true,revealed:true,enemies:[]};
@@ -51,6 +53,11 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  if(quest==='Q002')Object.assign(g.campaign,{currentQuest:quest,questStatus:{[quest]:'Available'},
   q002:{caravanRevealed:true,manifestClaimed:false}});
  g.heroRuntimeStates.Rowan.x=0;
+ if(rowanAtGate){
+  g.tiles['0,2']={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',type:'Fortress',traits:['Outdoor','Fortress'],
+   edges:{N:true,E:false,S:true,W:false},revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1};
+  g.heroRuntimeStates.Rowan.y=2;
+ }
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
  let proc=await start(dir,p);
  const join=async(hero,token)=>{
@@ -222,9 +229,9 @@ for(const row of [
  assert.deepEqual(observed.lootDeck,[row.holding?stock:{...stock,qty:1},sealed,'LT033','LT123']);
 });
 
-test('SD092 paid Goblin Lookout Search persists one party protection and another Hero spends it on paid Burning Embers',async t=>{
- const r=await room(t,'SD092',{quest:'Q001',location:'L006',terrain:'Forest',
-  locationTraits:['Forest','Road','Goblin Camp','Ruins'],startingActions:3,nextSearch:['SD055']});
+test('SD092 paid Goblin Encampment Search prevents another Hero’s paid Burning Embers at Fortress Gate',async t=>{
+ const r=await room(t,'SD092',{quest:'Q006',event:'WE002',location:'L010',terrain:'Forest',
+  locationTraits:['Outdoor','Goblin Camp'],startingActions:3,nextSearch:['SD055'],searchLimit:1,rowanAtGate:true});
  const owner=r.owner.socket,peer=r.peer.socket;
  const beforeDraw=r.read();
  fs.mkdirSync(r.file+'.tmp');
@@ -252,7 +259,7 @@ test('SD092 paid Goblin Lookout Search persists one party protection and another
  const {socket:rowan}=await r.join('Rowan',r.peer.token);
  assert.deepEqual((await rowan.canonical()).data.game.shamanicMarkings1061,receipt);
  assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
- const burning=ack(await search(rowan,'SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD055']}));
+ const burning=ack(await search(rowan,'SEARCH_DRAW',{tileKey:'0,2',eligibleCardIds:['SD055']}));
  assert.equal(burning.result.pending.card.id,'SD055');assert.equal(burning.turn.actions.Rowan,2);
  const beforeBurning=r.read(),burningResolve={id:'shamanic-burning-resolve'};
  fs.mkdirSync(r.file+'.tmp');
@@ -266,13 +273,17 @@ test('SD092 paid Goblin Lookout Search persists one party protection and another
  assert.deepEqual(hazard.result.conditionSearch1061,[]);
  const state=(await owner.canonical()).data.game;
  assert.deepEqual(state.conditions,[]);assert.deepEqual(state.heroRuntimeStates.Rowan.conditions,[]);
- assert.equal(state.shamanicMarkings1061,undefined);assert.equal(state.tiles['0,0'].searchCount,2);
+ assert.equal(state.shamanicMarkings1061,undefined);
+ assert.deepEqual([state.tiles['0,0'].searchCount,state.tiles['0,2'].searchCount],[1,1]);
  assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD092,cardData.SD055]);
  assert.equal(r.read().shamanicMarkings1061,undefined);
 });
 
-test('SD092 plain Forest physically refuses the draw before payment',async t=>{
- const r=await room(t,'SD092',{location:'L001',terrain:'Forest',startingActions:3});
+for(const scenario of [
+ {name:'plain Forest',location:'L001'},
+ {name:'Goblin Lookout with only compatibility labels',quest:'Q001',location:'L006',locationTraits:['Outdoor','Goblin Structure']},
+])test(`SD092 ${scenario.name} physically refuses the draw before payment`,async t=>{
+ const r=await room(t,'SD092',{...scenario,terrain:'Forest',startingActions:3,searchLimit:1});
  const result=ack(await r.draw());
  assert.equal(result.result.noEligible,true);
  assert.equal(result.turn.actions.Aldric,3);

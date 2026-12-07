@@ -3787,11 +3787,13 @@ function cursedTrinketView(game=g){
 
 function shamanicMarkingsView(game=g){
  return {round:game.round,armed:!!ascStatusRules33627.shamanicMarkingsReceipt(game),
-  searches:game.tiles['0,0'].searchCount,discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  sites:['0,0','0,2'].map(key=>{
+   const tile=game.tiles[key];return {id:tile.id,searches:tile.searchCount,limit:tile.searchLimit};
+  }),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
   searchDeck:game.searchDeck.map(card=>card.id),encounters:game.encDeck.map(card=>card.id),
   heroes:Object.fromEntries(game.partyHeroes.map(hero=>{
    const unit=ascStatusRules33627.body(game,hero);
-   return [hero,{actions:unit.actions,burning:ascStatusRules33627.has(unit,'Burning')}];
+   return [hero,{actions:unit.actions,burning:ascStatusRules33627.has(unit,'Burning'),tileKey:`${unit.x},${unit.y}`}];
   }))};
 }
 
@@ -3803,20 +3805,33 @@ for(const online of [false,true])for(const expire of [false,true])signalTest(
  const file=path.join(server.dir,room+'.json');
  try{
   await open(page,server.url,errors);
-  const initial=await seed(page,{search:'SD092',nextSearch:['SD055'],location:'L006',quest:'Q001',event:'WE001',online});
-  initial.game.pool=await page.evaluate(()=>{g.pool=g.pool.filter(tile=>tile.id!=='L006');return structuredClone(g.pool)});
+  const initial=await seed(page,{search:'SD092',nextSearch:['SD055'],location:'L010',quest:'Q006',event:'WE002',online,
+   searchLimit:1,party:['Garruk','Rowan']});
+  const prepared=await page.evaluate(()=>{
+   const gate=structuredClone(LOCS.find(tile=>tile.id==='L020'));
+   if(!valid(g.searchDeck[1],gate))throw Error('Fortress Gate must be eligible for Burning Embers.');
+   Object.assign(gate,{revealed:true,visited:true,revealResolved:true,enemies:[],searchCount:0,searchLimit:1});
+   g.tiles['0,2']=gate;
+   g.pool=g.pool.filter(tile=>tile.id!=='L010'&&tile.id!=='L020');
+   const rowan=runtimeHeroState('Rowan');Object.assign(rowan,{x:0,y:2});
+   render();return structuredClone({gate,pool:g.pool,rowan});
+  });
+  initial.game.tiles['0,2']=prepared.gate;
+  initial.game.pool=prepared.pool;initial.game.heroRuntimeStates.Rowan=prepared.rowan;
   if(peer){
    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
   }
   const check=(client,expected)=>expect.poll(()=>client.evaluate(shamanicMarkingsView)).toMatchObject(expected);
   const before=await page.evaluate(shamanicMarkingsView);
-  expect(before).toMatchObject({round:10,armed:false,searches:0,discard:[],searchDeck:['SD092','SD055']});
+  expect(before).toMatchObject({round:10,armed:false,discard:[],searchDeck:['SD092','SD055'],
+   sites:[{id:'L010',searches:0,limit:1},{id:'L020',searches:0,limit:1}],
+   heroes:{Garruk:{tileKey:'0,0'},Rowan:{tileKey:'0,2'}}});
   await drawSearch(page,'SD092','Shamanic Markings');await page.locator('#resolveSearch').click();
-  const staged={round:10,armed:true,searches:1,discard:['SD092'],searchDeck:['SD055'],encounters:before.encounters,
+  const stageSites=[{...before.sites[0],searches:1},before.sites[1]];
+  const staged={round:10,armed:true,sites:stageSites,discard:['SD092'],searchDeck:['SD055'],encounters:before.encounters,
    heroes:{Garruk:{actions:2,burning:false}}};
   await check(page,staged);
-  let actor=page,target='Garruk';
   if(peer){
    await check(peer,staged);
    await peer.close();peer=await peerContext.newPage();await open(peer,server.url,errors);await join(peer,'Rowan');
@@ -3826,20 +3841,30 @@ for(const online of [false,true])for(const expire of [false,true])signalTest(
    if(expire){
     expect(await peer.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
     await claimInspiredSearchTurn(page,'Garruk',11);
-   }else{actor=peer;target='Rowan';}
+    expect(await page.evaluate(()=>ascRoomTurn33618.end())).toBe(true);
+    await claimInspiredSearchTurn(peer,'Rowan',11);
+   }
   }else{
    const save=path.join(server.dir,'shamanic-markings.ascendance.json');
    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page,staged);
-   if(expire)await page.evaluate(()=>endTurn());
+   await page.evaluate(()=>passHero32521());
+   await page.evaluate(()=>switchHero('Rowan'));
+   if(expire){
+    await page.evaluate(()=>passHero32521());
+    await page.waitForFunction(()=>g.round===11&&g.phase==='Hero Phase');
+    await page.evaluate(()=>switchHero('Rowan'));
+   }
   }
+  const actor=peer??page;
   await check(actor,{round:expire?11:10,armed:!expire});
-  const actions=(await actor.evaluate(shamanicMarkingsView)).heroes[target].actions;
+  expect(await actor.evaluate(()=>controlledHero())).toBe('Rowan');
+  const actions=(await actor.evaluate(shamanicMarkingsView)).heroes.Rowan.actions;
   await drawSearch(actor,'SD055','Burning Embers');await actor.locator('#resolveSearch').click();
-  const final={round:expire?11:10,armed:false,searches:2,discard:['SD092','SD055'],searchDeck:[],
-   heroes:{[target]:{actions:actions-1,burning:expire}}};
+  const final={round:expire?11:10,armed:false,sites:[stageSites[0],{...stageSites[1],searches:1}],
+   discard:['SD092','SD055'],searchDeck:[],heroes:{Rowan:{actions:actions-1,burning:expire,tileKey:'0,2'}}};
   await check(actor,final);
   if(peer){
-   await check(actor===peer?page:peer,final);
+   await check(page,final);
    expect(await actor.evaluate(shamanicMarkingsView,(await canonical(actor)).game)).toMatchObject(final);
   }
   expect(errors).toEqual([]);
