@@ -98,7 +98,7 @@
   if(etching)attack.etchedWeapon1061=etching;
   const before=Number(target.en.hp);
   S.breakConcealment(body);
-  const result=W.damageEnemy(g,target.en,Math.max(1,attackValue-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const result=W.damageEnemyFromAttack(g,target.en,attackValue-armor,1,attack,{log,dragonfireAttack:allowDragonfire});
   const damage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   if(result.defeated){

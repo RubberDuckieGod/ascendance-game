@@ -287,10 +287,13 @@ async function makeBundle(page){
  await act(page.locator('#invTabCrafting'));
  await page.locator('#craftSearch').fill('CR179');
  const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR179 — Owlbear Fletching'});
+ await expect(recipe.locator('.craftMeta')).toContainText('Tier III · Downtime · 30 Gold · Tool: Bowyer Bench');
  await expect(recipe).toContainText('30 Gold');await expect(recipe).toContainText('Bowyer Bench');
  await act(recipe.getByRole('button',{name:'Craft',exact:true}));
  await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({feathers:0,yew:0,silk:0,bundle:1,supply:0,
   gold:before.gold-30,actions:before.actions,discard:['LT089','LT089','LT089','LT044','LT054']});
+ await expect(recipe.getByRole('button',{name:'Craft',exact:true})).toBeDisabled();
+ return {before,after:await page.evaluate(fletchingStock)};
 }
 function fletchingArena(game=g){
  game.campaign.downtime=false;
@@ -323,28 +326,31 @@ async function prepareBundle(page){
  await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:1,armed:true,actions:3});
  await page.evaluate(()=>closeInventory());
 }
-test('CR179 solo uses earned feathers and preserves the crafted bundle through a cancelled Attack',async({page})=>{
+async function chooseFletchingAttack(page,choice){
+ await act(page.locator('#attack'));
+ const dialog=page.getByRole('dialog',{name:'Choose attack target',exact:true});
+ await dialog.getByRole('button',{name:choice,exact:true}).click();
+ await expect(dialog).toBeHidden();
+}
+test('CR179 solo uses earned feathers and preserves the crafted bundle through a cancelled Attack',async({page},info)=>{
  test.setTimeout(65000);
- await open(page);await page.evaluate(fixture,{online:false});await win(page);
+ await open(page);await page.evaluate(fixture,{online:false});const earned=await win(page);
  await page.evaluate(({workshop})=>{const save=buildSaveFile('Earned feather bundle');(0,eval)('('+workshop+')')(save.state.game);applyLoadedSave(save)},{workshop:fletchingWorkshop.toString()});
- await makeBundle(page);
+ const crafted=await makeBundle(page);
  await page.evaluate(({arena})=>{const save=buildSaveFile('Prepared for ranged combat');(0,eval)('('+arena+')')(save.state.game);closeInventory();applyLoadedSave(save);lobbyClose();render()},{arena:fletchingArena.toString()});
  await prepareBundle(page);
  const before=await page.evaluate(fletchingStock);
- page.removeAllListeners('dialog');
- page.on('dialog',dialog=>dialog.dismiss());
- await act(page.locator('#attack'));
+ await chooseFletchingAttack(page,'Cancel');
  await expect.poll(()=>page.evaluate(fletchingStock)).toEqual(before);
- page.removeAllListeners('dialog');
- page.on('dialog',dialog=>dialog.type()==='prompt'?dialog.accept('1'):dialog.dismiss());
- await act(page.locator('#attack'));
+ await chooseFletchingAttack(page,'Primary target');
  await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
   discard:['LT089','LT089','LT089','LT044','LT054','LT192']});
  const first=await page.evaluate(fletchingStock);
- await act(page.locator('#attack'));
+ await chooseFletchingAttack(page,'Primary target');
  await expect.poll(()=>page.evaluate(fletchingStock)).toMatchObject({bundle:0,actions:1});
  const second=await page.evaluate(fletchingStock);
  expect(before.target-first.target).toBe(first.target-second.target+1);
+ await info.attach('cr179-earned-owlbear-fletching',{body:JSON.stringify({earned,crafted,before,first,second}),contentType:'application/json'});
 });
 
 async function claimFletchingTurn(page){
@@ -355,7 +361,7 @@ async function openFletchingRoom(page){
  page.removeAllListeners('dialog');
  return open(page);
 }
-test('CR179 room stores the crafted bundle and spends it once across an authenticated rejoin',async({browser})=>{
+test('CR179 room stores the crafted bundle and spends it once across an authenticated rejoin',async({browser},info)=>{
  test.setTimeout(90000);
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  try{
@@ -377,14 +383,14 @@ test('CR179 room stores the crafted bundle and spends it once across an authenti
   const state=await owner.evaluate(fixture,{online:true});
   fs.writeFileSync(file,JSON.stringify({room:code,state}));
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
-  await win(owner,peer);
+  const hunt=await win(owner,peer);
   const earned=JSON.parse(fs.readFileSync(file,'utf8')).state;
   earned.game=await owner.evaluate(({game,workshop})=>{(0,eval)('('+workshop+')')(game);return game},{game:earned.game,workshop:fletchingWorkshop.toString()});
   code=`FLETCHCRAFT${Date.now()}`;file=path.join(server.dir,`${code}.json`);
   fs.writeFileSync(file,JSON.stringify({room:code,state:earned}));
   await Promise.all([openFletchingRoom(owner),openFletchingRoom(peer)]);
   await join(owner,code,'Aldric');await join(peer,code,'Lyra');
-  await makeBundle(owner);
+  const crafting=await makeBundle(owner);
   const crafted=JSON.parse(fs.readFileSync(file,'utf8')).state;
   await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:1,feathers:0,supply:0});
   crafted.game=await owner.evaluate(({game,arena})=>{(0,eval)('('+arena+')')(game);return game},{game:crafted.game,arena:fletchingArena.toString()});
@@ -398,7 +404,9 @@ test('CR179 room stores the crafted bundle and spends it once across an authenti
   await openFletchingRoom(owner);await join(owner,code,'Aldric');await claimFletchingTurn(owner);
   const before=await owner.evaluate(fletchingStock);
   expect(before).toMatchObject({bundle:1,armed:true,actions:3});
-  await act(owner.locator('#attack'));
+  await chooseFletchingAttack(owner,'Cancel');
+  await expect.poll(()=>peer.evaluate(fletchingStock)).toEqual(before);
+  await chooseFletchingAttack(owner,'Primary target');
   await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:0,armed:false,actions:2,
    discard:['LT089','LT089','LT089','LT044','LT054','LT192']});
   const first=await peer.evaluate(fletchingStock);
@@ -409,13 +417,14 @@ test('CR179 room stores the crafted bundle and spends it once across an authenti
   await owner.evaluate(command=>mpSend('COMBAT_COMMAND',command),replay);
   await expect.poll(()=>received.some(packet=>packet.id===replay.id)).toBe(true);
   await expect.poll(()=>peer.evaluate(fletchingStock)).toEqual(first);
-  await act(owner.locator('#attack'));
+  await chooseFletchingAttack(owner,'Primary target');
   await expect.poll(()=>peer.evaluate(fletchingStock)).toMatchObject({bundle:0,actions:1});
   const second=await peer.evaluate(fletchingStock);
   expect(before.target-first.target).toBe(first.target-second.target+1);
   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
   expect(saved.lootDiscard.filter(id=>id==='LT192')).toEqual(['LT192']);
   expect(saved.inventory.Aldric.filter(row=>row.id==='LT192')).toEqual([]);
+  await info.attach('cr179-earned-owlbear-fletching',{body:JSON.stringify({earned:hunt,crafted:crafting,before,first,second,replay:received.find(packet=>packet.id===replay.id)}),contentType:'application/json'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 

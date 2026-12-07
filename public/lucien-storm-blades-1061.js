@@ -110,7 +110,7 @@
   const etching=physical&&A.etchedWeaponAttack?.(g,h,{tileKey:actual.key,basic:true});
   if(etching)attack.etchedWeapon1061=etching;
   const hpBefore=Number(actual.en.hp);
-  const result=W.damageEnemy(g,actual.en,Math.max(1,value-penalty-armor+Number(exposed)+Number(!!shadow)+marked),attack,
+  const result=W.damageEnemyFromAttack(g,actual.en,value-penalty-armor+Number(exposed)+Number(!!shadow)+marked,1,attack,
    {log,maulAttack:physical&&plan.weapon.id===maul().id});
   if(exposed){S.remove(actual.en,'Exposed');delete actual.en.exposedExpiresRound}
   const hpAfter=Number(actual.en.hp);

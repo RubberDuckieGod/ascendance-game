@@ -124,7 +124,7 @@
    }
    const etching=attack.weaponAttack&&basic().etchedWeaponAttack(g,hero,{tileKey:actual.key,basic:true});
    if(etching)attack.etchedWeapon1061=etching;
-   const result=W.damageEnemy(g,actual.en,Math.max(1,value-armor),attack,{log});
+   const result=W.damageEnemyFromAttack(g,actual.en,value-armor,1,attack,{log});
    if(exposed){S.remove(actual.en,'Exposed');delete actual.en.exposedExpiresRound}
    const hpAfter=Number(actual.en.hp),removed=!!result.defeated;
    const hit={enemyId:actualId,hpBefore,hpAfter,tileBefore:actual.key,tileAfter:W.find(g,actual.en)?.key||actual.key,removed};

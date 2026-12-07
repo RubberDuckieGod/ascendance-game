@@ -102,6 +102,7 @@ function directAttack(h,q,label,bonus=0,ignore=0,{starterBonusesForBasic=false}=
   const target=world.find(g,q.en),from=world.key(world.pos(g,h));
   dmg=status.damage(q.en,dmg,{attackerId:h,attackerKind:'hero',isAttack:true,weaponAttack:false,
    ranged:target?.key!==from,damageType:'Physical',equipmentRider1061:false,
+   guidingLightBasis1061:{minimum:0,withoutBonus:av-arm},
    ...(starterEvent?{eventId:starterEvent}:{})});
  }else{
   q.en.hp=Math.max(0,q.en.hp-dmg);

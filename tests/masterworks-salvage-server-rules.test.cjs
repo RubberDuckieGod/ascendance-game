@@ -205,6 +205,7 @@ for(const {donor,material,rarity,wearer='Aldric',slot} of [
  {donor:'EQ096',material:'LT069',rarity:'Rare'},
  {donor:'EQ108',material:'LT054',rarity:'Epic'},
  {donor:'EQ074',material:'LT067',rarity:'Epic'},
+ {donor:'EQ125',material:'LT041',rarity:'Common'},
  {donor:'EQ142',material:'LT041',rarity:'Common'},
  {donor:'EQ133',material:'LT031',rarity:'Common',wearer:'Lucien',slot:'Weapon'},
  {donor:'EQ136',material:'LT052',rarity:'Common',wearer:'Malachar',slot:'Armor'},

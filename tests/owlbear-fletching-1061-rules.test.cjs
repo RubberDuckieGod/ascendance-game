@@ -32,7 +32,12 @@ const prepare=g=>fletching.prepare(g,'Aldric',{itemKey:'loot:LT192',weaponId:'EQ
 test('CR179 requires Owlbear defeat, three physical feathers, and a clear Bowyer Bench',()=>{
  const row=crafting.recipe('CR179');
  assert.deepEqual(row.materials.map(({id,qty})=>[id,qty]),[['LT089',3],['LT044',1],['LT054',1]]);
- assert.deepEqual([row.tool,row.tier,row.gold,row.actions,row.resultId],['Bowyer Bench','III',30,3,'LT192']);
+ assert.deepEqual([row.profession,row.tool,row.tier,row.gold,row.actions,row.resultId],['Woodworking','Bowyer Bench','III',30,3,'LT192']);
+ const lowTier=craftFixture();
+ lowTier.campaign.professionMastery3280.Blacksmithing=3;
+ const lowTierBefore=structuredClone(lowTier);
+ assert.match(crafting.craft(lowTier,'Aldric','CR179').error,/Blacksmithing Tier III/);
+ assert.deepEqual(lowTier,lowTierBefore);
  for(const change of [
   g=>delete g.campaign.owlbearHuntVictory1061,
   g=>g.tiles['0,0'].damaged=true,

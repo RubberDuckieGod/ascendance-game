@@ -266,11 +266,15 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp,paid},rul
 function resolveFreeBasic(h,q,label,finalDamageMod,sharedDamage){
  let fake={id:'BASIC-EQ',name:label,category:'Attack',rules:'Make a basic Attack.',keywords:'',traits:'',range:'Your Location'};
  try{if(globalThis.isRuntimeHero?.(h))return !!globalThis.runtimeHeroAttackEnemy?.(h,fake,q,Number(finalDamageMod||0),0)}catch(_){}
- let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0)),dmg=Math.max(0,av-arm+Number(finalDamageMod||0));
+ let before=Number(q.en.hp||0),base=Number(globalThis.heroAttackValueFor?.(h)||0),ctx=baseExtraAttackMods(h,fake,q,true),av=base+Number(ctx.bonus||0),arm=Math.max(0,Number(globalThis.effArmor?.(q.en)??q.en.armor??0)-Number(ctx.ignore||0));
+ const withoutBonus=av-arm+Number(finalDamageMod||0);
+ let dmg=Math.max(0,withoutBonus);
  const weaponAttack=['EQ006','EQ009','EQ015','EQ024','EQ112'].includes(wdef(h)?.id)||globalThis.ascEnemyWorld1074?.steelDaggerEquipped(G(),h)===true;
- const sundering=globalThis.ascEnemyWorld1074?.steelBattleAxe?.(G(),h);
- const bloodletter=globalThis.ascEnemyWorld1074?.bloodletterAxe(G(),h);
- if((ctx.whetstoneWeaponId||weaponAttack||sharedDamage||sundering||bloodletter)&&globalThis.ascStatusRules33627)globalThis.ascStatusRules33627.damage(q.en,dmg,{isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId});
+ const world=globalThis.ascEnemyWorld1074,game=G(),attack={isAttack:true,attackerId:h,weaponAttack,whetstoneWeaponId:ctx.whetstoneWeaponId};
+ const sundering=world?.steelBattleAxe?.(game,h),bloodletter=world?.bloodletterAxe(game,h);
+ const guidingLight=world?.guidingLightOwner(game,h)||world?.guidingLightTarget(game,h,q.en,attack);
+ if((ctx.whetstoneWeaponId||weaponAttack||sharedDamage||sundering||bloodletter||guidingLight)&&globalThis.ascStatusRules33627)
+  dmg=globalThis.ascStatusRules33627.damage(q.en,dmg,{...attack,guidingLightBasis1061:{minimum:0,withoutBonus}});
  else q.en.hp=Math.max(0,q.en.hp-dmg);
  logx(`${label}: ${globalThis.heroDisplayName?.(h)||h} Attack ${av} − ${q.en.name} Armor ${arm}${finalDamageMod?` ${finalDamageMod>0?'+':''}${finalDamageMod} Damage modifier`:''} = ${dmg} damage.`);
  equipmentAttackRiders(h,q,ctx);let dead=q.en.hp<=0;if(dead){try{globalThis.recordKill32521?.(h,q.en,label)}catch(_){};try{q.t.enemies=q.t.enemies.filter(x=>x!==q.en)}catch(_){};logx(`${q.en.name} is Defeated by ${globalThis.heroDisplayName?.(h)||h}.`);try{globalThis.q001AfterEnemyDefeat?.()}catch(_){}}
@@ -485,8 +489,8 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(openingCut){bonus+=openingCut;notes.push('Opening Cut +3')}
  if(eq(h,'EQ121')&&!forBasic&&fireCard(c)&&damagingCard(c)&&!globalThis.ascEnemyRuntime1074?.handles(en)&&markCardOnce1085(h,c,'eq121'))post+=1
  if(statusRules?.takeRootedStance(G(),h,equipmentSource?.equipmentMelee1061??statusRules.meleeAttackSource(c,Number(q.d??q.dist??0)>0))){bonus+=1;notes.push('Rooted Stance +1')}
- if(en.eq125Guide33612&&en.eq125Guide33612.round===G().round&&en.eq125Guide33612.owner!==h){bonus+=1;delete en.eq125Guide33612;notes.push('Guiding Light +1')}
  const typedEnemy=globalThis.ascEnemyRuntime1074?.handles(en);
+ if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeGuidingLight(G(),h,en,{isAttack:true})){bonus++;notes.push('Guiding Light +1')}
  if(!typedEnemy&&globalThis.ascEnemyWorld1074?.takeHexFocus(G(),h,en,{isAttack:true})){
   bonus++;notes.push('Hex Focus +1');
  }
@@ -570,7 +574,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(damage>0&&eq(h,'EQ075')&&fireCard(c))heal(h,1,'Wand of the Phoenix — Phoenix Flame')
  if(dead&&eq(h,'EQ117')){let allies=hereHeroes(h,false);let ally=choose(allies,"Captain's Warblade — choose ally to Move",x=>globalThis.heroDisplayName?.(x)||x);if(ally)freeMove(ally,'Commanding Strike',1)}
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.nightglassFade(G(),h,q.t,en))logx('Nightglass Daggers — Fade: gains Hidden.');
- if(damage>0&&eq(h,'EQ125')&&markOnce(h,'eq125','round')&&en.hp>0)en.eq125Guide33612={owner:h,round:G().round}
+ if(!globalThis.ascEnemyRuntime1074?.handles(en))globalThis.ascEnemyWorld1074?.recordGuidingLight(G(),h,en,damage);
  if(damage>0&&eq(h,'EQ132')&&en.hp>0&&en.enteredLocRound33612===G().round&&en.enteredLocKey33612===kxy(pos(h).x,pos(h).y)&&markOnce(h,'eq132','round')&&confirm(`Fighting Spear — Keep Back: Push ${en.name}?`)){let ref=enemyRef(en);if(ref)moveEnemy(h,ref,'Keep Back')}
  if(dead&&damage>0&&eq(h,'EQ011')&&!equipmentFollowupsInFlight.has(h+':EQ011')){
   const named=basicWeaponFollowUp1061;

@@ -146,7 +146,7 @@ function fixture(options={}){
   if(weapon==='EQ020'&&Object.values(g.equipmentDecks).some(deck=>deck.includes(weapon))){
    throw Error('The crafted Worldsplitter should have no second copy in an ordinary Equipment Deck.');
   }
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ051','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ125','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -15639,4 +15639,66 @@ test('H002-007 hosted Evasive Maneuver adds exactly +2 Armor on the actual legac
   await info.attach('h002-007-legacy-spiderling-native',{contentType:'application/json',
    body:JSON.stringify({before,actual,expected})});
  }finally{await end?.catch(()=>{});await room.close();}
+});
+
+test('EQ125 hosted native paid Basic Attacks pass Guiding Light to one other Hero on the same Enemy',async({browser},info)=>{
+ const room=await setup(browser,{party:['Lyra','Aldric'],actor:'Lyra',turnActions:{Lyra:2,Aldric:4},
+  equipped:{Lyra:{Weapon:'EQ125'}},startingWeapon:'Aldric',enemies:[
+   {id:'E001',patch:{hp:30,max:30,armor:1}},{id:'E002',patch:{hp:30,max:30,armor:1}},
+  ]},true);
+ const [wearer,ally]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>({round:g.round,actions:g.roomAuthority3300.actions,
+  scepter:g.equipped.Lyra.Weapon,stock:g.equipmentDecks.Common.includes('EQ125'),
+  mark:g.enemyRules1074?.receipts?.guidingLight1061?.Lyra??null,
+  enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[enemyId322(en),{id:en.roomEnemyId3301,hp:en.hp}]))}));
+ const attack=async(page,name)=>{
+  await page.locator('#attack').click();
+  await chooseAttackTarget(page,'Choose attack target',name);
+ };
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ try{
+  const before=await read(wearer);
+  expect(before).toMatchObject({actions:{Lyra:2,Aldric:4},scepter:'EQ125',stock:false,mark:null,
+   enemies:{E001:{hp:30},E002:{hp:30}}});
+  const mark={round:before.round,enemyId:before.enemies.E001.id};
+  expect(mark.enemyId).toBeTruthy();
+  await attack(wearer,'Goblin Raider');
+  await check({actions:{Lyra:1},mark});
+  const opened=await read(wearer);
+  expect(opened.enemies.E001.hp).toBeLessThan(30);
+  await wearer.evaluate(()=>ascRoomTurn33618.end());
+  await ally.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero&&ascRoomTurn33618.state()?.passed?.Lyra);
+  await reload(room,1,{claimTurn:false});
+  await claim(room,'Aldric');
+  await attack(ally,'Goblin Archer');
+  await check({actions:{Aldric:3},mark,enemies:{E001:opened.enemies.E001}});
+  const wrongTarget=await read(ally);
+  expect(wrongTarget.enemies.E002.hp).toBeLessThan(30);
+  const used={...mark,usedBy:'Aldric'};
+  await attack(ally,'Goblin Raider');
+  await check({actions:{Aldric:2},mark:used,enemies:{E002:wrongTarget.enemies.E002}});
+  const guided=await read(ally);
+  await attack(ally,'Goblin Raider');
+  await check({actions:{Aldric:1},mark:used,enemies:{E002:wrongTarget.enemies.E002}});
+  const finished=await read(ally),bonusDamage=opened.enemies.E001.hp-guided.enemies.E001.hp,
+   ordinaryDamage=guided.enemies.E001.hp-finished.enemies.E001.hp;
+  expect(ordinaryDamage).toBeGreaterThan(0);
+  expect(bonusDamage).toBe(ordinaryDamage+1);
+  const events=await ally.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+   .filter(event=>event.attack?.attackerId==='Aldric'&&event.attack.isAttack));
+  expect(events.map(event=>event.attack.guidingLight1061??null)).toEqual([
+   null,{...mark,owner:'Lyra',math:{minimum:expect.any(Number),withoutBonus:expect.any(Number)}},null,
+  ]);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(wearer)).toEqual(finished);
+  expect(dialogs).toEqual([]);
+  await info.attach('eq125-native-guiding-light',{contentType:'application/json',
+   body:JSON.stringify({before,opened,wrongTarget,guided,finished,events})});
+ }finally{await room.close()}
 });

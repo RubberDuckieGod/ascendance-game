@@ -1006,6 +1006,61 @@ for(const [recipeId,name,equipmentId,gold,materials,rarity='Rare',tier='III',tim
  }
 });
 
+test('CR179 commits its physical Feather payment and one bundle across a failed room save, retry, and restart', {timeout:20000}, async () => {
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr179-crafted-bundle-')),players=[];
+ let host;
+ try {
+  const game=fixture(),port=await reservePort(),file=path.join(dir,room+'.json');
+  const completion={quest:'Q004',event:'WE002',day:3,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',questStatus:{Q004:'Completed'},day:4,
+   history:[completion],lastQuestOutcome:completion,serviceAccess:{L000:true},professionMastery3280:{Blacksmithing:4},
+   owlbearHuntVictory1061:{instance:game.campaign.instanceId32537,uid:'q004-owlbear',hero:'Aldric',itemId:'LT089',quantity:3}});
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]}};
+  game.lyra.x=0;
+  game.inventory.Aldric=[item('LT089',3),item('LT044',1),item('LT054',1)];
+  assert.equal(legacy.act(game,'Aldric','Craft').error,undefined);
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const before=(await owner.state()).data.game;
+  const command={id:'cr179-one-bundle',op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR179',token:legacy.token(before)};
+  assert.match((await peer.command({...command,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await owner.command({...command,token:'stale'})).data.reason,/Downtime has changed/);
+  assert.match((await owner.command({...command,craftSite:'L088'})).data.reason,/authorized crafting site/);
+  await fs.mkdir(file+'.tmp');
+  try {
+   assert.match((await owner.command(command)).data.reason,/could not be saved/);
+   assert.deepEqual((await peer.state()).data.game,before);
+   assert.equal(JSON.parse(await fs.readFile(file,'utf8')).state.game.inventory.Aldric.some(row=>row.id==='LT192'),false);
+  } finally {await fs.rmdir(file+'.tmp');}
+  const result=await owner.command(command);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.equal(result.data.result.goldSpent,30);
+  assert.deepEqual(result.data.result.materials.map(({id,qty})=>[id,qty]),[['LT089',3],['LT044',1],['LT054',1]]);
+  const expected=(await peer.state()).data.game;
+  assert.deepEqual(expected.inventory.Aldric,[item('LT192',1)]);
+  assert.deepEqual(expected.inventory.Lyra,before.inventory.Lyra);
+  assert.deepEqual(expected.lootDeck,before.lootDeck);
+  assert.deepEqual(expected.lootDiscard,[...before.lootDiscard,'LT089','LT089','LT089','LT044','LT054']);
+  assert.deepEqual(expected.campaign.owlbearHuntVictory1061,before.campaign.owlbearHuntVictory1061);
+  assert.equal(expected.actions,before.actions);
+  assert.equal(expected.gold,before.gold-30);
+  assert.match((await owner.command({...command,id:'cr179-spent-feathers'})).data.reason,/Missing Owlbear Feather/);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);players.push(rejoined);
+  const replay=await rejoined.command(command);
+  assert.equal(replay.data.duplicate,true);
+  assert.deepEqual(replay.data.result,result.data.result);
+  for(const saved of [(await rejoined.state()).data.game,JSON.parse(await fs.readFile(file,'utf8')).state.game]){
+   for(const field of ['inventory','lootDeck','lootDiscard','gold','actions'])assert.deepEqual(saved[field],expected[field]);
+  }
+ } finally {
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR025 room declines a duplicated printed copy without spending materials or Gold', {timeout:12000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr025-stock-room-'));
  let host,player;

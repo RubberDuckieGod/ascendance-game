@@ -74,7 +74,7 @@
   if(etching)attack.etchedWeapon1061=etching;
   S.breakConcealment(body);
   const hpBefore=Number(target.en.hp);
-  const result=W.damageEnemy(g,target.en,Math.max(1,value-armor),attack,{log,dragonfireAttack:allowDragonfire});
+  const result=W.damageEnemyFromAttack(g,target.en,value-armor,1,attack,{log,dragonfireAttack:allowDragonfire});
   const attackDamage=result.damage-(result.dragonfire?.damage??0);
   if(exposed){S.remove(target.en,'Exposed');delete target.en.exposedExpiresRound}
   const affected=earthshaker(g,target,attackDamage,log);
