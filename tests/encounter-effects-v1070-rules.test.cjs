@@ -14,7 +14,7 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN089')g.tiles['0,0'].terrain='Sea';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
  const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
  const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN054'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
@@ -2872,6 +2872,32 @@ test('EN016 immediate combat binds the printed 20 Gold to every actual defeat',(
   patrol.settle(state);patrol.settle(state);
   assert.equal(state.gold,escaped?100:120);
   assert.equal(state.encDiscard.filter(card=>card.id==='EN016').length,1);
+ }
+});
+
+test('EN089 Trusted Beacon changes the reward band without changing fixed Severity or consuming the separate faction perk',()=>{
+ const horizon=card('EN089'),choices={'marker-Gale or Flood':'0,0|c56Gale','horizon-heal':'Rowan'};
+ const cases=[
+  {score:2,severity:1,draw:false,clear:false,heal:0},
+  {score:3,severity:1,draw:true,clear:false,heal:0},
+  {score:3,severity:3,draw:false,clear:true,heal:0},
+  {score:3,severity:5,draw:false,clear:true,heal:2},
+  {score:5,severity:7,draw:false,clear:true,heal:2,legacy:true},
+ ];
+ for(const item of cases){
+  const g=fixture(horizon);g.tiles['0,0'].terrain='Sea';g.campaign.currentQuest='Q057';g.campaign.activeEvent='WE019';
+  g.campaign[item.legacy?'reputation3342':'factionReputation3342']={beaconOrder:item.score};
+  g.tiles['0,0'].c56Gale=true;g.tiles['1,0'].c56Flood=true;
+  const p={...pending(horizon,item.severity),severityMode:'fixed',fixedSeverity:item.severity};
+  const resolved=E.resolve(g,p,choices,env);
+  assert.ok(resolved.game,resolved.error);
+  assert.equal(p.severity,item.severity);
+  assert.equal(resolved.game.heroHand.length,g.heroHand.length+Number(item.draw));
+  assert.equal(resolved.game.tiles['0,0'].c56Gale===true,!item.clear);
+  assert.equal(resolved.game.tiles['1,0'].c56Flood,true);
+  assert.equal(resolved.game.heroRuntimeStates.Rowan.hp,g.heroRuntimeStates.Rowan.hp+item.heal);
+  assert.deepEqual(resolved.game.campaign.repPerks3360,g.campaign.repPerks3360);
+  assert.deepEqual(resolved.game.encDiscard,[horizon]);
  }
 });
 

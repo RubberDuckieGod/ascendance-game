@@ -56,6 +56,21 @@ function prepareEncounter(config){
   g.encDiscard=[];g.activeEncounter320=null;
   render();return;
  }
+ if(config.clearHorizon){
+  const site=structuredClone(LOCS.find(tile=>tile.id===(config.trusted?'L186':'L169')));
+  g.tiles['0,0']={...site,visited:true,revealed:true,revealResolved:true,enemies:[],c56Gale:true};
+  const revealed=[site.id];
+  if(config.trusted){
+   const channel=structuredClone(LOCS.find(tile=>tile.id==='L185'));
+   g.tiles['0,-1']={...channel,visited:true,revealed:true,revealResolved:true,enemies:[],c56Flood:true};
+   revealed.push(channel.id);
+  }
+  g.pool=g.pool.filter(tile=>!revealed.includes(tile.id));
+  g.encDeck=[{...card,fixedSeverity:config.severity},...['EN077','EN078'].map(id=>structuredClone(ENCS.find(entry=>entry.id===id)))];
+  g.encDiscard=[];g.activeEncounter320=null;g.campaign.c5Doomtide=2;
+  (g.campaign.factionReputation3342??={}).beaconOrder=config.trusted?3:2;
+  render();return;
+ }
  const origin=g.tiles['0,0'];origin.enemies=[];origin.special='None';origin.ongoing='None';origin.edges={N:true,E:true,S:true,W:true};
  const token='AUTHORED-REPUTATION-FIXTURE';
  // Restore a legitimate almost-finished combat: every authored enemy remains
@@ -243,4 +258,43 @@ test('Encounter completion: a final-Action kill closes canonical combat and cann
   const snapshot=await actor.evaluate(()=>({gold:g.gold,reputation:g.reputation}));await actor.evaluate(()=>encounterCompletion320());expect(await actor.evaluate(()=>({gold:g.gold,reputation:g.reputation}))).toEqual(snapshot);expect(room.errors).toEqual([]);
   await info.attach('encounter-completion-metadata',{body:JSON.stringify({token:original.token,settled:{active:game.activeEncounter320,gold:game.gold,reputation:game.reputation,actions:game.roomAuthority3300.actions.Aldric},killCredit:{actorBeforeFlush:actorKillsBeforeFlush,canonicalAfterFlush:settled.data.game.heroKills3259.Aldric},protected:{active:protectedState.activeEncounter320,gold:protectedState.gold,reputation:protectedState.reputation,kills:protectedState.heroKills3259.Aldric},rejoined:{active:rejoined.activeEncounter320,gold:rejoined.gold,reputation:rejoined.reputation,kills:rejoined.heroKills3259.Aldric}}),contentType:'application/json'});
  }finally{await info.attach('isolated-completion-server',{body:server.log(),contentType:'text/plain'});if(room)await room.close();await server.close()}
+});
+
+function clearHorizonView(game=g){
+ const ids=cards=>(cards||[]).map(card=>card.uid||card.id);
+ return {gold:game.gold,health:game.hp,gale:game.tiles['0,0'].c56Gale===true,
+  flood:game.tiles['0,-1']?.c56Flood===true,deck:game.encDeck.map(card=>card.id),
+  discard:game.encDiscard.map(card=>card.id),heroDeck:ids(game.heroDeck),hand:ids(game.heroHand)};
+}
+
+for(const online of [false,true])for(const trusted of [false,true])test(
+ `EN089 actual Clear Horizon ${trusted?'improves the band and clears one chosen marker':'inspects only the top Encounter'} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  const severity=trusted?3:1;
+  room=await setup(browser,server,online,{id:'EN089',severity,quest:trusted?'Q057':'Q052',clearHorizon:true,trusted});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await actor.evaluate(clearHorizonView);
+  expect(before).toMatchObject({gold:37,gale:true,flood:trusted,deck:['EN089','EN077','EN078'],discard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN089');
+  expect(await actor.evaluate(()=>pEnc.severity)).toBe(severity);
+  await actor.locator('#resolveEnc').click();
+  const dialog=actor.getByRole('dialog',{name:'Clear Horizon'});
+  if(trusted){
+   await expect(dialog.getByRole('button',{name:'Undertow Channel — Flood',exact:true})).toBeVisible();
+   await dialog.getByRole('button',{name:'Maelstrom Rim — Gale',exact:true}).click();
+  }
+  const expected={...before,gale:!trusted,deck:['EN077','EN078'],discard:['EN089']};
+  await expect.poll(()=>actor.evaluate(clearHorizonView)).toEqual(expected);
+  const receipt=trusted?'Beacon Order standing improves the reward by one band.':'Top Encounter: Drowned Boarding Party';
+  await expect.poll(()=>actor.evaluate(receipt=>g.adventureLog.some(line=>String(line).includes(receipt)),receipt)).toBe(true);
+  await expect(dialog).toHaveCount(0);
+  if(peer)expect(await peer.evaluate(clearHorizonView,await canonical(peer))).toEqual(expected);
+  expect(room.errors).toEqual([]);
+  await info.attach('clear-horizon-native-receipt',{contentType:'application/json',body:JSON.stringify({online,trusted,severity,before,
+   settled:await actor.evaluate(clearHorizonView)})});
+ }finally{if(room)await room.close();await server.close();}
 });

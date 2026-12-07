@@ -1211,6 +1211,9 @@ function resolve(current,p,choices={},env={}){
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
   return {error:'Resolve '+p.card.name+' at the acting Hero’s revealed Encounter Location.'};
+ if(id==='EN089'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Clear Horizon at the Hero’s revealed Coast or Sea Location.'};
  let placedRouteMarker=false,guardedMerchant=null;
  const routeMarker=(kind,sourceCell)=>{
   if(t['c56'+kind])return;
@@ -1790,7 +1793,18 @@ function resolve(current,p,choices={},env={}){
     else materialOrGold(n===2?40:60,n===2?'Uncommon':'Rare',id==='EN098'&&n===2?rune:null,'wreck-cache');
     break;
    }
-   case 'EN089':if(n===0)inspect(g.encDeck,1,'Top Encounter');else if(n===1)draw(actor,1);else {marker('Gale or Flood',['c56Gale','c56Flood']);if(n===3)heal(hero('horizon-heal','Choose one Hero to recover 2 Health'),2)}break;
+   case 'EN089':{
+    const standing=g.campaign?.factionReputation3342?.beaconOrder??g.campaign?.reputation3342?.beaconOrder??0;
+    const rewardBand=Math.min(3,n+Number(Number(standing)>=3));
+    if(rewardBand>n)log('Beacon Order standing improves the reward by one band.');
+    if(rewardBand===0)inspect(g.encDeck,1,'Top Encounter');
+    else if(rewardBand===1)draw(actor,1);
+    else{
+     marker('Gale or Flood',['c56Gale','c56Flood']);
+     if(rewardBand===3)heal(hero('horizon-heal','Choose one Hero to recover 2 Health'),2);
+    }
+    break;
+   }
    case 'EN091':
     if(n===0)discard(actor,'heat-mirage-discard','No effect');
     else{

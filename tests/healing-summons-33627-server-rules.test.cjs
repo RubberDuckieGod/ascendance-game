@@ -158,7 +158,7 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,wea
   g.heroDeck.push({id:'H001-005',uid:'extra-printed-draw',name:'Driving Assault'});
  }
 }
-function scoutAheadFixture(game){
+function scoutAheadFixture(game,variant){
  const card=(id,uid,name)=>({id,uid,name,cost:1,speed:'Action'});
  game.activeHero='Lyra';game.partyHeroes=['Lyra','Aldric'];game.levels.Lyra=1;
  game.equipped.Lyra={Accessory:[]};game.inventory.Lyra=[];
@@ -168,6 +168,17 @@ function scoutAheadFixture(game){
   card('H002-014','scout-top','Shadow Signal'),card('H002-017','scout-next','Wall Runner'),
   card('H002-003','remaining','Expose Weakness')];
  game.lyraDiscard=[];
+ if(['reveal','both','both-blocked'].includes(variant)){
+  const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+  const locations=require('node:vm').runInNewContext(html.match(/^const LOCS=(\[[\s\S]+?^\])/m)[1]);
+  const site=id=>clone(locations.find(tile=>tile.id===id));
+  game.campaign.currentQuest='Q003';
+  game.campaign.questStatus={Q003:'Available'};
+  game.tiles={'0,0':{...site('L001'),enemies:[],visited:true,revealed:true,revealResolved:true,edges:{N:true,S:true}}};
+  game.pool=[site('L013'),site('L002'),site('L043')];
+  if(variant!=='reveal')game.lyra.conditions=['Stealth'];
+  if(variant==='both-blocked')game.tiles['0,0'].edges={};
+ }
 }
 function eagleEyeFixture(g,variant){
  g.activeHero='Rowan';g.partyHeroes=['Rowan','Aldric'];g.levels.Rowan=1;
@@ -209,7 +220,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -1794,4 +1805,161 @@ test('H002-012 hosted Scout Ahead holds an owned draw and commits one named disc
   }
   assert.equal((await resumed.turn()).passed.Lyra,true);
  }finally{resumed?.close();outsider?.close();await stop(restarted);await r.close()}
+});
+
+test('H002-012 hosted Scout Ahead reveal reserves one connected Location and settles one placed rotation', {timeout:20000},async()=>{
+ const r=await room({scoutAhead:'reveal'}),file=path.join(r.dir,r.name+'.json');
+ const rom=async player=>(await player.canonical()).data;
+ const reveal='SCOUT_AHEAD_REVEAL_1061',packet='EXPLORATION_COMMAND';
+ const start={id:'scout-ahead-reveal',cardUid:'played-scout-ahead'};
+ const denied=async(player,op,args,reason)=>{
+  const reply=await player.rpc(packet,op,args);
+  assert.equal(reply.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(reply.data.reason,reason);
+ };
+ let resumed;
+ try{
+  const before=(await rom(r.a)).game;
+  await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-before.lyra.actions});
+  await denied(r.a,'SCOUT_AHEAD_DRAW_1061',{...start,withReveal:true},/needs Stealth/);
+  await denied(r.b,reveal,{...start,hero:'Lyra'},/own Hero/);
+  await denied(r.a,reveal,{...start,cardUid:'remaining'},/held Scout Ahead/);
+  fs.mkdirSync(file+'.tmp');
+  try{await denied(r.a,reveal,start,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.equal((await rom(r.a)).game.lyra.actions,1);
+  assert.deepEqual((await rom(r.a)).game.pool,before.pool);
+
+  const paid=await r.a.rpc(packet,reveal,start);
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  const pending=paid.data.exploration.pendingByHero.Lyra;
+  assert.deepEqual(pending.origin,{x:0,y:0});
+  assert.equal(pending.tile.id,'L002');
+  assert.deepEqual(pending.skipped.map(tile=>tile.id),['L013']);
+  assert.equal(pending.scoutAheadReveal1061.card.uid,start.cardUid);
+  assert.equal((await r.a.rpc(packet,reveal,start)).data.duplicate,true);
+  await denied(r.a,reveal,{...start,cardUid:'first-scout-ahead'},/different choice/);
+  assert.equal((await rom(r.a)).game.lyra.actions,0);
+  assert.equal((await r.a.turn()).pendingByHero.Lyra,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const place={id:'scout-ahead-place',tileId:'L002',x:0,y:-1,edges:{N:1,E:0,S:1,W:0},
+   scoutAheadRevealToken1061:pending.scoutAheadReveal1061.token};
+  await denied(r.a,'EXPLORE_DIRECT_PLACE',place,/Place the revealed Scout Ahead/);
+  await denied(r.a,'EXPLORE_PLACE',{...place,x:2,y:0},/authored open connection/);
+  await denied(r.a,'EXPLORE_PLACE',{...place,scoutAheadRevealToken1061:'stale'},/current Scout Ahead/);
+  assert.deepEqual((await rom(r.b)).game.tiles,before.tiles);
+
+  const rejoinToken3321=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Lyra');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual((await rom(resumed)).explorationAuthority3305.pendingByHero.Lyra,pending);
+  fs.mkdirSync(file+'.tmp');
+  try{await denied(resumed,'EXPLORE_PLACE',place,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.equal((await rom(resumed)).explorationAuthority3305.pendingByHero.Lyra.scoutAheadReveal1061.card.uid,start.cardUid);
+
+  const placed=await resumed.rpc(packet,'EXPLORE_PLACE',place);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal((await resumed.rpc(packet,'EXPLORE_PLACE',place)).data.duplicate,true);
+  await denied(resumed,'EXPLORE_PLACE',{...place,y:1},/different choice/);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state;
+  for(const state of [saved,await rom(resumed),await rom(r.b)]){
+   assert.equal(state.explorationAuthority3305.pendingByHero.Lyra,undefined);
+   assert.deepEqual([state.game.lyra.x,state.game.lyra.y,state.game.lyra.actions],[0,0,0]);
+   assert.deepEqual(uids(state.game.lyraHand),uids(before.lyraHand).filter(uid=>uid!==start.cardUid));
+   assert.deepEqual(uids(state.game.lyraDeck),uids(before.lyraDeck));
+   assert.deepEqual(uids(state.game.lyraDiscard),[start.cardUid]);
+   assert.deepEqual(state.game.pool.map(tile=>tile.id).sort(),['L013','L043']);
+   assert.equal(state.game.tiles['0,-1'].id,'L002');
+   assert.equal(state.game.tiles['0,-1'].revealingHero33627,'Lyra');
+  }
+ }finally{resumed?.close();await r.close()}
+});
+
+test('H002-012 Stealth Scout Ahead keeps its hidden draft until discard and places the reserved Location with the same Action', {timeout:20000},async()=>{
+ const r=await room({scoutAhead:'both'}),file=path.join(r.dir,r.name+'.json');
+ const draw='SCOUT_AHEAD_DRAW_1061',discard='SCOUT_AHEAD_DISCARD_1061',packet='EXPLORATION_COMMAND';
+ const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const snapshot=async player=>(await player.canonical()).data;
+ const start={id:'scout-both',cardUid:'played-scout-ahead',withReveal:true};
+ const reject=async(player,op,args,reason)=>{
+  const response=await player.rpc(packet,op,args);
+  assert.equal(response.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(response.data.reason,reason);
+ };
+ let resumed;
+ try{
+  const before=(await snapshot(r.a)).game;
+  const lowered=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-before.lyra.actions});
+  assert.equal(lowered.type,'TURN_COMMAND_ACK',lowered.data.reason);
+  const paid=await r.a.rpc(packet,draw,start);
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result,{drawn:2,discardPending:true});
+  const draft=(await snapshot(r.a)).game.scoutAheadDraw1061.scoutAheadDrawPrivate1061;
+  assert.deepEqual(Object.keys(draft).sort(),['options','token']);
+  const peer=await snapshot(r.b);
+  assert.equal(peer.game.scoutAheadDraw1061.scoutAheadDrawPrivate1061,undefined);
+  assert.equal(peer.explorationAuthority3305?.pendingByHero.Lyra,undefined);
+  assert.deepEqual(peer.game.pool,before.pool);
+  assert.deepEqual(peer.game.tiles,before.tiles);
+  assert.equal(peer.game.lyra.actions,0);
+  assert.deepEqual(uids(peer.game.lyraDiscard),[]);
+  assert.equal((await r.a.turn()).pendingByHero.Lyra,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  await reject(r.a,draw,{...start,withReveal:undefined},/different choice/);
+  const answer={id:'scout-both-discard',token:draft.token,discardUid:'scout-next'};
+  await reject(r.b,discard,{...answer,hero:'Lyra'},/Only the connected Lyra owner/);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(r.a,discard,answer,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.equal(saved().explorationAuthority3305?.pendingByHero.Lyra,undefined);
+  assert.deepEqual(saved().game.pool,before.pool);
+  assert.deepEqual((await snapshot(r.a)).game.scoutAheadDraw1061.scoutAheadDrawPrivate1061,draft);
+
+  const discarded=await r.a.rpc(packet,discard,answer);
+  assert.equal(discarded.type,'EXPLORATION_COMMAND_ACK',discarded.data.reason);
+  assert.deepEqual(discarded.data.result,{discardPending:false,revealPending:true});
+  const reserved=discarded.data.exploration.pendingByHero.Lyra;
+  assert.equal(reserved.tile.id,'L002');
+  assert.equal(reserved.scoutAheadReveal1061.card.uid,start.cardUid);
+  assert.deepEqual(uids(saved().game.lyraDiscard),['scout-next']);
+  assert.equal(saved().game.scoutAheadDraw1061,undefined);
+  assert.equal(saved().game.lyra.actions,0);
+  assert.equal((await r.a.rpc(packet,discard,answer)).data.duplicate,true);
+
+  const rejoinToken3321=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Lyra');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual((await snapshot(resumed)).explorationAuthority3305.pendingByHero.Lyra,reserved);
+  const place={id:'scout-both-place',tileId:'L002',x:0,y:-1,edges:{N:1,E:0,S:1,W:0},
+   scoutAheadRevealToken1061:reserved.scoutAheadReveal1061.token};
+  const placed=await resumed.rpc(packet,'EXPLORE_PLACE',place);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal((await resumed.rpc(packet,'EXPLORE_PLACE',place)).data.duplicate,true);
+  for(const state of [saved(),await snapshot(resumed),await snapshot(r.b)]){
+   assert.equal(state.explorationAuthority3305.pendingByHero.Lyra,undefined);
+   assert.deepEqual([state.game.lyra.x,state.game.lyra.y,state.game.lyra.actions],[0,0,0]);
+   assert.deepEqual(uids(state.game.lyraHand),['first-scout-ahead','opening-draw-one','opening-draw-two','scout-top']);
+   assert.deepEqual(uids(state.game.lyraDeck),['remaining']);
+   assert.deepEqual(uids(state.game.lyraDiscard),['scout-next','played-scout-ahead']);
+   assert.deepEqual(state.game.pool.map(tile=>tile.id).sort(),['L013','L043']);
+   assert.equal(state.game.tiles['0,-1'].id,'L002');
+  }
+ }finally{resumed?.close();await r.close()}
+});
+
+test('H002-012 Stealth Scout Ahead requires a legal Location before a combined draw can spend a card or Action', {timeout:20000},async()=>{
+ const r=await room({scoutAhead:'both-blocked'});
+ try{
+  const before=(await r.a.canonical()).data.game;
+  const denied=await r.a.rpc('EXPLORATION_COMMAND','SCOUT_AHEAD_DRAW_1061',{cardUid:'played-scout-ahead',withReveal:true});
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(denied.data.reason,/No connected Location/);
+  const after=(await r.a.canonical()).data.game;
+  assert.equal(after.lyra.actions,before.lyra.actions);
+  assert.deepEqual(after.lyraHand,before.lyraHand);
+  assert.deepEqual(after.lyraDeck,before.lyraDeck);
+  assert.deepEqual(after.lyraDiscard,before.lyraDiscard);
+  assert.deepEqual(after.pool,before.pool);
+  assert.equal(after.scoutAheadDraw1061,undefined);
+ }finally{await r.close()}
 });

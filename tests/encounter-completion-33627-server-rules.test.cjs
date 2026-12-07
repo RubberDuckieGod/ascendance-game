@@ -7039,6 +7039,99 @@ test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and i
  });
 });
 
+test('EN089 authentic Coast and Sea Travel proves every reward and Trusted Beacon’s one-band improvement',async t=>{
+ const removeFlood={'marker-Gale or Flood':'0,-1|c56Flood'};
+ const removeGale={'marker-Gale or Flood':'0,0|c56Gale'};
+ const scenarios=[
+  {label:'Friendly 1–2 inspects a single Encounter at Q052 Breakwater',band:1,standing:2,coast:true,inspect:true},
+  {label:'3–4 draws exactly one physical Hero card',band:3,draw:true},
+  {label:'5–6 removes one Gale and retains the Flood',band:5,choices:removeGale,removed:'gale'},
+  {label:'7+ removes one Flood and heals the chosen Hero',band:7,choices:{...removeFlood,'horizon-heal':'Lyra'},removed:'flood',heal:2},
+  {label:'Trusted 1–2 draws instead of inspecting',band:1,standing:3,draw:true},
+  {label:'Trusted 3–4 removes one marker instead of drawing',band:3,standing:3,choices:removeFlood,removed:'flood'},
+  {label:'Trusted 5–6 removes a marker and recovers two through a saved choice',band:5,standing:3,rejoin:true,
+   choices:{...removeGale,'horizon-heal':'Lyra'},removed:'gale',heal:2},
+  {label:'Exalted 7+ still removes only one marker and grants only two Health',band:7,standing:5,
+   choices:{...removeGale,'horizon-heal':'Lyra'},removed:'gale',heal:2},
+  {label:'Drowned Cathedral Ruins do not qualify based only on a Sea connection',band:1,forbidden:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-clear-horizon-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ const rim={id:'L186',name:'Maelstrom Rim',terrain:'Sea',type:'Storm Sea',traits:['Storm Coast','Maelstrom'],edges:{N:1,E:1,S:1,W:0}};
+ const channel={id:'L185',name:'Undertow Channel',terrain:'Sea',type:'Sea Channel',traits:['Storm Coast','Current'],edges:{N:1,E:0,S:1,W:1}};
+ const coast={id:'L169',name:'Breakwater',terrain:'Coast',type:'Breakwater',traits:['Storm Coast','Breakwater'],edges:{N:1,E:0,S:1,W:1}};
+ const ruined={id:'L183',name:'Drowned Cathedral',terrain:'Ruins',type:'Boss Ruin',traits:['Storm Coast','Cathedral'],can:['Ruins','Sea','Sacred'],edges:{N:1,E:0,S:1,W:1}};
+ const held={id:'H001-001',uid:'horizon-kept',name:'Shield Bash'};
+ const startCards=[{...held,uid:'horizon-opening-shield'},{id:'H001-002',uid:'horizon-opening-sword',name:'Longsword Strike'}];
+ const nextCard={id:'H001-003',uid:'horizon-drawn',name:'Defensive Slash'};
+ for(const [index,scenario] of scenarios.entries()){
+  const g=fixture(),quest=scenario.coast?'Q052':scenario.forbidden?'Q053':'Q057';
+  Object.assign(g.campaign,{currentQuest:quest,activeEvent:quest==='Q057'?'WE019':'WE018',questStatus:{[quest]:'Available'},c5Doomtide:2,
+   factionReputation3342:{beaconOrder:scenario.standing??0}});
+  const site=scenario.coast?coast:scenario.forbidden?ruined:rim;
+  g.tiles={'0,0':{...site,visited:true,revealed:true,c56Gale:true,enemies:[]}};
+  if(quest==='Q057')g.tiles['0,-1']={...channel,visited:true,revealed:true,c56Flood:true,enemies:[]};
+  const catalog=regionalEncounterCards.catalog(g),byId=id=>catalog.find(card=>card.id===id);
+  g.actions=g.lyra.actions=3;g.hp=8;g.lyra.hp=5;g.gold=100;g.heroHand=[held];g.heroDeck=[...startCards,nextCard];g.heroDiscard=[];
+  g.encDeck=[{...byId('EN089'),fixedSeverity:scenario.band},...(scenario.forbidden?[]:[byId('EN077'),byId('EN078')])];g.encDiscard=[];
+  g.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,`HORIZON-${index}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,scenario] of scenarios.entries())await t.test(scenario.label,async()=>{
+  const room=`HORIZON-${index}`,file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,packet=>packet.type==='ROOM_STATE');
+   const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   return {client,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const readyHand=[held,...startCards];
+  assert.deepEqual(read().heroHand,readyHand);assert.deepEqual(read().heroDeck,[nextCard]);
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'clear-horizon-draw',source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  if(scenario.forbidden){
+   assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED',draw.data.reason);
+   assert.match(draw.data.reason,/No eligible Travel Encounter/);
+   assert.deepEqual(read().encDeck.map(card=>card.id),['EN089']);
+   return;
+  }
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN089');assert.equal(draw.data.result.pending.severity,scenario.band);
+  const command={id:'clear-horizon-resolve',encounterSerial33621:draw.data.result.pending.encounterSerial33621,encounterChoices1070:scenario.choices||{}};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(scenario.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const restored=(await actor.canonical()).data;
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN089');
+   if(restored.game.roomAuthority3300.turnHero!=='Aldric')
+    assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.equal(read().lyra.hp,5);assert.equal(read().tiles['0,0'].c56Gale,true);
+  }
+  const result=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  if(scenario.inspect)assert.match(result.data.result.messages.join(' '),/^Top Encounter: Drowned Boarding Party$/);
+  const saved=(await peer.canonical()).data.game;
+  assert.equal(saved.gold,100);assert.equal(saved.actions,3);
+  assert.equal(saved.tiles['0,0'].c56Gale===true,scenario.removed!=='gale');
+  if(!scenario.coast)assert.equal(saved.tiles['0,-1'].c56Flood===true,scenario.removed!=='flood');
+  assert.equal(saved.hp,8);assert.equal(saved.lyra.hp,5+(scenario.heal||0));
+  assert.deepEqual(saved.heroDeck,scenario.draw?[]:[nextCard]);
+  assert.deepEqual(saved.heroHand,scenario.draw?[...readyHand,nextCard]:readyHand);
+  assert.deepEqual(saved.encDeck.map(card=>card.id),['EN077','EN078']);
+  assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN089']);
+ });
+});
+
 test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the allied recovery',async t=>{
  const scenarios=[
   {label:'Guarded to one Hero',band:1,choices:{'boon-hero':'Lyra'},statuses:[[],['Guarded']],heal:0},
