@@ -7038,3 +7038,86 @@ test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and i
   assert.deepEqual(read().encDiscard.map(card=>card.id),['EN016']);
  });
 });
+
+test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the allied recovery',async t=>{
+ const scenarios=[
+  {label:'Guarded to one Hero',band:1,choices:{'boon-hero':'Lyra'},statuses:[[],['Guarded']],heal:0},
+  {label:'Inspired to one Hero and heal the other',band:3,allied:true,
+   choices:{'boon-hero':'Aldric','spirit-lanterns-recovery':'Lyra'},statuses:[['Inspired'],[]],heal:1},
+  {label:'two chosen Statuses and decline healing',band:5,allied:true,
+   choices:{'boon-0':'Lyra','boon-1':'Aldric','boon-status-Lyra':'Inspired','boon-status-Aldric':'Guarded','spirit-lanterns-recovery':'none'},
+   statuses:[['Guarded'],['Inspired']],heal:0},
+  {label:'each living Hero gets one Status and the named ally recovers',band:7,allied:true,rejoin:true,
+   choices:{'boon-status-Aldric':'Inspired','boon-status-Lyra':'Guarded','spirit-lanterns-recovery':'Lyra'},
+   statuses:[['Inspired'],['Guarded']],heal:1},
+  {label:'Ancient Canopy refuses a nonmatching Spirit or Grove draw',band:1,forbidden:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-spirit-lanterns-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ const site={id:'L151',name:'Spirit Grave',terrain:'Spirit',type:'Spirit Grave',traits:['Verdant Reach','Spirit Grave'],
+  revealed:true,visited:true,enemies:[],edges:{N:1,E:1,S:1,W:0}};
+ const canopy={...site,id:'L150',name:'Ancient Canopy',terrain:'Ancient Forest',type:'Canopy',traits:['Verdant Reach','Ancient Forest']};
+ for(const [index,scenario] of scenarios.entries()){
+  const game=fixture(),quest=scenario.allied?'Q045':'Q043';
+  Object.assign(game.campaign,{currentQuest:quest,activeEvent:'WE015',questStatus:{[quest]:'Available'},c4Blight:2});
+  if(scenario.allied){
+   game.campaign.questStatus.Q044='Completed';game.campaign.c4FreeSpiritsAllied=true;game.partyQuestItems=['LT176'];
+  }
+  const printed=regionalEncounterCards.catalog(game).find(card=>card.id==='EN074');
+  game.tiles={'0,0':scenario.forbidden?canopy:site,'1,0':{...canopy,edges:{W:1}}};
+  game.lyra.x=1;game.lyra.hp=5;game.lyra.maxHp=8;game.lyra.actions=3;
+  game.hp=8;game.maxHp=14;game.actions=3;game.gold=100;
+  game.encDeck=[{...printed,fixedSeverity:scenario.band}];game.encDiscard=[];game.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,`LANTERNS-${index}.json`),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,scenario] of scenarios.entries())await t.test(scenario.label,async()=>{
+  const room=`LANTERNS-${index}`,file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,packet=>packet.type==='ROOM_STATE');
+   const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   return {client,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const drawn=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'spirit-lanterns-draw',source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  if(scenario.forbidden){
+   assert.equal(drawn.type,'EXPLORATION_COMMAND_REJECTED',drawn.data.reason);
+   assert.match(drawn.data.reason,/No eligible Travel Encounter/);
+   assert.deepEqual(read().encDeck.map(card=>card.id),['EN074']);
+   return;
+  }
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  const pending=drawn.data.result.pending;
+  assert.equal(pending.card.id,'EN074');assert.equal(pending.severity,scenario.band);
+  const command={id:'spirit-lanterns-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:scenario.choices};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(scenario.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const saved=(await actor.canonical()).data;
+   assert.equal(saved.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN074');
+   if(saved.game.roomAuthority3300.turnHero!=='Aldric')assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const invalid=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+    ...command,id:'spirit-lanterns-foreign-target',encounterChoices1070:{...scenario.choices,'spirit-lanterns-recovery':'Seraphine'},
+   });
+   assert.match(invalid.data.reason,/Invalid or stale choice/);
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.equal(read().lyra.hp,5);assert.deepEqual(read().conditions,[]);assert.deepEqual(read().encDiscard,[]);
+  }
+  const done=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(done.type,'EXPLORATION_COMMAND_ACK',done.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  const settled=(await peer.canonical()).data.game;
+  assert.deepEqual([settled.conditions,settled.lyra.conditions].map(zone=>zone.map(statusRules.name)),scenario.statuses);
+  assert.equal(settled.lyra.hp,5+scenario.heal);assert.equal(settled.hp,8);
+  assert.deepEqual(settled.encDiscard.map(card=>card.id),['EN074']);
+  assert.equal(settled.gold,100);assert.equal(settled.actions,3);
+ });
+});

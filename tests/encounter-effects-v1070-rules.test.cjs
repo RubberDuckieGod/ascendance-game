@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const E=require('../public/encounter-effects-v1070.js'),D=require('../public/encounter-deck-rules-33624.js'),S=require('../public/status-rules-33627.js'),R=require('../public/party-resources-v1058.js');
 const catalog=[...new Map(D.catalog({}).map(c=>[c.id,c])).values()];
-function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
+function fixture(card){const n=D.cardCampaign(card),quest='Q'+String(12*(n-1)+1).padStart(3,'0');const zones={hand:[{id:'H005-001',uid:'r1'},{id:'H005-002',uid:'r2'}],deck:[{id:'H005-003',uid:'r3'},{id:'H005-004',uid:'r4'}],discard:[]};return {phase:'Hero Phase',round:1,activeHero:'Aldric',partyHeroes:['Aldric','Rowan'],hero:{x:0,y:0},hp:8,maxHp:12,actions:3,conditions:['Weakened'],heroHand:[{id:'H001-001',uid:'a1'},{id:'H001-002',uid:'a2'}],heroDeck:[{id:'H001-003',uid:'a3'},{id:'H001-004',uid:'a4'}],heroDiscard:[],heroRuntimeStates:{Rowan:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:['Poisoned'],...zones}},gold:100,inventory:{Aldric:[{key:'loot:LT001',kind:'loot',id:'LT001',qty:2}],Rowan:[]},equipped:{},lootDeck:['LT001','LT003','LT031','LT035','LT055','LT058','LT067','LT034','LT062'],equipmentDecks:{Common:['EQ001'],Rare:['EQ005']},campaign:{instanceId32537:'fixture',currentQuest:quest,day:1,questStatus:{},c3Instability:2,c4Blight:2,c5Doomtide:2,c6Sunfall:2},tiles:card.id==='EN052'?causewayTiles():{'0,0':{name:'Origin',terrain:card.id==='EN056'?'Forge':card.id==='EN074'?'Spirit':'Forest',traits:[],enemies:[],edges:{E:1}},'1,0':{name:'Forge',terrain:'Forge',enemies:[],edges:{W:1}}},pool:[{id:'L001',name:'First'},{id:'L002',name:'Second'}],encDeck:[{id:'EN001',name:'Other'}],encDiscard:[],mechanics33621:{heroes:{},encounterSerial:1}}}
 function causewayTiles(){return {
  '0,0':{id:'L103',name:'Echoing Causeway',terrain:'Ancient',type:'Deep Road',traits:['Ironspine','Deep Road','Bridge'],revealed:true,visited:true,enemies:[],edges:{N:1,S:1,W:1}},
  '0,-1':{id:'L104',name:'Abandoned Clan Hall',terrain:'Ancient',type:'Clan Hall',traits:['Ironspine','Clan','Deep Road'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -2872,5 +2872,53 @@ test('EN016 immediate combat binds the printed 20 Gold to every actual defeat',(
   patrol.settle(state);patrol.settle(state);
   assert.equal(state.gold,escaped?100:120);
   assert.equal(state.encDiscard.filter(card=>card.id==='EN016').length,1);
+ }
+});
+
+test('EN074 allied recovery is optional, applies once to the chosen Hero, and respects recovery rules',()=>{
+ const lanterns=card('EN074');
+ const choices={'boon-status-Aldric':'Inspired','boon-status-Rowan':'Guarded'};
+ function resolve(target,condition){
+  const game=fixture(lanterns);
+  Object.assign(game.campaign,{currentQuest:'Q045',activeEvent:'WE015',c4FreeSpiritsAllied:true});
+  if(condition)game.heroRuntimeStates.Rowan.conditions.push(condition);
+  const p=pending(lanterns,7);
+  const offer=E.resolve(game,p,choices,env);
+  assert.deepEqual(offer.choice?.options.map(row=>row.value),['Aldric','Rowan','none']);
+  assert.ok(E.resolve(game,p,{...choices,'spirit-lanterns-recovery':'Seraphine'},env).error);
+  assert.equal(game.heroRuntimeStates.Rowan.hp,5);
+  const settled=E.resolve(game,p,{...choices,'spirit-lanterns-recovery':target},env);
+  assert.ok(settled.game,settled.error);
+  assert.equal(settled.game.encDiscard.filter(entry=>entry.id==='EN074').length,1);
+  assert.ok(E.resolve(settled.game,p,choices,env).error);
+  return settled.game;
+ }
+ assert.equal(resolve('Rowan').heroRuntimeStates.Rowan.hp,6);
+ assert.equal(resolve('none').heroRuntimeStates.Rowan.hp,5);
+ assert.equal(resolve('Rowan','Diseased').heroRuntimeStates.Rowan.hp,5);
+ const full=fixture(lanterns);
+ Object.assign(full.campaign,{currentQuest:'Q045',activeEvent:'WE015',c4FreeSpiritsAllied:true});
+ full.heroRuntimeStates.Rowan.hp=full.heroRuntimeStates.Rowan.maxHp;
+ const result=E.resolve(full,pending(lanterns,7),{...choices,'spirit-lanterns-recovery':'Rowan'},env);
+ assert.equal(result.game.heroRuntimeStates.Rowan.hp,full.heroRuntimeStates.Rowan.maxHp);
+});
+
+test('EN074 applies the first qualifying Hollow Pressure roll without duplicating the Heartseed Ward',()=>{
+ const lanterns=card('EN074');
+ for(const ward of [false,true]){
+  const game=fixture(lanterns);
+  Object.assign(game.campaign,{currentQuest:'Q045',activeEvent:'WE015',c4Blight:6,c4FreeSpiritsAllied:true});
+  game.partyQuestItems=ward?['LT176']:[];
+  const p={...pending(lanterns,7),effectSeed1070:'spirit-lanterns-1'};
+  const result=E.resolve(game,p,{'boon-status-Aldric':'Inspired','boon-status-Rowan':'Guarded','spirit-lanterns-recovery':'Rowan'},env);
+  assert.ok(result.game,result.error);
+  const receipt=result.game.hollowPressure1061;
+  assert.equal(receipt.hero,'Aldric');
+  assert.ok(receipt.roll<=2,String(receipt.roll));
+  assert.equal(receipt.ward,ward);assert.equal(receipt.lost,!ward);
+  assert.equal(S.has(result.game,'Inspired'),ward);
+  assert.equal(S.has(result.game.heroRuntimeStates.Rowan,'Guarded'),true);
+  assert.equal(result.game.heroRuntimeStates.Rowan.hp,6);
+  assert.deepEqual(result.game.partyQuestItems,game.partyQuestItems);
  }
 });

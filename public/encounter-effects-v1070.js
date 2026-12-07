@@ -1201,6 +1201,9 @@ function resolve(current,p,choices={},env={}){
  if(id==='EN065'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Bound Spirit at the Hero’s revealed Spirit, Grove, or Ancient Forest Location.'};
+ if(id==='EN074'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
+    merchantRules().eligibleEncounterIndex([p.card],t)!==0))
+  return {error:'Resolve Spirit Lanterns at the Hero’s revealed Spirit or Grove Location.'};
  if(id===tempestHerald&&(t.revealed===false||t.unrevealed||t.faceDown||merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Tempest Herald at its revealed Storm or Coast Location.'};
  if((arrowsOfDead(id)||id==='EN019')&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k))
@@ -1731,7 +1734,17 @@ function resolve(current,p,choices={},env={}){
     else materialOrGold(n===2?30:50,n===2?'Uncommon':'Rare',alchemy,'herb-cache');
     break;
    }
-   case 'EN074':case 'EN083':case 'EN102':boon();if(id==='EN083'&&g.campaign?.c5BeaconRestored)marker('Gale',['c56Gale']);if(id==='EN102'&&g.campaign?.c6DawnBeaconRestored)marker('Mirage',['c56Mirage']);break;
+   case 'EN074':{
+    boon();
+    if(g.campaign?.c4FreeSpiritsAllied===true){
+     const who=choose('spirit-lanterns-recovery','Free Spirits Allied — one Hero may recover 1 Health',[
+      ...all.map(h=>opt(h)),opt('none','Decline recovery'),
+     ]);
+     if(who!=='none')heal(who,1);
+    }
+    break;
+   }
+   case 'EN083':case 'EN102':boon();if(id==='EN083'&&g.campaign?.c5BeaconRestored)marker('Gale',['c56Gale']);if(id==='EN102'&&g.campaign?.c6DawnBeaconRestored)marker('Mirage',['c56Mirage']);break;
    case 'EN076':
     if(n===0)discard(actor,'black-squall-discard');
     else if(n===1)resolvePhoenixHeartDamage(g,p,{choose,log,room:env.room,serial});
