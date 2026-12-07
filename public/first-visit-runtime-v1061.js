@@ -395,7 +395,10 @@ function holdsEntry(gg,actor,tileKey){
 }
 function tick(){
  scheduled=false;const gg=game();if(!gg||menuOpen()){close();return}
- if(encounterChoicePending(gg))close();
+ // The room can confirm the paid entry before it delivers the Encounter. Let the
+ // Encounter resolve before reopening the Arrival that was already on screen.
+ const hostedEncounter=online()&&typeof pEnc!=='undefined'&&pEnc?.roomAuthority3305&&pEnc.roomHero3300===hero();
+ if(hostedEncounter||encounterChoicePending(gg))close();
  // The Arrival can open before the room restores this Search on rejoin.
  if(dialog&&typeof pSearch!=='undefined'&&pSearch?.source===R.rockyPassSearchSource)close();
  if(!online()){
