@@ -66,9 +66,15 @@ async function nativeRoom(browser,url,{craftLyra=false,inventoryLyra=false,guest
    }
    if(inventoryLyra){
     g.gold=500;
-    // One previously crafted Iron Shortsword lets the audit trade and sell
-    // independent copies after buying the second one from the merchant.
+    // Move one actual Iron Shortsword from stock into Lyra's inventory.
+    // Buy a distinct Iron Longsword later; the settlement cannot sell an
+    // already-owned card from the ordinary finite Equipment supply.
+    const common=g.equipmentDecks.Common;
+    for(const id of ['EQ002','EQ003'])if(common.filter(card=>card===id).length!==1)throw new Error('Missing single shopping fixture stock '+id);
+    common.splice(common.indexOf('EQ002'),1);
     addInventoryItem('Lyra','EQ002','equipment',1);
+    // Keep EQ003 in supply when Q001 grants the top Common reward.
+    if(common[0]==='EQ003'){const other=common.findIndex(id=>id!=='EQ003');if(other<0)throw new Error('Missing distinct Q001 reward');[common[0],common[other]]=[common[other],common[0]];}
    }
    const origin=g.tiles['0,0'];
    Object.assign(origin,{id:'L000',edges:{E:true},enemies:[],visited:true,firstVisitTriggered:true,revealResolved:true});
@@ -380,20 +386,29 @@ test('Downtime: off-turn native shopping, equipping, trading and selling preserv
  try{
   await completeAndProceed(r.pages);const page=r.pages[1],before=await canonical(r.pages[0]);
   const count=(game,hero,id)=>(game.inventory[hero]||[]).filter(row=>row.id===id).reduce((n,row)=>n+row.qty,0);
-  await openActivities(page);await page.locator('#invTabMerchant').click();await page.locator('#merchantSearch3351').fill('EQ002');
-  const shop=page.locator('#merchantList .invCard').filter({hasText:'EQ002'});const buy=shop.getByRole('button',{name:/^Buy \d+$/});const buyPrice=Number((await buy.textContent()).match(/\d+/)[0]);
-  await buy.click();await expect.poll(async()=>count(await canonical(r.pages[0]),'Lyra','EQ002')).toBe(count(before,'Lyra','EQ002')+1);
-  expect((await canonical(r.pages[0])).gold).toBe(before.gold-buyPrice);
+  expect(count(before,'Lyra','EQ002')).toBe(1);
+  expect(count(before,'Lyra','EQ003')).toBe(0);
+  expect(before.equipmentDecks.Common.filter(id=>id==='EQ002')).toHaveLength(0);
+  expect(before.equipmentDecks.Common.filter(id=>id==='EQ003')).toHaveLength(1);
+  await openActivities(page);await page.locator('#invTabMerchant').click();await page.locator('#merchantSearch3351').fill('EQ003');
+  const shop=page.locator('#merchantList .invCard').filter({hasText:'EQ003'});const buy=shop.getByRole('button',{name:/^Buy \d+$/});
+  await expect(buy).toBeEnabled();
+  const buyPrice=Number((await buy.textContent()).match(/\d+/)[0]);
+  await buy.click();await expect.poll(async()=>count(await canonical(r.pages[0]),'Lyra','EQ003')).toBe(1);
+  const purchased=await canonical(r.pages[0]);
+  expect(purchased.gold).toBe(before.gold-buyPrice);
+  expect(purchased.equipmentDecks.Common).toEqual(before.equipmentDecks.Common.filter(id=>id!=='EQ003'));
+  expect(count(purchased,'Lyra','EQ002')).toBe(1);
   await page.locator('#invTabInventory').click();
-  await page.locator('#inventoryList .invCard').filter({hasText:'EQ002'}).first().getByRole('button',{name:'Equip',exact:true}).click();
-  for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>g.equipped.Lyra.Weapon)).toBe('EQ002');
-  await page.locator('#equippedList .invCard').filter({hasText:/^Weapon: Iron Shortsword/}).getByRole('button',{name:'Unequip',exact:true}).click();
+  await page.locator('#inventoryList .invCard').filter({hasText:'EQ003'}).first().getByRole('button',{name:'Equip',exact:true}).click();
+  for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>g.equipped.Lyra.Weapon)).toBe('EQ003');
+  await page.locator('#equippedList .invCard').filter({hasText:/^Weapon: Iron Longsword/}).getByRole('button',{name:'Unequip',exact:true}).click();
   for(const client of r.pages)await expect.poll(()=>client.evaluate(()=>g.equipped.Lyra.Weapon)).toBe(null);
   await page.locator('#tradeList .invCard').filter({hasText:'Iron Shortsword'}).first().getByRole('button',{name:'Give to Aldric',exact:true}).click();
   await expect.poll(async()=>count(await canonical(r.pages[0]),'Aldric','EQ002')).toBe(count(before,'Aldric','EQ002')+1);
-  const sell=page.locator('#inventoryList .invCard').filter({hasText:'EQ002'}).first().getByRole('button',{name:/^Sell \d+$/});const sellPrice=Number((await sell.textContent()).match(/\d+/)[0]);await sell.click();
+  const sell=page.locator('#inventoryList .invCard').filter({hasText:'EQ003'}).first().getByRole('button',{name:/^Sell \d+$/});const sellPrice=Number((await sell.textContent()).match(/\d+/)[0]);await sell.click();
   await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(before.gold-buyPrice+sellPrice);
-  const after=await canonical(r.pages[0]);expect(after.campaign.downtimeActivities3252||{}).toEqual({});expect(count(after,'Lyra','EQ002')).toBe(count(before,'Lyra','EQ002')-1);expect(after.roomAuthority3300.actions.Lyra).toBe(before.roomAuthority3300.actions.Lyra);
+  const after=await canonical(r.pages[0]);expect(after.campaign.downtimeActivities3252||{}).toEqual({});expect(count(after,'Lyra','EQ002')).toBe(count(before,'Lyra','EQ002')-1);expect(count(after,'Lyra','EQ003')).toBe(0);expect(count(after,'Aldric','EQ002')).toBe(count(before,'Aldric','EQ002')+1);expect(after.roomAuthority3300.actions.Lyra).toBe(before.roomAuthority3300.actions.Lyra);
   await page.locator('#invTabDowntime').click();await work(page,'Lyra').click();await expect.poll(()=>page.evaluate(()=>g.gold)).toBe(after.gold+25);
   const n=await page.evaluate(()=>{const n=downtimeTestPackets.length;mpSend('REQUEST_RESOURCE_STATE',{});return n});
   await page.waitForFunction(n=>downtimeTestPackets.slice(n).some(m=>m.type==='RESOURCE_STATE'),n);
