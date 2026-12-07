@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
+function fixture({animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -114,7 +114,24 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
    deck:[{id:'H016-001',uid:'start-1'},{id:'H016-002',uid:'start-2'},{id:'H016-010',uid:'totem-draw'}]};
   g.asc329={totem:{'1,0':1}};
  }
+ if(animalSpeech)animalSpeechFixture(g,animalSpeech);
  return g;
+}
+function animalSpeechFixture(game,variant){
+ const hero='Thorne',ally=variant==='maestro'?'Cassian':'Aldric';
+ game.activeHero=hero;game.partyHeroes=[hero,ally];game.levels[hero]=1;
+ game.equipped[hero]={Accessory:[]};game.inventory[hero]=[];
+ game.heroRuntimeStates[hero]={hp:8,maxHp:10,actions:0,x:0,y:0,conditions:variant==='maestro'?['Inspired']:[],deck:[],discard:[],
+  hand:[{id:'H007-011',uid:'animal-speech-exact',name:'Animal Speech',cost:1,category:'Utility',speed:'Action'}]};
+ game.pool=[['L004','River Crossing'],['L005','Ancient Ruins'],['L006','Goblin Lookout'],['L007','Abandoned Campsite']]
+  .map(([id,name])=>({...game.tiles['0,0'],id,name}));
+ game.searchDeck=[{id:'SD001',name:'Hidden Cache'},{id:'SD002',name:'Forgotten Supplies'}];
+ if(variant==='maestro'){
+  game.levels.Cassian=5;game.xp.Cassian=1400;
+  game.equipped.Cassian={Accessory:[]};game.inventory.Cassian=[];
+  game.heroRuntimeStates.Cassian={hp:8,maxHp:9,actions:0,x:0,y:0,conditions:[],hand:[],discard:[],
+   deck:[{id:'H008-001',name:'Rapier Thrust',uid:'maestro-top'},{id:'H008-002',name:'Rapier Flourish',uid:'maestro-next'}]};
+ }
 }
 function rousingVerseFixture(g,kind){
   g.activeHero='Cassian';g.partyHeroes=['Cassian','Aldric'];g.levels.Cassian=3;g.xp.Cassian=500;
@@ -128,6 +145,16 @@ function rousingVerseFixture(g,kind){
    const goblin=(name,conditions=[])=>({id:'E001',name,hp:7,maxHp:7,conditions});
    g.tiles['0,0'].enemies=[goblin('First'),goblin('Second'),goblin('Concealed',['Hidden'])];
    g.tiles['1,0'].enemies=[goblin('Adjacent')];
+  }
+  if(kind==='inspiring-ballad'||kind==='inspiring-ballad-independent'){
+   g.levels.Cassian=1;g.xp.Cassian=0;
+   g.heroRuntimeStates.Cassian.hand=['ballad-first','ballad-second'].map(uid=>({id:'H008-009',uid,
+    name:'Inspiring Ballad',cost:1,category:'Support',speed:'Action'}));
+   g.partyHeroes.push('Elara');g.heroRuntimeStates.Elara.x=1;
+   if(kind==='inspiring-ballad-independent'){
+    g.conditions=['Inspired'];g.inspired=true;
+    require('../public/status-rules-33627.js').recordApplication(g,'Inspired',{source:'existing-inspiration'});
+   }
   }
 }
 function arcaneIntellectFixture(g,{arcane=false,printed=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
@@ -324,6 +351,98 @@ test('H003-019 hosted Rite of Purification extinguishes only the selected Fire B
   verify((await resumed.canonical()).data.game);
   t.diagnostic(JSON.stringify({removed:fire,remaining:[other,snare],burning:true,card:'exact-rite',actions:1,rollback:true,rejoin:true}));
  }finally{resumed?.close();await r.close()}
+});
+
+
+test('H007-011 hosted Animal Speech pays one card, resumes private inspection, and discards only one of the top two', {timeout:20000},async()=>{
+ const r=await room({animalSpeech:true}),R=require('../public/healing-summons-rules-33627.js'),file=path.join(r.dir,r.name+'.json');
+ const packet='EXPLORATION_COMMAND',game=async player=>(await player.canonical()).data.game;
+ const start={id:'animal-speech-first',cardUid:'animal-speech-exact'};
+ const reject=async(player,op,args,reason)=>{
+  const response=await player.rpc(packet,op,args);
+  assert.equal(response.type,'EXPLORATION_COMMAND_REJECTED');assert.match(response.data.reason,reason);
+ };
+ let resumed,restarted;
+ try{
+  const before=await game(r.a);
+  const reduced=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-R.body(before,'Thorne').actions});
+  assert.equal(reduced.type,'TURN_COMMAND_ACK',reduced.data.reason);
+  await reject(r.b,R.animalSpeechStart1061,{...start,hero:'Thorne'},/connected Thorne/);
+  await reject(r.a,R.animalSpeechStart1061,{...start,cardUid:'wrong'},/held Animal Speech/);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(r.a,R.animalSpeechStart1061,start,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(uids(R.body(await game(r.a),'Thorne').hand),[start.cardUid]);
+  const paid=await r.a.rpc(packet,R.animalSpeechStart1061,start);
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result,{awaitingChoice:true});
+  assert.equal((await r.a.rpc(packet,R.animalSpeechStart1061,start)).data.duplicate,true);
+  const current=await game(r.a),offer=R.currentAnimalSpeech1061(current)[R.animalSpeechPrivate1061];
+  assert.deepEqual(offer.options.map(row=>row.id),['L004','L005']);
+  assert.deepEqual(Object.keys(offer).sort(),['options','token']);
+  assert.equal(R.currentAnimalSpeech1061(await game(r.b))[R.animalSpeechPrivate1061],undefined);
+  assert.deepEqual(current.pool,before.pool);
+  assert.deepEqual(current.searchDeck,before.searchDeck);
+  assert.equal(R.body(current,'Thorne').actions,0);
+  assert.deepEqual(uids(R.body(current,'Thorne').discard),[]);
+  assert.equal((await r.a.turn()).pendingByHero.Thorne,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const choice={id:'animal-speech-answer',token:offer.token,discardIndex:0};
+  await reject(r.b,R.animalSpeechReply1061,{...choice,hero:'Thorne'},/connected Thorne/);
+  await reject(r.a,R.animalSpeechReply1061,{...choice,discardIndex:2},/discard one/);
+
+  const rejoinToken3321=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await stop(r.host);
+  const newPort=await port();restarted=await server(r.dir,newPort);
+  resumed=await client(newPort,r.name,'Thorne');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE'&&
+   R.currentAnimalSpeech1061(message.data.game)?.[R.animalSpeechPrivate1061]);
+  assert.deepEqual(R.currentAnimalSpeech1061(await game(resumed))[R.animalSpeechPrivate1061],offer);
+  fs.mkdirSync(file+'.tmp');
+  try{await reject(resumed,R.animalSpeechReply1061,choice,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual((await game(resumed)).pool,before.pool);
+  const settled=await resumed.rpc(packet,R.animalSpeechReply1061,choice);
+  assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
+  assert.equal((await resumed.rpc(packet,R.animalSpeechReply1061,choice)).data.duplicate,true);
+  await reject(resumed,R.animalSpeechReply1061,{...choice,discardIndex:1},/different choice/);
+  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  for(const state of [saved,await game(resumed)]){
+   assert.equal(R.currentAnimalSpeech1061(state),null);
+   assert.deepEqual(state.pool.map(row=>row.id),['L005','L006','L007']);
+   assert.deepEqual(state.explorationDiscard3304.map(row=>row.id),['L004']);
+   assert.deepEqual(state.searchDeck,before.searchDeck);
+   assert.deepEqual(state.tiles,before.tiles);
+   assert.deepEqual(uids(R.body(state,'Thorne').discard),[start.cardUid]);
+  }
+  assert.equal((await resumed.turn()).passed.Thorne,true);
+ }finally{resumed?.close();await stop(restarted);await r.close()}
+});
+
+test('H007-011 Animal Speech can keep both cards in order and then offers Cassian his own earned Maestro choice', {timeout:20000},async()=>{
+ const r=await room({animalSpeech:'maestro'}),R=require('../public/healing-summons-rules-33627.js');
+ const packet='EXPLORATION_COMMAND',game=async player=>(await player.canonical()).data.game;
+ try{
+  const before=await game(r.a);
+  const paid=await r.a.rpc(packet,R.animalSpeechStart1061,{cardUid:'animal-speech-exact'});
+  assert.equal(paid.type,'EXPLORATION_COMMAND_ACK',paid.data.reason);
+  const draft=R.currentAnimalSpeech1061(await game(r.a))[R.animalSpeechPrivate1061];
+  assert.ok(draft);
+  assert.equal(R.currentAnimalSpeech1061(await game(r.b)).maestro,undefined);
+  const keep=await r.a.rpc(packet,R.animalSpeechReply1061,{token:draft.token,discardIndex:null});
+  assert.deepEqual(keep.data.result,{discarded:false,awaitingMaestro:true});
+  const offer=R.currentAnimalSpeech1061(await game(r.b)).maestro;
+  const denied=await r.a.rpc(packet,R.animalSpeechMaestro1061,{hero:'Cassian',token:offer.token,accept:true});
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+  const answer={id:'animal-speech-maestro',token:offer.token,accept:true};
+  assert.deepEqual((await r.b.rpc(packet,R.animalSpeechMaestro1061,answer)).data.result,{cardsDrawn:1});
+  assert.equal((await r.b.rpc(packet,R.animalSpeechMaestro1061,answer)).data.duplicate,true);
+  const state=await game(r.a);
+  assert.equal(R.currentAnimalSpeech1061(state),null);
+  assert.deepEqual(state.pool,before.pool);
+  assert.deepEqual(state.explorationDiscard3304||[],[]);
+  assert.deepEqual(state.searchDeck,before.searchDeck);
+  assert.deepEqual(uids(R.body(state,'Cassian').hand),['maestro-top']);
+  assert.equal(R.body(state,'Thorne').actions,R.body(before,'Thorne').actions-1);
+ }finally{await r.close()}
 });
 
 test('H005-012 hosted Eagle Eye pays the exact card, reconnects to its private order, and touches only the top three Exploration cards', {timeout:20000},async()=>{
@@ -782,6 +901,50 @@ for(const printed of [false,true])test(`H004-012 EQ072 arms one free Shadow Step
   const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
   assert.deepEqual(S.body(saved,'Vaelis'),vaelis);
   assert.equal(Wand.offer(saved,'Vaelis'),null);
+ }finally{await r.close()}
+});
+
+for(const independent of [false,true])
+test(`H008-009 Inspiring Ballad authenticates all local recipients${independent?' and an independent Inspired grant':''}`,{timeout:20000},async()=>{
+ const S=require('../public/status-rules-33627.js'),r=await room({rousingVerse:independent?'inspiring-ballad-independent':'inspiring-ballad'});
+ const file=path.join(r.dir,r.name+'.json');
+ const read=async()=>(await r.b.canonical()).data.game;
+ const ledger=game=>Object.fromEntries(['Cassian','Aldric','Elara'].map(hero=>{
+  const unit=S.body(game,hero);return [hero,{inspired:S.has(unit,'Inspired'),sources:unit.statusDurations33628?.Inspired?.sources??[]}];
+ }));
+ const state=game=>({actions:S.body(game,'Cassian').actions,hand:uids(S.body(game,'Cassian').hand),discard:uids(S.body(game,'Cassian').discard),grants:ledger(game)});
+ try{
+  const before=state(await read()),command={id:'paid-inspiring-ballad',cardId:'H008-009',cardUid:'ballad-first',verseHero:'Aldric'};
+  const play=changes=>r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...command,...changes});
+  assert.equal((await play({id:'nonlocal-ballad-verse',verseHero:'Elara'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...command,id:'foreign-ballad'})).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await play();assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/could not be saved/);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  assert.deepEqual(state(await read()),before);
+  const paid=await play();assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result.inspired,['Cassian','Aldric']);
+  const settled=state(await read());
+  assert.equal(settled.actions,before.actions-1);assert.deepEqual(settled.hand,['ballad-second']);
+  assert.deepEqual(settled.discard,['ballad-first']);
+  assert.equal(settled.grants.Cassian.sources[0].duration,'Until the start of Cassian’s next turn.');
+  assert.deepEqual(settled.grants.Aldric.sources.map(row=>row.source),[
+   ...(independent?['existing-inspiration']:[]),'H008-009','Rousing Verse:ballad-first',
+  ]);
+  assert.deepEqual(settled.grants.Elara,{inspired:false,sources:[]});
+  assert.deepEqual(state(JSON.parse(fs.readFileSync(file,'utf8')).state.game),settled);
+  assert.equal((await play()).data.duplicate,true);assert.deepEqual(state(await read()),settled);
+  await r.a.rpc('TURN_COMMAND','PASS');
+  const start=await r.b.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(start.type,'TURN_COMMAND_ACK',start.data.reason);
+  assert.deepEqual(ledger(await read()),settled.grants);
+  const end=await r.b.rpc('TURN_COMMAND','PASS');assert.equal(end.type,'TURN_COMMAND_ACK',end.data.reason);
+  const interturn=await read();assert.equal(S.has(interturn,'Inspired'),true);
+  assert.deepEqual(ledger(interturn).Aldric.sources.map(row=>row.source),[...(independent?['existing-inspiration']:[]),'H008-009']);
+  const resumed=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.deepEqual(ledger(resumed),ledger(interturn));
+  S.heroStart(resumed,'Cassian',{token:'cassian-next-turn'});
+  assert.equal(S.has(S.body(resumed,'Cassian'),'Inspired'),false);assert.equal(S.has(resumed,'Inspired'),independent);
  }finally{await r.close()}
 });
 
