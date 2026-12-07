@@ -415,9 +415,10 @@ for(const hosted of [false,true])test(`EQ017 ${hosted?'hosted':'solo'} native Ba
 
 for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon Lance adds two Damage after two paid named Moves`,async({browser},info)=>{
  const hero='Aldric';
- const room=await setup(browser,{party:hosted?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:3},
+ const room=await setup(browser,{party:hosted?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:4},
   equipped:{[hero]:{Weapon:'EQ033'}},tiles:{'1,0':{name:'First Charge Crossing'},'2,0':{name:'Second Charge Crossing'}},
-  enemies:[{id:'E001',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}}]},hosted);
+  enemies:[{id:'E001',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}},
+   {id:'E002',key:'2,0',patch:{hp:12,max:12,maxHp:12,armor:50}}]},hosted);
  const [owner]=room.pages,dialogs=[];
  for(const page of room.pages){
   page.removeAllListeners('dialog');
@@ -426,14 +427,14 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
  const read=page=>page.evaluate(()=>({
   position:ascEnemyWorld1074.key(ascStatusRules33627.position(g,'Aldric')),
   actions:heroActionCount('Aldric'),locations:ascStatusRules33627.equipmentLocationsMoved1061(g,'Aldric'),
-  hp:ascEnemyWorld1074.all(g).find(({en})=>enemyId322(en)==='E001')?.en.hp,
+  health:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[enemyId322(en),en.hp])),
   stock:g.equipmentDecks.Epic.filter(id=>id==='EQ033').length,
  }));
  const check=async expected=>{
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
  };
  try{
-  const before={position:'0,0',actions:3,locations:0,hp:12,stock:0};
+  const before={position:'0,0',actions:4,locations:0,health:{E001:12,E002:12},stock:0};
   await check(before);
   const moves=[];
   for(const [index,name] of ['First Charge Crossing','Second Charge Crossing'].entries()){
@@ -441,14 +442,14 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
    const tile=owner.locator(`#board .tile[data-key="${position}"] .tname`);
    await expect(tile).toHaveText(name);
    await tile.click();
-   const moved={...before,position,actions:3-steps,locations:steps};
+   const moved={...before,position,actions:4-steps,locations:steps};
    if(hosted)await expect.poll(()=>read(owner)).toEqual(moved);
    else await check(moved);
    moves.push(moved);
   }
   await owner.locator('#attack').click();
   await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
-  const settled={...moves.at(-1),actions:0,hp:9};
+  const settled={...moves.at(-1),actions:1,health:{...before.health,E001:9}};
   await check(settled);
   await reload(room,hosted?1:0,{claimTurn:false});
   await check(settled);
