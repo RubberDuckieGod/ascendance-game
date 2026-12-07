@@ -2784,6 +2784,173 @@ test('Stonebrook Workbench requires Q004 and provides other eligible recipes in 
  assert.deepEqual(game.inventory.Aldric,[{key:'equipment:EQ082',kind:'equipment',id:'EQ082',qty:1}]);
 });
 
+test('Q006 credits the fourth Prisoner only after the authenticated freeing Hero escorts them to Stonebrook',{timeout:30000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-q006-prisoner-room-')),players=[];
+ const rules=require('../public/q006-prisoners-1061.js'),W=require('../public/enemy-world-v1074.js');
+ const port=await reservePort(),file=path.join(dir,`${room}.json`),game=fixture();
+ const tile=(id,name,edges)=>({id,name,edges,revealed:true,visited:true,enemies:[]});
+ game.tiles={'0,0':tile('L000','Stonebrook',{E:1}),'1,0':tile('L010','Goblin Encampment',{E:1,W:1}),
+  '2,0':tile('L019','Goblin War Camp',{E:1,W:1}),'3,0':tile('L023','Prison Pens',{W:1})};
+ Object.assign(game,{round:1,hero:{x:3,y:0},actions:3});
+ Object.assign(game.lyra,{x:3,y:0});
+ Object.assign(game.campaign,{currentQuest:'Q006',activeEvent:'WE002',day:2,downtime:false,history:[],lastQuestOutcome:null,
+  questStatus:{Q006:'Available'},genericQuest:{id:'Q006',resolved:false,flags:{pens:true},
+   counters:{captive:3,freed:3,rescued:3,executed:0}}});
+ game.roomAuthority3300={version:'3.36.21',round:1,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:1,Lyra:0},
+  passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+ let host,actor,peer;
+ const canonical=async()=>(await peer.state()).data.game;
+ const saved=async()=>JSON.parse(await fs.readFile(file,'utf8')).state.game;
+ const rpc=async(player,type,op,id,fields={})=>{
+  const current=(await player.state()).data.game;
+  const request={id,op,hero:player===actor?'Aldric':'Lyra',round:current.round,
+   questEpoch33626:current.questTransitionAuthority33626.epoch,...fields};
+  return player.wait(player.send(type,request),packet=>packet.data?.id===id&&[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type));
+ };
+ const command=(player,id,fields={})=>rpc(player,'MECHANICS_COMMAND',rules.op,id,{tileKey:'3,0',...fields});
+ const checkFollowing=g=>{
+  assert.deepEqual(rules.snapshot(g),{captive:2,rescued:3,executed:0,escorts:{Aldric:1},escorting:1,freed:4});
+  assert.equal(g.campaign.questStatus.Q006,'Available');
+ };
+ const move=async(from,to,id)=>{
+  const paid=await rpc(actor,'TURN_COMMAND','ADJUST_ACTIONS',`${id}-cost`,{delta:-1,reason:'move'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const stepped=await rpc(actor,'HERO_COMMAND',null,id,{sourceHash1074:W.C.source.sha256,
+   changes:[{hero:'Aldric',to:{x:to,y:0}}],enemyMoves1074:[{hero:'Aldric',fromKey:`${from},0`,toKey:`${to},0`,
+    forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+  assert.equal(stepped.type,'HERO_COMMAND_ACK',stepped.data.reason);
+ };
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  actor=await connect(port,'Aldric');peer=await connect(port,'Lyra');players.push(actor,peer);
+  assert.equal((await command(peer,'foreign-release',{hero:'Aldric'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await command(peer,'off-turn-release')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await command(actor,'wrong-pens',{tileKey:'2,0'})).data.reason,/current captive/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   const failed=await command(actor,'fourth-release');
+   assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');assert.match(failed.data.reason,/could not be saved/);
+   assert.equal(rules.snapshot(await canonical()).captive,3);
+   assert.equal((await canonical()).actions,3);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const released=await command(actor,'fourth-release');
+  assert.equal(released.type,'MECHANICS_COMMAND_ACK',released.data.reason);
+  assert.equal(released.data.turn.actions.Aldric,2);
+  checkFollowing(await canonical());checkFollowing(await saved());
+  assert.equal((await command(actor,'fourth-release')).data.duplicate,true);
+  const forged=await actor.state(),forgedGame=structuredClone(forged.data),c=forgedGame.game.campaign;
+  Object.assign(c,{lastQuestOutcome:{quest:'Q006',outcome:'Completed',day:2},downtime:true,day:3});
+  c.questStatus.Q006='Completed';c.genericQuest.resolved=true;c.genericQuest.counters.rescued=4;
+  c.history.push({...c.lastQuestOutcome,event:'WE002'});
+  const denied=await actor.wait(actor.send('GAME_PATCH_3322',{state:forgedGame,baseRevision:forged.revision,questEpoch33626:epoch}),
+   p=>p.type==='GAME_PATCH_REJECTED_3322');
+  assert.match(denied.data.reason,/Escort four Prisoners/);
+  actor.socket.terminate();peer.socket.terminate();await stopHost(host);host=await startHost(dir,port);
+  actor=await connect(port,'Aldric',actor.token);peer=await connect(port,'Lyra',peer.token);players.push(actor,peer);
+  checkFollowing(await canonical());
+  await move(3,2,'escort-leaves-pens');
+  checkFollowing(await canonical());
+  const turn=(await actor.state()).data.game.roomAuthority3300;
+  if(turn.turnHero==='Aldric')assert.equal((await rpc(actor,'TURN_COMMAND','PASS','escort-end-aldric')).type,'TURN_COMMAND_ACK');
+  assert.equal((await rpc(peer,'TURN_COMMAND','CLAIM_TURN','escort-lyra-turn')).type,'TURN_COMMAND_ACK');
+  const start=actor.send('REQUEST_STATE',{}),peerStart=peer.send('REQUEST_STATE',{});
+  assert.equal((await rpc(peer,'TURN_COMMAND','PASS','escort-end-lyra')).type,'TURN_COMMAND_ACK');
+  const resolver=await Promise.race([actor.wait(start,p=>p.type==='ROUND_RESOLVE').then(p=>[actor,p]),
+   peer.wait(peerStart,p=>p.type==='ROUND_RESOLVE').then(p=>[peer,p])]);
+  const [worker,packet]=resolver,job=packet.data,phase=(await worker.state()).data;
+  Object.assign(phase.game,{round:2,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{}});
+  const next=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+   beforeDigest:job.beforeDigest,fromRound:1,state:phase}),p=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(p.type));
+  assert.equal(next.type,'ROUND_RESOLVE_ACK',next.data.reason);
+  const claimed=await rpc(actor,'TURN_COMMAND','CLAIM_TURN','escort-new-round');
+  assert.equal(claimed.type,'TURN_COMMAND_ACK',claimed.data.reason);
+  await move(2,1,'escort-through-encampment');
+  checkFollowing(await canonical());
+  await move(1,0,'escort-enters-stonebrook');
+  const complete=await peer.wait(peer.send('REQUEST_STATE',{}),p=>['STATE','ROOM_STATE'].includes(p.type)&&
+   p.data.game.campaign.questStatus.Q006==='Completed');
+  for(const settled of [complete.data.game,await saved()]){
+   assert.equal(settled.campaign.genericQuest.counters.rescued,4);
+   assert.deepEqual(settled.campaign.genericQuest[rules.field].escorts,{});
+   assert.equal(settled.campaign.lastQuestOutcome.quest,'Q006');
+   assert.equal(settled.gold,game.gold+75);
+  }
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('Q006 validates the server-owned fourth execution before settling one saved failure',{timeout:30000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-q006-execution-room-')),players=[];
+ const rules=require('../public/q006-prisoners-1061.js');
+ const port=await reservePort(),file=path.join(dir,`${room}.json`),preload=path.join(dir,'execution-roll.cjs'),game=fixture();
+ game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,edges:{E:1},enemies:[]},
+  '1,0':{id:'L023',name:'Prison Pens',revealed:true,edges:{W:1},enemies:[]}};
+ Object.assign(game,{round:2,actions:3});Object.assign(game.lyra,{x:0,y:0,actions:0});
+ Object.assign(game.campaign,{currentQuest:'Q006',activeEvent:'WE002',day:2,downtime:false,history:[],lastQuestOutcome:null,
+  questStatus:{Q006:'Available'},genericQuest:{id:'Q006',resolved:false,flags:{pens:true},
+   counters:{captive:3,freed:0,rescued:0,executed:3}}});
+ game.roomAuthority3300={version:'3.36.21',round:2,phase:'Hero Phase',turnHero:'Aldric',
+  started:{Aldric:true,Lyra:false},actions:{Aldric:3,Lyra:0},startSeqByHero:{Aldric:2,Lyra:0},
+  passed:{Aldric:false,Lyra:false},activationSeq:2,seq:4};
+ let child,actor,peer;
+ const read=async()=>JSON.parse(await fs.readFile(file,'utf8')).state.game;
+ const turn=(player,id,hero,op)=>player.wait(player.send('TURN_COMMAND',{id,hero,op,round:2,questEpoch33626:epoch}),
+  p=>p.data?.id===id&&p.type.startsWith('TURN_COMMAND_'));
+ const settle=(worker,job,state)=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),p=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(p.type));
+ const ended=(snapshot,day)=>{
+  const c=snapshot.game.campaign,previous={event:'WE002',quest:'Q006',outcome:'Failed',day};
+  Object.assign(c,{day:day+1,downtime:true,lastQuestOutcome:previous});
+  c.history.push(previous);
+  c.genericQuest={id:'Q006',resolved:false,counters:{},flags:{}};
+  Object.assign(snapshot.game,{round:1,phase:'Hero Phase',activeHero:'Aldric',hero:{x:0,y:0},passedHeroes32521:{}});
+ };
+ try{
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  await fs.writeFile(preload,`const crypto=require('node:crypto'),original=crypto.randomInt;
+crypto.randomInt=function(a,b,...rest){return a===1&&b===7&&new Error().stack.includes('beginPhaseJob3320')?6:original.call(this,a,b,...rest);};`);
+  child=await startHost(dir,port,preload);
+  actor=await connect(port,'Aldric');peer=await connect(port,'Lyra');players.push(actor,peer);
+  assert.equal((await turn(actor,'execution-pass-aldric','Aldric','PASS')).type,'TURN_COMMAND_ACK');
+  assert.equal((await turn(peer,'execution-claim-lyra','Lyra','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const beforeJob=actor.send('REQUEST_STATE',{});
+  assert.equal((await turn(peer,'execution-pass-lyra','Lyra','PASS')).type,'TURN_COMMAND_ACK');
+  const round=(await actor.wait(beforeJob,p=>p.type==='ROUND_RESOLVE')).data;
+  const projected=(await actor.state()).data,forged=structuredClone(projected);
+  ended(forged,2);
+  assert.match((await settle(actor,round,forged)).data.reason,/room must settle Q006/);
+  Object.assign(projected.game,{round:3,phase:'Hero Phase',activeHero:'Aldric',turnHero:'Aldric',passedHeroes32521:{}});
+  await fs.mkdir(file+'.tmp');
+  try{
+   const failed=await settle(actor,round,projected);
+   assert.equal(failed.type,'ROUND_RESOLVE_REJECTED');assert.match(failed.data.reason,/Q006 Prisoner phase.*could not be saved/);
+   assert.equal(rules.snapshot(await read()).executed,3);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const followUp=actor.send('REQUEST_STATE',{});
+  const committed=await settle(actor,round,projected);
+  assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+  const terminal=(await actor.wait(followUp,p=>p.type==='ROUND_RESOLVE'&&p.data.reason==='q006-prisoners-executed')).data;
+  assert.equal(rules.snapshot(await read()).executed,4);
+  assert.equal(rules.snapshot(await read()).captive,2);
+  const failure=(await actor.state()).data;
+  ended(failure,2);
+  const accepted=await settle(actor,terminal,failure);
+  assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+  for(const final of [(await peer.state()).data.game,await read()]){
+   assert.equal(final.campaign.downtime,true);assert.equal(final.campaign.day,3);
+   assert.equal(final.campaign.questStatus.Q006,'Available');
+   assert.deepEqual(final.campaign.history,[{event:'WE002',quest:'Q006',outcome:'Failed',day:2}]);
+  }
+ }finally{
+  for(const {socket} of players)socket.terminate();
+  await stopHost(child);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR165 solo pays the ordinary difficult Move once and bypasses only departure Engagement',()=>{
  const {useDisguiseMove}=disguiseRules;
  for(const [change,reason]of [
@@ -3302,8 +3469,8 @@ async function stopHost(child) {
  await ended;
 }
 
-async function startHost(dir, port) {
- const child = spawn(process.execPath, ['server.js'], {
+async function startHost(dir, port, preload) {
+ const child = spawn(process.execPath, [...(preload?['--require',preload]:[]),'server.js'], {
   cwd: path.resolve(__dirname, '..'),
   env: {...process.env, PORT: String(port), ASCENDANCE_DATA_DIR: dir},
   stdio: ['ignore', 'pipe', 'pipe'],
