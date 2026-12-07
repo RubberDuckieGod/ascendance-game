@@ -6958,3 +6958,83 @@ test('EN054 authored Ironspine draws and durable choice after actual paid victor
   });
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('EN016 authenticated Outdoor draw, next Goblin roster, saved receipt, and immediate victory',async t=>{
+ const world=require('../public/enemy-world-v1074.js'),patrol=require('../public/scout-patrol-1061.js');
+ const catalog=regionalEncounterCards.catalog({campaign:{currentQuest:'Q003'}});
+ const stock=(id,band)=>({...catalog.find(card=>card.id===id),fixedSeverity:band});
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-war-drums-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ for(const band of [2,3,5,7]){
+  const game=fixture();
+  game.tiles={'0,0':{...regionalEncounterSites.FOREST,revealed:true,visited:true,edges:{E:1},enemies:[]}};
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  game.actions=game.lyra.actions=3;
+  game.gold=100;game.encDeck=[stock('EN016',band),stock(band===5?'EN001':'EN003',1)];game.encDiscard=[];game.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,'DRUMS-'+band+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const band of [2,3,5,7])await t.test('printed severity '+band,async()=>{
+  const room='DRUMS-'+band,file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,packet=>packet.type==='ROOM_STATE');
+   const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   return {client,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const draw=label=>actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'draw-'+label,source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  const resolve=(socket,id,serial)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,encounterSerial33621:serial,encounterChoices1070:{}});
+  const opening=await draw('war-drums');
+  assert.equal(opening.type,'EXPLORATION_COMMAND_ACK',opening.data.reason);
+  const p=opening.data.result.pending;
+  assert.equal(p.card.id,'EN016');assert.equal(p.severity,band);
+  assert.equal((await resolve(peer,'foreign',p.encounterSerial33621)).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{assert.match((await resolve(actor,'drums-resolve',p.encounterSerial33621)).data.reason,/could not be saved/);}
+  finally{fs.rmdirSync(file+'.tmp');}
+  assert.equal(patrol.warDrumsArmed(read()),false);assert.equal(read().tiles['0,0'].enemies.length,0);
+  const result=await resolve(actor,'drums-resolve',p.encounterSerial33621);
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  assert.equal((await resolve(actor,'drums-resolve',p.encounterSerial33621)).data.duplicate,true);
+  assert.equal(read().gold,100);
+  if(band===2){assert.deepEqual(read().encDiscard.map(card=>card.id),['EN016']);return;}
+  if(band<7){
+   assert.equal(patrol.warDrumsArmed(read()),true);assert.deepEqual(read().encDiscard,[]);
+   const exited=once(actor.ws,'close');actor.close();await exited;
+   actor=(await join('Aldric',owner.token)).client;
+   assert.equal(patrol.warDrumsArmed((await actor.canonical()).data.game),true);
+   if((await actor.canonical()).data.game.roomAuthority3300.turnHero!=='Aldric')
+    assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   const following=await draw('goblins');assert.equal(following.type,'EXPLORATION_COMMAND_ACK',following.data.reason);
+   assert.equal(following.data.result.pending.card.id,band===3?'EN003':'EN001');
+   const receipt=following.data.result.pending.encounterSerial33621;
+   const next=band===3?await resolve(actor,'scouts-resolve',receipt):await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{
+    id:'roadblock-resolve',encounterSerial33621:receipt,spawnedEnemies:[{tileKey:'0,0',clientSpawnId:'war-drums-raider',enemy:{
+     ...require('../server/encounter-core-enemies-v1070.js').E001,encounterToken:'war-drums-roadblock',roomSpawnNonce3306:'war-drums-raider',
+    }}],
+   });
+   assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+   const saved=(await peer.canonical()).data.game,enemies=saved.tiles['0,0'].enemies;
+   assert.deepEqual(enemies.map(world.enemyId),band===3?['E004']:['E001','E008']);
+   assert.deepEqual(enemies.map(enemy=>world.buffs(saved,world.uid(saved,enemy),'movement')),band===3?[1]:[0,0]);
+   assert.equal(patrol.warDrumsArmed(saved),false);
+   assert.equal(saved.scoutPatrol1061.warDrums.card.id,'EN016');
+   assert.equal(saved.scoutPatrol1061.warDrums.enemyIds.length,enemies.length);
+   assert.deepEqual(saved.encDiscard.map(card=>card.id),band===3?[]:['EN001']);assert.equal(read().gold,100);
+   return;
+  }
+  const enemies=read().tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(world.enemyId),['E008','E001','E001']);
+  for(const [index,enemy] of enemies.entries()){
+   const attack=await actor.rpc('COMBAT_COMMAND',null,{id:'drums-defeat-'+index,changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]});
+   assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+   assert.equal(read().gold,index===2?120:100);
+  }
+  assert.deepEqual(read().encDiscard.map(card=>card.id),['EN016']);
+ });
+});

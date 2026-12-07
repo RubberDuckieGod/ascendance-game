@@ -25,6 +25,15 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.warDrums){
+  const forest=structuredClone(LOCS.find(tile=>tile.id==='L001')),town=g.tiles['0,0'];
+  g.tiles={'0,0':{...forest,visited:true,revealed:true,revealResolved:true,enemies:[]},'0,1':town};
+  g.pool=g.pool.filter(tile=>tile.id!=='L001');
+  g.encDeck=[{...card,fixedSeverity:config.severity},
+   {...structuredClone(ENCS.find(entry=>entry.id==='EN001')),fixedSeverity:1}];
+  g.encDiscard=[];g.activeEncounter320=null;
+  render();return;
+ }
  const origin=g.tiles['0,0'];origin.enemies=[];origin.special='None';origin.ongoing='None';origin.edges={N:true,E:true,S:true,W:true};
  const token='AUTHORED-REPUTATION-FIXTURE';
  // Restore a legitimate almost-finished combat: every authored enemy remains
@@ -53,6 +62,45 @@ async function setup(browser,server,online,config){
   return {errors,contexts,pages,code,close:()=>Promise.allSettled(contexts.map(c=>c.close()))};
  }catch(error){await Promise.allSettled(contexts.map(c=>c.close()));throw error}
 }
+
+function warDrumsNativeView(game=g){
+ const world=ascEnemyWorld1074;
+ return {gold:game.gold,armed:ascScoutPatrol1061.warDrumsArmed(game),
+  held:game.scoutPatrol1061?.warDrums?.card?.id??null,
+  active:game.activeEncounter320?.id??null,discard:game.encDiscard.map(card=>card.id),
+  enemies:game.tiles['0,0'].enemies.map(enemy=>({id:world.enemyId(enemy),boost:world.buffs(game,world.uid(game,enemy),'movement')}))};
+}
+
+for(const online of [false,true])for(const severity of [2,3,5,7])test(
+ `EN016 actual War Drums printed Severity ${severity} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN016',severity,warDrums:true});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  async function encounter(id,name){
+   await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+   await actor.waitForFunction(id=>pEnc?.card?.id===id,id);
+   await expect(actor.locator('#encName')).toHaveText(name);
+   await actor.locator('#resolveEnc').click();
+  }
+  const observe=expected=>expect.poll(()=>actor.evaluate(warDrumsNativeView)).toMatchObject({gold:37,...expected});
+  await encounter('EN016','War Drums in the Distance');
+  if(severity===2)await observe({armed:false,held:null,active:null,discard:['EN016'],enemies:[]});
+  else if(severity<7){
+   await observe({armed:true,held:'EN016',active:null,discard:[],enemies:[]});
+   await encounter('EN001','Goblin Roadblock');
+   await observe({armed:false,held:'EN016',active:'EN001',discard:['EN001'],enemies:severity===3?
+    [{id:'E001',boost:1}]:[{id:'E001',boost:0},{id:'E008',boost:0}]});
+  }else await observe({armed:false,held:null,active:'EN016',discard:[],enemies:Array.from(
+   online?['E008','E001','E001']:['E008','E001'],id=>({id,boost:0}))});
+  if(peer)expect(await peer.evaluate(warDrumsNativeView,await canonical(peer))).toEqual(await actor.evaluate(warDrumsNativeView));
+  expect(room.errors).toEqual([]);
+  await info.attach('war-drums-native-receipt',{contentType:'application/json',body:JSON.stringify({severity,online,
+   outcome:await actor.evaluate(warDrumsNativeView)})});
+ }finally{if(room)await room.close();await server.close()}
+});
 
 async function envelope(page){
  const at=await page.evaluate(()=>{const at=reputationPackets.length;mpSend('REQUEST_STATE',{});return at});

@@ -12,6 +12,101 @@ const source=path.join(__dirname,'../public/hero-card-parity-33611.js');
 const runtime=fs.readFileSync(source,'utf8');
 const makeTile=(name,enemyCount=1)=>({name,revealed:true,enemies:Array.from({length:enemyCount},(_,i)=>({name:name+' enemy '+(i+1),hp:7}))});
 
+function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=false}={}){
+ const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
+ const take=(from,to)=>{
+  const start=html.indexOf(from),end=html.indexOf(to,start+from.length);
+  assert.ok(start>=0&&end>start,`Missing Lunging Strike runtime section: ${from}`);
+  return html.slice(start,end);
+ };
+ const card={id:'H015-002',name:'Lunging Strike',uid:'physical-lunging-strike',cost:1,speed:'Action',category:'Attack'};
+ const body={x:0,y:0,hp:9,actions:3,conditions:[],hand:[card],discard:[]};
+ const tile=(id,name,edges,count)=>({id,...makeTile(name,count),traits:[],edges});
+ const g={phase:'Hero Phase',round:1,activeHero:'Lucien',partyHeroes:['Lucien'],campaign:{currentQuest:'Q003',instanceId32537:'lunge'},
+  heroRuntimeStates:{Lucien:body},equipped:{Lucien:{Weapon:'EQ133'}},tiles:{
+   '0,0':tile('L000','Origin',{E:true,S:true,N:true},0),
+   '1,0':tile('L003','East road',{W:true},empty?0:2),
+   '0,1':tile('L002','South road',{N:true},empty?0:1),
+   '0,-1':tile('L001','Empty north road',{S:true},0),
+  }};
+ for(const [key,t] of Object.entries(g.tiles))t.enemies.forEach((en,i)=>{en.roomEnemyId3301=key+'-enemy-'+i});
+ const trace=[],menus=[],log=[];
+ const unit=()=>context.g.heroRuntimeStates.Lucien;
+ const key=(x,y)=>`${x},${y}`;
+ let declared;
+ const context=vm.createContext({
+  AbortController,g,mpMode:online?'remote':'local',mpRoom:'LUNGING',mpSocket:{},mpJoinReady:true,
+  ascEnemyWorld1074:finaleWorld,ascHealingSummonsRules33627:finaleRules,ascStatusRules33627:finaleWorld.S,
+  ascRoomTurn33618:{canTakeNormalAction:()=>true},controlledHero:()=> 'Lucien',mpConnected:()=>online,
+  busy:()=>false,heroDefeated:()=>unit().hp<=0,mpCanControl:()=>true,heroActionCount:()=>unit().actions,
+  st:unit,locKey:()=>key(unit().x,unit().y),extraCardActionCost32611:(_h,c)=>c.cost,
+  livingEnemies:t=>t.enemies.filter(en=>en.hp>0),effArmor:()=>0,log:message=>log.push(message),
+  takeHandAttackSelection:()=>declared,render(){},mpScheduleState(){},heroDisplayName:hero=>hero,
+  prompt:()=>assert.fail('Lunging Strike must not request a browser number.'),
+  discardExtraCard:(_h,c)=>unit().discard.push(...unit().hand.splice(unit().hand.indexOf(c),1)),
+  enterHeroLocation:(_h,x,y)=>{Object.assign(unit(),{x,y});trace.push(`move:${key(x,y)}`);onEntry?.(context.g.tiles[key(x,y)]);},
+  atk:(_h,_c,{en,key:target})=>{assert.equal(key(unit().x,unit().y),target);trace.push(`attack:${en.name}`);en.hp-=2;},
+  playAgainstHandTargets(h,c,targets,site){
+   declared={targets,site};
+   return context.lunge(h,c)&&context.finish(h,c,c.cost);
+  },
+  ascGameChoice:{async choose({title,options,signal}){
+   assert.equal(signal.aborted,false);
+   menus.push({title,labels:options.map(row=>row.label),unchanged:[unit().x,unit().y,unit().actions,unit().hand[0]?.uid]});
+   beforeChoice?.(title,context);
+   const label=answers.shift();
+   if(label===null)return null;
+   const selection=options.find(row=>row.label===label);
+   assert.ok(selection,`Expected the printed choice ${label}`);
+   return selection.id;
+  }},
+ });
+ context.window=context;
+ vm.runInContext([
+  'let pendingHandAttack=null;',take(' function handAttackAvailable(', ' function sameHandAttackTarget('),
+  take(' async function chooseHandAttackTarget(', ' async function chooseCappedHandTargets('),
+  take(' function recordHandMove(', ' function moveOne('),take(' function finish(h,c,cost)', ' function resolveAction('),
+  'function lunge(h,c){const id=c.id;',take("     if(id==='H015-002'){", "     if(['H012-007','H012-009','H015-009'].includes(id))"),'}',
+ ].join('\n'),context);
+ return {card,unit,trace,menus,log,play:()=>context.chooseHandLungingStrike('Lucien',unit().hand[0])};
+}
+
+test('H015-002 requires both named choices before applying Move and one Basic Attack',async()=>{
+ const expected=[0,0,3,'physical-lunging-strike'];
+ for(const answers of [[null],['East road',null]]){
+  const p=lungingStrikeGame({answers});
+  assert.equal(await p.play(),false);
+  assert.deepEqual(p.trace,[]);
+  assert.equal(p.unit().hand[0],p.card);
+  assert.equal(p.unit().actions,3);
+  assert.deepEqual(p.unit().discard,[]);
+  for(const menu of p.menus)assert.deepEqual(menu.unchanged,expected);
+ }
+ const p=lungingStrikeGame({answers:['East road','East road enemy 2'],online:true,beforeChoice(title,context){
+  if(title.endsWith('an Enemy'))context.g=structuredClone(context.g);
+ }});
+ assert.equal(await p.play(),true);
+ assert.deepEqual(p.trace,['move:1,0','attack:East road enemy 2']);
+ assert.deepEqual(p.menus.map(menu=>Array.from(menu.labels)),[['East road','South road'],['East road enemy 1','East road enemy 2']]);
+ assert.equal(p.unit().actions,2);
+ assert.deepEqual(p.unit().hand,[]);
+ assert.equal(p.unit().discard[0].uid,p.card.uid);
+});
+
+test('H015-002 keeps the card with no legal Enemy and commits only the Move if entry removes its declared Enemy',async()=>{
+ const empty=lungingStrikeGame({empty:true});
+ assert.equal(await empty.play(),false);
+ assert.equal(empty.unit().actions,3);
+ assert.deepEqual(empty.trace,[]);
+ assert.deepEqual(empty.menus,[]);
+ assert.match(empty.log[0],/no legal connected Location with an Enemy/);
+ const p=lungingStrikeGame({answers:['East road','East road enemy 2'],onEntry(t){t.enemies.pop()}});
+ assert.equal(await p.play(),true);
+ assert.deepEqual(p.trace,['move:1,0']);
+ assert.equal(p.unit().actions,2);
+ assert.equal(p.unit().discard[0],p.card);
+});
+
 function game({id,name,cost,hero='Mordren',tiles={},bones={},links={},answers=[]}){
  const card={id,name,cost,uid:id+'-physical-copy',speed:'Action',category:id==='H014-006'?'Attack':'Signature'};
  const body={x:0,y:0,actions:3,hand:[card],discard:[]};

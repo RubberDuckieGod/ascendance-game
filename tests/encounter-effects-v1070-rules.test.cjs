@@ -14,9 +14,10 @@ const canonicalEnemies=require('../server/encounter-core-enemies-v1070.js'),reso
 const env={makeEnemy:id=>resourceEnemies[id]||canonicalEnemies[id]?structuredClone(resourceEnemies[id]||canonicalEnemies[id]):null,random:()=>0.5};
 test('Every enemy ID E001–E125 has a canonical server definition',()=>{for(let i=1;i<=125;i++){const id='E'+String(i).padStart(3,'0'),e=env.makeEnemy(id);assert.ok(e,id);assert.equal(e.workbookId,id);for(const k of ['hp','max','attack','armor','move','range'])assert.ok(Number.isFinite(e[k]),id+' '+k);assert.notEqual(e,env.makeEnemy(id));}assert.equal(env.makeEnemy('E126'),null);});
 function play(g,p,preferences={}){const choices={...preferences};for(let i=0;i<80;i++){const r=E.resolve(g,p,choices,env);if(!r.choice)return r;choices[r.choice.key]=r.choice.options[0].value}throw Error('too many choices')}
-for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||card.id==='EN015'&&severity===7;
+for(const card of catalog)for(const severity of [1,3,5,7]){const p=pending(card,severity);if(!E.supports(p))continue;test(card.id+' S'+severity+': shared resolver conserves pending draw and rejects duplicate serial',()=>{const g=fixture(card);if(card.id==='EN035')g.tiles['0,0'].terrain='Urban';if(card.id==='EN016')g.tiles['0,0'].traits=['Outdoor'];if(card.id==='EN054')Object.assign(g.tiles['0,0'],{id:'L095',name:'Outer Mine',terrain:'Mine',revealed:true});if(card.id==='EN065')Object.assign(g.tiles['0,0'],{id:'L147',name:'Hollow Grove Edge',terrain:'Ancient Forest',revealed:true});if(card.id==='EN085')g.tiles['0,0'].terrain='Coast';if(card.id==='EN084')g.tiles['0,0'].visited=g.tiles['1,0'].visited=true;const old=JSON.stringify(g),out=play(g,p);assert.ok(!out.error,out.error);assert.ok(out.game);assert.equal(JSON.stringify(g),old,'planning must not mutate current game');const heldByScoutPatrol=['EN003','EN019','EN022','EN026'].includes(card.id)||['EN015','EN016'].includes(card.id)&&severity===7;
  const heldByGuardedMerchant=card.id==='EN011'&&severity>=3;
- const held=heldByScoutPatrol||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN054'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
+ const heldWarDrums=card.id==='EN016'&&[3,5].includes(severity);
+ const held=heldByScoutPatrol||heldWarDrums||heldByGuardedMerchant||card.id==='EN035'||card.id==='EN054'||card.id==='EN085'||card.id==='EN021'&&severity===7||card.id==='EN018'&&severity>=3||card.id==='EN023';
  assert.equal(out.game.encDiscard.filter(c=>c.id===card.id).length,held?0:1);
  if(heldByGuardedMerchant)assert.equal(out.game.pendingMerchant320.card.id,card.id);
  if(heldByScoutPatrol)assert.equal(out.game.scoutPatrol1061.entries[1].card.id,card.id);assert.equal(new Set(out.result.spawned.map(e=>e.roomEnemyId)).size,out.result.spawned.length);assert.ok(E.resolve(out.game,p,{},env).error,'duplicate serial rejected');})}
@@ -2821,4 +2822,55 @@ test('L107 an actual Fire entry consumes the same Hero reduction as Heat and a n
  assert.deepEqual(next.enemyRules1074.receipts.ancestralForgeRite1061,{round:2,byHero:{
   Aldric:{tileKey:'1,0',type:'heat',prevented:1},
  }});
+});
+
+test('EN016 carries each lower-band effect to the next Goblin Encounter and holds the physical card until resolution',()=>{
+ const patrol=require('../public/scout-patrol-1061.js'),world=require('../public/enemy-world-v1074.js');
+ const warDrums=catalog.find(card=>card.id==='EN016'),scouts=catalog.find(card=>card.id==='EN003');
+ const wolves=catalog.find(card=>card.id==='EN004');
+ for(const severity of [3,5]){
+  const game=fixture(warDrums);
+  game.tiles['0,0'].traits=['Outdoor','Forest'];
+  const armed=play(game,pending(warDrums,severity));
+  assert.ok(armed.game,armed.error);assert.equal(patrol.warDrumsArmed(armed.game),true);
+  assert.equal(armed.game.encDiscard.length,0);assert.equal(armed.game.gold,100);
+  const beasts=play(armed.game,{...pending(wolves,1),encounterSerial33621:2});
+  assert.ok(beasts.game,beasts.error);assert.equal(patrol.warDrumsArmed(beasts.game),true);
+  const wolf=beasts.game.tiles['0,0'].enemies.at(-1);
+  assert.equal(world.buffs(beasts.game,world.uid(beasts.game,wolf),'movement'),0);
+  const resolved=play(beasts.game,{...pending(scouts,1),encounterSerial33621:3});
+  const state=structuredClone(resolved.game);
+  const enemies=state.tiles['0,0'].enemies.filter(enemy=>enemy.encounterToken===state.activeEncounter320.token);
+  assert.deepEqual(enemies.map(world.enemyId),severity===3?['E004']:['E004','E008']);
+  assert.deepEqual(enemies.map(enemy=>world.buffs(state,world.uid(state,enemy),'movement')),severity===3?[1]:[0,0]);
+  world.expire(state,'roundEnd');
+  assert.equal(world.buffs(state,world.uid(state,enemies[0]),'movement'),0);
+  assert.deepEqual(patrol.settle(state),[]);
+  for(const enemy of enemies)enemy.hp=0;
+  patrol.settle(state);
+  assert.equal(state.encDiscard.filter(card=>card.id==='EN016').length,1);
+  patrol.settle(state);
+  assert.equal(state.encDiscard.filter(card=>card.id==='EN016').length,1);
+ }
+});
+
+test('EN016 immediate combat binds the printed 20 Gold to every actual defeat',()=>{
+ const patrol=require('../public/scout-patrol-1061.js'),world=require('../public/enemy-world-v1074.js');
+ const warDrums=catalog.find(card=>card.id==='EN016');
+ for(const escaped of [false,true]){
+  const game=fixture(warDrums);
+  game.tiles['0,0'].traits=['Outdoor','Forest'];
+  const done=play(game,pending(warDrums,7));
+  assert.ok(done.game,done.error);
+  const state=done.game,enemies=state.tiles['0,0'].enemies;
+  assert.deepEqual(enemies.map(world.enemyId),['E008','E001','E001']);
+  assert.equal(state.gold,100);
+  const hits=enemies.slice(0,escaped?2:3).map(enemy=>({enemyId:enemy.roomEnemyId3301,hpBefore:enemy.hp,hpAfter:0}));
+  for(const enemy of enemies)enemy.hp=0;
+  if(escaped)enemies.pop();
+  patrol.recordDefeats(state,hits);
+  patrol.settle(state);patrol.settle(state);
+  assert.equal(state.gold,escaped?100:120);
+  assert.equal(state.encDiscard.filter(card=>card.id==='EN016').length,1);
+ }
 });

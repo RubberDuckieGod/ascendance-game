@@ -7304,7 +7304,19 @@ function encRemoveCondition320(h){let s=searchHeroState(h),a=s?.conditions||[];i
 `+a.map((x,i)=>`${i+1}. ${x}`).join('\n'));let i=Number(n)-1;if(i>=0&&i<a.length){let c=a[i];s.conditions.splice(i,1);log(`${h} removes ${c}.`)}}
 function encChoiceHero320(label){let hs=encHeroes320();if(!hs.length)return null;let n=prompt(`${label}
 `+hs.map((h,i)=>`${i+1}. ${h}`).join('\n'));return hs[Number(n)-1]||hs[0]}
-function encStartCombat320(card,sev,text,origin,token){let spawned=encParseSpawns320(text,origin,token);if(spawned<1){log(`ENCOUNTER SPAWN ERROR: ${card.id} ${card.name} contains an enemy spawn expression but created 0 enemies. The Encounter remains unresolved.`);try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type:'ENCOUNTER_SPAWN_FAILED_3350',detail:{id:card.id,name:card.name,severity:sev,text:String(text||''),token}})}catch(_){}return 0}g.activeEncounter320={token,id:card.id,name:card.name,severity:sev,origin,reward:card.reward,failure:card.failure};log(`${card.name} combat begins. Reward resolves when its Encounter enemies are defeated.`);return spawned}
+function encStartCombat320(card,sev,text,origin,token){let spawned=encParseSpawns320(text,origin,token);if(spawned<1){log(`ENCOUNTER SPAWN ERROR: ${card.id} ${card.name} contains an enemy spawn expression but created 0 enemies. The Encounter remains unresolved.`);try{window.ascDebug3271?.events?.push({t:new Date().toISOString().slice(11,23),dir:'EXPLORE',type:'ENCOUNTER_SPAWN_FAILED_3350',detail:{id:card.id,name:card.name,severity:sev,text:String(text||''),token}})}catch(_){}return 0}g.activeEncounter320={token,id:card.id,name:card.name,severity:sev,origin,reward:card.reward,failure:card.failure};
+ if(!(mpMode==='remote'&&mpRoom)&&window.ascScoutPatrol1061?.warDrumsArmed(g)){
+  const world=window.ascEnemyWorld1074;
+  const receipt=()=>world.all(g).filter(({en})=>en.encounterToken===token).map(({key,en})=>({roomEnemyId:world.uid(g,en),tileKey:key}));
+  const enemies=receipt();
+  const effect=window.ascScoutPatrol1061.warDrumsEncounter(g,{card,severity:sev,text},enemies,()=>{
+   if(encSpawn320('E008',1,origin,token)!==1)return false;
+   enemies.splice(0,enemies.length,...receipt());
+   return true;
+  });
+  if(effect==='movement')log('War Drums: the Goblins gain +1 Movement for this Round.');
+ }
+ log(`${card.name} combat begins. Reward resolves when its Encounter enemies are defeated.`);return spawned}
 function encEnemiesAlive320(token){return Object.values(g.tiles||{}).some(t=>(t.enemies||[]).some(e=>e.hp>0&&e.encounterToken===token))}
 function encAward320(a){if(!a)return;let h=controlledHero(),r=a.reward||'';let gold=(r.match(/(\d+) Gold/)||[])[1];if(gold){g.gold+=Number(gold);log(`${a.name} reward: +${gold} Gold.`)}if(/1 Loot draw/i.test(r))encLoot320(h);if(/1 Item/i.test(r))encItem320(h);let reputation=/\+1 Reputation/i.test(r)?1:0;
  // These combat rewards defer their amount to the printed Severity outcome.
@@ -7368,7 +7380,6 @@ resolveEnc=function(){if(!pEnc)return;let c=pEnc.card,s=pEnc.severity??pEnc.roll
  case'EN013':if(s>=5){let first=encHeroes320()[0];if(first){let st=searchHeroState(first);st.hp=Math.max(0,st.hp-1);handleHeroZero(first)}}encStartCombat320(c,s,txt,o,token);break;
  case'EN014':if(s<=2)log('Bear Territory: signs only; encounter avoided.');else{encStartCombat320(c,s,txt,o,token);if(s>=5&&s<=6){let t=g.tiles[key(o.x,o.y)],e=(t.enemies||[]).find(x=>x.encounterToken===token);if(e){e.hp+=2;e.max+=2}}}break;
  case'EN015':{let pay=s<=2?5:s<=4?10:s<=6?15:0;if(pay&&confirm(`Pay ${pay} Gold to avoid the fight?`)&&g.gold>=pay)g.gold-=pay;else{encStartCombat320(c,s,txt,o,token);if(pay){g.activeEncounter320.reward=`${pay} Gold`;}}}break;
- case'EN016':if(s<=2)log('War Drums: no effect.');else if(s<=4)g.nextGoblinMovementBonus=1;else if(s<=6)g.nextGoblinExtraEnemy='E008';else encStartCombat320(c,s,txt,o,token);break;
  case'EN017':if(s<=2)encItem320(h);else if(s<=4)g.gold+=20;else{encDrawEquipment320(h);encStartCombat320(c,s,txt,o,token)}break;
  case'EN018':if(s<=2)g.gold+=10;else encStartCombat320(c,s,txt,o,token);g.shamanicTotemActive=s>=3;break;
  case'EN019':if(s<=2)g.reputation=(g.reputation||0)+1;else if(s<=4){g.nextQuestActionPenalty=(g.nextQuestActionPenalty||0)+1;g.reputation=(g.reputation||0)+1;g.gold+=10}else encStartCombat320(c,s,txt,o,token);break;
@@ -10250,6 +10261,55 @@ if(typeof addHeroCondition==='function'){
   if(mpMode==='remote'&&mpRoom)return mpConnected()&&window.ascRoomTurn33618?.canTakeNormalAction(h)===true;
   return true;
  }
+ function lungingStrikeTargets(tile,tileKey){
+  return livingEnemies(tile).filter(en=>!window.ascStatusRules33627.isConcealed(en))
+   .map(en=>({en,t:tile,dist:0,key:tileKey}));
+ }
+ function lungingStrikeSites(h,card){
+  const world=window.ascEnemyWorld1074,body=st(h),origin=locKey(h);
+  if(window.ascHealingSummonsRules33627.moveError(g,h)||body.partyMoveBlocked1058?.round===g.round)return [];
+  const available=body.actions-Number(body.attackOnlyActions||0)-extraCardActionCost32611(h,card,body);
+  return world.edges(g,origin).flatMap(({key:k})=>{
+   if(!world.openRevealedConnection(g,origin,k))return [];
+   const cost=world.moveCost(g,h,k,{free:true});
+   if(!cost.allowed||cost.cost>available)return [];
+   const t=g.tiles[k],targets=lungingStrikeTargets(t,k);
+   return targets.length?[{k,t,targets}]:[];
+  });
+ }
+ async function chooseHandLungingStrike(h,card){
+  const chooser=window.ascGameChoice,world=window.ascEnemyWorld1074;
+  if(!chooser?.choose||pendingHandAttack||!handAttackAvailable(h,card))return false;
+  const game=g,mode=mpMode,room=mpRoom,socket=mpSocket,round=g.round,origin=locKey(h);
+  const online=mode==='remote'&&room,scope=world.scope(g),actions=heroActionCount(h);
+  const activation=window.ascStatusRules33627.activationToken(g,h),weapon=g.equipped?.[h]?.Weapon;
+  const controller=new AbortController();
+  const liveCard=()=>{
+   if(controller.signal.aborted||mpMode!==mode||g?.round!==round||locKey(h)!==origin||heroActionCount(h)!==actions||
+      window.ascStatusRules33627.activationToken(g,h)!==activation||g.equipped?.[h]?.Weapon!==weapon)return null;
+   if(online?(mpRoom!==room||mpSocket!==socket||!mpJoinReady||world.scope(g)!==scope):g!==game)return null;
+   const held=st(h).hand.find(row=>row.id===card.id&&row.uid===card.uid);
+   return held&&handAttackAvailable(h,held)?held:null;
+  };
+  const pending={controller,isCurrent:()=>!!liveCard()};
+  pendingHandAttack=pending;
+  try{
+   const sites=lungingStrikeSites(h,card);
+   if(!sites.length){log(`${card.name}: no legal connected Location with an Enemy.`);return false}
+   const picked=sites.length===1?sites[0].k:await chooser.choose({title:`${card.name}: choose a destination`,
+    options:sites.map(({k,t})=>({id:k,label:t.name})),cancelLabel:'Keep Card',signal:controller.signal});
+   const offered=sites.find(row=>row.k===picked);
+   const currentSite=held=>offered&&lungingStrikeSites(h,held).find(row=>row.k===picked&&row.t.id===offered.t.id);
+   const held=liveCard(),site=held&&currentSite(held);
+   if(!site)return false;
+   const target=site.targets.length===1?site.targets[0]:await chooseHandAttackTarget(chooser,
+    `${card.name}: choose an Enemy`,site.targets,'Keep Card',controller.signal);
+   const current=target&&liveCard(),ready=current&&currentSite(current);
+   const identity=online&&(target?.en.roomEnemyId3301||target?.en.enemyUid1074);
+   const legal=ready?.targets.find(({en})=>identity?(en.roomEnemyId3301||en.enemyUid1074)===identity:en===target.en);
+   return !!legal&&playAgainstHandTargets(h,current,[legal],ready);
+  }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
+ }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
  function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null){
   const play=()=>{
@@ -10423,6 +10483,7 @@ if(typeof addHeroCondition==='function'){
      (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))
    return window.ascHealingSummons33627?.playEagleEye1061(card,playExtraCard);
   if(card.id==='H011-020'&&card.speed==='Action')return chooseHandCataclysm(h,card);
+  if(h==='Lucien'&&card.id==='H015-002'&&card.speed==='Action')return chooseHandLungingStrike(h,card);
   if(card.speed==='Action'&&card.category==='Attack'&&mechanics?.needsWorldheartStance(h)){
    if(pendingHandAttack||!handAttackAvailable(h,card)||!await mechanics.prepareWorldheartAttack(h))return false;
    card=st(h).hand.find(held=>held.id===card.id&&held.uid===card.uid);
@@ -10480,7 +10541,8 @@ if(typeof addHeroCondition==='function'){
  };
  function chooseLocation(h,r,label,enemyOnly=false){let a=locationsWithin(h,r,true).filter(q=>!enemyOnly||livingEnemies(q.t).length);if(!a.length){log(`${label}: no legal Location.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.t.name}${enemyOnly?` — ${livingEnemies(q.t).length} Enemies`:''}`).join('\\n'));return a[parseInt(z,10)-1]||null}
  function chooseEnemy(h,r,label,tileOnly=null,exclude=null,locations=locationsWithin(h,r,true)){let a=[];for(const q of locations){if(tileOnly&&q.t!==tileOnly)continue;for(const en of livingEnemies(q.t))if(en!==exclude)a.push({en,t:q.t,dist:q.d})}if(!a.length){log(`${label}: no legal Enemy.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.en.name} — ${q.t.name} — ${q.en.hp} HP`).join('\\n'));return a[parseInt(z,10)-1]||null}
- function moveOne(h,ignore=false,label='Move',alwaysChoose=false){let p=heroPos(h),a=neighbors(p.x,p.y);if(!a.length){log(`${label}: no connected revealed Location.`);return false}let n=null;if(a.length===1&&!alwaysChoose)n=a[0];else{let raw=prompt(label+'\\nChoose connected revealed Location (Cancel keeps the card):\\n'+a.map((q,i)=>`${i+1}. ${g.tiles[key(q.x,q.y)].name}`).join('\\n'));if(raw===null)return false;n=a[parseInt(raw,10)-1]||null}if(!n)return false;enterHeroLocation(h,n.x,n.y,label);let q=st(h);q.movedRound=g.round;q.movedTurn=true;if(h==='Lucien'&&q.tempoRound!==g.round){q.tempoRound=g.round;q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
+ function recordHandMove(h){let q=st(h);q.movedRound=g.round;q.movedTurn=true;if(h==='Lucien'&&q.tempoRound!==g.round){q.tempoRound=g.round;q.nextAttackBonus=(q.nextAttackBonus||0)+1}}
+ function moveOne(h,ignore=false,label='Move',alwaysChoose=false){let p=heroPos(h),a=neighbors(p.x,p.y);if(!a.length){log(`${label}: no connected revealed Location.`);return false}let n=null;if(a.length===1&&!alwaysChoose)n=a[0];else{let raw=prompt(label+'\\nChoose connected revealed Location (Cancel keeps the card):\\n'+a.map((q,i)=>`${i+1}. ${g.tiles[key(q.x,q.y)].name}`).join('\\n'));if(raw===null)return false;n=a[parseInt(raw,10)-1]||null}if(!n)return false;enterHeroLocation(h,n.x,n.y,label);recordHandMove(h);return true}
  function boneTotal(){return Object.values(S().bone).reduce((a,b)=>a+Number(b||0),0)}
  function boneMax(){return 1}
  function placeBone(k,label='Bone Servant'){if(!window.ascBattlefieldSupport1071.place(g,k)){log(`${label}: Mordren cannot place another Bone Servant.`);return false}log(`${label}: Bone Servant placed at ${g.tiles[k]?.name||k}.`);return true}
@@ -10627,7 +10689,20 @@ if(typeof addHeroCondition==='function'){
        else resolve();
        return true;
      }
-     if(['H012-007','H012-009','H015-002','H015-009'].includes(id)){let old={...heroPos(h)};if(!moveOne(h,id==='H015-009',c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3,'H015-002':0,'H015-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}if(id==='H015-009'&&confirm('Dashing Assault: move back?'))enterHeroLocation(h,old.x,old.y,'Dashing Assault');return true}
+     if(id==='H015-002'){
+       const declared=takeHandAttackSelection(h,c,true);
+       const site=declared&&lungingStrikeSites(h,c).find(row=>row.k===declared.site.k&&row.t===declared.site.t);
+       const target=site?.targets.find(row=>row.en===declared.targets[0].en);
+       if(!target)return false;
+       const [x,y]=site.k.split(',').map(Number);
+       enterHeroLocation(h,x,y,c.name);
+       if(locKey(h)!==site.k)return false;
+       recordHandMove(h);
+       const remaining=lungingStrikeTargets(g.tiles[site.k],site.k).find(row=>row.en===target.en);
+       if(!heroDefeated(h)&&remaining)atk(h,c,remaining);
+       return true;
+     }
+     if(['H012-007','H012-009','H015-009'].includes(id)){let old={...heroPos(h)};if(!moveOne(h,id==='H015-009',c.name))return false;q=chooseEnemy(h,0,c.name);if(!q)return false;let bb={'H012-007':2,'H012-009':3,'H015-009':3}[id];let rr=atk(h,c,q,bb);if(id==='H012-007'&&rr.dead){let q2=chooseEnemy(h,0,'Rampage: bonus basic Attack');if(q2)atk(h,c,q2,0)}if(id==='H015-009'&&confirm('Dashing Assault: move back?'))enterHeroLocation(h,old.x,old.y,'Dashing Assault');return true}
      if(id==='H015-020'){if(usedOnce(c))return false;for(let step=0;step<2;step++){if(!moveOne(h,true,'Perfect Finale'))break;let qx=chooseEnemy(h,0,'Perfect Finale: choose Enemy to Attack');if(qx)atk(h,c,qx,3)}return true}
      let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);
      const combustionLocations=id==='H011-009'?
