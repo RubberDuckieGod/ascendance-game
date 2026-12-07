@@ -733,6 +733,7 @@ function grantSetupHealingPotions({inventory,lootDeck},heroes,id='LT002'){
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
 const downtimeCapability=()=>typeof module==='object'&&module.exports?require('./masterworks-downtime-capability-1061.js'):globalThis.ascMasterworksDowntimeCapability1061;
 const stashRules=()=>typeof module==='object'&&module.exports?require('./party-stash-rules-1061.js'):globalThis.ascPartyStash1061;
+const clericRules=()=>typeof module==='object'&&module.exports?require('./cleric-resurrection-1061.js'):globalThis.ascClericResurrection1061;
 const itemRules=()=>typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
 function maxHealth(g,hero){const spec=HEROES[hero];if(!spec)return 0;const gear=g.equipped?.[hero]||{};return Math.max(1,spec.maxHp+(Object.values(gear).flat().includes('EQ097')?2:0)-Number(!!statusRules()?.woundActive(g,hero)))}
 function specMaxForSetup(g,hero){return HEROES[hero].maxHp+(Object.values(g.equipped?.[hero]||{}).flat().includes('EQ097')?2:0)}
@@ -858,15 +859,17 @@ function canonicalResources(before,quest){
  if((quest==='Q024'&&veiledSanctumSetup(before).market)||(quest==='Q036'&&mountainHeartSetup(before).clanWard))grantSetupHealingPotions(out,party(before));
  if(quest==='Q048'&&hollowBloomSetup(before).apothecary)grantSetupHealingPotions(out,party(before),'LT003');
  if(quest==='Q060'&&drownedTideSetup(before).quest.flags.q060Aids.freewake)grantSetupHealingPotions(out,party(before));
- return {values:out,replacements,heroFates,partyStash:staged?.campaign.partyStash1061};
+ const partyStash=staged?staged.campaign.partyStash1061:clericRules()?.hasReceipt(before)?copy(campaign?.partyStash1061):undefined;
+ return {values:out,replacements,heroFates,partyStash};
 }
 function applySetupFates(before,game,quest,carry=canonicalResources(before,quest)){
  if(carry.error)return carry;
  game.campaign.heroFates=copy(carry.heroFates);
- if(downtimeCapability()?.enabled(before)===true){
+ if(downtimeCapability()?.enabled(before)===true||clericRules()?.hasReceipt(before)){
   if(carry.partyStash)game.campaign.partyStash1061=copy(carry.partyStash);
   else delete game.campaign.partyStash1061;
  }
+ clericRules()?.preserve(before,game);
  return carry;
 }
 function preserveAscendanceTokens(before,next){
@@ -1135,5 +1138,5 @@ function validate(before,proposed,command={}){
  delete state.pending;state.pending={pLoc:null,pSearch:null,pEnc:null,selected:null};
  return {state,replacements:expected.replacements,quest,fromQuest:from};
 }
-return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,setupDecisionOptions,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
+return {version:'3.36.26',available,ironhavenChapterExit,chapterContinuation,applyChapterContinuation,deadlineSpent,worldEventAdvance,starting,startingLocation,veiledSanctumSetup,mountainHeartSetup,ironspineSurveyObjectives,eldergroveObjectives,hollowBloomSetup,breakwaterSetup,cathedralSetup,maelstromSetup,beaconSetup,chainsSetup,highTideSetup,shatteredDeepSetup,drownedTideSetup,fallenSunSetup,eclipseGateSetup,finishGoblinUprisingDefeat,validateGoblinUprisingDefeat,preserveGoblinUprisingDefeat,finishDrownedTideDefeat,validateDrownedTideOutcome,finishFallenSunDefeat,validateFallenSunOutcome,applyOpeningStatuses,maxHealth,setupMaxHealth:specMaxForSetup,canonicalResources,closedAttempt,currentDeathReceipt,settlePermanentDeaths,stageFailedAttemptReset,applySetupFates,applyShardSetup,preserveAscendanceTokens,sealStartingItems,startingItemsSettled,setupDecisionOptions,applySetupBenefits,applySetupPropagation,validate,persistent:[...persistent]};
 });

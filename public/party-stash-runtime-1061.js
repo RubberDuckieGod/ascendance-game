@@ -3,7 +3,7 @@
  'use strict';
  const game=()=>typeof g==='undefined'?null:g;
  const rules=()=>window.ascPartyStashAllocation1061;
- const available=()=>window.ascMasterworksDowntimeCapability1061?.enabled(game())===true&&!!rules();
+ const available=()=>rules()?.enabled(game())===true;
  const hero=()=>typeof controlledHero==='function'?controlledHero():game()?.activeHero;
  const remote=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=='undefined'&&!!mpRoom;
  const scope=()=>JSON.stringify([typeof mpRoom==='undefined'?'':mpRoom,game()?.campaign?.instanceId32537]);

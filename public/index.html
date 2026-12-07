@@ -1023,6 +1023,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 <section class="inventoryScreen inventoryScreenStandalone" id="downtimeScreen">
 <div class="panel"><h2 style="margin-top:0">Downtime Activities</h2>
 <button id="downtimePartyStash1061" type="button" aria-haspopup="dialog" hidden>Fallen Hero Party Stash</button>
+<button id="downtimeClericResurrection1061" type="button" aria-haspopup="dialog" hidden>Cleric Resurrection</button>
 <div class="muted">Shopping, selling, trading, equipping, and inventory management are free. After a successful Quest, each Hero may choose one Downtime Activity.</div>
 <div id="downtimeActivityStatus" style="margin-top:10px"></div>
 </div>
@@ -1679,7 +1680,7 @@ function handleHeroZero(hero,{hasLivingAlly}={}){
    log(`HERO DOWN: ${hero} reaches 0 Health, but another living Hero is in the same Location. ${hero} survives and keeps Level, XP, gear, and Items.`);
  }else{
    g.campaign.heroFates[hero]={status:'Lost',quest:g.campaign.currentQuest,day:g.campaign.day};
-   log(`HERO LOST: ${hero} reaches 0 Health with no other living Hero in the same Location. A Level 1 replacement with starting Equipment is required for the next Quest.`);
+   log(`HERO DEAD: ${hero} reaches 0 Health with no living ally in the same Location. An available cleric can resurrect ${hero} before the campaign creates a replacement.`);
  }
 }
 function startingEquipmentFor(hero){
@@ -2674,7 +2675,8 @@ function merchantSyncControls3351(base){
 function renderMerchant(){
  let hero=inventoryHero(),st=merchantAccess(hero),s=$('#merchantStatus'),list=$('#merchantList'),count=$('#merchantResultCount3351');if(!s||!list)return;
  let rt=reputationTier(),special='';if(window.ascMerchantTerrainRules33627?.offer(g,hero)?.sourceCard==='EN011')rt={...rt,label:g.campaign?.activeEvent==='WE002'?'Listed Value +25%':'Listed Value'};if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
- const stashService=!st.ok&&g.campaign?.downtime!==true&&window.ascMasterworksDowntimeCapability1061?.enabled(g)&&window.ascPartyStashAllocation1061?.adventureService(g,hero);
+ const stashRules=window.ascPartyStashAllocation1061;
+ const stashService=!st.ok&&g.campaign?.downtime!==true&&stashRules?.enabled(g)&&stashRules.adventureService(g,hero);
  s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${stashService?`${stashService.name} · Party Stash available`:st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
  const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=st.partyStock||['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
@@ -14464,7 +14466,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function aftermath(){return g?.campaign?.afterQuestExplore32920||null}
  function activeAftermath(){const s=aftermath();return !!(s?.active&&s.quest&&g?.campaign?.currentQuest===s.quest&&g?.campaign?.downtime!==true)}
  function dead(h){try{return typeof heroDefeated==='function'&&heroDefeated(h)}catch(_){return false}}
- function denyDead(h=controlledHero(),label='act'){if(!dead(h))return false;try{log(`${heroDisplayName(h)} is Downed at 0 Health and cannot ${label}. Another Hero in the same Location must revive them with a Healing Potion.`);render()}catch(_){}return true}
+ function denyDead(h=controlledHero(),label='act'){
+   if(!dead(h))return false;
+   const lost=['Lost','Dead'].includes(g?.campaign?.heroFates?.[h]?.status);
+   const help=lost?'An available cleric can resurrect them.':'A living Hero at the same Location can revive them with a Healing Potion.';
+   try{log(`${heroDisplayName(h)} is ${lost?'Dead':'Downed'} and cannot ${label}. ${help}`);render()}catch(_){}
+   return true;
+ }
  // Completed Quests remain a real adventure until Proceed to Downtime: rounds continue,
  // Actions refresh normally, Enemy/World/End phases resolve, cards draw, and death applies.
  const transition0=window.renderQuestTransition;
@@ -14772,6 +14780,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="masterworks-remembrance-runtime-1061.js"></script>
 <script src="party-stash-allocation-1061.js"></script>
 <script src="party-stash-runtime-1061.js"></script>
+<script src="cleric-resurrection-1061.js"></script>
+<script src="cleric-resurrection-runtime-1061.js"></script>
 <script src="/encounter-effects-v1070.js?v=1070"></script>
 <script src="/search-travel-gold-1061.js"></script>
 <script src="/search-prepared-ambush-1061.js"></script>

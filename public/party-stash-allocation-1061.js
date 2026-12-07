@@ -7,10 +7,12 @@
   () => node ? require('./masterworks-downtime-rules-1061.js') : root.ascMasterworksDowntime1061,
   () => node ? require('./equipment-instances-1061.js') : root.ascEquipmentInstances1061,
   () => node ? require('./first-visit-rules-v1061.js') : root.ascFirstVisit1061,
+  () => node ? require('./masterworks-downtime-capability-1061.js') : root.ascMasterworksDowntimeCapability1061,
+  () => node ? require('./cleric-resurrection-1061.js') : root.ascClericResurrection1061,
  );
  if (node) module.exports = api;
  else root.ascPartyStashAllocation1061 = api;
-})(globalThis, function (stash, merchant, downtime, instances, firstVisit) {
+})(globalThis, function (stash, merchant, downtime, instances, firstVisit, masterworks, cleric) {
  'use strict';
 
  const inventoryFields = new Set(['key', 'kind', 'id', 'qty']);
@@ -28,6 +30,10 @@
   L167: ['Q049', 'Q058'],
   L201: ['Q070'],
  };
+
+ function enabled(game) {
+  return masterworks()?.enabled(game) === true || cleric()?.hasReceipt(game) === true;
+ }
 
  function adventureService(game, hero) {
   const c = game?.campaign, shop = merchant();
@@ -209,5 +215,5 @@
   return {stashId, entryId: view.entryId, itemId: view.itemId, kind: view.kind, quantity, remaining};
  }
 
- return {options, allocate, accessError, token:allocationToken, adventureService};
+ return {enabled, options, allocate, accessError, token:allocationToken, adventureService};
 });

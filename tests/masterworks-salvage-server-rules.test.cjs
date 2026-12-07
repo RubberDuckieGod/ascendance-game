@@ -633,3 +633,220 @@ for(const [siteId,siteName,quest,event,authorized] of [
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+for(const scenario of ['downtime','temple','last fallen owner','insufficient Gold']){
+ test(`Cleric resurrection authentic room: ${scenario}`,{timeout:20000},async()=>{
+  const cleric=require('../public/cleric-resurrection-1061.js');
+  const S=require('../public/status-rules-33627.js');
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cleric-resurrection-')),players=[];
+  let host;
+  try{
+   const port=await reservePort(),{game,receipt:death}=fixture(),file=path.join(dir,room+'.json');
+   const returning='Lyra',allFallen=scenario==='last fallen owner',city=scenario==='temple',insufficient=scenario==='insufficient Gold';
+   const serviceId=city?cleric.services.temple:cleric.services.downtime;
+   const payer=allFallen?returning:'Aldric',witness=city?returning:'Seraphine';
+   game.gold=insufficient?149:220;
+   const completed={...game.campaign.lastQuestOutcome,event:game.campaign.activeEvent};
+   game.campaign.history=insufficient?[]:[completed];
+   game.campaign.lastQuestOutcome=insufficient?null:completed;
+   game.lyra.maxHp=10;
+   game.lyraHand=[{id:'H002-001',uid:'revive-held-strike',name:'Quick Strike',cost:1,speed:'Action'}];
+   game.lyraDeck=[{id:'H002-002',uid:'revive-deck-backstab',name:'Backstab',cost:1,speed:'Action'}];
+   game.lyraDiscard=[{id:'H002-003',uid:'revive-discard-expose',name:'Expose Weakness',cost:1,speed:'Action'}];
+   delete game.campaign.masterworksDowntime1061;
+   delete game.campaign.masterworksDowntimeAuthority1061;
+   if(city){
+    Object.assign(game.campaign,{currentQuest:'Q014',activeEvent:'WE005',downtime:false,
+     questStatus:{...game.campaign.questStatus,Q014:'Available'}});
+    game.tiles['0,0']={id:'L067',name:'Temple of Light',revealed:true,visited:true,revealResolved:true,enemies:[],edges:{E:1}};
+    game.actions=2;
+    game.roomAuthority3300={version:'3.36.21',round:game.round,phase:'Hero Phase',seq:9,activationSeq:2,
+     turnHero:'Aldric',started:{Aldric:true,Lyra:false,Seraphine:false},actions:{Aldric:2,Lyra:0,Seraphine:0},
+     startSeqByHero:{Aldric:1,Lyra:0,Seraphine:0}};
+   }
+   if(allFallen){
+    game.hp=game.seraphine.hp=0;
+    game.campaign.heroFates.Aldric={status:'Downed',quest:'Q003',day:4};
+    game.campaign.heroFates.Seraphine={status:'Downed',quest:'Q003',day:4};
+    delete game.campaign.partyStash1061;
+    delete game.campaign.heroFates.Lyra.deathReceiptId;
+    game.inventory.Lyra=[item('equipment','EQ004')];
+    game.equipped.Lyra={Armor:'EQ086',Accessory:[]};
+   }
+   await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+   host=await startHost(dir,port);
+   const primary=await connect(port,payer),peer=await connect(port,witness);players.push(primary,peer);
+   const patchFrom=async(player,prepare)=>{
+    const current=await player.state(),state=structuredClone(current.data);
+    prepare(state.game);
+    const at=player.send('GAME_PATCH_3322',{baseRevision:current.revision,questEpoch33626:epoch,state});
+    return player.wait(at,packet=>['STATE','GAME_PATCH_REJECTED_3322'].includes(packet.type));
+   };
+   if(scenario==='downtime'){
+    const injected=await patchFrom(primary,g=>{
+     g.campaign[cleric.field]={campaignId:g.campaign.instanceId32537,receipts:{unpaid:{}}};
+     g.campaign.partyStash1061.items.push(g.campaign.partyStash1061.items[0]);
+    });
+    assert.equal(injected.type,'STATE','a compatibility update may proceed with canonical service state');
+   }
+   const before=(await primary.state()).data.game;
+   if(scenario==='downtime'){
+    assert.equal(before.campaign[cleric.field],undefined);
+    assert.deepEqual(before.campaign.partyStash1061.items,death.recovered);
+   }
+   const view=g=>({gold:g.gold,goldLedger:g.goldLedger1067,body:{hp:g.lyra.hp,actions:g.lyra.actions,x:g.lyra.x,y:g.lyra.y},
+    payerActions:g.actions,authority:g.roomAuthority3300,party:g.partyHeroes,level:g.levels.Lyra,xp:g.xp.Lyra,
+    hand:g.lyraHand,deck:g.lyraDeck,discard:g.lyraDiscard,fate:g.campaign.heroFates.Lyra,
+    death:Object.values(g.campaign.partyStash1061?.receipts||{}).find(row=>row.hero===returning),
+    items:g.campaign.partyStash1061?.items??[],instances:g.campaign.partyStash1061?.heroInstances??{},
+    replacements:g.campaign.partyStash1061?.replacements??{},
+    inventory:g.inventory,equipped:g.equipped,cleric:g.campaign[cleric.field]});
+   const baseline=view(before);
+   assert.equal(baseline.level,3);
+   assert.equal(allocation.enabled(before),false,'an unpurchased Cleric offer cannot unlock legacy Stash');
+   if(scenario==='downtime'){
+    const denied=await primary.command({id:'stash-not-enabled-before-cleric',op:'STASH_ALLOCATE',type:'STASH',
+     token:allocation.token(before,payer),stashId:allocation.options(before,payer).find(row=>row.maxQuantity>0)?.stashId,quantity:1});
+    assert.equal(denied.type,'DOWNTIME_COMMAND_REJECTED');
+   }
+   const quote=cleric.offers(before,payer,{serviceId}).find(row=>row.hero===returning);
+   assert.ok(quote,'the authentic room exposes the current eligible death');
+   assert.deepEqual({hero:quote.hero,price:quote.price,affordable:quote.affordable},{hero:returning,price:150,affordable:!insufficient});
+   const command={id:'cleric-payment',op:cleric.op,type:cleric.type,serviceId,offerId:quote.id};
+   const send=(player,args={})=>player.command({...command,...args});
+   const forged=await send(peer,{id:'forged-payer',hero:payer});
+   assert.equal(forged.type,'DOWNTIME_COMMAND_REJECTED');
+   assert.match(forged.data.reason,/only choose their own connected Hero/);
+   assert.equal((await send(primary,{id:'stale-epoch',questEpoch33626:epoch-1})).type,'DOWNTIME_COMMAND_REJECTED');
+   if(city){
+    const wrongTurn=await send(peer,{id:'off-turn-city'});
+    assert.equal(wrongTurn.type,'DOWNTIME_COMMAND_REJECTED');
+    assert.match(wrongTurn.data.reason,/own active Hero turn/);
+    assert.equal((await send(primary,{id:'wrong-cleric-site',serviceId:cleric.services.downtime})).type,
+     'DOWNTIME_COMMAND_REJECTED');
+   }
+   if(insufficient){
+    assert.equal((await send(primary)).type,'DOWNTIME_COMMAND_REJECTED');
+    assert.deepEqual(view((await peer.state()).data.game),baseline);
+    return;
+   }
+   const otherLevel=structuredClone(before);
+   otherLevel.levels.Lyra=2;
+   if(!allFallen)otherLevel.campaign.partyStash1061.receipts[death.key].level=2;
+   const stale=cleric.offers(otherLevel,payer,{serviceId}).find(row=>row.hero===returning);
+   assert.ok(stale);
+   assert.equal(stale.price,100);
+   assert.notEqual(stale.id,quote.id);
+   assert.equal((await send(primary,{id:'stale-level-price',offerId:stale.id})).type,'DOWNTIME_COMMAND_REJECTED');
+   await fs.mkdir(file+'.tmp');
+   try{
+    const failed=await send(primary);
+    assert.equal(failed.type,'DOWNTIME_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(view((await peer.state()).data.game),baseline);
+    assert.deepEqual(view(JSON.parse(await fs.readFile(file,'utf8')).state.game),baseline);
+   }finally{await fs.rmdir(file+'.tmp')}
+   let paid,winner=primary,replay=command;
+   if(scenario==='downtime'){
+    const rivalQuote=cleric.offers(before,witness,{serviceId}).find(row=>row.hero===returning);
+    assert.ok(rivalQuote);
+    const rival={...command,id:'second-payer',offerId:rivalQuote.id};
+    const requests=[{player:primary,request:command},{player:peer,request:rival}];
+    const settled=await Promise.all(requests.map(({player,request})=>player.command(request)));
+    assert.equal(settled.filter(reply=>reply.type==='DOWNTIME_COMMAND_ACK').length,1);
+    const won=settled.findIndex(reply=>reply.type==='DOWNTIME_COMMAND_ACK');
+    paid=settled[won];winner=requests[won].player;replay=requests[won].request;
+   }else paid=await send(primary);
+   assert.equal(paid.type,'DOWNTIME_COMMAND_ACK',paid.data.reason);
+   const settled=(await peer.state()).data.game;
+   const after=view(settled);
+   const expectedDeathKey=allFallen?JSON.stringify([before.campaign.instanceId32537,returning,1,JSON.stringify(['WE001','Q003',4,1])]):death.key;
+   assert.deepEqual(paid.data.result,{hero:returning,serviceId,locationKey:city?'0,0':null,goldSpent:150,
+    health:S.maxHp(before,returning),level:3,xp:250,deathReceiptKey:expectedDeathKey});
+   assert.equal(allocation.enabled(settled),true);
+   assert.equal(settled.campaign.masterworksDowntime1061,undefined);
+   assert.equal(after.gold,baseline.gold-150);
+   const clericPayments=after.goldLedger.entries.filter(row=>row.source==='Cleric service');
+   assert.equal(clericPayments.length,1);
+   assert.match(clericPayments[0].detail,/Lyra/);
+   assert.deepEqual([clericPayments[0].delta,clericPayments[0].hero,clericPayments[0].balance],[-150,winner.hero,after.gold]);
+   assert.equal(after.level,baseline.level);
+   assert.equal(after.xp,baseline.xp);
+   assert.equal(after.fate.status,'Active');
+   assert.equal(after.body.hp,S.maxHp(before,returning));
+   assert.equal(after.body.actions,0);
+   assert.deepEqual([after.body.x,after.body.y],city?[0,0]:[baseline.body.x,baseline.body.y]);
+   for(const field of ['party','hand','deck','discard','replacements'])assert.deepEqual(after[field],baseline[field],field);
+   if(allFallen){
+    assert.deepEqual(after.inventory.Lyra,[]);
+    assert.deepEqual(after.equipped.Lyra,{Weapon:null,Offhand:null,Armor:null,Shield:null,Accessory:[]});
+    assert.deepEqual(after.items.map(row=>row.item.id),['EQ004','EQ086']);
+    assert.deepEqual(after.instances,{Lyra:1});
+   }else{
+    for(const field of ['inventory','equipped','items','instances'])assert.deepEqual(after[field],baseline[field],field);
+   }
+   assert.equal(after.death.hero,returning);
+   assert.equal(after.death.heroInstance,death.heroInstance);
+   assert.equal(after.death.key,expectedDeathKey);
+   assert.equal((await winner.command(replay)).data.duplicate,true);
+   assert.equal((await winner.command({...replay,id:'different-payment-id'})).type,'DOWNTIME_COMMAND_REJECTED');
+   assert.equal((await winner.command({...replay,offerId:'different-same-payment-id'})).type,'DOWNTIME_COMMAND_REJECTED');
+   assert.deepEqual(view((await peer.state()).data.game),after);
+   assert.deepEqual(view(JSON.parse(await fs.readFile(file,'utf8')).state.game),after);
+   if(city){
+    const update=await peer.wait(0,packet=>packet.type==='TURN_STATE'&&packet.data?.reason==='cleric-resurrection');
+    assert.equal(update.data.turnHero,'Aldric');
+    assert.deepEqual(update.data.actions,{...baseline.authority.actions,Lyra:0});
+    assert.equal(update.data.passed.Lyra,true);
+    assert.equal(update.data.activationSeq,baseline.authority.activationSeq);
+    assert.equal(after.payerActions,baseline.payerActions);
+    assert.equal(settled.passedHeroes32521.Lyra,true);
+    const early=await peer.command({id:'revived-city-cannot-claim',round:game.round,op:'CLAIM_TURN'},'TURN_COMMAND');
+    assert.equal(early.type,'TURN_COMMAND_REJECTED');
+   }
+   for(const player of players)player.socket.terminate();
+   await stopHost(host);
+   if(scenario==='downtime'){
+    // The generic Downtime replay queue is bounded, while Cleric receipts persist.
+    const saved=JSON.parse(await fs.readFile(file,'utf8'));
+    delete saved.state.game.downtimeAuthority33622.commands[replay.id];
+    await fs.writeFile(file,JSON.stringify(saved));
+   }
+   host=await startHost(dir,port);
+   const restored=await connect(port,winner.hero,winner.token);players.push(restored);
+   const repeated=await restored.command(replay);
+   assert.equal(repeated.data.duplicate,true);
+   assert.deepEqual(repeated.data.result,paid.data.result);
+   assert.deepEqual(view((await restored.state()).data.game),after);
+   if(allFallen){
+    const token=allocation.token(settled,returning);
+    const gear=allocation.options(settled,returning).find(row=>row.itemId==='EQ004');
+    assert.equal(gear?.maxQuantity,1);
+    const picked=await restored.command({id:'revived-hero-stash-pick',op:'STASH_ALLOCATE',type:'STASH',token,
+     stashId:gear.stashId,quantity:1});
+    assert.equal(picked.type,'DOWNTIME_COMMAND_ACK',picked.data.reason);
+    const reequipping=(await restored.state()).data.game;
+    assert.deepEqual(reequipping.inventory.Lyra,[item('equipment','EQ004')]);
+    assert.equal(reequipping.gold,after.gold);
+    assert.equal(reequipping.levels.Lyra,3);
+    assert.deepEqual(reequipping.campaign.partyStash1061.items.map(row=>row.item.id),['EQ086']);
+    assert.equal(reequipping.campaign.masterworksDowntime1061,undefined);
+    const stale=await patchFrom(restored,g=>{
+     delete g.campaign[cleric.field];
+     g.campaign.partyStash1061.items=settled.campaign.partyStash1061.items;
+    });
+    assert.equal(stale.type,'STATE');
+    const canonical=(await restored.state()).data.game;
+    assert.deepEqual(canonical.campaign[cleric.field],reequipping.campaign[cleric.field]);
+    assert.deepEqual(canonical.campaign.partyStash1061,reequipping.campaign.partyStash1061);
+    const preparation=await restored.command({id:'legacy-stash-did-not-enable-prep',op:'PREPARATION',type:'DT09',token,
+     itemRef:'any'});
+    assert.equal(preparation.type,'DOWNTIME_COMMAND_REJECTED');
+   }
+  }finally{
+   for(const player of players)player.socket.terminate();
+   await stopHost(host);
+   await fs.rm(dir,{recursive:true,force:true});
+  }
+ });
+}

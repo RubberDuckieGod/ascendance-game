@@ -125,6 +125,7 @@ function openMore(){
  const tools=document.createElement('div');tools.className='phoneMoreButtons1074';
  const entries=[['Inventory',()=>openInventoryScreen('inventory')]];
  if(window.ascPartyStashUI1061?.available?.())entries.push(['Party Stash',()=>window.ascPartyStashUI1061.open()]);
+ if(!viewedHero&&window.ascClericResurrectionUI1061?.available?.())entries.push(['Cleric Resurrection',()=>window.ascClericResurrectionUI1061.open()]);
  if(window.ascMasterworksRemembranceUI1061?.available?.())entries.push(['Hall of Remembrance',()=>window.ascMasterworksRemembranceUI1061.open()]);
  entries.push(['Hero abilities',()=>window.ascMobile3361?.openDrawer?.('hero')],['Sound Settings',()=>window.ascendanceAudio33617?.showSettings?.()]);
  if(window.ascPartyChat1078?.available?.())entries.push(['Party Chat',()=>window.ascPartyChat1078.open()]);

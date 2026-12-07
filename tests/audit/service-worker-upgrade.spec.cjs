@@ -129,6 +129,7 @@ test('PWA upgrade: an existing persistent profile bypasses old mechanics, update
   expect(measurements.reopenedOffline).toMatchObject({proof:'persistent-profile',hasMechanics:true,hasBlight:true,hasDowntime:true,hasPhaseSync:true,hasHealing:true,hasStatuses:true,hasHeroReference:true,hasStatusReference:true,hasWorkbookParity:true,hasLocationQuest:true,hasMerchant:true,hasWorldEvent:true});expect(measurements.reopenedOffline.caches).toContain(CACHE);expect(measurements.reopenedOffline.caches).not.toContain(OLD_CACHE);
   await page.waitForFunction(()=>window.ascEnemyRuntime1074?.ready()&&window.ascPhone1074?.ready());
   expect(await page.evaluate(()=>({stash:!!window.ascPartyStash1061,enabled:window.ascMasterworksDowntimeCapability1061?.enabled(g)}))).toEqual({stash:true,enabled:false});
+  expect(await page.evaluate(()=>({goldPerLevel:window.ascClericResurrection1061?.goldPerLevel,available:typeof window.ascClericResurrectionUI1061?.available}))).toEqual({goldPerLevel:50,available:'function'});
   measurements.reopenedOffline.apprenticeEquipment=await page.evaluate(()=>({staff:!!window.ascApprenticeStaff1061,wand:!!window.ascApprenticeWand1061,reflection:!!window.ascSpellReflection1061,blink:!!window.ascBlink1061}));
   expect(measurements.reopenedOffline.apprenticeEquipment).toEqual({staff:true,wand:true,reflection:true,blink:true});
   expect(await page.evaluate(()=>typeof window.ascFirstForgeMasterCraft1061?.begin)).toBe('function');
