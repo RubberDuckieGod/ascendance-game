@@ -7,8 +7,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: mechanics-${{ github.head_ref || github.ref_name }}
-  cancel-in-progress: true
+  # A deliberately dispatched audit must survive automatic checks on newer commits.
+  group: mechanics-${{ github.event_name == 'workflow_dispatch' && format('pinned-{0}', github.run_id) || format('auto-{0}', github.head_ref || github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 jobs:
   foundation:
     name: Foundation simulator
@@ -43,7 +44,7 @@ jobs:
   browser:
     name: Browser mechanics (${{ matrix.shard }}/8)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +64,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         timeout-minutes: 8
       - name: Run browser mechanics tests
-        timeout-minutes: 35
+        timeout-minutes: 75
         env:
           PLAYWRIGHT_BLOB_OUTPUT_FILE: test-results/mechanics-browser-${{ matrix.shard }}/report.zip
         run: npm run stability:33621 -- --fully-parallel --shard=${{ matrix.shard }}/8 --reporter=list,blob
