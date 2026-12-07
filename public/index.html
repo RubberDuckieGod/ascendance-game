@@ -6608,7 +6608,10 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD029':g.gold+=25;drawSearchLootForHero(h,t);if(q001Active())g.gold+=10;break;case'SD030':searchDrawEquipment(h);break;
  case'SD033':window.ascSearchShortcut1061?.grant(g,h);log('Useful Shortcut: the next eligible Move this turn costs 0 Actions.');break;
  case'SD042':window.ascPartyResourceExtras1058.grantTravelReduction(g,id);log('Goblin Patrol Schedule: the next Travel Encounter this Round has −1 Severity.');break;
- case'SD043':t.searchArmorBuffRound=g.round;log('Prepared Position: Heroes here gain +1 Armor against the first damaging attack this round.');break;
+ case'SD043':
+  window.ascStatusRules33627.grantPreparedPosition(g,key(state.x,state.y));
+  log('Prepared Position: Heroes here gain +1 Armor against their first damaging Attack this Round.');
+  break;
  case'SD044':searchActions(h,1);break;case'SD045':searchDrawHero(h,1);break;case'SD047':searchDamage(h,1,c.name,{armorSuppressed:true});break;
  case'SD048':if(window.ascBlightEncounterRules33624?.spendBloomward(g,id))log('Bloomward Tonic Formula ignores Poisonous Spores.');else searchAddCond(h,'Poisoned');break;
  case'SD049':searchDamage(h,1,c.name);searchActions(h,-1);break;
@@ -7169,7 +7172,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
- else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
+ else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -14348,6 +14351,12 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
     if(ack.exploration)apply(ack.exploration,'cave-in-search');
     log(`Cave-In: Rubble blocks easy departure from ${ack.result.caveInSearch1061}.`);
+    return true;
+   }
+   if(ack.result?.preparedPosition1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.exploration)apply(ack.exploration,'prepared-position');
+    log(`${searchCard.name}: ${searchCard.text}`);
     return true;
    }
    if(ack.result?.shamanicMarkings1061){

@@ -1593,7 +1593,8 @@ async function resolveAttack(en,target,meta={}){
   const sanctuary=defenseSuppressed?0:window.ascHealingSummonsRules33627.sanctuaryArmor(gg,id,meta.sanctuary);
   const citadel=defenseSuppressed?0:window.ascAldricLegendaryBastion1061?.lastCitadel?.armor(gg,id)||0;
   const closeGuard=borrowedDamage?0:W.closeGuardArmor(gg,id,en,{armorSuppressed:defenseSuppressed});
-  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+closeGuard+
+  const preparedArmor=borrowedDamage?0:S.preparedPositionArmor(gg,id,{armorSuppressed:defenseSuppressed});
+  const attackArmor=baseArmor+runeArmor+shieldWall+sanctuary+citadel+closeGuard+preparedArmor+
    (!defenseSuppressed&&divineShield?.defender===id?divineShield.armor:0)+
    (barrier?.defender===id?window.ascArcaneBarrier1061.armor:0);
   const result=Tower?.incomingArmor?.(gg,id,{baseArmor:attackArmor,ignoreArmor,ranged,defenseSuppressed})||
@@ -2540,6 +2541,7 @@ async function ordinaryRoomCloakVanish1061(game,enemy,hero,before,after){
 }
 async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=true}={}){
  const game=G(),before=heroCurrentHp(target.id),damageType=enemyAttack?.meta.damageType;
+ const preparedTile=actualTarget&&enemyAttack?.en===en?W.key(S.position(game,target.id)):null;
  if(actualTarget)window.ascBattlefieldSupport1071.noteHoldLineAttack(game,en,target.id);
  if(enemyAttack?.en===en)
   settleCloseGuardAttack1061(game,en,actualTarget&&enemyAttack.targetId===target.id?target.id:null);
@@ -2594,6 +2596,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
    settle(decide);
   }
  }
+ if(preparedTile&&G()===game)S.takePreparedPosition(game,target.id,preparedTile,before-heroCurrentHp(target.id));
  await settleShadowReactions();
  let after=heroCurrentHp(target.id);
  if(actualTarget&&target.id==='Lyra'&&enemyAttack?.en===en&&enemyAttack.targetId==='Lyra'&&before>after&&after>0&&

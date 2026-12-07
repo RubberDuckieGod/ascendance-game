@@ -9139,6 +9139,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  q012Banner1061.preserve(current,next,{freshAttempt,phaseResult});
  statusRules33627.preserveSmoke(freshAttempt?null:current,next);
  statusRules33627.preserveShamanicMarkings(freshAttempt?null:current,next);
+ statusRules33627.preservePreparedPosition(current,next,{phaseResult,freshAttempt});
  lightingLoot1061.preserve(freshAttempt?null:current,next);
  whetstone1061.preserve(freshAttempt?null:current,next);
  if(current.worldEventAuthority33627)next.worldEventAuthority33627=clone3301(current.worldEventAuthority33627);else delete next.worldEventAuthority33627;
@@ -10211,6 +10212,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
    (card.id!=='SD092'||C1058.shamanicMarkingsEligible(site))&&
    (card.id!=='SD032'||C1058.vantagePointEligible(tile))&&
    (card.id!=='SD058'||C1058.caveInSearchEligible(site))&&
+   (card.id!=='SD043'||C1058.preparedPositionEligible(site))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
    (card.id!=='SD054'||unstableGroundEligible3305(site))&&
    (card.id!=='SD059'||stingingSwarmEligible3305(site))&&
@@ -10247,6 +10249,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
      (id!=='SD092'||(local||ruinsRevealSearch)&&C1058.shamanicMarkingsEligible(tile))&&
      (id!=='SD032'||(local||ruinsRevealSearch)&&C1058.vantagePointEligible(tile))&&
      (id!=='SD058'||local&&C1058.caveInSearchEligible(tile))&&
+     (id!=='SD043'||(local||ruinsRevealSearch)&&C1058.preparedPositionEligible(tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD054'||local&&unstableGroundEligible3305(tile))&&
      (id!=='SD059'||local&&stingingSwarmEligible3305(tile))&&
@@ -10745,11 +10748,12 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const conditionSearch=!cancel&&!manifest&&C1058.handlesSearchCondition(searchId);
  const shamanicMarkings=!cancel&&!manifest&&searchId==='SD092';
  const caveInSearch=!cancel&&!manifest&&searchId==='SD058';
- if(conditionSearch||shamanicMarkings||caveInSearch){
+ const preparedPosition=!cancel&&!manifest&&searchId==='SD043';
+ if(conditionSearch||shamanicMarkings||caveInSearch||preparedPosition){
   const position=statusRules33627.position(g,hero);
   if(p.hero!==hero||p.round!==Number(g.round||1)||!position||!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||
      !p.free&&(p.tileKey!==enemyWorld1074.key(position)||(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0))||
-     !(shamanicMarkings?C1058.shamanicMarkingsEligible(searchSite):caveInSearch?C1058.caveInSearchEligible(searchSite):C1058.searchConditionEligible(searchId,searchSite)))
+     !(preparedPosition?C1058.preparedPositionEligible(searchSite):shamanicMarkings?C1058.shamanicMarkingsEligible(searchSite):caveInSearch?C1058.caveInSearchEligible(searchSite):C1058.searchConditionEligible(searchId,searchSite)))
    return {error:'Resolve the current Search at its eligible Location.'};
  }
  const standFirmUid=cmd.standFirmCardUid1061;
@@ -10956,7 +10960,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -11007,6 +11011,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
  if(shamanicMarkings)statusRules33627.grantShamanicMarkings(g);
  if(caveInSearch)tile.rubbleSearch=true;
+ if(preparedPosition)statusRules33627.grantPreparedPosition(g,p.tileKey);
  if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
  if(unstableGround)withEnemyRules1074(g,()=>enemyWorld1074.apply(g,{
@@ -11054,6 +11059,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(patrolSchedule?{goblinPatrolSchedule1061:C1058.grantTravelReduction(g,'SD042'),fullStateChanged:true}:{}),
   ...(shamanicMarkings?{shamanicMarkings1061:true,fullStateChanged:true}:{}),
   ...(caveInSearch?{caveInSearch1061:tile.name,fullStateChanged:true}:{}),
+  ...(preparedPosition?{preparedPosition1061:true,fullStateChanged:true}:{}),
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(bonesGuard.length?{scatteredBones1061:bonesGuard,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
@@ -15281,17 +15287,20 @@ wss.on('connection',ws=>{
    const shamanicDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD092')&&
     C1058.shamanicMarkingsEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD092');
+   const preparedPositionDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD043')&&
+    C1058.preparedPositionEligible(g.tiles?.[cmd.tileKey])&&
+    (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD043');
    const vantagePointDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD032')&&
     C1058.vantagePointEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD032');
    const caveInDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD058')&&
     C1058.caveInSearchEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD058');
-   const searchRewardTransaction=shamanicDraw||vantagePointDraw||caveInDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const searchRewardTransaction=shamanicDraw||vantagePointDraw||caveInDraw||preparedPositionDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD032','SD042','SD045','SD054','SD058','SD059','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD032','SD042','SD043','SD045','SD054','SD058','SD059','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||

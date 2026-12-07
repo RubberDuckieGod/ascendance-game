@@ -1168,7 +1168,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -1237,8 +1237,13 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
    lyraArmor:()=>1+box.equipmentArmor('Lyra'),
    temporalStasisWindow1061:()=>null,
    boneProtectionWindow1071:(_game,_enemy,_hero,damage)=>damage,
-   damageHero(target,damage){const unit=S.body(game,target.id);unit.hp=Math.max(0,unit.hp-damage)},
+   damageHero(target,damage){
+    const unit=S.body(game,target.id);
+    if(applyStatusDamage)S.damage(unit,damage);
+    else unit.hp=Math.max(0,unit.hp-damage);
+   },
    markEnemyHeroDamage(){},queueStormwoven(){},handles:()=>false,standFirmEnemyDamage1061:()=>false,
+   steelLongswordRiposte1061(){},
    enemyAfterDamage322(){},legendaryBastionRetaliation1061(){},lastCitadelReaction1061(){},
    lyraUncannyDeclared1061(){},lyraTimingCard1061(){},lyraAcrobaticEscape1061(){},
    lyraReactionMove(){},aldricProtectionChoice1061(){},lyraFeintAfterAttack1061(){},
@@ -1446,6 +1451,96 @@ function rowanBallistaFixture(game){
  Object.assign(game.campaign,{currentQuest:'Q010',activeEvent:'WE004',questStatus:{Q010:'Available'},
   genericQuest:{id:'Q010',flags:{q010Setup:true},counters:{ballistas:[8,8],gateHp:12,ballistaRepairPending:-1}}});
 }
+
+test('SD043 Prepared Position gives each Hero here +1 Armor through the first actual damaging typed Attack',async()=>{
+ const fixtureAtTile=()=>fixture('E001',{enemy:{attack:0},setup(g){
+  rowanDodgeFixture(g);
+  g.hero.x=0;
+  g.tiles['0,0'].terrain='Ruins';
+  const rowan=S.body(g,'Rowan');
+  rowan.hand=[];
+  rowan.conditions=[{name:'Barrier',remaining:2}];
+  S.grantPreparedPosition(g,'0,0');
+  g.phase='World Phase';
+ }});
+ const game=fixtureAtTile(),rowan=S.body(game,'Rowan');
+ const incoming=()=>resolvePrintedDodgeAttack(game,{closeGuard:true,applyStatusDamage:true});
+ const directDamage=()=>S.heroDamage(game,'Aldric',1);
+ assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
+ assert.equal(S.preparedPositionArmor(game,'Rowan'),1);
+ assert.equal(directDamage(),1);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,[]);
+ assert.equal((await incoming()).log.some(line=>line.includes('Effective Armor 3')),true);
+ assert.equal(rowan.hp,9);
+ assert.equal(S.has(rowan,'Barrier'),false);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,[]);
+ assert.equal((await incoming()).log.some(line=>line.includes('Effective Armor 3')),true);
+ assert.equal(rowan.hp,7);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,['Rowan']);
+ assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
+ assert.equal((await incoming()).log.some(line=>line.includes('Effective Armor 2')),true);
+ assert.equal(rowan.hp,4);
+ const borrowed=copy(game);
+ S.body(borrowed,'Rowan').x=1;
+ assert.equal(S.preparedPositionArmor(borrowed,'Rowan'),0);
+ assert.equal(S.preparedPositionArmor(borrowed,'Aldric',{armorSuppressed:true}),0);
+ const restored=copy(game);
+ S.preservePreparedPosition(game,restored);
+ assert.deepEqual(S.preparedPositionReceipt(restored,'0,0').used,['Rowan']);
+ S.expireRound(restored,restored.round);
+ assert.equal(S.preparedPositionReceipt(restored,'0,0'),null);
+});
+
+test('SD043 room carries the physical Search into the actual first damaging Enemy Attack and expires that Round',async()=>{
+ const card={id:'SD043',uid:'room-prepared-position',name:'Prepared Position',elig:['Fortress','Ruins','Outpost']};
+ const {a:worker,b:rowan,name}=await room('E001',{owner:'Aldric',peer:'Rowan',setup(game,enemy){
+  rowanDodgeFixture(game);
+  game.hero.x=0;
+  game.searchDeck=[card];
+  Object.assign(game.tiles['0,0'],{id:'L005',name:'Ancient Ruins',terrain:'Ruins',traits:['Ruins'],searchCount:0,searchLimit:1,enemies:[]});
+  game.tiles['1,0'].enemies=[enemy,{...copy(enemy),enemyUid1074:'second-prepared-raider',name:'Second Approaching Raider'}];
+  Object.assign(S.body(game,'Rowan'),{hp:20,maxHp:20,conditions:[],hand:[]});
+ }});
+ const drawn=await worker.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD043']});
+ assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+ assert.equal(drawn.data.turn.actions.Aldric,2);
+ assert.deepEqual(drawn.data.result.pending.card,card);
+ const finished=await worker.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE');
+ assert.equal(finished.type,'EXPLORATION_COMMAND_ACK',finished.data.reason);
+ assert.equal(finished.data.result.preparedPosition1061,true);
+ assert.deepEqual((await rowan.canonical()).data.game.partySearchDiscard1058,[card]);
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await rowan.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const start=worker.messages.length;
+ assert.equal((await rowan.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(start,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,game=state.game,unit=S.body(game,'Rowan');
+ assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
+ assert.equal(S.preparedPositionArmor(game,'Rowan'),1);
+ game.phase='World Phase';
+ const sources=W.all(game).map(row=>row.en.roomEnemyId3301);
+ const armors=[];
+ for(const attackerId of sources){
+  assert.ok(W.moveUnit(game,{type:'moveEnemy',targetUid:attackerId,toKey:'0,0'}));
+  const result=await resolvePrintedDodgeAttack(game,{attackerId,closeGuard:true,applyStatusDamage:true});
+  const attack=result.log.find(line=>line.startsWith('ENEMY ATTACK'));
+  armors.push(Number(attack?.match(/Effective Armor (\d+)/)?.[1]));
+ }
+ assert.deepEqual(armors,[3,2]);
+ assert.deepEqual(S.preparedPositionReceipt(game,'0,0').used,['Rowan']);
+ assert.equal(S.preparedPositionArmor(game,'Aldric'),1);
+ assert.equal(S.preparedPositionArmor(game,'Rowan'),0);
+ assert.ok(unit.hp<20&&unit.hp>0);
+ S.expireRound(game,game.round);
+ Object.assign(game,{round:game.round+1,phase:'Hero Phase'});
+ const accepted=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:1,state}),m=>/^ROUND_RESOLVE_(ACK|REJECTED)$/.test(m.type));
+ assert.equal(accepted.type,'ROUND_RESOLVE_ACK',accepted.data.reason);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ assert.deepEqual(saved.partySearchDiscard1058,[card]);
+ assert.equal(saved.tiles['0,0'].preparedPosition1061,undefined);
+ assert.equal(S.body(saved,'Rowan').hp,unit.hp);
+});
 
 test('H005-018 Q010 Fortress Gate Ballistas spend Dodge Roll on the first Attack only',async t=>{
  const game=fixture('E001',{setup:rowanBallistaFixture}),rowan=S.body(game,'Rowan');
