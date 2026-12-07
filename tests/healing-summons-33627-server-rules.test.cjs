@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
+function fixture({meditate=false,animalSpeech=false,entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false,rocketCaveLeg=null,wingsCave=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -114,6 +114,13 @@ function fixture({animalSpeech=false,entry=false,prayer=false,passage=false,wing
    deck:[{id:'H016-001',uid:'start-1'},{id:'H016-002',uid:'start-2'},{id:'H016-010',uid:'totem-draw'}]};
   g.asc329={totem:{'1,0':1}};
  }
+ if(meditate){
+  g.activeHero='Kael';g.partyHeroes=['Kael','Aldric'];g.levels.Kael=1;
+  g.inventory.Kael=[];g.equipped.Kael={Accessory:[]};
+  const card={id:'H009-012',name:'Meditate',cost:1,category:'Support',speed:'Action'};
+  g.heroRuntimeStates.Kael={hp:4,maxHp:10,x:0,y:0,actions:0,conditions:['Rooted','Hexed','Guarded'],
+   hand:[{...card,uid:'meditate-first'},{...card,uid:'meditate-second'}],deck:[],discard:[]};
+ }
  if(animalSpeech)animalSpeechFixture(g,animalSpeech);
  return g;
 }
@@ -162,6 +169,7 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjac
  if(level===14)g.xp.Vaelis=10400;
  if(level===16)g.xp.Vaelis=13500;
  g.equipped.Vaelis={Weapon:weapon,Accessory:[]};g.inventory.Vaelis=[];
+ if(weapon==='EQ067')g.equippedInstances1061={Vaelis:{Weapon:{id:weapon,instanceId:'held-intellect-archmage-staff'}}};
  g.heroRuntimeStates.Vaelis={hp:7,maxHp:9,actions:3,x:0,y:0,conditions:[],deck:[],discard:[],
   hand:['intellect-one','intellect-two'].map(uid=>({id:'H004-012',uid,name:'Arcane Intellect',cost:1,category:'Support',
    speed:'Action',traits:'Arcane; Divination; Spell'}))};
@@ -251,6 +259,49 @@ async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/w
 async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
+
+test('H009-012 hosted Meditate heals only Kael, cleanses the named harmful Status and spends the exact copy', {timeout:20000},async()=>{
+ const r=await room({meditate:true}),R=require('../public/healing-summons-rules-33627.js'),file=path.join(r.dir,r.name+'.json');
+ const packet='MECHANICS_COMMAND',op='PLAY_HEAL_SUMMON',state=async player=>(await player.canonical()).data.game;
+ const play={id:'kael-meditate-once',cardId:'H009-012',cardUid:'meditate-second',condition:'Hexed'};
+ const inspect=game=>{
+  const kael=R.body(game,'Kael');
+  return {hp:kael.hp,actions:kael.actions,conditions:kael.conditions,aldricHp:game.hp,
+   hand:uids(kael.hand),discard:uids(kael.discard)};
+ };
+ const deny=async(player,choice,reason)=>{
+  const response=await player.rpc(packet,op,choice);
+  assert.equal(response.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(response.data.reason,reason);
+ };
+ let resumed;
+ try{
+  const before=inspect(await state(r.a));
+  assert.deepEqual(before.hand,['meditate-first','meditate-second']);
+  await deny(r.b,{...play,hero:'Kael'},/your own Hero|your Hero|own Hero|control/i);
+  await deny(r.a,{...play,cardUid:'wrong'},/actual Meditate/);
+  await deny(r.a,{...play,targetHero:'Aldric'},/only affects Kael/);
+  await deny(r.a,{...play,condition:'Guarded'},/current harmful Status/);
+  await deny(r.a,{...play,condition:null},/current harmful Status/);
+  fs.mkdirSync(file+'.tmp');
+  try{await deny(r.a,play,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(inspect(await state(r.b)),before);
+  const committed=await r.a.rpc(packet,op,play);
+  assert.equal(committed.type,'MECHANICS_COMMAND_ACK',committed.data.reason);
+  assert.deepEqual([committed.data.result.cardUid,committed.data.result.healed,committed.data.result.removed],
+   ['meditate-second',2,'Hexed']);
+  assert.equal((await r.a.rpc(packet,op,play)).data.duplicate,true);
+  const expected={...before,hp:before.hp+2,actions:before.actions-1,conditions:before.conditions.filter(row=>row!=='Hexed'),
+   hand:['meditate-first'],discard:['meditate-second']};
+  assert.deepEqual(inspect(await state(r.b)),expected);
+  assert.deepEqual(inspect(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  const rejoinToken3321=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Kael');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(inspect(await state(resumed)),expected);
+ }finally{resumed?.close();await r.close()}
+});
 
 test('H003-019 hosted Rite of Purification spends its exact card, removes one named Trap, and shares protected Holy Insight', {timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),r=await room({purification:true}),file=path.join(r.dir,r.name+'.json');
@@ -751,6 +802,88 @@ for(const [weapon,field,bodyField] of [['EQ061','runicApprenticeCasts1061','appr
   assert.deepEqual(uids(R.body(settled,'Vaelis').discard),['intellect-one','intellect-two']);
   assert.deepEqual(uids(settled.heroHand),['aldric-old','draw-top','draw-next','deck-bottom','extra-printed-draw']);
   assert.deepEqual(settled.enemyRules1074[field].Vaelis,receipt);
+ }finally{await r.close()}
+});
+
+test('H004-012 Archmage’s Staff prices the first actual Arcane card at zero outside an Encounter and saves its Round use',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ067'}});
+ const file=path.join(r.dir,r.name+'.json'),actor='Vaelis';
+ let resumed;
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const starting=await read();
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-R.body(starting,actor).actions})).type,'TURN_COMMAND_ACK');
+  const request={id:'archmage-first-intellect',cardUid:'intellect-one',recipient:'Aldric'};
+  const cast=(client,args)=>client.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,args);
+  const before=await read();
+  assert.equal(before.activeEncounter320??null,null);
+  assert.equal(before.equippedInstances1061.Vaelis.Weapon.instanceId,'held-intellect-archmage-staff');
+  assert.equal((await cast(r.b,request)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await cast(r.a,{...request,cardUid:'wrong-copy'})).data.reason,/exact held paid Arcane Intellect/);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await cast(r.a,request)).data.reason,/Arcane Intellect choice could not be saved/);
+   assert.deepEqual(await read(),before);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const first=await cast(r.a,request);
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.deepEqual(first.data.result,{cardsDrawn:2,awaitingDiscard:true,cost:0});
+  const afterFirst=await read(),body=R.body(afterFirst,actor),offer=R.currentArcaneIntellect1061(afterFirst);
+  assert.equal(body.actions,1);
+  assert.equal(body.archmageStaffRound32612,afterFirst.round);
+  assert.deepEqual(uids(body.hand),['intellect-two']);
+  assert.deepEqual(uids(body.discard),['intellect-one']);
+  assert.equal(offer.recipient,'Aldric');
+  assert.ok(afterFirst.adventureLog.some(line=>line.includes('Arcane Mastery: Arcane Intellect costs one fewer Action.')));
+  const token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,actor);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.equal(R.body((await resumed.canonical()).data.game,actor).archmageStaffRound32612,afterFirst.round);
+  assert.equal((await cast(resumed,request)).data.duplicate,true);
+  const answer={id:'archmage-intellect-discard',offerId:offer.id,discardUid:'draw-top'};
+  assert.equal((await resumed.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,answer)).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,answer)).type,'MECHANICS_COMMAND_ACK');
+  const second=await cast(resumed,{id:'archmage-second-intellect',cardUid:'intellect-two',recipient:'Aldric'});
+  assert.equal(second.type,'MECHANICS_COMMAND_ACK',second.data.reason);
+  const settled=await read(),spent=R.body(settled,actor),disk=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  assert.equal(spent.actions,0);
+  assert.equal(spent.archmageStaffRound32612,settled.round);
+  assert.deepEqual(uids(spent.discard),['intellect-one','intellect-two']);
+  assert.equal(R.currentArcaneIntellect1061(settled).recipient,'Aldric');
+  assert.equal(R.body(disk,actor).archmageStaffRound32612,settled.round);
+ }finally{resumed?.close();await r.close()}
+});
+
+test('H004-012 Archmage’s Staff uses the next Action if the paid Arcane Ward already used Arcane Mastery',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),Ward=require('../public/arcane-ward-1061.js');
+ const r=await room({arcaneIntellect:{weapon:'EQ067',arcane:true}});
+ try{
+  const before=(await r.b.canonical()).data.game;
+  const place=await r.a.rpc('MECHANICS_COMMAND',Ward.op,{cardUid:'intellect-ward',tileKey:'0,0'});
+  assert.equal(place.type,'MECHANICS_COMMAND_ACK',place.data.reason);
+  assert.equal(place.data.result.cost,1);
+  const afterWard=(await r.b.canonical()).data.game;
+  assert.equal(R.body(afterWard,'Vaelis').archmageStaffRound32612,before.round);
+  const paid=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{cardUid:'intellect-one',recipient:'Aldric'});
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual(paid.data.result,{cardsDrawn:2,waived:true});
+  const settled=(await r.b.canonical()).data.game;
+  assert.equal(R.body(settled,'Vaelis').actions,R.body(before,'Vaelis').actions-2);
+  assert.equal(R.body(settled,'Vaelis').archmageStaffRound32612,before.round);
+  assert.deepEqual(uids(R.body(settled,'Vaelis').discard),['intellect-ward','intellect-one']);
+  assert.equal(R.currentArcaneIntellect1061(settled),null);
+ }finally{await r.close()}
+});
+
+test('H004-012 Archmage’s Staff keeps the Encounter Spell Echo route separate',{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ067',encounter:true}});
+ try{
+  const before=(await r.b.canonical()).data.game;
+  const cast=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{cardUid:'intellect-one',recipient:'Aldric'});
+  assert.equal(cast.type,'MECHANICS_COMMAND_REJECTED',cast.data.reason);
+  assert.match(cast.data.reason,/exact held paid Arcane Intellect/);
+  assert.deepEqual((await r.b.canonical()).data.game,before);
  }finally{await r.close()}
 });
 

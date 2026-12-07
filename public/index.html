@@ -6311,7 +6311,6 @@ function discardOneHeroRuntime(h,resolvingCard=null,showInLog=false){
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
  if(id==='H009-009'||id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h,c);return true}
- if(id==='H009-012'){healHeroBy(h,2,c.name);removeOneHarmful(h);return true}
  if(id==='H009-010'){addHeroCondition(h,'Guarded');st.connectedAttackThisTurn=true;return true}
  if(id==='H009-011'){st.nextAttackBonus=(st.nextAttackBonus||0)+2;return true}
  if(id==='H009-013'){st.nextCardDiscount=1;return true}

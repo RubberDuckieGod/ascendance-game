@@ -47,6 +47,35 @@ test('Animal Speech uses the short normal Exploration Deck and can keep its orig
 
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('Meditate uses printed recovery and exactly one eligible harmful Status even at maximum Health',()=>{
+ const S=require('../public/status-rules-33627.js');
+ for(const [conditions,condition,missingHealth,want] of [
+  [['Rooted','Hexed','Guarded'],'Hexed',4,2],
+  [['Rooted','Guarded'],'Rooted',0,0],
+  [['Guarded'],null,1,1],
+  [['Cursed','Rooted'],null,2,2],
+  [['Diseased'],null,2,1],
+ ]){
+  const g=game(),hero='Kael';
+  g.activeHero=hero;g.partyHeroes.push(hero);
+  const card={id:'H009-012',uid:'kael-med',cost:1,speed:'Action'};
+  const kael=g.heroRuntimeStates.Kael={x:0,y:0,hp:8,maxHp:8,actions:1,conditions:[...conditions],hand:[card],discard:[]};
+  kael.hp=S.maxHp(g,hero)-missingHealth;
+  const before=structuredClone(g);
+  const play={cardId:card.id,cardUid:card.uid,...(condition?{condition}:{})};
+  assert.match(R.playCard(g,hero,{...play,condition:'Guarded'}).error,/current harmful Status/);
+  assert.deepEqual(g,before);
+  const result=R.playCard(g,hero,play);
+  assert.deepEqual([result.healed,result.removed,result.cost,result.cardUid],[want,condition,1,card.uid]);
+  assert.equal(kael.hp,before.heroRuntimeStates.Kael.hp+want);
+  assert.deepEqual(kael.conditions,conditions.filter(name=>name!==condition));
+  assert.deepEqual(kael.hand,[]);
+  assert.deepEqual(kael.discard,[card]);
+  assert.equal(kael.actions,0);
+  assert.equal(g.hp,before.hp);
+ }
+});
+
 test('Rowan Camouflage spends one held copy and expires at his next activation, including one in the same Round',()=>{
  const S=require('../public/status-rules-33627.js'),g=game(),hero='Rowan';
  const card={id:'H005-010',uid:'camouflage-first',cost:1,speed:'Action'};
