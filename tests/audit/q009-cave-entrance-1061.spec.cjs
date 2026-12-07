@@ -225,18 +225,21 @@ caveTest('Q006 explores from Stonebrook through the War Camp to Prison Pens in a
     await page.locator('#placements').getByRole('button', { name: 'Place E · rotate 0°', exact: true }).click();
     await page.waitForFunction(({ x, id }) => !pLoc && g.tiles[`${x},0`]?.id === id, { x, id });
   };
-  const enter = async x => {
+  const enter = async (x, id) => {
     await page.locator(`.tile[data-key="${x},0"] .tname`).click();
     await page.waitForFunction(x => heroPos('Aldric').x === x && !pEnc && !pSearch, x);
+    const firstVisit = page.locator(`#firstVisitDialog1061[data-first-visit-feature1061="${id}"]`);
+    await firstVisit.getByRole('button', { name: /Decline this feature|No eligible option — continue/ }).click();
+    await expect(firstVisit).toBeHidden();
   };
   await explore(1, 'Goblin Encampment', 'L010');
-  await enter(1);
+  await enter(1, 'L010');
   await explore(2, 'Goblin War Camp', 'L019');
   if (await page.evaluate(round => g.round === round && g.phase === 'Hero Phase', starting.round)) {
     await page.locator('#pass32521').click();
   }
   await page.waitForFunction(round => g.round > round && g.phase === 'Hero Phase', starting.round);
-  await enter(2);
+  await enter(2, 'L019');
   await explore(3, 'Prison Pens', 'L023');
   expect(await page.evaluate(() => ({
     hero: heroPos('Aldric'), board: Object.values(g.tiles).map(tile => tile.id),

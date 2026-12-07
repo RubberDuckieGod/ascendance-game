@@ -1160,7 +1160,7 @@ test('Q006 room Explore pays once to place the Prison Pens from the War Camp and
   await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
   return socket;
  };
- const draw=socket=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L020','L023']});
+ const draw=socket=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L023']});
  const place=(socket,edges=pens.edges)=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L023',x:2,y:0,edges});
  const board=socket=>socket.canonical().then(snapshot=>snapshot.data.game);
  let proc;
