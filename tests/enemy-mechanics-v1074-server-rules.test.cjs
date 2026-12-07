@@ -13389,6 +13389,106 @@ for(const ember of [false,true])test(ember?'LT147 Steel Longsword Riposte applie
  if(ember)assert.deepEqual(restored[W.dragonfireField].Lyra,pick.dragonfire);
 });
 
+for(const scenario of ['marked attacker','different attacker','Tribal Blessing'])test(`EQ125 Steel Longsword Riposte verifies ${scenario}`,async()=>{
+ const markedAttacker=scenario!=='different attacker',healing=scenario==='Tribal Blessing';
+ const {a:bearer,b:wearer,name}=await room('E001',{owner:'Aldric',peer:'Lyra',enemy:{hp:24,max:24,armor:1},setup(g,first){
+  Object.assign(g.campaign,{currentQuest:'Q013',activeEvent:'WE005',questStatus:{Q013:'Available'}});
+  g.partyHeroes=['Aldric','Lyra'];g.activeHero='Aldric';g.hero.x=1;
+  g.equipped.Aldric.Weapon='EQ125';g.equipped.Lyra.Weapon='EQ004';
+  g.lyra.conditions=[{name:'Barrier',remaining:1}];
+  g.tiles['0,0'].enemies.push({...copy(first),enemyUid1074:'riposte-other-raider'});
+  if(healing)g.tiles['0,0'].enemies.push({...copy(C.byId.E005),enemyId:'E005',enemyUid1074:'guided-riposte-shaman',
+   conditions:[],enemyState1074:{}});
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const receiptField=W.steelLongswordRiposteField,guides=game=>game.enemyRules1074.receipts.guidingLight1061;
+ const initial=await read(bearer),[marked,other]=initial.tiles['0,0'].enemies;
+ const markedId=marked.roomEnemyId3301,attackerId=markedAttacker?markedId:other.roomEnemyId3301;
+ const open=damagePacket(initial,2,{attackerId:'Aldric',attackerKind:'hero',isAttack:true,ranged:true,melee:false,
+  weaponAttack:true,equipmentCard1061:'BASIC'},markedId);
+ assert.equal((await bearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment'})).type,'TURN_COMMAND_ACK');
+ const armed=await bearer.rpc('COMBAT_COMMAND','',{id:open.event.attack.eventId,changes:open.changes,enemyEvents1074:[open.event]});
+ assert.equal(armed.type,'COMBAT_COMMAND_ACK',armed.data.reason);
+ const mark={round:1,enemyId:markedId};
+ assert.deepEqual(guides(await read(wearer)),{Aldric:mark});
+ assert.equal((await bearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=bearer.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await bearer.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const before=(await bearer.canonical()).data,phase=copy(before.game),enemy=W.find(phase,attackerId,false).en;
+ phase.phase='World Phase';
+ await W.activationStart(phase,enemy);
+ const health=phase.lyra.hp;
+ assert.equal(S.heroDamage(phase,'Lyra',1,{isAttack:true,meleeAttack:true,damageType:'Physical'}),0);
+ const hit={hitId:enemy.enemyState1074.activationToken+'/1',melee:true,enemyId:attackerId,enemyKey:'0,0',
+  enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),heroHpBefore:health,heroHpAfter:phase.lyra.hp,
+  heroConditions:copy(phase.lyra.conditions),enemyConditions:copy(enemy.conditions)};
+ const ask=(id,witness=hit,client=bearer)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',[receiptField]:witness,
+ }),m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await ask('riposte-unassigned-worker',hit,wearer)).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.match((await ask('riposte-damaged',{...hit,heroHpAfter:health-1})).data.reason,/dealt no damage/);
+ const ordinary=copy(phase);delete ordinary.enemyRules1074.receipts.guidingLight1061;
+ const ordinaryAttack=W.steelLongswordRiposte(ordinary,'Lyra',W.find(ordinary,attackerId,false).en,hit).receipt;
+ const approved=await ask('riposte-guiding-light'),pick=approved.data.riposte;
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ assert.equal(pick.enemyId,attackerId);
+ assert.equal(pick.damage,ordinaryAttack.damage+Number(markedAttacker));
+ assert.equal(pick.hpAfter,enemy.hp-pick.damage);
+ if(markedAttacker){
+  assert.deepEqual(pick.guidingLight1061,{...mark,owner:'Aldric',usedBy:'Lyra',damageBonus:1,
+   math:{minimum:1,withoutBonus:ordinaryAttack.damage}});
+ }else assert.equal(pick.guidingLight1061,undefined);
+ assert.deepEqual((await ask('riposte-guiding-light-replay')).data.riposte,pick);
+ assert.deepEqual(guides(await read(wearer)),{Aldric:mark});
+
+ const local=W.steelLongswordRiposte(phase,'Lyra',enemy,hit);
+ assert.deepEqual(local.receipt,pick);
+ W.activationEnd(phase,enemy);
+ const next={...before,game:{...phase,round:phase.round+1,phase:'Hero Phase'}};
+ const submit=state=>bearer.wait(bearer.send('ROUND_RESOLVE_RESULT',{
+  token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state,
+ }),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ if(markedAttacker){
+  const stillArmed=copy(next);guides(stillArmed.game).Aldric=mark;
+  assert.match((await submit(stillArmed)).data.reason,/must spend Guiding Light/);
+  const missingDamage=copy(next);W.find(missingDamage.game,attackerId,false).en.hp++;
+  assert.match((await submit(missingDamage)).data.reason,/Guiding Light attack damage/);
+ }
+ if(healing){
+  const shaman=W.find(phase,'guided-riposte-shaman',false).en,afterHp=pick.hpAfter+1;
+  const activationToken=`${W.phaseToken(phase)}:${shaman.enemyUid1074}:1`;
+  const id='guided-riposte-tribal-blessing',recovery=await bearer.wait(bearer.send('ENEMY_CHOICE_REQUEST1074',{
+   id,phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,targetId:'Lyra',sourceUid:shaman.roomEnemyId3301,
+   dragonfireRecovery1061:{eventId:pick.hitId,targetId:attackerId,sourceId:shaman.roomEnemyId3301,activationToken,
+    tileKey:'0,0',ability:'E005.TribalBlessing',beforeHp:pick.hpAfter,afterHp},
+  }),m=>m.data?.id===id);
+  assert.equal(recovery.data.recovery?.afterHp,afterHp,recovery.data.reason);
+  W.activationStart(phase,shaman);
+  assert.equal(enemy.hp,afterHp);
+ }
+ const expectedHealth=enemy.hp;
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await submit(next)).data.reason,/Steel Longsword Riposte could not be saved/);
+  assert.equal(W.find(await read(wearer),attackerId,false).en.hp,pick.hpBefore);
+  assert.deepEqual(guides(await read(wearer)),{Aldric:mark});
+ }finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual((await ask('riposte-rollback-replay')).data.riposte,pick);
+ const saved=await submit(next);
+ assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,'Lyra');
+ await restored.wait(restored.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+ for(const game of [await read(bearer),await read(restored),JSON.parse(fs.readFileSync(file,'utf8')).state.game]){
+  assert.equal(W.find(game,attackerId,false).en.hp,expectedHealth);
+  assert.deepEqual(game[receiptField],pick);
+  assert.deepEqual(guides(game),{Aldric:markedAttacker?{...mark,usedBy:'Lyra'}:mark});
+ }
+});
+
 for(const lethal of [false,true])test(lethal?'Trophy Hunter settles the lethal Steel Longsword Riposte in the Goblin King’s immediate job':
  'Steel Longsword Riposte binds to the Goblin King’s exact immediate job and stays spent in the ordinary phase',{timeout:20000},async()=>{
  const kept={id:'H002-001',name:'Quick Slash',uid:'immediate-unused-lyra-card',cost:1,speed:'Action'};

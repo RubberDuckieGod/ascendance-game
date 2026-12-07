@@ -363,26 +363,39 @@ async function loadFileAfterReload(page, file) {
   await expect(page.locator('#gameLobby')).toHaveClass(/\bhidden\b/);
 }
 
-async function checkCrafting(page, learned) {
+function replicaCraftView() {
+  const ids = ['LT032', 'LT073', 'LT069'];
+  const held = id => g.inventory.Garruk.filter(row => row.id === id).reduce((sum, row) => sum + row.qty, 0);
+  return {
+    quest: g.campaign.currentQuest, site: g.tiles['0,0'].id, instance: g.campaign.instanceId32537,
+    learned: g.campaign.goblinSignalMethods1061 === true,
+    held: Object.fromEntries(ids.map(id => [id, held(id)])), stock: g.lootDeck, spent: g.lootDiscard,
+    gold: g.gold, actions: heroActionCount('Garruk'), items: g.partyQuestItems,
+  };
+}
+
+async function checkCrafting(page, learned, earned = false) {
   // Move the restored campaign to a completed-quest Downtime with the actual L088 Workbench.
-  await page.evaluate(() => {
+  await page.evaluate(earned => {
     if (!ascMasterworksDowntimeCapability1061.enabled(g)) throw Error('Restored Masterworks campaign is unavailable.');
     const site = structuredClone(LOCS.find(tile => tile.id === 'L088'));
     Object.assign(site, { revealed: true, visited: true, revealResolved: true, enemies: [] });
     g.tiles = { '0,0': site };
+    if (earned) Object.assign(g.campaign, { currentQuest: 'Q025', activeEvent: 'WE009' });
     const quest = g.campaign.currentQuest;
-    const outcome = { quest, day: 1, outcome: 'Completed' };
+    const day = earned ? 15 : 1;
+    const outcome = { quest, day, outcome: 'Completed' };
     Object.assign(g.campaign, {
-      day: 2, downtime: true, lastQuestOutcome: outcome, history: [outcome],
+      day: day + 1, downtime: true, lastQuestOutcome: outcome, history: [...(g.campaign.history || []), outcome],
       afterQuestExplore32920: { active: false }, afterQuestExploreDismissed32920: { [quest]: true },
       serviceAccess: { L088: true }, professionMastery3280: { Artificing: 4 }, factionReputation3342: {},
     });
     g.campaign.questStatus[quest] = 'Completed';
     // The Council Workshop was declined on an earlier visit in this campaign.
-    ascFirstVisit1061.campaignState(g).used.L088 = { hero: 'Garruk', quest, day: 1, declined: true };
-    for (const material of ['LT032', 'LT073', 'LT069']) addInventoryItem('Garruk', material, 'loot', 1);
+    ascFirstVisit1061.campaignState(g).used.L088 = { hero: 'Garruk', quest, day, declined: true };
+    if (!earned) for (const material of ['LT032', 'LT073', 'LT069']) addInventoryItem('Garruk', material, 'loot', 1);
     render();
-  });
+  }, earned);
   await page.getByRole('button', { name: 'Downtime: Shop / Sell / Trade / Craft / Equipment', exact: true }).click();
   await page.locator('#invTabDowntime').click();
   const activity = page.locator('[data-downtime-hero33622="Garruk"]');
@@ -392,6 +405,7 @@ async function checkCrafting(page, learned) {
   await page.locator('#craftSearch').fill('CR166');
   const recipe = page.locator('#craftingList .craftRecipe').filter({ hasText: 'CR166 — Goblin Signal Replica' });
   await expect(recipe).toContainText('Tool: Workbench');
+  await expect(recipe.locator('.craftMeta')).toContainText('Tier III · 3 Actions · 25 Gold');
   for (const material of ['Copper Ore', 'Goblin Banner Scrap', 'Runic Ink']) {
     await expect(recipe).toContainText(`${material} x1`);
   }
@@ -401,13 +415,15 @@ async function checkCrafting(page, learned) {
     await expect(button).toBeDisabled();
     return;
   }
-  const expectedGold = await page.evaluate(() => g.gold - 25);
+  const before = await page.evaluate(replicaCraftView);
+  const expectedGold = before.gold - 25;
   await expect(button).toBeEnabled();
   await button.click();
   await expect.poll(() => page.evaluate(() => ({
     gold: g.gold, replicas: g.partyQuestItems.filter(id => id === 'CRAFT:CR166:Goblin Signal Replica').length,
     remainingMaterials: g.inventory.Garruk.filter(item => ['LT032', 'LT073', 'LT069'].includes(item.id)),
   }))).toEqual({ gold: expectedGold, replicas: 1, remainingMaterials: [] });
+  return { before, after: await page.evaluate(replicaCraftView) };
 }
 
 signalTest('SD069 solo saves preserve the pending Encounter and its earned crafting unlock', async ({ page, server }) => {
@@ -4268,17 +4284,20 @@ function signalCaptainView(game=g){
  };
 }
 
-for(const online of [false,true]){
- signalTest(online?'LT073 Q004 Signal Flags grants one eligible copy after its own Captain in a room':
+for(const {online,craftReplica} of [{online:false},{online:true},{online:false,craftReplica:true}]){
+ signalTest(craftReplica?'CR166 solo earns three physical inputs and crafts one named party Replica at Ironhaven':
+  online?'LT073 Q004 Signal Flags grants one eligible copy after its own Captain in a room':
   'LT073 Q004 Signal Flags grants one eligible copy after its own Captain in solo',async({page,browser,server},info)=>{
+  if(craftReplica)info.setTimeout(65000);
   const errors=[],peerContext=online?await browser.newContext():null;
   let peer=peerContext?await peerContext.newPage():null;
   try{
    await open(page,server.url,errors);
    const initial=await seed(page,{online,quest:'Q004',location:'L006',encounter:'EN001',fixed:7,searchLimit:1});
-   const adjusted=await page.evaluate(online=>{
+   const adjusted=await page.evaluate(({online,craftReplica})=>{
     g.pool=g.pool.filter(tile=>tile.id!=='L006');
-    g.lootDeck=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078'];
+    g.lootDeck=[{id:'LT073',qty:2},{id:'LT073',qty:1,sealed:true},'LT078',
+     ...(craftReplica?['LT032','LT032','LT069','LT069']:[])];
     // Use physical equipped weapons and the Longsword’s named declaration for the full-health Captain.
     for(const [hero,weapon] of [['Garruk','EQ008'],...(online?[['Rowan','EQ020']]:[])]){
      g.equipped[hero]={Weapon:weapon,Accessory:[]};
@@ -4286,7 +4305,7 @@ for(const online of [false,true]){
     }
     render();
     return serializableGameState().game;
-   },online);
+   },{online,craftReplica});
    for(const key of ['pool','lootDeck','equipped','inventory','heroRuntimeStates'])initial.game[key]=adjusted[key];
    const before=await page.evaluate(signalCaptainView);
    const file=path.join(server.dir,room+'.json');
@@ -4334,7 +4353,7 @@ for(const online of [false,true]){
     await page.waitForFunction(()=>g.phase==='Hero Phase'&&runtimeHeroState('Garruk').actions>0);
    }
    await strike(peer??page,0);
-   const earned={...oneLeft,enemies:[],learned:true,stock:[{id:'LT073',qty:1},before.stock[1],'LT078'],
+   const earned={...oneLeft,enemies:[],learned:true,stock:[{id:'LT073',qty:1},...before.stock.slice(1)],
     banner:{...before.banner,Garruk:1}};
    await expect.poll(read).toEqual(earned);
    if(peer){
@@ -4346,9 +4365,45 @@ for(const online of [false,true]){
     await saveFile(page,saved);await loadFileAfterReload(page,saved);
     await expect.poll(read).toEqual(earned);
    }
-   expect(errors).toEqual([]);
-   await info.attach('lt073-q004-signal-captain-native-receipt',{contentType:'application/json',
+   if(craftReplica){
+    const paidSearches=[];
+    for(const checkpoint of [
+     {quest:'Q009',event:'WE003',day:5,site:'L031',itemId:'LT032'},
+     {quest:'Q014',event:'WE005',day:10,site:'L068',itemId:'LT069'},
+    ]){
+     await page.evaluate(({quest,event,day,site})=>{
+      const tile=structuredClone(LOCS.find(row=>row.id===site));
+      Object.assign(tile,{enemies:[],revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1});
+      Object.assign(g,{tiles:{'0,0':tile},pool:[],activeHero:'Garruk',phase:'Hero Phase'});
+      Object.assign(runtimeHeroState('Garruk'),{x:0,y:0,actions:3});
+      Object.assign(g.campaign,{currentQuest:quest,activeEvent:event,day,downtime:false,afterQuestExplore32920:{active:false}});
+      g.campaign.questStatus[quest]='Available';
+      g.searchDeck=[structuredClone(SEARCH.find(row=>row.id==='SD001'))];
+      render();
+     },checkpoint);
+     const start=await page.evaluate(replicaCraftView);
+     await drawSearch(page,'SD001','Hidden Cache');
+     await page.locator('#resolveSearch').click();
+     const reducedStock=[...start.stock];
+     reducedStock.splice(reducedStock.indexOf(checkpoint.itemId),1);
+     await expect.poll(()=>page.evaluate(replicaCraftView)).toEqual({...start,
+      held:{...start.held,[checkpoint.itemId]:1},stock:reducedStock,actions:start.actions-1});
+     paidSearches.push({before:start,after:await page.evaluate(replicaCraftView)});
+    }
+    const crafted=await checkCrafting(page,true,true);
+    expect(crafted.before).toMatchObject({quest:'Q025',site:'L088',learned:true,held:{LT032:1,LT073:1,LT069:1}});
+    expect(crafted.after).toEqual({...crafted.before,held:{LT032:0,LT073:0,LT069:0},
+     spent:[...crafted.before.spent,'LT032','LT073','LT069'],gold:crafted.before.gold-25,
+     items:[...crafted.before.items,'CRAFT:CR166:Goblin Signal Replica']});
+    const slot=path.join(server.dir,'cr166-earned-replica.ascendance.json');
+    await page.locator('#inventoryOverlay').getByRole('button',{name:'Close',exact:true}).click();
+    await saveFile(page,slot);await loadFileAfterReload(page,slot);
+    await expect.poll(()=>page.evaluate(replicaCraftView)).toEqual(crafted.after);
+    await info.attach('cr166-earned-signal-replica',{contentType:'application/json',
+     body:JSON.stringify({before,fighting,afterCaptain,earned,paidSearches,crafted,reopened:await page.evaluate(replicaCraftView)})});
+   }else await info.attach('lt073-q004-signal-captain-native-receipt',{contentType:'application/json',
     body:JSON.stringify({online,before,fighting,afterCaptain,earned:await read()})});
+   expect(errors).toEqual([]);
   }finally{if(peerContext)await peerContext.close();}
  });
 }

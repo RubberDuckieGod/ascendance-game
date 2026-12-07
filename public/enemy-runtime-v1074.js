@@ -3774,8 +3774,9 @@ function recordBastionDragonfire1061(game,hero,attack){
  if(target)recordRiposteDragonfire1061(target,{hero,enemyId:attack.enemyId,hpAfter:attack.after,dragonfire:attack.dragonfire});
 }
 function recordRiposteDragonfire1061(enemy,strike){
- if(strike?.dragonfire&&strike.hpAfter>0)dragonfirePhaseHits1061.set(enemy,{hero:strike.hero,targetId:strike.enemyId,
-  afterHp:strike.hpAfter,receipt:strike.dragonfire,phaseTxnId:equipmentPhaseId()});
+ const receipt=strike?.dragonfire??(strike?.guidingLight1061?{eventId:strike.hitId}:null);
+ if(receipt&&strike.hpAfter>0)dragonfirePhaseHits1061.set(enemy,{hero:strike.hero,targetId:strike.enemyId,
+  afterHp:strike.hpAfter,receipt,phaseTxnId:equipmentPhaseId()});
 }
 function queueDragonfireRecovery1061({effect,source,target,tileKey,beforeHp,afterHp}){
  const game=G(),phaseTxnId=equipmentPhaseId(),proof=dragonfirePhaseHits1061.get(target);

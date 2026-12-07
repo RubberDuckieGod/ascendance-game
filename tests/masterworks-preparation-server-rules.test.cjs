@@ -3303,6 +3303,95 @@ test('Stonebrook Workbench requires Q004 and provides other eligible recipes in 
  assert.deepEqual(game.inventory.Aldric,[{key:'equipment:EQ082',kind:'equipment',id:'EQ082',qty:1}]);
 });
 
+for(const spec of [
+ {id:'CR043',result:'EQ082',tier:'I',time:3,price:15,rarity:'Common',sentinel:'EQ001',donor:'EQ101',material:'LT049',support:'LT052'},
+ {id:'CR046',result:'EQ083',tier:'II',time:4,price:32,rarity:'Uncommon',sentinel:'EQ089',donor:'EQ084',material:'LT051',support:'LT038'},
+])test(`${spec.id} spends its last salvaged input on one stocked Ironhaven Workbench result`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stocked-leather-workbench-'));
+ const port=await reservePort(),file=path.join(dir,`${room}.json`),game=fixture(),players=[];
+ const equipment=id=>({key:`equipment:${id}`,kind:'equipment',id,qty:1});
+ const ingredients=[[spec.material,3],[spec.support,1]];
+ const recipe=legacy.recipe(spec.id);
+ assert.deepEqual([recipe.profession,recipe.tool,recipe.tier,recipe.actions,recipe.gold,recipe.resultId],
+  ['Leatherworking','Workbench',spec.tier,spec.time,spec.price,spec.result]);
+ assert.deepEqual(recipe.materials.map(({id,qty})=>[id,qty]),ingredients);
+
+ game.actions=2;
+ game.campaign.professionMastery3280.Blacksmithing=spec.tier==='I'?0:2;
+ game.inventory.Aldric=[item(spec.material,2),item(spec.support,1),equipment(spec.donor)];
+ game.lootDeck=[spec.material,'LT031'];
+ game.equipmentDecks={Uncommon:[],Rare:['EQ103'],[spec.rarity]:[spec.sentinel,spec.result]};
+ await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+ let host;
+ try{
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');
+  players.push(owner,peer);
+  const read=async()=> (await peer.state()).data.game;
+  const initial=await read();
+  const [donor]=salvage.options(initial,'Aldric');
+  assert.ok(donor,'The held donor and finite output must be offered for Salvage.');
+  assert.deepEqual([donor.itemId,donor.materialId,donor.quantity],[spec.donor,spec.material,1]);
+  const salvaged=await owner.command({id:'salvage-third-hide',type:'DT09',token:prep.token(initial),itemRef:donor.itemRef});
+  assert.equal(salvaged.type,'DOWNTIME_COMMAND_ACK',salvaged.data.reason);
+  const earned=await read();
+  assert.deepEqual(earned.inventory.Aldric,[item(spec.material,3),item(spec.support,1)]);
+  assert.ok(!earned.lootDeck.includes(spec.material));
+  assert.deepEqual(Object.values(earned.equipmentDecks).flat().filter(id=>id===spec.donor),[spec.donor]);
+  assert.equal(earned.gold,initial.gold);
+  assert.equal(earned.actions,initial.actions);
+
+  const token=legacy.token(earned);
+  const craft={id:'craft-stashed-hide',op:'CRAFT_RECIPE',type:'CraftRecipe',token,recipeId:spec.id};
+  assert.match((await owner.command({...craft,id:'before-craft-activity'})).data.reason,/Choose Craft/);
+  const activity=await owner.command({id:'choose-leatherworking',op:'ACTIVITY',type:'Craft',token});
+  assert.equal(activity.type,'DOWNTIME_COMMAND_ACK',activity.data.reason);
+  const ready=await read();
+  assert.equal(legacy.availableTool(ready,'Aldric','Workbench')?.id,'L088');
+  assert.equal(legacy.availableTool(ready,'Lyra','Workbench'),null);
+  for(const [mutate,reason] of [
+   [trial=>{trial.campaign.facilityChanges={L088:{disabled:['Workbench']}}},/Requires Workbench/],
+   [trial=>{trial.gold=spec.price-1},/Gold/],
+   [trial=>{trial.inventory.Aldric[0].qty=2},/Missing/],
+   [trial=>{trial.equipmentDecks[spec.rarity]=[spec.sentinel]},/requires an available card/i],
+   ...(spec.tier==='II'?[[trial=>{trial.campaign.professionMastery3280.Blacksmithing=0},/Blacksmithing Tier II/]]:[]),
+  ]){
+   const trial=structuredClone(ready);mutate(trial);
+   const unchanged=structuredClone(trial);
+   assert.match(legacy.craft(trial,'Aldric',spec.id).error,reason);
+   assert.deepEqual(trial,unchanged);
+  }
+  assert.match((await peer.command({...craft,hero:'Aldric'})).data.reason,/own connected Hero/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await owner.command(craft)).data.reason,/could not be saved/);
+   assert.deepEqual(await read(),ready);
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await owner.command(craft);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.equal(accepted.data.result.goldSpent,spec.price);
+  assert.deepEqual(accepted.data.result.materials.map(({id,qty})=>[id,qty]),ingredients);
+  const verify=settled=>{
+   assert.deepEqual(settled.inventory.Aldric,[equipment(spec.result)]);
+   assert.deepEqual(settled.equipmentDecks[spec.rarity],[spec.sentinel]);
+   assert.deepEqual(settled.lootDiscard,[...ready.lootDiscard,spec.material,spec.material,spec.material,spec.support]);
+   assert.equal(settled.gold,ready.gold-spec.price);
+   for(const field of ['actions','equipped','lootDeck'])assert.deepEqual(settled[field],ready[field],field);
+  };
+  verify(await read());
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const rejoined=await connect(port,'Aldric',owner.token);players.push(rejoined);
+  assert.equal((await rejoined.command(craft)).data.duplicate,true);
+  verify((await rejoined.state()).data.game);
+  verify(JSON.parse(await fs.readFile(file,'utf8')).state.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('Q006 credits the fourth Prisoner only after the authenticated freeing Hero escorts them to Stonebrook',{timeout:30000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-q006-prisoner-room-')),players=[];
  const rules=require('../public/q006-prisoners-1061.js'),W=require('../public/enemy-world-v1074.js');

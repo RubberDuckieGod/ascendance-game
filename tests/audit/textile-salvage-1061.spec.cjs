@@ -2,7 +2,7 @@
 const {test,expect}=require('@playwright/test');
 const cases=[
  {ingredient:'LT049',spent:3,name:'Leather Hide',donor:'EQ101',result:'EQ082',rarity:'Common',recipe:'CR043',cost:15,support:'LT052',supportQuantity:1},
- {ingredient:'LT051',spent:3,name:'Fine Leather',donor:'EQ084',result:'EQ083',rarity:'Uncommon',recipe:'CR046',cost:32,support:'LT038',supportQuantity:1},
+ {ingredient:'LT051',spent:3,name:'Fine Leather',donor:'EQ107',result:'EQ083',rarity:'Uncommon',recipe:'CR046',cost:32,support:'LT038',supportQuantity:1},
  {ingredient:'LT052',spent:1,name:'Linen Cloth',donor:'EQ081',result:'EQ082',rarity:'Common',recipe:'CR043',cost:15,support:'LT049',supportQuantity:3},
  {ingredient:'LT052',spent:3,name:'Linen Cloth',donor:'EQ081',result:'EQ095',rarity:'Common',recipe:'CR045',cost:18,support:'LT057',supportQuantity:1,site:'L000',quest:'Q001'}
 ];

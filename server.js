@@ -5845,6 +5845,15 @@ function validatePhaseSteelLongswordRiposte1061(job,before,next,braceRewards){
  const field=enemyWorld1074.steelLongswordRiposteField,play=job?.steelLongswordRiposte1061;
  const expected=play?.receipt??before[field]??null;
  if(!isDeepStrictEqual(next[field]??null,expected))return 'The Enemy phase must include exactly the approved Steel Longsword Riposte.';
+ const guided=phaseGuidedSteelRiposte1061(job);
+ if(guided){
+  const {owner,round,enemyId,usedBy}=expected.guidingLight1061;
+  const mark=next.enemyRules1074?.receipts?.guidingLight1061?.[owner];
+  if(!isDeepStrictEqual(mark,{round,enemyId,usedBy}))return 'The Enemy phase must spend Guiding Light on the approved Steel Longsword Riposte.';
+  const recoveries=[...(job.dragonfireRecoveries1061?.values()||[])].map(entry=>entry.receipt);
+  if(Number(enemyMap3301(next).get(enemyId)?.enemy?.hp||0)>dragonfireRecovery1061.healthLimit(next,guided,recoveries))
+   return 'The Enemy phase must apply the Guiding Light attack damage to the original attacker.';
+ }
  if(!play?.defeated)return null;
  if(Number(enemyMap3301(next).get(expected.enemyId)?.enemy?.hp||0)>0)
   return 'The Enemy phase must include the attacker defeated by Steel Longsword Riposte.';
@@ -5852,6 +5861,11 @@ function validatePhaseSteelLongswordRiposte1061(job,before,next,braceRewards){
   hero:expected.hero,enemyId:expected.enemyId,reaction:'Steel Longsword Riposte',reward:{used:false},
  }],braceRewards);
  return null;
+}
+function phaseGuidedSteelRiposte1061(job){
+ const strike=job?.steelLongswordRiposte1061?.receipt;
+ return strike?.guidingLight1061?{hero:strike.hero,targetId:strike.enemyId,afterHp:strike.hpAfter,
+  receipt:{eventId:strike.hitId}}:null;
 }
 function shieldBashChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediate=r.enemyActivation1074,job=equipmentReactionJob1061(r,ws,cmd,g);
@@ -6558,7 +6572,7 @@ function dragonfireRecoveryChoice1061(r,rn,ws,id,cmd,g,reject){
   return strike?[{hero:strike.hero,targetId:strike.targetId,afterHp:strike.afterHp,receipt:strike}]:[];
  });
  const proof=[...phaseDragonfireReceipts1061(job),...phaseChannelAttacks1061(job),...phaseStarterAttacks1061(job),...verifiedCounters,
-  phaseSteelPerfectRiposte1061(job)].find(entry=>entry?.hero===cmd.targetId&&entry.receipt.eventId===witness.eventId);
+  phaseSteelPerfectRiposte1061(job),phaseGuidedSteelRiposte1061(job)].find(entry=>entry?.hero===cmd.targetId&&entry.receipt.eventId===witness.eventId);
  if(!proof){reject('Ember recovery requires the already approved strike.');return}
  const answer=receipt=>send(ws,{type:'ENEMY_CHOICE_RESULT1074',room:rn,from:'SERVER',data:{id,recovery:receipt}});
  const claims=job.dragonfireRecoveries1061??=new Map(),key=JSON.stringify([witness.eventId,witness.activationToken]);
