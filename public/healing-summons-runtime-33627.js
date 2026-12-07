@@ -832,6 +832,12 @@ async function playChosenCard(card,h,choices){
  }else if(card.id==='H016-011'){
   args.targetHero=await choose(options.heroes,'Ancestor’s Blessing: choose one Hero in Asha’s Location',heroDisplayName,true);
   if(!args.targetHero)return {cancelled:true};
+ }else if(card.id==='H009-012'){
+  const eligible=R.removableHarmfulStatuses(g,h);
+  if(eligible.length){
+   args.condition=await choose(eligible,'Meditate: choose one harmful Status to remove',status=>status,true,'Keep Card');
+   if(!args.condition)return {cancelled:true};
+  }
  }else if(card.id==='H016-012'){
   const targets=R.cleansingSmokeTargets(g,h);
   if(!targets.length){const error='Cleansing Smoke needs a Hero here with a removable harmful Status Effect.';log(error);return {error}}

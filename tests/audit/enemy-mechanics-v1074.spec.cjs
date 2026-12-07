@@ -538,6 +538,63 @@ for(const multi of [false,true])test(`H005-012 ${multi?'hosted':'solo'} native E
  }finally{await room.close()}
 });
 
+for(const multi of [false,true]){
+ test(`H009-012 Meditate heals and removes one named harmful Status in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Kael','Aldric']:['Kael'],turnActions:{Kael:3},
+   heroes:{Kael:{hp:4,maxHp:8,conditions:['Rooted','Hexed','Guarded']}},cards:{Kael:['H009-012','H009-012']}},multi);
+  const [owner]=room.pages,prompts=[];
+  const listen=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  };
+  room.pages.forEach(listen);
+  const view=game=>{
+   const kael=game.heroRuntimeStates.Kael;
+   return {hp:kael.hp,actions:kael.actions,conditions:[...kael.conditions].sort(),
+    hand:kael.hand.map(card=>card.uid),discard:kael.discard.map(card=>card.uid),aldricHp:game.hp};
+  };
+  const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Meditate/});
+  const choice=owner.getByRole('dialog',{name:'Meditate: choose one harmful Status to remove',exact:true});
+  try{
+   const before=await read(owner);
+   expect(before).toMatchObject({hp:4,actions:3,conditions:['Guarded','Hexed','Rooted']});
+   expect(before.hand).toHaveLength(2);
+   await play.nth(1).click();
+   await expect(choice.getByRole('button',{name:'Hexed',exact:true})).toBeVisible();
+   await expect(choice.getByRole('button',{name:'Rooted',exact:true})).toBeVisible();
+   await expect(choice.getByRole('button',{name:'Guarded',exact:true})).toHaveCount(0);
+   await choice.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+
+   await play.nth(1).click();
+   await choice.getByRole('button',{name:'Hexed',exact:true}).click();
+   const first={...before,hp:6,actions:2,conditions:['Guarded','Rooted'],hand:[before.hand[0]],discard:[before.hand[1]]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(first);
+   await play.click();
+   await expect(choice.getByRole('button',{name:'Hexed',exact:true})).toHaveCount(0);
+   await choice.getByRole('button',{name:'Rooted',exact:true}).click();
+   const settled={...first,hp:8,actions:1,conditions:['Guarded'],hand:[],discard:[...first.discard,before.hand[0]]};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(settled);
+
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Meditate settled'));
+    await open(owner);
+    await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','MEDITATE-RELOAD','Kael');lobbyClose();applyLoadedSave(payload)},saved);
+   }
+   listen(owner);
+   await expect.poll(()=>read(owner)).toEqual(settled);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(settled);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(settled);
+   }
+   expect(prompts).toEqual([]);
+   await info.attach('meditate-physical-copy-and-status',{body:JSON.stringify({before,first,settled}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const multi of [false,true])for(const discard of [false,true]){
  test(`H007-011 Animal Speech ${discard?'discards one named Exploration Location':'keeps both named Exploration Locations'} in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const room=await setup(browser,{party:multi?['Thorne','Aldric']:['Thorne'],turnActions:{Thorne:2},
@@ -784,6 +841,50 @@ for(const [weapon,record] of [['EQ061','runicApprenticeCasts1061'],['EQ074','run
   await expect.poll(()=>read(peer)).toEqual(paid);
   expect(native).toEqual([]);
   await info.attach('arcane-intellect-encounter-discount',{body:JSON.stringify({weapon,before,discounted,paid}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-012 hosted native Archmage’s Staff discounts only the first paid Arcane Intellect outside an Encounter',async({browser},info)=>{
+ const hero='Vaelis',weapon='EQ067';
+ const room=await setup(browser,{party:[hero,'Mira'],actor:hero,turnActions:{Vaelis:1},
+  equipped:{Vaelis:{Weapon:weapon}},equippedInstances:{Vaelis:{Weapon:{id:weapon,instanceId:'native-intellect-archmage'}}},
+  cards:{Vaelis:['H004-012','H004-012'],Mira:['H010-001']},deckCards:{Mira:['H010-003','H010-004','H010-005','H010-006']}},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const vaelis=runtimeHeroState('Vaelis'),mira=runtimeHeroState('Mira');
+  return {round:g.round,actions:vaelis.actions,use:vaelis.archmageStaffRound32612??null,
+   activeEncounter:g.activeEncounter320?.token??null,equipped:g.equipped.Vaelis.Weapon,
+   held:vaelis.hand.map(card=>card.uid),paid:vaelis.discard.map(card=>card.uid),
+   hand:mira.hand.map(card=>card.uid),deck:mira.deck.map(card=>card.uid),discard:mira.discard.map(card=>card.uid),
+   pending:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null};
+ });
+ const choose=async()=>{
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).first().click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+ };
+ try{
+  const before=await read(peer),[first,second]=before.held;
+  expect(before).toMatchObject({actions:1,use:null,activeEncounter:null,equipped:weapon,
+   held:[expect.any(String),expect.any(String)],pending:null});
+  await choose();
+  const free={...before,use:before.round,held:[second],paid:[first],hand:[...before.hand,...before.deck.slice(0,2)],
+   deck:before.deck.slice(2),pending:'Mira'};
+  await expect.poll(()=>read(peer)).toEqual(free);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(free);
+  await peer.getByRole('button',{name:/Arcane Intellect — discard for .*Mira/}).click();
+  const discard=peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/});
+  await discard.getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+  const resolved={...free,hand:[...before.hand,before.deck[1]],discard:[before.deck[0]],pending:null};
+  await expect.poll(()=>read(owner)).toEqual(resolved);
+  await choose();
+  const paid={...resolved,actions:0,held:[],paid:[first,second],hand:[...resolved.hand,...resolved.deck],deck:[],pending:'Mira'};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-archmage-round-use',{body:JSON.stringify({before,free,resolved,paid}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

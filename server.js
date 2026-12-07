@@ -399,13 +399,13 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
   if(actionError){reject(actionError);return;}
   const encounter=encounterCompletion33627.capture(trial);
   const freeCast=freeTimeStop||!!realityCard;
-  const {staff,wand}=freeCast?{}:arcaneWard1061.priceArcaneAction(trial,caster,{
+  const {staff,wand,archmage}=freeCast?{}:arcaneWard1061.priceArcaneAction(trial,caster,{
    printedCost:card.cost,encounterToken:encounter?.aliveCount?encounter.token:null});
   const spellClaim={cardId:card.id,cardUid:card.uid,round:trial.round};
   const firstSpell=runicSpellweaverScope1061(trial,actor,card,spellClaim);
   const innate=!!firstSpell&&!firstSpell.previous&&caster.playedSpellRound!==trial.round;
   const parallel=!freeCast&&!wand&&runicVaelisParallel1061(trial,actor,card);
-  const cost=freeCast||wand?0:runicVaelisPrice1061(trial,actor,card,{staff:!!staff,innate,
+  const cost=freeCast||wand?0:runicVaelisPrice1061(trial,actor,card,{staff:!!(staff||archmage),innate,
    parallel:!!parallel,progression:!!runicVaelisDiscount1061(trial,actor,card)});
   if(cost&&getHeroActions3300(trial,actor)-Number(caster.attackOnlyActions||0)<cost){
    reject('Vaelis needs one general Action to play Arcane Intellect.');return;
@@ -432,6 +432,11 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
     const field=staff?'runicApprenticeCasts1061':'runicWandCasts1061',token=staff||wand;
     caster[staff?'apprenticeStaffUsedEncounter32611':'wandTimeEncounter32612']=token;
     (enemyStore1074(trial)[field]??={})[actor]={cardId:card.id,cardUid:card.uid,encounter:token,attack:false};
+    result={...result,cost};
+   }
+   if(archmage){
+    caster.archmageStaffRound32612=trial.round;
+    runicTimeStopLog1061(trial,"Archmage's Staff — Arcane Mastery: Arcane Intellect costs one fewer Action.");
     result={...result,cost};
    }
    recordRunicVaelisSpell1061(trial,actor,card,{parallel});
@@ -12706,7 +12711,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H012-011'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H012-011'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const caveInCardMove=(cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.caveInMovementCard(cmd.cardId)||
