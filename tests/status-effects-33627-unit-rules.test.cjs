@@ -55,3 +55,23 @@ test('canonical Hero damage options stay scoped through legacy callbacks and nes
  assert.equal(result,1);assert.equal(game.hp,7);assert.equal(lyra.hp,6);
  assert.equal(rules.currentHeroDamageOptions(game),null);
 });
+
+test('SD059 applies one ordinary hazard loss and expires recovery prohibition only on the affected Hero end',()=>{
+ const game={partyHeroes:['Aldric','Rowan'],hp:5,hero:{x:0,y:0},conditions:['Protected'],round:3,phase:'Hero Phase',
+  heroRuntimeStates:{Rowan:{hp:5,maxHp:9,x:0,y:0,conditions:[]}},campaign:{currentQuest:'Q003',day:1}};
+ const rowan=game.heroRuntimeStates.Rowan;
+ assert.deepEqual(rules.stingingSwarm1061(game,'Aldric'),{hero:'Aldric',damage:0,locked:true});
+ assert.equal(game.hp,5);assert.equal(rules.has(game,'Protected'),false);
+ const oldSave=structuredClone(game);
+ rules.heroEnd(oldSave,'Rowan',{token:'other-activation'});
+ assert.equal(oldSave.noHealUntilTurnEnd,true);
+ assert.equal(rules.recoveryAmount(oldSave,2,{round:3}),0);
+ rules.heroEnd(oldSave,'Aldric',{token:'affected-activation'});
+ assert.equal(oldSave.noHealUntilTurnEnd,undefined);
+ assert.equal(rules.recoveryAmount(oldSave,2,{round:3}),2);
+ assert.equal(rules.recoveryAmount(rowan,2,{round:3}),2);
+ game.hp=1;
+ assert.deepEqual(rules.stingingSwarm1061(game,'Aldric'),{hero:'Aldric',damage:1,locked:false});
+ assert.equal(game.noHealUntilTurnEnd,undefined);
+ assert.equal(game.campaign.heroFates.Aldric.status,'Downed');
+});

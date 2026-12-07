@@ -6381,6 +6381,10 @@ function searchStartEncounter(state,c,mod=0,after=null){
 const _resolveEnc319=resolveEnc;resolveEnc=function(){let after=g.searchEncounterAfter;g.searchEncounterAfter=null;_resolveEnc319();if(after){if(after.gold){g.gold+=after.gold;log(`SEARCH FOLLOW-UP: +${after.gold} Gold.`)}if(after.loot)for(let i=0;i<after.loot;i++)drawLootForHero(after.hero||controlledHero(),{tags:['Exploration']});render()}}
 function searchRevealNote(c){log(`${c.name}: connected unrevealed-Location inspection/reveal is recorded, but the current scenario map draws locations through the Explore placement interface; no location is auto-placed or Reveal Effect invented.`)}
 function drawSearchLootForHero(hero,tile,tags=[]){return drawLootForHero(hero,{tile,tags:['Exploration',...tags]})}
+function describeStingingSwarm1061({hero,damage,locked}){
+ const name=heroDisplayName(hero);
+ log(`Stinging Swarm: ${name} suffers ${damage} damage.${locked?' They cannot recover Health until their turn ends.':''}`);
+}
 function describeSearchCondition1061(card,recipients){
  const condition=window.ascPartyResourceExtras1058.searchConditionName(card.id);
  for(const hero of recipients)log(`${card.name}: ${heroDisplayName(hero)} gains ${condition}.`);
@@ -6598,7 +6602,12 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
    duration:'endCurrentHeroActivation',round:Number(g.round||1)});
   log('Unstable Ground: this Hero cannot Move again during this turn unless Forced Movement is granted.');
   break;
- case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':searchDamage(h,1,c.name);searchHeroState(h).noHealUntilTurnEnd=true;break;
+ case'SD056':searchAddCond(h,'Weakened');drawSearchLootForHero(h,t);break;case'SD057':g.gold+=10;trigger={mod:0};break;case'SD058':t.rubbleSearch=true;break;case'SD059':{
+  const result=window.ascStatusRules33627.stingingSwarm1061(g,h,{log});
+  describeStingingSwarm1061(result);
+  if(heroDefeated(h))handleHeroZero(h);
+  break;
+ }
  case'SD060':case'SD063':trigger={mod:1};break;case'SD061':case'SD062':case'SD064':case'SD065':case'SD067':trigger={mod:0};break;case'SD066':trigger={mod:-1};break;
  case'SD068':trigger={mod:0};break;case'SD069':trigger={mod:1};break;case'SD070':trigger={mod:0};break;case'SD071':trigger={mod:1};break;case'SD072':trigger={mod:2};break;
  case'SD073':trigger={mod:0};break;
@@ -7106,7 +7115,7 @@ resolveSearch=function(packChoice){
  if(state.scatteredDebris1061){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&c.id===extras.warPlansId)g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
- else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||
+ else if(!q002Manifest&&(trailMarker||weatheredMap||inspectedSearch||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD080'||c.id==='SD042'||c.id==='SD054'||c.id==='SD059'||
    c.id===rules?.alcoveId||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
@@ -7730,10 +7739,9 @@ const _searchResolveWorkbook3255=searchResolveWorkbook;searchResolveWorkbook=fun
 const _spendActiveAction3255=spendActiveAction;spendActiveAction=function(n=1){if(g.freeExploreBypass3255){g.freeExploreBypass3255=false;return}return _spendActiveAction3255(n)};
 const _resolveSearch3255=resolveSearch;resolveSearch=function(){let card=pSearch?.card,hero=pSearch?.hero;const out=_resolveSearch3255.apply(this,arguments);rebindResolutionButtons3255();if(card?.id==='SD021'&&g.freeExplore3255){g.freeExplore3255=null;setTimeout(()=>{if(pSearch||pEnc||pLoc)return;let old=g.activeHero;if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=hero;g.freeExploreBypass3255=true;explore();if(!(mpConnected&&mpConnected()&&mpMode==='remote'))g.activeHero=old},0)}return out};
 
-// Stinging Swarm's recovery lock is enforced through the end of the current round/turn window.
-const _searchHeal3255=searchHeal;searchHeal=function(h,n,label='Search'){let st=searchHeroState(h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _searchHeal3255(h,n,label)};
-const _healHeroBy3255=healHeroBy;healHeroBy=function(h,n,label='Effect'){let st=searchHeroState(h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _healHeroBy3255(h,n,label)};
-const _endTurn3255=endTurn;endTurn=function(){for(const h of partyHeroes()){let st=searchHeroState(h);if(st)st.noHealUntilTurnEnd=false}return _endTurn3255()};
+// Stinging Swarm blocks recovery for the affected Hero's own turn.
+const _searchHeal3255=searchHeal;searchHeal=function(h,n,label='Search'){let st=window.ascStatusRules33627?.body(g,h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _searchHeal3255(h,n,label)};
+const _healHeroBy3255=healHeroBy;healHeroBy=function(h,n,label='Effect'){let st=window.ascStatusRules33627?.body(g,h);if(st?.noHealUntilTurnEnd||st?.noHealUntilRound===g.round){log(`${label}: ${heroDisplayName(h)} cannot recover Health until the end of their turn (Stinging Swarm).`);return 0}return _healHeroBy3255(h,n,label)};
 
 // Q001/Q002/Q003 completion was being overwritten back to Available by a trailing legacy else branch.
 const _resolveQuestAttempt3255=resolveQuestAttempt;resolveQuestAttempt=function(outcome){let qid=g?.campaign?.currentQuest;let r=_resolveQuestAttempt3255(outcome);if(outcome==='Completed'&&qid){g.campaign.questStatus[qid]='Completed';log(`${qid} CAMPAIGN STATUS: Completed.`);render();mpScheduleState()}return r};
@@ -8606,7 +8614,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
   if(id==='H003-017'){moveExtraByCard(h,c,1,true);let pick=prompt('Wings of Mercy: 1 = heal one allied Hero here 2; 2 = remove one Condition from each allied Hero here');if(pick==='1'){who=chooseHeroHere(h,false,'Choose allied Hero');if(who)healHeroBy(who,2,c.name)}else heroesAt(h,false).forEach(x=>removeOneHarmful(x));consecrate32526(h);return true}
   if(id==='H005-007'){q=chooseExtraEnemy(h,c);if(q){addCond(q.en,'Marked');q.en.markedUntilRound=g.round}return true}
   if(id==='H005-009'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.snare32526={owner:h};log(`Set Snare: Snare placed at ${loc.t.name}.`)}return true}
-  if(id==='H005-010'){addHeroCondition(h,'Hidden');st.hiddenUntilTurn32526=g.round+1;return true}
   if(id==='H005-012'){
    if(mpMode==='remote'&&mpRoom){topDeckOrder32526(g.searchDeck,3,c.name);return true}
    return !window.ascHealingSummonsRules33627.startEagleEye1061(g,h,c.uid).error;
@@ -12917,7 +12924,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  const scheduleBefore=mpScheduleState;mpScheduleState=function(){if(remote())flush('schedule-state');return scheduleBefore.apply(this,arguments)};
  function apply(data,reason='server'){
    if(!data?.heroes||!g)return false;const incoming=Number(data.seq||0);if(incoming<heroSeq){diag('HERO_STATE_OLD_IGNORED_3303',{incoming,current:heroSeq,reason});return false}heroSeq=Math.max(heroSeq,incoming);
-   try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
+   try{for(const [h,s] of Object.entries(data.heroes||{})){const st=state(h);if(!st)continue;st.hp=Math.max(0,Number(s.hp||0));st.x=Math.trunc(Number(s.x)||0);st.y=Math.trunc(Number(s.y)||0);st.conditions=clone(Array.isArray(s.conditions)?s.conditions:[]);const root=h==='Aldric'?g:st;if(s.noHealUntilTurnEnd===true)root.noHealUntilTurnEnd=true;else if(s.noHealUntilTurnEnd===false)delete root.noHealUntilTurnEnd;for(const k of FLAG_KEYS)if(Object.prototype.hasOwnProperty.call(s.flags||{},k))root[k]=k==='travelersCharmRound'?Number(s.flags[k]):!!s.flags[k]}
      if(data.arrowsMoveState1070)window.ascEncounterEffects1070?.applyArrowsMoveState(g,data.arrowsMoveState1070);
      if(Object.hasOwn(data,'towerShieldMoves1061')){
        if(data.towerShieldMoves1061===null)delete g.towerShieldMoves1061;else g.towerShieldMoves1061=clone(data.towerShieldMoves1061);
@@ -14219,6 +14226,13 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
     if(ack.exploration)apply(ack.exploration,'quiet-discovery');
     const cabin=ack.result.quietDiscovery1061.cabinLoot;
     if(cabin?.itemId)showSearchLootReward(searchingHero,cabin);
+    return true;
+   }
+   if(ack.result?.stingingSwarm1061){
+    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
+    if(ack.heroState)mpHandleMessage({type:'HERO_STATE',room:mpRoom,from:'SERVER',data:ack.heroState});
+    if(ack.exploration)apply(ack.exploration,'stinging-swarm');
+    describeStingingSwarm1061(ack.result.stingingSwarm1061);
     return true;
    }
    if(ack.result?.unstableGround1061){

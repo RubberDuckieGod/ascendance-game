@@ -31,6 +31,7 @@ const CARDS={
  'H001-018':{hero:'Aldric',name:'Veteran’s Resolve',cost:1},
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
  'H005-007':{hero:'Rowan',name:'Predator’s Mark',cost:1},
+ 'H005-010':{hero:'Rowan',name:'Camouflage',cost:1},
  'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
 };
@@ -432,11 +433,12 @@ function preview(g,h,args={}){
  if(args?.cardId==='H001-018')return veteransResolvePlan(g,h,args);
  if(args?.cardId==='H003-018')return holyInsightPlan1061(g,h,args);
  if(args?.cardId==='H003-019')return purificationPlan1061(g,h,args);
- if(args?.cardId==='H012-011'){
+ if(args?.cardId==='H012-011'||args?.cardId==='H005-010'){
   const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
-  const {b,cost,index}=payment,card=b.hand[index];
-  if(!card.uid||b.hand.filter(held=>held.uid===card.uid).length!==1||(card.speed??'Action')!=='Action'||Number(card.cost??1)!==1)
-   return {error:'Choose the exact Battle Roar card in Garruk’s hand.'};
+  const {b,cost,index}=payment,card=b.hand[index],authored=CARDS[args.cardId];
+  if(!card.uid||b.hand.filter(held=>held.uid===card.uid).length!==1||
+     (card.speed??'Action')!=='Action'||Number(card.cost??authored.cost)!==authored.cost)
+   return {error:`Choose the exact ${authored.name} card in your hand.`};
   return {card,cost,index};
  }
  if(['H016-011','H016-017','H016-018'].includes(args?.cardId)){
@@ -1875,6 +1877,17 @@ function playCard(g,h,args={},context={}){
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,battleRoar:receipt});
  }
  if(args.cardId==='H005-007')return finish({cardId:args.cardId,cost:plan.cost,...applyPredatorsMark(g,plan,context)});
+ if(args.cardId==='H005-010'){
+  const S=enemyRules1074().S,wasPresent=S.has(b,'Hidden');
+  if(!wasPresent)grant(g,h,'Hidden',context);
+  const hidden=S.has(b,'Hidden');
+  if(hidden){
+   S.recordTemporaryApplication(b,'Hidden',{source:card.id,token:S.activationToken(g,h),round:g.round,
+    duration:'Until the start of your next turn.',wasPresent});
+   log(g,'Camouflage: Rowan gains Hidden until his next turn starts or he attacks.',context);
+  }
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,hidden,pendingChoices:passiveChoices(g,h).length>0});
+ }
  if(args.cardId==='H009-020'){
   const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
   S.armPerfectForm(g,h);

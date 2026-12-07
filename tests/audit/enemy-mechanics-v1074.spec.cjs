@@ -683,6 +683,37 @@ test('EQ120 Starfall marks the Location for the next Round and enables Arcane In
 function state(){
  return {round:g.round,phase:g.phase,heroes:Object.fromEntries(partyHeroes().map(hero=>{const body=ascStatusRules33627.body(g,hero);return [hero,{hp:body.hp,conditions:structuredClone(body.conditions||[]),pos:heroPos(hero),actions:heroActionCount(hero)}]})),enemies:Object.entries(g.tiles).flatMap(([key,tile])=>(tile.enemies||[]).map(enemy=>({id:enemyId322(enemy),uid:enemy.roomEnemyId3301||enemy.enemyUid1074,key,hp:enemy.hp,conditions:structuredClone(enemy.conditions||[]),state:structuredClone(enemy.enemyState1074||{})}))),rules:structuredClone(g.enemyRules1074||{}),xp:structuredClone(g.xp),gold:g.gold};
 }
+for(const multi of [false,true])test(`H005-010 ${multi?'hosted':'solo'} Camouflage pays one physical card and breaks Hidden on the Basic Attack`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Rowan','Aldric'],actor:'Rowan',turnActions:{Rowan:3},
+  equipped:{Rowan:{Weapon:'EQ045'}},cards:{Rowan:['H005-010']},enemies:[{id:'E001',patch:{hp:30,max:30,armor:0}}]},multi);
+ const [owner]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()});}
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Rowan');
+  return {actions:heroActionCount('Rowan'),enemyHp:g.tiles['0,0'].enemies[0].hp,
+   hand:body.hand.filter(card=>card.id==='H005-010').map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   targetable:ascStatusRules33627.canEnemyTarget(g,'Rowan'),receipt:body.statusDurations33628?.Hidden?.sources??[]};
+ });
+ try{
+  const before=await read(owner),[copy]=before.hand;
+  expect(before).toMatchObject({actions:3,enemyHp:30,targetable:true,discard:[]});
+  expect(copy).toBeTruthy();
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Camouflage\b/}).click();
+  const hidden={actions:2,enemyHp:30,targetable:false,hand:[],discard:[copy],
+   receipt:[expect.objectContaining({source:'H005-010',duration:'Until the start of your next turn.'})]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(hidden);
+  const paid=await read(owner);
+  if(multi){await reload(room,0);await expect.poll(()=>read(owner)).toEqual(paid);}
+  await owner.locator('#attack').click();
+  for(const page of room.pages){
+   await expect.poll(()=>read(page)).toMatchObject({actions:1,targetable:true,discard:[copy],receipt:[]});
+   await expect.poll(async()=> (await read(page)).enemyHp).toBeLessThan(before.enemyHp);
+  }
+  expect(native).toEqual([]);
+  await info.attach('rowan-camouflage-paid-receipt',{contentType:'application/json',body:JSON.stringify({before,paid,after:await read(owner)})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`H012-011 ${multi?'hosted':'solo'} Battle Roar adds one Attack to the normal Basic and Savage Chop controls`,async({browser},info)=>{
  const room=await setup(browser,{party:['Garruk','Aldric'],actor:'Garruk',turnActions:{Garruk:4},
   cards:{Garruk:['H012-011','H012-001']},enemies:[{id:'E001',patch:{hp:40,max:40,armor:0}}]},multi);

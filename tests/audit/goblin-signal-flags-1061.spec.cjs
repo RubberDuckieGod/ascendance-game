@@ -3721,3 +3721,55 @@ for(const scenario of [
    await info.attach('forgotten-armory-native-receipt',{contentType:'application/json',body:JSON.stringify({online,scenario,before,held,after})});
   }finally{if(peerContext)await peerContext.close();}
  });
+
+function stingingSwarmView(game=g){
+ const unit=game.heroRuntimeStates.Garruk,peer=game.heroRuntimeStates.Rowan;
+ return {round:game.round,actions:unit.actions,hp:unit.hp,locked:!!unit.noHealUntilTurnEnd,
+  peerHealth:peer.hp,peerLocked:!!peer.noHealUntilTurnEnd,searches:game.tiles['0,0'].searchCount,
+  discards:(game.partySearchDiscard1058||[]).map(card=>card.id),encounters:game.encDeck.map(card=>card.id)};
+}
+
+for(const online of [false,true])for(const lastAction of [false,true])signalTest(
+ `SD059 actual paid Stinging Swarm ${lastAction?'finishes the last Action and expires':'blocks the saved owner’s Rest only through their own turn'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),actions=lastAction?1:3,site=lastAction?'L043':'L001';
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD059',location:site,online,actions,searchLimit:1,party:['Garruk','Rowan']});
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(stingingSwarmView);
+  expect(before).toMatchObject({round:10,actions,locked:false,peerLocked:false,searches:0,discards:[]});
+  await drawSearch(page,'SD059','Stinging Swarm');
+  await expect.poll(()=>page.evaluate(stingingSwarmView)).toEqual({...before,actions:actions-1});
+  await page.locator('#resolveSearch').click();
+  const expected={...before,actions:actions-1,hp:before.hp-1,locked:!lastAction,searches:1,discards:['SD059']};
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(stingingSwarmView)).toEqual(expected);
+  await check(page,expected);
+  if(peer)await check(peer,expected);
+  if(!lastAction){
+   if(peer){
+    await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+    if(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)!=='Garruk')await page.evaluate(()=>ascRoomTurn33618.claim());
+    await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+   }else{
+    const saved=path.join(server.dir,'stinging-swarm-live-turn.ascendance.json');
+    const save=await saveFile(page,saved);
+    expect(save.game.heroRuntimeStates.Garruk.noHealUntilTurnEnd).toBe(true);
+    await loadFileAfterReload(page,saved);
+   }
+   await check(page,expected);
+   await page.getByRole('button',{name:'Rest · 2 Actions',exact:true}).click();
+   Object.assign(expected,{actions:0,locked:false});
+   await check(page,expected);
+   if(peer)await check(peer,expected);
+  }
+  if(peer)expect(await peer.evaluate(stingingSwarmView,(await canonical(peer)).game)).toEqual(expected);
+  expect(errors).toEqual([]);
+  await info.attach('stinging-swarm-native-receipt',{contentType:'application/json',body:JSON.stringify({site,before,after:expected,online,lastAction})});
+ }finally{if(peerContext)await peerContext.close();}
+});

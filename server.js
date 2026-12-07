@@ -8435,7 +8435,8 @@ function heroFlagsWrite3303(g,h,flags){
 function heroSnapshot3303(g,h){
  if(!g||!HERO_ROSTER_3300.includes(h))return null;
  const p=heroPosRead3303(g,h);
- return {hero:h,hp:heroHpRead3303(g,h),x:p.x,y:p.y,conditions:heroConditionsRead3303(g,h),flags:heroFlagsRead3303(g,h)};
+ return {hero:h,hp:heroHpRead3303(g,h),x:p.x,y:p.y,conditions:heroConditionsRead3303(g,h),flags:heroFlagsRead3303(g,h),
+  noHealUntilTurnEnd:!!heroObj3303(g,h)?.noHealUntilTurnEnd};
 }
 function heroPublic3303(r){
  const g=gameFromRoom3300(r);if(!g)return null;ensureHeroStore3303(r);
@@ -8457,7 +8458,7 @@ function mergeCanonicalHeroes3303(r,incoming){
    heroHpWrite3303(incoming.game,h,s.hp);heroPosWrite3303(incoming.game,h,s.x,s.y);
    heroConditionsWrite3303(incoming.game,h,s.conditions);heroFlagsWrite3303(incoming.game,h,s.flags);
    const from=heroObj3303(canonical,h),to=heroObj3303(incoming.game,h);
-   if(to)for(const field of ['statusActivation33627','wildGrowthRegenerating33627','natureRenewalRound33627','statusDurations33628','firstVisitTerrainIgnore1063','firstVisitWhetstone1063']){if(Object.prototype.hasOwnProperty.call(from||{},field))to[field]=clone3301(from[field]);else delete to[field]}
+   if(to)for(const field of ['statusActivation33627','wildGrowthRegenerating33627','natureRenewalRound33627','statusDurations33628','firstVisitTerrainIgnore1063','firstVisitWhetstone1063','noHealUntilTurnEnd']){if(Object.prototype.hasOwnProperty.call(from||{},field))to[field]=clone3301(from[field]);else delete to[field]}
    const fate=canonical.campaign?.heroFates?.[h];if(fate){incoming.game.campaign??={};incoming.game.campaign.heroFates??={};incoming.game.campaign.heroFates[h]=clone3301(fate)}
  }
  return incoming;
@@ -8471,7 +8472,7 @@ function applyHeroChanges3303(r,changes,actor){
    const pressureBefore=statusRules33627.hollowPressureAvailable(g)?statusRules33627.beneficialStatuses(statusRules33627.body(g,h)):null;
    const delta=Number(c.hpDelta||0);
    if(Number.isFinite(delta)&&delta!==0&&Math.abs(delta)<=99){
-    let amount=delta>0&&statusRules33627.wolfPackRecoveryBlocked(g,h)?0:Math.trunc(delta);
+    let amount=delta>0&&(before.noHealUntilTurnEnd||statusRules33627.wolfPackRecoveryBlocked(g,h))?0:Math.trunc(delta);
     const healingPosition=blightRules33624.position(g,h),healingTile=healingPosition&&g.tiles?.[healingPosition.x+','+healingPosition.y];
     if(amount>0&&g.campaign?.activeEvent==='WE014'&&Number(healingTile?.blightPatches33624)>0){
      const b=mechanics33621.body(g,h),max=Number(b?.maxHp||({Aldric:12,Lyra:8,Seraphine:11}[h])||99)+(mechanics33621.equipped(g,h,'EQ097')?2:0),actual=Math.max(0,Math.min(amount,max-before.hp));
@@ -9910,6 +9911,7 @@ function assignSearchChoiceToken3305(pending){
 }
 const unstableGroundTerrain3305={elig:['Mine','Cave','Battlefield']};
 const unstableGroundEligible3305=tile=>C1058.eligible(unstableGroundTerrain3305,tile);
+const stingingSwarmEligible3305=tile=>C1058.eligible({elig:['Forest','Marsh','Meadow']},tile);
 const firstVisitSearchSource3305=source=>source==='Weathered Headstone'||source===firstVisit1061.rockyPassSearchSource;
 function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
  const g=gameFromRoom3300(r);if(r.explorePending3305?.[hero])return {error:'This Hero already has a room-owned prompt pending.'};
@@ -9941,6 +9943,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
    (card.id!=='SD054'||unstableGroundEligible3305(site))&&
+   (card.id!=='SD059'||stingingSwarmEligible3305(site))&&
    (card.id!=='SD022'||searchShortcut1061.footpathEligible(site))&&
    (card.id!=='SD042'||C1058.patrolScheduleEligible(site))&&
    (card.id!=='SD098'||beaconInstructionsEligible3305(site))&&
@@ -9973,6 +9976,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD054'||local&&unstableGroundEligible3305(tile))&&
+     (id!=='SD059'||local&&stingingSwarmEligible3305(tile))&&
      (id!=='SD022'||local&&searchShortcut1061.footpathEligible(tile))&&
      (id!=='SD042'||local&&C1058.patrolScheduleEligible(tile))&&
      (id!=='SD098'||local&&beaconInstructionsEligible3305(tile))&&
@@ -10001,7 +10005,7 @@ function awardSearchEvidence1058(g,p,cancel){
 }
 function isOldSupplyCrateManifest3305(g,tile){return locationQuest33627.q002ManifestAvailable(g,tile)}
 const directTravelSearchModifier={SD014:0,SD050:0,SD060:1,SD061:0,SD063:1,SD064:0,SD065:0,SD066:-1,SD067:0,SD068:0,SD070:0,SD071:1,SD073:0,SD074:0,SD075:1,SD082:-1,SD090:0};
-const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051','SD059']);
+const oneDamageSearch1061=new Set(['SD047','SD049','SD050','SD051']);
 const roomSearchStats1061=new Set(['SD044','SD047','SD049','SD051']);
 function goblinSignalSearchTile1061(g,hero,tileKey){
  const actor=locationQuest33627.pos(g,hero);
@@ -10303,6 +10307,11 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
      p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||!unstableGroundEligible3305(searchSite)||
      tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
   return {error:'Resolve Unstable Ground at its eligible Search Location.'};
+ const stingingSwarm=!cancel&&!manifest&&searchId==='SD059';
+ if(stingingSwarm&&(p.hero!==hero||p.round!==Number(g.round||1)||
+     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||!stingingSwarmEligible3305(searchSite)||
+     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
+  return {error:'Resolve Stinging Swarm at its eligible Search Location.'};
  const footpath=!cancel&&!manifest&&searchId==='SD022';
  let footpathMove;
  if(footpath){
@@ -10655,7 +10664,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -10669,6 +10678,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const protectsSearch=!goblinTrap&&!settlesStats&&oneDamageSearch1061.has(moveCard)&&p.hero===hero&&p.round===Number(g.round)&&
   p.tileKey===enemyWorld1074.key(statusRules33627.position(g,hero));
  const protectedByReinforced=[];
+ const swarmResult=stingingSwarm?withEnemyRules1074(g,()=>statusRules33627.stingingSwarm1061(g,hero)):null;
  if(protectsSearch){
   const targets=moveCard==='SD051'?party3300(g).filter(h=>p.tileKey===enemyWorld1074.key(statusRules33627.position(g,h))):[hero];
   for(const h of targets)if(statusRules33627.damageArmor1061(g,h,1)===0)protectedByReinforced.push(h);
@@ -10756,6 +10766,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(tinkerReward?{travelingTinkerReward1061:tinkerReward,fullStateChanged:true,resourceChanged:!!(tinkerReward.itemId||tinkerReward.cabinLoot?.itemId)}:{}),
   ...(compartmentReward?{hiddenCompartmentReward1061:compartmentReward,fullStateChanged:true,resourceChanged:!!compartmentReward.itemId}:{}),
   ...(searchStats?{searchStats1061:searchStats,fullStateChanged:true,heroChanged:true}:{}),
+  ...(swarmResult?{stingingSwarm1061:swarmResult,fullStateChanged:true,heroChanged:true}:{}),
   ...(prisonerLoot?{prisonerMessageLoot1061:prisonerLoot,resourceChanged:true}:{}),
   ...(recoveryReward?{searchRecovery1061:recoveryReward,fullStateChanged:true,heroChanged:true,resourceChanged:recoveryChoice==='draw'||!!(recoveryReward.gold||recoveryReward.loot||recoveryReward.cabinLoot)}:{}),
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
@@ -12015,7 +12026,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H008-010','H008-012','H012-011'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H008-010','H008-012','H012-011'].includes(cmd.cardId);
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.isMoveCard(cmd.cardId);
    const moveChoice=cmd.op==='RESOLVE_HEAL_PASSIVE'&&healingSummons33627.passiveChoices(g,hero)[0];
@@ -14907,7 +14918,7 @@ wss.on('connection',ws=>{
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD059','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||
