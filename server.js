@@ -388,7 +388,7 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  }
  const next=clone3301(r.latestState),trial=next.game;
  const context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
- let result;
+ let result,shadowSpell;
  if(cast){
   const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
   const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
@@ -441,13 +441,24 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
    apprenticeWand1061.record(trial,actor,apprenticeWand1061.firstCast(trial,actor,card));
    grantRunicEcho1061(trial,actor,card);
    runicTimeStopLog1061(trial,'Vaelis plays Arcane Intellect.');
+   if(cost&&wandShadows1061.available(trial,actor)){
+    const discard=rules.currentArcaneIntellect1061(trial);
+    if(discard)discard.shadowStep1061=true;
+    else shadowSpell={id,cardUid};
+   }
   }
- }else result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
+ }else{
+  const discard=rules.currentArcaneIntellect1061(trial);
+  result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
+  if(discard?.shadowStep1061)shadowSpell=discard;
+ }
  if(result.error){reject(result.error);return}
+ const shadowStep=shadowSpell&&wandShadows1061.arm(trial,actor,{cardId:'H004-012',cardUid:shadowSpell.cardUid},shadowSpell.id);
+ if(shadowStep)result={...result,shadowStep};
  const baseline=scoutRoomBaseline1061(r);
  trial[rules.arcaneIntellectReceipts1061]=Object.fromEntries([...Object.entries(ledger),[id,{signature,result}]].slice(-60));
  r.latestState=next;turn.actions[actor]=getHeroActions3300(trial,actor);
- turn.pendingByHero[actor]=rules.hasPending(trial,actor);turn.seq++;
+ turn.pendingByHero[actor]=rules.hasPending(trial,actor)||!!wandShadows1061.offer(trial,actor);turn.seq++;
  r.revision++;r.resourceSeq3310=Number(r.resourceSeq3310||0)+1;
  trial.resourceAuthority3310=next.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
  applyTurnAuthorityToGame3300(r);

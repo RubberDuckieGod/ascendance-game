@@ -996,7 +996,7 @@ function ordinaryHostedArcaneIntellect1061(g,card){
  // Leave other Spell effects in the existing cast pipeline.
  return physicalArcaneIntellect1061(card)&&
   !!unit&&!maestro&&!g.runicTimeStopOffer1061&&
-  unit.arcaneConduitFreeCard32612!==card.uid&&!['EQ067','EQ072','EQ076'].includes(weapon);
+  unit.arcaneConduitFreeCard32612!==card.uid&&!['EQ067','EQ076'].includes(weapon);
 }
 function arcaneIntellectScope1061(g){
  const c=g?.campaign;

@@ -143,7 +143,7 @@ function fixture(options={}){
    stock.splice(index,1);
   }
   const weapon=g.equipped[hero].Weapon;
-  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
+  if(['EQ001','EQ005','EQ015','EQ023','EQ045','EQ053','EQ054','EQ070','EQ072','EQ074','EQ122','EQ030','EQ111','EQ113','EQ114','EQ115','EQ116','EQ120','EQ134'].includes(weapon)||['EQ061','EQ069'].includes(weapon)&&weapon!==startingWeapon){
    const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
@@ -849,6 +849,52 @@ test('H004-012 hosted native Master of Reality repeats Arcane Intellect through 
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(final);
   expect(native).toEqual([]);
   await info.attach('arcane-intellect-master-reality-echo',{body:JSON.stringify({first,paid,waiting,final}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-012 hosted native Wand of Shadows moves at 0 Actions after the ally’s named discard',async({browser},info)=>{
+ const room=await setup(browser,{party:['Vaelis','Mira'],actor:'Vaelis',turnActions:{Vaelis:1},
+  equipped:{Vaelis:{Weapon:'EQ072'}},cards:{Vaelis:['H004-012'],Mira:['H010-001']},
+  deckCards:{Mira:['H010-003','H010-004']},tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],keywords:['Open Ground'],edges:{E:1}},
+   '1,0':{name:'Shadow Step Crossing'},
+  }},true);
+ const [owner,peer]=room.pages,native=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{native.push(dialog.message());return dialog.dismiss()})}
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Vaelis'),position:heroPos('Vaelis'),moveActions:ascStatusRules33627.moveActionsUsed(g,'Vaelis'),
+  turn:ascRoomTurn33618.turnHero(),held:runtimeHeroState('Vaelis').hand.map(card=>card.uid),paid:runtimeHeroState('Vaelis').discard.map(card=>card.uid),
+  mira:runtimeHeroState('Mira').hand.map(card=>card.uid),deck:runtimeHeroState('Mira').deck.map(card=>card.uid),
+  discarded:runtimeHeroState('Mira').discard.map(card=>card.uid),recipient:ascHealingSummonsRules33627.currentArcaneIntellect1061(g)?.recipient??null,
+  shadow:ascWandShadows1061.offer(g,'Vaelis')??null,stock:g.equipmentDecks.Rare.filter(id=>id==='EQ072').length,
+ }));
+ const step=owner.getByRole('button',{name:'Shadow Step → Shadow Step Crossing',exact:true});
+ try{
+  const before=await read(peer),[cardUid]=before.held;
+  expect(before).toMatchObject({actions:1,position:{x:0,y:0},moveActions:0,turn:'Vaelis',stock:0,shadow:null,
+   held:[expect.any(String)],deck:[expect.any(String),expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Intellect/}).click();
+  await owner.getByRole('dialog',{name:'Arcane Intellect: choose a Hero',exact:true}).getByRole('button',{name:/Mira/}).click();
+  const paid={...before,actions:0,held:[],paid:[cardUid],mira:[...before.mira,...before.deck],deck:[],recipient:'Mira'};
+  await expect.poll(()=>read(peer)).toEqual(paid);
+  await expect(step).toHaveCount(0);
+  await expect(owner.getByText(/Arcane Intellect: waiting for Mira/)).toBeVisible();
+  await reload(room,1,{claimTurn:false});
+  await expect.poll(()=>read(peer)).toEqual(paid);
+  await peer.locator('#arcaneIntellectDiscard1061').click();
+  await peer.getByRole('dialog',{name:/Arcane Intellect: choose a card for .*Mira.* to discard/})
+   .getByRole('button',{name:'Shock Cartridge',exact:true}).click();
+  await expect(step).toBeVisible();
+  await expect(peer.getByRole('button',{name:'Shadow Step → Shadow Step Crossing',exact:true})).toHaveCount(0);
+  const armed=await read(owner);
+  expect(armed).toMatchObject({actions:0,turn:'Vaelis',recipient:null,discarded:[before.deck[0]],
+   shadow:{cardId:'H004-012',cardUid,weapon:'EQ072',from:'0,0'}});
+  await step.click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,position:{x:1,y:0},moveActions:0,shadow:null,
+   paid:[cardUid],discarded:[before.deck[0]],stock:0});
+  await expect(step).toHaveCount(0);
+  expect(native).toEqual([]);
+  await info.attach('arcane-intellect-shadow-step',{body:JSON.stringify({before,paid,armed,after:await read(peer)}),contentType:'application/json'});
  }finally{await room.close()}
 });
 

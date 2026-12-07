@@ -664,6 +664,73 @@ test('H004-012 Master of Reality settles one proven free echo and saves the reci
  }finally{await r.close()}
 });
 
+for(const printed of [false,true])test(`H004-012 EQ072 arms one free Shadow Step ${printed?'after a waived discard':'after the ally’s exact discard'}`,
+ {timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),Wand=require('../public/wand-shadows-1061.js');
+ const S=require('../public/status-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ072',printed}});
+ try{
+  const read=async()=>(await r.b.canonical()).data.game;
+  const first=await read();
+  const hold=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:1-S.body(first,'Vaelis').actions});
+  assert.equal(hold.type,'TURN_COMMAND_ACK',hold.data.reason);
+  const cast={id:'paid-intellect-shadow-step',cardUid:'intellect-one',recipient:'Aldric'};
+  const paid=await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,cast);
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.equal(paid.data.result.cardsDrawn,2);
+  let game=await read();
+  assert.equal(S.body(game,'Vaelis').actions,0);
+  assert.deepEqual(uids(S.body(game,'Vaelis').discard),[cast.cardUid]);
+  assert.deepEqual(uids(game.heroHand),['aldric-old','draw-top','draw-next']);
+  assert.equal(game.roomAuthority3300.turnHero,'Vaelis');
+  assert.equal((await r.a.turn()).pendingByHero.Vaelis,true);
+  const step={id:'intellect-shadow-movement',offerId:cast.id,tileKey:'1,0'};
+  const move=(actor,args=step)=>actor.rpc('MECHANICS_COMMAND','SHADOW_STEP_1061',args);
+  if(!printed){
+   assert.equal(Wand.offer(game,'Vaelis'),null);
+   assert.equal((await move(r.a)).type,'MECHANICS_COMMAND_REJECTED');
+   const offer=R.currentArcaneIntellect1061(game);
+   const discard={id:'finish-ally-intellect-for-shadow-step',offerId:offer.id,discardUid:'draw-top'};
+   assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,discard)).type,'MECHANICS_COMMAND_REJECTED');
+   const file=path.join(r.dir,r.name+'.json');
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failure=await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,discard);
+    assert.match(failure.data.reason,/could not be saved/);
+    assert.deepEqual(await read(),game);
+   }finally{fs.rmdirSync(file+'.tmp')}
+   const accepted=await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,discard);
+   assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+   assert.equal(accepted.data.result.shadowStep.id,cast.id);
+   assert.equal((await r.b.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,discard)).data.duplicate,true);
+   game=await read();
+   assert.deepEqual(uids(game.heroDiscard),['draw-top']);
+  }else{
+   assert.equal(paid.data.result.waived,true);
+   assert.equal(paid.data.result.shadowStep.id,cast.id);
+   assert.deepEqual(uids(game.heroDiscard),[]);
+  }
+  assert.equal(R.currentArcaneIntellect1061(game),null);
+  const opportunity=Wand.offer(game,'Vaelis');
+  assert.deepEqual(opportunity,{id:cast.id,hero:'Vaelis',from:'0,0',round:1,weapon:'EQ072',cardUid:cast.cardUid,cardId:'H004-012'});
+  assert.deepEqual(Wand.moves(game,'Vaelis').map(tile=>tile.tileKey),['1,0']);
+  assert.equal((await move(r.b,{...step,hero:'Vaelis'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await move(r.a,{...step,id:'wrong-shadow-destination',tileKey:'2,0'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.deepEqual(Wand.offer(await read(),'Vaelis'),opportunity);
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,cast)).data.duplicate,true);
+  const moved=await move(r.a);
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+  assert.equal(moved.data.result.cost,0);
+  assert.deepEqual(moved.data.result.enemyEntries1074,[{hero:'Vaelis',fromKey:'0,0',toKey:'1,0'}]);
+  const settled=await read(),vaelis=S.body(settled,'Vaelis');
+  assert.deepEqual([vaelis.x,vaelis.y,vaelis.actions,S.moveActionsUsed(settled,'Vaelis')],[1,0,0,0]);
+  assert.equal(Wand.offer(settled,'Vaelis'),null);
+  assert.equal((await move(r.a,{...step,id:'replay-arcane-intellect-shadow-step'})).type,'MECHANICS_COMMAND_REJECTED');
+  const saved=JSON.parse(fs.readFileSync(path.join(r.dir,r.name+'.json'),'utf8')).state.game;
+  assert.deepEqual(S.body(saved,'Vaelis'),vaelis);
+  assert.equal(Wand.offer(saved,'Vaelis'),null);
+ }finally{await r.close()}
+});
+
 test('H008-010 Distracting Tune authenticates a single local target and publishes only its time-bounded Weakened effect',{timeout:20000},async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js'),S=W.S;
  const r=await room({rousingVerse:'distracting-tune'}),file=path.join(r.dir,r.name+'.json');
