@@ -315,6 +315,20 @@ test('Runic Ink matches the authored Scholar’s Row alongside the existing Merc
  assert.equal(E.locationLootFilter({id:'L005',terrain:'Ruins'})(ink,'LT069'),true);
 });
 
+test('LT111 source-matched Hidden Caches recognize the three printed Shrines',()=>{
+ const {LT111:incense}=E.LOOT;
+ for(const tile of [
+  {id:'L059',name:'Roadside Shrine',traits:['Shrine']},
+  {id:'L107',name:'Forge-Shrine',traits:['Ironspine','Shrine','Forge']},
+  {id:'L177',name:'Drowned Shrine',traits:['Shrine']},
+ ])assert.equal(E.locationLootFilter(tile)(incense,'LT111'),true,tile.name);
+ for(const tile of [
+  {id:'L053',name:'Waystone',traits:['Road']},
+  {id:'L088',name:'Ironhaven',traits:['Settlement','Forge']},
+  {id:'L047',name:'Merchant Caravan',traits:['Road']},
+ ])assert.equal(E.locationLootFilter(tile)(incense,'LT111'),false,tile.name);
+});
+
 test('The printed Ash Druid Rite marks its own surviving fight after two phases and the Sample identifies the source once',()=>{
  const Blight=require('../public/blight-encounter-rules-33624.js');
  const W=require('../public/enemy-world-v1074.js');

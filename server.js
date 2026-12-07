@@ -355,8 +355,8 @@ function rousingVerseCommand1061(r,rn,ws,cmd){
 
 function arcaneIntellectCommand1061(r,rn,ws,cmd){
  const rules=healingSummons33627,actor='Vaelis',game=gameFromRoom3300(r),turn=ensureTurnAuthority3300(r);
- const {id,hero,round,op,cardUid,recipient,offerId,discardUid,timeStopOfferId,realitySourceUid}=cmd;
- const cast=op===rules.arcaneIntellectCastOp1061;
+ const {id,hero,round,op,cardUid,recipient,offerId,discardUid,timeStopOfferId,realitySourceUid,accept}=cmd;
+ const cast=op===rules.arcaneIntellectCastOp1061,maestro=op===rules.arcaneIntellectMaestroOp1061;
  const publish=(type,data)=>send(ws,{type,room:rn,from:'SERVER',data:{id,...data}});
  const reject=reason=>publish('MECHANICS_COMMAND_REJECTED',{reason});
  if(!game||typeof id!=='string'||!id.trim()||id.length>200||hero!==ws.role||!party3300(game).includes(hero)){
@@ -364,7 +364,7 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  }
  const signature=JSON.stringify([op,hero,round,cardUid,recipient,offerId,discardUid,
   ...(timeStopOfferId===undefined?[]:[timeStopOfferId]),
-  ...(realitySourceUid===undefined?[]:[{realitySourceUid}])]);
+  ...(realitySourceUid===undefined?[]:[{realitySourceUid}]),...(maestro?[accept]:[])]);
  const ledger=game[rules.arcaneIntellectReceipts1061]||{},prior=Object.hasOwn(ledger,id)?ledger[id]:null;
  if(prior){
   if(prior.signature!==signature){reject('That Arcane Intellect command id already belongs to another choice.');return}
@@ -388,7 +388,7 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
  }
  const next=clone3301(r.latestState),trial=next.game;
  const context={commandId:id,random:()=>crypto.randomInt(0,0x100000000)/0x100000000};
- let result,shadowSpell;
+ let result,shadowSpell,maestroSource;
  if(cast){
   const caster=statusRules33627.body(trial,actor),zones=heroCardZones3310(trial,actor);
   const card=zones.hand.find(row=>row.id==='H004-012'&&row.uid===cardUid);
@@ -451,13 +451,21 @@ function arcaneIntellectCommand1061(r,rn,ws,cmd){
     if(discard)discard.shadowStep1061=true;
     else shadowSpell={id,cardUid};
    }
+   if(rules.arcaneIntellectMaestroReady1061(trial)){
+    const discard=rules.currentArcaneIntellect1061(trial);
+    if(discard)discard.maestro=true;
+    else maestroSource=id;
+   }
   }
- }else{
+ }else if(maestro)result=rules.answerArcaneIntellectMaestro1061(trial,hero,{offerId,accept},context);
+ else{
   const discard=rules.currentArcaneIntellect1061(trial);
   result=rules.discardArcaneIntellect1061(trial,hero,{offerId,discardUid},context);
   if(discard?.shadowStep1061)shadowSpell=discard;
+  if(discard?.maestro)maestroSource=discard.id;
  }
  if(result.error){reject(result.error);return}
+ if(maestroSource&&rules.armArcaneIntellectMaestro1061(trial,maestroSource))result={...result,awaitingMaestro:true};
  const shadowStep=shadowSpell&&wandShadows1061.arm(trial,actor,{cardId:'H004-012',cardUid:shadowSpell.cardUid},shadowSpell.id);
  if(shadowStep)result={...result,shadowStep};
  const baseline=scoutRoomBaseline1061(r);
@@ -11083,8 +11091,10 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||!searchTravelGold1061.eligible(searchId,searchSite)||
     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))
   return {error:'Choose 25 Gold or a Travel Encounter from your current Goblin Deserter Search.'};
- const directTravelSearch=!cancel&&!manifest&&Object.hasOwn(directTravelSearchModifier,searchId)&&(!deserterSearch||deserterChoice==='encounter');
  const suppressedTravelSearch=!cancel&&!manifest?encounterDeck33624.suppressedSearchTravel(g,searchId):null;
+ if(deserterSearch&&deserterChoice==='encounter'&&suppressedTravelSearch)
+  return {error:'The Goblin King prevents a Travel Encounter. Let the deserter flee, or cancel the choice.'};
+ const directTravelSearch=!cancel&&!manifest&&Object.hasOwn(directTravelSearchModifier,searchId)&&(!deserterSearch||deserterChoice==='encounter');
  const goblinTrap=!cancel&&!manifest&&searchId==='SD050';
  const paysBeforeTravel=paysSearchGold&&searchGoldRewards1061.beforeTravel(searchId);
  const villageScout=!cancel&&!manifest&&searchId==='SD081';
@@ -11261,7 +11271,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||rangerSignal||oldRanger||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||caveInSearch||preparedPosition||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||deserterGold||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -12237,12 +12247,15 @@ wss.on('connection',ws=>{
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
    send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The affected Hero must finish the pending Rousing Verse choice first.'}});return;
   }
-  if(m.type==='MECHANICS_COMMAND'&&[healingSummons33627.arcaneIntellectCastOp1061,healingSummons33627.arcaneIntellectDiscardOp1061].includes(m.data?.op)){
+  if(m.type==='MECHANICS_COMMAND'&&[healingSummons33627.arcaneIntellectCastOp1061,healingSummons33627.arcaneIntellectDiscardOp1061,
+     healingSummons33627.arcaneIntellectMaestroOp1061].includes(m.data?.op)){
    arcaneIntellectCommand1061(r,rn,ws,m.data);return;
   }
-  if(healingSummons33627.currentArcaneIntellect1061(gameFromRoom3300(r))&&(restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
+  const intellectGame=gameFromRoom3300(r);
+  if((healingSummons33627.currentArcaneIntellect1061(intellectGame)||healingSummons33627.currentArcaneIntellectMaestro1061(intellectGame))&&
+     (restorationMutations1061.has(m.type)||m.type==='START_ADVENTURE')){
    const type=m.type==='GAME_PATCH_3322'?'GAME_PATCH_REJECTED_3322':m.type+'_REJECTED';
-   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'The chosen Hero must finish the Arcane Intellect discard first.'}});return;
+   send(ws,{type,room:rn,from:'SERVER',data:{id:m.data?.id,reason:'Finish the pending Arcane Intellect choice first.'}});return;
   }
   if(m.type==='EXPLORATION_COMMAND'&&(animalSpeechOps1061.has(m.data?.op)||
      [healingSummons33627.eagleEyeStart1061,healingSummons33627.eagleEyeOrder1061,healingSummons33627.eagleEyeMaestroOp1061].includes(m.data?.op))){

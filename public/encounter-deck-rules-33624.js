@@ -125,7 +125,7 @@ function abandonedCampWorldRoll(g){
  return Number(campaign.effects?.includes(penalty)||false);
 }
 const suppressibleSearchTravelCards=new Set([
- 'SD014','SD050','SD057','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD069','SD070','SD071','SD072','SD073','SD074','SD075','SD090',
+ 'SD014','SD050','SD057','SD060','SD061','SD062','SD063','SD064','SD065','SD066','SD067','SD068','SD069','SD070','SD071','SD072','SD073','SD074','SD075','SD082','SD090',
 ]);
 function suppressedSearchTravel(g,cardId){
  if(g?.campaign?.activeEvent!=='WE004'||!suppressibleSearchTravelCards.has(cardId))return null;

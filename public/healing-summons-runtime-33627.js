@@ -63,13 +63,15 @@ function markers(){
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
  const intellect=R.currentArcaneIntellect1061(g),intellectOwner=intellect&&(remote()?intellect.recipient:'Vaelis');
  const intellectControls=intellect&&(h===intellectOwner||h==='Vaelis');
+ const intellectMaestro=remote()&&R.currentArcaneIntellectMaestro1061(g);
+ const intellectMaestroControls=intellectMaestro&&(h==='Cassian'||h==='Vaelis');
  const eagleEffect=R.currentEagleEye1061(g),eagleEye=h==='Rowan'&&eagleEffect?.[R.eagleEyePrivateKey1061];
  const maestro=eagleEffect?.maestro,maestroOwner=remote()?'Cassian':'Rowan';
  const maestroControls=maestro&&(h==='Rowan'||h===maestroOwner);
  const animalEffect=R.currentAnimalSpeech1061(g),animalSpeech=h==='Thorne'&&animalEffect?.[R.animalSpeechPrivate1061];
  const animalMaestro=animalEffect?.maestro,animalMaestroOwner=remote()?'Cassian':'Thorne';
  const animalControls=animalSpeech||animalMaestro&&(h==='Thorne'||h===animalMaestroOwner);
- const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||eagleEye||maestroControls||animalControls||verse&&(verseAnswer||h==='Cassian');
+ const hasActions=wolf||turret||choice||rocket||grand||crown||finale||restorationControls||intellectControls||intellectMaestroControls||eagleEye||maestroControls||animalControls||verse&&(verseAnswer||h==='Cassian');
  let panel=document.getElementById('healingSummonActions33627');
  if(!panel&&hasActions){const attack=document.getElementById('attack');if(attack){panel=document.createElement('div');panel.id='healingSummonActions33627';panel.className='mechanicsActions';panel.style.cssText='display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';attack.parentElement.appendChild(panel)}}
  let finaleControls=finale&&panel?.querySelector('#perfectFinaleControls1061');
@@ -116,6 +118,19 @@ function markers(){
   }
   if(h==='Vaelis')for(const id of ['pass32521','end','attack']){
    const control=document.getElementById(id);if(control)control.disabled=true;
+  }
+ }
+ if(panel&&intellectMaestroControls){
+  if(h==='Cassian'){
+   const button=document.createElement('button');button.type='button';button.id='arcaneIntellectMaestro1061';
+   button.textContent='Answer Cassian’s Maestro';button.disabled=pending||!mpConnected()||!mpJoinReady;
+   button.onclick=()=>answerArcaneIntellectMaestro1061(intellectMaestro);panel.appendChild(button);
+  }else{
+   const status=document.createElement('span');status.setAttribute('role','status');
+   status.textContent='Maestro: waiting for Cassian’s draw choice.';panel.appendChild(status);
+   for(const id of ['pass32521','end','attack']){
+    const control=document.getElementById(id);if(control)control.disabled=true;
+   }
   }
  }
  if(panel&&(eagleEye||maestroControls)){
@@ -370,6 +385,16 @@ async function answerArcaneIntellect1061(offer){
    else R.discardArcaneIntellect1061(g,offer.recipient,reply,{log});
   }
  }finally{choices.close();pending=false;render();mpScheduleState()}
+}
+async function answerArcaneIntellectMaestro1061(offer){
+ const hero='Cassian';
+ if(pending||!remote()||controlledHero()!==hero||R.currentArcaneIntellectMaestro1061(g)?.id!==offer.id)return;
+ const choices=actionChoices(hero,()=>R.currentArcaneIntellectMaestro1061(g)?.id===offer.id);
+ pending=true;
+ try{
+  const accept=await choices.confirm('Maestro after Arcane Intellect','Draw 1 card','Decline');
+  await choices.send(R.arcaneIntellectMaestroOp1061,{offerId:offer.id,accept});
+ }finally{choices.close();pending=false;render()}
 }
 function drawSelectedArcaneIntellect1061(h,card){
  const selection=arcaneIntellectSelection;

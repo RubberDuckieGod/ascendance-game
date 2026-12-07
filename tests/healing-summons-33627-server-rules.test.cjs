@@ -164,7 +164,7 @@ function rousingVerseFixture(g,kind){
    }
   }
 }
-function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false}={}){
+function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjacent=false,weapon='EQ069',level=1,timeStop=false,encounter=false,maestro=0}={}){
  g.activeHero='Vaelis';g.partyHeroes=['Vaelis','Aldric'];g.levels.Vaelis=level;
  if(level===14)g.xp.Vaelis=10400;
  if(level===16)g.xp.Vaelis=13500;
@@ -192,6 +192,14 @@ function arcaneIntellectFixture(g,{arcane=false,printed=false,marked=false,adjac
   g.activeEncounter320={id:'EN001',token:'arcane-intellect-equipment-encounter'};
   g.tiles['1,0'].enemies=[{id:'E001',name:'Goblin Raider',hp:7,maxHp:7,conditions:[],encounterToken:g.activeEncounter320.token}];
   g.heroDeck.push({id:'H001-005',uid:'extra-printed-draw',name:'Driving Assault'});
+ }
+ if(maestro){
+  g.partyHeroes=['Vaelis','Cassian'];g.levels.Cassian=maestro;g.xp.Cassian=maestro===5?1400:2000;
+  g.equipped.Cassian={Accessory:[]};g.inventory.Cassian=[];
+  g.heroRuntimeStates.Vaelis.conditions=['Inspired'];
+  const row=n=>({id:`H008-00${n}`,uid:`maestro-intellect-${n}`,name:`Cassian card ${n}`});
+  g.heroRuntimeStates.Cassian={x:0,y:0,hp:9,maxHp:9,actions:3,conditions:[],hand:[row(1)],
+   deck:[2,3,4,5,6,7].map(row),discard:[]};
  }
 }
 function scoutAheadFixture(game,variant){
@@ -885,6 +893,80 @@ test('H004-012 Archmage’s Staff keeps the Encounter Spell Echo route separate'
   assert.match(cast.data.reason,/exact held paid Arcane Intellect/);
   assert.deepEqual((await r.b.canonical()).data.game,before);
  }finally{await r.close()}
+});
+
+for(const marked of [false,true])test(`H004-012 hosted Maestro ${marked?'level 6 waits for a decision and can be offered again after declining':'level 5 draws only after the recipient’s discard'}`,{timeout:20000},async()=>{
+ const R=require('../public/healing-summons-rules-33627.js'),r=await room({arcaneIntellect:{weapon:'EQ001',maestro:marked?6:5,marked}});
+ const file=path.join(r.dir,r.name+'.json'),actor='Vaelis',bard='Cassian';
+ let resumed;
+ try{
+  const read=async()=>(await r.a.canonical()).data.game;
+  const initial=await read();
+  assert.equal((await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-R.body(initial,actor).actions})).type,'TURN_COMMAND_ACK');
+  const use=R.arcaneIntellectMaestroOp1061;
+  const cast=cardUid=>r.a.rpc('MECHANICS_COMMAND',R.arcaneIntellectCastOp1061,{id:`maestro-${cardUid}`,cardUid,recipient:bard});
+  const answerDiscard=(owner,offer,card)=>owner.rpc('MECHANICS_COMMAND',R.arcaneIntellectDiscardOp1061,
+   {id:`maestro-discard-${card.uid}`,offerId:offer.id,discardUid:card.uid});
+  const first=await cast('intellect-one');
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  let drawn=await read();
+  if(marked){
+   assert.deepEqual(first.data.result,{cardsDrawn:2,waived:true,awaitingMaestro:true});
+   const offer=R.currentArcaneIntellectMaestro1061(drawn);
+   const declined=await r.b.rpc('MECHANICS_COMMAND',use,{id:'decline-first-maestro',offerId:offer.id,accept:false});
+   assert.deepEqual(declined.data.result,{declined:true});
+   assert.equal((await read()).heroAbilityRuntime3362?.round?.['Cassian::Maestro Draw'],undefined);
+   const second=await cast('intellect-two');
+   assert.deepEqual(second.data.result,{cardsDrawn:2,waived:true,awaitingMaestro:true});
+  }else{
+   assert.deepEqual(first.data.result,{cardsDrawn:2,awaitingDiscard:true});
+   assert.equal(R.currentArcaneIntellectMaestro1061(drawn),null);
+   const early=await r.b.rpc('MECHANICS_COMMAND',use,{id:'early-maestro',offerId:'maestro-intellect-one',accept:true});
+   assert.equal(early.type,'MECHANICS_COMMAND_REJECTED');
+   const discard=R.currentArcaneIntellect1061(drawn),card=R.body(drawn,bard).hand.at(-1);
+   assert.equal((await answerDiscard(r.a,discard,card)).type,'MECHANICS_COMMAND_REJECTED');
+   const discarded=await answerDiscard(r.b,discard,card);
+   assert.deepEqual(discarded.data.result,{discarded:card.uid,awaitingMaestro:true});
+  }
+  drawn=await read();
+  const offer=R.currentArcaneIntellectMaestro1061(drawn),bardBefore=R.body(drawn,bard);
+  assert.equal(R.currentArcaneIntellect1061(drawn),null);
+  assert.equal(R.body(drawn,actor).actions,marked?0:1);
+  assert.equal((await r.a.turn()).pendingByHero.Vaelis,true);
+  assert.equal((await r.a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_REJECTED');
+  const request={id:'answer-intellect-maestro',offerId:offer.id,accept:true};
+  assert.equal((await r.a.rpc('MECHANICS_COMMAND',use,request)).type,'MECHANICS_COMMAND_REJECTED');
+  const token=r.b.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.b.ws.once('close',resolve);r.b.close()});
+  resumed=await client(Number(new URL(r.a.ws.url).port),r.name,bard);
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(R.currentArcaneIntellectMaestro1061((await resumed.canonical()).data.game),offer);
+  const respond=args=>resumed.rpc('MECHANICS_COMMAND',use,args);
+  assert.equal((await respond({...request,offerId:'wrong-cast'})).type,'MECHANICS_COMMAND_REJECTED');
+  const beforeSave=await read();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await respond(request)).data.reason,/choice could not be saved/);
+   assert.deepEqual(await read(),beforeSave);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const accepted=await respond(request);
+  assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result,{cardsDrawn:1});
+  assert.equal((await respond(request)).data.duplicate,true);
+  const settled=await read(),bardAfter=R.body(settled,bard);
+  assert.deepEqual(uids(bardAfter.hand),[...uids(bardBefore.hand),bardBefore.deck[0].uid]);
+  assert.deepEqual(uids(bardAfter.deck),uids(bardBefore.deck.slice(1)));
+  assert.equal(bardAfter.actions,bardBefore.actions);
+  assert.equal(settled.heroAbilityRuntime3362.round['Cassian::Maestro Draw'],settled.round);
+  assert.equal(R.currentArcaneIntellectMaestro1061(settled),null);
+  assert.equal(R.currentArcaneIntellectMaestro1061(JSON.parse(fs.readFileSync(file,'utf8')).state.game),null);
+  if(!marked){
+   assert.equal((await cast('intellect-two')).type,'MECHANICS_COMMAND_ACK');
+   const current=await read(),discard=R.currentArcaneIntellect1061(current),card=R.body(current,bard).hand.at(-1);
+   assert.deepEqual((await answerDiscard(resumed,discard,card)).data.result,{discarded:card.uid});
+   assert.equal(R.currentArcaneIntellectMaestro1061(await read()),null);
+  }
+ }finally{resumed?.close();await r.close()}
 });
 
 test('H004-012 high-level Parallel Cast uses the exact different first Spell and keeps its discard pending',{timeout:20000},async()=>{

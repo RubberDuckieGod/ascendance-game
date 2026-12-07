@@ -228,6 +228,39 @@ for(const choice of ['gold','encounter'])test(`SD082 room validates the current 
  assert.deepEqual(saved.inventory.Aldric,choice==='gold'?[]:[loot('LT002',1)]);
  t.diagnostic(JSON.stringify({choice,searchCount:saved.tiles['0,0'].searchCount,gold:saved.gold,inventory:saved.inventory.Aldric}));
 });
+test('SD082 WE004 blocks the unnamed Travel choice, preserves the paid Search and allows the explicit 25 Gold',async t=>{
+ const quiet=require('../public/encounter-deck-rules-33624.js').catalog({}).find(card=>card.id==='EN030');
+ const r=await room(t,'SD082',{quest:'Q010',event:'WE004',deck:[stock],travel:[quiet],locationTraits:['Outdoor','Forest']});
+ const first=ack(await r.draw());
+ assert.equal(first.turn.actions.Aldric,0);assert.equal(first.result.pending.card.id,'SD082');
+ const {goblinDeserterToken1061:token}=first.result.pending;
+ const choose=(actor,choice,id)=>search(actor,'SEARCH_RESOLVE',{id,goblinDeserterChoice1061:choice,goblinDeserterToken1061:token});
+ const expected=r.read();
+ const refused=await choose(r.owner.socket,'encounter','suppressed-deserter');
+ assert.equal(refused.type,'EXPLORATION_COMMAND_REJECTED',JSON.stringify(refused.data.result?.pending));
+ assert.match(refused.data.reason,/Goblin King prevents a Travel Encounter/);
+ assert.deepEqual(r.read(),expected);
+ assert.equal((await choose(r.peer.socket,'gold','peer-deserter')).type,'EXPLORATION_COMMAND_REJECTED');
+ await r.reset();
+ const owner=(await r.join('Aldric',r.owner.token)).socket;
+ const resumed=(await owner.canonical()).data;
+ assert.equal(resumed.explorationAuthority3305.pendingByHero.Aldric.goblinDeserterToken1061,token);
+ const beforeWrite=r.read();
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await choose(owner,'gold','gold-deserter')).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.deepEqual(r.read(),beforeWrite);
+ const accepted=ack(await choose(owner,'gold','gold-deserter'));
+ assert.deepEqual(accepted.result.goblinDeserter1061,{gold:25,encounter:false});
+ assert.equal((await choose(owner,'gold','gold-deserter')).data.duplicate,true);
+ const saved=r.read();
+ assert.equal(saved.gold,42);assert.equal(saved.actions,0);assert.equal(saved.tiles['0,0'].searchCount,1);
+ assert.deepEqual(saved.encDeck,[quiet]);assert.deepEqual(saved.encDiscard,[]);
+ assert.deepEqual(saved.lootDeck,[stock]);assert.deepEqual(saved.inventory.Aldric,[]);
+ assert.deepEqual(saved.searchDeck,[]);
+ assert.deepEqual(saved.partySearchDiscard1058.map(card=>card.id),['SD082']);
+});
+
 test('SD003 holds the last paid Action through restart, then discards the exact second copy before the cabin Loot',async t=>{
  const r=await room(t,'SD003',{location:'L036'});
  assert.equal(ack(await r.draw()).turn.actions.Aldric,0);

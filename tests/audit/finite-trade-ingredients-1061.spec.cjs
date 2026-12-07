@@ -17,6 +17,7 @@ const cases = [
   { id: 'LT109', name: 'Ivory Carving', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 70 },
   { id: 'LT099', name: 'Ancient Coin', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 30 },
   { id: 'LT110', name: 'Artisan Tools', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 20 },
+  { id: 'LT111', name: 'Dragon Incense', quest: 'Q013', location: 'L059', source: 'Roadside Shrine', price: 35 },
   { id: 'LT112', name: 'Ancient Map Fragment', quest: 'Q003', location: 'L005', source: 'Ancient Ruins', price: 25 },
   { id: 'LT113', name: 'Royal Seal', quest: 'Q011', location: 'L025', source: 'Treasure Vault', price: null },
   { id: 'LT114', name: 'Merchant Ledger', quest: 'Q001', location: 'L047', source: 'Merchant Caravan', price: 30 },
