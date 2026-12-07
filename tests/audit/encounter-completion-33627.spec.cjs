@@ -25,6 +25,16 @@ function prepareEncounter(config){
  if(!card)throw Error('Fixture requires the actual authored Encounter');
  g.gold=37;g.reputation=0;g.lootDeck=['LT001'];g.lootDiscard=[];
  for(const hero of partyHeroes())g.inventory[hero]=[];
+ if(config.freewakeSloop){
+  const dock=structuredClone(LOCS.find(tile=>tile.id==='L168'));
+  g.tiles['0,0']={...dock,visited:true,revealed:true,revealResolved:true,c56Flood:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L168');
+  g.encDeck=[{...card,fixedSeverity:config.severity},...['EN077','EN078'].map(id=>structuredClone(ENCS.find(entry=>entry.id===id)))];
+  g.encDiscard=[];g.activeEncounter320=null;
+  g.campaign.c5Doomtide=2;
+  (g.campaign.factionReputation3342??={}).freewake=config.hostile?-3:0;
+  render();return;
+ }
  if(config.spiritLanterns){
   const grave=structuredClone(LOCS.find(tile=>tile.id==='L151'));
   g.tiles['0,0']={...grave,visited:true,revealed:true,revealResolved:true,enemies:[]};
@@ -151,6 +161,45 @@ for(const online of [false,true])for(const allied of [false,true])test(
   expect(room.errors).toEqual([]);
   await info.attach('spirit-lanterns-native-receipt',{contentType:'application/json',body:JSON.stringify({allied,online,before,
    settled:await actor.evaluate(spiritLanternsView)})});
+ }finally{if(room)await room.close();await server.close();}
+});
+
+function freewakeSloopView(game=g){
+ const ids=cards=>(cards||[]).map(card=>card.uid||card.id);
+ return {gold:game.gold,flood:game.tiles['0,0'].c56Flood===true,
+  deck:game.encDeck.map(card=>card.id),discard:game.encDiscard.map(card=>card.id),
+  heroDeck:ids(game.heroDeck),hand:ids(game.heroHand),heroDiscard:ids(game.heroDiscard)};
+}
+
+for(const online of [false,true])for(const hostile of [false,true])test(
+ `EN079 actual Freewake Sloop ${hostile?'resolves Hostile with no rewards':'inspects two without moving the cards'} in ${online?'two clients':'solo'}`,
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN079',severity:hostile?7:3,quest:'Q050',freewakeSloop:true,hostile});
+  const [actor,peer]=room.pages;
+  await actor.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  if(!online){
+   const dockVisit=actor.locator('#firstVisitDialog1061[data-first-visit-feature1061="L168"]');
+   await dockVisit.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
+   await expect(dockVisit).toHaveCount(0);
+  }
+  const before=await actor.evaluate(freewakeSloopView);
+  expect(before).toMatchObject({gold:37,flood:true,deck:['EN079','EN077','EN078'],discard:[]});
+  await actor.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await actor.waitForFunction(()=>pEnc?.card?.id==='EN079');
+  await actor.locator('#resolveEnc').click();
+  const dialog=actor.getByRole('dialog',{name:'Freewake Sloop'});
+  if(!hostile)await dialog.getByRole('button',{name:'Inspect top 2 Encounter cards',exact:true}).click();
+  const expected={...before,deck:['EN077','EN078'],discard:['EN079']};
+  await expect.poll(()=>actor.evaluate(freewakeSloopView)).toEqual(expected);
+  const message=hostile?'Hostile. No effect.':'Drowned Boarding Party / Reef Stalkers';
+  await expect.poll(()=>actor.evaluate(message=>g.adventureLog.some(line=>String(line).includes(message)),message)).toBe(true);
+  await expect(dialog).toHaveCount(0);
+  if(peer)expect(await peer.evaluate(freewakeSloopView,await canonical(peer))).toEqual(expected);
+  expect(room.errors).toEqual([]);
+  await info.attach('freewake-sloop-native-receipt',{contentType:'application/json',body:JSON.stringify({online,hostile,before,
+   settled:await actor.evaluate(freewakeSloopView)})});
  }finally{if(room)await room.close();await server.close();}
 });
 

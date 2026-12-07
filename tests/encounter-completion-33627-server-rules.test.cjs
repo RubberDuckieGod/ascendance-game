@@ -7126,3 +7126,93 @@ test('EN074 authentic Spirit Lanterns draw proves all four boon branches and the
   assert.equal(settled.gold,100);assert.equal(settled.actions,3);
  });
 });
+
+test('EN079 authenticated Freewake Sloop proves each reward, Hostile refusal, physical custody and terrain',async t=>{
+ const scenarios=[
+  {label:'Distrusted still gains the printed 15 Gold',band:1,standing:-2,gold:15},
+  {label:'Coast 3–4 chooses 25 Gold',band:3,coast:true,choices:{freewake:'gold'},gold:25},
+  {label:'3–4 inspection reveals exactly two while retaining their order',band:3,choices:{freewake:'inspect'},notice:/Drowned Boarding Party \/ Reef Stalkers/},
+  {label:'5–6 removes only the chosen Flood marker',band:5,choices:{'freewake-flood':'marker','marker-Flood':'1,0|c56Flood'},removed:true},
+  {label:'5–6 Gold choice leaves both Flood markers intact',band:5,choices:{'freewake-flood':'gold'},gold:30},
+  {label:'5–6 without a Flood marker awards 30 Gold',band:5,dry:true,gold:30},
+  {label:'7+ removes one Flood and cycles the owner’s physical Hero cards',band:7,choices:{'marker-Flood':'1,0|c56Flood','freewake-discard':'3:draw-first'},
+   removed:true,cycle:true,rejoin:true},
+  {label:'Hostile 7+ cannot remove a Flood marker or cycle cards',band:7,standing:-3,notice:/Hostile. No effect/},
+  {label:'Ashenport’s Urban Storm Coast label does not qualify',band:1,forbidden:true},
+ ];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-freewake-sloop-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});});
+ const dock={id:'L168',name:'Stormgate Docks',terrain:'Dock',type:'Dock',traits:['Storm Coast','Dock'],edges:{N:1,E:1,S:1,W:0},revealed:true,visited:true,enemies:[]};
+ const beach={id:'L173',name:"Wreckers' Beach",terrain:'Coast',type:'Beach',traits:['Storm Coast','Wreck'],edges:{N:1,E:0,S:1,W:1},revealed:true,visited:true,enemies:[]};
+ const city={...dock,id:'L162',name:'Ashenport',terrain:'Urban',type:'Campaign Hub',traits:['Storm Coast','Hub','Port City'],edges:{N:1,E:1,S:1,W:1}};
+ const held={id:'H001-001',uid:'held-shield',name:'Shield Bash'};
+ const startCards=[{...held,uid:'turn-shield'},{id:'H001-002',uid:'turn-sword',name:'Longsword Strike'}];
+ const stock=[{id:'H001-002',uid:'draw-first',name:'Longsword Strike'},{id:'H001-003',uid:'draw-second',name:'Defensive Slash'}];
+ for(const [index,scenario] of scenarios.entries()){
+  const g=fixture();
+  Object.assign(g.campaign,{currentQuest:'Q050',activeEvent:'WE017',questStatus:{Q050:'Available'},c5Doomtide:2,
+   factionReputation3342:{freewake:scenario.standing??0}});
+  g.tiles=scenario.coast?{'0,0':{...beach},'-1,0':{...dock}}:{'0,0':{...(scenario.forbidden?city:dock)},'1,0':{...beach}};
+  if(!scenario.dry)for(const site of Object.values(g.tiles))site.c56Flood=true;
+  const catalog=regionalEncounterCards.catalog(g),byId=id=>catalog.find(card=>card.id===id);
+  g.actions=g.lyra.actions=3;g.gold=100;g.heroHand=[held];g.heroDeck=[...startCards,...stock];g.heroDiscard=[];
+  g.encDeck=[{...byId('EN079'),fixedSeverity:scenario.band},...(scenario.forbidden?[]:[byId('EN077'),byId('EN078')])];g.encDiscard=[];
+  g.activeEncounter320=null;
+  fs.writeFileSync(path.join(dir,`SLOOP-${index}.json`),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ }
+ child=await start(dir,port,{confirmListeningChild:true});
+ for(const [index,scenario] of scenarios.entries())await t.test(scenario.label,async()=>{
+  const room=`SLOOP-${index}`,file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  async function join(role,token){
+   const client=await connect(port,room,role);clients.push(client);
+   const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+   await client.wait(at,packet=>packet.type==='ROOM_STATE');
+   const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+   return {client,token:credential.data.token};
+  }
+  const owner=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=owner.client;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  const readyHand=[held,...startCards];
+  assert.deepEqual(read().heroHand,readyHand);assert.deepEqual(read().heroDeck,stock);
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'freewake-draw',source:'Travel',origin:{x:0,y:0,hero:'Aldric'}});
+  if(scenario.forbidden){
+   assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED',draw.data.reason);
+   assert.match(draw.data.reason,/No eligible Travel Encounter/);
+   assert.deepEqual(read().encDeck.map(card=>card.id),['EN079']);
+   assert.equal(read().gold,100);
+   return;
+  }
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  assert.equal(draw.data.result.pending.card.id,'EN079');assert.equal(draw.data.result.pending.severity,scenario.band);
+  const command={id:'freewake-resolve',encounterSerial33621:draw.data.result.pending.encounterSerial33621,encounterChoices1070:scenario.choices||{}};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  if(scenario.rejoin){
+   const closed=once(actor.ws,'close');actor.close();await closed;
+   actor=(await join('Aldric',owner.token)).client;
+   const restored=(await actor.canonical()).data;
+   assert.equal(restored.explorationAuthority3305.pendingByHero.Aldric.card.id,'EN079');
+   if(restored.game.roomAuthority3300.turnHero!=='Aldric')
+    assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.reason,/could not be saved/);}
+   finally{fs.rmdirSync(file+'.tmp');}
+   assert.deepEqual(read().heroHand,readyHand);assert.equal(read().tiles['1,0'].c56Flood,true);
+  }
+  const result=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
+  assert.equal(result.type,'EXPLORATION_COMMAND_ACK',result.data.reason);
+  assert.equal((await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).data.duplicate,true);
+  if(scenario.notice)assert.match(result.data.result.messages.join(' '),scenario.notice);
+  const saved=(await peer.canonical()).data.game;
+  assert.equal(saved.gold,100+(scenario.gold||0));assert.equal(saved.actions,3);
+  assert.equal(saved.tiles['0,0'].c56Flood===true,!scenario.dry);
+  assert.equal(saved.tiles[scenario.coast?'-1,0':'1,0'].c56Flood===true,!scenario.dry&&!scenario.removed);
+  assert.deepEqual(saved.heroDeck,scenario.cycle?[]:stock);
+  assert.deepEqual(saved.heroHand,scenario.cycle?[...readyHand,stock[1]]:readyHand);
+  assert.deepEqual(saved.heroDiscard,scenario.cycle?[stock[0]]:[]);
+  assert.deepEqual(saved.encDeck.map(card=>card.id),['EN077','EN078']);
+  assert.deepEqual(saved.encDiscard.map(card=>card.id),['EN079']);
+  assert.equal(saved.tiles['0,0'].enemies.length,0);
+ });
+});
