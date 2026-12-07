@@ -10176,6 +10176,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
    (!searchRecovery1061.handles(card.id)||searchRecovery1061.eligible(card.id,site))&&
    (!C1058.handlesSearchCondition(card.id)||C1058.searchConditionEligible(card.id,site))&&
    (card.id!=='SD092'||C1058.shamanicMarkingsEligible(site))&&
+   (card.id!=='SD032'||C1058.vantagePointEligible(tile))&&
    (!C1058.handlesSearchInspection(card.id)||C1058.searchInspectionEligible(card.id,site))&&
    (card.id!=='SD054'||unstableGroundEligible3305(site))&&
    (card.id!=='SD059'||stingingSwarmEligible3305(site))&&
@@ -10210,6 +10211,7 @@ function drawSearch3305(r,hero,cmd,{rockyPass=false}={}){
      (!searchRecovery1061.handles(id)||(local||id==='SD039'&&ruinsRevealSearch)&&searchRecovery1061.eligible(id,tile))&&
      (!C1058.handlesSearchCondition(id)||(local||ruinsRevealSearch)&&C1058.searchConditionEligible(id,tile))&&
      (id!=='SD092'||(local||ruinsRevealSearch)&&C1058.shamanicMarkingsEligible(tile))&&
+     (id!=='SD032'||(local||ruinsRevealSearch)&&C1058.vantagePointEligible(tile))&&
      (!C1058.handlesSearchInspection(id)||(local||ruinsRevealSearch)&&C1058.searchInspectionEligible(id,tile))&&
      (id!=='SD054'||local&&unstableGroundEligible3305(tile))&&
      (id!=='SD059'||local&&stingingSwarmEligible3305(tile))&&
@@ -10389,6 +10391,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  if(cancel&&p.packChoice1061)return {error:'Choose a hand card to discard or lose 5 Gold to finish Abandoned Pack.'};
  if(cancel&&p.trailMarkerOffer1061)return {error:'Finish the paid Forgotten Trail Marker inspection.'};
  if(cancel&&p.grottoInspection1061)return {error:'Finish the paid Hidden Grotto inspection.'};
+ if(cancel&&p.vantagePointToken1061)return {error:'Return the Locations to finish Clear Vantage Point.'};
  if(cancel&&forgottenArmory1061.holds(p))return {error:'Finish choosing Equipment from Forgotten Armory.'};
  if(cancel&&travelingTinker1061.holds(p))return {error:'Finish choosing the Loot from Traveling Tinker.'};
  if(cancel&&hiddenCompartment1061.holds(p))return {error:'Finish choosing the Loot from Hidden Compartment.'};
@@ -10419,6 +10422,21 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   }
  }
  const searchId=exploreCardKey3305(p.card),paysSearchGold=!cancel&&!manifest&&searchGoldRewards1061.handles(searchId);
+ const vantagePoint=!cancel&&!manifest&&searchId==='SD032';
+ if(vantagePoint){
+  const position=statusRules33627.position(g,hero);
+  if(p.hero!==hero||p.round!==Number(g.round)||!position||!C1058.vantagePointEligible(tile)||
+     tile.revealed===false||tile.unrevealed||tile.faceDown||!p.free&&(p.tileKey!==enemyWorld1074.key(position)||
+     (tile.enemies||[]).some(enemy=>Number(enemy.hp)>0)))return {error:'Resolve Clear Vantage Point at its eligible Outdoor Search.'};
+  if(cmd.vantagePointDone1061===undefined){
+   const changed=!p.vantagePointToken1061;
+   p.vantagePointToken1061??=crypto.randomUUID();
+   const cards=C1058.vantagePointOptions(g,candidate=>scoutKit1061.legalPlacements(g,hero,candidate).length>0);
+   return {changed,vantagePointPreview1061:{token:p.vantagePointToken1061,cards}};
+  }
+  if(!p.vantagePointToken1061||cmd.vantagePointDone1061!==p.vantagePointToken1061)
+   return {error:'Return the Locations from the current Clear Vantage Point inspection.'};
+ }
  const keepsWarPlans=!cancel&&!manifest&&searchId===C1058.warPlansId;
  if(keepsWarPlans&&(C1058.warPlans(g)||p.hero!==hero||p.round!==Number(g.round)||
     p.tileKey!==enemyWorld1074.key(statusRules33627.position(g,hero))||
@@ -10873,7 +10891,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const prisonerActions=prisonerMessage&&locationQuest33627.captiveRescueActive(g);
  const prisonerLoot=prisonerMessage&&!prisonerActions?drawSearchLoot3305(g,hero,tile,{physical:true}):null;
  if(prisonerLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
- const journalCabinLoot=inspectedSearch?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
+ const journalCabinLoot=inspectedSearch||vantagePoint?searchPackCache1061.cabinLoot(g,hero,tile,p.consumeSearch,count=>crypto.randomInt(count)):null;
  if(journalCabinLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  let packCacheReward;
  if(packCache){
@@ -10902,7 +10920,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
  const keptWarPlans=keepsWarPlans?C1058.keepWarPlans(g,hero,p.card):null;
  if(debris)scatteredDebris1061.settle(g,p,{cancel,shuffle:shuffle3305,skipped:p.skipped});
  else if(!special&&keptWarPlans)g.searchDeck=shuffle3305([...(g.searchDeck||[]),...(p.skipped||[])]);
- else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||shamanicMarkings||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
+ else if(!special&&(weatheredMap||trailMarker||inspectedSearch||hiddenAlcove||conditionSearch||vantagePoint||shamanicMarkings||patrolSchedule||footpath||unstableGround||stingingSwarm||armorySearch||spoilsSearch||tinkerSearch||compartmentSearch||merchant||paysSearchGold&&searchGoldRewards1061.discardsSearch(searchId)||
   recoverySearch&&['SD016','SD020','SD035','SD036','SD038','SD039','SD040'].includes(searchId)))
   C1058.discardCompletedSearch(g,p.card,p.skipped||[],shuffle3305);
  else if(!special&&!cancel&&searchId==='SD045')C1058.bottomQuietDiscovery(g,p.card,p.skipped||[],shuffle3305);
@@ -11001,7 +11019,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(silenceDraws?{unnaturalSilenceDraws1061:silenceDraws,heroChanged:true,fullStateChanged:true}:{}),
   ...(bonesGuard.length?{scatteredBones1061:bonesGuard,heroChanged:true,fullStateChanged:true}:{}),
   ...(inscriptionReward?{oldKingdomInscription1061:inscriptionReward,heroChanged:true,fullStateChanged:true}:{}),
-  ...(inspectedSearch?{[searchId==='SD010'?'journalSearch1061':'searchDeckInspection1061']:true,...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{})}:{}),
+  ...(inspectedSearch?{[searchId==='SD010'?'journalSearch1061':'searchDeckInspection1061']:true}:{}),
+  ...(vantagePoint?{vantagePointReturned1061:true}:{}),
+  ...(journalCabinLoot?{journalCabinLoot,resourceChanged:true,fullStateChanged:true}:{}),
   ...(quietDiscoveryReward?{quietDiscovery1061:quietDiscoveryReward,heroChanged:true,resourceChanged:true,fullStateChanged:true}:{}),
   ...(preparedAmbush&&(suppressedTravelSearch||searchEncounter?.pending)&&preparedAmbush1061.begin(g)?{preparedAmbush1061:true,fullStateChanged:true}:{}),
   ...(packCacheReward?{packCacheReward1061:packCacheReward,fullStateChanged:true,resourceChanged:true,heroChanged:!abandonedPack}:{}),
@@ -15211,11 +15231,14 @@ wss.on('connection',ws=>{
    const shamanicDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD092')&&
     C1058.shamanicMarkingsEligible(g.tiles?.[cmd.tileKey])&&
     (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD092');
-   const searchRewardTransaction=shamanicDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
+   const vantagePointDraw=op==='SEARCH_DRAW'&&Array.isArray(cmd.eligibleCardIds)&&cmd.eligibleCardIds.includes('SD032')&&
+    C1058.vantagePointEligible(g.tiles?.[cmd.tileKey])&&
+    (g.searchDeck?.length?g.searchDeck:g.partySearchDiscard1058)?.some(card=>exploreCardKey3305(card)==='SD032');
+   const searchRewardTransaction=shamanicDraw||vantagePointDraw||firstVisitSearchResolution||hiddenPrisonPlacement||trailMarkerPlacement||weatheredMapPlacement||weatheredMapReveal||op==='SEARCH_RESOLVE'&&pending?.kind==='search'&&(
     encounterDeck33624.suppressedSearchTravel(g,exploreCardKey3305(pending.card))||
     C1058.handlesSearchInspection(exploreCardKey3305(pending.card))||
     C1058.handlesSearchCondition(exploreCardKey3305(pending.card))||
-    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD042','SD045','SD054','SD059','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
+    ['SD004','SD005','SD006','SD022',searchShortcut1061.cardId,'SD032','SD042','SD045','SD054','SD059','SD076','SD080','SD081',C1058.warPlansId,'SD091','SD092','SD095','SD096','SD098'].includes(exploreCardKey3305(pending.card))||cmd.canonicalHiddenCache1061===true&&exploreCardKey3305(pending.card)==='SD001'||
     searchPackCache1061.handles(exploreCardKey3305(pending.card))||searchGoldRewards1061.handles(exploreCardKey3305(pending.card))||
     exploreCardKey3305(pending.card)===searchGoldRewards1061.spoilsId||
     [forgottenArmory1061.id,travelingTinker1061.id,hiddenCompartment1061.id].includes(exploreCardKey3305(pending.card))||
@@ -15558,7 +15581,7 @@ wss.on('connection',ws=>{
      Object.assign(r,explorationBaseline);reject(result?.woundedHunter1061?'The Wounded Hunter choice could not be saved. Try again.':supplyRouteDraw||result?.supplyRoute1061?'The Supply Route step could not be saved. Try again.':result?.keptGoblinWarPlans1061?'The Goblin War Plans Search could not be saved. Try again.':patrolScheduleDraw||result?.goblinPatrolSchedule1061?'The Goblin Patrol Schedule step could not be saved. Try again.':villageScoutDraw||result?.villageScout1061?'The Village Scout step could not be saved. Try again.':debrisTransaction?'The Old Battlefield Search could not be saved. Retry the same step.':enemyScoutsSetup?'The Enemy Scouts Encounter could not be saved. Retry setup.':guardedMerchantTransaction?'The Merchant Under Guard Encounter could not be saved. Retry the same Encounter.':scoutPatrolRoll||scoutPatrolTransaction?'The Scout Patrol step could not be saved. Retry the same Encounter.':searchTravelGoldTransaction?'The Search Encounter could not be saved. Retry the same Encounter.':ledgerTransaction?'The Guildhall or Cathedral step could not be saved. Retry the same action.':undertowContinue?'Undertow could not be saved. Retry the same movement.':suppressedFirstVisit?'The First Visit could not be saved. Retry the same action.':explicitEncounterDraw||explicitEncounterResolve?hazardName+' could not be saved. Retry the same Encounter action.':blightReactionTransaction?'The Blight Reaction could not be saved. Retry the same Encounter.':quietRoadTransaction?'The Quiet Road Encounter could not be saved. Retry the same action.':hiddenTrailTransaction?'The Hidden Trail Encounter could not be saved. Retry the same action.':riteTransaction?'The Ash Druid Rite could not be saved. Retry the same Encounter.':poisonousSporesTransaction?'The Spore Hazard could not be saved. Retry the same action.':cacheTransaction?'The First Visit Encounter could not be saved. Retry the same action.':signalTransaction?'The Goblin Signal Flags step could not be saved. Retry the same action.':ambushSearchTransaction?'The Arrows in the Bark Search could not be saved. Retry the same action.':warPartySearchTransaction?'The Goblin War Party Search could not be saved. Retry the same action.':searchRewardTransaction?'The Search reward could not be saved. Retry the same action.':hoardTransaction?'The Dragonlord’s Hoard reward could not be saved. Retry the same action.':beastTransaction?'The Encounter could not be saved. Retry the same action.':compassTransaction?'The Explorer’s Compass draw could not be saved. Retry the same draw.':tomeChoice||relicPlacement?'The exploration relic action could not be saved. Retry the same action.':sacredForgePlacement?'Forge-Shrine discovery could not be saved. Retry the same placement.':lavaPlacement?'The Lava Vent reveal could not be saved. Retry the same placement.':oakTransaction?'The Ancient Oak effect could not be saved. Retry the same action.':lookoutPlacement?'The Goblin Lookout could not be saved. Retry the same placement.':q004Placement?'The Q004 Location placement could not be saved. Retry the same placement.':mapTransaction?'The Scout Tracking Map step could not be saved. Retry the same action.':'The Scout’s Kit step could not be saved. Retry the same action.');return;
     }
    }
-   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result,actions:t?.actions?.[hero]});
+   debugEvent('ROOM_EXPLORATION_COMMAND_3305',{room:rn,hero,id,op,round,exploreSeq:r.exploreSeq3305,result:result?.vantagePointPreview1061?{changed:result.changed,vantagePointPreviewed1061:true}:result,actions:t?.actions?.[hero]});
    send(ws,{type:'EXPLORATION_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,op,exploreSeq:r.exploreSeq3305,result,exploration:explorationPublic3305(r),turn:turnPublic3300(r),...(result?.fullStateChanged?{state:r.latestState}:{}),...(result?.fullStateChanged||result?.oldSupplyCrateReward||result?.hiddenCacheReward||result?.searchGoldReward?{resource:resourcePublic3310(r)}:{}),...(result?.fullStateChanged||result?.heroChanged?{heroState:heroPublic3303(r)}:{})}});
    if(result?.fullStateChanged)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(result?.reinforcedSearch1061)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});

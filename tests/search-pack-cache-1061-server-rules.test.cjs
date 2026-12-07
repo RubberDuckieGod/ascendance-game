@@ -13,6 +13,8 @@ const cardData={
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
   text:'Draw 2 Equipment cards. Keep 1 Common or Uncommon card and place the other card(s) on the bottom of the deck. If neither qualifies, gain 30 Gold.'},
+ SD032:{id:'SD032',name:'Clear Vantage Point',elig:['Any Outdoor'],
+  text:'Look at up to 2 unrevealed Locations connected to the current Location. Return them unrevealed.'},
  SD055:{id:'SD055',name:'Burning Embers',elig:['Goblin Camp','Fortress','Forge'],text:'The exploring Hero gains Burning.'},
  SD056:{id:'SD056',name:'Cursed Trinket',elig:['Ruins','Crypt','Shrine'],
   text:'The exploring Hero becomes Weakened until they Rest or an effect removes the Condition. Then draw 1 Loot card.'},
@@ -32,7 +34,7 @@ const loot=(id,qty)=>({key:'loot:'+id,kind:'loot',id,qty});
 const search=(actor,op,extra={})=>actor.rpc('EXPLORATION_COMMAND',op,extra);
 async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Forest',treasury=17,hp=4,conditions=[],
  deck=[stock,sealed,'LT033','LT123'],holding=[],cards=hand,ancientReveal=false,travel=[],equipmentDecks,locationTraits=[],
- startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false}={}){
+ startingActions=1,nextSearch=[],searchLimit=2,rowanAtGate=false,locationPool,locationShape}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-pack-')),p=await port(),roomCode='PACK-CACHE';
  const file=path.join(dir,roomCode+'.json'),sockets=[];
  const g=game(false);
@@ -43,7 +45,8 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L036:"Hunter's Lodge",
   L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
-  searchCount:0,searchLimit}};
+  searchCount:0,searchLimit,...locationShape}};
+ if(locationPool)g.pool=structuredClone(locationPool);
  if(location==='L006')Object.assign(g.tiles['0,0'],{type:'Goblin Structure',can:['Forest','Road','Goblin Camp','Ruins']});
  if(ancientReveal){
   g.tiles['1,0']={...g.tiles['0,0'],edges:{W:true},revealResolved:false,revealingHero33627:'Aldric',revealedRound33627:1};
@@ -277,6 +280,118 @@ test('SD092 paid Goblin Encampment Search prevents another Hero’s paid Burning
  assert.deepEqual([state.tiles['0,0'].searchCount,state.tiles['0,2'].searchCount],[1,1]);
  assert.deepEqual(r.read().partySearchDiscard1058,[cardData.SD092,cardData.SD055]);
  assert.equal(r.read().shamanicMarkings1061,undefined);
+});
+
+const vantageLocationCards={
+ L001:{id:'L001',name:'Forest Path',terrain:'Forest',type:'Trail',traits:['Outdoor','Forest'],edges:{N:1,E:1,S:1,W:0}},
+ L009:{id:'L009',name:'Rocky Pass',terrain:'Hills',type:'Pass',traits:['Outdoor','Rocky'],edges:{N:1,S:1}},
+ L036:{id:'L036',name:"Hunter's Lodge",terrain:'Forest',type:'Structure',traits:['Outdoor','Structure'],edges:{N:1,E:1,S:1}},
+ L043:{id:'L043',name:'Foggy Meadow',terrain:'Meadow',type:'Wilderness',traits:['Outdoor','Meadow'],edges:{N:1,E:1,S:1,W:1}},
+ L049:{id:'L049',name:'Ancient Portal',terrain:'Ruins',type:'Ancient Structure',traits:['Outdoor','Ancient Structure'],edges:{N:1,E:1,S:1,W:1}},
+};
+const vantagePool=(...ids)=>ids.map(id=>vantageLocationCards[id]);
+const woodlandVantage={location:'L003',terrain:'Forest',locationTraits:['Outdoor','Forest'],searchLimit:1,startingActions:3,
+ locationShape:{name:'Woodland Clearing',type:'Wilderness',can:['Forest','Road','Meadow','Hills'],edges:{N:1,E:1,S:1,W:1}}};
+function untouchedVantageState(game){
+ return {pool:game.pool,explorationDiscard:game.explorationDiscard3304||[],loot:game.lootDeck,inventory:game.inventory,
+  encDeck:game.encDeck,encDiscard:game.encDiscard,locations:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),gold:game.gold};
+}
+
+test('SD032 previews exactly two connected Locations privately and returns the original stack after reconnect',async t=>{
+ const r=await room(t,'SD032',{...woodlandVantage,locationPool:vantagePool('L049','L009','L001','L036')});
+ const owner=r.owner.socket,peer=r.peer.socket;
+ const initial=untouchedVantageState((await owner.canonical()).data.game);
+ const drawn=ack(await r.draw());assert.equal(drawn.turn.actions.Aldric,2);
+ assert.equal(drawn.result.pending.card.id,'SD032');
+ assert.match((await search(owner,'SEARCH_RESOLVE',{vantagePointDone1061:'not-opened'})).data.reason,/current Clear Vantage Point/);
+ const opened=ack(await search(owner,'SEARCH_RESOLVE',{id:'vantage-private-open'}));
+ const preview=opened.result.vantagePointPreview1061;
+ assert.deepEqual(preview.cards.map(card=>card.id),['L009','L001']);
+ assert.deepEqual(preview.cards[0].open,['N','S']);
+ const peerPacket=await peer.canonical();
+ assert.equal(peerPacket.data.explorationAuthority3305.pendingByHero.Aldric.vantagePointToken1061,preview.token);
+ assert.equal(JSON.stringify(peerPacket).includes('vantagePointPreview1061'),false);
+ assert.equal(peer.messages.some(message=>message.data?.result?.vantagePointPreview1061),false);
+ assert.equal((await search(peer,'SEARCH_RESOLVE',{vantagePointDone1061:preview.token})).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await search(owner,'SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.deepEqual(untouchedVantageState(r.read()),initial);
+ assert.equal(r.read().tiles['0,0'].searchCount,0);
+ const gone=once(owner.ws,'close');owner.close();await gone;
+ const {socket:restored}=await r.join('Aldric',r.owner.token);
+ const persisted=(await restored.canonical()).data;
+ if(persisted.game.roomAuthority3300.turnHero!=='Aldric')assert.equal((await restored.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const resume=ack(await search(restored,'SEARCH_RESOLVE',{id:'vantage-private-resume'}));
+ assert.deepEqual(resume.result.vantagePointPreview1061,preview);
+ const token={id:'vantage-private-return',vantagePointDone1061:preview.token};
+ fs.mkdirSync(r.file+'.tmp');
+ try{assert.match((await search(restored,'SEARCH_RESOLVE',token)).data.reason,/could not be saved/);}
+ finally{fs.rmdirSync(r.file+'.tmp');}
+ assert.equal(r.read().tiles['0,0'].searchCount,0);
+ assert.deepEqual(untouchedVantageState(r.read()),initial);
+ assert.equal(ack(await search(restored,'SEARCH_RESOLVE',token)).result.vantagePointReturned1061,true);
+ assert.equal(ack(await search(restored,'SEARCH_RESOLVE',token)).duplicate,true);
+ const settled=(await peer.canonical()).data.game;
+ assert.deepEqual(untouchedVantageState(settled),initial);
+ assert.equal(settled.actions,2);assert.equal(settled.tiles['0,0'].searchCount,1);
+ assert.deepEqual(settled.partySearchDiscard1058,[cardData.SD032]);
+});
+
+for(const row of [
+ {name:'one compatible Location',site:{...woodlandVantage,location:'L005',terrain:'Ruins',locationTraits:['Outdoor','Ruins'],
+  locationShape:{type:'Ruins',can:['Forest','Hills','Road','Ruins'],edges:{N:1,E:1,S:0,W:1}}},pool:vantagePool('L043','L049'),ids:['L049']},
+ {name:'zero connected Locations after the last Action',site:{...woodlandVantage,startingActions:1},pool:vantagePool('L049'),ids:[]},
+])test(`SD032 ${row.name} leaves the unrevealed stack intact`,async t=>{
+ const r=await room(t,'SD032',{...row.site,locationPool:row.pool});
+ const initial=untouchedVantageState(r.read());
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,row.site.startingActions-1);
+ const offer=ack(await search(r.owner.socket,'SEARCH_RESOLVE')).result.vantagePointPreview1061;
+ assert.deepEqual(offer.cards.map(card=>card.id),row.ids);
+ assert.equal(ack(await search(r.owner.socket,'SEARCH_RESOLVE',{vantagePointDone1061:offer.token})).result.vantagePointReturned1061,true);
+ assert.deepEqual(untouchedVantageState(r.read()),initial);
+ assert.equal(r.read().tiles['0,0'].searchCount,1);
+});
+
+test('SD032 an indoor Mushroom Grove refuses payment for Clear Vantage Point',async t=>{
+ const r=await room(t,'SD032',{quest:'Q009',event:'WE003',location:'L028',terrain:'Cave',locationTraits:['Underground','Fungal'],
+  locationShape:{name:'Mushroom Grove'},startingActions:3,searchLimit:1});
+ const result=ack(await r.draw());
+ assert.equal(result.result.noEligible,true);assert.equal(result.turn.actions.Aldric,3);
+ assert.deepEqual(r.read().searchDeck,[cardData.SD032]);
+});
+
+test('SD032 returns its preview untouched before the separately authored Well-Stocked Cabin reward',async t=>{
+ const r=await room(t,'SD032',{location:'L036',terrain:'Forest',locationTraits:['Outdoor','Structure'],searchLimit:1,
+  startingActions:3,locationShape:{type:'Structure',can:['Forest','Road','Meadow'],edges:{N:1,E:1,S:1,W:0}},
+  locationPool:vantagePool('L001'),deck:[stock,sealed,'LT123']});
+ const before=r.read();
+ assert.equal(ack(await r.draw()).turn.actions.Aldric,2);
+ const offer=ack(await search(r.owner.socket,'SEARCH_RESOLVE')).result.vantagePointPreview1061;
+ assert.deepEqual(offer.cards.map(card=>card.id),['L001']);
+ assert.deepEqual(untouchedVantageState(r.read()),untouchedVantageState(before));
+ const done=ack(await search(r.owner.socket,'SEARCH_RESOLVE',{vantagePointDone1061:offer.token}));
+ assert.equal(done.result.vantagePointReturned1061,true);
+ assert.equal(done.result.journalCabinLoot.itemId,'LT002');
+ assert.deepEqual(r.read().pool,before.pool);
+ assert.equal(r.read().tiles['0,0'].wellStockedCabinUsed,true);
+ assert.deepEqual(r.read().lootDeck,[{id:'LT002',qty:1},sealed,'LT123']);
+ assert.deepEqual(r.read().inventory.Aldric,[loot('LT002',1)]);
+});
+
+test('SD032 direct preview reuses placement legality and neither rotates nor mutates its candidates',()=>{
+ const rules=require('../public/party-resource-extras-v1058.js');
+ const scout=require('../server/scout-kit-explore-1061.js');
+ const game={campaign:{currentQuest:'Q003'},hero:{x:0,y:0},
+  pool:vantagePool('L043','L049','L009','L001'),tiles:{'0,0':{id:'L005',name:'Ancient Ruins',terrain:'Ruins',
+   traits:['Outdoor','Ruins'],can:['Forest','Hills','Road','Ruins'],edges:{N:1,E:1,S:0,W:1}}}};
+ const preview=()=>rules.vantagePointOptions(game,tile=>scout.legalPlacements(game,'Aldric',tile).length>0);
+ const original=structuredClone(game);
+ assert.deepEqual(preview().map(card=>card.id),['L049','L009']);
+ assert.deepEqual(game,original);
+ game.tiles['0,-1']={...vantageLocationCards.L049,revealed:true};
+ assert.deepEqual(preview().map(card=>card.id),['L009','L001']);
+ game.tiles['-1,0']={...vantageLocationCards.L036,revealed:true};
+ game.tiles['0,0'].edges.E={open:true,blocked:true};
+ assert.deepEqual(preview(),[]);
 });
 
 for(const scenario of [

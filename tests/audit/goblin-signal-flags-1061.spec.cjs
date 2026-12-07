@@ -3785,6 +3785,72 @@ function cursedTrinketView(game=g){
   encounters:game.encDeck.map(card=>card.id)};
 }
 
+function clearVantageView(game=g){
+ return {locationPool:game.pool,searches:game.tiles['0,0'].searchCount,
+  locations:Object.entries(game.tiles).map(([key,tile])=>[key,tile.id,tile.revealed,tile.visited,tile.revealResolved]),
+  actions:game.heroRuntimeStates.Garruk.actions,searchDiscard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  explorationDiscard:game.explorationDiscard3304||[],inventory:game.inventory,lootDeck:game.lootDeck,
+  encounters:game.encDeck,encounterDiscard:game.encDiscard,gold:game.gold};
+}
+
+for(const online of [false,true])for(const empty of [false,true])signalTest(
+ `SD032 actual paid Clear Vantage Point ${empty?'returns an entirely ineligible stack':'privately previews two connected Locations'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json'),ids=empty?['L049']:['L049','L009','L001','L036'];
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD032',location:'L003',quest:'Q003',event:'WE001',online,searchLimit:1});
+  initial.game.pool=await page.evaluate(ids=>{
+   g.pool=ids.map(id=>structuredClone(LOCS.find(tile=>tile.id===id)));
+   return structuredClone(g.pool);
+  },ids);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(clearVantageView);
+  expect(before.locationPool.map(tile=>tile.id)).toEqual(ids);
+  expect(before).toMatchObject({actions:3,searches:0,searchDiscard:[]});
+  await drawSearch(page,'SD032','Clear Vantage Point');
+  const openPreview=async()=>{
+   await page.locator('#resolveSearch').click();
+   const dialog=page.getByRole('dialog',{name:'Clear Vantage Point'});
+   await expect(dialog).toBeVisible();
+   if(empty)await expect(dialog).toContainText('No connected unrevealed Locations');
+   else{
+    await expect(dialog).toContainText('Rocky Pass (L009)');
+    await expect(dialog).toContainText('Forest Path (L001)');
+    await expect(dialog).not.toContainText("Hunter's Lodge");
+   }
+   await expect(dialog).not.toContainText('Ancient Portal');
+   return dialog;
+  };
+  let dialog=await openPreview();
+  const staged={...before,actions:2};
+  await expect.poll(()=>page.evaluate(clearVantageView)).toEqual(staged);
+  if(peer){
+   await expect(peer.getByRole('dialog',{name:'Clear Vantage Point'})).toHaveCount(0);
+   expect(await peer.evaluate(clearVantageView,(await canonical(peer)).game)).toEqual(staged);
+   if(!empty){
+    await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+    dialog=await openPreview();
+   }
+  }
+  await dialog.getByRole('button',{name:'Return unrevealed'}).click();
+  await expect(dialog).toHaveCount(0);
+  const settled={...staged,searches:1,searchDiscard:['SD032']};
+  await expect.poll(()=>page.evaluate(clearVantageView)).toEqual(settled);
+  if(peer){
+   await expect.poll(()=>peer.evaluate(clearVantageView)).toEqual(settled);
+   expect(await peer.evaluate(clearVantageView,(await canonical(peer)).game)).toEqual(settled);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('clear-vantage-native-receipt',{contentType:'application/json',body:JSON.stringify({online,empty,before,staged,settled})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 function shamanicMarkingsView(game=g){
  return {round:game.round,armed:!!ascStatusRules33627.shamanicMarkingsReceipt(game),
   sites:['0,0','0,2'].map(key=>{
