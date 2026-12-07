@@ -42,13 +42,13 @@ async function load(page, server) {
  await page.waitForFunction(() => window.ascPartyStashUI1061 && window.ascPartyStashAllocation1061);
 }
 
-async function fixture(page, downtime, restrictions = false) {
- return page.evaluate(({downtime, restrictions}) => {
-  init('Q027', ['Aldric', 'Lyra', 'Rowan']);
+async function fixture(page, downtime, restrictions = false, {quest = 'Q027', site = null} = {}) {
+ return page.evaluate(({downtime, restrictions, quest, site}) => {
+  init(quest, ['Aldric', 'Lyra', 'Rowan']);
   g.campaign.instanceId32537 = 'stash-allocation-fixture';
   if (!ascMasterworksDowntimeCapability1061.activateFresh(g)) throw Error("Could not opt in the fresh fixture.");
   g.campaign.downtime = downtime;
-  g.campaign.heroFates.Rowan = {status: 'Lost', quest: 'Q027', day: 1, deathReceiptId: 'rowan-027-stash'};
+  g.campaign.heroFates.Rowan = {status: 'Lost', quest, day: 1, deathReceiptId: 'rowan-027-stash'};
   g.heroRuntimeStates.Rowan.hp = 0;
 
   // Transfer two existing finite copies from the Loot Deck before the loss.
@@ -67,17 +67,25 @@ async function fixture(page, downtime, restrictions = false) {
    definition: (kind, id) => ascMerchantTerrainRules33627.definition(id, kind)});
   if (result.error) throw Error(result.error);
 
-  g.campaign.questStatus.Q027 = downtime ? 'Completed' : 'Available';
-  if (downtime) g.campaign.lastQuestOutcome = {quest: 'Q027', day: 1, outcome: 'Completed'};
+  g.campaign.questStatus[quest] = downtime ? 'Completed' : 'Available';
+  if (downtime) g.campaign.lastQuestOutcome = {quest, day: 1, outcome: 'Completed'};
   g.campaign.afterQuestExplore32920 = {active: false};
-  g.campaign.afterQuestExploreDismissed32920 = {Q027: downtime};
+  g.campaign.afterQuestExploreDismissed32920 = {[quest]: downtime};
+  if (site) {
+   const index = g.pool.findIndex(tile => tile.id === site);
+   if (index === -1) throw Error(`Missing ${site} in the authored ${quest} pool.`);
+   const [location] = g.pool.splice(index, 1);
+   g.tiles['1,0'] = {...location, visited: true, revealed: true, revealResolved: true, enemies: []};
+   g.hero = {x: 1, y: 0};
+   g.lyra.x = g.lyra.y = 0;
+  }
   lobbyClose();
   render();
   const save = serializableGameState();
   save.adventureStarted32723 = true;
   save.game.adventureStarted32723 = true;
   return save;
- }, {downtime, restrictions});
+ }, {downtime, restrictions, quest, site});
 }
 
 async function join(page, code, hero) {
@@ -132,7 +140,7 @@ test('Party Stash is viewable during an adventure and allocates an actual copy i
   expect(before).toMatchObject({stash: 2, recovered: 2, aldric: 0, rowan: 0});
   const dialog = await openStash(page, false);
   await expect(oreCard(dialog)).toContainText('2 × Iron Ore');
-  await expect(oreCard(dialog)).toContainText('Allocate Party Stash items during Campaign Downtime.');
+  await expect(oreCard(dialog)).toContainText(/Downtime.*merchant|merchant.*Downtime/i);
   await expect(dialog.getByRole('button', {name: 'Allocate to my Hero'})).toHaveCount(0);
 
   await page.evaluate(() => {
@@ -208,7 +216,7 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
   await expect(history.getByText('1 × Moonleaf · bound or personal', {exact: true})).toBeVisible();
   await expect(history.getByText('1 × Minor Healing Potion · destroyed by source rule', {exact: true})).toBeVisible();
   await expect(history.getByRole('button', {name: 'Allocate to my Hero'})).toHaveCount(0);
-  await oreCard(aDialog).getByLabel('Quantity').fill('2');
+  await oreCard(aDialog).getByLabel('Quantity').selectOption('2');
   await oreCard(aDialog).getByRole('button', {name: 'Allocate to my Hero', exact: true}).click();
   await expect(aDialog.getByRole('status')).toHaveText('Iron Ore allocated.');
   await expect(oreCard(bDialog)).toHaveCount(0);
@@ -232,4 +240,67 @@ test('Party Stash shares one conserved allocation across two clients, persistenc
   await reopened.getByText('Recovery history (1)', {exact: true}).click();
   await expect(reopened.getByText('1 × Watchtower Vault Key · Quest Item', {exact: true})).toBeVisible();
  } finally {await Promise.all(contexts.map(context => context.close())); await server.close();}
+});
+
+test('Solo Q049 Saltmarket allocates in the Merchant screen only while city commerce is open', async ({browser}) => {
+ const server = await isolatedServer();
+ const context = await browser.newContext({viewport: {width: 1280, height: 850}});
+ try {
+  const page = await context.newPage();
+  await load(page, server);
+  await fixture(page, false, false, {quest: 'Q049', site: 'L167'});
+  const before = await browserSummary(page);
+  await page.locator('#inventoryBtn').click();
+  await page.locator('#invTabMerchant').click();
+  const entry = page.locator('#merchantPartyStash1061');
+  await expect(page.locator('#merchantStatus')).toContainText('Saltmarket · Party Stash available');
+  await entry.click();
+  const dialog = page.getByRole('dialog', {name: 'Party Stash'});
+  const allocation = oreCard(dialog).getByRole('button', {name: 'Allocate to my Hero'});
+  await expect(allocation).toBeVisible();
+  await page.evaluate(() => {g.tiles['1,0'].damaged = true;render()});
+  await expect(allocation).toHaveCount(0);
+  await expect(entry).toBeHidden();
+  await page.evaluate(() => {delete g.tiles['1,0'].damaged;render()});
+  await allocation.click();
+  await expect(dialog.getByRole('status')).toHaveText('Iron Ore allocated.');
+  await expect.poll(() => browserSummary(page)).toEqual({...before, stash: 1, aldric: 1});
+  await dialog.getByRole('button', {name: 'Close'}).click();
+  await expect(entry).toBeFocused();
+ } finally {await context.close();await server.close();}
+});
+
+test('Hosted Q002 phone can claim at the Merchant Caravan while an offsite Hero can only view', async ({browser}) => {
+ const server = await isolatedServer();
+ const contexts = await Promise.all([
+  browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true}),
+  browser.newContext({viewport: {width: 1280, height: 850}}),
+ ]);
+ const code = `TRADINGSTASH${Date.now()}`;
+ const roomFile = path.join(server.dir, code + '.json');
+ try {
+  const [a, b] = await Promise.all(contexts.map(context => context.newPage()));
+  await Promise.all([load(a, server), load(b, server)]);
+  const save = await fixture(a, false, false, {quest: 'Q002', site: 'L047'});
+  await fs.writeFile(roomFile, JSON.stringify({room: code, state: save}));
+  await join(a, code, 'Aldric');
+  await join(b, code, 'Lyra');
+  const before = await browserSummary(a);
+  const bDialog = await openStash(b, false);
+  await expect(oreCard(bDialog)).toContainText('2 × Iron Ore');
+  await expect(oreCard(bDialog).getByRole('button', {name: 'Allocate to my Hero'})).toHaveCount(0);
+  await a.locator('#ascPhone1074 [data-phone-command="more"]').tap();
+  await a.locator('#phoneMore1074').getByRole('button', {name: 'Party Stash', exact: true}).tap();
+  const aDialog = a.getByRole('dialog', {name: 'Party Stash'});
+  await oreCard(aDialog).getByRole('button', {name: 'Allocate to my Hero'}).tap();
+  await expect(aDialog.getByRole('status')).toHaveText('Iron Ore allocated.');
+  await expect(oreCard(bDialog)).toContainText('1 × Iron Ore');
+  const after = {...before, stash: 1, aldric: 1};
+  for (const page of [a,b]) await expect.poll(() => browserSummary(page)).toEqual(after);
+  await expect.poll(async () => oreSummary(JSON.parse(await fs.readFile(roomFile, 'utf8')).state.game)).toEqual(after);
+  await a.reload({waitUntil: 'domcontentloaded'});
+  await a.waitForFunction(() => window.ascPartyStashUI1061);
+  await join(a, code, 'Aldric');
+  await expect.poll(() => browserSummary(a)).toEqual(after);
+ } finally {await Promise.all(contexts.map(context => context.close()));await server.close();}
 });

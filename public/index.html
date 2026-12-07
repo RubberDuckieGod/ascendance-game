@@ -987,6 +987,7 @@ button:active:not(:disabled){transform:translateY(1px)}
 </section>
 <section class="inventoryScreen inventoryScreenStandalone" id="merchantScreen">
 <div class="panel"><h2 style="margin-top:0">Merchant / Shop</h2><div class="muted" id="merchantStatus"></div>
+<button id="merchantPartyStash1061" type="button" aria-haspopup="dialog" hidden>Allocate from Party Stash</button>
 <div class="merchantFilters3351" id="merchantFilters3351">
   <input id="merchantSearch3351" type="search" placeholder="Search name, ID, family, ability…" aria-label="Search merchant equipment" />
   <select id="merchantType3351" aria-label="Filter merchant by equipment type"><option value="All">All Types</option><option value="Weapon">Weapons</option><option value="Armor">Armor</option><option value="Shield">Shields</option><option value="Accessory">Accessories</option></select>
@@ -2673,7 +2674,8 @@ function merchantSyncControls3351(base){
 function renderMerchant(){
  let hero=inventoryHero(),st=merchantAccess(hero),s=$('#merchantStatus'),list=$('#merchantList'),count=$('#merchantResultCount3351');if(!s||!list)return;
  let rt=reputationTier(),special='';if(window.ascMerchantTerrainRules33627?.offer(g,hero)?.sourceCard==='EN011')rt={...rt,label:g.campaign?.activeEvent==='WE002'?'Listed Value +25%':'Listed Value'};if(st.ok&&st.source==='Traveling Merchant'&&g.activeMerchant&&!g.activeMerchant.closed){if(g.activeMerchant.freeItem&&!g.activeMerchant.freeUsed)special=' · One Item FREE';else if(g.activeMerchant.discount>0&&!g.activeMerchant.discountUsed)special=` · Next purchase −${g.activeMerchant.discount} Gold`}
- s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
+ const stashService=!st.ok&&g.campaign?.downtime!==true&&window.ascMasterworksDowntimeCapability1061?.enabled(g)&&window.ascPartyStashAllocation1061?.adventureService(g,hero);
+ s.textContent=st.ok?`${st.source}: ${st.name} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name}) · ${rt.label}${special}`:`${stashService?`${stashService.name} · Party Stash available`:st.reason} · Party Gold ${partyGold()} · Reputation ${g.reputation||0} (${rt.name})`;
  list.innerHTML='';if(count)count.textContent='';if(!st.ok){document.getElementById('merchantFilters3351')?.classList.add('hidden');return}document.getElementById('merchantFilters3351')?.classList.remove('hidden');
  const merchantRules=window.ascMerchantTerrainRules33627,finiteOffer=st.partyStock||['SD080','EN011','EN029'].includes(merchantRules?.offer(g,hero)?.sourceCard);
  const settlementDowntime=campaignDowntimeActive()&&st.source==='Settlement Shop';

@@ -11864,9 +11864,16 @@ wss.on('connection',ws=>{
     if(receipt.signature!==signature){reject('That command id was already used for another Downtime choice.');return}
     send(ws,{type:'DOWNTIME_COMMAND_ACK',room:rn,from:'SERVER',revision:r.revision,data:{id,duplicate:true,result:clone3301(receipt.result),...downtimePublic33622(r)}});return;
    }
-   if(ensureTurnAuthority3300(r)?.resolving){reject('Wait for room phase resolution before choosing a Downtime Activity.');return}
+   const turn=ensureTurnAuthority3300(r),stashAllocation=op==='STASH_ALLOCATE'&&!!typed;
+   if(turn?.resolving){reject('Wait for room phase resolution before choosing an Activity.');return}
+   if(stashAllocation&&g.campaign?.downtime!==true&&
+      (r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g)||
+       r.explorePending3305?.[hero]||turn?.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){
+    reject('Resolve the current effect before allocating from the Party Stash.');return;
+   }
+   // Stash allocation validates its own service token and keeps Downtime replays compatible.
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
-   if(token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
+   if(!stashAllocation&&token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
    // Commit crafting inputs, output, and its replay receipt only after the save succeeds.
    const staged=typed||op==='CRAFT_RECIPE'||runeStrip||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
