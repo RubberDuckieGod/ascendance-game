@@ -3200,6 +3200,61 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser})=>{
+ const hero='Lucien',tiles={
+  '0,0':{edges:{W:true,E:true,N:true}},
+  '-1,0':{name:'West road',edges:{E:true}},
+  '1,0':{name:'East road',edges:{W:true}},
+  '0,-1':{name:'Empty north road',edges:{S:true}},
+ };
+ const enemy=(key,name)=>({id:'E001',key,patch:{name,hp:30,max:30,armor:0}});
+ const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{Lucien:1},keepStartingEquipment:hero,
+  cards:{Lucien:['H015-002']},heroes:{Aldric:{key:'-2,0'}},tiles,enemies:[
+   enemy('-1,0','West Raider'),enemy('1,0','East Vanguard'),enemy('1,0','East Rearguard'),
+  ]},multi);
+ const [owner,peer]=room.pages,native=[];
+ owner.on('dialog',async dialog=>{native.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(()=>{
+  const body=runtimeHeroState('Lucien');
+  return {x:body.x,actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+ });
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Lunging Strike · 1',exact:true});
+ const site=owner.getByRole('dialog',{name:'Lunging Strike: choose a destination',exact:true});
+ const target=owner.getByRole('dialog',{name:'Lunging Strike: choose an Enemy',exact:true});
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({x:0,actions:1,discard:[],enemies:{'West Raider':30,'East Vanguard':30,'East Rearguard':30}});
+  expect(uid).toEqual(expect.any(String));
+  await card.click();
+  await expect(site.getByRole('button',{name:'West road',exact:true})).toBeVisible();
+  await expect(site.getByRole('button',{name:'East road',exact:true})).toBeVisible();
+  await expect(site.getByRole('button',{name:'Empty north road',exact:true})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Lunging Strike: choose a destination',exact:true})).toHaveCount(0);
+  await site.getByRole('button',{name:'Keep Card',exact:true}).click();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await card.click();
+  await site.getByRole('button',{name:'East road',exact:true}).click();
+  await expect(target.getByRole('button',{name:/^East Vanguard/})).toBeVisible();
+  await expect(target.getByRole('button',{name:/^East Rearguard/})).toBeVisible();
+  await expect(target.getByRole('button',{name:/^West Raider/})).toHaveCount(0);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Lunging Strike: choose an Enemy',exact:true})).toHaveCount(0);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await target.getByRole('button',{name:'Keep Card',exact:true}).click();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await card.click();
+  await site.getByRole('button',{name:'East road',exact:true}).click();
+  await target.getByRole('button',{name:/^East Rearguard/}).click();
+  const paid={x:1,actions:0,hand:[],discard:[uid],enemies:{'West Raider':30,'East Vanguard':30,'East Rearguard':expect.any(Number)}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  const after=await read(owner);
+  expect(after.enemies['East Rearguard']).toBeLessThan(30);
+  expect(native).toEqual([]);
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ133 and EQ143 qualify on the move within paid Lunging Strike`,async({browser},info)=>{
  const hero='Lucien',name='Lunge target Raider',results=[];
  for(const startingGear of [true,false]){

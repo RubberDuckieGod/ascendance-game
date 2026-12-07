@@ -2164,11 +2164,11 @@ async function starterAttackRoom(id,setup,hero='Lucien'){
   const result=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason,combatPending33621:reason==='basic-attack-payment'||reason==='card-action-payment'});
   assert.equal(result.type,'TURN_COMMAND_ACK',result.data.reason);
  };
- const attack=async(tileKey,damage,card,alreadyPaid=false)=>{
+ const attack=async(tileKey,damage,card,alreadyPaid=false,targetIndex=0)=>{
   if(!alreadyPaid){
    if(card)await pay('card-action-payment',card.cost);else await pay();
   }
-  const state=await canonical(),target=state.tiles[tileKey].enemies[0],enemyId=target.roomEnemyId3301;
+  const state=await canonical(),target=state.tiles[tileKey].enemies[targetIndex],enemyId=target.roomEnemyId3301;
   const ranged=W.key(S.position(state,hero))!==tileKey,id='starter-attack-'+(++eventSerial);
   const result=await a.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-damage}],enemyEvents1074:[{
    enemyId,incoming:damage,afterDamage:damage,beforeState:target.enemyState1074,
@@ -2469,6 +2469,52 @@ for(const solitary of [true,false])test(`EQ133 and EQ143 paid Lunging Strike ${s
   assert.deepEqual(Object.keys(settled.enemyRules1074.receipts.starterAttackBonuses1061[hero]).sort(),expected);
   for(const item of expected)assert.deepEqual(starterUsed(settled,hero,item),{round:1,eventId});
   if(!solitary)assert.equal(settled.tiles['1,0'].enemies[1].hp,35);
+ }
+});
+
+test('H015-002 room moves into the named branch and attacks its selected second Enemy only',async()=>{
+ const hero='Lucien',index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const header='const EXTRA_CARDS=',line=index.split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-002');
+ const card={...printed,uid:'branch-choice-lunging-strike'};
+ const {a,canonical,restored,attack}=await starterAttackRoom('LUNGING-NAMED-BRANCH',(g,first)=>{
+  const source=g.tiles['0,0'];source.edges.S=true;source.enemies=[];
+  g.heroRuntimeStates[hero].hand=[card];
+  g.tiles['1,0'].enemies=[first];
+  g.tiles['0,1']={...copy(g.tiles['1,0']),id:'L001',name:'South road',edges:{N:true},enemies:[
+   {...copy(first),name:'South first',enemyUid1074:'lunging-south-first'},
+   {...copy(first),name:'South second',enemyUid1074:'lunging-south-second'},
+  ]};
+ });
+ const before=await canonical();
+ const start=W.key(S.position(before,hero));
+ assert.equal(start,'0,0');
+ for(const site of ['1,0','0,1'])assert.equal(W.openRevealedConnection(before,start,site),true);
+ assert.deepEqual(before.tiles['0,1'].enemies.map(en=>en.hp),[35,35]);
+ const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-card.cost,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const moved=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:0,y:1}}],enemyMoves1074:[{
+  hero,fromKey:start,toKey:'0,1',forced:false,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ const receipt=await attack('0,1',8,card,true,1);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const snapshot=(await a.wait(at,message=>message.type==='RESOURCE_STATE')).data;
+ const resources=copy(snapshot.resources),zones=resources.cards[hero];
+ assert.equal(zones.hand[0].uid,card.uid);
+ zones.discard.push(zones.hand.shift());
+ const discard=await a.rpc('RESOURCE_COMMAND','',{baseSeq:snapshot.seq,resources});
+ assert.equal(discard.type,'RESOURCE_COMMAND_ACK',discard.data.reason);
+ for(const after of [await canonical(),await restored()]){
+  const lucien=S.body(after,hero);
+  assert.equal(W.key(S.position(after,hero)),'0,1');
+  assert.equal(lucien.actions,2);
+  assert.deepEqual(lucien.hand,[]);
+  assert.deepEqual(lucien.discard.map(held=>held.uid),[card.uid]);
+  assert.deepEqual(after.tiles['0,1'].enemies.map(en=>en.hp),[35,27]);
+  assert.equal(after.tiles['1,0'].enemies[0].hp,35);
+  assert.deepEqual(starterUsed(after,hero,'EQ143'),{round:1,eventId:receipt});
+  assert.equal(starterUsed(after,hero,'EQ133'),undefined);
  }
 });
 
