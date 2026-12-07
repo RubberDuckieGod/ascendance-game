@@ -1192,7 +1192,7 @@ test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refres
   owner.actions=5;
   Object.assign(g.equipped[hero],{Weapon:null,Shield:null,Offhand:null,Accessory:[]});
   const bow=g.equipmentDecks.Rare.indexOf('EQ048'),orb=g.lootDeck.indexOf('LT150');
-  if(bow<0||orb<0)throw Error('Missing the physical Recurve Bow or Orb of Time.');
+  if(bow<0||orb<0)throw Error('Missing the physical Recurve Bow or Orb of Ages.');
   g.equipmentDecks.Rare.splice(bow,1);g.lootDeck.splice(orb,1);
   addInventoryItem(hero,'EQ048','equipment',1);equipInventoryItem(hero,'equipment:EQ048');
   addInventoryItem(hero,'LT150','loot',1);
@@ -1204,7 +1204,8 @@ test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refres
    name,enemyUid1074:`named-recurve-raider-${index}`,hp:50,max:50,maxHp:50,armor:0}));
   ascStatus33627.syncSolo();render();
   const state=serializableGameState();state.adventureStarted32723=true;
-  if(online)state.game.roomAuthority3300={round:g.round,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
+  if(online)state.game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',
+   round:g.round,phase:'Hero Phase',turnHero:hero,seq:4,activationSeq:1,
    actions:{[hero]:5,Lyra:3},started:{[hero]:true,Lyra:false},passed:{[hero]:false,Lyra:false},startSeqByHero:{[hero]:1,Lyra:0}};
   return {state,base:heroAttackValueFor(hero)};
  },{online,prevented,hero});
@@ -1259,7 +1260,9 @@ test(`EQ048 ordinary Mobile Archer and Rapid Shot use one paid Attack and refres
  await strike();
  await expect.poll(view).toMatchObject({actions:1,health:{'First Raider':50-openingDamage-2*base,'Second Raider':51-base}});
  await expect(rapid).toHaveCount(0);
- await page.evaluate(hero=>extraTurn33621(hero),hero);
+ const orb=page.getByRole('button',{name:'End turn / Orb of Ages',exact:true});
+ await orb.click();
+ await page.waitForFunction(hero=>g.extraTurns33621?.active?.[hero]==='LT150',hero);
  await expect.poll(async()=>(await view()).activation).not.toBe(initial.activation);
  const extra=await view();expect(extra.round).toBe(initial.round);
  await strike();await rapid.getByRole('button',{name:'Second Raider',exact:true}).click();
