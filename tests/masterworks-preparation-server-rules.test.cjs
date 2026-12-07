@@ -2742,6 +2742,393 @@ function disguiseMoveFixture(game=fixture()) {
 
 const disguiseQuote={fromKey:'0,0',toKey:'1,0',quotedCost:2};
 
+test('CR165 carries the five earned Q002 ingredients through Q004, four Q006 escorts and one paid Q005 Move', {timeout:45000},async t=>{
+ const W=require('../public/enemy-world-v1074.js');
+ const q004=require('../public/q004-scout-journal-1061.js');
+ const q006=require('../public/q006-prisoners-1061.js');
+ const scoutKit=require('../server/scout-kit-explore-1061.js');
+ const vm=require('node:vm');
+ const transition=require('../public/quest-transition-rules-33626.js');
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-cr165-earned-')),port=await reservePort();
+ const file=path.join(dir,room+'.json'),initial=fixture(),players=[];
+ const woods='1,0',encampment='2,0',caravan='3,0';
+ const openedTile=(id,name,terrain,traits,edges)=>({id,name,terrain,traits,edges,
+  revealed:true,visited:true,revealResolved:true,searchLimit:1,searchCount:0,enemies:[]});
+ Object.assign(initial.campaign,{currentQuest:'Q002',activeEvent:'WE001',day:2,downtime:false,
+  history:[{quest:'Q001',event:'WE001',day:1,outcome:'Completed'}],lastQuestOutcome:null,
+  questStatus:{Q001:'Completed',Q002:'Available',Q003:'Available'},q002:{resolved:false,wagons:[]}});
+ initial.tiles={
+  '0,0':openedTile('L000','Stonebrook','Village',['Settlement','Safe Haven','Civilized'],{N:1,E:1,S:1,W:1}),
+  [woods]:{...openedTile('L003','Woodland Clearing','Forest',['Outdoor','Forest'],{N:1,E:1,S:1,W:1}),
+   visited:false,enc:true,encounterLevel:1},
+  [encampment]:openedTile('L010','Goblin Encampment','Forest',['Outdoor','Goblin Camp'],{N:1,E:1,S:1,W:1}),
+  [caravan]:openedTile('L047','Merchant Caravan','Road',['Outdoor','Caravan'],{N:1,E:1,S:1,W:1}),
+ };
+ initial.searchDeck=[{id:'SD065',uid:'campfire-sd065',name:'Goblin Campfire Smoke',elig:['Forest','Hills','Road']},
+  {id:'SD080',uid:'merchant-sd080',name:'Lost Merchant',elig:['Road','Forest','Settlement']}];
+ const cards=encounterDeck.catalog(initial);
+ initial.encDeck=[{...cards.find(card=>card.id==='EN025'),uid:'hunt-en025',fixedSeverity:1},
+  {...cards.find(card=>card.id==='EN009'),uid:'camp-en009',fixedSeverity:5}];
+ initial.inventory={Aldric:[item('LT041',2),item('LT049',1)],Lyra:[]};
+ initial.equipmentDecks={Common:['EQ077'],Rare:['EQ005']};
+ initial.equipped.Aldric.Weapon='EQ003';
+ initial.lootDeck=['LT052','LT052','LT052','LT073','LT073','LT073','LT075','LT119'];
+ initial.lyra.x=3;
+ let host,owner,peer;
+ const read=async()=>JSON.parse(await fs.readFile(file,'utf8')).state.game;
+ const state=async()=>(await peer.state()).data.game;
+ const held=g=>Object.fromEntries(disguiseMaterials.map(([id])=>[id,g.inventory.Aldric.filter(row=>row.id===id)
+  .reduce((total,row)=>total+row.qty,0)]));
+ const stock=g=>Object.fromEntries(disguiseMaterials.map(([id])=>[id,g.lootDeck.reduce((total,row)=>
+  total+(row===id?1:row.id===id?row.qty:0),0)]));
+ const resources=g=>({held:held(g),stock:stock(g),gold:g.gold,discard:g.lootDiscard,partyQuestItems:g.partyQuestItems});
+ const checkpointState=g=>({resources:resources(g),inventory:g.inventory,equipped:g.equipped,lootDeck:g.lootDeck,
+  equipmentDecks:g.equipmentDecks,prisoners:q006.snapshot(g),chief:g[q004.chiefField],
+  earnedQuests:(g.campaign.history||[]).filter(row=>['Q004','Q006'].includes(row.quest))});
+ const rpc=async(type,op,id,extra={},actor=owner)=>{
+  const current=(await actor.state()).data.game;
+  const at=actor.send(type,{id,op,hero:actor===owner?'Aldric':'Lyra',round:current.round,
+   questEpoch33626:current.questTransitionAuthority33626.epoch,...extra});
+  const reply=await actor.wait(at,packet=>packet.data?.id===id&&[`${type}_ACK`,`${type}_REJECTED`].includes(packet.type));
+  assert.equal(reply.type,`${type}_ACK`,`${id}: ${reply.data.reason}`);
+  return reply.data;
+ };
+ const openingTurn=(g,round,at,hero='Aldric')=>{
+  const branch=hero==='Aldric'?g.hero:g.lyra;
+  Object.assign(g,{round,phase:'Hero Phase',activeHero:hero,turnHero:hero,passedHeroes32521:{}});
+  Object.assign(branch,{x:at,y:0});
+  g.actions=hero==='Aldric'?3:0;g.lyra.actions=hero==='Lyra'?3:0;
+  g.roomAuthority3300={version:'3.36.21',round,phase:'Hero Phase',turnHero:hero,
+   started:{Aldric:hero==='Aldric',Lyra:hero==='Lyra'},actions:{Aldric:g.actions,Lyra:g.lyra.actions},
+   startSeqByHero:{Aldric:hero==='Aldric'?round:0,Lyra:hero==='Lyra'?round:0},passed:{Aldric:false,Lyra:false},
+   activationSeq:round,seq:round};
+ };
+ const open=async()=>{
+  host=await startHost(dir,port);
+  owner=await connect(port,'Aldric',owner?.token);players.push(owner);
+  peer=await connect(port,'Lyra',peer?.token);players.push(peer);
+ };
+ const checkpoint=async(recover,reason)=>{
+  const before=checkpointState(await state());
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);
+  const save=JSON.parse(await fs.readFile(file,'utf8'));
+  assert.deepEqual(checkpointState(save.state.game),before);
+  recover(save.state.game);
+  assert.deepEqual(checkpointState(save.state.game),before);
+  assert.equal(save.state.game.campaign.instanceId32537,initial.campaign.instanceId32537);
+  await fs.writeFile(file,JSON.stringify(save));
+  await open();
+  assert.deepEqual(checkpointState(await state()),before);
+  t.diagnostic(reason);
+ };
+ const defeat=async(key,enemyId,id)=>{
+  const g=await state(),enemy=g.tiles[key].enemies.find(enemy=>(enemy.enemyId??enemy.workbookId)===enemyId);
+  assert.equal(enemy.hp,1);
+  const attack={eventId:`${id}-hit`,attackerId:'Aldric',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical'};
+  const beforeState=structuredClone(enemy.enemyState1074||{}),incoming=4;
+  const hit=W.damageEnemy(g,enemy,incoming,attack);
+  assert.equal(hit.defeated,true);
+  await rpc('TURN_COMMAND','ADJUST_ACTIONS',`${id}-pay`,{delta:-1,combatPending33621:true});
+  await rpc('COMBAT_COMMAND',null,id,{sourceHash1074:W.C.source.sha256,
+   changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-hit.damage,remove:true}],enemyEvents1074:[{
+    enemyId:enemy.roomEnemyId3301,incoming,afterDamage:hit.damage,attack,beforeState}]});
+ };
+ const search=async(tileKey,id)=>{
+  const drawn=await rpc('EXPLORATION_COMMAND','SEARCH_DRAW',`draw-${id}`,{tileKey,eligibleCardIds:[id]});
+  assert.equal(drawn.result.pending.card.id,id);
+  return rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',`resolve-${id}`);
+ };
+ const begin=async(quest,pool)=>{
+  const current=await owner.state(),proposed=structuredClone(current.data),next=proposed.game;
+  assert.equal(transition.available(current.data.game,quest),true);
+  Object.assign(next,transition.canonicalResources(current.data.game,quest).values);
+  Object.assign(next,{round:1,phase:'Hero Phase',hero:{x:0,y:0}});
+  Object.assign(next.lyra,{x:0,y:0});
+  next.tiles={'0,0':{...openedTile('L000','Stonebrook','Village',['Settlement','Safe Haven','Civilized'],{N:1,E:1,S:1,W:1}),
+   can:['Forest','Road','River','Meadow']}};
+  next.pool=pool.map(id=>structuredClone(byLocation.get(id)));
+  const fromQuest=next.campaign.currentQuest;
+  Object.assign(next.campaign,{currentQuest:quest,downtime:false,genericQuest:{id:quest,resolved:false,counters:{},flags:{}}});
+  const id=`begin-${quest}`,at=owner.send('QUEST_TRANSITION_33626',{
+   id,quest,fromQuest,baseRevision:current.revision,questEpoch33626:next.questTransitionAuthority33626.epoch,state:proposed});
+  const reply=await owner.wait(at,p=>p.data?.id===id&&p.type.startsWith('QUEST_TRANSITION_'));
+  assert.equal(reply.type,'QUEST_TRANSITION_ACK_33626',reply.data.reason);
+  assert.equal((await state()).campaign.currentQuest,quest);
+ };
+ const html=await fs.readFile(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const locationStart=html.indexOf('const LOCS=['),locationEnd=html.indexOf('];',locationStart);
+ const context=vm.createContext({window:{},document:{addEventListener(){}}});
+ vm.runInContext(html.slice(locationStart,locationEnd+2),context);
+ vm.runInContext(await fs.readFile(path.resolve(__dirname,'../public/core-locations-3363.js'),'utf8'),context);
+ const byLocation=new Map(vm.runInContext('LOCS',context).map(row=>[row.id,row]));
+ const explore=async(location,x,y,direction)=>{
+  const before=await state(),tile=before.pool.find(row=>row.id===location);
+  assert.ok(tile);
+  const option=scoutKit.legalPlacements(before,'Aldric',tile,direction).find(row=>row.x===x&&row.y===y);
+  assert.ok(option,`No legal ${direction} placement for ${location}`);
+  const drawn=await rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',`draw-${before.campaign.currentQuest}-${location}`,{validTileIds:[location]});
+  assert.equal(drawn.result.pending.tile.id,location);
+  const placed=await rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',`place-${before.campaign.currentQuest}-${location}`,{
+   tileId:location,...option});
+  assert.equal(placed.result.placed.tile.id,location);
+ };
+ const closeAftermath=async quest=>{
+  const before=await owner.state(),next=structuredClone(before.data),campaign=next.game.campaign;
+  assert.equal(campaign.afterQuestExplore32920.active,true);
+  assert.equal(campaign.currentQuest,quest);
+  campaign.afterQuestExplore32920.active=false;
+  (campaign.afterQuestExploreDismissed32920??={})[quest]=true;
+  campaign.downtime=true;
+  const packet=await owner.wait(owner.send('GAME_PATCH_3322',{baseRevision:before.revision,state:next,
+   questEpoch33626:next.game.questTransitionAuthority33626.epoch}),p=>p.type==='STATE'||p.type==='GAME_PATCH_REJECTED_3322');
+  assert.equal(packet.type,'STATE',packet.data.reason);
+  assert.equal((await state()).campaign.downtime,true);
+ };
+ const move=async(actor,from,to,id)=>{
+  const hero=actor===owner?'Aldric':'Lyra';
+  await rpc('TURN_COMMAND','ADJUST_ACTIONS',`${id}-cost`,{delta:-1,reason:'move'},actor);
+  await rpc('HERO_COMMAND',null,id,{sourceHash1074:W.C.source.sha256,changes:[{hero,to:{x:to,y:0}}],
+   enemyMoves1074:[{hero,fromKey:`${from},0`,toKey:`${to},0`,forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]},actor);
+ };
+ try{
+  openingTurn(initial,1,1);
+  await fs.writeFile(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  await open();
+  assert.deepEqual(held(await state()),{LT073:0,LT075:0,LT052:0});
+  assert.deepEqual(stock(await state()),{LT073:3,LT075:1,LT052:3});
+  t.diagnostic('Opening save skips Q001 and starts Q002 after the Woodland Clearing Reveal and entry. Printed card order and attainable Encounter severities are controlled for the fixture.');
+  const hunt=await rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW','draw-hunt',{
+   source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:woods}});
+  const pendingHunt=hunt.result.pending;
+  assert.equal(pendingHunt.card.uid,'hunt-en025');assert.equal(pendingHunt.severity,1);
+  await rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE','resolve-hunt',{encounterSerial33621:pendingHunt.encounterSerial33621});
+  assert.deepEqual((await state()).tiles[woods].enemies.map(enemy=>enemy.workbookId).sort(),['E001','E020']);
+  await checkpoint(g=>{
+   openingTurn(g,2,1);
+   for(const enemy of g.tiles[woods].enemies)enemy.hp=1;
+  },'Q002 Hunt checkpoint skips the nonlethal combat before the final paid Wolf and Raider Attacks.');
+  await defeat(woods,'E020','hunt-wolf');
+  assert.deepEqual(held(await state()),{LT073:0,LT075:0,LT052:0});
+  await defeat(woods,'E001','hunt-raider');
+  assert.deepEqual(held(await state()),{LT073:0,LT075:1,LT052:0});
+  const huntAward=Object.values((await read()).beastEncounterRewards1061)[0];
+  assert.deepEqual(huntAward.reward,{choice:'loot',gold:35,lootIds:['LT075']});
+
+  await checkpoint(g=>openingTurn(g,3,2),'Q002 checkpoint resumes after travel, Reveal and First Visit at Goblin Encampment.');
+  const camp=(await search(encampment,'SD065')).result.pending;
+  assert.equal(camp.card.uid,'camp-en009');assert.equal(camp.severity,5);
+  await rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE','resolve-camp',{encounterSerial33621:camp.encounterSerial33621});
+  assert.deepEqual(held(await state()),{LT073:2,LT075:1,LT052:0});
+  assert.deepEqual(stock(await read()),{LT073:1,LT075:0,LT052:3});
+
+  await checkpoint(g=>{
+   openingTurn(g,4,3);
+   Object.assign(g.campaign.q002,{caravanRevealed:true,caravanSetup1067:true,reinforcementCount:3,captainSpawned:true,
+    captainDefeated:false,strongboxKeyClaimed:false,strongboxOpened:false,wagons:[1,2].map(id=>({id,x:3,y:0,supply:3,rescued:false,destroyed:false}))});
+   g.tiles[caravan].enemies=[{...W.C.get('E006'),enemyId:'E006',hp:1,conditions:[]}];
+  },'Q002 Caravan checkpoint skips travel, the earlier scripted reinforcements and nonlethal Captain combat. The wagons and final Captain defeat remain unsettled.');
+  await defeat(caravan,'E006','caravan-captain');
+  assert.deepEqual((await state()).partyQuestItems,['LT119']);
+  const strongbox=await rpc('MECHANICS_COMMAND','OPEN_Q002_STRONGBOX','paid-strongbox');
+  assert.deepEqual(strongbox.result,{itemId:'LT052',cost:1,strongboxOpened:true});
+  assert.deepEqual(held(await state()),{LT073:2,LT075:1,LT052:1});
+  await checkpoint(g=>openingTurn(g,5,1),'Q002 checkpoint resumes after returning to Woodland Clearing. The unique Caravan Manifest Search has not been triggered.');
+  const offer=await search(woods,'SD080');
+  assert.equal(offer.result.lostMerchant1061.opened,true);
+  const market=await state(),bought=await rpc('MECHANICS_COMMAND','MERCHANT_BUY','paid-linen',{
+   itemId:'LT052',kind:'loot',baseResourceSeq:market.resourceAuthority3310.seq,quotedPrice:0});
+  assert.equal(bought.result.price,0);
+  for(const actual of [await state(),await read()]){
+   assert.deepEqual(held(actual),Object.fromEntries(disguiseMaterials));
+   assert.deepEqual(stock(actual),{LT073:1,LT075:0,LT052:1});
+   assert.equal(actual.campaign.q002.strongboxOpened,true);
+   assert.equal(actual.activeMerchant.closed,true);
+  }
+
+  await checkpoint(g=>{
+   const skipped=[{quest:'Q002',event:'WE001',day:2},{quest:'Q003',event:'WE001',day:3}]
+    .map(row=>({...row,outcome:'Completed'}));
+   const campaign=g.campaign;
+   campaign.history.push(...skipped);
+   Object.assign(campaign,{currentQuest:'Q003',lastQuestOutcome:skipped.at(-1),day:4,downtime:true,
+    questStatus:{Q001:'Completed',Q002:'Completed',Q003:'Completed',Q004:'Available',Q005:'Available',Q006:'Available'},
+    professionMastery3280:{Blacksmithing:3},professionCraftedThisDowntime3280:{},serviceAccess:{L000:true}});
+  },'Checkpoint skips the Q002 wagon escorts, the optional Q003 Beacon quest and three earlier Blacksmithing craft Downtimes. The separate Oak Timber and Hide for the fourth craft were held in the opening save.');
+  const early=await owner.state(),earlyGame=early.data.game;
+  const advanced=await owner.wait(owner.send('WORLD_EVENT_ADVANCE_33627',{id:'advance-to-war-bands',
+   fromEvent:'WE001',fromQuest:'Q003',baseRevision:early.revision,questEpoch33626:earlyGame.questTransitionAuthority33626.epoch}),
+   p=>p.data?.id==='advance-to-war-bands'&&p.type.startsWith('WORLD_EVENT_ADVANCE_'));
+  assert.equal(advanced.type,'WORLD_EVENT_ADVANCE_ACK_33627',advanced.data.reason);
+  assert.equal((await state()).campaign.activeEvent,'WE002');
+  const q004Pool=['L001','L002','L003','L006','L007','L010','L019','L022','L043','L045'];
+  await begin('Q004',q004Pool);
+  await rpc('TURN_COMMAND','CLAIM_TURN','q004-first-turn');
+  assert.equal((await state()).pool.some(tile=>tile.id==='L019'),false);
+  await explore('L003',0,-1,'N');
+  await explore('L002',0,1,'S');
+  await explore('L010',1,0,'E');
+  const trail=await state();
+  assert.equal(trail.campaign.genericQuest.counters.trails,3);
+  assert.equal(trail.pool.filter(tile=>tile.id==='L019').length,1);
+
+  await checkpoint(g=>{
+   openingTurn(g,2,0);
+   g.tiles['1,0'].enemies=[];
+   g.tiles['1,0'].revealResolved=true;g.tiles['1,0'].visited=true;
+  },'Q004 checkpoint clears the Goblin Encampment defenders and First Visit before the paid approach to War Camp.');
+  await move(owner,0,1,'q004-approach-camp');
+  await explore('L019',2,0,'E');
+  const chiefRecord=(await state())[q004.chiefField];
+  assert.ok(chiefRecord?.uid);
+  await checkpoint(g=>{
+   openingTurn(g,3,2);
+   const camp=g.tiles['2,0'];
+   camp.enemies=camp.enemies.filter(enemy=>(enemy.enemyId??enemy.workbookId)==='E010');
+   camp.enemies[0].hp=1;
+   camp.revealResolved=true;camp.visited=true;
+  },'Q004 checkpoint skips entering War Camp and prior nonlethal combat. The bound War Chief is still alive.');
+  await defeat('2,0','E010','defeat-authored-q004-chief');
+  await peer.wait(peer.send('REQUEST_STATE',{}),p=>['STATE','ROOM_STATE'].includes(p.type)&&p.data.game.campaign.questStatus.Q004==='Completed');
+  const q004Victory=await state();
+  assert.equal(q004Victory[q004.chiefField].uid,chiefRecord.uid);
+  assert.ok(q004Victory[q004.chiefField].defeat);
+  assert.ok(Object.values(questRewards.receipts(q004Victory)).some(row=>row.quest==='Q004'));
+
+  await checkpoint(g=>openingTurn(g,4,0),'Q004 Aftermath checkpoint returns the crafter to Stonebrook, with the authentic victory intact.');
+  await closeAftermath('Q004');
+  const practice=await state(),practiceToken=legacy.token(practice),practiceEpoch=practice.questTransitionAuthority33626.epoch;
+  const practiceActivity=await owner.command({id:'fourth-craft-activity',token:practiceToken,questEpoch33626:practiceEpoch,
+   op:'ACTIVITY',type:'Craft'});
+  assert.equal(practiceActivity.type,'DOWNTIME_COMMAND_ACK',practiceActivity.data.reason);
+  const buckle=await owner.command({id:'fourth-blacksmithing-craft',token:practiceToken,questEpoch33626:practiceEpoch,
+   op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR007'});
+  assert.equal(buckle.type,'DOWNTIME_COMMAND_ACK',buckle.data.reason);
+  const craftedPractice=await state();
+  assert.deepEqual(buckle.data.result.materials.map(({id,qty})=>[id,qty]),[['LT041',2],['LT049',1]]);
+  assert.equal(buckle.data.result.goldSpent,8);
+  assert.equal(craftedPractice.campaign.professionMastery3280.Blacksmithing,3);
+  assert.equal(craftedPractice.campaign.professionCraftedThisDowntime3280.Blacksmithing,true);
+  assert.deepEqual(held(craftedPractice),Object.fromEntries(disguiseMaterials));
+  const earned=resources(craftedPractice);
+  const q006Pool=['L001','L003','L006','L010','L017','L019','L020','L023','L024','L043'];
+  await begin('Q006',q006Pool);
+  assert.deepEqual(resources(await state()),earned);
+  assert.equal((await state()).campaign.professionMastery3280.Blacksmithing,4);
+  await rpc('TURN_COMMAND','CLAIM_TURN','q006-first-turn');
+  await explore('L010',1,0,'E');
+  await checkpoint(g=>{
+   openingTurn(g,2,0);
+   g.tiles['1,0'].revealResolved=true;g.tiles['1,0'].visited=true;
+  },'Q006 checkpoint resumes after the Encampment Reveal and First Visit before the required connected Explore.');
+  await move(owner,0,1,'q006-enter-encampment');
+  await explore('L019',2,0,'E');
+  await checkpoint(g=>{
+   openingTurn(g,3,1);
+   g.tiles['2,0'].revealResolved=true;g.tiles['2,0'].visited=true;
+  },'Q006 checkpoint resumes after the War Camp Reveal and First Visit, with the Pens still in the authored pool.');
+  await move(owner,1,2,'q006-enter-camp');
+  await explore('L023',3,0,'E');
+  const penned=await state();
+  assert.deepEqual(q006.snapshot(penned),{captive:6,rescued:0,executed:0,escorts:{},escorting:0,freed:0});
+  const captain=penned.tiles['3,0'].enemies.find(enemy=>enemy.q006PrisonCaptain1061);
+  assert.ok(captain?.roomEnemyId3301);
+
+  await checkpoint(g=>{
+   openingTurn(g,4,3);
+   Object.assign(g.lyra,{x:3,y:0});
+   const pens=g.tiles['3,0'];
+   pens.enemies=pens.enemies.filter(enemy=>enemy.roomEnemyId3301===captain.roomEnemyId3301);
+   pens.enemies[0].hp=1;
+   pens.revealResolved=true;pens.visited=true;
+  },'Q006 checkpoint resumes after the Pens arrival, other defenders and earlier combat. No Prisoner is freed; the bound Captain remains alive.');
+  await defeat('3,0','E006','defeat-authored-q006-captain');
+  const free=(actor,number)=>rpc('MECHANICS_COMMAND',q006.op,`paid-prisoner-${number}`,{tileKey:'3,0'},actor);
+  const first=await free(owner,1),second=await free(owner,2);
+  assert.deepEqual([first.result.cost,first.result.spawned,second.result.cost,second.result.spawned],[1,['E011'],1,[]]);
+  assert.deepEqual(q006.snapshot(await state()),{captive:4,rescued:0,executed:0,escorts:{Aldric:2},escorting:2,freed:2});
+  await checkpoint(g=>{
+   openingTurn(g,5,3,'Lyra');
+   g.tiles['3,0'].enemies=[];
+  },'Q006 checkpoint skips combat with the authentic first-release Saboteur and resumes Lyra’s own turn at the Pens.');
+  const third=await free(peer,3),fourth=await free(peer,4);
+  assert.deepEqual([third.result.cost,third.result.spawned,fourth.result.cost,fourth.result.spawned],[1,['E002','E001'],1,[]]);
+  assert.deepEqual(q006.snapshot(await state()),{captive:2,rescued:0,executed:0,escorts:{Aldric:2,Lyra:2},escorting:4,freed:4});
+  await checkpoint(g=>{
+   openingTurn(g,6,3);
+   g.tiles['3,0'].enemies=[];
+  },'Q006 checkpoint skips combat with the authentic third-release wave. Both escort Hero bindings remain in the same save.');
+  for(const [index,hero] of [[0,'Aldric'],[1,'Lyra']]){
+   if(index===1)await checkpoint(g=>openingTurn(g,8,3,'Lyra'),'Q006 resumes Lyra’s next activation from the same Prison Pens after Aldric delivers his two Prisoners.');
+   const currentActor=hero==='Aldric'?owner:peer;
+   await move(currentActor,3,2,`escort-${hero}-camp`);
+   await move(currentActor,2,1,`escort-${hero}-encampment`);
+   assert.equal(q006.snapshot(await state()).rescued,index*2);
+   await checkpoint(g=>openingTurn(g,7+index*2,1,hero),`Q006 resumes ${hero}’s next turn at the Encampment. Their escort is still awaiting delivery.`);
+   await move(hero==='Aldric'?owner:peer,1,0,`escort-${hero}-stonebrook`);
+   if(index===0)assert.deepEqual(q006.snapshot(await state()),{captive:2,rescued:2,executed:0,escorts:{Lyra:2},escorting:2,freed:4});
+  }
+  await peer.wait(peer.send('REQUEST_STATE',{}),p=>['STATE','ROOM_STATE'].includes(p.type)&&p.data.game.campaign.questStatus.Q006==='Completed');
+  const settledQ006=await state();
+  assert.equal(settledQ006.campaign.genericQuest.counters.rescued,4);
+  assert.equal(settledQ006.campaign.day,3);
+  assert.equal(settledQ006.gold,earned.gold+75);
+  assert.ok(Object.values(questRewards.receipts(settledQ006)).some(receipt=>receipt.quest==='Q006'));
+  await closeAftermath('Q006');
+  const postQ006=await state();
+  assert.equal(postQ006.campaign.downtime,true);
+  assert.deepEqual(held(postQ006),Object.fromEntries(disguiseMaterials));
+
+  const token=legacy.token(postQ006),questEpoch33626=postQ006.questTransitionAuthority33626.epoch;
+  const choose=await owner.command({id:'earned-kit-activity',token,questEpoch33626,op:'ACTIVITY',type:'Craft'});
+  assert.equal(choose.type,'DOWNTIME_COMMAND_ACK',choose.data.reason);
+  const craft={id:'craft-earned-kit',token,questEpoch33626,op:'CRAFT_RECIPE',type:'CraftRecipe',recipeId:'CR165'};
+  const crafted=await owner.command(craft);
+  assert.equal(crafted.type,'DOWNTIME_COMMAND_ACK',crafted.data.reason);
+  assert.deepEqual(crafted.data.result.materials.map(({id,qty})=>[id,qty]),disguiseMaterials);
+  assert.equal((await owner.command(craft)).data.duplicate,true);
+  for(const current of [await state(),await read()]){
+   assert.deepEqual(current.hero,{x:0,y:0});assert.equal(current.actions,postQ006.actions);
+   assert.deepEqual(held(current),{LT073:0,LT075:0,LT052:0});
+   assert.deepEqual(current.partyQuestItems,[disguiseRules.disguise]);
+   assert.equal(current.gold,postQ006.gold-25);
+   assert.deepEqual(stock(current),{LT073:1,LT075:0,LT052:1});
+   assert.deepEqual(current.lootDiscard,[...postQ006.lootDiscard,...disguiseMaterials.flatMap(([id,qty])=>Array(qty).fill(id))]);
+  }
+  const q005Pool=['L001','L003','L006','L007','L010','L017','L019','L036','L043'];
+  await begin('Q005',q005Pool);
+  assert.deepEqual((await state()).partyQuestItems,[disguiseRules.disguise]);
+  await checkpoint(g=>{
+   openingTurn(g,2,1);
+   g.tiles['1,0']=openedTile('L010','Goblin Encampment','Forest',['Outdoor','Goblin Camp'],{N:1,E:1,S:1,W:1});
+   g.tiles['1,0'].enemies=[{...W.C.get('E001'),enemyId:'E001',conditions:[]}];
+   g.tiles['2,0']=openedTile('L019','Goblin War Camp','Camp',['Outdoor','Goblin Stronghold'],{N:1,E:1,S:1,W:1});
+   g.pool=g.pool.filter(row=>!['L010','L019'].includes(row.id));
+   assert.equal(disguiseRules.revealQ005Camp(g,'2,0',{makeEnemy:id=>({...W.C.get(id),enemyId:id,conditions:[]})}).changed,true);
+  },'Q005 checkpoint skips travel and the camp Reveal interaction, using the production Reveal setup. No Supply Crate or defender has been removed.');
+  const ready=await state(),kitMove={fromKey:'1,0',toKey:'2,0',quotedCost:1,activationSeq:ready.roomAuthority3300.activationSeq};
+  const use=()=>rpc('MECHANICS_COMMAND',disguiseRules.disguiseMoveOp,'use-earned-kit',kitMove);
+  const moved=await use();
+  assert.deepEqual([moved.result.cost,moved.result.from,moved.result.to],[1,'1,0','2,0']);
+  assert.equal((await use()).duplicate,true);
+  const enemiesAt=(g,key)=>g.tiles[key].enemies.map(enemy=>({id:enemy.roomEnemyId3301,hp:enemy.hp,conditions:enemy.conditions}));
+  const checkMove=current=>{
+   assert.deepEqual(current.hero,{x:2,y:0});assert.equal(current.actions,2);
+   assert.deepEqual(current.partyQuestItems,[]);
+   assert.deepEqual(stock(current),{LT073:1,LT075:0,LT052:1});
+   assert.equal(current.campaign.genericQuest.counters.crates,4);
+   for(const key of ['1,0','2,0'])assert.deepEqual(enemiesAt(current,key),enemiesAt(ready,key));
+  };
+  checkMove(await state());checkMove(await read());
+  owner.socket.terminate();peer.socket.terminate();await stopHost(host);await open();
+  checkMove(await state());
+  assert.equal((await use()).duplicate,true);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR165 uses the printed Workbench, recipe and Q004 victory unlock',()=>{
  const game=disguiseCraftFixture(),recipe=legacy.recipe('CR165');
  assert.deepEqual([recipe.profession,recipe.tool,recipe.actions,recipe.gold,recipe.tier,recipe.result,recipe.unlock],

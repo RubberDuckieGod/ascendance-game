@@ -680,7 +680,11 @@ function installDefenseHealing(){
    n=status?.steadfastPrayerDamage1061?.(G(),h,n,{...scopedDamage,...damageOptions,log:logx})??n;
    const protectorSaves=n===hp&&globalThis.ascStatusRules33627?.knightPlateProtectorReady1061(G(),h,damageOptions);
    let fatal=n>=hp&&hp>0&&!protectorSaves;
-   if(fatal){let prevented=false;for(const id of ['EQ012','EQ050'])if(eq(h,id)&&!used(h,`${id}death`,'enc')){markOnce(h,`${id}death`,'enc');n=Math.max(0,hp-1);prevented=true;logx(`${globalThis.equipmentById?.(id)?.name||id}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);break}
+   if(fatal&&!status?.bladeResolveReady1061?.(G(),h,{...scopedDamage,...damageOptions})){let prevented=false;
+    if(eq(h,'EQ050')&&!used(h,'EQ050death','enc')){
+     markOnce(h,'EQ050death','enc');n=Math.max(0,hp-1);prevented=true;
+     logx(`${globalThis.equipmentById?.('EQ050')?.name||'EQ050'}: defeat prevented; ${globalThis.heroDisplayName?.(h)||h} remains at 1 Health.`);
+    }
     const ancientScales=status?.ancientScalesReady1061(G(),h,{...scopedDamage,...damageOptions});
     if(!prevented&&!ancientScales&&eq(h,'EQ075')&&!s.eq075CampaignSpent&&confirm("Wand of the Phoenix — Rebirth: discard this Equipment to recover to 50% Health instead of being Defeated?")){s.eq075CampaignSpent=true;n=0;let slot=G()?.equipped?.[h];if(slot){for(const k of ['Weapon','Offhand','Shield','Armor'])if(slot[k]==='EQ075')slot[k]=null;if(Array.isArray(slot.Accessory))slot.Accessory=slot.Accessory.filter(x=>x!=='EQ075')}setHeroHp(h,Math.max(1,Math.ceil(heroMax(h)/2)));clearNegative(h);prevented=true;logx('Wand of the Phoenix — Rebirth: recovered to 50% Health and removed negative Conditions.')}
     let ph=partyItem('LT157');if(!prevented&&!ancientScales&&ph&&!G()?.campaign?.phoenixHeartSpent33612&&confirm('Phoenix Heart — prevent this Defeat and restore the Hero to full Health?')){G().campaign=G().campaign||{};G().campaign.phoenixHeartSpent33612=true;n=0;setHeroHp(h,heroMax(h));prevented=true;logx('Phoenix Heart: Defeat prevented; Hero restored to full Health. Treasure marked spent for this Campaign.')}

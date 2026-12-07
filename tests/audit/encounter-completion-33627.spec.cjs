@@ -37,6 +37,27 @@ function prepareEncounter(config){
   g.inventory.Aldric=[{key:'loot:LT012',kind:'loot',id:'LT012',qty:1}];
   render();return;
  }
+ if(config.ascendantStrike){
+  const site=structuredClone(LOCS.find(tile=>tile.id==='L001'));
+  const enemies=['E001','E002'].map((id,i)=>({...encounterEnemy320(id),hp:26,max:26,armor:8,
+   conditions:i?['Protected']:[],encounterToken:'prepared-eq012-combat',enemyUid1074:'prepared-eq012-'+id}));
+  g.tiles['0,0']={...site,visited:true,revealed:true,revealResolved:true,enemies};
+  g.pool=g.pool.filter(tile=>tile.id!=='L001');
+  g.encDeck=[];g.encDiscard=[];g.activeEncounter320=null;
+  g.inventory.Aldric=[{key:'equipment:EQ012',kind:'equipment',id:'EQ012',qty:1}];
+  g.equipped.Aldric.Weapon='EQ012';g.equipmentDecks={'Legendary Artifact':[]};
+  render();return;
+ }
+ if(config.bladeResolve){
+  const site=structuredClone(LOCS.find(tile=>tile.id==='L106'));
+  g.tiles['0,0']={...site,visited:false,revealed:true,revealResolved:true,enc:true,enemies:[]};
+  g.pool=g.pool.filter(tile=>tile.id!=='L106');
+  g.encDeck=[{...card,fixedSeverity:1}];g.encDiscard=[];g.activeEncounter320=null;
+  g.hp=1;g.conditions=config.protected?['Protected']:[];
+  g.inventory.Aldric=[{key:'equipment:EQ012',kind:'equipment',id:'EQ012',qty:1}];
+  g.equipped.Aldric.Weapon='EQ012';g.equipmentDecks={'Legendary Artifact':[]};
+  render();return;
+ }
  if(config.oasisEcho){
   const settledLocation=id=>({...structuredClone(LOCS.find(tile=>tile.id===id)),visited:true,revealed:true,revealResolved:true,enemies:[]});
   const oasis=settledLocation('L220'),moonwell=settledLocation('L218');
@@ -109,7 +130,7 @@ async function setup(browser,server,online,config){
  const errors=[],contexts=[],pages=[],count=online?2:1,code=`REP${Date.now()}${Math.floor(Math.random()*10000)}`;
  try{
   for(let i=0;i<count;i++){const context=await browser.newContext();contexts.push(context);const page=await context.newPage();pages.push(page);await open(page,server.url,errors)}
-  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&(config.spiritLanterns||config.oasisEcho)?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
+  await pages[0].evaluate(({prepare,online,code,config})=>{const base=init;init=function(){const out=base.apply(this,arguments);(0,eval)('('+prepare+')')(config);return out};init(config.quest||'Q003',!online&&(config.spiritLanterns||config.oasisEcho||config.ascendantStrike)?['Aldric','Lyra']:['Aldric']);lobbySetMultiplayerControls(online?'remote':'local',code,'Aldric');lobbyClose();if(online){mpFreshNewGame32529=true;mpConnect()}},{prepare:prepareEncounter.toString(),online,code,config});
   if(online){
    await pages[0].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Aldric'));
    await pages[1].evaluate(code=>{lobbySetMultiplayerControls('remote',code,'Lyra');mpConnect()},code);await pages[1].waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&ascendancePartyLobby32759().players.some(p=>p.hero==='Lyra'));
@@ -404,5 +425,96 @@ for(const online of [false,true])for(const severity of [3,7])test(
   }
   expect(room.errors).toEqual([]);
   await info.attach('quiet-road-native-receipt',{contentType:'application/json',body:JSON.stringify({online,severity,before,after,fixed,rolled})});
+ }finally{if(room)await room.close();await server.close()}
+});
+
+
+function bladeResolveView(game=g){
+ return {site:game.tiles['0,0'].id,health:game.hp,protected:ascStatusRules33627.has(game,'Protected'),
+  weapon:game.equipped.Aldric.Weapon,count:game.inventory.Aldric.filter(row=>row.id==='EQ012').map(row=>row.qty),
+  stock:game.equipmentDecks['Legendary Artifact'],deck:game.encDeck.map(row=>row.id),
+  discard:game.encDiscard.map(row=>row.id),receipt:game.bladeResolve1061??null};
+}
+
+for(const online of [false,true])for(const protectedHit of [false,true])test(
+ 'EQ012 actual Hero’s Resolve '+(protectedHit?'stays ready behind Protected':'survives lethal Magma Vent')+(online?' in a room':' in solo'),
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN056',severity:1,quest:'Q029',bladeResolve:true,protected:protectedHit});
+  const [owner,peer]=room.pages;
+  await owner.waitForFunction(()=>window.ascEncounterEffectsRuntime1070?.ready());
+  const before=await owner.evaluate(bladeResolveView);
+  expect(before).toEqual({site:'L106',health:1,protected:protectedHit,weapon:'EQ012',count:[1],stock:[],
+   deck:['EN056'],discard:[],receipt:null});
+  await owner.evaluate(()=>startEncounter('First Visit',{x:0,y:0,hero:'Aldric',firstVisitTileKey:'0,0'}));
+  await owner.waitForFunction(()=>pEnc?.card?.id==='EN056');
+  await expect(owner.locator('#encName')).toHaveText('Magma Vent');
+  await owner.locator('#resolveEnc').click();
+  await owner.waitForFunction(()=>!pEnc);
+  const after=await owner.evaluate(bladeResolveView);
+  expect(after).toEqual({...before,protected:false,deck:[],discard:['EN056'],
+   receipt:protectedHit?null:{hero:'Aldric',scope:expect.any(String),encounter:expect.stringMatching(/^Q029:.*:\d+$/)}});
+  if(peer)expect(await peer.evaluate(bladeResolveView,await canonical(peer))).toEqual(after);
+  expect(room.errors).toEqual([]);
+  await info.attach('eq012-hero-resolve-native',{contentType:'application/json',body:JSON.stringify({online,protectedHit,before,after})});
+ }finally{if(room)await room.close();await server.close()}
+});
+
+
+function ascendantStrikeView(game=g){
+ const receipt=game.enemyRules1074?.receipts?.encounterPiercing1061?.artifact?.EQ012||{};
+ return {actions:game.actions,heroResolve:game.bladeResolve1061??null,uses:Object.keys(receipt),
+  weapon:game.equipped.Aldric.Weapon,enemies:Object.fromEntries(game.tiles['0,0'].enemies.map(enemy=>
+   [enemyId322(enemy),{health:enemy.hp,protected:ascStatusRules33627.has(enemy,'Protected')}]))};
+}
+
+for(const online of [false,true])test('EQ012 actual Ascendant Strike gives a named once-per-Encounter Basic Attack '+(online?'in a room':'in solo'),
+ {timeout:45000},async({browser},info)=>{
+ const server=await isolatedServer();let room;
+ try{
+  room=await setup(browser,server,online,{id:'EN001',quest:'Q003',ascendantStrike:true});
+  const [owner,peer]=room.pages;
+  await owner.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
+  const before=await owner.evaluate(ascendantStrikeView);
+  const stats=await owner.evaluate(()=>({attack:aldricBaseAttackValue(),armor:effArmor(g.tiles['0,0'].enemies[0])}));
+  expect(stats).toMatchObject({armor:8});
+  expect(before).toEqual({actions:3,heroResolve:null,uses:[],weapon:'EQ012',
+   enemies:{E001:{health:26,protected:false},E002:{health:26,protected:true}}});
+  const button=owner.locator('#attack');
+  const choice=owner.getByRole('dialog',{name:'Blade of Ascendance — Ascendant Strike',exact:true});
+  const chooseTarget=async(name)=>{
+   await button.click();
+   await owner.getByRole('dialog',{name:'Choose attack target',exact:true}).getByRole('button',{name,exact:true}).click();
+  };
+  await chooseTarget('Goblin Raider');
+  await expect(choice).toBeVisible();
+  expect(await owner.evaluate(ascendantStrikeView)).toEqual(before);
+  await choice.getByRole('button',{name:'Cancel Attack',exact:true}).click();
+  await expect(choice).toBeHidden();
+  expect(await owner.evaluate(ascendantStrikeView)).toEqual(before);
+  await chooseTarget('Goblin Raider');
+  await choice.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+  const plain=Math.max(1,stats.attack-stats.armor);
+  const normal={...before,actions:2,enemies:{...before.enemies,E001:{health:26-plain,protected:false}}};
+  await expect.poll(()=>owner.evaluate(ascendantStrikeView)).toEqual(normal);
+  if(peer)expect(await peer.evaluate(ascendantStrikeView,await canonical(peer))).toEqual(normal);
+  await chooseTarget('Goblin Archer');
+  await expect(choice).toBeVisible();
+  expect(await owner.evaluate(ascendantStrikeView)).toEqual(normal);
+  await choice.getByRole('button',{name:'Use Ascendant Strike',exact:true}).click();
+  const bypass={...normal,actions:1,uses:[expect.any(String)],
+   enemies:{...normal.enemies,E002:{health:26-Math.max(1,stats.attack)+1,protected:false}}};
+  await expect.poll(()=>owner.evaluate(ascendantStrikeView)).toEqual(bypass);
+  const chosen=await owner.evaluate(ascendantStrikeView);
+  if(peer)expect(await peer.evaluate(ascendantStrikeView,await canonical(peer))).toEqual(chosen);
+  await chooseTarget('Goblin Raider');
+  await expect(choice).toHaveCount(0);
+  const final={...chosen,actions:0,enemies:{...chosen.enemies,E001:{health:26-2*plain,protected:false}}};
+  await expect.poll(()=>owner.evaluate(ascendantStrikeView)).toEqual(final);
+  if(peer)expect(await peer.evaluate(ascendantStrikeView,await canonical(peer))).toEqual(final);
+  expect(room.errors).toEqual([]);
+  await info.attach('eq012-ascendant-strike-native',{contentType:'application/json',
+   body:JSON.stringify({online,stats,before,normal,chosen,final})});
  }finally{if(room)await room.close();await server.close()}
 });

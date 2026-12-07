@@ -1639,6 +1639,13 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
     'dragonfire-attack-payment'
    ].includes(command.reason)))
   row.dragonsteelPaid1061=Number(row.dragonsteelPaid1061||0)+amount;
+ const ascendantPayment=command.ascendantStrikePayment1061;
+ if(amount===1&&ascendantPayment&&typeof ascendantPayment.eventId==='string'&&ascendantPayment.eventId.length<=160){
+  const enemy=enemyMap3301(g).get(ascendantPayment.enemyId)?.enemy;
+  const plan=enemyWorld1074.ascendantStrikePlan(g,h,enemy);
+  if(plan&&isDeepStrictEqual(ascendantPayment,{...plan,eventId:ascendantPayment.eventId}))
+   row.ascendantStrikePaid1061=ascendantPayment;
+ }
  if(command.combatPending33621===true||['deep-quiver-attack-payment','living-arrow-attack-payment'].includes(command.reason))row.deepQuiverPaid1061=Number(row.deepQuiverPaid1061||0)+amount;
  if(statusRules33627.wearWeapon(g,h,'EQ116')&&(command.combatPending33621===true||
     /(?:^card-action-payment$|attack-payment$|^owlbear-fletching-payment:)/.test(command.reason||'')))
@@ -3510,11 +3517,24 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    (trial.adventureLog??=[]).unshift('Owlbear Fletching: +1 Weapon Bonus. The bundle is discarded.');
    fletchingSpent1061=true;
   }
+  const ascendant=attack.ascendantStrike1061;
+  if(ascendant!==undefined){
+   const payment=store.heroActionSpends?.[hero],plan=enemyWorld1074.ascendantStrikePlan(trial,hero,q.enemy);
+   if(!plan||!isDeepStrictEqual(ascendant,plan)||
+      !isDeepStrictEqual(payment?.ascendantStrikePaid1061,{...plan,eventId:attack.eventId})||
+      payment.activation!==enemyGrantActivation1074(trial,hero)||trial.roomAuthority3300?.turnHero!==hero||
+      attack.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||
+      attack.weaponId!=='EQ012'||attack.equipmentCard1061!=='BASIC'||attack.equipmentCardUid1061||
+      attack.ranged||attack.grant||attack.equipmentRider1061||attack.encounterPiercing1061===undefined)
+    return {error:'Ascendant Strike requires the unused Blade of Ascendance and its selected paid Basic Attack.'};
+   delete payment.ascendantStrikePaid1061;
+  }
   const pierceClaim=attack.encounterPiercing1061;
   const piercing=pierceClaim&&enemyWorld1074.encounterPiercingMath(
    enemyWorld1074.encounterPiercingPlan(trial,attack.attackerId,q.enemy,attack),incoming,{...pierceClaim,armor:pierceClaim.remainingArmor});
   if(pierceClaim!==undefined&&(!piercing||!isDeepStrictEqual(pierceClaim,piercing)))
-   return {error:'Prepared Bolt or Crushing Weight requires the equipped weapon’s first qualifying Attack and current Armor.'};
+   return {error:ascendant!==undefined?'Ascendant Strike requires the current Armor and paid Basic Attack.':
+    'Prepared Bolt or Crushing Weight requires the equipped weapon’s first qualifying Attack and current Armor.'};
   const quiver=attack.deepQuiver1061;
   let damage=incoming+twinBladesBonus;
   const precise=attack.preciseStrike1061;
@@ -3839,7 +3859,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     ...(executionerBasic?{executionerBasic1061:executionerBasic,equipmentCard1061:'BASIC'}:{}),
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
     ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
-    ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:{}),
+    ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:
+     ascendant?{weaponId:'EQ012',equipmentCard1061:'BASIC',ascendantStrike1061:ascendant}:{}),
     damageType:ballista?'Force':String(attack.damageType||''),equipmentRider1061:equipmentRider,etchedWeapon1061:etching,recklessAssault1061:reckless,
     encounterPiercing1061:piercing,...(kindledFocus?{kindledFocus1061:kindledFocus}:{}),eventId},
    {afterHeroDamage:recordHeroDamage,equipmentAttackId,trophyHunter:true,recordFadeAway1061:allowFadeAway,arcaneLensCard1061:lensCard,...stormcleaverOptions,
@@ -11589,6 +11610,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   villageScoutReduction+patrolScheduleReduction+supplyRouteReduction);
  const text=severity<=2?card.a:severity<=4?card.b:severity<=6?card.c:card.d;
  statusRules33627.migrateAncientScales1061(g);
+ statusRules33627.migrateBladeResolve1061(g);
  const mechanics=mechanics33621.state(g);mechanics.encounterSerial=Number(mechanics.encounterSerial||0)+1;
  const pending={kind:'encounter',hero,effectSeed1070:crypto.randomBytes(12).toString('hex'),encounterSerial33621:mechanics.encounterSerial,round:Number(g.round||1),card:clone3301(card),source,origin,severity,baseRoll:base,worldModifier:mod,fixedSeverity:fixed,severityMode,text};
  if(card.id==='EN065')pending.boundSpiritAutomatic1061=partyResourceSources1058.boundSpiritAllied(g);
@@ -14732,7 +14754,7 @@ wss.on('connection',ws=>{
    const closeGuardCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.kind==='forcedMove')&&
     party3300(g).some(h=>g.equipped?.[h]?.Armor==='EQ138');
    const encounterPiercingCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&
-    ['EQ128','EQ131'].includes(g.equipped?.[event.attack.attackerId]?.Weapon));
+    (event.attack.ascendantStrike1061!==undefined||['EQ128','EQ131'].includes(g.equipped?.[event.attack.attackerId]?.Weapon)));
    const chiefBefore=g[q004Journal1061.chiefField];
    const chiefAttack=!!chiefBefore&&!chiefBefore.defeat&&Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>
     q004Journal1061.boundChief(g,enemyMap3301(g).get(event.enemyId)?.enemy));
