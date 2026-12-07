@@ -15,6 +15,7 @@ const cards=Object.freeze({
  SD023:{name:'Crumbling Wall Niche',gold:15,loot:0,eligible:['Ruins','Fortress','Crypt']},
  SD025:{name:'Abandoned Goblin Satchel',gold:20,loot:0,eligible:['Goblin Structure','Goblin Camp','Forest'],inspect:'optional'},
  SD028:{name:'Sealed Coffer',gold:25,loot:2,eligible:['Fortress','Vault','Ruins']},
+ SD029:{name:'Stolen Village Goods',gold:25,loot:1,eligible:['Goblin Camp','Fortress','Mine']},
  SD041:{name:'Trail Signs',gold:0,loot:0,eligible:['Forest','Road','Hills'],inspect:'top'},
  SD086:{name:'Signs of the Uprising',gold:10,loot:0,eligible:['Any Outdoor'],inspect:'early'},
  SD093:{name:'Supply Route',gold:20,loot:0,eligible:['Road','Goblin Camp','Mine']},
@@ -77,6 +78,14 @@ function applyInspection(g,id,choice){
  g.encDeck.splice(0,count,...top);
  return true;
 }
+function stonebrookUnderAttack(g){
+ if(locationRules().q001Active(g))return true;
+ const campaign=g.campaign,quest=campaign?.genericQuest;
+ // Q008 starts Bombardment when a Siege Engine is placed and ends it with the Quest.
+ return campaign?.currentQuest==='Q008'&&!campaign.downtime&&!campaign.campaignEnded&&
+  (campaign.questStatus?.Q008??'Available')==='Available'&&quest?.id==='Q008'&&!quest.resolved&&
+  Number(quest.counters?.engines)>0&&Number(quest.counters?.wall)>0;
+}
 function plan(g,id,tile){
  if(!handles(id)||!tile)return null;
  const {name}=cards[id];
@@ -88,6 +97,7 @@ function plan(g,id,tile){
   const locationTypes=words(tile.terrain,tile.type);
   if(ancient||locationTypes.has('ancient')||locationTypes.has('ruins'))loot++;
  }
+ if(id==='SD029'&&stonebrookUnderAttack(g))gold+=10;
  if(id==='SD097'&&locationRules().q002Active(g))gold+=10;
  return {cardId:id,name,gold,loot};
 }

@@ -69,6 +69,7 @@ async function seed(page, { search = 'SD069', encounter = 'EN030', online = fals
     const tileId = location ?? (search === 'SD072' ? 'L010' : 'L006');
     const tile = structuredClone(LOCS.find(location => location.id === tileId)||Object.values(g.tiles).find(location => location.id === tileId));
     Object.assign(tile, { revealed: true, visited: true, revealResolved: true, enemies: [], searchCount: 0, searchLimit });
+    if (search === 'SD079') g.tiles['0,1'] = g.tiles['0,0'];
     g.tiles['0,0'] = tile;
     if(ambushTarget||villageTrail){
       tile.edges={E:true};
@@ -3539,6 +3540,62 @@ for(const online of [false,true])for(const qualified of [false,true])signalTest(
  }finally{if(peerContext)await peerContext.close();}
 });
 
+function oldRangerView(game=g){
+ const unit=game.heroRuntimeStates.Garruk,tile=game.tiles['1,0'];
+ return {actions:unit.actions,position:[unit.x,unit.y],searches:game.tiles['0,0'].searchCount,
+  pool:game.pool.map(card=>card.id),location:tile?.id||null,visited:!!tile?.visited,
+  discards:(game.partySearchDiscard1058||[]).map(card=>card.id),loot:game.lootDeck,encounters:game.encDeck.map(card=>card.id)};
+}
+
+for(const online of [false,true])for(const reveal of [false,true])signalTest(
+ `SD079 actual paid Old Ranger ${reveal?'reveals the second inspected Location':'explicitly leaves both inspected Locations'} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],dialogs=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD079',location:'L001',quest:'Q003',event:'WE001',online,actions:1,searchLimit:1,party:['Garruk','Rowan']});
+  const checkpoint=await page.evaluate(()=>{
+   const ids=['L049','L003','L043','L036','L009'];
+   const candidates=ids.map(id=>g.pool.find(tile=>tile.id===id));
+   if(candidates.some(tile=>!tile))throw Error('Q003 must supply all five authored pool Locations.');
+   g.pool=candidates;
+   return structuredClone({tiles:g.tiles,pool:g.pool});
+  });
+  Object.assign(initial.game,checkpoint);
+  if(peer){fs.writeFileSync(file,JSON.stringify({room,state:initial}));await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');}
+  const before=await page.evaluate(oldRangerView);
+  const armor=await page.evaluate(()=>heroArmorValue('Garruk'));
+  await drawSearch(page,'SD079','Old Ranger');await page.locator('#resolveSearch').click();
+  const dialog=page.getByRole('dialog',{name:'Old Ranger'});
+  await expect(dialog.getByRole('button',{name:'Reveal Woodland Clearing'})).toBeVisible();
+  await expect(dialog.getByRole('button',{name:'Reveal Foggy Meadow'})).toBeVisible();
+  await expect(dialog).not.toContainText(/Ancient Portal|Hunter.s Lodge|Rocky Pass/);
+  if(peer)await expect(peer.getByRole('dialog',{name:'Old Ranger'})).toHaveCount(0);
+  await chooseSearchButton(page,'Old Ranger',reveal?'Reveal Foggy Meadow':'Leave Locations unrevealed',dialogs);
+  const expected={...before,actions:0,searches:1,discards:['SD079'],
+   ...(reveal?{pool:before.pool.filter(id=>id!=='L043'),location:'L043'}:{})};
+  if(reveal){
+   await page.waitForFunction(()=>pLoc?.id==='L043');
+   expect(await page.evaluate(oldRangerView)).toEqual({...before,actions:0,pool:expected.pool});
+   if(!peer){
+    const saved=path.join(server.dir,'old-ranger-held-location.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await page.waitForFunction(()=>pLoc?.id==='L043');
+   }
+   await page.locator('#placements').getByRole('button',{name:/^Place E · rotate/}).first().click();
+  }
+  const check=client=>expect.poll(()=>client.evaluate(oldRangerView)).toEqual(expected);
+  await check(page);
+  await expect.poll(()=>page.evaluate(()=>heroArmorValue('Garruk'))).toBe(armor+Number(reveal));
+  if(peer){await check(peer);expect(await peer.evaluate(oldRangerView,(await canonical(peer)).game)).toEqual(expected);}
+  expect(errors).toEqual([]);
+  await info.attach('old-ranger-native-receipt',{contentType:'application/json',body:JSON.stringify({online,reveal,dialogs,before,
+   settled:await (peer??page).evaluate(oldRangerView)})});
+ }finally{if(peerContext)await peerContext.close();}
+});
+
 function weatheredMapView(game=g){
  const tile=game.tiles['1,0'];
  return {round:game.round,originSearches:game.tiles['0,0'].searchCount,
@@ -3773,6 +3830,76 @@ for(const scenario of [
    }
    expect(errors).toEqual([]);
    await info.attach('forgotten-armory-native-receipt',{contentType:'application/json',body:JSON.stringify({online,scenario,before,held,after})});
+  }finally{if(peerContext)await peerContext.close();}
+ });
+
+function stolenVillageGoodsView(game=g){
+ const siege=game.campaign.genericQuest?.counters;
+ return {actions:game.heroRuntimeStates.Garruk.actions,searches:game.tiles['0,0'].searchCount,gold:game.gold,
+  stock:game.lootDeck,held:game.inventory.Garruk,peerHeld:game.inventory.Rowan,
+  search:game.searchDeck.map(card=>card.id),discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encounters:game.encDeck.map(card=>card.id),engines:siege?.engines??0,wall:siege?.wall??null};
+}
+
+for(const scenario of [
+ {label:'at a cleared Q006 camp',quest:'Q006',event:'WE002',gold:25},
+ {label:'at a cleared Q008 camp before bombardment',quest:'Q008',event:'WE003',gold:25},
+ {label:'during active Q008 bombardment',quest:'Q008',event:'WE003',siege:true,gold:35},
+ {label:'during active Q008 bombardment with exhausted Loot',quest:'Q008',event:'WE003',siege:true,gold:35,empty:true},
+])for(const online of [false,true])signalTest(
+ `SD029 actual paid Stolen Village Goods ${scenario.label} in ${online?'two clients':'solo'}`,async({page,browser,server},info)=>{
+  const errors=[],peerContext=online?await browser.newContext():null;
+  const peer=peerContext?await peerContext.newPage():null;
+  const file=path.join(server.dir,room+'.json'),actions=2;
+  try{
+   await open(page,server.url,errors);
+   const initial=await seed(page,{search:'SD029',location:'L010',quest:scenario.quest,event:scenario.event,online,
+    actions,searchLimit:1,party:['Garruk','Rowan']});
+   const excluded=[{id:'LT002',qty:1,sealed:true},'LT033','LT123'];
+   const stock=scenario.empty?excluded:[{id:'LT002',qty:2},...excluded];
+   const prepared=await page.evaluate(({siege,stock})=>{
+    g.pool=g.pool.filter(tile=>tile.id!=='L010'&&(!siege||tile.id!=='L006'));
+    if(siege){
+     const lookout=structuredClone(LOCS.find(tile=>tile.id==='L006'));
+     Object.assign(lookout,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+     g.tiles['0,-1']=lookout;
+     genericQuestReveal(lookout,0,-1);
+     genericQuestEndWorldPhase();
+    }
+    g.lootDeck=stock;g.inventory.Garruk=[];g.inventory.Rowan=[];
+    g.partySearchDiscard1058=[];
+    render();
+    return structuredClone({campaign:g.campaign,tiles:g.tiles,pool:g.pool,lootDeck:g.lootDeck,
+     inventory:g.inventory,partySearchDiscard1058:g.partySearchDiscard1058});
+   },{siege:!!scenario.siege,stock});
+   Object.assign(initial.game,prepared);
+   if(peer){
+    fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+    await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+   }
+   const before=await page.evaluate(stolenVillageGoodsView);
+   expect(before).toMatchObject({actions,searches:0,gold:100,stock,held:[],peerHeld:[],search:['SD029'],discard:[],
+    engines:scenario.siege?1:0,wall:scenario.siege?5:null});
+   await drawSearch(page,'SD029','Stolen Village Goods');
+   await page.locator('#resolveSearch').click();
+   const expected={...before,actions:actions-1,searches:1,gold:100+scenario.gold,
+    stock:scenario.empty?excluded:[{id:'LT002',qty:1},...excluded],
+    held:scenario.empty?[]:[{key:'loot:LT002',kind:'loot',id:'LT002',qty:1}],search:[],discard:['SD029']};
+   const check=client=>expect.poll(()=>client.evaluate(stolenVillageGoodsView)).toEqual(expected);
+   await check(page);
+   if(peer){
+    await check(peer);
+    expect(await peer.evaluate(stolenVillageGoodsView,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+    await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+    expect(await page.evaluate(stolenVillageGoodsView,(await canonical(page)).game)).toEqual(expected);
+   }else{
+    const saved=path.join(server.dir,'stolen-village-goods-settled.ascendance.json');
+    await saveFile(page,saved);await loadFileAfterReload(page,saved);
+    await check(page);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('stolen-village-goods-native-receipt',{contentType:'application/json',
+    body:JSON.stringify({online,scenario,before,settled:expected})});
   }finally{if(peerContext)await peerContext.close();}
  });
 

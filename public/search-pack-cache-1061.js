@@ -23,15 +23,15 @@ function eligible(id,tile){
   .flatMap(field=>String(field).split(/[;|]/)).map(tag=>tag.trim().toLowerCase());
  return tags.some(tag=>terrain[id].includes(tag==='cavern'&&id!==alcoveId?'cave':tag));
 }
-function drawLoot(game,hero,tile,roll){
- const E=encounters(),M=stockRules(),stock=M.lootStock(game);
+function drawLoot(game,hero,tile,roll,{physical=false}={}){
+ const E=encounters(),M=stockRules(),stock=physical?(game.lootDeck??[]):M.lootStock(game);
  const matches=E.locationLootFilter(tile);
  const choices=[];
  let total=0;
  for(const row of stock){
   const id=typeof row==='string'?row:row?.id,definition=E.LOOT[id];
   if(id==='LT151'?!E.availableFirstKingCrown(game,hero,tile):!matches(definition,id))continue;
-  if(!status().canGainArmorRelic(game,hero,id)||!firstVisit().cacheLootFits(game,hero,id,definition.stack))continue;
+  if(!status().canGainArmorRelic(game,hero,id)||!physical&&!firstVisit().cacheLootFits(game,hero,id,definition.stack))continue;
   const count=M.lootCopyCount(row,id);
   if(!count)continue;
   total+=count;
@@ -45,7 +45,8 @@ function drawLoot(game,hero,tile,roll){
  }
  game.lootDeck=M.takeLootCopies(stock,itemId,1);
  const rows=((game.inventory??={})[hero]??=[]);
- const row=rows.find(item=>item.key==='loot:'+itemId&&!item.instanceId);
+ const limit=E.LOOT[itemId].stack||1;
+ const row=rows.find(item=>item.key==='loot:'+itemId&&!item.instanceId&&(!physical||Number(item.qty)<limit));
  if(row)row.qty=Number(row.qty)+1;
  else rows.push({key:'loot:'+itemId,kind:'loot',id:itemId,qty:1});
  const hoard=itemId==='LT153'&&E.settleDragonHoard(game,hero);
