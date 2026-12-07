@@ -3909,6 +3909,7 @@ for(const online of [false,true])for(const insufficient of [false,true])signalTe
    const save=path.join(server.dir,'cave-in.ascendance.json');
    await saveFile(page,save);await loadFileAfterReload(page,save);await check(page,staged);
   }
+  for(const client of [page,...(peer?[peer]:[])])await client.waitForFunction(()=>window.ascEnemyRuntime1074?.ready());
   let payer=page,hero='Garruk';
   if(insufficient){
    await page.evaluate(()=>runtimeHeroMove(-1,0));
