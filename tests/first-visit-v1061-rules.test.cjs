@@ -389,3 +389,53 @@ test('L024 pays exactly one general Action for Disrupt Ritual and one optional r
  F.preserveRitualCircle(game,stale,{freshAttempt:true});
  assert.equal(Object.hasOwn(stale.tiles['0,0'],'ritualTokens'),false);
 });
+
+function hostedEncounterDraw({deck,discard}){
+ const fs=require('node:fs'),vm=require('node:vm');
+ const html=fs.readFileSync(require.resolve('../public/index.html'),'utf8');
+ const start=html.indexOf(' const encounterBefore=window.startEncounter;');
+ const end=html.indexOf(' const resolveEncBefore=window.resolveEnc;',start);
+ assert.ok(start>=0&&end>start);
+ const events=[],scope={
+  g:{tiles:{'1,0':{id:'L103',terrain:'Ancient',traits:['Deep Road']}},encDeck:deck,encDiscard:discard},
+  pEnc:null,encounterDraw33026:null,mpRole:'Aldric',mpRoom:'FIRST-VISIT-ORDER',connected:true,
+  startEncounter(source){events.push(`solo:${source}`)},
+  remote:()=>scope.connected,controlledHero:()=>scope.mpRole,isPartyHero:hero=>['Aldric','Lyra'].includes(hero),
+  clone:structuredClone,key:(x,y)=>`${x},${y}`,diag(){},render(){},log(){},
+  queueMicrotask,sendCommand:(op,payload)=>{events.push({op,source:payload.source,origin:payload.origin});return Promise.resolve({})},
+  ascMerchantTerrainRules33627:require('../public/merchant-terrain-rules-33627.js'),
+  ascHeroLedger33621:{flush(reason){assert.equal(reason,'first-visit-entry');events.push('HERO_COMMAND')}},
+  clearOwnedUiIfServerCleared(){},restorePendingUi(){},
+ };
+ scope.window=scope;
+ vm.runInNewContext(html.slice(start,end),scope);
+ return {scope,events};
+}
+
+for(const recycle of [false,true])test(`hosted First Visit sends the finished Hero Move before Fractured Causeway ${recycle?'from the discard':'from the deck'}`,async()=>{
+ const causeway={id:'EN052'},spring={id:'EN064'};
+ const {scope,events}=hostedEncounterDraw({deck:recycle?[spring]:[causeway],discard:recycle?[causeway]:[]});
+ scope.startEncounter('First Visit',{x:1,y:0,hero:'Aldric'});
+ assert.deepEqual(events,[]);
+ assert.equal(scope.pEnc.roomWaiting3305,true);
+ events.push('MOVE_WRAPPER_FINISHED');
+ await Promise.resolve();
+ assert.deepEqual(events,['MOVE_WRAPPER_FINISHED','HERO_COMMAND',{op:'ENCOUNTER_DRAW',source:'First Visit',
+  origin:{x:1,y:0,hero:'Aldric',firstVisitTileKey:'1,0'}}]);
+});
+
+test('a queued First Visit discards a stale room request and leaves non-owner, Search, and solo ordering intact',async()=>{
+ const {scope,events}=hostedEncounterDraw({deck:[{id:'EN056'}],discard:[]});
+ scope.startEncounter('First Visit',{x:1,y:0,hero:'Lyra'});
+ assert.deepEqual(events,[]);
+ scope.startEncounter('First Visit',{x:1,y:0,hero:'Aldric'});
+ scope.mpRoom='OTHER-ROOM';
+ await Promise.resolve();
+ assert.deepEqual(events,[]);
+ assert.equal(scope.pEnc,null);
+ scope.startEncounter('Search Card',{x:1,y:0,hero:'Aldric'});
+ assert.deepEqual(events,[{op:'ENCOUNTER_DRAW',source:'Search Card',origin:{x:1,y:0,hero:'Aldric'}}]);
+ scope.connected=false;
+ scope.startEncounter('First Visit',{x:1,y:0,hero:'Aldric'});
+ assert.equal(events.at(-1),'solo:First Visit');
+});

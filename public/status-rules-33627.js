@@ -581,6 +581,20 @@ function deferLethalDamage(context,offer,loss){
  context.deferred=callbacks;
  return true;
 }
+function forgeRiteDamage1061(g,hero,value,type,options){
+ if(!(value>0)||options.unavoidable||!['fire','heat'].includes(type)||!g.partyHeroes?.includes(hero))return value;
+ const at=position(g,hero),tileKey=at&&`${at.x},${at.y}`,tile=g.tiles?.[tileKey],round=Number(g.round);
+ if(tile?.id!=='L107'||tile.revealed===false||tile.unrevealed||tile.faceDown||!Number.isSafeInteger(round))return value;
+ const world=typeof module==='object'&&module.exports?require('./enemy-world-v1074.js'):globalThis.ascEnemyWorld1074;
+ const receipts=world.state(g).receipts;
+ const current=receipts.ancestralForgeRite1061?.round===round?receipts.ancestralForgeRite1061:
+  (receipts.ancestralForgeRite1061={round,byHero:{}});
+ if(current.byHero[hero])return value;
+ const prevented=Math.min(1,value);
+ current.byHero[hero]={tileKey,type,prevented};
+ options.log?.(`Ancestral Forge-Rite: prevented ${prevented} ${type==='fire'?'Fire':'Heat'} damage to ${hero}.`);
+ return value-prevented;
+}
 function damage(unit,amount,options={}){
  if(offBoard(unit))return 0;
  if(heroDamageContext?.unit===unit&&!heroDamageContext.used){
@@ -619,8 +633,9 @@ function damage(unit,amount,options={}){
  }
  if(options.game&&body(options.game,options.hero)===unit){
   const guarded=magicalArmorDamage1061(options.game,options.hero,value,options);
-  if(witness&&guarded<value)witness={amount:guarded,type:'',conditions:[]};
-  value=guarded;
+  const reduced=forgeRiteDamage1061(options.game,options.hero,guarded,type,options);
+  if(witness&&reduced<value)witness={amount:reduced,type:'',conditions:[]};
+  value=reduced;
  }
  if(value&&options.wargSalve&&Number(unit.hp)>(options.minimumHealth===1?1:0)){
   const receipt=options.wargSalve(value);

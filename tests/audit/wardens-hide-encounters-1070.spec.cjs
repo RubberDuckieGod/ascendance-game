@@ -138,12 +138,12 @@ function prepareMagmaVent({online,severity}){
  g.lootDeck.splice(stock,1);
  addInventoryItem('Lyra','LT157','loot',1);
  g.tiles['0,0'].enemies=[];
- g.tiles['1,0']={...crystal,revealed:true,revealResolved:true,visited:true,enemies:[]};
- g.tiles['2,0']={...shrine,revealed:true,revealResolved:true,visited:false,enemies:[]};
+ g.tiles['1,0']={...shrine,revealed:true,revealResolved:true,visited:true,enemies:[]};
+ g.tiles['1,1']={...crystal,revealed:true,revealResolved:true,visited:false,enemies:[]};
  g.pool=g.pool.filter(tile=>!['L106','L107'].includes(tile.id));
  g.hero={x:1,y:0};
  const group=severity>1;
- Object.assign(g.lyra,{x:group?2:1,y:0,hp:group?(severity===7?2:1):8,actions:0,conditions:[]});
+ Object.assign(g.lyra,{x:1,y:group?1:0,hp:group?(severity===7?2:1):8,actions:0,conditions:[]});
  Object.assign(g,{round:1,phase:'Hero Phase',activeHero:'Aldric',actions:3,hp:1,conditions:['Weakened'],
   encDeck:[{...vent,fixedSeverity:severity}],encDiscard:[],forceNextEncounterSeverity320:severity,adventureStarted32723:true});
  g.campaign.instanceId32537='magma-vent-phoenix-heart-native';
@@ -158,34 +158,31 @@ function phoenixHeartState(game=g){
   weakened:window.ascStatusRules33627.has(game,'Weakened'),spent:game.campaign.phoenixHeartSpent33612===true,
   held:(game.inventory.Lyra||[]).filter(row=>row.id==='LT157').reduce((sum,row)=>sum+Number(row.qty),0),
   lyraHp:window.ascStatusRules33627.body(game,'Lyra')?.hp,
-  elementals:game.tiles['2,0'].enemies.filter(row=>row.workbookId==='E061').length,
+  elementals:game.tiles['1,1'].enemies.filter(row=>row.workbookId==='E061').length,
   receipt:game.campaign.magmaVentPhoenixHeart1061||null,discard:game.encDiscard.filter(row=>row.id==='EN056').length};
 }
 
 async function enterMagmaVent(page,severity){
- await page.locator('.tile[data-key="2,0"] .tname').click();
+ await page.locator('.tile[data-key="1,1"] .tname').click();
  await expect(page.locator('#encName')).toHaveText('Magma Vent');
  await expect(page.locator('#severity')).toContainText(`${severity} (Fixed`);
 }
 
 for(const severity of [1,3])gameTest(`LT157 solo Magma Vent offers the carried Phoenix Heart before Defeat and saves the full recovery at severity ${severity}`,async({page,server})=>{
  await open(page,server);
- const prompts=[];
- page.on('dialog',dialog=>{
-  if(dialog.type()!=='prompt'||!dialog.message().includes('Phoenix Heart'))return dialog.dismiss();
-  prompts.push(dialog.message());return choose(dialog,severity===1?/^Use Phoenix Heart$/:/^Use Phoenix Heart for Aldric$/);
- });
+ page.on('dialog',dialog=>dialog.dismiss());
  await page.evaluate(prepareMagmaVent,{online:false,severity});
  await enterMagmaVent(page,severity);
  const before=await page.evaluate(phoenixHeartState);
  expect(before).toMatchObject({hp:1,actions:2,held:1,spent:false,weakened:true,discard:0});
  await page.locator('#resolveEnc').click();
+ const choice=page.getByRole('dialog',{name:'Magma Vent',exact:true});
+ await expect(choice).toContainText(severity===1?'Lyra may prevent Aldric':'Lyra may prevent one Hero');
+ if(severity>1)await expect(choice.getByRole('button',{name:'Use Phoenix Heart for Lyra',exact:true})).toBeVisible();
+ await choice.getByRole('button',{name:severity===1?'Use Phoenix Heart':'Use Phoenix Heart for Aldric',exact:true}).click();
  const expected={...before,hp:before.max,lyraHp:severity===1?before.lyraHp:0,spent:true,discard:1,
   receipt:expect.objectContaining({owner:'Lyra',target:'Aldric',cardId:'LT157',quest:'Q029',health:before.max})};
  await expect.poll(()=>page.evaluate(phoenixHeartState)).toMatchObject(expected);
- expect(prompts).toHaveLength(1);
- expect(prompts[0]).toContain(severity===1?'Lyra may prevent Aldric':'Lyra may prevent one Hero');
- if(severity>1)expect(prompts[0]).toContain('Use Phoenix Heart for Lyra');
  const saved=await page.evaluate(()=>buildSaveFile('Magma Vent Phoenix Heart'));
  await open(page,server);
  await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},saved);
@@ -215,7 +212,7 @@ for(const severity of [1,7])gameTest(`LT157 room Magma Vent offers the real hold
   await expect.poll(()=>lyraChoice(target)).toBe(choice);
   expect(JSON.parse(fs.readFileSync(file,'utf8')).state.explorationAuthority3305.pendingByHero.Aldric.hazardChoices1070.Lyra).toBe(choice);
   await open(holder,server);await join(holder,code,'Lyra');
-  await expect(button(holder)).toBeDisabled();
+  await expect(button(holder)).toHaveCount(0);
   await expect.poll(()=>holder.evaluate(phoenixHeartState)).toEqual(before);
   await target.locator('#resolveEnc').click();
   const expected={...before,hp:before.max,lyraHp:severity===1?before.lyraHp:0,elementals:Number(severity===7),spent:true,discard:1,

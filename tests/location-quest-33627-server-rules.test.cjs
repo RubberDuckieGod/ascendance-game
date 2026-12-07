@@ -574,10 +574,10 @@ for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 
  const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
  const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
  Object.assign(g,{activeHero:'Aldric',hp:1,conditions:['Weakened'],hero:{x:1,y:0},tiles:{
-  '0,0':location('L104',true),'1,0':location('L106',true),'2,0':location('L107',false),
+  '0,0':location('L106',false),'1,0':location('L107',true),
  },pool:[],inventory:{Aldric:[],Rowan:[heart]}});
  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
- if(severity>1)g.heroRuntimeStates.Rowan.x=2;
+ if(severity>1)g.heroRuntimeStates.Rowan.x=0;
  const vent=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN056');
  g.encDeck=[{...vent,fixedSeverity:severity}];
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-phoenix-magma-vent-room-')),p=await port(),room='MAGMA-VENT-HEART',clients=[];
@@ -600,9 +600,9 @@ for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 
   const target=await join('Aldric'),holder=await join('Rowan');
   assert.equal((await target.socket.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
   assert.equal((await target.socket.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
-  const move=await target.socket.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:2,y:0}}]});
+  const move=await target.socket.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:0,y:0}}]});
   assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
-  const draw=await explore(target.socket,'ENCOUNTER_DRAW',{source:'First Visit',origin:{x:2,y:0,firstVisitTileKey:'2,0'}});
+  const draw=await explore(target.socket,'ENCOUNTER_DRAW',{source:'First Visit',origin:{x:0,y:0,firstVisitTileKey:'0,0'}});
   assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
   const pending=draw.data.result.pending,serial=pending.encounterSerial33621;
   assert.equal(pending.card.id,'EN056');assert.equal(pending.severity,severity);
@@ -647,7 +647,7 @@ for(const [severity,use] of [[1,true],[1,false],[3,true],[7,false]])test(`LT157 
    assert.equal(result.hp,use?fullHealth:0);
    assert.equal(result.campaign.heroFates?.Aldric?.status,use?undefined:severity===1?'Lost':'Downed');
    assert.equal(result.heroRuntimeStates.Rowan.hp,severity===1?9:severity===3?8:7);
-   assert.equal(result.tiles['2,0'].enemies.filter(row=>row.workbookId==='E061').length,Number(severity===7));
+   assert.equal(result.tiles['0,0'].enemies.filter(row=>row.workbookId==='E061').length,Number(severity===7));
    assert.equal(result.campaign.phoenixHeartSpent33612,use?true:undefined);
    assert.deepEqual(result.campaign.magmaVentPhoenixHeart1061,use?{owner:'Rowan',target:'Aldric',cardId:'LT157',encounterSerial:serial,
     quest:'Q029',health:fullHealth}:undefined);
@@ -2608,7 +2608,7 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
  const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
  const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
  const g=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
- Object.assign(g,{activeHero:'Aldric',hp:1,hero:{x:2,y:0},tiles:{'1,0':location('L106',false),'2,0':location('L107',true)},
+ Object.assign(g,{activeHero:'Aldric',hp:1,hero:{x:2,y:0},tiles:{'2,0':location('L106',true),'3,0':location('L107',false)},
   pool:[],inventory:{Aldric:[],Rowan:[heart]},lootDeck:['LT031','LT034']});
  Object.assign(g.heroRuntimeStates.Rowan,{x:2,y:0});
  Object.assign(g.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Available'}});
@@ -2641,7 +2641,7 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
   const choose=(socket,id,choice)=>socket.rpc('EXPLORATION_COMMAND','HAZARD_OWNER_CHOICE_1070',
    {id,encounterActor:'Aldric',encounterSerial33621:serial,choice});
   const opening=read();
-  assert.equal((await choose(peer,'move-before-prevention','1,0')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await choose(peer,'move-before-prevention','3,0')).type,'EXPLORATION_COMMAND_REJECTED');
   assert.match((await resolve(actor,'before-magma-prevention')).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
   assert.deepEqual(read(),opening);
   assert.equal((await choose(peer,'rowan-saves-aldric','use-phoenix-heart:Aldric')).type,'EXPLORATION_COMMAND_ACK');
@@ -2649,18 +2649,18 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
   assert.equal(protectedChoice.game.hp,1);
   assert.equal(protectedChoice.game.heroRuntimeStates.Rowan.hp,9);
   assert.deepEqual(protectedChoice.game.lootDeck,['LT031','LT034']);
-  assert.equal((await choose(actor,'wrong-wearer','1,0')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await choose(actor,'wrong-wearer','3,0')).type,'EXPLORATION_COMMAND_REJECTED');
   assert.equal((await choose(peer,'invalid-destination','0,0')).type,'EXPLORATION_COMMAND_REJECTED');
-  assert.match((await resolve(actor,'forged-actor-settlement',{'magma-vanish-Rowan':'1,0'})).data.reason,/Only the Hero wearing/);
+  assert.match((await resolve(actor,'forged-actor-settlement',{'magma-vanish-Rowan':'3,0'})).data.reason,/Only the Hero wearing/);
   assert.match((await resolve(actor,'pending-vanish')).data.reason,/Wait for Rowan’s Cloak of Vanishing choice/);
   assert.deepEqual(read(),protectedChoice);
   fs.mkdirSync(file+'.tmp');
   try{
-   assert.match((await choose(peer,'rowan-vanish','1,0')).data.reason,/choice could not be saved/);
+   assert.match((await choose(peer,'rowan-vanish','3,0')).data.reason,/choice could not be saved/);
    assert.deepEqual(read(),protectedChoice);
   }finally{fs.rmdirSync(file+'.tmp');}
-  assert.equal((await choose(peer,'rowan-vanish','1,0')).type,'EXPLORATION_COMMAND_ACK');
-  assert.equal((await choose(peer,'rowan-vanish','1,0')).data.duplicate,true);
+  assert.equal((await choose(peer,'rowan-vanish','3,0')).type,'EXPLORATION_COMMAND_ACK');
+  assert.equal((await choose(peer,'rowan-vanish','3,0')).data.duplicate,true);
   const pendingWearer=read();
   assert.equal(pendingWearer.explorationAuthority3305.pendingByHero.Aldric.magmaVanishChoices1061.Rowan.copy,'room-magma-cloak');
   assert.deepEqual(pendingWearer.game.heroRuntimeStates.Rowan,protectedChoice.game.heroRuntimeStates.Rowan);
@@ -2670,7 +2670,7 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
   await stop(server);server=await start(dir,listen);
   const resumed=(await join('Aldric',target.token)).socket,observer=(await join('Rowan',wearer.token)).socket;
   const resumedState=(await observer.canonical()).data;
-  assert.equal(resumedState.explorationAuthority3305.pendingByHero.Aldric.magmaVanishChoices1061.Rowan.choice,'1,0');
+  assert.equal(resumedState.explorationAuthority3305.pendingByHero.Aldric.magmaVanishChoices1061.Rowan.choice,'3,0');
   assert.equal((await choose(observer,'change-rejoined-choice','stay')).type,'EXPLORATION_COMMAND_REJECTED');
   const beforeSettlement=read();
   fs.mkdirSync(file+'.tmp');
@@ -2681,7 +2681,7 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
   }finally{fs.rmdirSync(file+'.tmp');}
   const settled=await resolve(resumed,'settle-magma-vanish');
   assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
-  assert.deepEqual(settled.data.result.magmaVanishMoves1061,[{hero:'Rowan',fromKey:'2,0',toKey:'1,0'}]);
+  assert.deepEqual(settled.data.result.magmaVanishMoves1061,[{hero:'Rowan',fromKey:'2,0',toKey:'3,0'}]);
   assert.equal((await resolve(resumed,'settle-magma-vanish')).data.duplicate,true);
   const saved=read().game;
   const statuses=require('../public/status-rules-33627.js');
@@ -2689,19 +2689,19 @@ test('EQ108 EN056 room settles Phoenix Heart, then the off-turn actual wearer Va
   assert.equal(saved.campaign.magmaVentPhoenixHeart1061.target,'Aldric');
   assert.equal(saved.campaign.phoenixHeartSpent33612,true);
   assert.equal(saved.heroRuntimeStates.Rowan.hp,7);
-  assert.equal(saved.heroRuntimeStates.Rowan.x,1);
+  assert.equal(saved.heroRuntimeStates.Rowan.x,3);
   assert.ok(statuses.has(saved.heroRuntimeStates.Rowan,'Hidden'));
   assert.equal(saved.cloakVanish1061.uses.Rowan.length,1);
   assert.equal(saved.healingEntries33627.Rowan.firstVisit1063,true);
   assert.equal(saved.tiles['2,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,1);
-  assert.equal(saved.tiles['1,0'].enemies.length,0);
+  assert.equal(saved.tiles['3,0'].enemies.length,0);
   assert.deepEqual(saved.lootDeck,['LT031']);
   assert.equal(saved.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
   assert.deepEqual(saved.encDiscard.map(row=>row.uid),['room-magma-vent']);
   assert.deepEqual((await observer.canonical()).data.game.cloakVanish1061,saved.cloakVanish1061);
-  const entry=await observer.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}});
+  const entry=await observer.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:3,y:0,firstVisitTileKey:'3,0'}});
   assert.equal(entry.type,'EXPLORATION_COMMAND_ACK',entry.data.reason);
-  assert.equal(entry.data.result.pending.firstVisitTileKey,'1,0');
+  assert.equal(entry.data.result.pending.firstVisitTileKey,'3,0');
   assert.equal(read().game.healingEntries33627?.Rowan,undefined);
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
@@ -2743,7 +2743,7 @@ test('EN056 room draws only at actual revealed Forge, Magma, and Cavern tiles, i
    });
    assert.equal(settled.type,'EXPLORATION_COMMAND_ACK',settled.data.reason);
    const result=(await actor.canonical()).data.game;
-   assert.equal(result.hp,before.hp-(severity===7?2:1));
+   assert.equal(result.hp,before.hp-(site==='L107'?0:severity===7?2:1));
    assert.equal(result.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp-Number(severity>=5));
    assert.equal(result.tiles['0,0'].enemies.filter(enemy=>enemy.workbookId==='E061').length,Number(severity>=5));
    assert.deepEqual(result.lootDeck,['LT031']);
@@ -2842,5 +2842,98 @@ for(const regulator of [false,true])test(`WE011 room commits ${regulator?'Hearts
   assert.deepEqual(sameRound.enemyRules1074.receipts.forgeHeat1061,receipt);
   assert.deepEqual(sameRound.enemyRules1074.receipts.forgeHeatRegulator1061,prevention);
   assert.deepEqual(sameRound.partyQuestItems,initial.partyQuestItems);
+ }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('L107 room pays exact entry, saves each Forge-Rite use, and offers Phoenix Heart and Vanish only on the later actual hit',{timeout:22000},async()=>{
+ const locations=authoredCampaignLocations('campaign34-3340.js','C34_LOCATIONS');
+ const location=(id,visited)=>({...locations[id],enemies:[],revealed:true,revealResolved:true,visited});
+ const initial=game(false),heart={id:'LT157',key:'loot:LT157',kind:'loot',qty:1};
+ Object.assign(initial,{activeHero:'Aldric',hp:1,hero:{x:0,y:0},
+  tiles:{'0,0':location('L106',true),'1,0':location('L107',false)},pool:[],inventory:{Aldric:[],Rowan:[heart]},lootDeck:['LT031','LT034']});
+ Object.assign(initial.heroRuntimeStates.Rowan,{x:1,y:0});
+ Object.assign(initial.campaign,{currentQuest:'Q029',activeEvent:'WE010',questStatus:{Q029:'Active'}});
+ initial.equipped.Rowan.Accessory=['EQ108'];
+ initial.equippedInstances1061={Rowan:{'Accessory:0':{
+  id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'l107-worn-cloak',
+ }}};
+ const vent=require('../public/encounter-deck-rules-33624.js').catalog(initial).find(row=>row.id==='EN056');
+ initial.encDeck=[{...vent,uid:'l107-physical-magma',fixedSeverity:3}];
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-forge-rite-room-')),listen=await port(),room='FORGE-RITE-L107',sockets=[];
+ const file=path.join(dir,room+'.json'),read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const join=async(hero,token)=>{
+  const socket=await client(listen,room,hero);sockets.push(socket);
+  const at=socket.send('JOIN',token?{rejoinToken3321:token}:{});
+  await socket.wait(at,m=>m.type==='ROOM_STATE');
+  return {socket,token:(await socket.wait(at,m=>m.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const choose=(socket,id,serial,choice)=>socket.rpc('EXPLORATION_COMMAND','HAZARD_OWNER_CHOICE_1070',{
+  id,encounterActor:'Aldric',encounterSerial33621:serial,choice,
+ });
+ const resolve=(socket,id,serial)=>socket.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id,encounterSerial33621:serial});
+ let server;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:initial,adventureStarted32723:true}}));
+  server=await start(dir,listen);
+  const first=await join('Aldric'),second=await join('Rowan'),actor=first.socket,peer=second.socket;
+  assert.equal((await actor.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1})).type,'TURN_COMMAND_ACK');
+  const move=await actor.rpc('HERO_COMMAND',null,{changes:[{hero:'Aldric',to:{x:1,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+  assert.equal(read().game.actions,2);
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0,firstVisitTileKey:'1,0'}});
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const opening=draw.data.result.pending,serial=opening.encounterSerial33621,reserved=read();
+  assert.equal(opening.card.uid,'l107-physical-magma');
+  assert.equal((await choose(peer,'unneeded-heart',serial,'use-phoenix-heart:Aldric')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await choose(peer,'unneeded-vanish',serial,'stay')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual(read(),reserved);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await resolve(actor,'settle-first-rite',serial)).data.reason,/Magma Vent could not be saved/);
+   assert.deepEqual(read(),reserved);
+   assert.equal((await peer.canonical()).data.game.enemyRules1074?.receipts.ancestralForgeRite1061,undefined);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const completed=await resolve(actor,'settle-first-rite',serial);
+  assert.equal(completed.type,'EXPLORATION_COMMAND_ACK',completed.data.reason);
+  assert.equal((await resolve(actor,'settle-first-rite',serial)).data.duplicate,true);
+  const firstSaved=read().game,receipt=firstSaved.enemyRules1074.receipts.ancestralForgeRite1061;
+  assert.deepEqual(receipt,{round:1,byHero:{
+   Aldric:{tileKey:'1,0',type:'heat',prevented:1},Rowan:{tileKey:'1,0',type:'heat',prevented:1},
+  }});
+  assert.equal(firstSaved.hp,1);
+  assert.equal(firstSaved.heroRuntimeStates.Rowan.hp,9);
+  assert.deepEqual(firstSaved.inventory.Rowan,[heart]);
+  assert.equal(firstSaved.campaign.phoenixHeartSpent33612,undefined);
+  assert.equal(firstSaved.cloakVanish1061,undefined);
+  assert.equal(firstSaved.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
+  assert.deepEqual(firstSaved.encDiscard.map(row=>row.uid),['l107-physical-magma']);
+  const decline=await actor.rpc('MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L107',action:'decline'});
+  assert.equal(decline.type,'MECHANICS_COMMAND_ACK',decline.data.reason);
+  for(const socket of sockets)socket.close();
+  await stop(server);server=await start(dir,listen);
+  const resumed=(await join('Aldric',first.token)).socket,watcher=(await join('Rowan',second.token)).socket;
+  const loaded=(await watcher.canonical()).data.game;
+  assert.deepEqual(loaded.enemyRules1074.receipts.ancestralForgeRite1061,receipt);
+  const next=await resumed.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'Travel',origin:{x:1,y:0}});
+  assert.equal(next.type,'EXPLORATION_COMMAND_ACK',next.data.reason);
+  assert.equal(next.data.result.pending.card.uid,'l107-physical-magma');
+  const later=next.data.result.pending.encounterSerial33621;
+  assert.match((await resolve(resumed,'second-rite-needs-heart',later)).data.reason,/Wait for Rowan’s Phoenix Heart choice/);
+  assert.equal((await choose(watcher,'real-heart',later,'use-phoenix-heart:Aldric')).type,'EXPLORATION_COMMAND_ACK');
+  assert.match((await resolve(resumed,'second-rite-needs-vanish',later)).data.reason,/Wait for Rowan’s Cloak of Vanishing choice/);
+  assert.equal((await choose(resumed,'wrong-rite-wearer',later,'stay')).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await choose(watcher,'real-rite-vanish',later,'stay')).type,'EXPLORATION_COMMAND_ACK');
+  const ended=await resolve(resumed,'settle-later-magma',later);
+  assert.equal(ended.type,'EXPLORATION_COMMAND_ACK',ended.data.reason);
+  const after=read().game,statuses=require('../public/status-rules-33627.js');
+  assert.equal(after.hp,statuses.maxHp(after,'Aldric'));
+  assert.equal(after.heroRuntimeStates.Rowan.hp,8);
+  assert.ok(statuses.has(after.heroRuntimeStates.Rowan,'Hidden'));
+  assert.equal(after.cloakVanish1061.uses.Rowan.length,1);
+  assert.equal(after.campaign.phoenixHeartSpent33612,true);
+  assert.deepEqual(after.enemyRules1074.receipts.ancestralForgeRite1061,receipt);
+  assert.equal(after.inventory.Aldric.find(row=>row.id==='LT034').qty,1);
+  assert.deepEqual(after.encDiscard.map(row=>row.uid),['l107-physical-magma']);
  }finally{for(const socket of sockets)socket.close();await stop(server);fs.rmSync(dir,{recursive:true,force:true});}
 });
