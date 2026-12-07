@@ -3057,6 +3057,67 @@ for(const [hero,id,title,multi,grouped] of [
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H011-004 Chain Lightning reaches exactly three connections and resolves a single eligible Enemy`,async({browser},info)=>{
+ const hero='Malachar',id='H011-004',third='Third Connection Raider',fourth='Fourth Connection Archer';
+ const measurements=[];
+ for(const inRange of [false,true]){
+  const enemies=[{id:'E002',key:'4,0',patch:{name:fourth,hp:30,max:30,armor:0}}];
+  if(inRange)enemies.unshift({id:'E001',key:'3,0',patch:{name:third,hp:30,max:30,armor:0}});
+  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],actor:hero,turnActions:{[hero]:3},
+   cards:{[hero]:[id]},tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{edges:{W:true}}},enemies},multi);
+  const [owner,peer]=room.pages;
+  const read=page=>page.evaluate(()=>{
+   const body=runtimeHeroState('Malachar');
+   return {actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
+    enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
+  });
+  try{
+   const before=await read(owner),[uid]=before.hand;
+   expect(before).toMatchObject({actions:3,hand:[expect.any(String)],discard:[],
+    enemies:inRange?{[third]:30,[fourth]:30}:{[fourth]:30}});
+   const distances=await owner.evaluate(()=>[graphDistance(0,0,3,0),graphDistance(0,0,4,0)]);
+   expect(distances).toEqual([3,4]);
+   const attackValue=await owner.evaluate(()=>extraAttack('Malachar'));
+   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Chain Lightning · 2',exact:true});
+   await expect(card).toBeEnabled();
+   await card.click();
+   const overload=owner.getByRole('dialog',{name:'Arcane Overload'});
+   if(inRange){
+    await expect(overload).toBeVisible();
+    await expect(owner.getByRole('dialog',{name:'Chain Lightning: choose the first Enemy'})).toHaveCount(0);
+    await expect(owner.getByRole('dialog',{name:'Chain Lightning: choose the second Enemy'})).toHaveCount(0);
+    await expect(overload.getByRole('button',{name:'Overload the first Attack',exact:true})).toBeVisible();
+    await expect(overload.getByRole('button',{name:/Overload the second Attack/})).toHaveCount(0);
+    for(const page of room.pages)expect(await read(page)).toEqual(before);
+    await overload.getByRole('button',{name:'Cast without Overload',exact:true}).click();
+   }else{
+    await owner.waitForFunction(()=>g.adventureLog.includes('Chain Lightning: no legal Enemy.'));
+    await expect(overload).toHaveCount(0);
+   }
+   const after=inRange?{actions:1,hand:[],discard:[uid],enemies:{[third]:30-attackValue-2,[fourth]:30}}:before;
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   if(peer){
+    const events=await owner.evaluate(id=>enemyAudit1074.commands
+     .flatMap(({message})=>message.data.enemyEvents1074||[]).filter(event=>event.attack?.equipmentCard1061===id),id);
+    expect(events).toHaveLength(Number(inRange));
+    if(inRange){
+     expect(events[0].afterDamage).toBe(attackValue+2);
+     expect(events[0].attack).toMatchObject({attackerId:hero,equipmentCard1061:id,isAttack:true});
+     const actual=await canonical(peer);
+     expect(actual.tiles['3,0'].enemies[0].roomEnemyId3301).toBe(events[0].enemyId);
+     expect(actual.tiles['4,0'].enemies[0].hp).toBe(30);
+    }
+   }
+   if(inRange){
+    await reload(room,0,{claimTurn:false});
+    await expect.poll(()=>read(owner)).toEqual(after);
+   }
+   measurements.push({inRange,distances,before,after});
+  }finally{await room.close();}
+ }
+ await info.attach('chain-lightning-three-connection-scope',{contentType:'application/json',body:JSON.stringify(measurements,null,2)});
+});
+
 for(const multi of [false,true])for(const variant of ['repeat','fallback','chain','starter-chain'])test(`${multi?'Room':'Solo'}: ${variant==='starter-chain'?'EQ136 and EQ139 add one each to both paid Chain Lightning hits':variant==='chain'?'Chain Lightning limits its second Attack to a different Enemy at the first site':
  variant==='repeat'?'Scorching Ray can attack the surviving first Enemy twice':'Scorching Ray uses the chosen alternate when its first hit defeats the Enemy'}`,async({browser})=>{
  const hero='Malachar',starter=variant==='starter-chain',chain=starter||variant==='chain',id=chain?'H011-004':'H011-003',title=chain?'Chain Lightning':'Scorching Ray';

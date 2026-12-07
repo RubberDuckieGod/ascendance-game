@@ -2778,6 +2778,33 @@ for(const id of ['H011-003','H011-004','H011-007'])test(`EQ136 and EQ139 retain 
  }
 });
 
+test('H011-004 room accepts the one paid Chain Lightning hit at the third connection and saves the other Enemy',async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const line=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8').split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H011-004');
+ assert.equal(printed.cost,2);
+ assert.equal(printed.range,'Within 3 Connections');
+ const card={...printed,uid:'chain-lightning-single-at-three'};
+ const {canonical,restored,attack}=await starterAttackRoom('CHAIN-BOUNDARY',(g,enemy)=>{
+  g.equipped[hero]={Weapon:null,Armor:null,Accessory:[]};
+  g.heroRuntimeStates[hero].hand=[card];
+  g.tiles['0,0'].enemies=[];
+  g.tiles['2,0'].edges.E=true;
+  g.tiles['3,0']={...copy(g.tiles['2,0']),edges:{W:true,E:true},enemies:[enemy]};
+  g.tiles['4,0']={...copy(g.tiles['2,0']),edges:{W:true},enemies:[{...copy(enemy),enemyUid1074:'chain-outside-four'}]};
+ },hero);
+ const before=await canonical(),source=W.key(S.position(before,hero)),context=W.context(before,before.tiles['3,0'].enemies[0]);
+ assert.equal(W.B.distance(context,source,'3,0'),3);
+ assert.equal(W.B.distance(context,source,'4,0'),4);
+ assert.deepEqual(S.body(before,hero).hand,[card]);
+ await attack('3,0',4,card);
+ for(const game of [await canonical(),await restored()]){
+  assert.equal(S.body(game,hero).actions,1);
+  assert.equal(game.tiles['3,0'].enemies[0].hp,31);
+  assert.equal(game.tiles['4,0'].enemies[0].hp,35);
+ }
+});
+
 test('EQ126 finite stock supports its first paid Skirmish Shot after this Hero moves and remembers it on rejoin',async()=>{
  const hero='Lyra',weapon='EQ126',price=35;
  const name='EQ126-SKIRMISH-SHORTBOW',file=path.join(dir,name+'.json');
