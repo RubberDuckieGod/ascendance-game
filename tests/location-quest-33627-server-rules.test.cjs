@@ -1139,6 +1139,75 @@ test('actual Q009 room: Stonebrook can draw the single Rocky Pass and rejects a 
  }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('Q006 room Explore pays once to place the Prison Pens from the War Camp and saves the printed edge',{timeout:15000},async()=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q006-prison-pens-room-')),p=await port(),clients=[];
+ const room='Q006-DIRECT-PENS',blockedRoom='Q006-PENS-WRONG-ORIGIN';
+ const file=name=>path.join(dir,name+'.json');
+ const pens={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
+  edges:{N:1,E:1,S:0,W:1},enemies:[]};
+ const gate={id:'L020',name:'Goblin Fortress Gate',terrain:'Fortress',type:'Fortress',traits:['Outdoor','Fortress'],edges:{N:1,E:0,S:1,W:0},enemies:[]};
+ for(const [name,id] of [[room,'L019'],[blockedRoom,'L010']]){
+  const g=game(false);
+  g.activeHero='Aldric';
+  g.tiles['1,0']={id,name:id==='L019'?'Goblin War Camp':'Goblin Encampment',terrain:id==='L019'?'Camp':'Forest',
+   can:['Forest','Road','Goblin Camp','Goblin Stronghold'],edges:{N:1,E:1,S:1,W:1},enemies:[],revealed:true,visited:true};
+  g.pool=[structuredClone(gate),structuredClone(pens)];
+  g.campaign={currentQuest:'Q006',activeEvent:'WE002',instanceId32537:name,questStatus:{Q006:'Available'},day:2,history:[],downtime:false};
+  fs.writeFileSync(file(name),JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ }
+ const join=async(name,hero='Aldric')=>{
+  const socket=await client(p,name,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  return socket;
+ };
+ const draw=socket=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_DRAW',{origin:{x:1,y:0},validTileIds:['L020','L023']});
+ const place=(socket,edges=pens.edges)=>socket.rpc('EXPLORATION_COMMAND','EXPLORE_PLACE',{tileId:'L023',x:2,y:0,edges});
+ const board=socket=>socket.canonical().then(snapshot=>snapshot.data.game);
+ let proc;
+ try{
+  proc=await start(dir,p);
+  const wrong=await join(blockedRoom);
+  assert.equal((await wrong.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  assert.equal((await draw(wrong)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await board(wrong)).actions,3);
+
+  const host=await join(room),peer=await join(room,'Rowan');
+  assert.equal((await host.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+  fs.mkdirSync(file(room)+'.tmp');
+  const failedDraw=await draw(host);
+  fs.rmdirSync(file(room)+'.tmp');
+  assert.equal(failedDraw.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failedDraw.data.reason,/could not be saved/);
+  assert.deepEqual((await board(host)).pool.map(tile=>tile.id),['L020','L023']);
+  assert.equal((await board(host)).actions,3);
+
+  const drawn=await draw(host);
+  assert.equal(drawn.type,'EXPLORATION_COMMAND_ACK',drawn.data.reason);
+  assert.equal(drawn.data.result.pending.tile.id,'L023');
+  assert.equal(drawn.data.turn.actions.Aldric,2);
+  assert.equal((await place(host,{N:1,E:1,S:1,W:0})).type,'EXPLORATION_COMMAND_REJECTED');
+  fs.mkdirSync(file(room)+'.tmp');
+  const failedPlace=await place(host);
+  fs.rmdirSync(file(room)+'.tmp');
+  assert.equal(failedPlace.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failedPlace.data.reason,/could not be saved/);
+  assert.equal((await board(host)).tiles['2,0'],undefined);
+  assert.equal((await board(host)).actions,2);
+
+  const placed=await place(host);
+  assert.equal(placed.type,'EXPLORATION_COMMAND_ACK',placed.data.reason);
+  assert.equal((await place(host)).type,'EXPLORATION_COMMAND_REJECTED');
+  const current=await board(peer),saved=JSON.parse(fs.readFileSync(file(room),'utf8')).state.game;
+  for(const snapshot of [current,saved]){
+   assert.equal(snapshot.tiles['2,0'].id,'L023');
+   assert.deepEqual(snapshot.tiles['2,0'].edges,pens.edges);
+   assert.deepEqual(snapshot.pool.map(tile=>tile.id),['L020']);
+   assert.deepEqual(snapshot.hero,{x:1,y:0});
+   assert.equal(snapshot.actions,2);
+  }
+ }finally{for(const socket of clients)socket.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 test('actual Q009 room: Prison Pens joins Goblin Mines only through reciprocal open edges',{timeout:12000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-q009-prison-room-')),p=await port(),clients=[];
  const prison={id:'L023',name:'Prison Pens',terrain:'Fortress',type:'Prison',traits:['Indoor','Prison'],
