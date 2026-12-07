@@ -1206,6 +1206,126 @@ for(const multi of [false,true]){
  });
 }
 
+for(const multi of [false,true]){
+ test(`H002-012 Scout Ahead reveals a named connected Location in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Lyra'],caseArea:true,turnActions:{Lyra:1},
+   cards:{Lyra:['H002-012','H002-012']},deckCards:{Lyra:['H002-001','H002-017']},
+   discardCards:{Lyra:['H002-003']}},multi);
+  const [owner,peer]=room.pages,prompts=[];
+  const listen=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  };
+  room.pages.forEach(listen);
+  const view=game=>({actions:game.lyra.actions,position:[game.lyra.x,game.lyra.y],
+   tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
+   pool:game.pool.map(tile=>tile.id),hand:game.lyraHand.map(card=>card.uid),
+   deck:game.lyraDeck.map(card=>card.uid),discard:game.lyraDiscard.map(card=>card.uid)});
+  const snapshot=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const play=()=>owner.locator('#lyraHand').getByRole('button',{name:/^Scout Ahead/}).nth(1).click();
+  const chooser=owner.getByRole('dialog',{name:'Scout Ahead',exact:true});
+  const place=owner.locator('#placements').getByRole('button',{name:'Place N · rotate 0°',exact:true});
+  try{
+   const before=await snapshot(owner),played=before.hand[1];
+   expect(before).toMatchObject({actions:1,position:[0,0],tiles:{'0,0':'L001'},pool:['L002','L043','L049']});
+   await play();
+   await expect(chooser.getByRole('button',{name:'Reveal and draw (Stealth)',exact:true})).toHaveCount(0);
+   await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await snapshot(owner)).toEqual(before);
+   await play();
+   await chooser.getByRole('button',{name:'Reveal one connected Location',exact:true}).click();
+   await expect(owner.locator('#locName')).toContainText('Dense Woods');
+   await expect(place).toBeVisible();
+   if(peer)await expect(peer.locator('#placements').getByRole('button',{name:/Place N/})).toHaveCount(0);
+   const pending={...before,actions:0,pool:before.pool.slice(1),hand:[before.hand[0]]};
+   await expect.poll(()=>snapshot(owner)).toEqual(pending);
+
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Scout Ahead pending placement'));
+    await open(owner);
+    await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','SCOUT-AHEAD-PLACEMENT','Lyra');lobbyClose();applyLoadedSave(payload)},saved);
+   }
+   listen(owner);
+   await expect(owner.locator('#locName')).toContainText('Dense Woods');
+   await expect.poll(()=>snapshot(owner)).toEqual(pending);
+   await place.click();
+   const expected={...pending,tiles:{...pending.tiles,'0,-1':'L002'},discard:[...before.discard,played]};
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(expected);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(expected);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(expected);
+   }
+   expect(prompts).toEqual([]);
+   await info.attach('scout-ahead-reveal-physical-placement',{body:JSON.stringify({before,pending,expected}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
+for(const multi of [false,true]){
+ test(`H002-012 Stealth Scout Ahead draws and reveals using one Action in ${multi?'a room':'solo'}`,async({browser},info)=>{
+  const room=await setup(browser,{party:multi?['Lyra','Aldric']:['Lyra'],caseArea:true,turnActions:{Lyra:1},
+   heroes:{Lyra:{conditions:['Stealth']}},cards:{Lyra:['H002-012','H002-012','H002-001']},
+   deckCards:{Lyra:['H002-001','H002-017']},discardCards:{Lyra:['H002-003']}},multi);
+  const [owner,peer]=room.pages,prompts=[];
+  const listen=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+  };
+  room.pages.forEach(listen);
+  const view=game=>({actions:game.lyra.actions,position:[game.lyra.x,game.lyra.y],
+   tiles:Object.fromEntries(Object.entries(game.tiles).map(([key,tile])=>[key,tile.id])),
+   pool:game.pool.map(tile=>tile.id),hand:game.lyraHand.map(card=>card.uid),
+   deck:game.lyraDeck.map(card=>card.uid),discard:game.lyraDiscard.map(card=>card.uid)});
+  const snapshot=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+  const play=()=>owner.locator('#lyraHand').getByRole('button',{name:/^Scout Ahead/}).nth(1).click();
+  const chooser=owner.getByRole('dialog',{name:'Scout Ahead',exact:true});
+  const discard=owner.getByRole('dialog',{name:'Scout Ahead: Discard one card',exact:true});
+  const placement=owner.locator('#placements').getByRole('button',{name:'Place N · rotate 0°',exact:true});
+  const restore=async()=>{
+   if(multi)await reload(room,0,{claimTurn:false});
+   else{
+    const saved=await owner.evaluate(()=>buildSaveFile('Scout Ahead combined'));
+    await open(owner);
+    await owner.evaluate(payload=>{lobbySetMultiplayerControls('local','SCOUT-AHEAD-BOTH','Lyra');lobbyClose();applyLoadedSave(payload)},saved);
+   }
+   listen(owner);
+  };
+  try{
+   const before=await snapshot(owner),played=before.hand[1],discarded=before.deck[0];
+   expect(before).toMatchObject({actions:1,position:[0,0],tiles:{'0,0':'L001'},pool:['L002','L043','L049']});
+   await play();
+   await chooser.getByRole('button',{name:'Keep Card',exact:true}).click();
+   expect(await snapshot(owner)).toEqual(before);
+   await play();
+   await chooser.getByRole('button',{name:'Reveal and draw (Stealth)',exact:true}).click();
+   await expect(discard).toBeVisible();
+   await expect(placement).toHaveCount(0);
+   if(peer)await expect(peer.getByRole('dialog',{name:/Scout Ahead/})).toHaveCount(0);
+   const physicalHand=before.hand.filter(uid=>uid!==played);
+   const drawing={...before,actions:0,hand:multi?physicalHand:[...physicalHand,...before.deck],deck:multi?before.deck:[]};
+   await expect.poll(()=>snapshot(owner)).toEqual(drawing);
+   await restore();
+   await expect(discard).toBeVisible();
+   await discard.getByRole('button',{name:/^Quick Strike/}).nth(1).click();
+   await expect(placement).toBeVisible();
+   const placing={...drawing,hand:[...physicalHand,before.deck[1]],deck:[],discard:[...before.discard,discarded],pool:before.pool.slice(1)};
+   await expect.poll(()=>snapshot(owner)).toEqual(placing);
+   await restore();
+   await expect(placement).toBeVisible();
+   await placement.click();
+   const settled={...placing,tiles:{...placing.tiles,'0,-1':'L002'},discard:[...placing.discard,played]};
+   for(const page of room.pages)await expect.poll(()=>snapshot(page)).toEqual(settled);
+   if(multi){
+    expect(view(await canonical(owner))).toEqual(settled);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game)).toEqual(settled);
+   }
+   expect(prompts).toEqual([]);
+   await info.attach('scout-ahead-stealth-combined',{body:JSON.stringify({before,drawing,placing,settled}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const [multi,stealth,branch] of [[false,false,'inspect'],[false,false,'reveal'],[true,true,'both']]){
  test(`H002-019 Case the Area ${branch} uses named choices and one paid card in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const actions=branch==='inspect'?2:1;
