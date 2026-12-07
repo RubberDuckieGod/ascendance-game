@@ -11600,6 +11600,8 @@ wss.on('connection',ws=>{
      reject('Finish exactly the current Wolf Rider Sweep Enemy activation before continuing.');return;
     }
    }
+   const wagonRaidError=locationQuest33627.validateQ002WagonRaids(prior,next,{immediateEnemy:job.enemyId});
+   if(wagonRaidError){reject(wagonRaidError);return}
    const bonesError=battlefield1071.validatePhaseBones(prior,next);if(bonesError){reject(bonesError);return}
    const dodgeError=validateDodgeRoll1061(job,prior,next,{immediate:true})||validateUnyieldingStand1061(job,next)||cloakVanishRoom1061.validate(job,prior,next);
    if(dodgeError){reject(dodgeError);return;}
@@ -15352,7 +15354,8 @@ wss.on('connection',ws=>{
    const defenseCards=[...(phaseReactions?.aldricDefenseCards1061?.values()||[])];
    const phaseMapReveal=!failedQuestReset3302&&Object.keys(priorGame.tiles||{}).some(key=>
     locationQuest33627.weatheredFogPhaseReveal(priorGame,resolvedGame,key));
-   const phaseSaveSource=(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+   const q002WagonRaidChanged=!isDeepStrictEqual(priorGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField],resolvedGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField]);
+   const phaseSaveSource=(q002WagonRaidChanged?'Q002 Wagon Supply':null)||(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseChannelAttacks1061(phaseReactions).length?'Channel':null)||phaseStarterSaveLabel1061(phaseReactions)||(phaseReactions?.holdTheLine1061?.size?'Hold the Line':null)||(phaseReactions?.apprenticeReactionPlays1061?.size?'The Apprentice Reaction':null)||phaseSteelBasicSaveLabel1061(phaseReactions)||(phasePaidReprisals1061(phaseReactions).some(play=>!play.bloodletterCounterRequired1061)?'Static Reprisal':null)||(phaseReactions?.perfectRiposte1061?'Perfect Riposte':null)||(phaseReactions?.rageBeyondDeath1061?'Rage Beyond Death':null)||(phaseReactions?.lastCitadelHits1061?.size?'Last Citadel':null)||(Object.keys(phaseHeavyCrossbowLoads1061(phaseReactions)).length?'Heavy Crossbow':null)||

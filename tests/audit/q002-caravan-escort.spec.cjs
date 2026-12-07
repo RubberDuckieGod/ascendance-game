@@ -102,3 +102,88 @@ test('Q002 Caravan: real room reveal, travel and paid Wagon escort with Goblins 
   expect(errors).toEqual([]);
  }finally{await Promise.all([ownerContext.close(),peerContext.close()]);await server.close()}
 });
+
+function prepareWagonRaid({room,attended}){
+ init('Q002',['Aldric','Lyra']);
+ lobbyClose();
+ if(room)g.campaign.instanceId32537=room;
+ else lobbySetMultiplayerControls('local','','Aldric');
+ const caravan=g.pool.find(tile=>tile.id==='L047');
+ const site=legal(caravan,g.hero)[0];
+ if(!site)throw Error('The printed Caravan needs a legal connection to Stonebrook.');
+ const tileKey=key(site.x,site.y);
+ const tile=g.tiles[tileKey]={...structuredClone(caravan),edges:site.edges,revealed:true,visited:true,revealResolved:true,enemies:[]};
+ g.pool=g.pool.filter(tile=>tile.id!=='L047');
+ q002SetupCaravan(tile,site.x,site.y);
+ const [raider,stunned,standing]=livingEnemies(tile);
+ if(!raider||stunned?.name!=='Goblin Raider'||standing?.name!=='Goblin Scout')throw Error('The two-Hero Caravan setup needs the three printed Goblins.');
+ stunned.conditions=['Stunned'];
+ standing.conditions=['Knocked Down'];
+ if(attended)Object.assign(g.lyra,{x:site.x,y:site.y});
+ g.heroDiscard.push(...g.heroHand.splice(0));
+ g.lyraDiscard.push(...g.lyraHand.splice(0));
+ render();
+ const save=serializableGameState();
+ save.adventureStarted32723=true;
+ save.game.adventureStarted32723=true;
+ return {save,tileKey};
+}
+
+const wagonRaidState=page=>page.evaluate(()=>({
+ round:g.round,
+ wagons:g.campaign.q002.wagons.map(({id,supply,destroyed})=>({id,supply,destroyed})),
+ log:g.adventureLog.filter(line=>/UNATTENDED WAGON|Wagon \d is destroyed/i.test(line)),
+}));
+
+for(const {multi,attended} of [{multi:false,attended:false},{multi:false,attended:true},{multi:true,attended:false}]){
+ test(`Q002 native ${multi?'hosted':'solo'} Goblin activations ${attended?'protect attended Wagons':'raid unattended Wagons before Stunned or standing skips'}`,async({browser},info)=>{
+  const server=await startServer(),pages=[];
+  const code='Q002RAID'+Date.now();
+  try{
+   const owner=await browser.newPage();pages.push(owner);
+   const peer=multi?await browser.newPage():null;if(peer)pages.push(peer);
+   await Promise.all(pages.map(page=>load(page,server.url)));
+   const setup=await owner.evaluate(prepareWagonRaid,{room:multi?code:null,attended});
+   const file=path.join(server.dir,code+'.json');
+   if(multi){
+    fs.writeFileSync(file,JSON.stringify({room:code,state:setup.save}));
+    await join(owner,code,'Aldric');await join(peer,code,'Lyra');
+    await owner.evaluate(()=>ascRoomTurn33618.claim());
+    await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Aldric');
+    await owner.locator('#pass32521').click();
+    await peer.waitForFunction(()=>ascRoomTurn33618.state()?.passed?.Aldric);
+    await peer.evaluate(()=>ascRoomTurn33618.claim());
+    await peer.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Lyra');
+    await peer.locator('#pass32521').click();
+   }else{
+    await owner.locator('#pass32521').click();
+    await owner.evaluate(()=>switchHero('Lyra'));
+    await owner.waitForFunction(()=>controlledHero()==='Lyra');
+    await owner.locator('#pass32521').click();
+   }
+   await expect.poll(async()=>{
+    for(const page of pages){
+     const decline=page.locator('#reactionOverlay #declineReaction');
+     if(await decline.isVisible())await decline.click();
+    }
+    return owner.evaluate(()=>g.round===2&&g.phase==='Hero Phase');
+   }).toBe(true);
+   const expected={round:2,wagons:[{id:1,supply:attended?3:0,destroyed:!attended},{id:2,supply:3,destroyed:false}]};
+   for(const page of pages)await expect.poll(()=>wagonRaidState(page)).toMatchObject(expected);
+   const after=await wagonRaidState(owner);
+   expect(after.log.filter(line=>line.includes('UNATTENDED WAGON'))).toHaveLength(attended?0:3);
+   if(multi){
+    const rejoined=await browser.newPage();pages.push(rejoined);
+    await load(rejoined,server.url);await join(rejoined,code,'Aldric');
+    await expect.poll(()=>wagonRaidState(rejoined)).toMatchObject(expected);
+    await expect.poll(()=>JSON.parse(fs.readFileSync(file)).state.game.campaign.q002.wagons.map(({id,supply,destroyed})=>({id,supply,destroyed}))).toEqual(expected.wagons);
+   }
+   await info.attach('q002-wagon-activation',{contentType:'application/json',body:JSON.stringify({attended,multi,tile:setup.tileKey,after})});
+  }finally{
+   const state=await Promise.allSettled(pages.map(page=>page.evaluate(()=>({phase:g.phase,round:g.round,
+    passed:g.passedHeroes32521,log:g.adventureLog.slice(0,24),wagons:g.campaign.q002.wagons}))));
+   await info.attach('q002-wagon-activation-at-exit',{contentType:'application/json',body:JSON.stringify(state)});
+   await Promise.all(pages.map(page=>page.close()));await server.close();
+  }
+ });
+}

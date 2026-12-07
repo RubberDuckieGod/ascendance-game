@@ -1387,7 +1387,17 @@ async function travel(en,target){
 }
 async function activate(en,{started=false,extra=false,statusAlreadyStarted=false,immediate=false}={}){
  const gg=G();if(!handles(en)||num(en.hp)<=0)return;let ownStatus=false;
- if(!started){if(!statusAlreadyStarted){const st=ascStatus33627.enemyStart(en,findE(en));ownStatus=true;if(!st.alive||st.stunned||st.standing){if(st.removedStatus)await offerMaleficEcho(en,st.removedStatus);ascStatus33627.enemyEnd(en,findE(en));return}}await begin(en,{immediate})}
+ if(!started){
+  if(!statusAlreadyStarted){
+   const from=findE(en),st=ascStatus33627.enemyStart(en,from);ownStatus=true;
+   if(st.alive&&from)q002EnemyWagonRaid(en,from);
+   if(!st.alive||st.stunned||st.standing){
+    if(st.removedStatus)await offerMaleficEcho(en,st.removedStatus);
+    ascStatus33627.enemyEnd(en,findE(en));return;
+   }
+  }
+  await begin(en,{immediate});
+ }
  try{
   if(num(en.hp)<=0)return;
   const section=W.q052SectionTarget(gg,en,options());
