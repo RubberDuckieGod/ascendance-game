@@ -3773,3 +3773,70 @@ for(const online of [false,true])for(const lastAction of [false,true])signalTest
   await info.attach('stinging-swarm-native-receipt',{contentType:'application/json',body:JSON.stringify({site,before,after:expected,online,lastAction})});
  }finally{if(peerContext)await peerContext.close();}
 });
+
+function cursedTrinketView(game=g){
+ const unit=game.heroRuntimeStates.Garruk;
+ const prior=unit.statusDurations33628?.Weakened;
+ return {round:game.round,actions:unit.actions,hp:unit.hp,conditions:(unit.conditions||[]).map(ascStatusRules33627.name),
+  sources:(prior?.sources||(prior?[prior]:[])).map(entry=>entry.source),
+  peerConditions:(game.heroRuntimeStates.Rowan.conditions||[]).map(ascStatusRules33627.name),
+  loot:game.lootDeck,held:(game.inventory.Garruk||[]).filter(row=>row.id==='LT002').reduce((n,row)=>n+row.qty,0),
+  searches:game.tiles['0,0'].searchCount,discard:(game.partySearchDiscard1058||[]).map(card=>card.id),
+  encounters:game.encDeck.map(card=>card.id)};
+}
+
+for(const scenario of [
+ {name:'transfers a physical Loot card and Rest removes its saved Weakened',location:'L005',quest:'Q003',event:'WE001'},
+ {name:'resolves at full Health with an exhausted eligible pile and still allows Rest',location:'L079',quest:'Q018',event:'WE006',exhausted:true},
+])for(const online of [false,true])signalTest(
+ `SD056 actual paid Cursed Trinket ${scenario.name} in ${online?'two clients':'solo'}`,
+ async({page,browser,server},info)=>{
+ const errors=[],peerContext=online?await browser.newContext():null;
+ const peer=peerContext?await peerContext.newPage():null;
+ const file=path.join(server.dir,room+'.json');
+ const sealed={id:'LT002',qty:1,sealed:true},loot=scenario.exhausted?[sealed,'LT123']:[{id:'LT002',qty:2},sealed,'LT123'];
+ try{
+  await open(page,server.url,errors);
+  const initial=await seed(page,{search:'SD056',location:scenario.location,quest:scenario.quest,event:scenario.event,
+   online,actions:3,searchLimit:1,party:['Garruk','Rowan']});
+  const patch=await page.evaluate(({loot,scenario})=>{
+   g.lootDeck=loot;
+   g.pool=g.pool.filter(tile=>tile.id!==scenario.location);
+   const hero=runtimeHeroState('Garruk');
+   if(scenario.exhausted)hero.hp=heroMaxHp('Garruk');
+   render();
+   return structuredClone({pool:g.pool,hero});
+  },{loot,scenario});
+  initial.game.pool=patch.pool;initial.game.heroRuntimeStates.Garruk=patch.hero;initial.game.lootDeck=loot;
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer,server.url,errors);await join(page,'Garruk');await join(peer,'Rowan');
+  }
+  const before=await page.evaluate(cursedTrinketView);
+  expect(before).toMatchObject({actions:3,conditions:[],sources:[],peerConditions:[],loot,searches:0,discard:[]});
+  await drawSearch(page,'SD056','Cursed Trinket');await page.locator('#resolveSearch').click();
+  const staged={...before,actions:2,conditions:['Weakened'],sources:['SD056'],searches:1,discard:['SD056'],
+   loot:scenario.exhausted?loot:[{id:'LT002',qty:1},sealed,'LT123'],held:before.held+Number(!scenario.exhausted)};
+  const check=(client,expected)=>expect.poll(()=>client.evaluate(cursedTrinketView)).toEqual(expected);
+  await check(page,staged);
+  if(peer){
+   await check(peer,staged);
+   await page.reload({waitUntil:'domcontentloaded'});await join(page,'Garruk');
+   if(await page.evaluate(()=>ascRoomTurn33618.state()?.turnHero)!=='Garruk')await page.evaluate(()=>ascRoomTurn33618.claim());
+   await page.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Garruk');
+  }else{
+   const save=path.join(server.dir,'cursed-trinket-before-rest.ascendance.json');
+   await saveFile(page,save);await loadFileAfterReload(page,save);
+  }
+  await check(page,staged);
+  await page.getByRole('button',{name:'Rest · 2 Actions',exact:true}).click();
+  const expected={...staged,actions:0,hp:await page.evaluate(()=>heroMaxHp('Garruk')),conditions:[],sources:[]};
+  await check(page,expected);
+  if(peer){
+   await check(peer,expected);
+   expect(await peer.evaluate(cursedTrinketView,(await canonical(peer)).game)).toEqual(expected);
+  }
+  expect(errors).toEqual([]);
+  await info.attach('cursed-trinket-native-receipt',{contentType:'application/json',body:JSON.stringify({online,scenario,before,staged,expected})});
+ }finally{if(peerContext)await peerContext.close();}
+});

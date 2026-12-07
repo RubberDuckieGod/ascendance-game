@@ -10829,6 +10829,9 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
    return standFirm1061;
   },
  }):null;
+ const cursedTrinketLoot=conditionSearch&&searchId==='SD056'?
+  searchPackCache1061.drawLoot(g,hero,tile,count=>crypto.randomInt(count)):null;
+ if(cursedTrinketLoot?.dragonlordsHoard1061)r.goldContext1067={source:'Loot acquisition',hero,cardId:'LT153',detail:'Dragonlord’s Hoard'};
  const webbedPassageCleared1061=clearWebs&&conditionSearchRecipients?.includes(hero)&&C1058.clearWebbedPassage(g,hero);
  if(webbedPassageCleared1061)setHeroActions3300(g,hero,getHeroActions3300(g,hero)-1);
  if(grantsShortcut)searchShortcut1061.grant(g,hero);
@@ -10892,6 +10895,7 @@ function finishSearch3305(r,hero,cancel=false,cmd={},routePlaced=false){
   ...(poisonousSpores?{poisonousSpores,fullStateChanged:true,heroChanged:true}:{}),
   ...(conditionSearchRecipients?{conditionSearch1061:conditionSearchRecipients,fullStateChanged:true,heroChanged:true,
    ...(standFirm1061?{standFirm1061:true,resourceChanged:true}:{}),...(webbedPassageCleared1061?{webbedPassageCleared1061:true}:{})}:{}),
+  ...(cursedTrinketLoot?{cursedTrinketLoot1061:cursedTrinketLoot,resourceChanged:true}:{}),
   ...(protectedByReinforced.length?{reinforcedSearch1061:protectedByReinforced}:{}),
   ...(signalEncounter?{[goblinSignal1061.pendingKey]:true,pending:signalEncounter.pending}:{}),
   ...(crateReward?{oldSupplyCrateReward:crateReward,resourceChanged:true}:{}),

@@ -75,3 +75,30 @@ test('SD059 applies one ordinary hazard loss and expires recovery prohibition on
  assert.equal(game.noHealUntilTurnEnd,undefined);
  assert.equal(game.campaign.heroFates.Aldric.status,'Downed');
 });
+
+test('SD056 Rest retires only Cursed Trinket Weakened and can be paid at full Health',()=>{
+ const extras=require('../public/party-resource-extras-v1058.js');
+ const mechanics=require('../public/mechanics-rules-33621.js');
+ const game={partyHeroes:['Aldric','Lyra'],activeHero:'Aldric',round:3,phase:'Hero Phase',hp:12,maxHp:12,actions:3,
+  hero:{x:0,y:0},conditions:['Weakened'],lyra:{hp:6,x:0,y:0,conditions:[]},
+  equipped:{Aldric:{Armor:'EQ089'}},tiles:{'0,0':{id:'L005',terrain:'Ruins',enemies:[]}},
+  campaign:{currentQuest:'Q003',day:1}};
+ rules.recordApplication(game,'Weakened',{source:'ordinary-weakened',round:3,duration:'Until removed.'});
+ assert.deepEqual(extras.applySearchCondition(game,'SD056','0,0',{actor:'Aldric',turnToken:()=> 'Aldric-search'}),['Aldric']);
+ assert.deepEqual(game.conditions,['Weakened']);assert.deepEqual(game.lyra.conditions,[]);
+ rules.heroEnd(game,'Aldric',{token:'Aldric-search'});
+ rules.expireRound(game,3);
+ assert.equal(rules.hasRestExpiry(game),true);
+ assert.deepEqual(rules.blessedLinksRestOptions1061(game,'Aldric'),['Weakened']);
+ rules.expire(game,'rest');
+ assert.equal(rules.hasRestExpiry(game),false);
+ assert.deepEqual(game.conditions,['Weakened']);
+ assert.equal(game.statusDurations33628.Weakened.sources[0].source,'ordinary-weakened');
+ rules.remove(game,'Weakened');
+ assert.deepEqual(extras.applySearchCondition(game,'SD056','0,0',{actor:'Aldric'}),['Aldric']);
+ assert.deepEqual(rules.blessedLinksRestOptions1061(game,'Aldric'),[]);
+ const rest=mechanics.action(game,'Aldric','REST',{maxHp:12});
+ assert.equal(rest.error,undefined,rest.error);
+ assert.equal(rest.heal,0);assert.equal(rest.cost,2);
+ assert.deepEqual(game.conditions,[]);assert.equal(game.statusDurations33628?.Weakened,undefined);
+});
