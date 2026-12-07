@@ -352,6 +352,8 @@ test('Phone and desktop: final Action automatically marks the teammate Done and 
  }finally{await room.close()}
 });
 
+const wagonChoice=page=>page.getByRole('dialog',{name:'Choose a Wagon to escort',exact:true});
+
 for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real Caravan reveal and first entry explain when a Wagon can move`,async({browser})=>{
  const {context,page}=await open(browser,phone?{width:390,height:844}:{width:1440,height:900},phone?{}:{isMobile:false,hasTouch:false,deviceScaleFactor:1});
  const wagonName='Move Wagon · 1 Action',phoneMore=page.locator('[data-phone-command="more"]');
@@ -402,9 +404,11 @@ for(const phone of [false,true])test(`Q002 solo ${phone?'phone':'desktop'}: real
   await firstVisit.getByRole('button',{name:/Decline this feature|No eligible option/}).click();
   await expect(firstVisit).toBeHidden();
   await openActions();await expect(wagon).toBeEnabled();await expect(help).toContainText('Your Hero stays here.');
-  page.cancelPhonePrompt1074=true;await wagon.click();page.cancelPhonePrompt1074=false;
+  await wagon.click();
+  await wagonChoice(page).getByRole('button',{name:'Cancel',exact:true}).click();
   await expect.poll(state).toEqual({...before,encounter:false});
   await openActions();await wagon.click();
+  await wagonChoice(page).getByRole('button',{name:'Wagon 1',exact:true}).click();
   await expect.poll(state).toEqual({...before,actions:0,encounter:false,rescued:1});
   await openActions();await expect(wagon).toBeDisabled();await expect(help).toContainText('Moving a Wagon requires 1 general Action.');
   expect(page.phoneErrors1074).toEqual([]);
@@ -418,6 +422,7 @@ test('Q002 solo: moving a Wagon spends exactly one Action and zero Actions block
   const escortState=()=>page.evaluate(()=>({round:g.round,actions:g.lyra.actions,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}));
   await page.locator('[data-phone-command="more"]').click();
   await page.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
+  await wagonChoice(page).getByRole('button',{name:'Wagon 1',exact:true}).click();
   await expect.poll(escortState).toEqual({round:3,actions:0,rescued:1});
   await page.locator('[data-phone-command="more"]').click();
   await expect(page.locator('#phoneMoveWagon1074')).toBeDisabled();
@@ -432,6 +437,7 @@ test('Q002 two phones: Wagon movement and Action payment synchronize and the las
   for(let i=1;i<=2;i++){
    await owner.locator('[data-phone-command="more"]').click();
    await owner.locator('#phoneMoreBody1074').getByRole('button',{name:'Move Wagon · 1 Action',exact:true}).click();
+   if(i===1)await wagonChoice(owner).getByRole('button',{name:'Wagon 1',exact:true}).click();
    for(const page of room.pages)await expect.poll(()=>page.evaluate(()=>({actions:ascRoomTurn33618.state()?.actions?.Lyra,rescued:g.campaign.q002.wagons.filter(w=>w.rescued).length}))).toEqual({actions:2-i,rescued:i});
   }
   for(const page of room.pages){
@@ -529,6 +535,7 @@ test('Q002 solo: paid completion appears in the Hall after the earning Hero is p
   const before=await page.evaluate(()=>g.xp.Lyra);
   const escort=page.getByRole('button',{name:'Move Wagon · 1 Action',exact:true});
   await escort.click();
+  await wagonChoice(page).getByRole('button',{name:'Wagon 1',exact:true}).click();
   await escort.click();
   await page.waitForFunction(()=>g.campaign.questStatus.Q002==='Completed');
   expect(await page.evaluate(()=>g.xp.Lyra)).toBe(before+125);
