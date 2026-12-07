@@ -4952,7 +4952,7 @@ function recordMove(h,from,forced,cost,free=false,source={}){
  if(ordinary&&!forced){Tower?.record(gg,h);S.recordMoveActions(gg,h,1+Number(source.shortcutTerrain||0)+Number(source.caveInDeparture?.cost||0));}
  if(h==='Kael'&&ordinary&&!forced&&!online())window.ascKaelPerfectSequence1061?.recordLocal(gg,h,'Move');
  const hp=num(S.body(gg,h)?.hp);W.heroMoved(gg,h,from,{...options(),forced,arrowsMove:source.arrows,moveGrant1061:source.moveGrant1061,
-  vanguardMove:!!ordinary&&!source.specialMove1061,caveInDeparture:source.caveInDeparture&&!online()});
+  vanguardMove:!!ordinary&&!source.specialMove1061,caveInDeparture:online()?undefined:source.caveInDeparture});
  if(online()&&gg.phase==='Hero Phase'){
   const earlyHeat=moving?.hero===h&&moving.from===from?num(moving.forgeHeatDamage):0;
   const event={hero:h,fromKey:from,toKey:to,forced:!!forced,surcharge:num(cost),entryHpDelta:num(S.body(gg,h)?.hp)-hp-earlyHeat};
