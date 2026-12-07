@@ -2432,7 +2432,7 @@ test('EN035 a saved solo combat from the previous build can still award Evidence
 function ironspineVanish(id,pressure=6){
  const encounter=card(id),game=fixture(encounter);
  Object.assign(game.campaign,{currentQuest:'Q025',activeEvent:'WE009',c3Instability:pressure});
- const mine=id==='EN049';
+ const mine=['EN046','EN049'].includes(id);
  game.tiles={
   '0,0':{id:mine?'L095':'L089',name:mine?'Outer Mine':'High Forge',terrain:mine?'Mine':'Urban',
    traits:mine?['Ironspine','Mine']:['Ironspine','Forge'],revealed:true,visited:true,enemies:[],edges:{S:1}},
@@ -2446,6 +2446,54 @@ function ironspineVanish(id,pressure=6){
  game.lootDeck=mine?['LT001','LT060','LT065']:['LT037','LT065'];
  return {game,encounter};
 }
+
+test('EQ108 Falling Scree spends Vanish after the single surviving hit and before the physical Ore',()=>{
+ const {game,encounter}=ironspineVanish('EN046',6),plan=pending({...encounter,uid:'physical-falling-scree'},2);
+ game.lootDeck=['LT001','LT037'];
+ const before=structuredClone(game),damage={scree:'alternative'},move={'cloak-vanish':'0,1'};
+ assert.equal(E.resolve(game,plan).choice.key,'scree');
+ assert.deepEqual(E.resolve(game,plan,damage).choice.options,[
+  {value:'stay',label:'Stay here'},{value:'0,1',label:'Stonegate Pass'},
+ ]);
+ assert.deepEqual(game,before);
+ const settled=E.resolve(game,plan,{...damage,...move});
+ assert.ok(settled.game,settled.error);
+ assert.deepEqual(settled.game.hero,{x:0,y:1});
+ assert.equal(settled.game.actions,before.actions-1,'only the Critical Cave-In surcharge is due');
+ assert.equal(settled.game.hp,before.hp-1);
+ assert.equal(settled.game.heroRuntimeStates.Rowan.hp,before.heroRuntimeStates.Rowan.hp);
+ assert.ok(S.has(settled.game,'Hidden'));
+ assert.equal(settled.game.cloakVanish1061.uses.Aldric.length,1);
+ assert.deepEqual(E.hazardsAt(settled.game,'0,0').map(token=>token.kind),['cave-in']);
+ assert.deepEqual(settled.game.lootDeck,['LT001']);
+ assert.equal(settled.game.inventory.Aldric.find(row=>row.id==='LT037').qty,1);
+ assert.deepEqual(settled.game.encDiscard.map(card=>card.uid),['physical-falling-scree']);
+ assert.match(settled.result.messages[0],/Aldric suffers 1 damage/);
+ assert.match(settled.result.messages[1],/Aldric gains Hidden/);
+ assert.match(settled.result.messages.at(-1),/Aldric gains/);
+ assert.match(E.resolve(settled.game,plan,{...damage,...move}).error,/already resolved/);
+});
+
+test('EQ108 Falling Scree discards, armor preventions and shifted group hits leave the narrow Vanish use untouched',()=>{
+ const {game,encounter}=ironspineVanish('EN046',2),plan=pending(encounter,1);
+ const alternate={scree:'alternative'},stay={'cloak-vanish':'stay'};
+ const discarded=E.resolve(game,plan,{scree:'0:a1'}).game;
+ assert.equal(discarded.hp,game.hp);
+ assert.deepEqual(discarded.heroDiscard.map(card=>card.uid),['a1']);
+ assert.equal(discarded.cloakVanish1061,undefined);
+ assert.match(E.resolve(game,plan,{scree:'0:a1',...stay}).error,/requires damage/);
+ game.equipped.Aldric.Armor='EQ137';
+ const weathered=E.resolve(game,plan,alternate).game;
+ assert.equal(weathered.hp,game.hp);
+ assert.equal(weathered.armorDefense1061.rounds.EQ137,game.round);
+ assert.equal(weathered.cloakVanish1061,undefined);
+ delete game.equipped.Aldric.Armor;
+ game.campaign.c3Instability=3;
+ const shifted=E.resolve(game,plan).game;
+ assert.equal(shifted.hp,game.hp-1);
+ assert.equal(shifted.heroRuntimeStates.Rowan.hp,game.heroRuntimeStates.Rowan.hp-1);
+ assert.equal(shifted.cloakVanish1061,undefined);
+});
 
 test('EQ108 EN049 Vanish follows an extracted reward and closes the optional legal Move',()=>{
  const {game,encounter}=ironspineVanish('EN049'),plan=pending({...encounter,uid:'physical-rich-ore'},5);

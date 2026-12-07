@@ -11105,6 +11105,8 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
    p.screeBoneProtection1071=out.screePending1071;
    return {changed:true,screeWaiting1071:true,pending:clone3301(p)};
   }
+  if(p.card.id==='EN046'&&cmd.encounterSerial33621===p.encounterSerial33621&&cmd.screeVanishProbe1071===true&&out.choice?.key==='cloak-vanish')
+   return {changed:false,screeVanishChoice1071:out.choice};
   if(out.error||out.choice)return {error:out.error||'Choose '+out.choice.label+' before resolving.'};
   const oldGold=Number(g.gold||0);g=out.game;r.latestState.game=g;
   const vanishMoves=out.result.magmaVanishMoves1061||(out.result.cloakVanishMove1061?[out.result.cloakVanishMove1061]:[]);

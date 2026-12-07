@@ -11926,6 +11926,70 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Falling Scree pays
  }finally{await room.close()}
 });
 
+for(const mode of ['solo','room with declined protection','room with paid protection'])test(
+ `EQ108 EN046 native ${mode} resolves the single Falling Scree wearer after protection`,async({browser},info)=>{
+ const multi=mode!=='solo',protectedHit=mode==='room with paid protection';
+ const room=await setup(browser,{quest:'Q025',party:multi?['Aldric','Mordren']:['Aldric'],actor:'Aldric',
+  questState:{c3Instability:2,activeEvent:'WE009'},turnActions:{Aldric:3,Mordren:2},
+  heroes:{Aldric:{hp:8,maxHp:12},Mordren:{hp:8,maxHp:12}},heroLevels:{Mordren:2},heroXp:{Mordren:200},
+  cards:{Aldric:['H001-001'],...(multi?{Mordren:['H014-013']}:{})},boneServants:multi?['0,0']:[],
+  equipped:{Aldric:{Accessory:['EQ108']}},equippedInstances:{Aldric:{'Accessory:0':{
+   id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'native-scree-cloak',
+  }}},encounterCard:'EN046',encounterFixedSeverity:1,
+  tiles:{'0,0':{id:'L095',name:'Outer Mine',terrain:'Mine',traits:['Ironspine','Mine'],revealed:true,edges:{S:1}},
+   '0,1':{id:'L094',name:'Stonegate Pass',terrain:'Mountain',traits:['Ironspine','Mountain'],revealed:true,edges:{N:1}}},
+ },multi);
+ const [wearer,mordren]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const actor=g.inventory.Aldric||[],owner=partyHeroes().includes('Mordren')?runtimeHeroState('Mordren'):null;
+  return {hp:g.hp,position:ascEnemyWorld1074.key(g.hero),actions:g.actions,hidden:ascStatusRules33627.has(g,'Hidden'),
+   uses:g.cloakVanish1061?.uses.Aldric?.length??0,
+   ore:actor.filter(row=>['LT031','LT032','LT033','LT035','LT036','LT037'].includes(row.id)).reduce((sum,row)=>sum+row.qty,0),
+   stock:g.lootDeck.length,discard:g.encDiscard.filter(card=>card.id==='EN046').length,
+   bones:ascBattlefieldSupport1071.pieces(g).length,ownerActions:owner?.actions??null,
+   protection:owner?.discard.some(card=>card.id==='H014-013')??false};
+ });
+ try{
+  const opening=await read(wearer);
+  const ownHand=()=>wearer.evaluate(()=>g.heroHand.map(card=>card.uid));
+  const initialHand=await ownHand();
+  await wearer.evaluate(()=>startEncounter('Travel',{x:0,y:0,hero:'Aldric'}));
+  await expect(wearer.locator('#encName')).toHaveText('Falling Scree');
+  const picker=wearer.getByRole('dialog',{name:'Falling Scree',exact:true});
+  const vanishing=picker.getByRole('button',{name:'Stonegate Pass',exact:true});
+  const resolve=wearer.locator('#resolveEnc');
+  await resolve.click();
+  await picker.getByRole('button',{name:'Suffer 1 damage',exact:true}).click();
+  if(multi){
+   const choice=mordren.locator('.hazard-owner-choice1070').getByRole('button',{
+    name:protectedHit?/Aldric · Dead Interpose.*2\/2 Health/:/Finish Bone Servant Reactions/,
+   });
+   await expect(choice).toBeVisible();
+   await expect(vanishing).toHaveCount(0);
+   expect(await read(wearer)).toEqual(opening);
+   await choice.click();
+   await expect(choice).toHaveCount(0);
+   await resolve.click();
+  }
+  if(!protectedHit){
+   await expect(vanishing).toBeVisible();
+   await expect(picker.getByRole('button',{name:'Stay here',exact:true})).toBeVisible();
+   expect(await read(wearer)).toEqual(opening);
+   await vanishing.click();
+  }
+  const expected={...opening,hp:protectedHit?8:7,position:protectedHit?'0,0':'0,1',hidden:!protectedHit,
+   uses:Number(!protectedHit),ore:opening.ore+1,stock:opening.stock-1,discard:1,
+   bones:opening.bones-Number(protectedHit),ownerActions:multi?opening.ownerActions-Number(protectedHit):null,
+   protection:protectedHit};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(await ownHand()).toEqual(initialHand);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(()=>read(wearer)).toEqual(expected);
+  await info.attach('falling-scree-physical-wearer',{body:JSON.stringify({mode,opening,expected,after:await read(wearer)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(
  `${multi?'Room':'Solo'}: Dead Interpose offers a fresh choice on the ally’s second start tick before Action gain`,
  async({browser},info)=>{

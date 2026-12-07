@@ -1187,11 +1187,9 @@ function resolve(current,p,choices={},env={}){
  const hazard=/\bHazard\b/i.test(String(p.card.type||''));
  const fallingScree=id==='EN046';
  const damage=(h,n,unavoidable=false)=>dealEncounterDamage(g,h,n,{encounter:hazard?'ENC1070-'+receipt:null,unavoidable,log,weatheredSource1061:fallingScree});
- const damageWithVanish=suffersDamage=>{
-  const key='cloak-vanish',before=Number(body(g,actor)?.hp);
-  if(suffersDamage)damage(actor,1);
-  const cloak=cloakRules1061();
-  const vanish=suffersDamage&&cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
+ const vanishAfterDamage=before=>{
+  const key='cloak-vanish',cloak=cloakRules1061();
+  const vanish=cloak?.begin(g,actor,{encounterToken:'ENC1070-'+receipt},before,Number(body(g,actor)?.hp));
   if(!vanish){
    if(own(choices,key))throw {error:'Vanish requires damage to the Hero wearing the Cloak of Vanishing.'};
    return;
@@ -1207,6 +1205,11 @@ function resolve(current,p,choices={},env={}){
   if(move.error)throw {error:move.error};
   cloakVanishMove1061=move.enemyEntries1074[0];
   log(cloak.label+': '+actor+' moves to '+g.tiles[choice.tileKey].name+'.');
+ };
+ const damageWithVanish=suffersDamage=>{
+  const before=Number(body(g,actor)?.hp);
+  if(suffersDamage)damage(actor,1);
+  vanishAfterDamage(before);
  };
  const partyDamage=(targets,amount)=>{
   const positions=targets.map(h=>[h,all.some(other=>other!==h&&at(pos(g,other))===at(pos(g,h)))]);
@@ -1534,6 +1537,7 @@ function resolve(current,p,choices={},env={}){
    case 'EN046':{
     const pressure=perkTrack('c3Instability'),effective=screeBand1071(g,p),pending=copy({...p,kind:'encounter',hero:actor});
     if(effective>=2||pressure>=6&&pressure<=7)addHazard(g,receipt,id,'cave-in',[k],actor);
+    const before=Number(body(g,actor)?.hp);
     const damageChosen=effective!==0||pending[screeBoneKey1071]?.damageChosen||!discard(actor,'scree','Suffer 1 damage');
     if(damageChosen){
      (pending[screeBoneKey1071]??={plays:[]}).damageChosen=true;
@@ -1557,6 +1561,7 @@ function resolve(current,p,choices={},env={}){
       partyDamage(impact.victims.filter(h=>!played.protectedHeroes.has(h)),impact.damage);
      }
     }
+    if(effective===0)vanishAfterDamage(before);
     material(actor,null,ore);break;
    }
    case 'EN049':{

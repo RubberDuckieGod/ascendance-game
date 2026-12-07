@@ -20065,6 +20065,12 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
   g.encDeck=[{...scree,fixedSeverity:severity}];g.lootDeck=['LT020'];
   g.heroHand=[{id:'H001-001',uid:'scree-discardable',name:'Longsword Strike',cost:1,speed:'Action'}];
   g.equipped[hero]={Accessory:[]};g.inventory[hero]=[];
+  if(severity===1){
+   g.equipped[actor]={Accessory:['EQ108']};
+   g.equippedInstances1061={[actor]:{'Accessory:0':{
+    id:'EQ108',kind:'equipment',key:'equipment:EQ108',qty:1,instanceId:'scree-protected-cloak',
+   }}};
+  }
   g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:2,conditions:[],deck:[],hand:[interpose,shield],discard:[]}};
   assert.ok(Battlefield.place(g,'0,0'));assert.ok(Battlefield.place(g,'0,0'));
   Battlefield.damage(g,Battlefield.pieces(g)[0].id,1);
@@ -20077,14 +20083,16 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
  assert.equal(pending.card.id,'EN046');assert.equal(pending.severity,severity);
  const snapshot=game=>({actions:S.body(game,hero).actions,hp:game.hp,mordren:S.body(game,hero).hp,
   hand:S.body(game,hero).hand,discard:S.body(game,hero).discard,bones:Battlefield.pieces(game),
-  retired:game.boneRetired1071||[],encounterDiscard:game.encDiscard.map(row=>row.id),caveIn:Encounter.hazardsAt(game,'0,0').length});
+  retired:game.boneRetired1071||[],encounterDiscard:game.encDiscard.map(row=>row.id),caveIn:Encounter.hazardsAt(game,'0,0').length,
+  vanish:game.cloakVanish1061,hidden:S.has(game,'Hidden')});
  const current=(await active.canonical()).data.game,before=snapshot(current),[wounded,chosen]=before.bones;
  if(severity===1)assert.deepEqual(Encounter.hazardOwnerOptions(current,pending,hero),[]);
  const serial=pending.encounterSerial33621;
  const paused=await active.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial,
-  ...(severity===1?{encounterChoices1070:{scree:'alternative'}}:{})});
+  ...(severity===1?{encounterChoices1070:{scree:'alternative'},screeVanishProbe1071:true}:{})});
  assert.equal(paused.type,'EXPLORATION_COMMAND_ACK',paused.data.reason);
  assert.equal(paused.data.result.screeWaiting1071,true);
+ assert.equal(paused.data.result.screeVanishChoice1071,undefined);
  pending=paused.data.result.pending;
  assert.deepEqual(snapshot((await active.canonical()).data.game),before);
  const pair=Encounter.hazardOwnerOptions(current,pending,hero).find(option=>
@@ -20103,7 +20111,7 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
   assert.equal((await owner.rpc('EXPLORATION_COMMAND','HAZARD_OWNER_CHOICE_1070',{...answer,choice:decline.value})).type,'EXPLORATION_COMMAND_ACK');
  }
  assert.deepEqual(snapshot((await active.canonical()).data.game),before);
- const command={id:'scree-bones-resolve-'+severity,encounterSerial33621:serial};
+ const command={id:'scree-bones-resolve-'+severity,encounterSerial33621:serial,...(severity===1?{screeVanishProbe1071:true}:{})};
  const finish=()=>active.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command);
  const file=path.join(dir,roomName+'.json');fs.mkdirSync(file+'.tmp');
  try{
@@ -20114,7 +20122,7 @@ for(const severity of [1,7])test(`Falling Scree severity ${severity} saves Mordr
  }finally{fs.rmdirSync(file+'.tmp')}
  const complete=await finish();assert.equal(complete.type,'EXPLORATION_COMMAND_ACK',complete.data.reason);
  const expected={actions:before.actions-1,hp:before.hp,mordren:before.mordren-(severity===7?2:0),
-  hand:[shield],discard:[interpose],bones:[wounded],retired:[chosen.id],encounterDiscard:['EN046'],caveIn:severity===7?1:0};
+  hand:[shield],discard:[interpose],bones:[wounded],retired:[chosen.id],encounterDiscard:['EN046'],caveIn:severity===7?1:0,vanish:undefined,hidden:false};
  const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
  assert.deepEqual(snapshot(saved),expected);
  assert.equal((await finish()).data.duplicate,true);

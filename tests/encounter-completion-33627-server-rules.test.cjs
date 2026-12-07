@@ -60,6 +60,10 @@ const regionalEncounterMatrix={
  EN046:[
   {label:'calm 1–2 choice discards the owner’s card and awards one Ore',severity:1,pressure:2,choice:'0:scree-iron',discard:true,material:'LT037'},
   {label:'calm 1–2 damage alternative affects only the owner',severity:2,pressure:2,choice:'alternative',damage:[1,0],material:'LT037'},
+  {label:'EQ108 Falling Scree opens a read-only Vanish choice after its 1–2 damage and before Ore',severity:2,pressure:2,
+   choice:'alternative',damage:[1,0],material:'LT037',vanish:'0,1',saveFailure:true},
+  {label:'EQ108 Falling Scree keeps the Critical Cave-In when the wearer stays after one hit',severity:1,pressure:7,
+   choice:'alternative',damage:[1,0],material:'LT037',vanish:'stay',hazard:true},
   {label:'calm 3–4 damages only Heroes at the mine',severity:3,pressure:2,remote:true,damage:[1,0],material:'LT037'},
   {label:'calm 5–6 places one Cave-In and deals one damage',severity:5,pressure:2,damage:[1,1],hazard:true,material:'LT037'},
   {label:'calm 7+ places one Cave-In and deals two damage',severity:7,pressure:2,damage:[2,2],hazard:true,material:'LT037'},
@@ -222,12 +226,25 @@ for(const [id,scenarios] of Object.entries(regionalEncounterMatrix))test(`${id} 
     assert.equal(unchosen.type,'EXPLORATION_COMMAND_REJECTED');
     assert.deepEqual(read(),before);
     if(spec.vanish){
-     assert.match(unchosen.data.reason,spec.rewardBeforeVanish?/Choose the printed reward/:/Vanish.*connected Location/);
-     const first=spec.rewardBeforeVanish?reward:vanish;
+     const scree=id==='EN046',inputFirst=scree||spec.rewardBeforeVanish;
+     assert.match(unchosen.data.reason,scree?/choose a card to discard/i:inputFirst?/Choose the printed reward/:/Vanish.*connected Location/);
+     const first=inputFirst?reward:vanish;
      const missing=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'second-choice-required',encounterChoices1070:first});
      assert.equal(missing.type,'EXPLORATION_COMMAND_REJECTED');
-     assert.match(missing.data.reason,spec.rewardBeforeVanish?/Vanish.*connected Location/:/Choose the printed reward/);
+     assert.match(missing.data.reason,inputFirst?/Vanish.*connected Location/:/Choose the printed reward/);
      assert.deepEqual(read(),before);
+     if(scree){
+      const probe={...command,id:'scree-vanish-probe',encounterChoices1070:reward,screeVanishProbe1071:true};
+      assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',probe)).type,'EXPLORATION_COMMAND_REJECTED');
+      const offered=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',probe);
+      assert.equal(offered.type,'EXPLORATION_COMMAND_ACK',offered.data.reason);
+      assert.equal(offered.data.result.changed,false);
+      assert.deepEqual(offered.data.result.screeVanishChoice1071.options,[
+       {value:'stay',label:'Stay here'},{value:'0,1',label:'Stonegate Pass'},
+      ]);
+      assert.deepEqual(read(),before);
+      assert.deepEqual((await peer.canonical()).data.game,before);
+     }
      const invalid=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{...command,id:'wrong-vanish-destination',
       encounterChoices1070:{...reward,'cloak-vanish':'2,0'}});
      assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
