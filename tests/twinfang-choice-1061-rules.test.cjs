@@ -25,6 +25,7 @@ function fixture({choose,hosted=false,weapon='EQ041',hero='Aldric'}){
    actionError:()=>null
   },
   ascEquipmentInstances1061:{equippedAt:()=>copy,weaponEtchingDamage:()=>0},
+  ascEnemyHeroAttack1074:require('../public/enemy-hero-attack-v1074.js'),
   ascRoomTurn33618:{canTakeNormalAction:hero=>game.roomAuthority3300?.turnHero===hero},
   ascHealingSummonsRules33627:{ordinaryFreeMoves1061:()=>[],grandReceipt:()=>null},
   ascEnemyWorld1074:{scope:()=>'quest',key:()=> '0,0',find:(g,target)=>tile.enemies.includes(target)?{key:'0,0'}:null,
@@ -48,19 +49,21 @@ function fixture({choose,hosted=false,weapon='EQ041',hero='Aldric'}){
  return {methods,apply,game,state,enemy,other,tile,choices,attacks,confirmation};
 }
 
-for(const decline of [false,true])test(`EQ048 Quick Shot keeps a legal zero-damage opening and ${decline?'keeps the use on decline':'names a different target'}`,async()=>{
+for(const [id,name,damage] of [['H005-001',"Hunter's Shot",0],['H005-002','Quick Shot',0],['H005-003','Pinning Arrow',2]])
+for(const decline of [false,true])test(`EQ048 ${name} keeps a legal ${damage?'damaging':'zero-damage'} opening and ${decline?'keeps the use on decline':'names a different target'}`,async()=>{
  const v=fixture({hero:'Rowan',weapon:'EQ048',choose:({state})=>{assert.equal(state.actions,1);return decline?null:'0'}});
- const card={id:'H005-002',uid:'paid-quick-shot',speed:'Action',cost:1};
+ const card={id,uid:`paid-${id}`,speed:'Action',cost:1};
  const followUp={card,weaponKind:'recurve-bow',isCurrent:()=>true,controller:new AbortController()};
  assert.equal(v.methods.basicWeaponFollowUpKind1061('Rowan',card),'recurve-bow');
  await v.methods.runBasicWeaponFollowUp1061('Rowan',()=>{
-  v.methods.afterExtraAttack('Rowan',card,{en:v.enemy,t:v.tile},0,false,{ranged:true});
+  v.enemy.hp-=damage;
+  v.methods.afterExtraAttack('Rowan',card,{en:v.enemy,t:v.tile},damage,false,{ranged:true});
   v.state.actions--;
  },followUp);
  assert.deepEqual(Array.from(v.choices[0].options,choice=>choice.label),['Second target']);
  assert.equal(v.choices[0].cancelLabel,'Keep first Attack');
  assert.deepEqual(v.confirmation,[]);
- assert.deepEqual([v.enemy.hp,v.other.hp,v.state.actions],[12,decline?12:9,1]);
+ assert.deepEqual([v.enemy.hp,v.other.hp,v.state.actions],[12-damage,decline?12:9,1]);
  assert.equal(v.methods.rapidShotUsed1061('Rowan'),!decline);
 });
 

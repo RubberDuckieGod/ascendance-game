@@ -86,9 +86,9 @@ const paidLocalStrikeClaims1061={
 };
 let aldricDefeatPayment1061=null;
 let paidLocalStrikePending1061=null;
-function reservePaidLocalStrike1061(id,eventId,quickShot=false){
+function reservePaidLocalStrike1061(id,eventId,recurveCard=false){
  if(paidLocalStrikePending1061?.game===G()&&paidLocalStrikePending1061.eventId===eventId)paidLocalStrikePending1061.id=id;
- else if(quickShot)paidLocalStrikePending1061={game:G(),eventId,id};
+ else if(recurveCard)paidLocalStrikePending1061={game:G(),eventId,id};
 }
 function takeAldricDefeatPayment1061(){
  const payment=aldricDefeatPayment1061;
@@ -941,15 +941,16 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(Object.keys(concussiveRolls).length)event.concussiveRolls1061=concussiveRolls;
  if(Object.keys(deepWoundsRolls).length)event.deepWoundsRolls1061=deepWoundsRolls;
  if(result.dragonfire)event.dragonfireEmber1061=true;
- const quickShot=heroAttack?.quickShotCard1061;
+ const bowClaim=globalThis.ascEnemyHeroAttack1074.paidRecurveBowCard1061(heroAttack?.equipmentCard1061)?.claim;
+ const paidBowCard=bowClaim&&heroAttack[bowClaim];
  const throwingKnifeBow=heroAttack?.equipmentCard1061==='H002-006'&&event.attackerId==='Lyra'&&
   goblinbaneSources.get(heroAttack)?.card?.id==='H002-006';
- if(!result.error&&(heroAttack?.owlbearBasic1061||throwingKnifeBow||quickShot)&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
+ if(!result.error&&(heroAttack?.owlbearBasic1061||throwingKnifeBow||paidBowCard)&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
     heroAttack.targetUid===W.uid(gg,en)&&S.wearWeapon(gg,event.attackerId,'EQ048')){
   const held=globalThis.ascGoblinbaneOil1061.weapon(gg,event.attackerId);
   if(held)recurveBowPrimaryHits1061.set(en,{game:gg,frame:heroAttack,hero:event.attackerId,eventId:event.eventId,...held});
  }
- if(!online())delete event.quickShotCard1061;
+ if(!online()&&bowClaim)delete event[bowClaim];
  if(heroAttack?.owlbearBasic1061&&event.isAttack&&!event.grant&&!event.equipmentRider1061&&
     heroAttack.targetUid===W.uid(gg,en)&&W.dragonfireAvailable(gg,event.attackerId)){
   const target=W.find(gg,en,true),weapon=globalThis.ascGoblinbaneOil1061?.weapon(gg,event.attackerId);
@@ -4600,10 +4601,11 @@ function wrapAttack(name,identify){
    finaleRules?.perfectFinaleReceipt(G(),info.hero);
   if(info.enemy){
    const selectedEnemy=info.enemy;
-   const namedQuickShot=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
-   if(name==='runtimeHeroAttackEnemy'&&info.hero==='Rowan'&&printedId==='H005-002'&&info.card?.uid&&
-      namedQuickShot?.game===G()&&namedQuickShot.card?.uid===cardUid&&namedQuickShot.weaponKind==='recurve-bow')
-    frame.quickShotCard1061={cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy)};
+   const namedBowCard=typeof legacyAttackFollowUp1061!=='undefined'&&legacyAttackFollowUp1061;
+   const bowClaim=globalThis.ascEnemyHeroAttack1074.paidRecurveBowCard1061(printedId)?.claim;
+   if(name==='runtimeHeroAttackEnemy'&&info.hero==='Rowan'&&bowClaim&&info.card?.uid&&
+      namedBowCard?.game===G()&&namedBowCard.card?.uid===cardUid&&namedBowCard.weaponKind==='recurve-bow')
+    frame[bowClaim]={cardUid,selectedEnemyId:selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy)};
    const mordrenSpell=currentMordrenSpell1061;
    if(mordrenSpell?.game===G()&&info.hero==='Mordren'&&mordrenSpell.cardUid===cardUid&&mordrenSpell.selected===selectedEnemy){
     frameMordrenSpell1061.set(frame,mordrenSpell);
@@ -4641,7 +4643,7 @@ function wrapAttack(name,identify){
      ...(en!==selectedEnemy&&selectedEnemy.roomEnemyId3301?{selectedEnemyId:selectedEnemy.roomEnemyId3301}:{})};
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    frame.ranged=W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
-   if(frame.quickShotCard1061){frame.ranged=true;frame.melee=false}
+   if(bowClaim&&frame[bowClaim]){frame.ranged=true;frame.melee=false}
    frame.equipmentMelee1061=!!frame.equipmentBasic1061||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};

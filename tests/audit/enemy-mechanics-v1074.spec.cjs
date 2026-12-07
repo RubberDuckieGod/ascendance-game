@@ -2021,6 +2021,83 @@ for(const multi of [false,true])for(const prevented of [false,true])test(
   }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const [cardId,marked,prevented] of [
+ ['H005-001',true,false],['H005-001',true,true],['H005-001',false,false],['H005-003',false,false],['H005-003',false,true],
+]){
+ const cardName=cardId==='H005-001'?"Hunter's Shot":'Pinning Arrow';
+ const scenario=prevented?'prevented opening':marked?'Marked opener':cardId==='H005-001'?'Marked follow-up only':'damaging opening';
+ test(`EQ048 native paid ${cardName} names two Enemies and preserves the opening effect (${scenario}, ${multi?'two clients':'solo'})`,async({browser},info)=>{
+  const instanceId='native-rowan-opening-bow';
+  const room=await setup(browser,{party:['Rowan','Aldric'],actor:'Rowan',turnActions:{Rowan:3},
+   cards:{Rowan:[cardId]},deckCards:{Rowan:['H005-004','H005-006']},equipped:{Rowan:{Weapon:'EQ048'}},equippedInstances:{Rowan:{Weapon:{
+    id:'EQ048',kind:'equipment',key:'equipment:EQ048',qty:1,instanceId}}},
+   tiles:{'0,0':{id:'L004'},'1,0':{id:'L004'},'2,0':{id:'L004',edges:{W:true,E:true}},'3,0':{id:'L004',edges:{W:true}}},
+   enemies:[
+    {id:prevented?'E031':'E001',key:'3,0',patch:{name:'Opening target',hp:30,max:30,armor:0,conditions:marked?['Marked']:[]}},
+    {id:'E001',key:'2,0',patch:{name:'Rapid Shot target',hp:30,max:30,armor:0,conditions:['Marked']}},
+    {id:'E001',key:'3,0',patch:{name:'Beyond Recurve range',hp:30,max:30,armor:0}},
+   ]},multi);
+  const [owner,peer]=room.pages,dialogs=[];
+  owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const read=page=>page.evaluate(()=>{
+   const unit=runtimeHeroState('Rowan'),S=ascStatusRules33627;
+   return {actions:heroActionCount('Rowan'),hand:unit.hand.map(card=>card.uid),deck:unit.deck.map(card=>card.uid),
+    discard:unit.discard.map(card=>card.uid),stock:g.equipmentDecks.Rare.filter(id=>id==='EQ048').length,
+    targets:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,{
+     hp:enemy.hp,marked:S.has(enemy,'Marked'),rooted:S.has(enemy,'Rooted'),duration:enemy.statusDurations33628?.Rooted?.duration??null,
+    }])))};
+  });
+  const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(`^${cardName}\\b`)});
+  const picker=owner.getByRole('dialog',{name:`${cardName}: choose an Enemy`,exact:true});
+  const rapid=owner.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true});
+  try{
+   const before=await read(owner),[uid]=before.hand,[top,...remaining]=before.deck;
+   expect(before).toMatchObject({actions:3,hand:[expect.stringMatching(new RegExp(`^${cardId}-`))],discard:[]});
+   expect(top).toEqual(expect.any(String));
+   const primary=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
+   await play.click();await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(before);
+   await play.click();await picker.getByRole('button',{name:'Opening target',exact:true}).click();
+   await expect(rapid.getByRole('button',{name:'Rapid Shot target',exact:true})).toBeVisible();
+   await expect(rapid.getByRole('button',{name:'Opening target',exact:true})).toHaveCount(0);
+   await expect(rapid.getByRole('button',{name:'Beyond Recurve range',exact:true})).toHaveCount(0);
+   if(peer){
+    expect(await read(peer)).toEqual(before);
+    await expect(peer.getByRole('dialog',{name:'Recurve Bow — Rapid Shot',exact:true})).toHaveCount(0);
+   }
+   await rapid.getByRole('button',{name:'Rapid Shot target',exact:true}).click();
+   const rooted=cardId==='H005-003'&&!prevented,draw=cardId==='H005-001'&&marked;
+   const after={...before,actions:2,hand:draw?[top]:[],deck:draw?remaining:before.deck,discard:[uid],targets:{
+    ...before.targets,'Opening target':{hp:prevented?30:30-primary,marked,rooted,duration:rooted?'Until the end of its next activation.':null},
+    'Rapid Shot target':{...before.targets['Rapid Shot target'],hp:31-primary},
+   }};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   let wire;
+   if(peer){
+    wire=await owner.evaluate(id=>{
+     const claim=ascEnemyHeroAttack1074.paidRecurveBowCard1061(id).claim;
+     const packet=enemyAudit1074.commands.map(row=>row.message.data)
+      .find(row=>row.enemyEvents1074?.some(event=>event.attack?.[claim]));
+     return {claim,id:packet?.id,events:packet?.enemyEvents1074.filter(event=>event.attack?.isAttack)};
+    },cardId);
+    const [first,follow]=wire.events;
+    expect(wire.events).toHaveLength(2);
+    expect(first.attack[wire.claim]).toEqual({cardUid:uid,selectedEnemyId:first.enemyId});
+    expect(follow.attack[wire.claim]).toBeUndefined();
+    expect([first.incoming,follow.incoming]).toEqual([primary,primary-1]);
+    expect(follow.attack).toMatchObject({equipmentCard1061:'BASIC-EQ',rapidShot1061:{priorEventId:first.attack.eventId,weaponId:'EQ048',instanceId}});
+    expect(follow.enemyId).not.toBe(first.enemyId);
+    await expect.poll(()=>owner.evaluate(id=>enemyAudit1074.packets.some(message=>message.type==='COMBAT_COMMAND_ACK'&&message.data?.id===id),wire.id)).toBe(true);
+   }
+   await reload(room,multi?1:0,{claimTurn:false});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   expect(dialogs).toEqual([]);
+   await info.attach('rowan-bow-opening-and-rapid-shot',{body:JSON.stringify({cardId,before,after:await read(owner),wire}),
+    contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ053 Light Crossbow combines its 1 Armor bypass with the independent Armor Piercer card`,async({browser},info)=>{
  const room=await setup(browser,{party:['Rowan','Aldric'],turnActions:{Rowan:3},cards:{Rowan:['H005-005']},
   tiles:{'0,0':{id:'L001'},'1,0':{id:'L007'}},equipped:{Rowan:{Weapon:'EQ053'}},
