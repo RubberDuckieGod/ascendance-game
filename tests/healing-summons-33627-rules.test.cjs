@@ -249,13 +249,17 @@ test('H004-012 draws from the chosen Hero’s deck and restores only their exact
 
 test('H004-012 preserves its resolving physical card through a self draw and waives the discard on Arcane ground',()=>{
  const g=game(),card={id:'H004-012',uid:'paid-intellect'},old={id:'H004-001',uid:'pending-draw'};
- g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';
+ g.partyHeroes=['Vaelis','Aldric'];g.activeHero='Vaelis';g.round=2;
  g.heroRuntimeStates.Vaelis={x:0,y:0,hp:7,actions:3,hand:[card],deck:[],discard:[old]};
  const arcane=structuredClone(g);arcane.tiles['0,0'].tempArcane33612UntilRound=arcane.round;arcane.heroDeck=[old,{...old,uid:'other'}];
- const labeled=structuredClone(arcane);
- Object.assign(labeled.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],
-  keywords:['Arcane','Investigation'],tempArcane33612UntilRound:labeled.round-1,arcaneWard32527:{triggers:0}});
- assert.deepEqual(R.drawArcaneIntellect1061(labeled,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
+ const expired=structuredClone(arcane),printed=structuredClone(arcane);
+ Object.assign(expired.tiles['0,0'],{id:'L001',name:'Forest Path',traits:['Outdoor','Forest'],keywords:['Open Ground'],
+  tempArcane33612UntilRound:expired.round-1,arcaneWard32527:{triggers:3}});
+ Object.assign(printed.tiles['0,0'],{id:'L068',name:'Scholar’s Row',traits:['Urban','Academic','Arcane'],
+  keywords:['Arcane','Investigation'],tempArcane33612UntilRound:printed.round-1,arcaneWard32527:{triggers:3}});
+ assert.deepEqual(R.drawArcaneIntellect1061(expired,'Aldric',card.uid),{cardsDrawn:2,awaitingDiscard:true});
+ assert.deepEqual(R.drawArcaneIntellect1061(printed,'Aldric',card.uid),{cardsDrawn:2,waived:true});
+ assert.equal(R.currentArcaneIntellect1061(printed),null);
  assert.deepEqual(R.drawArcaneIntellect1061(arcane,'Aldric',card.uid),{cardsDrawn:2,waived:true});
  assert.deepEqual(arcane.heroHand,[old,{...old,uid:'other'}]);assert.deepEqual(arcane.heroDeck,[]);
  assert.equal(R.currentArcaneIntellect1061(arcane),null);
