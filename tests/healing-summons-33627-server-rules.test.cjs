@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),net=require('node:net'),{spawn}=require('node:child_process'),{once}=require('node:events'),WebSocket=require('ws');
 const clone=x=>structuredClone(x);
-function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,guidedCave=false}={}){
+function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=false,en009=0,rally=false,consecrating=false,movementCard=null,communion=false,travelingMerchant=null,symbolSearch=null,spiritWalk=false,bless=false,worldrootSymbol=false,caveInMovement=false,blockedCaveExit=false}={}){
  const card=(id,uid)=>({id,uid,name:id==='H003-016'?'Shepherd the Faithful':'Prayer of Restoration',cost:1,category:id==='H003-016'?'Movement':'Support',speed:'Action'});
  const g={round:1,phase:'Hero Phase',activeHero:'Elara',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,actions:0,conditions:[],inspired:false,heroDeck:[{id:'H001-001',uid:'aldric-entry-draw',name:'Audit draw'}],heroHand:[{id:'H001-002',uid:'aldric-initial',name:'Audit initial'}],heroDiscard:[],heroRuntimeStates:{Elara:{hp:5,maxHp:10,actions:3,x:0,y:0,conditions:[],deck:[1,2,3].map(n=>({id:'H003-001',uid:'elara-draw-'+n,name:'Audit draw '+n})),hand:prayer?[card('H003-013','prayer-1'),card('H003-013','prayer-2')]:[card('H003-016','shepherd')],discard:[]}},equipped:{Elara:{Weapon:null,Armor:null,Accessory:['EQ142']},Aldric:{Weapon:'EQ003',Armor:'EQ086',Shield:'EQ078',Accessory:[]}},inventory:{Elara:[],Aldric:[]},partyQuestItems:[],lootDeck:[],lootDiscard:[],equipmentDecks:{Common:['EQ001']},gold:100,reputation:0,xp:{Elara:500,Aldric:0},levels:{Elara:3,Aldric:1},heroKills3259:{Elara:0,Aldric:0},tiles:{'0,0':{id:'L001',name:'Origin',terrain:'Road',traits:['Outdoor'],edges:{E:true},visited:true,revealResolved:true,enc:false,enemies:[],searchLimit:1,searchCount:0},'1,0':{id:'L003',name:'Destination',terrain:'Road',traits:['Outdoor'],edges:{W:true},visited:!entry,revealResolved:true,enc:entry,enemies:[],searchLimit:1,searchCount:0}},pool:[],searchDeck:[],encDeck:[{id:'EN029',name:'Traveling Merchant',type:'Merchant',a:'Buy/sell Common Equipment',b:'Buy/sell Common or Uncommon Equipment',c:'Buy/sell up to Rare Equipment; one Item is free',d:'Buy/sell any non-Unique Equipment; one purchase costs 25 Gold less',reward:'Merchant access'}],encDiscard:[],campaign:{currentQuest:'Q002',activeEvent:'WE001',instanceId32537:'HEALING-SERVER-33627',day:1,downtime:false,questStatus:{Q002:'Available'},history:[],heroFates:{},q002:{resolved:false,wagons:[]}}};
  if(travelingMerchant){
@@ -55,17 +55,23 @@ function fixture({entry=false,prayer=false,passage=false,wings=false,lostChild=f
   Object.assign(g.tiles['1,0'],{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest']});
   const card=require('../public/encounter-deck-rules-33624.js').catalog(g).find(row=>row.id==='EN009');g.encDeck=[{...card,fixedSeverity:en009}];
  }
- if(movementCard){
+ if(movementCard==='H010-015'){
+  g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';g.equipped.Mira={Accessory:[]};g.inventory.Mira=[];g.levels.Mira=1;
+  g.heroRuntimeStates.Mira={x:0,y:0,hp:5,maxHp:9,actions:3,conditions:[],discard:[],
+   hand:[{id:'H010-015',uid:'exact-movement',name:'Grapple Launcher',cost:1,speed:'Action',category:'Movement'}],
+   deck:[{id:'H010-001',uid:'opening-precision-bolt'},{id:'H010-002',uid:'opening-repeating-shot'}]};
+ }else if(movementCard){
   const wings=movementCard==='H003-017';
   g.heroRuntimeStates.Elara.hand=[{id:movementCard,uid:'exact-movement',name:wings?'Wings of Mercy':'Guided Path',cost:wings?2:1,category:'Movement',speed:'Action'}];
   g.levels.Elara=1;g.equipped.Elara.Accessory=[];
   if(wings){g.hero.x=1;g.conditions=['Bleeding','Poisoned'];}
  }
- if(guidedCave){
+ if(caveInMovement){
   Object.assign(g.campaign,{currentQuest:'Q009',activeEvent:'WE003',questStatus:{Q009:'Available'}});
   Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',
    traits:['Underground','Mine','Difficult Terrain'],rubble1058:true,rubbleIntroducedDifficultTerrain1058:true});
   Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern']});
+  if(blockedCaveExit)g.tiles['0,0'].edges.E={open:true,blocked:true};
   g.searchDeck=[{id:'SD058',uid:'physical-cave-in',name:'Cave-In',elig:['Cave','Mine'],
    text:'Place a Rubble marker on this Location. The next Hero to Move out of this Location must use 1 additional Move Action; then remove the marker.'}];
  }
@@ -1341,18 +1347,23 @@ for(const {cardId,name,cost,selection,invalid} of [
 });
 
 
-for(const affordable of [false,true])test(`Guided Path and SD058 shared Rubble: authenticated ${affordable?'pays and saves once':'refuses with one Action'}`,{timeout:20000},async()=>{
- const r=await room({movementCard:'H003-015',guidedCave:true});
+for(const {actor,cardId,name,recovery} of [
+ {actor:'Elara',cardId:'H003-015',name:'Guided Path',recovery:1},
+ {actor:'Mira',cardId:'H010-015',name:'Grapple Launcher',recovery:0},
+])for(const scenario of ['unaffordable','blocked','paid'])
+test(`${name} and SD058 shared Rubble: authenticated ${scenario}`,{timeout:20000},async()=>{
+ const affordable=scenario!=='unaffordable';
+ const r=await room({movementCard:cardId,caveInMovement:true,blockedCaveExit:scenario==='blocked'});
  const file=path.join(r.dir,r.name+'.json');
  const view=g=>{
-  const hero=g.heroRuntimeStates.Elara,mine=g.tiles['0,0'];
+  const hero=g.heroRuntimeStates[actor],mine=g.tiles['0,0'];
   return {x:hero.x,hp:hero.hp,actions:hero.actions,hand:uids(hero.hand),discard:uids(hero.discard),
    weak:mine.rubble1058,search:mine.rubbleSearch,traits:mine.traits,searches:mine.searchCount,
-   searchDiscard:uids(g.partySearchDiscard1058||[])};
+   searchDiscard:uids(g.partySearchDiscard1058||[]),rocketBonus:hero.rocketBootsBonus1068};
  };
  try{
   if(!affordable){
-   const spent=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'guided-path-prior-action'});
+   const spent=await r.a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'cave-in-card-prior-action'});
    assert.equal(spent.type,'TURN_COMMAND_ACK',spent.data.reason);
   }
   const initial=view((await r.a.canonical()).data.game);
@@ -1365,12 +1376,14 @@ for(const affordable of [false,true])test(`Guided Path and SD058 shared Rubble: 
   assert.equal(resolve.data.result.caveInSearch1061,'Abandoned Mine');
   const staged={...initial,actions:initial.actions-1,search:true,searches:1,searchDiscard:['physical-cave-in']};
   assert.deepEqual(view((await r.b.canonical()).data.game),staged);
-  const args={id:'guided-path-shared-rubble',cardId:'H003-015',cardUid:'exact-movement',tileKey:'1,0',mode:'heal'};
+  const args={id:'card-move-shared-rubble',cardId,cardUid:'exact-movement',tileKey:'1,0',...(recovery?{mode:'heal'}:{})};
   const play=changes=>r.a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,...changes});
-  assert.equal((await play({id:'guided-path-illegal-destination',tileKey:'9,9'})).type,'MECHANICS_COMMAND_REJECTED');
-  if(!affordable){
+  assert.equal((await play({id:'card-move-illegal-destination',tileKey:'9,9'})).type,'MECHANICS_COMMAND_REJECTED');
+  assert.equal((await r.b.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{...args,id:'card-move-other-owner'})).type,'MECHANICS_COMMAND_REJECTED');
+  if(!affordable||scenario==='blocked'){
    const denied=await play();
-   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');assert.match(denied.data.reason,/needs 1 additional Action/);
+   assert.equal(denied.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(denied.data.reason,affordable?/connected revealed Location/:/needs 1 additional Action/);
    assert.deepEqual(view((await r.b.canonical()).data.game),staged);
    assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),staged);
    return;
@@ -1383,13 +1396,13 @@ for(const affordable of [false,true])test(`Guided Path and SD058 shared Rubble: 
   assert.deepEqual(view((await r.b.canonical()).data.game),staged);
   const done=await play();
   assert.equal(done.type,'MECHANICS_COMMAND_ACK',done.data.reason);
-  assert.deepEqual(done.data.result.moved,['Elara']);
+  assert.deepEqual(done.data.result.moved,[actor]);
   const replay=await play();
   if(!replay.data.duplicate){
    assert.equal(replay.type,'MECHANICS_COMMAND_REJECTED',replay.data.reason);
    assert.match(replay.data.reason,/action|turn/i);
   }
-  const expected={...staged,x:1,hp:staged.hp+1,actions:0,hand:staged.hand.filter(uid=>uid!=='exact-movement'),
+  const expected={...staged,x:1,hp:staged.hp+recovery,actions:0,hand:staged.hand.filter(uid=>uid!=='exact-movement'),
    discard:[...staged.discard,'exact-movement'],
    weak:undefined,search:undefined,traits:['Underground','Mine']};
   assert.deepEqual(view((await r.a.canonical()).data.game),expected);

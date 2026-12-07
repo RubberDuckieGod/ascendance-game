@@ -815,20 +815,22 @@ test('Guided Path: selected Condition removal, movement, Consecrated draw and ex
  const r=R.playCard(g,'Elara',{cardId:'H003-015',tileKey:'1,0',mode:'cleanse',condition:'Bleeding'});
  assert.equal(r.error,undefined);assert.equal(b.x,1);assert.equal(b.hp,5);assert.deepEqual(b.conditions,['Poisoned']);assert.equal(b.hand[0].uid,'drawn');assert.equal(b.actions,2);
 });
-for(const scenario of ['paid','unaffordable','blocked','prepared'])
+for(const scenario of ['paid','unaffordable','Rooted','blocked route','prepared'])
 test(`Guided Path and SD058 shared Rubble: ${scenario}`,()=>{
  const g=elaraCard('H003-015'),b=g.heroRuntimeStates.Elara,source=g.tiles['0,0'];
  Object.assign(source,{id:'L018',name:'Abandoned Mine',terrain:'Mine',
   traits:['Underground','Mine','Difficult Terrain'],rubble1058:true,rubbleSearch:true,rubbleIntroducedDifficultTerrain1058:true});
- b.actions=scenario==='paid'||scenario==='blocked'?2:1;
+ b.actions=scenario==='unaffordable'||scenario==='prepared'?1:2;
  if(scenario==='prepared')b.difficultPrepared=true;
- if(scenario==='blocked')b.conditions=['Rooted'];
+ if(scenario==='Rooted')b.conditions=['Rooted'];
+ if(scenario==='blocked route')source.edges.E={open:true,blocked:true};
  const view=()=>({x:b.x,y:b.y,hp:b.hp,actions:b.actions,prepared:b.difficultPrepared===true,
   hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),
   weak:source.rubble1058,search:source.rubbleSearch,traits:[...source.traits]});
  const before=view(),result=R.playCard(g,'Elara',{cardId:'H003-015',cardUid:'extra',tileKey:'1,0',mode:'heal'});
- if(scenario==='unaffordable'||scenario==='blocked'){
-  assert.match(result.error,scenario==='unaffordable'?/needs 1 additional Action/:/cannot Move/);
+ const failures={unaffordable:/needs 1 additional Action/,Rooted:/cannot Move while Rooted/,'blocked route':/connected revealed Location/};
+ if(failures[scenario]){
+  assert.match(result.error,failures[scenario]);
   assert.deepEqual(view(),before);
   return;
  }
@@ -836,6 +838,34 @@ test(`Guided Path and SD058 shared Rubble: ${scenario}`,()=>{
  assert.deepEqual(result.enemyEntries1074,[{hero:'Elara',fromKey:'0,0',toKey:'1,0'}]);
  assert.deepEqual(view(),{x:1,y:0,hp:before.hp+1,actions:0,prepared:false,
   hand:[],discard:['extra'],weak:undefined,search:undefined,traits:['Underground','Mine']});
+});
+for(const scenario of ['paid while Engaged','unaffordable','blocked route','Rooted','prepared'])
+test(`Grapple Launcher and SD058 shared Rubble: ${scenario}`,()=>{
+ const g=game(),source=g.tiles['0,0'];
+ g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';g.campaign.currentQuest='Q009';
+ const b=g.heroRuntimeStates.Mira={x:0,y:0,hp:5,maxHp:10,actions:2,conditions:[],discard:[],
+  hand:[{id:'H010-015',uid:'held-grapple',name:'Grapple Launcher',speed:'Action',cost:1}]};
+ Object.assign(source,{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+  rubble1058:true,rubbleSearch:true,rubbleIntroducedDifficultTerrain1058:true,enemies:[{id:'E001',hp:5}]});
+ Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',terrain:'Cave',visited:true});
+ if(scenario==='unaffordable'||scenario==='prepared')b.actions=1;
+ if(scenario==='prepared')b.difficultPrepared=true;
+ if(scenario==='blocked route')source.edges.E={open:true,blocked:true};
+ if(scenario==='Rooted')b.conditions=['Rooted'];
+ const view=()=>({x:b.x,y:b.y,hp:b.hp,actions:b.actions,prepared:!!b.difficultPrepared,
+  hand:b.hand.map(card=>card.uid),discard:b.discard.map(card=>card.uid),rocketBonus:b.rocketBootsBonus1068,
+  weak:source.rubble1058,search:source.rubbleSearch,traits:source.traits,enemyHealth:source.enemies[0].hp});
+ const before=view(),result=R.playCard(g,'Mira',{cardId:'H010-015',cardUid:'held-grapple',tileKey:'1,0'});
+ const failures={unaffordable:/needs 1 additional Action/,'blocked route':/connected revealed Location/,Rooted:/cannot Move while Rooted/};
+ if(failures[scenario]){
+  assert.match(result.error,failures[scenario]);assert.deepEqual(view(),before);
+  return;
+ }
+ assert.equal(result.error,undefined);
+ assert.deepEqual(result.enemyEntries1074,[{hero:'Mira',fromKey:'0,0',toKey:'1,0'}]);
+ assert.deepEqual(view(),{...before,x:1,actions:0,prepared:false,hand:[],discard:['held-grapple'],
+  weak:undefined,search:undefined,traits:['Underground','Mine']});
+ assert.ok(g.adventureLog.some(line=>line==='Grapple Launcher: Mira moves to Crystal Cavern.'));
 });
 test('Wings of Mercy: moves while Engaged, heals only chosen destination ally and Consecrates destination',()=>{
  const g=elaraCard('H003-017');g.hero.x=1;g.tiles['0,0'].enemies=[{hp:5}];

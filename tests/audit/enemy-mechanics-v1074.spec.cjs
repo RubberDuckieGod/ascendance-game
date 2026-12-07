@@ -3057,11 +3057,11 @@ for(const [hero,id,title,multi,grouped] of [
  }finally{await room.close()}
 });
 
-for(const multi of [false,true])for(const variant of ['repeat','fallback','chain'])test(`${multi?'Room':'Solo'}: ${variant==='chain'?'Chain Lightning limits its second Attack to a different Enemy at the first site':
+for(const multi of [false,true])for(const variant of ['repeat','fallback','chain','starter-chain'])test(`${multi?'Room':'Solo'}: ${variant==='starter-chain'?'EQ136 and EQ139 add one each to both paid Chain Lightning hits':variant==='chain'?'Chain Lightning limits its second Attack to a different Enemy at the first site':
  variant==='repeat'?'Scorching Ray can attack the surviving first Enemy twice':'Scorching Ray uses the chosen alternate when its first hit defeats the Enemy'}`,async({browser})=>{
- const hero='Malachar',chain=variant==='chain',id=chain?'H011-004':'H011-003',title=chain?'Chain Lightning':'Scorching Ray';
+ const hero='Malachar',starter=variant==='starter-chain',chain=starter||variant==='chain',id=chain?'H011-004':'H011-003',title=chain?'Chain Lightning':'Scorching Ray';
  const first='First spell Raider',next='Same-site Archer',spare='Same-site Skirmisher',offsite='Offsite Raider',hidden='Hidden Raider';
- const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},cards:{[hero]:[id]},enemies:[
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3,Aldric:3},cards:{[hero]:starter?[id,'H011-001']:[id]},keepStartingEquipment:starter?hero:undefined,enemies:[
   {id:'E001',key:'1,0',patch:{name:first,hp:variant==='fallback'?1:25,max:25,armor:0}},
   {id:'E002',key:'1,0',patch:{name:next,hp:25,max:25,armor:0}},
   {id:'E001',key:'1,0',patch:{name:spare,hp:25,max:25,armor:0}},
@@ -3071,13 +3071,16 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
  const [owner,peer]=room.pages,prompts=[];
  owner.removeAllListeners('dialog');
  owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
- const read=page=>page.evaluate(()=>{
+ const read=page=>page.evaluate(starter=>{
   const body=runtimeHeroState('Malachar');
   return {hp:body.hp,actions:body.actions,hand:body.hand.map(card=>card.uid),discard:body.discard.map(card=>card.uid),
-   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp]))};
- });
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(g).map(({en})=>[en.name,en.hp])),
+   ...(starter?{gear:{Armor:g.equipped.Malachar.Armor,Accessory:g.equipped.Malachar.Accessory},
+    uses:g.enemyRules1074?.receipts?.starterAttackBonuses1061?.Malachar||{}}:{})};
+ },starter);
  try{
-  const before=await read(owner),[uid]=before.hand;
+  const before=await read(owner),[uid,later]=before.hand;
+  if(starter)expect(before).toMatchObject({gear:{Armor:'EQ136',Accessory:['EQ139','EQ140']},uses:{},hand:[expect.any(String),expect.any(String)]});
   const value=await owner.evaluate(()=>extraAttack('Malachar'));
   const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:`${title} · 2`,exact:true});
   const secondChoice=owner.getByRole('dialog',{name:`${title}: choose the second Enemy`});
@@ -3098,17 +3101,38 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
   for(const page of room.pages)expect(await read(page)).toEqual(before);
   await overload.getByRole('button',{name:'Cast without Overload',exact:true}).click();
 
-  const after={...before,actions:1,hand:[],discard:[uid],enemies:{...before.enemies}};
+  const after={...before,actions:1,hand:starter?[later]:[],discard:[uid],enemies:{...before.enemies}};
+  const castBonus=starter?2:0;
   if(variant==='fallback')delete after.enemies[first];
-  else after.enemies[first]-=variant==='repeat'?2*(value+1):value+2;
-  if(variant!=='repeat')after.enemies[next]-=value+1;
+  else after.enemies[first]-=variant==='repeat'?2*(value+1):value+2+castBonus;
+  if(variant!=='repeat')after.enemies[next]-=value+1+castBonus;
+  if(starter){
+   const round=await owner.evaluate(()=>g.round);
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({uses:{
+    EQ136:{round,eventId:expect.any(String)},EQ139:{round,eventId:expect.any(String)},
+   }});
+   after.uses=(await read(owner)).uses;
+   expect(after.uses.EQ136).toEqual(after.uses.EQ139);
+  }
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   expect(prompts).toEqual([]);
   if(peer){
    const paid=await owner.evaluate(({hero,id})=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
     message.data.enemyEvents1074?.some(event=>event.attack?.attackerId===hero&&event.attack?.equipmentCard1061===id)),{hero,id});
    expect(paid).toHaveLength(1);
-   expect(paid[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===id)).toHaveLength(2);
+   const hits=paid[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===id);
+   expect(hits).toHaveLength(2);
+   if(starter)expect(hits.map(event=>event.attack.equipmentCardUid1061)).toEqual([uid,uid]);
+  }
+  if(starter){
+   await owner.locator('#runtimeHeroHand').getByRole('button',{name:'Fire Bolt · 1',exact:true}).click();
+   await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',offsite);
+   after.actions=0;
+   after.hand=[];
+   after.discard.push(later);
+   // Kindled Focus is still ready after a Lightning card. Neither worn Attack bonus refreshes.
+   after.enemies[offsite]-=value+3;
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
   }
   await reload(room);
   for(const page of room.pages)expect(await read(page)).toEqual(after);
