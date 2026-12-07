@@ -22,6 +22,35 @@ test('Eagle Eye allows the unchanged or permuted top at short Exploration deck s
 });
 function game(){return {round:1,phase:'Hero Phase',partyHeroes:['Elara','Aldric'],hero:{x:0,y:0},hp:5,conditions:[],equipped:{},campaign:{currentQuest:'Q003'},heroRuntimeStates:{Elara:{x:0,y:0,hp:5,maxHp:10,actions:3,conditions:[],hand:[{id:'H003-016',name:'Shepherd the Faithful',uid:'shepherd',cost:1}],discard:[]}},tiles:{'0,0':{name:'Origin',edges:{E:true},enemies:[]},'1,0':{name:'Destination',edges:{W:true},enemies:[]}}}}
 
+test('Rowan Camouflage spends one held copy and expires at his next activation, including one in the same Round',()=>{
+ const S=require('../public/status-rules-33627.js'),g=game(),hero='Rowan';
+ const card={id:'H005-010',uid:'camouflage-first',cost:1,speed:'Action'};
+ const other={...card,uid:'camouflage-second'};
+ const actor=g.heroRuntimeStates[hero]={x:0,y:0,hp:8,maxHp:8,actions:3,conditions:[],hand:[card,other],discard:[]};
+ g.partyHeroes.push(hero);g.activeHero=hero;
+ const first=S.activationToken(g,hero);
+ S.heroStart(g,hero,{token:first});
+ const before=structuredClone(g);
+ assert.match(R.playCard(g,'Elara',{cardId:card.id,cardUid:card.uid}).error,/owner/);
+ assert.match(R.playCard(g,hero,{cardId:card.id,cardUid:'wrong-copy'}).error,/actual Camouflage/);
+ assert.deepEqual(g,before);
+ const result=R.playCard(g,hero,{cardId:card.id,cardUid:card.uid});
+ assert.deepEqual({uid:result.cardUid,cost:result.cost,hidden:result.hidden},{uid:card.uid,cost:1,hidden:true});
+ assert.deepEqual(actor.hand,[other]);assert.deepEqual(actor.discard,[card]);assert.equal(actor.actions,2);
+ assert.equal(S.canEnemyTarget(g,hero),false);
+ const restored=structuredClone(g);
+ S.heroEnd(restored,hero,{token:first});
+ S.expireRound(restored,restored.round);
+ S.heroStart(restored,'Aldric',{token:'aldric-separate-turn'});
+ assert.equal(S.canEnemyTarget(restored,hero),false);
+ S.heroStart(restored,hero,{token:'rowan-new-activation-same-round'});
+ assert.equal(S.canEnemyTarget(restored,hero),true);
+ const attack=structuredClone(g),attacker=S.body(attack,hero);
+ S.attackEffects(attacker,{round:attack.round,token:first});
+ assert.equal(S.canEnemyTarget(attack,hero),true);
+ assert.equal(attacker.statusDurations33628.Hidden,undefined);
+});
+
 function holyInsightFixture(){
  const g=game(),actor=R.body(g,'Elara');
  g.activeHero='Elara';g.campaign.instanceId32537='HOLY-INSIGHT';

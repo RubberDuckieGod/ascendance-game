@@ -5699,6 +5699,35 @@ for(const hero of ['Kael','Garruk'])test(`${hero} recovers with the Morningstar 
  assert.equal(after.divineResolve1061.length,1);
 });
 
+test('H005-010 room Camouflage keeps its exact paid Hidden receipt through a save and another Hero’s turn',async()=>{
+ const hero='Rowan',card={id:'H005-010',uid:'rowan-camouflage',name:'Camouflage',category:'Skill',cost:1,speed:'Action'};
+ const {a,b,name}=await room('E001',{owner:hero,enemy:{hp:30,max:30,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=0;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:8,maxHp:8,x:0,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.inventory[hero]=[];g.equipped[hero]={Weapon:'EQ045',Accessory:[]};
+ }});
+ const read=async client=>(await client.canonical()).data.game, before=await read(a),file=path.join(dir,name+'.json');
+ const play=(client,uid=card.uid,id='paid-camouflage')=>client.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,cardId:card.id,cardUid:uid});
+ assert.equal((await play(b)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await play(a,'missing-physical-copy')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await play(a)).data.reason,/Camouflage could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(S.body(await read(a),hero),S.body(before,hero));
+ const paid=await play(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual({hidden:paid.data.result.hidden,cost:paid.data.result.cost,cardUid:paid.data.result.cardUid},
+  {hidden:true,cost:1,cardUid:card.uid});
+ assert.equal((await play(a)).data.duplicate,true);
+ const hidden=await read(b),unit=S.body(hidden,hero);
+ assert.equal(unit.actions,S.body(before,hero).actions-1);
+ assert.deepEqual(unit.hand,[]);assert.deepEqual(unit.discard,[card]);assert.equal(S.canEnemyTarget(hidden,hero),false);
+ assert.equal(unit.statusDurations33628.Hidden.sources[0].source,card.id);
+ assert.equal(S.canEnemyTarget(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero),false);
+ assert.equal((await a.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal(S.canEnemyTarget(await read(b),hero),false);
+ assert.equal((await play(a,card.uid,'camouflage-off-turn')).type,'MECHANICS_COMMAND_REJECTED');
+});
+
 test('H012-011 Battle Roar pays its exact held copies and grants one timed bonus to each committed Basic Attack',async()=>{
  const R=require('../public/healing-summons-rules-33627.js'),hero='Garruk',cardId='H012-011';
  const cards=['roar-first','roar-second'].map(uid=>({id:cardId,uid,name:'Battle Roar',cost:1,speed:'Action',category:'Support'}));

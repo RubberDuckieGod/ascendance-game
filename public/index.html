@@ -8606,7 +8606,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
   if(id==='H003-017'){moveExtraByCard(h,c,1,true);let pick=prompt('Wings of Mercy: 1 = heal one allied Hero here 2; 2 = remove one Condition from each allied Hero here');if(pick==='1'){who=chooseHeroHere(h,false,'Choose allied Hero');if(who)healHeroBy(who,2,c.name)}else heroesAt(h,false).forEach(x=>removeOneHarmful(x));consecrate32526(h);return true}
   if(id==='H005-007'){q=chooseExtraEnemy(h,c);if(q){addCond(q.en,'Marked');q.en.markedUntilRound=g.round}return true}
   if(id==='H005-009'){let loc=chooseExtraLocation(h,c,false);if(loc){loc.t.snare32526={owner:h};log(`Set Snare: Snare placed at ${loc.t.name}.`)}return true}
-  if(id==='H005-010'){addHeroCondition(h,'Hidden');st.hiddenUntilTurn32526=g.round+1;return true}
   if(id==='H005-012'){
    if(mpMode==='remote'&&mpRoom){topDeckOrder32526(g.searchDeck,3,c.name);return true}
    return !window.ascHealingSummonsRules33627.startEagleEye1061(g,h,c.uid).error;
