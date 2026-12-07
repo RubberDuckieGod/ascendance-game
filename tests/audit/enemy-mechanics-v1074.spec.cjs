@@ -7205,6 +7205,52 @@ for(const multi of [false,true])for(const clear of [true,false])test(
  }finally{owner.off('dialog',answer);await room.close();}
 });
 
+for(const multi of [false,true])test(`SD043 Prepared Position protects only the first damaging Attack after a paid ${multi?'room':'solo'} Search`,async({browser},info)=>{
+ const uid='prepared-position-physical-search-copy';
+ const room=await setup(browser,{quest:'Q003',party:multi?['Rowan','Aldric']:['Rowan'],actor:'Rowan',
+  searchLocation:'L005',searchCard:'SD043',searchCardUid:uid,keepStartingEquipment:'Rowan',turnActions:{Rowan:3,Aldric:3},
+  heroes:{Rowan:{hp:25,maxHp:25},Aldric:{key:'-2,0'}},
+  enemies:[{id:'E001',key:'1,0',patch:{name:'First Approaching Raider'}},{id:'E001',key:'1,0',patch:{name:'Second Approaching Raider'}}]},multi);
+ const [owner,peer]=room.pages;
+ const view=(game=g)=>({
+  round:game.round,hp:game.heroRuntimeStates.Rowan.hp,actions:game.heroRuntimeStates.Rowan.actions,
+  count:game.tiles['0,0'].searchCount,receipt:ascStatusRules33627.preparedPositionReceipt(game,'0,0'),
+  stock:game.searchDeck.map(card=>card.uid),discard:(game.partySearchDiscard1058||[]).map(card=>card.uid),
+ });
+ try{
+  const before=await owner.evaluate(view),armor=await owner.evaluate(()=>heroArmorValue('Rowan'));
+  expect(before).toMatchObject({hp:25,actions:3,count:0,receipt:null,stock:[uid],discard:[]});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(uid=>pSearch?.card?.uid===uid,uid);
+  expect(await owner.evaluate(view)).toMatchObject({actions:2,count:0,receipt:null,stock:[]});
+  await owner.locator('#resolveSearch').click();
+  const armed={round:before.round,hp:25,actions:2,count:1,receipt:{round:before.round,used:[]},stock:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(view)).toMatchObject(armed);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>(peer||owner).evaluate(view)).toMatchObject(armed);
+  await finishRound(room);
+  const attacks=await owner.evaluate(()=>[...g.adventureLog].reverse().filter(line=>
+   /^ENEMY ATTACK — (First|Second) Approaching Raider → Rowan/.test(line)));
+  expect(attacks).toHaveLength(2);
+  const entries=attacks.map(line=>{
+   const event=line.match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/);
+   expect(event).toBeTruthy();
+   return event.slice(1).map(Number);
+  });
+  expect(entries.map(entry=>entry[2])).toEqual([armor+1,armor]);
+  for(const [die,attack,defense,damage] of entries)expect(damage).toBe(Math.max(1,die+attack-defense));
+  const after={round:before.round+1,hp:25-entries[0][3]-entries[1][3],count:1,receipt:null,stock:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>page.evaluate(view)).toMatchObject(after);
+  if(multi){
+   const persisted=await canonical(owner);
+   expect(persisted.tiles['0,0'].preparedPosition1061).toBeUndefined();
+   expect(persisted.heroRuntimeStates.Rowan.hp).toBe(after.hp);
+  }
+  await info.attach('prepared-position-search-and-attacks',{contentType:'application/json',
+   body:JSON.stringify({before,armed,after,attacks},null,2)});
+ }finally{await room.close();}
+});
+
 for(const multi of [false,true])for(const guarded of [false,true])test(
  `SD038 ${multi?'room':'solo'} Favorable Ground ${guarded?'preserves an existing Guarded grant':'guards only the searching Hero'}`,async({browser},info)=>{
  const uid='favorable-ground-search-copy';
