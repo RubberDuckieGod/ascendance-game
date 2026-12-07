@@ -21,7 +21,7 @@ const isolated=test.extend({server:async({},use)=>{
  for(const stream of [child.stdout,child.stderr])stream.on('data',data=>{log=(log+data).slice(-3000)});
  try{
   await expect.poll(async()=>{if(child.exitCode!==null)throw Error(log);try{return(await fetch(url+'health')).ok}catch{return false}}).toBe(true);
-  await use(url);
+  await use({url,dir});
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const ended=once(child,'exit');child.kill('SIGTERM');await ended;}
   fs.rmSync(dir,{recursive:true,force:true});
@@ -85,8 +85,93 @@ function inspect(game=g){
   banner:(game.craftedSpecials||[]).find(r=>r.recipeId==='CR175')||null};
 }
 
+function questBoardSave(online){
+ init('Q004',online?['Aldric','Lyra']:['Aldric']);
+ if(g.tiles['0,0']?.id!=='L000')throw Error('The printed Q004 hub must be Stonebrook.');
+ const completed={quest:'Q004',event:'WE002',day:4,outcome:'Completed'};
+ Object.assign(g.campaign,{instanceId32537:'native-quest-board-banner',currentQuest:'Q004',day:5,downtime:true,
+  lastQuestOutcome:completed,history:[completed],afterQuestExplore32920:{active:false},
+  afterQuestExploreDismissed32920:{Q004:true}});
+ g.campaign.questStatus.Q004='Completed';genericQuestState().resolved=true;
+ Object.assign(g.tiles['0,0'],{revealed:true,revealResolved:true,visited:true,enemies:[]});
+ g.reputation=5;g.actions=2;
+ for(let n=0;n<2;n++){
+  const stock=g.lootDeck.indexOf('LT073');
+  if(stock<0)throw Error('Expected two already-stocked physical Banner Scraps.');
+  g.lootDeck.splice(stock,1);addInventoryItem('Aldric','LT073','loot',1);
+ }
+ if(!online){lobbySetMultiplayerControls('local','LOCAL-BANNER-BOARD','Aldric');lobbyClose();render()}
+ const save=serializableGameState();save.adventureStarted32723=save.game.adventureStarted32723=true;
+ return save;
+}
+
+async function openBannerBoard(page){
+ const board=page.locator('#questBoardBtn32543');
+ if(await board.isVisible())await board.click();
+ else await page.evaluate(()=>ascendanceQuestBoard32543.open());
+ return page.locator('#questBoardOverlay32543');
+}
+
+for(const online of [false,true])isolated(`LT073 actual Stonebrook Quest Board exchanges one physical Scrap in ${online?'two clients':'solo'}`,async({browser,page,server},info)=>{
+ const peerContext=online?await browser.newContext():null,peer=peerContext?await peerContext.newPage():null;
+ const room='NATIVE-BANNER-QUEST-BOARD',file=path.join(server.dir,room+'.json'),errors=[];
+ const open=async page=>{
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.goto(server.url,{waitUntil:'domcontentloaded'});
+  await page.waitForFunction(()=>window.ascendanceQuestBoard32543&&window.ascDowntime33622?.turnInBannerScrap);
+ };
+ const join=async(page,hero)=>{
+  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
+  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
+ };
+ try{
+  await open(page);
+  const initial=await page.evaluate(questBoardSave,online);
+  if(peer){
+   fs.writeFileSync(file,JSON.stringify({room,state:initial}));
+   await open(peer);await join(page,'Aldric');await join(peer,'Lyra');
+  }
+  const before=await page.evaluate(inspect);
+  expect(before).toMatchObject({inventory:[2,0,0],stock:1,reputation:5});
+  const availability=await page.evaluate(()=>{
+   const hero=controlledHero(),position=ascStatusRules33627.position(g,hero),key=position&&`${position.x},${position.y}`;
+   return {hero,key,party:g.partyHeroes,hp:ascStatusRules33627.body(g,hero)?.hp,site:g.tiles[key]?.id,
+    open:ascFirstVisit1061.serviceAvailable(g,{id:'L000',key,hero}),downtime:g.campaign.downtime,
+    offer:ascMasterworksDowntime1061.questBoardBannerOffer(g,hero)};
+  });
+  expect(availability).toMatchObject({hero:'Aldric',site:'L000',open:true,downtime:true,offer:{held:2,reputation:5}});
+  const board=await openBannerBoard(page);
+  await expect(board.getByRole('heading',{name:'Stonebrook Quest Board'})).toBeVisible();
+  const button=board.getByRole('button',{name:'Turn in Goblin Banner Scrap · +1 Reputation',exact:true});
+  await expect(button).toBeEnabled();await button.click();
+  await expect(board.getByRole('status')).toContainText('General Reputation is now 6');
+  await expect(button).toBeDisabled();
+  const expected={...before,inventory:[1,0,0],reputation:6,discard:[...before.discard,'LT073']};
+  await expect.poll(()=>page.evaluate(inspect)).toEqual(expected);
+  if(peer){
+   await expect.poll(()=>peer.evaluate(inspect)).toEqual(expected);
+   expect(await peer.evaluate(inspect,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+   await page.reload({waitUntil:'domcontentloaded'});await join(page,'Aldric');
+  }else{
+   const saved=await page.evaluate(()=>buildSaveFile('Stonebrook Quest Board'));
+   expect(await page.evaluate(inspect,saved.state.game)).toEqual(expected);
+   await page.reload({waitUntil:'domcontentloaded'});
+   await page.waitForFunction(()=>window.ascDowntime33622?.turnInBannerScrap);
+   await page.evaluate(saved=>{
+    lobbySetMultiplayerControls('local','LOCAL-BANNER-BOARD','Aldric');lobbyClose();applyLoadedSave(saved);
+   },saved);
+  }
+  await expect.poll(()=>page.evaluate(inspect)).toEqual(expected);
+  const restored=await openBannerBoard(page);
+  await expect(restored.getByRole('status')).toContainText('General Reputation is at its limit');
+  await expect(restored.getByRole('button',{name:'Turn in Goblin Banner Scrap · +1 Reputation',exact:true})).toBeDisabled();
+  expect(errors).toEqual([]);
+  await info.attach('stonebrook-quest-board-banner',{contentType:'application/json',body:JSON.stringify({online,before,restored:expected})});
+ }finally{if(peerContext)await peerContext.close()}
+});
+
 isolated('Q002 and Q004 Camp loot funds the Stonebrook Victory Banner displayed in Campaign Trophies',async({page,server})=>{
- await page.goto(server,{waitUntil:'domcontentloaded'});
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascFirstVisit1061?.cacheName?.({id:'L010'})==='Loot the Camp');
  let carried=null,stonebrook=null;
  for(const [quest,amount] of [['Q002',2],['Q004',1]]){
@@ -147,7 +232,7 @@ function toothState(game=g){
 isolated('Actual Camp Loot and three Goblin defeats unlock the stocked Goblin Fang Talisman at Ironhaven Workbench',async({page,server})=>{
  test.setTimeout(100000);
  page.on('dialog',dialog=>dialog.type()==='prompt'&&dialog.message().startsWith('Choose target:')?dialog.accept('1'):dialog.dismiss());
- await page.goto(server,{waitUntil:'domcontentloaded'});
+ await page.goto(server.url,{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>ascFirstVisit1061?.cacheName?.({id:'L010'})==='Loot the Camp'&&ascDowntime33622);
  const ironhaven=await page.evaluate(()=>{
   init('Q025',['Aldric']);

@@ -18,7 +18,7 @@ const forge=()=>window.ascMasterworksForge1061;
 const preparationEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()&&!!research();
 const villageServicesEnabled=()=>window.ascMasterworksDowntimeCapability1061?.enabled(G())===true&&!!preparation()?.villageServiceState;
 const preparationNames={DT01:'Reconnaissance',DT04:'Blueprint Research',DT05:'Gathering',DT09:'Salvaging'};
-const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','CLERIC_RESURRECTION_1061','VILLAGE_SERVICES','MASTERWORKS_INSTALL','MASTERWORKS_STRIP'];
+const scopedOperations=['PREPARATION','EPITAPH','STASH_ALLOCATE','CLERIC_RESURRECTION_1061','VILLAGE_SERVICES','MASTERWORKS_INSTALL','MASTERWORKS_STRIP','QUEST_BOARD_TURN_IN_1061'];
 const clone=value=>JSON.parse(JSON.stringify(value));
 // mpMode defaults to 'remote' even in a new solo adventure. A room is the
 // session discriminator: explicit disconnect clears it, unexpected socket close
@@ -93,6 +93,8 @@ function announce(hero,type,profession,result={}){
   const removed=result.removedConditions||[];
   const message=result.service==='recover'?(`Recovered ${result.healed} Health.`+(removed.length?` Removed ${removed.join(', ')}.`:'')):`Removed ${removed.join(', ')}.`;
   notice('Stonebrook Village Services',message);
+ }else if(type==='GoblinBannerScrap'){
+  if(typeof log==='function')log(`Stonebrook Quest Board: ${name(hero)} turns in one Goblin Banner Scrap. +1 General Reputation.`);
  }else if(type==='Craft'){
   if(typeof log==='function')log(`DOWNTIME: ${hero} chooses Craft. Downtime crafting is enabled for this Hero.`);
   notice(`${name(hero)} chose Craft`,'Crafting is enabled for this Downtime. Profession progress still comes only from successful crafts.');
@@ -161,7 +163,7 @@ function reconcileTimedOut(state,confirmed=false,receipts={}){
    const result=receipts[entry.id]?.result;
    if(result)finish(entry,result);
    else if(confirmed){
-    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',STRIP_CRAFTED_UPGRADE:'The rune was not removed. Confirm the item again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',CLERIC_RESURRECTION_1061:'The room could not confirm the resurrection. Check the party state.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.'};
+    const messages={CRAFT_RECIPE:'No craft was committed. Try crafting again.',STRIP_CRAFTED_UPGRADE:'The rune was not removed. Confirm the item again.',EPITAPH:'No epitaph edit was committed. Try again.',STASH_ALLOCATE:'No Stash transfer was committed. Try again.',CLERIC_RESURRECTION_1061:'The room could not confirm the resurrection. Check the party state.',VILLAGE_SERVICES:'The room did not confirm Village Services. Try again.',MASTERWORKS_INSTALL:'No enhancement was installed. Confirm the recipe again.',MASTERWORKS_STRIP:'The enhancement was not removed. Confirm the item again.',QUEST_BOARD_TURN_IN_1061:'The room did not confirm the Quest Board turn-in. Review the current offer.'};
     finish(entry,{error:messages[entry.op]});
    }
    continue;
@@ -277,6 +279,23 @@ function useVillageService(hero,service){
  if(result.error)return fail(result.error);
  announce(hero,'StonebrookRecovery','',result);redraw();
  if(typeof mpScheduleState==='function')mpScheduleState();
+ return result;
+}
+function turnInBannerScrap(hero,token){
+ resetRoom();
+ const game=G(),rules=preparation();
+ if(!rules?.questBoardBannerOffer||typeof mpCanControl==='function'&&!mpCanControl(hero))return {error:'Use the Quest Board with your own Hero.'};
+ if([...requests.values()].some(entry=>entry.hero===hero))return {error:'Wait for your current choice to finish.'};
+ const remote=remoteMode();
+ if(remote&&!connected())return {error:'Reconnect to the party before using the Quest Board.'};
+ if(remote&&inventoryPending(window.ascendance3312?.()))return {error:'Wait for your inventory changes to finish.'};
+ const context=remote?{turnHero:window.ascRoomTurn33618?.turnHero()??''}:{turnHero:controlledHero()};
+ const offer=rules.questBoardBannerOffer(game,hero,context);
+ if(!offer||!token||offer.token!==token)return {error:offer?.error||'The Quest Board offer changed. Review the current turn-in.'};
+ if(remote)return request(hero,rules.bannerTurnInType,'',{op:rules.bannerTurnInOp,token});
+ if(!game.campaign.downtime&&typeof busy==='function'&&busy())return {error:'Resolve the current effect before using the Quest Board.'};
+ const result=rules.turnInBannerScrap(game,hero,{token},context);
+ if(!result.error){announce(hero,rules.bannerTurnInType,'',result);redraw()}
  return result;
 }
 async function craft(recipeId,{useIronwood=false,targetReference}={}){
@@ -643,6 +662,7 @@ function install(){
     else if(entry.op==='STASH_ALLOCATE')finish(entry,{error:'Reconnect to confirm the Stash transfer.'});
     else if(entry.op==='CLERIC_RESURRECTION_1061')finish(entry,{error:'Reconnect to confirm the resurrection.'});
     else if(entry.op==='VILLAGE_SERVICES')finish(entry,{error:'Reconnect to confirm Village Services.'});
+    else if(entry.op==='QUEST_BOARD_TURN_IN_1061')finish(entry,{error:'Reconnect to confirm the Quest Board turn-in.'});
     else if(['CRAFT_RECIPE','STRIP_CRAFTED_UPGRADE'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the Equipment upgrade.'});
     else if(['MASTERWORKS_INSTALL','MASTERWORKS_STRIP'].includes(entry.op))finish(entry,{error:'Reconnect to confirm the enhancement.'});
     else finish(entry,{activity:packet.downtime?.activities?.[entry.hero]});
@@ -692,7 +712,7 @@ function install(){
   const error=state.error||(pending?'Wait for your current Downtime activity to finish.':remoteMode()&&!connected()?'Reconnect to the party before crafting.':typeof mpCanControl==='function'&&!mpCanControl(hero)?'Craft with your own Hero.':null);
   return {ok:!error,reasons:error?[error]:[],researchDiscount3252:state.researchDiscount||0,downtimeCraft33622:state};
  };
- window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,requestClericResurrection,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
+ window.ascDowntime33622={choose,craft,stripCrafted,craftSite,craftVisitTool,toggleForgeVisit,prepare,preparationEnabled,requestEpitaph,requestStashAllocation,requestClericResurrection,turnInBannerScrap,pending:()=>[...requests.values()].map(({id,hero,type,profession,token,timedOut,op,recipeId})=>({id,hero,type,profession,token,timedOut,op,recipeId})),version:'3.36.22'};
  renderPending();
 }
 install();

@@ -1848,6 +1848,66 @@ for(const spec of [
  }
 });
 
+for(const downtime of [true,false])test(`LT073 authorized Stonebrook Quest Board takes one physical Scrap at a time ${downtime?'during Downtime':'on the active Hero turn'}`,{timeout:20000},async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-quest-board-banner-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,room+'.json');
+  const outcome={quest:'Q004',event:'WE002',day:4,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q004',activeEvent:'WE002',day:5,downtime,questStatus:{Q004:downtime?'Completed':'Available'},
+   serviceAccess:{L000:true},lastQuestOutcome:downtime?outcome:null,history:downtime?[outcome]:[],factionReputation3342:{stonebrook:2}});
+  delete game.campaign.masterworksDowntime1061;
+  delete game.campaign.masterworksDowntimeAuthority1061;
+  game.tiles['0,0']={id:'L000',name:'Stonebrook',revealed:true,visited:true,enemies:[]};
+  game.lyra.x=0;game.reputation=4;game.actions=2;game.lyra.actions=2;
+  game.inventory={Aldric:[item('LT073',2),item('LT031',1)],Lyra:[item('LT073',1)]};
+  game.lootDeck=['LT041'];game.lootDiscard=['LT015'];
+  if(!downtime)game.roomAuthority3300={version:'3.36.21',round:4,phase:'Hero Phase',turnHero:'Aldric',
+   started:{Aldric:true,Lyra:false},actions:{Aldric:2,Lyra:2},startSeqByHero:{Aldric:1,Lyra:0},
+   passed:{Aldric:false,Lyra:false},activationSeq:1,seq:4};
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const aldric=await connect(port,'Aldric'),lyra=await connect(port,'Lyra');players.push(aldric,lyra);
+  const read=async()=>(await lyra.state()).data.game;
+  const initial=await read(),quote=g=>prep.questBoardBannerOffer(g,'Aldric',{turnHero:'Aldric'});
+  const first={id:'quest-board-first',op:prep.bannerTurnInOp,type:prep.bannerTurnInType,token:quote(initial).token};
+  const snapshot=g=>({reputation:g.reputation,inventory:g.inventory,stock:g.lootDeck,discard:g.lootDiscard,gold:g.gold,
+   actions:[g.actions,g.lyra.actions],factions:g.campaign.factionReputation3342,prep:g.campaign[prep.preparationKey],activities:g.campaign.downtimeActivities3252});
+  assert.match((await lyra.command({...first,hero:'Aldric'})).data.reason,/own connected Hero/);
+  assert.match((await lyra.command({...first,id:'quest-board-wrong-owner'})).data.reason,downtime?/offer changed/:/open Stonebrook Quest Board/);
+  await fs.mkdir(file+'.tmp');
+  try{
+   assert.match((await aldric.command(first)).data.reason,/could not be saved/);
+   assert.deepEqual(snapshot(await read()),snapshot(initial));
+  }finally{await fs.rmdir(file+'.tmp');}
+  const accepted=await aldric.command(first);
+  assert.equal(accepted.type,'DOWNTIME_COMMAND_ACK',accepted.data.reason);
+  assert.deepEqual(accepted.data.result,{itemId:'LT073',quantity:1,reputationGain:1,reputation:5});
+  assert.equal((await aldric.command(first)).data.duplicate,true);
+  const once=await read();
+  assert.deepEqual(snapshot(once),{...snapshot(initial),reputation:5,inventory:{Aldric:[item('LT073',1),item('LT031',1)],Lyra:[item('LT073',1)]},
+   discard:['LT015','LT073']});
+  assert.match((await aldric.command({...first,id:'quest-board-stale'})).data.reason,/offer changed/);
+  const fresh={...first,id:'quest-board-second',token:quote(once).token};
+  const repeated=await aldric.command(fresh);
+  assert.equal(repeated.type,'DOWNTIME_COMMAND_ACK',repeated.data.reason);
+  const capped=await read();
+  const blocked=downtime?await lyra.command({...fresh,id:'quest-board-capped'}):await aldric.command({...fresh,id:'quest-board-capped'});
+  assert.match(blocked.data.reason,/limit/);
+  const persisted={...snapshot(once),reputation:6,inventory:{Aldric:[item('LT031',1)],Lyra:[item('LT073',1)]},discard:['LT015','LT073','LT073']};
+  assert.deepEqual(snapshot(capped),persisted);
+  assert.deepEqual(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game),persisted);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',aldric.token);players.push(resumed);
+  assert.equal((await resumed.command(first)).data.duplicate,true);
+  assert.deepEqual(snapshot((await resumed.state()).data.game),persisted);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('CR175 preserves the authorized Stonebrook record through compatibility sync and restart', {timeout: 20000}, async () => {
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-stonebrook-victory-banner-room-'));
  const players=[];

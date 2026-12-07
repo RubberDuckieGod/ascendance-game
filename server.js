@@ -9086,6 +9086,9 @@ function typedDowntime1061(op,type,cmd,token){
   case 'VILLAGE_SERVICES/StonebrookRecovery':
    if(!['recover','cleanse'].includes(cmd.service))return null;
    return {apply:masterworksPreparation1061.useVillageService,choice:{token,service:cmd.service}};
+  case masterworksPreparation1061.bannerTurnInOp+'/'+masterworksPreparation1061.bannerTurnInType:
+   if(!token||token.length>2500)return null;
+   return {apply:masterworksPreparation1061.turnInBannerScrap,choice:{token}};
   case clericResurrection1061.op+'/'+clericResurrection1061.type:
    if(!Object.values(clericResurrection1061.services).includes(cmd.serviceId)||
       typeof cmd.offerId!=='string'||!cmd.offerId||cmd.offerId.length>2500)return null;
@@ -12497,11 +12500,13 @@ wss.on('connection',ws=>{
    }
    const legacy=op==='ACTIVITY'||op==='CRAFT_RECIPE'||runeStrip,modern=masterworksDowntimeCapability1061.enabled(g);
    const resurrection=op===clericResurrection1061.op;
+   const bannerTurnIn=op===masterworksPreparation1061.bannerTurnInOp;
    if(resurrection&&(!ws.joinReady||!r.clients.has(ws)||cmd.questEpoch33626!==questEpoch33626(r))){
     reject('The Quest changed. Refresh the current Cleric service.');return;
    }
+   if(bannerTurnIn&&(!ws.joinReady||!r.clients.has(ws))){reject('Join the active party before using the Quest Board.');return}
    const clericStash=op==='STASH_ALLOCATE'&&partyStashAllocation1061.enabled(g);
-   const typed=!legacy&&(modern||resurrection||clericStash)?typedDowntime1061(op,type,cmd,token):null;
+   const typed=!legacy&&(modern||resurrection||clericStash||bannerTurnIn)?typedDowntime1061(op,type,cmd,token):null;
    if(!legacy&&!typed){
     reject(op==='PREPARATION'?'Choose an authorized preparation activity.':'Choose an authorized Downtime operation.');return;
    }
@@ -12519,16 +12524,17 @@ wss.on('connection',ws=>{
     reject('Resolve the current effect before allocating from the Party Stash.');return;
    }
    const cityResurrection=resurrection&&typed.choice.serviceId!==clericResurrection1061.services.downtime;
+   const adventureBoard=bannerTurnIn&&g.campaign?.downtime!==true;
    if(cityResurrection&&(turn?.turnHero!==hero||turn.passed?.[hero]||heroDefeated3300(g,hero))){
     reject('Visit the Cleric during your own active Hero turn.');return;
    }
-   if(cityResurrection&&(r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g)||
-      pendingTimeShift1061(r)||r.explorePending3305?.[hero]||turn.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){
-    reject('Resolve the current effect before paying the Cleric.');return;
+   if((cityResurrection||adventureBoard)&&(r.enemyActivation1074||pendingEnemyActivation1074(g)||resourceRollPending1058(g)||
+      pendingTimeShift1061(r)||r.explorePending3305?.[hero]||turn?.pendingByHero?.[hero]||firstVisit1061.blocking(g,hero))){
+    reject(cityResurrection?'Resolve the current effect before paying the Cleric.':'Resolve the current effect before using the Quest Board.');return;
    }
    // Stash and Cleric services validate their own exact site or offer.
    const expectedToken=typed?masterworksPreparation1061.token(g):downtime33622.token(g);
-   if(!stashAllocation&&!resurrection&&token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
+   if(!stashAllocation&&!resurrection&&!bannerTurnIn&&token!==expectedToken){reject('This Downtime has changed. Choose an Activity from the current Downtime.');return}
    // Commit crafting inputs, output, and its replay receipt only after the save succeeds.
    const staged=typed||op==='CRAFT_RECIPE'||runeStrip||(modern&&op==='ACTIVITY'&&['Gather','Research'].includes(type));
    ensureResourceStore3310(r);
@@ -12538,6 +12544,7 @@ wss.on('connection',ws=>{
    const villageService=op==='VILLAGE_SERVICES';
    if(villageService)result=withEnemyRules1074(game,()=>typed.apply(game,hero,typed.choice));
    else if(resurrection)result=typed.apply(game,hero,typed.choice,{commandId:id});
+   else if(bannerTurnIn)result=typed.apply(game,hero,typed.choice,{turnHero:adventureBoard?(turn?.turnHero??''):undefined,passed:turn?.passed?.[hero]});
    else if(typed)result=typed.apply(game,hero,typed.choice,{resourceSequence:r.resourceSeq3310});
    else if(runeStrip)result=masterworksForge1061.stripCrafted(game,hero,{commandId:id,targetId});
    else result=op==='CRAFT_RECIPE'?downtime33622.craft(game,hero,recipeId,options):downtime33622.act(game,hero,type,profession,options);

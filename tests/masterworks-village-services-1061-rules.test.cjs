@@ -53,3 +53,45 @@ test('Village Services reject active, off-site, unavailable, zero-Health and con
  game.campaign.downtime=false;
  assert.equal(mechanics.action(game,'Aldric','REST').cost,2);
 });
+
+const scrap={key:'loot:LT073',kind:'loot',id:'LT073',qty:1};
+test('LT073 Stonebrook Quest Board turns in one stocked physical Scrap for one General Reputation',()=>{
+ const game=fixture();
+ game.reputation=4;game.inventory.Aldric=[{...scrap,qty:2}];game.lootDeck=['LT073','LT032'];
+ game.campaign.factionReputation3342={stonebrook:2};
+ const before=structuredClone(game);
+ const offer=()=>rules.questBoardBannerOffer(game,'Aldric');
+ const turnIn=token=>rules.turnInBannerScrap(game,'Aldric',{token});
+ const first=offer();assert.equal(first.held,2);
+ assert.deepEqual(turnIn(first.token),{itemId:'LT073',quantity:1,reputationGain:1,reputation:5});
+ assert.deepEqual(game.inventory.Aldric,[scrap]);
+ assert.match(turnIn(first.token).error,/changed/);
+ assert.deepEqual(turnIn(offer().token),{itemId:'LT073',quantity:1,reputationGain:1,reputation:6});
+ assert.match(turnIn(offer().token).error,/limit/);
+ assert.deepEqual(game,{...before,inventory:{Aldric:[]},lootDiscard:['LT073','LT073'],reputation:6});
+});
+
+test('LT073 Quest Board refuses closed sites, missing or restricted scraps, capped Reputation and off-turn Heroes',()=>{
+ const changes=[
+  game=>{game.hero.x=1},game=>{game.tiles['0,0'].damaged=true},game=>{game.tiles['0,0'].enemies=[{hp:1}]},
+  game=>{game.tiles['0,0'].faceDown=true},game=>{game.campaign.questBoardAvailable=false},
+  game=>{game.campaign.serviceAccess={L000:false}},game=>{game.campaign.campaignEnded=true},game=>{game.hp=0},
+  game=>{game.reputation=6},game=>{game.inventory.Aldric=[]},game=>{game.inventory.Aldric[0].sealed=true},
+  game=>{game.campaign.downtime=false},game=>{game.campaign.downtime=false;game.campaign.serviceAccess={L000:true};game.phase='Enemy Phase'},
+ ];
+ for(const change of changes){
+  const game=fixture();game.inventory.Aldric=[{...scrap}];change(game);
+  const before=structuredClone(game),offer=rules.questBoardBannerOffer(game,'Aldric');
+  assert.ok(rules.turnInBannerScrap(game,'Aldric',{token:offer?.token}).error);
+  assert.deepEqual(game,before);
+ }
+ const game=fixture();game.inventory.Aldric=[{...scrap}];game.campaign.downtime=false;
+ game.campaign.serviceAccess={L000:true};
+ const context={turnHero:'Lyra'};
+ assert.equal(rules.questBoardBannerOffer(game,'Aldric',context),null);
+ const offer=rules.questBoardBannerOffer(game,'Aldric');
+ assert.ok(rules.turnInBannerScrap(game,'Aldric',{token:offer.token},context).error);
+ assert.ok(rules.turnInBannerScrap(game,'Aldric',{token:offer.token},{passed:true}).error);
+ assert.equal(rules.turnInBannerScrap(game,'Aldric',{token:offer.token}).reputation,1);
+ assert.equal(game.actions,2);
+});
