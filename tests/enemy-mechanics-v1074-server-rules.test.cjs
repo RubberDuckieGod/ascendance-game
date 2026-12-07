@@ -86,6 +86,52 @@ test('EQ017 hosted Basic Attack spends the current paid marker and applies the e
  }
 });
 
+test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor Knocked Down only once',async()=>{
+ const ability=W.earthshatter1061,hero='Lyra';
+ const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12},setup(g,first){
+  first.encounterToken='earthshatter-room';
+  g.activeEncounter320={token:'earthshatter-room'};
+  g.equipped[hero].Weapon='EQ020';
+  g.equipmentDecks={'Legendary Artifact':[]};
+  g.tiles['0,0'].enemies.push({...structuredClone(first),hp:3,name:'Local Fallen Raider',enemyUid1074:'fallen-earthshatter'});
+  g.tiles['1,0'].enemies=[{...structuredClone(first),hp:10,name:'Remote Raider',enemyUid1074:'remote-earthshatter'}];
+ }});
+ const read=async()=>(await wearer.canonical()).data.game,before=await read();
+ const ready=ability.ready(before,hero);
+ const command={...ready,activationSeq:before.roomAuthority3300.activationSeq,id:'room-earthshatter',damage:99};
+ const cast=(data=command,actor=wearer)=>actor.rpc('MECHANICS_COMMAND',ability.op,data);
+ assert.equal((await cast({...command,id:'wrong-earthshatter-owner'},peer)).type,'MECHANICS_COMMAND_REJECTED');
+ assert.match((await cast({...command,id:'wrong-earthshatter-turn',activationSeq:0})).data.reason,/current turn/);
+ const remote=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+ assert.match((await cast({...command,id:'wrong-earthshatter-group',origin:'1,0',targets:[remote]})).data.reason,/local Enemies/);
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await cast()).data.reason,/Earthshatter could not be saved/);
+  assert.deepEqual(await read(),before);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const accepted=await cast();
+ assert.equal(accepted.type,'MECHANICS_COMMAND_ACK',accepted.data.reason);
+ assert.deepEqual(accepted.data.result.enemyDamage.map(({hpAfter,removed})=>[hpAfter,removed]),[[5,false],[0,true]]);
+ const after=await read(),survivors=after.tiles['0,0'].enemies;
+ assert.equal(survivors.length,1);
+ assert.equal(S.has(survivors[0],'Knocked Down'),true);
+ assert.equal(after.tiles['1,0'].enemies[0].hp,10);
+ assert.equal(S.body(after,hero).actions,S.body(before,hero).actions);
+ assert.equal(after.heroKills3259[hero],1);
+ assert.equal((await cast()).data.duplicate,true);
+ assert.match((await cast({...command,id:'second-earthshatter'})).data.reason,/current Worldsplitter/);
+ assert.deepEqual((await peer.canonical()).data.game,after);
+ const credential=(await wearer.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const reopened=(await restored.canonical()).data.game;
+ assert.deepEqual(reopened.earthshatter1061,saved.earthshatter1061);
+ assert.deepEqual(reopened.tiles,saved.tiles);
+ assert.equal(ability.ready(reopened,hero),null);
+});
+
 test('EQ120 hosted Starfall saves one grouped roll and expires the exact Afterglow after two round advances',async()=>{
  const staff=W.starfallStaff1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:40,max:40,armor:1},setup(g,first){

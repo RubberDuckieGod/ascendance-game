@@ -406,6 +406,7 @@ for(const use of ['craft','sale'])isolated(`LT092 solo takes an earned Goblin Sh
  await page.evaluate(()=>{window.altarRandom=Math.random;Math.random=()=>0.999});
  try{
   await activate(page.locator('#attack'));
+  await activate(page.getByRole('dialog').getByRole('button',{name:'Use Dragon Strike',exact:true}));
   await expect.poll(()=>page.evaluate(key=>g.tiles[key].enemies.some(enemy=>enemy.hp>0),altarKey)).toBe(false);
  }finally{await page.evaluate(()=>{Math.random=window.altarRandom;delete window.altarRandom})}
  const cleared=await page.evaluate(inspectFetish);

@@ -60,6 +60,44 @@ test('EQ120 Starfall follows an open, revealed route and rejects a blocked or co
  assert.deepEqual(targets(),['0,0','1,0']);
 });
 
+test('EQ020 Earthshatter is fixed local Physical damage with separate survivor Status and one Encounter use',()=>{
+ const {g,enemy}=fixture('E001','Q003'),ability=W.earthshatter1061;
+ const add=(id,hp,conditions=[])=>({...structuredClone(enemy),roomEnemyId3301:id,hp,max:hp,armor:20,conditions});
+ enemy.hp=9;enemy.max=9;enemy.armor=20;enemy.conditions=['Hidden'];enemy.encounterToken='earthshatter-first';
+ const fallen=add('fallen',3),guarded=add('warded',8,['Ward']),shielded=add('shielded',9,[{name:'Barrier',remaining:2}]);
+ const adjacent=add('adjacent',10);
+ g.tiles['0,0'].enemies.push(fallen,guarded,shielded);
+ g.tiles['1,0'].enemies=[adjacent];
+ g.activeEncounter320={token:'earthshatter-first'};
+ g.equipped={Aldric:{Weapon:'EQ020'},Lyra:{}};
+ const ready=ability.ready(g,'Aldric'),before=structuredClone(g);
+ assert.deepEqual(ready.targets,['source','fallen','warded','shielded']);
+ assert.match(ability.cast(g,'Aldric',{...ready,targets:['adjacent']}).error,/current Worldsplitter/);
+ assert.deepEqual(g,before);
+ const accepted=ability.cast(g,'Aldric',ready,{commandId:'earthshatter',d6:()=>1});
+ assert.deepEqual(accepted.earthshatter,{tileKey:'0,0'});
+ assert.deepEqual(accepted.enemyDamage.map(({hpAfter,removed})=>[hpAfter,removed]),
+  [[5,false],[0,true],[4,false],[7,false]]);
+ assert.equal(W.S.has(enemy,'Knocked Down'),true);
+ assert.equal(W.S.has(shielded,'Knocked Down'),true);
+ assert.equal(W.S.has(guarded,'Ward'),false);
+ assert.equal(W.S.has(guarded,'Knocked Down'),false);
+ assert.equal(W.S.has(fallen,'Knocked Down'),false);
+ assert.equal(adjacent.hp,10);
+ assert.equal(g.actions,before.actions);
+ const reloaded=structuredClone(g);reloaded.round++;
+ delete reloaded.earthshatter1061;
+ ability.preserve(g,reloaded);
+ assert.equal(ability.ready(reloaded,'Aldric'),null);
+ reloaded.equipped.Aldric={};reloaded.equipped.Lyra={Weapon:'EQ020'};
+ assert.equal(ability.ready(reloaded,'Lyra'),null);
+ reloaded.activeEncounter320={token:'earthshatter-next'};
+ reloaded.tiles['1,0'].enemies[0].encounterToken='earthshatter-next';
+ assert.ok(ability.ready(reloaded,'Lyra'));
+ reloaded.tiles['1,0'].enemies=[];
+ assert.equal(ability.ready(reloaded,'Lyra'),null);
+});
+
 test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only protects a local ally of its ready wielder',()=>{
  const {g,enemy}=fixture('E037','Q003'),S=W.S;
  const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true};
@@ -78,9 +116,17 @@ test('EQ026 Judgment checks effective Armor 3, while Protector’s Oath only pro
  g.lyra.x=0;
  assert.equal(W.normalHero(g,'Lyra').armor,1);
  assert.equal(W.normalHero(g,'Lyra',{heroStats:()=>({armor:5})}).armor,5);
+ g.conditions.push({id:'SE019'});
+ assert.equal(W.normalHero(g,'Lyra').armor,0);
+ S.remove(g,'Disarmed');
+ assert.equal(W.normalHero(g,'Lyra').armor,1);
  g.conditions.push({id:'SE013'});
  assert.equal(W.normalHero(g,'Lyra').armor,0);
  S.remove(g,'Exhausted');
+ assert.equal(W.normalHero(g,'Lyra').armor,1);
+ g.lyra.temporalStasis33611={};
+ assert.equal(W.normalHero(g,'Lyra').armor,0);
+ delete g.lyra.temporalStasis33611;
  assert.equal(W.normalHero(g,'Lyra').armor,1);
  g.equipmentLoot33612={exhausted:true};
  assert.equal(W.normalHero(g,'Lyra').armor,0);
