@@ -17,7 +17,7 @@ function pending(){
  // A paused Undertow is waiting for this very First Visit. Other pending effects still take priority.
  const pendingHeroEffect=gg&&globalThis.ascHealingSummonsRules33627?.hasPending(gg,h,{includeUndertow:entry?.hero!==h});
  return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||
-  encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||
+  forestEntryFor(gg)?.resolvingOpening||encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||
   (gg?.autoRoundResolving3259&&!forestEntryFor(gg))||
   globalThis.ascRoomPhaseWorker33625?.executing?.());
 }
@@ -466,7 +466,7 @@ function tick(){
  if(offer||manualOffer)show(offer||manualOffer);else if(dialog&&currentOffer?.stage!=='reserved')close()
 }
 function schedule(){if(!scheduled){scheduled=true;setTimeout(tick,30)}}
-async function resolveForcedForestEntry(gg,tileKey,h){
+async function resolveForcedForestEntry(gg,tileKey,h,resolveOpening){
  const tile=gg.tiles?.[tileKey],stamp=tile?.firstReveal33627;
  if(online()||gg!==game()||forcedForestEntry||gg.campaign?.currentQuest!=='Q005'||gg.phase!=='World Phase'||
     tile?.id!=='L001'||tile.visited||!tile.revealResolved||!stamp?.weatheredMap1061||stamp.hero!==h||stamp.round!==gg.round)return;
@@ -476,6 +476,10 @@ async function resolveForcedForestEntry(gg,tileKey,h){
   const [x,y]=tileKey.split(',').map(Number);
   window.triggerFirstVisitIfEligible(tile,x,y,h);
   while(gg===game()&&forcedForestEntry===entry){
+   if(!pEnc&&resolveOpening&&globalThis.ascEncounterEffects1070?.pendingWolfRiderSweep?.(gg)){
+    entry.resolvingOpening=true;
+    try{await resolveOpening()}finally{entry.resolvingOpening=false}
+   }
    const row=R.rows(gg).L001;
    if(!pEnc&&!['waiting','ready','steps'].includes(row?.stage))break;
    await new Promise(resolve=>setTimeout(resolve,40));

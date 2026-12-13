@@ -693,7 +693,7 @@ async function continueRocketBoots(){
 async function cardMoveEntryChoices(h,tileKey,choices,alwaysChooseFog=false){
  const entry={},t=g.tiles[tileKey];
  if(!t)return null;
- if(t.id==='L043'&&(alwaysChooseFog||t.hiddenMovementByHero33627?.[h]!==g.round)){
+ if(t.id==='L043'&&(alwaysChooseFog||R.cardMoveFogChoice1061(g,h,t))){
   entry.fog=await choices.choose(['Hidden','Armor'],'Foggy Meadow: choose the Movement benefit',x=>x==='Hidden'?'Gain Hidden':'Gain +1 Armor',true);
   if(!entry.fog)return null;
  }
@@ -792,7 +792,7 @@ async function playChosenCard(card,h,choices){
  }
  const moveCard=R.CARDS[card.id];
  if(R.isMoveCard(card.id)){
-  const destinations=R.moveCardDestinations(g,h,card.id);
+  const destinations=R.moveCardDestinations(g,h,card.id,card.uid);
   if(!destinations.length){const error=`${moveCard.name} needs a legal connected revealed Location and enough Actions to Move.`;log(error);return {error}}
   const chosen=await choose(destinations,`${moveCard.name}: choose a connected revealed Location (Cancel keeps the card)`,
    move=>move.t.name+(move.cost?` · ${move.cost} extra Action${move.cost===1?'':'s'}`:''),true);

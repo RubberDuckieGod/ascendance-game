@@ -3444,7 +3444,8 @@ async function resolveForcedForestFirstVisit1061(game,tileKey,hero){
  // Encounter and Arrival reducers can replace the board, while this Enemy phase
  // still holds references from before the First Visit.
  const enemies=new Map(W.all(game,true).map(({uid,en})=>[uid,en]));
- try{await window.ascFirstVisitRuntime1061.resolveForcedForestEntry(game,tileKey,hero)}
+ try{await window.ascFirstVisitRuntime1061.resolveForcedForestEntry(game,tileKey,hero,
+  ()=>resolveForestSweepOpenings1061(game,tileKey))}
  finally{
   if(G()===game)for(const {uid,en,t} of W.all(game,true)){
    const original=enemies.get(uid);
@@ -3483,8 +3484,29 @@ async function settlePhaseQuietRespite1061(game,entry){
   triggerFirstVisitIfEligible(game.tiles[entry.toKey],x,y,hero);
  }
 }
-async function drain(elaraGroups){
- if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
+async function resolveForestSweepOpenings1061(game,tileKey){
+ const encounters=window.ascEncounterEffects1070;
+ const belongs=effect=>effect&&Object.values(game.printedHazardCombat1070||{}).some(row=>
+  row.cardId==='EN023'&&row.firstVisitTileKey===tileKey&&row.round===game.round&&row.stage==='combat'&&
+  row.enemyIds.includes(effect.targetUid));
+ let effect=encounters.pendingWolfRiderSweep(game);
+ if(!belongs(effect))return;
+ // The outer drain is waiting on this Arrival. Keep its following work parked
+ // while the linked opening and its deferred movement finish in natural order.
+ const following=pending.splice(0);
+ try{
+  while(G()===game&&belongs(effect)){
+   pending.push(copy(effect));
+   await drainPendingEnemyEffects1061();
+   const next=encounters.pendingWolfRiderSweep(game);
+   if(pending.length||next?.id===effect.id)break;
+   effect=next;
+  }
+ }finally{pending.push(...following)}
+}
+
+async function drainPendingEnemyEffects1061(elaraGroups){
+ let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
   else if(e.type==='temporalStasisDefeat1061'&&e.game===gg)await settleAbilityStasis1061(e);
   else if(e.type==='stormwovenReprisal1061')await stormwovenReprisal(e);
@@ -3546,7 +3568,13 @@ async function drain(elaraGroups){
     if(pendingToll)W.apply(gg,pendingToll,{...opts,discardIndex});
    }
   }else if(e.type==='pendingStatusRoll'){const en=W.find(gg,e.targetUid)?.en;if(en)addCond(en,e.status)}
- }await settleShadowReactions()}finally{draining=false}
+ }await settleShadowReactions();
+}
+
+async function drain(elaraGroups){
+ if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;
+ draining=true;
+ try{await drainPendingEnemyEffects1061(elaraGroups)}finally{draining=false}
  if(G()){
   if(!boundObjectiveRoom()&&Charge.resume(G()))mpScheduleState();
   render();

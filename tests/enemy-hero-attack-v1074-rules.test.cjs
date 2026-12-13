@@ -454,7 +454,7 @@ test('EQ035 Sweeping Arc recognizes only the exact approved local Lyra Basic Att
  const hero='Lyra',cardUid='physical-card';
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ035',melee:true,ranged:false,
   equipmentCardUid1061:cardUid};
- for(const cardId of ['H002-001','H002-003','H002-005','H002-016','H002-020']){
+ for(const cardId of ['H002-001','H002-002','H002-003','H002-005','H002-016','H002-020']){
   const event={...attack,equipmentCard1061:cardId},proof={cardUid,cardId};
   assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event,proof),'EQ035',cardId);
   assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event),null);
@@ -462,10 +462,31 @@ test('EQ035 Sweeping Arc recognizes only the exact approved local Lyra Basic Att
   assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event,{...proof,cardUid:'replacement-card'}),null);
   assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...event,grant:{}},proof),null);
  }
- for(const cardId of ['H002-002','H002-006','H002-010','H010-001','H001-003'])
+ for(const cardId of ['H002-004','H002-006','H002-010','H010-001','H001-003'])
   assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...attack,equipmentCard1061:cardId},{cardUid,cardId}),null);
  game.lyra.conditions=['Disarmed'];
  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...attack,equipmentCard1061:'H002-001'},{cardUid,cardId:'H002-001'}),null);
+});
+
+test('EQ035 Backstab quotes its printed pre-Attack Stealth bonus independently of concealment and Sweeping Arc',()=>{
+ const Twin=require('../public/twinfang-flurry-1061.js');
+ const game=fixture('Lyra'),hero='Lyra';
+ game.equipped.Lyra.Weapon='EQ035';
+ game.divineBlessing_Lyra=1;
+ const enemy={...W.C.get('E001'),enemyId:'E001',enemyUid1074:'backstab-preview',armor:2,hp:20,conditions:['Exposed']};
+ game.tiles['0,0'].enemies=[enemy];
+ const target={key:'0,0',en:enemy};
+ const base=A.preview(game,hero,{key:target.key}).attackValue;
+ const attack={eventId:'glaive-backstab-preview',attackerId:hero,attackerKind:'hero',weaponAttack:true,isAttack:true,
+  weaponId:'EQ035',melee:true,ranged:false,equipmentCard1061:'H002-002',equipmentCardUid1061:'actual-backstab'};
+ for(const [name,bonus] of [['Hidden',0],['Stealth',2]]){
+  const trial=structuredClone(game),unit=W.find(trial,'backstab-preview',false).en;
+  trial.lyra.conditions=[name];trial.lyra.stealth=name==='Stealth';
+  const quote=Twin.backstabPrimary(trial,hero,{...target,en:unit},attack);
+  assert.equal(quote.attackValue,base+1+bonus);
+  assert.equal(quote.damage,base+1+bonus-enemy.armor);
+  assert.equal(trial.divineBlessing_Lyra,0);
+ }
 });
 
 test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
