@@ -4146,7 +4146,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(attack.titanBasic1061===true){
    const paid=store.heroActionSpends?.Garruk;
    if(hero!=='Garruk'||attack.attackerId!==hero||attack.isAttack!==true||attack.equipmentRider1061||
-      attack.equipmentCard1061||attack.grant||titanOffer||!garrukTitan1061.active(trial)||g.roomAuthority3300?.turnHero!==hero||
+      attack.equipmentCard1061&&!(lanceBasic&&attack.equipmentCard1061==='BASIC')||
+      attack.grant||titanOffer||!garrukTitan1061.active(trial)||g.roomAuthority3300?.turnHero!==hero||
       String(cmd.weaponAttack33621?.enemyId||'')!==id||
       paid?.activation!==enemyGrantActivation1074(trial,hero)||!(paid.titanBasicPaid1061>0))
     return {error:'Titan Unbound requires one current paid Basic Attack by Garruk.'};
@@ -13195,7 +13196,7 @@ wss.on('connection',ws=>{
    if(enemyWorld1074.pendingShieldChargePush1061(g,hero)){reject('Choose the Shield Charge Push destination first.');return}
    if(pendingSkewerForTurn1061(g,hero)&&!skewerMove&&!momentumMove&&!equipmentMovementChoice&&
       !['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve Skewer before taking another action.');return}
-   if(noWitnesses1061.pending(g,hero)&&!noWitnesses&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){
+   if(noWitnesses1061.pending(g,hero)&&!noWitnesses&&!skewerMove&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){
     reject('Finish the current No Witnesses choice first.');return;
    }
    const freeWard=placeArcaneWard&&cmd.runicTimeStop1061&&resolveRunicTimeStopCard1061(g,hero,cmd.runicTimeStop1061);
@@ -13209,8 +13210,8 @@ wss.on('connection',ws=>{
    if(!citadelAnswer&&kaelBeyond1061.pending(g,hero)&&!kaelBeyond&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish Beyond Motion before starting another Action.');return}
    if(!citadelAnswer&&garrukRampage1061.current(g,hero)&&!rampageStrike&&!equipmentMovementChoice&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Rampage Attack first.');return}
    if(!citadelAnswer&&drivingAssault1061.current(g,hero)&&!drivingChoice&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish the current Driving Assault effect first.');return}
-   if(!citadelAnswer&&garrukTitan1061.pending(g,hero)&&!titanExtra&&!furyFollowUp&&!momentumMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Titan Unbound follow-up first.');return}
-   if(!citadelAnswer&&garrukFury1061.pending(g,hero)&&!furyFollowUp&&!momentumMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the Relentless Fury choice first.');return}
+   if(!citadelAnswer&&garrukTitan1061.pending(g,hero)&&!titanExtra&&!furyFollowUp&&!momentumMove&&!skewerMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Titan Unbound follow-up first.');return}
+   if(!citadelAnswer&&garrukFury1061.pending(g,hero)&&!furyFollowUp&&!momentumMove&&!skewerMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the Relentless Fury choice first.');return}
    if(garrukMomentum1061.pending(g,hero)&&!momentumMove&&!skewerMove&&!rampageStrike&&!equipmentMovementChoice&&!fv&&!maulOfTheMountain1061.pending(g).length&&
       !['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Choose or decline Reckless Momentum first.');return}
    if(momentumMove&&(r.enemyActivation1074||pendingEnemyActivation1074(g)||maulOfTheMountain1061.pending(g,hero).length||garrukMomentum1061.blockedByRampage(g,hero))){
@@ -14070,7 +14071,7 @@ wss.on('connection',ws=>{
      }
      if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(momentumMove||skewerMove||swiftCraftMove||fadeAwayChoice||flurryChoice||cardTwinDecline)t.pendingByHero[hero]=
       healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero]||
-      !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||
+      !!noWitnesses1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||
       !!garrukMomentum1061.pending(trial,hero)||!!dragonLanceSkewer1061.pending(trial,hero);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||disguiseMove||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukMomentum1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
@@ -15198,6 +15199,8 @@ wss.on('connection',ws=>{
     enemyProof1074.verifiedAttackers.add(hero);
    }
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
+   // Keep the validated card cost before a pending combat choice republishes turn state.
+   if(localStrike)t.actions[hero]=getHeroActions3300(g,hero);
    const divineResolve=enemyProof1074.divineResolve||[];
    const divineChoice=divineResolve.length>0&&healingSummons33627.hasPending(g,hero);
    const rowanArrow=enemyProof1074.rowanArrow1061;

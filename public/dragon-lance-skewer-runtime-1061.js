@@ -16,10 +16,12 @@
     return offer ? { game, rules, scope: root.ascEnemyWorld1074.scope(game), room, hero, offer } : null;
   }
 
-  function busy() {
-    const game = gameNow(), rules = root.ascDragonLanceSkewer1061;
-    const hero = heroNow(roomNow());
-    return Boolean(game && rules && hero && rules.pending(game, hero));
+  function busy(hero) {
+    const game = gameNow(), rules = root.ascDragonLanceSkewer1061, room = roomNow();
+    hero ??= heroNow(room);
+    if (!game || !rules || !hero) return false;
+    return Boolean(rules.pending(game, hero) || prompting?.hero === hero && prompting.room === room &&
+      (room ? prompting.scope === root.ascEnemyWorld1074.scope(game) : prompting.game === game));
   }
 
   function render() {

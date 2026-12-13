@@ -456,6 +456,79 @@ test('EQ033 room saves an uncharged Skewer Move and charges a paid return Attack
   returned:{position:'0,0',actions:1,crossings:2},lethalDamage:[1,3],remainingActions:0,skewer:final[rules.field][hero]}));
 });
 
+for(const [ability,hero,xp,op,moduleName] of [
+ ['No Witnesses','Lyra',11900,'LYRA_NO_WITNESSES_1061','lyra-no-witnesses'],
+ ['Titan Unbound','Garruk',13500,'TITAN_UNBOUND_EXTRA_1061','garruk-titan-unbound'],
+ ['Relentless Fury','Garruk',4400,'GARRUK_RELENTLESS_FURY_1061','garruk-relentless-fury'],
+])test(`EQ033 concurrent Skewer and ${ability} settle in order without spending another Action`,async()=>{
+ const skewer=require('../public/dragon-lance-skewer-1061.js');
+ const followUp=require('../public/'+moduleName+'-1061.js');
+ const momentum=require('../public/garruk-reckless-momentum-1061.js');
+ const titan=ability==='Titan Unbound',garruk=hero==='Garruk';
+ const {a:wearer,b:peer}=await room('E001',{owner:hero,enemy:{hp:1,max:1,maxHp:1,armor:50},setup(g,source){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.xp[hero]=xp;
+  g.equipped[hero]={Weapon:'EQ033',Accessory:[]};
+  if(garruk){
+   g.heroRuntimeStates={[hero]:{hp:titan?14:6,maxHp:14,x:0,y:0,actions:3,conditions:[],hand:[],deck:[],discard:[]}};
+   g.inventory[hero]=[{id:'LT015',key:'loot:LT015',kind:'loot',qty:1}];
+   g.tiles['0,0'].enemies.push({...copy(source),name:'Second Raider',enemyUid1074:'second-skewer-raider',hp:16,max:16,armor:0});
+  }
+ }});
+ const read=async()=>(await peer.canonical()).data.game;
+ if(titan){
+  const start=await wearer.rpc('MECHANICS_COMMAND','TITAN_UNBOUND_START_1061');
+  assert.equal(start.type,'MECHANICS_COMMAND_ACK',start.data.reason);
+ }
+ if(garruk){
+  const smoke=await wearer.rpc('MECHANICS_COMMAND','SMOKE_BOMB_1061',{itemKey:'loot:LT015'});
+  assert.equal(smoke.type,'MECHANICS_COMMAND_ACK',smoke.data.reason);
+ }
+ const baseline=await read(),source=one(baseline),enemyId=source.roomEnemyId3301;
+ const marker=require('node:crypto').randomUUID(),eventId='concurrent-skewer-attack';
+ const pay=await wearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,
+  reason:titan?'titan-basic-attack-payment':'dragon-lance-basic-attack-payment',
+  combatPending33621:true,transaction:'33621',dragonLanceBasic1061:marker});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const attack=await wearer.rpc('COMBAT_COMMAND','',{weaponAttack33621:{enemyId},
+  changes:[{enemyId,hpDelta:-1,remove:true}],enemyEvents1074:[{
+   enemyId,incoming:1,afterDamage:1,beforeState:source.enemyState1074,
+   attack:{eventId,dragonLanceBasic1061:marker,equipmentCard1061:'BASIC',weaponId:'EQ033',attackerId:hero,
+    attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical',
+    ...(titan?{titanBasic1061:true}:{})},
+  }]});
+ assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+ const offered=await read(),offer=skewer.pending(offered,hero),next=followUp.pending(offered,hero);
+ assert.ok(offer);assert.ok(next);
+ const resolveFollowUp=()=>wearer.rpc('MECHANICS_COMMAND',op,garruk?
+  {offerId:next.id,targetId:one(offered).roomEnemyId3301}:{eventId:next.eventId,choice:'decline'});
+ assert.match((await resolveFollowUp()).data.reason,/Resolve Skewer/);
+ const choice=await wearer.rpc('MECHANICS_COMMAND',skewer.op,{offerId:offer.id,tileKey:garruk?null:'1,0'});
+ assert.equal(choice.type,'MECHANICS_COMMAND_ACK',choice.data.reason);
+ assert.equal(choice.data.turn.pendingByHero[hero],true);
+ const afterSkewer=await read();
+ assert.equal(skewer.pending(afterSkewer,hero),null);
+ assert.deepEqual(followUp.pending(afterSkewer,hero),next);
+ assert.equal(S.body(afterSkewer,hero).actions,S.body(baseline,hero).actions-1);
+ assert.equal(W.key(S.position(afterSkewer,hero)),garruk?'0,0':'1,0');
+ const entry=choice.data.result.entryReceipt;
+ if(entry){
+  const complete=await wearer.rpc('MECHANICS_COMMAND','CARD_ENTRY_COMPLETE',{entryId:entry.id,tileKey:entry.tileKey});
+  assert.equal(complete.type,'MECHANICS_COMMAND_ACK',complete.data.reason);
+ }
+ const move=momentum.pending(afterSkewer,hero);
+ if(move){
+  const declined=await wearer.rpc('MECHANICS_COMMAND',momentum.op,{offerId:move.id,tileKey:null});
+  assert.equal(declined.type,'MECHANICS_COMMAND_ACK',declined.data.reason);
+ }
+ const settled=await resolveFollowUp();
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ const final=await read();
+ assert.equal(followUp.pending(final,hero),null);
+ assert.equal(S.body(final,hero).actions,S.body(baseline,hero).actions-1);
+ if(garruk)assert.ok(one(final).hp<one(offered).hp);
+});
+
 test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor Knocked Down only once',async()=>{
  const ability=W.earthshatter1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12},setup(g,first){

@@ -872,7 +872,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  }
  const titan=window.ascGarrukTitan1061;
  if(event.isAttack&&event.attackerId==='Garruk'&&heroAttack?.owlbearBasic1061===true&&
-    !event.equipmentRider1061&&!event.grant&&!event.equipmentCard1061&&titan?.active(gg))
+    !event.equipmentRider1061&&!event.grant&&
+    (!event.equipmentCard1061||event.equipmentCard1061==='BASIC'&&event.weaponId==='EQ033'&&!!event.dragonLanceBasic1061)&&titan?.active(gg))
   event.titanBasic1061=true;
  const boltIntent=event.explosiveBoltIntent1061;
  delete event.explosiveBoltIntent1061;
@@ -6443,6 +6444,7 @@ let momentumPrompted1061=null;
 function renderRecklessMomentum1061(){
  const game=G(),rules=window.ascGarrukRecklessMomentum1061,hero=controlledHero(),offer=rules?.pending(game,hero);
  if(!offer||momentumPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+    window.ascDragonLanceSkewerRuntime1061?.busy(hero)||
     window.ascMaulOfTheMountain1061?.pending(game,hero).length||
     rules.blockedByRampage(game,hero)||window.ascHealingSummonsRules33627?.hasPending(game,hero))return;
  momentumPrompted1061=offer.id;
@@ -6513,6 +6515,7 @@ let furyPrompted1061=null;
 function renderRelentlessFury1061(){
  const rules=window.ascGarrukRelentlessFury1061,game=G(),h=controlledHero(),offer=rules?.pending(game,h);
  if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,h)||window.ascMaulOfTheMountain1061?.pending(game).length||furyPrompted1061===offer.id||boundObjectiveRoom()&&!online()||
+    window.ascDragonLanceSkewerRuntime1061?.busy(h)||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!==h||
     window.ascHealingSummonsRules33627?.hasPending(game,h))return;
  furyPrompted1061=offer.id;
@@ -6544,6 +6547,7 @@ function renderTitanFollowUp1061(){
  if(!game)return;
  const offer=titan?.pending(game,controlledHero());
  if(!offer||window.ascGarrukRecklessMomentum1061?.pending(game,'Garruk')||window.ascMaulOfTheMountain1061?.pending(game).length||window.ascGarrukRelentlessFury1061?.pending(game,'Garruk')||titanPrompted1061===offer.id||
+    window.ascDragonLanceSkewerRuntime1061?.busy('Garruk')||
     online()&&window.ascRoomTurn33618?.state()?.turnHero!=='Garruk')return;
  titanPrompted1061=offer.id;
  queueMicrotask(async()=>{
