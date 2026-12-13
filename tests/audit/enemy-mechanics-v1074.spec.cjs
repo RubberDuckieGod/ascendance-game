@@ -15158,6 +15158,67 @@ for(const hosted of [false,true])test(`H010-001 and H010-007 Mira's printed paid
  }finally{await room.close();}
 });
 
+function miraExplosiveChargeView(game=g){
+ const mira=game.heroRuntimeStates.Mira;
+ const copies=cards=>cards.filter(card=>card.id==='H010-005').map(card=>card.uid);
+ return {round:game.round,actions:mira.actions,hand:copies(mira.hand),deck:copies(mira.deck),discard:copies(mira.discard),
+  pending:!!mira.miraAttack1069,targets:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>(tile.enemies||[]).map(enemy=>[
+   enemy.name,{hp:enemy.hp,burning:(enemy.conditions||[]).some(condition=>(condition?.name??condition)==='Burning'),
+    ethereal:enemy.enemyState1074?.receipts?.EtherealForm??null},
+  ])))};
+}
+
+for(const hosted of [false,true])for(const prevented of [false,true])test(
+ `H010-005 Explosive Charge ${prevented?'leaves a fully prevented Attack unburned':'burns after a damaging Attack'} in ${hosted?'a room':'solo'}`,async({browser},info)=>{
+ const hero='Mira',cardId='H010-005',targetName=prevented?'Forest Spirit':'Charge Raider';
+ const room=await setup(browser,{party:hosted?[hero,'Aldric']:[hero],actor:hero,allowSocketPeer:true,cards:{Mira:[cardId,cardId]},
+  tiles:{'1,0':{id:'L001',name:'Forest Path'},'2,0':{id:'L003',name:'Woodland Clearing'},'3,0':{id:'L006',name:'Goblin Lookout'}},
+  enemies:[
+   {id:prevented?'E031':'E001',key:'2,0',patch:{name:targetName,hp:30,max:30,maxHp:30,armor:1}},
+   {id:'E002',key:'2,0',patch:{name:'Nearby Archer',hp:30,max:30,maxHp:30,armor:0}},
+   {id:'E004',key:'3,0',patch:{name:'Out-of-range Scout',hp:30,max:30,maxHp:30,armor:0}},
+  ]},hosted);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});}
+ const hand=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Explosive Charge\b/});
+ const target=owner.getByRole('dialog',{name:'Explosive Charge: choose an Enemy',exact:true});
+ const read=page=>page.evaluate(miraExplosiveChargeView);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>miraExplosiveChargeView(await room.peer.state())).toEqual(expected);
+ };
+ try{
+  const before=await read(owner),[kept,played]=before.hand;
+  const openTarget={hp:30,burning:false,ethereal:null};
+  expect(before).toMatchObject({actions:3,deck:[],discard:[],pending:false,
+   targets:{[targetName]:openTarget,'Nearby Archer':openTarget,'Out-of-range Scout':openTarget}});
+  const print=await owner.evaluate(cardId=>{
+   const deck=buildHeroRuntimeDeck('Mira');
+   return {attack:extraAttack('Mira'),deckSize:deck.length,copies:deck.filter(card=>card.id===cardId).map(card=>card.uid).sort()};
+  },cardId);
+  expect(print.deckSize).toBe(30);expect(print.copies).toEqual([kept,played].sort());
+  expect(new Set(print.copies).size).toBe(2);
+  await expect(hand).toHaveCount(2);
+  await hand.nth(1).click();
+  await expect(target.getByRole('button',{name:/Nearby Archer/})).toBeVisible();
+  await expect(target.getByRole('button',{name:/Out-of-range Scout/})).toHaveCount(0);
+  await target.getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await hand.nth(1).click();
+  await chooseAttackTarget(owner,'Explosive Charge: choose an Enemy',targetName);
+  const after={...before,actions:1,hand:[kept],discard:[played],targets:{...before.targets,[targetName]:{
+   hp:prevented?30:30-(print.attack+2-1),burning:!prevented,ethereal:prevented?String(before.round):null,
+  }}};
+  await check(after);
+  const resumedIndex=hosted&&!room.peer?1:0;
+  await reload(room,resumedIndex,{claimTurn:false});
+  await check(after);
+  expect(dialogs).toEqual([]);
+  await info.attach('mira-explosive-charge-named-physical-copy',{contentType:'application/json',
+   body:JSON.stringify({hosted,prevented,socketPeer:!!room.peer,print,before,after,restored:await read(room.pages[resumedIndex]),dialogs})});
+ }finally{await room.close();}
+});
+
 for(const {multi,prevented=false,decline=false} of [
  {multi:false},{multi:false,prevented:true},{multi:true},{multi:true,prevented:true},{multi:true,decline:true},
 ])test(`EQ041 native ${multi?'hosted':'solo'} Lyra Quick Strike ${decline?'keeps the card on Cancel and can decline Twin Strike':prevented?'opens Twin Strike after an Ethereal Form hit':'opens Twin Strike after the paid hit'}`,async({browser},info)=>{
