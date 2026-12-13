@@ -15083,6 +15083,81 @@ for(const multi of [false,true])test(
  }finally{await room.close();await phaseCompletion?.catch(()=>{})}
 });
 
+for(const scenario of ['choose','decline','occupied'])test(
+ `SD005 solo Forest Path First Visit after actual Q005 Crushing Blow ${scenario}`,async({browser},info)=>{
+ const hero='Lyra';
+ const room=await setup(browser,{quest:'Q005',party:['Aldric',hero],actor:'Aldric',
+  heroes:{Aldric:{key:'-2,0'},Lyra:{key:'0,0'}},questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  cards:{[hero]:['H002-002']},deckCards:{[hero]:['H002-003','H002-004','H002-005','H002-006','H002-007','H002-008','H002-009']},
+  encounterCard:'EN030',encounterFixedSeverity:2,
+  tiles:{'-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:false,E:true}},
+   '1,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:true,E:false},enc:true,
+    encounterLevel:1,visited:false,firstVisitUsed:false,firstVisitTriggered:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Fresh Tracks — Choose 1 Enemy in a connected revealed Location. That Enemy gets −1 Movement until the end of the round.'},
+   '2,0':{edges:{W:false,E:false}}},enemies:[{id:'E010',key:'0,0',patch:{hp:20,max:20,move:0,range:0}},
+    ...(scenario==='occupied'?[{id:'E001',key:'1,0',patch:{hp:20,max:20,move:0,range:0,conditions:['Stunned']}}]:[])]});
+ const [page]=room.pages;
+ const visit=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L001"]');
+ const state=()=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'],chief=g.tiles['0,0'].enemies.find(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E010');
+  const cards=zone=>(zone||[]).map(card=>[card.id,card.uid]);
+  return {round:g.round,phase:g.phase,reveal:tile.firstReveal33627??null,visited:!!tile.visited,
+   blocked:!!tile.weatheredForestFirstVisitBlocked1061,actions:heroActionCount('Lyra'),
+   visit:ascFirstVisit1061.rows(g).L001??null,
+   pending:pEnc&&{source:pEnc.source,id:pEnc.card?.id,hero:pEnc.origin?.hero,level:tile.encounterLevel},
+   encounterDeck:g.encDeck.map(card=>card.id),encounterDiscard:g.encDiscard.map(card=>card.id),
+   hand:cards(g.lyraHand),deck:cards(g.lyraDeck),discard:cards(g.lyraDiscard),
+   penalty:chief?.locationMovePenaltyRound??null};
+ });
+ let completion;
+ try{
+  const before=await state();
+  expect(before).toMatchObject({visit:null,reveal:null,visited:false,encounterDeck:['EN030'],encounterDiscard:[]});
+  completion=finishRound(room);completion.catch(()=>{});
+  const fresh=page.getByRole('dialog',{name:'Fresh Tracks',exact:true});
+  await expect(fresh).toBeVisible();await expect(visit).toBeHidden();
+  expect(await state()).toMatchObject({round:before.round,visit:null,pending:null,encounterDeck:['EN030']});
+  await fresh.getByRole('button',{name:'Goblin War Chief',exact:true}).click();
+  if(scenario==='occupied'){
+   await completion;
+   await expect(visit).toBeHidden();
+   expect(await state()).toMatchObject({blocked:true,visited:false,visit:null,pending:null,penalty:before.round,
+    encounterDeck:['EN030'],encounterDiscard:[]});
+  }else{
+   await expect.poll(async()=>(await state()).pending).toEqual({source:'First Visit',id:'EN030',hero,level:1});
+   await expect(visit).toBeHidden();
+   const resolving=await state();
+   expect(resolving).toMatchObject({round:before.round,phase:'World Phase',penalty:before.round,
+    reveal:{hero,round:before.round,weatheredMap1061:true},visit:{hero,stage:'waiting'},encounterDeck:[],encounterDiscard:[]});
+   await page.locator('#resolveEnc').click();
+   await expect(visit.getByRole('heading',{name:'Trailside Bearings',exact:true})).toBeVisible();
+   expect(await state()).toMatchObject({round:before.round,phase:'World Phase',pending:null,visit:{hero,stage:'ready'},
+    encounterDeck:[],encounterDiscard:['EN030']});
+   if(scenario==='choose'){
+    await visit.getByRole('button',{name:/^Lyra — /}).click();
+    await visit.getByRole('button',{name:'Backstab',exact:true}).click();
+    await visit.getByRole('button',{name:'Confirm selection',exact:true}).click();
+   }else await visit.getByRole('button',{name:'Decline this feature',exact:true}).click();
+   await completion;
+   await expect(visit).toBeHidden();
+   const resolved=await state();
+   expect(resolved).toMatchObject({round:before.round+1,phase:'Hero Phase',pending:null,visited:true,
+    visit:{hero,owner:hero,stage:'used'},encounterDeck:[],encounterDiscard:['EN030']});
+   if(scenario==='decline'){
+    expect(resolved.visit.declined).toBe(true);
+    expect(resolved.hand.some(card=>card[1]===before.hand[0][1])).toBe(true);
+    expect(resolved.discard).toEqual(before.discard);
+   }else{
+    expect(resolved.hand.some(card=>card[1]===before.deck[0][1])).toBe(true);
+    expect(resolved.discard).toContainEqual(before.hand[0]);
+    expect(resolved.hand).not.toContainEqual(before.hand[0]);
+   }
+  }
+  await info.attach('forest-path-forced-first-visit',{contentType:'application/json',body:JSON.stringify({scenario,before,final:await state()})});
+ }finally{await room.close();await completion?.catch(()=>{})}
+});
+
 for(const hosted of [false,true])test(`SD005 ${hosted?'hosted':'solo'} Foggy Meadow First Visit and Lost Traveler use the actual entrant`,async({browser},info)=>{
  const hero='Lyra',key='1,0';
  const room=await setup(browser,{quest:'Q005',party:hosted?[hero,'Aldric']:[hero],actor:hero,
