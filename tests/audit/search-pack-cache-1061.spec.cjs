@@ -34,7 +34,7 @@ async function search(page,ui,id){
 async function prepare(page){
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
- await page.goto('/');
+ await page.goto('/',{waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascSearchPackCache1061&&window.ascRoomTurn33618);
  return errors;
 }
@@ -151,7 +151,7 @@ test('SD027 hosted keeps the exact Ancient Ruins Search card through live owner 
 
 test('SD009 solo Old Battlefield returns one drawn Rare Equipment to the bottom for 25 Gold',async({page})=>{
  const errors=await prepare(page),ui=controls.desktop;
- await local(page,{id:'SD009',site:'L039'});
+ await local(page,{id:'SD009',site:'L039',actions:2});
  const equipment={Rare:['EQ005','EQ010'],'Legendary Artifact':['EQ012']};
  await page.evaluate(stock=>{
   g.equipmentDecks=stock;
@@ -167,7 +167,7 @@ test('SD009 solo Old Battlefield returns one drawn Rare Equipment to the bottom 
  await expect.poll(()=>page.evaluate(()=>({
   paid:runtimeHeroState('Rowan').actions,search:g.tiles['0,0'].searchCount,gold:g.gold,
   inventory:g.inventory.Rowan,discard:g.partySearchDiscard1058.map(card=>card.id)
- }))).toMatchObject({paid:0,search:1,gold:42,inventory:[],discard:['SD002','SD009']});
+ }))).toMatchObject({paid:1,search:1,gold:42,inventory:[],discard:['SD002','SD009']});
  const after=await page.evaluate(()=>g.equipmentDecks);
  expect(after['Legendary Artifact']).toEqual(['EQ012']);
  expect(after.Rare.slice().sort()).toEqual(['EQ005','EQ010']);
@@ -179,7 +179,7 @@ for(const decision of ['Keep','Leave'])test(`SD009 solo Road can ${decision} a s
  const errors=await prepare(page),ui=controls.desktop;
  const dialogs=[];
  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
- await local(page,{id:'SD009',site:'L052',quest:'Q013'});
+ await local(page,{id:'SD009',site:'L052',quest:'Q013',actions:2});
  await page.evaluate(()=>{g.equipmentDecks={Uncommon:['EQ004'],'Legendary Artifact':['EQ012']};render()});
  await search(page,ui,'SD009');
  const choice=page.getByRole('dialog',{name:'Lost Weapon Bundle',exact:true});
@@ -192,10 +192,10 @@ for(const decision of ['Keep','Leave'])test(`SD009 solo Road can ${decision} a s
   pending:pSearch?.forgottenArmoryOffer1061??null,discard:(g.partySearchDiscard1058||[]).map(card=>card.id)
  });
  const before=await page.evaluate(state);
- expect(before).toMatchObject({actions:0,gold:17,search:0,inventory:[],stock:{Uncommon:[],'Legendary Artifact':['EQ012']},
+ expect(before).toMatchObject({actions:1,gold:17,search:0,inventory:[],stock:{Uncommon:[],'Legendary Artifact':['EQ012']},
   pending:{token:expect.any(String),cards:[{id:'EQ004',rarity:'Uncommon',index:0}]}});
  expect(await page.evaluate(()=>ascendanceCampaignSaves32542.save(true))).toBe(true);
- await page.reload();
+ await page.reload({waitUntil:'domcontentloaded'});
  await page.waitForFunction(()=>window.ascendanceCampaignSaves32542);
  await page.evaluate(()=>{lobbySetMultiplayerControls('local','','Rowan');lobbyClose();ascendanceCampaignSaves32542.open()});
  await page.locator('#saveBody32542 [data-act="continue"]').first().click();
