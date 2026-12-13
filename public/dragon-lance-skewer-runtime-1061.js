@@ -114,6 +114,11 @@
     for (const field of Object.keys(game)) if (!Object.hasOwn(trial, field)) delete game[field];
     Object.assign(game, trial);
     for (const message of messages) root.log?.(message);
+    await processSoloEntry(game, hero, result);
+    return result;
+  }
+
+  async function processSoloEntry(game, hero, result, skewerActivationToken) {
     for (const entry of result.enemyEntries1074 || []) {
       const [x, y] = entry.fromKey.split(',').map(Number), [tx, ty] = entry.toKey.split(',').map(Number);
       root.ascPartyResourceEntry1058?.(entry.hero, { x, y }, { x: tx, y: ty });
@@ -121,10 +126,51 @@
     if (result.entryReceipt) {
       const healing = root.ascHealingSummons33627;
       await healing?.resolvePassives(hero);
-      if (gameNow() === game) await healing?.processEntry(result.entryReceipt);
+      if (gameNow() === game) await healing?.processEntry(result.entryReceipt, { skewerActivationToken });
     }
+  }
+
+  async function chooseEnemyActivation(game, hero, activationToken, isLive) {
+    const rules = root.ascDragonLanceSkewer1061;
+    const turn = rules.enemyTurn(game, activationToken), offer = rules.pending(game, hero, turn);
+    if (!offer || !isLive()) return;
+    const controller = new AbortController(), { signal } = controller;
+    const current = () => !signal.aborted && isLive() && rules.pending(game, hero, rules.enemyTurn(game, activationToken))?.id === offer.id;
+    const timer = setInterval(() => { if (!current()) controller.abort(); }, 100);
+    try {
+      const tileKey = await chooseDestination(offer.destinations, signal);
+      if (!current()) return;
+      const entryChoices = tileKey ? await chooseEntry(game, hero, tileKey, signal) : null;
+      if (!current()) return;
+      const request = { offerId: offer.id, tileKey: entryChoices ? tileKey : null };
+      if (entryChoices) request.entryChoices = { [hero]: entryChoices };
+      // The Enemy resolver still holds references to the live figures and tiles.
+      const result = rules.answer(game, hero, request, { activationToken, commandId: offer.id, log: root.log, random: Math.random });
+      if (result.error) {
+        root.log?.(result.error);
+        rules.answer(game, hero, { offerId: offer.id, tileKey: null }, { activationToken });
+        return;
+      }
+      await processSoloEntry(game, hero, result, activationToken);
+      if (gameNow() === game) root.render?.();
+      return result;
+    } finally {
+      clearInterval(timer);
+      controller.abort();
+    }
+  }
+
+  function applyEnemyActivation(game, hero, hit, accepted) {
+    const rules = root.ascDragonLanceSkewer1061;
+    const { activationToken, attackId, enemyId, tileKey, entryChoices } = accepted;
+    if (activationToken !== hit.activationToken || attackId !== hit.attack.eventId || enemyId !== hit.enemyId)
+      throw Error('The approved Skewer choice does not match this Brace Attack.');
+    const offer = rules.offer(game, hit.attack, hit.result, { attackId, enemyId, hpBefore: hit.hpBefore, activationToken });
+    if (!offer) throw Error('The approved Skewer choice is no longer available.');
+    const result = rules.answer(game, hero, { offerId: offer.id, tileKey, entryChoices }, { activationToken, commandId: attackId, log: root.log });
+    if (result.error) throw Error(result.error);
     return result;
   }
 
-  root.ascDragonLanceSkewerRuntime1061 = { render, busy };
+  root.ascDragonLanceSkewerRuntime1061 = { render, busy, chooseEnemyActivation, applyEnemyActivation };
 })(window);

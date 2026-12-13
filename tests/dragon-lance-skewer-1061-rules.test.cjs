@@ -176,3 +176,66 @@ test('EQ033 Skewer honors SE032 Suppressed at both trigger and confirmation',()=
  assert.deepEqual(game,before);
  assert.equal(Skewer.answer(game,hero,{offerId:offer.id,tileKey:null}).declined,true);
 });
+
+function activateRaider(game,enemyId,{at='0,0',hp=1}={}){
+ const enemy={...structuredClone(C.get('E001')),enemyId:'E001',hp,max:hp,conditions:[],roomEnemyId3301:enemyId};
+ game.tiles[at].enemies.push(enemy);
+ W.activationStart(game,enemy);
+ return {enemy,activationToken:enemy.enemyState1074.activationToken};
+}
+
+test('EQ033 Enemy-turn Skewer keeps one paid crossing per physical activation and serializes it through rollover',()=>{
+ const game=fixture({actions:2});game.phase='Enemy Phase';
+ game.tiles['0,0'].traits=['Difficult Terrain'];
+ const {enemy,activationToken}=activateRaider(game,'activating-raider');
+ const turn=Skewer.enemyTurn(game,activationToken),attack=weaponAttack('brace-kill');
+ const hit=W.damageEnemy(game,enemy,1,attack,{skewerActivationToken:activationToken});
+ assert.equal(hit.actual,1);
+ assert.equal(Skewer.pending(game,hero),null);
+ const offer=Skewer.pending(game,hero,turn);
+ assert.deepEqual(offer.destinations,[{tileKey:'1,0',name:'Ancient Ruins',cost:1}]);
+ const saved=JSON.parse(JSON.stringify(game)),args={offerId:offer.id,tileKey:'1,0'};
+ for(const [actor,token] of [['Lyra',activationToken],[hero,activationToken+'/1'],[hero,activationToken+'0']]){
+  const before=structuredClone(saved);
+  assert.ok(Skewer.answer(saved,actor,args,{activationToken:token}).error);
+  assert.deepEqual(saved,before);
+ }
+ const blocked=structuredClone(saved);blocked.conditions=['Suppressed'];
+ assert.equal(Skewer.pending(blocked,hero,turn).destinations.length,0);
+ assert.ok(Skewer.answer(blocked,hero,args,{activationToken}).error);
+ assert.equal(Skewer.answer(game,hero,args,{activationToken}).cost,1);
+ assert.equal(game.actions,1);
+ assert.equal(W.key(game.hero),'1,0');
+ assert.equal(Skewer.offer(game,weaponAttack('second-hit'),hit,{hpBefore:1,enemyId:'second-foe',activationToken}),null);
+ W.activationEnd(game,enemy);
+ const second=activateRaider(game,'next-raider',{at:'1,0'});
+ W.damageEnemy(game,second.enemy,1,weaponAttack('next-brace'),{skewerActivationToken:second.activationToken});
+ const nextTurn=Skewer.enemyTurn(game,second.activationToken);
+ assert.equal(Skewer.pending(game,hero,nextTurn).id,'next-brace');
+ assert.equal(Skewer.receipt(game,hero,turn).used.attackId,'brace-kill');
+ const after=structuredClone(game);after.round++;after.phase='Hero Phase';
+ Skewer.expire(after);
+ assert.equal(after[Skewer.enemyField].activations[activationToken][hero].used.attackId,'brace-kill');
+ assert.equal(after[Skewer.enemyField].activations[second.activationToken][hero].pending,undefined);
+ assert.equal(Skewer.enemyTurn(after,activationToken),null);
+ assert.ok(Skewer.answer(after,hero,args,{activationToken}).error);
+ after.round++;
+ Skewer.expire(after);
+ assert.equal(after[Skewer.enemyField],undefined);
+});
+
+test('EQ033 Skewer during an immediate Enemy activation does not borrow or increment Hero-turn Charge',()=>{
+ const game=fixture(),{enemy,activationToken}=activateRaider(game,'immediate-raider',{hp:8});
+ W.S.recordEquipmentMove(game,hero,true);W.S.recordEquipmentMove(game,hero,true);
+ assert.equal(W.S.equipmentLocationsMoved1061(game,hero),2);
+ W.damageEnemy(game,enemy,1,weaponAttack('immediate-nonlethal'),{skewerActivationToken:activationToken});
+ assert.equal(enemy.hp,7);
+ assert.equal(Skewer.pending(game,hero),null);
+ game.statusActivation33627.equipmentLocationsMoved1061=1;
+ W.damageEnemy(game,enemy,7,weaponAttack('immediate-kill'),{skewerActivationToken:activationToken});
+ const turn=Skewer.enemyTurn(game,activationToken),offer=Skewer.pending(game,hero,turn);
+ assert.equal(Skewer.answer(game,hero,{offerId:offer.id,tileKey:'1,0'},{activationToken}).cost,0);
+ assert.equal(W.S.equipmentLocationsMoved1061(game,hero),1);
+ assert.equal(W.S.moveActionsUsed(game,hero),1);
+ assert.equal(Skewer.receipt(game,hero),null);
+});
