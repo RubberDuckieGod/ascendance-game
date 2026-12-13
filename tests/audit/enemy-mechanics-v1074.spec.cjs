@@ -489,6 +489,75 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon Lance names a free Skewer Move and counts a paid return toward charged Reach`,async({browser},info)=>{
+ const hero='Aldric';
+ const room=await setup(browser,{party:hosted?[hero,'Lyra']:[hero],actor:hero,turnActions:{[hero]:4},allowSocketPeer:true,
+  equipped:{[hero]:{Weapon:'EQ033'}},tiles:{'0,0':{name:'Lance Starting Road'},'1,0':{name:'Skewer Crossing'}},
+  enemies:[{id:'E001',key:'0,0',patch:{hp:1,max:1,maxHp:1,armor:50}},
+   {id:'E002',key:'-1,0',patch:{hp:3,max:3,maxHp:3,armor:50}}]},hosted);
+ const [owner]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const hero='Aldric',world=ascEnemyWorld1074,rules=ascDragonLanceSkewer1061,row=g[rules.field]?.[hero];
+  return {round:g.round,actor:g.roomAuthority3300?.turnHero??g.activeHero,position:world.key(world.S.position(g,hero)),
+   actions:heroActionCount(hero),locations:world.S.equipmentLocationsMoved1061(g,hero),
+   enemies:Object.fromEntries(world.all(g).map(({en,key})=>[world.enemyId(en),{health:en.hp,tile:key}])),
+   weapon:g.equipped[hero].Weapon,stock:g.equipmentDecks.Epic.filter(id=>id==='EQ033').length,
+   pending:row?.pending??null,used:row?.used??null};
+ });
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const game=await room.peer.state(),row=game.dragonLanceSkewer1061?.[hero];
+   return {round:game.round,actor:game.roomAuthority3300.turnHero,position:world.key(world.S.position(game,hero)),
+    actions:world.S.body(game,hero).actions,locations:world.S.equipmentLocationsMoved1061(game,hero),
+    enemies:Object.fromEntries(world.all(game).map(({en,key})=>[world.enemyId(en),{health:en.hp,tile:key}])),
+    weapon:game.equipped[hero].Weapon,stock:game.equipmentDecks.Epic.filter(id=>id==='EQ033').length,
+    pending:row?.pending??null,used:row?.used??null};
+  }).toEqual(expected);
+ };
+ const skewer=owner.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true});
+ try{
+  const before={round:3,actor:hero,position:'0,0',actions:4,locations:0,
+   enemies:{E001:{health:1,tile:'0,0'},E002:{health:3,tile:'-1,0'}},weapon:'EQ033',stock:0,pending:null,used:null};
+  await check(before);
+  await owner.locator('#attack').click();
+  await chooseAttackTarget(owner,'Choose attack target','Goblin Raider');
+  await expect(skewer).toBeVisible();
+  const {pending}=await read(owner);
+  expect(pending).toMatchObject({id:expect.any(String),attackId:expect.any(String),enemyId:expect.any(String),hero,from:'0,0'});
+  expect(pending.id).toBe(pending.attackId);
+  const attacked={...before,actions:3,enemies:{E002:before.enemies.E002},pending};
+  await check(attacked);
+  const crossing=skewer.getByRole('button',{name:'Skewer Crossing',exact:true});
+  await expect(crossing).toHaveAccessibleDescription('0 Actions');
+  if(room.pages[1])await expect(room.pages[1].getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true})).toBeHidden();
+  await crossing.click();
+  const used={attackId:pending.attackId,enemyId:pending.enemyId,from:'0,0',to:'1,0',cost:0};
+  const skewerMoved={...attacked,position:'1,0',locations:1,pending:null,used};
+  await check(skewerMoved);
+  const origin=owner.locator('#board .tile[data-key="0,0"] .tname');
+  await expect(origin).toHaveText('Lance Starting Road');
+  await origin.click();
+  const returned={...skewerMoved,position:'0,0',actions:2,locations:2};
+  await check(returned);
+  // The Archer is the sole remaining target. Its separate Location exercises printed Reach.
+  await owner.locator('#attack').click();
+  const settled={...returned,actions:1,enemies:{}};
+  await check(settled);
+  await expect(skewer).toBeHidden();
+  await reload(room);
+  await check(settled);
+  await expect(skewer).toBeHidden();
+  expect(dialogs).toEqual([]);
+  await info.attach('dragon-lance-named-skewer-and-reach',{contentType:'application/json',
+   body:JSON.stringify({hosted,socketPeer:!!room.peer,before,attacked,skewerMoved,returned,settled,restored:await read(owner),dialogs})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true]){
  const mode=multi?'room':'solo';
  test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser},info)=>{

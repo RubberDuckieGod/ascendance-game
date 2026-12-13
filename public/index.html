@@ -1965,7 +1965,7 @@ function equipmentRange(hero){
  if(r.includes('ranged'))return 1;
  return 0
 }
-function equipmentRangeLabel(hero){if(['EQ029','EQ030','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
+function equipmentRangeLabel(hero){if(['EQ029','EQ030','EQ033','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
 function equippedAbilityText(hero){
  return equippedDefinitions(hero).flatMap(e=>[e.ability1,e.ability2].filter(Boolean).map(x=>`${e.name}: ${x}`))
 }
@@ -8274,7 +8274,7 @@ rebindResolutionButtons3255();repairEmptyPartyDecks3255();scrollAdventureLogToLa
     if(lobby&&!lobby.classList.contains('hidden'))return false;
     const living=partyHeroes().filter(h=>!heroDefeated(h));
     if(!living.length||!living.every(h=>heroActionCount(h)<=0&&(h!=='Vaelis'||!window.ascArchmageSpellEcho1061?.offer(g,h))&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascShadowfangFadeAway1061?.pending(g,h)&&!window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
-      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
+      !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))))return false;
     // One automatic resolution maximum for a given round. This prevents startup or sync loops.
     if(g.autoRoundResolvedRound32510===g.round)return false;
     if(mpConnected()&&mpMode==='remote'&&mpRole!==partyHeroes()[0])return false;
@@ -8869,9 +8869,9 @@ mpEnsureLocalHero3256=function(){
 
   // PASS / HOLD ACTIONS: Hero is done taking Hero Phase actions but retains Actions for Reactions.
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
-  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
+  function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
-  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h)))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
+  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h)))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
   const _end32521=endTurn;
   endTurn=async function(){let r=await _end32521();if(g?.phase==='Hero Phase'){clearVaelisTempArcane32521();g.passedHeroes32521={};render();mpScheduleState()}return r};
@@ -10191,7 +10191,7 @@ if(typeof addHeroCondition==='function'){
    if(!g||g.phase!=='Hero Phase'||busy()||!authority())return false;ensure();
    const live=partyHeroes().filter(h=>!heroDefeated(h));
    return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??
-    (!(window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
+    (!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
      (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
       !window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h))));
@@ -12859,7 +12859,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
         g.pendingEnemyEvents1074?.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===h);
        const executionerBasic1061=paymentReason.startsWith('executioner-basic-attack-payment:');
        const dragonLanceBasic1061=g.pendingEnemyEvents1074?.find(event=>event.attack?.attackerId===h&&event.attack.dragonLanceBasic1061)?.attack.dragonLanceBasic1061;
-       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),...(caveInMovePayment1061?{caveInMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true||executionerBasic1061||!!dragonLanceBasic1061,...(dragonLanceBasic1061?{dragonLanceBasic1061}:{}),...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,
+       const dragonLanceCard1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.attackerId===h&&event.attack.dragonLanceCard1061);
+       let left=delta;while(left){const step=Math.max(-6,Math.min(6,left));sendCmd3300('ADJUST_ACTIONS',{delta:step,reason:paymentReason,localActions:local,reaction:reactionAllowed&&step<0,...(arrowsMovePayment1061?{arrowsMovePayment1061}:{}),...(oasisMovePayment1061?{oasisMovePayment1061}:{}),...(caveInMovePayment1061?{caveInMovePayment1061}:{}),combatPending33621:!!g.pendingWeaponAttack33621||recklessAssault1061===true||momentumAttack===true||executionerBasic1061||!!dragonLanceBasic1061||!!dragonLanceCard1061,...(dragonLanceBasic1061?{dragonLanceBasic1061}:{}),...(recklessAssault1061?{recklessAssault1061:true}:{}),goblinbaneOil1061:g.pendingWeaponAttack33621?.goblinbaneOil1061?.id,
         ...(ascendantStrikePayment1061?{ascendantStrikePayment1061}:{}),transaction:'33621'});roomTurn3300.actions[h]=Number(roomTurn3300.actions[h]||0)+step;left-=step}
      }
    }
@@ -13135,6 +13136,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascRoomTurn33618?.commitSpent(mpRole,'vanguard-attack-payment');
      else if(enemyEvents1074.some(event=>event.attack?.dragonLanceBasic1061&&event.attack.attackerId===mpRole))
        window.ascRoomTurn33618?.commitSpent(mpRole,'dragon-lance-basic-attack-payment');
+     else if(enemyEvents1074.some(event=>event.attack?.dragonLanceCard1061&&event.attack.attackerId===mpRole))
+       window.ascRoomTurn33618?.commitSpent(mpRole,'dragon-lance-card-attack-payment');
      if(window.ascGarrukRecklessMomentum1061?.eligible(g,mpRole)&&
         enemyEvents1074.some(event=>event.attack?.isAttack===true&&event.attack.attackerId===mpRole))
       window.ascRoomTurn33618?.commitSpent(mpRole,'reckless-momentum-attack-payment');
@@ -13195,6 +13198,10 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(!data?.tiles||!g?.tiles||Number(data.seq||0)<combatSeq3301)return false;
    combatSeq3301=Math.max(combatSeq3301,Number(data.seq||0));
    try{
+     const skewerField=window.ascDragonLanceSkewer1061?.field;
+     if(skewerField&&Object.hasOwn(data,skewerField)){
+       if(data[skewerField])g[skewerField]=structuredClone(data[skewerField]);else delete g[skewerField];
+     }
      const momentumField=window.ascGarrukRecklessMomentum1061?.field;
      if(momentumField&&Object.hasOwn(data,momentumField)){
        if(data[momentumField])g[momentumField]=structuredClone(data[momentumField]);else delete g[momentumField];
@@ -15437,6 +15444,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
 <script src="garruk-titan-unbound-1061.js"></script>
 <script src="garruk-rage-beyond-death-1061.js"></script>
 <script src="garruk-reckless-momentum-1061.js"></script>
+<script src="dragon-lance-skewer-1061.js"></script>
+<script src="dragon-lance-skewer-runtime-1061.js"></script>
 <script src="garruk-relentless-fury-1061.js"></script>
 <script src="garruk-rampage-1061.js"></script>
 <script src="aldric-driving-assault-1061.js"></script>

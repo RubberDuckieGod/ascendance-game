@@ -229,6 +229,14 @@ async function command(op,args={},h=controlledHero()){
  const enemies=window.ascEnemyWorld1074;
  const cardRules=window.ascHealingSummonsRules33627;
  const encounter=window.ascEncounterEffects1070;
+ const skewer=window.ascDragonLanceSkewer1061;
+ if(skewer&&op===skewer.op){
+  if(!remote()||!roomReady()||h!==mpRole||!mpCanControl(h)||skewer.pending(G(),h)?.id!==args.offerId)
+   return fail('That Skewer choice has expired.');
+  const ack=await rpc('MECHANICS_COMMAND',op,{...args,hero:h});
+  if(ack.error)return fail(ack.error);
+  render();return ack.result||ack;
+ }
  if(op===cardRules?.masterEngineerChoiceOp1061){
   if(remote()){
    if(!roomReady()||h!==controlledHero()||!mpCanControl(h))return fail('Reconnect as the Hero making this Master Engineer choice.');

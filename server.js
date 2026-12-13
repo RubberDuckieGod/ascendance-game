@@ -115,6 +115,7 @@ const enemyWorld1074=require('./public/enemy-world-v1074.js');
 const garrukTitan1061=require('./public/garruk-titan-unbound-1061.js');
 const garrukFury1061=require('./public/garruk-relentless-fury-1061.js');
 const garrukMomentum1061=require('./public/garruk-reckless-momentum-1061.js');
+const dragonLanceSkewer1061=require('./public/dragon-lance-skewer-1061.js');
 const garrukRampage1061=require('./public/garruk-rampage-1061.js');
 const drivingAssault1061=require('./public/aldric-driving-assault-1061.js');
 const rowanOneShot1061=require('./public/rowan-one-shot-1061.js');
@@ -1627,6 +1628,8 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(amount===1&&typeof lance==='string'&&/^[a-f0-9-]{36}$/.test(lance)&&statusRules33627.wearWeapon(g,h,'EQ033'))
   row.dragonLanceBasic1061=lance;
  else delete row.dragonLanceBasic1061;
+ if(statusRules33627.wearWeapon(g,h,'EQ033')&&(command.combatPending33621===true||command.reason==='dragon-lance-card-attack-payment'))
+  row.dragonLanceCardPaid1061=amount;
  row.twinfangBasic1061=twinfangBasicPayment1061(g,h,amount,command.reason);
  if(amount===1&&statusRules33627.wearWeapon(g,h,'EQ048')&&
     (command.combatPending33621===true||/(?:attack-payment$|^owlbear-fletching-payment:)/.test(command.reason||'')))
@@ -3915,13 +3918,22 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
       attack.attackerId!==hero||trial.roomAuthority3300?.turnHero!==hero||
       statusRules33627.actionError(statusRules33627.body(trial,hero))||statusRules33627.isConcealed(q.enemy)||
       !enemyWorld1074.dragonLanceBasicAttack(trial,q.enemy,attack))
-    return {error:'Dragon Lance needs the current paid Basic Attack against a visible Enemy in the Hero’s Location.'};
+    return {error:'Dragon Lance needs the current paid Basic Attack against a visible Enemy within Reach.'};
    delete paid.dragonLanceBasic1061;
   }
+  const lanceCard=attack.dragonLanceCard1061,lanceGrant=attack.weaponId==='EQ033'&&!!attack.grant;
+  if(lanceCard!==undefined&&(!isDeepStrictEqual(lanceCard,{cardId:attack.equipmentCard1061,cardUid:attack.equipmentCardUid1061})||
+     typeof lanceCard.cardUid!=='string'||!lanceCard.cardUid||!enemyWorld1074.dragonLanceWeaponAttack(trial,q.enemy,attack)||
+     !verifyPaidSwordAttack1074(trial,attack,hero,q,store.heroActionSpends?.[hero],{
+      weapon:'EQ033',paid:'dragonLanceCardPaid1061',allowGrant:false,
+     })))return {error:'Dragon Lance needs the paid Weapon Attack card and its legal target.'};
+  if(lanceGrant&&!enemyWorld1074.dragonLanceWeaponAttack(trial,q.enemy,attack))
+   return {error:'Dragon Lance needs the equipped weapon and a legal target for the granted Attack.'};
   const hp=Number(q.enemy.hp),result=withEnemyRules1074(trial,()=>enemyWorld1074.damageEnemy(trial,q.enemy,damage,
    {attackerId:attack.attackerId||null,attackerKind:attack.attackerKind,isAttack:!!attack.isAttack,weaponAttack,ranged:!!attack.ranged,melee:!!attack.melee,
     ...(executionerBasic?{executionerBasic1061:executionerBasic,equipmentCard1061:'BASIC'}:{}),
     ...(lanceBasic?{dragonLanceBasic1061:lanceBasic,equipmentCard1061:'BASIC',weaponId:'EQ033'}:{}),
+    ...(lanceCard||lanceGrant?{weaponId:'EQ033',equipmentCard1061:attack.equipmentCard1061,grant:attack.grant}:{}),
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
     ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
     ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:
@@ -4473,7 +4485,7 @@ function prepareEnemyMoves1074(g,cmd,actor){
   const beforeEquipmentMove=statusRules33627.equipmentLocationsMoved1061(trial,h);
   heroPosWrite3303(trial,h,x,y);withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{
    forced:!!ev.forced,arrowsMove:cost.arrows,scoutCompass:explicit.length>0,moveGrant1061:ev.moveGrant1061,
-   vanguardMove:ordinary&&!special&&(vanguardPaid||!!shortcut||ev.heavySwingFree1061===true),caveInDeparture:caveIn,
+   vanguardMove:ordinary&&!special&&(vanguardPaid||!!shortcut||ev.heavySwingFree1061===true),caveInDeparture:caveIn,teleport1061:special,
   }));
   if(caveIn&&trial.tiles[from]?.rubbleSearch!==true)caveInCleared=true;
   equipmentMoveChanged||=beforeEquipmentMove!==statusRules33627.equipmentLocationsMoved1061(trial,h);
@@ -4499,7 +4511,7 @@ function canonicalEnemyEntry1074(before,trial,actor,result){
   const cost=enemyWorld1074.moveCost(route?trial:before,h,to,{forced,arrowsMove,...(route?{fromKey:from}:{})});if(!cost.allowed)return {error:cost.error};
   const b=statusRules33627.body(trial,h);if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)return {error:'This Move also needs '+cost.cost+' Action for Enemy effects.'};
   if(cost.cost){b.actions-=cost.cost;result.cost=Number(result.cost||0)+cost.cost;result.enemySurcharge1074=Number(result.enemySurcharge1074||0)+cost.cost}
-  withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{forced,arrowsMove:cost.arrows}));result.enemyChanged1074=true;
+  withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{forced,arrowsMove:cost.arrows,teleport1061:result.fvMove?.hero===h&&result.fvMove.teleport1061===true}));result.enemyChanged1074=true;
   if(healingSummons33627.q060TempestEntry(trial,h,to,{random:()=>crypto.randomInt(0,6)/6}))result.patchChanged=true;
  }
  return result;
@@ -8913,6 +8925,7 @@ function combatPublic3301(r){
  return {[enemyWorld1074.steelSpearForcedField1061]:clone3301(g[enemyWorld1074.steelSpearForcedField1061]||null),
   shieldChargePush1061:g.shieldChargePush1061?clone3301(g.shieldChargePush1061):null,
   shieldChargeMasonry1061:Object.fromEntries(Object.entries(g.tiles||{}).filter(([,t])=>t.id==='L005'&&t.unstableMasonryUsedRound===g.round).map(([key])=>[key,g.round])),
+  [dragonLanceSkewer1061.field]:clone3301(g[dragonLanceSkewer1061.field]||null),
   [garrukMomentum1061.field]:clone3301(garrukMomentum1061.receipt(g)),[preparedAmbush1061.field]:clone3301(g[preparedAmbush1061.field]||null),dragonsteelLongsword1061:clone3301(g[enemyWorld1074.dragonsteelField]||null),duelistRapier1061:clone3301(g[enemyWorld1074.preciseStrikeField]||null),quickStrike1061:clone3301(quickStrike),maulOfTheMountain1061:clone3301(g[maulOfTheMountain1061.field]||null),[tridentOfTheTides1061.field]:clone3301(g[tridentOfTheTides1061.field]||null),version:ROOM_COMBAT_VERSION_3301,seq:Number(r.combatSeq3301||0),round:Number(g.round||1),tiles,heroKills3259:{Aldric:Number(g.heroKills3259?.Aldric||0)},verifiedAttackTurns1061:Object.fromEntries(heroes.map(h=>[h,verifiedAttackTurn1061(g,h)])),staggerTurns1061:Object.fromEntries(heroes.map(h=>[h,g.mechanics33621?.heroes?.[h]?.staggerTurn||null])),[whetstone1061.field]:clone3301(g[whetstone1061.field]||null),[heroAttackValue1074.deepQuiverField]:clone3301(g[heroAttackValue1074.deepQuiverField]||null),[heroAttackValue1074.explosiveCrossbowField]:clone3301(g[heroAttackValue1074.explosiveCrossbowField]||null),[heroAttackValue1074.arcaneBallistaField]:clone3301(g[heroAttackValue1074.arcaneBallistaField]||null),[enemyWorld1074.dragonfireField]:clone3301(g[enemyWorld1074.dragonfireField]||null),[enemyWorld1074.steelBattleAxeField]:clone3301(g[enemyWorld1074.steelBattleAxeField]||null),...enemyMetadata1074(g)};
 }
 function broadcastCombat3301(r,rn,extra={}){
@@ -9501,6 +9514,7 @@ function mergeCanonicalDowntime33622(r,incoming,{phaseResult=false,freshAttempt=
  garrukTitan1061.preserve(current,next,{freshAttempt});
  garrukFury1061.preserve(current,next,{freshAttempt});
  garrukMomentum1061.preserve(current,next,{freshAttempt});
+ dragonLanceSkewer1061.preserve(freshAttempt?null:current,next);
  garrukRampage1061.preserve(current,next,{freshAttempt});
  drivingAssault1061.preserve(current,next,{freshAttempt});
  rowanOneShot1061.preserve(current,next,{freshAttempt});
@@ -9971,6 +9985,7 @@ function commitQuestTransition33626(r,rn,ws,cmd){
  knightsLongsword1061.preserve(null,next);
  garrukFury1061.preserve(null,next,{freshAttempt:true});
  garrukMomentum1061.preserve(null,next,{freshAttempt:true});
+ dragonLanceSkewer1061.preserve(null,next);
  garrukRampage1061.preserve(null,next,{freshAttempt:true});
  drivingAssault1061.preserve(null,next,{freshAttempt:true});
  rowanOneShot1061.preserve(null,next,{freshAttempt:true});
@@ -12379,6 +12394,7 @@ wss.on('connection',ws=>{
      garrukTitan1061.preserve(null,m.data.game,{freshAttempt:true});
      garrukFury1061.preserve(null,m.data.game,{freshAttempt:true});
      garrukMomentum1061.preserve(null,m.data.game,{freshAttempt:true});
+     dragonLanceSkewer1061.preserve(null,m.data.game);
      garrukRampage1061.preserve(null,m.data.game,{freshAttempt:true});
      drivingAssault1061.preserve(null,m.data.game,{freshAttempt:true});
       rowanOneShot1061.preserve(null,m.data.game,{freshAttempt:true});
@@ -12983,6 +12999,7 @@ wss.on('connection',ws=>{
    const saintIcon1061=cmd.op==='USE_SAINT_ICON_1061';
    const worldTreeHeart1061=cmd.op==='USE_WORLD_TREE_HEART_1061';
    const quickStrikeMove=cmd.op==='QUICK_STRIKE_1061',momentumMove=cmd.op===garrukMomentum1061.op;
+   const skewerMove=cmd.op===dragonLanceSkewer1061.op;
    const swiftCraftMove=cmd.op===firstForgeMasterCraft1061.moveOp,fadeAwayChoice=cmd.op===shadowfangFadeAway1061.op,flurryChoice=cmd.op===twinfangFlurry1061.op;
    const cardTwinDecline=twinfangFlurry1061.cardDeclineOp(hero,cmd.op);
    const earthbreakerChoice=cmd.op==='MAUL_PUSH_1061';
@@ -13169,9 +13186,11 @@ wss.on('connection',ws=>{
     }
     send(ws,{type:'MECHANICS_COMMAND_ACK',room:rn,from:'SERVER',data:{id,duplicate:true,result:clone3301(sabotageReceipt1061.result),turn:turnPublic3300(r)}});return;
    }
-   if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!timeShiftChoice&&!citadelAnswer&&!equipmentMovementChoice&&!forcedEntryReaction&&!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!beastRewardClaim&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)&&!citadelAnswer&&!equipmentMovementChoice&&!forcedEntryReaction){reject('Only the living eligible current Hero may use this action during their turn.');return}
+   if(!r.adventureStarted||!t||t.resolving||(t.phase!=='Hero Phase'&&!(fv&&g.campaign?.downtime))||Number(cmd.round)!==t.round||(!timeShiftChoice&&!citadelAnswer&&!equipmentMovementChoice&&!skewerMove&&!forcedEntryReaction&&!fv&&!fvEntry&&!shop1067&&!heartseedRecovery&&!q058SetupChoice&&!beastRewardClaim&&(t.turnHero!==hero||t.passed[hero]))||heroDefeated3300(g,hero)&&!citadelAnswer&&!equipmentMovementChoice&&!forcedEntryReaction){reject('Only the living eligible current Hero may use this action during their turn.');return}
    if(enemyWorld1074.pendingHoldLineDeparture(g,hero)&&!holdLineChoice){reject('Answer Hold the Line before taking another action.');return}
    if(enemyWorld1074.pendingShieldChargePush1061(g,hero)){reject('Choose the Shield Charge Push destination first.');return}
+   if(dragonLanceSkewer1061.pending(g,hero)&&!skewerMove&&!momentumMove&&!equipmentMovementChoice&&
+      !['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve Skewer before taking another action.');return}
    if(noWitnesses1061.pending(g,hero)&&!noWitnesses&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){
     reject('Finish the current No Witnesses choice first.');return;
    }
@@ -13188,7 +13207,7 @@ wss.on('connection',ws=>{
    if(!citadelAnswer&&drivingAssault1061.current(g,hero)&&!drivingChoice&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Finish the current Driving Assault effect first.');return}
    if(!citadelAnswer&&garrukTitan1061.pending(g,hero)&&!titanExtra&&!furyFollowUp&&!momentumMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the current Titan Unbound follow-up first.');return}
    if(!citadelAnswer&&garrukFury1061.pending(g,hero)&&!furyFollowUp&&!momentumMove&&!equipmentMovementChoice&&!fv&&!['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Resolve the Relentless Fury choice first.');return}
-   if(garrukMomentum1061.pending(g,hero)&&!momentumMove&&!rampageStrike&&!equipmentMovementChoice&&!fv&&!maulOfTheMountain1061.pending(g).length&&
+   if(garrukMomentum1061.pending(g,hero)&&!momentumMove&&!skewerMove&&!rampageStrike&&!equipmentMovementChoice&&!fv&&!maulOfTheMountain1061.pending(g).length&&
       !['CARD_ENTRY_COMPLETE','RESOLVE_HEAL_PASSIVE'].includes(cmd.op)){reject('Choose or decline Reckless Momentum first.');return}
    if(momentumMove&&(r.enemyActivation1074||pendingEnemyActivation1074(g)||maulOfTheMountain1061.pending(g,hero).length||garrukMomentum1061.blockedByRampage(g,hero))){
     reject('Resolve the current effect before Reckless Momentum.');return;
@@ -13280,7 +13299,7 @@ wss.on('connection',ws=>{
    }
    const ascendantWillCard=cmd.op==='PLAY_HEAL_SUMMON'&&g.equipped?.[hero]?.Accessory?.includes('EQ110');
    const masterEngineerPlay=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H010-019';
-   const mechanicsBaseline1061=masterEngineerPlay||playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
+   const mechanicsBaseline1061=skewerMove||masterEngineerPlay||playUnyieldingStand||ascendantWillCard||areaEquipmentCast||relayApproach||disguiseMove||!!q006Prisoners1061.snapshot(g)||cardTwinDecline||flurryChoice||fadeAwayChoice||swiftCraftMove||placeWorldrootAwakening||timeShiftChoice||declineArchmageEcho||raiseBoneServant||playDeathPatience||deathPatienceArmed||graveRecall||servantAssault||harvestEssence||graspingDead||sacrificialPower||sacrificialObjectAttack||ballistaObjectAttack||miraBallistaPlay||lightBeacon||playAldricHoldLine||holdLineChoice||playHeroicCharge||playCoordinatedStrike||finalObjectivePayment||objectiveWithHoldTheLine||veteransResolve||aldricDefenseStart||citadelAnswer||guardedMerchantPurchase||travelingMerchantPurchase||steelBattleAxePurchase||caravanStockPurchase||merchantGuardCombat||scoutPatrol1061.active(g)||searchTravelGold1061.active(g)||lostMerchantTransaction||placeArcaneWard||statusRules33627.hollowPressureAvailable(g)||captainsOrders1061.record(g)?.stage==='alive'||equipmentMovementChoice||forcedEntryReaction||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||kaelSequence||nightSovereign||garrukAttackAction||drivingAction||reloadCrossbow||startReality||startTimeStop||declineTimeStop||runicFirstVisit||rosaryFirstVisit||predatorMark||extraReaction?.pending||chooseArrow||bowObjectAttack||prepareFletching||prepareOil||useWargSalve||fletchingObjectAttack||saintIcon1061||worldTreeHeart1061||quickStrikeMove||momentumMove||shadowStepMove||firstVisitMove||startOwlbearHunt||owlbearHunt1061.record(g)?.stage==='hunting'||strongboxOpen1061||sabotage1061||q010FortressAttack||q013Rescue||q017Supply||q024Ward||q072Ward||rallyingPresence||firstVisitReward1061||ritualCircleAction||startFinale1061||continueFinale1061||playLocalSupport||playMoveCard||caveInCardMove||chooseMoveBenefit||beastLore1061||ancientOakChoice||perfectForm1061||worldrootSeed1061||beastRewardClaim||clearBeastWebs||clearEncounterHazard||beastCombatActive||covenantObjective1074||q053MemoryAnchor||q033ForgeNode1074||q035Lift1074||q038Herbalist1074||q039Vein1074||sampleInspect33624?
     {...scoutRoomBaseline1061(r),mechanicsCommands33621:new Set(r.mechanicsCommands33621),snareLocations33622:r.snareLocations33622,
      ...(ascendantWillCard||areaEquipmentCast||timeShiftChoice||forcedEntryReaction||tidalPullChoice||arcLightningChoice||nightSovereign||servantAssault||deathPatienceArmed?{enemyTombstones3301:new Set(r.enemyTombstones3301||[])}:{})}:null;
    let result,titanStatusOffer=null;
@@ -13645,7 +13664,7 @@ wss.on('connection',ws=>{
      result=mechanics33621.action(trial,hero,cmd.op,{cardUid:cmd.cardUid,enemyId:cmd.enemyId});
     }else if(cardTwinDecline){
      result=twinfangFlurry1061.declineCard(trial,hero,cmd);
-    }else if(flurryChoice||fadeAwayChoice||swiftCraftMove||quickStrikeMove||momentumMove||shadowStepMove||cmd.op==='ROPE_GRAPNEL_1061'){
+    }else if(flurryChoice||fadeAwayChoice||swiftCraftMove||quickStrikeMove||momentumMove||skewerMove||shadowStepMove||cmd.op==='ROPE_GRAPNEL_1061'){
      const context={actor:hero,commandId:id,random:()=>crypto.randomInt(0,6)/6,log:text=>(trial.adventureLog??=[]).unshift(text)};
      result=withEnemyRules1074(trial,()=>{
       if(flurryChoice)return twinfangFlurry1061.decide(trial,hero,cmd,context);
@@ -13654,6 +13673,7 @@ wss.on('connection',ws=>{
       if(shadowStepMove)return wandShadows1061.decide(trial,hero,cmd,context);
       if(quickStrikeMove)return quickStrike1061.decide(trial,hero,cmd,context);
       if(momentumMove)return garrukMomentum1061.decide(trial,hero,cmd,context);
+      if(skewerMove)return dragonLanceSkewer1061.answer(trial,hero,cmd,context);
       return mechanics33621.action(trial,hero,cmd.op,{itemKey:cmd.itemKey,tileKey:cmd.tileKey});
      });
      if(result.enemyEntries1074?.length){
@@ -13661,7 +13681,7 @@ wss.on('connection',ws=>{
       const from={x,y},to={x:tx,y:ty};
       partyResourceSources1058.migrate(trial);partyResourceSources1058.witnessStart(trial,hero,from,to,resourceDie1058);
       C1058.entry(trial,hero,from,to,resourceDie1058,{forced:false,commandId:id});C1058.escortArrival(trial,hero);
-      if(swiftCraftMove||fadeAwayChoice||flurryChoice)kaelSequence1061.record(trial,hero,'Move');
+      if(swiftCraftMove||fadeAwayChoice||flurryChoice||skewerMove)kaelSequence1061.record(trial,hero,'Move');
       const dest=trial.tiles[move.toKey];
       if(dest.visited&&firstVisit1061.catalog[dest.id]?.campaign&&firstVisit1061.entry(trial,move.toKey,hero))result.patchChanged=true;
      }
@@ -14044,9 +14064,10 @@ wss.on('connection',ws=>{
        if(firstVisitSearch||draw.pending.scatteredDebris1061){t.pendingByHero[hero]=true;syncExploreMeta3305(r);}
       }
      }
-     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(momentumMove||swiftCraftMove||fadeAwayChoice||flurryChoice||cardTwinDecline)t.pendingByHero[hero]=
+     if(!result.error){for(const h of party3300(trial))t.actions[h]=getHeroActions3300(trial,h);if(momentumMove||skewerMove||swiftCraftMove||fadeAwayChoice||flurryChoice||cardTwinDecline)t.pendingByHero[hero]=
       healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero]||
-      !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||disguiseMove||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukMomentum1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
+      !!garrukFury1061.pending(trial,hero)||!!garrukTitan1061.pending(trial,hero)||
+      !!garrukMomentum1061.pending(trial,hero)||!!dragonLanceSkewer1061.pending(trial,hero);if(result.timeStop)t.pendingByHero[hero]=!!result.pending;if(result.fvMove){const mh=result.fvMove.hero;t.pendingByHero[mh]=healingSummons33627.hasPending(trial,mh)||!!r.explorePending3305?.[mh]}if(holdLineChoice||enemyWorld1074.pendingHoldLineDeparture(trial,hero)||rowanOneShot||lucienStorm||noWitnesses||kaelBeyond||garrukAttackAction||drivingAction||rallyingPresence||worldrootSeed1061||worldTreeHeart1061||disguiseMove||result.livingArrow||result.divineResolve||result.reward?.recovery||['PLAY_HEAL_SUMMON','RESOLVE_HEAL_PASSIVE','CARD_ENTRY_COMPLETE','FOCUS_TONIC','HEALING_POTION_1082','RECOVERY_CONSUMABLE','ROCKET_BOOTS_CONTINUE','PERFECT_FINALE_CONTINUE_1061','MOVE_ENCOUNTER_HAZARD','PLAY_TOTEM_1071','PLAY_HARVEST_ESSENCE_1071','ROPE_GRAPNEL_1061','QUICK_STRIKE_1061','SHADOW_STEP_1061'].includes(cmd.op))t.pendingByHero[hero]=!!enemyWorld1074.pendingHoldLineDeparture(trial,hero)||maulOfTheMountain1061.pending(trial,hero).length>0||!!lucienStorm1061.pending(trial,hero)||!!noWitnesses1061.pending(trial,hero)||kaelBeyond1061.pending(trial,hero)||!!garrukRampage1061.current(trial,hero)||!!drivingAssault1061.current(trial,hero)||!!garrukTitan1061.pending(trial,hero)||!!garrukFury1061.pending(trial,hero)||!!garrukMomentum1061.pending(trial,hero)||healingSummons33627.hasPending(trial,hero)||!!r.explorePending3305?.[hero];if(result.draw&&cmd.op!=='RESOLVE_HEAL_PASSIVE')drawHeroStartCards33621(trial,hero,result.draw);t.seq++;applyTurnAuthorityToGame3300(r)}
     }
    }
    if(result.error){
@@ -14202,6 +14223,7 @@ wss.on('connection',ws=>{
       garrukTitan1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       garrukFury1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       garrukMomentum1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
+      dragonLanceSkewer1061.preserve(r.adventureStarted?openingGame:null,snap.game);
       garrukRampage1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       drivingAssault1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
       rowanOneShot1061.preserve(r.adventureStarted?openingGame:null,snap.game,{freshAttempt:!r.adventureStarted});
@@ -14426,6 +14448,7 @@ wss.on('connection',ws=>{
    if(op==='CLAIM_TURN'&&hero!=='Aldric'&&enemyWorld1074.pendingHoldLineDeparture(g)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Wait for Aldric to answer Hold the Line.',turn:turnPublic3300(r)}});return;
    }
+   if(dragonLanceSkewer1061.pending(g,hero)&&['PASS','ADJUST_ACTIONS'].includes(op)){reject('Resolve or decline Skewer first.');return}
    if(garrukMomentum1061.pending(g,hero)&&['PASS','ADJUST_ACTIONS'].includes(op)){
     send(ws,{type:'TURN_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Choose or decline Reckless Momentum first.',turn:turnPublic3300(r)}});return;
    }
@@ -15037,7 +15060,7 @@ wss.on('connection',ws=>{
     (event.attack.guidingLight1061||enemyWorld1074.guidingLightOwner(g,event.attack.attackerId)||
      enemyWorld1074.guidingLightTarget(g,event.attack.attackerId,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
    const executionerCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.executionerBasic1061);
-   const dragonLanceCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.dragonLanceBasic1061);
+   const dragonLanceCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.weaponId==='EQ033');
    const perfectFormBaseline=guidingLightCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
@@ -15208,6 +15231,8 @@ wss.on('connection',ws=>{
     t.pendingByHero[hero]=true;t.seq++;applyTurnAuthorityToGame3300(r);
     if(holdLinePending)r.revision=Number(r.revision||0)+1;
    }
+   const skewerChoices=party3300(g).filter(h=>dragonLanceSkewer1061.pending(g,h));
+   if(skewerChoices.length){for(const h of skewerChoices)t.pendingByHero[h]=true;t.seq++;applyTurnAuthorityToGame3300(r)}
    const maulChoices=maulOfTheMountain1061.pending(g);
    const arcLightningChoices=enemyWorld1074.pendingArcLightning(g);
    const equipmentChoices=[...maulChoices,...tridentOfTheTides1061.pending(g),...arcLightningChoices];

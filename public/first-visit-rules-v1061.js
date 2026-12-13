@@ -605,7 +605,7 @@ function teleportPortal(g,hero,destination,env,stabilizer){
  // The printed portal target is the entry receipt even when no route connects it.
  scoutCompass()?.record(g,hero,from,target.key);
  log(g,`${hero} teleports to ${target.name}${stabilizer?' using a Portal Stabilizer':''}.`);
- return {resolved:true,portalStabilizer:stabilizer,fvMove:{hero,from,to:target.key}};
+ return {resolved:true,portalStabilizer:stabilizer,fvMove:{hero,from,to:target.key,teleport1061:true}};
 }
 function preservePortalStabilizer(before,next){
  const canonical=(before.partyQuestItems||[]).filter(item=>item===portalStabilizer);

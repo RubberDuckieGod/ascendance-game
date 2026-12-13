@@ -390,6 +390,72 @@ test('EQ033 Dragon Lance adds two Damage after two paid Locations in the same He
  }
 });
 
+test('EQ033 room saves an uncharged Skewer Move and charges a paid return Attack once in the turn',async t=>{
+ const hero='Lyra',rules=require('../public/dragon-lance-skewer-1061.js');
+ const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:1,max:1,maxHp:1,armor:50},setup(g,raider){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped[hero].Weapon='EQ033';
+  g.tiles['0,0'].edges.W=1;
+  const archer={...copy(C.get('E002')),enemyId:'E002',enemyUid1074:'rear-archer',hp:3,max:3,maxHp:3,armor:50,
+   conditions:[],enemyState1074:{}};
+  g.tiles['-1,0']={...copy(g.tiles['0,0']),name:'Rear Road',edges:{E:1},enemies:[archer]};
+  assert.equal(g.tiles['0,0'].enemies[0],raider);
+ }});
+ const read=async()=>(await peer.canonical()).data.game;
+ const file=path.join(dir,name+'.json');
+ const strike=async (enemy,amount,id)=>{
+  const marker=require('node:crypto').randomUUID(),enemyId=enemy.roomEnemyId3301;
+  const pay=await wearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'dragon-lance-basic-attack-payment',
+   combatPending33621:true,transaction:'33621',dragonLanceBasic1061:marker});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  return wearer.rpc('COMBAT_COMMAND','',{id,changes:[{enemyId,hpDelta:-amount,remove:true}],enemyEvents1074:[{
+   enemyId,beforeState:enemy.enemyState1074||{},incoming:1,afterDamage:amount,attack:{eventId:id+'-attack',
+    dragonLanceBasic1061:marker,equipmentCard1061:'BASIC',weaponId:'EQ033',attackerId:hero,
+    attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Physical'},
+  }]});
+ };
+ const before=await read(),raider=before.tiles['0,0'].enemies[0];
+ const first=await strike(raider,1,'lance-first-defeat');
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const offeredGame=await read(),offer=rules.pending(offeredGame,hero);
+ assert.equal(offeredGame.tiles['0,0'].enemies.length,0);
+ assert.equal(S.body(offeredGame,hero).actions,2);
+ assert.ok(offer,JSON.stringify(offeredGame[rules.field]));
+ assert.ok(offer.destinations.some(move=>move.tileKey==='1,0'&&move.cost===0));
+ const answer=(client=wearer,tileKey='1,0',id='use-lance-skewer')=>client.rpc('MECHANICS_COMMAND',rules.op,{id,offerId:offer.id,tileKey});
+ assert.equal((await answer(peer,'1,0','foreign-skewer')).type,'MECHANICS_COMMAND_REJECTED');
+ assert.equal((await answer(wearer,'2,0','wrong-site-skewer')).type,'MECHANICS_COMMAND_REJECTED');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await answer()).data.reason,/could not be saved/);
+  assert.deepEqual(await read(),offeredGame);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const settled=await answer();
+ assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+ const free=await read();
+ assert.equal(W.key(S.position(free,hero)),'1,0');
+ assert.equal(S.body(free,hero).actions,2);
+ assert.equal(S.equipmentLocationsMoved1061(free,hero),1);
+ assert.equal(rules.pending(free,hero),null);
+ assert.equal((await answer()).data.duplicate,true);
+ assert.equal((await wearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const returnMove=await wearer.rpc('HERO_COMMAND','',{id:'lance-paid-return',changes:[{hero,to:{x:0,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'1,0',toKey:'0,0',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0,
+ }]});
+ assert.equal(returnMove.type,'HERO_COMMAND_ACK',returnMove.data.reason);
+ const returned=await read();
+ assert.equal(S.equipmentLocationsMoved1061(returned,hero),2);
+ const second=await strike(returned.tiles['-1,0'].enemies[0],3,'lance-charged-defeat');
+ assert.equal(second.type,'COMBAT_COMMAND_ACK',second.data.reason);
+ const final=await read(),saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(final.tiles['-1,0'].enemies.length,0);
+ assert.equal(rules.pending(final,hero),null);
+ assert.deepEqual(final[rules.field],saved[rules.field]);
+ assert.equal(S.body(final,hero).actions,0);
+ t.diagnostic(JSON.stringify({offer,free:{position:'1,0',actions:2,crossings:1},
+  returned:{position:'0,0',actions:1,crossings:2},lethalDamage:[1,3],remainingActions:0,skewer:final[rules.field][hero]}));
+});
+
 test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor Knocked Down only once',async()=>{
  const ability=W.earthshatter1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12},setup(g,first){
