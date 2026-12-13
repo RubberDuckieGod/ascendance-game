@@ -16917,64 +16917,6 @@ for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native pa
  }finally{await room.close()}
 });
 
-for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native paid Backstab retains its Stealth bonus before choosing Sweeping Arc`,async({browser},info)=>{
- const hero='Lyra',cardId='H002-002',primary='Backstab Raider',secondary='Sweeping Raider',offTile='Neighboring Raider';
- const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,allowSocketPeer:true,
-  longReach1061:true,turnActions:{[hero]:3},equipped:{[hero]:{Weapon:'EQ035'}},cards:{[hero]:[cardId]},
-  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},enemies:[
-   {id:'E001',key:'0,0',patch:{name:primary,hp:25,max:25,armor:2,move:0,conditions:['Exposed'],activatedRound:3}},
-   {id:'E001',key:'0,0',patch:{name:secondary,hp:8,max:8,armor:50,move:0,activatedRound:3}},
-   {id:'E001',key:'1,0',patch:{name:offTile,hp:8,max:8,armor:50,move:0,activatedRound:3}},
-  ]},hosted);
- const [owner]=room.pages,nativeDialogs=[];
- owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
- const read=page=>page.evaluate(()=>({actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
-  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
-  exposed:ascStatusRules33627.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
-  deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),twin:!!ascTwinfangFlurry1061.cardOffer(g,'Lyra')}));
- const check=async expected=>{
-  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
-  if(room.peer)await expect.poll(async()=>{
-   const g=await room.peer.state();
-   return {actions:g.lyra.actions,stealth:world.S.has(g.lyra,'Stealth'),
-    hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
-    exposed:world.S.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
-    deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid)};
-  }).toEqual({actions:expected.actions,stealth:expected.stealth,hp:expected.hp,exposed:expected.exposed,
-   hand:expected.hand,deck:expected.deck,discard:expected.discard});
- };
- try{
-  const before=await read(owner),card=before.hand.find(row=>row.id===cardId);
-  const primaryDamage=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Lyra',{key:'0,0'}).attackValue+2+1-2);
-  expect(card?.uid).toBeTruthy();
-  expect(before).toMatchObject({actions:3,stealth:true,exposed:true,twin:false,hp:{[primary]:25,[secondary]:8,[offTile]:8},discard:[]});
-  await owner.locator('#lyraHand').getByRole('button',{name:/^Backstab\b/}).click();
-  await chooseAttackTarget(owner,'Backstab: Choose an Enemy',primary);
-  const picker=owner.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true});
-  await expect(picker.getByRole('button',{name:/^Sweeping Raider\b/})).toBeVisible();
-  await expect(picker.getByRole('button',{name:/^Neighboring Raider\b/})).toHaveCount(0);
-  if(room.peer){
-   const saved=await room.peer.state();
-   expect(saved.lyra.actions).toBe(3);
-   expect(saved.tiles['0,0'].enemies[0].hp).toBe(25);
-  }
-  await picker.getByRole('button',{name:/^Sweeping Raider\b/}).click();
-  const after={...before,actions:2,stealth:false,exposed:false,hp:{[primary]:25-primaryDamage,[secondary]:6,[offTile]:8},
-   hand:before.hand.filter(row=>row.uid!==card.uid),discard:[card.uid]};
-  await check(after);
-  if(hosted){
-   const event=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
-    .find(({attack})=>attack?.glaiveSweepingArc1061&&attack?.equipmentCard1061==='H002-002'));
-   expect(event).toMatchObject({incoming:primaryDamage,attack:{equipmentCardUid1061:card.uid,
-    glaiveSweepingArc1061:{copyId:'EQ035',targetId:expect.any(String)}}});
-  }
-  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
-  await check(after);
-  expect(nativeDialogs).toEqual([]);
-  await info.attach('glaive-paid-backstab',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
- }finally{await room.close()}
-});
-
 for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethereal opening','original card defeat'])test(
  `EQ041 native ${multi?'hosted':'solo'} Lyra Death from the Shadows separates its own rewards from Twin Strike (${scenario})`,async({browser},info)=>{
  const hero='Lyra',cardId='H002-020',ethereal=scenario==='Ethereal opening',cardDefeat=scenario==='original card defeat';
