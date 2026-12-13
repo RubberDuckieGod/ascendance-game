@@ -100,6 +100,70 @@ test('E094 gets exactly one zero-cost blocked or Flooded step and ordinary conne
  c.tiles['1,0'].traits=[];c.tiles['0,0'].edges.find(e=>e.key==='1,0').blocked=true;c.movement.budget=0;p=B.movePlan(c);assert.equal(p.destinationKey,'1,0');assert.equal(p.movementCost,0);assert.equal(p.stepUses[0].crossedBlockedConnection,true);
  c.enemy.key='1,0';c.enemy.state=A.unitMoved(c,c.enemy,'0,0',p.stepUses[0]).state;c.movement={...A.movement(c),budget:0};assert.equal(B.movePlan(c).destinationKey,'1,0');assert.equal(c.enemy.state.specialStepUsed,true);
 });
+function glaiveZoneFixture1061(id='E042'){
+ const W=require('../public/enemy-world-v1074.js');
+ const en={...enemy(id),enemyId:id,enemyUid1074:'zone-enemy'};
+ const tiles=Object.fromEntries([0,1,2,3].map(x=>[
+  `${x},0`,{id:'L003',name:'Road',terrain:'Road',enemies:x===0?[en]:[],revealed:true,edges:{W:x>0,E:x<3}},
+ ]));
+ const g={round:4,phase:'World Phase',partyHeroes:['Aldric','Lyra','Rowan'],hero:{x:0,y:0},hp:12,conditions:[],
+  lyra:{x:1,y:0,hp:8,conditions:[]},heroRuntimeStates:{Rowan:{x:3,y:0,hp:8,actions:3,conditions:[]}},
+  equipped:{Lyra:{Weapon:'EQ035'}},inventory:{Lyra:[{id:'EQ035',qty:1}]},campaign:{currentQuest:'Q003'},tiles};
+ return {g,en,W,plan(budget){
+  const c=W.context(g,en);c.movement={...W.A.movement(c),budget};
+  return W.B.movePlan(c,c.heroes.find(h=>h.id==='Rowan'));
+ }};
+}
+
+test('EQ035 Zone of Control adds one Movement to the actual paid departure, even after an ordinary first step',()=>{
+ const {g,plan}=glaiveZoneFixture1061();
+ assert.deepEqual(plan(0).path,['0,0']);
+ assert.deepEqual(plan(1).stepUses.map(s=>s.cost),[1]);
+ assert.deepEqual(plan(2).path,['0,0','1,0']);
+ assert.deepEqual(plan(3).stepUses.map(s=>s.cost),[1,2]);
+ assert.deepEqual(plan(4).stepUses.map(s=>s.cost),[1,2,1]);
+ g.lyra.x=0;
+ assert.deepEqual(plan(1).path,['0,0']);
+ assert.deepEqual(plan(2).stepUses.map(s=>s.cost),[2]);
+ g.equipped.Lyra.Weapon=null;
+ assert.deepEqual(plan(1).stepUses.map(s=>s.cost),[1],'carried only');
+ g.equipped.Lyra.Weapon='EQ035';
+ g.lyra.conditions=['Disarmed'];
+ assert.deepEqual(plan(1).stepUses.map(s=>s.cost),[1]);
+ g.lyra.conditions=[];g.lyra.hp=0;
+ assert.deepEqual(plan(1).stepUses.map(s=>s.cost),[1]);
+ g.lyra.hp=8;g.lyra.temporalStasis33611={};
+ assert.deepEqual(plan(1).stepUses.map(s=>s.cost),[1]);
+ delete g.lyra.temporalStasis33611;g.lyra.conditions=['Hidden'];
+ assert.deepEqual(plan(1).path,['0,0'],'the wielder keeps the passive while Hidden');
+ g.lyra.conditions=[];
+ g.tiles['1,0'].edges.W={blocked:true};
+ assert.deepEqual(plan(4).path,['0,0']);
+ g.tiles['1,0'].edges.W={fractured:true};
+ assert.deepEqual(plan(4).path,['0,0']);
+ g.tiles['1,0'].edges.W=1;g.tiles['1,0'].revealed=false;
+ assert.deepEqual(plan(4).path,['0,0']);
+});
+
+test('EQ035 Zone of Control preserves the Enemies’ printed special movement costs, Engagement and Forced Movement',()=>{
+ const ordinary=glaiveZoneFixture1061('E001');
+ ordinary.g.lyra.x=0;
+ assert.deepEqual(ordinary.plan(4).path,['0,0'],'Zone of Control never grants permission to leave Engagement');
+ const stag=glaiveZoneFixture1061('E078');
+ stag.g.hero.x=3;stag.g.lyra.x=0;stag.g.lyra.conditions=['Hidden'];
+ stag.g.tiles['0,0'].traits=['Difficult Terrain'];
+ assert.deepEqual(stag.plan(1).stepUses.map(s=>[s.specialStep,s.cost]),[[true,1]]);
+ const ghost=glaiveZoneFixture1061('E094');
+ ghost.g.hero.x=3;ghost.g.lyra.x=0;ghost.g.lyra.conditions=['Hidden'];
+ ghost.g.tiles['1,0'].c56Flood=true;
+ assert.deepEqual(ghost.plan(0).stepUses.map(s=>[s.specialStep,s.cost]),[[true,0]]);
+ const {g,en,W}=glaiveZoneFixture1061();
+ g.lyra.x=0;en.move=0;
+ const effect={type:'moveEnemy',targetUid:en.enemyUid1074,fromKey:'0,0',toKey:'1,0',forced:true};
+ assert.equal(W.moveUnit(g,effect,{forcedMove:{byHero:true}}),true);
+ assert.equal(W.find(g,en).key,'1,0');
+});
+
 test('Flood creates no Enemy tax, and only explicit source-defined Flood costs use a Flood waiver',()=>{
  const A=require('../public/enemy-abilities-v1074.js'),c=ctx('E088',[hero('Target','4,0')]);c.tiles['0,0'].traits=['Flooded'];c.tiles['1,0'].traits=['Flooded'];c.movement={...A.movement(c),budget:1};
  let p=B.movePlan(c);assert.equal(p.destinationKey,'1,0');assert.equal(p.movementCost,1);assert.equal(p.stepUses[0].ignoredFlood,false);

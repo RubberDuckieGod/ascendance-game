@@ -55,7 +55,7 @@ function routeKeys(game,enemy,route){
   const difficult=context.tiles[from].difficult;
   const waive=difficult&&movement.ignoreFirstDifficult&&!difficultWaived;
   if(waive)difficultWaived=true;
-  cost+=1+Number(difficult&&!movement.ignoreTerrain&&!waive);
+  cost+=1+Number(difficult&&!movement.ignoreTerrain&&!waive)+World.B.glaiveZoneOfControlCost(context,from);
  }
  return cost<=budget?[...keys]:null;
 }

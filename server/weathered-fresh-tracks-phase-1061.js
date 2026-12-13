@@ -23,13 +23,12 @@ function projectEnemy(trial,id,key,route){
  return source.en;
 }
 
-function witness(game,sourceId,hero,request){
+function witnessCrushingBlow(game,sourceId,hero,request,locationId){
  if(game?.campaign?.currentQuest!=='Q005'||!request||typeof request.hitId!=='string'||request.hitId.length>300||
-    !points(request.hpBefore)||!points(request.hpAfter)||request.hpBefore<=request.hpAfter||
-    !Array.isArray(request.targets)||request.targets.length>40)return null;
+    !points(request.hpBefore)||!points(request.hpAfter)||request.hpBefore<=request.hpAfter)return null;
  const {from,to,hitId,hpBefore,hpAfter,route}=request;
  const prior=game.tiles?.[to],original=W.find(game,sourceId,false),printed=W.C.get('E010'),actor=W.S.body(game,hero);
- if(prior?.id!=='L001'||prior.weatheredMapReveal1061!==true||prior.revealResolved||prior.revealingHero33627||
+ if(prior?.id!==locationId||prior.weatheredMapReveal1061!==true||prior.revealResolved||prior.revealingHero33627||
     !original||W.enemyId(original.en)!==printed.id||!actor||W.key(W.S.position(game,hero))!==from||actor.hp<=0||
     hpBefore>Math.max(Number(actor.hp),W.S.maxHp(game,hero))||W.S.actionError(original.en,{duringTurn:true})||
     !W.openRevealedConnection(game,from,to)||!hitFromActivation(game,{enemy:original.en,printed},hitId,false))return null;
@@ -42,7 +41,16 @@ function witness(game,sourceId,hero,request){
  const effect=W.A.afterDamage(W.context(trial,attacker,{attack:{isAttack:true,melee:true}}),W.normalHero(trial,hero),hpBefore-hpAfter)
   .effects.find(row=>row.type==='moveHero'&&row.ability==='E010.CrushingBlow');
  if(!effect||effect.targetId!==hero||effect.fromKey!==from||effect.toKey!==to||!effect.forced||
-    !W.moveUnit(trial,effect,{scoutCompass:false})||!R.phaseFreshTracksPending(trial,hero,to))return null;
+    !W.moveUnit(trial,effect,{scoutCompass:false}))return null;
+ const serial=Number(activationToken.slice(activationToken.lastIndexOf(':')+1));
+ return {trial,evidence:{hero,from,to,sourceId,hitId,serial,round:Number(game.round)}};
+}
+
+function witness(game,sourceId,hero,request){
+ if(!Array.isArray(request?.targets)||request.targets.length>40)return null;
+ const entry=witnessCrushingBlow(game,sourceId,hero,request,'L001');
+ if(!entry||!R.phaseFreshTracksPending(entry.trial,hero,request.to))return null;
+ const {trial,evidence}=entry,{from,to,route}=request;
  const seen=new Set();
  for(const target of request.targets){
   if(!target||typeof target.id!=='string'||seen.has(target.id)||!W.openRevealedConnection(trial,to,target.tileKey)||
@@ -52,8 +60,6 @@ function witness(game,sourceId,hero,request){
  }
  const eligible=R.freshTracksTargets(trial,to);
  if(!eligible.every(target=>seen.has(target.id))||eligible.length!==seen.size)return null;
- const serial=Number(activationToken.slice(activationToken.lastIndexOf(':')+1));
- const evidence={hero,from,to,sourceId,hitId,serial,round:Number(game.round)};
  return {evidence,options:eligible.map(({id,name,location})=>({id,label:name,description:location}))};
 }
 
@@ -87,4 +93,4 @@ function commit(game,plays){
  }
 }
 
-module.exports={field,ability,noTarget,witness,validate,commit};
+module.exports={field,ability,noTarget,witnessCrushingBlow,witness,validate,commit};

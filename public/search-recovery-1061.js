@@ -24,6 +24,7 @@ const cards={
  SD038:{elig:['Any Outdoor']},
  SD039:{elig:['Ruins','Shrine','Crypt']},
  SD040:{elig:['Forest','Ruins','Battlefield']},
+ SD078:{elig:['Road','Settlement','Plains'],recovery:1},
  SD083:{elig:['Forest','Meadow','Settlement'],recovery:2},
  SD084:{elig:['Road','Battlefield','Settlement']},
  SD087:{elig:['Road','Settlement','Plains'],recovery:1},
@@ -31,7 +32,7 @@ const cards={
  SD100:{elig:['Any']},
 };
 const tokenKey='searchRecoveryToken1061';
-const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083';
+const rationsId='SD015',rationsOp='SEARCH_RATIONS_ANSWER_1061',herbalistId='SD083',frightenedRefugeeId='SD078';
 const shrineOfferingId='SD020',medicinalHerbsId='SD035',campsiteId='SD036';
 const sharedRecovery=id=>id===rationsId||id===campsiteId;
 const campsiteBlocksExplore=(game,tileKey)=>Number(game?.tiles?.[tileKey]?.noExploreRound)===Number(game?.round||1);
@@ -54,6 +55,7 @@ function choices(game,hero,id,tileKey){
  if(sharedRecovery(id))return ['share'];
  if(id==='SD100')return ['hope'];
  if(id==='SD087')return ['refugees'];
+ if(id===frightenedRefugeeId)return ['escort','recover'];
  if(id==='SD024')return ['draw'];
  if(id==='SD038'||id==='SD040')return ['cover'];
  if(id==='SD031')return ['draw','recover','decline'];
@@ -79,6 +81,12 @@ function settle(game,hero,id,incoming,{random,drawLoot,tileKey}={}){
  const S=statuses(),unit=S.body(game,hero),choice=selectedChoice(game,hero,id,incoming,tileKey);
  if(!unit||Number(unit.hp)<=0||!choice)return {error:'Choose an available benefit for the searching Hero.'};
  const result={cardId:id,choice};
+ if(id===frightenedRefugeeId){
+  if(!eligible(id,game.tiles?.[tileKey]))return {error:'Resolve Frightened Refugee at an eligible Location.'};
+  if(choice==='recover')return {...result,recovered:recover(game,hero,cards[id].recovery)};
+  return searchRules().startFrightenedRefugeeEscort(game,hero)?{...result,escort:true}:
+   {error:'The searching Hero cannot begin the escort in this Scenario.'};
+ }
  if(offersRecipientTreatment(id)){
   const {recipient,condition}=choice;
   if(!recipient)return result;
@@ -188,5 +196,5 @@ function shareRations(game,tileKey,answers,id=rationsId){
  if(id===campsiteId)game.tiles[tileKey].noExploreRound=Number(game.round||1);
  return {cardId:id,choice:'share',recovered};
 }
-return {tokenKey,handles,eligible,offersRecipientTreatment,treatmentRecovery,choices,selectedChoice,settle,recover,rationsId,rationsOp,sharedRecovery,campsiteBlocksExplore,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
+return {tokenKey,frightenedRefugeeId,handles,eligible,offersRecipientTreatment,treatmentRecovery,choices,selectedChoice,settle,recover,rationsId,rationsOp,sharedRecovery,campsiteBlocksExplore,rationsRecipients:searchRecipients,rationsOutstanding,openRations,answerRations,shareRations};
 });

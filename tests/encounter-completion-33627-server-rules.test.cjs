@@ -8877,3 +8877,209 @@ test('SD005 hosted Foggy Meadow gives its actual entrant the Encounter, Arrival 
    actionCost:0,paidFromTypedChoice:!!claimed,rejoined:true}));
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
+
+for(const choice of ['recover','escort'])test(`SD078 hosted paid Frightened Refugee ${choice} branch preserves custody and reward`,{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-frightened-refugee-')),port=await freePort(),game=fixture(),clients=[];
+ const room=`REFUGEE-${choice.toUpperCase()}`,file=path.join(dir,room+'.json');
+ const gs=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const extras=require('../public/party-resource-extras-v1058.js'),refugee=require('../public/search-recovery-1061.js');
+ const join=async(hero,token)=>{
+  const client=await connect(port,room,hero);clients.push(client);
+  const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(at,packet=>packet.type==='ROOM_STATE');
+  const credential=await client.wait(at,packet=>packet.type==='REJOIN_CREDENTIAL');
+  return {client,token:credential.data.token};
+ };
+ const ack=(packet,type)=>{assert.equal(packet.type,`${type}_ACK`,packet.data.reason);return packet.data;};
+ let child;
+ try{
+  Object.assign(game.campaign,{currentQuest:'Q007',activeEvent:'WE003',questStatus:{Q007:'Available'}});
+  const physical={id:'SD078',uid:'refugee-single-physical-card',name:'Frightened Refugee',elig:['Road','Settlement','Plains'],trigger:'Explore'};
+  Object.assign(game,{hp:7,maxHp:14,actions:3,hero:{x:1,y:0},lyra:{...game.lyra,x:1,y:0,actions:3},
+   searchDeck:[physical],partySearchDiscard1058:[],activeEncounter320:null});
+  const tile=(id,name,terrain,edges,type=terrain)=>({id,name,terrain,type,edges,revealed:true,revealResolved:true,
+   visited:true,searchCount:0,searchLimit:1,enemies:[]});
+  game.tiles={'0,0':tile('L000','Stonebrook','Urban',{E:true},'Settlement'),
+   '1,0':tile('L047','Merchant Caravan','Road',{W:true,E:true}),
+   '2,0':tile('L002','Dense Woods','Forest',{W:true})};
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  child=await start(dir,port,{confirmListeningChild:true});
+  const initial=await join('Aldric'),peer=(await join('Lyra')).client;
+  let actor=initial.client;
+  ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  const drawn=ack(await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'1,0',eligibleCardIds:['SD078']}),'EXPLORATION_COMMAND');
+  assert.equal(drawn.turn.actions.Aldric,2);
+  const offer=drawn.result.pending,token=offer[refugee.tokenKey];
+  assert.equal(offer.card.uid,physical.uid);assert.ok(token);
+  assert.deepEqual(gs().searchDeck,[]);assert.deepEqual(gs().partySearchDiscard1058,[]);
+  const resolve=(client,key=token)=>client.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{
+   id:'refugee-resolve',searchRecoveryChoice1061:choice,[refugee.tokenKey]:key});
+  assert.equal((await resolve(peer)).type,'EXPLORATION_COMMAND_REJECTED');
+  assert.equal((await resolve(actor,'incorrect')).type,'EXPLORATION_COMMAND_REJECTED');
+  let before=gs();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await resolve(actor);
+   assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');assert.match(denied.data.reason,/could not be saved/);
+   assert.deepEqual(gs(),before);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const result=ack(await resolve(actor),'EXPLORATION_COMMAND').result.searchRecovery1061;
+  assert.equal(result.choice,choice);assert.equal(gs().gold,37);
+  assert.deepEqual(gs().partySearchDiscard1058.map(card=>card.uid),[physical.uid]);
+  assert.equal(gs().tiles['1,0'].searchCount,1);
+  const replay=await resolve(actor);
+  assert.equal(replay.type,'EXPLORATION_COMMAND_ACK',replay.data.reason);assert.equal(replay.data.duplicate,true);
+  if(choice==='recover'){
+   assert.equal(result.recovered,1);assert.equal(gs().hp,8);assert.equal(gs().lyra.hp,8);
+   assert.deepEqual(extras.frightenedRefugeeEscorts(gs()),[]);
+   return;
+  }
+  assert.equal(result.escort,true);assert.equal(gs().hp,7);
+  assert.deepEqual(extras.frightenedRefugeeEscorts(gs()),['Aldric']);
+  const exited=once(actor.ws,'close');actor.close();await exited;
+  actor=(await join('Aldric',initial.token)).client;
+  assert.deepEqual(extras.frightenedRefugeeEscorts((await actor.canonical()).data.game),['Aldric']);
+  if((await actor.canonical()).data.game.roomAuthority3300.turnHero!=='Aldric')
+   ack(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  ack(await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{id:'refugee-pay-move',delta:-1}),'TURN_COMMAND');
+  const arriving=()=>actor.rpc('HERO_COMMAND',null,{id:'refugee-move',changes:[{hero:'Aldric',to:{x:0,y:0}}]});
+  before=gs();fs.mkdirSync(file+'.tmp');
+  try{
+   const denied=await arriving();
+   assert.equal(denied.type,'HERO_COMMAND_REJECTED');assert.match(denied.data.reason,/Frightened Refugee escort could not be saved/);
+   assert.deepEqual(gs(),before);
+   const live=(await actor.canonical()).data.game;
+   assert.equal(live.gold,37);assert.equal(live.hero.x,1);assert.deepEqual(extras.frightenedRefugeeEscorts(live),['Aldric']);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  ack(await arriving(),'HERO_COMMAND');
+  assert.equal((await arriving()).data.duplicate,true);
+  for(const saved of [gs(),(await peer.canonical()).data.game]){
+   assert.equal(saved.hero.x,0);assert.equal(saved.gold,47);assert.equal(saved.hp,7);
+   assert.deepEqual(extras.frightenedRefugeeEscorts(saved),[]);
+   assert.deepEqual(saved.partySearchDiscard1058.map(card=>card.uid),[physical.uid]);
+   assert.deepEqual(saved.goldLedger1067.entries.filter(entry=>entry.cardId==='SD078').map(({hero,delta})=>[hero,delta]),[['Aldric',10]]);
+  }
+  t.diagnostic(JSON.stringify({source:'SD078',owner:'Aldric',physical:physical.uid,escortedTo:'L000',gold:[37,47],
+   health:7,ownedRejoin:true,resolutionAndMoveRollback:true,replay:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+for(const choice of ['recover','decline'])test(
+ `SD005 hosted Q005 paid Weathered Map gives the Crushing Blow entrant Quiet Respite to ${choice}`,{timeout:22000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-quiet-respite-')),port=await freePort(),g=fixture(),clients=[];
+ const room='WEATHERED-QUIET-RESPITE',file=path.join(dir,room+'.json'),peek=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const W=require('../public/enemy-world-v1074.js'),R=require('../public/location-quest-rules-33627.js');
+ const B=require('../server/weathered-quiet-respite-phase-1061.js'),chiefId='quiet-respite-war-chief';
+ let child;
+ const join=async(hero,token)=>{
+  const client=await connect(port,room,hero);clients.push(client);
+  const sent=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(sent,event=>event.type==='ROOM_STATE');
+  return {client,token:(await client.wait(sent,event=>event.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ try{
+  configureTravelSearch(g,{id:'SD005'},'Q005','WE002');
+  Object.assign(g,{round:3,hp:6,lyra:{...g.lyra,hp:7},encDeck:[regionalEncounterCards.catalog(g).find(card=>card.id==='EN030')]});
+  Object.assign(g.tiles['0,0'],{can:['Forest','Road','Meadow','Hills','River'],edges:{W:true,E:true,S:true}});
+  g.tiles['0,1']={...lookoutSearchSite,visited:true,edges:{N:true},enemies:[]};
+  g.tiles['1,0']={id:'L019',name:'Goblin War Camp',type:'Goblin Stronghold',terrain:'Camp',visited:true,edges:{W:true},
+   enemies:[{...W.C.get('E010'),enemyId:'E010',conditions:[],roomEnemyId3301:chiefId}]};
+  const clearing={id:'L003',name:'Woodland Clearing',terrain:'Forest',type:'Wilderness',traits:['Outdoor','Forest'],
+   can:['Forest','Road','Meadow','Hills'],edges:{W:true,E:true,N:true,S:true},enc:true,encounterLevel:1,searchLimit:1,
+   reveal:'Quiet Respite — Each Hero here may recover 1 Health.'};
+  g.pool=[clearing];
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port,{confirmListeningChild:true});
+  const host=(await join('Aldric')).client,entrant=await join('Lyra');
+  let owner=entrant.client;
+  const turn=async(client,op,extra={})=>{
+   const response=await client.rpc('TURN_COMMAND',op,{round:3,...extra});
+   assert.equal(response.type,'TURN_COMMAND_ACK',response.data.reason);
+  };
+  const explore=async(op,extra)=>{
+   const response=await host.rpc('EXPLORATION_COMMAND',op,{round:3,...extra});
+   assert.equal(response.type,'EXPLORATION_COMMAND_ACK',response.data.reason);
+   return response.data;
+  };
+  await turn(host,'CLAIM_TURN');
+  const draw=await explore('SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD005']});
+  assert.equal(draw.result.pending.card.id,'SD005');
+  assert.equal(draw.turn.actions.Aldric,2);
+  const reserve=await explore('SEARCH_RESOLVE',{weatheredMapDirection1061:'W'});
+  assert.equal(reserve.result.pending.tile.id,'L003');
+  await explore('EXPLORE_PLACE',{tileId:'L003',x:-1,y:0,edges:clearing.edges});
+  const held=peek().game;
+  assert.equal(held.tiles['0,0'].searchCount,1);
+  assert.equal(held.tiles['-1,0'].weatheredMapReveal1061,true);
+  assert.equal(held.tiles['-1,0'].revealingHero33627,undefined);
+  assert.deepEqual(held.partySearchDiscard1058.map(card=>card.id),['SD005']);
+  assert.deepEqual([held.hp,held.lyra.hp],[6,7]);
+  await turn(host,'ADJUST_ACTIONS',{delta:-1,reason:'move'});
+  const departure=await host.rpc('HERO_COMMAND','',{round:3,sourceHash1074:W.C.source.sha256,
+   changes:[{hero:'Aldric',to:{x:0,y:1}}],enemyMoves1074:[{
+    hero:'Aldric',fromKey:'0,0',toKey:'0,1',forced:false,ordinaryPaid1061:true,surcharge:0,entryHpDelta:0}]});
+  assert.equal(departure.type,'HERO_COMMAND_ACK',departure.data.reason);
+  await turn(host,'PASS');await turn(owner,'CLAIM_TURN');
+  const jobMark=host.messages.length;
+  await turn(owner,'PASS');
+  const job=(await host.wait(jobMark,event=>event.type==='ROUND_RESOLVE')).data;
+  assert.equal(job.resolverRole,'Aldric');
+  const state=structuredClone((await host.canonical()).data),phase=state.game;
+  phase.phase='World Phase';
+  const chief=W.find(phase,chiefId,false).en;
+  W.activationStart(phase,chief);
+  assert.equal(W.moveUnit(phase,{type:'moveEnemy',targetUid:chiefId,toKey:'0,0'}),true);
+  const hitId=chief.enemyState1074.activationToken+'/1',hpBefore=phase.lyra.hp;
+  phase.lyra.hp--;
+  W.run(phase,chief,'afterDamage',[W.normalHero(phase,'Lyra'),1],{attack:{melee:true,range:0}});
+  assert.equal(W.key(W.S.position(phase,'Lyra')),'-1,0');
+  const request={hitId,hpBefore,hpAfter:phase.lyra.hp,from:'0,0',to:'-1,0',route:['1,0','0,0']};
+  const cmd={id:'quiet-respite-phase',targetId:'Lyra',phaseTxnId:job.phaseTxnId,sourceUid:chiefId,
+   sourceHash1074:W.C.source.sha256,phaseQuietRespite1061:request};
+  const ownerMark=owner.messages.length,requestMark=host.send('ENEMY_CHOICE_REQUEST1074',cmd);
+  const offer=event=>event.type==='ENEMY_CHOICE_OFFER1074'&&event.data.id===cmd.id;
+  const named=await owner.wait(ownerMark,offer);
+  assert.equal(named.data.ability,'L003.QuietRespite');
+  assert.deepEqual(named.data.options.map(option=>option.id),['recover','decline']);
+  assert.equal(host.messages.slice(requestMark).some(offer),false);
+  const reply=(client,optionId)=>client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id:cmd.id,optionId}),event=>
+   event.data?.id===cmd.id&&/^ENEMY_CHOICE_(RESPONSE_ACK|REJECTED)1074$/.test(event.type));
+  assert.equal((await reply(host,choice)).type,'ENEMY_CHOICE_REJECTED1074');
+  const exited=once(owner.ws,'close');owner.close();await exited;
+  owner=(await join('Lyra',entrant.token)).client;
+  assert.deepEqual((await owner.wait(0,offer)).data.options,named.data.options);
+  assert.equal((await reply(owner,choice)).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+  const settled=await host.wait(requestMark,event=>event.type==='ENEMY_CHOICE_RESULT1074'&&event.data.id===cmd.id);
+  const receipt=settled.data.phaseQuietRespite1061;
+  assert.equal(settled.data.answeredBy,'Lyra');
+  assert.equal(receipt.choice,choice);
+  assert.equal((await reply(owner,choice)).data.duplicate,true);
+  assert.equal((await reply(owner,choice==='recover'?'decline':'recover')).type,'ENEMY_CHOICE_REJECTED1074');
+  const recovered=Number(choice==='recover'),outcome=R.applyPhaseQuietRespite(phase,'-1,0','Lyra',choice);
+  assert.deepEqual(outcome,{hpBefore:hpBefore-1,recovered});
+  phase[B.field]={'-1,0':{...receipt,...outcome}};
+  W.activationEnd(phase,chief);
+  Object.assign(phase,{round:4,phase:'Hero Phase',passedHeroes32521:{}});
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const submit=()=>host.wait(host.send('ROUND_RESOLVE_RESULT',result),event=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(event.type));
+  const savedBefore=peek();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const rejected=await submit();assert.equal(rejected.type,'ROUND_RESOLVE_REJECTED');
+   assert.match(rejected.data.reason,/Weathered Map Reveal could not be saved/);
+   assert.deepEqual(peek(),savedBefore);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const saved=await submit();assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+  assert.equal((await submit()).type,'ROUND_RESOLVE_REJECTED');
+  for(const current of [peek().game,(await owner.canonical()).data.game]){
+   assert.deepEqual([current.hp,current.lyra.hp],[6,hpBefore-1+recovered]);
+   assert.equal(W.key(W.S.position(current,'Lyra')),'-1,0');
+   assert.equal(current.round,4);assert.equal(current.tiles['-1,0'].weatheredMapReveal1061,undefined);
+   assert.deepEqual(current.tiles['-1,0'].firstReveal33627,{location:'L003',hero:'Lyra',round:3,weatheredMap1061:true});
+   assert.equal(current.tiles['-1,0'].visited??false,false);
+   assert.deepEqual(current.encDeck.map(card=>card.id),['EN030']);assert.equal(current[B.field],undefined);
+  }
+  t.diagnostic(JSON.stringify({choice,paidMap:1,source:'E010.CrushingBlow',hero:'Lyra',entered:'-1,0',
+   recovery:[hpBefore-1,hpBefore-1+recovered],round:3,rejoined:true,rollback:true,ownerOnly:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});

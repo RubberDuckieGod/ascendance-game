@@ -420,6 +420,25 @@ function resolveSpecial(g,p,choice,actor,env={}){if(!active(g)||!special(p)||p.h
   pacifiable:created.filter(enemy=>eid(enemy)==='E081').map(enemy=>enemy.roomEnemyId3301),defeatedPacifiable:[],
   rotSpirit:created.find(enemy=>eid(enemy)==='E083')?.roomEnemyId3301??null}:{})};g.activeEncounter320={token:created[0].encounterToken,id:k,name:p.card.name,severity:p.severity,origin:p.origin,reward:'',failure:p.card.failure};}if(k==='EN045')attachEscortEnemies(g,p,ids);if(k!=='EN065'||!ids.length)(g.encDiscard??=[]).push(copy(p.card));if(p.firstVisitTileKey&&g.tiles?.[p.firstVisitTileKey])g.tiles[p.firstVisitTileKey].visited=true;return {...out,changed:true,combatChanged:created.length>0,resourceChanged:true,fullStateChanged:true,spawned:created.map(e=>({roomEnemyId:e.roomEnemyId3301,tileKey:at(origin)}))};}
 function pacify(g,actor,enemyId){return S.chooseBoundSpirit(g,actor,enemyId);}
+function frightenedRefugeeEscorts(g){
+ const source=g.partyResourceSources1058;
+ return source?.scope===R.scope(g)?source.extra1058?.frightenedRefugeeEscorts||[]:[];
+}
+function startFrightenedRefugeeEscort(g,hero){
+ if(!active(g)||!living(g).includes(hero))return false;
+ (ext(g).frightenedRefugeeEscorts??=[]).push(hero);
+ return true;
+}
+function finishFrightenedRefugeeEscorts(g,hero,tileKey){
+ const tile=g.tiles[tileKey],escorts=frightenedRefugeeEscorts(g);
+ if(tile?.id!=='L000'||tile.revealed===false||tile.faceDown||tile.unrevealed||
+    at(pos(g,hero))!==tileKey||!living(g).includes(hero)||!escorts.includes(hero))return 0;
+ const remaining=escorts.filter(owner=>owner!==hero),gold=10*(escorts.length-remaining.length);
+ ext(g).frightenedRefugeeEscorts=remaining;
+ g.gold=Number(g.gold||0)+gold;
+ (g.adventureLog??=[]).unshift(`Frightened Refugee: ${hero} completes the escort to Stonebrook. Gain ${gold} Gold.`);
+ return gold;
+}
 function attachEscortEnemies(g,p,ids){const e=ext(g).escorts?.[p.encounterSerial33621];if(e)e.enemies=[...new Set(ids)];}
 function escortArrival(g,hero){if(!active(g)||!living(g).includes(hero))return {granted:0};const t=S.tileAt(g,hero);if(!t||!(t.id==='L051'||/\bUrban\b/i.test([t.terrain,...(t.traits||[])].join(' '))&&/\bHub\b/i.test([t.type,...(t.traits||[]),...(t.keywords||[])].join(' '))))return {granted:0};const liveIds=new Set(Object.values(g.tiles||{}).flatMap(t=>(t.enemies||[]).filter(e=>Number(e.hp)>0).map(e=>e.roomEnemyId3301)));let granted=0;for(const [serial,e] of Object.entries(ext(g).escorts||{})){if(!e.active||e.actor!==hero||e.origin===at(pos(g,hero))||e.enemies.some(id=>liveIds.has(id)))continue;const n=e.remaining;e.remaining=0;e.saved+=n;e.active=false;granted+=R.award(g,'supply',n,'civilian-escort',serial).granted||0;g.reputation=Math.min(10000,Number(g.reputation||0)+1);}return {granted};}
 function abandonEscorts(g){if(!R.terminal(g))return false;let changed=false;for(const e of Object.values(g.partyResourceSources1058?.extra1058?.escorts||{})){if(e.active){e.active=false;if(!e.saved){g.reputation=Number(g.reputation||0)-1;changed=true;}}}return changed;}
@@ -436,7 +455,23 @@ function pursuitEntry(g,actor,k,roll){
  state.entered[k]=true;
  return ecount(g,tile)?null:enqueue(g,actor,id+'_PURSUIT',k,k,roll);
 }
-function entry(g,actor,from,to,roll,opts={}){const k=at(to),t=g.tiles?.[k];if(!active(g)||at(from)===k||!t||!S.connected(g,at(from)).includes(t))return [];const out=[];const add=(source,stamp,extra)=>{const p=enqueue(g,actor,source,k,stamp,roll,extra);if(p)out.push(p);};if(t.id==='L025')add('L025_TRAP',t.id);if(t.id==='L028')add('L028_SPORES',t.id);if(t.id==='L029'&&opts.forced===true)add('L029_DEBRIS',opts.commandId||g.round,{victim:actor});const pursuit=pursuitEntry(g,actor,k,roll);if(pursuit)out.push(pursuit);return out;}
+function entry(g,actor,from,to,roll,opts={}){
+ const k=at(to),tile=g.tiles?.[k];
+ if(!active(g)||at(from)===k||!tile||!S.connected(g,at(from)).includes(tile))return [];
+ const out=[];
+ const add=(source,stamp,extra)=>{
+  const p=enqueue(g,actor,source,k,stamp,roll,extra);
+  if(p)out.push(p);
+ };
+ if(tile.id==='L025')add('L025_TRAP',tile.id);
+ if(tile.id==='L028')add('L028_SPORES',tile.id);
+ if(tile.id==='L029'&&opts.forced===true)add('L029_DEBRIS',opts.commandId||g.round,{victim:actor});
+ const pursuit=pursuitEntry(g,actor,k,roll);
+ if(pursuit)out.push(pursuit);
+ const gold=finishFrightenedRefugeeEscorts(g,actor,k);
+ if(gold)out.push({source:'SD078',actor,gold});
+ return out;
+}
 function volcanicVent(g,actor){
  const tileKey=at(pos(g,actor)),tile=g.tiles?.[tileKey];
  return tile?.id==='L033'&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown?tileKey:null;
@@ -493,5 +528,5 @@ function finishRoll(g,actor,env={}){const p=pending(g);if(!p||p.actor!==actor||p
  if(/_PURSUIT$/.test(p.source)){const defs={Q023:['E040','E041','E045'],Q035:['E058','E061','E064'],Q047:['E078','E079','E085']},ids=defs[quest(g)],id=n<=2?ids[0]:n===5?ids[1]:n===6?ids[2]:null;if(id){const s=ext(g),count=Number(s.pursuitSpawns||0);s.pursuitSpawns=count+1;const ignore=quest(g)==='Q035'&&holdsPartyQuestItem(g,'LT169')||quest(g)==='Q047'&&(g.campaign.c4HollowPathMapped||g.campaign.hollowPathMapped);if(!(ignore&&count===0)){const size=(g.partyHeroes||[]).length,bonus=defs[quest(g)][0];if(quest(g)==='Q023'&&size===3&&count===0)spawn(t,bonus,1);else{spawn(t,id,1);if(size>=3&&count<(size>=4?2:1))spawn(t,bonus,1);}}}}
  p.resolved=true;return {changed:true,roll:n,source:p.source,spawned,combatChanged,heroChanged,exploration};}
 function moveBlocked(g,h){const b=body(g,h)?.partyMoveBlocked1058;return b?.round===Number(g.round)&&(b.activation==null||b.activation===g.roomAuthority3300?.activationSeq);}
-return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,oldRangerSignalEligible,oldRangerSignalTarget,vantagePointEligible,vantagePointOptions,caveInSearchEligible,shamanicMarkingsEligible,preparedPositionEligible,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,crownGateSuspicionReinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
+return {ext,setup,unnaturalSilence,scatteredBones,bottomQuietDiscovery,handlesSearchInspection,searchInspectionEligible,inspectSearchCards,applySearchInspection,discardCompletedSearch,oldRangerSignalEligible,oldRangerSignalTarget,vantagePointEligible,vantagePointOptions,caveInSearchEligible,shamanicMarkingsEligible,preparedPositionEligible,handlesSearchCondition,searchConditionEligible,searchConditionName,standFirmCard,searchRootedStandFirm,canClearWebbedPassage,clearWebbedPassage,payStandFirm,standFirmEnemyRider,applySearchCondition,villageScoutCount,grantVillageScout,takeVillageScout,preserveVillageScout,reduceVillageScoutSeverity,travelReductionCount,grantTravelReduction,takeTravelReduction,takeSupplyRoute,preserveTravelReductions,patrolScheduleEligible,warPlansId,warPlansTerrain,warPlansOp,warPlans,excludeKeptWarPlans,keepWarPlans,preserveWarPlans,canDiscardWarPlans,discardWarPlans,travelReductionTotal,enemyScoutsOp,enemyScoutsOffer,chooseEnemyScouts,oldKingdomInscriptionTerrain,oldKingdomInscription,special,resolveSpecial,preserveLostChild,setupLostChild,lostChildOffers,lostChildSearch,pacify,queueSearch,directSearch,settleDirect,usesEvidence,evidenceObjective,revealExtra,eligible,drawTwo,chooseSearch,settleSearch,suspicion,evidenceGain,ledgerGain,reinforcement,crownGateSuspicionReinforcement,ensureBattle,battleBefore,afterCombat,quietCrownVictory,choiceNeeded,validateChoice,applyChoice,attachEscortEnemies,escortArrival,abandonEscorts,frightenedRefugeeEscorts,startFrightenedRefugeeEscort,pending,enqueue,entry,pursuitEntry,attack,volcanicVent,volcanicAttack,attune,finishRoll,moveBlocked};
 });

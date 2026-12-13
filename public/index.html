@@ -1682,8 +1682,9 @@ function triggerFirstVisitIfEligible(t,x,y,who){
     !window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
-function visitEnteredLocation(t,x,y,who,from){
+function visitEnteredLocation(t,x,y,who,from,{deferQuietRespite1061=false}={}){
  const reveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
+ if(deferQuietRespite1061&&t.weatheredMapReveal1061)return false;
  if(reveal)resolveLocationReveal(t,x,y,who);
  return (!reveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
 }
@@ -1730,7 +1731,7 @@ function drawItemLootForHero(hero){
  let c=lootById(id);addInventoryItem(hero,id,'loot',1);log(`HUNTER'S LODGE — Well-Stocked Cabin: ${hero} draws an additional Item: ${c.name}.`);showLootNotice(`${hero} gained ${c.name}`,`${c.category} · ${c.rarity}<br>${c.effect||''}`);return c
 }
 
-function enterHeroLocation(who,x,y,label){
+function enterHeroLocation(who,x,y,label,source={}){
  let hero=who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:(isRuntimeHero(who)?runtimeHeroState(who):g.hero);
  const from=key(hero.x,hero.y);
  hero.x=x;hero.y=y;
@@ -1745,7 +1746,7 @@ function enterHeroLocation(who,x,y,label){
    checkGenericQuestObjective();
   }
  }
- const triggered=visitEnteredLocation(t,x,y,who,from);
+ const triggered=visitEnteredLocation(t,x,y,who,from,source);
  foggyMeadowEntry(who,t);
  mpScheduleState();
  return triggered;
@@ -6891,7 +6892,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD073':trigger={mod:0};break;
  case'SD074':trigger={mod:0};break;case'SD075':trigger={mod:1};break;
  case'SD077':break; // The physical trade is settled by the Search owner.
- case'SD078':if(confirm('Frightened Refugee: OK = escort later for 10 Gold; Cancel = recover 1 Health now.')){g.refugeeEscort=(g.refugeeEscort||0)+1;log('Frightened Refugee: escort objective recorded.')}else searchHeal(h,1,c.name);break;
+ case'SD078':break; // The shared Search recovery controller owns the choice.
  case'SD080':break; // The merchant runtime creates the stock-backed offer.
  case'SD081':window.ascPartyResourceExtras1058?.grantVillageScout(g);log('Village Scout: the next Travel Encounter this Round has −1 Severity.');break;
  case'SD082':
@@ -7074,6 +7075,10 @@ async function chooseSearchRecovery1061(state){
     `Recover ${rules.treatmentRecovery(id)} Health`}))});
   return selection===null?null:available[Number(selection)]??null;
  }
+ if(id===rules.frightenedRefugeeId)return ui.choose({title,message:`Choose a benefit for ${heroDisplayName(state.hero)}.`,options:[
+  {id:'escort',label:'Escort to Stonebrook',description:'Gain 10 Gold when you arrive during this Scenario.'},
+  {id:'recover',label:'Recover 1 Health now'},
+ ]});
  if(id==='SD016'){
   if(choices.length===1)return choices[0];
   return ui.choose({title,message:`Choose one Condition to remove from ${heroDisplayName(state.hero)}.`,
@@ -7257,6 +7262,7 @@ function describeSearchRecovery1061(state,reward){
  const actor=heroDisplayName(state.hero),name=state.card.name;
  if(reward.choice==='recover'||reward.cardId==='SD024'&&reward.recovered)log(`${name}: ${actor} recovers ${reward.recovered} Health.`);
  if(reward.choice==='cure')log(`${name}: ${actor} removes Poisoned.`);
+ if(reward.escort)log(`${name}: ${actor} begins escorting the refugee to Stonebrook.`);
  if(reward.choice==='draw'&&!reward.drawn)log(`${name}: no Hero card is available to draw.`);
  if(reward.choice==='decline')log(`${name}: ${actor} declines the benefit.`);
  if(reward.cardId==='SD016')log(reward.removed?`${name}: ${actor} removes ${reward.removed}.`:`${name}: no eligible Condition to remove.`);
@@ -7520,7 +7526,7 @@ resolveSearch=function(packChoice){
   if(!state.roomAuthority3305)window.ascScatteredDebris1061.settle(g,state,{shuffle,skipped:skipSearch});
  }else if(!q002Manifest&&(c.id===extras.warPlansId||c.id===window.ascPartyResourceSources1058?.forgottenKeyId))g.searchDeck=shuffle([...g.searchDeck,...skipSearch]);
  else if(!q002Manifest&&(trailMarker||weatheredMap||rangerSignal||oldRanger||inspectedSearch||vantagePoint||footpath||armorySearch||tinkerSearch||compartmentSearch||c.id==='SD030'||c.id==='SD080'||c.id==='SD042'||c.id==='SD043'||c.id==='SD054'||c.id==='SD058'||c.id==='SD059'||
-   c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD087','SD092'].includes(c.id)))
+   c.id===rules?.alcoveId||prepared?.goblinDeserterChoice1061==='gold'||extras.handlesSearchCondition(c.id)||window.ascSearchGoldRewards1061?.discardsSearch(c.id)||['SD016','SD020','SD035','SD036','SD038','SD039','SD040','SD078','SD087','SD092'].includes(c.id)))
   extras.discardCompletedSearch(g,c,skipSearch,shuffle);
  else if(c.id==='SD045'&&window.ascPartyResourceExtras1058)window.ascPartyResourceExtras1058.bottomQuietDiscovery(g,c,skipSearch,shuffle);
  else if(hunterSearch)hunter.discard(g,state,skipSearch,shuffle);

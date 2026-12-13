@@ -53,15 +53,18 @@ function options(extra={}){return {heroStats,filterEffects,move:true,defer:defer
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function deferEnemyEffect1061(effect){
- const game=G(),hit=enemyAttack;
+ const game=G(),hit=enemyAttack,location=game?.tiles?.[effect.toKey];
  if(effect.type==='moveHero'&&effect.ability==='E010.CrushingBlow'&&effect.forced&&hit?.meta?.melee===true&&
-    game?.campaign?.currentQuest==='Q005'&&game.tiles?.[effect.toKey]?.weatheredMapReveal1061&&
-    game.tiles[effect.toKey].id==='L001'&&hit.targetId===effect.targetId&&W.uid(game,hit.en)===effect.sourceUid){
+    game?.campaign?.currentQuest==='Q005'&&location?.weatheredMapReveal1061&&
+    ['L001','L003'].includes(location.id)&&hit.targetId===effect.targetId&&W.uid(game,hit.en)===effect.sourceUid){
   const hitId=enemyHitId1061(hit.en),hpAfter=heroCurrentHp(effect.targetId);
   if(hitId&&hpAfter>0&&hpAfter<hit.before){
    const route=enemyEntryRoutes1074.get(hit.en);
-   effect={...effect,weatheredFreshTracks1061:{enemyId:hit.en.roomEnemyId3301,hitId,hpBefore:hit.before,hpAfter,
-    from:effect.fromKey,to:effect.toKey,...(route&&route.token===equipmentPhaseId()&&route.keys.length>1?{route:route.keys}:{})}};
+   const witness={enemyId:hit.en.roomEnemyId3301,hitId,hpBefore:hit.before,hpAfter,
+    from:effect.fromKey,to:effect.toKey,...(route&&route.token===equipmentPhaseId()&&route.keys.length>1?{route:route.keys}:{})};
+   if(location.id==='L001')effect={...effect,weatheredFreshTracks1061:witness};
+   else if(!window.ascLocationQuestRules33627.quietRespiteRecipients(game,effect.toKey).length)
+    effect={...effect,weatheredQuietRespite1061:witness};
   }
  }
  pending.push(effect);
@@ -3416,6 +3419,34 @@ async function resolveForcedForestFirstVisit1061(game,tileKey,hero){
   }
  }
 }
+const quietRespiteAbility1061='L003.QuietRespite';
+const quietRespiteOptions1061=[{id:'recover',label:'Recover 1 Health'},{id:'decline',label:'Decline recovery'}];
+const quietRespiteMessage1061='You may recover 1 Health before this Location’s First Visit.';
+const showQuietRespite1061=(options,signal)=>window.ascGameChoice.choose({title:'Quiet Respite',
+ message:quietRespiteMessage1061,options,cancelLabel:null,signal});
+async function settlePhaseQuietRespite1061(game,entry){
+ const rules=window.ascLocationQuestRules33627,hero=entry.targetId,witness=entry.weatheredQuietRespite1061;
+ if(!rules.phaseQuietRespitePending(game,hero,entry.toKey))return;
+ let choice,receipt;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||immediateWorker||!witness.enemyId)return;
+  const answer=await roomEquipmentDamage(hero,phaseTxnId,'phaseQuietRespite1061',witness);
+  if(answer?.phaseQuietRespiteUnavailable1061)return;
+  receipt=answer?.phaseQuietRespite1061;
+  if(!receipt||receipt.hero!==hero||receipt.to!==entry.toKey||receipt.hitId!==witness.hitId||receipt.round!==game.round)
+   throw Error('Quiet Respite does not match the approved Enemy entry.');
+  choice=receipt.choice;
+ }else choice=await showQuietRespite1061(quietRespiteOptions1061);
+ if(G()!==game||!choice)return;
+ const outcome=rules.applyPhaseQuietRespite(game,entry.toKey,hero,choice,log);
+ if(outcome.error)throw Error(outcome.error);
+ if(receipt)(game.weatheredQuietRespitePhase1061??={})[entry.toKey]={...receipt,...outcome};
+ else{
+  const [x,y]=entry.toKey.split(',').map(Number);
+  triggerFirstVisitIfEligible(game.tiles[entry.toKey],x,y,hero);
+ }
+}
 async function drain(elaraGroups){
  if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
@@ -3442,7 +3473,8 @@ async function drain(elaraGroups){
    if(from===e.fromKey&&W.edges(gg,from).some(x=>x.key===e.toKey&&!x.blocked&&!x.fractured)){
     const [x,y]=e.toKey.split(',').map(Number);
     enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability,
-     enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true))});
+     enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true)),deferQuietRespite1061:!!e.weatheredQuietRespite1061});
+    if(e.weatheredQuietRespite1061)await settlePhaseQuietRespite1061(gg,e);
     if(e.weatheredFreshTracks1061)await settlePhaseFreshTracks1061(gg,e);
     if(['Enemy Phase','World Phase'].includes(gg.phase)&&e.forced&&e.ability===window.ascScoutCompass1061?.reelIn&&
        W.key(S.position(gg,e.targetId))===e.toKey&&window.ascScoutCompass1061.phaseCard(gg,e.targetId))
@@ -4238,7 +4270,8 @@ async function postDamageCounter1061(en,hero,hit){
  const canPay=()=>num(unit.actions)-num(unit.attackOnlyActions)>=cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canPay())return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
- let lanceActivation=riposte&&currentLanceCounterActivation1061(game,en,hero,hit.hitId);
+ const lanceField=riposte?'dragonLanceRiposte1061':rule.id==='H012-018'?'dragonLanceBloodForBlood1061':null;
+ let lanceActivation=lanceField&&currentLanceCounterActivation1061(game,en,hero,hit.hitId);
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid,targetId:hero,sourceHash1074:C.source.sha256,
@@ -4250,7 +4283,7 @@ async function postDamageCounter1061(en,hero,hit){
   const route=enemyEntryRoutes1074.get(en);
   const answer=await request('offer',{hit:{...hit,enemyRoute:!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
-  if(!answer.dragonLanceRiposte1061)lanceActivation=null;
+  if(!answer[lanceField])lanceActivation=null;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
  }else if(!await confirmEnemyReaction1074(rule.label,
@@ -4302,10 +4335,10 @@ async function postDamageCounter1061(en,hero,hit){
    ...(stormcleaverCounter1061?{stormcleaverRoutes1061:routes}:{})});
   if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
   if(lanceActivation&&G()===game){
-   const proof=result.dragonLanceRiposte1061,hit=strike.lanceHit;
+   const proof=result[lanceField],hit=strike.lanceHit;
    if(!hit||proof?.activationToken!==lanceActivation.id||proof.enemyId!==hit.enemyId||
       proof.hpAfter!==strike.enemy.hp||proof.primaryDamage!==hit.result.actual)
-    throw Error('Riposte must settle the approved Dragon Lance Attack.');
+    throw Error(`${rule.label} must settle the approved Dragon Lance Attack.`);
    if(result.dragonLanceSkewer1061)window.ascDragonLanceSkewerRuntime1061.applyEnemyActivation(game,hero,hit,result.dragonLanceSkewer1061);
   }
   if((rule.direct||steelBasicCounter)&&G()===game)applyPhaseSundering1061(game,strike.enemy,result);
@@ -5918,7 +5951,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning',
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
-  if(data.ability===phaseFreshTracksAbility1061){
+  if(data.ability===quietRespiteAbility1061){
+   if(data.hero!==mpRole||data.fallback)return;
+   const optionId=await showQuietRespite1061(data.options,controller.signal);
+   if(optionId)answer={optionId};
+  }else if(data.ability===phaseFreshTracksAbility1061){
    if(data.hero!==mpRole||data.fallback)return;
    const optionId=await showPhaseFreshTracks1061(data.options,controller.signal);
    if(optionId)answer={optionId};
