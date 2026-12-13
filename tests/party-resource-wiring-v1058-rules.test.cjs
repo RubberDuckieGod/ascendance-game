@@ -15,7 +15,9 @@ test('actual patched WebSocket branch publishes canonical resources and explorat
  const guardStart=s.indexOf('function woundedHunterInspectionPending1061(r){');
  const guardEnd=s.indexOf('function reorderEncounter3305(r,cmd){',guardStart);
  assert.ok(guardStart>=0&&guardEnd>guardStart);
- const dispatch=vm.runInNewContext(`${s.slice(guardStart,guardEnd)}\n(function(m){${s.slice(start,end)} })`,{...sandbox,woundedHunter1061});
+ const gameLookup=s.split('\n').find(line=>line.startsWith('function gameFromRoom3300(r)'));
+ assert.ok(gameLookup);
+ const dispatch=vm.runInNewContext(`${gameLookup}\n${s.slice(guardStart,guardEnd)}\n(function(m){${s.slice(start,end)} })`,{...sandbox,woundedHunter1061});
  const cmd={hero:'Aldric',scope:R.scope(room.latestState.game),round:1,use:'READ_AHEAD'};
  room.explorePending3305.Aldric={card:{id:'SD076'},woundedHunter1061:{token:'held-inspection'}};
  dispatch({type:'PARTY_LORE_COMMAND',data:{...cmd,id:'held',op:'PEEK'}});
