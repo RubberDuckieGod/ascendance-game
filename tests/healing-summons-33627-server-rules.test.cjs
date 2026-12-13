@@ -271,7 +271,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.seraphineSupport)seraphineSupportFixture1061(game);if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -2440,11 +2440,12 @@ test('H002-012 Stealth Scout Ahead requires a legal Location before a combined d
  }finally{await r.close()}
 });
 
-function seraphineSupportFixture1061(game){
+function seraphineSupportFixture1061(game,downed=false){
  const rules=require('../public/healing-summons-rules-33627.js');
  const card=(id,uid)=>({id,uid,name:rules.CARDS[id]?.name||'Hero card',cost:1,speed:'Action'});
  game.partyHeroes=['Seraphine','Aldric'];game.activeHero='Seraphine';game.hero={x:0,y:0};
- Object.assign(game,{hp:5,maxHp:12,conditions:[]});
+ Object.assign(game,{hp:downed?0:5,maxHp:12,conditions:[]});
+ if(downed){game.actions=0;game.campaign.heroFates.Aldric={status:'Downed',quest:game.campaign.currentQuest,day:game.campaign.day}}
  Object.assign(game.seraphine,{x:0,y:0,hp:7,maxHp:11,actions:3,conditions:[]});
  game.seraphineHand=[card('H006-009','lay-first'),card('H006-009','lay-second'),card('H006-011','oath-first'),
   card('H006-011','oath-second'),card('H006-012','aura-single')];
@@ -2502,5 +2503,46 @@ test('Seraphine support hosted plays Lay on Hands, Oathkeeper’s Resolve and Au
   await resumed.wait(resumed.send('JOIN',{rejoinToken3321}),message=>message.type==='ROOM_STATE');
   assert.deepEqual(read(await game(resumed)),expected);
   t.diagnostic(JSON.stringify({cards:[lay.cardId,oath.cardId,aura.cardId],start,expected,ownerRejoined:true,rollback:true}));
+ }finally{resumed?.close();await r.close()}
+});
+
+
+test('Seraphine support hosted Aura persists through a failed revival save and the paid Lay on Hands rejoin',
+ {timeout:30000},async()=>{
+ const r=await room({prayer:true,seraphineSupport:'downed'}),S=require('../public/status-rules-33627.js');
+ const game=async player=>(await player.canonical()).data.game;
+ const file=path.join(r.dir,r.name+'.json');
+ const read=g=>({hp:g.hp,actions:g.seraphine.actions,fate:g.campaign.heroFates.Aldric.status,
+  inspired:S.has(g,'Inspired'),hand:uids(g.seraphineHand),discard:uids(g.seraphineDiscard)});
+ const play=(player,id,choice)=>player.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id,...choice});
+ let resumed;
+ try{
+  const initial=read(await game(r.b));
+  assert.deepEqual([initial.hp,initial.fate,initial.inspired],[0,'Downed',false]);
+  const aura=await play(r.a,'downed-aura',{cardId:'H006-012',cardUid:'aura-single'});
+  assert.equal(aura.type,'MECHANICS_COMMAND_ACK',aura.data.reason);
+  assert.deepEqual(aura.data.result.inspired,['Seraphine','Aldric']);
+  const downed={...initial,actions:initial.actions-1,inspired:true,hand:initial.hand.filter(uid=>uid!=='aura-single'),discard:['aura-single']};
+  assert.deepEqual(read(await game(r.b)),downed);
+  const lay={cardId:'H006-009',cardUid:'lay-second',targetHero:'Aldric'};
+  assert.equal((await play(r.b,'downed-foreign-lay',{...lay,hero:'Seraphine'})).type,'MECHANICS_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.equal((await play(r.a,'downed-lay',lay)).type,'MECHANICS_COMMAND_REJECTED');
+   assert.deepEqual(read(await game(r.b)),downed);
+   assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),downed);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const revival=await play(r.a,'downed-lay',lay);
+  assert.equal(revival.type,'MECHANICS_COMMAND_ACK',revival.data.reason);
+  assert.deepEqual([revival.data.result.healed,revival.data.result.revived],[2,true]);
+  const expected={...downed,hp:2,actions:downed.actions-1,fate:'Active',hand:downed.hand.filter(uid=>uid!=='lay-second'),discard:['aura-single','lay-second']};
+  assert.deepEqual(read(await game(r.b)),expected);
+  assert.deepEqual(read(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  assert.equal((await play(r.a,'downed-lay',lay)).data.duplicate,true);
+  const token=r.a.messages.find(message=>message.type==='REJOIN_CREDENTIAL').data.token;
+  await new Promise(resolve=>{r.a.ws.once('close',resolve);r.a.close()});
+  resumed=await client(Number(new URL(r.b.ws.url).port),r.name,'Seraphine');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+  assert.deepEqual(read(await game(resumed)),expected);
  }finally{resumed?.close();await r.close()}
 });

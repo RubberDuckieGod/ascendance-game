@@ -20,7 +20,7 @@ const names=cards=>cards.map(({uid})=>uid);
 
 test('Seraphine support H006-009 pays the selected copy and recovers the eligible local Hero',()=>{
  const g=fixture();
- assert.match(play(g,'H006-009','lay-b',{targetHero:'Lyra'}).error,/living Hero in Seraphine’s Location/);
+ assert.match(play(g,'H006-009','lay-b',{targetHero:'Lyra'}).error,/eligible Hero in Seraphine’s Location/);
  assert.match(play(g,'H006-009','unknown',{targetHero:'Aldric'}).error,/actual Lay on Hands/);
  g.activeHero='Aldric';
  assert.match(play(g,'H006-009','lay-b',{targetHero:'Aldric'}).error,/owner’s turn/);
@@ -81,4 +81,38 @@ test('Seraphine support H006-012 earns Aura for the original local Heroes until 
  assert.equal(S.has(g,'Inspired'),true);
  assert.equal(g.statusDurations33628.Inspired.sources.some(source=>source.source==='H006-012'),false);
  assert.deepEqual(names(g.seraphineDiscard),['aura']);
+});
+
+
+test('Seraphine support Aura reaches a Downed Hero and Lay on Hands revives them without granting Actions',()=>{
+ const g=fixture();
+ g.hp=0;g.actions=0;
+ g.lyra.x=0;g.lyra.hp=0;
+ g.campaign.heroFates={Aldric:{status:'Downed'},Lyra:{status:'Dead'}};
+ S.heroStart(g,'Seraphine',{token:'seraphine-3'});
+ assert.match(play(g,'H006-009','lay-b',{targetHero:'Lyra'}).error,/eligible Hero/);
+ const aura=play(g,'H006-012','aura');
+ assert.deepEqual(aura.inspired,['Seraphine','Aldric']);
+ assert.equal(S.has(g,'Inspired'),true);
+ assert.equal(S.has(g.lyra,'Inspired'),false);
+ assert.equal(g.hp,0);assert.equal(g.campaign.heroFates.Aldric.status,'Downed');
+ const healed=play(g,'H006-009','lay-b',{targetHero:'Aldric'});
+ assert.deepEqual([healed.healed,healed.revived,g.hp,g.actions,g.campaign.heroFates.Aldric.status],[2,true,2,0,'Active']);
+ assert.equal(g.campaign.heroFates.Lyra.status,'Dead');
+ assert.equal(S.has(g,'Inspired'),true);
+ assert.deepEqual(names(g.seraphineDiscard),['aura','lay-b']);
+ assert.deepEqual(names(g.seraphineHand),['lay-a','oath-a','oath-b']);
+ g.round=4;S.expireRound(g,3);S.heroStart(g,'Aldric',{token:'aldric-4'});
+ assert.equal(S.has(g,'Inspired'),true);
+ S.heroStart(g,'Seraphine',{token:'seraphine-4'});
+ assert.equal(S.has(g,'Inspired'),false);
+});
+
+test('Seraphine support Lay on Hands still follows recovery restrictions for a Downed Hero',()=>{
+ const g=fixture();g.hp=0;g.actions=0;g.noHealUntilTurnEnd=true;
+ g.campaign.heroFates.Aldric={status:'Downed'};
+ const result=play(g,'H006-009','lay-a',{targetHero:'Aldric'});
+ assert.equal(result.healed,0);
+ assert.equal(result.revived,undefined);
+ assert.equal(g.hp,0);assert.equal(g.campaign.heroFates.Aldric.status,'Downed');
 });

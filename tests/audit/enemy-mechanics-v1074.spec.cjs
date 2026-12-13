@@ -1046,6 +1046,39 @@ for(const multi of [false,true])test(`Seraphine support ${multi?'hosted':'solo'}
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`Seraphine support ${multi?'hosted':'solo'} named Lay on Hands revives an Inspired Downed Hero`,async({browser},info)=>{
+ const hero='Seraphine',ally='Aldric',party=multi?[hero,ally]:[ally,hero];
+ const room=await setup(browser,{quest:'Q003',party,actor:hero,round:3,
+  turnActions:{[hero]:3,[ally]:0},heroes:{[hero]:{hp:7,maxHp:11},[ally]:{hp:0,maxHp:12}},
+  questState:{heroFates:{[ally]:{status:'Downed',quest:'Q003',day:1}}},
+  cards:{[hero]:['H006-009','H006-009','H006-012']},deckCards:{[hero]:['H006-001','H006-002']}},multi);
+ const [owner]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const state=game=>({hp:game.hp,fate:game.campaign.heroFates.Aldric.status,actions:game.seraphine.actions,
+  inspired:[game.seraphine,game].map(unit=>(unit.conditions||[]).includes('Inspired')),
+  hand:game.seraphineHand.map(({id,uid})=>({id,uid})),discard:game.seraphineDiscard.map(({id,uid})=>({id,uid}))});
+ const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),state.toString());
+ const shared=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ try{
+  const before=await read(owner),[layA,layB,aura]=before.hand;
+  expect(before).toMatchObject({hp:0,fate:'Downed',actions:3,inspired:[false,false],discard:[]});
+  expect(before.hand.map(card=>card.id)).toEqual(['H006-009','H006-009','H006-012']);
+  await owner.locator('#seraphineHand').getByRole('button',{name:/^Aura of Courage/}).click();
+  const uplift={...before,actions:2,inspired:[true,true],hand:[layA,layB],discard:[aura]};
+  await shared(uplift);
+  await owner.locator('#seraphineHand').getByRole('button',{name:/^Lay on Hands/}).nth(1).click();
+  const choices=owner.getByRole('dialog',{name:'Lay on Hands: choose a Hero in this Location',exact:true});
+  await choices.getByRole('button',{name:'Sir Aldric',exact:true}).click();
+  const revived={...uplift,hp:2,fate:'Active',actions:1,hand:[layA],discard:[aura,layB]};
+  await shared(revived);
+  if(multi)expect(state(await canonical(owner))).toEqual(revived);
+  await reload(room,0,{claimTurn:false});
+  await shared(revived);
+  expect(dialogs).toEqual([]);
+  await info.attach('seraphine-support-downed-revival',{body:JSON.stringify({before,uplift,revived,afterReload:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const discard of [false,true]){
  test(`H007-011 Animal Speech ${discard?'discards one named Exploration Location':'keeps both named Exploration Locations'} in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const room=await setup(browser,{party:multi?['Thorne','Aldric']:['Thorne'],turnActions:{Thorne:2},
@@ -16881,6 +16914,64 @@ for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native pa
   await check(after);
   expect(nativeDialogs).toEqual([]);
   await info.attach('glaive-paid-quick-strike',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native paid Backstab retains its Stealth bonus before choosing Sweeping Arc`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-002',primary='Backstab Raider',secondary='Sweeping Raider',offTile='Neighboring Raider';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,allowSocketPeer:true,
+  longReach1061:true,turnActions:{[hero]:3},equipped:{[hero]:{Weapon:'EQ035'}},cards:{[hero]:[cardId]},
+  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:25,max:25,armor:2,move:0,conditions:['Exposed'],activatedRound:3}},
+   {id:'E001',key:'0,0',patch:{name:secondary,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+   {id:'E001',key:'1,0',patch:{name:offTile,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+  ]},hosted);
+ const [owner]=room.pages,nativeDialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>({actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  exposed:ascStatusRules33627.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
+  deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),twin:!!ascTwinfangFlurry1061.cardOffer(g,'Lyra')}));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const g=await room.peer.state();
+   return {actions:g.lyra.actions,stealth:world.S.has(g.lyra,'Stealth'),
+    hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+    exposed:world.S.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
+    deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid)};
+  }).toEqual({actions:expected.actions,stealth:expected.stealth,hp:expected.hp,exposed:expected.exposed,
+   hand:expected.hand,deck:expected.deck,discard:expected.discard});
+ };
+ try{
+  const before=await read(owner),card=before.hand.find(row=>row.id===cardId);
+  const primaryDamage=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Lyra',{key:'0,0'}).attackValue+2+1-2);
+  expect(card?.uid).toBeTruthy();
+  expect(before).toMatchObject({actions:3,stealth:true,exposed:true,twin:false,hp:{[primary]:25,[secondary]:8,[offTile]:8},discard:[]});
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Backstab\b/}).click();
+  await chooseAttackTarget(owner,'Backstab: Choose an Enemy',primary);
+  const picker=owner.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true});
+  await expect(picker.getByRole('button',{name:/^Sweeping Raider\b/})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/^Neighboring Raider\b/})).toHaveCount(0);
+  if(room.peer){
+   const saved=await room.peer.state();
+   expect(saved.lyra.actions).toBe(3);
+   expect(saved.tiles['0,0'].enemies[0].hp).toBe(25);
+  }
+  await picker.getByRole('button',{name:/^Sweeping Raider\b/}).click();
+  const after={...before,actions:2,stealth:false,exposed:false,hp:{[primary]:25-primaryDamage,[secondary]:6,[offTile]:8},
+   hand:before.hand.filter(row=>row.uid!==card.uid),discard:[card.uid]};
+  await check(after);
+  if(hosted){
+   const event=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+    .find(({attack})=>attack?.glaiveSweepingArc1061&&attack?.equipmentCard1061==='H002-002'));
+   expect(event).toMatchObject({incoming:primaryDamage,attack:{equipmentCardUid1061:card.uid,
+    glaiveSweepingArc1061:{copyId:'EQ035',targetId:expect.any(String)}}});
+  }
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(after);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('glaive-paid-backstab',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
  }finally{await room.close()}
 });
 

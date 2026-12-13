@@ -556,20 +556,26 @@ function supportCardPayment(g,h,args){
   (z.owner[z.hand]||[]).findIndex(card=>card.id===args.cardId&&card.uid===args.cardUid):-1;
  return index>=0?{b,z,cost,index}:{error:`Choose the actual ${spec.name} card in your hand.`};
 }
-function seraphineSupportRecipients1061(g){
+function seraphineSupportRecipients1061(g,cardId){
  const origin=key(position(g,'Seraphine')),tile=g.tiles?.[origin],S=enemyRules1074().S;
  if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)return [];
- return here(g,origin).filter(hero=>!S.offBoard(body(g,hero)));
+ return (g.partyHeroes||[]).filter(hero=>{
+  const unit=body(g,hero);
+  if(key(position(g,hero))!==origin||S.offBoard(unit))return false;
+  const downed=(cardId==='H006-009'||cardId==='H006-012')&&Number(unit?.hp)===0&&!unit.lost&&!unit.removed&&
+   g.campaign?.heroFates?.[hero]?.status==='Downed';
+  return alive(g,hero)||downed;
+ });
 }
 function seraphineSupportPlan1061(g,h,args){
  const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
  const {z,index}=payment,hand=z.owner[z.hand],card=hand[index],spec=SERAPHINE_SUPPORT_CARDS[args.cardId];
  if(hand.filter(held=>held.uid===args.cardUid).length!==1||card.speed!=='Action'||Number(card.cost)!==spec.cost)
   return {error:`Choose the exact ${spec.name} card in your hand.`};
- const recipients=seraphineSupportRecipients1061(g);
+ const recipients=seraphineSupportRecipients1061(g,args.cardId);
  if(!recipients.includes(h))return {error:`Play ${spec.name} while Seraphine is in a revealed Location.`};
  if(args.cardId==='H006-009'?!recipients.includes(args.targetHero):args.targetHero!=null)
-  return {error:args.cardId==='H006-009'?'Choose one living Hero in Seraphine’s Location.':`${spec.name} needs no separate target.`};
+  return {error:args.cardId==='H006-009'?'Choose one eligible Hero in Seraphine’s Location.':`${spec.name} needs no separate target.`};
  return {...payment,card,recipients};
 }
 function playSeraphineSupport1061(g,h,args,context){
@@ -579,8 +585,10 @@ function playSeraphineSupport1061(g,h,args,context){
  b.actions-=cost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
  if(card.id==='H006-009'){
   const targetHero=args.targetHero;
+  const wasDowned=g.campaign?.heroFates?.[targetHero]?.status==='Downed';
   result.targetHero=targetHero;
   result.healed=heal(g,targetHero,2,{...context,actor:h,layOnHands1061:true},h);
+  if(wasDowned&&g.campaign?.heroFates?.[targetHero]?.status==='Active')result.revived=true;
   const heroLevel=level(g,h),knowsSacredDuty=[2,3].includes(heroLevel)||heroLevel>=5;
   if(result.healed>0&&targetHero!==h&&knowsSacredDuty&&b.sacredDutyRound1061!==g.round){
    b.sacredDutyRound1061=g.round;

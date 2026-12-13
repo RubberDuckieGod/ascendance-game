@@ -1398,7 +1398,7 @@ function arcLightningDamage(g,tileKey,target,hero,eventId,options,ability='Arc L
 }
 const glaiveSweepingArcError1061='Sweeping Arc requires the equipped Glaive’s current Basic Attack and one different visible Enemy in its target’s Location.';
 function glaiveSweepingArcCard1061(hero,id){
- return hero==='Lyra'&&['H002-001','H002-003','H002-005','H002-016','H002-020'].includes(id);
+ return hero==='Lyra'&&['H002-001','H002-002','H002-003','H002-005','H002-016','H002-020'].includes(id);
 }
 function glaiveSweepingArcCopy1061(g,tileKey,attack,card){
  const hero=attack?.attackerId,unit=body(g,hero);
