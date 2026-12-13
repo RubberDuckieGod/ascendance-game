@@ -15497,9 +15497,16 @@ test('EN006 hosted paid Broken Barricade takes exactly one Action from the next 
 
   await finishRound(room);
   await claim(room,'Aldric');
-  const shortened={...held,round:before.round+1,ownerPenalty:0};
+  const shortened={round:before.round+1,actions:2,health:before.health,gold:before.gold,discard:[snareUid]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(shortened);
-  const next=await read(owner);
+  // Turn State projects the paid Actions. Read the saved room directly for the
+  // internal receipt, then continue both browsers without requesting a refresh.
+  const persisted=()=>{
+   const {game}=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state;
+   return {round:game.round,actions:game.actions,ownerPenalty:game.encounterNextActionPenalty1070??0};
+  };
+  await expect.poll(persisted).toEqual({round:before.round+1,actions:2,ownerPenalty:0});
+  const next={visible:await read(owner),saved:persisted()};
 
   await finishRound(room);
   await claim(room,'Aldric');
