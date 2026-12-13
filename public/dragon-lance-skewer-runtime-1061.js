@@ -3,8 +3,7 @@
   'use strict';
 
   const gameNow = () => root.__ascGetGame?.();
-  const isHosted = () => typeof mpMode !== 'undefined' && mpMode === 'remote';
-  const roomNow = () => isHosted() && typeof mpRoom !== 'undefined' ? mpRoom : null;
+  const roomNow = () => typeof mpMode !== 'undefined' && mpMode === 'remote' && typeof mpRoom !== 'undefined' ? mpRoom : null;
   const ready = () => typeof mpJoinReady !== 'undefined' && mpJoinReady && root.mpConnected?.();
   const heroNow = room => room && typeof mpRole !== 'undefined' ? mpRole : root.controlledHero?.();
   let prompting = null;
@@ -12,7 +11,7 @@
   function currentOffer() {
     const game = gameNow(), rules = root.ascDragonLanceSkewer1061, room = roomNow();
     const hero = heroNow(room);
-    if (!game || !rules || !hero || isHosted() && (!room || !ready() || !root.mpCanControl?.(hero))) return null;
+    if (!game || !rules || !hero || (room || game.roomAuthority3300) && (!room || !ready() || !root.mpCanControl?.(hero))) return null;
     const offer = rules.pending(game, hero);
     return offer ? { game, rules, scope: root.ascEnemyWorld1074.scope(game), room, hero, offer } : null;
   }

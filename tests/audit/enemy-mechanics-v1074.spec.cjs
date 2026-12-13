@@ -558,6 +558,58 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Dragon La
  }finally{await room.close()}
 });
 
+test('EQ033 hosted Dragon Lance opens named Skewer from a paid Defensive Slash',async({browser},info)=>{
+ const hero='Aldric',cardId='H001-003';
+ const room=await setup(browser,{party:[hero,'Lyra'],actor:hero,allowSocketPeer:true,
+  equipped:{[hero]:{Weapon:'EQ033'}},cards:{[hero]:[cardId]},tiles:{'1,0':{name:'Defensive Slash Crossing'}},
+  enemies:[{id:'E001',patch:{hp:1,max:1,maxHp:1,armor:50}},
+   {id:'E002',key:'-1,0',patch:{hp:3,max:3,maxHp:3,armor:50}}]},true);
+ const [owner]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=async()=>{
+  const game=await (room.peer?room.peer.state():canonical(room.pages[1])),S=world.S,skewer=game.dragonLanceSkewer1061?.[hero];
+  return {actions:S.body(game,hero).actions,position:world.key(S.position(game,hero)),
+   armor:S.defensiveSlashArmor1061(game,hero),weapon:game.equipped[hero].Weapon,
+   held:game.heroHand.find(card=>card.id===cardId)?.uid??null,
+   discarded:game.heroDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   enemies:Object.fromEntries(world.all(game).map(({en})=>[world.enemyId(en),en.hp])),
+   pending:skewer?.pending??null,used:skewer?.used??null};
+ };
+ const choice=owner.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true});
+ try{
+  const before=await read();
+  expect(before).toEqual({actions:3,position:'0,0',armor:0,weapon:'EQ033',held:expect.any(String),discarded:[],
+   enemies:{E001:1,E002:3},pending:null,used:null});
+  await owner.locator('#hand').getByRole('button',{name:/^Defensive Slash\b/}).click();
+  await expect(choice).toBeVisible();
+  const command=await owner.evaluate(id=>enemyAudit1074.commands.map(({message})=>message).find(message=>
+   message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(({attack})=>attack.equipmentCard1061===id))?.data,cardId);
+  expect(command).toBeDefined();
+  expect(command.enemyEvents1074).toHaveLength(1);
+  const [hit]=command.enemyEvents1074;
+  expect(hit.attack).toMatchObject({attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ033',
+   defensiveSlash1061:{cardUid:before.held},dragonLanceCard1061:{cardId,cardUid:before.held}});
+  const paid=await read();
+  expect(paid).toMatchObject({...before,actions:2,armor:1,held:null,discarded:[before.held],enemies:{E002:3},
+   pending:{id:expect.any(String),enemyId:hit.enemyId,hero,from:'0,0'}});
+  expect(paid.enemies).toEqual({E002:3});
+  expect(paid.pending.id.split(':')[0]).toBe(command.id);
+  const move=choice.getByRole('button',{name:'Defensive Slash Crossing',exact:true});
+  await expect(move).toHaveAccessibleDescription('0 Actions');
+  await move.click();
+  const settled={...paid,position:'1,0',pending:null,
+   used:{attackId:paid.pending.attackId,enemyId:hit.enemyId,from:'0,0',to:'1,0',cost:0}};
+  await expect.poll(read).toEqual(settled);
+  await reload(room);
+  await expect.poll(read).toEqual(settled);
+  await expect(choice).toBeHidden();
+  expect(dialogs).toEqual([]);
+  await info.attach('dragon-lance-paid-defensive-slash-skewer',{contentType:'application/json',
+   body:JSON.stringify({socketPeer:!!room.peer,before,paid,settled,commandId:command.id,hit,dialogs})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true]){
  const mode=multi?'room':'solo';
  test(`EQ026 ${mode} native Judgment applies to a paid Hero card and preserves ordinary Armor below 3`,async({browser},info)=>{

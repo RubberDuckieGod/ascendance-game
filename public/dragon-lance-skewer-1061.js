@@ -37,7 +37,7 @@
   const W=world(),S=W.S,H=healing(),M=terrain(),E=encounters(),unit=S.body(game,hero);
   const from=W.key(S.position(game,hero)),origin=game.tiles?.[from];
   if(!W.party(game).includes(hero)||!(Number(unit?.hp)>0)||!S.wearWeapon(game,hero,weaponId)||
-     S.movementError(unit)||!revealed(origin)||!W.openRevealedConnection(game,from,to)||
+     S.movementError(unit)||S.has(unit,'Suppressed')||!revealed(origin)||!W.openRevealedConnection(game,from,to)||
      H.moveError(game,hero)||search().pending(game)||search().moveBlocked(game,hero)||
      locations().q027RelayConnectionBlocked(game,from,to)||origin.id==='L029'&&firstVisit().gateNeeded(origin))return null;
   const movement=W.moveCost(game,hero,to,{free:true,caveInMove:true});

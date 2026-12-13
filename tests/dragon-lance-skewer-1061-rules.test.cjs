@@ -163,3 +163,16 @@ test('EQ033 Skewer recognizes a legacy same-turn Foggy Meadow entry',()=>{
  const result=Skewer.answer(game,hero,{offerId:offer.id,tileKey:'1,0'});
  assert.equal(result.cost,0);assert.equal(game.locationArmorBuff,undefined);
 });
+
+
+test('EQ033 Skewer honors SE032 Suppressed at both trigger and confirmation',()=>{
+ const game=fixture(),blocked=fixture();blocked.conditions=['Suppressed'];
+ assert.equal(hit(blocked,'suppressed-before-trigger').offer,null);
+ const {offer}=hit(game,'suppressed-after-trigger');
+ game.conditions=['Suppressed'];
+ const before=structuredClone(game);
+ assert.deepEqual(Skewer.pending(game,hero).destinations,[]);
+ assert.match(Skewer.answer(game,hero,{offerId:offer.id,tileKey:'1,0'}).error,/legal connected Move/);
+ assert.deepEqual(game,before);
+ assert.equal(Skewer.answer(game,hero,{offerId:offer.id,tileKey:null}).declined,true);
+});
