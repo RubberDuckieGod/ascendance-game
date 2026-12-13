@@ -313,6 +313,8 @@
  const isRunicEquipmentUpgrade=id=>['CR181','CR183','CR184'].includes(id);
  const enchantersLoom="Enchanter's Loom";
  const masterWorkbench='Master Workbench';
+ const arcaneAlchemyLab='Arcane Alchemy Lab';
+ const arcaneAlchemyLabRequirement='Requires Arcane Alchemy Lab at a functioning Eldergrove.';
  const masterWorkbenchRequirement='Requires a functioning Master Workbench at Ironhaven after completing Q025.';
  function legendaryForgeUnlocked(g){
   const c=g?.campaign;
@@ -326,7 +328,7 @@
  }
  function craftingToolAt(g,hero,tool,craftSite=null,stonebrookWorkbench=false){
   const c=g?.campaign;
-  if(!c||(tool===enchantersLoom||tool===masterWorkbench||forgeVisitSites[tool])&&c.downtime!==true)return null;
+  if(!c||(tool===enchantersLoom||tool===masterWorkbench||tool===arcaneAlchemyLab||forgeVisitSites[tool])&&c.downtime!==true)return null;
   const visiting=craftSite!=null&&craftSite===forgeVisitSites[tool]&&g.partyHeroes?.includes(hero);
   if(craftSite!=null&&!visiting)return null;
   const pos=mechanics?.pos(g,hero);
@@ -352,6 +354,7 @@
    tiles:visiting&&!g.tiles?.[key]?{...g.tiles,[key]:tile}:g.tiles}:g;
   if(firstVisitRules()?.serviceAvailable(serviceGame,{id:tile.id,key,hero})!==true)return null;
   if(arcane||legendary||sacred||master)return tile;
+  if(tool===arcaneAlchemyLab)return tile.id==='L125'?tile:null;
   const printed=stonebrookWorkbench||(tile.id==='L000'&&['Forge','Stonebrook','Bowyer Bench'].includes(tool))||
    (tile.id==='L088'&&['Forge','Workbench'].includes(tool))||
    (tile.id==='L089'&&(tool==='Master Forge'||tool==='Forge'&&!disabled.includes('Master Forge')))||
@@ -391,7 +394,7 @@
   const reservedRarity=reservedEquipmentRarity(row);
   const stockedSiteRequired=reservedRarity&&!legendary&&id!=='CR030'&&!runicEquipmentStock[id];
   const stonebrookWorkbench=row.tool==='Workbench'&&g.tiles?.['0,0']?.id==='L000';
-  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||localOrdinaryEquipmentCrafts.has(id)||['CR048','CR049','CR051','CR101','CR138','CR152','CR153','CR165','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||stonebrookWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
+  const needsSite=needsHighForge||sacred||repairingStrongbox||isRunicEquipmentUpgrade(id)||isStockRefinement(id)||stockedSiteRequired||localOrdinaryEquipmentCrafts.has(id)||['CR048','CR049','CR051','CR101','CR138','CR152','CR153','CR165','CR171','CR174','CR175','CR179','CR185','CR201'].includes(id)||row.tool==='Arcane Forge'||row.tool===enchantersLoom||row.tool===masterWorkbench||row.tool===arcaneAlchemyLab||stonebrookWorkbench||['Forge','Master Forge','Workbench'].includes(row.tool)&&capability()?.enabled(g);
   const heroSite=needsSite||legendary||sacredBench?availableTool(g,hero,row.tool,craftSite):null;
   const site=legendary&&heroSite?.id!=='L089'&&!reservedRarity?null:heroSite;
   if(needsHighForge&&site?.id!=='L089')return {error:legendaryForgeRequirement};
@@ -400,6 +403,7 @@
   if((id==='CR174'||id==='CR175')&&site?.id!=='L000')return {error:'Travel to Stonebrook.'};
   if(row.tool===enchantersLoom&&!site)return {error:"Requires Enchanter's Loom at a functioning, friendly Spirit Court."};
   if(row.tool===masterWorkbench&&!site)return {error:masterWorkbenchRequirement};
+  if(row.tool===arcaneAlchemyLab&&!site)return {error:arcaneAlchemyLabRequirement};
   if(needsSite&&!site)return {error:row.tool==='Arcane Forge'?'Requires Arcane Forge at a functioning High Forge after completing Q025.':`Requires ${row.tool}`};
   const facility=firstVisit?firstVisitFacility(g,hero,row,firstVisit.site,site):site?null:facilityError(g,row,hero);if(facility)return {error:facility};
   const locked=unlockError(g,row,site);if(locked)return {error:`Unlock: ${locked}`};

@@ -2097,6 +2097,9 @@ const catalogueCrafting=[
  {id:'CR119',site:['L089','High Forge'],tool:'Arcane Forge',profession:'Enchanting',tier:'IV',time:6,
   unlock:'Crafting Tier IV',materials:[['EQ047',1],['LT062',1],['LT102',1]],equipmentSlot:'Weapon',
   result:'EQ049',rarity:'Epic',gold:205,discount:0,mastery:7},
+ {id:'CR080',site:['L125','Eldergrove'],tool:'Arcane Alchemy Lab',profession:'Alchemy',tier:'IV',time:5,
+  unlock:'Crafting Tier IV',materials:[['LT059',2],['LT068',2],['LT067',1],['LT103',1]],
+  result:'LT030',gold:80,discount:0,mastery:7},
 ];
 
 function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,emptyStock=false,mastery=spec.mastery,disabled=false,unearned=false}={}){
@@ -2104,6 +2107,11 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  if(siteId==='L000'){
   const completed={quest:'Q003',day:1,outcome:'Completed'};
   Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,questStatus:{Q003:'Completed'},
+   history:[completed],lastQuestOutcome:completed});
+ }
+ if(siteId==='L125'){
+  const completed={quest:'Q037',event:'WE013',day:1,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:completed.quest,activeEvent:completed.event,day:2,questStatus:{Q037:'Completed'},
    history:[completed],lastQuestOutcome:completed});
  }
  if(siteId==='L129'){
@@ -2154,7 +2162,7 @@ function catalogueCraftingFixture(spec,{modern=true,offsite=false,noStock=false,
  return game;
 }
 
-for(const spec of catalogueCrafting)for(const modern of ['CR003','CR127','CR048','CR049','CR051'].includes(spec.id)?[true,false]:[true])
+for(const spec of catalogueCrafting)for(const modern of ['CR003','CR127','CR048','CR049','CR051','CR080'].includes(spec.id)?[true,false]:[true])
 test(`${spec.id} catalogue ordinary room craft pays its printed costs and finite stock once${modern?'':' with a tracked legacy pile'}`,
  {timeout:20000},async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-printed-recipe-room-')),players=[];
@@ -2273,6 +2281,7 @@ const deniedCatalogueCrafts=catalogueCrafting.slice(0,2).flatMap(spec=>[
  [spec,'legacy empty Common pile',{modern:false,emptyStock:true},/requires an available card in the Common Equipment Deck/],
  [spec,'modern missing rarity stock',{noStock:true},/available/],
 ]);
+const phoenixAsh=catalogueCrafting.find(spec=>spec.id==='CR080');
 const dwarvenSteel=catalogueCrafting.find(spec=>spec.id==='CR150');
 const steelBattleAxe=catalogueCrafting.find(spec=>spec.id==='CR011');
 const ironPlate=catalogueCrafting.find(spec=>spec.id==='CR048');
@@ -2288,6 +2297,8 @@ for(const spec of catalogueCrafting.filter(spec=>['CR049','CR051'].includes(spec
  );
 }
 deniedCatalogueCrafts.push(
+ [phoenixAsh,'away from the Arcane Alchemy Lab',{offsite:true},/Requires Arcane Alchemy Lab/],
+ [phoenixAsh,'at a closed Eldergrove lab',{disabled:true},/Requires Arcane Alchemy Lab/],
  [ironPlate,'Tier I at an operating Forge',{mastery:1},/Blacksmithing Tier II/],
  [ironPlate,'Tier II at a disabled Forge',{disabled:true},/Requires Forge/],
  [ironPlate,'Tier II away from a legacy Forge',{modern:false,offsite:true},/Requires Forge/],

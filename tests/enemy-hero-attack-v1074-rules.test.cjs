@@ -382,6 +382,47 @@ test('EQ111 Melee Reach extends to one open revealed connection and respects Dis
  assert.equal(W.equipmentMeleeReachTarget(g,'Aldric','1,0'),false);
 });
 
+for(const weapon of ['EQ031','EQ035'])test(`${weapon} Long Reach follows up to two open revealed connections`,()=>{
+ const game=fixture('Aldric'),origin=game.tiles['0,0'];
+ Object.assign(origin,{revealed:true,edges:{E:1,S:1}});
+ const tile=edges=>({edges,enemies:[],revealed:true});
+ game.tiles['1,0']=tile({W:1,E:1,S:1});
+ game.tiles['2,0']=tile({W:1,E:1});
+ game.tiles['3,0']=tile({W:1});
+ game.tiles['0,1']=tile({N:1,E:1});
+ game.tiles['1,1']=tile({N:1,W:1});
+ game.equipped.Aldric.Weapon=weapon;
+ const can=(key,g=game)=>W.equipmentMeleeReachTarget(g,'Aldric',key);
+ assert.equal(W.equipmentMeleeReachRange(game,'Aldric'),2);
+ for(const key of ['0,0','1,0','2,0','1,1'])assert.equal(can(key),true,key);
+ assert.equal(can('3,0'),false);
+ for(const [key,patch] of [
+  ['1,0',{revealed:false}],['1,0',{faceDown:true}],['2,0',{sealed:true}],['2,0',{gateLocked:true}],
+  ['1,0',{edges:{W:1,E:{open:false}}}],['2,0',{edges:{W:{open:false}}}],
+  ['1,0',{edges:{W:1,E:{blocked:true}}}],['2,0',{edges:{W:{fractured:true}}}],
+  ['2,0',{edges:{E:1}}]
+ ]){
+  const g=structuredClone(game);
+  Object.assign(g.tiles[key],patch);
+  assert.equal(can('2,0',g),false,JSON.stringify(patch));
+ }
+ const blocked=structuredClone(game);
+ blocked.blockedConnections={'1,0>2,0':true};
+ assert.equal(can('2,0',blocked),false);
+ game.tiles['1,0'].edges.S={open:false};
+ assert.equal(can('1,1'),true,'Alternate open path');
+ game.conditions=['Disarmed'];
+ assert.equal(can('0,0'),false);
+ assert.equal(W.equipmentMeleeReachRange(game,'Aldric'),0);
+ game.conditions=[];
+ for(const ordinary of ['EQ029','EQ030','EQ033','EQ111','EQ124']){
+  game.equipped.Aldric.Weapon=ordinary;
+  assert.equal(W.equipmentMeleeReachRange(game,'Aldric'),1);
+  assert.equal(can('1,0'),true);
+  assert.equal(can('2,0'),false);
+ }
+});
+
 test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
  const g=fixture('Aldric');
  g.equipped.Aldric.Weapon='EQ070';
@@ -774,7 +815,7 @@ test('EQ030 Steel Spear hosted modal answers a voluntary cancel as Decline Brace
  let release;
  const context={
   AbortController,mpRoom:'spear-room',choiceAnswers:new Map(),enemyChoicePickers:new Map(),
-  Coordinated:{},Charge:{},unyieldingStandAbility1061:'H001.UnyieldingStand',
+  Coordinated:{},Charge:{},unyieldingStandAbility1061:'H001.UnyieldingStand',phaseFreshTracksAbility1061:'L001.FreshTracks',
   mpSend(type,payload){responses.push({type,...payload})},
   window:{ascGameChoice:{confirm(choice){choices.push(choice);return new Promise(resolve=>{release=resolve})}}},
  };

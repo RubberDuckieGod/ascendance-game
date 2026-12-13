@@ -780,6 +780,60 @@ test('Rocket Boots: two native clients share two connected moves, one final Acti
   for(const page of room.pages){await expect.poll(()=>page.evaluate(()=>({x:runtimeHeroState('Mira').x,actions:heroActionCount('Mira'),pending:!!runtimeHeroState('Mira').rocketBootsMove1068,discard:runtimeHeroState('Mira').discard.filter(c=>c.uid==='healing-summon-card').length}))).toEqual({x:2,actions:0,pending:false,discard:1});expect(page.healSummonErrors).toEqual([])}expect(other).toEqual([]);
  }finally{await room.close()}
 });
+function configureGrandInventionProof(existingTurret){
+ const actor=runtimeHeroState('Mira'),deck=buildHeroRuntimeDeck('Mira'),copies=deck.filter(card=>card.id==='H010-020');
+ if(copies.length!==1)throw Error('Grand Invention needs its one printed copy.');
+ actor.hand=copies;actor.deck=deck.filter(card=>card.id!=='H010-020');actor.discard=[];
+ const enemy=(id,name,hp,armor=0)=>({...encounterEnemy320(id),name,hp,max:hp,maxHp:hp,armor,conditions:[]});
+ g.tiles['0,0'].enemies=[enemy('E001','Armored survivor',30,99),enemy('E002','Open survivor',30),enemy('E003','Local casualty',1)];
+ g.tiles['1,0'].enemies=[enemy('E004','Connected control',30)];
+ if(existingTurret){
+  (g.heroCreatedPieces3294??=[]).push({id:'earlier-turret',type:'turret',name:'Turret',owner:'Mira',locationKey:'1,0',hp:4,maxHp:4,armor:1,data:{cardId:'H010-009'}});
+  ascHealingSummonsRules33627.reconcile(g);
+ }
+ render();
+}
+
+function grandInventionProofState(game,world){
+ const hero=world.S.body(game,'Mira');
+ const health=Object.fromEntries(world.all(game).map(({en,key})=>[en.name,{hp:en.hp,key,burns:world.S.has(en,'Burning')}]));
+ return {actions:hero.actions,held:hero.hand.filter(card=>card.id==='H010-020').map(card=>card.uid),
+  discarded:hero.discard.filter(card=>card.id==='H010-020').map(card=>card.uid),pending:!!hero.grandInvention1068,health,
+  turrets:game.heroCreatedPieces3294.filter(piece=>piece.type==='turret').map(piece=>[piece.id,piece.owner,piece.locationKey])};
+}
+
+for(const hosted of [false,true])test(`H010-020 ${hosted?'hosted':'solo'} Grand Invention applies printed +2 only to local Enemies and burns survivors`,async({browser,page},info)=>{
+ test.setTimeout(45000);
+ const room=hosted?await nativeRoom(browser,'Mira','H010-020',configureGrandInventionProof,false):null;
+ if(!room){await solo(page,'Mira','H010-020');await page.evaluate(configureGrandInventionProof,true)}
+ const pages=room?.pages??[page],[owner,peer]=pages,dialogs=[];
+ const read=client=>client.evaluate(source=>(0,eval)(`(${source})`)(g,ascEnemyWorld1074),grandInventionProofState.toString());
+ try{
+  for(const player of pages)player.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const before=await read(owner),[uid]=before.held,base=await owner.evaluate(()=>extraAttack('Mira'));
+  expect(before).toMatchObject({actions:3,held:[expect.any(String)],discarded:[],pending:false,
+   turrets:hosted?[]:[['earlier-turret','Mira','1,0']]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Grand Invention\b/}).click();
+  const expected={actions:0,held:[],discarded:[uid],pending:false,
+   turrets:hosted?[[expect.any(String),'Mira','0,0']]:before.turrets,health:{
+    'Armored survivor':{hp:30,key:'0,0',burns:true},'Open survivor':{hp:30-base-2,key:'0,0',burns:true},
+    'Connected control':{hp:30,key:'1,0',burns:false},
+   }};
+  for(const player of pages)await expect.poll(()=>read(player)).toEqual(expected);
+  if(peer){
+   const game=await summonRoomSave(peer);
+   expect(grandInventionProofState(game,require('../../public/enemy-world-v1074.js'))).toEqual(expected);
+  }else{
+   await owner.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+   await expect.poll(()=>read(owner)).toEqual(expected);
+  }
+  expect(dialogs).toEqual([]);
+  await info.attach('grand-invention-physical-card-and-local-attacks',{contentType:'application/json',
+   body:JSON.stringify({hosted,base,before,settled:await read(owner)})});
+ }finally{await room?.close()}
+});
+
+
 test('Grand Invention: two native clients receive canonical Turret and Burning even if Armor prevents damage',async({browser})=>{
  test.setTimeout(45000);
  const configure=()=>{const a=encounterEnemy320('E001'),b=encounterEnemy320('E002');Object.assign(a,{name:'Grand Invention Armored',hp:30,maxHp:30,armor:99,conditions:[]});Object.assign(b,{name:'Grand Invention Exposed',hp:30,maxHp:30,armor:0,conditions:[]});g.tiles['0,0'].enemies=[a,b]};

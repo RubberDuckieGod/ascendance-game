@@ -1968,7 +1968,12 @@ function equipmentRange(hero){
  if(r.includes('ranged'))return 1;
  return 0
 }
-function equipmentRangeLabel(hero){if(['EQ029','EQ030','EQ033','EQ111'].includes(window.ascEnemyWorld1074?.equipmentMeleeReachWeapon(g,hero)))return 'Melee · Reach 1';let n=equipmentRange(hero);return n===0?'Melee':n===1?'Ranged':'Long Range'}
+function equipmentRangeLabel(hero){
+ const reach=window.ascEnemyWorld1074?.equipmentMeleeReachRange(g,hero);
+ if(reach)return reach===2?'Melee · Long Reach 2':'Melee · Reach 1';
+ const range=equipmentRange(hero);
+ return range===0?'Melee':range===1?'Ranged':'Long Range';
+}
 function equippedAbilityText(hero){
  return equippedDefinitions(hero).flatMap(e=>[e.ability1,e.ability2].filter(Boolean).map(x=>`${e.name}: ${x}`))
 }
@@ -3413,7 +3418,7 @@ function compassPlacements1061(tile,origin){
  return legal(tile,origin).filter(option=>!rules?.q063RoutePlacementIssue(g,tile,option.x,option.y,option.edges));
 }
 function terms(t){return [t.terrain,t.type,...(t.traits||[]),...(t.poi||[]),...(t.resources||[])].filter(Boolean)}
-function valid(c,t){const keyRules=window.ascPartyResourceSources1058;if(c.id===keyRules?.forgottenKeyId)return window.ascPartyResourceExtras1058.eligible({elig:keyRules.forgottenKeyTerrain},t);const armory=window.ascForgottenArmory1061;if(armory&&c.id===armory.id)return armory.eligible(t);const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);if(c.id==='SD042'&&inspection)return inspection.patrolScheduleEligible(t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
+function valid(c,t){const keyRules=window.ascPartyResourceSources1058;if(c.id===keyRules?.forgottenKeyId)return window.ascPartyResourceExtras1058.eligible({elig:keyRules.forgottenKeyTerrain},t);const armory=window.ascForgottenArmory1061;if(armory&&c.id===armory.id)return armory.eligible(t);if(armory&&c.id===armory.lostWeaponId)return armory.lostWeaponEligible(t);const inspection=window.ascPartyResourceExtras1058;if(inspection?.handlesSearchInspection(c.id))return inspection.searchInspectionEligible(c.id,t);if(inspection?.handlesSearchCondition(c.id))return inspection.searchConditionEligible(c.id,t);if(c.id==='SD042'&&inspection)return inspection.patrolScheduleEligible(t);const shortcut=window.ascSearchShortcut1061;if(shortcut&&c.id===shortcut.cardId)return shortcut.eligible(t);for(const rules of [window.ascSearchGoldRewards1061,window.ascSearchPackCache1061,window.ascSearchRecovery1061])if(rules?.handles(c.id))return rules.eligible(c.id,t);let z=terms(t);return c.elig.some(e=>e==='Any'||(e==='Any Outdoor'&&(t.traits||[]).includes('Outdoor'))||z.includes(e))}
 function enemy(type){
  if(type==='Scout')return {type:'Scout',name:'Goblin Scout',hp:4,max:4,armor:0,attack:1,move:2,range:1,behavior:'Skirmisher',conditions:[]};
  if(type==='Archer')return {type:'Archer',name:'Goblin Archer',hp:5,max:5,armor:0,attack:2,move:1,range:1,behavior:'Ranged',conditions:[]};
@@ -6833,7 +6838,7 @@ function searchResolveWorkbook(state,c,t){let h=state.hero,id=c.id,trigger=null;
  case'SD001':drawSearchLootForHero(h,t,['Hidden Cache']);break;
  case'SD004':if(localSearchChoices1061.get(state)?.oldSupplyCrateChoice==='gold')g.gold+=20;else drawSearchLootForHero(h,t);break;
  case'SD005':searchRevealNote(c);break;
- case'SD009':{let e=searchDrawEquipment(h);if(e&&!['Common','Uncommon'].includes(e.rarity)){removeInventoryEntry(h,`equipment:${e.id}`);g.equipmentDecks[e.rarity].push(e.id);g.gold+=25;log('Lost Weapon Bundle: high-rarity Equipment returned; +25 Gold.')}}break;
+ case'SD009':break; // The Search owner settles the exact physical Equipment draw.
  case'SD012':break; // The physical Loot choice is settled by the Search owner.
  case'SD017':{
   const choice=localSearchChoices1061.get(state)?.oldBattlefieldSpoilsChoice;
@@ -7121,18 +7126,31 @@ async function chooseRootedSearch1061(hero,id,current){
   message:'Spend 1 Action to remove Rooted from this Search.',acceptLabel:'Cut free (1 Action)',declineLabel:'Stay Rooted'});
  return current()?(clear?{clearWebbedPassage1061:true}:{}):null;
 }
-async function chooseForgottenArmory1061(offer){
- const rules=window.ascForgottenArmory1061;
+async function chooseForgottenArmory1061(offer,lostWeapon=false){
+ const rules=window.ascForgottenArmory1061,cards=rules.keepable(offer.cards);
+ if(lostWeapon){
+  const [card]=cards;
+  if(!card)return null;
+  const name=equipmentById(card.id).name;
+  const action=await window.ascGameChoice.choose({title:'Lost Weapon Bundle',message:`You drew ${name} (${card.rarity}).`,cancelLabel:'Decide later',options:[
+   {id:'keep',label:`Keep ${name}`},
+   {id:'leave',label:`Leave ${name}`,description:'Return this card to the bottom for no Gold.'},
+  ]});
+  return action?{action,id:card.id,token:offer.token}:null;
+ }
  const id=await window.ascGameChoice.choose({title:'Forgotten Armory',message:'Keep one Equipment card.',cancelLabel:null,
-  options:rules.keepable(offer.cards).map(card=>({id:card.id,label:equipmentById(card.id).name,description:card.rarity}))});
+  options:cards.map(card=>({id:card.id,label:equipmentById(card.id).name,description:card.rarity}))});
  return id?{id,token:offer.token}:null;
 }
-function describeForgottenArmory1061(hero,reward){
+function describeForgottenArmory1061(hero,reward,lostWeapon=false){
+ const title=lostWeapon?'Lost Weapon Bundle':'Forgotten Armory';
  if(reward.kept){
   const card=equipmentById(reward.kept);
-  log(`Forgotten Armory: ${heroDisplayName(hero)} keeps ${card.name}.`);
+  log(`${title}: ${heroDisplayName(hero)} keeps ${card.name}.`);
   showLootNotice(`${heroDisplayName(hero)} gained ${card.name}`,`${card.type} · ${card.rarity}`);
- }else log('Forgotten Armory: no drawn Equipment qualifies; +30 Gold.');
+ }else if(reward.left)log(`${title}: ${heroDisplayName(hero)} returns ${equipmentById(reward.returned[0]).name} to the bottom of its Equipment deck.`);
+ else if(reward.gold)log(`${title}: no drawn Equipment qualifies; +${reward.gold} Gold.`);
+ else log(`${title}: no eligible Equipment remains in stock.`);
 }
 function describeRareFind1061(hero,itemId){
  const card=itemId&&equipmentById(itemId);
@@ -7153,17 +7171,19 @@ async function prepareLocalSearchChoices1061(state,current){
  if(rootedSearch1061(id))return chooseRootedSearch1061(state.hero,id,current);
  if(id===hunter?.cardId)return await resolveLocalWoundedHunter1061(state,hunter,current)?{hunterResolved:true}:null;
  const armory=window.ascForgottenArmory1061;
- if(id===armory.id){
-  if(!armory.eligible(g.tiles[key(state.x,state.y)]))return null;
+ const lostWeapon=id===armory.lostWeaponId;
+ if(lostWeapon||id===armory.id){
+  const eligible=lostWeapon?armory.lostWeaponEligible:armory.eligible;
+  if(!eligible(g.tiles[key(state.x,state.y)]))return null;
   let offer=state[armory.offerKey];
   if(!offer){
    ensureLootState();
-   offer=armory.reserve(g,count=>Math.floor(Math.random()*count),crypto.randomUUID());
+   offer=armory.reserve(g,count=>Math.floor(Math.random()*count),crypto.randomUUID(),lostWeapon?1:2);
    if(offer.error){log(offer.error);return null;}
    state[armory.offerKey]=offer;
   }
-  if(armory.keepable(offer.cards).length<2)return {armoryOffer:offer};
-  const armoryChoice=await chooseForgottenArmory1061(offer);
+  if(armory.keepable(offer.cards).length<(lostWeapon?1:2))return {armoryOffer:offer};
+  const armoryChoice=await chooseForgottenArmory1061(offer,lostWeapon);
   return armoryChoice?{armoryOffer:offer,armoryChoice}:null;
  }
  if(id==='SD004')return {oldSupplyCrateChoice:await chooseOldSupplyCrate1061()};
@@ -7385,7 +7405,7 @@ resolveSearch=function(packChoice){
  const hunter=window.ascSearchWoundedHunter1061;
  const extras=window.ascPartyResourceExtras1058,inspectedSearch=extras.handlesSearchInspection(c.id);
  const hunterSearch=c.id===hunter?.cardId,recoverySearch=window.ascSearchRecovery1061?.handles(c.id);
- const armory=window.ascForgottenArmory1061,armorySearch=c.id===armory.id;
+ const armory=window.ascForgottenArmory1061,lostWeapon=c.id===armory.lostWeaponId,armorySearch=lostWeapon||c.id===armory.id;
  const tinker=window.ascTravelingTinker1061,tinkerSearch=c.id===tinker.id;
  const compartment=window.ascHiddenCompartment1061,compartmentSearch=c.id===compartment.id;
  const q002Manifest=!state.packChoice1061&&!hunter?.holds(state)&&!armory.holds(state)&&!tinker.holds(state)&&!compartment.holds(state)&&window.ascLocationQuestRules33627.claimQ002Manifest(g,t);
@@ -7437,10 +7457,14 @@ resolveSearch=function(packChoice){
   describeHiddenCompartment1061(state.hero,reward);
  }
  else if(armorySearch){
-  if(!prepared?.armoryOffer||!armory.eligible(t))return false;
-  const reward=armory.settle(g,state.hero,prepared.armoryOffer,prepared.armoryChoice);
+  const eligible=lostWeapon?armory.lostWeaponEligible:armory.eligible;
+  if(!prepared?.armoryOffer||!eligible(t))return false;
+  const previous=g.goldLedger1067||window.ascHotfix1067?.ledger(g);
+  const settle=lostWeapon?armory.settleLostWeapon:armory.settle;
+  const reward=settle(g,state.hero,prepared.armoryOffer,prepared.armoryChoice);
   if(reward.error){log(reward.error);return false;}
-  describeForgottenArmory1061(state.hero,reward);
+  if(lostWeapon&&reward.gold)window.ascHotfix1067?.ledger(g,previous,{source:'Search reward',hero:state.hero,cardId:c.id,detail:c.name});
+  describeForgottenArmory1061(state.hero,reward,lostWeapon);
  }
  else if(inspectedSearch){
   if(!extras.applySearchInspection(g,c.id,prepared?.deckInspection))return false;
@@ -9479,7 +9503,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
     day:c.day??c.campaignDay??g.day??'—',
     roster:[...new Set((Array.isArray(g.campaignRoster32534)&&g.campaignRoster32534.length?g.campaignRoster32534:(g.partyHeroes||[])).filter(h=>HEROES.includes(h)))],
     away:[...new Set((Array.isArray(g.awayHeroes32534)?g.awayHeroes32534:[]).filter(h=>HEROES.includes(h)))],
-    ...(!scoutKitRoomMode1061()&&(pSearch?.scatteredDebris1061||pSearch?.packChoice1061)?{searchChoice1061:clone42({pSearch,skipSearch})}:{}),
+    ...(!scoutKitRoomMode1061()&&(pSearch?.scatteredDebris1061||pSearch?.packChoice1061||window.ascForgottenArmory1061?.holds(pSearch))?{searchChoice1061:clone42({pSearch,skipSearch})}:{}),
     game:clone42(saveGame)
    };
  }
@@ -9521,7 +9545,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
       if(btn.dataset.act==='continue'){
         if(!s.game)return;
         const savedSearch=s.searchChoice1061||s.packSearch1061;
-        if(!scoutKitRoomMode1061()&&(savedSearch||pSearch?.scatteredDebris1061||pSearch?.packChoice1061)){
+        if(!scoutKitRoomMode1061()&&(savedSearch||pSearch?.scatteredDebris1061||pSearch?.packChoice1061||window.ascForgottenArmory1061?.holds(pSearch))){
          pSearch=null;
          applySerializedGameState({game:clone42(s.game),pending:clone42(savedSearch||{})});
         }else {g=clone42(s.game);render();}
@@ -14078,7 +14102,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(ownPending()?.grottoInspection1061){log('Finish the paid Hidden Grotto inspection.');return false}
    if(ownPending()?.vantagePointToken1061){log('Return the Locations to finish Clear Vantage Point.');return false}
    if(ownPending()?.oldRangerOffer1061){log('Leave the Locations unrevealed or choose one to finish Old Ranger.');return false}
-   if(window.ascForgottenArmory1061.holds(ownPending())){log('Finish choosing Equipment from Forgotten Armory.');return false;}
+   const armoryPending=[ownPending(),pSearch].find(window.ascForgottenArmory1061.holds);
+   if(armoryPending){log('Finish choosing Equipment from '+armoryPending.card.name+'.');return false;}
    if(window.ascSearchWoundedHunter1061?.holds(pSearch)){log('Finish the paid Wounded Hunter inspection.');return false}
    if(cardKey(pSearch?.card)==='SD076'&&pSearch.roomAuthority3305&&!remote())return false;
    if(cardKey(pSearch?.card)==='SD069'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305)&&(!remote()||!pSearch.roomAuthority3305))return false;
@@ -14246,7 +14271,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  async function resolveRoomForgottenArmory1061(){
   let pending=ownPending();
   const rules=window.ascForgottenArmory1061;
-  if(resolvingForgottenArmory1061||!remote()||!pSearch?.roomAuthority3305||cardKey(pending?.card)!==rules.id)return false;
+  const lostWeapon=cardKey(pending?.card)===rules.lostWeaponId;
+  if(resolvingForgottenArmory1061||!remote()||!pSearch?.roomAuthority3305||!lostWeapon&&cardKey(pending?.card)!==rules.id)return false;
   const absorb=ack=>{
    if(ack.state)mpHandleMessage({type:'STATE',room:mpRoom,from:'SERVER',data:ack.state});
    if(ack.resource)mpHandleMessage({type:'RESOURCE_STATE',room:mpRoom,from:'SERVER',data:ack.resource});
@@ -14256,7 +14282,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(applyManifestSearch1061(ack))return true;
    const reward=ack.result?.forgottenArmoryReward1061;
    if(!reward)return false;
-   absorb(ack);describeForgottenArmory1061(pending.hero,reward);return true;
+   absorb(ack);describeForgottenArmory1061(pending.hero,reward,lostWeapon);return true;
   };
   resolvingForgottenArmory1061=true;
   try{
@@ -14270,7 +14296,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    }
    const ownerKey=ownedSearchChoiceKey1061();
    if(!offer||!ownerKey||!window.ascGameChoice)return false;
-   const forgottenArmoryChoice1061=await chooseForgottenArmory1061(offer);
+   const forgottenArmoryChoice1061=await chooseForgottenArmory1061(offer,lostWeapon);
    if(!forgottenArmoryChoice1061||ownedSearchChoiceKey1061()!==ownerKey)return false;
    const ack=await sendCommand('SEARCH_RESOLVE',{forgottenArmoryChoice1061},true);
    if(!ack||ack.rejected){if(ack?.reason)log(ack.reason);return false;}
@@ -14698,7 +14724,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
    if(cardKey(pSearch?.card)==='SD085'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))return resolveRoomTreasureSeeker1061();
    if(cardKey(pSearch?.card)==='SD021'&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveRoomSearchLocation1061('SD021','oldRangerSignalDirection1061','oldRangerSignalStage1061');
-   if(cardKey(pSearch?.card)===window.ascForgottenArmory1061.id&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
+   if([window.ascForgottenArmory1061.id,window.ascForgottenArmory1061.lostWeaponId].includes(cardKey(pSearch?.card))&&
+      (scoutKitRoomMode1061()||pSearch.roomAuthority3305))
     return resolveRoomForgottenArmory1061();
    const inspectionId=cardKey(pSearch?.card);
    if(window.ascPartyResourceExtras1058.handlesSearchInspection(inspectionId)&&(scoutKitRoomMode1061()||pSearch.roomAuthority3305))
@@ -14715,7 +14742,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       window.ascKaelPerfectSequence1061?.recordLocal(g,'Kael','Search');
      return result;
     };
-    if(!search||!lootChoice&&!['SD004','SD005','SD006','SD017','SD019','SD021','SD022','SD032','SD076','SD079','SD082','SD085','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
+    if(!search||!lootChoice&&!['SD004','SD005','SD006','SD009','SD017','SD019','SD021','SD022','SD032','SD076','SD079','SD082','SD085','SD096'].includes(id)&&!rootedSearch1061(id)&&!window.ascSearchRecovery1061?.handles(id)&&
      !window.ascPartyResourceExtras1058.handlesSearchInspection(id)&&!window.ascSearchGoldRewards1061.inspect(g,id))return resolve();
     const hunter=window.ascSearchWoundedHunter1061;
     const manifest=!search.packChoice1061&&!hunter?.holds(search)&&!window.ascForgottenArmory1061.holds(search)&&!lootChoice?.holds(search)&&

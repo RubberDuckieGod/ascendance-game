@@ -154,6 +154,12 @@ function fixture(options={}){
    if(index<0)throw Error('Missing the physical Weapon '+weapon);
    stock.splice(index,1);
   }
+  if(options.longReach1061&&['EQ031','EQ035'].includes(weapon)){
+   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
+   if(index<0)throw Error('Missing the physical Weapon '+weapon);
+   stock.splice(index,1);
+   addInventoryItem(hero,weapon,'equipment',1);
+  }
   if(options.stockedTempoOwner===hero){
    const stock=g.equipmentDecks.Common,index=stock.indexOf('EQ143');
    if(index<0)throw Error('Missing the physical Common Duelist’s Token.');
@@ -16505,6 +16511,61 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
   await reload(room,multi?1:0,{claimTurn:false});
   await expect.poll(()=>read(peer)).toEqual(after);
   await info.attach('steel-spear-native-reach',{contentType:'application/json',body:JSON.stringify({before,after})});
+ }finally{await room.close()}
+});
+
+for(const weapon of ['EQ031','EQ035'])for(const hosted of [false,true])test(
+ `${weapon} ${hosted?'hosted':'solo'} native Long Reach names and strikes a target across two open connections`,async({browser},info)=>{
+ const hero='Aldric',rarity=weapon==='EQ031'?'Rare':'Legendary';
+ const enemies=[
+  ['0,0','Local Raider'],['1,0','Near Raider'],['2,0','Two Crossing Raider'],
+  ['3,0','Third Crossing Raider'],['-2,0','Closed Road Raider'],
+ ].map(([key,name])=>({id:'E001',key,patch:{name,hp:25,max:25,armor:1,move:0}}));
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Lyra']:[hero],actor:hero,allowSocketPeer:true,
+  longReach1061:true,turnActions:{[hero]:3},equipped:{[hero]:{Weapon:weapon}},
+  tiles:{'-1,0':{edges:{E:1,W:{open:false}}}},enemies},hosted);
+ const [owner]=room.pages,nativeDialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,weapon,rarity})=>({
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp]))),
+  position:ascEnemyWorld1074.key(heroPos(hero)),actions:heroActionCount(hero),weapon:g.equipped[hero].Weapon,
+  stock:g.equipmentDecks[rarity].filter(id=>id===weapon).length,
+  damage:Math.max(1,ascEnemyHeroAttack1074.preview(g,hero,{key:'2,0'}).attackValue-effArmor(g.tiles['2,0'].enemies[0])),
+ }),{hero,weapon,rarity});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const game=await room.peer.state();
+   return {actions:world.S.body(game,hero).actions,position:world.key(world.S.position(game,hero)),weapon:game.equipped[hero].Weapon,
+    stock:game.equipmentDecks[rarity].filter(id=>id===weapon).length,
+    hp:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies.map(row=>[row.name,row.hp])))};
+  }).toEqual({actions:expected.actions,position:expected.position,weapon:expected.weapon,stock:expected.stock,hp:expected.hp});
+ };
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({position:'0,0',actions:3,weapon,stock:0,
+   hp:Object.fromEntries(enemies.map(({patch})=>[patch.name,25]))});
+  await owner.locator('#attack').click();
+  const chooser=owner.getByRole('dialog',{name:'Choose attack target',exact:true});
+  for(const name of ['Local Raider','Near Raider','Two Crossing Raider']){
+   await expect(chooser.getByRole('button',{name:new RegExp('^'+name+'\\b')})).toBeVisible();
+  }
+  for(const name of ['Third Crossing Raider','Closed Road Raider']){
+   await expect(chooser.getByRole('button',{name:new RegExp('^'+name+'\\b')})).toHaveCount(0);
+  }
+  await chooseAttackTarget(owner,'Choose attack target','Two Crossing Raider');
+  const after={...before,actions:2,hp:{...before.hp,'Two Crossing Raider':25-before.damage}};
+  await check(after);
+  if(hosted){
+   const attack=await owner.evaluate(weapon=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+    .find(event=>event.attack?.equipmentBasic1061===weapon)?.attack,weapon);
+   expect(attack).toMatchObject({equipmentBasic1061:weapon,melee:true,ranged:false});
+  }
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(after);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('long-reach-native',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
  }finally{await room.close()}
 });
 
