@@ -8,6 +8,32 @@ function fixture(id,quest='Q024'){
  return {g,enemy};
 }
 
+test('EQ033 Charge counts actual voluntary connected crossings and resets with the current turn',()=>{
+ const {g,enemy}=fixture('E001','Q003'),hero='Aldric',S=W.S;
+ g.equipped={[hero]:{Weapon:'EQ033'}};
+ g.tiles['0,0'].id='L003';g.tiles['1,0'].id='L001';
+ S.heroStart(g,hero,{token:'lance-turn',baseActions:3});
+ const move=(x,options)=>{
+  const from=W.key(g.hero);
+  g.hero.x=x;
+  assert.equal(W.heroMoved(g,hero,from,options),true);
+  return S.equipmentLocationsMoved1061(g,hero);
+ };
+ assert.equal(move(1,{teleport1061:true}),0);
+ assert.equal(move(0,{forced:true}),0);
+ assert.equal(move(1),1);
+ assert.equal(move(0),2);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ033',
+  damageType:'Physical',equipmentCard1061:'H001-003',eventId:'lance-martial'};
+ assert.equal(W.damageEnemy(g,enemy,1,attack).damage,3);
+ g.activeHero='Lyra';S.heroStart(g,'Lyra',{token:'next-hero-turn',baseActions:3});
+ assert.equal(S.equipmentLocationsMoved1061(g,hero),0);
+ assert.equal(move(1),1);
+ assert.equal(move(0),2);
+ g.round++;g.activeHero=hero;S.heroStart(g,hero,{token:'next-aldric-turn',baseActions:3});
+ assert.equal(S.equipmentLocationsMoved1061(g,hero),0);
+});
+
 test('EQ120 Starfall marks an empty in-range Location, preserves other Arcane sources, and renews on a new Encounter',()=>{
  const {g,enemy}=fixture('E001','Q003'),staff=W.starfallStaff1061;
  g.equipped={Aldric:{Weapon:'EQ120'},Lyra:{}};

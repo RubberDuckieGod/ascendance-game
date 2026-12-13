@@ -340,6 +340,15 @@ function afterLocalKill(hero,enemy){
  localNoWitnessesChoice=pending;
  const watch=setInterval(()=>{if(!current())controller.abort()},100);
  pending.done=(async()=>{
+  if(status?.wearWeapon(game,hero,'EQ033')){
+   await Promise.resolve();
+   const skewer=window.ascDragonLanceSkewerRuntime1061;
+   while(current()&&skewer?.busy(hero)){
+    skewer.render();
+    await new Promise(resolve=>setTimeout(resolve,40));
+   }
+   if(!current())return;
+  }
   const accepted=await window.ascGameChoice.confirm({title:'No Witnesses',
    message:'Move up to two connections and make a free Basic Attack.',
    acceptLabel:'Take No Witnesses',declineLabel:'Decline No Witnesses',signal:controller.signal});
@@ -372,7 +381,7 @@ function onKill(h,q,label){
 let choosingNoWitnesses=false;
 async function chooseRoomNoWitnesses(){
  const rules=window.ascLyraNoWitnesses1061,hero='Lyra',turn=window.ascRoomTurn33618?.state();
- if(!rules||!worldAuthority3360()||controlledHero()!==hero||choosingNoWitnesses)return;
+ if(!rules||!worldAuthority3360()||controlledHero()!==hero||choosingNoWitnesses||window.ascDragonLanceSkewerRuntime1061?.busy(hero))return;
  const state=rules.pending(g,hero),plan=rules.options(g,hero,{turnHero:turn?.turnHero,
   pendingEffect:turn?.resolving||window.ascFirstVisit1061?.blocking(g,hero)||window.ascPartyResourceExtras1058?.pending(g)});
  if(plan.error)return logL(plan.error);

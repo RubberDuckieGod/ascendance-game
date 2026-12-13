@@ -979,17 +979,22 @@ function heavyMoveError(g,h,count=1,turnHero=h){
  const armor=g.equipped?.[h]?.Armor;
  return (armor==='EQ091'||armor==='EQ092')&&moveActionsUsed(g,h,turnHero)+count>2?'Heavy Armor allows at most two Move Actions each turn.':null;
 }
-function recordEquipmentMove(g,h){
- const activation=activeHeroActivation(g,h);
- if(!activation)return false;
+function recordEquipmentMove(g,h,connected=false){
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ const activation=activeHeroActivation(g,owner);
+ if(!activation||!g.partyHeroes?.includes(h))return false;
  const before=equipmentLocationsMoved1061(g,h);
- activation.voluntaryMove1061=true;
- activation.equipmentLocationsMoved1061=Math.min(2,before+1);
- return before<2;
+ if(owner===h){
+  activation.voluntaryMove1061=true;
+  activation.equipmentLocationsMoved1061=connected?Math.min(2,before+1):before;
+ }else if(connected)(activation.alliedLocationsMoved1061??={})[h]=Math.min(2,before+1);
+ return connected&&before<2;
 }
 function equipmentLocationsMoved1061(g,h){
- const activation=activeHeroActivation(g,h);
+ const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
+ const activation=activeHeroActivation(g,owner);
  if(!activation)return 0;
+ if(owner!==h)return activation.alliedLocationsMoved1061?.[h]??0;
  return activation.equipmentLocationsMoved1061??Number(activation.voluntaryMove1061===true);
 }
 function movedThisActivation(g,h){
@@ -1123,6 +1128,7 @@ function heroStart(g,h,options={}){
   if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.equipmentLocationsMoved1061=0;
+  delete b.statusActivation33627.alliedLocationsMoved1061;
   b.statusActivation33627.moveActions1061=0;
   delete b.statusActivation33627.grantedMoveActions1061;
   b.statusActivation33627.firstAttack1061=true;

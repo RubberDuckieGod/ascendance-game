@@ -453,7 +453,7 @@ function dragonsteelAttack(hero,enemy){
 }
 
 function baseExtraAttackMods(h,c,q,forBasic=false){
- let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,moves=moved?Number(s.moveCount||0):0,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
+ let s=es(h),en=q?.en,bonus=0,ignore=0,post=0,notes=[];if(!en)return{bonus,ignore,post,notes};let moved=s.moveRound===G().round,melee=attackIsMelee(h,c,q),ranged=!melee,enc=encKey();
  if(forBasic&&typeof globalThis.equipmentAttackContext321==='function'){let x=globalThis.equipmentAttackContext321(h,en)||{};bonus+=Number(x.bonus||0);ignore=Math.max(ignore,Number(x.ignore||0));post+=Number(x.post||0)}
  const statusRules=globalThis.ascStatusRules33627,attackId=globalThis.ascEnemyRuntime1074?.equipmentAttackId?.();
  if(statusRules?.takeWornEdge(G(),h)){bonus+=1;notes.push('Worn Edge +1')}
@@ -464,10 +464,6 @@ function baseExtraAttackMods(h,c,q,forBasic=false){
  if(bloodFrenzy){bonus+=bloodFrenzy;notes.push('Blood Frenzy +1')}
  if(eq(h,'EQ021')&&enemyArmor(en)>0)ignore=Math.max(ignore,1)
  if(eq(h,'EQ026')&&enemyArmor(en)>=3)ignore=99
- const lanceFrame=globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.();
- if(eq(h,'EQ033')&&moves>=2&&!(lanceFrame?.dragonLanceBasic1061&&
-    globalThis.ascEnemyRuntime1074?.handles(en)&&
-    globalThis.ascEnemyWorld1074?.dragonLanceBasicAttack(G(),en,{...lanceFrame,attackerKind:'hero'})))post+=2
  const quickDraw=statusRules?.takeIronDaggerQuickDraw(G(),h)||0;
  if(quickDraw){bonus+=quickDraw;notes.push(`Quick Draw +${quickDraw}`)}
  if(eq(h,'EQ039')&&harmfulEnemy(en)&&markOnce(h,'eq039','round'))bonus+=1
@@ -561,7 +557,6 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
    const other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike');
   }
  }
- if(dead&&eq(h,'EQ033')&&markOnce(h,'eq033move','round')&&confirm('Dragon Lance — Skewer: move 1 connected Location for free?'))freeMove(h,'Skewer',1)
  if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
  if(damage>0&&eq(h,'EQ042')&&!globalThis.ascEnemyRuntime1074?.handles(en)&&
