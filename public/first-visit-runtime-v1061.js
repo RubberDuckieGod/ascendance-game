@@ -109,17 +109,22 @@ function settleLocalCaches(gg){
   const reward=!rewardName&&R.cacheReward(gg,tile,row.hero,{drawLoot:(state,recipient,source)=>drawLootForHero(recipient,{
    tile:source,canGain:card=>R.cacheLootFits(state,recipient,card.id,card.stack)
   })?.id});
-  if(!rewardName&&!reward)continue;
+  const prepared=rewardName?R.settleEncounterReward(gg,tile,row):reward;
+  if(!prepared)continue;
   (gg.encDiscard??=[]).push(...(row.heldCards||[]));delete row.heldCards;
   delete row.enemyTokens;
   if(rewardName){
-   row.stage='ready';
-   if(!R.afterEncounterReward(tile.id).automatic)msg(`${rewardName}: the First Visit Encounter is clear. ${row.hero} can choose one reward here.`);
-   R.finish(gg,row.tileKey);changed=true;continue;
+   const choice=R.afterEncounterReward(tile.id);
+   if(row.reward){
+    const message=choice.log(row.reward);
+    if(message)msg(message);
+   }else if(!choice.automatic)msg(`${rewardName}: the First Visit Encounter is clear. ${row.hero} can choose one reward here.`);
+  }else{
+   row.stage='resolved';
+   row.reward=reward;
+   msg(R.cacheRewardLog(row.reward));
   }
-  row.stage='resolved';
-  row.reward=reward;
-  msg(R.cacheRewardLog(row.reward));R.finish(gg,row.tileKey);changed=true;
+  R.finish(gg,row.tileKey);changed=true;
  }
  return changed;
 }
@@ -143,7 +148,7 @@ async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target
  if(tile?.id!==feature||!choice||row?.stage!=='ready'||row.hero!==h||row.encounterSerial!==encounterSerial33621||
     gg.phase!=='Hero Phase'||gg.campaign?.downtime||gg.campaign?.campaignEnded||pending()||!choice.automatic&&!R.clear(tile)||
     !(Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0))return {error:'The First Visit reward is not available to this Hero here.'};
- const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target});
+ const reward=choice.award(gg,tile,h,option,{random:Math.random,recipient:target,record:row});
  if(reward.error)return reward;
  if(reward.search){
   if(!gg.searchDeck.length&&gg.partySearchDiscard1058?.length){
@@ -207,10 +212,11 @@ function encounterRewardPanel(gg,h,tile,tileKey,priorRecipient){
  box.append(make('strong',choice.name));
  const record=rewardAt(gg,tileKey,tile.id);
  if(record?.stage==='ready'&&record.hero===h){
-  box.append(make('div',choice.cost&&!tile.gatewayStabilized1063?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
+  box.append(make('div',record.roll?`Rolled ${record.roll}. Choose one reward.`:
+   choice.cost&&!tile.gatewayStabilized1063?'Activate Dormant Gateway for 1 Action and choose one reward.':'Choose one reward.'));
   const available=connected()&&!busy&&!pending()&&(!choice.cost||currentTurn()===h)&&gg.phase==='Hero Phase'&&!gg.campaign?.downtime&&!gg.campaign?.campaignEnded&&R.clear(tile)&&Number(globalThis.ascStatusRules33627?.body(gg,h)?.hp)>0;
   const list=make('div');list.style.cssText='display:grid;gap:6px;margin-top:6px';
-  const options=choice.options(gg,tile,h);
+  const options=choice.options(gg,tile,h,record);
   const recipients=choice.recipients?.(gg,tile,h)||[];
   const needsTarget=option=>(choice.targetChoices||['loot']).includes(option.id);
   let recipient;

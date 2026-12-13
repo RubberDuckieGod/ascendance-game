@@ -630,7 +630,9 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  let weaponBasis=event.weaponAttackDamage1061??quiverDamage;
  const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.isAttack&&!braceStrike.receipt;
  const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
- const lanceExchange=event.weaponId==='EQ033'&&event.weaponAttack===true&&!event.equipmentRider1061?(braceHit?braceStrike:counter):null;
+ const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&(event.isAttack||postDamageStrike.direct)&&!postDamageStrike.receipt;
+ const lanceExchange=event.weaponId==='EQ033'&&event.weaponAttack===true&&!event.equipmentRider1061?
+  (braceHit?braceStrike:counter||(counterHit?postDamageStrike:null)):null;
  const lanceActivation=lanceExchange?.lanceActivation;
  const lanceConditions=lanceActivation?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
  if(lanceActivation){
@@ -650,7 +652,6 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const rawAmount=amount;
  const roomBound=boundObjectiveRoom();
  const overwatchHit=overwatchStrike?.enemy===en&&event.attackerId==='Rowan'&&event.isAttack&&!overwatchStrike.receipt;
- const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&(event.isAttack||postDamageStrike.direct)&&!postDamageStrike.receipt;
  const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
  const stormcleaverCounter1061=counterHit&&postDamageStrike.stormcleaverCounter1061;
  const hostedGuidance=roomBound&&online()&&mpJoinReady&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&
@@ -1113,7 +1114,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   ...(braceHit&&braceStrike.arcaneBallista?{sourceEnemyId:braceStrike.sourceEnemyId,sourceActivationToken:braceStrike.sourceActivationToken}:{}),
   ...(braceHit&&braceStrike.steelBrace?{sourceEnemyId:braceStrike.sourceEnemyId}:{}),
-  ...(counterHit&&postDamageStrike.arcaneBallista?{sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
+  ...(counterHit&&(postDamageStrike.arcaneBallista||postDamageStrike.lanceActivation)?{
+   sourceEnemyId:postDamageStrike.sourceEnemyId,payment:postDamageStrike.payment}:{}),
   ...(counterHit&&postDamageStrike.steelBasicCounter?{sourceEnemyId:postDamageStrike.sourceEnemyId}:{}),
   ...(phaseStrike.vampiric?{vampiricWeapon1061:phaseStrike.vampiric}:{}),
   ...(stormcleaverCounter1061&&Object.keys(stormcleaverRolls).length?{stormcleaverRolls1061:stormcleaverRolls}:{}),
@@ -3960,9 +3962,12 @@ function currentLanceCounterActivation1061(game,en,hero,hitId){
  const prefix=`${turn.id}/`;
  return typeof hitId==='string'&&hitId.startsWith(prefix)&&/^[1-9]\d*$/.test(hitId.slice(prefix.length))?turn:null;
 }
-function fireReactionDragonLance1061(game,en,hero,label){
- const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
+function reactionDragonLanceAttack1061(hero){
+ return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
   damageType:'Physical',weaponId:'EQ033',equipmentCard1061:'BASIC'};
+}
+function fireReactionDragonLance1061(game,en,hero,label){
+ const attack=reactionDragonLanceAttack1061(hero);
  if(hero==='Lyra')en=redirect(en,attack);
  const target=en&&W.find(game,en,false);
  if(!target||!W.dragonLanceBasicAttack(game,en,attack))return;
@@ -4173,6 +4178,7 @@ async function postDamageCounter1061(en,hero,hit){
  const canPay=()=>num(unit.actions)-num(unit.attackOnlyActions)>=cost&&unit.hand.some(held=>held.uid===card.uid);
  if(!canPay())return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
+ let lanceActivation=riposte&&currentLanceCounterActivation1061(game,en,hero,hit.hitId);
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid,targetId:hero,sourceHash1074:C.source.sha256,
@@ -4184,14 +4190,16 @@ async function postDamageCounter1061(en,hero,hit){
   const route=enemyEntryRoutes1074.get(en);
   const answer=await request('offer',{hit:{...hit,enemyRoute:!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
+  if(!answer.dragonLanceRiposte1061)lanceActivation=null;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
  }else if(!await confirmEnemyReaction1074(rule.label,
   `${en.name} dealt ${dealt} damage.`,`Use ${rule.label} (${cost} Action${cost===1?'':'s'})`))return;
- if(!canAttack()||!canPay())return;
+ if(!canAttack()||!canPay()||lanceActivation&&lanceActivation!==currentLanceCounterActivation1061(game,en,hero,hit.hitId))return;
  const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
- const frame=ballista&&{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
-  weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{...ballista,cardUid:card.uid}};
+ const frame=ballista?{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
+  weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{...ballista,cardUid:card.uid}}:
+  lanceActivation?reactionDragonLanceAttack1061(hero):null;
  const defender=frame?redirect(en,frame):en,target=defender&&W.find(game,defender,false);
  if(!target||frame&&target.key!==location.key)return;
  const actionsBefore=num(unit.actions),attackOnly=num(unit.attackOnlyActions);
@@ -4199,15 +4207,18 @@ async function postDamageCounter1061(en,hero,hit){
  const steelBasicCounter=!rule.direct&&[game.equipped?.[hero]?.Weapon,game.equipped?.[hero]?.Offhand].includes('EQ015');
  const stormcleaverCounter1061=rule.id==='H012-018'&&handles(defender)&&S.wearWeapon(game,hero,'EQ018');
  const strike={hero,enemy:defender,receipt:null,direct:rule.direct,card,vampiric:!rule.direct&&W.vampiricSwordCopy(game,hero),stormcleaverCounter1061,
+  lanceActivation,
   ...(steelBasicCounter?{steelBasicCounter,sourceEnemyId:sourceUid}:{}),
-  ...(ballista?{arcaneBallista:ballista.copy,sourceEnemyId:sourceUid,
+  ...(ballista?{arcaneBallista:ballista.copy}:{}),
+  ...(ballista||lanceActivation?{sourceEnemyId:sourceUid,
    payment:{cardUid:card.uid,before:actionsBefore,after:num(unit.actions),attackOnly,discarded:unit.discard.some(row=>row.uid===card.uid)}}:{})};
  const maul=globalThis.ascMaulOfTheMountain1061?.weapon(game,hero);
  const phaseWand=!!(bound&&wand);
  const routes=phaseWand||bound&&stormcleaverCounter1061?phaseArcLightningRoutes1061(game,phaseTxnId):null;
- if(bound||ballista||maul||strike.vampiric||stormcleaverCounter1061||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
+ if(bound||lanceActivation||ballista||maul||strike.vampiric||stormcleaverCounter1061||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
  try{
   if(ballista)firePhaseArcaneBallista1061(game,hero,target,frame,rule.label);
+  else if(lanceActivation)fireReactionDragonLance1061(game,defender,hero,rule.label);
   else if(rule.direct){
    let secondary;
    const damage=incoming(en,2,{attackerId:hero,attackerKind:'hero',isAttack:false,weaponAttack:false,damageType:'Lightning',
@@ -4230,6 +4241,13 @@ async function postDamageCounter1061(en,hero,hit){
   const result=await request('settle',{strike:strike.receipt,...(phaseWand?{arcLightningRoutes1061:routes}:{}),
    ...(stormcleaverCounter1061?{stormcleaverRoutes1061:routes}:{})});
   if(ballista&&result.arcaneBallistaCopy!==ballista.copy)throw Error('Riposte must settle the approved Arcane Ballista Attack.');
+  if(lanceActivation&&G()===game){
+   const proof=result.dragonLanceRiposte1061,hit=strike.lanceHit;
+   if(!hit||proof?.activationToken!==lanceActivation.id||proof.enemyId!==hit.enemyId||
+      proof.hpAfter!==strike.enemy.hp||proof.primaryDamage!==hit.result.actual)
+    throw Error('Riposte must settle the approved Dragon Lance Attack.');
+   if(result.dragonLanceSkewer1061)window.ascDragonLanceSkewerRuntime1061.applyEnemyActivation(game,hero,hit,result.dragonLanceSkewer1061);
+  }
   if((rule.direct||steelBasicCounter)&&G()===game)applyPhaseSundering1061(game,strike.enemy,result);
   if(phaseWand)applyPhaseArcLightning1061(game,en,hero,strike.receipt?.afterDamage,result,card);
   if(strike.receipt)applyPhaseDragonfire(game,strike.enemy,result.dragonfire,strike.receipt,{vampiricLongsword:!strike.vampiric});
@@ -4237,7 +4255,9 @@ async function postDamageCounter1061(en,hero,hit){
   if(strike.vampiric)applyPhaseVampiricCounter(game,hero,en,strike.receipt,result.vampiricCounter);
   await applyPhaseMaulChoice1061(game,hero,sourceUid,result);
   applyPhaseDivineResolve1061(game,hero,strike.enemy,result.divineResolve);
- }else if(maul)await chooseLocalPhaseMaul1061(game,hero);
+ }else if(lanceActivation&&strike.lanceHit?.result.defeated)await window.ascDragonLanceSkewerRuntime1061.chooseEnemyActivation(
+  game,hero,lanceActivation.id,()=>G()===game&&openActivations.has(en)&&enemyTurns.includes(lanceActivation));
+ else if(maul)await chooseLocalPhaseMaul1061(game,hero);
 }
 async function dragonfireOverwatch(en,p,card,route){
  const game=G(),phaseTxnId=equipmentPhaseId();

@@ -439,3 +439,89 @@ test('a queued First Visit discards a stale room request and leaves non-owner, S
  scope.startEncounter('First Visit',{x:1,y:0,hero:'Aldric'});
  assert.equal(events.at(-1),'solo:First Visit');
 });
+
+test('L043 keeps the Lost Traveler roll and the owner’s optional Arrival separate through linked combat',()=>{
+ const cache=require('../server/first-visit-cache-1061.js');
+ const pending={kind:'encounter',source:'First Visit',hero:'Lyra',firstVisitTileKey:'0,0',encounterSerial33621:2,card:{id:'EN030'}};
+ const claim=(game,option,hero='Lyra')=>cache.chooseReward(game,hero,{feature:'L043',action:'lost-traveler',option,encounterSerial33621:2},
+  {random:()=>0});
+ const make=()=>{
+  const game=fresh('L043');
+  Object.assign(game.campaign,{currentQuest:'Q005',questStatus:{Q005:'Available'}});
+  Object.assign(game.tiles['0,0'],{name:'Foggy Meadow',terrain:'Meadow',type:'Wilderness',revealed:true,enc:true,
+   traits:['Outdoor','Meadow','Fog','Low Visibility'],resources:['Herbs']});
+  game.lyraHand=[{uid:'chosen-hand',name:'Held card'}];
+  game.lyraDeck=[{uid:'new-top',name:'Next card'},{uid:'original-bottom',name:'Bottom card'}];
+  game.lootDeck=['LT031','LT013'];
+  game.equipmentDecks={Common:['EQ001'],'Legendary Artifact':['EQ012']};
+  game.inventory={Aldric:[],Lyra:[]};
+  return game;
+ };
+ for(const roll of [1,2,3,4,5,6]){
+  const g=make(),tile=g.tiles['0,0'];let rollCount=0;
+  const dice={random:()=>{rollCount++;return (roll-0.5)/6},lootRandom:()=>0};
+  assert.equal(F.entry(g,'0,0','Lyra',{waiting:true}),true);
+  assert.equal(F.offers(g,'Lyra',{turnHero:'Lyra'}).length,0);
+  tile.enemies.push({hp:1,roomEnemyId3301:'spawned-by-visit'});
+  const opened=cache.bind(g,pending,[{roomEnemyId:'spawned-by-visit'}],dice,{heldCard:{id:'EN030'}});
+  assert.equal(opened.stage,'waiting');
+  assert.equal(rollCount,0);
+  assert.deepEqual(cache.settle(g,dice),[]);
+  assert.match(claim(g,'gold').error,/Resolve the Foggy Meadow First Visit Encounter/);
+  tile.visited=true;
+  assert.equal(F.finish(g,'0,0'),true);
+  assert.equal(F.offers(g,'Aldric',{turnHero:'Aldric'}).length,0);
+  assert.equal(F.offers(g,'Lyra',{turnHero:'Lyra'})[0].title,'Find Your Bearings in the Mist');
+  if(roll===1){
+   assert.equal(run(g,'decline',{},'Lyra').declined,true);
+   assert.deepEqual(g.lyraHand.map(card=>card.uid),['chosen-hand']);
+  }else{
+   assert.ok(run(g,'choose',{option:0,target:'Lyra'},'Lyra').pending);
+   assert.match(run(g,'pick',{indices:[0]},'Aldric').error,/Another Hero/);
+   assert.equal(run(g,'pick',{indices:[0]},'Lyra').resolved,true);
+   assert.deepEqual(g.lyraHand.map(card=>card.uid),['new-top']);
+   assert.deepEqual(g.lyraDeck.map(card=>card.uid),['original-bottom','chosen-hand']);
+  }
+  assert.equal(F.rows(g).L043.stage,'used');
+  assert.equal(g.lyra.actions,3);
+  assert.equal(cache.entries(g).L043.stage,'waiting');
+  tile.enemies=[];
+  const [record]=cache.settle(g,dice);
+  assert.equal(record.roll,roll);
+  assert.equal(rollCount,1);
+  assert.deepEqual(g.encDiscard,[{id:'EN030'}]);
+  assert.deepEqual(cache.settle(g,dice),[]);
+  assert.equal(rollCount,1);
+  if(roll<=2){
+   assert.deepEqual(record.reward,{name:'Lost Traveler',roll,choice:'none',itemIds:[]});
+   assert.deepEqual(g.lootDeck,['LT031','LT013']);
+   assert.deepEqual(g.inventory.Lyra,[]);
+  }else if(roll<=4){
+   assert.deepEqual(record.reward,{name:'Lost Traveler',roll,choice:'loot',itemIds:['LT013']});
+   assert.deepEqual(g.lootDeck,['LT031']);
+   assert.deepEqual(g.inventory.Lyra.map(item=>item.id),['LT013']);
+  }else{
+   assert.equal(record.stage,'ready');
+   assert.equal(record.reward,undefined);
+   assert.match(claim(g,'gold','Aldric').error,/unclaimed Lost Traveler/);
+   const restored=structuredClone(g);
+   const empty=structuredClone(g);empty.equipmentDecks.Common=[];
+   assert.match(claim(empty,'equipment').error,/No eligible Equipment/);
+   if(roll===5){
+    assert.deepEqual(claim(restored,'equipment').reward.itemIds,['EQ001']);
+    assert.deepEqual(restored.equipmentDecks,{Common:[],'Legendary Artifact':['EQ012']});
+    assert.deepEqual(restored.inventory.Lyra.map(item=>item.id),['EQ001']);
+   }else{
+    assert.equal(claim(restored,'gold').reward.gold,50);
+    assert.equal(restored.gold,75);
+    assert.deepEqual(restored.equipmentDecks,g.equipmentDecks);
+   }
+   assert.match(claim(restored,'gold').error,/unclaimed Lost Traveler/);
+   assert.equal(restored.lyra.actions,3);
+  }
+ }
+ const blocked=make();
+ blocked.tiles['0,0'].enemies=[{hp:1}];
+ assert.equal(F.entry(blocked,'0,0','Lyra',{waiting:true}),false);
+ assert.equal(F.rows(blocked).L043,undefined);
+});

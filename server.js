@@ -6638,8 +6638,9 @@ function validatePhaseDragonfire1061(job,before,next){
  for(const play of job?.postDamageCounterPlays1061?.values()||[]){
   const old=heroCardZones3310(before,play.hero).hand.find(card=>card.uid===play.cardUid&&card.id===play.cardId);
   const zones=heroCardZones3310(next,play.hero);
-  if(!old||zones.discard.filter(card=>card.uid===play.cardUid&&card.id===play.cardId).length!==1||
-     [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid))return play.hero+' must discard the approved counterattack Reaction.';
+  // The typed Lance path checks the same card through the shared round rollover validator.
+  if(!old||!play.dragonLanceRiposte1061&&(zones.discard.filter(card=>card.uid===play.cardUid&&card.id===play.cardId).length!==1||
+     [...zones.hand,...zones.deck].some(card=>card.uid===play.cardUid)))return play.hero+' must discard the approved counterattack Reaction.';
   if(play.steelBasicCounter1061){
    if(!play.settled?.enemyId)return 'The Enemy job must settle the approved Steel Battle Axe Basic counterattack.';
    const cost=dragonfireCounter1061.rule(play.hero).cost;
@@ -6770,7 +6771,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const immediate=r.enemyActivation1074===job;
  const immediateSource=immediate?(enemyWorld1074.find(g,job.enemyId)?.en.roomEnemyId3301||job.enemyId):null;
  const sourceProof={commandedAttack:steelLongswordRiposte1061.commandedAttack,immediateEnemyId:immediateSource,
-  drowningRedirect:job.holdTheLine1061?.get(hitId)};
+  drowningRedirect:job.holdTheLine1061?.get(hitId),dragonLanceRiposteArmor:dragonLanceRiposteArmor1061};
  if(stage==='settle'){
   const play=plays.get(cardUid);
   if(!play||play.hero!==hero||play.enemyId!==cmd.sourceUid||play.hitId!==hitId){
@@ -6778,6 +6779,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   }
   if(play.settled){
    if(!isDeepStrictEqual(play.strike,request.strike??null)){reject('This counterattack was already settled.');return}
+   if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return;}
    if(play.arcLightningSource1061){
     const arc=job.phaseArcLightning1061.get(play.arcLightningSource1061);
     if(!arc.result){reject('Wait for the Wand of Sparks wielder’s Arc Lightning choice.');return}
@@ -6807,7 +6809,12 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(play.stormcleaverCounter1061&&!request.strike){reject('The approved Stormcleaver counterattack needs its Basic Attack receipt.');return}
   if(play.starterCounterWeapon1061&&!request.strike){reject('The approved counterattack needs its starter weapon Attack receipt.');return}
   if(play.vampiricCounterRequired&&!request.strike){reject('The approved Vampiric Longsword counterattack needs its Basic Attack receipt.');return}
-  let arcOffer;
+  const lanceRiposte=play.cardId==='H015-005'&&(play.dragonLanceRiposte1061||request.strike?.attack?.weaponId==='EQ033');
+  if(lanceRiposte&&(!Number.isSafeInteger(request.strike?.payment?.before)||
+     request.strike.payment.before>play.dragonLanceRiposteActions1061)){
+   reject('Dragon Lance Riposte must pay its exact saved Action.');return;
+  }
+  let arcOffer,skewerTrial;
   const onLightning=play.arcLightning1061?(trial,enemy,damage)=>{
    const routes={...request.arcLightningRoutes1061};
    if(play.hit.enemyRoute)routes[play.enemyId]=play.hit.enemyRoute;
@@ -6822,6 +6829,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(trial&&play.sunhammerReprisal1061)projectPhaseElaraTerrain1061(trial,job);
   const result=trial==null?{}:dragonfireCounter1061.settle(trial,play,request.strike,{
    ...sourceProof,onLightning,withRules:withEnemyRules1074,reprisalTileKey:tidalLanding?.tileKey,
+   onDragonLanceRiposte1061:trial=>{skewerTrial=trial},
    priorSteelDamage:phaseSunderingDamage1061(job,g),allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy),
@@ -6832,7 +6840,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
       maulOfTheMountain1061.weapon(g,hero)&&request.strike?.attack?.weaponAttack===true){
     play.maulProofRejected=true;reject(result.error);return;
    }
-   if(play.heavyCrossbowCopy||play.arcaneBallistaCopy||play.steelBasicCounter1061||rule.direct){reject(result.error);return;}
+   if(lanceRiposte||play.heavyCrossbowCopy||play.arcaneBallistaCopy||play.steelBasicCounter1061||rule.direct){reject(result.error);return;}
    if(play.channelCounter1061||play.stormcleaverCounter1061||request.strike?.attack?.channelAttack1061!==undefined){reject(result.error);return}
    if(play.starterCounterWeapon1061||request.strike?.attack?.starterRiposte1061!==undefined){reject(result.error);return}
    if(play.bloodletterCounterRequired1061){
@@ -6863,6 +6871,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
    }
    offerEnemyChoice1074(r,rn,choice);return;
   }
+  if(offerPhaseDragonLanceSkewer1061(r,rn,job,id,skewerTrial,play,answer,reject))return;
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))answer(play.settled);
   return;
  }
@@ -6871,12 +6880,15 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  const unit=statusRules33627.body(g,hero),alreadyPaid=[...plays.values()].filter(play=>play.hero===hero)
   .reduce((sum,play)=>sum+(play.apprentice?.cost??rule.cost),0)+holdTheLinePaid1061(job,hero)+
   Number(hero==='Garruk'&&!!job.tooAngryToFall1061)+(rule.direct?job.lastCitadelHits1061?.get(hero)?.cost??0:0)+
-  (hero==='Lucien'?[...(job.sidestepPlays1061?.values()||[])].reduce((total,play)=>total+play.arrowsReaction.option.cost,0):0);
+  (hero==='Lucien'?[...(job.sidestepPlays1061?.values()||[])].reduce((total,play)=>total+play.arrowsReaction.option.cost,0)+
+   [...(job.dragonLanceEnemyChoices1061?.values()||[])].filter(record=>record.hero===hero)
+    .reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0):0);
  if(hits.has(key)||plays.has(cardUid)||immediate&&immediateSource!==activationSource){
   answer({optionId:'decline'});return;
  }
  const spentEncounter=apprenticeReactionEncounter1061(job,hero);
- const projected=hero==='Lucien'&&g.equipped?.[hero]?.Weapon==='EQ058'?projectPhaseReactionEquipment1061(g,job):projectPhaseHeavyCrossbow1061(g,job);
+ const projected=hero==='Lucien'&&['EQ033','EQ058'].includes(g.equipped?.[hero]?.Weapon)?
+  projectPhaseReactionEquipment1061(g,job):projectPhaseHeavyCrossbow1061(g,job);
  const proof=dragonfireCounter1061.offer(projected,{hero,enemyId:cmd.sourceUid,cardUid,hitId,hit:request.hit,immediate,spentEncounter},sourceProof);
  if(proof.error){answer({optionId:'decline',reason:proof.error});return}
  const barrier=rule.direct&&paidReprisalBarrier1061(job,hero,cmd.sourceUid,hitId);
@@ -6887,6 +6899,7 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
  }
  const cost=proof.apprentice?.cost??rule.cost;
  if(Number(unit?.actions||0)-Number(unit?.attackOnlyActions||0)<alreadyPaid+cost){answer({optionId:'decline'});return}
+ if(proof.dragonLanceRiposte1061)proof.dragonLanceRiposteActions1061=Number(unit.actions)-alreadyPaid;
  if(enemyWorld1074.bloodletterAxe(g,hero))proof.bloodletterCounterRequired1061=true;
  if(proof.cardId==='H012-018'&&statusRules33627.wearWeapon(g,hero,'EQ018'))proof.stormcleaverCounter1061=enemyWorld1074.scope(g);
  if(!rule.direct&&statusRules33627.wearWeapon(g,hero,'EQ116'))proof.channelCounter1061=true;
@@ -7055,8 +7068,12 @@ function commitPhaseDragonLanceSkewer1061(game,job){
   (game[field].activations[record.activationToken]??={})[record.hero]=clone3301(record.row);
  }
 }
+function phaseDragonLanceCounterProof1061(play){
+ const settled=play.settled;
+ return settled?.dragonLanceBrace1061||settled?.dragonLanceUncanny1061||settled?.dragonLanceRiposte1061;
+}
 function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
- const proof=play.settled?.dragonLanceBrace1061||play.settled?.dragonLanceUncanny1061;
+ const proof=phaseDragonLanceCounterProof1061(play);
  if(!proof?.defeated||!trial||play.settled.dragonLanceSkewer1061)return false;
  if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return true;}
  const {hero,activationToken,attack,enemyId,hpBefore,primaryDamage}=proof;
@@ -7098,13 +7115,14 @@ function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
 function validatePhaseDragonLanceSkewer1061(job,before,next){
  const brace=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.dragonLanceBrace1061);
  const uncanny=[...(job?.lyraPlays1061?.values()||[])].filter(play=>play.settled?.dragonLanceUncanny1061);
- const choices=[...(job?.dragonLanceEnemyChoices1061?.values()||[])];
- if(brace.some(play=>!play.settled?.dragonLanceBrace1061||play.skewerChoice)||uncanny.some(play=>play.skewerChoice))
+ const riposte=[...(job?.postDamageCounterPlays1061?.values()||[])].filter(play=>play.cardId==='H015-005'&&play.dragonLanceRiposte1061);
+ const choices=[...(job?.dragonLanceEnemyChoices1061?.values()||[])],plays=[...brace,...uncanny,...riposte];
+ if(plays.some(play=>!phaseDragonLanceCounterProof1061(play)||play.skewerChoice))
   return 'Resolve the approved Dragon Lance counterattack and its optional Move.';
- const enemies=enemyMap3301(next);
- for(const play of [...brace,...uncanny]){
-  const proof=play.settled.dragonLanceBrace1061||play.settled.dragonLanceUncanny1061;
-  const hero=proof.hero,cardId=hero==='Aldric'?'H001-010':'H002-010';
+ const enemies=enemyMap3301(next),cardIds={Aldric:'H001-010',Lyra:'H002-010',Lucien:'H015-005'};
+ for(const play of plays){
+  const proof=phaseDragonLanceCounterProof1061(play);
+  const hero=proof.hero,cardId=cardIds[hero];
   const prior=heroCardZones3310(before,hero),zones=heroCardZones3310(next,hero);
   const mayReshuffle=next.round>before.round&&prior.deck.length<=5;
   const found=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
@@ -7120,9 +7138,9 @@ function validatePhaseDragonLanceSkewer1061(job,before,next){
  if(choices.some(({activationToken,hero,row})=>!isDeepStrictEqual(actual[activationToken]?.[hero],row))||
     Object.entries(actual).some(([token,rows])=>!isDeepStrictEqual(rows,expected[token])))
   return 'The Enemy job must retain the Dragon Lance wielder’s exact Skewer choice.';
- if(choices.length&&next.round===before.round){
-  for(const hero of new Set(choices.map(record=>record.hero))){
-   const paid=hero==='Aldric'?Number(job.braceActionsSpent||0):uncanny.length;
+ if((choices.length||riposte.length)&&next.round===before.round){
+  for(const hero of new Set([...choices.map(record=>record.hero),...riposte.map(play=>play.hero)])){
+   const paid=hero==='Aldric'?Number(job.braceActionsSpent||0):hero==='Lyra'?uncanny.length:riposte.length;
    const cost=choices.filter(record=>record.hero===hero).reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
    if(getHeroActions3300(next,hero)>getHeroActions3300(before,hero)-paid-cost)
     return `${hero} must pay the approved Reaction and extra Skewer movement costs.`;
@@ -7339,6 +7357,14 @@ function reactionHeroLoadout1061(g,hero){
  },{attack:base?.attack||0,armor:base?.armor||0});
 }
 const missingReactionHeroArmor1061=(g,hero)=>reactionHeroLoadout1061(g,hero).armor;
+function dragonLanceRiposteArmor1061(g,hero){
+ const W=enemyWorld1074,S=statusRules33627,unit=S.body(g,hero),printed=reactionHeroLoadout1061(g,hero).armor;
+ const location=unit.locationArmorBuffExpiresRound>=g.round?Math.min(0,Number(unit.locationArmorBuff||0)):0;
+ const source=W.key(S.position(g,hero));
+ const web=Number(W.state(g).pieces.some(piece=>piece.key===source&&piece.kind==='WebZone'));
+ // This is a lower bound. Leave positive situational Armor and protections to the ordinary defender.
+ return Math.max(0,S.armorValue(unit,printed+location,{printedArmor:printed})+Math.min(0,W.buffs(g,hero,'armor'))-web);
+}
 function arrowsReactionChoice1061(r,rn,ws,id,cmd,g,job,reject){
  const hero=cmd.targetId,isLyra=hero==='Lyra',stage=cmd.lyraStage;
  const smoke=stage==='smoke'||stage==='settle-smoke',escape=stage==='escape'||stage==='settle-escape';
@@ -8805,11 +8831,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
  if(c.postDamageCounter1061&&option.id==='counter'){
   const stageJob=r.enemyActivation1074||r.phaseTxn3320,proof=c.postDamageCounter1061,plays=stageJob?.postDamageCounterPlays1061;
   if(stageJob?.token!==c.jobToken||!plays||plays.has(proof.cardUid)){reject('That counterattack is no longer current.');return}
+  if(proof.dragonLanceRiposte1061&&(c.fallback||ws.role!==proof.hero)){
+   reject('Only Lucien can approve this Dragon Lance Riposte.');return;
+  }
   if(proof.apprentice&&!rememberApprenticeReaction1061(stageJob,g,proof.hero,proof.cardUid,proof.apprentice)){
    reject('The Apprentice equipment payment for this Static Reprisal is no longer available.');return;
   }
   plays.set(proof.cardUid,proof);
   if(proof.apprentice)result.apprenticePayment1061=proof.apprentice;
+  if(proof.dragonLanceRiposte1061)result.dragonLanceRiposte1061=true;
  }
  if(c.shieldBash1061){
   Object.assign(result,shieldBashReply1061(c.shieldBash1061));
@@ -14176,6 +14206,7 @@ wss.on('connection',ws=>{
      if(result.beastReward?.gold)r.goldContext1067={source:'Encounter reward',hero,cardId:result.beastReward.cardId,detail:result.beastReward.name};
      if(firstVisitReward1061?.action==='deposit'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L033',reward:result.reward}]);
      if(firstVisitReward1061?.action==='forgotten-runes'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L049',reward:result.reward}]);
+     if(firstVisitReward1061?.action==='lost-traveler'&&result.reward.gold)cacheRewardContext1061(r,[{hero,locationId:'L043',reward:result.reward}]);
      const pressure=statusRules33627.settleHollowPressure(g,trial);
      if(pressure)result.hollowPressure=pressure;
      recordEnemyCardRecovery1074(trial,heroCardZones3310(g,'Aldric'),heroCardZones3310(trial,'Aldric'));r.latestState.game=trial;
