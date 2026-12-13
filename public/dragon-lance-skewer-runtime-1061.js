@@ -164,7 +164,7 @@
     const rules = root.ascDragonLanceSkewer1061;
     const { activationToken, attackId, enemyId, tileKey, entryChoices } = accepted;
     if (activationToken !== hit.activationToken || attackId !== hit.attack.eventId || enemyId !== hit.enemyId)
-      throw Error('The approved Skewer choice does not match this Brace Attack.');
+      throw Error('The approved Skewer choice does not match this counterattack.');
     const offer = rules.offer(game, hit.attack, hit.result, { attackId, enemyId, hpBefore: hit.hpBefore, activationToken });
     if (!offer) throw Error('The approved Skewer choice is no longer available.');
     const result = rules.answer(game, hero, { offerId: offer.id, tileKey, entryChoices }, { activationToken, commandId: attackId, log: root.log });
