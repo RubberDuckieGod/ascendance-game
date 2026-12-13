@@ -308,6 +308,46 @@ for(const mode of ['offline solo','online two clients'])test(`Q003 Beacon Crysta
   if(room)await room.close();await server.close();
  }
 });
+
+for(const mode of ['offline solo','online two clients'])test(`CR018 ${mode} Beacon click unlocks Watchtower Longbow while its defender remains`,async({browser},info)=>{
+ test.setTimeout(75000);
+ const server=await isolatedServer();let room;
+ const state=game=>({actions:game.heroRuntimeStates.Rowan.actions,beacon:game.campaign.q003?.beaconLit??false,
+  known:window.ascLocationQuestRules33627.watchtowerLongbowUnlocked(game),restored:game.campaign.q003WatchtowerRestoration1061??false,
+  quest:game.campaign.questStatus.Q003,crystals:game.partyQuestItems.filter(id=>id==='LT126').length,
+  defenders:game.tiles['1,0']?.enemies.filter(enemy=>enemy.hp>0).length??0});
+ const view=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),state.toString());
+ try{
+  room=await setup(browser,server,mode,'beacon');let [owner,peer]=room.pages;
+  const before=await view(owner);
+  expect(before).toEqual({actions:3,beacon:false,known:false,restored:false,quest:'Available',crystals:0,defenders:1});
+  const unlock=page=>page.evaluate(()=>recipeUnlockState(
+   {id:'CR018',unlock:'Complete Q003 or restore Fallen Watchtower'},'Rowan').ok);
+  await expect.poll(()=>unlock(owner)).toBe(false);
+  const button=owner.locator('#lightBeacon');
+  await expect(button).toHaveText('Light Beacon · 2 Actions');
+  await expect(button).toBeEnabled();await button.click();
+  const lit={...before,actions:1,beacon:true,known:true,restored:true,crystals:1};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(lit);
+  await expect.poll(()=>unlock(owner)).toBe(true);
+  if(room.online){
+   const canonicalGame=await canonical(owner);
+   expect(canonicalGame.campaign).toMatchObject({q003WatchtowerRestoration1061:true,questStatus:{Q003:'Available'}});
+   expect(canonicalGame.tiles['1,0'].enemies.filter(enemy=>enemy.hp>0)).toHaveLength(1);
+   owner=await rejoin(room,server);
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Q003 Watchtower Longbow unlock'));
+   await owner.reload();await owner.waitForFunction(()=>window.ascLocationQuest33627?.renderBeacon);
+   await owner.evaluate(value=>applyLoadedSave(value),save);
+  }
+  await expect.poll(()=>view(owner)).toEqual(lit);
+  await expect.poll(()=>unlock(owner)).toBe(true);
+  if(peer)await expect.poll(()=>view(peer)).toEqual(lit);
+  expect(room.errors).toEqual([]);
+  await info.attach('cr018-paid-beacon-unlock',{contentType:'application/json',body:JSON.stringify({mode,before,lit,reloaded:await view(owner)})});
+ }finally{if(room)await room.close();await server.close();}
+});
+
 for(const mode of ['offline solo','online one Hero','online two clients'])for(const kind of ['armory','victory'])test(`Q003 armory: ${mode}, ${kind==='victory'?'last Raider completes Quest before opening':'open during active Quest'}`,async({browser},info)=>{
  test.setTimeout(75000);const server=await isolatedServer();let room;const measured={mode,kind};
  try{

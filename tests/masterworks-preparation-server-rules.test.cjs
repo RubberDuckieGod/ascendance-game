@@ -2044,7 +2044,7 @@ const catalogueCrafting=[
  {id:'CR011',site:['L000','Stonebrook'],tool:'Forge',profession:'Blacksmithing',tier:'II',time:3,
   unlock:'Crafting Tier II',materials:[['LT039',2],['LT043',1]],result:'EQ015',rarity:'Uncommon',gold:32,discount:0,mastery:2},
  {id:'CR018',site:['L000','Stonebrook'],tool:'Bowyer Bench',profession:'Blacksmithing',tier:'II',time:4,
-  unlock:'Complete Q003 or restore Fallen Watchtower',materials:[['LT044',2],['LT054',1],['LT069',1]],
+  unlock:'Complete Q003 or light the Beacon at Fallen Watchtower (L017) during Q003. Lighting the Beacon immediately fulfills the restore Fallen Watchtower condition, even while Enemies remain.',materials:[['LT044',2],['LT054',1],['LT069',1]],
   result:'EQ113',rarity:'Uncommon',gold:38,discount:0,mastery:2},
  {id:'CR026',site:['L089','High Forge'],tool:'Master Forge',profession:'Blacksmithing',tier:'III',time:5,
   unlock:'Crafting Tier III',materials:[['LT039',2],['LT043',2],['LT069',1]],

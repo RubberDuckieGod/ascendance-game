@@ -1798,10 +1798,10 @@ test('actual room: Q003 Beacon award pays once, rolls back on write failure, and
   const [owner,peer]=clients;
   const before=await owner.canonical(),fake=structuredClone(before.data);
   fake.game.campaign.q003.beaconLit=true;fake.game.tiles['1,0'].beaconLit=true;
-  fake.game.q003BeaconDiscountRound=1;fake.game.partyQuestItems=['LT126'];fake.game.lootDeck=['LT031','LT034'];
+  fake.game.q003BeaconDiscountRound=1;fake.game.partyQuestItems=['LT126'];fake.game.lootDeck=['LT031','LT034'];fake.game.campaign.q003WatchtowerRestoration1061=true;
   const spoofed=owner.send('GAME_PATCH_3322',{baseRevision:before.revision,state:fake});
   await owner.wait(spoofed,m=>['STATE','GAME_PATCH_REJECTED_3322'].includes(m.type));
-  assert.equal((await peer.canonical()).data.game.campaign.q003.beaconLit,false);
+  const applied=(await peer.canonical()).data.game;assert.equal(applied.campaign.q003.beaconLit,false);assert.equal(applied.campaign.q003WatchtowerRestoration1061,undefined);
   const offTurn=await peer.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON');assert.equal(offTurn.type,'MECHANICS_COMMAND_REJECTED');
   fs.mkdirSync(file+'.tmp');
   const request={id,cost:0,item:'LT031'};
@@ -1809,7 +1809,7 @@ test('actual room: Q003 Beacon award pays once, rolls back on write failure, and
   assert.match(failed.data.reason,/Beacon Action could not be saved/);
   const unchanged=(await peer.canonical()).data.game;
   assert.equal(unchanged.roomAuthority3300.actions.Rowan,3);assert.deepEqual(unchanged.partyQuestItems,[]);
-  assert.equal(unchanged.campaign.q003.beaconLit,false);assert.equal(unchanged.q003BeaconDiscountRound,undefined);
+  assert.equal(unchanged.campaign.q003.beaconLit,false);assert.equal(unchanged.q003BeaconDiscountRound,undefined);assert.equal(unchanged.campaign.q003WatchtowerRestoration1061,undefined);
   fs.rmdirSync(file+'.tmp');
   const paid=await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request);
   assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
@@ -1818,7 +1818,7 @@ test('actual room: Q003 Beacon award pays once, rolls back on write failure, and
   assert.equal(saved.roomAuthority3300.actions.Rowan,1);assert.equal(saved.campaign.questStatus.Q003,'Available');
   assert.equal(saved.tiles['1,0'].beaconLit,true);
   assert.deepEqual(saved.partyQuestItems,['LT126']);assert.deepEqual(saved.lootDeck,['LT031','LT034']);
-  assert.equal(saved.campaign.q003BeaconCrystal1061.commandId,id);
+  assert.equal(saved.campaign.q003BeaconCrystal1061.commandId,id);assert.equal(saved.campaign.q003WatchtowerRestoration1061,true);
   assert.equal((await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request)).data.duplicate,true);
   assert.equal((await peer.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',request)).type,'MECHANICS_COMMAND_REJECTED');
 
@@ -3444,4 +3444,77 @@ for(const craftReplica of [false,true])test(craftReplica?
   const final=(await actor.canonical()).data.game;
   for(const field of ['inventory','lootDeck','lootDiscard','partyQuestItems','gold'])assert.deepEqual(final[field],crafted[field]);
  }finally{for(const player of clients)player.close();await stop(proc);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('actual room: CR018 paid Beacon survives Q003 retreat and crafts before victory',{timeout:30000},async t=>{
+ const R=require('../public/location-quest-rules-33627.js'),D=require('../public/downtime-rules-33622.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-cr018-beacon-room-')),p=await port(),clients=[];
+ const room='CR018-PAID-BEACON',file=path.join(dir,room+'.json'),g=game(false);
+ const item=(id,qty)=>({id,qty,key:`loot:${id}`,kind:'loot'});
+ const marker='q003WatchtowerRestoration1061';
+ g.hero.x=0;g.gold=80;
+ Object.assign(g.tiles['0,0'],{revealed:true,traits:['Settlement']});
+ g.equipmentDecks.Uncommon=['EQ113'];g.partyQuestItems=['LT126'];
+ g.inventory.Aldric=[item('LT044',2),item('LT054',1),item('LT069',1)];
+ Object.assign(g.campaign,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537,
+  professionMastery3280:{Blacksmithing:2}});
+ g.roomAuthority3300={round:1,phase:'Hero Phase',turnHero:'Rowan',started:{Aldric:false,Rowan:true},
+  actions:{Aldric:0,Rowan:3},passed:{Aldric:false,Rowan:false},startSeqByHero:{Aldric:0,Rowan:1},activationSeq:1,seq:4};
+ let proc;
+ try{
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  proc=await start(dir,p);
+  for(const hero of ['Rowan','Aldric'])clients.push(await client(p,room,hero));
+  for(const socket of clients)await socket.wait(socket.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const [owner,crafter]=clients;
+  const before=await owner.canonical();
+  assert.equal(R.watchtowerLongbowUnlocked(before.data.game),false);
+  const paid=await owner.rpc('MECHANICS_COMMAND','LIGHT_Q003_BEACON',{id:'beacon-with-crystal-already-owned'});
+  assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+  assert.deepEqual([paid.data.result.cost,paid.data.result.item,paid.data.result.beacon.crystal],[2,null,'already accounted for']);
+  const immediate=(await crafter.canonical()).data.game;
+  assert.deepEqual([immediate.campaign[marker],immediate.campaign.questStatus.Q003,immediate.campaign.downtime,
+   immediate.tiles['1,0'].enemies[0].hp,immediate.roomAuthority3300.actions.Rowan],[true,'Available',false,1,1]);
+  assert.equal(immediate.campaign.q003BeaconCrystal1061,undefined);
+  assert.equal(R.watchtowerLongbowUnlocked(immediate),true);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).state.game.campaign[marker],true);
+  const current=await owner.canonical(),c=current.data.game.campaign;
+  const retreat=owner.send('QUEST_RETREAT_1061',{id:'retreat-after-paid-beacon',baseRevision:current.revision,
+   campaignId:c.instanceId32537,event:c.activeEvent,quest:c.currentQuest,day:c.day,
+   questEpoch33626:current.data.game.questTransitionAuthority33626?.epoch??0});
+  const res=await owner.wait(retreat,m=>/^QUEST_RETREAT_1061_(ACK|REJECTED)$/.test(m.type));
+  assert.equal(res.type,'QUEST_RETREAT_1061_ACK',res.data.reason);
+  const resting=(await crafter.canonical()).data.game;
+  assert.deepEqual([resting.campaign.q003.beaconLit,resting.campaign[marker],resting.campaign.questStatus.Q003,
+   resting.campaign.lastQuestOutcome.outcome],[false,true,'Available','Retreated']);
+  assert.equal(R.watchtowerLongbowUnlocked(resting),true);
+  const common={token:D.token(resting),questEpoch33626:resting.questTransitionAuthority33626?.epoch??0};
+  assert.equal((await crafter.rpc('DOWNTIME_COMMAND','ACTIVITY',{...common,type:'Craft'})).type,'DOWNTIME_COMMAND_ACK');
+  const craft=await crafter.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...common,type:'CraftRecipe',recipeId:'CR018',id:'exact-beacon-longbow'});
+  assert.equal(craft.type,'DOWNTIME_COMMAND_ACK',craft.data.reason);
+  assert.equal(craft.data.result.goldSpent,38);
+  const after=(await owner.canonical()).data.game;
+  assert.equal(after.campaign.questStatus.Q003,'Available');
+  assert.equal(after.campaign[marker],true);assert.equal(after.gold,42);
+  assert.equal(after.actions,resting.actions);
+  assert.deepEqual(after.inventory.Aldric,[{id:'EQ113',qty:1,key:'equipment:EQ113',kind:'equipment'}]);
+  assert.deepEqual(after.lootDiscard,['LT044','LT044','LT054','LT069']);
+  assert.deepEqual(after.equipmentDecks.Uncommon,[]);
+  assert.deepEqual(after.partyQuestItems,['LT126']);
+  assert.equal((await crafter.rpc('DOWNTIME_COMMAND','CRAFT_RECIPE',{...common,type:'CraftRecipe',recipeId:'CR018',id:'exact-beacon-longbow'})).data.duplicate,true);
+  for(const socket of clients)socket.close();
+  await stop(proc);proc=await start(dir,p);
+  const restored=await client(p,room,'Aldric');clients.push(restored);
+  await restored.wait(restored.send('JOIN',{}),m=>m.type==='ROOM_STATE');
+  const final=(await restored.canonical()).data.game;
+  assert.deepEqual([final.campaign[marker],final.campaign.questStatus.Q003,final.gold],[true,'Available',42]);
+  assert.deepEqual(final.inventory.Aldric,after.inventory.Aldric);
+  t.diagnostic(JSON.stringify({immediate:{actions:immediate.roomAuthority3300.actions.Rowan,defenders:1,
+   quest:immediate.campaign.questStatus.Q003,restored:immediate.campaign[marker]},
+   settled:{outcome:resting.campaign.lastQuestOutcome.outcome,recipeId:'CR018',gold:final.gold,copies:final.inventory.Aldric,
+    deck:final.equipmentDecks.Uncommon,spent:final.lootDiscard},restart:true}));
+ }finally{
+  for(const socket of clients)socket.close();
+  await stop(proc);fs.rmSync(dir,{recursive:true,force:true});
+ }
 });

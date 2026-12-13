@@ -11,6 +11,7 @@
 'use strict';
 const keyId='LT118',questId='Q003',locationId='L017';
 const crystalId='LT126',beaconOp='LIGHT_Q003_BEACON',beaconReceiptField='beaconReceipt1061',crystalReceiptField='q003BeaconCrystal1061';
+const watchtowerRestorationField='q003WatchtowerRestoration1061';
 const beaconTravelEffect='Q003: during WE002 reduce the first Travel Encounter by 1 Goblin Scout.';
 const watchtowerEnemyStock={E004:5,E002:3,E001:2};
 const statusRules=()=>typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
@@ -42,6 +43,27 @@ function beaconTile(g){
  return Object.entries(g?.tiles||{}).find(([,tile])=>tile.id===locationId&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown);
 }
 function beaconLit(g){return !!(qstate(g)?.beaconLit||beaconTile(g)?.[1].beaconLit)}
+function paidBeaconReceipt(receipt){
+ return typeof receipt?.commandId==='string'&&!!receipt.commandId&&typeof receipt.hero==='string'&&!!receipt.hero&&
+  Number.isSafeInteger(receipt.round)&&receipt.round>0&&typeof receipt.tileKey==='string'&&/^-?\d+,-?\d+$/.test(receipt.tileKey)&&
+  [1,2].includes(receipt.cost)&&['awarded','already accounted for','unavailable'].includes(receipt.crystal);
+}
+function watchtowerRestored(g){
+ const c=g?.campaign,q=qstate(g);
+ if(c?.[watchtowerRestorationField]===true||paidBeaconReceipt(q?.[beaconReceiptField]))return true;
+ const crystal=c?.[crystalReceiptField];
+ if(crystal?.item===crystalId&&crystal.crystal==='awarded'&&['deck','reserved'].includes(crystal.source)&&paidBeaconReceipt(crystal))return true;
+ const tile=c?.currentQuest===questId&&q?.watchtowerRevealed===true&&beaconTile(g)?.[1];
+ return !!(tile&&(q.beaconLit===true||tile.beaconLit===true));
+}
+function rememberWatchtowerRestoration(g,before=g){
+ if(!g?.campaign||!watchtowerRestored(before))return false;
+ g.campaign[watchtowerRestorationField]=true;
+ return true;
+}
+function watchtowerLongbowUnlocked(g){
+ return g?.campaign?.questStatus?.[questId]==='Completed'||watchtowerRestored(g);
+}
 function q003WatchtowerEnemyAvailable(g,id){
  const limit=watchtowerEnemyStock[id],world=enemyWorld();
  if(!limit||!world)return false;
@@ -102,11 +124,14 @@ function lightBeacon(g,h,commandId){
  const allowed=beaconEligibility(g,h);if(allowed.reason)return {error:allowed.reason};
  const {cost,tileKey}=allowed,q=qstate(g),round=Number(g.round||1),hero=body(g,h);
  const held=!!g.campaign[crystalReceiptField]||crystalOutsideStock(g),stock=held?null:crystalStock(g);
+ const restored=watchtowerLongbowUnlocked(g);
  hero.actions=Number(hero.actions)-cost;
  q.beaconLit=true;g.tiles[tileKey].beaconLit=true;
  const receipt={commandId,hero:h,round,tileKey,cost,crystal:stock?'awarded':held?'already accounted for':'unavailable'};
  q[beaconReceiptField]=receipt;
+ g.campaign[watchtowerRestorationField]=true;
  append(g,`Q003 OBJECTIVE: ${h} spends ${cost} Action${cost===1?'':'s'} and lights the Beacon. Goblin Scouts lose 1 Movement for the remainder of the Quest.`);
+ if(!restored)append(g,'The Watchtower Longbow recipe is unlocked.');
  if(stock){
   if(stock.source==='deck')g.lootDeck.splice(stock.index,1);
   (g.partyQuestItems??=[]).push(crystalId);
@@ -138,6 +163,7 @@ function constrainBeaconCrystal(before,next){
 function preserveBeacon(before,next,{freshAttempt=false}={}){
  if(!next.campaign)return;
  const sameCampaign=!!before?.campaign&&String(before.campaign.instanceId32537||'')===String(next.campaign.instanceId32537||'');
+ if(!sameCampaign||!rememberWatchtowerRestoration(next,before))delete next.campaign[watchtowerRestorationField];
  if(sameCampaign&&before.campaign[crystalReceiptField])next.campaign[crystalReceiptField]=copy(before.campaign[crystalReceiptField]);
  else delete next.campaign[crystalReceiptField];
  if(sameCampaign)constrainBeaconCrystal(before,next);
@@ -1441,5 +1467,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,phaseFreshTracksPending,applyPhaseFreshTracks,quietRespiteRecipients,phaseQuietRespitePending,applyPhaseQuietRespite,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,validateQ002WagonRaids,q002WagonRaidField,q002WagonEligibility,q002Victory,q002WagonsDestroyed,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q006PrisonPensRoute,q006PrisonPensConnection,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
+return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,phaseFreshTracksPending,applyPhaseFreshTracks,quietRespiteRecipients,phaseQuietRespitePending,applyPhaseQuietRespite,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,watchtowerLongbowUnlocked,rememberWatchtowerRestoration,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,validateQ002WagonRaids,q002WagonRaidField,q002WagonEligibility,q002Victory,q002WagonsDestroyed,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q006PrisonPensRoute,q006PrisonPensConnection,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
 });
