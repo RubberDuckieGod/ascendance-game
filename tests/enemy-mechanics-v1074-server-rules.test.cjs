@@ -12755,6 +12755,82 @@ for(const first of ['Coordinated Strike','Heroic Charge'])test(`LT147 Dragonfire
  }
 });
 
+for(const waived of [false,true])test(`LT147 settles Master’s Hunt’s ${waived?'waived Hunter’s Shot':'paid surviving opening Attack'} without a separate payment`,async()=>{
+ const hero='Rowan';
+ const hunt={id:'H005-019',uid:'ember-hunt-copy',name:'Master’s Hunt',category:'Signature',speed:'Action',cost:2,range:'Within 3 Connections'};
+ const shot={id:'H005-001',uid:'ember-hunter-shot-copy',name:'Hunter’s Shot',category:'Attack',speed:'Action',cost:1,range:'Within 3 Connections'};
+ const ember={id:'LT147',key:'loot:LT147',kind:'loot',qty:1};
+ const rules=require('../public/masters-hunt-rules-1061.js'),gear=require('../public/enemy-hero-attack-v1074.js');
+ const {a:owner,b:peer,name}=await room('E001',{owner:hero,peer:'Aldric',
+  enemy:{hp:waived?1:40,armor:99,conditions:['Marked'],markedUntilRound:1},
+  setup(g){
+   g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;
+   g.heroRuntimeStates={[hero]:{x:1,y:0,hp:9,maxHp:9,actions:3,conditions:[],deck:[],hand:[hunt,shot],discard:[]}};
+   g.equipped[hero]={Weapon:'EQ045',Accessory:[]};g.inventory[hero]=[ember];
+   g.tiles['2,0'].enemies.push({...copy(C.byId.E001),enemyId:'E001',enemyUid1074:'ember-hunt-second',hp:40,armor:0,conditions:[]});
+  }});
+ const g=(await owner.canonical()).data.game,quarry=g.tiles['0,0'].enemies[0],other=g.tiles['2,0'].enemies[0];
+ const selectedEnemyId=quarry.roomEnemyId3301,lifeBefore=S.body(g,hero).actions;
+ const primaryAmount=rules.damage(g,quarry),secondAmount=gear.preview(g,hero,{key:'2,0'}).attackValue;
+ assert.ok(primaryAmount>3&&primaryAmount<20);assert.ok(secondAmount>0&&secondAmount<20);
+ const hit=(card,target,incoming,extra,eventId)=>({enemyId:target.roomEnemyId3301,incoming,
+  beforeState:target.enemyState1074||{},afterDamage:Math.min(target.hp,incoming+Number(extra)),attack:{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,
+   ranged:true,melee:false,damageType:'Physical',eventId,equipmentCard1061:card.id,mastersHunt1061:card.uid,
+   ...(extra?{dragonfireEmber1061:true}:{})}});
+ const opening=hit(hunt,quarry,primaryAmount,!waived,'HUNT-OPENING-EMBER');
+ const follow=waived?hit(shot,other,secondAmount,true,'HUNT-WAIVED-EMBER'):null;
+ const events=waived?[opening,follow]:[opening];
+ const claim={originalUid:hunt.uid,selectedEnemyId,followUid:waived?shot.uid:null};
+ const extra=waived?follow:opening,sourceEnemy=waived?other:quarry;
+ const changes=events.map(event=>({enemyId:event.enemyId,hpDelta:-event.afterDamage,
+  ...(waived&&event===opening?{remove:true}:{})}));
+ const packet={weaponAttack33621:{mastersHunt1061:claim},enemyEvents1074:events,changes};
+ const submit=(id,data=packet)=>owner.rpc('COMBAT_COMMAND','',{...data,id});
+ const wrong=copy(packet);
+ wrong.enemyEvents1074[0].attack.mastersHunt1061='forged-card';
+ assert.match((await submit('HUNT-WRONG-COPY',wrong)).data.reason,/actual Marked target|selected Attack/);
+ const omitted=copy(packet);
+ delete omitted.enemyEvents1074[waived?1:0].attack.dragonfireEmber1061;
+ assert.match((await submit('HUNT-OMITTED-EMBER',omitted)).data.reason,/exact Dragonfire Ember result/);
+ const failed=copy(packet);
+ failed.enemyEvents1074[waived?1:0].afterDamage--;
+ assert.equal((await submit('HUNT-OMITTED-EMBER-DAMAGE',failed)).type,'COMBAT_COMMAND_REJECTED');
+ if(waived){
+  const lethal=copy(packet);
+  lethal.enemyEvents1074[0].attack.dragonfireEmber1061=true;
+  assert.match((await submit('HUNT-EMBER-ON-LETHAL-PRIMARY',lethal)).data.reason,/surviving target/);
+ }
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  const paused=await submit('HUNT-EMBER-WRITE');
+  assert.match(paused.data.reason,/Dragonfire Ember Attack could not be saved/);
+  const unchanged=(await peer.canonical()).data.game;
+  assert.equal(S.body(unchanged,hero).actions,lifeBefore);
+  assert.equal(one(unchanged).hp,quarry.hp);
+  assert.equal(unchanged[W.dragonfireField],undefined);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const saved=await submit('HUNT-EMBER-WRITE');
+ assert.equal(saved.type,'COMBAT_COMMAND_ACK',saved.data.reason);
+ assert.deepEqual(saved.data.mastersHunt1061,{originalUid:hunt.uid,followUid:claim.followUid,defeated:waived,paid:2});
+ const replay=await submit('HUNT-EMBER-WRITE');
+ assert.equal(replay.data.duplicate,true);
+ const session=(await peer.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(peer.ws,'close');peer.ws.terminate();await closed;
+ const resumed=await connect(name,'Aldric');
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:session}),m=>m.type==='ROOM_STATE');
+ const restored=(await resumed.canonical()).data.game;
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const game of [restored,persisted]){
+  assert.equal(S.body(game,hero).actions,lifeBefore-2);
+  assert.deepEqual(S.body(game,hero).discard.map(card=>card.uid),waived?[hunt.uid,shot.uid]:[hunt.uid]);
+  assert.deepEqual(game.inventory[hero],[ember]);
+  assert.equal(game[W.dragonfireField][hero].eventId,extra.attack.eventId);
+  assert.equal(game[W.dragonfireField][hero].round,game.round);
+  assert.equal(W.find(game,sourceEnemy.roomEnemyId3301,false).en.hp,sourceEnemy.hp-extra.afterDamage);
+  assert.equal(W.dragonfireAvailable(game,hero),false);
+ }
+});
+
 test('EQ114 caps the third allied Attack while Heroic Charge still moves and Inspires both Heroes',async()=>{
  const name='ENEMY1074-'+(++roomSerial),file=path.join(dir,name+'.json');
  const cards=[grantCard('H001-013','eq114-first-order'),grantCard('H001-013','eq114-second-order'),

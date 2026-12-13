@@ -3855,8 +3855,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   const freeMordrenAttack=mordrenArea?.cost===0&&mordrenArea.hits.includes(ev)||
    mordrenSpell?.cost===0&&mordrenSpell.hit===ev;
   const freeArcaneMissile=missile?.cost===0&&missile.primary===ev;
+  // The Hunt has already verified its paid opening and, after the original
+  // target falls, the selected held Attack it waives in this same transaction.
+  const huntEmber=!!mastersHuntPlan&&(eventIndex===mastersHuntPlan.primary&&attack.mastersHunt1061===mastersHuntPlan.original.uid||
+   mastersHuntPlan.defeated&&mastersHuntPlan.followIndices.includes(eventIndex)&&attack.mastersHunt1061===mastersHuntPlan.follow?.uid);
   const authorizedAlternate=emberHero===hero&&(paidFinaleStrike||freeSpell&&freeSpell.id===attack.equipmentCard1061||
-   etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack||freeArcaneMissile);
+   etching&&attack.etchedWeapon1061?.cardUid&&etchedPaidCards.has(attack.etchedWeapon1061.cardUid)||freeMordrenAttack||freeArcaneMissile||huntEmber);
   if(dragonfire&&(attack.isAttack!==true||attack.equipmentRider1061||!enemyWorld1074.dragonfireAvailable(trial,emberHero)||
      !attack.grant&&(emberHero!==hero||trial.roomAuthority3300?.turnHero!==emberHero||!paidEmber&&!authorizedAlternate)))
    return {error:'Dragonfire Ember needs the carried relic and a successful paid or granted Attack this Round.'};
@@ -3987,7 +3991,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     guidingLightApplied1061:!!guide,
     mordrenLifeDrain1061:ev===mordrenSpell?.hit&&mordrenSpell.cardId==='H014-008',
     wargHunterAttackId:paidFinaleStrike?healingSummons33627.perfectFinaleAttackFrame(finale.id):frameId?equipmentAttackId:eventId,
-    dragonfireAttack:dragonfire||emberEquipment!==undefined,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
+    dragonfireAttack:dragonfire||emberEquipment!==undefined||huntEmber,maulAttack:maulClaim!==undefined,chooseWandCurseHex,flamingLongswordRolls,log,consecrationCard33627:consecratingCard?.card.id,
     ...(rotCloudEvent?
      {holdTheLineDamage:(effect,context)=>context.rotCloudDefeat?.attacker===hero&&context.rotCloudDefeat.eventId===eventId?
       rotCloudChoice(trial,effect,context):null}:{}),
@@ -4042,7 +4046,9 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(dragonfire&&!result.dragonfire)return {error:'Dragonfire Ember requires at least 1 actual Attack damage and a surviving target.'};
   if(emberEquipment!==undefined&&!!result.dragonfire!==dragonfire)
    return {error:'This weapon follow-up requires the exact Dragonfire Ember result.'};
-  if(result.dragonfire&&!attack.grant&&paidEmber)emberPayment.dragonfirePaid1061--;
+  if(huntEmber&&!!result.dragonfire!==dragonfire)
+   return {error:'Master’s Hunt needs the exact Dragonfire Ember result.'};
+  if(result.dragonfire&&!attack.grant&&paidEmber&&!huntEmber)emberPayment.dragonfirePaid1061--;
   const recurvePayment=store.heroActionSpends?.[hero];
   const paidRecurveBasic=(!attack.equipmentCard1061||attack.equipmentCard1061==='BASIC')&&cmd.weaponAttack33621?.enemyId===id;
   const paidBowCard=(localStrike?.recurveBow||localStrike?.cardId==='H002-006')&&localStrike.eventId===eventId&&localStrike.enemyId===id;
@@ -16463,10 +16469,11 @@ wss.on('connection',ws=>{
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
    const treesAmbushResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN002'&&encounterEffects1070.supports(pending,g);
-   const explicitEncounterResolve=arrowsResolve||treesAmbushResolve||op==='ENCOUNTER_RESOLVE'&&
+   const trapperSnareResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN006'&&encounterEffects1070.supports(pending,g);
+   const explicitEncounterResolve=arrowsResolve||treesAmbushResolve||trapperSnareResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
-   const tracksEncounter=card=>['EN002','EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN002','EN006','EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
@@ -16476,6 +16483,7 @@ wss.on('connection',ws=>{
    const suppressedFirstVisit=(op==='FIRST_VISIT'||op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit')&&encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
+   if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    if(op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){

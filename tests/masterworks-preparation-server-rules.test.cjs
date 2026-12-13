@@ -4983,6 +4983,73 @@ test('LT073 ordinary Stonebrook sale removes one physical Scrap for the rounded 
  }
 });
 
+
+test('LT069 ordinary Stonebrook sale pays 10 Gold per physical Ink with rollback, replay and restart',{timeout:30000},async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-runic-ink-sale-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),game=fixture(),file=path.join(dir,`${room}.json`);
+  const completion={quest:'Q003',event:'WE001',day:1,outcome:'Completed'};
+  Object.assign(game.campaign,{currentQuest:'Q003',activeEvent:'WE001',day:2,lastQuestOutcome:completion,
+   questStatus:{Q003:'Completed'},history:[completion],serviceAccess:{L000:true}});
+  game.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,traits:['Settlement'],enemies:[]}};
+  game.lyra.x=0;
+  game.inventory.Aldric=[item('LT069',2),item('LT049',1)];
+  game.lootDeck=['LT031','LT034'];game.lootDiscard=['LT032'];
+  await fs.writeFile(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,'Aldric'),peer=await connect(port,'Lyra');players.push(owner,peer);
+  const state=async player=>(await player.state()).data.game;
+  const inspect=g=>({gold:g.gold,actions:g.actions,reputation:g.reputation,inventory:g.inventory,
+   lootDeck:g.lootDeck,lootDiscard:g.lootDiscard});
+  const before=inspect(await state(peer));
+  const propose=async(id,remaining,proceeds)=>{
+   const snapshot=(await owner.wait(owner.send('REQUEST_RESOURCE_STATE',{}),packet=>packet.type==='RESOURCE_STATE')).data;
+   const resources=structuredClone(snapshot.resources);
+   for(const field of ['goldLedger1067','lore','evidence','partyResources1058','mechanics33621','extraTurns33621','activeMerchant'])delete resources[field];
+   resources.inventory.Aldric=remaining?[item('LT069',remaining),item('LT049',1)]:[item('LT049',1)];
+   resources.gold+=proceeds;
+   return {id,hero:'Aldric',round:game.round,questEpoch33626:epoch,baseSeq:snapshot.seq,resources};
+  };
+  const sell=(player,command)=>player.wait(player.send('RESOURCE_COMMAND',command),
+   packet=>/^RESOURCE_COMMAND_(ACK|REJECTED)$/.test(packet.type)&&packet.data.id===command.id);
+  const sale=await propose('sell-first-ink',1,10);
+  const wrongHero=await sell(peer,{...sale,id:'foreign-ink'});
+  assert.match(wrongHero.data.reason,/own connected Hero/);
+  assert.equal((await sell(owner,await propose('full-listed-ink',1,26))).type,'RESOURCE_COMMAND_REJECTED');
+  assert.equal((await sell(owner,await propose('two-ink-one-command',0,20))).type,'RESOURCE_COMMAND_REJECTED');
+  assert.deepEqual(inspect(await state(peer)),before);
+  const savedBefore=JSON.parse(await fs.readFile(file,'utf8'));
+  await fs.mkdir(file+'.tmp');
+  try{
+   const failed=await sell(owner,sale);
+   assert.equal(failed.type,'RESOURCE_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/merchant sale could not be saved/);
+   assert.deepEqual(JSON.parse(await fs.readFile(file,'utf8')),savedBefore);
+   assert.deepEqual(inspect(await state(peer)),before);
+  }finally{await fs.rmdir(file+'.tmp')}
+  const accepted=await sell(owner,sale);
+  assert.equal(accepted.type,'RESOURCE_COMMAND_ACK',accepted.data.reason);
+  assert.equal((await sell(owner,sale)).data.duplicate,true);
+  const first={...before,gold:before.gold+10,inventory:{...before.inventory,Aldric:[item('LT069',1),item('LT049',1)]}};
+  assert.deepEqual(inspect(await state(peer)),first);
+  const second=await sell(owner,await propose('sell-second-ink',0,10));
+  assert.equal(second.type,'RESOURCE_COMMAND_ACK',second.data.reason);
+  const settled={...first,gold:first.gold+10,inventory:{...first.inventory,Aldric:[item('LT049',1)]}};
+  assert.deepEqual(inspect(await state(peer)),settled);
+  assert.deepEqual(inspect(JSON.parse(await fs.readFile(file,'utf8')).state.game),settled);
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);host=await startHost(dir,port);
+  const resumed=await connect(port,'Aldric',owner.token);players.push(resumed);
+  assert.deepEqual(inspect(await state(resumed)),settled);
+  t.diagnostic(JSON.stringify({copies:[2,1,0],gold:[before.gold,first.gold,settled.gold],actions:before.actions,
+   lootDeck:settled.lootDeck,lootDiscard:settled.lootDiscard,rollback:true,replay:true,restart:true}));
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('LT113 Royal Seal is protected from the ordinary room sale command', {timeout:20000}, async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-royal-seal-room-'));
  let host,aldric;

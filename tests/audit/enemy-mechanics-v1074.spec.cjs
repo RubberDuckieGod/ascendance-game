@@ -15459,6 +15459,61 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+test('EN006 hosted paid Broken Barricade takes exactly one Action from the next Hero turn',async({browser},info)=>{
+ const searchUid='native-paid-broken-barricade',snareUid='native-physical-trappers-snare';
+ const room=await setup(browser,{quest:'Q004',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q004:'Available'}},searchLocation:'L006',
+  searchCard:'SD066',searchCardUid:searchUid,
+  encounterCard:'EN006',encounterFixedSeverity:2,encounterCopyUid:snareUid},true);
+ let [owner,peer]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const S=ascStatusRules33627;
+  return {round:g.round,actions:g.roomAuthority3300.actions.Aldric,
+   ownerPenalty:g.encounterNextActionPenalty1070??0,otherPenalty:g.lyra.encounterNextActionPenalty1070??0,
+   health:[S.body(g,'Aldric').hp,S.body(g,'Lyra').hp],conditions:S.body(g,'Aldric').conditions,
+   gold:g.gold,enemies:ascEnemyWorld1074.all(g).length,searches:g.tiles['0,0'].searchCount,
+   searching:pSearch?.card&&{id:pSearch.card.id,uid:pSearch.card.uid},
+   encounter:pEnc?.card&&{id:pEnc.card.id,uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll},
+   discard:g.encDiscard.map(card=>card.uid),searchStock:g.searchDeck.map(card=>card.uid),
+  };
+ });
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:3,ownerPenalty:0,otherPenalty:0,searches:0,discard:[],searchStock:[searchUid]});
+  await owner.locator('#search').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,searching:{id:'SD066',uid:searchUid}});
+  await owner.locator('#resolveSearch').click();
+  await expect.poll(()=>read(owner)).toMatchObject({
+   actions:2,searches:1,encounter:{id:'EN006',uid:snareUid,source:'Search Card',severity:1},
+  });
+  await owner.locator('#resolveEnc').click();
+  const held={actions:2,ownerPenalty:1,otherPenalty:0,health:before.health,conditions:before.conditions,
+   enemies:0,gold:before.gold,searches:1,discard:[snareUid],searchStock:[searchUid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(held);
+  await reload(room,0,{claimTurn:false});
+  [owner,peer]=room.pages;
+  await expect.poll(()=>read(owner)).toMatchObject(held);
+  const armed=await read(peer);
+
+  await finishRound(room);
+  await claim(room,'Aldric');
+  const shortened={...held,round:before.round+1,ownerPenalty:0};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(shortened);
+  const next=await read(owner);
+
+  await finishRound(room);
+  await claim(room,'Aldric');
+  const restored={...shortened,round:before.round+2,actions:3};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(restored);
+  const saved=await canonical(owner);
+  expect(saved.actions).toBe(3);
+  expect(saved.encounterNextActionPenalty1070).toBeUndefined();
+  expect(saved.encDiscard.map(card=>card.uid)).toEqual([snareUid]);
+  await info.attach('en006-native-paid-search-next-turn',{body:JSON.stringify({before,armed,next,final:await read(owner)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const scenario of ['choose','decline','occupied'])test(
  `SD005 solo Forest Path First Visit after actual Q005 Crushing Blow ${scenario}`,async({browser},info)=>{
  const hero='Lyra';
