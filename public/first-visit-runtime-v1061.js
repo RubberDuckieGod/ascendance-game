@@ -8,19 +8,26 @@ const online=()=>typeof mpMode!=='undefined'&&mpMode==='remote'&&typeof mpRoom!=
 const connected=()=>!online()||typeof mpConnected==='function'&&mpConnected()&&typeof mpJoinReady!=='undefined'&&mpJoinReady;
 const copy=v=>v==null?v:JSON.parse(JSON.stringify(v));
 const waiting=new Map();let busy=false,scheduled=false,installed=false,dialog=null,lastSignature='',currentOffer=null;
-let postponedCourtOffer=null;
+let postponedCourtOffer=null,forcedForestEntry=null;
+const forestEntryFor=gg=>forcedForestEntry?.game===gg?forcedForestEntry:null;
 const encounterChoicePending=gg=>globalThis.ascEncounterEffects1070?.pendingWolfRiderSweep?.(gg)||
  globalThis.ascScoutPatrol1061?.watchtowerPending?.(gg);
 function pending(){
- const gg=game(),h=hero(),entry=globalThis.ascEncounterEffects1070?.undertow(gg)?.entry;
+ const gg=game(),h=forestEntryFor(gg)?.hero||hero(),entry=globalThis.ascEncounterEffects1070?.undertow(gg)?.entry;
  // A paused Undertow is waiting for this very First Visit. Other pending effects still take priority.
  const pendingHeroEffect=gg&&globalThis.ascHealingSummonsRules33627?.hasPending(gg,h,{includeUndertow:entry?.hero!==h});
  return !!((typeof pLoc!=='undefined'&&pLoc)||(typeof pEnc!=='undefined'&&pEnc)||(typeof pSearch!=='undefined'&&pSearch)||
-  encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||gg?.autoRoundResolving3259||
+  encounterChoicePending(gg)||globalThis.ascPartyResourceExtras1058?.pending?.(gg)||pendingHeroEffect||
+  (gg?.autoRoundResolving3259&&!forestEntryFor(gg))||
   globalThis.ascRoomPhaseWorker33625?.executing?.());
 }
 function currentTurn(){return online()?globalThis.ascRoomTurn33618?.state?.()?.turnHero||null:hero()}
-function options(){const gg=game();if(!gg||!hero()||gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];return R.offers(gg,hero(),{turnHero:currentTurn(),requireActive:online()})}
+function options(){
+ const gg=game(),entry=forestEntryFor(gg),actor=entry?.hero||hero();
+ if(!gg||!actor||!entry&&gg.phase!=='Hero Phase'&&!gg.campaign?.downtime)return [];
+ const available=R.offers(gg,actor,{turnHero:currentTurn(),requireActive:online()});
+ return entry?available.filter(offer=>offer.id==='L001'&&offer.key===entry.tileKey):available;
+}
 function msg(x){if(typeof log==='function')log(String(x))}
 const encounterTokens=gg=>[...new Set(Object.values(gg.tiles||{}).flatMap(tile=>(tile.enemies||[]).filter(enemy=>enemy.hp>0&&enemy.encounterToken).map(enemy=>enemy.encounterToken)))];
 function cacheEntries(gg,create=false){
@@ -170,7 +177,9 @@ async function claimLocalReward(gg,h,{feature,option,encounterSerial33621,target
  return feature==='L035'?{workshop:reward}:{reward};
 }
 function send(args){
- const gg=game(),h=hero();if(!gg)return Promise.resolve({error:'No active Quest.'});
+ const gg=game(),entry=forestEntryFor(gg),h=entry?.hero||hero();
+ if(!gg)return Promise.resolve({error:'No active Quest.'});
+ if(entry&&args.feature!=='L001')return Promise.resolve({error:'Settle Trailside Bearings before using another First Visit.'});
  if(!connected())return Promise.resolve({error:'Reconnect to the room first.'});
  if(!online()){
   if(args.op==='Q004_OWLBEAR_HUNT_1061'){
@@ -457,6 +466,24 @@ function tick(){
  if(offer||manualOffer)show(offer||manualOffer);else if(dialog&&currentOffer?.stage!=='reserved')close()
 }
 function schedule(){if(!scheduled){scheduled=true;setTimeout(tick,30)}}
+async function resolveForcedForestEntry(gg,tileKey,h){
+ const tile=gg.tiles?.[tileKey],stamp=tile?.firstReveal33627;
+ if(online()||gg!==game()||forcedForestEntry||gg.campaign?.currentQuest!=='Q005'||gg.phase!=='World Phase'||
+    tile?.id!=='L001'||tile.visited||!tile.revealResolved||!stamp?.weatheredMap1061||stamp.hero!==h||stamp.round!==gg.round)return;
+ if(!R.clear(tile)){tile.weatheredForestFirstVisitBlocked1061=true;return;}
+ const entry={game:gg,tileKey,hero:h};forcedForestEntry=entry;
+ try{
+  const [x,y]=tileKey.split(',').map(Number);
+  window.triggerFirstVisitIfEligible(tile,x,y,h);
+  while(gg===game()&&forcedForestEntry===entry){
+   const row=R.rows(gg).L001;
+   if(!pEnc&&!['waiting','ready','steps'].includes(row?.stage))break;
+   await new Promise(resolve=>setTimeout(resolve,40));
+  }
+ }finally{
+  if(forcedForestEntry===entry){forcedForestEntry=null;if(currentOffer?.id==='L001')close();schedule();}
+ }
+}
 function install(){
  if(installed)return;if(typeof window.triggerFirstVisitIfEligible!=='function'||typeof window.render!=='function'||!window.ascQuestTransition33626?.ready?.()){setTimeout(install,40);return}
  installed=true;
@@ -469,6 +496,8 @@ function install(){
  const beforeEntry=window.triggerFirstVisitIfEligible;
  window.triggerFirstVisitIfEligible=function(t,x,y,h){
   const gg=game(),k=x+','+y;
+  if(t?.weatheredMapReveal1061&&!t.revealResolved)return beforeEntry.apply(this,arguments);
+  if(t?.weatheredForestFirstVisitBlocked1061&&R.clear(t))delete t.weatheredForestFirstVisitBlocked1061;
   if(t?.id==='L014'&&!online()){
    const entry=R.headstoneEntry(gg,k,h,{makeEnemy:window.encounterEnemy320});
    if(entry?.spawned){msg('Disturbed Graves — First Visit remains unused until a later qualifying entry.');schedule();return false;}
@@ -520,7 +549,7 @@ function install(){
   const before=window[name];if(typeof before!=='function')continue;
   window[name]=function(){if(['move','moveLyra','moveSeraphine','runtimeHeroMove'].includes(name)&&game()){const gg=game(),h=hero(),p=globalThis.ascStatusRules33627.position(gg,h),t=p&&gg.tiles?.[p.x+','+p.y];if(t?.id==='L029'&&R.gateNeeded(t)){msg('Clear Blocked Passage before voluntarily leaving.');return false}}if(!online()&&!pending()&&R.blocking(game(),hero())){msg('Resolve the current First Visit selection first.');schedule();return false}if(!online()&&(name==='endTurn'||name==='passHero32521'))R.expireReserved(game(),hero());return before.apply(this,arguments)}
  }
- globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule,holdsEntry,suppressWagonCache};
+ globalThis.ascFirstVisitRuntime1061={version:'1061-first-visit-1',ready:()=>installed,offers:options,resolve:send,audit:R.audit,schedule,holdsEntry,suppressWagonCache,resolveForcedForestEntry};
  schedule()
 }
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',install);else install();

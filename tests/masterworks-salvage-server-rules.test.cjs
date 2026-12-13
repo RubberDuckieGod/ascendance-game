@@ -964,3 +964,49 @@ test('EQ048 DT09 returns one ordinary Recurve Bow to Rare stock and takes one st
  assert.ok(salvage.salvage(restored,hero,choice,{resourceSequence:sequence}).error);
  assert.deepEqual(restored,game);
 });
+
+test('EQ031 room DT09 converts one unequipped Pike into one stocked Steel Ingot', {timeout:20000}, async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-pike-dt09-')),players=[];
+ let host;
+ try{
+  const port=await reservePort(),{game}=fixture(),hero='Seraphine',id='EQ031',material='LT039';
+  game.inventory[hero]=[item('equipment',id)];game.equipmentDecks.Rare=['EQ048'];
+  game.lootDeck=['LT031',material];
+  const worn=structuredClone(game);worn.equipped[hero].Weapon=id;
+  assert.match(salvage.availability(worn,hero).unavailable.find(option=>option.itemId===id).reason,/Unequip/);
+  const saveFile=path.join(dir,`${room}.json`);
+  await fs.writeFile(saveFile,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  host=await startHost(dir,port);
+  const owner=await connect(port,hero);players.push(owner);
+  const peer=await connect(port,'Aldric');players.push(peer);
+  const starting=await owner.state(),initial=starting.data.game,options=(await owner.available()).data;
+  const sequence=options.resource.seq,token=options.downtime.preparation.token;
+  const offer=salvage.options(initial,hero,{resourceSequence:sequence}).find(option=>option.itemId===id);
+  assert.deepEqual([offer.source,offer.itemId,offer.materialId,offer.quantity],['inventory',id,material,1]);
+  const claim={id:'salvage-unequipped-pike',type:'DT09',token,itemRef:offer.itemRef};
+  assert.equal((await peer.command({...claim,hero})).type,'DOWNTIME_COMMAND_REJECTED');
+  const result=await owner.command(claim);
+  assert.equal(result.type,'DOWNTIME_COMMAND_ACK',result.data.reason);
+  assert.deepEqual(result.data.result.receipt,{hero,activity:'DT09',details:{source:'inventory',itemId:id,materialId:material,quantity:1}});
+  function assertSettled(saved){
+   assert.deepEqual(saved.inventory[hero],[item('loot',material)]);
+   assert.deepEqual(saved.equipmentDecks.Rare,['EQ048',id]);
+   assert.deepEqual(saved.lootDeck,['LT031']);
+   assert.deepEqual(saved.equipped,initial.equipped);
+   assert.deepEqual(prep.state(saved),{token,receipts:[result.data.result.receipt]});
+  }
+  assertSettled((await peer.state()).data.game);
+  assertSettled(JSON.parse(await fs.readFile(saveFile,'utf8')).state.game);
+  assert.equal((await owner.command(claim)).data.duplicate,true);
+  assert.equal((await owner.command({...claim,id:'salvage-same-pike-twice'})).type,'DOWNTIME_COMMAND_REJECTED');
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  host=await startHost(dir,port);
+  const restored=await connect(port,hero,owner.token);players.push(restored);
+  assertSettled((await restored.state()).data.game);
+ }finally{
+  for(const player of players)player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

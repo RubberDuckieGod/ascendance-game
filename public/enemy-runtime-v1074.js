@@ -3399,6 +3399,22 @@ async function settlePhaseFreshTracks1061(game,entry){
  const result=rules.applyPhaseFreshTracks(game,entry.toKey,hero,receipt.enemyId,log);
  if(result.error)throw Error(result.error);
  if(boundObjectiveRoom())(game.weatheredFreshTracksPhase1061??={})[entry.toKey]=receipt;
+ else await resolveForcedForestFirstVisit1061(game,entry.toKey,hero);
+}
+async function resolveForcedForestFirstVisit1061(game,tileKey,hero){
+ // Encounter and Arrival reducers can replace the board, while this Enemy phase
+ // still holds references from before the First Visit.
+ const enemies=new Map(W.all(game,true).map(({uid,en})=>[uid,en]));
+ try{await window.ascFirstVisitRuntime1061.resolveForcedForestEntry(game,tileKey,hero)}
+ finally{
+  if(G()===game)for(const {uid,en,t} of W.all(game,true)){
+   const original=enemies.get(uid);
+   if(!original||original===en)continue;
+   for(const field of Object.keys(original))if(!Object.hasOwn(en,field))delete original[field];
+   Object.assign(original,en);
+   t.enemies[t.enemies.indexOf(en)]=original;
+  }
+ }
 }
 async function drain(elaraGroups){
  if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;

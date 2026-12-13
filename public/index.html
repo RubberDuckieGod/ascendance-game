@@ -13754,7 +13754,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
  function weatheredMapFirstVisit1061(hero){
    const pos=heroPos(hero),tileKey=pos&&key(pos.x,pos.y),tile=g.tiles?.[tileKey];
    if(pLoc||pSearch||pEnc||!tile?.firstReveal33627?.weatheredMap1061||tile.visited||
-      forgottenRemainsChoice1061?.tileKey===tileKey||tile.firstReveal33627.hero!==hero||
+      tile.weatheredForestFirstVisitBlocked1061||forgottenRemainsChoice1061?.tileKey===tileKey||tile.firstReveal33627.hero!==hero||
       livingEnemies(tile).length||g.healingEntries33627?.[hero])return;
    triggerFirstVisitIfEligible(tile,pos.x,pos.y,hero);
  }
