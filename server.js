@@ -7056,7 +7056,7 @@ function commitPhaseDragonLanceSkewer1061(game,job){
  }
 }
 function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
- const proof=play.settled?.dragonLanceBrace1061;
+ const proof=play.settled?.dragonLanceBrace1061||play.settled?.dragonLanceUncanny1061;
  if(!proof?.defeated||!trial||play.settled.dragonLanceSkewer1061)return false;
  if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return true;}
  const {hero,activationToken,attack,enemyId,hpBefore,primaryDamage}=proof;
@@ -7096,19 +7096,21 @@ function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
  return true;
 }
 function validatePhaseDragonLanceSkewer1061(job,before,next){
- const plays=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.dragonLanceBrace1061);
+ const brace=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.dragonLanceBrace1061);
+ const uncanny=[...(job?.lyraPlays1061?.values()||[])].filter(play=>play.settled?.dragonLanceUncanny1061);
  const choices=[...(job?.dragonLanceEnemyChoices1061?.values()||[])];
- if(plays.some(play=>!play.settled?.dragonLanceBrace1061||play.skewerChoice))
-  return 'Resolve the approved Dragon Lance Brace Attack and its optional Move.';
+ if(brace.some(play=>!play.settled?.dragonLanceBrace1061||play.skewerChoice)||uncanny.some(play=>play.skewerChoice))
+  return 'Resolve the approved Dragon Lance counterattack and its optional Move.';
  const enemies=enemyMap3301(next);
- const prior=heroCardZones3310(before,'Aldric'),zones=heroCardZones3310(next,'Aldric');
- const mayReshuffle=next.round>before.round&&prior.deck.length<=5;
- const found=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
- for(const play of plays){
-  const proof=play.settled.dragonLanceBrace1061;
-  if(found.filter(card=>card.uid===proof.cardUid&&card.id==='H001-010').length!==1||
+ for(const play of [...brace,...uncanny]){
+  const proof=play.settled.dragonLanceBrace1061||play.settled.dragonLanceUncanny1061;
+  const hero=proof.hero,cardId=hero==='Aldric'?'H001-010':'H002-010';
+  const prior=heroCardZones3310(before,hero),zones=heroCardZones3310(next,hero);
+  const mayReshuffle=next.round>before.round&&prior.deck.length<=5;
+  const found=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
+  if(found.filter(card=>card.uid===proof.cardUid&&card.id===cardId).length!==1||
      !mayReshuffle&&[...zones.hand,...zones.deck].some(card=>card.uid===proof.cardUid))
-   return 'Aldric must discard the exact approved Brace before using the Dragon Lance counterattack.';
+   return `${hero} must discard the exact approved Reaction before using the Dragon Lance counterattack.`;
   if(Number(enemies.get(proof.enemyId)?.enemy?.hp||0)>proof.hpAfter)
    return 'The Enemy job must retain the approved Dragon Lance Attack damage.';
  }
@@ -7119,9 +7121,12 @@ function validatePhaseDragonLanceSkewer1061(job,before,next){
     Object.entries(actual).some(([token,rows])=>!isDeepStrictEqual(rows,expected[token])))
   return 'The Enemy job must retain the Dragon Lance wielder’s exact Skewer choice.';
  if(choices.length&&next.round===before.round){
-  const cost=choices.reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
-  if(getHeroActions3300(next,'Aldric')>getHeroActions3300(before,'Aldric')-Number(job.braceActionsSpent||0)-cost)
-   return 'Aldric must pay the approved Brace and extra Skewer movement costs.';
+  for(const hero of new Set(choices.map(record=>record.hero))){
+   const paid=hero==='Aldric'?Number(job.braceActionsSpent||0):uncanny.length;
+   const cost=choices.filter(record=>record.hero===hero).reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
+   if(getHeroActions3300(next,hero)>getHeroActions3300(before,hero)-paid-cost)
+    return `${hero} must pay the approved Reaction and extra Skewer movement costs.`;
+  }
  }
  return null;
 }
@@ -7446,12 +7451,15 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   if(!play||play.id!==cmd.priorId||play.enemyId!==cmd.sourceUid){reject('Lyra must accept this exact counterattack first.');return}
   if(play.settled){
    if(!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Uncanny Reflexes counterattack was already settled.');return}
+   if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return;}
    if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
    return;
   }
   const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
+  let skewerTrial;
   const result=uncannyReflexes1061.settle(projectPhaseReactionEquipment1061(g,job),play,cmd.strike,{withRules:withEnemyRules1074,immediate,allowDragonfire,
    flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
+   onDragonLanceUncanny1061:trial=>{skewerTrial=trial},
    priorSteelDamage:phaseSunderingDamage1061(job,g),
    divineResolve:(trial,hero,enemy)=>stagePhaseDivineResolve1061(g,job,trial,hero,enemy)});
   if(result.error){
@@ -7467,18 +7475,24 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   if(result.sunderingBlow)job.uncannySunderingScope1061=enemyWorld1074.scope(g);
   if(result.arcaneBallistaCopy)play.arcaneBallistaCopy=result.arcaneBallistaCopy;
   play.strike=clone3301(cmd.strike);play.settled=result;
+  if(offerPhaseDragonLanceSkewer1061(r,rn,job,id,skewerTrial,play,answer,reject))return;
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
   return;
  }
  const cardId=stage==='declare'?'H002-010':'H002-009';
  const card=zones.hand.find(entry=>entry.uid===cmd.cardUid&&entry.id===cardId&&entry.cost===1&&entry.speed==='Reaction');
- const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),0);
+ const skewerCost=[...(job.dragonLanceEnemyChoices1061?.values()||[])].filter(record=>record.hero===hero)
+  .reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
+ const actionsSpent=[...plays.values()].reduce((n,play)=>n+(play.arrowsReaction?.option.cost||1),skewerCost);
  const available=Number(body?.actions||0)-Number(body?.attackOnlyActions||0)-actionsSpent;
  if(!source||!card||available<1||Number(body?.hp||0)<=0||plays.has(card.uid)||statusRules33627.actionError(body,{duringTurn:false})){answer();return}
  const vampiricTurn=stage==='declare'?cmd.vampiricTurn1061:undefined;
  if(vampiricTurn!==undefined&&!uncannyReflexes1061.activeVampiricTurn(g,source,vampiricTurn,immediate)){
   reject('The Vampiric Longsword requires Lyra’s original declaring Enemy activation.');return;
  }
+ const lanceWitness=stage==='declare'?cmd.dragonLanceUncanny1061:undefined;
+ const dragonLanceUncanny1061=lanceWitness===undefined?null:uncannyReflexes1061.dragonLanceDeclaration(g,cmd.sourceUid,lanceWitness,
+  {immediateEnemyId:immediate?source.roomEnemyId3301:undefined});
  let options=[],hand=[],prompt;
  if(stage==='declare'){
   options=[{id:'stealth',label:'Gain Stealth'},{id:'counter',label:'After this Attack, make a basic Attack against the attacker if legal'}];
@@ -7486,7 +7500,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
   const ballistaCopy=heroAttackValue1074.arcaneBallistaCopy(g,hero);
   const exhausted=ballistaCopy&&(heroAttackValue1074.arcaneBallistaExhausted(g,hero)||
    phaseArcaneBallistaPlays1061(job).some(play=>play.settled?.arcaneBallistaCopy===ballistaCopy));
-  if(exhausted||crossbow&&heroAttackValue1074.crossbowUnloaded(projected,hero))options.pop();
+  if(exhausted||crossbow&&heroAttackValue1074.crossbowUnloaded(projected,hero)||lanceWitness!==undefined&&!dragonLanceUncanny1061)options.pop();
   prompt=`${source.name} declares an Attack against Lyra. Uncanny Reflexes — choose one:`;
  }else if(stage==='feint'){
   if(cmd.damage!==0||!Number.isSafeInteger(cmd.before)||cmd.before<1||cmd.after!==cmd.before){answer();return}
@@ -7506,7 +7520,7 @@ function lyraTimingChoice1061(r,rn,ws,id,cmd,g,reject){
  options.push({id:'decline',label:'Decline Reaction'});
  const choice={id,hero,ability:cardId,prompt,options,hand,jobToken:job.token,resolverRole:job.resolverRole,
   lyraStage:stage,lyraCardUid:card.uid,lyraEnemy:cmd.sourceUid,lyraActionsBefore:Number(body.actions||0)-actionsSpent,
-  ...(stage==='declare'?{lyraUncannyCard:clone3301(card),vampiricTurn}:{})};
+  ...(stage==='declare'?{lyraUncannyCard:clone3301(card),vampiricTurn,dragonLanceUncanny1061}:{})};
  rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
 }
 function validateArrowsReaction1061(next,proof){
@@ -8517,6 +8531,7 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
   if(!plays||stageJob.token!==c.jobToken||plays.has(c.lyraCardUid)){reject('This Lyra Reaction has already been settled.');return}
   plays.set(c.lyraCardUid,{id,enemyId:c.lyraEnemy,actionsBefore:c.lyraActionsBefore,uncannyCard:c.lyraUncannyCard,
    ...(option.id==='counter'&&c.vampiricTurn?{vampiricTurn:c.vampiricTurn}:{}),
+   ...(option.id==='counter'&&c.dragonLanceUncanny1061?{dragonLanceUncanny1061:c.dragonLanceUncanny1061}:{}),
    receipt:{cardUid:c.lyraCardUid,optionId:option.id,discardUid:cardUid}});
  }
  if(c.maleficEcho1061&&option.id==='echo'){

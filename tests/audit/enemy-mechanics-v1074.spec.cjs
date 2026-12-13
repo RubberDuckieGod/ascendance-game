@@ -110,7 +110,7 @@ function fixture(options={}){
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
-   if(item==='EQ033'&&options.phaseLanceBrace1061)addInventoryItem(hero,item,'equipment',1);
+   if(item==='EQ033'&&options.phaseLance1061)addInventoryItem(hero,item,'equipment',1);
   }
   for(const item of ['EQ107','EQ108'])if(g.equipped[hero].Accessory.includes(item)){
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -11344,7 +11344,7 @@ async function answerSoloBraceCounter(page,accept=true){
 
 for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Enemy-phase Brace Skewer follows the actual lethal Lance Attack`,async({browser},info)=>{
  const hero='Aldric',cardId='H001-010',weapon='EQ033',destination='1,0';
- const room=await setup(browser,{party:hosted?['Lyra',hero]:[hero],actor:hero,phaseLanceBrace1061:true,
+ const room=await setup(browser,{party:hosted?['Lyra',hero]:[hero],actor:hero,phaseLance1061:true,
   cards:{Aldric:[cardId]},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
   equipped:{Aldric:{Weapon:weapon,Shield:null}},heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'2,0',hp:8,maxHp:8}},
   tiles:{'0,0':{name:'Raider’s Road'},'1,0':{name:'Skewer East Road'},'-1,0':{name:'Skewer West Road'}},
@@ -11472,6 +11472,136 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Enemy-pha
   await expect(skewer).toBeHidden();
   await info.attach('dragon-lance-brace-skewer-enemy-activation',{contentType:'application/json',
    body:JSON.stringify({hosted,before,braceCounter,lethal,movement:traces.moves[0],hostedStrike,hostOffer,replay,after,rejoined:await read(owner)})});
+ }finally{await room.close()}
+});
+
+for(const [hosted,stealth] of [[false,false],[true,false],[true,true]])test(`EQ033 ${hosted?'hosted':'solo'} Uncanny Reflexes ${stealth?'keeps Stealth without Skewer':'opens named Skewer from a lethal Lance counterattack'}`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-010',weapon='EQ033',destination='1,0';
+ const room=await setup(browser,{party:hosted?['Aldric',hero]:[hero],actor:hero,phaseLance1061:true,
+  cards:{Lyra:[cardId]},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005']},
+  equipped:{Lyra:{Weapon:weapon,Shield:null}},heroes:{Lyra:{hp:8,maxHp:8},Aldric:{key:'2,0',hp:12,maxHp:12}},
+  tiles:{'0,0':{name:'Lyra’s Road'},'1,0':{name:'Reflexes East Road'},'-1,0':{name:'Reflexes West Road'}},
+  enemies:[{id:'E001',patch:{attack:1,armor:1,hp:4,max:4,maxHp:4}},
+   {id:'E004',key:'3,0',patch:{hp:20,max:20,maxHp:20,conditions:['Stunned']}}]},hosted);
+ const [worker,owner=worker]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(({hero,cardId,weapon})=>{
+  const W=ascEnemyWorld1074,raider=W.all(g).find(({en})=>W.enemyId(en)==='E001');
+  return {round:g.round,position:W.key(W.S.position(g,hero)),health:g.lyra.hp,actions:g.lyra.actions,
+   held:g.lyraHand.find(card=>card.id===cardId)?.uid??null,discard:g.lyraDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   raider:raider?{id:raider.en.roomEnemyId3301||raider.uid,hp:raider.en.hp}:null,weapon:g.equipped[hero].Weapon,
+   carried:g.inventory[hero].find(item=>item.id===weapon)?.qty??0,stock:g.equipmentDecks.Epic.filter(id=>id===weapon).length,
+   crossings:W.S.equipmentLocationsMoved1061(g,hero),uses:Object.values(g[ascDragonLanceSkewer1061.enemyField]?.activations||{})
+    .map(entries=>entries[hero]?.used).filter(Boolean)};
+ },{hero,cardId,weapon});
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  }
+  const before=await read(worker),uid=before.held;
+  expect(before).toMatchObject({round:3,position:'0,0',health:8,actions:3,held:expect.any(String),discard:[],
+   raider:{id:expect.any(String),hp:4},weapon,carried:1,stock:0,crossings:0,uses:[]});
+  await worker.evaluate(({hero,enemyId})=>{
+   const W=ascEnemyWorld1074,trace=enemyAudit1074.lanceUncanny={hits:[],moves:[],incoming:[],declarations:[]};
+   const activate=W.activationStart,end=W.activationEnd,damage=W.damageEnemy,move=W.heroMoved,heroDamage=window.damageHero;
+   let active=null;
+   W.activationStart=function(game,enemy){const result=activate.apply(this,arguments);active=enemy;return result;};
+   W.activationEnd=function(game,enemy){try{return end.apply(this,arguments)}finally{if(active===enemy)active=null;}};
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const before=enemy.hp,token=active?.enemyState1074?.activationToken,result=damage.apply(this,arguments);
+    if(attack?.attackerId===hero&&(enemy.roomEnemyId3301||W.uid(game,enemy))===enemyId)
+     trace.hits.push({enemyId,before,after:enemy.hp,token,eventId:attack.eventId,weaponAttack:attack.weaponAttack,
+      weaponId:attack.weaponId,actions:game.lyra.actions,defeated:result.defeated,actual:result.actual});
+    return result;
+   };
+   W.heroMoved=function(game,who,from){
+    const result=move.apply(this,arguments);
+    if(result&&who===hero)trace.moves.push({from,to:W.key(W.S.position(game,hero)),actions:game.lyra.actions,
+     token:active?.enemyState1074?.activationToken,crossings:W.S.equipmentLocationsMoved1061(game,hero)});
+    return result;
+   };
+   window.damageHero=function(target){
+    if(target?.id===hero)trace.incoming.push({stealth:g.lyra.stealth,actions:g.lyra.actions});
+    return heroDamage.apply(this,arguments);
+   };
+   const send=WebSocket.prototype.send;
+   WebSocket.prototype.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.lyraStage==='declare')trace.declarations.push(message.data);
+    return send.apply(this,arguments);
+   };
+  },{hero,enemyId:before.raider.id});
+  const completion=finishRound(room);completion.catch(()=>{});
+  await expect(uncannyReflexesPicker(owner)).toBeVisible({timeout:25000});
+  if(hosted)await expect(uncannyReflexesPicker(worker)).toBeHidden();
+  expect(await read(worker)).toMatchObject({health:before.health,held:uid,actions:3,position:'0,0'});
+  await answerUncannyReflexes(owner,stealth?'stealth':'counter');
+  const skewer=owner.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true});
+  let offer,strike,lethal;
+  if(!stealth){
+   await expect(skewer).toBeVisible({timeout:20000});
+   const trace=await worker.evaluate(()=>enemyAudit1074.lanceUncanny);
+   expect(trace.hits).toHaveLength(1);[lethal]=trace.hits;
+   expect(lethal).toMatchObject({enemyId:before.raider.id,before:4,after:0,token:expect.any(String),eventId:expect.any(String),
+    weaponAttack:true,weaponId:weapon,actions:2,defeated:true,actual:4});
+   expect(trace.moves).toEqual([]);
+   if(hosted){
+    const [declaration]=trace.declarations;
+    expect(declaration).toMatchObject({sourceUid:before.raider.id,cardUid:uid,dragonLanceUncanny1061:{
+     hitId:`${lethal.token}/1`,heroKey:'0,0',enemyKey:'0,0'}});
+    strike=await worker.evaluate(()=>enemyAudit1074.sent.find(message=>message.data?.lyraStage==='settle-counter')?.data);
+    expect(strike).toMatchObject({sourceUid:before.raider.id,cardUid:uid,strike:{enemyId:before.raider.id,enemyHpBefore:4,enemyHpAfter:0,
+     payment:{cardUid:uid,before:3,after:2,discarded:true},beforeState:{activationToken:lethal.token},
+     attack:{eventId:lethal.eventId,weaponId:weapon,weaponAttack:true,equipmentCard1061:'BASIC'}}});
+    await expect(worker.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true})).toBeHidden();
+    offer=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&
+     message.data.ability==='EQ033.Skewer')?.data);
+    expect(offer).toMatchObject({hero,responderRole:hero,resolverRole:'Aldric',fallback:false});
+    const alternate=offer.options.find(option=>option.label==='Reflexes West Road')?.id;
+    expect(alternate).toEqual(expect.any(String));
+    await owner.evaluate(({id,alternate})=>{
+     const send=WebSocket.prototype.send;
+     WebSocket.prototype.send=function(payload){
+      const message=JSON.parse(payload),result=send.apply(this,arguments);
+      if(message.type==='ENEMY_CHOICE_RESPONSE1074'&&message.data.id===id&&!enemyAudit1074.uncannySkewerReplay){
+       enemyAudit1074.uncannySkewerReplay={actual:message.data.optionId,alternate};
+       send.call(this,JSON.stringify({...message,data:{...message.data,optionId:alternate}}));
+      }
+      return result;
+     };
+    },{id:offer.id,alternate});
+   }
+   const named=skewer.getByRole('button',{name:'Reflexes East Road',exact:true});
+   await expect(named).toHaveAccessibleDescription('0 Actions');
+   await named.click();
+  }
+  expect(await completion).toBe(4);
+  const traces=await worker.evaluate(()=>enemyAudit1074.lanceUncanny);
+  if(stealth){
+   expect(traces).toMatchObject({hits:[],moves:[]});
+   expect(traces.incoming).toContainEqual({stealth:true,actions:2});
+   expect(await worker.evaluate(()=>enemyAudit1074.sent.some(message=>message.data?.lyraStage==='settle-counter'))).toBe(false);
+  }else{
+   expect(traces.moves).toEqual([{from:'0,0',to:destination,actions:2,token:lethal.token,crossings:0}]);
+   if(hosted){
+    await expect.poll(()=>owner.evaluate(id=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_REJECTED1074'&&
+     message.data.id===id)?.data.reason,offer.id)).toMatch(/already answered|current Enemy choice/);
+    const replay=await owner.evaluate(()=>enemyAudit1074.uncannySkewerReplay);
+    expect(replay.actual).not.toBe(replay.alternate);
+   }
+  }
+  const expected={round:4,position:stealth?'0,0':destination,held:null,discard:[uid],
+   raider:stealth?before.raider:null,weapon,carried:1,stock:0,crossings:0,
+   uses:stealth?[]:[{attackId:lethal.eventId,enemyId:before.raider.id,from:'0,0',to:destination,cost:0}]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const settled=await read(owner);
+  expect(settled.health).toBeLessThan(before.health);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toEqual(settled);
+  await expect(skewer).toBeHidden();
+  expect(dialogs).toEqual([]);
+  await info.attach('dragon-lance-uncanny-reflexes-enemy-activation',{contentType:'application/json',
+   body:JSON.stringify({hosted,stealth,before,traces,strike,offer,settled,rejoined:await read(owner)})});
  }finally{await room.close()}
 });
 

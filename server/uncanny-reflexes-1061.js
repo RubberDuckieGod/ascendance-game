@@ -11,10 +11,11 @@ const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
 const Maul=require('../public/maul-of-the-mountain-1061.js');
 const {hitFromActivation}=require('./dragonfire-counter-1061.js');
+const {enemyEntryRoute}=require('./dragonfire-overwatch-1061.js');
 const {equipment,crossbowUnloaded}=require('../public/enemy-hero-attack-v1074.js');
 
 const hero='Lyra';
-const cardId='H002-010';
+const cardId='H002-010',lanceId='EQ033';
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const identifier=value=>typeof value==='string'&&value.length>0&&value.length<=200;
 const visible=tile=>tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
@@ -42,7 +43,81 @@ function activeVampiricTurn(game,enemy,turn,immediate){
  return game.equipped?.[hero]?.Weapon==='EQ007'&&printed&&identifier(turn)&&hitFromActivation(game,{enemy,printed},turn+'/1',immediate);
 }
 
-function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],priorSteelDamage=[],divineResolve}={}){
+function dragonLanceDeclaration(game,enemyId,witness,{immediateEnemyId=null}={}){
+ const {hitId,heroKey,enemyKey,route}=witness||{};
+ if(!identifier(hitId)||!Status.wearWeapon(game,hero,lanceId)||!Status.canEnemyTarget(game,hero)||
+    Status.actionError(Status.body(game,hero),{duringTurn:false})||immediateEnemyId&&enemyId!==immediateEnemyId||
+    heroKey!==World.key(Status.position(game,hero))||!visible(game.tiles?.[heroKey])||!visible(game.tiles?.[enemyKey]))return null;
+ const trial=structuredClone(game),source=World.find(trial,enemyId,false);
+ const printed=source&&World.C.byId[World.enemyId(source.en)];
+ if(!printed||source.en.roomEnemyId3301!==enemyId||!hitFromActivation(trial,{enemy:source.en,printed},hitId,!!immediateEnemyId)||
+    (route===undefined?source.key!==enemyKey:enemyEntryRoute(trial,enemyId,route)?.at(-1)!==enemyKey))return null;
+ const context=World.context(trial,source.en),distance=World.B.distance(context,enemyKey,heroKey);
+ if(distance>World.B.attackRange(context,context.enemy,enemyKey,heroKey,distance))return null;
+ return {hitId,activationToken:hitId.slice(0,hitId.lastIndexOf('/')),heroKey,enemyKey,
+  ...(route?{route:structuredClone(route)}:{})};
+}
+
+const conditionNames=rows=>Array.isArray(rows)?rows.map(Status.name).sort():[];
+function settleDragonLance(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061}){
+ const declaration=play.dragonLanceUncanny1061;
+ const verified=dragonLanceDeclaration(game,play.enemyId,declaration,{immediateEnemyId:immediate?play.enemyId:null});
+ const {payment,attack,heroHp,heroKey,heroConditions,sourceKey,sourceConditions,enemyId,enemyKey,enemyHpBefore,enemyHpAfter,
+  enemyConditions,incoming,afterDamage,beforeState}=strike;
+ if(!verified||!isDeepStrictEqual(verified,declaration)||beforeState?.activationToken!==verified.activationToken||
+    enemyId!==play.enemyId||heroKey!==verified.heroKey||sourceKey!==verified.enemyKey||enemyKey!==verified.enemyKey||
+    attack?.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||
+    attack.weaponId!==lanceId||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
+    !identifier(attack.eventId)||attack.equipmentRider1061||attack.grant)
+  return invalid('Dragon Lance Uncanny Reflexes requires the approved original Enemy activation and its paid Basic Weapon Attack.');
+ const trial=structuredClone(game),worker=Status.body(trial,hero),entry=World.find(trial,enemyId,false),enemy=entry.en;
+ if(!immediate)trial.phase='World Phase';
+ if(heroHp>Number(worker.hp)||payment.before>Number(worker.actions)||payment.attackOnly!==Number(worker.attackOnlyActions||0)||
+    enemyHpBefore!==Number(enemy.hp)||!points(enemyHpAfter)||!points(afterDamage)||enemyHpBefore-enemyHpAfter!==afterDamage||
+    !Array.isArray(enemyConditions))return invalid('Dragon Lance Uncanny Reflexes must use the verified Health and Reaction payment.');
+ Status.breakConcealment(worker);
+ Status.breakConcealment(enemy);
+ if(!isDeepStrictEqual(conditionNames(heroConditions),conditionNames(worker.conditions))||
+    !isDeepStrictEqual(conditionNames(sourceConditions),conditionNames(enemy.conditions))||
+    !isDeepStrictEqual(conditionNames(enemyConditions),conditionNames(enemy.conditions)))
+  return invalid('Dragon Lance Uncanny Reflexes must use the original Hero and Enemy Conditions.');
+ placeEnemy(trial,entry,enemyKey);
+ (enemy.enemyState1074??={}).activationToken=verified.activationToken;
+ worker.hp=heroHp;
+ worker.actions=payment.after;
+ const paid=trial.lyraHand.splice(trial.lyraHand.findIndex(card=>card.uid===play.receipt.cardUid),1)[0];
+ (trial.lyraDiscard??=[]).push(paid);
+ const eventId=attack.eventId,frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:lanceId,
+  equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId};
+ if(!World.dragonLanceBasicAttack(trial,enemy,frame)||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
+    World.A.redirectTarget(World.context(trial,enemy,{attack:frame,preview:true}),frame).redirectUid)
+  return invalid('The original attacker must remain a legal Dragon Lance Reach target.');
+ const result=withRules(trial,()=>{
+  const value=HeroAttack.resolve(trial,hero,{key:enemyKey},{primaryWeaponOnly:true,enemy,starterEventId:eventId}).attackValue;
+  const exposed=Number(Status.has(enemy,'Exposed'))*(1+Number(!!trial.shadowSignal));
+  const expected=Math.max(1,value+exposed-World.enemyAttackPenalty(trial,enemy,frame)-World.effectiveEnemyArmor(trial,enemy,frame));
+  if(incoming!==expected)return invalid('Dragon Lance Uncanny Reflexes must use its canonical Attack value and the original Enemy’s Armor.');
+  const etched=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:enemyKey,basic:true});
+  return World.damageEnemy(trial,enemy,expected,etched?{...frame,etchedWeapon1061:etched}:frame,{dragonfireAttack:false});
+ });
+ if(result.error)return result;
+ if(result.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)
+  return invalid('The Dragon Lance counterattack must match the original Enemy’s defenses.');
+ const cardUid=play.receipt.cardUid,primaryDamage=Number(result.actual),defeated=result.defeated===true&&primaryDamage>=enemyHpBefore;
+ const proof={hero,enemyId,activationToken:verified.activationToken,cardUid,attack:frame,hpBefore:enemyHpBefore,hpAfter:enemyHpAfter,
+  primaryDamage,defeated,fromKey:heroKey};
+ const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,eventId));
+ const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
+ if(defeated)trial.tiles[enemyKey].enemies=trial.tiles[enemyKey].enemies.filter(unit=>unit!==enemy);
+ onDragonLanceUncanny1061?.(trial,proof);
+ return {strike:{hero,cardUid,eventId,sourceEnemyId:enemyId,targetId:enemyId,beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage},
+  dragonLanceUncanny1061:proof,...(resolve?{divineResolve:resolve}:{}),
+  ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
+   baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
+}
+
+function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],
+ priorSteelDamage=[],divineResolve,onDragonLanceUncanny1061}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -61,6 +136,8 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
     !Array.isArray(heroConditions)||!Array.isArray(sourceConditions)){
   return invalid('Uncanny Reflexes requires Lyra and the original attacking Enemy in revealed Locations.');
  }
+ if(attack?.weaponId===lanceId||play.dragonLanceUncanny1061&&attack?.weaponAttack===true)
+  return settleDragonLance(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061});
  const enemy=target.en,printed=World.C.byId[World.enemyId(enemy)];
  const max=Math.max(Number(enemy.hp),Number(enemy.max||0),Number(enemy.maxHp||0),printed?.maxHp||0);
  if(attack?.attackerId!==hero||attack.isAttack!==true||!identifier(attack.eventId)||
@@ -175,4 +252,4 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
 }
 
-module.exports={activeVampiricTurn,settle};
+module.exports={activeVampiricTurn,dragonLanceDeclaration,settle};

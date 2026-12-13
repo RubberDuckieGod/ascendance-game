@@ -628,11 +628,14 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  let quiverDamage=event.deepQuiverDamage1061;
  const mechanics=globalThis.ascMechanicsRules33621;
  let weaponBasis=event.weaponAttackDamage1061??quiverDamage;
- const lanceBrace=braceStrike?.lanceActivation&&braceStrike.enemy===en&&event.weaponId==='EQ033'&&event.weaponAttack===true;
- const lanceBraceConditions=lanceBrace?copy(gg.conditions||[]):null;
- if(lanceBrace){
+ const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.isAttack&&!braceStrike.receipt;
+ const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
+ const lanceExchange=event.weaponId==='EQ033'&&event.weaponAttack===true&&!event.equipmentRider1061?(braceHit?braceStrike:counter):null;
+ const lanceActivation=lanceExchange?.lanceActivation;
+ const lanceConditions=lanceActivation?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
+ if(lanceActivation){
   const armor=W.effectiveEnemyArmor(gg,en,event),exposed=Number(S.has(en,'Exposed'))*(1+Number(!!gg.shadowSignal));
-  const {attackValue}=quiver.resolve(gg,'Aldric',{key:W.find(gg,en).key},{primaryWeaponOnly:true,enemy:en,starterEventId:event.eventId});
+  const {attackValue}=quiver.resolve(gg,event.attackerId,{key:W.find(gg,en).key},{primaryWeaponOnly:true,enemy:en,starterEventId:event.eventId});
   const withoutBonus=attackValue-W.enemyAttackPenalty(gg,en,event)-armor+exposed;
   weaponBasis={withoutBonus,minimum:1,armor};
   amount=Math.max(1,withoutBonus);
@@ -646,12 +649,10 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  }
  const rawAmount=amount;
  const roomBound=boundObjectiveRoom();
- const braceHit=braceStrike?.enemy===en&&event.attackerId==='Aldric'&&event.isAttack&&!braceStrike.receipt;
  const overwatchHit=overwatchStrike?.enemy===en&&event.attackerId==='Rowan'&&event.isAttack&&!overwatchStrike.receipt;
  const counterHit=postDamageStrike?.enemy===en&&event.attackerId===postDamageStrike.hero&&(event.isAttack||postDamageStrike.direct)&&!postDamageStrike.receipt;
  const phaseStrike=braceHit?braceStrike:overwatchHit?overwatchStrike:counterHit?postDamageStrike:null;
  const stormcleaverCounter1061=counterHit&&postDamageStrike.stormcleaverCounter1061;
- const counter=uncannyStrike&&!uncannyStrike.receipt&&event.attackerId==='Lyra'&&event.isAttack&&!event.equipmentRider1061?uncannyStrike:null;
  const hostedGuidance=roomBound&&online()&&mpJoinReady&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&
   !immediateWorker&&!phaseStrike&&!counter&&!opts.authoritativePhaseArc1061;
  const guidance=(!roomBound||hostedGuidance)&&W.guidingLightQuote(gg,en,event,rawAmount,
@@ -919,12 +920,12 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   (!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))?W.find(gg,en)?.key:null;
  if(cardTile)event.etchedCardOrigin1061={id:cardOrigin.id,uid:cardOrigin.uid};
  const enemyHpBefore=phaseStrike?num(en.hp):0;
- const heroConditions=lanceBraceConditions??(phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null);
+ const heroConditions=lanceConditions??(phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null);
  const enemyStatusSerial=num(en.statusEnemySerial33627);
  const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
   enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
-  heroConditions:copy(S.body(gg,'Lyra').conditions||[])};
+  heroConditions:lanceConditions??copy(S.body(gg,'Lyra').conditions||[])};
  const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
   // Keep prior Hero-ledger visibility until the canonical Eclipse result arrives.
   // Its generic concealment delta otherwise races the server's Fade grant.
@@ -981,7 +982,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordSkewer1061:!online(),recordFadeAway1061:!boundObjectiveRoom(),arcaneLensCard1061:lensCard,recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
-  ...(lanceBrace?{skewerActivationToken:braceStrike.lanceActivation.id}:{}),
+  ...(lanceActivation?{skewerActivationToken:lanceActivation.id}:{}),
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -1105,8 +1106,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   }else if(!boundObjectiveRoom())globalThis.ascAldricDrivingAssault1061.finishAttack(gg,'Aldric',{
    id:driving.id,enemyId:en.roomEnemyId3301||W.uid(gg,en),eventId:event.eventId,damage:result.damage});
  }
- if(lanceBrace)braceStrike.lanceHit={attack:event,hpBefore:enemyHpBefore,
-  enemyId:en.roomEnemyId3301||W.uid(gg,en),activationToken:braceStrike.lanceActivation.id,
+ if(lanceActivation)lanceExchange.lanceHit={attack:event,hpBefore:beforeHitHp,
+  enemyId:en.roomEnemyId3301||W.uid(gg,en),activationToken:lanceActivation.id,
   result:{actual:result.actual,defeated:result.defeated}};
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount-channelDamageApplied-starterCounterDamage-openChannelDamage),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
@@ -1118,7 +1119,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   ...(stormcleaverCounter1061&&Object.keys(stormcleaverRolls).length?{stormcleaverRolls1061:stormcleaverRolls}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
-   ...(lanceBrace?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
+   ...(lanceActivation?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...((overwatchHit||phaseStrike.arcaneBallista)&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
@@ -1132,6 +1133,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   ...(counter.vampiric?{vampiricWeapon1061:counter.vampiric,vampiricTurn1061:counter.vampiricTurn}:{}),
   attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
+   ...(lanceActivation?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...(event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
@@ -1774,6 +1776,8 @@ async function resolveAttack(en,target,meta={}){
    else if(target.id==='Lyra'){
     let lr=await lyraDeclaredReactionWindow(en,effectiveEnemyRange,range);
     if(!lr||G()!==gg)return;
+    const lanceActivation=lr.counter&&currentLanceCounterActivation1061(gg,en,'Lyra');
+    if(lanceActivation)lr.lanceHitId1061=enemyHitId1061(en,lanceActivation);
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
@@ -3590,11 +3594,14 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
  const witness=ambush?arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:true,
   legacySpiderling:lyraStage==='evasive'||lyraStage==='escape'&&legacySpiderling}):undefined;
  if(ambush&&!witness)return {optionId:'decline'};
+ const lance=lyraStage==='declare'&&currentLanceCounterActivation1061(G(),enemy,'Lyra')&&
+  arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:true});
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid})),evasiveResult,smokeResult,escapeResult,
   ...(witness?lyraStage==='evasive'?{evasiveProof:witness}:lyraStage==='smoke'?{smokeProof:witness}:{escapeProof:{...witness,hit:escapeHit}}:{}),
+  ...(lance?{dragonLanceUncanny1061:{hitId:lance.hitId,heroKey:lance.from,enemyKey:lance.enemyKey,...(lance.route?{route:lance.route}:{})}}:{}),
   ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
@@ -3633,15 +3640,24 @@ async function uncannyReflexesStrike(enemy,reaction){
  if(ballistaCopy&&(heroAttacks.arcaneBallistaExhausted(game,'Lyra')||
     !heroAttacks.arcaneBallistaPlan(game,'Lyra',{basic:true,tileKey:source?.key})))return;
  const vampiricTurn=enemyTurns.findLast(entry=>entry.enemy===enemy)?.id;
+ const lanceActivation=reaction.lanceHitId1061&&currentLanceCounterActivation1061(game,enemy,'Lyra',reaction.lanceHitId1061);
  const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
   sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null,
   card:game.lyraDiscard?.find(card=>card.id==='H002-010'&&card.uid===reaction.payment.cardUid),
   ...(ballistaCopy?{arcaneBallista:{copy:ballistaCopy,cardUid:reaction.payment.cardUid}}:{}),
-  vampiricTurn,vampiric:vampiricTurn?W.vampiricSwordCopy(game,'Lyra'):null};
- if(bound||ballistaCopy||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
+  lanceActivation,vampiricTurn,vampiric:vampiricTurn?W.vampiricSwordCopy(game,'Lyra'):null};
+ if(bound||lanceActivation||ballistaCopy||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
     S.wearWeapon(game,'Lyra','EQ116')||W.starterCounterWeapon(game,'Lyra'))uncannyStrike=exchange;
- try{lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack')}finally{uncannyStrike=null}
- if(!bound){await chooseLocalPhaseMaul1061(game,'Lyra');return;}
+ try{
+  if(lanceActivation)fireReactionDragonLance1061(game,enemy,'Lyra','Uncanny Reflexes counterattack');
+  else lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
+ }finally{uncannyStrike=null}
+ if(!bound){
+  if(lanceActivation&&exchange.lanceHit?.result.defeated)await window.ascDragonLanceSkewerRuntime1061.chooseEnemyActivation(
+   game,'Lyra',lanceActivation.id,()=>G()===game&&openActivations.has(enemy)&&enemyTurns.includes(lanceActivation));
+  else await chooseLocalPhaseMaul1061(game,'Lyra');
+  return;
+ }
  if(!exchange.receipt||G()!==game)return;
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:exchange.sourceEnemyId,
@@ -3652,6 +3668,13 @@ async function uncannyReflexesStrike(enemy,reaction){
   throw Error('Uncanny Reflexes must settle the Heavy Crossbow Attack.');
  if(G()===game&&ballistaCopy&&result.arcaneBallistaCopy!==ballistaCopy)
   throw Error('Uncanny Reflexes must settle the Arcane Ballista Attack.');
+ if(G()===game&&lanceActivation){
+  const proof=result.dragonLanceUncanny1061,hit=exchange.lanceHit;
+  if(proof?.activationToken!==lanceActivation.id||proof.enemyId!==hit?.enemyId||
+     proof.hpAfter!==exchange.target.hp||proof.primaryDamage!==hit.result.actual)
+   throw Error('Uncanny Reflexes must settle the approved Dragon Lance Attack.');
+  if(result.dragonLanceSkewer1061)window.ascDragonLanceSkewerRuntime1061.applyEnemyActivation(game,'Lyra',hit,result.dragonLanceSkewer1061);
+ }
  if(G()===game&&game.lyraTimingReceipts1061?.[reaction.choiceId]){
   game.lyraTimingReceipts1061[reaction.choiceId].strike=result.strike;
   applyPhaseSundering1061(game,exchange.target,result);
@@ -3929,32 +3952,37 @@ function fireBraceArcaneBallista1061(game,en,card,plan){
  try{firePhaseArcaneBallista1061(game,hero,target,frame,'Brace',1)}finally{braceStrike=null}
  return exchange;
 }
-function currentBraceLanceActivation1061(game,en){
+function currentLanceCounterActivation1061(game,en,hero,hitId){
  const turn=enemyTurns.findLast(entry=>entry.game===game&&entry.enemy===en);
- if(S.wearWeapon(game,'Aldric','EQ033')&&enemyAttack?.en===en&&enemyAttack.targetId==='Aldric'&&
-    turn&&openActivations.has(en)&&turn.id===en.enemyState1074?.activationToken&&
-    window.ascDragonLanceSkewer1061.enemyTurn(game,turn.id))return turn;
- return null;
+ if(!S.wearWeapon(game,hero,'EQ033')||!turn||!openActivations.has(en)||turn.id!==en.enemyState1074?.activationToken||
+    !window.ascDragonLanceSkewer1061.enemyTurn(game,turn.id))return null;
+ if(hitId===undefined)return enemyAttack?.en===en&&enemyAttack.targetId===hero?turn:null;
+ const prefix=`${turn.id}/`;
+ return typeof hitId==='string'&&hitId.startsWith(prefix)&&/^[1-9]\d*$/.test(hitId.slice(prefix.length))?turn:null;
 }
-function fireBraceDragonLance1061(game,en,card,activation){
- const target=W.find(game,en,false),hero='Aldric';
+function fireReactionDragonLance1061(game,en,hero,label){
  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
   damageType:'Physical',weaponId:'EQ033',equipmentCard1061:'BASIC'};
- if(!target||!W.dragonLanceBasicAttack(game,en,attack))return null;
+ if(hero==='Lyra')en=redirect(en,attack);
+ const target=en&&W.find(game,en,false);
+ if(!target||!W.dragonLanceBasicAttack(game,en,attack))return;
+ const exposed=S.has(en,'Exposed');
+ clearHiddenOnAttack(hero);
+ const damage=incoming(en,0,attack);
+ if(exposed)consumeExposed(en);
+ log(`${label}: ${hero}’s Dragon Lance deals ${damage} damage to ${en.name}.`);
+ if(en.hp<=0){
+  if(hero==='Lyra')shadowSignalDefeatDraw(hero,exposed,true);
+  window.recordKill32521?.(hero,en,label);
+  target.t.enemies=target.t.enemies.filter(figure=>figure!==en);
+  window.q001AfterEnemyDefeat?.();
+  window.checkQ003Objective?.();
+ }
+}
+function fireBraceDragonLance1061(game,en,card,activation){
  const exchange={enemy:en,receipt:null,card,lanceActivation:activation};
  braceStrike=exchange;
- try{
-  clearHiddenOnAttack(hero);
-  const damage=incoming(en,0,attack);
-  if(S.has(en,'Exposed'))consumeExposed(en);
-  log(`Brace: Aldric’s Dragon Lance deals ${damage} damage to ${en.name}.`);
-  if(en.hp<=0){
-   window.recordKill32521?.(hero,en,'Brace counterattack');
-   target.t.enemies=target.t.enemies.filter(figure=>figure!==en);
-   window.q001AfterEnemyDefeat?.();
-   window.checkQ003Objective?.();
-  }
- }finally{braceStrike=null;}
+ try{fireReactionDragonLance1061(game,en,'Aldric','Brace counterattack')}finally{braceStrike=null}
  return exchange;
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
@@ -3968,7 +3996,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Aldric','EQ054');
  const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Aldric'),enemyKey=target.key;
  const ballista=ballistaCopy&&heroAttacks.arcaneBallistaPlan(game,'Aldric',{tileKey:enemyKey,basic:true});
- const lanceActivation=!reaction.legacyHitId&&currentBraceLanceActivation1061(game,en);
+ const lanceActivation=!reaction.legacyHitId&&currentLanceCounterActivation1061(game,en,'Aldric');
  if(ballistaCopy&&(!ballista||heroAttacks.arcaneBallistaExhausted(game,'Aldric')))return;
  if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Aldric'))return;
  if(!reaction.room){
