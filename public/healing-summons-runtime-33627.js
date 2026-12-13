@@ -252,10 +252,14 @@ async function defeat(pieceId,h=controlledHero()){
  pending=true;
  try{return await globalThis.ascMechanics33621.command('DEFEAT_SPIRIT_WOLF',{pieceId},h)}finally{pending=false;render()}
 }
-async function processEntry(receipt){
+async function processEntry(receipt,{skewerActivationToken}={}){
  const undertow=!remote()&&window.ascEncounterEffects1070?.undertow(g);
+ const skewer=skewerActivationToken&&!remote()&&window.ascDragonLanceSkewer1061;
+ const skewerTurn=skewer&&skewer.enemyTurn(g,skewerActivationToken);
+ const skewerEntry=skewerTurn&&receipt&&g.healingEntries33627?.[receipt.actor]?.id===receipt.id&&
+  skewer.receipt(g,receipt.actor,skewerTurn)?.used?.to===receipt.tileKey;
  const forcedEntry=undertow?.actor===controlledHero()&&undertow.entry?.hero===receipt?.actor&&undertow.entry?.tileKey===receipt?.tileKey||
-  !remote()&&receipt?.magmaVanishActor1061===controlledHero();
+  !remote()&&receipt?.magmaVanishActor1061===controlledHero()||skewerEntry;
  if(!receipt||entryInFlight.has(receipt.id)||receipt.actor!==controlledHero()&&!forcedEntry||R.passiveChoices(g,receipt.actor).some(choice=>choice.type!=='moveCardBenefit')||pLoc||pSearch||pEnc)return;
  if(remote()&&(!mpConnected()||!mpJoinReady||(!receipt.firstVisit1063&&globalThis.ascRoomTurn33618?.state?.()?.turnHero!==receipt.actor)))return;
  if(globalThis.ascPartyResourceExtras1058?.pending?.(g))return;

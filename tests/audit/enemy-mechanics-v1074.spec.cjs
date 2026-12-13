@@ -110,6 +110,7 @@ function fixture(options={}){
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
    if(index<0)throw Error('Expected the stocked Epic Equipment.');
    stock.splice(index,1);
+   if(item==='EQ033'&&options.phaseLanceBrace1061)addInventoryItem(hero,item,'equipment',1);
   }
   for(const item of ['EQ107','EQ108'])if(g.equipped[hero].Accessory.includes(item)){
    const stock=g.equipmentDecks.Epic,index=stock.indexOf(item);
@@ -11340,6 +11341,139 @@ async function answerSoloBraceCounter(page,accept=true){
  const option=soloBraceCounter(page).getByRole('button',{name:accept?'Make basic Attack':'Decline Reaction',exact:true});
  await option.click();
 }
+
+for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Enemy-phase Brace Skewer follows the actual lethal Lance Attack`,async({browser},info)=>{
+ const hero='Aldric',cardId='H001-010',weapon='EQ033',destination='1,0';
+ const room=await setup(browser,{party:hosted?['Lyra',hero]:[hero],actor:hero,phaseLanceBrace1061:true,
+  cards:{Aldric:[cardId]},deckCards:{Aldric:['H001-001','H001-002','H001-003','H001-004','H001-005']},
+  equipped:{Aldric:{Weapon:weapon,Shield:null}},heroes:{Aldric:{hp:12,maxHp:14},Lyra:{key:'2,0',hp:8,maxHp:8}},
+  tiles:{'0,0':{name:'Raider’s Road'},'1,0':{name:'Skewer East Road'},'-1,0':{name:'Skewer West Road'}},
+  enemies:[{id:'E001',patch:{attack:8,armor:1,hp:5,max:5,maxHp:5}},
+   {id:'E004',key:'3,0',patch:{hp:20,max:20,maxHp:20,conditions:['Stunned']}}]},hosted);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,cardId,weapon})=>{
+  const W=ascEnemyWorld1074,raider=W.all(g).find(({en})=>enemyId322(en)==='E001');
+  return {round:g.round,phase:g.phase,position:W.key(W.S.position(g,hero)),health:g.hp,actions:heroActionCount(hero),
+   held:g.heroHand.filter(card=>card.id===cardId).map(card=>card.uid),discard:g.heroDiscard.filter(card=>card.id===cardId).map(card=>card.uid),
+   raider:raider?{id:raider.en.roomEnemyId3301||raider.uid,hp:raider.en.hp}:null,
+   archer:W.all(g).find(({en})=>enemyId322(en)==='E004')?.en.hp??null,
+   weapon:g.equipped.Aldric.Weapon,carried:g.inventory.Aldric.find(item=>item.id===weapon)?.qty??0,
+   stock:g.equipmentDecks.Epic.filter(id=>id===weapon).length,ordinaryCrossings:W.S.equipmentLocationsMoved1061(g,hero),
+   skewerUses:Object.values(g[ascDragonLanceSkewer1061.enemyField]?.activations||{}).map(heroes=>heroes[hero]?.used).filter(Boolean)};
+ },{hero,cardId,weapon});
+ try{
+  const before=await read(worker),[uid]=before.held;
+  expect(before).toMatchObject({round:3,phase:'Hero Phase',position:'0,0',health:12,actions:3,held:[expect.any(String)],discard:[],
+   raider:{id:expect.any(String),hp:5},archer:20,weapon,carried:1,stock:0,ordinaryCrossings:0,skewerUses:[]});
+  await worker.evaluate(({hero,enemyId})=>{
+   const W=ascEnemyWorld1074,trace=enemyAudit1074.skewerBrace={hits:[],moves:[],braceCommands:[]};
+   let active=null;
+   const activate=W.activationStart,finish=W.activationEnd,send=WebSocket.prototype.send;
+   W.activationStart=function(game,enemy){
+    const result=activate.apply(this,arguments);
+    active={enemy,token:enemy.enemyState1074?.activationToken};
+    return result;
+   };
+   W.activationEnd=function(game,enemy){
+    try{return finish.apply(this,arguments)}finally{if(active?.enemy===enemy)active=null;}
+   };
+   WebSocket.prototype.send=function(payload){
+    const message=JSON.parse(payload);
+    if(message.type==='ENEMY_CHOICE_REQUEST1074'&&message.data.braceStage)trace.braceCommands.push(message.data);
+    return send.apply(this,arguments);
+   };
+   const damage=W.damageEnemy;
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const hpBefore=enemy.hp,activation=enemy.enemyState1074?.activationToken,enemyKey=W.find(game,enemy,false)?.key;
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId===hero&&(enemy.roomEnemyId3301||enemy.enemyUid1074)===enemyId)
+     trace.hits.push({round:game.round,phase:game.phase,sourceId:enemyId,activation,enemyKey,hpBefore,hpAfter:enemy.hp,
+      actual:result.actual,defeated:result.defeated,attack:{eventId:attack.eventId,attackerId:attack.attackerId,
+       attackerKind:attack.attackerKind,isAttack:attack.isAttack,weaponAttack:attack.weaponAttack,weaponId:attack.weaponId},
+      actions:heroActionCount(hero),position:W.key(W.S.position(game,hero))});
+    return result;
+   };
+   const moved=W.heroMoved;
+   W.heroMoved=function(game,who,fromKey){
+    const result=moved.apply(this,arguments);
+    if(who===hero&&result)trace.moves.push({round:game.round,phase:game.phase,activation:active?.token??null,from:fromKey,to:W.key(W.S.position(game,hero)),
+     actions:heroActionCount(hero),ordinaryCrossings:W.S.equipmentLocationsMoved1061(game,hero)});
+    return result;
+   };
+  },{hero,enemyId:before.raider.id});
+  const completion=finishRound(room);completion.catch(()=>{});
+  const reaction=owner.locator('#reactionOverlay');
+  await reaction.getByRole('button',{name:'Use Brace — 2 Actions',exact:true}).click();
+  const basic=hosted?reaction.getByRole('button',{name:'Make basic Attack',exact:true}):
+   soloBraceCounter(owner).getByRole('button',{name:'Make basic Attack',exact:true});
+  await expect(basic).toBeVisible();
+  const braceCounter=hosted?await owner.evaluate(()=>enemyAudit1074.packets.find(message=>
+   message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.ability==='H001-010.Counter')?.data):null;
+  if(hosted)expect(braceCounter).toMatchObject({hero,responderRole:hero,resolverRole:'Lyra',fallback:false});
+  expect(await read(worker)).toMatchObject({round:3,actions:1,position:'0,0',held:[uid],raider:before.raider});
+  await basic.click();
+  const skewer=owner.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true});
+  await expect(skewer).toBeVisible();
+  const {hits,moves,braceCommands}=await worker.evaluate(()=>enemyAudit1074.skewerBrace);
+  expect(hits).toHaveLength(1);
+  const [lethal]=hits;
+  expect(lethal).toMatchObject({round:3,phase:expect.stringMatching(/^(Enemy|World) Phase$/),sourceId:before.raider.id,
+   activation:expect.any(String),enemyKey:'0,0',hpBefore:5,hpAfter:0,actual:5,defeated:true,actions:1,position:'0,0',
+   attack:{eventId:expect.any(String),attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:weapon}});
+  expect(moves).toEqual([]);
+  let hostOffer,hostedStrike;
+  if(hosted){
+   hostedStrike=braceCommands.find(command=>command.braceStage==='settle');
+   expect(hostedStrike).toMatchObject({phaseTxnId:expect.any(String),sourceUid:before.raider.id,cardUid:uid,
+    strike:{enemyId:before.raider.id,enemyHpBefore:5,enemyHpAfter:0,beforeState:{activationToken:lethal.activation}}});
+   await expect(worker.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true})).toBeHidden();
+   hostOffer=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&
+    message.data.options.some(option=>option.label.includes('Skewer East Road')))?.data);
+   expect(hostOffer).toMatchObject({id:expect.any(String),hero,responderRole:hero,resolverRole:'Lyra',fallback:false});
+   const alternate=hostOffer.options.find(option=>option.label.includes('Skewer West Road'))?.id;
+   expect(alternate).toEqual(expect.any(String));
+   await owner.evaluate(({choice,alternate})=>{
+    const send=WebSocket.prototype.send;
+    WebSocket.prototype.send=function(payload){
+     const message=JSON.parse(payload);
+     const result=send.apply(this,arguments);
+     if(message.type==='ENEMY_CHOICE_RESPONSE1074'&&message.data.id===choice&&!enemyAudit1074.skewerReply){
+      const replay={...message,data:{...message.data,optionId:alternate}};
+      enemyAudit1074.skewerReply={actual:message.data,replay:replay.data};
+      send.call(this,JSON.stringify(replay));
+     }
+     return result;
+    };
+   },{choice:hostOffer.id,alternate});
+  }
+  await skewer.getByRole('button',{name:'Skewer East Road',exact:true}).click();
+  const next=await completion;
+  expect(next).toBe(4);
+  const traces=await worker.evaluate(()=>enemyAudit1074.skewerBrace);
+  expect(traces.moves).toEqual([{round:3,phase:lethal.phase,activation:lethal.activation,from:'0,0',to:destination,actions:1,ordinaryCrossings:0}]);
+  let replay;
+  if(hosted){
+   await expect.poll(()=>owner.evaluate(id=>enemyAudit1074.packets.find(message=>
+    message.type==='ENEMY_CHOICE_REJECTED1074'&&message.data.id===id)?.data.reason,hostOffer.id))
+    .toMatch(/already answered|current Enemy choice/);
+   replay=await owner.evaluate(()=>enemyAudit1074.skewerReply);
+   expect(replay.actual.id).toBe(hostOffer.id);
+   expect(replay.replay.optionId).not.toBe(replay.actual.optionId);
+  }
+  const expected={round:4,phase:'Hero Phase',position:destination,health:expect.any(Number),
+   held:[],discard:[uid],raider:null,archer:20,weapon,carried:1,stock:0,ordinaryCrossings:0,
+   skewerUses:[{attackId:lethal.attack.eventId,enemyId:before.raider.id,from:'0,0',to:destination,cost:0}]};
+  const after=await read(owner);
+  expect(after).toMatchObject(expected);expect(before.health-after.health).toBeGreaterThan(2);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await expect(skewer).toBeHidden();
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(expected);
+  await expect(skewer).toBeHidden();
+  await info.attach('dragon-lance-brace-skewer-enemy-activation',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,braceCounter,lethal,movement:traces.moves[0],hostedStrike,hostOffer,replay,after,rejoined:await read(owner)})});
+ }finally{await room.close()}
+});
 
 for(const multi of [false,true])test(`${multi?'Two clients':'Solo'}: EQ016 Reckless Assault adds only Health cost to the printed Heroic Charge Attack`,async({browser},info)=>{
  const room=await setup(browser,{party:['Aldric','Lyra'],cards:{Aldric:['H001-020']},equipped:{Aldric:{Weapon:'EQ016'}},

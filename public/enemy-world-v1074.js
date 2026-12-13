@@ -1121,8 +1121,11 @@ function heroMoved(g,h,fromKey,{forced=false,...options}={}){const to=key(pos(g,
  }
  if(g.tiles?.[to]?.id==='L045')firstVisitRules()?.oakEntry(g,h,fromKey,{forced});
  if(!forced){
-  S.recordEquipmentMove(g,h,!options.teleport1061&&openRevealedConnection(g,fromKey,to));
-  recordDuelistTempo(g,h);movementRules()?.recordVoluntaryMove(g,h);
+  if(!options.enemyActivationMove1061){
+   S.recordEquipmentMove(g,h,!options.teleport1061&&openRevealedConnection(g,fromKey,to));
+   recordDuelistTempo(g,h);
+  }
+  movementRules()?.recordVoluntaryMove(g,h);
   for(const effect of [...heroEffects(g,h,'movePenalty')])if(effect.nextMoveOnly)retire(g,effect);
  }
  pieceEvent(g,'heroEntry',h,options);
@@ -2729,7 +2732,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  const executioner=attack.executionerBasic1061&&executionerBasicAttack(g,en,attack)?executionerHealthBonus(en):0;
  if(executioner)log(options,"Executioner's Axe: +3 Damage against an Enemy at 25% Health or less.");
  const dragonLance=dragonLanceWeaponAttack(g,en,attack);
- const charge=dragonLance&&S.equipmentLocationsMoved1061(g,hero)>=2?2:0;
+ const charge=dragonLance&&!options.skewerActivationToken&&S.equipmentLocationsMoved1061(g,hero)>=2?2:0;
  if(charge)log(options,'Dragon Lance — Charge: +2 Damage after moving through two Locations.');
  const incoming=hit+reactorBonus+reckless+(holyStrike?2:0)+Number(twoHandedGrip)+reliquary+Number(huntersEye)+(beastTouched?1:0)+(backstab?2:0)+runicDamage+consecratedBlow+shadowfangDamage+focusDamage+executioner+charge,ctx=context(g,en,{...options,attack:{...attack,amount:incoming}}),r=A.defense(ctx,{...attack,amount:incoming});applyPlan(g,en,r,options);
  if(g.campaign?.currentQuest==='Q024'){const id=enemyId(en),quest=questState(g);if(id==='E049')r.minimumHp=Math.max(num(r.minimumHp),13);if(id==='E050'&&num(quest.counters?.wardHp)>0)r.minimumHp=Math.max(num(r.minimumHp),15)}
@@ -2871,7 +2874,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
  if(dragonLance&&options.recordSkewer1061!==false&&before>0&&num(en.hp)<=0){
   const skewer=typeof module==='object'&&module.exports?require('./dragon-lance-skewer-1061.js'):globalThis.ascDragonLanceSkewer1061;
   skewer?.offer(g,attack,{actual,defeated:true},{attackId:options.equipmentAttackId||attack.eventId,
-   enemyId:en.roomEnemyId3301||q.uid,hpBefore:before});
+   enemyId:en.roomEnemyId3301||q.uid,hpBefore:before,activationToken:options.skewerActivationToken});
  }
  const crash=before>0&&num(en.hp)<=0?thunderCrash(g,q,hero,attack,options):null;
  if(options.recordFadeAway1061!==false&&attack.isAttack===true&&attack.attackerKind==='hero'&&!attack.equipmentRider1061)

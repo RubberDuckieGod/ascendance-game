@@ -4633,6 +4633,7 @@ function offerEnemyChoice1074(r,rn,c){
  }
  const ownerOnly=['EQ005',temporalStasis1061.cardId,coordinatedStrike1061.cardId,heroicCharge1061.cardId].includes(c.questSource);
  if(ownerOnly&&!owner)return true;
+ if(c.phaseDragonLanceSkewer1061&&!owner)return true;
  if(c.finalObjectiveHoldTheLine1061&&!owner&&c.responderRole===c.hero)return true;
  if(c.cloakVanish1061&&!owner){
   if(c.responderRole===c.hero)return true;
@@ -7028,6 +7029,90 @@ function validatePhaseWandCurse1061(job,before,next){
  store.effects=[...store.effects.filter(e=>e.sourceId!=='EQ073'),...expected];
  return null;
 }
+function answerPhaseDragonLanceSkewer1061(choice,option,job){
+ const {play,trial,offer,proof}=choice.phaseDragonLanceSkewer1061;
+ const {activationToken,enemyId,hero}=proof,{tileKey,entryChoices}=option;
+ const result=withEnemyRules1074(trial,()=>dragonLanceSkewer1061.answer(trial,hero,
+  {offerId:offer.id,tileKey,entryChoices},{activationToken,commandId:offer.attackId}));
+ if(result.error)return result;
+ const row=dragonLanceSkewer1061.receipt(trial,hero,dragonLanceSkewer1061.enemyTurn(trial,activationToken));
+ if(!row)return {error:'The room could not retain the approved Skewer Move.'};
+ const receipt={activationToken,attackId:offer.attackId,enemyId,tileKey,...(entryChoices?{entryChoices}:{})};
+ (job.dragonLanceEnemyChoices1061??=new Map()).set(JSON.stringify([activationToken,hero]),{hero,activationToken,row:clone3301(row)});
+ play.settled={...play.settled,dragonLanceSkewer1061:receipt};
+ play.skewerChoice=null;
+ return play.settled;
+}
+function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
+ const proof=play.settled?.dragonLanceBrace1061;
+ if(!proof?.defeated||!trial||play.settled.dragonLanceSkewer1061)return false;
+ if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return true;}
+ const {hero,activationToken,attack,enemyId,hpBefore,primaryDamage}=proof;
+ const rule=dragonLanceSkewer1061;
+ const scope=enemyWorld1074.scope(trial);
+ for(const prior of job.dragonLanceEnemyChoices1061?.values()||[]){
+  if(!rule.enemyTurn(trial,prior.activationToken))continue;
+  if(trial[rule.enemyField]?.round!==trial.round||trial[rule.enemyField].scope!==scope)
+   trial[rule.enemyField]={scope,round:trial.round,activations:{}};
+  (trial[rule.enemyField].activations[prior.activationToken]??={})[prior.hero]=clone3301(prior.row);
+ }
+ const offer=rule.offer(trial,attack,{defeated:true,actual:primaryDamage},{activationToken,enemyId,hpBefore});
+ if(!offer)return false;
+ const options=offer.destinations.flatMap(move=>{
+  const description=move.cost?`${move.cost} additional Action${move.cost===1?'':'s'}`:'0 Actions';
+  const {fog,wildGrowth}=quickStrike1061.entryOptions(trial,hero,move.tileKey);
+  return (fog?['Hidden','Armor']:[null]).flatMap(benefit=>(wildGrowth?[true,false]:[null]).map(regenerate=>{
+   const suffix=[benefit,regenerate===null?null:regenerate?'Grant Regenerating':'Skip Regenerating'].filter(Boolean);
+   const label=suffix.length?`${move.name} (${suffix.join(', ')})`:move.name;
+   const fields={...(benefit?{fog:benefit}:{}),...(regenerate===null?{}:{wildGrowth:regenerate})};
+   return {id:[move.tileKey,...suffix].join('|'),label,description,tileKey:move.tileKey,
+    ...(suffix.length?{entryChoices:{[hero]:fields}}:{})};
+  }));
+ });
+ const decline={id:'decline',label:'Decline free Move',tileKey:null};
+ const choice={id:crypto.randomUUID(),forwardId:id,hero,ability:'EQ033.Skewer',
+  prompt:'Choose a connected Location for the free Move.',options:[...options,decline],hand:[],jobToken:job.token,
+  resolverRole:job.resolverRole,phaseDragonLanceSkewer1061:{play,trial,offer,proof}};
+ const owner=[...r.clients].find(peer=>peer.readyState===1&&peer.joinReady&&peer.role===hero);
+ if(!owner){
+  const receipt=answerPhaseDragonLanceSkewer1061(choice,decline,job);
+  if(receipt.error)reject(receipt.error);else answer(receipt);
+  return true;
+ }
+ play.skewerChoice=choice.id;
+ rememberEnemyChoice1074(r,choice);offerEnemyChoice1074(r,rn,choice);
+ return true;
+}
+function validatePhaseDragonLanceSkewer1061(job,before,next){
+ const plays=[...(job?.bracePlays?.values()||[])].filter(play=>play.counter?.dragonLanceBrace1061);
+ const choices=[...(job?.dragonLanceEnemyChoices1061?.values()||[])];
+ if(plays.some(play=>!play.settled?.dragonLanceBrace1061||play.skewerChoice))
+  return 'Resolve the approved Dragon Lance Brace Attack and its optional Move.';
+ const enemies=enemyMap3301(next);
+ const prior=heroCardZones3310(before,'Aldric'),zones=heroCardZones3310(next,'Aldric');
+ const mayReshuffle=next.round>before.round&&prior.deck.length<=5;
+ const found=mayReshuffle?[...zones.hand,...zones.deck,...zones.discard]:zones.discard;
+ for(const play of plays){
+  const proof=play.settled.dragonLanceBrace1061;
+  if(found.filter(card=>card.uid===proof.cardUid&&card.id==='H001-010').length!==1||
+     !mayReshuffle&&[...zones.hand,...zones.deck].some(card=>card.uid===proof.cardUid))
+   return 'Aldric must discard the exact approved Brace before using the Dragon Lance counterattack.';
+  if(Number(enemies.get(proof.enemyId)?.enemy?.hp||0)>proof.hpAfter)
+   return 'The Enemy job must retain the approved Dragon Lance Attack damage.';
+ }
+ const field=dragonLanceSkewer1061.enemyField,expected=clone3301(before[field]||{}).activations||{};
+ for(const {activationToken,hero,row} of choices)(expected[activationToken]??={})[hero]=row;
+ const actual=next[field]?.activations||{};
+ if(choices.some(({activationToken,hero,row})=>!isDeepStrictEqual(actual[activationToken]?.[hero],row))||
+    Object.entries(actual).some(([token,rows])=>!isDeepStrictEqual(rows,expected[token])))
+  return 'The Enemy job must retain the Dragon Lance wielder’s exact Skewer choice.';
+ if(choices.length&&next.round===before.round){
+  const cost=choices.reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
+  if(getHeroActions3300(next,'Aldric')>getHeroActions3300(before,'Aldric')-Number(job.braceActionsSpent||0)-cost)
+   return 'Aldric must pay the approved Brace and extra Skewer movement costs.';
+ }
+ return null;
+}
 function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  const job=equipmentReactionJob1061(r,ws,{...cmd,targetId:'Aldric'},g),stage=cmd.braceStage;
  const immediate=job&&job===r.enemyActivation1074;
@@ -7117,17 +7202,21 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  }
  if(stage!=='settle'||!play.counter){reject('The affected Hero must accept the Brace counterattack first.');return}
  if(play.settled){
-  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.counter.steelBrace1061||play.settled.wandCurseProof1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if((play.counter.legacyBrace1061||play.counter.maulWeapon||play.counter.vampiricWeapon||play.counter.recklessAssault1061||play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.arcaneBallistaCopy||play.counter.steelBrace1061||play.settled.wandCurseProof1061||play.counter.dragonLanceBrace1061)&&!isDeepStrictEqual(play.strike,cmd.strike)){reject('This Brace counterattack was already settled.');return}
+  if(play.skewerChoice){reject('The Dragon Lance wielder is answering Skewer.');return;}
   if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,play.settled,answer,reject);
   return;
  }
  const priorUses=phaseDivineResolveUses1061(job);
  const allowDragonfire=phaseDragonfireReceipts1061(job).length===0;
- let igniteProtection;
+ let igniteProtection,skewerTrial;
+ const skewerCosts=[...(job.dragonLanceEnemyChoices1061?.values()||[])].reduce((sum,record)=>sum+Number(record.row.used?.cost||0),0);
+ const dragonLanceActions=Math.max(0,getHeroActions3300(g,'Aldric')-Number(job.braceActionsSpent||0)-holdTheLinePaid1061(job,'Aldric')-skewerCosts);
  const result=roomBrace1061.settle(projectPhaseReactionEquipment1061(g,job),play.counter,cmd.strike,priorUses,{withRules:withEnemyRules1074,encounter:divineResolveCombatEncounter1061,allowDragonfire,
   onIgniteProtection:protection=>{igniteProtection=protection},
   flamingLongswordUses:phaseFlamingLongswordUses1061(job),vampiricUses:phaseVampiricCounterUses1061(job),
-  priorSteelDamage:phaseSunderingDamage1061(job,g)});
+  priorSteelDamage:phaseSunderingDamage1061(job,g),dragonLanceActions,
+  onDragonLanceBrace1061:trial=>{skewerTrial=trial}});
  if(result.error){
   if(play.counter.maulWeapon||cmd.strike?.maulWeapon1061!==undefined){play.maulProofRejected=true;reject(result.error);}
   else if(enemyWorld1074.bloodletterAxe(g,'Aldric')){
@@ -7136,7 +7225,8 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
   else if(play.counter.legacyBrace1061||play.counter.heavyCrossbowCopy||play.counter.arcaneBallistaCopy||play.counter.vampiricWeapon||cmd.strike?.vampiricWeapon1061!==undefined||play.counter.recklessAssault1061||
           cmd.strike?.recklessAssault1061!==undefined)reject(result.error);
   else if(statusRules33627.wearWeapon(g,'Aldric','EQ073')||enemyWorld1074.flamingLongswordCopy(g,'Aldric'))reject(result.error);
-  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.steelBrace1061||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
+  else if(play.counter.channelBrace1061||play.counter.starterCounterWeapon1061||play.counter.steelBrace1061||play.counter.dragonLanceBrace1061||
+          cmd.strike?.attack?.weaponId==='EQ033'||cmd.strike?.attack?.starterRiposte1061!==undefined)reject(result.error);
   else answer({used:false});
   return;
  }
@@ -7146,6 +7236,7 @@ function braceChoice1074(r,rn,ws,id,cmd,g,reject){
  if(igniteProtection)play.igniteProtection1061=igniteProtection;
  play.strike=clone3301(cmd.strike);play.settled=result;
  if(result.sunderingBlow)job.braceSunderingScope1061=enemyWorld1074.scope(g);
+ if(offerPhaseDragonLanceSkewer1061(r,rn,job,id,skewerTrial,play,answer,reject))return;
  if(!offerPhaseMaulCounter1061(r,rn,job,id,g,play,reject))offerPhaseWandCurse1061(r,rn,job,id,g,result,answer,reject);
 }
 function phaseVampiricCounterUses1061(job){
@@ -8632,6 +8723,15 @@ function enemyChoiceCommand1074(r,rn,ws,type,cmd){
    play.stage='finished';play.receipt={...play.source,id:play.id,choice};
    result.phasePathfinder1061=play.receipt;
   }
+ }
+ if(c.phaseDragonLanceSkewer1061){
+  const stageJob=r.enemyActivation1074||r.phaseTxn3320;
+  if(c.fallback||ws.role!==c.hero||stageJob?.token!==c.jobToken||c.phaseDragonLanceSkewer1061.play.skewerChoice!==id){
+   reject('Only the Dragon Lance wielder can answer the current Skewer choice.');return;
+  }
+  const settled=answerPhaseDragonLanceSkewer1061(c,option,stageJob);
+  if(settled.error){reject(settled.error);return;}
+  Object.assign(result,settled);
  }
  if(c.phaseWandCurse1061){
   const {entry,result:counter}=c.phaseWandCurse1061;
@@ -12514,7 +12614,7 @@ wss.on('connection',ws=>{
        ['Q039','Q060','Q069','Q072'].includes(pendingActivation?.sourceId)||
        pendingActivation&&turnHero===ws.role&&heroicCharge1061.deferred(resumedGame))announceEnemyActivation1074(r,rn,ws);
     for(const c of new Set(r.enemyChoices1074?.values()||[]))if(!c.result&&!c.cancelled&&
-     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.cloakVanish1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.unyieldingStand1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
+     (c.questSource==='Q054'&&(c.hero===ws.role||c.resolverRole===ws.role)||(c.phaseDragonLanceSkewer1061||c.phaseWandCurse1061||c.phaseMaulCounter1061||c.boneProtection1071||c.commandTheFallen1061||c.arcaneBarrier1061||c.spellReflection1061||c.counterMelody1061||c.blink1061||c.phaseShift1061||c.dodgeRoll1061||c.cloakVanish1061||c.temporalStasis1061||c.automaticCountermeasure1061||c.phaseTidalPull1061||c.phaseArcLightning1061||c.phasePathfinder1061||c.rageBeyondDeath1061||c.holdTheLine1061||c.unyieldingStand1061)&&c.hero===ws.role))offerEnemyChoice1074(r,rn,c);
     persistLog(`ADVENTURE RESUME ${rn} hero=${ws.role} rev=${r.revision}`);
     debugEvent('ADVENTURE_RESUME',{room:rn,hero:ws.role,revision:r.revision});
     if(pendingGoblinTrapQuestDefeat1061(resumedGame))maybeRequestRoundResolution3300(r,rn,'goblin-trap-quest-defeat');
@@ -12653,7 +12753,7 @@ wss.on('connection',ws=>{
     equipmentReactionResultError1061(prior,next,reactionDefeats)||validatePhaseSteelLongswordRiposte1061(job,prior,next)||
     validatePhaseDuelistRapierRiposte1061(job,prior,next,null,{immediate:true})||
     validatePhaseSteelSpearBrace1061(job,next)||
-    validateImmediateBrace1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next)||validatePhaseBloodletter1061(job,prior,next);
+    validateImmediateBrace1061(job,prior,next)||validatePhaseDragonLanceSkewer1061(job,prior,next)||validatePhaseVampiricCounter1061(job,prior,next)||validatePhaseBloodletter1061(job,prior,next);
    if(reactionError){reject(reactionError);return}
    const reactionChoiceError=validateLyraTiming1061(job,next,{immediate:true})||validateMaleficEcho1061(job,next)||validateStandFirmEnemy1061(job,next)||validatePhaseApprenticeReactions1061(job,prior,next,{immediate:true})||validateWandReaction1061(job,next)||validateTooAngryToFall1061(job,prior,next,{immediate:true})||validatePhaseDragonfire1061(job,prior,next)||validatePhaseWandCurse1061(job,prior,next)||validateElaraDefense1061(job,prior,next,{immediate:true});
    if(reactionChoiceError){reject(reactionChoiceError);return}
@@ -16601,6 +16701,7 @@ wss.on('connection',ws=>{
    const reactionDefeats=phaseEquipmentReactions1061(phaseReactions).filter(play=>play.credited).concat(phaseDivineResolveDefeats1061(phaseReactions));
    const reactionError=(!failedQuestReset3302&&(validateHoldTheLine1061(phaseReactions,priorGame,resolvedGame)||validatePhaseHeavyCrossbow1061(phaseReactions,priorGame,resolvedGame)||
     validatePhaseArcaneBallista1061(phaseReactions,priorGame,resolvedGame)))||
+    (!failedQuestReset3302&&validatePhaseDragonLanceSkewer1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&scoutCompassPhase1061.validate(phaseReactions,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneWardPhase1061(phaseReactions,priorGame,resolvedGame))||
     (!failedQuestReset3302&&validateArcaneBarrierPhase1061(phaseReactions,priorGame,resolvedGame))||

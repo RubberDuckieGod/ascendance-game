@@ -168,6 +168,20 @@ function shieldDiscardError(game,cardUids){
  return null;
 }
 
+const lanceId='EQ033';
+const conditionNames=rows=>Array.isArray(rows)?rows.map(Status.name).sort():[];
+function dragonLanceCounter(g,played,hit,target){
+ const {hitId,attackResolved,route,heroConditions,heroKey,enemyKey,heroHpBefore}=hit;
+ const approvedHit=played.immediate?.hitId||played.defenseHitId;
+ if(!Status.wearWeapon(g,hero,lanceId)||!Array.isArray(heroConditions)||Status.has({conditions:heroConditions},'Disarmed')||
+    !identifier(approvedHit)||hitId!==approvedHit||attackResolved!==true||!hitFromActivation(g,target,hitId,!!played.immediate)||
+    heroKey!==World.key(Status.position(g,hero))||heroHpBefore!==Number(g.hp)||
+    (route===undefined?target.key!==enemyKey:enemyEntryRoute(g,played.enemyId,route)?.at(-1)!==enemyKey))return null;
+ if(!isDeepStrictEqual(conditionNames(heroConditions),conditionNames(g.conditions)))return null;
+ return {activationToken:hitId.slice(0,hitId.lastIndexOf('/')),hitId,heroConditions,
+  ...(route?{route:structuredClone(route)}:{})};
+}
+
 function counter(g,played,hit){
  if(played?.q010BallistaBrace1061)return {error:'A Fortress Ballista is outside Brace’s ordinary Basic Attack targets.'};
  const legacy=played?.legacyBrace1061;
@@ -214,18 +228,22 @@ function counter(g,played,hit){
   if(!HeroAttack.arcaneBallistaPlan(defender,hero,{tileKey:enemyKey,basic:true}))
    return {error:'Brace requires the original attacker in Aldric’s Arcane Ballista range.'};
  }
+ const lance=dragonLanceCounter(g,played,hit,target);
  const qualifies=heroKey===enemyKey&&g.equipped?.[hero]?.Weapon==='EQ024'&&Healing.morningstarTarget(target.printed);
  const maulWeapon=Maul.weapon({...g,conditions:[]},hero);
  const vampiricWeapon=World.vampiricSwordCopy({...g,conditions:[]},hero);
  const starter=['EQ133','EQ134'].includes(g.equipped?.[hero]?.Weapon);
+ const playedBrace={...played};
+ delete playedBrace.dragonLanceBrace1061;
  if(starter&&heroKey!==enemyKey)return {error:'Brace with this Weapon requires the original attacker in Aldric’s Location.'};
  if((maulWeapon||vampiricWeapon)&&heroKey!==enemyKey)return {error:'Brace with this Weapon requires the original attacker in Aldric’s Location.'};
- return {...played,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
+ return {...playedBrace,heroHpBefore,heroHpAfter,heroKey,enemyKey,qualifies,...(maulWeapon?{maulWeapon}:{}),
   ...(vampiricWeapon?{vampiricWeapon}:{}),
   ...(g.equipped?.[hero]?.Weapon==='EQ116'?{channelBrace1061:true}:{}),
   ...(starter?{starterCounterWeapon1061:true}:{}),
   ...(steelBrace?{steelBrace1061:true}:{}),
   ...(weaponConditions?{heroConditions:weaponConditions}:{}),
+  ...(lance?{dragonLanceBrace1061:lance,hitId:lance.hitId,attackResolved:true,heroConditions:lance.heroConditions,route:lance.route}:{}),
   ...(arcaneBallistaCopy?{arcaneBallistaCopy,hitId:hit.hitId,attackResolved:true,...(hit.route?{route:hit.route}:{})}:{}),
   ...(played.immediate||played.defenseHitId?{hitId:hit.hitId,attackResolved:true}:{})};
 }
@@ -235,6 +253,57 @@ function canReckless(g,approved){
  return !!source&&!approved?.immediate&&approved?.heroKey===approved?.enemyKey&&approved?.heroHpAfter>1&&
   identifier(approved.recklessHitId)&&hitFromActivation(g,source,approved.recklessHitId,false)&&
   World.recklessAssaultReady({...g,hp:approved.heroHpAfter,conditions:[]},hero);
+}
+
+function settleDragonLance(g,current,strike,options){
+ const scope=current.dragonLanceBrace1061,frame=strike?.attack,target=indexedEnemy(g,current.enemyId);
+ if(!scope||!target||bracePaymentError(g,current.cardUid)||strike.enemyId!==current.enemyId||
+    frame?.weaponId!==lanceId||frame.attackerId!==hero||frame.attackerKind!=='hero'||frame.isAttack!==true||
+    frame.weaponAttack!==true||frame.equipmentCard1061!=='BASIC'||frame.ranged!==false||frame.damageType!=='Physical'||
+    !identifier(frame.eventId)||frame.equipmentRider1061||frame.grant||
+    strike.beforeState?.activationToken!==scope.activationToken||!Array.isArray(strike.heroConditions)||
+    !isDeepStrictEqual(conditionNames(strike.heroConditions),conditionNames(scope.heroConditions)))
+  return {error:'Dragon Lance Brace requires the approved original Enemy activation and its paid Basic Weapon Attack.'};
+ const {enemyHpBefore,enemyHpAfter,incoming,afterDamage,enemyConditions}=strike;
+ if(enemyHpBefore!==Number(target.enemy.hp)||!points(enemyHpAfter)||!points(afterDamage)||
+    enemyHpBefore-enemyHpAfter!==afterDamage||!Array.isArray(enemyConditions)||
+    !isDeepStrictEqual(conditionNames(enemyConditions),conditionNames(target.enemy.conditions)))
+  return {error:'Dragon Lance Brace must use the original Enemy’s verified Health and Conditions.'};
+ const trial=structuredClone(g),original=indexedEnemy(trial,current.enemyId),enemy=original.enemy;
+ if(!current.immediate)trial.phase='World Phase';
+ if(original.key!==current.enemyKey){
+  trial.tiles[original.key].enemies=trial.tiles[original.key].enemies.filter(unit=>unit!==enemy);
+  (trial.tiles[current.enemyKey].enemies??=[]).push(enemy);
+ }
+ // Only the validated activation identity is taken from the witness. The room supplies other battle state.
+ (enemy.enemyState1074??={}).activationToken=scope.activationToken;
+ trial.hp=current.heroHpAfter;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:lanceId,
+  equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId:frame.eventId};
+ if(!World.dragonLanceBasicAttack(trial,enemy,attack)||Status.isConcealed(enemy)||
+    World.wargHunterAttackBlocked(trial,hero,frame.eventId))
+  return {error:'The original attacker must remain a legal Dragon Lance Reach target.'};
+ Status.breakConcealment(trial);
+ const withRules=options.withRules||((_,apply)=>apply());
+ const damage=withRules(trial,()=>{
+  const value=HeroAttack.resolve(trial,hero,{key:current.enemyKey},{primaryWeaponOnly:true,enemy,starterEventId:frame.eventId}).attackValue;
+  const exposed=Number(Status.has(enemy,'Exposed'))*(1+Number(!!trial.shadowSignal));
+  const expected=Math.max(1,value+exposed-World.enemyAttackPenalty(trial,enemy,attack)-World.effectiveEnemyArmor(trial,enemy,attack));
+  if(incoming!==expected)return {error:'Dragon Lance Brace must use its canonical Attack value and the original Enemy’s Armor.'};
+  const etched=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:current.enemyKey,basic:true});
+  return World.damageEnemy(trial,enemy,expected,etched?{...attack,etchedWeapon1061:etched}:attack,{dragonfireAttack:false});
+ });
+ if(damage.error)return {error:damage.error};
+ if(damage.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)
+  return {error:'Dragon Lance Brace damage must match the original Enemy’s defenses.'};
+ const primaryDamage=Number(damage.actual),defeated=damage.defeated===true&&primaryDamage>=enemyHpBefore;
+ const proof={hero,enemyId:current.enemyId,activationToken:scope.activationToken,cardUid:current.cardUid,
+  attack,hpBefore:enemyHpBefore,hpAfter:enemyHpAfter,primaryDamage,defeated,fromKey:current.heroKey};
+ const actions=Math.max(0,Number(g.actions||0)-2);
+ trial.actions=points(options.dragonLanceActions)?Math.min(actions,options.dragonLanceActions):actions;
+ if(defeated)trial.tiles[current.enemyKey].enemies=trial.tiles[current.enemyKey].enemies.filter(unit=>unit!==enemy);
+ options.onDragonLanceBrace1061?.(trial,proof);
+ return {...unchanged(),dragonLanceBrace1061:proof};
 }
 
 function settle(g,approved,strike,uses=[],options={}){
@@ -249,6 +318,8 @@ function settle(g,approved,strike,uses=[],options={}){
  }
  if(current.arcaneBallistaCopy||approved.arcaneBallistaCopy||strike?.attack?.arcaneBallista1061)
   return settleArcaneBallista(g,approved,current,strike,options);
+ if(strike?.attack?.weaponId===lanceId||current.dragonLanceBrace1061&&strike?.attack?.weaponAttack===true)
+  return settleDragonLance(g,current,strike,options);
  const allowsEmber=current.heroKey===current.enemyKey&&options.allowDragonfire!==false&&World.dragonfireAvailable(g,hero);
  const wand=Status.wearWeapon(g,hero,'EQ073');
  const staff=g.equipped?.[hero]?.Weapon==='EQ116';

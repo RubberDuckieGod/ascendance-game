@@ -628,6 +628,15 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  let quiverDamage=event.deepQuiverDamage1061;
  const mechanics=globalThis.ascMechanicsRules33621;
  let weaponBasis=event.weaponAttackDamage1061??quiverDamage;
+ const lanceBrace=braceStrike?.lanceActivation&&braceStrike.enemy===en&&event.weaponId==='EQ033'&&event.weaponAttack===true;
+ const lanceBraceConditions=lanceBrace?copy(gg.conditions||[]):null;
+ if(lanceBrace){
+  const armor=W.effectiveEnemyArmor(gg,en,event),exposed=Number(S.has(en,'Exposed'))*(1+Number(!!gg.shadowSignal));
+  const {attackValue}=quiver.resolve(gg,'Aldric',{key:W.find(gg,en).key},{primaryWeaponOnly:true,enemy:en,starterEventId:event.eventId});
+  const withoutBonus=attackValue-W.enemyAttackPenalty(gg,en,event)-armor+exposed;
+  weaponBasis={withoutBonus,minimum:1,armor};
+  amount=Math.max(1,withoutBonus);
+ }
  const sacrifice=mechanics?.sacrificialAttackDamage?.(gg,event.attackerId,event,amount,weaponBasis);
  if(sacrifice){
   amount=sacrifice.damage;
@@ -909,7 +918,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const cardTile=cardOrigin&&event.isAttack&&!event.equipmentRider1061&&event.attackerId===heroAttack?.attackerId&&
   (!heroAttack.targetUid||heroAttack.targetUid===W.uid(gg,en))?W.find(gg,en)?.key:null;
  if(cardTile)event.etchedCardOrigin1061={id:cardOrigin.id,uid:cardOrigin.uid};
- const enemyHpBefore=phaseStrike?num(en.hp):0,heroConditions=phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
+ const enemyHpBefore=phaseStrike?num(en.hp):0;
+ const heroConditions=lanceBraceConditions??(phaseStrike?copy(S.body(gg,event.attackerId)?.conditions||[]):null);
  const enemyStatusSerial=num(en.statusEnemySerial33627);
  const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
@@ -971,6 +981,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
     bannerAttackValues.get(heroAttack)&&W.bannerAttackBonus(gg,event.attackerId))
   log(`BANNER OF UNITY: ${heroDisplayName(event.attackerId)}'s first Attack this round gains +1 Attack.`);
  damageDepth++;try{result=W.damageEnemy(gg,en,amount,event,options({deferNightglassEclipse,equipmentAttackId:event.equipmentAttackId,wargHunterAttackId,recordQuickStrike:!online(),recordSkewer1061:!online(),recordFadeAway1061:!boundObjectiveRoom(),arcaneLensCard1061:lensCard,recordRecklessMomentum:!boundObjectiveRoom(),maulAttack,recordMaul:!online(),dragonfireAttack,chooseWandCurseHex,deferWandCurseHex,consecrationCard33627,
+  ...(lanceBrace?{skewerActivationToken:braceStrike.lanceActivation.id}:{}),
   ...(roomRotCloud?{holdTheLineDamage:(effect,context)=>effect.ability==='E069.RotCloud'&&context.rotCloudDefeat?{pending:true}:null}:{}),
   vampiricLongsword:!(roomBound&&vampiricStrike?.vampiric),
   ...(vampiricStrike?.vampiric?{vampiricTurn:vampiricStrike.vampiricTurn??before.activationToken}:{}),
@@ -1094,6 +1105,9 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   }else if(!boundObjectiveRoom())globalThis.ascAldricDrivingAssault1061.finishAttack(gg,'Aldric',{
    id:driving.id,enemyId:en.roomEnemyId3301||W.uid(gg,en),eventId:event.eventId,damage:result.damage});
  }
+ if(lanceBrace)braceStrike.lanceHit={attack:event,hpBefore:enemyHpBefore,
+  enemyId:en.roomEnemyId3301||W.uid(gg,en),activationToken:braceStrike.lanceActivation.id,
+  result:{actual:result.actual,defeated:result.defeated}};
  if(phaseStrike)phaseStrike.receipt={enemyId:en.roomEnemyId3301,enemyHpBefore,enemyHpAfter:num(en.hp),incoming:num(amount-channelDamageApplied-starterCounterDamage-openChannelDamage),afterDamage:result.damage,beforeState:before,heroConditions,enemyConditions:phaseEnemyConditions,
   flamingLongswordRolls1061:event.flamingLongswordRolls1061,deepWoundsRolls1061:event.deepWoundsRolls1061,...(maulCounter?{maulWeapon1061:maulWeapon}:{}),...(braceHit&&braceStrike.wandCurse?{enemyStatusSerial}:{}),
   ...(braceHit&&braceStrike.arcaneBallista?{sourceEnemyId:braceStrike.sourceEnemyId,sourceActivationToken:braceStrike.sourceActivationToken}:{}),
@@ -1104,6 +1118,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   ...(stormcleaverCounter1061&&Object.keys(stormcleaverRolls).length?{stormcleaverRolls1061:stormcleaverRolls}:{}),
   ...(braceHit&&event.recklessAssault1061?{recklessAssault1061:{heroHpBefore:heroHpBefore.Aldric,heroHpAfter:gg.hp}}:{}),
   attack:{attackerId:event.attackerId,isAttack:event.isAttack,weaponAttack:event.weaponAttack,ranged:event.ranged,damageType:event.damageType,eventId:event.eventId,
+   ...(lanceBrace?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...((overwatchHit||phaseStrike.arcaneBallista)&&event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
@@ -3914,6 +3929,34 @@ function fireBraceArcaneBallista1061(game,en,card,plan){
  try{firePhaseArcaneBallista1061(game,hero,target,frame,'Brace',1)}finally{braceStrike=null}
  return exchange;
 }
+function currentBraceLanceActivation1061(game,en){
+ const turn=enemyTurns.findLast(entry=>entry.game===game&&entry.enemy===en);
+ if(S.wearWeapon(game,'Aldric','EQ033')&&enemyAttack?.en===en&&enemyAttack.targetId==='Aldric'&&
+    turn&&openActivations.has(en)&&turn.id===en.enemyState1074?.activationToken&&
+    window.ascDragonLanceSkewer1061.enemyTurn(game,turn.id))return turn;
+ return null;
+}
+function fireBraceDragonLance1061(game,en,card,activation){
+ const target=W.find(game,en,false),hero='Aldric';
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
+  damageType:'Physical',weaponId:'EQ033',equipmentCard1061:'BASIC'};
+ if(!target||!W.dragonLanceBasicAttack(game,en,attack))return null;
+ const exchange={enemy:en,receipt:null,card,lanceActivation:activation};
+ braceStrike=exchange;
+ try{
+  clearHiddenOnAttack(hero);
+  const damage=incoming(en,0,attack);
+  if(S.has(en,'Exposed'))consumeExposed(en);
+  log(`Brace: Aldric’s Dragon Lance deals ${damage} damage to ${en.name}.`);
+  if(en.hp<=0){
+   window.recordKill32521?.(hero,en,'Brace counterattack');
+   target.t.enemies=target.t.enemies.filter(figure=>figure!==en);
+   window.q001AfterEnemyDefeat?.();
+   window.checkQ003Objective?.();
+  }
+ }finally{braceStrike=null;}
+ return exchange;
+}
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const game=G(),target=W.find(game,en,false);
  if(heroHpAfter<=0||!target||target.t.revealed===false||target.t.unrevealed||target.t.faceDown||
@@ -3925,6 +3968,7 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Aldric','EQ054');
  const ballistaCopy=heroAttacks?.arcaneBallistaCopy(game,'Aldric'),enemyKey=target.key;
  const ballista=ballistaCopy&&heroAttacks.arcaneBallistaPlan(game,'Aldric',{tileKey:enemyKey,basic:true});
+ const lanceActivation=!reaction.legacyHitId&&currentBraceLanceActivation1061(game,en);
  if(ballistaCopy&&(!ballista||heroAttacks.arcaneBallistaExhausted(game,'Aldric')))return;
  if(heavyCrossbow&&heroAttacks.crossbowUnloaded(game,'Aldric'))return;
  if(!reaction.room){
@@ -3935,6 +3979,12 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
    'Make basic Attack')){
    if(G()!==game||!W.find(game,en,false))return;
    if(ballista&&handles(en)){fireBraceArcaneBallista1061(game,en,reaction.card,ballista);return;}
+   if(lanceActivation){
+    const exchange=fireBraceDragonLance1061(game,en,reaction.card,lanceActivation);
+    if(exchange?.lanceHit?.result.defeated)await window.ascDragonLanceSkewerRuntime1061.chooseEnemyActivation(
+     game,'Aldric',lanceActivation.id,()=>G()===game&&openActivations.has(en)&&enemyTurns.includes(lanceActivation));
+    return;
+   }
    if(localMaul||localVampiric||channel||starter)braceStrike={enemy:en,receipt:null,card:reaction.card,vampiric:localVampiric};
    try{aldricCardAttack(en,'Brace counterattack')}finally{if(localMaul||localVampiric||channel||starter)braceStrike=null}
    log('Brace: Aldric immediately makes a basic Attack against the attacker.');
@@ -3946,9 +3996,10 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
  const cardUid=reaction.card.uid;
  const legacyHitId=reaction.legacyHitId;
  const recklessHitId=!legacyHitId&&!immediateWorker&&W.recklessAssaultReady(game,'Aldric')?enemyHitId1061(en):null;
- const hitId=legacyHitId||reaction.hitId||(ballista?enemyHitId1061(en):null),route=!legacyHitId&&ballista&&enemyEntryRoutes1074.get(en);
+ const hitId=legacyHitId||reaction.hitId||(ballista||lanceActivation?enemyHitId1061(en):null);
+ const route=!legacyHitId&&(ballista||lanceActivation)&&enemyEntryRoutes1074.get(en);
  const answer=await roomBraceChoice(en,'counter',{cardUid,hit:{heroHpBefore,heroHpAfter,heroKey,enemyKey,
-  ...(legacyHitId||steelBrace||['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
+  ...(legacyHitId||steelBrace||lanceActivation||['EQ054','EQ058'].includes(game.equipped?.Aldric?.Weapon)?{heroConditions:copy(game.conditions||[])}:{}),
   ...(recklessHitId?{recklessHitId}:{}),...(hitId?{hitId,attackResolved:true}:{}),
   ...(route&&route.token===equipmentPhaseId()?{route:route.keys}:{})}});
  if(!['counter','reckless-counter'].includes(answer.optionId)||G()!==game||en.hp<=0)return;
@@ -3968,6 +4019,19 @@ async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
   if(result.arcaneBallistaCopy!==ballista.copy)throw Error('Brace must settle the approved Arcane Ballista Attack.');
   applyPhaseDragonfire(game,exchange.enemy,result.dragonfire,exchange.receipt);
   rememberPhaseStrikeDamage1061(game,exchange.enemy,result);
+  return;
+ }
+ if(lanceActivation){
+  const exchange=fireBraceDragonLance1061(game,en,reaction.card,lanceActivation);
+  if(!exchange?.receipt)throw Error('Brace needs the verified Dragon Lance Attack.');
+  const result=await roomBraceChoice(en,'settle',{cardUid,strike:exchange.receipt});
+  const proof=result.dragonLanceBrace1061,hit=exchange.lanceHit;
+  if(G()!==game||proof?.activationToken!==lanceActivation.id||proof.enemyId!==hit?.enemyId||
+     proof.hpAfter!==en.hp||proof.primaryDamage!==hit.result.actual)
+   throw Error('Brace must settle the approved Dragon Lance Attack.');
+  if(result.dragonLanceSkewer1061)window.ascDragonLanceSkewerRuntime1061.applyEnemyActivation(
+   game,'Aldric',hit,result.dragonLanceSkewer1061);
+  if(result.used)window.ascHealingSummonsRules33627.divineResolve(game,'Aldric',en,{encounter:result.encounter,log});
   return;
  }
  const exchange={enemy:en,receipt:null,card:reaction.card,wandCurse:S.wearWeapon(game,'Aldric','EQ073'),vampiric:W.vampiricSwordCopy(game,'Aldric'),
@@ -5746,7 +5810,15 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning',
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
-  if(data.ability===unyieldingStandAbility1061){
+  if(data.ability==='EQ033.Skewer'){
+   if(data.hero!==mpRole||data.fallback)return;
+   const choices=data.options.filter(option=>option.id!=='decline'),decline=data.options.find(option=>option.id==='decline');
+   if(!choices.length||!decline)return;
+   const optionId=await window.ascGameChoice.choose({title:'Dragon Lance — Skewer',message:data.prompt,
+    options:choices,cancelLabel:decline.label,signal:controller.signal});
+   answer={optionId:optionId??decline.id};
+  }
+  else if(data.ability===unyieldingStandAbility1061){
    const accepted=await confirmUnyieldingStand1061(data.prompt,controller.signal);
    answer={optionId:accepted?'redirect':'decline'};
   }

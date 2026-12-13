@@ -11,7 +11,7 @@
  if(node)module.exports=api;else root.ascDragonLanceSkewer1061=api;
 })(globalThis,(world,healing,terrain,encounters,tower,firstVisit,locations,search)=>{
  'use strict';
- const field='dragonLanceSkewer1061',op='DRAGON_LANCE_SKEWER_1061',weaponId='EQ033';
+ const field='dragonLanceSkewer1061',enemyField='dragonLanceEnemySkewer1061',op='DRAGON_LANCE_SKEWER_1061',weaponId='EQ033';
  const copy=value=>JSON.parse(JSON.stringify(value));
  const id=value=>typeof value==='string'&&value.length>0&&value.length<=160;
  const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
@@ -28,9 +28,26 @@
  function currentTurn(game){
   return heroTurn(game,game?.roomAuthority3300?game.roomAuthority3300.turnHero:game?.activeHero);
  }
+ // Enemy callers must first bind this token to an accepted Attack from the live Enemy activation.
+ function enemyTurn(game,activationToken){
+  if(!['Hero Phase','Enemy Phase','World Phase'].includes(game?.phase)||game.campaign?.downtime||game.campaign?.campaignEnded||
+     typeof activationToken!=='string'||activationToken.length>512)return null;
+  const prefix=`${world().scope(game)}:round:${Number(game.round)}:Enemy:`;
+  if(!activationToken.startsWith(prefix)||!/^[^/]+:[1-9]\d*$/.test(activationToken.slice(prefix.length)))return null;
+  return {owner:null,key:activationToken,enemy:true};
+ }
+ function enemyLedger(game){
+  const row=game?.[enemyField];
+  return row?.scope===world().scope(game)&&row.round===Number(game.round)?row:null;
+ }
  function receipt(game,hero,turn=currentTurn(game)){
-  const row=game?.[field]?.[hero];
+  const row=turn?.enemy?enemyLedger(game)?.activations?.[turn.key]?.[hero]:game?.[field]?.[hero];
   return turn&&row?.turn===turn.key?row:null;
+ }
+ function writeReceipt(game,hero,turn,row){
+  if(!turn.enemy){(game[field]??={})[hero]=row;return;}
+  const ledger=enemyLedger(game)??(game[enemyField]={scope:world().scope(game),round:Number(game.round),activations:{}});
+  (ledger.activations[turn.key]??={})[hero]=row;
  }
  function movePlan(game,hero,to,turn=currentTurn(game)){
   if(!turn)return null;
@@ -45,8 +62,9 @@
   const difficult=M.separateDifficultDeparture(origin)&&!unit.difficultPrepared;
   const sureFooting=difficult&&M.terrainFree(game,hero,origin,false),preparation=Number(difficult&&!sureFooting);
   const moveActions=1+preparation+Number(movement.caveInDeparture?.cost||0);
-  if(S.heavyMoveError(game,hero,moveActions,turn.owner))return null;
-  const hazard=E.tax(game,from,to),cost=movement.cost+hazard.cost+preparation+tower().cost(game,hero,turn.owner);
+  if(!turn.enemy&&S.heavyMoveError(game,hero,moveActions,turn.owner))return null;
+  const hazard=E.tax(game,from,to),shieldCost=turn.enemy?0:tower().cost(game,hero,turn.owner);
+  const cost=movement.cost+hazard.cost+preparation+shieldCost;
   if(cost>Math.max(0,Number(unit.actions||0)-Number(unit.attackOnlyActions||0)))return null;
   return {from,to,movement,sureFooting,moveActions,hazards:hazard.tokens,cost};
  }
@@ -63,8 +81,8 @@
   const W=world(),S=W.S,unit=S.body(game,hero);
   return !!offer&&Number(unit?.hp)>0&&!S.offBoard(unit)&&W.key(S.position(game,hero))===offer.from;
  }
- function pending(game,hero){
-  const turn=currentTurn(game),offer=receipt(game,hero,turn)?.pending;
+ function pending(game,hero,turn=currentTurn(game)){
+  const offer=receipt(game,hero,turn)?.pending;
   return atOfferOrigin(game,hero,offer)?{...offer,destinations:destinations(game,hero,turn)}:null;
  }
  function closeOffer(row){
@@ -73,24 +91,25 @@
  }
  // Call only with the settled Attack and defeat from the canonical combat resolver.
  // A grouped Attack may supply one attackId across its separate target events.
- function offer(game,attack,result,{attackId=attack?.eventId,enemyId,hpBefore}={}){
-  const hero=attack?.attackerId,turn=currentTurn(game),W=world();
+ function offer(game,attack,result,{attackId=attack?.eventId,enemyId,hpBefore,activationToken}={}){
+  const hero=attack?.attackerId,turn=activationToken===undefined?currentTurn(game):enemyTurn(game,activationToken),W=world();
   if(!turn||!W.party(game).includes(hero)||!id(attackId)||!id(enemyId)||
      attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||attack.weaponId!==weaponId||
      attack.equipmentRider1061||result?.defeated!==true||!(Number(hpBefore)>0)||!(Number(result.actual)>=Number(hpBefore)))return null;
   const before=receipt(game,hero,turn);
   if(before?.pending){
-   if(atOfferOrigin(game,hero,before.pending))return before.pending.attackId===attackId?pending(game,hero):null;
+   if(atOfferOrigin(game,hero,before.pending))return before.pending.attackId===attackId?pending(game,hero,turn):null;
    closeOffer(before);
   }
   if(before?.used||before?.declined.includes(attackId)||!destinations(game,hero,turn).length)return null;
   const row=before??{owner:turn.owner,turn:turn.key,declined:[]};
   row.pending={id:attackId,attackId,enemyId,hero,from:W.key(W.S.position(game,hero))};
-  (game[field]??={})[hero]=row;
-  return pending(game,hero);
+  writeReceipt(game,hero,turn,row);
+  return pending(game,hero,turn);
  }
  function answer(game,hero,args={},context={}){
-  const turn=currentTurn(game),row=receipt(game,hero,turn),offer=pending(game,hero);
+  const turn=context.activationToken===undefined?currentTurn(game):enemyTurn(game,context.activationToken);
+  const row=receipt(game,hero,turn),offer=pending(game,hero,turn);
   if(!offer||args?.offerId!==offer.id)return {error:'There is no current Skewer choice for this Hero.'};
   if(args.tileKey===null){
    closeOffer(row);
@@ -105,12 +124,15 @@
   row.used={attackId:offer.attackId,enemyId:offer.enemyId,from:plan.from,to:plan.to,cost:plan.cost};
   if(plan.sureFooting)terrain().terrainFree(game,hero,game.tiles[plan.from],true);
   unit.actions-=plan.cost;unit.difficultPrepared=false;
-  tower().record(game,hero,turn.owner);
-  S.recordMoveActions(game,hero,plan.moveActions,turn.owner);
+  if(!turn.enemy){
+   tower().record(game,hero,turn.owner);
+   S.recordMoveActions(game,hero,plan.moveActions,turn.owner);
+  }
   const [x,y]=plan.to.split(',').map(Number);
   Object.assign(S.position(game,hero),{x,y});
   encounters().settleMoveTax(game,plan.hazards);
-  W.heroMoved(game,hero,plan.from,{log:context.log,arrowsMove:plan.movement.arrows,caveInDeparture:plan.movement.caveInDeparture});
+  W.heroMoved(game,hero,plan.from,{log:context.log,arrowsMove:plan.movement.arrows,caveInDeparture:plan.movement.caveInDeparture,
+   enemyActivationMove1061:turn.enemy});
   context.log?.(`Dragon Lance — Skewer: ${hero} moves to ${tile.name}.`);
   const entryArgs={entryChoices:args.entryChoices},entryContext={...context,actor:hero};
   let entryReceipt=null;
@@ -123,7 +145,27 @@
   return {offerId:offer.id,cost:plan.cost,moved:[hero],tileKey:plan.to,entryReceipt,
    enemyEntries1074:[{hero,fromKey:plan.from,toKey:plan.to}]};
  }
+ function preserveEnemy(before,after){
+  const ledger=before?.[enemyField],W=world(),round=Number(after.round);
+  // A phase result can advance the round before submitting its final receipt.
+  if(!ledger||ledger.scope!==W.scope(after)||![round,round-1].includes(ledger.round)){
+   delete after[enemyField];return;
+  }
+  const activations={};
+  for(const [token,entries] of Object.entries(ledger.activations||{})){
+   const retained=Object.entries(entries).filter(([hero])=>W.party(after).includes(hero));
+   if(!retained.length)continue;
+   activations[token]=Object.fromEntries(retained.map(([hero,value])=>{
+    const row=copy(value);
+    if(row.pending&&(ledger.round!==round||!atOfferOrigin(after,hero,row.pending)))closeOffer(row);
+    return [hero,row];
+   }));
+  }
+  if(Object.keys(activations).length)after[enemyField]={scope:ledger.scope,round:ledger.round,activations};
+  else delete after[enemyField];
+ }
  function preserve(before,after){
+  preserveEnemy(before,after);
   const turn=currentTurn(after);
   const retained=Object.entries(before?.[field]||{}).filter(([hero,row])=>{
    const active=turn||heroTurn(after,row?.owner,{dormant:true});
@@ -137,5 +179,5 @@
   }));
  }
  function expire(game){preserve(game,game)}
- return {field,op,weaponId,currentTurn,receipt,movePlan,destinations,pending,offer,answer,preserve,expire};
+ return {field,enemyField,op,weaponId,currentTurn,enemyTurn,receipt,movePlan,destinations,pending,offer,answer,preserve,expire};
 });
