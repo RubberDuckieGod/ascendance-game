@@ -188,6 +188,6 @@ test('physical stock protects legacy crafting without reclassifying established 
  assert.equal(artifacts.length,10);
  for(const row of artifacts){
   const quote=rules.equipmentResultStock({equipmentDecks:{}},row);
-  assert.deepEqual(quote,['CR113','CR118','CR122'].includes(row.id)?{named:true}:{},row.id);
+  assert.deepEqual(quote,['CR109','CR113','CR118','CR122'].includes(row.id)?{named:true}:{},row.id);
  }
 });
