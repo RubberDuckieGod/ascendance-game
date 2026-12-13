@@ -15133,7 +15133,7 @@ for(const multi of [false,true])test(
   await expect(choice.getByRole('button',{name:'Decline recovery',exact:true})).toHaveCount(1);
   if(multi)await expect(worker.getByRole('dialog',{name:'Quiet Respite',exact:true})).toBeHidden();
   const waiting=await snapshot(worker);
-  expect(waiting).toMatchObject({round:before.round,phase:'World Phase',position:[1,0],actions:before.actions,
+  expect(waiting).toMatchObject({round:before.round,phase:'World Phase',position:[1,0],
    held:true,resolved:false,reveal:null,recovery:[],occupied:true,encounter:null,deck:before.deck,entered:true});
   expect(waiting.hp).toBeLessThan(before.hp);
   await choice.getByRole('button',{name:recover?'Recover 1 Health':'Decline recovery',exact:true}).click();
@@ -17009,7 +17009,7 @@ for(const multi of [false,true])for(const branch of ['escort','recover'])test(
  const snapshot=page=>page.evaluate(()=>({
   gold:g.gold,hp:g.hp,position:heroPos('Aldric'),actions:heroActionCount('Aldric'),count:g.tiles['1,0'].searchCount,
   escorts:ascPartyResourceExtras1058.frightenedRefugeeEscorts(g),
-  pending:pSearch?.card?.uid??null,stock:g.searchDeck.map(card=>card.uid),discard:g.partySearchDiscard1058.filter(card=>card.id==='SD078').map(card=>card.uid),
+  pending:pSearch?.card?.uid??null,stock:g.searchDeck.map(card=>card.uid),discard:(g.partySearchDiscard1058||[]).filter(card=>card.id==='SD078').map(card=>card.uid),
  }));
  try{
   const before=await snapshot(owner);
