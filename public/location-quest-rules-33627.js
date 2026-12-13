@@ -267,9 +267,13 @@ function freshTracksTargets(g,tileKey){
    id:String(enemy.roomEnemyId3301||world.uid(g,enemy)),enemy,name:enemy.name,location:tile.name,
   })));
 }
-function applyFreshTracks(g,tileKey,hero,enemyId,log){
- const tile=g.tiles?.[tileKey];
- if(tile?.id!=='L001'||!revealChoicePending(g,hero,tile))return {error:'Only the revealing Hero may resolve Fresh Tracks this Round.'};
+function phaseFreshTracksPending(g,hero,tileKey){
+ const tile=g.tiles?.[tileKey],position=pos(g,hero);
+ return ['Enemy Phase','World Phase'].includes(g.phase)&&tile?.id==='L001'&&tile.weatheredMapReveal1061===true&&
+  !tile.revealResolved&&tile.revealingHero33627===hero&&tile.revealedRound33627===g.round&&
+  Number(body(g,hero)?.hp)>0&&position&&`${position.x},${position.y}`===tileKey;
+}
+function finishFreshTracks(g,tileKey,enemyId,log){
  const targets=freshTracksTargets(g,tileKey),target=targets.find(row=>row.id===enemyId);
  if(targets.length?!target:enemyId!=null)return {error:'Choose a living Enemy in a connected revealed Location for Fresh Tracks.'};
  if(target){
@@ -280,6 +284,17 @@ function applyFreshTracks(g,tileKey,hero,enemyId,log){
   'Fresh Tracks: no Enemy in a connected revealed Location.';
  if(log)log(message);else append(g,message);
  return {enemyId:target?.id??null};
+}
+function applyFreshTracks(g,tileKey,hero,enemyId,log){
+ const tile=g.tiles?.[tileKey];
+ if(tile?.id!=='L001'||!revealChoicePending(g,hero,tile))return {error:'Only the revealing Hero may resolve Fresh Tracks this Round.'};
+ return finishFreshTracks(g,tileKey,enemyId,log);
+}
+function applyPhaseFreshTracks(g,tileKey,hero,enemyId,log){
+ if(!phaseFreshTracksPending(g,hero,tileKey))return {error:'Fresh Tracks requires the current Forced Movement into Forest Path.'};
+ const outcome=finishFreshTracks(g,tileKey,enemyId,log);
+ if(!outcome.error)markReveal(g,tileKey,hero);
+ return outcome;
 }
 function applyLooseStones(g,tileKey,hero,choice,log=line=>append(g,line)){
  const tile=g.tiles?.[tileKey],unit=body(g,hero);
@@ -1405,5 +1420,5 @@ function preserve(before,next,context={}){
   }
   return null;
  }
-return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,validateQ002WagonRaids,q002WagonRaidField,q002WagonEligibility,q002Victory,q002WagonsDestroyed,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q006PrisonPensRoute,q006PrisonPensConnection,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
+return {activateWeatheredMapReveal,supplyRecoveryRevealTitle,supplyRecoveryChoice,optionalRecoveryRevealTitle,optionalRecoveryChoice,recoveryRevealTitle,revealChoiceTitle,revealChoicePending,revealChoiceSite,freshTracksTargets,applyFreshTracks,phaseFreshTracksPending,applyPhaseFreshTracks,applyLooseStones,weatheredFogPhaseReveal,q068RouteLocations,q068LocationAvailable,q068RouteLink,q068RequiredConnection,q054SaltCryptPassage,beaconOp,beaconTravelEffect,beaconLit,q003WatchtowerEnemyAvailable,beaconCost,grantBeaconInstructions,captiveRescueActive,hiddenPrisonRouteBonus,beaconEligibility,lightBeacon,beaconLightReceipt,beaconVictory,constrainBeaconCrystal,q002Active,q002ManifestAvailable,claimQ002Manifest,returnQ002Manifest,constrainQ002ManifestResources,preserveQ002Manifest,restoreQ002StrongboxKey,finishQ002StrongboxVictory,q002StrongboxOpenError,openQ002Strongbox,repairQ002StrongboxError,settleQ002StrongboxRepair,raidQ002WagonAtStart,validateQ002WagonRaids,q002WagonRaidField,q002WagonEligibility,q002Victory,q002WagonsDestroyed,moveQ002Wagon,preserveQ002Wagons,validateQ002Round,q001Active,q001ObjectiveEligibility,spendQ001Objective,preserveQ001Objectives,enemyPortraitId,claimQ001WorldPhase,validateQ001Round,preserveQ001WorldPhase,cardId,locationInPlay,explorationRelics1061,q003PortalRequiredConnection,caveEntranceRequiredConnection,caveEntranceReservedExit,caveEntranceReservationNear,caveEntranceReservedIssue,q006PrisonPensRoute,q006PrisonPensConnection,q009RouteLink,q009RouteRequiredConnection,q051ShrineRouteLink,q051ShrineRequiredConnection,q055RouteIds,q055RequiredConnection,q055RouteLink,q055RoutePlacementIssue,releaseQ055Chainworks,preserveQ055Route,q056BeaconVaultAvailable,releaseQ056BeaconVault,preserveQ056BeaconVault,q059RouteIds,q059RouteNeed,q059LocationAvailable,q059RequiredConnection,q059RoutePlacementIssue,releaseQ059Deepheart,releaseQ059LeviathanHeart,reconcileQ059Gates,preserveQ059Gates,q071RouteNeed,q071RouteIds,q071LocationAvailable,q071RequiredConnection,q071RoutePlacementIssue,releaseQ071CrownChamber,preserveQ071Gate,q060RouteLink,q060RequiredConnection,q060RoutePlacementIssue,q060SuppressesEncounter,suppressesFinaleEncounter,reservedLocationIds,repairLocationPool,q034PerchAvailable,q034PerchPlacementIssue,q035HasMasterKey,q035Qualifying,q035RevealNeed,q035RevealedRoute,q035LocationAvailable,q035RequiredConnection,q038RouteLink,q038Wilderness,q038RevealedWilderness,q038LocationAvailable,q027RelayVaultRequiredConnection,q027RelayOp,q027RelayApproach,revealQ027RelayApproach,q027RelayConnectionBlocked,preserveQ027RelayApproach,q027RelayOptions,useQ027RelayApproach,q039RequiredConnection,q045RequiredConnection,q047Approach,q047RouteLocations,q047RouteLink,q047RecordGateEntry,q047LocationAvailable,q047RequiredConnection,preserveQ047Gate,q063LocationAvailable,q063RoutePlacementIssue,crownshardVaultRequiredConnection,placementIssue,keyId,questId,locationId,body,pos,active,raider,awardRaiderKey,captureRaiders,reconcileDefeats,armoryEligibility,openArmory,markReveal,grantRevealArmor,grantRevealInspired,grantNextTurnInspired,metadata,constrainKeyResources,preserve};
 });

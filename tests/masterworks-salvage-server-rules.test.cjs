@@ -122,6 +122,70 @@ function salvageCopy(game, hero, sequence, source) {
  return match.itemRef;
 }
 
+test('LT083 Stonebrook merchant buys one owned Gland for 10 Gold and persists the sale', async () => {
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'asc-spider-silk-gland-sale-'));
+ const players = [];
+ let host;
+ try {
+  const port = await reservePort(), {game} = fixture(), id = 'LT083';
+  const gland = item('loot', id), fang = item('loot', 'LT091');
+  const file = path.join(dir, room + '.json');
+  game.inventory.Aldric = [gland, fang];
+  game.lootDeck = ['LT054', 'LT054', 'LT039'];
+  await fs.writeFile(file, JSON.stringify({state: {game, adventureStarted32723: true}}));
+  host = await startHost(dir, port);
+  const seller = await connect(port, 'Aldric'), peer = await connect(port, 'Seraphine');
+  players.push(seller, peer);
+  const view = ({inventory, gold, lootDeck, lootDiscard}) => ({inventory, gold, lootDeck, lootDiscard});
+  const read = async player => view((await player.state()).data.game);
+  const before = await read(peer);
+  assert.deepEqual(before.inventory.Aldric, [gland, fang]);
+  assert.equal(downtimeResources.salePrice(game, merchant.definition(id, 'loot')), 10);
+  const prepare = async (commandId, price) => {
+   const {resource} = (await seller.available()).data;
+   const {lore, evidence, partyResources1058, goldLedger1067, ...resources} = structuredClone(resource.resources);
+   resources.inventory.Aldric = resources.inventory.Aldric.filter(row => row.id !== id);
+   resources.gold += price;
+   return {id: commandId, round: game.round, baseSeq: resource.seq, resources, reason: 'inventory-sale'};
+  };
+  const offPrice = await seller.command(await prepare('bad-price', 12), 'RESOURCE_COMMAND');
+  assert.equal(offPrice.type, 'RESOURCE_COMMAND_REJECTED');
+  const foreign = await peer.command(await prepare('foreign-sale', 10), 'RESOURCE_COMMAND');
+  assert.equal(foreign.type, 'RESOURCE_COMMAND_REJECTED');
+  assert.deepEqual(await read(seller), before);
+
+  await fs.mkdir(file + '.tmp');
+  try {
+   const rejected = await seller.command(await prepare('gland-sale', 10), 'RESOURCE_COMMAND');
+   assert.equal(rejected.type, 'RESOURCE_COMMAND_REJECTED');
+   assert.match(rejected.data.reason, /could not be saved/);
+   assert.deepEqual(await read(peer), before);
+  } finally { await fs.rmdir(file + '.tmp'); }
+
+  const command = await prepare('gland-sale', 10);
+  const sold = await seller.command(command, 'RESOURCE_COMMAND');
+  assert.equal(sold.type, 'RESOURCE_COMMAND_ACK', sold.data.reason);
+  const after = {...before, inventory: {...before.inventory, Aldric: [fang]}, gold: before.gold + 10};
+  assert.deepEqual(await read(seller), after);
+  assert.deepEqual(await read(peer), after);
+  assert.deepEqual(view(JSON.parse(await fs.readFile(file, 'utf8')).state.game), after);
+  assert.equal((await seller.command(command, 'RESOURCE_COMMAND')).data.duplicate, true);
+  assert.deepEqual(await read(peer), after);
+
+  seller.socket.terminate();
+  peer.socket.terminate();
+  await stopHost(host);
+  host = await startHost(dir, port);
+  const rejoined = await connect(port, 'Aldric', seller.token);
+  players.push(rejoined);
+  assert.deepEqual(await read(rejoined), after);
+ } finally {
+  for (const player of players) player.socket.terminate();
+  await stopHost(host);
+  await fs.rm(dir, {recursive: true, force: true});
+ }
+});
+
 test('EQ138 buys the physical Brigandine Vest, requires unequipping, and salvages it for one Refined Iron',async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'asc-brigandine-custody-')),players=[];
  let host;
