@@ -130,6 +130,7 @@ function basicWeaponFollowUpKind1061(hero,card){
   return !hosted&&hero==='Mira'&&card.id==='H010-001'&&paid?.card.uid===card.uid&&
    status?.wearWeapon(game,hero,'EQ011')?'vanguard-cleave':null;
  }
+ if(status?.wearWeapon(game,hero,'EQ035'))return 'glaive-sweeping-arc';
  if(status?.wearWeapon(game,hero,'EQ011'))return 'vanguard-cleave';
  if(status?.wearWeapon(game,hero,'EQ041')&&!twinStrikeUsed1061(hero))return 'twinfang-blades';
  if(status?.wearWeapon(game,hero,'EQ048')&&!rapidShotUsed1061(hero))return 'recurve-bow';
@@ -222,6 +223,18 @@ function finishPaidCleave1061(hero,receipt,finish){
  const {primary,attack}=attempt.cleave;
  return chooseBasicCleave1061(hero,primary,attempt,attack).then(result=>result===false?false:finish(true));
 }
+function chooseGlaiveSweepingArc1061(hero,primary,attempt){
+ const game=attempt.game,world=globalThis.ascEnemyWorld1074,runtime=globalThis.ascEnemyRuntime1074;
+ const hit=runtime.glaiveSweepingArcPrimary1061(hero,primary.en);
+ if(!hit||!runtime.settleGlaiveSweepingArc1061(hero,primary.en,null))return;
+ const {tileKey,event,copyId}=hit;
+ const available=()=>world.glaiveSweepingArcTargets1061(game,tileKey,primary.en).map(en=>({en,t:primary.t}));
+ return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ035',available,
+  eligible:()=>world.glaiveSweepingArcBasic1061(game,tileKey,event)===copyId,
+  resolve:(_hero,target)=>runtime.settleGlaiveSweepingArc1061(hero,primary.en,target.en),
+  title:'Glaive of the Eclipse — Sweeping Arc',decline:'Decline Sweeping Arc',
+  message:'Choose another Enemy in the Attack target’s Location to deal 2 Damage.'});
+}
 async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp,paid},rule){
  const world=globalThis.ascEnemyWorld1074,status=globalThis.ascStatusRules33627;
  const targets=rule.available();
@@ -255,7 +268,7 @@ async function chooseBasicWeaponAttack1061(hero,primary,{game,followUp,paid},rul
    const target=selected&&rule.available().find(row=>row.en===selected.en&&row.t===selected.t);
    if(!target)return false;
    followUp.waiting=false;
-   attack(target);
+   if(attack(target)===false&&rule.weapon==='EQ035')return false;
   }
   followUp.abandoned=false;
  }finally{
@@ -557,7 +570,9 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
    const other=secondEnemy(q,en);if(other)directEnemy(h,{en:other,t:q.t},1,'Halberd — Sweeping Strike');
   }
  }
- if(eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
+ const namedGlaive=forBasic&&c.id==='BASIC'&&basicWeaponFollowUp1061?.hero===h&&
+  basicWeaponFollowUp1061.game===G()&&basicWeaponFollowUp1061.followUp.weaponKind==='glaive-sweeping-arc';
+ if(!namedGlaive&&eq(h,'EQ035')&&damage>0){let other=secondEnemy(q,en);if(other&&confirm(`Glaive of the Eclipse — Sweeping Arc: deal 2 damage to ${other.name}?`))directEnemy(h,{en:other,t:q.t},2,'Sweeping Arc')}
  if(dead&&eq(h,'EQ039')){logx("Assassin's Dirk — Silent Killer: move up to 2 connected Locations.");freeMove(h,'Silent Killer',2)}
  if(damage>0&&eq(h,'EQ042')&&!globalThis.ascEnemyRuntime1074?.handles(en)&&
     (typeof mpMode==='undefined'||mpMode!=='remote'||!mpRoom)&&globalThis.ascShadowfangFadeAway1061)
@@ -589,6 +604,7 @@ function afterExtraAttack(h,c,q,damage,dead,ctx,forBasic=false){let en=q?.en,s=e
  if(eq(h,'EQ047')&&sameLocEnemyCount(h)===0&&confirm('Elven Longbow — Graceful Shot: move to a connected revealed Location?'))freeMove(h,'Graceful Shot',1);
  if(dead&&!en.enemyState1074?.defeatProcessed&&globalThis.ascEnemyWorld1074?.shadowleatherFade(G(),h,en))
   logx(`Shadowleather Coat — Fade Away: ${globalThis.heroDisplayName?.(h)||h} gains Hidden.`);
+ if(namedGlaive)return chooseGlaiveSweepingArc1061(h,q,basicWeaponFollowUp1061);
  if(en.hp>0&&globalThis.ascStatusRules33627?.wearWeapon(G(),h,'EQ041')&&
     !equipmentFollowupsInFlight.has(h+':EQ041')&&!twinStrikeUsed1061(h)){
   const named=basicWeaponFollowUp1061;

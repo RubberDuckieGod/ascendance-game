@@ -423,6 +423,31 @@ for(const weapon of ['EQ031','EQ035'])test(`${weapon} Long Reach follows up to t
  }
 });
 
+test('EQ035 Sweeping Arc deals fixed direct Damage to one distinct visible Enemy after a legal zero-damage Basic Attack',()=>{
+ const g=fixture('Aldric');
+ g.equipped.Aldric.Weapon='EQ035';
+ g.tiles['0,0'].edges={E:1};
+ const enemy=(id,uid,armor=1,conditions=[])=>({...W.C.get(id),enemyId:id,enemyUid1074:uid,hp:20,max:20,armor,conditions,enemyState1074:{}});
+ const primary=enemy('E031','primary'),chosen=enemy('E001','chosen',50),hidden=enemy('E001','hidden',1,['Hidden']),
+  other=enemy('E001','other'),offTile=enemy('E001','outside');
+ g.tiles['0,0'].enemies=[offTile];
+ g.tiles['0,0'].revealed=true;
+ g.tiles['1,0']={edges:{W:1},revealed:true,enemies:[primary,chosen,hidden,other]};
+ const attack={eventId:'one-basic',attackerId:'Aldric',attackerKind:'hero',weaponId:'EQ035',equipmentCard1061:'BASIC',
+  isAttack:true,weaponAttack:true,equipmentBasic1061:'EQ035',melee:true,ranged:false,damageType:'Physical'};
+ const select=target=>({copyId:'EQ035',targetId:target?W.arcLightningTargetId(g,target):null});
+ assert.equal(W.damageEnemy(g,primary,8,attack).damage,0);
+ assert.deepEqual(W.glaiveSweepingArcTargets1061(g,'1,0',primary),[chosen,other]);
+ for(const badTarget of [primary,hidden,offTile])
+  assert.ok(W.resolveGlaiveSweepingArc1061(g,'1,0',primary,attack,select(badTarget)).error);
+ assert.equal(W.resolveGlaiveSweepingArc1061(g,'1,0',primary,attack,select(null)),null);
+ assert.ok(W.resolveGlaiveSweepingArc1061(g,'1,0',primary,{...attack,grant:{byHero:'Aldric'}},select(chosen)).error);
+ assert.ok(W.resolveGlaiveSweepingArc1061(g,'1,0',primary,{...attack,equipmentCard1061:'H001-003'},select(chosen)).error);
+ assert.deepEqual(W.resolveGlaiveSweepingArc1061(g,'1,0',primary,attack,select(chosen)),
+  {enemyId:'chosen',tileKey:'1,0',hpBefore:20,hpAfter:18,damage:2,defeated:false});
+ assert.deepEqual([primary.hp,chosen.hp,hidden.hp,other.hp,offTile.hp],[20,18,20,20,20]);
+});
+
 test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
  const g=fixture('Aldric');
  g.equipped.Aldric.Weapon='EQ070';
@@ -815,7 +840,8 @@ test('EQ030 Steel Spear hosted modal answers a voluntary cancel as Decline Brace
  let release;
  const context={
   AbortController,mpRoom:'spear-room',choiceAnswers:new Map(),enemyChoicePickers:new Map(),
-  Coordinated:{},Charge:{},unyieldingStandAbility1061:'H001.UnyieldingStand',phaseFreshTracksAbility1061:'L001.FreshTracks',
+  Coordinated:{},Charge:{},unyieldingStandAbility1061:'H001.UnyieldingStand',
+  phaseFreshTracksAbility1061:'L001.FreshTracks',quietRespiteAbility1061:'L003.QuietRespite',
   mpSend(type,payload){responses.push({type,...payload})},
   window:{ascGameChoice:{confirm(choice){choices.push(choice);return new Promise(resolve=>{release=resolve})}}},
  };

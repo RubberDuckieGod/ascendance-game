@@ -26436,6 +26436,92 @@ test(`${weapon} room Long Reach authority validates its own range, paid Action a
  verify(await read(restored),true);
 });
 
+test('EQ035 room Sweeping Arc settles a fully prevented Basic, a distinct secondary and a declined second Attack',async()=>{
+ const gear=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra',copyId='glaive-physical-basic';
+ const item={id:'EQ035',key:'equipment:EQ035',kind:'equipment',qty:1};
+ const {a:owner,b:peer,name}=await room('E031',{enemy:{hp:20,max:20,armor:1},setup(g,primary){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra.Weapon='EQ035';g.inventory.Lyra=[item];g.equipmentDecks={Legendary:[]};
+  g.equippedInstances1061={Lyra:{Weapon:{...item,instanceId:copyId}}};
+  const raider=(name,hp,conditions=[])=>({...copy(C.get('E001')),name,hp,max:hp,armor:50,enemyId:'E001',
+   enemyUid1074:`glaive-${name}`,conditions,enemyState1074:{}});
+  g.tiles['0,0'].enemies=[];
+  g.tiles['1,0'].enemies=[raider('Other Location',9)];
+  g.tiles['2,0'].enemies=[primary,raider('Chosen Raider',6),raider('Other Raider',8),raider('Fragile Raider',2),raider('Hidden Raider',9,['Hidden'])];
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const at=(game,key,name)=>game.tiles[key].enemies.find(unit=>unit.name===name);
+ const initial=await read(owner),primaryId=initial.tiles['2,0'].enemies[0].roomEnemyId3301;
+ const idOf=(key,label)=>at(initial,key,label).roomEnemyId3301;
+ const chosenId=idOf('2,0','Chosen Raider'),otherId=idOf('2,0','Other Raider');
+ const build=(game,secondary)=>{
+  const primary=W.find(game,primaryId,false).en;
+  const amount=Math.max(1,gear.preview(game,hero,{key:'2,0'}).attackValue-primary.armor);
+  return damagePacket(game,amount,{attackerKind:'hero',weaponId:'EQ035',equipmentCard1061:'BASIC',weaponAttack:true,
+   equipmentBasic1061:'EQ035',glaiveSweepingArc1061:{copyId,targetId:secondary}},primaryId);
+ };
+ const health=game=>Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies.map(unit=>[unit.name,unit.hp])));
+ const verify=(game,actions,expected)=>{
+  assert.equal(game.lyra.actions,actions);
+  assert.deepEqual(health(game),expected);
+  assert.deepEqual(game.inventory.Lyra,[item]);
+  assert.equal(game.equipped.Lyra.Weapon,'EQ035');
+  assert.equal(game.equippedInstances1061.Lyra.Weapon.instanceId,copyId);
+  assert.deepEqual(game.equipmentDecks.Legendary,[]);
+ };
+ const first=build(initial,chosenId);
+ assert.equal(first.event.afterDamage,0,'E031 fully prevents the legal Physical Basic Attack');
+ const request=(actor,id,event=first.event,changes=first.changes)=>actor.rpc('COMBAT_COMMAND','',{id,changes,enemyEvents1074:[event]});
+ assert.equal((await request(peer,'glaive-other-owner')).type,'COMBAT_COMMAND_REJECTED');
+ for(const [id,targetId] of [['primary',primaryId],['off-tile',idOf('1,0','Other Location')],['hidden',idOf('2,0','Hidden Raider')]]){
+  const event=copy(first.event);event.attack.glaiveSweepingArc1061.targetId=targetId;
+  assert.equal((await request(owner,`glaive-${id}`,event)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ const wrongCopy=copy(first.event);wrongCopy.attack.glaiveSweepingArc1061.copyId='other-copy';
+ assert.equal((await request(owner,'glaive-wrong-copy',wrongCopy)).type,'COMBAT_COMMAND_REJECTED');
+ assert.equal((await request(owner,'glaive-extra-enemy',first.event,[{enemyId:otherId,hpDelta:-2}])).type,'COMBAT_COMMAND_REJECTED');
+ verify(await read(peer),initial.lyra.actions,health(initial));
+ const delta=[{enemyId:chosenId,hpDelta:-2}],file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await request(owner,'glaive-same-command',first.event,delta);
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Sweeping Arc could not be saved/);
+  verify(await read(peer),initial.lyra.actions,health(initial));
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const settled=await request(owner,'glaive-same-command',first.event,delta);
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ assert.ok(settled.data.applied.some(row=>row.enemyId===chosenId&&row.hpBefore-row.hpAfter===2));
+ const afterSweep={...health(initial),'Chosen Raider':4};
+ const swept=await read(peer);
+ verify(swept,initial.lyra.actions-1,afterSweep);
+ assert.equal((await request(owner,'glaive-same-command',first.event,delta)).data.duplicate,true);
+ const alternate=copy(first.event);alternate.attack.glaiveSweepingArc1061.targetId=otherId;
+ assert.equal((await request(owner,'glaive-old-event',alternate,[{enemyId:otherId,hpDelta:-2}])).type,'COMBAT_COMMAND_REJECTED');
+ const second=build(swept,null);
+ assert.ok(second.event.afterDamage>0,'E031 already used the prevention');
+ const decline=await request(owner,'glaive-decline',second.event,second.changes);
+ assert.equal(decline.type,'COMBAT_COMMAND_ACK',decline.data.reason);
+ const afterDecline={...afterSweep,[initial.tiles['2,0'].enemies[0].name]:20-second.event.afterDamage};
+ const declined=await read(peer);
+ verify(declined,initial.lyra.actions-2,afterDecline);
+ const fragileId=idOf('2,0','Fragile Raider'),third=build(declined,fragileId);
+ const lethal=await request(owner,'glaive-final-action',third.event,[...third.changes,{enemyId:fragileId,hpDelta:-2,remove:true}]);
+ assert.equal(lethal.type,'COMBAT_COMMAND_ACK',lethal.data.reason);
+ assert.ok(lethal.data.applied.some(row=>row.enemyId===fragileId&&row.removed));
+ const final={...afterDecline,[initial.tiles['2,0'].enemies[0].name]:20-second.event.afterDamage-third.event.afterDamage};
+ delete final['Fragile Raider'];
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ verify(saved,0,final);
+ assert.equal(saved.heroKills3259?.Lyra,1);
+ assert.equal((await read(peer)).passedHeroes32521?.Lyra,true);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ verify(await read(restored),0,final);
+});
+
 test('EQ030 room Brace binds the exact Spiked Shield Enemy-phase Push and the receiving wearer',async()=>{
  const from='0,0',to='1,0',bearer='Lyra',pushId='shield-push-into-steel-spear',braceId='spear-brace-after-shield-push';
  const {a:worker,b:wearer}=await room('E001',{owner:'Aldric',peer:bearer,enemy:{hp:3,max:3,armor:0,attack:0,move:0},setup(g){
