@@ -6925,6 +6925,7 @@ function commitSteelSpearBraceTempo1061(game,job){
  }
 }
 function commitPhaseReactions1061(game,job){
+ commitPhaseDragonLanceSkewer1061(game,job);
  commitPhaseStormcleaver1061(game,job);
  for(const use of phaseEncounterPiercingUses1061(job))enemyWorld1074.rememberEncounterPiercing(game,use.hero,use.pierce,use.eventId);
  commitPhaseChannelAttacks1061(game,job);
@@ -7038,10 +7039,21 @@ function answerPhaseDragonLanceSkewer1061(choice,option,job){
  const row=dragonLanceSkewer1061.receipt(trial,hero,dragonLanceSkewer1061.enemyTurn(trial,activationToken));
  if(!row)return {error:'The room could not retain the approved Skewer Move.'};
  const receipt={activationToken,attackId:offer.attackId,enemyId,tileKey,...(entryChoices?{entryChoices}:{})};
- (job.dragonLanceEnemyChoices1061??=new Map()).set(JSON.stringify([activationToken,hero]),{hero,activationToken,row:clone3301(row)});
+ (job.dragonLanceEnemyChoices1061??=new Map()).set(JSON.stringify([activationToken,hero]),{
+  hero,activationToken,scope:enemyWorld1074.scope(trial),round:trial.round,row:clone3301(row),
+ });
  play.settled={...play.settled,dragonLanceSkewer1061:receipt};
  play.skewerChoice=null;
  return play.settled;
+}
+function commitPhaseDragonLanceSkewer1061(game,job){
+ const scope=enemyWorld1074.scope(game),field=dragonLanceSkewer1061.enemyField;
+ for(const record of job?.dragonLanceEnemyChoices1061?.values()||[]){
+  if(record.scope!==scope||![game.round,game.round-1].includes(record.round))continue;
+  if(game[field]?.scope!==scope||game[field].round!==record.round)
+   game[field]={scope,round:record.round,activations:{}};
+  (game[field].activations[record.activationToken]??={})[record.hero]=clone3301(record.row);
+ }
 }
 function offerPhaseDragonLanceSkewer1061(r,rn,job,id,trial,play,answer,reject){
  const proof=play.settled?.dragonLanceBrace1061;
@@ -16786,6 +16798,7 @@ wss.on('connection',ws=>{
    const q002WagonRaidChanged=!isDeepStrictEqual(priorGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField],resolvedGame.campaign?.q002?.[locationQuest33627.q002WagonRaidField]);
    const q006Round=!failedQuestReset3302&&q006Live&&resolvedGame.round>t.round;
    const phaseSaveSource=(q006Terminal||q006Round?'The Q006 Prisoner phase':null)||(q002WagonDefeat?'The Q002 Wagon defeat':q002WagonRaidChanged?'Q002 Wagon Supply':null)||(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
+    (phaseReactions?.dragonLanceEnemyChoices1061?.size?'Dragon Lance Skewer':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseStormcleaverCounters1061(phaseReactions).length?'Stormcleaver':null)||
