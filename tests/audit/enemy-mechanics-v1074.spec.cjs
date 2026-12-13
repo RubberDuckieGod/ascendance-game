@@ -234,6 +234,7 @@ function fixture(options={}){
  if(options.encounterCard){
   const encounter=structuredClone(ENCS.find(card=>card.id===options.encounterCard));
   if(options.encounterFixedSeverity!==undefined)encounter.fixedSeverity=options.encounterFixedSeverity;
+  if(options.encounterCopyUid)encounter.uid=options.encounterCopyUid;
   g.encDeck=[encounter];g.encDiscard=[];
  }
  if(options.caseArea){
@@ -15377,6 +15378,85 @@ for(const multi of [false,true])test(
   await info.attach('quiet-respite-crushing-blow-entry',{contentType:'application/json',
    body:JSON.stringify({multi,choice:recover?'recover':'decline',before,waiting,after,rejoined:await snapshot(owner)})});
  }finally{await room.close();await completion?.catch(()=>{})}
+});
+
+for(const hosted of [false,true])test(
+ `EN002 ${hosted?'hosted':'solo'} normal Woodland Clearing First Visit resolves pre-setup damage and linked combat reward`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q003',party:['Aldric','Lyra'],actor:'Aldric',round:3,
+  questState:{activeEvent:'WE001',questStatus:{Q003:'Available'}},
+  equipped:{Aldric:{Weapon:'EQ119'},Lyra:{Weapon:'EQ009'}},cards:{Aldric:[],Lyra:[]},
+  encounterCard:'EN002',encounterFixedSeverity:5,encounterCopyUid:'arrows-from-the-trees-native',
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [owner]=room.pages;
+ const uid='arrows-from-the-trees-native',key='1,0';
+ const state=page=>page.evaluate(tileKey=>{
+  const W=ascEnemyWorld1074,held=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN002');
+  const live=W.all(g).filter(({en})=>held?.enemyIds.includes(en.roomEnemyId3301));
+  return {gold:g.gold,visited:!!g.tiles[tileKey].visited,health:{
+   Aldric:ascStatusRules33627.body(g,'Aldric').hp,Lyra:ascStatusRules33627.body(g,'Lyra').hp,
+  },positions:{Aldric:W.key(ascStatusRules33627.position(g,'Aldric')),Lyra:W.key(ascStatusRules33627.position(g,'Lyra'))},
+   pending:pEnc?.card?.id==='EN002'?{hero:pEnc.origin.hero,source:pEnc.source,uid:pEnc.card.uid,
+    severity:pEnc.severity??pEnc.roll}:null,
+   held:held?{uid:held.card?.uid??null,stage:held.stage,hero:held.hero,ids:held.enemyIds}:null,
+   enemies:live.map(({en})=>({id:en.roomEnemyId3301,kind:enemyId322(en),hp:en.hp})),
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),
+  };
+ },key);
+ const enter=page=>page.locator('#board .tile[data-key="1,0"] .tname').click();
+ const attack=async (page,name,remaining)=>{
+  await page.locator('#attack').click();
+  const chooser=page.getByRole('dialog',{name:'Choose attack target',exact:true});
+  if(remaining>1||await chooser.isVisible())
+   await chooser.getByRole('button',{name:new RegExp('^'+name+'\\b')}).first().click();
+ };
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({deck:[uid],discard:[],pending:null,visited:false});
+  await enter(owner);
+  await expect.poll(()=>state(owner)).toMatchObject({pending:{hero:'Aldric',source:'First Visit',uid,severity:5},
+   positions:{Aldric:key,Lyra:'0,0'},health:before.health,enemies:[],discard:[],deck:[]});
+  await owner.locator('#resolveEnc').click();
+  const wounded={Aldric:before.health.Aldric-1,Lyra:before.health.Lyra-1};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject({
+   health:wounded,visited:true,pending:null,gold:before.gold,discard:[],
+   held:{uid,stage:'combat',hero:'Aldric'},
+   enemies:[{kind:'E002',hp:5},{kind:'E002',hp:5},{kind:'E004',hp:4}],
+  });
+  const opened=await state(owner);
+  if(hosted){
+   const saved=await canonical(owner);
+   expect(saved.hp).toBe(wounded.Aldric);
+   expect(saved.lyra.hp).toBe(wounded.Lyra);
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[1])).toMatchObject({health:wounded,held:opened.held});
+  }
+  for(const count of [3,2]){
+   await attack(owner,'Goblin Archer',count);
+   await expect.poll(async()=>(await state(owner)).enemies.length).toBe(count-1);
+   expect(await state(owner)).toMatchObject({gold:before.gold,discard:[],held:opened.held});
+  }
+  if(hosted)await owner.evaluate(()=>ascRoomTurn33618.end());
+  const ally=await claim(room,'Lyra');
+  await enter(ally);
+  await expect.poll(()=>state(ally)).toMatchObject({pending:null,positions:{Aldric:key,Lyra:key},
+   enemies:[{kind:'E004',hp:4}],held:opened.held});
+  await attack(ally,'Goblin Scout',1);
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject({
+   pending:null,health:wounded,gold:before.gold+20,discard:[uid],enemies:[],held:{stage:'resolved',uid:null},
+  });
+  if(hosted){
+   const saved=await canonical(ally);
+   expect(saved.gold).toBe(before.gold+20);
+   expect(saved.encDiscard.map(card=>card.uid)).toEqual([uid]);
+  }
+  await info.attach('en002-native-first-visit',{body:JSON.stringify({hosted,before,opened,settled:await state(ally)}),
+   contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 for(const scenario of ['choose','decline','occupied'])test(

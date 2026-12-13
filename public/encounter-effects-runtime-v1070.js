@@ -94,7 +94,7 @@ function install(){
    }finally{busy=false}
   }
   const localSearchGold=!boundRoom()&&searchGold?.linked(g,pending);
-  if(!R.supports(pending)){
+  if(!R.supports(pending,g)){
    if(!localSearchGold)return before.apply(this,arguments);
    const known=new Set(window.ascEnemyWorld1074.all(g,true).map(row=>row.uid));
    const result=await before.apply(this,arguments);
