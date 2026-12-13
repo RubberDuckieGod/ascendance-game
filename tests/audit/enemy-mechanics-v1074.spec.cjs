@@ -15034,6 +15034,55 @@ for(const multi of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(
+ `SD005 ${multi?'hosted':'solo'} Weathered Map lets the entrant resolve Fresh Tracks during actual E010 Crushing Blow`,async({browser},info)=>{
+ const hero='Lyra';
+ const room=await setup(browser,{quest:'Q005',party:['Aldric',hero],heroes:{Aldric:{key:'-2,0'},Lyra:{key:'0,0'}},
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  tiles:{'-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:false,E:true}},
+   '1,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:true,E:false},
+    visited:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Fresh Tracks — Choose 1 Enemy in a connected revealed Location. That Enemy gets −1 Movement until the end of the round.'},
+   '2,0':{edges:{W:false,E:false}}},enemies:[{id:'E010',key:'0,0',patch:{hp:20,max:20,move:0,range:0}}]},multi);
+ const worker=room.pages[0],owner=room.pages[multi?1:0];
+ const snapshot=client=>client.evaluate(hero=>{
+  const tile=g.tiles['1,0'],W=ascEnemyWorld1074,body=ascStatusRules33627.body(g,hero);
+  const chief=W.all(g).find(row=>W.enemyId(row.en)==='E010')?.en;
+  return {round:g.round,phase:g.phase,held:!!tile.weatheredMapReveal1061,resolved:!!tile.revealResolved,
+   position:[body.x,body.y],hp:body.hp,firstReveal:tile.firstReveal33627??null,
+   penalty:chief?[chief.locationMovePenalty??null,chief.locationMovePenaltyRound??null]:[],
+   result:enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_RESULT1074'&&message.data?.ability==='L001.FreshTracks')?.data??null,
+  };
+ },hero);
+ const choice=owner.getByRole('dialog',{name:'Fresh Tracks',exact:true});
+ let phaseCompletion;
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({held:true,resolved:false,position:[0,0],firstReveal:null,penalty:[null,null]});
+  phaseCompletion=finishRound(room);phaseCompletion.catch(()=>{});
+  await expect(choice).toBeVisible();
+  await expect(choice.getByRole('button')).toHaveCount(1);
+  if(multi)await expect(worker.getByRole('dialog',{name:'Fresh Tracks',exact:true})).toBeHidden();
+  const resolving=await snapshot(worker);
+  expect(resolving).toMatchObject({round:before.round,position:[1,0],resolved:false});
+  await choice.getByRole('button',{name:'Goblin War Chief',exact:true}).click();
+  await phaseCompletion;
+  const settled={round:before.round+1,held:false,resolved:true,position:[1,0],
+   firstReveal:{location:'L001',hero,round:before.round,weatheredMap1061:true},penalty:[1,before.round]};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject(settled);
+  const after=await snapshot(worker);
+  expect(after.hp).toBeLessThan(before.hp);
+  if(multi){
+   expect(after.result).toMatchObject({answeredBy:hero,phaseFreshTracks1061:{hero,round:before.round,to:'1,0'}});
+   await reload(room,1,{claimTurn:false});
+   await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+  }
+  await info.attach('fresh-tracks-crushing-blow-entry',{contentType:'application/json',
+   body:JSON.stringify({multi,before,resolving,after})});
+ }finally{await room.close();await phaseCompletion?.catch(()=>{})}
+});
+
 for(const hosted of [false,true])test(`SD005 ${hosted?'hosted':'solo'} Foggy Meadow First Visit and Lost Traveler use the actual entrant`,async({browser},info)=>{
  const hero='Lyra',key='1,0';
  const room=await setup(browser,{quest:'Q005',party:hosted?[hero,'Aldric']:[hero],actor:hero,

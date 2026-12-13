@@ -53,9 +53,20 @@ function options(extra={}){return {heroStats,filterEffects,move:true,defer:defer
  afterHeroDamage:queueStormwoven,afterEnemyHeal:queueDragonfireRecovery1061,
  spawn:(id,k,e)=>{const en=C.byId[id]?window.encounterEnemy320?.(id):null;if(en)return en;return null},questText:typeof QUEST_RUNTIME_DATA!=='undefined'?JSON.stringify(QUEST_RUNTIME_DATA[G()?.campaign?.currentQuest]||{}):'',questEffect,...extra}}
 function deferEnemyEffect1061(effect){
+ const game=G(),hit=enemyAttack;
+ if(effect.type==='moveHero'&&effect.ability==='E010.CrushingBlow'&&effect.forced&&hit?.meta?.melee===true&&
+    game?.campaign?.currentQuest==='Q005'&&game.tiles?.[effect.toKey]?.weatheredMapReveal1061&&
+    game.tiles[effect.toKey].id==='L001'&&hit.targetId===effect.targetId&&W.uid(game,hit.en)===effect.sourceUid){
+  const hitId=enemyHitId1061(hit.en),hpAfter=heroCurrentHp(effect.targetId);
+  if(hitId&&hpAfter>0&&hpAfter<hit.before){
+   const route=enemyEntryRoutes1074.get(hit.en);
+   effect={...effect,weatheredFreshTracks1061:{enemyId:hit.en.roomEnemyId3301,hitId,hpBefore:hit.before,hpAfter,
+    from:effect.fromKey,to:effect.toKey,...(route&&route.token===equipmentPhaseId()&&route.keys.length>1?{route:route.keys}:{})}};
+  }
+ }
  pending.push(effect);
  if(effect.type!=='immediateAttack'||effect.sourceUid===effect.attackerUid)return;
- const game=G(),source=W.find(game,effect.sourceUid,false),attacker=W.find(game,effect.attackerUid,false);
+ const source=W.find(game,effect.sourceUid,false),attacker=W.find(game,effect.attackerUid,false);
  if(!source||!attacker)return;
  const token=equipmentPhaseId(),route=en=>{
   const mark=enemyEntryRoutes1074.get(en);
@@ -3357,6 +3368,38 @@ async function pathfinderAfterReelIn1061(game,e){
  if(online())(game[rules.phaseField]??={})[receipt.id]=receipt;
  log(receipt.choice==='bottom'?'Pathfinder puts the Encounter card on the bottom.':'Pathfinder leaves the Encounter card on top.');
 }
+const phaseFreshTracksAbility1061='L001.FreshTracks';
+const phaseFreshTracksPrompt1061='Choose one Enemy in a connected revealed Location. It gets −1 Movement until the end of this Round.';
+const showPhaseFreshTracks1061=(options,signal)=>window.ascGameChoice.choose({title:'Fresh Tracks',
+ message:phaseFreshTracksPrompt1061,options,cancelLabel:null,signal});
+async function settlePhaseFreshTracks1061(game,entry){
+ const rules=window.ascLocationQuestRules33627,hero=entry.targetId,witness=entry.weatheredFreshTracks1061;
+ if(!witness||!rules.phaseFreshTracksPending(game,hero,entry.toKey))return;
+ const candidates=rules.freshTracksTargets(game,entry.toKey);
+ let receipt;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId();
+  if(!online()||!phaseTxnId||immediateWorker||!witness.enemyId)return;
+  const targets=candidates.map(target=>{
+   const targetLocation=W.find(game,target.enemy,false).key;
+   const route=enemyEntryRoutes1074.get(target.enemy);
+   return {id:target.id,tileKey:targetLocation,...(route?.token===phaseTxnId&&route.keys.length>1?{route:route.keys}:{})};
+  });
+  const answer=await roomEquipmentDamage(hero,phaseTxnId,'phaseFreshTracks1061',{...witness,targets});
+  if(answer?.phaseFreshTracksUnavailable1061)return;
+  receipt=answer?.phaseFreshTracks1061;
+  if(!receipt||receipt.hero!==hero||receipt.to!==entry.toKey||receipt.hitId!==witness.hitId||receipt.round!==game.round)
+   throw Error('The Forest Path Reveal does not match the approved Enemy entry.');
+ }else{
+  const enemyId=candidates.length?await showPhaseFreshTracks1061(candidates.map(({id,name,location})=>({id,label:name,description:location}))):null;
+  if(candidates.length&&!enemyId)return;
+  receipt={enemyId};
+ }
+ if(G()!==game)return;
+ const result=rules.applyPhaseFreshTracks(game,entry.toKey,hero,receipt.enemyId,log);
+ if(result.error)throw Error(result.error);
+ if(boundObjectiveRoom())(game.weatheredFreshTracksPhase1061??={})[entry.toKey]=receipt;
+}
 async function drain(elaraGroups){
  if(draining||basicWandPending1061?.game===G()||window.ascBasicWeaponFollowUp1061?.waiting(G()))return;draining=true;try{let count=0;while(pending.length){if(++count>300)throw Error('Enemy effect chain exceeded its finite action limit.');const e=pending.shift(),gg=G();if(!gg)continue;
   if(e.type==='lavaHeroBurst1061'&&e.game===gg)W.lavaVentHeroReactionBurst(gg,e.hero,options());
@@ -3384,6 +3427,7 @@ async function drain(elaraGroups){
     const [x,y]=e.toKey.split(',').map(Number);
     enterHeroLocation(e.targetId,x,y,(e.forced?'Enemy forced Move: ':'Move: ')+e.ability,{forced:!!e.forced,forcedKind:e.ability,
      enemyEffect1061:!!(e.sourceUid&&W.find(gg,e.sourceUid,true))});
+    if(e.weatheredFreshTracks1061)await settlePhaseFreshTracks1061(gg,e);
     if(['Enemy Phase','World Phase'].includes(gg.phase)&&e.forced&&e.ability===window.ascScoutCompass1061?.reelIn&&
        W.key(S.position(gg,e.targetId))===e.toKey&&window.ascScoutCompass1061.phaseCard(gg,e.targetId))
      pending.push({type:'pathfinderReelIn1061',game:gg,entry:e});
@@ -5858,7 +5902,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
     'H005-017.Overwatch','H005-018','H006-018','H010-018.AutomaticCountermeasure','EQ034.TidalPull','EQ070.ArcLightning',
     'EQ122.StaticFocus','H015-014.Sidestep','EQ010.RiposteMaster','Legendary Bastion','Last Citadel'].includes(data.ability);
   let answer;
-  if(data.ability==='EQ033.Skewer'){
+  if(data.ability===phaseFreshTracksAbility1061){
+   if(data.hero!==mpRole||data.fallback)return;
+   const optionId=await showPhaseFreshTracks1061(data.options,controller.signal);
+   if(optionId)answer={optionId};
+  }else if(data.ability==='EQ033.Skewer'){
    if(data.hero!==mpRole||data.fallback)return;
    const choices=data.options.filter(option=>option.id!=='decline'),decline=data.options.find(option=>option.id==='decline');
    if(!choices.length||!decline)return;

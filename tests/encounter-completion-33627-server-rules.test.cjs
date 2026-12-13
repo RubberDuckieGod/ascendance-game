@@ -593,6 +593,110 @@ test('SD005 hosted forced Blanketing Fog saves the phase movement and Reveal tog
  }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });
 
+test('SD005 hosted Q005 Crushing Blow confirms Fresh Tracks with its entrant before round rollover', {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-fresh-tracks-')),port=await freePort(),game=fixture(),clients=[];
+ const room='WEATHERED-FRESH-TRACKS',file=path.join(dir,room+'.json'),peek=()=>JSON.parse(fs.readFileSync(file,'utf8')).state;
+ const W=require('../public/enemy-world-v1074.js'),R=require('../public/location-quest-rules-33627.js');
+ const B=require('../server/weathered-fresh-tracks-phase-1061.js'),chiefId='fresh-tracks-war-chief',raiderId='fresh-tracks-raider';
+ let child;
+ const join=async(hero,token)=>{
+  const client=await connect(port,room,hero);clients.push(client);
+  const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(at,event=>event.type==='ROOM_STATE');
+  const credential=await client.wait(at,event=>event.type==='REJOIN_CREDENTIAL');
+  return {client,token:credential.data.token};
+ };
+ try{
+  Object.assign(game.campaign,{currentQuest:'Q005',activeEvent:'WE002',questStatus:{Q005:'Available'}});
+  Object.assign(game,{round:3,actions:3,hero:{x:-2,y:0},lyra:{...game.lyra,actions:3},activeEncounter320:null});
+  const enemy=(id,roomEnemyId3301)=>({...W.C.get(id),enemyId:id,hp:20,max:20,conditions:[],roomEnemyId3301});
+  game.tiles={
+   '-2,0':{id:'L000',name:'Stonebrook',visited:true,edges:{},enemies:[]},
+   '0,0':{id:'L003',name:'Woodland Clearing',visited:true,edges:{E:true},enemies:[enemy('E010',chiefId)]},
+   '1,0':{id:'L001',name:'Forest Path',visited:false,edges:{E:true,W:true},enc:true,enemies:[],
+    weatheredMapReveal1061:true,revealResolved:false},
+   '2,0':{id:'L006',name:'Goblin Lookout',visited:true,edges:{W:true},enemies:[enemy('E001',raiderId)]},
+  };
+  fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
+  child=await start(dir,port,{confirmListeningChild:true});
+  const host=(await join('Aldric')).client,entrant=await join('Lyra');
+  let owner=entrant.client;
+  const turn=async(client,op)=>{
+   const settled=await client.rpc('TURN_COMMAND',op,{round:3});
+   assert.equal(settled.type,'TURN_COMMAND_ACK',settled.data.reason);
+  };
+  await turn(host,'CLAIM_TURN');await turn(host,'PASS');await turn(owner,'CLAIM_TURN');
+  const jobMark=host.messages.length;
+  await turn(owner,'PASS');
+  const job=(await host.wait(jobMark,event=>event.type==='ROUND_RESOLVE')).data;
+  assert.equal(job.resolverRole,'Aldric');
+  const state=structuredClone((await host.canonical()).data),phase=state.game;
+  phase.phase='World Phase';
+  const chief=W.find(phase,chiefId,false).en,raider=W.find(phase,raiderId,false).en;
+  W.activationStart(phase,chief);
+  const hitId=chief.enemyState1074.activationToken+'/1',beforeHit=phase.lyra.hp;
+  phase.lyra.hp--;
+  W.run(phase,chief,'afterDamage',[W.normalHero(phase,'Lyra'),1],{attack:{melee:true,range:0}});
+  assert.equal(W.key(W.S.position(phase,'Lyra')),'1,0');
+  const request={hitId,hpBefore:beforeHit,hpAfter:phase.lyra.hp,from:'0,0',to:'1,0',
+   targets:[{id:chiefId,tileKey:'0,0'},{id:raiderId,tileKey:'2,0'}]};
+  const cmd={id:'fresh-tracks-phase',targetId:'Lyra',phaseTxnId:job.phaseTxnId,sourceUid:chiefId,
+   sourceHash1074:W.C.source.sha256,phaseFreshTracks1061:request};
+  const answerAt=owner.messages.length,requestAt=host.send('ENEMY_CHOICE_REQUEST1074',cmd);
+  const offer=event=>event.type==='ENEMY_CHOICE_OFFER1074'&&event.data.id===cmd.id;
+  const named=await owner.wait(answerAt,offer);
+  assert.equal(named.data.ability,'L001.FreshTracks');assert.equal(named.data.fallback,false);
+  assert.deepEqual(named.data.options.map(option=>option.id),[chiefId,raiderId]);
+  assert.equal(host.messages.slice(requestAt).some(offer),false);
+  const reply=(client,optionId)=>client.wait(client.send('ENEMY_CHOICE_RESPONSE1074',{id:cmd.id,optionId}),event=>
+   event.data?.id===cmd.id&&/^ENEMY_CHOICE_(RESPONSE_ACK|REJECTED)1074$/.test(event.type));
+  assert.equal((await reply(host,raiderId)).type,'ENEMY_CHOICE_REJECTED1074');
+  assert.equal((await reply(owner,'decline')).type,'ENEMY_CHOICE_REJECTED1074');
+  const exited=once(owner.ws,'close');owner.close();await exited;
+  owner=(await join('Lyra',entrant.token)).client;
+  assert.deepEqual((await owner.wait(0,offer)).data.options,named.data.options);
+  assert.equal((await reply(owner,raiderId)).type,'ENEMY_CHOICE_RESPONSE_ACK1074');
+  const settled=await host.wait(requestAt,event=>event.type==='ENEMY_CHOICE_RESULT1074'&&event.data.id===cmd.id);
+  const receipt=settled.data.phaseFreshTracks1061;
+  assert.equal(settled.data.answeredBy,'Lyra');assert.equal(receipt.enemyId,raiderId);
+  assert.equal((await reply(owner,raiderId)).data.duplicate,true);
+  assert.equal((await reply(owner,chiefId)).type,'ENEMY_CHOICE_REJECTED1074');
+  const normalMove=W.context(phase,raider).enemy.move;
+  assert.equal(R.applyPhaseFreshTracks(phase,'1,0','Lyra',receipt.enemyId).enemyId,raiderId);
+  phase[B.field]={'1,0':receipt};
+  W.activationEnd(phase,chief);W.activationStart(phase,raider);
+  assert.equal(W.context(phase,raider).enemy.move,normalMove-1);
+  W.activationEnd(phase,raider);
+  Object.assign(phase,{round:4,phase:'Hero Phase',passedHeroes32521:{}});
+  const result={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round,state};
+  const submit=()=>host.wait(host.send('ROUND_RESOLVE_RESULT',result),event=>/^ROUND_RESOLVE_(?:ACK|REJECTED)$/.test(event.type));
+  const before=peek();
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const blocked=await submit();assert.equal(blocked.type,'ROUND_RESOLVE_REJECTED');
+   assert.match(blocked.data.reason,/Weathered Map Reveal could not be saved/);assert.deepEqual(peek(),before);
+   const live=(await owner.canonical()).data.game;
+   assert.equal(W.key(W.S.position(live,'Lyra')),'0,0');
+   assert.equal(live.tiles['1,0'].weatheredMapReveal1061,true);
+   assert.equal(W.find(live,raiderId,false).en.locationMovePenalty,undefined);
+  }finally{fs.rmdirSync(file+'.tmp')}
+  const received=await submit();assert.equal(received.type,'ROUND_RESOLVE_ACK',received.data.reason);
+  assert.equal((await submit()).type,'ROUND_RESOLVE_REJECTED');
+  for(const saved of [peek().game,(await owner.canonical()).data.game]){
+   assert.equal(W.key(W.S.position(saved,'Lyra')),'1,0');assert.equal(saved.lyra.hp,beforeHit-1);
+   assert.equal(saved.round,4);assert.equal(saved.tiles['1,0'].weatheredMapReveal1061,undefined);
+   assert.equal(saved.tiles['1,0'].visited,false);
+   assert.deepEqual(saved.tiles['1,0'].firstReveal33627,{location:'L001',hero:'Lyra',round:3,weatheredMap1061:true});
+   const slowed=W.find(saved,raiderId,false).en;
+   assert.equal(slowed.locationMovePenaltyRound,3);assert.equal(slowed.locationMovePenalty,1);
+   assert.equal(W.context(saved,slowed).enemy.move,normalMove);assert.equal(saved[B.field],undefined);
+  }
+  t.diagnostic(JSON.stringify({quest:'Q005',forcedSource:'E010.CrushingBlow',round:3,actor:'Lyra',
+   options:2,chosen:raiderId,remainingEnemyActivationMovement:[normalMove-1,normalMove],penaltyExpiresRound:4,
+   firstVisitUntouched:true,ownerRejoin:true,replay:true,saveRollback:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
 const burningForgeSite={id:'L089',name:'High Forge',terrain:'Urban',type:'Forge District',traits:['Ironspine','Forge','Industrial']};
 for(const scenario of [
  {site:encampmentSearchSite,quest:'Q004',event:'WE002',rollback:true},
