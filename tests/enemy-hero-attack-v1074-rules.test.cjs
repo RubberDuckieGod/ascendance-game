@@ -448,6 +448,26 @@ test('EQ035 Sweeping Arc deals fixed direct Damage to one distinct visible Enemy
  assert.deepEqual([primary.hp,chosen.hp,hidden.hp,other.hp,offTile.hp],[20,18,20,20,20]);
 });
 
+test('EQ035 Sweeping Arc recognizes only the exact approved local Lyra Basic Attack cards in the paid-card route',()=>{
+ const game=fixture('Lyra');game.equipped.Lyra.Weapon='EQ035';
+ game.tiles['0,0'].edges={E:1};game.tiles['1,0']={edges:{W:1},revealed:true,enemies:[]};
+ const hero='Lyra',cardUid='physical-card';
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ035',melee:true,ranged:false,
+  equipmentCardUid1061:cardUid};
+ for(const cardId of ['H002-001','H002-003','H002-005','H002-016','H002-020']){
+  const event={...attack,equipmentCard1061:cardId},proof={cardUid,cardId};
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event,proof),'EQ035',cardId);
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event),null);
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'1,0',event,proof),null,'card stays local even with Long Reach');
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',event,{...proof,cardUid:'replacement-card'}),null);
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...event,grant:{}},proof),null);
+ }
+ for(const cardId of ['H002-002','H002-006','H002-010','H010-001','H001-003'])
+  assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...attack,equipmentCard1061:cardId},{cardUid,cardId}),null);
+ game.lyra.conditions=['Disarmed'];
+ assert.equal(W.glaiveSweepingArcCopy1061(game,'0,0',{...attack,equipmentCard1061:'H002-001'},{cardUid,cardId:'H002-001'}),null);
+});
+
 test('EQ070 applies the one Lightning rider to a chosen eligible Enemy and cannot arc again from that damage',()=>{
  const g=fixture('Aldric');
  g.equipped.Aldric.Weapon='EQ070';

@@ -1098,13 +1098,17 @@ function lyraAttackEnemy(e,label,bonus=0,source){
  log(`${label}: Lyra Attack ${av} − ${e.name} Armor ${armor} = ${dmg} damage.${exposed?' Exposed +1 Attack.':''}${g.shadowSignal&&exposed?' Shadow Signal +1 Attack.':''}`);
  if(exposed)consumeExposed(e);
  let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Lyra.`)}
- if(!source?.roomStrike){
+ const finishDefeat=()=>{
+  if(source?.roomStrike)return;
   shadowSignalDefeatDraw('Lyra',exposed,dead);
   if(dead)q001AfterEnemyDefeat();
- }
+ };
+ const glaiveChoice=window.ascBasicWeaponFollowUp1061?.chooseGlaiveCardSweepingArc1061(e,source?.card);
+ const sweepingArc=glaiveChoice?.then(result=>{if(result!==false)finishDefeat();return result;});
+ if(!sweepingArc)finishDefeat();
  const rapidShot=throwingKnife&&window.ascBasicWeaponFollowUp1061?.chooseThrowingKnifeRapidShot1061(
   {en:e,t:g.tiles[throwingKnife.key]},source.card);
- return {dmg,dead,wasExposed:exposed,rapidShot};
+ return {dmg,dead,wasExposed:exposed,rapidShot,sweepingArc};
 }
 function lyraEnemyHere(label){return chooseEnemyAtTile(g.tiles[key(g.lyra.x,g.lyra.y)],label)}
 function lyraMoveChoice(label,maxSteps=1,freeMoveAction=false){
@@ -1360,6 +1364,11 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
   if(!c||g.lyra.actions<c.cost||roomStrike&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!=='Lyra'))return;
  }
  let t=g.tiles[key(g.lyra.x,g.lyra.y)],e,res,twinfangHit;
+ const finishCard=()=>{
+  discardLyraCard(c);
+  if(twinfangHit)window.ascTwinfangFlurry1061.armCard(g,'Lyra',{...twinfangHit,receiptId:twinfangHit.eventId,cardUid:c.uid,cardId:c.id},twinfangHit);
+  log(`${c.name} resolves and enters Lyra's discard pile.`);render();
+ };
  if(legacyHandAttacks1061.Lyra.has(c.name)&&c.id!=='H002-006'){
   if(c.name==='Twin Blades'){
    const world=window.ascEnemyWorld1074;
@@ -1388,20 +1397,25 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
    const bonus=c.name==='Backstab'&&!twinfangBackstab&&lyraStealth()?2:c.id==='H002-005'?3:c.id==='H002-020'?4:0;
    res=lyraAttackEnemy(e,c.name,bonus,strike);
    twinfangHit=strike?.twinfangHit;
-   if(roomStrike){
-    const attack=g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack;
-    if(attack&&(twinfangHit&&attack.eventId===twinfangHit.eventId||twinfangBackstab&&attack.backstabCard1061?.cardUid===c.uid))
-     (g.pendingWeaponAttack33621??={})[twinfangRoute.claim]={cardUid:c.uid};
-    window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
-   }
-   if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
-   if(c.id==='H002-003'&&res?.dmg>0&&!res.dead)
-    window.ascEnemyWorld1074?.exposeWeakness1061(g,strike.target||e,res.dmg,{log});
-   if(c.name==='Backstab')g.lyra.stealth=false;
-   if(followUp&&res){
-    if(res.dead&&c.id!=='H002-016')drawLyraCards(1);
-    window.ascHealingSummonsRules33627.offerLyraStrikeMove1061(g,c.id,c.uid,res.dead,{actor:'Lyra',log});
-   }
+   const finishStrike=()=>{
+    if(roomStrike){
+     const attack=g.pendingEnemyEvents1074?.length===1&&g.pendingEnemyEvents1074[0].attack;
+     if(attack&&(twinfangHit&&attack.eventId===twinfangHit.eventId||twinfangBackstab&&attack.backstabCard1061?.cardUid===c.uid))
+      (g.pendingWeaponAttack33621??={})[twinfangRoute.claim]={cardUid:c.uid};
+     window.ascCombat33621?.flush('lyra-attack-card');render();mpScheduleState();return;
+    }
+    if(c.id==='H002-001'&&res?.dead)drawLyraCards(1);
+    if(c.id==='H002-003'&&res?.dmg>0&&!res.dead)
+     window.ascEnemyWorld1074?.exposeWeakness1061(g,strike.target||e,res.dmg,{log});
+    if(c.name==='Backstab')g.lyra.stealth=false;
+    if(followUp&&res){
+     if(res.dead&&c.id!=='H002-016')drawLyraCards(1);
+     window.ascHealingSummonsRules33627.offerLyraStrikeMove1061(g,c.id,c.uid,res.dead,{actor:'Lyra',log});
+    }
+    finishCard();
+   };
+   if(res?.sweepingArc)return res.sweepingArc.then(result=>result===false?false:finishStrike());
+   return finishStrike();
   }
  }else if(c.id==='H002-006'){
    const options=window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
@@ -1428,9 +1442,7 @@ function playLyraCard(c,choice){if(heroDefeated('Lyra')){log('Lyra is Downed and
  }else if(c.id==='H002-019'){
    return caseAreaResolve1061(c);
  }else return;
- discardLyraCard(c);
- if(twinfangHit)window.ascTwinfangFlurry1061.armCard(g,'Lyra',{...twinfangHit,receiptId:twinfangHit.eventId,cardUid:c.uid,cardId:c.id},twinfangHit);
- log(`${c.name} resolves and enters Lyra's discard pile.`);render();
+ finishCard();
 }
 function buildAldricDeck(){let d=[];ALDRIC_CARDS.forEach(c=>{for(let i=0;i<c.copies;i++)d.push({...c,uid:c.id+'-'+i})});return shuffle(d)}
 function findHandCard(n){return (g.heroHand||[]).find(c=>c.name===n)}
@@ -1621,7 +1633,8 @@ async function playLegacyHandButton1061(hero,card,play){
   const held=hand.find(c=>c.id===card.id&&c.uid===card.uid);
   if(!held||!targets.every(Boolean)){log(`${card.name}: the card or target is no longer available.`);return}
   const choice={mode:twinMode,targets,destinationKey};
-  if(knife&&window.ascBasicWeaponFollowUp1061?.kind(hero,held)==='recurve-bow')
+  const weaponFollowUp=window.ascBasicWeaponFollowUp1061?.kind(hero,held);
+  if(weaponFollowUp==='glaive-sweeping-arc'||knife&&weaponFollowUp==='recurve-bow')
    return await resolveAttackFollowUp1061(hero,()=>play(held,choice),held,targets[0]);
   if(hero!=='Aldric'||!['H001-001','H001-002','H001-006'].includes(held.id))return play(held,choice);
   const game=g;
@@ -2070,7 +2083,7 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
  const namedArcaneBolt=hosted&&kind==='wand-of-curses-card'&&!!target?.roomEnemyId3301;
  const paidBowCard=hosted&&weaponKind==='recurve-bow'&&window.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(card?.id);
- const paidGlaive=hosted&&weaponKind==='glaive-sweeping-arc';
+ const paidGlaive=hosted&&!card&&weaponKind==='glaive-sweeping-arc';
  const glaiveHero=paidGlaive&&window.ascStatusRules33627.body(game,hero);
  const beforeGlaivePayment=glaiveHero&&{actions:glaiveHero.actions,attackOnlyActions:glaiveHero.attackOnlyActions};
  const zoneBefore=namedArcaneBolt||paidBowCard?runtimeHeroState(hero):null;

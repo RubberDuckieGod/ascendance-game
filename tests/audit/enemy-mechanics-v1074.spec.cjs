@@ -14560,6 +14560,58 @@ for(const multi of [false,true])test(`EQ015 ${multi?'room':'solo'} native Static
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EQ033 ${hosted?'hosted':'solo'} native Blood for Blood responds to Morcant’s actual Drowning Toll`,async({browser},info)=>{
+ const hero='Garruk',cardId='H012-018',lock={id:'L176#0',loc:'L176',kind:'Bell Lock',hp:2,max:2};
+ const room=await setup(browser,{quest:'Q051',party:hosted?['Aldric',hero]:[hero],actor:hero,phaseLance1061:true,
+  turnActions:{Aldric:1,[hero]:2},heroes:{Aldric:{key:'3,0'},[hero]:{key:'0,0',hp:12,maxHp:12}},
+  questState:{activeEvent:'WE017',c56Quest:{id:'Q051',flags:{},objectives:{[lock.id]:lock}}},
+  equipped:{[hero]:{Weapon:'EQ033',Armor:'EQ093',Accessory:['EQ102']}},cards:{[hero]:[cardId]},
+  deckCards:{[hero]:['H012-001','H012-002','H012-003','H012-004','H012-005','H012-006']},
+  tiles:{'0,0':{id:'L176'}},enemies:[{id:'E097',patch:{hp:16,armor:3,move:0}},
+   {id:'E096',key:'-2,0',patch:{move:0,conditions:['Stunned']}}]},hosted);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(({hero,cardId})=>{
+  const W=ascEnemyWorld1074,unit=W.S.body(g,hero),boss=W.all(g).find(({en})=>W.enemyId(en)==='E097');
+  return {hp:unit.hp,actions:unit.actions,held:unit.hand.find(card=>card.id===cardId)?.uid??null,
+   spent:unit.discard.filter(card=>card.id===cardId).map(card=>card.uid),
+   boss:{id:boss?.en.roomEnemyId3301||boss?.uid,hp:boss?.en.hp},round:g.round};
+ },{hero,cardId});
+ try{
+  const before=await read(worker),uid=before.held;
+  expect(before).toMatchObject({hp:12,actions:2,held:expect.any(String),boss:{id:expect.any(String),hp:16}});
+  await worker.evaluate(({hero,cardId,id})=>{
+   const W=ascEnemyWorld1074,damage=W.damageEnemy,trace=enemyAudit1074.tollBloodForBlood={hits:[]};
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const health=enemy.hp,result=damage.apply(this,arguments);
+    if(attack.attackerId===hero&&(enemy.roomEnemyId3301||W.uid(game,enemy))===id){
+     const unit=W.S.body(game,hero);
+     trace.hits.push({health,amount,actual:result.actual,after:enemy.hp,activation:enemy.enemyState1074?.activationToken,
+      actions:unit.actions,discarded:unit.discard.find(card=>card.id===cardId)?.uid,attack});
+    }
+    return result;
+   };
+  },{hero,cardId,id:before.boss.id});
+  const next=finishRound(room);next.catch(()=>{});
+  const reaction=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Blood for Blood',exact:true});
+  await expect(reaction).toContainText('Morcant Bell-Keeper dealt 1 damage',{timeout:30000});
+  expect(await read(worker)).toMatchObject({hp:11,actions:2,held:uid,spent:[],boss:before.boss});
+  expect(await worker.evaluate(()=>enemyAudit1074.attacks.filter(row=>row.enemy==='E097'))).toEqual([]);
+  if(hosted)await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await reaction.getByRole('button',{name:'Use Blood for Blood (1 Action)',exact:true}).click();
+  expect(await next).toBe(before.round+1);
+  const trace=await worker.evaluate(()=>enemyAudit1074.tollBloodForBlood);
+  expect(trace.hits).toEqual([expect.objectContaining({health:16,amount:6,actual:3,after:13,
+   activation:expect.any(String),actions:1,discarded:uid,attack:expect.objectContaining({
+    attackerId:hero,isAttack:true,weaponAttack:true,weaponId:'EQ033',equipmentCard1061:'BASIC'})})]);
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({boss:{id:before.boss.id,hp:13},held:null,spent:[uid]});
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject({boss:{id:before.boss.id,hp:13},held:null,spent:[uid]});
+  await info.attach('eq033-garruk-drowning-toll-paid-reaction',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,trace,rejoined:await read(owner)})});
+ }finally{await room.close()}
+});
+
 test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Caltrops at three connections',async({browser},info)=>{
  const room=await setup(browser,{
   party:['Vaelis','Malachar'],turnActions:{Vaelis:1,Malachar:1},
@@ -16776,6 +16828,59 @@ for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native Gl
   await check(after);
   expect(nativeDialogs).toEqual([]);
   await info.attach('glaive-sweeping-arc',{contentType:'application/json',body:JSON.stringify({before,swept,after,socketPeer:!!room.peer})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native paid Quick Strike names the Sweeping Arc target after a prevented primary hit`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-001',primary='Protected Wraith',secondary='Chosen Glaive Raider',other='Other Local Raider',offTile='Other Road Raider';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,allowSocketPeer:true,
+  longReach1061:true,turnActions:{[hero]:3},equipped:{[hero]:{Weapon:'EQ035'}},cards:{[hero]:[cardId]},
+  deckCards:{[hero]:['H002-004','H002-008']},enemies:[
+   {id:'E031',key:'0,0',patch:{name:primary,hp:20,max:20,armor:1,move:0,activatedRound:3}},
+   {id:'E001',key:'0,0',patch:{name:secondary,hp:2,max:2,armor:50,move:0,activatedRound:3}},
+   {id:'E001',key:'0,0',patch:{name:other,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+   {id:'E001',key:'1,0',patch:{name:offTile,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+  ]},hosted);
+ const [owner]=room.pages,nativeDialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ const state=game=>({actions:game.lyra.actions,
+  hp:Object.fromEntries(Object.values(game.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  deck:game.lyraDeck.map(card=>card.uid),hand:game.lyraHand.map(({id,uid})=>({id,uid})),discard:game.lyraDiscard.map(card=>card.uid),
+  weapon:game.equipped.Lyra.Weapon,stock:game.equipmentDecks.Legendary.filter(id=>id==='EQ035').length});
+ const read=page=>page.evaluate(()=>({actions:g.lyra.actions,
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  deck:g.lyraDeck.map(card=>card.uid),hand:g.lyraHand.map(({id,uid})=>({id,uid})),discard:g.lyraDiscard.map(card=>card.uid),
+  weapon:g.equipped.Lyra.Weapon,stock:g.equipmentDecks.Legendary.filter(id=>id==='EQ035').length}));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>state(await room.peer.state())).toEqual(expected);
+ };
+ try{
+  const before=await read(owner),card=before.hand.find(row=>row.id===cardId);
+  expect(card?.uid).toBeTruthy();
+  expect(before).toMatchObject({actions:3,weapon:'EQ035',stock:0,hp:{[primary]:20,[secondary]:2,[other]:8,[offTile]:8},discard:[]});
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Quick Strike\b/}).click();
+  const attackPicker=owner.getByRole('dialog',{name:'Quick Strike: Choose an Enemy',exact:true});
+  await expect(attackPicker.getByRole('button',{name:/^Other Road Raider\b/})).toHaveCount(0);
+  await chooseAttackTarget(owner,'Quick Strike: Choose an Enemy',primary);
+  const picker=owner.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true});
+  await expect(picker.getByRole('button',{name:/^Chosen Glaive Raider\b/})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/^Other Road Raider\b/})).toHaveCount(0);
+  if(room.peer)expect(state(await room.peer.state())).toEqual(before);
+  await picker.getByRole('button',{name:/^Chosen Glaive Raider\b/}).click();
+  const after={...before,actions:2,hp:{[primary]:20,[other]:8,[offTile]:8},
+   hand:before.hand.filter(row=>row.uid!==card.uid),discard:[card.uid]};
+  await check(after);
+  if(hosted){
+   const attack=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+    .find(({attack})=>attack?.glaiveSweepingArc1061&&attack?.equipmentCard1061==='H002-001'));
+   expect(attack).toMatchObject({afterDamage:0,attack:{equipmentCardUid1061:card.uid,
+    glaiveSweepingArc1061:{copyId:'EQ035',targetId:expect.any(String)}}});
+  }
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(after);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('glaive-paid-quick-strike',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
  }finally{await room.close()}
 });
 

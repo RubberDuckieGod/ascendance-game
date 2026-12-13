@@ -120,6 +120,8 @@ function basicWeaponFollowUpKind1061(hero,card){
  const game=G(),status=globalThis.ascStatusRules33627;
  if(game?.phase!=='Hero Phase'||!globalThis.ascGameChoice)return null;
  if(card){
+  if(globalThis.ascEnemyWorld1074.glaiveSweepingArcCard1061(hero,card.id)&&status?.wearWeapon(game,hero,'EQ035'))
+   return 'glaive-sweeping-arc';
   if(hero==='Rowan'&&globalThis.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(card.id)&&card.speed==='Action'&&Number(card.cost)===1&&
      status?.wearWeapon(game,hero,'EQ048')&&!globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,'EQ048'))
    return 'recurve-bow';
@@ -223,14 +225,25 @@ function finishPaidCleave1061(hero,receipt,finish){
  const {primary,attack}=attempt.cleave;
  return chooseBasicCleave1061(hero,primary,attempt,attack).then(result=>result===false?false:finish(true));
 }
+function holdsGlaiveCard1061(hero,card){
+ const attempt=basicWeaponFollowUp1061;
+ return !!card?.uid&&attempt?.game===G()&&attempt.hero===hero&&attempt.followUp.weaponKind==='glaive-sweeping-arc'&&
+  attempt.followUp.card?.uid===card.uid&&attempt.followUp.card?.id===card.id;
+}
+function chooseGlaiveCardSweepingArc1061(enemy,card){
+ const hero='Lyra';
+ if(!holdsGlaiveCard1061(hero,card))return;
+ const hit=globalThis.ascEnemyRuntime1074.glaiveSweepingArcPrimary1061(hero,enemy);
+ if(hit)return chooseGlaiveSweepingArc1061(hero,{en:enemy,t:hit.game.tiles[hit.tileKey]},basicWeaponFollowUp1061);
+}
 function chooseGlaiveSweepingArc1061(hero,primary,attempt){
  const game=attempt.game,world=globalThis.ascEnemyWorld1074,runtime=globalThis.ascEnemyRuntime1074;
  const hit=runtime.glaiveSweepingArcPrimary1061(hero,primary.en);
  if(!hit||!runtime.settleGlaiveSweepingArc1061(hero,primary.en,null))return;
- const {tileKey,event,copyId}=hit;
+ const {tileKey,event,copyId,card}=hit;
  const available=()=>world.glaiveSweepingArcTargets1061(game,tileKey,primary.en).map(en=>({en,t:primary.t}));
  return chooseBasicWeaponAttack1061(hero,primary,attempt,{weapon:'EQ035',available,
-  eligible:()=>world.glaiveSweepingArcBasic1061(game,tileKey,event)===copyId,
+  eligible:()=>world.glaiveSweepingArcCopy1061(game,tileKey,event,card)===copyId,
   resolve:(_hero,target)=>runtime.settleGlaiveSweepingArc1061(hero,primary.en,target.en),
   title:'Glaive of the Eclipse — Sweeping Arc',decline:'Decline Sweeping Arc',
   message:'Choose another Enemy in the Attack target’s Location to deal 2 Damage.'});
@@ -643,7 +656,7 @@ function installAttackPipeline(){
  globalThis.equipmentGrantedAttack33621=freeBasic33612;
  globalThis.equipmentDragonsteelAttack1061=dragonsteelAttack;
  globalThis.ascBasicWeaponFollowUp1061={kind:basicWeaponFollowUpKind1061,resolve:runBasicWeaponFollowUp1061,
-  holdsPaidCleaveDefeat1061,finishPaidCleave1061,chooseThrowingKnifeRapidShot1061,
+  holdsPaidCleaveDefeat1061,finishPaidCleave1061,chooseThrowingKnifeRapidShot1061,holdsGlaiveCard1061,chooseGlaiveCardSweepingArc1061,
   waiting:game=>!!game&&waitingWeaponFollowUp1061===game,
   release:game=>{if(waitingWeaponFollowUp1061===game)waitingWeaponFollowUp1061=null}};
  // Basic Attack gets its own equipment channel so the combat log does not mislabel Equipment as a Hero Card.
