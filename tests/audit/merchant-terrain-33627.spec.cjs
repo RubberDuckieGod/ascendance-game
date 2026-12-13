@@ -9,9 +9,9 @@ async function isolated(){
  try{await expect.poll(async()=>{try{return(await fetch(url+'health')).ok}catch(_){return false}},{timeout:15000}).toBe(true);return{url,dir,close,log:()=>log}}catch(e){await close();throw e}
 }
 async function open(page,server){page.on('dialog',d=>d.type()==='prompt'?d.accept('1'):d.dismiss());await page.goto(server.url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>window.ascEncounterDeck33624&&window.ascRoomTurn33618&&window.ascMerchantTerrain33627&&window.ascEncounterEffectsRuntime1070?.ready());await page.evaluate(()=>{window.effect33627Packets=[];const old=mpHandleMessage;mpHandleMessage=function(m){effect33627Packets.push(m);return old.apply(this,arguments)}})}
-async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,lostStockEvent=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false,adventureCaravanStock=false}={}){
- const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock})=>{
-  const quest=guardedTrade?'Q007':travelingTrade?'Q001':downtimeSettlementStock?'Q003':lostStockEvent==='WE002'?'Q004':'Q002';
+async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=false,charm=false,aftermath=false,encounterCard='EN011',searchCard=null,actions=3,lostStock=null,lostStockEvent=null,guardedTrade=null,travelingTrade=null,downtimeSettlementStock=false,adventureCaravanStock=false,runicInkSale=false}={}){
+ const snapshot=await page.evaluate(({hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock,runicInkSale})=>{
+  const quest=guardedTrade?'Q007':travelingTrade?'Q001':(downtimeSettlementStock||runicInkSale)?'Q003':lostStockEvent==='WE002'?'Q004':'Q002';
   init(quest,guardedTrade?.solo||travelingTrade&&!travelingTrade.hosted?[hero]:[hero,'Rowan']);lobbySetMultiplayerControls('local','LOCAL33627',hero);lobbyClose();if(aftermath)resolveQuestAttempt('Completed');
   if(lostStockEvent)Object.assign(g.campaign,{activeEvent:lostStockEvent,questStatus:{[quest]:'Available'}});
   for(const t of Object.values(g.tiles))t.enemies=[];
@@ -26,6 +26,18 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
    if(!g.campaign.downtime||g.campaign.activeEvent!=='WE001')throw Error('Expected Stonebrook between Quests during Goblin Raids.');
    g.equipmentDecks={Common:['EQ143']};
    g.lootDeck=[];
+  }
+  if(runicInkSale){
+   Object.assign(g.tiles['0,0'],{id:'L000',name:'Stonebrook',terrain:'Village',type:'Village',traits:['Settlement']});
+   resolveQuestAttempt('Retreated');
+   if(!g.campaign.downtime)throw Error('Expected an active Stonebrook Downtime.');
+   for(const _ of [1,2]){
+    const index=g.lootDeck.indexOf('LT069');
+    if(index<0)throw Error('Expected both actual stocked Runic Ink cards.');
+    g.lootDeck.splice(index,1);
+    addInventoryItem(hero,'LT069','loot',1);
+   }
+   render();
   }
   if(adventureCaravanStock){
    const caravan=LOCS.find(tile=>tile.id==='L047');
@@ -77,7 +89,7 @@ async function fixture(page,server,room,{hero='Aldric',merchant=true,settlement=
   const save=serializableGameState();save.adventureStarted32723=true;save.game.adventureStarted32723=true;
   save.game.roomAuthority3300={version:'3.36.21',round:10,phase:'Hero Phase',turnHero:hero,started:{[hero]:true,Rowan:false},actions:{[hero]:actions,Rowan:0},startSeqByHero:{[hero]:1,Rowan:0},passed:{[hero]:false,Rowan:false},activationSeq:1,seq:4};
   save.explorationAuthority3305={version:'3.30.7',seq:6,pendingByHero:{}};return save;
- },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock});
+ },{hero,merchant,settlement,charm,aftermath,encounterCard,searchCard,actions,lostStock,lostStockEvent,guardedTrade,travelingTrade,downtimeSettlementStock,adventureCaravanStock,runicInkSale});
  fs.writeFileSync(path.join(server.dir,room+'.json'),JSON.stringify({room,state:snapshot}));return snapshot;
 }
 async function join(page,room,hero){await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpConnect()},{room,hero});await page.waitForFunction(()=>mpJoinReady&&mpSocket?.readyState===WebSocket.OPEN&&document.body.dataset.ascAdventureActive==='1',null,{timeout:15000})}
@@ -548,6 +560,57 @@ test(`Traveling Merchant EN029 native ${scenario.hosted?'hosted':'solo'} uses ex
   if(peer)await expect.poll(()=>peer.evaluate(observe),{timeout:8000}).toEqual(ownerResult);
  }finally{
   await info.attach('traveling-merchant-server',{body:server.log(),contentType:'text/plain'});
+  await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
+ }
+});
+
+for(const hosted of [false,true])test(`LT069 ${hosted?'hosted':'solo'} native Stonebrook sells each physical Runic Ink for 10 Gold`,async({browser},info)=>{
+ test.setTimeout(60000);
+ const server=await isolated(),room='RUNICINKSALE'+Date.now();
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const pages=peer?[owner,peer]:[owner],dialogs=[];
+ const observeDialogs=page=>{
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ };
+ const view=game=>({gold:game.gold,actions:game.actions,downtime:game.campaign.downtime,
+  held:game.inventory.Aldric.filter(row=>row.id==='LT069').reduce((count,row)=>count+row.qty,0),
+  deck:game.lootDeck.map(row=>typeof row==='string'?row:row.id),discard:game.lootDiscard.map(row=>typeof row==='string'?row:row.id)});
+ const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),view.toString());
+ const item=owner.locator('#materialsList .invCard').filter({hasText:'Runic Ink'});
+ const sale=item.getByRole('button',{name:'Sell 10',exact:true});
+ const showInventory=()=>owner.evaluate(()=>openInventoryScreen('inventory'));
+ const check=async expected=>{
+  for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ try{
+  for(const page of pages){await open(page,server);observeDialogs(page);}
+  await fixture(owner,server,room,{merchant:false,runicInkSale:true});
+  if(peer){await join(owner,room,'Aldric');await join(peer,room,'Rowan');}
+  const before=await read(owner);
+  expect(before).toMatchObject({gold:100,downtime:true,held:2});
+  expect(before.deck).not.toContain('LT069');
+  expect(before.discard).not.toContain('LT069');
+  await showInventory();
+  await expect(sale).toBeVisible();await sale.click();
+  const first={...before,gold:110,held:1};await check(first);
+  await sale.click();
+  const settled={...first,gold:120,held:0};await check(settled);
+  await expect(sale).toHaveCount(0);
+  if(peer){
+   expect(view(await canonical(owner))).toEqual(settled);
+   expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room+'.json'),'utf8')).state.game)).toEqual(settled);
+   await open(owner,server);await join(owner,room,'Aldric');
+  }else{
+   const save=await owner.evaluate(()=>buildSaveFile('Runic Ink sale completed'));
+   await open(owner,server);await owner.evaluate(saved=>{applyLoadedSave(saved);lobbyClose()},save);
+  }
+  observeDialogs(owner);
+  await check(settled);await showInventory();await expect(sale).toHaveCount(0);
+  expect(dialogs).toEqual([]);
+  await info.attach('runic-ink-stonebrook-ordinary-sale',{body:JSON.stringify({before,first,settled,reloaded:await read(owner)}),contentType:'application/json'});
+ }finally{
   await Promise.allSettled(contexts.map(context=>context.close()));await server.close();
  }
 });

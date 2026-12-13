@@ -2,7 +2,7 @@
 const { test, expect } = require('@playwright/test');
 const {randomUUID} = require('node:crypto');
 
-function prepare(mode) {
+function prepare(mode,withEmber) {
   const rowan=runtimeHeroState('Rowan'), cards=[...rowan.hand,...rowan.deck,...rowan.discard];
   const ballista=mode.startsWith('ballista-');
   const hunt=cards.find(card=>card.id==='H005-019'), shot=cards.find(card=>card.id===(mode==='ricochet'||ballista?'H005-006':'H005-001'));
@@ -32,15 +32,22 @@ function prepare(mode) {
   g.tiles['1,0'].enemies.push(enemy('Follow-up target',40,mode!=='out-of-range'));
   if(['ricochet','cancel-target'].includes(mode))g.tiles['2,0'].enemies.push(enemy('Second target',40,false));
   g.tiles['4,0'].enemies.push(enemy('Beyond range',30,true));
+  if(withEmber){
+    const index=g.lootDeck.indexOf('LT147');
+    if(index<0||g.lootDeck.lastIndexOf('LT147')!==index)throw Error('Expected the one physical Dragonfire Ember.');
+    g.lootDeck.splice(index,1);addInventoryItem('Rowan','LT147','loot',1);
+  }
   g.activeHero='Rowan';render();
 }
 
 function state() {
-  const r=runtimeHeroState('Rowan');
+  const r=runtimeHeroState('Rowan'),ember=g.dragonfireEmber1061?.Rowan??null;
+  const target=ember&&(g.tiles['3,0'].enemies[0]??g.tiles['1,0'].enemies[0]);
   return {actions:r.actions,hand:r.hand.map(card=>card.uid),deck:r.deck.map(card=>card.uid),discard:r.discard.map(card=>card.uid),
     quarry:g.tiles['3,0'].enemies[0]?.hp??0,follow:g.tiles['1,0'].enemies[0]?.hp??0,second:g.tiles['2,0'].enemies[0]?.hp??0,beyond:g.tiles['4,0'].enemies[0]?.hp??0,
     barrier:g.tiles['3,0'].enemies[0]?.conditions.find(row=>row.name==='Barrier')?.remaining,
-    ballista:g.arcaneBallistaExhausted1061};
+    ballista:g.arcaneBallistaExhausted1061,ember,emberStock:g.lootDeck.filter(id=>id==='LT147').length,
+    emberCopies:g.inventory.Rowan.find(row=>row.id==='LT147')?.qty??0,emberTarget:target?ascEnemyWorld1074.uid(g,target):null};
 }
 
 async function join(page,code,hero){
@@ -48,10 +55,13 @@ async function join(page,code,hero){
   await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&ascendancePartyLobby32759().players.some(player=>player.hero===mpRole));
 }
 
-for(const [online,mode] of [[false,'lethal'],[false,'decline'],[false,'survives'],[false,'out-of-range'],[false,'cancel-target'],[false,'ricochet'],
-  [true,'ricochet'],[true,'lethal'],[true,'decline'],[true,'survives'],
-  [false,'ballista-lethal'],[true,'ballista-lethal'],[true,'ballista-survives'],[true,'ballista-zero']]){
-  test(`H005-019 Master’s Hunt ${mode} resolves its printed paid/waived Attacks in ${online?'two clients':'solo'}`,async({browser},info)=>{
+for(const [online,mode,withEmber=false] of [[false,'lethal'],[false,'decline'],[false,'survives'],[false,'out-of-range'],
+  [false,'cancel-target'],[false,'ricochet'],[true,'ricochet'],[true,'lethal'],[true,'decline'],[true,'survives'],
+  [false,'ballista-lethal'],[true,'ballista-lethal'],[true,'ballista-survives'],[true,'ballista-zero'],
+  [false,'lethal',true],[true,'lethal',true],[false,'survives',true],[true,'survives',true]]){
+  const title=withEmber?`LT147 Master’s Hunt adds Ember to ${mode==='lethal'?'the waived Hunter’s Shot':'its surviving paid opener'}`:
+    `H005-019 Master’s Hunt ${mode} resolves its printed paid/waived Attacks`;
+  test(`${title} in ${online?'two clients':'solo'}`,async({browser},info)=>{
     test.setTimeout(75000);
     const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
     const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
@@ -78,11 +88,11 @@ for(const [online,mode] of [[false,'lethal'],[false,'decline'],[false,'survives'
       }
       if(peer){
         const code=`HUNT${randomUUID()}`;
-        await owner.evaluate(({code,source,mode})=>{
+        await owner.evaluate(({code,source,mode,withEmber})=>{
           const original=init;
-          init=function(){const result=original.apply(this,arguments);(0,eval)(`(${source})`)(mode);return result;};
+          init=function(){const result=original.apply(this,arguments);(0,eval)(`(${source})`)(mode,withEmber);return result;};
           init('Q003',['Rowan','Aldric']);lobbySetMultiplayerControls('remote',code,'Rowan');mpFreshNewGame32529=true;mpConnect();
-        },{code,source:prepare.toString(),mode});
+        },{code,source:prepare.toString(),mode,withEmber});
         await owner.waitForFunction(()=>mpJoinReady&&mpConnected());
         await join(peer,code,'Aldric');
         for(const page of pages)await page.evaluate(()=>mpSend('LOBBY_READY',{ready:true}));
@@ -92,14 +102,15 @@ for(const [online,mode] of [[false,'lethal'],[false,'decline'],[false,'survives'
         await owner.evaluate(()=>ascRoomTurn33618.claim());
         await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Rowan');
       }else{
-        await owner.evaluate(({source,mode})=>{
+        await owner.evaluate(({source,mode,withEmber})=>{
           init('Q003',['Rowan','Aldric']);lobbySetMultiplayerControls('local','HUNT','Rowan');lobbyClose();
-          (0,eval)(`(${source})`)(mode);
-        },{source:prepare.toString(),mode});
+          (0,eval)(`(${source})`)(mode,withEmber);
+        },{source:prepare.toString(),mode,withEmber});
       }
       const before=await owner.evaluate(state), [hunt,shot,...others]=before.hand;
       const ballista=mode.startsWith('ballista-');
       const ordinaryAttack=await owner.evaluate(()=>heroAttackValueFor('Rowan'));
+      if(withEmber)expect(before).toMatchObject({ember:null,emberStock:0,emberCopies:1});
       const original=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Master.s Hunt/});
       await original.click();
       const expected=ballista?{actions:1,quarry:mode==='ballista-lethal'?0:mode==='ballista-zero'?40:40-ordinaryAttack-3-1,
@@ -108,8 +119,13 @@ for(const [online,mode] of [[false,'lethal'],[false,'decline'],[false,'survives'
         mode==='lethal'?{actions:1,quarry:0,discard:[hunt,shot],hand:[...others,before.deck[0]],deck:before.deck.slice(1),beyond:30}:
         mode==='ricochet'?{actions:1,quarry:0,discard:[hunt,shot],hand:others,deck:before.deck,beyond:30}:
         ['decline','cancel-target'].includes(mode)?{actions:1,quarry:0,discard:[hunt],hand:[shot,...others],follow:40,beyond:30}:
-        mode==='survives'?{actions:1,quarry:40-ordinaryAttack-3-1,discard:[hunt],hand:[shot,...others],follow:40,beyond:30}:before;
+        mode==='survives'?{actions:1,quarry:40-ordinaryAttack-3-1-Number(withEmber),discard:[hunt],hand:[shot,...others],follow:40,beyond:30}:before;
+      if(withEmber)Object.assign(expected,{ember:{eventId:expect.any(String),enemyUid:expect.any(String)},emberStock:0,emberCopies:1});
       for(const page of pages)await expect.poll(()=>page.evaluate(state),{timeout:8000}).toMatchObject(expected);
+      if(withEmber){
+        const paid=await owner.evaluate(state);
+        expect(paid.ember.enemyUid).toBe(paid.emberTarget);
+      }
       expect(prompts.filter(prompt=>/immediately play one Attack/.test(prompt))).toHaveLength(['lethal','decline','ricochet','cancel-target'].includes(mode)?1:0);
       if(['lethal','ricochet'].includes(mode))expect((await owner.evaluate(state)).follow).toBeLessThan(40);
       if(mode==='ricochet')expect((await owner.evaluate(state)).second).toBeLessThan(40);
@@ -117,6 +133,13 @@ for(const [online,mode] of [[false,'lethal'],[false,'decline'],[false,'survives'
       if(peer){
         const sent=frames.find(frame=>frame.type==='COMBAT_COMMAND'&&frame.data.weaponAttack33621?.mastersHunt1061);
         expect(sent?.data.weaponAttack33621.mastersHunt1061).toMatchObject({originalUid:hunt,followUid:['lethal','ricochet'].includes(mode)?shot:null});
+        if(withEmber){
+          const qualified=sent.data.enemyEvents1074.filter(event=>event.attack?.dragonfireEmber1061===true);
+          expect(qualified).toHaveLength(1);
+          expect(qualified[0].attack.equipmentCard1061).toBe(mode==='lethal'?'H005-001':'H005-019');
+          expect(qualified[0].afterDamage-qualified[0].incoming).toBe(1);
+          expect(frames.filter(frame=>frame.direction==='sent'&&frame.type==='TURN_COMMAND'&&frame.data.reason==='dragonfire-attack-payment')).toEqual([]);
+        }
         if(ballista){
           expect(sent.data.enemyEvents1074).toHaveLength(1);
           expect(sent.data.enemyEvents1074[0].attack).toMatchObject({weaponId:'EQ058',weaponAttack:true,damageType:'Force',
