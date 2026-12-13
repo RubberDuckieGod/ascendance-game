@@ -1682,6 +1682,8 @@ test('CR080 solo crafts one stocked Phoenix Ash at Eldergrove and keeps it after
  const before=await view();
  expect(before).toMatchObject({location:'L125',gold:150,actions:2,held:{LT030:0,LT059:2,LT068:2,LT067:1,LT103:1}});
  expect(before.stock).toBeGreaterThan(0);
+ const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L125"]');
+ await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
  await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
  await page.locator('#invTabDowntime').click();
  await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
