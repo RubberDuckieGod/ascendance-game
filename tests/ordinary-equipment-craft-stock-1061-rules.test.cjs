@@ -100,7 +100,7 @@ for(const spec of stonebrookEquipment)test(`${spec.id} matches the printed Stone
  if(spec.mastery>0)negative.push([
   trial=>{trial.campaign.professionMastery3280[spec.profession]--},new RegExp(`Tier ${spec.tier}`)]);
  if(spec.quest==='Q003')negative.push([
-  trial=>{trial.campaign.questStatus.Q003='Available'},/Complete Q003 or restore Fallen Watchtower/]);
+  trial=>{trial.campaign.questStatus.Q003='Available'},/^Unlock: Complete Q003 or light the Beacon at Fallen Watchtower \(L017\) during Q003\./]);
  for(const [mutate,reason] of negative){
   const trial=structuredClone(g);
   mutate(trial);

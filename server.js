@@ -10164,7 +10164,10 @@ function commitQuestRetreat1061(r,rn,ws,cmd){
   nc.q002={caravanRevealed:false,wagons:[],reinforcementCount:0,captainSpawned:false,captainDefeated:false,manifestClaimed:false,strongboxKeyClaimed:false,strongboxOpened:false,resolved:false};
   next.partyQuestItems=(next.partyQuestItems||[]).filter(id=>id!=='LT119');
  }
- if(quest==='Q003')nc.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ if(quest==='Q003'){
+  locationQuest33627.rememberWatchtowerRestoration(next,g);
+  nc.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
+ }
  const deaths=questTransition33626.settlePermanentDeaths(next);if(deaths.error)return deaths;
  (next.adventureLog??=[]).unshift(`CAMPAIGN DAY ${day}: ${quest} attempt ended — Retreated.`);
  const baseline={latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,heroSeq3303:r.heroSeq3303,goldLedger1067:r.goldLedger1067};
