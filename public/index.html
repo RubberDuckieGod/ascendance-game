@@ -6505,27 +6505,16 @@ function extraDealDirect(q,n,label,card){
   q001AfterEnemyDefeat();
  }
 }
-function arcaneMissileSecondTargets1061(hero,card,primary){
- const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
- if(!origin)return [];
- return extraLegalEnemyTargets(hero,card).filter(q=>q.en!==primary&&world.arcaneMissileTarget(g,origin,q.en));
-}
 function resolveArcaneMissileSecondary1061(hero,card,primary,declared){
- const selected=declared?.targets[1];
- if(declared?.deferMissileSecondary){
-  window.ascEnemyRuntime1074?.queueArcaneMissileChoice1061(hero,card,()=>
-   window.ascChooseArcaneMissileSecondary1061(hero,card,primary,declared));
-  return;
- }
- if(declared&&!selected)return;
- const choices=arcaneMissileSecondTargets1061(hero,card,primary);
+ const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
+ const selected=declared?.[1];
+ if(!origin||declared&&!selected)return;
+ const choices=extraLegalEnemyTargets(hero,card).filter(q=>q.en!==primary&&world.arcaneMissileTarget(g,origin,q.en));
  if(!choices.length)return;
  const choice=selected?choices.find(({en,t})=>en===selected.en&&t===selected.t):
   choices[Number(prompt('Arcane Missile: choose another Enemy for 1 damage (0 = Decline)\n'+
    choices.map((q,index)=>`${index+1}. ${q.en.name} — ${q.t.name}`).join('\n')))-1];
- if(choice)applyArcaneMissileSecondary1061(hero,card,primary,choice);
-}
-function applyArcaneMissileSecondary1061(hero,card,primary,choice){
+ if(!choice)return;
  const damage=window.ascEnemyRuntime1074?.arcaneMissileDamage1061(hero,card,primary,choice.en);
  if(damage==null)return extraDealDirect({...choice,attackerId:hero},1,card.name,card);
  log(`Arcane Missile: ${choice.en.name} suffers ${damage} damage.`);
@@ -6557,7 +6546,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
   const victims=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
   rs=c.id==='H004-006'?(declared?.targets||chooseMany(victims,3)):victims;
  }
- else {q=missile?pool.find(({en,t})=>en===missile.targets[0].en&&t===missile.targets[0].t):chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
+ else {q=missile?pool.find(({en,t})=>en===missile[0].en&&t===missile[0].t):chooseExtraEnemy(h,c);if(!q)return false;rs=[q]}
  if(!rs.length)return false;
  // Workbook-defined unconditional/conditional Attack modifiers.
  const id=c.id;
@@ -10685,11 +10674,9 @@ if(typeof addHeroCondition==='function'){
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  }
  function sameHandAttackTarget(a,b){return a.en===b.en&&a.key===b.key}
- function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null,deferMissileSecondary=false){
+ function playAgainstHandTargets(h,card,targets,site=null,overloadAttack=null){
   const play=()=>{
    selectedHandAttack={hero:h,uid:card.uid,cardId:card.id,targets,site,overloadAttack};
-   if(deferMissileSecondary)Object.assign(selectedHandAttack,{deferMissileSecondary,game:g,
-    turn:window.ascStatusRules33627.activationToken(g,h),scope:window.ascEnemyWorld1074.scope(g),room:mpRoom});
    try{return playExtraCard(card)}finally{selectedHandAttack=null}
   };
   if(card.id==='H004-003'&&window.ascEnemyRuntime1074?.canPlaySoloFrostNova1061?.(h,card))
@@ -10710,31 +10697,15 @@ if(typeof addHeroCondition==='function'){
  window.ascTakeHandLocationAttack=(hero,card)=>takeHandAttackSelection(hero,card,true);
  window.ascTakeHandExactAttack=(hero,card)=>clickableExactTargetAttacks.has(card.id)?
   takeHandAttackSelection(hero,card)?.[0]:null;
- window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackPlan(hero,card):null;
+ window.ascTakeHandArcaneMissile=(hero,card)=>card.id==='H004-002'?takeHandAttackSelection(hero,card):null;
  window.ascTakeHandFrostNova=(hero,card)=>card.id==='H004-003'?takeHandAttackSelection(hero,card):null;
  window.ascTakeHandCataclysmOverload=(hero,card)=>card.id==='H011-020'?
   takeHandAttackPlan(hero,card)?.overloadAttack:undefined;
- window.ascChooseArcaneMissileSecondary1061=async function(hero,card,primary,{game,turn,scope,room}){
-  const world=window.ascEnemyWorld1074,chooser=window.ascGameChoice;
-  const isCurrent=()=>g===game&&g.phase==='Hero Phase'&&!g.campaign?.downtime&&!g.campaign?.campaignEnded&&
-   controlledHero()===hero&&!heroDefeated(hero)&&world.scope(g)===scope&&mpRoom===room&&
-   window.ascStatusRules33627.activationToken(g,hero)===turn&&
-   (!(mpMode==='remote'&&room)||mpConnected()&&window.ascRoomTurn33618?.state()?.turnHero===hero);
-  if(!chooser?.choose||pendingHandAttack||!isCurrent())return false;
-  const targets=()=>arcaneMissileSecondTargets1061(hero,card,primary).map(target=>({...target,key:key(target.x,target.y)}));
-  const choices=targets();
-  if(!choices.length)return false;
-  const controller=new AbortController(),pending={controller,isCurrent};
-  pendingHandAttack=pending;
-  try{
-   const picked=await chooseHandAttackTarget(chooser,'Arcane Missile: choose a different Enemy for 1 damage',
-    choices,'Skip secondary damage',controller.signal);
-   const legal=picked&&isCurrent()&&targets().find(target=>sameHandAttackTarget(target,picked));
-   if(!legal)return false;
-   applyArcaneMissileSecondary1061(hero,card,primary,legal);
-   return true;
-  }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
- };
+ function arcaneMissileSecondTargets(hero,options,first){
+  const world=window.ascEnemyWorld1074,origin=world?.arcaneMissileOrigin(g,hero);
+  if(!origin)return [];
+  return options.filter(target=>target.en!==first.en&&world.arcaneMissileTarget(g,origin,target.en));
+ }
  function handAttackLocations(hero,card){
   if(card.id==='H014-004')return [...ascEnemyWorld1074.graveBurstSites1061(g,hero)]
    .map(([k,dist])=>({k,dist,t:g.tiles[k]}));
@@ -10893,8 +10864,7 @@ if(typeof addHeroCondition==='function'){
   if(pendingHandAttack||!handAttackAvailable(h,card))return false;
   const targets=area?null:handAttackTargets(h,card);
   if(targets&&!targets.length){log(`${card.name}: no legal Enemy.`);return false}
-  const deferMissile=missile&&window.ascEnemyRuntime1074?.canDeferArcaneMissile1061(h,card);
-  if(targets?.length===1&&!sequential)return playAgainstHandTargets(h,card,targets,null,null,deferMissile);
+  if(targets?.length===1&&!sequential)return playAgainstHandTargets(h,card,targets);
   const chooser=window.ascGameChoice;
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
@@ -10921,9 +10891,8 @@ if(typeof addHeroCondition==='function'){
    const current=handAttackTargets(h,card);
    if(!current.some(target=>sameHandAttackTarget(target,first)))return false;
    const picked=[first];
-   if(twoTargets||missile&&!deferMissile){
-    const secondEnemies=missile?arcaneMissileSecondTargets1061(h,card,first.en).map(target=>target.en):null;
-    const others=missile?current.filter(target=>secondEnemies.includes(target.en)):current.filter(target=>!sameHandAttackTarget(target,first));
+   if(twoTargets||missile){
+    const others=missile?arcaneMissileSecondTargets(h,current,first):current.filter(target=>!sameHandAttackTarget(target,first));
     if(others.length){
      const second=await chooseHandAttackTarget(chooser,
       missile?'Arcane Missile: choose a different Enemy for 1 damage':`${card.name}: choose a second Enemy`,
@@ -10934,9 +10903,8 @@ if(typeof addHeroCondition==='function'){
    if(!stillMine())return false;
    const ready=handAttackTargets(h,card),legal=picked.map(pick=>ready.find(target=>sameHandAttackTarget(target,pick)));
    if(legal.some(target=>!target))return false;
-   if(missile&&legal[1]&&!arcaneMissileSecondTargets1061(h,card,legal[0].en).some(target=>target.en===legal[1].en))return false;
-   if(deferMissile)pendingHandAttack=null;
-   return playAgainstHandTargets(h,currentCard(),legal,null,null,deferMissile);
+   if(missile&&legal[1]&&!arcaneMissileSecondTargets(h,ready,legal[0]).some(target=>sameHandAttackTarget(target,legal[1])))return false;
+   return playAgainstHandTargets(h,currentCard(),legal);
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
  function chooseLocation(h,r,label,enemyOnly=false){let a=locationsWithin(h,r,true).filter(q=>!enemyOnly||livingEnemies(q.t).length);if(!a.length){log(`${label}: no legal Location.`);return null}if(a.length===1)return a[0];let z=prompt(label+'\\n'+a.map((q,i)=>`${i+1}. ${q.t.name}${enemyOnly?` — ${livingEnemies(q.t).length} Enemies`:''}`).join('\\n'));return a[parseInt(z,10)-1]||null}

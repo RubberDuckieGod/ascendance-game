@@ -115,7 +115,7 @@ function watchTargetPrompts(page){
  });
  return prompts;
 }
-async function selectTargets(page,arcane,follow=true,beforeSecondary){
+async function selectTargets(page,arcane,follow=true){
  const primary=page.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'});
  await primary.getByRole('button',{name:'Missile protected primary',exact:true}).click();
  const secondary=page.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage'});
@@ -123,7 +123,6 @@ async function selectTargets(page,arcane,follow=true,beforeSecondary){
  const target=secondary.getByRole('button',{name:'Missile second target',exact:true});
  await expect(target).toBeVisible();
  await expect(secondary.getByRole('button',{name:'Missile protected primary',exact:true})).toHaveCount(0);
- if(beforeSecondary)await beforeSecondary();
  await (follow?target:secondary.getByRole('button',{name:'Skip secondary damage',exact:true})).click();
 }
 
@@ -281,8 +280,7 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-for(const online of [false,true])for(const follow of [false,true])test(
- `EQ106 Arcane Lens resolves the paid Arcane Missile before offering ${follow?'a separate hit':'Skip'} in ${online?'a room':'solo'}`,async({browser},info)=>{
+for(const online of [false,true])test(`EQ106 Arcane Lens modifies both paid Arcane Missile packets and saves the exact copy in ${online?'a room':'solo'}`,async({browser},info)=>{
  test.setTimeout(45000);
  const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
@@ -308,15 +306,8 @@ for(const online of [false,true])for(const follow of [false,true])test(
   await card.click();
   await owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy'}).getByRole('button',{name:'Cancel',exact:true}).click();
   expect(await local(owner,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
-  const health=20-base-1;
-  await card.click();await selectTargets(owner,true,follow,async()=>{
-   expect(await local(owner,uid)).toMatchObject({enemies:{'missile-primary':health,'missile-secondary':20}});
-   if(peer){
-    expect(wire.filter(packet=>packet.direction==='framesent')).toEqual([]);
-    expect(await local(peer,uid)).toMatchObject({actions:3,held:true,discard:0,enemies:{'missile-primary':20,'missile-secondary':20}});
-   }
-  });
-  const expected={actions:2,held:false,discard:1,enemies:{'missile-primary':health,'missile-secondary':follow?18:20}};
+  await card.click();await selectTargets(owner,true);
+  const expected={actions:2,held:false,discard:1,enemies:{'missile-primary':20-base-1,'missile-secondary':18}};
   await expect.poll(()=>local(owner,uid)).toMatchObject(expected);
   expect(prompts).toEqual([]);
   if(peer){
@@ -324,8 +315,7 @@ for(const online of [false,true])for(const follow of [false,true])test(
    const reply=wire.find(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data?.id===cast?.data.id);
    expect(reply?.data.arcaneMissile1061?.cardUid).toBe(uid);
    expect(cast.data.enemyEvents1074.map(({incoming,afterDamage})=>({incoming,afterDamage}))).toEqual([
-    {incoming:base,afterDamage:base+1},...(follow?[{incoming:1,afterDamage:2}]:[])]);
-   expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='COMBAT_COMMAND')).toHaveLength(1);
+    {incoming:base,afterDamage:base+1},{incoming:1,afterDamage:2}]);
    expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
    await expect.poll(()=>local(peer,uid)).toMatchObject(expected);
    expect(snapshot(JSON.parse(await fs.readFile(file,'utf8')).state.game,uid)).toMatchObject(expected);
