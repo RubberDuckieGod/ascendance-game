@@ -1046,6 +1046,39 @@ for(const multi of [false,true])test(`Seraphine support ${multi?'hosted':'solo'}
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`Seraphine support ${multi?'hosted':'solo'} named Lay on Hands revives an Inspired Downed Hero`,async({browser},info)=>{
+ const hero='Seraphine',ally='Aldric',party=multi?[hero,ally]:[ally,hero];
+ const room=await setup(browser,{quest:'Q003',party,actor:hero,round:3,
+  turnActions:{[hero]:3,[ally]:0},heroes:{[hero]:{hp:7,maxHp:11},[ally]:{hp:0,maxHp:12}},
+  questState:{heroFates:{[ally]:{status:'Downed',quest:'Q003',day:1}}},
+  cards:{[hero]:['H006-009','H006-009','H006-012']},deckCards:{[hero]:['H006-001','H006-002']}},multi);
+ const [owner]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const state=game=>({hp:game.hp,fate:game.campaign.heroFates.Aldric.status,actions:game.seraphine.actions,
+  inspired:[game.seraphine,game].map(unit=>(unit.conditions||[]).includes('Inspired')),
+  hand:game.seraphineHand.map(({id,uid})=>({id,uid})),discard:game.seraphineDiscard.map(({id,uid})=>({id,uid}))});
+ const read=page=>page.evaluate(fn=>(0,eval)('('+fn+')')(g),state.toString());
+ const shared=async expected=>{for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected)};
+ try{
+  const before=await read(owner),[layA,layB,aura]=before.hand;
+  expect(before).toMatchObject({hp:0,fate:'Downed',actions:3,inspired:[false,false],discard:[]});
+  expect(before.hand.map(card=>card.id)).toEqual(['H006-009','H006-009','H006-012']);
+  await owner.locator('#seraphineHand').getByRole('button',{name:/^Aura of Courage/}).click();
+  const uplift={...before,actions:2,inspired:[true,true],hand:[layA,layB],discard:[aura]};
+  await shared(uplift);
+  await owner.locator('#seraphineHand').getByRole('button',{name:/^Lay on Hands/}).nth(1).click();
+  const choices=owner.getByRole('dialog',{name:'Lay on Hands: choose a Hero in this Location',exact:true});
+  await choices.getByRole('button',{name:'Sir Aldric',exact:true}).click();
+  const revived={...uplift,hp:2,fate:'Active',actions:1,hand:[layA],discard:[aura,layB]};
+  await shared(revived);
+  if(multi)expect(state(await canonical(owner))).toEqual(revived);
+  await reload(room,0,{claimTurn:false});
+  await shared(revived);
+  expect(dialogs).toEqual([]);
+  await info.attach('seraphine-support-downed-revival',{body:JSON.stringify({before,uplift,revived,afterReload:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const discard of [false,true]){
  test(`H007-011 Animal Speech ${discard?'discards one named Exploration Location':'keeps both named Exploration Locations'} in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const room=await setup(browser,{party:multi?['Thorne','Aldric']:['Thorne'],turnActions:{Thorne:2},

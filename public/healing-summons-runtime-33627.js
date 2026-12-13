@@ -768,7 +768,7 @@ async function playChosenCard(card,h,choices){
  const args={cardId:card.id,cardUid:card.uid||null};
  if(R.isSeraphineSupport1061(card.id)){
   if(card.id==='H006-009'){
-   args.targetHero=await choose(R.seraphineSupportRecipients1061(g),'Lay on Hands: choose a Hero in this Location',heroDisplayName,true,'Keep Card');
+   args.targetHero=await choose(R.seraphineSupportRecipients1061(g,card.id),'Lay on Hands: choose a Hero in this Location',heroDisplayName,true,'Keep Card');
    if(!args.targetHero)return {cancelled:true};
   }
   const result=await send('PLAY_HEAL_SUMMON',args);
