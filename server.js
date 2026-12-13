@@ -12094,7 +12094,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   const [x,y]=encounterTileKey.split(',').map(Number);
   Object.assign(origin,{x,y,hero});
  }
- const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell)&&!searchPending?undefined:cmd.fixedSeverity);
+ const forced=followUpSeverity??(firstVisitTileKey?g.forceNextEncounterSeverity320:(printedHazard||crossbows||quietCell||card.id==='EN002')&&!searchPending?undefined:cmd.fixedSeverity);
  const fixed=parseFixedSeverity3305(forced??card.fixedSeverity??card.severity),base=fixed===null?crypto.randomInt(1,7):null;
  // Canonical Search continuations already include this saved roll modifier.
  const quietRoadBonus=fixed===null&&!searchPending?quietRoadRollBonus3305(g):0;
@@ -12105,7 +12105,7 @@ function drawEncounter3305(r,hero,cmd,searchPending=null,followUpSeverity=null){
   if(!searchPending)worldModifier=eventModifier;
   else if(searchId==='SD062'&&event==='WE007')worldModifier+=eventModifier;
  }
- if(['EN009','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
+ if(['EN002','EN009','EN030'].includes(card.id)&&!searchPending)worldModifier=encounterDeck33624.abandonedCampWorldRoll(g);
  const mod=fixed===null?worldModifier+quietRoadBonus+scoutPatrol1061.takeRollBonus(g):0;
  if(quietRoadBonus)g.searchNextEncounterMod=0;
  if(fixed===null)scoutPatrol1061.forgetQuietRoadIncreases(g);
@@ -12233,7 +12233,7 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
   delete r.explorePending3305[hero];
   return {changed:true,fullStateChanged:true,firstVisitTileKey:p.firstVisitTileKey||null,hiddenTrail1067:choice};
  }
- if(encounterEffects1070.supports(p)){
+ if(encounterEffects1070.supports(p,g)){
   if(p.card?.id==='EN056'&&cmd.encounterSerial33621!==p.encounterSerial33621)return {error:'Resolve the current Magma Vent Encounter.'};
   if(cmd.encounterSerial33621!==undefined&&Number(cmd.encounterSerial33621)!==Number(p.encounterSerial33621))return {error:'The pending Encounter changed. Review it again.'};
   const boneOwnerAvailable1071=[...r.clients].some(peer=>peer.joinReady&&peer.readyState===1&&peer.role==='Mordren');
@@ -16462,10 +16462,11 @@ wss.on('connection',ws=>{
    const worldFracturePlacement=['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&encounterEffects1070.deepRoadFracturePending(g);
    const oakTransaction=op==='ANCIENT_WISDOM_1061'||(['EXPLORE_PLACE','EXPLORE_DIRECT_PLACE'].includes(op)&&cmd.tileId==='L045');
    const arrowsResolve=op==='ENCOUNTER_RESOLVE'&&encounterEffects1070.arrowsOfDead(pending?.card?.id);
-   const explicitEncounterResolve=arrowsResolve||op==='ENCOUNTER_RESOLVE'&&
+   const treesAmbushResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN002'&&encounterEffects1070.supports(pending,g);
+   const explicitEncounterResolve=arrowsResolve||treesAmbushResolve||op==='ENCOUNTER_RESOLVE'&&
     (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||['EN008','EN019'].includes(pending?.card?.id)&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
-   const tracksEncounter=card=>['EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
+   const tracksEncounter=card=>['EN002','EN009','EN015','EN019','EN020','EN022','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||
     encounterEffects1070.protectedHazard(card?.id)||encounterEffects1070.arrowsOfDead(card?.id)||merchantTerrain33627.regionalTerrainEncounter(card?.id);
    const drawLocation=op==='ENCOUNTER_DRAW'&&g.tiles?.[
     encounterDrawTileKey3305(cmd.source,cmd.origin,locationQuest33627.pos(g,hero))];
@@ -16475,6 +16476,7 @@ wss.on('connection',ws=>{
    const suppressedFirstVisit=(op==='FIRST_VISIT'||op==='ENCOUNTER_DRAW'&&cmd.source==='First Visit')&&encounterDeck33624.suppressesOrdinaryTravel(g,'First Visit');
    const explicitEncounterDraw=op==='ENCOUNTER_DRAW'&&(patrolSkipped||(nextEncounter?tracksEncounter(nextEncounter):g.encDiscard?.some(tracksEncounter)));
    if(explicitEncounterResolve&&cmd.encounterSerial33621!==pending.encounterSerial33621){reject('Resolve the current '+pending.card.name+' Encounter.');return;}
+   if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
    if(arrowsResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows of the Dead Enemies.');return;}
    if(op==='ENCOUNTER_RESOLVE'&&['EN032','EN035','EN054','EN065','EN085'].includes(pending?.card?.id)&&cmd.spawnedEnemies?.length){
     reject('Resolve the current '+pending.card.name+' and its printed opponents.');return;
