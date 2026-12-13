@@ -1682,6 +1682,11 @@ function triggerFirstVisitIfEligible(t,x,y,who){
     !window.ascEncounterDeckRules33624?.suppressesOrdinaryTravel?.(g,'First Visit')){startEncounter('First Visit',{x,y,hero:who});return true}
  return false;
 }
+function visitEnteredLocation(t,x,y,who,from){
+ const reveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
+ if(reveal)resolveLocationReveal(t,x,y,who);
+ return (!reveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
+}
 function locationHeavyAttackCheck(t,label,isHeavy=false){if(!isHeavy||t?.id!=='L017'||t.unstableStructureUsedRound===g.round)return false;t.unstableStructureUsedRound=g.round;let roll=1+Math.floor(Math.random()*6);log(`FALLEN WATCHTOWER — Unstable Structure: first Heavy attack this round rolls ${roll}.`);if(roll===6){if(g.hero.x===heroPos('Aldric').x){};livingEnemies(t).forEach(e=>{e.hp=Math.max(0,e.hp-1)});for(let who of partyHeroes()){let p=heroPos(who);let found=Object.entries(g.tiles).find(([k,v])=>v===t);if(found){let [x,y]=found[0].split(',').map(Number);if(p.x===x&&p.y===y)damageHeroBy(who,1,'Unstable Structure')}}log('Unstable Structure: all figures here suffer 1 damage.')}return roll===6}
 function locationAllowsCover(t){return !!t&&t.id!=='L003'&&t.id!=='L004'}
 function locationGrantsCover(t){return !!t&&locationAllowsCover(t)&&(t.id==='L005'||t.id==='L009'||t.id==='L036')}
@@ -1740,9 +1745,7 @@ function enterHeroLocation(who,x,y,label){
    checkGenericQuestObjective();
   }
  }
- const deferredReveal=!scoutKitRoomMode1061()&&window.ascLocationQuestRules33627?.activateWeatheredMapReveal(g,who,from,key(x,y));
- if(deferredReveal)resolveLocationReveal(t,x,y,who);
- let triggered=(!deferredReveal||t.revealResolved&&!pSearch)&&triggerFirstVisitIfEligible(t,x,y,who);
+ const triggered=visitEnteredLocation(t,x,y,who,from);
  foggyMeadowEntry(who,t);
  mpScheduleState();
  return triggered;
@@ -2462,10 +2465,11 @@ function moveLyra(x,y){if(g.lyra.locationMovementEndedRound===g.round){log('MOVE
  if(!spendDifficultMove33627('Lyra',from))return;
  g.lyra.actions--;
  g.lyra.difficultPrepared=false;
+ const origin=key(g.lyra.x,g.lyra.y);
  g.lyra.x=x;g.lyra.y=y;
  log(`Lyra moves to ${to.name}.`);
  // First Visit is shared per tile. An Enemy already on the tile prevents First Visit from triggering or being consumed.
- let firstVisitTriggered=triggerFirstVisitIfEligible(to,g.lyra.x,g.lyra.y,'Lyra');
+ const firstVisitTriggered=visitEnteredLocation(to,x,y,'Lyra',origin);
  foggyMeadowEntry('Lyra',to);
  if(firstVisitTriggered){render();return}
  render();
@@ -6110,7 +6114,7 @@ async function endTurn(){
 const _renderParty_313=renderParty;renderParty=function(){if(!g.seraphine)return _renderParty_313();let remote=mpConnected()&&mpMode==='remote',mine=controlledHero();let row=(id,name,hp,max,armor,atk,acts)=>{let fate=g.campaign?.heroFates?.[id]?.status,fateText=fate==='Downed'?' · DOWNED — SURVIVES':fate==='Lost'?' · HERO LOST':fate==='Replacement'?' · LEVEL 1 REPLACEMENT':'';return `<div style="margin-bottom:10px"><b>${(!remote&&g.activeHero===id)?'▶ ':''}${name}</b>${remote&&mine===id?'<span class="ownerYou">YOU</span>':''} — HP ${hp}/${max} · Armor ${armor} · Attack ${atk} · Range ${equipmentRange(id)} · Actions ${acts}${fateText}<div style="margin-top:4px"><span class="muted">STATUS:</span> ${statusChips(heroStatuses(id))}</div></div>`};$('#partyPanel').innerHTML=(isPartyHero('Aldric')?row('Aldric','Sir Aldric',g.hp,heroMaxHp('Aldric'),aldricArmor(),aldricBaseAttackValue()+(g.inspired?1:0),g.actions):'')+(isPartyHero('Lyra')?row('Lyra','Lyra Nightshade',g.lyra.hp,g.lyra.maxHp,lyraArmor(),lyraAttackValue(),g.lyra.actions):'')+(isPartyHero('Seraphine')?row('Seraphine','Seraphine Oathkeeper',g.seraphine.hp,g.seraphine.maxHp,seraphineArmor(),seraphineAttackValue(),g.seraphine.actions):'');wireStatusHovers($('#partyPanel'))}
 const _heroStatuses_313=heroStatuses;heroStatuses=function(who){if(who!=='Seraphine')return _heroStatuses_313(who);let s=[];(g.seraphine.conditions||[]).forEach(x=>s.push(typeof x==='string'?x:x.name));if(g.seraphine.difficultPrepared)s.push('Difficult Terrain: 1st Move paid');if(g.holdFast&&(g.holdFastHeroes||[]).includes('Seraphine'))s.push('Hold Fast (+1 Armor, Inspired)');
  if(g.seraphine.sanctuaryUntilRound>g.round)s.push('Sanctuary');return s}
-function moveSeraphine(x,y){if(g.phase!=='Hero Phase'||controlledHero()!=='Seraphine'||g.seraphine.actions<=0||busy())return;let from=g.tiles[key(g.seraphine.x,g.seraphine.y)],to=g.tiles[key(x,y)];if(!to)return;let dx=x-g.seraphine.x,dy=y-g.seraphine.y;if(Math.abs(dx)+Math.abs(dy)!==1)return;let d=dx===1?'E':dx===-1?'W':dy===1?'S':'N';if(!from.edges[d]||!to.edges[OP[d]])return;if(paidMoveBlockedByEngagement33627('Seraphine',from,key(x,y))){log('Seraphine cannot voluntarily Move while Engaged.');return}if(!spendDifficultMove33627('Seraphine',from))return;g.seraphine.actions--;g.seraphine.difficultPrepared=false;g.seraphine.x=x;g.seraphine.y=y;log(`Seraphine moves to ${to.name}.`);let fv=triggerFirstVisitIfEligible(to,x,y,'Seraphine');foggyMeadowEntry('Seraphine',to);render()}
+function moveSeraphine(x,y){if(g.phase!=='Hero Phase'||controlledHero()!=='Seraphine'||g.seraphine.actions<=0||busy())return;const origin=key(g.seraphine.x,g.seraphine.y);let from=g.tiles[origin],to=g.tiles[key(x,y)];if(!to)return;let dx=x-g.seraphine.x,dy=y-g.seraphine.y;if(Math.abs(dx)+Math.abs(dy)!==1)return;let d=dx===1?'E':dx===-1?'W':dy===1?'S':'N';if(!from.edges[d]||!to.edges[OP[d]])return;if(paidMoveBlockedByEngagement33627('Seraphine',from,key(x,y))){log('Seraphine cannot voluntarily Move while Engaged.');return}if(!spendDifficultMove33627('Seraphine',from))return;g.seraphine.actions--;g.seraphine.difficultPrepared=false;g.seraphine.x=x;g.seraphine.y=y;log(`Seraphine moves to ${to.name}.`);visitEnteredLocation(to,x,y,'Seraphine',origin);foggyMeadowEntry('Seraphine',to);render()}
 const _heroCandidates_313=heroCandidates;heroCandidates=function(enX=null,enY=null){return _heroCandidates_313(enX,enY)}
 const _damageHero_313=damageHero;damageHero=function(q,d){_damageHero_313(q,d)}
 

@@ -842,6 +842,45 @@ function rockyPassFallback(g,reward){
  g.gold=Number(g.gold||0)+10;
  return `${rockyPassSearchSource}: no eligible Search card. The party gains 10 Gold.`;
 }
+const lostTravelerName='Lost Traveler';
+function lostTravelerRoll(g,tile,hero,{random=Math.random,lootRandom=Math.random}={}){
+ const roll=1+pickRewardIndex(6,random);
+ if(!roll)return null;
+ if(roll>=5)return {ready:true,roll};
+ const loot=roll>=3&&live(g,hero)&&drawRewardLoot(g,tile,hero,1,null,lootRandom,'No source-matched Loot card remains.');
+ const itemIds=loot?.itemIds||[];
+ return {roll,reward:{name:lostTravelerName,roll,choice:roll>=3?'loot':'none',itemIds}};
+}
+function lostTravelerOptions(g,tile,hero,record){
+ if(tile?.id!=='L043'||!siteRewardAt(g,tile,hero)||![5,6].includes(record?.roll))return [];
+ return optionRows([equipmentOption(g),['gold','Gain 50 Gold',true]]);
+}
+function lostTravelerReward(g,tile,hero,choice,{record,random=Math.random}={}){
+ const option=lostTravelerOptions(g,tile,hero,record).find(row=>row.id===choice);
+ if(!option?.available)return {error:option?.reason||'Choose an available Lost Traveler reward at the cleared Foggy Meadow.'};
+ const reward={name:lostTravelerName,roll:record.roll,choice,itemIds:[]};
+ if(choice==='gold'){
+  g.gold=Number(g.gold||0)+50;
+  return {...reward,gold:50};
+ }
+ const drawn=drawRewardEquipment(g,hero,random);
+ return drawn.error?drawn:{...reward,...drawn};
+}
+function lostTravelerLog(reward){
+ const id=reward.itemIds[0],name=id&&merchant().definition(id,reward.choice)?.name;
+ const outcome=reward.gold?`+${reward.gold} Gold`:name?`gained ${name}`:reward.choice==='loot'?'no source-matched Loot remains':'no reward';
+ return `${lostTravelerName} — rolled ${reward.roll}: ${outcome}.`;
+}
+function settleEncounterReward(g,tile,record,options){
+ const choice=afterEncounterReward(tile.id);
+ if(!choice)return false;
+ const result=choice.prepare?choice.prepare(g,tile,record.hero,options):{ready:true};
+ if(!result)return false;
+ record.stage=result.ready?'ready':'resolved';
+ if(result.roll)record.roll=result.roll;
+ if(result.reward)record.reward=result.reward;
+ return true;
+}
 const afterEncounterRewards={
  L009:{action:'loose-stones-search',name:rockyPassSearchSource,label:'Loose Stones',automatic:true,
   award:(_game,tile,_hero,option)=>rockyPassReward(tile,option),log:()=>null},
@@ -856,6 +895,8 @@ const afterEncounterRewards={
   options:depositOptions,award:depositReward,log:depositRewardLog},
  L035:{action:'workshop',name:'Forgotten Smith’s Workshop',label:'Workshop',panel:'forgottenForgeWorkshop1061',button:'forgottenForgeReward',
   options:workshopOptions,award:workshopReward,log:workshopRewardLog},
+ L043:{action:'lost-traveler',name:lostTravelerName,label:lostTravelerName,panel:'foggyMeadowLostTraveler1061',button:'foggyMeadowReward',
+  prepare:lostTravelerRoll,options:lostTravelerOptions,award:lostTravelerReward,log:lostTravelerLog},
  L045:{action:'roots',name:'Roots of Ages',label:'Roots of Ages',panel:'ancientOakRootsOfAges1061',button:'ancientOakReward',
   options:rootsOptions,award:rootsReward,log:rootsRewardLog,recipients:rootsRecipients},
  L049:{action:'forgotten-runes',name:portalRunes,label:portalRunes,panel:'ancientPortalForgottenRunes1061',button:'ancientPortalReward',cost:1,
@@ -967,7 +1008,8 @@ function entry(g,k,h,{waiting=false,starting=false,roomEntry=false}={}){
 function finish(g,k){
  const t=g?.tiles?.[k],row=rows(g)[t?.id],caches=g?.firstVisitCacheSolo1061;
  const cache=caches?.scope===scope(g)&&caches.entries?.[t?.id];
- if(cache?.tileKey===k&&cache.stage!=='resolved'&&cache.stage!=='ready')return false;
+ // Foggy Meadow’s Arrival follows the Encounter instructions, before its linked combat reward.
+ if(t?.id!=='L043'&&cache?.tileKey===k&&cache.stage!=='resolved'&&cache.stage!=='ready')return false;
  if(row?.stage==='waiting'){row.stage='ready';return true}return false;
 }
 function seed(g){
@@ -1232,5 +1274,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,settleEncounterReward,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });

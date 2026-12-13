@@ -28,19 +28,24 @@ function identify(g,pending){
 function award(g,record,options){
  const tile=g.tiles?.[record.tileKey];
  if(!isRevealed(tile)||tile.id!==record.locationId)return false;
- const choice=firstVisit.afterEncounterRewardName(tile),reward=choice?null:firstVisit.cacheReward(g,tile,record.hero,options);
- if(!choice&&!reward)return false;
+ const choice=firstVisit.afterEncounterReward(tile.id);
+ const reward=choice?null:firstVisit.cacheReward(g,tile,record.hero,options);
+ const prepared=choice?firstVisit.settleEncounterReward(g,tile,record,options):reward;
+ if(!prepared)return false;
  (g.encDiscard??=[]).push(...(record.heldCards||[]));
  delete record.heldCards;
- if(choice){
-  record.stage='ready';
-  return true;
+ if(!choice){
+  record.stage='resolved';
+  record.reward=reward;
  }
- record.stage='resolved';
- record.reward=reward;
- const log=g.adventureLog??=[];
- log.unshift(firstVisit.cacheRewardLog(reward));
- log.length=Math.min(1000,log.length);
+ if(record.reward){
+  const message=choice?choice.log(record.reward):firstVisit.cacheRewardLog(reward);
+  if(message){
+   const log=g.adventureLog??=[];
+   log.unshift(message);
+   log.length=Math.min(1000,log.length);
+  }
+ }
  return true;
 }
 
@@ -83,7 +88,7 @@ function chooseReward(g,hero,cmd,options){
   return {error:`Resolve the ${firstVisit.catalog[cmd.feature].name} First Visit Encounter before choosing its unclaimed ${choice.label} reward.`};
  }
  const tile=g.tiles?.[record.tileKey];
- const reward=choice.award(g,tile,hero,cmd.option,{...options,recipient:cmd.target});
+ const reward=choice.award(g,tile,hero,cmd.option,{...options,recipient:cmd.target,record});
  if(reward.error)return reward;
  record.stage='resolved';
  record.reward=reward;

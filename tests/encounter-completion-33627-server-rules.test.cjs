@@ -8673,3 +8673,103 @@ for(const entry of ['open','blocked','contested'])test(`EN032 WE006 uses only th
   assert.ok(final.encDiscard.some(card=>card.uid===room+'-EN032'));
  }
 });
+
+
+test('SD005 hosted Foggy Meadow gives its actual entrant the Encounter, Arrival and one Lost Traveler roll',
+ {timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-l043-lost-traveler-')),port=await freePort(),clients=[],g=fixture();
+ const room='WEATHERED-FOGGY-TRAVELER',file=path.join(dir,room+'.json');
+ const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const tileKey='1,0',hero='Lyra',openingGold=g.gold;
+ const [quietRoad,nextEncounter]=['EN030','EN003'].map(id=>regionalEncounterCards.catalog({campaign:{currentQuest:'Q005'}}).find(card=>card.id===id));
+ Object.assign(g.campaign,{currentQuest:'Q005',activeEvent:'WE002',questStatus:{Q005:'Available'}});
+ Object.assign(g,{round:4,activeEncounter320:null,lyra:{...g.lyra,x:1,actions:0},
+  lyraDeck:['top','mid','bottom'].map(uid=>({id:'H002-001',uid,name:'Quick Strike'})),
+  lyraHand:[{id:'H002-002',uid:'place-on-bottom',name:'Backstab'}],encDeck:[{...quietRoad,fixedSeverity:2},nextEncounter],encDiscard:[],
+  equipmentDecks:{Common:['EQ001']},lootDeck:['LT013','LT031']});
+ g.tiles={
+  '0,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',visited:true,edges:{E:true},enemies:[]},
+  [tileKey]:{id:'L043',name:'Foggy Meadow',terrain:'Meadow',traits:['Outdoor','Meadow','Fog','Low Visibility'],visited:false,
+   revealed:true,edges:{W:true},enc:true,encounterLevel:2,enemies:[],revealResolved:true,revealingHero33627:hero,revealedRound33627:3,
+   firstReveal33627:{location:'L043',hero,round:3,weatheredMap1061:true}},
+ };
+ let child;
+ const join=async(role,token)=>{
+  const client=await connect(port,room,role);clients.push(client);
+  await client.wait(client.send('JOIN',token?{rejoinToken3321:token}:{}),event=>event.type==='ROOM_STATE');
+  return client;
+ };
+ const read=async client=>(await client.canonical()).data.game;
+ const cmd=(client,type,op,args={})=>client.rpc(type,op,{round:4,...args});
+ const accept=reply=>{assert.match(reply.type,/_ACK$/,reply.data.reason);return reply.data;};
+ try{
+  // Resume at the saved destination produced by the actual E010 forced-entry fixture.
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port);
+  const mapOwner=await join('Aldric');let entrant=await join(hero);
+  const {token}= (await entrant.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data;
+  accept(await cmd(mapOwner,'TURN_COMMAND','CLAIM_TURN'));
+  const drawArgs={source:'First Visit',origin:{x:1,y:0}};
+  const wrong=await cmd(mapOwner,'EXPLORATION_COMMAND','ENCOUNTER_DRAW',drawArgs);
+  assert.equal(wrong.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.deepEqual((await read(mapOwner)).encDeck.map(row=>row.id),['EN030','EN003']);
+  accept(await cmd(mapOwner,'TURN_COMMAND','PASS'));
+  accept(await cmd(entrant,'TURN_COMMAND','CLAIM_TURN'));
+  const before=await read(entrant);
+  const draw=accept(await cmd(entrant,'EXPLORATION_COMMAND','ENCOUNTER_DRAW',drawArgs));
+  assert.equal(draw.result.pending.hero,hero);
+  assert.equal(draw.result.pending.card.id,'EN030');
+  const serial=draw.result.pending.encounterSerial33621;
+  assert.equal(saved().firstVisit1061.entries.L043.stage,'waiting');
+  assert.equal(saved().tiles[tileKey].visited,false);
+  assert.equal((await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L043',action:'decline'})).type,
+   'MECHANICS_COMMAND_REJECTED');
+  const completed=accept(await cmd(entrant,'EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial}));
+  const reward=completed.result.firstVisitCache1061;
+  assert.equal(reward.hero,hero);assert.equal(reward.encounterSerial,serial);
+  assert.ok(Number.isInteger(reward.roll)&&reward.roll>=1&&reward.roll<=6);
+  assert.equal(saved().tiles[tileKey].visited,true);
+  assert.equal(saved().firstVisit1061.entries.L043.stage,'ready');
+  assert.equal(saved().lyra.actions,before.lyra.actions);
+  const choose=accept(await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{
+   feature:'L043',action:'choose',option:0,target:hero}));
+  const pick=saved().firstVisit1061.entries.L043.pending.options.indexOf('Backstab');
+  assert.ok(choose.result.pending&&pick>=0);
+  const beforePick=saved();
+  accept(await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',{feature:'L043',action:'pick',indices:[pick]}));
+  assert.equal(saved().firstVisit1061.entries.L043.stage,'used');
+  assert.equal(saved().lyraDeck.at(-1).uid,'place-on-bottom');
+  assert.equal(saved().lyraHand.some(card=>card.uid===beforePick.lyraDeck[0].uid),true);
+  assert.deepEqual(saved().heroHand,before.heroHand);
+  let claimed=null;
+  if(reward.roll>=5){
+   const choice={id:'lost-traveler-once-gold',feature:'L043',action:'lost-traveler',option:'gold',encounterSerial33621:serial};
+   assert.equal((await cmd(mapOwner,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).type,'MECHANICS_COMMAND_REJECTED');
+   const beforeChoice=saved();fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice);
+    assert.match(failed.data.reason,/Lost Traveler reward could not be saved/);
+    assert.deepEqual(saved(),beforeChoice);
+   }finally{fs.rmdirSync(file+'.tmp')}
+   claimed=accept(await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).result.reward;
+   assert.equal(claimed.gold,50);
+   assert.equal(accept(await cmd(entrant,'MECHANICS_COMMAND','FIRST_VISIT_FEATURE_1061',choice)).duplicate,true);
+  }
+  assert.equal(saved().gold,openingGold+(claimed?.gold??0));
+  const checkpoint=saved();
+  const closed=once(entrant.ws,'close');entrant.close();await closed;
+  entrant=await join(hero,token);
+  const rejoined=await read(entrant);
+  for(const actual of [checkpoint,rejoined,await read(mapOwner)]){
+   assert.equal(actual.firstVisitCaches1061.entries.L043.roll,reward.roll);
+   assert.equal(actual.firstVisitCaches1061.entries.L043.stage,'resolved');
+   assert.equal(actual.firstVisit1061.entries.L043.stage,'used');
+   assert.deepEqual(actual.encDeck.map(card=>card.id),['EN003']);
+   assert.deepEqual(actual.encDiscard.map(card=>card.id),['EN030']);
+   assert.equal(actual.lyra.actions,before.lyra.actions);
+  }
+  t.diagnostic(JSON.stringify({preservedReveal:checkpoint.tiles[tileKey].firstReveal33627,eligible:hero,roll:reward.roll,
+   reward:checkpoint.firstVisitCaches1061.entries.L043.reward,arrival:checkpoint.firstVisit1061.entries.L043.stage,
+   actionCost:0,paidFromTypedChoice:!!claimed,rejoined:true}));
+ }finally{for(const client of clients)client.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
