@@ -8,6 +8,9 @@ const MIRA_ATTACKS={
 const MOVE_CARDS={
  'H001-015':{hero:'Aldric',name:'Tactical Advance',cost:1,benefit:'armor'},
  'H002-015':{hero:'Lyra',name:'Shadowstep',cost:1,benefit:'stealth'},
+ 'H011-013':{hero:'Malachar',name:'Blink',cost:1,ordinaryMove:true,ignoreEngagement:true,arcane:true},
+ 'H013-013':{hero:'Veyra',name:'Shadow Step',cost:1,ordinaryMove:true,ignoreEngagement:true,arcane:true},
+ 'H015-011':{hero:'Lucien',name:'Fancy Footwork',cost:1,ordinaryMove:true,ignoreEngagement:true},
  'H014-010':{hero:'Mordren',name:'Grave March',cost:1,servant:true},
  'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
 };
@@ -1769,6 +1772,10 @@ function preserveWorldrootAwakening(before,next,{freshAttempt=false}={}){
   else delete tile.worldroot3362;
  }
 }
+function cardMoveFogChoice1061(g,h,tile){
+ return tile?.id==='L043'&&tile.hiddenMovementByHero33627?.[h]!==g.round&&
+  tile.lastHiddenMovementStamp!==`${g.round}:${h}`;
+}
 function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
  const t=g.tiles[tileKey],r=runtime(g),result=[];
  for(const h of moved){
@@ -1776,10 +1783,9 @@ function entryPassives(g,moved,tileKey,args={},context={},actor=moved[0]){
   const e=b.equipmentLoot33612??={};if(e.moveRound!==g.round){e.moveRound=g.round;e.moveCount=0}e.moveCount=Number(e.moveCount||0)+1;
   const auto=g.equipmentAutoHit33613??={lastRound:g.round,encounterUsed:{},roundUsed:{},movedRound:{},lastEmber:{}};(auto.movedRound??={})[h]=g.round;
   prayerOfShelter(g,h,tileKey,context);
-  if(t.id==='L043'){
-   t.hiddenMovementByHero33627??={};if(t.hiddenMovementByHero33627[h]!==g.round&&t.lastHiddenMovementStamp!==`${g.round}:${h}`){t.hiddenMovementByHero33627[h]=g.round;t.lastHiddenMovementStamp=`${g.round}:${h}`;
-    if(opts.fog==='Hidden')grant(g,h,'Hidden',context,actor);else{b.locationArmorBuff=Number(b.locationArmorBuff||0)+1;b.locationArmorBuffExpiresRound=g.round+1}
-   }
+  if(cardMoveFogChoice1061(g,h,t)){
+   (t.hiddenMovementByHero33627??={})[h]=g.round;t.lastHiddenMovementStamp=`${g.round}:${h}`;
+   if(opts.fog==='Hidden')grant(g,h,'Hidden',context,actor);else{b.locationArmorBuff=Number(b.locationArmorBuff||0)+1;b.locationArmorBuffExpiresRound=g.round+1}
   }
   if(h==='Kael'||h==='Lucien'){
    r.counters[`${h}::movesTurn`]=Number(r.counters[`${h}::movesTurn`]||0)+1;
@@ -1857,9 +1863,9 @@ function perfectFinaleReceipt(g,h){
  return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
 }
 function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false,ordinaryMove=false,arrowsMove=true,
- caveInMove=false,partnerClearsRubble=false}={}){
+ caveInMove=false,partnerClearsRubble=false,ignoreEngagement=false}={}){
  const footwork=typeof damagedEnemyId==='string';
- if(!alive(g,h)||moveError(g,h,footwork))return [];
+ if(!alive(g,h)||moveError(g,h,footwork||ignoreEngagement))return [];
  const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
  const mechanics=typeof module==='object'&&module.exports?require('./mechanics-rules-33621.js'):globalThis.ascMechanicsRules33621;
  if(!origin||b.partyMoveBlocked1058?.round===g.round||freeAbilityMove&&mechanics.freeMoveAllowed(g,h)===false||
@@ -1948,7 +1954,19 @@ function graveMarchServants(g){
  if(!Number(g.asc329?.bone?.[origin]))return [];
  return battlefieldSupport1071().pieces(g).filter(piece=>piece.locationKey===origin&&Number(piece.hp)>0);
 }
-const moveCardCost=(game,h,spec)=>Math.max(0,spec.cost-Math.max(0,Number(body(game,h)?.nextCardDiscount)||0));
+function moveCardPayment1061(g,h,spec,cardUid){
+ const unit=body(g,h),base=Math.max(0,spec.cost-Math.max(0,Number(unit?.nextCardDiscount)||0));
+ if(!spec.arcane)return {cost:base};
+ const W=enemyRules1074(),weapon=g.equipped?.[h]?.Weapon;
+ const apprentice=typeof module==='object'&&module.exports?require('./apprentice-staff-1061.js'):globalThis.ascApprenticeStaff1061;
+ const staff=apprentice?.discount(g,h);
+ const archmage=W.S.wearWeapon(g,h,'EQ067')&&unit?.archmageStaffRound32612!==g.round;
+ const token=g.activeEncounter320?.token;
+ const wand=weapon==='EQ074'&&W.S.wearWeapon(g,h,weapon)&&token&&unit?.wandTimeEncounter32612!==token&&
+  g.enemyRules1074?.runicWandCasts1061?.[h]?.encounter!==token&&W.all(g).some(({en})=>en.encounterToken===token)?token:null;
+ const conduit=cardUid!=null&&unit?.arcaneConduitFreeCard32612===cardUid;
+ return {cost:wand||conduit?0:Math.max(0,base-Number(!!staff||archmage)),staff,archmage,wand,conduit};
+}
 function lungingStrikeRubblePlan1061(g,h,{cardUid,tileKey,enemyId}={}){
  const name='Lunging Strike',unit=body(g,h),turn=g.roomAuthority3300,W=enemyRules1074();
  if(h!=='Lucien'||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
@@ -2015,11 +2033,19 @@ function enterLungingStrikeRubble1061(g,h,plan,{fog,log:write,commandId}={}){
  const entryReceipt=makeEntryReceipt(g,h,tileKey,{commandId});
  return {from,tileKey,target:legal,entryReceipt};
 }
-function moveCardDestinations(g,h,id){
+function moveCardDestinations(g,h,id,cardUid){
  const spec=isMoveCard(id)&&MOVE_CARDS[id];
  if(!spec||spec.hero!==h)return [];
  const ordinaryMove=!!(spec.servant||spec.ordinaryMove);
- return perfectFinaleMoves(g,h,moveCardCost(g,h,spec),{freeAbilityMove:!ordinaryMove,ordinaryMove});
+ const ignoreEngagement=spec.ignoreEngagement===true;
+ const {cost}=moveCardPayment1061(g,h,spec,cardUid);
+ const moves=perfectFinaleMoves(g,h,cost,{
+  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:ignoreEngagement,
+ });
+ if(!ignoreEngagement)return moves;
+ const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
+ const from=key(position(g,h));
+ return moves.filter(move=>!locations.q027RelayConnectionBlocked(g,from,move.key));
 }
 function moveCardBenefitPlan(g,h,args){
  const spec=MOVE_CARDS[args.cardId],turn=g.roomAuthority3300,z=zones(g,h);
@@ -2032,23 +2058,35 @@ function moveCardBenefitPlan(g,h,args){
  const index=card?.id===args.cardId?hand.indexOf(card):-1;
  if(index<0||(spec.servant||spec.ordinaryMove)&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
   return {error:`Choose the actual ${spec.name} card in your hand.`};
- const move=moveCardDestinations(g,h,args.cardId).find(row=>row.key===args.tileKey);
+ const payment=moveCardPayment1061(g,h,spec,card.uid);
+ const move=moveCardDestinations(g,h,args.cardId,card.uid).find(row=>row.key===args.tileKey);
  if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
+ if(spec.ignoreEngagement){
+  const fog=args.entryChoices?.[h]?.fog;
+  if(cardMoveFogChoice1061(g,h,move.t)?!['Hidden','Armor'].includes(fog):fog!==undefined)
+   return {error:'Choose the current Foggy Meadow entry benefit before moving.'};
+ }
  const chosen=spec.servant&&args.pieceId!=null;
  const followers=chosen?graveMarchServants(g).filter(piece=>piece.id===args.pieceId):[];
  if(chosen&&followers.length!==1)return {error:'Choose one living Bone Servant from Mordren’s current Location.'};
- return {spec,index,z,cardCost:moveCardCost(g,h,spec),move,follower:followers[0]};
+ return {spec,index,z,payment,move,follower:followers[0]};
 }
 function playMoveCardBenefit(g,h,args,context){
  const plan=moveCardBenefitPlan(g,h,args);if(plan.error)return plan;
- const {spec,index,z,cardCost,move,follower}=plan,b=body(g,h),card=z.owner[z.hand][index];
+ const {spec,index,z,payment,move,follower}=plan,b=body(g,h),card=z.owner[z.hand][index];
+ const {cost:cardCost,staff,archmage,wand,conduit}=payment;
  const from=follower?.locationKey;
  const movedServant=follower&&battlefieldSupport1071().move(g,from,move.key,follower.id);
  if(follower&&!movedServant)return {error:'The chosen Bone Servant is no longer in Mordren’s Location.'};
  b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
+ if(staff)b.apprenticeStaffUsedEncounter32611=staff;
+ if(archmage)b.archmageStaffRound32612=g.round;
+ if(wand)b.wandTimeEncounter32612=wand;
+ if(conduit)delete b.arcaneConduitFreeCard32612;
  if(!spec.benefit&&!spec.drawAtTotem)(z.owner[z.discard]??=[]).push(card);
  const moved=perfectFinaleHop(g,h,null,move,args,{...context,actor:h},{ability:spec.name});
- if((spec.servant||spec.drawAtTotem)&&moved.entryReceipt){
+ if(spec.ignoreEngagement)b.movedRound=g.round;
+ if((spec.servant||spec.drawAtTotem||spec.ignoreEngagement)&&moved.entryReceipt){
   // Keep the paid entry across a reconnect at zero Actions.
   g.healingEntries33627[h].firstVisit1063=true;
   moved.entryReceipt.firstVisit1063=true;
@@ -2110,7 +2148,7 @@ function perfectFinaleHop(g,h,receipt,move,args,context,{footwork=false,ability}
  const W=enemyRules1074(),fromKey=key(position(g,h)),tileKey=move.key,[x,y]=tileKey.split(',').map(Number);
  payGrantedMove1061(g,h,fromKey,move);
  Object.assign(position(g,h),{x,y});
- W.heroMoved(g,h,fromKey,{arrowsMove:move.arrows});
+ W.heroMoved(g,h,fromKey,{arrowsMove:move.arrows,caveInDeparture:move.caveInDeparture});
  if(!footwork&&receipt){receipt.steps++;receipt.entered=tileKey}
  log(g,(ability||(footwork?'Fancy Footwork':'Perfect Finale'))+': '+h+' moves to '+g.tiles[tileKey].name+'.',context);
  entryPassives(g,[h],tileKey,args,context,h);
@@ -2631,5 +2669,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
 }
 return {shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
- animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+ animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeHasLegacyFollowUp1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

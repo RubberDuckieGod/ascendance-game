@@ -1079,6 +1079,62 @@ for(const multi of [false,true])test(`Seraphine support ${multi?'hosted':'solo'}
  }finally{await room.close()}
 });
 
+
+for(const [hero,cardId,name] of [['Malachar','H011-013','Blink'],['Veyra','H013-013','Shadow Step'],['Lucien','H015-011','Fancy Footwork']])for(const multi of [false,true]){
+ test(`${cardId} ${multi?'hosted':'solo'} native engaged movement card uses its exact connected destination and physical copy`,async({browser},info)=>{
+  const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,
+   searchLocation:'L001',poolCards:['L005','L009'],cards:{[hero]:[cardId,cardId]},
+   tiles:{'0,1':{id:'L002',name:'Dense Woods',terrain:'Forest',traits:['Outdoor','Forest','Difficult Terrain'],
+    edges:{N:true},revealed:true,revealResolved:true,visited:true,firstVisitUsed:true,enc:false,enemies:[]}},
+   enemies:[{id:'E001',key:'0,0',patch:{hp:8,maxHp:8}}]},multi);
+  const [owner]=room.pages,dialogs=[],errors=[];
+  const listen=page=>{
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+   page.on('pageerror',error=>errors.push(error.message));
+  };
+  room.pages.forEach(listen);
+  const view=(game,h,id)=>{
+   const actor=game.heroRuntimeStates[h];
+   return {actions:actor.actions,position:[actor.x,actor.y],ally:[game.hero.x,game.hero.y],
+    hand:actor.hand.filter(card=>card.id===id).map(card=>card.uid),discard:actor.discard.map(card=>card.uid),
+    hostile:game.tiles['0,0'].enemies.map(enemy=>({id:enemy.id,hp:enemy.hp})),
+    entry:game.healingEntries33627?.[h]??null};
+  };
+  const read=page=>page.evaluate(({fn,hero,cardId})=>(0,eval)('('+fn+')')(g,hero,cardId),{fn:view.toString(),hero,cardId});
+  const cards=owner.locator('#runtimeHeroHand').getByRole('button',{name:new RegExp(`^${name}\\b`)});
+  const choice=owner.getByRole('dialog',{name:`${name}: choose a connected revealed Location (Cancel keeps the card)`,exact:true});
+  const destination=choice.getByRole('button',{name:'Dense Woods',exact:true});
+  const check=async state=>{
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(state);
+  };
+  try{
+   await owner.waitForFunction(()=>!!window.ascHealingSummons33627);
+   const before=await read(owner);
+   expect(before).toMatchObject({actions:3,position:[0,0],ally:[0,0],discard:[],entry:null});
+   expect(before.hostile).toHaveLength(1);expect(before.hostile[0].hp).toBe(8);
+   expect(before.hand).toHaveLength(2);
+   expect(new Set(before.hand).size).toBe(2);
+   await cards.nth(1).click();
+   await expect(destination).toBeVisible();
+   await expect(choice.getByRole('button',{name:'Ancient Ruins',exact:true})).toHaveCount(0);
+   await choice.getByRole('button',{name:'Cancel',exact:true}).click();
+   await check(before);
+   await cards.nth(1).click();await destination.click();
+   const settled={...before,actions:2,position:[0,1],hand:before.hand.slice(0,1),discard:[before.hand[1]]};
+   await check(settled);
+   if(multi){
+    expect(view(await canonical(owner),hero,cardId)).toEqual(settled);
+    expect(view(JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game,hero,cardId)).toEqual(settled);
+   }
+   await reload(room,0,{claimTurn:false});listen(owner);
+   await check(settled);
+   expect(dialogs).toEqual([]);expect(errors).toEqual([]);
+   await info.attach('engaged-movement-card-physical-selection',{body:JSON.stringify({hero,cardId,before,settled}),contentType:'application/json'});
+  }finally{await room.close()}
+ });
+}
+
 for(const multi of [false,true])for(const discard of [false,true]){
  test(`H007-011 Animal Speech ${discard?'discards one named Exploration Location':'keeps both named Exploration Locations'} in ${multi?'a room':'solo'}`,async({browser},info)=>{
   const room=await setup(browser,{party:multi?['Thorne','Aldric']:['Thorne'],turnActions:{Thorne:2},
@@ -16917,6 +16973,74 @@ for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native pa
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`EQ035 ${hosted?'hosted':'solo'} native paid Backstab retains its Stealth bonus before choosing Sweeping Arc`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-002',primary='Backstab Raider',secondary='Sweeping Raider',offTile='Neighboring Raider';
+ const room=await setup(browser,{quest:'Q003',party:hosted?[hero,'Aldric']:[hero],actor:hero,allowSocketPeer:true,
+  longReach1061:true,turnActions:{[hero]:3},equipped:{[hero]:{Weapon:'EQ035'}},cards:{[hero]:[cardId]},
+  heroes:{[hero]:{conditions:['Stealth'],stealth:true}},enemies:[
+   {id:'E001',key:'0,0',patch:{name:primary,hp:25,max:25,armor:2,move:0,conditions:['Exposed'],activatedRound:3}},
+   {id:'E001',key:'0,0',patch:{name:secondary,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+   {id:'E001',key:'1,0',patch:{name:offTile,hp:8,max:8,armor:50,move:0,activatedRound:3}},
+  ]},hosted);
+ const [owner]=room.pages,nativeDialogs=[];
+ owner.removeAllListeners('dialog');owner.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(()=>({actions:g.lyra.actions,stealth:ascStatusRules33627.has(g.lyra,'Stealth'),
+  hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+  exposed:ascStatusRules33627.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
+  deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid),twin:!!ascTwinfangFlurry1061.cardOffer(g,'Lyra')}));
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  if(room.peer)await expect.poll(async()=>{
+   const g=await room.peer.state();
+   return {actions:g.lyra.actions,stealth:world.S.has(g.lyra,'Stealth'),
+    hp:Object.fromEntries(Object.values(g.tiles).flatMap(tile=>tile.enemies.map(enemy=>[enemy.name,enemy.hp]))),
+    exposed:world.S.has(g.tiles['0,0'].enemies[0],'Exposed'),hand:g.lyraHand.map(({id,uid})=>({id,uid})),
+    deck:g.lyraDeck.map(card=>card.uid),discard:g.lyraDiscard.map(card=>card.uid)};
+  }).toEqual({actions:expected.actions,stealth:expected.stealth,hp:expected.hp,exposed:expected.exposed,
+   hand:expected.hand,deck:expected.deck,discard:expected.discard});
+ };
+ try{
+  const before=await read(owner),card=before.hand.find(row=>row.id===cardId);
+  const primaryDamage=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Lyra',{key:'0,0'}).attackValue+2+1-2);
+  expect(card?.uid).toBeTruthy();
+  expect(before).toMatchObject({actions:3,stealth:true,exposed:true,twin:false,hp:{[primary]:25,[secondary]:8,[offTile]:8},discard:[]});
+  await owner.locator('#lyraHand').getByRole('button',{name:/^Backstab\b/}).click();
+  await chooseAttackTarget(owner,'Backstab: Choose an Enemy',primary);
+  const picker=owner.getByRole('dialog',{name:'Glaive of the Eclipse — Sweeping Arc',exact:true});
+  await expect(picker.getByRole('button',{name:/^Sweeping Raider\b/})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/^Neighboring Raider\b/})).toHaveCount(0);
+  await expect.poll(async()=>(await read(owner)).hp[primary]).toBe(25-primaryDamage);
+  if(room.peer){
+   const saved=await room.peer.state();
+   expect(saved.lyra.actions).toBe(3);
+   expect(world.S.has(saved.lyra,'Stealth')).toBe(true);
+   expect(saved.tiles['0,0'].enemies[0].hp).toBe(25);
+  }
+  await picker.getByRole('button',{name:/^Sweeping Raider\b/}).click();
+  const after={...before,actions:2,stealth:false,exposed:false,hp:{[primary]:25-primaryDamage,[secondary]:6,[offTile]:8},
+   hand:before.hand.filter(row=>row.uid!==card.uid),discard:[card.uid]};
+  if(hosted){
+   const reply=await owner.waitForFunction(()=>{
+    const command=enemyAudit1074.commands.map(({message})=>message).find(message=>
+     message.data?.enemyEvents1074?.some(({attack})=>attack?.glaiveSweepingArc1061&&attack?.equipmentCard1061==='H002-002'));
+    return command&&enemyAudit1074.packets.find(packet=>packet.data?.id===command.data.id&&
+     ['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(packet.type));
+   });
+   const receipt=await reply.jsonValue();
+   expect(receipt.type,receipt.data.reason).toBe('COMBAT_COMMAND_ACK');
+   const event=await owner.evaluate(()=>enemyAudit1074.commands.flatMap(({message})=>message.data?.enemyEvents1074||[])
+    .find(({attack})=>attack?.glaiveSweepingArc1061&&attack?.equipmentCard1061==='H002-002'));
+   expect(event).toMatchObject({incoming:primaryDamage,attack:{equipmentCardUid1061:card.uid,
+    glaiveSweepingArc1061:{copyId:'EQ035',targetId:expect.any(String)}}});
+  }
+  await check(after);
+  await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
+  await check(after);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('glaive-paid-backstab',{contentType:'application/json',body:JSON.stringify({before,after,socketPeer:!!room.peer})});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const scenario of ['Exposed opening','Ethereal opening','original card defeat'])test(
  `EQ041 native ${multi?'hosted':'solo'} Lyra Death from the Shadows separates its own rewards from Twin Strike (${scenario})`,async({browser},info)=>{
  const hero='Lyra',cardId='H002-020',ethereal=scenario==='Ethereal opening',cardDefeat=scenario==='original card defeat';
@@ -17315,4 +17439,68 @@ for(const multi of [false,true])for(const branch of ['escort','recover'])test(
   await info.attach('frightened-refugee-search-and-escort',{contentType:'application/json',
    body:JSON.stringify({multi,branch,before,resolved,delivered:await snapshot(owner)})});
  }finally{await room.close()}
+});
+
+test('SD005 solo Q005 War Camp Crusher resolves normal EN023 openings before Trailside Bearings',async({browser},info)=>{
+ const hero='Lyra';
+ const room=await setup(browser,{quest:'Q005',party:[hero,'Aldric'],actor:hero,
+  heroes:{Aldric:{key:'-2,0'},Lyra:{key:'0,0'}},cards:{Lyra:['H002-002']},
+  deckCards:{Lyra:['H002-003','H002-004','H002-005','H002-006','H002-008','H002-009']},
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'},genericQuest:{id:'Q005',resolved:false,
+   flags:{camp:true},counters:{crates:2},revealed:{L019:true}}},
+  encounterCard:'EN023',encounterFixedSeverity:5,
+  tiles:{
+   '-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L019',name:'Goblin War Camp',terrain:'Forest',traits:['Goblin Structure'],edges:{W:false,E:true}},
+   '1,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:true,E:false},enc:true,
+    encounterLevel:1,visited:false,firstVisitUsed:false,firstVisitTriggered:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Fresh Tracks — Choose 1 Enemy in a connected revealed Location. That Enemy gets −1 Movement until the end of the round.'},
+   '2,0':{edges:{W:false,E:false}},
+  }});
+ const [page]=room.pages;
+ const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L001"]');
+ const state=()=>page.evaluate(()=>{
+  const tile=g.tiles['1,0'];
+  const held=Object.values(g.printedHazardCombat1070||{}).find(row=>row.cardId==='EN023');
+  const activations=enemyAudit1074.activations.filter(row=>held?.enemyIds.includes(row.uid));
+  return {round:g.round,phase:g.phase,visit:ascFirstVisit1061.rows(g).L001??null,firstReveal:tile.firstReveal33627??null,
+   crates:g.campaign.genericQuest.counters.crates,chief:g.tiles['0,0'].enemies.some(enemy=>enemy.q005WarChief1061),
+   pending:pEnc?.source==='First Visit'?{id:pEnc.card.id,hero:pEnc.origin.hero,severity:pEnc.severity??pEnc.roll}:null,
+   held,activations,queued:g.enemyRules1074?.pending?.filter(effect=>effect.sourceId==='EN023').map(effect=>effect.targetUid),
+   stock:g.encDeck.concat(g.encDiscard).map(card=>card.id),
+  };
+ });
+ let phase;
+ try{
+  const before=await state();
+  expect(before).toMatchObject({crates:2,chief:false,firstReveal:null,stock:['EN023']});
+  await page.locator('#questObjectiveStatus [data-q005-crate]').click();
+  await expect.poll(state).toMatchObject({crates:1,chief:true});
+  await page.evaluate(()=>{enemyAudit1074.pauseEnemy='E013'});
+  phase=finishRound(room);phase.catch(()=>{});
+  const fresh=page.getByRole('dialog',{name:'Fresh Tracks',exact:true});
+  await fresh.getByRole('button',{name:'Goblin War Chief',exact:true}).click();
+  await expect.poll(state).toMatchObject({pending:{id:'EN023',hero,severity:5},
+   firstReveal:{location:'L001',hero,round:before.round,weatheredMap1061:true}});
+  await expect(arrival).toBeHidden();
+  await page.locator('#resolveEnc').click();
+  await expect.poll(()=>page.evaluate(()=>enemyAudit1074.enemyGate?.paused)).toBe(true);
+  await expect(arrival).toBeHidden();
+  const during=await state();
+  expect(during).toMatchObject({round:before.round,phase:'World Phase',stock:[],held:{card:{id:'EN023'},hero,stage:'combat'}});
+  expect(during.held.enemyIds).toHaveLength(2);
+  await page.evaluate(()=>enemyAudit1074.enemyGate.release());
+  await expect(arrival.getByRole('heading',{name:'Trailside Bearings',exact:true})).toBeVisible();
+  const after=await state();
+  expect(after).toMatchObject({round:before.round,phase:'World Phase',queued:[],held:during.held,stock:[]});
+  expect(after.activations.map(activation=>activation.uid)).toEqual(after.held.enemyIds);
+  expect(after.activations.every(activation=>activation.round===before.round)).toBe(true);
+  await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+  await phase;
+  const final=await state();
+  expect(final).toMatchObject({round:before.round+1,phase:'Hero Phase',stock:[],held:during.held,
+   visit:{hero,owner:hero,stage:'used',declined:true}});
+  await info.attach('q005-l019-forced-en023-trailside',{body:JSON.stringify({before,during,after,final}),
+   contentType:'application/json'});
+ }finally{await room.close();await phase?.catch(()=>{})}
 });

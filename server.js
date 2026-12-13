@@ -3005,7 +3005,14 @@ function planTwinfangLyraCardPrimary1061(game,cmd,hero,strike){
  const claimNames={twinfangQuickStrike1061:'Quick Strike',twinfangExposeWeakness1061:'Expose Weakness',
   twinfangBackstab1061:'Backstab',twinfangShadowAmbush1061:'Shadow Ambush',twinfangDeathFromShadows1061:'Death from the Shadows'};
  const claims=Object.keys(claimNames).filter(claim=>payment?.[claim]!==undefined);
- if(!claims.length)return strike?.cardId==='H002-002'?{error:'This Backstab needs the paid Twinfang Blades Attack.'}:null;
+ if(!claims.length){
+  if(strike?.cardId!=='H002-002')return null;
+  const event=cmd.enemyEvents1074?.find(hit=>hit?.enemyId===strike.enemyId&&hit.attack?.eventId===strike.eventId);
+  const target=event&&enemyWorld1074.find(game,event.enemyId,false);
+  const copy=target&&enemyWorld1074.glaiveSweepingArcCopy1061(game,target.key,event.attack,strike);
+  if(copy&&event.attack.glaiveSweepingArc1061?.copyId===copy)return null;
+  return {error:'This Backstab needs the paid Twinfang Blades Attack or exact equipped Glaive Attack.'};
+ }
  const card=strike&&game.lyraHand?.find(held=>held.uid===strike.cardUid&&held.id===strike.cardId);
  const route=card&&twinfangFlurry1061.cardRoute(hero,card.id);
  const event=cmd.enemyEvents1074?.length===1&&cmd.enemyEvents1074[0];
@@ -3345,9 +3352,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   if(ev.kind&&ev.kind!=='damage')return {error:'Unknown Enemy event receipt type.'};
   if(precisionSecond)incoming=twinfangFlurry1061.cardAttackAmount(trial,hero,{key:q.tileKey,en:q.enemy},attack,precisionTwin.pending);
-  if(ev===precisionPrimary?.event&&precisionPrimary.cardId==='H002-002'){
+  const glaiveBackstab=ev===glaiveSweepingHit&&glaiveCard?.cardId==='H002-002';
+  if(glaiveBackstab||ev===precisionPrimary?.event&&precisionPrimary.cardId==='H002-002'){
    const backstab=twinfangFlurry1061.backstabPrimary(trial,hero,{key:q.tileKey,en:q.enemy},attack);
    if(incoming!==backstab.damage)return {error:'Backstab damage must match Lyra’s current Attack and Stealth.'};
+   if(glaiveBackstab)statusRules33627.breakConcealment(statusRules33627.body(trial,hero));
   }
   if(!Number.isSafeInteger(incoming)||incoming<0||incoming>9999||!precisionSecond&&
      (!Number.isSafeInteger(afterDamage)||afterDamage<0||afterDamage>9999))return {error:'Invalid Enemy damage receipt amount.'};
@@ -15361,6 +15370,7 @@ wss.on('connection',ws=>{
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
    const oldEnemyMap1074=enemyMap3301(g),enemyBaseline1074={beforeHp:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,Number(q.enemy.hp||0)])),beforeTiles:Object.fromEntries([...oldEnemyMap1074].map(([id,q])=>[id,q.tileKey]))},heroBefore1074=Object.fromEntries(party3300(g).map(h=>[h,heroSnapshot3303(g,h)]));
    const combatInput=localStrike?.lungingRubble?.trial||(localStrike||drivingAttack?clone3301(g):g);
+   const glaiveBackstab=glaiveSweepingCombat&&localStrike?.cardId==='H002-002';
    if(localStrike){
     if(!localStrike.lungingRubble)setHeroActions3300(combatInput,hero,Number(t.actions[hero])-localStrike.cost);
     if(!localStrike.lungingRubble?.moveOnly)recordEnemyActionSpend1074(combatInput,hero,
@@ -15369,7 +15379,7 @@ wss.on('connection',ws=>{
     if(localStrike.lyra)unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-localStrike.cost);
     if(localStrike.followUp||localStrike.recurveBow||localStrike.cardId==='H002-006'||localStrike.lungingRubble&&!localStrike.lungingRubble.moveOnly)
      statusRules33627.breakConcealment(unit);
-    if(!localStrike.lungingRubble?.moveOnly)combatInput[`divineBlessing_${hero}`]=0;
+    if(!localStrike.lungingRubble?.moveOnly&&!glaiveBackstab)combatInput[`divineBlessing_${hero}`]=0;
    }else if(drivingAttack){
     recordEnemyActionSpend1074(combatInput,hero,2,{combatPending33621:true});
     combatInput.divineBlessing_Aldric=0;
@@ -15444,7 +15454,8 @@ wss.on('connection',ws=>{
     }
     const settledZones=heroCardZones3310(settled,hero);settledZones.discard.push(card);writeHeroCardZones3310(settled,hero,settledZones);
     const enemy=enemyMap3301(settled).get(localStrike.enemyId)?.enemy;
-    if(enemy&&localStrike.wasExposed&&(['H002-006','H002-020'].includes(localStrike.cardId)||['H002-002','H002-003','H002-005'].includes(twinfangLyraCard?.cardId))){
+    if(enemy&&localStrike.wasExposed&&(glaiveBackstab||['H002-006','H002-020'].includes(localStrike.cardId)||
+       ['H002-002','H002-003','H002-005'].includes(twinfangLyraCard?.cardId))){
      statusRules33627.remove(enemy,'Exposed');delete enemy.exposedExpiresRound;
     }
     if(applied?.hpBefore>0&&applied.hpAfter===0&&enemy&&!enemy._killOwner32521&&!enemy.noXp1074&&!enemy.noLoot1074){
