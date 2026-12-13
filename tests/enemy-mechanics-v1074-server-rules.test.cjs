@@ -5622,6 +5622,140 @@ test('EQ033 hosted Blood for Blood certifies the surviving hit, paid Lance defea
  assert.equal(persistent[skewer.enemyField].activations[activationToken][hero].used.attackId,eventId);
 });
 
+for(const mode of ['locked','unlocked','unlocked-engaged','inspired','prevented','downed'])
+test(`EQ033 Q051 Blood for Blood uses the real local Drowning Toll: ${mode}`,async()=>{
+ const unlocked=mode.startsWith('unlocked');
+ const hero='Garruk',card={id:'H012-018',uid:'q051-toll-blood-for-blood',name:'Blood for Blood',cost:1,speed:'Reaction'};
+ const {directHitId}=require('../public/knights-longsword-1061.js');
+ const {a:worker,b:owner,name}=await room('E097',{owner:'Aldric',peer:hero,
+  enemy:{hp:unlocked?5:16},setup(g){
+  const lock={id:'L176#0',loc:'L176',kind:'Bell Lock',hp:unlocked?0:2,max:2};
+  Object.assign(g.campaign,{currentQuest:'Q051',activeEvent:'WE017',questStatus:{Q051:'Available'},
+   c56Quest:{id:'Q051',flags:{},objectives:{[lock.id]:lock}}});
+  g.tiles['0,0'].id='L176';
+  if(mode==='unlocked')g.tiles['2,0'].enemies.push({...copy(C.get('E096')),enemyId:'E096',conditions:['Stunned']});
+  g.partyHeroes=['Aldric',hero];g.activeHero='Aldric';g.hero.x=2;g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:mode==='downed'?1:12,maxHp:12,x:0,y:0,actions:2,
+   conditions:mode==='inspired'?['Inspired']:mode==='prevented'?[{name:'Barrier',remaining:2}]:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ033',Armor:'EQ093',Accessory:['EQ102']};g.inventory[hero]=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(started,m=>m.type==='ROUND_RESOLVE')).data,state=(await worker.canonical()).data;
+ const g=state.game,original=g.phase,target=one(g),enemyId=target.roomEnemyId3301,actor=S.body(g,hero),before=actor.hp;
+ const attackOnly=copy(g);S.body(attackOnly,hero).attackOnlyActions=S.body(attackOnly,hero).actions;
+ g.phase='World Phase';
+ const plan=W.activationStart(g,target,{activationPlan:row=>row});
+ const effect=plan.effects.find(row=>row.ability==='E097.DrowningToll');
+ assert.equal(effect.targetId,hero);
+ assert.equal(effect.type,mode==='inspired'?'removeStatus':'damage');
+ assert.equal(plan.effects.find(row=>row.ability==='E097.SummonThrall')?.enemyId,mode==='unlocked'?undefined:'E096');
+ W.applyPlan(g,target,plan);
+ assert.equal(Object.values(g.tiles).flatMap(t=>t.enemies).filter(enemy=>W.enemyId(enemy)==='E096').length,1);
+ assert.equal(actor.hp,['inspired','prevented'].includes(mode)?before:before-1);
+ const activationToken=target.enemyState1074.activationToken,hitId=directHitId(effect);
+ const hit={heroHpBefore:before,heroHpAfter:actor.hp,heroKey:'0,0',enemyKey:'0,0',directEffect:effect,effectResolved:true};
+ const send=(id,stage,detail,overrides)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero,
+  postDamageCounter1061:{stage,cardUid:card.uid,hitId,...detail,...overrides}});
+ const answer=(id,stage,detail,overrides)=>worker.wait(send(id,stage,detail,overrides),m=>m.data?.id===id);
+ if(mode!=='locked'&&!unlocked){
+  const declined=await answer('ACTUAL-NONQUALIFYING-TOLL','offer',{hit});
+  assert.equal(declined.data.optionId,'decline');
+  const forged={...hit,heroHpAfter:before-1,directEffect:{...effect,type:'damage',amount:1}};
+  const falsified=await answer('FORGED-TOLL','offer',{hit:forged},{hitId:directHitId(forged.directEffect)});
+  assert.equal(falsified.data.optionId,'decline');
+  assert.equal(S.body((await owner.canonical()).data.game,hero).hand[0].uid,card.uid);
+  return;
+ }
+ const counter=require('../server/dragonfire-counter-1061.js');
+ assert.match(counter.offer(attackOnly,{hero,enemyId,cardUid:card.uid,hitId,hit}).error,/one saved general Action/);
+ Object.assign(S.body(attackOnly,hero),{actions:0,attackOnlyActions:0});
+ assert.match(counter.offer(attackOnly,{hero,enemyId,cardUid:card.uid,hitId,hit}).error,/one saved general Action/);
+ const wrongRound={...effect,round:g.round+1};
+ for(const [id,edited,overrides] of [
+  ['WRONG-COPY',hit,{cardUid:'another-copy'}],
+  ['WRONG-ROUND',{...hit,directEffect:wrongRound},{hitId:directHitId(wrongRound)}],
+  ['WRONG-HEALTH',{...hit,heroHpBefore:before-1,heroHpAfter:actor.hp-1}],
+  ['WRONG-LOCATION',{...hit,enemyKey:'1,0'}],
+  ['UNRESOLVED',{...hit,effectResolved:false}],
+ ]){
+  const rejected=await answer(id,'offer',{hit:edited},overrides);
+  assert.equal(rejected.data.optionId,'decline',id);
+ }
+ const id='BLOOD-FOR-BLOOD-AUTHORED-TOLL',at=owner.messages.length,workerAt=send(id,'offer',{hit});
+ const offered=await Promise.race([owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id),
+  worker.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)]);
+ assert.equal(offered.type,'ENEMY_CHOICE_OFFER1074',offered.data.reason);
+ assert.equal(offered.data.responderRole,hero);
+ assert.deepEqual(offered.data.options.map(row=>row.label),['Use Blood for Blood (1 Action)','Decline Reaction']);
+ const response={id,optionId:'counter'};
+ assert.match((await worker.wait(worker.send('ENEMY_CHOICE_RESPONSE1074',response),m=>m.type==='ENEMY_CHOICE_REJECTED1074')).data.reason,/owner|Garruk/i);
+ owner.send('ENEMY_CHOICE_RESPONSE1074',response);
+ assert.equal((await worker.wait(workerAt,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===id)).data.dragonLanceBloodForBlood1061,true);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ033',equipmentCard1061:'BASIC',
+  ranged:false,melee:true,damageType:'Physical',eventId:'Q051-DROWNING-BLOOD-FOR-BLOOD'};
+ const actions=actor.actions,enemyHpBefore=target.hp,incoming=6,afterDamage=mode==='locked'?3:5;
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore,enemyHpAfter:enemyHpBefore-afterDamage,incoming,afterDamage,
+  beforeState:copy(target.enemyState1074),heroConditions:copy(actor.conditions),enemyConditions:copy(target.conditions),attack,
+  payment:{cardUid:card.uid,before:actions,after:actions-1,attackOnly:0,discarded:true}};
+ for(const [bad,receipt,error] of [
+  ['NO-PAYMENT',{...strike,payment:{...strike.payment,after:actions}},/saved general Action/],
+  ['WRONG-ACTIVATION',{...strike,beforeState:{activationToken:activationToken+'0'}},/original Enemy activation/],
+  ['FORGED-DAMAGE',{...strike,incoming:99},/canonical Attack value/],
+ ]){
+  const rejected=await answer(bad,'settle',{strike:receipt});
+  assert.equal(rejected.type,'ENEMY_CHOICE_REJECTED1074');
+  assert.match(rejected.data.reason,error,bad);
+ }
+ const settleId='ACTUAL-TOLL-BASIC-ATTACK',ownerAt=owner.messages.length,settleAt=send(settleId,'settle',{strike});
+ if(mode==='unlocked'){
+  const decision=await Promise.race([owner.wait(ownerAt,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.ability==='EQ033.Skewer'),
+   worker.wait(settleAt,m=>m.data?.id===settleId)]);
+  assert.equal(decision.type,'ENEMY_CHOICE_OFFER1074',JSON.stringify(decision.data));
+  assert.equal(decision.data.responderRole,hero);
+  const destination=decision.data.options.find(option=>option.tileKey==='1,0');
+  assert.ok(destination);
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id:decision.data.id,optionId:destination.id});
+ }
+ const settled=await worker.wait(settleAt,m=>m.data?.id===settleId);
+ assert.equal(settled.type,'ENEMY_CHOICE_RESULT1074',settled.data.reason);
+ assert.equal(settled.data.dragonLanceBloodForBlood1061.activationToken,activationToken);
+ assert.equal(settled.data.dragonLanceBloodForBlood1061.primaryDamage,afterDamage);
+ if(mode==='unlocked'){
+  assert.equal(settled.data.dragonLanceSkewer1061.tileKey,'1,0');
+  return;
+ }
+ assert.equal(settled.data.dragonLanceSkewer1061,undefined);
+ if(mode==='unlocked-engaged'){
+  assert.equal(settled.data.dragonLanceBloodForBlood1061.defeated,true);
+  assert.equal(g.tiles['0,0'].enemies.some(enemy=>W.enemyId(enemy)==='E096'),true);
+  return;
+ }
+ assert.equal(W.damageEnemy(g,target,incoming,attack).actual,3);
+ assert.equal(target.hp,13);
+ W.activationEnd(g,target);
+ Object.assign(g,{phase:original,round:g.round+1,passedHeroes32521:{},passRound32748:g.round+1});
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ actor.hand=[];
+ assert.match((await commit()).data.reason,/exact approved Reaction/);
+ Object.assign(actor,{actions:actions-1,discard:[card]});
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Blood for Blood could not be saved/);
+  assert.equal(S.body((await owner.canonical()).data.game,hero).hp,12);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const saved=await commit();
+ assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const persisted=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.equal(S.body(persisted,hero).hp,11);
+ assert.equal(W.find(persisted,enemyId,false).en.hp,13);
+ assert.equal(S.body(persisted,hero).discard[0].uid,card.uid);
+});
+
 test('EQ018 Thunder Crash follows an authenticated Blood for Blood defeat in Enemy Phase',async()=>{
  const hero='Garruk',card={id:'H012-018',uid:'stormcleaver-blood-for-blood',name:'Blood for Blood',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:1,armor:0,encounterToken:'storm-raiders'},setup(g,en){
@@ -26520,6 +26654,108 @@ test('EQ035 room Sweeping Arc settles a fully prevented Basic, a distinct second
  const restored=await connect(name,hero);
  await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
  verify(await read(restored),0,final);
+});
+
+for(const spec of [
+ {id:'H002-001',name:'Quick Strike',claim:'quickStrikeCard1061',cost:1,prevention:true,secondaryLethal:true},
+ {id:'H002-001',name:'Quick Strike',claim:'quickStrikeCard1061',cost:1,primaryLethal:true,decline:true,draw:true},
+ {id:'H002-003',name:'Expose Weakness',claim:'exposeWeaknessCard1061',cost:1,expose:true},
+ {id:'H002-005',name:'Shadow Ambush',claim:'shadowAmbushCard1061',cost:2,bonus:3,stealth:true,primaryLethal:true,secondaryLethal:true,move:true,draw:true},
+ {id:'H002-016',name:'Hit and Run',claim:'hitAndRunCard1061',cost:1,primaryLethal:true,secondaryLethal:true,move:true,regainStealth:true},
+ {id:'H002-020',name:'Death from the Shadows',claim:'deathFromShadowsCard1061',cost:2,bonus:4,stealth:true,prevention:true,secondaryLethal:true},
+])test(`EQ035 room paid-card Sweeping Arc — ${spec.name}${spec.prevention?' with a prevented Basic':''}${spec.decline?' with a declined Sweep':''}`,async()=>{
+ const hero='Lyra',gear=require('../public/enemy-hero-attack-v1074.js'),H=require('../public/healing-summons-rules-33627.js');
+ const uid=`glaive-card-${spec.id}`,copyId='glaive-paid-card-copy';
+ const card={id:spec.id,name:spec.name,uid,cost:spec.cost,speed:'Action'};
+ const gearCopy={id:'EQ035',key:'equipment:EQ035',kind:'equipment',qty:1};
+ const deck=[{id:'H002-008',uid:'starting-draw'},{id:'H002-004',uid:'card-defeat-draw'},{id:'H002-012',uid:'unreached-draw'}];
+ const initialHp=spec.primaryLethal?1:25,secondaryHp=spec.secondaryLethal?2:10;
+ const {a:owner,b:peer,name}=await room(spec.prevention?'E031':'E001',{enemy:{hp:initialHp,max:initialHp,armor:1},setup(g,primary){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra.Weapon='EQ035';g.inventory.Lyra=[gearCopy];g.equipmentDecks={Legendary:[]};
+  g.equippedInstances1061={Lyra:{Weapon:{...gearCopy,instanceId:copyId}}};
+  g.lyraHand=[card];g.lyraDeck=deck;g.lyraDiscard=[];
+  if(spec.stealth){g.lyra.conditions=['Stealth'];g.lyra.stealth=true;}
+  primary.activatedRound=g.round;
+  const add=(key,hp,name)=>g.tiles[key].enemies.push({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,
+   conditions:[],name,hp,max:hp,armor:50,enemyState1074:{}});
+  add('0,0',secondaryHp,'Card Sweep Target');
+  if(!spec.move)add('0,0',10,'Other Local Enemy');
+  add('1,0',10,'Outside Card Location');
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const initial=await read(owner),primary=initial.tiles['0,0'].enemies[0],primaryId=primary.roomEnemyId3301;
+ const chosenId=initial.tiles['0,0'].enemies[1].roomEnemyId3301,offTileId=initial.tiles['1,0'].enemies[0].roomEnemyId3301;
+ const incoming=Math.max(1,gear.preview(initial,hero,{key:'0,0'}).attackValue+(spec.bonus||0)-primary.armor);
+ const hit=damagePacket(initial,incoming,{attackerKind:'hero',weaponId:'EQ035',weaponAttack:true,equipmentCard1061:card.id,
+  equipmentCardUid1061:uid,[spec.claim]:{cardUid:uid,selectedEnemyId:primaryId},
+  glaiveSweepingArc1061:{copyId,targetId:spec.decline?null:chosenId}},primaryId);
+ if(spec.prevention)assert.equal(hit.event.afterDamage,0);
+ const changes=[...hit.changes,...(spec.decline?[]:[{enemyId:chosenId,hpDelta:-2,...(spec.secondaryLethal?{remove:true}:{})}])];
+ const request=(client,id,event=hit.event)=>client.rpc('COMBAT_COMMAND','',{id,changes,enemyEvents1074:[event]});
+ const unchanged=async()=>{
+  const live=await read(peer);
+  assert.equal(live.lyra.actions,initial.lyra.actions);
+  assert.deepEqual(live.lyraHand,initial.lyraHand);
+  assert.deepEqual(live.lyraDiscard,[]);
+  assert.equal(W.find(live,primaryId).en.hp,initialHp);
+  assert.equal(W.find(live,chosenId).en.hp,secondaryHp);
+ };
+ const wrongUid=copy(hit.event);wrongUid.attack.equipmentCardUid1061='other-card-copy';
+ assert.equal((await request(owner,'wrong-glaive-card-uid',wrongUid)).type,'COMBAT_COMMAND_REJECTED');
+ if(spec.id==='H002-001'&&spec.prevention){
+  assert.equal((await request(peer,'foreign-glaive-card-owner')).type,'COMBAT_COMMAND_REJECTED');
+  const forged=copy(hit.event);forged.attack.glaiveSweepingArc1061.targetId=offTileId;
+  assert.equal((await request(owner,'offsite-glaive-card-secondary',forged)).type,'COMBAT_COMMAND_REJECTED');
+  const wrongCard=copy(hit.event);delete wrongCard.attack[spec.claim];wrongCard.attack.equipmentCard1061='H002-006';
+  wrongCard.attack.throwingKnifeCard1061={cardUid:uid,selectedEnemyId:primaryId};
+  assert.equal((await request(owner,'wrong-glaive-card-family',wrongCard)).type,'COMBAT_COMMAND_REJECTED');
+  const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await request(owner,'same-glaive-card-command')).data.reason,/Sweeping Arc could not be saved/);
+   await unchanged();
+  }finally{fs.rmdirSync(file+'.tmp');}
+ }
+ await unchanged();
+ const result=await request(owner,'same-glaive-card-command');
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ assert.equal((await request(owner,'same-glaive-card-command')).data.duplicate,true);
+ assert.equal((await request(owner,'old-glaive-card-event')).type,'COMBAT_COMMAND_REJECTED');
+ const verify=game=>{
+  assert.equal(game.lyra.actions,initial.lyra.actions-spec.cost);
+  assert.deepEqual(game.lyraDiscard.map(row=>row.uid),[uid]);
+  const [drawn]=initial.lyraDeck,held=initial.lyraHand.filter(row=>row.uid!==uid);
+  assert.ok(drawn);
+  assert.deepEqual(game.lyraHand,spec.draw?[...held,drawn]:held);
+  assert.deepEqual(game.lyraDeck,spec.draw?initial.lyraDeck.slice(1):initial.lyraDeck);
+  assert.equal(W.find(game,primaryId,false)?.en.hp,spec.primaryLethal?undefined:initialHp-hit.event.afterDamage);
+  assert.equal(W.find(game,chosenId,false)?.en.hp,spec.secondaryLethal?undefined:secondaryHp-(spec.decline?0:2));
+  assert.equal(W.find(game,offTileId,false).en.hp,10);
+  assert.equal(S.has(W.find(game,primaryId,false)?.en,'Exposed'),!!spec.expose);
+  if(!spec.secondaryLethal)assert.equal(S.has(W.find(game,chosenId,false).en,'Exposed'),false);
+  assert.equal(S.has(game.lyra,'Stealth'),!!spec.regainStealth);
+  assert.equal(game.heroKills3259?.Lyra||0,Number(!!spec.primaryLethal)+Number(!!spec.secondaryLethal));
+  assert.deepEqual(game.inventory.Lyra,[gearCopy]);
+  assert.equal(game.equippedInstances1061.Lyra.Weapon.instanceId,copyId);
+  assert.deepEqual(game.equipmentDecks.Legendary,[]);
+ };
+ const after=await read(peer);verify(after);
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ const moves=H.passiveChoices(after,hero).filter(H.isLyraStrikeMove1061);
+ assert.equal(moves.length,Number(!!spec.move));
+ if(spec.move){
+  const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+  const restored=await connect(name,hero);
+  await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+  const joined=await read(restored);verify(joined);
+  assert.deepEqual(H.passiveChoices(joined,hero).filter(H.isLyraStrikeMove1061),moves);
+  const moved=await restored.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:moves[0].id,tileKey:'1,0'});
+  assert.equal(moved.type,'MECHANICS_COMMAND_ACK',moved.data.reason);
+  assert.equal(moved.data.result.cost,0);
+  const final=await read(peer);verify(final);
+  assert.equal(final.lyra.x,1);
+ }
 });
 
 test('EQ030 room Brace binds the exact Spiked Shield Enemy-phase Push and the receiving wearer',async()=>{

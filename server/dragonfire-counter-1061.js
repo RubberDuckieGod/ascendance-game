@@ -93,6 +93,26 @@ function reprisalDrowningToll(game,source,hero,hit,hitId,redirect){
  return recipient.hp===heroHpAfter;
 }
 
+function bloodForBloodDrowningToll(game,source,hit,hitId,immediate){
+ const hero='Garruk',effect=hit.directEffect,body=Status.body(game,hero);
+ if(game.campaign?.currentQuest!=='Q051'||source.printed.id!=='E097'||
+    !Status.wearWeapon(game,hero,lanceId)||effect?.ability!=='E097.DrowningToll'||!Longsword.directRule(effect)||
+    effect.targetId!==hero||hitId!==Longsword.directHitId(effect)||World.find(game,effect.sourceUid,false)?.en!==source.enemy||
+    hit.enemyRoute!==undefined||source.key!==hit.enemyKey||source.key!==hit.heroKey||
+    hit.heroHpBefore!==Number(body.hp)||hit.heroHpBefore-hit.heroHpAfter!==1||
+    Number(game.levels?.[hero]||1)>4||game.equippedInstances1061?.[hero]||
+    World.party(game).some(id=>['Elara','Seraphine','Mira','Mordren','Thorne','Vaelis'].includes(id)&&Healing.alive(game,id)))return null;
+ const trial=structuredClone(game),enemy=indexedEnemy(trial,source.enemy.roomEnemyId3301).enemy;
+ if(!immediate)trial.phase='World Phase';
+ const plan=World.activationStart(trial,enemy,{choices:{[effect.ability]:hero},activationPlan:result=>result});
+ if(!isDeepStrictEqual(plan.effects.find(candidate=>candidate.ability===effect.ability&&candidate.type==='damage'),effect))return null;
+ World.applyPlan(trial,enemy,plan);
+ const unit=Status.body(trial,hero);
+ if(unit.hp!==hit.heroHpAfter||Status.actionError(unit,{duringTurn:false}))return null;
+ return {trial,proof:{activationToken:enemy.enemyState1074.activationToken,ability:effect.ability,
+  after:[structuredClone(unit.conditions||[])]}};
+}
+
 // A regular Enemy Attack can be certified without trusting a worker's die when its
 // canonical mitigation prevents every possible rolled amount in this source window.
 function dragonLanceCounterSource(game,target,hero,hitId,hit,armorQuote){
@@ -183,11 +203,12 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
  }else if((enemyRoute!==undefined||target.key!==enemyKey)&&route?.at(-1)!==enemyKey){
   return {error:`${counter.name} needs the Enemy’s legal entry into that Location.`};
  }
- if(effect!==undefined&&(!counter.direct||command!==undefined||attackResolved===true||
-    !reprisalDrowningToll(game,target,hero,hit,hitId,drowningRedirect))){
-  return {error:'Static Reprisal needs the living Hero who actually lost Health to Drowning Toll.'};
+ const toll=effect!==undefined&&hero==='Garruk'&&!drowningRedirect&&bloodForBloodDrowningToll(game,target,hit,hitId,immediate);
+ if(effect!==undefined&&(command!==undefined||attackResolved===true||
+    !(toll||counter.direct&&reprisalDrowningToll(game,target,hero,hit,hitId,drowningRedirect)))){
+  return {error:`${counter.name} needs the living Hero who actually lost Health to Drowning Toll.`};
  }
- const lance=dragonLanceCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
+ const lance=toll?.proof||dragonLanceCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
   ...(lance?{[lanceProofField(hero)]:lance}:{}),
   ...(apprentice?{apprentice,spentEncounter}:{}),
@@ -211,7 +232,11 @@ function settleDragonLanceCounter(game,approved,current,strike,{withRules,allowD
     !identifier(attack.eventId)||attack.equipmentRider1061||attack.grant||strike.enemyId!==enemyId||strike.sourceEnemyId!==enemyId||
     beforeState?.activationToken!==source.activationToken)
   return {error:`${label} needs the approved original Enemy activation and its Basic Weapon Attack.`};
- const trial=structuredClone(game),unit=Status.body(trial,hero),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
+ // Reapply the Enemy’s activation, including any Thrall summon and expiry,
+ // before projecting the Basic Attack or checking Skewer’s destinations.
+ const toll=hit.directEffect&&bloodForBloodDrowningToll(game,indexedEnemy(game,enemyId),hit,current.hitId,current.immediate);
+ if(hit.directEffect&&!toll)return {error:`${label} needs the resolved Drowning Toll activation.`};
+ const trial=toll?.trial||structuredClone(game),unit=Status.body(trial,hero),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
  if(!current.immediate)trial.phase='World Phase';
  if(!points(payment?.before)||!points(payment?.after)||!points(payment?.attackOnly)||payment.before>Number(unit.actions)||
     payment.before-payment.after!==1||payment.after<payment.attackOnly||payment.attackOnly!==Number(unit.attackOnlyActions||0)||

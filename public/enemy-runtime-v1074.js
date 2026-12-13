@@ -298,11 +298,11 @@ function glaiveSweepingArcPrimary1061(hero,enemy){
 function settleGlaiveSweepingArc1061(hero,enemy,secondary){
  const hit=glaiveSweepingArcPrimary1061(hero,enemy);
  if(!hit)return false;
- const {game,tileKey,event,copyId}=hit;
+ const {game,tileKey,event,copyId,card}=hit;
  const selection={copyId,targetId:secondary?W.arcLightningTargetId(game,secondary):null};
  damageDepth++;
  let arc;
- try{arc=W.resolveGlaiveSweepingArc1061(game,tileKey,enemy,event,selection,options());}
+ try{arc=W.resolveGlaiveSweepingArc1061(game,tileKey,enemy,event,selection,options({glaiveCard:card}));}
  finally{damageDepth--;}
  if(arc?.error)return false;
  event.glaiveSweepingArc1061=selection;
@@ -1088,10 +1088,12 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   log('Explosive Crossbow needs a Reload before firing again.');
   if(splashes?.includes(true)&&!online()&&en.hp>0)window.q001AfterEnemyDefeat?.();
  }
- const glaiveTile=event.equipmentBasic1061==='EQ035'&&W.find(gg,en,true)?.key;
- const glaiveCopy=glaiveTile&&W.glaiveSweepingArcBasic1061(gg,glaiveTile,event);
+ const glaiveCard=heroAttack?.glaiveSweepingCard1061;
+ delete event.glaiveSweepingCard1061;
+ const glaiveTile=(event.equipmentBasic1061==='EQ035'||glaiveCard)&&W.find(gg,en,true)?.key;
+ const glaiveCopy=glaiveTile&&W.glaiveSweepingArcCopy1061(gg,glaiveTile,event,glaiveCard);
  if(glaiveCopy&&!result.error&&heroAttack?.targetUid===W.uid(gg,en))
-  glaivePrimaries1061.set(en,{game:gg,hero:event.attackerId,frame:heroAttack,tileKey:glaiveTile,event,copyId:glaiveCopy});
+  glaivePrimaries1061.set(en,{game:gg,hero:event.attackerId,frame:heroAttack,tileKey:glaiveTile,event,copyId:glaiveCopy,card:glaiveCard});
  const primaryTwinfang=heroAttack?.twinfangBasic1061&&event.isAttack===true&&event.attackerKind==='hero'&&
   !event.grant&&!event.equipmentRider1061&&!event.twinfangStrike1061&&!result.error&&!result.defeated;
  delete event.twinfangBasic1061;
@@ -1415,7 +1417,7 @@ function finishAegisGroups(game,groups,ability){
 async function begin(en,{immediate=false}={}){
  if(!handles(en)||openActivations.has(en))return;
  ensure();openActivations.add(en);
- const game=G();let groups=new Map();
+ const game=G();let groups=new Map(),bloodForBlood;
  await W.activationStart(game,en,options({activationPlan:async plan=>{
   groups=await elaraProtection(en,'activationStart',plan);
   const opts=aegisEffectOptions(game,groups),drowningToll=e=>e.type==='damage'&&e.ability==='E097.DrowningToll';
@@ -1442,10 +1444,12 @@ async function begin(en,{immediate=false}={}){
    const result=W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
    const after=heroCurrentHp(hero);
    if(after<before)await lastCitadelReaction1061(game,en,hero,{before,after,directEffect:toll});
-   if(G()===game&&hero==='Malachar'&&after>0&&after<before&&en.hp>0){
+   if(G()===game&&after>0&&after<before&&en.hp>0){
     const hitId=window.ascKnightsLongsword1061.directHitId(toll);
-    await postDamageCounter1061(en,hero,{hitId,heroHpBefore:before,heroHpAfter:after,
-     heroKey:W.key(S.position(game,hero)),enemyKey:W.find(game,en,false)?.key,directEffect:toll,effectResolved:true});
+    const hit={hitId,heroHpBefore:before,heroHpAfter:after,heroKey:W.key(S.position(game,hero)),
+     enemyKey:W.find(game,en,false)?.key,directEffect:toll,effectResolved:true};
+    if(hero==='Malachar')await postDamageCounter1061(en,hero,hit);
+    if(hero==='Garruk')bloodForBlood=hit;
    }
    return result;
   }
@@ -1454,6 +1458,7 @@ async function begin(en,{immediate=false}={}){
  const turn={game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()};
  enemyTurns.push(turn);
  enemyTurnHistory1061.set(en,turn);
+ if(bloodForBlood&&G()===game&&en.hp>0)await postDamageCounter1061(en,'Garruk',bloodForBlood);
  await drain(groups);finishAegisGroups(game,groups);
 }
 async function finish(en){
@@ -4077,10 +4082,15 @@ function fireBraceArcaneBallista1061(game,en,card,plan){
  try{firePhaseArcaneBallista1061(game,hero,target,frame,'Brace',1)}finally{braceStrike=null}
  return exchange;
 }
-function currentLanceCounterActivation1061(game,en,hero,hitId){
+function currentLanceCounterActivation1061(game,en,hero,hitId,directEffect){
  const turn=enemyTurns.findLast(entry=>entry.game===game&&entry.enemy===en);
  if(!S.wearWeapon(game,hero,'EQ033')||!turn||!openActivations.has(en)||turn.id!==en.enemyState1074?.activationToken||
     !window.ascDragonLanceSkewer1061.enemyTurn(game,turn.id))return null;
+ if(directEffect){
+  const sword=window.ascKnightsLongsword1061;
+  return hero==='Garruk'&&directEffect.ability==='E097.DrowningToll'&&sword.directRule(directEffect)&&
+   directEffect.targetId===hero&&directEffect.activationToken===turn.id&&hitId===sword.directHitId(directEffect)?turn:null;
+ }
  if(hitId===undefined)return enemyAttack?.en===en&&enemyAttack.targetId===hero?turn:null;
  const prefix=`${turn.id}/`;
  return typeof hitId==='string'&&hitId.startsWith(prefix)&&/^[1-9]\d*$/.test(hitId.slice(prefix.length))?turn:null;
@@ -4302,7 +4312,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(!canPay())return;
  const bound=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId(),sourceUid=en.roomEnemyId3301;
  const lanceField=riposte?'dragonLanceRiposte1061':rule.id==='H012-018'?'dragonLanceBloodForBlood1061':null;
- let lanceActivation=lanceField&&currentLanceCounterActivation1061(game,en,hero,hit.hitId);
+ let lanceActivation=lanceField&&currentLanceCounterActivation1061(game,en,hero,hit.hitId,hit.directEffect);
  const request=(stage,detail={})=>{
   const id=crypto.randomUUID(),result=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
   mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,sourceUid,targetId:hero,sourceHash1074:C.source.sha256,
@@ -4312,14 +4322,16 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound){
   if(!online()||!phaseTxnId||!sourceUid)return;
   const route=enemyEntryRoutes1074.get(en);
-  const answer=await request('offer',{hit:{...hit,enemyRoute:!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
+  const onOriginalTile=hero==='Garruk'&&hit.directEffect?.ability==='E097.DrowningToll';
+  const answer=await request('offer',{hit:{...hit,
+   enemyRoute:!onOriginalTile&&!hit.command&&route?.token===phaseTxnId?route.keys:undefined}});
   if(answer.optionId!=='counter')return;
   if(!answer[lanceField])lanceActivation=null;
   if(payment&&(answer.apprenticePayment1061?.cost!==cost||answer.apprenticePayment1061.staffEncounter!==payment.staffEncounter))
    throw Error('Static Reprisal must use its approved Apprentice equipment payment.');
  }else if(!await confirmEnemyReaction1074(rule.label,
   `${en.name} dealt ${dealt} damage.`,`Use ${rule.label} (${cost} Action${cost===1?'':'s'})`))return;
- if(!canAttack()||!canPay()||lanceActivation&&lanceActivation!==currentLanceCounterActivation1061(game,en,hero,hit.hitId))return;
+ if(!canAttack()||!canPay()||lanceActivation&&lanceActivation!==currentLanceCounterActivation1061(game,en,hero,hit.hitId,hit.directEffect))return;
  const location=W.find(game,en),ballista=riposte&&weapons?.arcaneBallistaPlan(game,hero,{tileKey:location.key,basic:true});
  const frame=ballista?{attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,damageType:'Force',
   weaponId:'EQ058',equipmentCard1061:'BASIC',arcaneBallista1061:{...ballista,cardUid:card.uid}}:
@@ -4852,6 +4864,8 @@ function wrapAttack(name,identify){
    basicAttack;
   const bladeBasic=name==='attack'&&!activeGrant&&W.ascendantStrikeWeapon(G(),info.hero);
   const glaiveBasic=name==='attack'&&!activeGrant&&info.equipmentBasic==='EQ035';
+  const glaiveCard=name==='lyraAttackEnemy'&&!activeGrant&&
+   window.ascBasicWeaponFollowUp1061?.holdsGlaiveCard1061(info.hero,info.card)?{cardId:printedId,cardUid}:null;
   const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
    gear?.basicDamageType(G(),info.hero)==='Shadow';
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
@@ -4868,7 +4882,8 @@ function wrapAttack(name,identify){
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
-   ...((wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...(glaiveCard?{glaiveSweepingCard1061:glaiveCard}:{}),
+   ...((wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId??(wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
@@ -4878,11 +4893,11 @@ function wrapAttack(name,identify){
    kindledFocus1061:kindledCast1061?.game===G()&&kindledCast1061.hero===info.hero&&kindledCast1061.cardId===printedId&&
     (!cardUid||cardUid===kindledCast1061.proof.cardUid)?kindledCast1061.proof:undefined,
    ...(['EQ070','EQ122'].includes(primaryWeapon)&&lightningCard&&cardUid?{arcLightningCardUid1061:cardUid}:{}),
-   ...(trackedWeapon||trackedStarterCard||S.printedAttackStatus(printedId)?{equipmentCardUid1061:cardUid}:{}),
+   ...(glaiveCard||trackedWeapon||trackedStarterCard||S.printedAttackStatus(printedId)?{equipmentCardUid1061:cardUid}:{}),
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:glaiveBasic||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
+   weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
     wandBasic||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||

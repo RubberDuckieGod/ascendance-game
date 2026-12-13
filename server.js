@@ -3080,12 +3080,13 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
  const glaiveSweepingHits=events.filter(event=>event?.attack?.glaiveSweepingArc1061!==undefined);
  const glaiveSweepingHit=glaiveSweepingHits[0];
+ const glaiveCard=glaiveSweepingHit&&localStrike?.eventId===glaiveSweepingHit.attack.eventId?localStrike:null;
  if(glaiveSweepingHit){
   const {attack,enemyId,incoming}=glaiveSweepingHit,primary=map.get(enemyId),choice=attack.glaiveSweepingArc1061;
-  const copyId=primary&&enemyWorld1074.glaiveSweepingArcBasic1061(g,primary.tileKey,attack);
+  const copyId=primary&&enemyWorld1074.glaiveSweepingArcCopy1061(g,primary.tileKey,attack,glaiveCard);
   const secondaryId=choice?.targetId;
   if(glaiveSweepingHits.length!==1||!copyId||choice?.copyId!==copyId||Object.keys(choice).length!==2||
-     !Object.hasOwn(choice,'targetId')||attack.attackerId!==hero||getHeroActions3300(g,hero)<1||
+     !Object.hasOwn(choice,'targetId')||attack.attackerId!==hero||!glaiveCard&&getHeroActions3300(g,hero)<1||
      glaiveSweepingHit.kind&&glaiveSweepingHit.kind!=='damage'||!Number.isSafeInteger(incoming)||incoming<1||
      statusRules33627.isConcealed(primary.enemy)||
      events.some(event=>event!==glaiveSweepingHit&&(!event.kind||event.kind==='damage'))||
@@ -3179,7 +3180,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const lavaAttacks=[];
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
- if(glaiveSweepingHit){
+ if(glaiveSweepingHit&&!glaiveCard){
   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
   const unit=statusRules33627.body(trial,hero);
   unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-1);
@@ -4098,7 +4099,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   if(ev===glaiveSweepingHit){
    if(result.error)return {error:result.error};
    const sweep=withEnemyRules1074(trial,()=>enemyWorld1074.resolveGlaiveSweepingArc1061(trial,q.tileKey,q.enemy,attack,
-    attack.glaiveSweepingArc1061,{log,afterHeroDamage:recordHeroDamage,trophyHunter:true}));
+    attack.glaiveSweepingArc1061,{log,afterHeroDamage:recordHeroDamage,trophyHunter:true,glaiveCard}));
    if(sweep?.error)return sweep;
    if(sweep)applied.push({enemyId:sweep.enemyId,hpBefore:sweep.hpBefore,hpAfter:sweep.hpAfter,
     tileBefore:sweep.tileKey,tileAfter:sweep.tileKey,removed:sweep.defeated});
@@ -6892,7 +6893,8 @@ function postDamageCounterChoice1061(r,rn,ws,id,cmd,g,reject){
   if(play.vampiricCounterRequired&&!request.strike){reject('The approved Vampiric Longsword counterattack needs its Basic Attack receipt.');return}
   const lanceCounter=['H015-005','H012-018'].includes(play.cardId)&&(phaseLancePostDamageSource1061(play)||request.strike?.attack?.weaponId==='EQ033');
   if(lanceCounter&&(!Number.isSafeInteger(request.strike?.payment?.before)||
-     request.strike.payment.before>play.dragonLanceRiposteActions1061)){
+     request.strike.payment.before>play.dragonLanceRiposteActions1061||
+     play.hit.directEffect&&request.strike.payment.before!==play.dragonLanceRiposteActions1061)){
    reject(`Dragon Lance ${rule.name} must pay its exact saved Action.`);return;
   }
   let arcOffer,skewerTrial;
@@ -15482,7 +15484,7 @@ wss.on('connection',ws=>{
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
    // Keep the validated card cost before a pending combat choice republishes turn state.
    if(localStrike||glaiveSweepingCombat)t.actions[hero]=getHeroActions3300(g,hero);
-   if(glaiveSweepingCombat){t.seq++;applyTurnAuthorityToGame3300(r);}
+   if(glaiveSweepingCombat&&!localStrike){t.seq++;applyTurnAuthorityToGame3300(r);}
    const divineResolve=enemyProof1074.divineResolve||[];
    const divineChoice=divineResolve.length>0&&healingSummons33627.hasPending(g,hero);
    const rowanArrow=enemyProof1074.rowanArrow1061;
@@ -15765,7 +15767,7 @@ wss.on('connection',ws=>{
    }
    if(twinfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'Twin-Strike-completed'});
    if(shadowfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'fade-away-attack-completed'});
-   if(glaiveSweepingCombat)broadcastTurn3300(r,rn,{reason:'glaive-basic-attack'});
+   if(glaiveSweepingCombat&&!localStrike)broadcastTurn3300(r,rn,{reason:'glaive-basic-attack'});
    if(hero==='Kael'&&result.changed&&kaelSequence1061.types(g,true).includes('Attack'))broadcastTurn3300(r,rn,{reason:'perfect-sequence-attack',by:hero});
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
     broadcastResources3310(r,rn,{reason:enemyProof1074.goblinbaneOilSpent1061?'goblinbane-oil-used':'owlbear-fletching-used',by:hero});
@@ -16982,6 +16984,8 @@ wss.on('connection',ws=>{
    const q006Round=!failedQuestReset3302&&q006Live&&resolvedGame.round>t.round;
    const phaseSaveSource=(q006Terminal||q006Round?'The Q006 Prisoner phase':null)||(q002WagonDefeat?'The Q002 Wagon defeat':q002WagonRaidChanged?'Q002 Wagon Supply':null)||(phaseReactions?.cloakVanishPlays1061?.size?'Cloak of Vanishing':null)||(wolfPack.losses.length?'Wolf Pack defeat':null)||(phaseMapReveal||phaseReactions?.freshTracksPlays1061?.size||phaseReactions?.quietRespitePlays1061?.size?'The Weathered Map Reveal':null)||(phaseReactions?.counterMelodyPlays1061?.size?'Counter Melody':null)||(phaseReactions?.standFirmEnemyPlays1061?.size?'Stand Firm':null)||(phaseReactions?.commandTheFallenPlays1061?.size?'Command the Fallen':null)||(phaseReactions?.boneProtectionPlays1071?.size?'Mordren’s Bone Servant Reaction':null)||(phaseReactions?.dodgeRollPlays1061?.size?'Dodge Roll':null)||(phaseReactions?.soulShieldPlays1061?.size?'Soul Shield':null)||(bracePlays.some(play=>play.legacyBrace1061||play.q010BallistaBrace1061)?'Brace':null)||
     (phaseReactions?.dragonLanceEnemyChoices1061?.size?'Dragon Lance Skewer':null)||
+    ([...(phaseReactions?.postDamageCounterPlays1061?.values()||[])].some(play=>
+     play.dragonLanceBloodForBlood1061?.ability==='E097.DrowningToll')?'Blood for Blood':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.militiaSpearField],resolvedGame[enemyWorld1074.militiaSpearField])?'Militia Spear Brace':null)||
     (!isDeepStrictEqual(priorGame[enemyWorld1074.closeGuardField],resolvedGame[enemyWorld1074.closeGuardField])?'Brigandine Vest Close Guard':null)||
     (phaseStormcleaverCounters1061(phaseReactions).length?'Stormcleaver':null)||
