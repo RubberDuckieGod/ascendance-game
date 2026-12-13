@@ -271,6 +271,7 @@ function q052SectionTarget(ctx,sections){
 function engagedAt(ctx,key){if(legalHeroes(ctx).some(h=>keyOf(h)===key))return true;if(key===keyOf(ctx.enemy)&&ctx.enemy?.engaged===true)return true;const blockers=[...(ctx.blockers||[]),...(ctx.tiles?.[key]?.blockers||[])];return blockers.some(b=>(!keyOf(b)||keyOf(b)===key)&&b.blocksMovement!==false&&(!own(b,'hp')||num(b.hp)>0)&&!b.defeated)}
 function difficult(tile){return tile?.difficult===true||tile?.difficultTerrain===true||includes(tile?.traits,'Difficult Terrain')}
 function flooded(ctx,from,to){return !!edge(ctx,from,to)?.flooded||!!edge(ctx,to,from)?.flooded||[ctx.tiles?.[from],ctx.tiles?.[to]].some(t=>t?.flooded||t?.c56Flood||includes(t?.traits,'Flooded')||includes(t?.terrain,'Flooded'))}
+function glaiveZoneOfControlCost(ctx,from){return Number(ctx.glaiveZoneOfControlLocations?.includes(from)===true)}
 function movementPaths(ctx,budget,perms){
  const strategy=strategyFor(ctx.enemy),formationPeers=strategy.joinAllyOnEqualRoute?allies(ctx,strategy):[],joined=path=>formationPeers.filter(e=>path.includes(keyOf(e))).length;
  const start=keyOf(ctx.enemy),initial={key:start,path:[start],stepUses:[],cost:0,blocked:0,firstTerrainUsed:false,firstFloodUsed:false,specialUsed:false,joined:joined([start])},queue=[initial],best=new Map(),out=[];
@@ -286,7 +287,8 @@ function movementPaths(ctx,budget,perms){
    // {extra, flood} distinguishes a source-defined Flood surcharge.
    const extra=Math.max(0,num(raw&&typeof raw==='object'?raw.extra:raw)),floodExtra=isFlooded?Math.max(0,num(raw&&typeof raw==='object'?raw.flood:0)):0;
    const terrainFirst=isDifficult&&!perms.ignoreTerrain&&perms.ignoreFirstTerrain&&!item.firstTerrainUsed,floodFirst=floodExtra>0&&!perms.ignoreFlood&&perms.ignoreFirstFlood&&!item.firstFloodUsed;
-   const ignoredDifficult=isDifficult&&(perms.ignoreTerrain||terrainFirst),ignoredFlood=floodExtra>0&&(perms.ignoreFlood||floodFirst),normalCost=1+(isDifficult&&!ignoredDifficult?1:0)+extra+(ignoredFlood?0:floodExtra);
+   const ignoredDifficult=isDifficult&&(perms.ignoreTerrain||terrainFirst),ignoredFlood=floodExtra>0&&(perms.ignoreFlood||floodFirst);
+   const normalCost=1+(isDifficult&&!ignoredDifficult?1:0)+extra+(ignoredFlood?0:floodExtra)+glaiveZoneOfControlCost(ctx,item.key);
    const eligible=special&&!item.specialUsed&&(crossing||perms.specialStepTerrain==='Difficult'&&isDifficult||perms.specialStepTerrain==='Flooded'&&isFlooded);
    // Keep both routes when a terrain waiver is optional: spending it early
    // must not erase a legal route that needs the same use for a later wall.
@@ -350,5 +352,5 @@ function movePlan(ctx,target){
  if(best.key===start)return {...stay(mode==='guard'?'Hold the guarded Location.':'Current position satisfies the printed behavior.'),...(anchor?{anchorKey:anchor}:{})};
  return {destinationKey:best.key,path:best.path,stepUses:best.stepUses,movementCost:best.cost,reason:mode==='guard'?'Return to or intercept within the guarded area.':mode==='support'?'Reposition near the allies or objectives this Enemy supports.':mode==='ranged'?'Gain a legal firing position while maintaining distance.':'Advance using the printed target and formation priorities.',...(anchor?{anchorKey:anchor}:{}),...(perms.ignoreEngagement?{ignoreEngagement:true}:{}),...(perms.ignoreTerrain?{ignoreTerrain:true}:{}),...(best.blocked?{crossBlockedOnce:best.blocked===1,crossedBlockedConnections:best.blocked}:{}),...(best.firstTerrainUsed?{ignoredFirstDifficult:true}:{}),...(best.firstFloodUsed?{ignoredFirstFlood:true}:{}),...(best.specialUsed?{usedSpecialStep:true}:{})};
 }
-return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,locationRangedRange,attackRange,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,q052SectionTarget,movePlan,movementPermissions,engagedAt});
+return Object.freeze({catalog:C,strategies:table,interpretations,strategyFor,enemyId,keyOf,conditionName,has,targetable,legalHeroes,rangeOf,attackKind,isRanged,locationRangedRange,attackRange,neighbors,shortestPath,distance,blockedConnection,allObjectives,guardAnchor,chooseTarget,q052SectionTarget,movePlan,movementPermissions,engagedAt,glaiveZoneOfControlCost});
 });

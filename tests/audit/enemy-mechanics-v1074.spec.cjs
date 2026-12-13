@@ -14526,13 +14526,18 @@ test('EQ015 room native paid Static Reprisal follows Barrier, Tidal Pull and Cal
  }finally{await room.close()}
 });
 
-for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Riposte opens named Skewer after a fully prevented Enemy Attack`,async({browser},info)=>{
- const hero='Lucien',cardId='H015-005',weapon='EQ033',destination='1,0';
+for(const [hero,cardId,label,health,loss,damage] of [
+ ['Lucien','H015-005','Riposte',8,0,7],['Garruk','H012-018','Blood for Blood',12,1,8],
+])for(const hosted of [false,true])test(
+ `EQ033 ${hosted?'hosted':'solo'} ${label} opens named Skewer after ${loss?'surviving damage':'a fully prevented Enemy Attack'}`,async({browser},info)=>{
+ const weapon='EQ033',destination='1,0',cardPrefix=cardId.slice(0,4);
  const room=await setup(browser,{party:hosted?['Aldric',hero]:[hero],actor:hero,turnActions:{[hero]:2},phaseLance1061:true,
-  cards:{[hero]:[cardId]},deckCards:{[hero]:['H015-001','H015-002','H015-003','H015-004']},
-  equipped:{[hero]:{Weapon:weapon,Armor:'EQ093'}},heroes:{[hero]:{hp:8,maxHp:8,conditions:['Protected',{name:'Barrier',remaining:2}]},
-   Aldric:{key:'2,0',hp:12,maxHp:12}},tiles:{'1,0':{name:'Riposte East Road'},'-1,0':{name:'Riposte West Road'}},
-  enemies:[{id:'E001',patch:{hp:7,max:7,maxHp:7}},{id:'E004',key:'3,0',patch:{conditions:['Stunned']}}]},hosted);
+  cards:{[hero]:[cardId]},deckCards:{[hero]:[1,2,3,4].map(number=>`${cardPrefix}-00${number}`)},
+  equipped:{[hero]:{Weapon:weapon,Armor:'EQ093',...(loss?{Accessory:['EQ102']}:{})}},
+  heroes:{[hero]:{hp:health,maxHp:health,conditions:loss?[]:['Protected',{name:'Barrier',remaining:2}]},
+   Aldric:{key:'2,0',hp:12,maxHp:12}},tiles:{'1,0':{name:`${label} East Road`},'-1,0':{name:`${label} West Road`}},
+  enemies:[{id:'E001',patch:{hp:damage,max:damage,maxHp:damage,...(loss?{conditions:['Weakened']}:{})}},
+   {id:'E004',key:'3,0',patch:{conditions:['Stunned']}}]},hosted);
  const [worker,owner=worker]=room.pages,dialogs=[];
  const read=page=>page.evaluate(({hero,cardId,weapon})=>{
   const W=ascEnemyWorld1074,S=W.S,unit=S.body(g,hero),target=W.all(g).find(({en})=>W.enemyId(en)==='E001');
@@ -14546,8 +14551,8 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Riposte o
  try{
   for(const page of room.pages){page.removeAllListeners('dialog');page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});}
   const before=await read(worker),uid=before.held;
-  expect(before).toMatchObject({round:3,position:'0,0',health:8,actions:2,protected:true,held:expect.any(String),spent:[],
-   raider:{id:expect.any(String),hp:7},weapon,carried:1,stock:0,crossings:0,uses:[]});
+  expect(before).toMatchObject({round:3,position:'0,0',health,actions:2,protected:!loss,held:expect.any(String),spent:[],
+   raider:{id:expect.any(String),hp:damage},weapon,carried:1,stock:0,crossings:0,uses:[]});
   await worker.evaluate(({hero,id})=>{
    const W=ascEnemyWorld1074,trace=enemyAudit1074.lanceRiposte={hits:[],moves:[],requests:[]};
    const start=W.activationStart,end=W.activationEnd,damage=W.damageEnemy,move=W.heroMoved,send=WebSocket.prototype.send;
@@ -14573,47 +14578,47 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Riposte o
    };
   },{hero,id:before.raider.id});
   const completion=finishRound(room);completion.catch(()=>{});
-  const riposte=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:'Riposte',exact:true});
-  await expect(riposte).toContainText('dealt 0 damage',{timeout:30000});
-  const prevented=await read(worker);
-  expect(prevented).toMatchObject({health:8,protected:false,actions:2,held:uid,raider:before.raider});
-  await riposte.getByRole('button',{name:'Use Riposte (1 Action)',exact:true}).click();
+  const reaction=hosted?owner.locator('#reactionOverlay'):owner.getByRole('dialog',{name:label,exact:true});
+  await expect(reaction).toContainText(`dealt ${loss} damage`,{timeout:30000});
+  const afterHit=await read(worker);
+  expect(afterHit).toMatchObject({health:health-loss,protected:false,actions:2,held:uid,raider:before.raider});
+  await reaction.getByRole('button',{name:`Use ${label} (1 Action)`,exact:true}).click();
   const skewer=owner.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true});
   await expect(skewer).toBeVisible();
   const initial=await worker.evaluate(()=>enemyAudit1074.lanceRiposte);
   expect(initial.hits).toHaveLength(1);
   const [lethal]=initial.hits;
-  expect(lethal).toMatchObject({health:7,amount:7,after:0,actual:7,defeated:true,token:expect.any(String),actions:1,
+  expect(lethal).toMatchObject({health:damage,amount:damage,after:0,actual:damage,defeated:true,token:expect.any(String),actions:1,
    attack:{attackerId:hero,weaponId:weapon,weaponAttack:true,isAttack:true,eventId:expect.any(String)}});
   expect(initial.moves).toEqual([]);
   let offer;
   if(hosted){
    const [declaration,settle]=initial.requests.map(request=>request.postDamageCounter1061);
    expect(declaration).toMatchObject({stage:'offer',hitId:`${lethal.token}/1`,cardUid:uid,
-    hit:{heroHpBefore:8,heroHpAfter:8,attackResolved:true,heroKey:'0,0',enemyKey:'0,0'}});
+    hit:{heroHpBefore:health,heroHpAfter:health-loss,attackResolved:true,heroKey:'0,0',enemyKey:'0,0'}});
    expect(settle).toMatchObject({stage:'settle',hitId:declaration.hitId,cardUid:uid,strike:{enemyId:before.raider.id,
-    sourceEnemyId:before.raider.id,enemyHpBefore:7,enemyHpAfter:0,beforeState:{activationToken:lethal.token},
+    sourceEnemyId:before.raider.id,enemyHpBefore:damage,enemyHpAfter:0,beforeState:{activationToken:lethal.token},
     payment:{cardUid:uid,before:2,after:1,discarded:true},attack:{weaponId:weapon,eventId:lethal.attack.eventId}}});
    await expect(worker.getByRole('dialog',{name:'Dragon Lance — Skewer',exact:true})).toBeHidden();
    offer=await owner.evaluate(()=>enemyAudit1074.packets.find(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&
     message.data.ability==='EQ033.Skewer')?.data);
    expect(offer).toMatchObject({hero,responderRole:hero,resolverRole:'Aldric',fallback:false});
   }
-  const crossing=skewer.getByRole('button',{name:'Riposte East Road',exact:true});
+  const crossing=skewer.getByRole('button',{name:`${label} East Road`,exact:true});
   await expect(crossing).toHaveAccessibleDescription('0 Actions');
   await crossing.click();
   expect(await completion).toBe(4);
   const trace=await worker.evaluate(()=>enemyAudit1074.lanceRiposte);
   expect(trace.moves).toEqual([{from:'0,0',to:destination,token:lethal.token,actions:1,crossings:0}]);
-  const expected={round:4,position:destination,health:before.health,held:null,spent:[uid],raider:null,weapon,carried:1,stock:0,crossings:0,
+  const expected={round:4,position:destination,health:health-loss,held:null,spent:[uid],raider:null,weapon,carried:1,stock:0,crossings:0,
    uses:[{attackId:lethal.attack.eventId,enemyId:before.raider.id,from:'0,0',to:destination,cost:0}]};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
   await reload(room,hosted?1:0,{claimTurn:false});
   await expect.poll(()=>read(owner)).toMatchObject(expected);
   await expect(skewer).toBeHidden();
   expect(dialogs).toEqual([]);
-  await info.attach('dragon-lance-riposte-zero-damage-skewer',{contentType:'application/json',
-   body:JSON.stringify({hosted,before,prevented,trace,offer,rejoined:await read(owner),dialogs})});
+  await info.attach(loss?'dragon-lance-blood-for-blood-skewer':'dragon-lance-riposte-zero-damage-skewer',{contentType:'application/json',
+   body:JSON.stringify({hosted,hero,cardId,before,...(loss?{afterHit}:{prevented:afterHit}),trace,offer,rejoined:await read(owner),dialogs})});
  }finally{await room.close()}
 });
 
@@ -15087,6 +15092,70 @@ for(const multi of [false,true])test(
   await info.attach('fresh-tracks-crushing-blow-entry',{contentType:'application/json',
    body:JSON.stringify({multi,before,resolving,after})});
  }finally{await room.close();await phaseCompletion?.catch(()=>{})}
+});
+
+for(const multi of [false,true])test(
+ `SD005 ${multi?'hosted declines':'solo accepts'} Quiet Respite during actual Q005 E010 Crushing Blow`,async({browser},info)=>{
+ const hero='Lyra',destination='1,0',recover=!multi;
+ const room=await setup(browser,{quest:'Q005',party:['Aldric',hero],actor:'Aldric',
+  heroes:{Aldric:{key:'-2,0'},[hero]:{key:'0,0'}},
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},encounterCard:'EN030',encounterFixedSeverity:2,
+  tiles:{'-2,0':{id:'L000',name:'Stonebrook',edges:{E:false,W:false}},'-1,0':{edges:{E:false,W:false}},
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Outdoor','Forest'],edges:{W:false,E:true}},
+   [destination]:{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Outdoor','Forest'],
+    edges:{W:true,E:true,N:true,S:true},enc:true,encounterLevel:1,visited:false,firstVisitUsed:false,
+    firstVisitTriggered:false,revealResolved:false,weatheredMapReveal1061:true,
+    reveal:'Quiet Respite — Each Hero here may recover 1 Health.'},
+   '2,0':{edges:{W:false,E:false}}},
+  enemies:[{id:'E010',key:'0,0',patch:{hp:20,max:20,move:0,range:0}},
+   {id:'E001',key:destination,patch:{hp:20,max:20,move:0,range:0,conditions:['Stunned']}}]},multi);
+ const [worker]=room.pages,owner=room.pages[multi?1:0];
+ const snapshot=client=>client.evaluate(({hero,destination})=>{
+  const site=g.tiles[destination],S=ascStatusRules33627,entrant=S.body(g,hero);
+  return {round:g.round,phase:g.phase,position:[entrant.x,entrant.y],hp:entrant.hp,actions:entrant.actions,
+   observerHp:S.body(g,'Aldric').hp,held:!!site.weatheredMapReveal1061,resolved:!!site.revealResolved,
+   reveal:site.firstReveal33627??null,visited:!!site.visited,
+   occupied:site.enemies.some(enemy=>ascEnemyWorld1074.enemyId(enemy)==='E001'&&enemy.hp>0),
+   encounter:pEnc?.source??null,deck:g.encDeck.map(card=>card.id),discard:g.encDiscard.map(card=>card.id),
+   entered:g.adventureLog.some(line=>line.includes('E010.CrushingBlow')&&line.includes(`${hero} enters Woodland Clearing`)),
+   recovery:g.adventureLog.filter(line=>line.startsWith(`Quiet Respite: ${hero} `)),
+   answer:enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.phaseQuietRespite1061)?.data??null};
+ },{hero,destination});
+ const choice=owner.getByRole('dialog',{name:'Quiet Respite',exact:true});
+ let completion;
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({position:[0,0],held:true,resolved:false,reveal:null,recovery:[],
+   visited:false,occupied:true,encounter:null,deck:['EN030'],discard:[]});
+  completion=finishRound(room);completion.catch(()=>{});
+  await expect(choice).toBeVisible();
+  await expect(choice.getByRole('button',{name:'Recover 1 Health',exact:true})).toHaveCount(1);
+  await expect(choice.getByRole('button',{name:'Decline recovery',exact:true})).toHaveCount(1);
+  if(multi)await expect(worker.getByRole('dialog',{name:'Quiet Respite',exact:true})).toBeHidden();
+  const waiting=await snapshot(worker);
+  expect(waiting).toMatchObject({round:before.round,phase:'World Phase',position:[1,0],
+   held:true,resolved:false,reveal:null,recovery:[],occupied:true,encounter:null,deck:before.deck,entered:true});
+  expect(waiting.hp).toBeLessThan(before.hp);
+  await choice.getByRole('button',{name:recover?'Recover 1 Health':'Decline recovery',exact:true}).click();
+  await completion;
+  const settled={round:before.round+1,phase:'Hero Phase',position:[1,0],hp:waiting.hp+Number(recover),
+   observerHp:before.observerHp,held:false,resolved:true,visited:false,occupied:true,encounter:null,
+   deck:before.deck,discard:before.discard,entered:true,
+   reveal:{location:'L003',hero,round:before.round,weatheredMap1061:true},
+   recovery:[recover?`Quiet Respite: ${hero} recovers 1 Health.`:`Quiet Respite: ${hero} declines recovery.`]};
+  for(const client of room.pages){
+   await expect.poll(()=>snapshot(client)).toMatchObject(settled);
+   await expect(client.getByRole('dialog',{name:'Quiet Respite',exact:true})).toBeHidden();
+  }
+  const after=await snapshot(worker);
+  if(multi)expect(after.answer).toMatchObject({answeredBy:hero,
+   phaseQuietRespite1061:{hero,to:destination,round:before.round,choice:'decline',hpBefore:waiting.hp}});
+  await reload(room,multi?1:0,{claimTurn:false});
+  await expect.poll(()=>snapshot(owner)).toMatchObject(settled);
+  await expect(choice).toBeHidden();
+  await info.attach('quiet-respite-crushing-blow-entry',{contentType:'application/json',
+   body:JSON.stringify({multi,choice:recover?'recover':'decline',before,waiting,after,rejoined:await snapshot(owner)})});
+ }finally{await room.close();await completion?.catch(()=>{})}
 });
 
 for(const scenario of ['choose','decline','occupied'])test(
@@ -16924,5 +16993,47 @@ for(const hosted of [false,true])test(`EQ031 ${hosted?'hosted':'solo'} Phalanx g
   await reload(room,hosted&&!room.peer?1:0,{claimTurn:false});
   await check(regrouped);
   await info.attach('eq031-phalanx',{contentType:'application/json',body:JSON.stringify({socketPeer:!!room.peer,together,apart,regrouped})});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const branch of ['escort','recover'])test(
+ `SD078 ${multi?'hosted':'solo'} Frightened Refugee ${branch} uses the paid Road Search and physical card`,async({browser},info)=>{
+ const hero='Aldric',uid='native-frightened-refugee-stock';
+ const room=await setup(browser,{quest:'Q007',party:multi?[hero,'Lyra']:[hero],actor:hero,heroes:{Aldric:{key:'1,0',hp:7}},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},turnActions:{Aldric:3},gold:37,
+  searchCard:'SD078',searchCardUid:uid,
+  tiles:{'0,0':{id:'L000',name:'Stonebrook',terrain:'Urban',type:'Settlement',edges:{E:true,W:false},enc:false},
+   '1,0':{id:'L047',name:'Merchant Caravan',terrain:'Road',type:'Caravan',traits:['Outdoor','Caravan'],
+    edges:{W:true,E:false},searchLimit:1,searchCount:0,enc:false},'2,0':{edges:{W:false,E:false}}}},multi);
+ const [owner,peer]=room.pages;
+ const snapshot=page=>page.evaluate(()=>({
+  gold:g.gold,hp:g.hp,position:heroPos('Aldric'),actions:heroActionCount('Aldric'),count:g.tiles['1,0'].searchCount,
+  escorts:ascPartyResourceExtras1058.frightenedRefugeeEscorts(g),
+  pending:pSearch?.card?.uid??null,stock:g.searchDeck.map(card=>card.uid),discard:(g.partySearchDiscard1058||[]).filter(card=>card.id==='SD078').map(card=>card.uid),
+ }));
+ try{
+  const before=await snapshot(owner);
+  expect(before).toMatchObject({actions:3,gold:37,hp:7,position:{x:1,y:0},count:0,escorts:[],stock:[uid],discard:[]});
+  await owner.locator('#search').click();
+  await expect.poll(async()=>(await snapshot(owner)).pending).toBe(uid);
+  await owner.locator('#resolveSearch').click();
+  const dialog=owner.getByRole('dialog',{name:'Frightened Refugee',exact:true});
+  await expect(dialog).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Frightened Refugee',exact:true})).toBeHidden();
+  await dialog.getByRole('button',{name:branch==='escort'?'Escort to Stonebrook':'Recover 1 Health now',exact:true}).click();
+  const resolved={actions:2,gold:37,hp:branch==='recover'?8:7,count:1,position:{x:1,y:0},
+   escorts:branch==='escort'?[hero]:[],stock:[],discard:[uid],pending:null};
+  await expect.poll(()=>snapshot(owner)).toMatchObject(resolved);
+  if(peer)await expect.poll(()=>snapshot(peer)).toMatchObject(resolved);
+  const stonebrook=owner.locator('#board .tile[data-key="0,0"] .tname');
+  await stonebrook.click();
+  const delivered={...resolved,actions:1,position:{x:0,y:0},escorts:[],gold:branch==='escort'?47:37};
+  for(const page of room.pages)await expect.poll(()=>snapshot(page)).toMatchObject(delivered);
+  if(multi){
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>snapshot(owner)).toMatchObject(delivered);
+  }
+  await info.attach('frightened-refugee-search-and-escort',{contentType:'application/json',
+   body:JSON.stringify({multi,branch,before,resolved,delivered:await snapshot(owner)})});
  }finally{await room.close()}
 });

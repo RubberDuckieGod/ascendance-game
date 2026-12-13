@@ -27,7 +27,8 @@ const coordinate=value=>typeof value==='string'&&value.length<=32&&/^-?\d+,-?\d+
 const points=value=>Number.isSafeInteger(value)&&value>=0;
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const revealed=tile=>!!tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown;
-const lanceId='EQ033',lanceRiposteHero='Lucien';
+const lanceId='EQ033';
+const lanceProofField=hero=>hero==='Lucien'?'dragonLanceRiposte1061':hero==='Garruk'?'dragonLanceBloodForBlood1061':null;
 const conditionNames=rows=>rows.map(Status.name).sort();
 const protectionState=unit=>(unit.conditions||[]).map(condition=>{
  const name=Status.name(condition);
@@ -94,12 +95,17 @@ function reprisalDrowningToll(game,source,hero,hit,hitId,redirect){
 
 // A regular Enemy Attack can be certified without trusting a worker's die when its
 // canonical mitigation prevents every possible rolled amount in this source window.
-function dragonLanceRiposteSource(game,target,hero,hitId,hit,armorQuote){
- if(hero!==lanceRiposteHero||target.printed.id!=='E001'||!hitId.endsWith('/1')||
+function dragonLanceCounterSource(game,target,hero,hitId,hit,armorQuote){
+ if(!lanceProofField(hero)||target.printed.id!=='E001'||!hitId.endsWith('/1')||
     !Status.wearWeapon(game,hero,lanceId)||typeof armorQuote!=='function'||
     hit.command!==undefined||hit.directEffect!==undefined)return null;
  const unit=Status.body(game,hero);
- if(hit.heroHpBefore!==Number(unit.hp)||hit.heroHpAfter!==Number(unit.hp))return null;
+ const blood=hero==='Garruk',loss=hit.heroHpBefore-hit.heroHpAfter;
+ if(hit.heroHpBefore!==Number(unit.hp)||(blood?loss<=0:loss!==0))return null;
+ // Stay within the plain positive-damage window. Other damage prevention may
+ // depend on separate Reaction choices or a phase worker's actual rolled face.
+ if(blood&&(Number(game.levels?.[hero]||1)>4||game.equippedInstances1061?.[hero]||
+    World.party(game).some(id=>['Elara','Seraphine','Mira','Mordren','Thorne','Vaelis'].includes(id)&&Healing.alive(game,id))))return null;
  const trial=structuredClone(game),source=indexedEnemy(trial,target.enemy.roomEnemyId3301),enemy=source.enemy;
  if(source.key!==hit.enemyKey){
   trial.tiles[source.key].enemies=trial.tiles[source.key].enemies.filter(figure=>figure!==enemy);
@@ -109,6 +115,7 @@ function dragonLanceRiposteSource(game,target,hero,hitId,hit,armorQuote){
  const context=World.context(trial,enemy),plan=World.A.actionPlan(context,World.B.chooseTarget(context));
  const attack=plan.attacks[0];
  if(attack?.ability!=='E001.BasicAttack'||attack.targetId!==hero||World.B.attackKind(context.enemy,0)!=='melee')return null;
+ if(blood&&World.A.redirectTarget(context,{attackerId:hero,isAttack:true,weaponAttack:true,melee:true}).redirectUid)return null;
  const armor=armorQuote(trial,hero);
  if(!points(armor))return null;
  const modifiers=World.attackMods(trial,enemy,hero,{...attack,isAttack:true,melee:true,ranged:false,preview:true});
@@ -117,11 +124,13 @@ function dragonLanceRiposteSource(game,target,hero,hitId,hit,armorQuote){
  const effectiveArmor=Math.max(0,armor-Number(modifiers.ignoreArmor||0)-Number(attack.ignoreArmor||0));
  const after=[];
  for(let face=1;face<=6;face++){
-  const defender=structuredClone(unit),amount=Math.max(1,face+attackValue-effectiveArmor);
-  const lost=Status.damage(defender,amount,{damageType:'Physical',isAttack:true,meleeAttack:true,enemyRules1074:true});
-  if(lost!==0)return null;
-  Status.breakConcealment(defender);
-  after.push(defender.conditions||[]);
+  const amount=Math.max(1,face+attackValue-effectiveArmor);
+  const options={damageType:'Physical',isAttack:true,meleeAttack:true,enemyRules1074:true};
+  const state=blood?structuredClone(trial):null,body=state?Status.body(state,hero):structuredClone(unit);
+  const lost=state?Status.heroDamage(state,hero,amount,options):Status.damage(body,amount,options);
+  if(lost!==loss)return null;
+  Status.breakConcealment(body);
+  after.push(body.conditions||[]);
  }
  return {activationToken:hitId.slice(0,hitId.lastIndexOf('/')),ability:attack.ability,after};
 }
@@ -178,9 +187,9 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
     !reprisalDrowningToll(game,target,hero,hit,hitId,drowningRedirect))){
   return {error:'Static Reprisal needs the living Hero who actually lost Health to Drowning Toll.'};
  }
- const lance=dragonLanceRiposteSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
+ const lance=dragonLanceCounterSource(game,target,hero,hitId,hit,dragonLanceRiposteArmor);
  return {hero,cardId:counter.id,cardUid,hitId,enemyId,enemyName:target.printed.name,scope:World.phaseToken(game),
-  ...(lance?{dragonLanceRiposte1061:lance}:{}),
+  ...(lance?{[lanceProofField(hero)]:lance}:{}),
   ...(apprentice?{apprentice,spentEncounter}:{}),
   ...(counter.direct&&sunhammer(game,hero)?{sunhammerReprisal1061:true}:{}),
   ...(!counter.direct&&carriesSteelAxe(game,hero)?{steelBasicCounter1061:true}:{}),
@@ -192,28 +201,29 @@ function offer(game,{hero,enemyId,cardUid,hitId,hit,immediate=false,spentEncount
    ...(command!==undefined?{command:structuredClone(command)}:{})}};
 }
 
-function settleDragonLanceRiposte(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061}){
- const {hero,enemyId,hit,cardUid,dragonLanceRiposte1061:source}=current;
+function settleDragonLanceCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061}){
+ const {hero,enemyId,hit,cardUid}=current,field=lanceProofField(hero),source=current[field];
+ const label=`Dragon Lance ${rule(hero).name}`;
  const {attack,payment,beforeState,heroConditions,enemyConditions,enemyHpBefore,enemyHpAfter,afterDamage,incoming}=strike;
- if(!source||!isDeepStrictEqual(source,approved.dragonLanceRiposte1061)||hero!==lanceRiposteHero||
+ if(!source||!isDeepStrictEqual(source,approved[field])||
     attack?.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||
     attack.weaponId!==lanceId||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
     !identifier(attack.eventId)||attack.equipmentRider1061||attack.grant||strike.enemyId!==enemyId||strike.sourceEnemyId!==enemyId||
     beforeState?.activationToken!==source.activationToken)
-  return {error:'Dragon Lance Riposte needs the approved original Enemy activation and its Basic Weapon Attack.'};
+  return {error:`${label} needs the approved original Enemy activation and its Basic Weapon Attack.`};
  const trial=structuredClone(game),unit=Status.body(trial,hero),target=indexedEnemy(trial,enemyId),enemy=target.enemy;
  if(!current.immediate)trial.phase='World Phase';
  if(!points(payment?.before)||!points(payment?.after)||!points(payment?.attackOnly)||payment.before>Number(unit.actions)||
     payment.before-payment.after!==1||payment.after<payment.attackOnly||payment.attackOnly!==Number(unit.attackOnlyActions||0)||
     payment.cardUid!==cardUid||payment.discarded!==true)
-  return {error:'Dragon Lance Riposte requires its exact physical discard and one saved general Action.'};
+  return {error:`${label} requires its exact physical discard and one saved general Action.`};
  const conditions=Array.isArray(heroConditions)&&source.after.find(rows=>isDeepStrictEqual(protectionState({conditions:rows}),protectionState({conditions:heroConditions})));
  if(!conditions||!Array.isArray(enemyConditions)||enemyHpBefore!==Number(enemy.hp)||!points(enemyHpAfter)||
     !points(afterDamage)||enemyHpBefore-enemyHpAfter!==afterDamage)
-  return {error:'Dragon Lance Riposte must use the original Health and successful zero-damage defense.'};
+  return {error:`${label} must use the original Health and verified attack damage.`};
  Status.breakConcealment(enemy);
  if(!isDeepStrictEqual(conditionNames(enemyConditions),conditionNames(enemy.conditions||[])))
-  return {error:'Dragon Lance Riposte must use the original Enemy’s verified Conditions.'};
+  return {error:`${label} must use the original Enemy’s verified Conditions.`};
  if(target.key!==hit.enemyKey){
   trial.tiles[target.key].enemies=trial.tiles[target.key].enemies.filter(figure=>figure!==enemy);
   (trial.tiles[hit.enemyKey].enemies??=[]).push(enemy);
@@ -226,17 +236,25 @@ function settleDragonLanceRiposte(game,approved,current,strike,{withRules,allowD
   equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId};
  if(!World.dragonLanceBasicAttack(trial,enemy,frame)||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
     World.A.redirectTarget(World.context(trial,enemy,{attack:frame,preview:true}),frame).redirectUid)
-  return {error:'Dragon Lance Riposte needs the original legal attacker in Lucien’s Location.'};
+  return {error:`${label} needs the original legal attacker in ${hero}’s Location.`};
+ if(hero==='Garruk'){
+  const runtime=trial.heroAbilityRuntime3362??={},rounds=runtime.round??={},buffs=runtime.buffs??={};
+  const stat='Garruk::Bloodrage';
+  if(rounds[stat]!==trial.round){
+   rounds[stat]=trial.round;
+   buffs[stat]=Number(trial.levels?.[hero]||1)>=4?3:2;
+  }
+ }
  const base=withRules(trial,()=>{
   const value=HeroAttack.resolve(trial,hero,{key:hit.enemyKey},{primaryWeaponOnly:true,enemy,starterEventId:eventId}).attackValue;
   const exposed=Number(Status.has(enemy,'Exposed'))*(1+Number(!!trial.shadowSignal));
   const expected=Math.max(1,value+exposed-World.enemyAttackPenalty(trial,enemy,frame)-World.effectiveEnemyArmor(trial,enemy,frame));
-  if(incoming!==expected)return {error:'Dragon Lance Riposte must use its canonical Attack value and the original Enemy’s Armor.'};
+  if(incoming!==expected)return {error:`${label} must use its canonical Attack value and the original Enemy’s Armor.`};
   const etched=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:hit.enemyKey,basic:true});
   return World.damageEnemy(trial,enemy,expected,etched?{...frame,etchedWeapon1061:etched}:frame,{dragonfireAttack:false});
  });
  if(base.error)return base;
- if(base.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)return {error:'Dragon Lance Riposte damage does not match the Enemy’s defenses.'};
+ if(base.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)return {error:`${label} damage does not match the Enemy’s defenses.`};
  const primaryDamage=Number(base.actual),defeated=base.defeated===true&&primaryDamage>=enemyHpBefore;
  const proof={hero,enemyId,activationToken:source.activationToken,cardUid,attack:frame,hpBefore:enemyHpBefore,hpAfter:enemyHpAfter,
   primaryDamage,defeated,fromKey:hit.heroKey};
@@ -244,7 +262,7 @@ function settleDragonLanceRiposte(game,approved,current,strike,{withRules,allowD
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  if(defeated)trial.tiles[hit.enemyKey].enemies=trial.tiles[hit.enemyKey].enemies.filter(figure=>figure!==enemy);
  onDragonLanceRiposte1061?.(trial,proof);
- return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,dragonLanceRiposte1061:proof,
+ return {hero,enemyId,baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:base.damage,[field]:proof,
   ...(resolve?{divineResolve:resolve}:{}),...(ember?{dragonfire:{hero,targetId:enemyId,receipt:trial[World.dragonfireField][hero],
    baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
 }
@@ -257,8 +275,9 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
  if(approved.cardId!==current.cardId)return {error:'The approved Reaction does not match the held card.'};
  const {hero,enemyId,hit}=current,{enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};
  if(rule(hero).direct)return directDamage(game,current,strike,{withRules,onLightning,priorSteelDamage,reprisalTileKey});
- if(hero===lanceRiposteHero&&(attack?.weaponId===lanceId||approved.dragonLanceRiposte1061&&attack?.weaponAttack===true))
-  return settleDragonLanceRiposte(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061});
+ const lance=lanceProofField(hero);
+ if(lance&&(attack?.weaponId===lanceId||approved[lance]&&attack?.weaponAttack===true))
+  return settleDragonLanceCounter(game,approved,current,strike,{withRules,allowDragonfire,divineResolve,onDragonLanceRiposte1061});
  const ballistaCopy=current.arcaneBallistaCopy,steelBasic=current.steelBasicCounter1061;
  const damageType=ballistaCopy?'Force':HeroAttack.basicDamageType(game,hero);
  if(!strike||!ballistaCopy&&!steelBasic&&strike.enemyId!==enemyId||attack?.attackerId!==hero||attack.isAttack!==true||attack.ranged!==false||

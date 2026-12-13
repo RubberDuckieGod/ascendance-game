@@ -5551,6 +5551,77 @@ test('Stormcleaver Thunder Crash Staggers Enemies in the defeated Enemy’s Loca
  assert.deepEqual(settled.enemyRules1074.receipts.stormcleaverCrash1061,receipt);
 });
 
+test('EQ033 hosted Blood for Blood certifies the surviving hit, paid Lance defeat and owner Skewer choice',async()=>{
+ const hero='Garruk',card={id:'H012-018',uid:'lance-blood-for-blood',name:'Blood for Blood',cost:1,speed:'Reaction'};
+ const skewer=require('../public/dragon-lance-skewer-1061.js');
+ const {a:worker,b:owner,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:8,maxHp:8,max:8,conditions:['Weakened']},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.partyHeroes=['Aldric',hero];g.hero.x=2;g.activeHero='Aldric';g.levels[hero]=1;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,x:0,y:0,actions:2,conditions:[],deck:[],hand:[card],discard:[]}};
+  g.equipped[hero]={Weapon:'EQ033',Armor:'EQ093',Accessory:['EQ102']};
+  g.inventory[hero]=[];
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const jobAt=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(jobAt,m=>m.type==='ROUND_RESOLVE')).data;
+ const state=(await worker.canonical()).data,g=state.game,target=one(g),enemyId=target.roomEnemyId3301;
+ const activationToken=`${W.phaseToken(g)}:${target.enemyUid1074}:1`,hitId=activationToken+'/1';
+ const origin={phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,sourceUid:enemyId,targetId:hero};
+ const post=(id,stage,detail)=>({...origin,id,postDamageCounter1061:{stage,cardUid:card.uid,hitId,...detail}});
+ const choiceId='LANCE-BLOOD-OFFER',at=owner.messages.length;
+ worker.send('ENEMY_CHOICE_REQUEST1074',post(choiceId,'offer',
+  {hit:{heroHpBefore:12,heroHpAfter:11,heroKey:'0,0',enemyKey:'0,0',attackResolved:true}}));
+ const offered=(await owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===choiceId)).data;
+ assert.equal(offered.hero,hero);
+ const reply=(client,id,optionId)=>client.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId});
+ await worker.wait(reply(worker,choiceId,'counter'),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data.id===choiceId);
+ const accepted=worker.messages.length;
+ reply(owner,choiceId,'counter');
+ assert.equal((await worker.wait(accepted,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id===choiceId)).data.dragonLanceBloodForBlood1061,true);
+ const actor=S.body(g,hero),action=actor.actions,eventId='DRAGON-LANCE-PAID-BLOOD';
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ033',equipmentCard1061:'BASIC',
+  ranged:false,melee:true,damageType:'Physical',eventId};
+ const strike={enemyId,sourceEnemyId:enemyId,enemyHpBefore:8,enemyHpAfter:0,incoming:8,afterDamage:8,
+  beforeState:{activationToken},heroConditions:[],enemyConditions:['Weakened'],attack,
+  payment:{cardUid:card.uid,before:action,after:action-1,attackOnly:0,discarded:true}};
+ const settle=(id,packet)=>worker.send('ENEMY_CHOICE_REQUEST1074',post(id,'settle',{strike:packet}));
+ assert.match((await worker.wait(settle('LANCE-BLOOD-WRONG-DAMAGE',{...strike,incoming:6}),m=>m.data?.id==='LANCE-BLOOD-WRONG-DAMAGE')).data.reason,/canonical Attack value/);
+ const ask=owner.messages.length,waiting=settle('LANCE-BLOOD-SETTLE',strike);
+ const move=(await owner.wait(ask,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.ability==='EQ033.Skewer')).data;
+ assert.equal(move.responderRole,hero);
+ const destination=move.options.find(option=>option.tileKey==='1,0');
+ assert.ok(destination);
+ await worker.wait(reply(worker,move.id,destination.id),m=>m.type==='ENEMY_CHOICE_REJECTED1074'&&m.data.id===move.id);
+ reply(owner,move.id,destination.id);
+ const settled=(await worker.wait(waiting,m=>m.type==='ENEMY_CHOICE_RESULT1074'&&m.data.id==='LANCE-BLOOD-SETTLE')).data;
+ assert.deepEqual(settled.dragonLanceSkewer1061,{activationToken,attackId:eventId,enemyId,tileKey:'1,0'});
+ assert.deepEqual([settled.dragonLanceBloodForBlood1061.primaryDamage,settled.dragonLanceBloodForBlood1061.defeated],[8,true]);
+
+ Object.assign(actor,{hp:11,actions:action-1,hand:[],discard:[card]});
+ const originalPhase=g.phase,round=g.round;g.phase='World Phase';
+ g.tiles['0,0'].enemies=[];
+ skewer.offer(g,attack,{actual:8,defeated:true},{activationToken,attackId:eventId,enemyId,hpBefore:8});
+ const local=skewer.answer(g,hero,{offerId:eventId,tileKey:'1,0'},{activationToken,commandId:eventId});
+ assert.equal(local.error,undefined);
+ Object.assign(g,{phase:'Hero Phase',round:round+1,passedHeroes32521:{},passRound32748:round+1});
+ assert.equal(originalPhase,'Hero Phase');
+ const commit=()=>worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,
+  fromRound:job.round,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ const file=path.join(dir,name+'.json');fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await commit()).data.reason,/Dragon Lance.*could not be saved/);
+  assert.equal(one((await owner.canonical()).data.game).hp,8);
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const saved=await commit();
+ assert.equal(saved.type,'ROUND_RESOLVE_ACK',saved.data.reason);
+ const persistent=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ assert.deepEqual([S.body(persistent,hero).hp,W.key(S.position(persistent,hero)),one(persistent)],[11,'1,0',undefined]);
+ assert.ok([...(S.body(persistent,hero).discard||[]),...(S.body(persistent,hero).hand||[])].some(item=>item.uid===card.uid));
+ assert.equal(persistent[skewer.enemyField].activations[activationToken][hero].used.attackId,eventId);
+});
+
 test('EQ018 Thunder Crash follows an authenticated Blood for Blood defeat in Enemy Phase',async()=>{
  const hero='Garruk',card={id:'H012-018',uid:'stormcleaver-blood-for-blood',name:'Blood for Blood',cost:1,speed:'Reaction'};
  const {a,b,name}=await room('E001',{owner:'Aldric',peer:hero,enemy:{hp:1,armor:0,encounterToken:'storm-raiders'},setup(g,en){
@@ -7738,6 +7809,86 @@ test(`LT147 unetched ${label} requires its paid Basic Attack and applies the sep
  assert.equal(result.dragonfireEmber1061.Aldric.eventId,followUp.eventId);
  assert.deepEqual(result.inventory.Aldric,[ember]);
  assert.equal(result.tiles['1,0'].enemies.find(enemy=>enemy.name==='Wrong Cleave Location').hp,20);
+});
+
+for(const scenario of [
+ {title:'one printed Movement cannot leave the wearer',id:'E002',worn:true,stop:'0,0',probe:['0,0','1,0']},
+ {title:'a carried Glaive lets the Archer reposition',id:'E002',worn:false,stop:'1,0',costs:[1]},
+ {title:'a Wraith with reduced Movement stops at the wearer',id:'E042',worn:true,slowed:true,stop:'1,0',costs:[1],probe:['0,0','1,0','2,0']},
+ {title:'the Wraith pays for the later departure with three Movement',id:'E042',worn:true,stop:'2,0',costs:[1,2]},
+])test(`EQ035 room Zone of Control — ${scenario.title}`,async()=>{
+ const hero='Rowan',wearer='Aldric',archer=scenario.id==='E002';
+ const card={id:'H005-017',uid:'glaive-zone-overwatch',name:'Overwatch',cost:1,speed:'Reaction',category:'Attack'};
+ const item={id:'EQ035',kind:'equipment',key:'equipment:EQ035',qty:1};
+ const {a:worker,b:owner,name}=await room(scenario.id,{owner:wearer,peer:hero,
+  enemy:{conditions:scenario.slowed?['Slowed']:[]},setup(g){
+   Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   g.partyHeroes=[wearer,hero];g.activeHero=wearer;
+   g.hero.x=archer?0:1;if(!archer)g.conditions=['Hidden'];
+   g.equipped.Aldric.Weapon=scenario.worn?'EQ035':null;
+   g.inventory.Aldric=[item];g.equipmentDecks={Legendary:[]};
+   g.equipped.Rowan={Weapon:'EQ058',Accessory:[]};
+   g.heroRuntimeStates={Rowan:{hp:8,maxHp:8,x:archer?0:3,y:0,actions:0,conditions:[],deck:[],hand:[card],discard:[]}};
+   g.tiles['2,0'].edges.E=1;
+   g.tiles['3,0']={id:'L003',name:'Road End',terrain:'Road',edges:{W:1},revealed:true,visited:true,revealResolved:true,enemies:[]};
+  }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const started=worker.messages.length;
+ assert.equal((await owner.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(started,m=>m.type==='ROUND_RESOLVE')).data;
+ const prior=(await worker.canonical()).data,source=one(prior.game),sourceUid=source.roomEnemyId3301;
+ const request=(id,route)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,route,phaseTxnId:job.phaseTxnId,
+  sourceHash1074:C.source.sha256,sourceUid,targetId:hero,cardUid:card.uid,dragonfireOverwatchStage:'offer'});
+ const reply=(at,id)=>worker.wait(at,m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ if(scenario.probe){
+  const refused=await reply(request('ZONE-OVER-BUDGET',scenario.probe),'ZONE-OVER-BUDGET');
+  assert.deepEqual(refused.data,{id:'ZONE-OVER-BUDGET',unavailable:true});
+ }
+ const state=copy(prior),game=state.game,enemy=W.find(game,sourceUid,false).en;
+ game.phase='World Phase';
+ W.activationStart(game,enemy);
+ const context=W.context(game,enemy),movement=W.A.movement(context);
+ context.movement={...movement,budget:context.enemy.move+movement.movementBonus-Number(S.has(enemy,'Slowed'))};
+ assert.equal(context.enemy.move,C.get(scenario.id).move);
+ const plan=W.B.movePlan(context);
+ assert.equal(plan.destinationKey,scenario.stop);
+ assert.deepEqual(plan.stepUses.map(s=>s.cost),scenario.costs||[]);
+ if(plan.stepUses.length){
+  const at=owner.messages.length,id='ZONE-LEGAL-ENTRY';
+  request(id,plan.path);
+  const offer=(await owner.wait(at,m=>m.type==='ENEMY_CHOICE_OFFER1074'&&m.data.id===id)).data;
+  assert.equal(offer.hero,hero);
+  assert.match(offer.prompt,new RegExp(C.get(scenario.id).name));
+  const declined=worker.messages.length;
+  owner.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'decline'});
+  assert.equal((await reply(declined,id)).data.optionId,'decline');
+ }
+ for(const step of plan.stepUses){
+  assert.equal(W.moveUnit(game,{type:'moveEnemy',targetUid:sourceUid,fromKey:step.fromKey,toKey:step.toKey,
+   ignoreEngagement:movement.ignoreEngagement||plan.ignoreEngagement}),true);
+ }
+ W.activationEnd(game,enemy);
+ assert.equal(W.find(game,sourceUid,false).key,scenario.stop);
+ Object.assign(game,{round:2,phase:'Hero Phase'});
+ const ticket={token:job.token,phaseTxnId:job.phaseTxnId,beforeDigest:job.beforeDigest,fromRound:job.round};
+ const done=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{...ticket,state}),m=>['ROUND_RESOLVE_ACK','ROUND_RESOLVE_REJECTED'].includes(m.type));
+ assert.equal(done.type,'ROUND_RESOLVE_ACK',done.data.reason);
+ const verify=game=>{
+  assert.equal(game.round,2);
+  assert.equal(W.find(game,sourceUid,false).key,scenario.stop);
+  assert.equal(game.equipped.Aldric.Weapon,scenario.worn?'EQ035':null);
+  assert.deepEqual(game.inventory.Aldric,[item]);
+  assert.deepEqual(game.equipmentDecks.Legendary,[]);
+  assert.equal(game.heroRuntimeStates.Rowan.hand[0].uid,card.uid);
+ };
+ verify((await owner.canonical()).data.game);
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const restored=await connect(name,hero);
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ verify((await restored.canonical()).data.game);
 });
 
 test('Heavy Crossbow Overwatch unloads on a prevented Enemy Phase Attack and persists on rejoin',async()=>{
