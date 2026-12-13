@@ -9,6 +9,8 @@ async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/w
 const cardData={
  SD003:{id:'SD003',name:'Abandoned Pack',elig:['Forest','Road','Plains'],text:'Draw 1 Loot card. Then discard 1 card from your hand or lose 5 Gold.'},
  SD008:{id:'SD008',name:'Hunter’s Cache',elig:['Forest','Hills','Cave'],text:'Recover 1 Health and draw 1 Loot card.'},
+ SD009:{id:'SD009',uid:'physical-lost-weapon-bundle',name:'Lost Weapon Bundle',elig:['Road','Battlefield','Fortress'],
+  text:'Draw 1 Equipment card. If it is Common or Uncommon, keep it or return it to the bottom for no Gold. If it is higher rarity, return it to the bottom and gain 25 Gold.'},
  SD018:{id:'SD018',name:'Hidden Alcove',elig:['Cave','Ruins','Crypt'],
   text:'Draw 1 Loot card. This Explore does not trigger any additional Encounter unless the card specifically says so.'},
  SD019:{id:'SD019',name:'Forgotten Armory',elig:['Fortress','Ruins','Mine'],
@@ -58,7 +60,7 @@ async function room(t,id,{quest='Q003',event='WE001',location='L001',terrain='Fo
  g.encDeck=travel;
  if(equipmentDecks)g.equipmentDecks=equipmentDecks;
  const locationNames={L001:'Forest Path',L005:'Ancient Ruins',L006:'Goblin Lookout',L010:'Goblin Encampment',L012:'Cave Entrance',L020:'Goblin Fortress Gate',L036:"Hunter's Lodge",
-  L018:'Abandoned Mine',L041:'Ranger Outpost',L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L079:'Forgotten Crypt',L000:'Stonebrook'};
+  L018:'Abandoned Mine',L041:'Ranger Outpost',L023:'Prison Pens',L031:'Goblin Mines',L047:'Merchant Caravan',L052:"King's Road",L079:'Forgotten Crypt',L000:'Stonebrook'};
  g.tiles={'0,0':{id:location,name:locationNames[location],terrain,traits:locationTraits,edges:{N:true},revealed:true,visited:true,enemies:[],
   searchCount:0,searchLimit,...locationShape}};
  if(locationPool)g.pool=structuredClone(locationPool);
@@ -237,6 +239,168 @@ for(const scenario of [
  assert.deepEqual(saved.explorationDiscard3304??[],[]);
  assert.deepEqual(saved.searchDeck,[cardData.SD085]);
  assert.deepEqual(saved.partySearchDiscard1058??[],[]);
+});
+
+test('SD009 paid King’s Road Search puts one high-rarity physical Equipment on the bottom for exactly 25 Gold',async t=>{
+ const stock={Rare:['EQ005','EQ010'],'Legendary Artifact':['EQ012']};
+ const fixture=await room(t,'SD009',{quest:'Q013',event:'WE005',location:'L052',terrain:'Road',equipmentDecks:stock,searchLimit:1});
+ const {owner,peer}=fixture;
+ const drawn=ack(await fixture.draw()).result.pending;
+ assert.equal(drawn.card.uid,'physical-lost-weapon-bundle');
+ assert.deepEqual(fixture.read().equipmentDecks,stock);
+ const choice={id:'lost-weapon-rare-resolution'};
+ const wrongOwner=await search(peer.socket,'SEARCH_RESOLVE',choice);
+ assert.equal(wrongOwner.type,'EXPLORATION_COMMAND_REJECTED');
+ fs.mkdirSync(fixture.file+'.tmp');
+ try{
+  const failed=await search(owner.socket,'SEARCH_RESOLVE',choice);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Search reward could not be saved/);
+  assert.deepEqual(fixture.read().equipmentDecks,stock);
+  assert.equal(fixture.read().gold,17);
+ }finally{fs.rmdirSync(fixture.file+'.tmp');}
+ const reward=ack(await search(owner.socket,'SEARCH_RESOLVE',choice)).result.forgottenArmoryReward1061;
+ assert.equal(reward.kept,null);
+ assert.equal(reward.gold,25);
+ assert.equal(reward.drawn.length,1);
+ assert.ok(stock.Rare.includes(reward.drawn[0]));
+ assert.deepEqual(reward.returned,reward.drawn);
+ const after=fixture.read();
+ assert.equal(after.actions,0);
+ assert.equal(after.tiles['0,0'].searchCount,1);
+ assert.equal(after.gold,42);
+ assert.deepEqual(after.inventory.Aldric,[]);
+ assert.deepEqual(after.equipmentDecks,{...stock,Rare:[...stock.Rare.filter(id=>id!==reward.drawn[0]),reward.drawn[0]]});
+ assert.deepEqual(after.partySearchDiscard1058,[cardData.SD009]);
+ assert.equal(after.goldLedger1067.entries.filter(entry=>entry.cardId==='SD009').length,1);
+ assert.equal(ack(await search(owner.socket,'SEARCH_RESOLVE',choice)).duplicate,true);
+ assert.equal(fixture.read().gold,42);
+ await fixture.reset();
+ const rejoined=await fixture.join('Aldric',owner.token);
+ const saved=(await rejoined.socket.canonical()).data.game;
+ assert.equal(saved.gold,42);
+ assert.deepEqual(saved.equipmentDecks,after.equipmentDecks);
+ assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD009]);
+});
+
+test('SD009 paid Fortress Search reserves one qualifying physical copy and honors the owner’s affirmative Keep after restart',async t=>{
+ const fixture=await room(t,'SD009',{quest:'Q006',event:'WE002',location:'L020',terrain:'Fortress',equipmentDecks:{Common:['EQ001']},searchLimit:1});
+ const {owner}=fixture;
+ ack(await fixture.draw());
+ const offered=ack(await search(owner.socket,'SEARCH_RESOLVE')).result.pending.forgottenArmoryOffer1061;
+ assert.deepEqual(offered.cards,[{id:'EQ001',rarity:'Common',index:0}]);
+ assert.deepEqual(fixture.read().equipmentDecks.Common,[]);
+ assert.deepEqual(fixture.read().inventory.Aldric,[]);
+ assert.equal(fixture.read().tiles['0,0'].searchCount,0);
+ const invalid=await search(owner.socket,'SEARCH_RESOLVE',{forgottenArmoryChoice1061:{id:'EQ001',token:'other-token',action:'keep'}});
+ assert.equal(invalid.type,'EXPLORATION_COMMAND_REJECTED');
+ await fixture.reset();
+ const rejoined=await fixture.join('Aldric',owner.token);
+ const c={id:'lost-weapon-keep-common',forgottenArmoryChoice1061:{id:'EQ001',token:offered.token,action:'keep'}};
+ const reward=ack(await search(rejoined.socket,'SEARCH_RESOLVE',c)).result.forgottenArmoryReward1061;
+ assert.deepEqual(reward,{kept:'EQ001',gold:0,drawn:['EQ001'],returned:[]});
+ const saved=fixture.read();
+ assert.equal(saved.gold,17);
+ assert.equal(saved.actions,0);
+ assert.equal(saved.tiles['0,0'].searchCount,1);
+ assert.deepEqual(saved.inventory.Aldric,[{key:'equipment:EQ001',kind:'equipment',id:'EQ001',qty:1}]);
+ assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD009]);
+});
+test('SD009 paid Road Search can keep one Uncommon Equipment without paying or gaining Gold',async t=>{
+ const fixture=await room(t,'SD009',{quest:'Q013',event:'WE005',location:'L052',terrain:'Road',
+  equipmentDecks:{Uncommon:['EQ004'],'Legendary Artifact':['EQ012']},searchLimit:1});
+ const actor=fixture.owner.socket;
+ assert.equal(ack(await fixture.draw()).turn.actions.Aldric,0);
+ const {cards,token}=ack(await search(actor,'SEARCH_RESOLVE')).result.pending.forgottenArmoryOffer1061;
+ assert.deepEqual(cards,[{id:'EQ004',rarity:'Uncommon',index:0}]);
+ const choice={id:'lost-weapon-keep-uncommon',forgottenArmoryChoice1061:{id:'EQ004',token,action:'keep'}};
+ const denied=await search(fixture.peer.socket,'SEARCH_RESOLVE',choice);
+ assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+ const result=ack(await search(actor,'SEARCH_RESOLVE',choice)).result.forgottenArmoryReward1061;
+ assert.deepEqual(result,{kept:'EQ004',gold:0,drawn:['EQ004'],returned:[]});
+ const after=fixture.read();
+ assert.equal(after.gold,17);
+ assert.deepEqual(after.equipmentDecks,{Uncommon:[],'Legendary Artifact':['EQ012']});
+ assert.deepEqual(after.inventory.Aldric,[{key:'equipment:EQ004',kind:'equipment',id:'EQ004',qty:1}]);
+ assert.equal(ack(await search(actor,'SEARCH_RESOLVE',choice)).duplicate,true);
+});
+
+for(const [rarity,choices] of [['Common',['EQ001','EQ002']],['Uncommon',['EQ004','EQ015']]])test(
+ `SD009 paid Road Search lets the real owner leave a ${rarity} draw at the bottom for zero Gold`,async t=>{
+ const artifact=['EQ012'],equipmentDecks={[rarity]:choices,'Legendary Artifact':artifact};
+ const fixture=await room(t,'SD009',{quest:'Q013',event:'WE005',location:'L052',terrain:'Road',equipmentDecks,searchLimit:1});
+ const {owner,peer}=fixture;
+ assert.equal(ack(await fixture.draw()).turn.actions.Aldric,0);
+ const reserved=ack(await search(owner.socket,'SEARCH_RESOLVE')).result.pending;
+ const {token,cards}=reserved.forgottenArmoryOffer1061,[card]=cards;
+ assert.equal(cards.length,1);assert.equal(card.rarity,rarity);
+ assert.equal(reserved.card.uid,'physical-lost-weapon-bundle');
+ const remaining=equipmentDecks[rarity].filter((_,index)=>index!==card.index);
+ const stillHeld=fixture.read();
+ assert.deepEqual(stillHeld.equipmentDecks[rarity],remaining);
+ assert.deepEqual(stillHeld.inventory.Aldric,[]);assert.equal(stillHeld.gold,17);
+ const leave={id:'lost-weapon-leave-'+rarity,forgottenArmoryChoice1061:{id:card.id,token,action:'leave'}};
+ assert.equal((await search(peer.socket,'SEARCH_RESOLVE',leave)).type,'EXPLORATION_COMMAND_REJECTED');
+ assert.equal((await search(owner.socket,'SEARCH_CANCEL')).type,'EXPLORATION_COMMAND_REJECTED');
+ for(const [field,value] of [['token','stale-token'],['id','different-item'],['action','invalid']]){
+  const denied=await search(owner.socket,'SEARCH_RESOLVE',{forgottenArmoryChoice1061:{...leave.forgottenArmoryChoice1061,[field]:value}});
+  assert.equal(denied.type,'EXPLORATION_COMMAND_REJECTED');
+ }
+ await fixture.reset();
+ const actor=(await fixture.join('Aldric',owner.token)).socket;
+ const before=fixture.read();
+ fs.mkdirSync(fixture.file+'.tmp');
+ try{
+  const failed=await search(actor,'SEARCH_RESOLVE',leave);
+  assert.equal(failed.type,'EXPLORATION_COMMAND_REJECTED');assert.match(failed.data.reason,/Search reward could not be saved/);
+  assert.deepEqual(fixture.read(),before);
+  const live=(await actor.canonical()).data.game;
+  assert.deepEqual(live.equipmentDecks[rarity],remaining);
+  assert.equal(live.gold,17);assert.equal(live.tiles['0,0'].searchCount,0);
+ }finally{fs.rmdirSync(fixture.file+'.tmp');}
+ const reward=ack(await search(actor,'SEARCH_RESOLVE',leave)).result.forgottenArmoryReward1061;
+ assert.deepEqual(reward,{kept:null,gold:0,drawn:[card.id],returned:[card.id],left:true});
+ const after=fixture.read();
+ assert.equal(after.actions,0);assert.equal(after.tiles['0,0'].searchCount,1);
+ assert.equal(after.gold,17);assert.deepEqual(after.inventory.Aldric,[]);
+ assert.deepEqual(after.equipmentDecks,{[rarity]:[...remaining,card.id],'Legendary Artifact':artifact});
+ assert.deepEqual(after.partySearchDiscard1058,[cardData.SD009]);
+ assert.equal(after.goldLedger1067.entries.filter(entry=>entry.cardId==='SD009').length,0);
+ assert.equal(ack(await search(actor,'SEARCH_RESOLVE',leave)).duplicate,true);
+ const duplicate=await search(actor,'SEARCH_RESOLVE',{forgottenArmoryChoice1061:leave.forgottenArmoryChoice1061});
+ assert.equal(duplicate.type,'EXPLORATION_COMMAND_REJECTED');
+ await fixture.reset();
+ const reopened=await fixture.join('Aldric',owner.token),saved=(await reopened.socket.canonical()).data.game;
+ assert.deepEqual(saved.equipmentDecks,after.equipmentDecks);assert.equal(saved.gold,17);
+ assert.deepEqual(saved.partySearchDiscard1058,[cardData.SD009]);
+ t.diagnostic(JSON.stringify({rarity,drawn:card.id,remaining,bottom:saved.equipmentDecks[rarity].at(-1),gold:0,
+  exactPhysicalSearch:reserved.card.uid,ownerOnly:true,rollback:true,duplicateRejected:true,restarted:true}));
+});
+
+test('SD009 paid Fortress Search forfeits unavailable ordinary Equipment and preserves Artifact-only stock',async t=>{
+ const stock={'Legendary Artifact':['EQ012']};
+ const fixture=await room(t,'SD009',{quest:'Q006',event:'WE002',location:'L020',terrain:'Fortress',equipmentDecks:stock,searchLimit:1});
+ const actor=fixture.owner.socket;
+ assert.equal(ack(await fixture.draw()).turn.actions.Aldric,0);
+ const result=ack(await search(actor,'SEARCH_RESOLVE')).result.forgottenArmoryReward1061;
+ assert.deepEqual(result,{kept:null,gold:0,drawn:[],returned:[]});
+ const after=fixture.read();
+ assert.equal(after.gold,17);
+ assert.equal(after.tiles['0,0'].searchCount,1);
+ assert.deepEqual(after.equipmentDecks,stock);
+ assert.deepEqual(after.inventory.Aldric,[]);
+ assert.deepEqual(after.partySearchDiscard1058,[cardData.SD009]);
+});
+
+test('SD009 rejects a Forest draw asserted by the client before spending Search Actions',async t=>{
+ const fixture=await room(t,'SD009',{location:'L001',terrain:'Forest',equipmentDecks:{Common:['EQ001']},searchLimit:1});
+ const draw=ack(await fixture.draw());
+ assert.equal(draw.result.noEligible,true);
+ assert.equal(draw.turn.actions.Aldric,1);
+ const after=fixture.read();
+ assert.deepEqual(after.equipmentDecks,{Common:['EQ001']});
+ assert.deepEqual(after.searchDeck,[cardData.SD009]);
+ assert.equal(after.tiles['0,0'].searchCount,0);
 });
 
 for(const scenario of [

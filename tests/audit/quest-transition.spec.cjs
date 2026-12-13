@@ -1656,6 +1656,53 @@ test('CR025 room uses the restored Shrine visit and keeps one paid Blessed Morni
  }finally{await connected.close()}
 });
 
+test('CR080 solo crafts one stocked Phoenix Ash at Eldergrove and keeps it after reloading',async({page},info)=>{
+ await open(page);
+ await page.evaluate(()=>{
+  init('Q037',['Aldric']);
+  lobbySetMultiplayerControls('local','ELDERGROVE-ALCHEMY','Aldric');lobbyClose();
+  const site=g.tiles['0,0'];
+  if(site?.id!=='L125')throw Error('Q037 did not start at Eldergrove.');
+  Object.assign(site,{revealed:true,visited:true,revealResolved:true,enemies:[]});
+  const outcome={quest:'Q037',event:'WE013',day:1,outcome:'Completed'};
+  Object.assign(g.campaign,{day:2,downtime:true,lastQuestOutcome:outcome,history:[outcome],
+   professionMastery3280:{Alchemy:7},afterQuestExplore32920:{active:false},afterQuestExploreDismissed32920:{Q037:true}});
+  g.campaign.questStatus.Q037='Completed';
+  g.gold=150;g.actions=2;
+  for(const id of ['LT059','LT059','LT068','LT068','LT067','LT103']){
+   const index=g.lootDeck.indexOf(id);
+   if(index<0)throw Error('Missing a physical recipe card '+id);
+   g.lootDeck.splice(index,1);addInventoryItem('Aldric',id,'loot',1);
+  }
+  render();
+ });
+ const view=()=>page.evaluate(()=>({location:g.tiles['0,0'].id,gold:g.gold,actions:g.actions,
+  stock:g.lootDeck.filter(id=>id==='LT030').length,discard:g.lootDiscard.slice(-6),
+  held:Object.fromEntries(['LT030','LT059','LT068','LT067','LT103'].map(id=>[id,countInventoryItem('Aldric',id)]))}));
+ const before=await view();
+ expect(before).toMatchObject({location:'L125',gold:150,actions:2,held:{LT030:0,LT059:2,LT068:2,LT067:1,LT103:1}});
+ expect(before.stock).toBeGreaterThan(0);
+ const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L125"]');
+ await arrival.getByRole('button',{name:'Decline this feature',exact:true}).click();
+ await page.getByRole('button',{name:'Downtime: Shop / Sell / Trade / Craft / Equipment',exact:true}).click();
+ await page.locator('#invTabDowntime').click();
+ await page.locator('[data-downtime-hero33622="Aldric"]').getByRole('button',{name:'Craft',exact:true}).click();
+ await page.locator('#invTabCrafting').click();
+ await page.locator('#craftSearch').fill('CR080');
+ const recipe=page.locator('#craftingList .craftRecipe').filter({hasText:'CR080 — Phoenix Ash'});
+ await expect(recipe).toContainText('80 Gold · Tool: Arcane Alchemy Lab');
+ await recipe.getByRole('button',{name:'Craft',exact:true}).click();
+ const paid={...before,gold:70,stock:before.stock-1,discard:['LT059','LT059','LT068','LT068','LT067','LT103'],
+  held:{LT030:1,LT059:0,LT068:0,LT067:0,LT103:0}};
+ await expect.poll(view).toEqual(paid);
+ const save=await page.evaluate(()=>buildSaveFile('Eldergrove Phoenix Ash'));
+ await page.reload({waitUntil:'domcontentloaded'});
+ await page.waitForFunction(()=>window.ascDowntime33622&&window.ascFirstVisitRuntime1061?.ready());
+ await page.evaluate(save=>{applyLoadedSave(save);lobbyClose()},save);
+ await expect.poll(view).toEqual(paid);
+ await info.attach('cr080-eldergrove-craft',{contentType:'application/json',body:JSON.stringify({before,paid,reloaded:await view()})});
+});
+
 test('Quest transition: Q036 solo awards a stocked Eternal Forge Ember and spends it at the Legendary Forge',async({page})=>{
  await open(page);
  await seedSoloMountainDecision(page,{kingHp:1,emberCraft:true});

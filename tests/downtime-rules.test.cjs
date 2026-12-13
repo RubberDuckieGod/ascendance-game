@@ -1022,7 +1022,8 @@ test('Ordinary consumable recipes transfer one stocked result and leave paid cos
  for(const row of ordinary){
   const g=crafter(row.id),id=row.resultId;
   g.campaign.professionMastery3280={Alchemy:10,Blacksmithing:10,Artificing:10};
-  g.tiles={'0,0':{id:'L000',name:'Stonebrook',revealed:true,enemies:[],facilities:[row.tool]}};
+  const site=row.id==='CR080'?{id:'L125',name:'Eldergrove'}:{id:'L000',name:'Stonebrook',facilities:[row.tool]};
+  g.tiles={'0,0':{...site,revealed:true,enemies:[]}};
   g.heroRuntimeStates={Rowan:{hp:8,x:0,y:0,actions:2}};
   g.lootDeck=[{id,scripted:true},'LT105',{id,qty:2}];
   const initial=structuredClone(g);

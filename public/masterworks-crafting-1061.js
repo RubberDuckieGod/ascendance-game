@@ -25,6 +25,7 @@
  const copyLimit = recipe => /^1 (?:party|available) copy\b/.test(recipe?.copyAndSocketRules) ? 1 : null;
 
  function facilityAvailable(game, hero, {tool}) {
+  if (tool === 'Arcane Alchemy Lab') return downtime()?.availableTool(game, hero, tool)?.id === 'L125';
   const position = merchant()?.position(game, hero);
   if (!position) return false;
   const key = `${position.x},${position.y}`;

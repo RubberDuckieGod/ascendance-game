@@ -26227,6 +26227,64 @@ test('EQ030 room Reach commits exactly one Action for a melee Basic Attack throu
  assert.equal((await strike(wearer,'REPEAT-WITHOUT-PAYMENT')).type,'COMBAT_COMMAND_REJECTED');
 });
 
+for(const [weapon,range,rarity] of [['EQ031',2,'Rare'],['EQ035',2,'Legendary'],['EQ030',1,'Uncommon']])
+test(`${weapon} room Long Reach authority validates its own range, paid Action and open path`,async()=>{
+ const Attack=require('../public/enemy-hero-attack-v1074.js');
+ const item={id:weapon,key:'equipment:'+weapon,kind:'equipment',qty:1};
+ const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:20,max:20,armor:1},setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+  g.equipped.Lyra.Weapon=weapon;
+  g.inventory.Lyra=[item];
+  g.equipmentDecks={[rarity]:[]};
+  const tile=(label,edges)=>({id:'L003',name:label,terrain:'Road',edges,revealed:true,visited:true,
+   revealResolved:true,enemies:[{...copy(enemy),name:label,enemyUid1074:'reach-'+label}]});
+  g.tiles={
+   '0,0':tile('Own tile',{E:1,W:1}),
+   '1,0':tile('One crossing',{W:1,E:1}),
+   '2,0':tile('Two crossings',{W:1,E:1}),
+   '3,0':tile('Third crossing',{W:1}),
+   '-1,0':tile('Before closed edge',{E:1,W:{open:false}}),
+   '-2,0':tile('Beyond closed edge',{E:1}),
+  };
+ }});
+ const read=async client=>(await client.canonical()).data.game;
+ const initial=await read(wearer),targetKey=`${range},0`;
+ const packetAt=key=>{
+  const target=initial.tiles[key].enemies[0],damage=Math.max(1,Attack.preview(initial,'Lyra',{key}).attackValue-target.armor);
+  const {changes,event}=damagePacket(initial,damage,{attackerId:'Lyra',weaponAttack:true,weaponId:weapon,equipmentBasic1061:weapon},target.roomEnemyId3301);
+  return {changes,enemyEvents1074:[event],damage};
+ };
+ const {damage,...valid}=packetAt(targetKey);
+ const strike=(actor,id,packet=valid)=>actor.rpc('COMBAT_COMMAND','',{id,...packet});
+ assert.equal((await strike(wearer,'LONG-REACH-WITHOUT-ACTION')).type,'COMBAT_COMMAND_REJECTED');
+ const paid=await wearer.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ assert.equal((await strike(peer,'LONG-REACH-WRONG-OWNER')).type,'COMBAT_COMMAND_REJECTED');
+ for(const key of ['3,0','-2,0',...(range===1?['2,0']:[])]){
+  const {damage:ignored,...outOfReach}=packetAt(key);
+  assert.equal((await strike(wearer,'LONG-REACH-REJECT-'+key,outOfReach)).type,'COMBAT_COMMAND_REJECTED');
+ }
+ const verify=(game,settled)=>{
+  assert.deepEqual([game.lyra.x,game.lyra.y,game.lyra.actions],[0,0,initial.lyra.actions-1]);
+  assert.equal(game.equipped.Lyra.Weapon,weapon);
+  assert.deepEqual(game.inventory.Lyra,[item]);
+  assert.deepEqual(game.equipmentDecks[rarity],[]);
+  for(const key of Object.keys(initial.tiles))assert.equal(game.tiles[key].enemies[0].hp,20-(settled&&key===targetKey?damage:0),key);
+ };
+ verify(await read(peer),false);
+ const hit=await strike(wearer,'LONG-REACH-PAID');
+ assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+ await strike(wearer,'LONG-REACH-PAID');
+ assert.equal((await strike(wearer,'LONG-REACH-NO-SECOND-ACTION')).type,'COMBAT_COMMAND_REJECTED');
+ verify(await read(peer),true);
+ verify(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game,true);
+ const credential=(await wearer.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(wearer.ws,'close');wearer.ws.terminate();await closed;
+ const restored=await connect(name,'Lyra');
+ await restored.wait(restored.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ verify(await read(restored),true);
+});
+
 test('EQ030 room Brace binds the exact Spiked Shield Enemy-phase Push and the receiving wearer',async()=>{
  const from='0,0',to='1,0',bearer='Lyra',pushId='shield-push-into-steel-spear',braceId='spear-brace-after-shield-push';
  const {a:worker,b:wearer}=await room('E001',{owner:'Aldric',peer:bearer,enemy:{hp:3,max:3,armor:0,attack:0,move:0},setup(g){
