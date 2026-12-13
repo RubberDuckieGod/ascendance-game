@@ -4511,7 +4511,7 @@ function canonicalEnemyEntry1074(before,trial,actor,result){
   const cost=enemyWorld1074.moveCost(route?trial:before,h,to,{forced,arrowsMove,...(route?{fromKey:from}:{})});if(!cost.allowed)return {error:cost.error};
   const b=statusRules33627.body(trial,h);if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost.cost)return {error:'This Move also needs '+cost.cost+' Action for Enemy effects.'};
   if(cost.cost){b.actions-=cost.cost;result.cost=Number(result.cost||0)+cost.cost;result.enemySurcharge1074=Number(result.enemySurcharge1074||0)+cost.cost}
-  withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{forced,arrowsMove:cost.arrows,teleport1061:result.fvMove?.hero===h&&result.fvMove.teleport1061===true}));result.enemyChanged1074=true;
+  withEnemyRules1074(trial,()=>enemyWorld1074.heroMoved(trial,h,from,{forced,arrowsMove:cost.arrows,teleport1061:result.fvMove?.hero===h&&typeof result.portalStabilizer==='boolean'}));result.enemyChanged1074=true;
   if(healingSummons33627.q060TempestEntry(trial,h,to,{random:()=>crypto.randomInt(0,6)/6}))result.patchChanged=true;
  }
  return result;
