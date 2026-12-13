@@ -2070,6 +2070,9 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
  if(hosted&&(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero))return false;
  const namedArcaneBolt=hosted&&kind==='wand-of-curses-card'&&!!target?.roomEnemyId3301;
  const paidBowCard=hosted&&weaponKind==='recurve-bow'&&window.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(card?.id);
+ const paidGlaive=hosted&&weaponKind==='glaive-sweeping-arc';
+ const glaiveHero=paidGlaive&&window.ascStatusRules33627.body(game,hero);
+ const beforeGlaivePayment=glaiveHero&&{actions:glaiveHero.actions,attackOnlyActions:glaiveHero.attackOnlyActions};
  const zoneBefore=namedArcaneBolt||paidBowCard?runtimeHeroState(hero):null;
  const beforeCardPayment=zoneBefore&&{actions:zoneBefore.actions,attackOnlyActions:zoneBefore.attackOnlyActions,
   playedSpellRound:zoneBefore.playedSpellRound,hand:[...zoneBefore.hand],deck:[...zoneBefore.deck],discard:[...zoneBefore.discard]};
@@ -2095,7 +2098,12 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
      Object.assign(runtimeHeroState(hero),beforeCardPayment);
      if(!window.ascCombat33621?.flush(kind+'-attack'))followUp.abandoned=true;
     }else if(weaponKind){
-     if(paidBowCard){
+     if(paidGlaive){
+      const witnessed=game.pendingEnemyEvents1074?.some(event=>event.attack?.glaiveSweepingArc1061);
+      if(witnessed)Object.assign(glaiveHero,beforeGlaivePayment);
+      else window.ascRoomTurn33618?.commitSpent(hero,'equipment-basic-attack-payment');
+      if(!window.ascCombat33621?.flush(kind+'-attack')&&witnessed)followUp.abandoned=true;
+     }else if(paidBowCard){
       Object.assign(runtimeHeroState(hero),beforeCardPayment);
       if(!window.ascCombat33621?.flush('recurve-bow-card-attack'))followUp.abandoned=true;
      }else if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
@@ -2379,7 +2387,7 @@ function enemyDamagedHeroThisRound(e){return e&&e.damagedHeroRound===g.round}
 function enemyIsUnholy(e){let z=((e?.type||'')+' '+(e?.name||'')+' '+((e?.traits||[]).join(' '))).toLowerCase();return /undead|demon|corrupted/.test(z)}
 function chooseHarmfulHeroAtSeraphine(label){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y&&negativeHeroConditions().some(c=>heroHasCondition(h,c))});return chooseHeroFromList(choices,label)}
 function seraphinePushEnemy(e,label){let q=findE(e);if(!q)return false;let ns=neighbors(q.x,q.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)return false;let raw=prompt(`${label}: move ${e.name} to which connected Location?\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));if(raw===null)return false;let n=ns[parseInt(raw,10)-1];if(!n)return false;if(preventLocationForcedMove(q.t,label))return false;if(window.ascEnemyRuntime1074?.ready()){if(!ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y),'Seraphine'))return false}else{q.t.enemies=q.t.enemies.filter(x=>x!==e);let dest=g.tiles[key(n.x,n.y)];(dest.enemies??=[]).push(e)}let nt=g.tiles[key(n.x,n.y)];log(`${label}: ${e.name} moved to ${nt.name}.`);return true}
-function playSeraphineCard(c,choice){if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
+function playSeraphineCard(c,choice){if(window.ascHealingSummonsRules33627?.isSeraphineSupport1061(c?.id))return window.ascHealingSummons33627?.play(c);if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
  if(legacyHandAttacks1061.Seraphine.has(c.name)&&c.name!=='Holy Challenge'){
   e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
   g.seraphine.actions-=c.cost;if(cleanseTarget)removeOneHarmful(cleanseTarget);
@@ -2391,10 +2399,7 @@ function playSeraphineCard(c,choice){if(heroDefeated('Seraphine')){log('Seraphin
   if(c.name==='Blessed Strike'&&res.dead){let allies=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y});let h=chooseHeroFromList(allies,'Blessed Strike: choose another Hero to recover 1 Health');if(h)healHeroBy(h,1,'Blessed Strike')}
   if(c.name==='Avenging Light'&&enemyDamagedHeroThisRound(e))healHeroBy('Seraphine',1,'Avenging Light');
  }else if(c.name==='Radiant Judgment'){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=[...livingEnemies(t)];if(!a.length)return;g.seraphine.actions-=c.cost;a.forEach(x=>seraphineAttackEnemy(x,'Radiant Judgment',2));
- }else if(c.name==='Lay on Hands'){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y});let h=chooseHeroFromList(choices,'Lay on Hands: choose Hero');if(!h)return;g.seraphine.actions-=c.cost;healHeroBy(h,2,'Lay on Hands');
  }else if(c.name==='Holy Challenge'){e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;g.seraphine.actions-=c.cost;addCond(e,'Taunted');e.tauntedBy='Seraphine';e.tauntedUntilRound=g.round;log(`${e.name} is Taunted by Seraphine until the end of its next activation.`);
- }else if(c.name==="Oathkeeper's Resolve"){g.seraphine.actions-=c.cost;addHeroCondition('Seraphine','Guarded');drawSeraphineCards(1);
- }else if(c.name==='Aura of Courage'){g.seraphine.actions-=c.cost;g.seraphine.inspiredGranted=g.seraphine.inspiredGranted||{};partyHeroes().filter(h=>!heroDefeated(h)).forEach(h=>{let p=heroPos(h);if(p.x===g.seraphine.x&&p.y===g.seraphine.y){let already=h==='Aldric'?!!g.inspired:h==='Lyra'?!!g.lyra.inspired:heroHasCondition(h,'Inspired');if(!already)g.seraphine.inspiredGranted[h]=true;grantInspired(h)}});log('Aura of Courage: Heroes in Seraphine’s Location gain Inspired until the start of her next turn.');
  }else if(c.name==='Sanctuary'){g.seraphine.actions-=c.cost;g.seraphine.sanctuaryUntilRound=g.round+1;log('Sanctuary: Heroes in Seraphine’s Location reduce Enemy Attack damage by 1 until her next turn.');
  }else if(c.name==='Divine Blessing'){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y}),h=chooseHeroFromList(choices,'Divine Blessing: choose Hero');if(!h)return;g.seraphine.actions-=c.cost;if(h==='Seraphine')g.seraphine.blessedAttack=2;else g[`divineBlessing_${h}`]=2;log(`Divine Blessing: ${h}'s next Attack this turn gains +2 Attack.`);
  }else if(c.name==='Faithful Advance'||c.name==="Guardian's Charge"){let ally=null,start={x:g.seraphine.x,y:g.seraphine.y};if(c.name==='Faithful Advance'){let eligible=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===start.x&&p.y===start.y});if(eligible.length&&confirm('Faithful Advance: move one allied Hero with Seraphine?'))ally=chooseHeroFromList(eligible,'Faithful Advance: choose allied Hero')}g.seraphine.actions-=c.cost;if(!seraphineMoveChoice(c.name)){g.seraphine.actions+=c.cost;return}if(ally)enterHeroLocation(ally,g.seraphine.x,g.seraphine.y,'Faithful Advance');if(c.name==="Guardian's Charge"){e=seraphineEnemyHere(c.name);if(e)seraphineAttackEnemy(e,"Guardian's Charge")}
@@ -5460,7 +5465,8 @@ function attack(){
  // can start the next activation as soon as the room receives lethal damage.
  if(globalThis.ascRoomTurn33618?.online()&&globalThis.ascMechanicsRules33621?.equipped(g,hero,'EQ044'))
    globalThis.ascRoomTurn33618.commitSpent(hero,'nights-whisper-basic-attack');
- if(globalThis.ascRoomTurn33618?.online()&&globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.()?.equipmentBasic1061)
+ if(globalThis.ascRoomTurn33618?.online()&&legacyAttackFollowUp1061?.weaponKind!=='glaive-sweeping-arc'&&
+    globalThis.ascEnemyRuntime1074?.equipmentAttackSource?.()?.equipmentBasic1061)
    globalThis.ascRoomTurn33618.commitSpent(hero,'equipment-basic-attack-payment');
  clearHiddenOnAttack(hero);
  if(hero==='Aldric')g.divineBlessing_Aldric=0;else if(hero==='Lyra')g.divineBlessing_Lyra=0;else if(hero==='Seraphine')g.seraphine.blessedAttack=0;

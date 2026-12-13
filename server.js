@@ -3078,6 +3078,25 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(duelistTempo?.error)return duelistTempo;
  let arcaneMissile1061;
  const covered=new Set(events.map(e=>String(e?.enemyId||''))),damaged=new Set(events.filter(e=>!e?.kind||e.kind==='damage'||e.kind==='forcedMove'&&g.tiles?.[e.toKey]?.caltrops>0).map(e=>String(e?.enemyId||''))),statusEvents=events.filter(e=>e?.kind==='statusApplication'),handledStatuses=new Map(),map=enemyMap3301(g);
+ const glaiveSweepingHits=events.filter(event=>event?.attack?.glaiveSweepingArc1061!==undefined);
+ const glaiveSweepingHit=glaiveSweepingHits[0];
+ if(glaiveSweepingHit){
+  const {attack,enemyId,incoming}=glaiveSweepingHit,primary=map.get(enemyId),choice=attack.glaiveSweepingArc1061;
+  const copyId=primary&&enemyWorld1074.glaiveSweepingArcBasic1061(g,primary.tileKey,attack);
+  const secondaryId=choice?.targetId;
+  if(glaiveSweepingHits.length!==1||!copyId||choice?.copyId!==copyId||Object.keys(choice).length!==2||
+     !Object.hasOwn(choice,'targetId')||attack.attackerId!==hero||getHeroActions3300(g,hero)<1||
+     glaiveSweepingHit.kind&&glaiveSweepingHit.kind!=='damage'||!Number.isSafeInteger(incoming)||incoming<1||
+     statusRules33627.isConcealed(primary.enemy)||
+     events.some(event=>event!==glaiveSweepingHit&&(!event.kind||event.kind==='damage'))||
+     changes.some(change=>(change?.hpDelta<0||change?.remove||change?.toTileKey)&&
+      change.enemyId!==enemyId&&change.enemyId!==secondaryId))return {error:enemyWorld1074.glaiveSweepingArcError1061};
+  if(secondaryId!==null){
+   if(typeof secondaryId!=='string'||!enemyWorld1074.glaiveSweepingArcTargets1061(g,primary.tileKey,primary.enemy).some(
+     unit=>unit.roomEnemyId3301===secondaryId))return {error:enemyWorld1074.glaiveSweepingArcError1061};
+   damaged.add(secondaryId);covered.add(secondaryId);
+  }
+ }
  for(const ev of events){
   const target=ev?.attack?.arcLightningTarget1061;
   if(target===undefined)continue;
@@ -3160,6 +3179,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  const sourceError=enemyProofSource1074(cmd);if(sourceError)return {error:sourceError};
  const lavaAttacks=[];
  const trial=clone3301(g),before=enemyMap3301(trial),beforeHp=new Map([...before].map(([id,q])=>[id,Number(q.enemy.hp||0)])),applied=[],store=enemyStore1074(trial),verifiedAttackers=new Set(),verifiedAttackDamage=[],divineResolve=[];
+ if(glaiveSweepingHit){
+  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
+  const unit=statusRules33627.body(trial,hero);
+  unit.attackOnlyActions=Math.max(0,Number(unit.attackOnlyActions||0)-1);
+  unit.difficultPrepared=false;
+  recordEnemyActionSpend1074(trial,hero,1,{reason:'equipment-basic-attack-payment',combatPending33621:true,
+   goblinbaneOil1061:cmd.weaponAttack33621?.goblinbaneOil1061?.id});
+ }
  if(namedBolt){
   setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-1);
   recordEnemyActionSpend1074(trial,hero,1,{combatPending33621:true});
@@ -4067,6 +4094,22 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
      handledStatuses.get(id).add(printedStatus);
     }
    }
+  }
+  if(ev===glaiveSweepingHit){
+   if(result.error)return {error:result.error};
+   const sweep=withEnemyRules1074(trial,()=>enemyWorld1074.resolveGlaiveSweepingArc1061(trial,q.tileKey,q.enemy,attack,
+    attack.glaiveSweepingArc1061,{log,afterHeroDamage:recordHeroDamage,trophyHunter:true}));
+   if(sweep?.error)return sweep;
+   if(sweep)applied.push({enemyId:sweep.enemyId,hpBefore:sweep.hpBefore,hpAfter:sweep.hpAfter,
+    tileBefore:sweep.tileKey,tileAfter:sweep.tileKey,removed:sweep.defeated});
+   const primaryDefeat=result.defeated&&q.enemy;
+   const sweepDefeat=sweep?.defeated&&enemyWorld1074.find(trial,sweep.enemyId,true)?.en;
+   for(const defeated of [primaryDefeat,sweepDefeat]){
+    if(!defeated||defeated._killOwner32521||defeated.noXp1074||defeated.noLoot1074)continue;
+    defeated._killOwner32521=defeated._heroKillCredited32519=hero;
+    const kills=trial.heroKills3259??={};kills[hero]=Number(kills[hero]||0)+1;
+   }
+   verifiedAttackers.add(hero);
   }
   const arcDamage=result.primaryDamage??result.damage;
   if((attack.arcLightningTarget1061!==undefined||
@@ -13273,7 +13316,7 @@ wss.on('connection',ws=>{
    const veteransResolve=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H001-018';
    const predatorMark=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H005-007';
    const perfectForm1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H009-020';
-   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H012-011'].includes(cmd.cardId);
+   const playLocalSupport=cmd.op==='PLAY_HEAL_SUMMON'&&(healingSummons33627.isSeraphineSupport1061(cmd.cardId)||['H001-012','H002-013','H003-012','H003-018','H003-019','H005-010','H007-010','H008-009','H008-010','H008-012','H009-012','H012-011'].includes(cmd.cardId));
    const startFinale1061=cmd.op==='PLAY_HEAL_SUMMON'&&cmd.cardId==='H015-020',continueFinale1061=cmd.op==='PERFECT_FINALE_CONTINUE_1061';
    const playMoveCard=cmd.op==='PLAY_HEAL_SUMMON'&&(cmd.cardId==='H001-016'||healingSummons33627.isMoveCard(cmd.cardId));
    const caveInCardMove=(cmd.op==='PLAY_HEAL_SUMMON'&&healingSummons33627.caveInMovementCard(cmd.cardId)||
@@ -15128,6 +15171,12 @@ wss.on('connection',ws=>{
    if(grandId||grand){if(!grand||grand.id!==grandId||t?.turnHero!==hero||grand.round!==g.round){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:'Mira Attack requires its current unresolved card receipt.',combat:combatPublic3301(r)}});return}}
    const twinfangPrecision=planTwinfangPrecisionPrimary1061(g,cmd,hero,grand);
    if(twinfangPrecision?.error){send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:twinfangPrecision.error,combat:combatPublic3301(r)}});return}
+   const glaiveSweepingCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(
+    event=>event?.attack?.glaiveSweepingArc1061!==undefined);
+   if(glaiveSweepingCombat&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||t.passed?.[hero]||
+      r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
+    send(ws,{type:'COMBAT_COMMAND_REJECTED',room:rn,from:'SERVER',data:{id,reason:enemyWorld1074.glaiveSweepingArcError1061,combat:combatPublic3301(r)}});return;
+   }
    const perfectFormClaim=cmd.weaponAttack33621?.perfectFormAttack1061;
    const perfectFormTagged=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.perfectFormCard1061);
    let perfectFormPlan=null;
@@ -15294,7 +15343,7 @@ wss.on('connection',ws=>{
     event.attack.attackerId===hero&&event.attack.attackerKind==='hero'&&enemyWorld1074.enemyId(enemyMap3301(g).get(event.enemyId)?.enemy)==='E069');
    const reactorCombat=grand?.attack1069&&grand.card?.id==='H010-008';
    const noWitnessesSource=noWitnesses1061.eligible(g,hero,{turnHero:t?.turnHero})&&!noWitnesses1061.used(g)&&
-    mechanics33621.hero(g,hero).combatPending&&Array.isArray(cmd.enemyEvents1074)&&
+    (glaiveSweepingCombat||mechanics33621.hero(g,hero).combatPending)&&Array.isArray(cmd.enemyEvents1074)&&
     cmd.enemyEvents1074.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&event.attack.attackerId===hero);
    const talismanCombat=!!cmd.enemyEvents1074?.length&&party3300(g).some(h=>enemyWorld1074.goblinFangTalisman(g,h));
    const finaleTempoCombat=finaleTarget&&enemyWorld1074.duelistTempoFinale(g,hero,finale);
@@ -15304,7 +15353,7 @@ wss.on('connection',ws=>{
      enemyWorld1074.guidingLightTarget(g,event.attack.attackerId,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
    const executionerCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.executionerBasic1061);
    const dragonLanceCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.weaponId==='EQ033');
-   const perfectFormBaseline=guidingLightCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=glaiveSweepingCombat||guidingLightCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -15432,7 +15481,8 @@ wss.on('connection',ws=>{
    }
    if(enemyProof1074.trial){g=enemyProof1074.trial;r.latestState.game=g}
    // Keep the validated card cost before a pending combat choice republishes turn state.
-   if(localStrike)t.actions[hero]=getHeroActions3300(g,hero);
+   if(localStrike||glaiveSweepingCombat)t.actions[hero]=getHeroActions3300(g,hero);
+   if(glaiveSweepingCombat){t.seq++;applyTurnAuthorityToGame3300(r);}
    const divineResolve=enemyProof1074.divineResolve||[];
    const divineChoice=divineResolve.length>0&&healingSummons33627.hasPending(g,hero);
    const rowanArrow=enemyProof1074.rowanArrow1061;
@@ -15650,6 +15700,7 @@ wss.on('connection',ws=>{
      if(guidingLightCombat){rejectPerfectForm('Guiding Light could not be saved. Try the same Attack.');return}
      if(executionerCombat){rejectPerfectForm('The Executioner’s Axe Attack could not be saved. Try the same Attack.');return}
      if(dragonLanceCombat){rejectPerfectForm('The Dragon Lance Attack could not be saved. Try the same Attack.');return}
+     if(glaiveSweepingCombat){rejectPerfectForm('Sweeping Arc could not be saved. Try the same Attack.');return}
      if(rapidShotCombat){rejectPerfectForm('Rapid Shot could not be saved. Try the same Attack.');return}
      if(boundSpiritCombat){rejectPerfectForm('The Bound Spirit combat could not be saved. Try the same Attack.');return}
      if(enemyProof1074.militiaSpearChanged){rejectPerfectForm('Militia Spear Brace could not be saved. Try the same Attack.');return}
@@ -15714,6 +15765,7 @@ wss.on('connection',ws=>{
    }
    if(twinfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'Twin-Strike-completed'});
    if(shadowfangPaymentSettled)broadcastTurn3300(r,rn,{reason:'fade-away-attack-completed'});
+   if(glaiveSweepingCombat)broadcastTurn3300(r,rn,{reason:'glaive-basic-attack'});
    if(hero==='Kael'&&result.changed&&kaelSequence1061.types(g,true).includes('Attack'))broadcastTurn3300(r,rn,{reason:'perfect-sequence-attack',by:hero});
    if(enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061)
     broadcastResources3310(r,rn,{reason:enemyProof1074.goblinbaneOilSpent1061?'goblinbane-oil-used':'owlbear-fletching-used',by:hero});
@@ -15748,7 +15800,7 @@ wss.on('connection',ws=>{
    if(drivingAttack)broadcastTurn3300(r,rn,{reason:'driving-assault-attack'});
    if(holdLinePending)broadcastTurn3300(r,rn,{reason:'hold-line-departure'});
    else if(shieldChargePending)broadcastTurn3300(r,rn,{reason:'shield-charge-push'});
-   if(rapidShotCombat||aldricGrantCombat||arcLightningChoices.length||holdLinePending||drivingAttack||localStrike||enemyProof1074.wargHunterChanged||enemyProof1074.militiaSpearChanged||enemyProof1074.closeGuardChanged||enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.arcaneMissile1061||enemyProof1074.timeStopSpent||q060Changed||q072Changed||kingDefeated||matronDefeated||chiefDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
+   if(glaiveSweepingCombat||rapidShotCombat||aldricGrantCombat||arcLightningChoices.length||holdLinePending||drivingAttack||localStrike||enemyProof1074.wargHunterChanged||enemyProof1074.militiaSpearChanged||enemyProof1074.closeGuardChanged||enemyProof1074.concussiveChanged||enemyProof1074.titanOffer||enemyProof1074.furyResult||enemyProof1074.vaelisCardsPlayed&&runicReality1061(g)||enemyProof1074.arcaneMissile1061||enemyProof1074.timeStopSpent||q060Changed||q072Changed||kingDefeated||matronDefeated||chiefDefeated||divineResolve.length||rowanArrow||bloomChoice||enemyProof1074.stormwovenChanged1061||enemyProof1074.fletchingSpent1061||enemyProof1074.goblinbaneOilSpent1061||finaleTarget)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
    else if(enemyProof1074.consecratedChanged33627)for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,statusOnly33627:true,data:r.latestState});
    if(aldricGrantCombat||enemyHeroChanged1074)broadcastHero3303(r,rn,{reason:chargeCombat?'heroic-charge':coordinatedCombat?'coordinated-strike':divineResolve.length?'divine-resolve':'enemy-retaliation',by:hero});
    else if(enemyProof1074.whetstoneChanged1061)broadcastHero3303(r,rn,{reason:'whetstone-used',by:hero});

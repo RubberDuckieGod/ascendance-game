@@ -290,6 +290,33 @@ function playRoomMordrenSpell1061(card,dispatch){
  mpSend('REQUEST_STATE',{});
  return false;
 }
+const glaivePrimaries1061=new WeakMap();
+function glaiveSweepingArcPrimary1061(hero,enemy){
+ const hit=glaivePrimaries1061.get(enemy);
+ return hit?.game===G()&&hit.hero===hero&&hit.frame===heroAttack&&hit;
+}
+function settleGlaiveSweepingArc1061(hero,enemy,secondary){
+ const hit=glaiveSweepingArcPrimary1061(hero,enemy);
+ if(!hit)return false;
+ const {game,tileKey,event,copyId}=hit;
+ const selection={copyId,targetId:secondary?W.arcLightningTargetId(game,secondary):null};
+ damageDepth++;
+ let arc;
+ try{arc=W.resolveGlaiveSweepingArc1061(game,tileKey,enemy,event,selection,options());}
+ finally{damageDepth--;}
+ if(arc?.error)return false;
+ event.glaiveSweepingArc1061=selection;
+ if(arc?.defeated){
+  if(!boundObjectiveRoom()){
+   (window.recordKill32521||window.creditKill3259)?.(hero,secondary,'Sweeping Arc');
+   queueDefeatedEnemyObjectives1061(game,secondary);
+  }
+  const tile=game.tiles[tileKey];
+  tile.enemies=tile.enemies.filter(unit=>unit!==secondary);
+  if(!boundObjectiveRoom())window.q001AfterEnemyDefeat?.();
+ }
+ return true;
+}
 const twinfangPrimaries1061=new WeakMap();
 function twinfangPrimaryHit1061(hero,enemy){
  const game=G(),hit=twinfangPrimaries1061.get(enemy);
@@ -1061,6 +1088,10 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   log('Explosive Crossbow needs a Reload before firing again.');
   if(splashes?.includes(true)&&!online()&&en.hp>0)window.q001AfterEnemyDefeat?.();
  }
+ const glaiveTile=event.equipmentBasic1061==='EQ035'&&W.find(gg,en,true)?.key;
+ const glaiveCopy=glaiveTile&&W.glaiveSweepingArcBasic1061(gg,glaiveTile,event);
+ if(glaiveCopy&&!result.error&&heroAttack?.targetUid===W.uid(gg,en))
+  glaivePrimaries1061.set(en,{game:gg,hero:event.attackerId,frame:heroAttack,tileKey:glaiveTile,event,copyId:glaiveCopy});
  const primaryTwinfang=heroAttack?.twinfangBasic1061&&event.isAttack===true&&event.attackerKind==='hero'&&
   !event.grant&&!event.equipmentRider1061&&!event.twinfangStrike1061&&!result.error&&!result.defeated;
  delete event.twinfangBasic1061;
@@ -4820,6 +4851,7 @@ function wrapAttack(name,identify){
   const wandBasic=['EQ070','EQ122'].includes(primaryWeapon)&&S.wearWeapon(G(),info.hero,primaryWeapon)&&
    basicAttack;
   const bladeBasic=name==='attack'&&!activeGrant&&W.ascendantStrikeWeapon(G(),info.hero);
+  const glaiveBasic=name==='attack'&&!activeGrant&&info.equipmentBasic==='EQ035';
   const hexwoodBasic=(basicAttack||!printedId&&prior?.attackerId===info.hero&&prior.weaponId==='EQ123')&&
    gear?.basicDamageType(G(),info.hero)==='Shadow';
   const lightningCard=W.lightningHeroCard(info.card)||W.lightningHeroCard(printed);
@@ -4836,10 +4868,10 @@ function wrapAttack(name,identify){
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
-   ...((wandBasic||hexwoodBasic||bladeBasic||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||stormcleaverCounter||lanceAttack||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
-   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||bladeBasic||executionerBasic||lanceAttack?'BASIC':undefined),
+   equipmentCard1061:printedId??(wandBasic||hexwoodBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack?'BASIC':undefined),
    executionerBasic1061:executionerBasic||(!printedId||printedId==='BASIC'?prior?.executionerBasic1061:undefined),
    dragonLanceBasic1061:lanceBasic||inheritedLanceBasic,dragonLanceCard1061:lanceCard,
    ...(printedId==='H001-006'&&info.card?.uid===cardUid?{shieldChargeCardUid1061:cardUid}:{}),
@@ -4850,7 +4882,7 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
+   weaponAttack:glaiveBasic||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
     wandBasic||hexwoodBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||
@@ -6857,7 +6889,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepingArcPrimary1061,settleGlaiveSweepingArc1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  ownsStormcleaverCounter1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),
