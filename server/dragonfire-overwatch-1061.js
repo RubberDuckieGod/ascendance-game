@@ -187,7 +187,8 @@ function enemyEntryRoute(game,enemyId,route){
 function veilStepEntryRoute(game,enemyId,route,step,state){
  const source=indexedEnemy(game,enemyId);
  if(source?.printed.id!=='E045'||!Array.isArray(route)||route.length<2||route.length>16||
-    route[0]!==source.key||!record(step)||!record(state)||state.attackCount!==1||state.specialStepUsed!==true||
+    route[0]!==source.key||!record(step)||!record(state)||step.preAttack!==undefined&&step.preAttack!==true||
+    state.attackCount!==(step.preAttack?0:1)||state.specialStepUsed!==true||
     state.activationToken!==step.activation||Status.movementError(source.enemy))return null;
 
  const from=route.at(-2),to=route.at(-1),prefix=route.slice(0,-1);
@@ -202,11 +203,15 @@ function veilStepEntryRoute(game,enemyId,route,step,state){
  if(step.activation!==activation)return null;
  enemy.enemyState1074={...enemy.enemyState1074,activationToken:activation,attackCount:0,specialStepUsed:false};
  const context=World.context(trial,enemy),selected=World.B.chooseTarget(context);
- const [attack]=World.A.actionPlan(context,selected).attacks;
- const target=context.heroes.find(hero=>hero.id===attack?.targetId);
- if(!target)return null;
-
- const stepEffect=World.A.afterAttack(context,target).effects.find(effect=>effect.ability==='E045.VeilStep');
+ let plan;
+ if(step.preAttack)plan=World.A.veilStepBeforeAttack(context,selected);
+ else{
+  const [attack]=World.A.actionPlan(context,selected).attacks;
+  const target=context.heroes.find(hero=>hero.id===attack?.targetId);
+  if(!target)return null;
+  plan=World.A.afterAttack(context,target);
+ }
+ const stepEffect=plan.effects.find(effect=>effect.ability==='E045.VeilStep');
  return stepEffect?.toKey===to&&World.holdLineAllowsEnemyMove(trial,enemy,context,stepEffect)?[...route]:null;
 }
 module.exports={offer,settle,enemyEntryRoute,veilStepEntryRoute};

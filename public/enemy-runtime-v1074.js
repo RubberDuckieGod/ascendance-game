@@ -1640,7 +1640,7 @@ async function moveEnemy(en,to,opts={}){
   if(!opts.deferSteelSpearBrace&&(!opts.forced||!boundObjectiveRoom())&&en.hp>0){
    const veilStep1061=opts.ability==='E045.VeilStep'&&opts.sourceId==='E045'&&opts.sourceUid===q.uid&&
     opts.targetUid===q.uid&&opts.fromKey===q.key&&opts.toKey===to&&opts.activationToken===en.enemyState1074?.activationToken?
-    {from:q.key,to,activation:opts.activationToken}:undefined;
+    {from:q.key,to,activation:opts.activationToken,...(opts.preAttackVeilStep?{preAttack:true}:{})}:undefined;
    await steelSpearBrace1061(en,route,{veilStep1061});
   }
  }
@@ -1686,8 +1686,14 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
  try{
   if(num(en.hp)<=0)return;
   const section=W.q052SectionTarget(gg,en,options());
-  const target=await travel(en,section||choose(en,true));
-  const p=findE(en);if(!p||en.hp<=0)return;const bone=ascBattlefieldSupport1071.target(gg,p.x,p.y);
+  let target=await travel(en,section||choose(en,true)),p=findE(en);
+  if(!p||en.hp<=0)return;
+  if(!section&&W.enemyId(en)==='E045'&&sourceEffects(en,'veilStepBeforeAttack',[target]).effects.length){
+   await drain();
+   if(G()!==gg||en.hp<=0||!(p=findE(en)))return;
+   target=choose(en,true);
+  }
+  const bone=ascBattlefieldSupport1071.target(gg,p.x,p.y);
   if(bone)await resolveAttack(en,bone,{});else if(!section||!W.q052AttackSection(gg,en,options())){
    const ctx=context(en),chosen=target?ctx.heroes.find(h=>h.id===target.id):null,plan=A.actionPlan(ctx,chosen);
    const reflections=await prepareSpellReflection1061(gg,en,plan);

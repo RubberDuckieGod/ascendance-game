@@ -18455,6 +18455,88 @@ for(const multi of [false,true])test(`EQ030 ${multi?'hosted':'solo'} native Stee
  }finally{await room.close();await finished?.catch(()=>{})}
 });
 
+for(const hosted of [false,true])for(const lethal of [false,true])test(`E045 ${hosted?'hosted':'solo'} native pre-Attack Veil Step ${lethal?'lets lethal Steel Spear Brace prevent the Attack':'reaches the sole legal target'}`,async({browser},info)=>{
+ const room=await setup(browser,{quest:'Q023',party:['Lyra','Elara'],actor:'Lyra',turnActions:{Lyra:2,Elara:0},
+  heroes:{Lyra:{key:'0,0',conditions:['Hidden']},Elara:{key:'1,0'}},
+  equipped:{Elara:{Weapon:lethal?'EQ030':null}},cards:{Elara:['H003-001']},
+  tiles:{'0,0':{id:'L081',name:'Collapsed Avenue',terrain:'Ruins',traits:['Underground','Buried City','Difficult Terrain'],edges:{E:1}},
+   '1,0':{id:'L082',name:'Buried Plaza',terrain:'Ruins',traits:['Underground','Buried City'],edges:{W:1}}},
+  enemies:[{id:'E045',key:'0,0',...(lethal?{patch:{hp:1}}:{})}]},hosted);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,S=ascStatusRules33627,row=W.find(g,'fixture-E045-0',false),elara=S.body(g,'Elara');
+  return {round:g.round,elaraHp:heroCurrentHp('Elara'),lyraHp:heroCurrentHp('Lyra'),
+   canTargetLyra:S.canEnemyTarget(g,'Lyra'),actions:elara.actions,kills:g.heroKills3259?.Elara||0,
+   held:elara.hand.find(card=>card.id==='H003-001')?.uid,discard:elara.discard.map(card=>card.uid),
+   enemy:row?{hp:row.en.hp,key:row.key,uid:row.en.roomEnemyId3301??row.uid,runtimeUid:row.uid,
+    attacks:row.en.enemyState1074?.attackCount??0,used:row.en.enemyState1074?.specialStepUsed??false}:null};
+ });
+ let finished;
+ try{
+  await trackIncomingArmor(room,'Elara');
+  await worker.evaluate(()=>{
+   const W=ascEnemyWorld1074,run=W.run,brace=W.steelSpearBraceAttack1061;
+   enemyAudit1074.preAttackVeilStep=[];
+   W.run=function(game,enemy,hook,[target]=[]){
+    const result=run.apply(this,arguments);
+    if(W.enemyId(enemy)!=='E045')return result;
+    if(hook==='veilStepBeforeAttack'||hook==='afterAttack'){
+     enemyAudit1074.preAttackVeilStep.push({hook,target:target?.id??null,
+      effects:result.effects.filter(effect=>effect.ability==='E045.VeilStep'),attacks:result.state.attackCount,
+      used:result.state.specialStepUsed});
+    }
+    return result;
+   };
+   W.steelSpearBraceAttack1061=function(game,hero,enemy,route){
+    const actions=heroActionCount(hero),result=brace.apply(this,arguments);
+    if(W.enemyId(enemy)==='E045'&&result)enemyAudit1074.preAttackVeilStep.push({hook:'brace',route,actions,
+     afterActions:heroActionCount(hero),result});
+    return result;
+   };
+  });
+  const before=await read(owner);
+  expect(before).toMatchObject({actions:0,canTargetLyra:false,enemy:{key:'0,0',attacks:0,used:false},
+   kills:0,held:expect.any(String),discard:[]});
+  finished=finishRound(room);finished.catch(()=>{});
+  let landed;
+  if(lethal){
+   const picker=owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+   const brace=picker.getByRole('button',{name:'Brace against Veilspawn',exact:true});
+   await expect(brace).toBeVisible();
+   if(hosted)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+   landed=await read(worker);
+   expect(landed).toMatchObject({...before,enemy:{...before.enemy,key:'1,0',used:true}});
+   await brace.click();
+  }
+  const round=await finished,after=await read(worker);
+  const observed=await worker.evaluate(()=>({effects:enemyAudit1074.preAttackVeilStep,
+   attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E045'),
+   approval:enemyAudit1074.packets.find(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.steelSpearBrace1061)?.data??null}));
+  expect(observed.effects.map(event=>event.hook)).toEqual(['veilStepBeforeAttack',lethal?'brace':'afterAttack']);
+  expect(observed.effects[0]).toMatchObject({target:'Elara',attacks:0,used:false,effects:[{
+   sourceId:'E045',sourceUid:before.enemy.runtimeUid,ability:'E045.VeilStep',fromKey:'0,0',toKey:'1,0',
+   preAttackVeilStep:true,ignoreEngagement:true,ignoreTerrain:true,specialStep:true}]});
+  if(lethal){
+   const brace=observed.effects[1];
+   expect(brace).toMatchObject({actions:0,afterActions:0,route:['0,0','1,0'],
+    result:{hero:'Elara',copy:'EQ030',enemyId:before.enemy.uid,hpBefore:1,hpAfter:0,defeated:true}});
+   if(hosted)expect(observed.approval).toMatchObject({answeredBy:'Elara',optionId:'brace',steelSpearBrace1061:brace.result});
+   expect(observed.attacks).toEqual([]);
+   expect(after).toMatchObject({round,enemy:null,elaraHp:before.elaraHp,lyraHp:before.lyraHp,kills:1});
+  }else{
+   expect(observed.effects[1]).toMatchObject({target:'Elara',effects:[],attacks:1,used:true});
+   expect(observed.attacks).toEqual([expect.objectContaining({hero:'Elara',key:'1,0',uid:before.enemy.uid})]);
+   expect(after).toMatchObject({round,enemy:{...before.enemy,key:'1,0',attacks:1,used:true},lyraHp:before.lyraHp,kills:0});
+   expect(after.elaraHp).toBeLessThan(before.elaraHp);
+  }
+  const settled={round,enemy:after.enemy,elaraHp:after.elaraHp,lyraHp:before.lyraHp,kills:after.kills,held:before.held,discard:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(owner)).toMatchObject(settled);
+  await info.attach('e045-veil-step-pre-attack',{contentType:'application/json',body:JSON.stringify({before,landed,settled,observed})});
+ }finally{await room.close();await finished?.catch(()=>{})}
+});
+
 for(const hosted of [false,true])test(`EQ030 ${hosted?'hosted':'solo'} native Veilspawn Veil Step opens Steel Spear Brace across an open connection`,async({browser},info)=>{
  const room=await setup(browser,{quest:'Q023',party:['Mira','Aldric'],actor:'Mira',turnActions:{Mira:2,Aldric:0},
   heroes:{Mira:{key:'0,0'},Aldric:{key:'1,0'}},equipped:{Aldric:{Weapon:'EQ030'}},cards:{Aldric:['H001-010']},

@@ -178,6 +178,36 @@ rule('E028.TerrifyingRoar',()=>{const c=fixture('E028');const p=state(c,A.activa
 rule('E011.SmokeBomb',()=>{const c=fixture('E011');const p=state(c,A.heroEntry(c,c.heroes[0]));effect(p,'moveEnemy',{targetUid:'source',toKey:'c',ignoreEngagement:true});assert.equal(es(A.heroEntry(c,c.heroes[0]),'moveEnemy').length,0)});
 rule('E013.HitAndRun',()=>{const c=fixture('E013');c.attack={damage:1,melee:true};effect(A.afterAttack(c,c.heroes[0]),'moveEnemy',{noReactions:true,maxSteps:1});c.attack.damage=0;assert.equal(es(A.afterAttack(c,c.heroes[0]),'moveEnemy').length,0)});
 for(const [id,name,roundScoped] of [['E036','Vanish',false],['E047','SmokeAndMirrors',true]])rule(id+'.'+name,()=>{const c=fixture(id);let p=state(c,A.receivedDamage(c,attack(c,{afterDamage:id==='E036'?0:1})));effect(p,'moveEnemy',{ignoreEngagement:true});assert.equal(es(A.receivedDamage(c,attack(c,{afterDamage:1})),'moveEnemy').length,0);c.round=2;assert.equal(es(A.receivedDamage(c,attack(c,{afterDamage:1})),'moveEnemy').length,roundScoped?1:0)});
+test('E045 pre-Attack Veil Step reaches the sole legal connected target before its one Attack',()=>{
+ const c=fixture('E045'),[concealed,support]=c.heroes;
+ c.enemy.state={attackCount:0,specialStepUsed:false};
+ c.tiles.a.traits=['Difficult Terrain'];
+ c.tiles.a.edges=['b'];
+ concealed.conditions=['Hidden'];support.role='Healer';
+ assert.equal(A.actionPlan(c,support).attacks.length,0);
+ const before=A.veilStepBeforeAttack(c,support);
+ const step=effect(before,'moveEnemy',{fromKey:'a',toKey:'b',preAttackVeilStep:true,ignoreEngagement:true,
+  ignoreTerrain:true,specialStep:true});
+ assert.equal(before.state.specialStepUsed,false);
+ c.enemy.key='b';
+ state(c,A.unitMoved(c,c.enemy,'a',step));
+ assert.equal(c.enemy.state.specialStepUsed,true);
+ assert.deepEqual(A.actionPlan(c,support).attacks.map(attack=>attack.targetId),[support.id]);
+ assert.equal(es(A.afterAttack(c,support),'moveEnemy').length,0);
+
+ c.enemy.key='a';c.enemy.state.specialStepUsed=false;
+ for(const setup of [
+  game=>{game.heroes[0].conditions=[]},
+  game=>{game.tiles.a.edges=[{key:'b',blocked:true}]},
+  game=>{game.blockers=[{key:'a',hp:2}]},
+  game=>{game.enemy.state.attackCount=1},
+  game=>{game.heroes.push({...game.heroes[1],id:'H3'})},
+ ]){
+  const changed=copy(c);setup(changed);
+  assert.equal(es(A.veilStepBeforeAttack(changed,changed.heroes[1]),'moveEnemy').length,0);
+ }
+});
+
 rule('E045.VeilStep',()=>{const c=fixture('E045');assert.equal(A.movement(c).blinkStep,true);const p=state(c,A.afterAttack(c,c.heroes[0]));effect(p,'moveEnemy',{ignoreEngagement:true,ignoreTerrain:true,specialStep:true});assert.equal(A.movement(c).blinkStep,undefined);assert.equal(es(A.afterAttack(c,c.heroes[0]),'moveEnemy').length,0)});
 for(const [id,name] of [['E053','CutAndRun'],['E058','SlipAway'],['E073','FadeToGreen'],['E089','Submerge']])rule(id+'.'+name,()=>{const c=fixture(id);if(id==='E073'||id==='E089')c.heroes[0].key='b';if(id==='E089')c.tiles.a.terrain='Coast Sea';effect(A.afterAttack(c,c.heroes[0]),'moveEnemy',{maxSteps:1});if(id==='E058'){c.heroes[1].key='a';assert.equal(es(A.afterAttack(c,c.heroes[0]),'moveEnemy').length,0)}});
 rule('E009.WildSwing',()=>{const c=fixture('E009');c.attackerUid='source';effect(A.heroDefeat(c,c.heroes[0]),'moveEnemy',{targetUid:'source'});const victim=fixture('E001');effect(A.enemyDefeat(victim,c.enemy),'moveEnemy',{targetUid:'source',sourceId:'E009'})});

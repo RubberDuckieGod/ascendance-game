@@ -10281,6 +10281,58 @@ for(const guarded of [false,true])test(`Mira’s authenticated Bloodletter Count
  assert.equal(saved[Rule.proofField],undefined);
 });
 
+test('EQ030 room Steel Spear may defeat Veilspawn on its exact pre-Attack Veil Step',async()=>{
+ const {a:worker,b:wearer}=await room('E045',{enemy:{hp:1},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q023',questStatus:{Q023:'Available'}});
+  g.lyra.conditions=['Hidden'];g.hero.x=1;g.equipped.Aldric.Weapon='EQ030';
+  g.tiles['0,0'].traits=['Difficult Terrain'];g.tiles['1,0'].edges={W:1};
+ }});
+ assert.equal((await worker.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ assert.equal((await wearer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const watching=worker.messages.length;
+ assert.equal((await wearer.rpc('TURN_COMMAND','PASS')).type,'TURN_COMMAND_ACK');
+ const job=(await worker.wait(watching,msg=>msg.type==='ROUND_RESOLVE')).data;
+ const initial=copy((await worker.canonical()).data),trial=initial.game,enemy=one(trial),enemyId=enemy.roomEnemyId3301;
+ trial.phase='World Phase';W.activationStart(trial,enemy);
+ const context=W.context(trial,enemy),target=W.B.chooseTarget(context);
+ assert.equal(target.id,'Aldric');assert.equal(W.A.actionPlan(context,target).attacks.length,0);
+ const plan=W.run(trial,enemy,'veilStepBeforeAttack',[target]);
+ const step=plan.effects.find(row=>row.ability==='E045.VeilStep');
+ assert.equal(step?.preAttackVeilStep,true);
+ assert.equal(W.find(trial,enemy,false).key,'1,0');
+ assert.equal(enemy.enemyState1074.specialStepUsed,true);
+ const {fromKey:from,toKey:to,activationToken:activation}=step;
+ const witness={route:[from,to],enemyId,copy:'EQ030',enemyHpBefore:enemy.hp,beforeState:copy(enemy.enemyState1074),
+  heroConditions:[],enemyConditions:[],veilStep1061:{from,to,activation,preAttack:true}};
+ const request=(id,evidence)=>worker.send('ENEMY_CHOICE_REQUEST1074',{id,targetId:'Aldric',sourceUid:enemyId,
+  phaseTxnId:job.phaseTxnId,sourceHash1074:C.source.sha256,steelSpearBrace1061:evidence});
+ const postAttack={...witness,veilStep1061:{from,to,activation},beforeState:{...witness.beforeState,attackCount:1}};
+ const stalePreAttack={...witness,beforeState:{...witness.beforeState,attackCount:1}};
+ for(const [id,evidence] of [['pre-step-is-not-post-attack',postAttack],['pre-step-cannot-follow-attack',stalePreAttack]]){
+  const denied=await worker.wait(request(id,evidence),msg=>msg.data?.id===id);
+  assert.equal(denied.type,'ENEMY_CHOICE_RESULT1074');assert.equal(denied.data.optionId,'decline');
+ }
+ const id='e045-pre-attack-lethal',available=wearer.messages.length;
+ request(id,witness);
+ const offer=await wearer.wait(available,msg=>msg.type==='ENEMY_CHOICE_OFFER1074'&&msg.data?.id===id);
+ assert.equal(offer.data.ability,'EQ030.Brace');assert.equal(offer.data.fallback,false);
+ const resultAt=worker.messages.length;
+ wearer.send('ENEMY_CHOICE_RESPONSE1074',{id,optionId:'brace'});
+ const approved=await worker.wait(resultAt,msg=>msg.type==='ENEMY_CHOICE_RESULT1074'&&msg.data?.id===id);
+ const actions=trial.actions,health=trial.hp,attack=W.steelSpearBraceAttack1061(trial,'Aldric',enemy,[from,to],id);
+ assert.equal(attack.defeated,true);assert.equal(attack.hpBefore,1);assert.equal(trial.actions,actions);
+ assert.deepEqual(approved.data.steelSpearBrace1061,attack);
+ trial.tiles[to].enemies=[];trial.heroKills3259={Aldric:1};
+ Object.assign(trial,{round:2,phase:'Hero Phase',passedHeroes32521:{}});
+ const committed=await worker.wait(worker.send('ROUND_RESOLVE_RESULT',{token:job.token,phaseTxnId:job.phaseTxnId,
+  beforeDigest:job.beforeDigest,fromRound:job.round,state:initial}),msg=>/ROUND_RESOLVE_(ACK|REJECTED)/.test(msg.type));
+ assert.equal(committed.type,'ROUND_RESOLVE_ACK',committed.data.reason);
+ const after=(await wearer.canonical()).data.game;
+ assert.equal(W.find(after,enemyId,false),null);
+ assert.equal(after.heroKills3259.Aldric,1);
+ assert.equal(after.hp,health);
+});
+
 test('EQ030 room Steel Spear replays Veilspawn’s exact post-Attack Veil Step',async()=>{
  const {a:worker,b:wearer}=await room('E045',{setup(g){
   Object.assign(g.campaign,{currentQuest:'Q023',questStatus:{Q023:'Available'}});
