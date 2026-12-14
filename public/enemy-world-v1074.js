@@ -2273,7 +2273,7 @@ function starterSpellBonuses(g,hero,card){
 }
 function starterCounterWeapon(g,hero){
  const weapon=g.equipped?.[hero]?.Weapon;
- const eligible=hero==='Rowan'?weapon==='EQ134':['Lucien','Kael','Garruk','Aldric','Lyra'].includes(hero)&&['EQ133','EQ134'].includes(weapon);
+ const eligible=['Lucien','Kael','Garruk','Aldric','Lyra','Rowan'].includes(hero)&&['EQ133','EQ134'].includes(weapon);
  return eligible&&S.wearWeapon(g,hero,weapon)?weapon:null;
 }
 function starterCounterBonus(g,hero,enemy,attack){

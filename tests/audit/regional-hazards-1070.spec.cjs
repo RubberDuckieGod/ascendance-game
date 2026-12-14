@@ -924,6 +924,172 @@ for(const recycle of [false,true])gameTest(`EN052 hosted paid Echoing Causeway F
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
+const omenTravelRows=[
+ {id:'EN060',name:'The Mountain Warns',quest:'Q030',event:'WE010',origin:'L104',site:'L107',
+  remaining:['EN049','EN052'],earlier:'EN056',enemy:'E063',enemyHp:14},
+ {id:'EN075',name:'The Bloom Speaks',quest:'Q043',event:'WE015',origin:'L147',site:'L148',
+  remaining:['EN061','EN074'],earlier:'EN064',enemy:'E085',enemyHp:18},
+];
+
+function prepareOmenTravel({row,severity,hosted}){
+ init(row.quest,['Aldric','Lyra']);lobbyClose();
+ const location=(id,visited)=>{
+  const authored=LOCS.find(entry=>entry.id===id);
+  if(!authored)throw Error('Missing printed Travel Location '+id);
+  return {...structuredClone(authored),visited,revealed:true,revealResolved:true,enemies:[]};
+ };
+ const from=location(row.origin,true),to=location(row.site,false);
+ if(!from.edges.E||!to.edges.W||!to.enc)throw Error('The printed route must enter its Travel Location by an open connection.');
+ Object.assign(from,{firstVisitUsed:true,firstVisitTriggered:true});
+ g.tiles={'0,0':from,'1,0':to};
+ g.pool=g.pool.filter(tile=>![row.origin,row.site].includes(tile.id));
+ g.hero={x:0,y:0};Object.assign(g.lyra,{x:0,y:0,hp:8,conditions:['Inspired','Guarded'],inspired:true});
+ const held=[...g.heroHand,...g.heroDeck].find(card=>card.id==='H001-001');
+ if(!held)throw Error('Expected Aldric’s physical Shield Bash.');
+ g.heroHand=[{...held,uid:'paid-omen-shield'}];g.heroDeck=[];g.heroDiscard=[];
+ g.lyraHand=[];g.lyraDeck=[];g.lyraDiscard=[];
+ Object.assign(g,{phase:'Hero Phase',round:3,activeHero:'Aldric',actions:3,hp:8,
+  conditions:['Inspired','Guarded'],inspired:true,partyLore1058:0,activeEncounter320:null,adventureStarted32723:true});
+ Object.assign(g.campaign,{activeEvent:row.event,c3Instability:2,c4Blight:2});
+ const catalog=ascEncounterDeckRules33624.catalog(g);
+ const physical=(id,copy)=>{
+  const card=catalog.find(entry=>entry.id===id);
+  if(!card)throw Error('Missing printed Encounter '+id);
+  return {...structuredClone(card),uid:copy||'omen-stock-'+id};
+ };
+ g.encDeck=[{...physical(row.id,'paid-omen-target'),fixedSeverity:severity},...row.remaining.map(id=>physical(id))];
+ g.encDiscard=[physical(row.earlier,'omen-prior-discard')];
+ if(!hosted)lobbySetMultiplayerControls('local','LOCAL-OMEN','Aldric');
+ render();
+ return serializableGameState();
+}
+
+function omenTravelView(game=g){
+ const has=(unit,name)=>ascStatusRules33627.has(unit,name);
+ const location=game.tiles['1,0'];
+ return {position:ascEnemyWorld1074.key(game.hero),actions:game.actions,lore:game.partyLore1058||0,
+  health:[game.hp,game.lyra.hp],inspired:[has(game,'Inspired'),has(game.lyra,'Inspired')],
+  guarded:[has(game,'Guarded'),has(game.lyra,'Guarded')],
+  hand:game.heroHand.map(card=>card.uid),discard:game.heroDiscard.map(card=>card.uid),
+  deck:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),
+  active:game.activeEncounter320?.id??null,
+  foes:location.enemies.filter(enemy=>enemy.hp>0).map(enemy=>({id:enemyId322(enemy),hp:enemy.hp,
+   identity:enemy.roomEnemyId3301,token:enemy.encounterToken})),
+  rewardEnemies:Object.values(game.partyResourceSources1058?.battles||{}).flatMap(battle=>battle.remaining||[]),
+ };
+}
+
+for(const row of omenTravelRows)for(const [severity,hosted] of [[2,false],[4,true],[6,false],[6,true],[7,true]]){
+ gameTest(`${row.id} paid Travel at ${row.site}, Severity ${severity} in ${hosted?'two clients':'solo'}`,async({browser,server},info)=>{
+  const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+  const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+  const room='PAIDOMEN'+Date.now()+Math.floor(Math.random()*100000),errors=[],sent=[];
+  const pathToSave=path.join(server.dir,room+'.json');
+  for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+  actor.on('websocket',socket=>socket.on('framesent',({payload})=>{
+   try{const message=JSON.parse(String(payload));
+    if(['HERO_COMMAND','EXPLORATION_COMMAND'].includes(message.type))sent.push(message);
+   }catch(_){}
+  }));
+  const read=page=>page.evaluate(omenTravelView);
+  const pending=async()=>{
+   const encounter=hosted?JSON.parse(fs.readFileSync(pathToSave,'utf8')).state.explorationAuthority3305?.pendingByHero?.Aldric:
+    await actor.evaluate(()=>pEnc);
+   if(!encounter)return null;
+   const origin=encounter.origin;
+   return {id:encounter.card.id,uid:encounter.card.uid,severity:encounter.severity,source:encounter.source,
+    tile:encounter.firstVisitTileKey??origin?.firstVisitTileKey??(origin&&`${origin.x},${origin.y}`)};
+  };
+  const select=label=>encounterPicker(actor,row.name).getByRole('button',{name:label,exact:true});
+  const check=async expected=>{for(const page of pages)await expect.poll(()=>read(page)).toEqual(expected)};
+  const saveView=()=>actor.evaluate(omenTravelView,JSON.parse(fs.readFileSync(pathToSave,'utf8')).state.game);
+  const optionalArrival=async()=>{
+   const choice=actor.locator('dialog#firstVisitDialog1061[open]');
+   if(await choice.isVisible()){
+    await choice.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+    await expect(choice).toBeHidden();
+   }
+  };
+  try{
+   await Promise.all(pages.map(page=>open(page,server)));
+   const state=await actor.evaluate(prepareOmenTravel,{row,severity,hosted});
+   if(hosted){
+    fs.writeFileSync(pathToSave,JSON.stringify({room,state}));
+    await join(actor,room,'Aldric');await join(peer,room,'Lyra');
+    await claim(actor);
+   }
+   await optionalArrival();
+   const before=await read(actor),tails=row.remaining.map(id=>'omen-stock-'+id);
+   expect(before).toEqual({position:'0,0',actions:3,lore:0,health:[8,8],inspired:[true,true],guarded:[true,true],
+    hand:['paid-omen-shield'],discard:[],deck:['paid-omen-target',...tails],spent:['omen-prior-discard'],
+    active:null,foes:[],rewardEnemies:[]});
+   await actor.locator('.tile[data-key="1,0"] .tname').click();
+   await expect(actor.locator('#encName')).toHaveText(row.name);
+   await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+   const held={...before,position:'1,0',actions:2,deck:tails};
+   await check(held);
+   const expectedPending={id:row.id,uid:'paid-omen-target',source:'First Visit',tile:'1,0',severity};
+   await expect.poll(pending).toEqual(expectedPending);
+   const actualPending=await pending();
+   if(hosted){
+    const move=sent.findIndex(message=>message.type==='HERO_COMMAND'&&message.data.changes?.some(
+     change=>change.hero==='Aldric'&&change.to?.x===1));
+    const draw=sent.findIndex(message=>message.type==='EXPLORATION_COMMAND'&&message.data.op==='ENCOUNTER_DRAW'&&
+     message.data.source==='First Visit');
+    expect(move).toBeGreaterThanOrEqual(0);
+    expect(draw).toBeGreaterThan(move);
+    expect(await saveView()).toEqual(held);
+   }
+   await resolve(actor);
+   if(severity===4||severity===6){
+    await expect(select('Shield Bash')).toBeVisible();
+    if(peer)await expect(encounterPicker(peer,row.name)).toHaveCount(0);
+    await select('Cancel').click();
+    await expect(encounterPicker(actor,row.name)).toBeHidden();
+    expect(await pending()).toEqual(expectedPending);
+    await check(held);
+    if(hosted){
+     await open(actor,server);await join(actor,room,'Aldric');await claim(actor);
+     await expect.poll(pending).toEqual(expectedPending);
+     expect(await saveView()).toEqual(held);
+    }else{
+     await actor.evaluate(()=>{applySerializedGameState(serializableGameState());render()});
+     expect(await pending()).toEqual(expectedPending);
+    }
+    await check(held);
+    await resolve(actor);
+    await select('Shield Bash').click();
+   }
+   await expect.poll(pending).toBeNull();
+   await optionalArrival();
+   const outcome=await read(actor);
+   const expected={...held,spent:[...held.spent,'paid-omen-target']};
+   if(severity===7){
+    expect(outcome.foes).toEqual([{id:row.enemy,hp:row.enemyHp,identity:expect.any(String),token:expect.any(String)}]);
+    expected.active=row.id;expected.foes=outcome.foes;expected.rewardEnemies=[outcome.foes[0].identity];
+    expected[row.id==='EN060'?'inspired':'guarded']=[false,false];
+   }else{
+    expected.lore=1;
+    if(severity>=4){expected.hand=[];expected.discard=['paid-omen-shield']}
+    if(severity===6){
+     if(row.id==='EN060')expected.health=[8,7];
+     else expected.inspired=[true,false];
+    }
+   }
+   await check(expected);
+   if(hosted){
+    expect(await saveView()).toEqual(expected);
+    await open(peer,server);await join(peer,room,'Lyra');
+    await check(expected);
+   }
+   expect(errors).toEqual([]);
+   await info.attach('paid-omen-travel',{
+    contentType:'application/json',body:JSON.stringify({row,severity,hosted,before,held,pending:actualPending,settled:await read(actor)}),
+   });
+  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+ });
+}
+
 gameTest('L107 native paid Forge-Shrine entry protects both Heroes from Magma Vent and keeps the saved rite',async({browser,server},info)=>{
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [actor,wearer]=await Promise.all(contexts.map(context=>context.newPage())),room='NATIVEFORGERITE'+Date.now();

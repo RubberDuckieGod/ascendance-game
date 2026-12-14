@@ -74,7 +74,7 @@ function offer(game,{enemyId,cardUid,route}={}){
  }
  const channel=Status.wearWeapon(game,hero,'EQ116');
  const robes=game.equipped?.[hero]?.Armor==='EQ136';
- const starter=Status.wearWeapon(game,hero,'EQ134');
+ const starter=World.starterCounterWeapon(game,hero);
  if(!heavyCrossbow&&!arcaneBallistaCopy&&!channel&&!robes&&!starter&&!World.dragonfireAvailable(game,hero))
   return {error:'This Overwatch requires qualifying Equipment or an available Dragonfire Ember.'};
  const actions=Number(unit.actions||0),attackOnly=Number(unit.attackOnlyActions||0);
@@ -87,8 +87,9 @@ function offer(game,{enemyId,cardUid,route}={}){
  if(!keys)return {error:'Overwatch requires the Enemy’s connected, revealed entry route.'};
  const tileKey=keys.at(-1),rowanKey=World.key(Status.position(game,hero));
  const ballista=arcaneBallistaCopy&&HeroAttack.arcaneBallistaOverwatch(game,hero,{tileKey,card:held[0]});
- if(starter&&tileKey!==rowanKey)return {error:'Balanced Daggers can only target an Enemy in Rowan’s Location.'};
- const weaponId=starter?'EQ134':arcaneBallistaCopy?(ballista?HeroAttack.arcaneBallistaId:null):Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true})?.weaponId;
+ if(starter&&tileKey!==rowanKey)return {error:'This melee Weapon can only target an Enemy in Rowan’s Location.'};
+ const weaponId=starter||(arcaneBallistaCopy?(ballista?HeroAttack.arcaneBallistaId:null):
+  Fletching.rangedAttack(game,hero,{tileKey,card:held[0],allowOverwatch:true})?.weaponId);
  if(!revealed(game.tiles[rowanKey])||!weaponId)return {error:'The Enemy must enter a Location Rowan can target with his ranged Weapon.'};
  return {hero,enemyId,cardUid,tileKey,rowanKey,weaponId,route:keys,enemyName:target.printed.name,
   scope:World.phaseToken(game),...(heavyCrossbow?{heavyCrossbowCopy:heavyCrossbow.copy}:{}),
@@ -104,7 +105,7 @@ function settle(game,approved,strike,{withRules=(_,apply)=>apply(),allowDragonfi
     current.heavyCrossbowCopy!==approved.heavyCrossbowCopy||current.arcaneBallistaCopy!==approved.arcaneBallistaCopy||
     current.robeOverwatch1061!==approved.robeOverwatch1061||current.starterOverwatch1061!==approved.starterOverwatch1061){
   return {error:approved.starterOverwatch1061?
-   'This Overwatch must use the original Enemy entry and Rowan’s Balanced Daggers.':
+   'This Overwatch must use the original Enemy entry and Rowan’s approved melee Weapon.':
    'This Overwatch must use the original Enemy entry and Rowan’s ranged Weapon.'};
  }
  const {enemyId,enemyHpBefore,enemyHpAfter,incoming,afterDamage,beforeState,heroConditions,attack}=strike||{};

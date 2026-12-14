@@ -2629,16 +2629,24 @@ test('EN105 authentic World Event 024 leaves the physical Crown Whispers undrawn
  }finally{for(const client of clients)client.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard under its own authority',{timeout:22000},async()=>{
+const privateOmenCases=[
+ {id:'EN105',name:'Crown Whispers',quest:'Q070',event:'WE024',site:crownWhispersSite,bands:[5]},
+ {id:'EN060',name:'The Mountain Warns',quest:'Q030',event:'WE010',bands:[3,5],
+  site:{id:'L107',name:'Forge-Shrine',terrain:'Ancient',traits:['Ironspine','Forge','Shrine']}},
+ {id:'EN075',name:'The Bloom Speaks',quest:'Q043',event:'WE015',bands:[3,5],
+  site:{id:'L148',name:'Walking Roots',terrain:'Ancient Forest',traits:['Verdant Reach','Roots','Hazard']}},
+];
+for(const {id,name,quest,event,site,bands} of privateOmenCases)for(const severity of bands)test(
+ `${id} authentic Severity ${severity} keeps each Hero’s ${name} discard under its own authority`,{timeout:22000},async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-crown-whispers-owner-')),port=await freePort(),clients=[];
  const room='CROWN-WHISPERS',file=path.join(dir,room+'.json');
  let host;
  try{
   const game=fixture();
-  Object.assign(game.campaign,{currentQuest:'Q070',activeEvent:'WE024',questStatus:{Q070:'Available'}});
-  const card=regionalEncounterCards.catalog(game).find(row=>row.id==='EN105');
+  Object.assign(game.campaign,{currentQuest:quest,activeEvent:event,questStatus:{[quest]:'Available'}});
+  const card=regionalEncounterCards.catalog(game).find(row=>row.id===id);
   assert.ok(card);
-  Object.assign(game,{actions:3,activeEncounter320:null,encDeck:[{...card,uid:'crown-whispers-copy',fixedSeverity:5}],encDiscard:[],
+  Object.assign(game,{actions:3,activeEncounter320:null,encDeck:[{...card,uid:'crown-whispers-copy',fixedSeverity:severity}],encDiscard:[],
    heroHand:[{id:'H001-001',uid:'crown-held-aldric',name:'Shield Bash'}],conditions:['Inspired']});
   game.lyraHand=[{id:'H002-001',uid:'crown-held-lyra',name:'Quick Strike'}];
   game.lyra.conditions=['Inspired'];
@@ -2647,7 +2655,7 @@ test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard unde
   game.seraphineHand=[{id:'H006-001',uid:'crown-held-seraphine',name:'Blessed Strike'}];
   game.seraphineDeck=[];game.seraphineDiscard=[];
   game.inventory.Seraphine=[];game.equipped.Seraphine={Accessory:[]};
-  game.tiles={'0,0':{...crownWhispersSite,edges:{},enemies:[],visited:true,revealed:true}};
+  game.tiles={'0,0':{...site,edges:{},enemies:[],visited:true,revealed:true}};
   fs.writeFileSync(file,JSON.stringify({state:{game,adventureStarted32723:true}}));
   host=await start(dir,port,{confirmListeningChild:true});
   let actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra'),third=await connect(port,room,'Seraphine');
@@ -2661,7 +2669,7 @@ test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard unde
   const forged=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'crown-other-hero-discard',
    encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{'omen-Aldric':'alternative','omen-Lyra':'0:crown-held-lyra'}});
   assert.equal(forged.type,'EXPLORATION_COMMAND_REJECTED',forged.data.reason);
-  assert.match(forged.data.reason,/own Crown Whispers choice/i);
+  assert.equal(forged.data.reason,`Each Hero must make their own ${name} choice.`);
   const after=(await peer.canonical()).data.game;
   assert.deepEqual(after.heroHand,before.heroHand);
   assert.deepEqual(after.lyraHand,before.lyraHand);
@@ -2727,7 +2735,8 @@ test('EN105 authentic Severity 5 keeps each Hero’s Crown Whispers discard unde
    assert.deepEqual(final.seraphineHand,before.seraphineHand);
    assert.equal(statusRules.has(final,'Inspired'),true);
    assert.equal(statusRules.has(final.lyra,'Inspired'),true);
-   assert.equal(statusRules.has(final.seraphine,'Inspired'),false);
+   assert.equal(statusRules.has(final.seraphine,'Inspired'),severity===3||id==='EN060');
+   assert.equal(final.seraphine.hp,id==='EN060'&&severity===5?10:11);
    assert.deepEqual(final.encDiscard.map(card=>card.uid),['crown-whispers-copy']);
    assert.equal(resources.balances(final).lore,resources.balances(before).lore+1);
    assert.equal(final.actions,before.actions);
@@ -9662,4 +9671,96 @@ test('LT083 hosted Spider Nest settles the real First Visit Scout Patrol before 
   verify(await roomGame(entrant));
   t.diagnostic(JSON.stringify({roll,reward,rejoined:true,restarted:true}));
  }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('EN060 and EN075 authenticate finale Travel suppression and the actual spawned Enemy’s Lore',{timeout:35000},async t=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../public/campaign34-3340.js'),'utf8');
+ const registry=source.split('\n').find(line=>line.startsWith('const C34_LOCATIONS='));
+ const locations=Object.fromEntries(JSON.parse(registry.slice(registry.indexOf('=')+1,-1)).map(tile=>[tile.id,tile]));
+ const cases=[
+  {id:'EN060',quest:'Q030',event:'WE010',location:'L107',enemyId:'E063',enemyHp:14,lost:'Inspired'},
+  {id:'EN075',quest:'Q043',event:'WE015',location:'L148',enemyId:'E085',enemyHp:18,lost:'Guarded'},
+  ...['L122','L123','L124'].map(location=>({id:'EN060',quest:location==='L124'?'Q036':'Q035',event:'WE012',location})),
+  ...['L159','L160','L161'].map(location=>({id:'EN075',quest:location==='L161'?'Q048':'Q047',event:'WE016',location})),
+ ];
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'asc-omens-finale-')),port=await freePort(),clients=[];
+ let child;
+ t.after(async()=>{for(const client of clients)client.close();await stop(child);fs.rmSync(directory,{recursive:true,force:true});});
+ const resources=require('../public/party-resources-v1058.js');
+ const world=require('../public/enemy-world-v1074.js');
+ const html=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const equipment=JSON.parse(html.match(/^const EQUIPMENT_CARDS=(.*?);?$/m)[1]);
+ const baseAttack=Number(html.match(/Aldric:\{baseAttack:(\d+),baseArmor:/)[1]);
+ const weapon=equipment.find(item=>item.id==='EQ008');
+ for(const row of cases){
+  const game=fixture(),room=`OMEN-${row.location}`;
+  Object.assign(game.campaign,{currentQuest:row.quest,activeEvent:row.event,questStatus:{[row.quest]:'Available'},c3Instability:2,c4Blight:2});
+  const card=regionalEncounterCards.catalog(game).find(card=>card.id===row.id);
+  assert.ok(card);
+  assert.ok(locations[row.location]);
+  Object.assign(game,{actions:4,partyLore1058:0,conditions:['Guarded','Inspired'],activeEncounter320:null,
+   encDeck:[{...card,uid:'held-omen',fixedSeverity:7}],encDiscard:[],
+   tiles:{'0,0':{...locations[row.location],visited:true,revealed:true,enemies:[]}}});
+  game.lyra.conditions=['Guarded','Inspired'];game.equipped.Aldric.Weapon=weapon.id;
+  game.roomAuthority3300={version:'3.36.21',turnProtocol:'room-turn-owner-v2',round:1,phase:'Hero Phase',
+   turnHero:'Aldric',started:{Aldric:true,Lyra:false},startSeqByHero:{Aldric:1,Lyra:0},
+   actions:{Aldric:4,Lyra:0},activationSeq:1};
+  fs.writeFileSync(path.join(directory,room+'.json'),JSON.stringify({state:{game,adventureStarted32723:true}}));
+ }
+ child=await start(directory,port,{confirmListeningChild:true});
+ for(const row of cases)await t.test(`${row.id} ${row.location} ${row.enemyId?'bound Lore':'suppression'}`,async()=>{
+  const room=`OMEN-${row.location}`,file=path.join(directory,room+'.json');
+  const read=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+  const actor=await connect(port,room,'Aldric'),peer=await connect(port,room,'Lyra');clients.push(actor,peer);
+  for(const client of [actor,peer]){
+   const start=client.send('JOIN',{});
+   await client.wait(start,packet=>packet.type==='ROOM_STATE');
+   await client.wait(start,packet=>packet.type==='REJOIN_CREDENTIAL');
+  }
+  const encounterState=game=>({actions:game.actions,deck:game.encDeck,discard:game.encDiscard,
+   active:game.activeEncounter320,lore:resources.balances(game).lore,occupants:game.tiles['0,0'].enemies});
+  const before=encounterState(read());
+  const draw=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{id:'auth-omen-draw',source:'Travel',origin:{x:0,y:0}});
+  if(!row.enemyId){
+   assert.equal(draw.type,'EXPLORATION_COMMAND_REJECTED',draw.data.reason);
+   assert.match(draw.data.reason,/no random Travel Encounter/i);
+   assert.deepEqual(encounterState(read()),before);
+   return;
+  }
+  assert.equal(draw.type,'EXPLORATION_COMMAND_ACK',draw.data.reason);
+  const pending=draw.data.result.pending;
+  assert.equal(pending.card.uid,'held-omen');assert.equal(pending.severity,7);
+  const accepted=await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{id:'auth-omen-resolve',encounterSerial33621:pending.encounterSerial33621,encounterChoices1070:{}});
+  assert.equal(accepted.type,'EXPLORATION_COMMAND_ACK',accepted.data.reason);
+  const start=read(),target=start.tiles['0,0'].enemies[0],uid=target.roomEnemyId3301;
+  assert.equal(target.workbookId,row.enemyId);assert.equal(target.hp,row.enemyHp);
+  assert.equal(statusRules.has(start,row.lost),false);assert.equal(statusRules.has(start.lyra,row.lost),false);
+  const preserved=row.lost==='Inspired'?'Guarded':'Inspired';
+  assert.equal(statusRules.has(start,preserved),true);assert.equal(statusRules.has(start.lyra,preserved),true);
+  assert.deepEqual(start.encDiscard.map(card=>card.uid),['held-omen']);
+  assert.equal(resources.balances(start).lore,0);
+  assert.deepEqual(Object.values(start.partyResourceSources1058.battles).flatMap(battle=>battle.remaining),[uid]);
+  let damage=0;
+  for(let hit=0;hit<4;hit++){
+   const trial=structuredClone((await peer.canonical()).data.game),enemy=world.find(trial,uid)?.en;
+   if(!enemy||enemy.hp<=0)break;
+   const payment=await actor.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'attack'});
+   assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+   const incoming=baseAttack+weapon.attack-Math.max(0,enemy.armor-2);
+   const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId:`omen-hit-${hit}`};
+   const beforeState=structuredClone(enemy.enemyState1074||{}),outcome=world.damageEnemy(trial,enemy,incoming,attack);
+   const committed=await actor.rpc('COMBAT_COMMAND',null,{id:`auth-omen-hit-${hit}`,sourceHash1074:world.C.source.sha256,
+    changes:[{enemyId:uid,hpDelta:-outcome.damage,remove:outcome.defeated}],
+    enemyEvents1074:[{enemyId:uid,incoming,afterDamage:outcome.damage,beforeState,attack}]});
+   assert.equal(committed.type,'COMBAT_COMMAND_ACK',committed.data.reason);
+   damage+=outcome.damage;
+   assert.equal(resources.balances(read()).lore,outcome.defeated?1:0);
+  }
+  assert.equal(damage,row.enemyHp);
+  for(const settled of [read(),(await peer.canonical()).data.game]){
+   assert.deepEqual(settled.encDiscard.map(card=>card.uid),['held-omen']);
+   assert.equal(resources.balances(settled).lore,1);
+   assert.equal(world.find(settled,uid),null);
+  }
+ });
 });

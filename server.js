@@ -7164,7 +7164,7 @@ function dragonfireOverwatchChoice1061(r,rn,ws,id,cmd,g,reject){
   const projected=projectPhaseReactionEquipment1061(g,job);
   if(phaseDragonfireReceipts1061(job).length&&!heroAttackValue1074.reloadableCrossbow(projected,'Rowan','EQ054')&&
      !heroAttackValue1074.arcaneBallistaCopy(projected,'Rowan')&&!statusRules33627.wearWeapon(projected,'Rowan','EQ116')&&
-     projected.equipped?.Rowan?.Armor!=='EQ136'&&!statusRules33627.wearWeapon(projected,'Rowan','EQ134')||plays.has(cmd.cardUid)||
+     projected.equipped?.Rowan?.Armor!=='EQ136'&&!enemyWorld1074.starterCounterWeapon(projected,'Rowan')||plays.has(cmd.cardUid)||
      [...r.enemyChoices1074.values()].some(choice=>choice.jobToken===job.token&&choice.dragonfireOverwatch1061?.cardUid===cmd.cardUid&&!choice.result)){
    answer({optionId:'decline'});return;
   }
@@ -12867,7 +12867,7 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
   const floodedOffer=p.floodedPassage1061,floodedKey=encounterEffects1070.floodedPassagePrivateKey;
   const healingOffer=p.healingSpring1061,healingKey=encounterEffects1070.healingSpringPrivateKey;
   if(wardenOffer&&!wardenReply)return {error:'Wait for the chosen Hero to finish Warden Patrol.'};
-  const privateHandEncounterName=p.card.id==='EN090'?'The Deep Looks Back':'Crown Whispers';
+  const privateHandEncounterName=p.card.id==='EN105'?'Crown Whispers':p.card.name;
   if(crownOffer&&!crownReply)return {error:'Wait for each Hero to finish their own '+privateHandEncounterName+' choice.'};
   if(floodedOffer&&!floodedReply)return {error:'Wait for each Hero to finish their own Flooded Passage choice.'};
   if(healingOffer&&!healingReply)return {error:'Wait for each Poisoned Hero to finish their own Healing Spring choice.'};
@@ -12882,7 +12882,7 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
    }
    crownWhispersReplies=Object.fromEntries(recipients.map(row=>[row.hero,row[crownKey].discard]));
    choices={...crownOffer[crownKey].choices,...Object.fromEntries(recipients.map(row=>['omen-'+row.hero,row[crownKey].discard]))};
-  }else if(['EN090','EN105'].includes(p.card.id)&&p.severity>=5&&p.severity<=6&&Object.keys(choices).some(key=>
+  }else if(encounterEffects1070.omenDiscardAlternative(p)&&Object.keys(choices).some(key=>
      key.startsWith('omen-')&&key!=='omen-'+hero)){
    return {error:'Each Hero must make their own '+privateHandEncounterName+' choice.'};
   }
@@ -16859,7 +16859,7 @@ wss.on('connection',ws=>{
    const scoutOffer=op==='EXPLORE_DRAW'&&(cmd.scoutKitKey1061!==undefined||cmd.scoutKitLegacy1061===true);
    const scoutPick=op==='EXPLORE_SCOUT_PICK_1061',scoutCancel=op==='EXPLORE_SCOUT_CANCEL_1061',scoutDraw=scoutOffer||scoutPick;
    const pending=r.explorePending3305?.[hero],scoutPending=scoutKit1061.owned(pending);
-   const replyName=wardenReply?'Warden Patrol':crownReply?(pending?.card?.id==='EN090'?'The Deep Looks Back':'Crown Whispers'):
+   const replyName=wardenReply?'Warden Patrol':crownReply?(pending?.card?.id==='EN105'?'Crown Whispers':pending?.card?.name||'Encounter'):
     floodedReply?'Flooded Passage':'Healing Spring';
    const caseAreaCommand=op==='CASE_AREA_1061'||op==='CASE_AREA_CONTINUE_1061';
    const assessmentStart=op==='BATTLEFIELD_ASSESSMENT_1061',assessmentDiscard=op==='BATTLEFIELD_ASSESSMENT_DISCARD_1061';
@@ -16946,7 +16946,8 @@ wss.on('connection',ws=>{
     const privateOffer=wardenReply?warden?.[encounterEffects1070.wardenPatrolPrivateKey]:
      crownReply?crown?.[encounterEffects1070.crownWhispersPrivateKey]:
      floodedReply?flooded?.[encounterEffects1070.floodedPassagePrivateKey]:healing?.[encounterEffects1070.healingSpringPrivateKey];
-    const rightCard=(wardenReply?['EN094']:crownReply?['EN090','EN105']:floodedReply?['EN037']:['EN064']).includes(pending?.card?.id);
+    const rightCard=crownReply?!!encounterEffects1070.omenDiscardAlternative(pending):
+     (wardenReply?['EN094']:floodedReply?['EN037']:['EN064']).includes(pending?.card?.id);
     if(!privateOffer||!rightCard||privateOffer.hero!==requester||
        t?.turnHero!==hero||t.passed?.[hero]||
        pending.round!==round||pending.encounterSerial33621!==cmd.encounterSerial33621||

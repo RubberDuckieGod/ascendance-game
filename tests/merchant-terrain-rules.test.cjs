@@ -69,6 +69,16 @@ test('Ironspine Encounters match their printed terrain independently and keep sk
  assert.equal(R.eligibleEncounterIndex(deck,{terrain:'Forest',traits:['Outdoor']}),3);
  assert.deepEqual(deck.map(card=>card.id),['EN046','EN049','EN059','EN030']);
 });
+for(const {id,tags,blocked,fallback} of [
+ {id:'EN060',tags:['Heartstone','Worldforge','Ancient'],blocked:{id:'L095',terrain:'Mine'},fallback:'EN049'},
+ {id:'EN075',tags:['Hollow','Root','Ancient Forest'],blocked:{id:'L149',terrain:'Spirit'},fallback:'EN074'},
+])test(`${id} Travel uses its printed terrain and keeps an ineligible physical copy in order`,()=>{
+ const omen={id,uid:id+'-physical'},other={id:fallback,uid:fallback+'-physical'},deck=[omen,other];
+ for(const tag of tags)assert.equal(R.eligibleEncounterIndex(deck,{traits:[tag]},'First Visit'),0,tag);
+ assert.equal(R.eligibleEncounterIndex(deck,blocked,'Travel'),1);
+ assert.equal(R.eligibleEncounterIndex([omen],blocked,'First Visit'),-1);
+ assert.deepEqual(deck,[omen,other]);
+});
 test('EN021 draws at River, Swamp or Road and leaves its physical copy at a generic Water Location',()=>{
  const crossing={id:'EN021',uid:'flooded-crossing-physical'},backup={id:'EN017',uid:'backup'};
  const deck=[crossing,backup];
