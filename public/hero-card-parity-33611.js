@@ -75,77 +75,176 @@ function roomPerfectFormAttack(h,s,card,dispatch){
  }
  return out;
 }
-let mastersHuntFrame=null,mastersHuntFreeUid=null,mastersHuntPending=null;
+let mastersHuntFrame=null,mastersHuntFreeUid=null,mastersHuntPending=null,mastersHuntChoice=null;
 function mastersHuntProof(h){
  return h==='Rowan'?mastersHuntFrame:null;
 }
 function reserveMastersHuntCombat(id,claim){
  if(mastersHuntPending?.claim===claim)mastersHuntPending.id=id;
 }
-function playHuntRicochet(g,h,card,rule){
- const first=globalThis.chooseExtraEnemy(h,card);
- if(!first)return false;
- const firstKey=tileRef(first.t)?.k;
- const hit=attack(h,card,first);
- if(hit.damage>0&&firstKey){
-  const targets=rule.ricochetTargets(g,{key:firstKey,en:first.en}).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
-  const second=choose(targets,`${card.name}: choose a second Enemy within 1 connection of the first`,true);
-  if(second){
+function mastersHuntRoomPending(game=G()){
+ if(!game||typeof mpMode==='undefined'||mpMode!=='remote'||!mpRoom)return false;
+ const choice=mastersHuntChoice;
+ return choice?.room===mpRoom&&((choice.game===game&&choice.buffered)||
+  (choice.waiting&&!choice.started&&choice.current()&&choice.game===game))||
+  mastersHuntPending?.game===game&&mastersHuntPending.room===mpRoom&&mastersHuntPending.buffered;
+}
+function canSubmitMastersHunt(game,claim){
+ const play=mastersHuntPending;
+ return !!claim&&!!play&&play.game===game&&play.room===mpRoom&&play.claim===claim&&!play.id;
+}
+function mastersHuntChoiceOpen(game=G()){
+ return !!game&&mastersHuntChoice?.game===game&&mastersHuntChoice.waiting===true;
+}
+function closeStaleMastersHuntChoice(){
+ const play=mastersHuntChoice;
+ if(play?.waiting&&!play.current())play.controller.abort();
+}
+function withHuntAttack(play,card,free,apply){
+ const prior=window.ascApplyingRoom33621;
+ if(play.hosted)window.ascApplyingRoom33621=true;
+ mastersHuntFrame=card.uid;
+ mastersHuntFreeUid=free?card.uid:null;
+ try{return apply()}finally{
+  mastersHuntFrame=mastersHuntFreeUid=null;
+  if(play.hosted)window.ascApplyingRoom33621=prior;
+ }
+}
+async function chooseHuntOption(play,title,options,cancelLabel){
+ if(!options.length||!play.current())return null;
+ play.waiting=true;
+ try{
+  const id=await window.ascGameChoice.choose({title,options,cancelLabel,signal:play.controller.signal});
+  return !play.controller.signal.aborted&&play.current()?id:null;
+ }finally{play.waiting=false}
+}
+async function chooseHuntEnemy(play,title,targets,cancelLabel='Cancel Attack'){
+ const uid=({en,uid})=>en.roomEnemyId3301||uid;
+ const options=targets().map(target=>({id:uid(target),label:target.en.name,description:`${target.t.name} · ${target.en.hp} Health`}));
+ const id=await chooseHuntOption(play,title,options,cancelLabel);
+ return id&&targets().find(target=>uid(target)===id);
+}
+async function playHuntRicochet(play,h,card,rule,targets){
+ const {game}=play;
+ const first=await chooseHuntEnemy(play,`${card.name}: choose the first Enemy`,targets);
+ if(!first||!play.current())return false;
+ const hit=withHuntAttack(play,card,true,()=>attack(h,card,first));
+ if(hit.damage>0){
+  const eligible=()=>rule.ricochetTargets(game,{key:first.key,en:first.en});
+  const second=await chooseHuntEnemy(play,`${card.name}: choose a second Enemy within 1 connection`,eligible,'Finish Ricochet Arrow');
+  if(!play.current())return false;
+  if(second)withHuntAttack(play,card,true,()=>{
    const strike=()=>globalThis.extraBasicAttackAgainst(h,second,`${card.name} — basic Attack`);
    if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,card,second.en,first.en,strike);
    else strike();
-  }
+  });
  }
  globalThis.discardExtraCard(h,card);
  return true;
 }
-function playMastersHunt(h,card){
- const g=G(),rule=globalThis.ascMastersHunt1061,unit=rule?.current(g),bound=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
- if(!unit||h!==rule.hero||!unit.hand.includes(card)||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
-    globalThis.busy?.()||mastersHuntPending||bound&&(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h))return false;
- const gear=globalThis.ascEnemyHeroAttack1074;
- if(gear?.arcaneBallistaExhausted(g,h)){logx(gear.arcaneBallistaError);return false}
- const choices=rule.targets(g,card).map(target=>({...target,name:`${target.en.name} — ${target.t.name}`}));
- const target=choose(choices,`${card.name}: choose a Marked Enemy within 3 connections`);
- if(!target){if(!choices.length)logx(`${card.name}: no legal Marked Enemy.`);return false}
- const claim={originalUid:card.uid,selectedEnemyId:target.en.roomEnemyId3301||target.uid,followUid:null};
- const before={actions:unit.actions,hand:[...unit.hand],deck:[...unit.deck],discard:[...unit.discard],
-  leylineDiscount32517:unit.leylineDiscount32517,nextCardDiscount:unit.nextCardDiscount};
- const prior=window.ascApplyingRoom33621;
- if(bound)window.ascApplyingRoom33621=true;
- let resolved=false;
+async function playHuntFollowUp(play,h,card,rule,quarry){
+ const ready=()=>st(h)?.hand.includes(card)?rule.followTargets(play.game,card,quarry):[];
+ if(card.id==='H005-006')return playHuntRicochet(play,h,card,rule,ready);
+ if(card.id==='H005-004'){
+  if(!ready().length)return false;
+  return withHuntAttack(play,card,true,()=>globalThis.playExtraCard(card));
+ }
+ if(card.id==='H005-008'){
+  const sites=()=>[...new Map(ready().map(target=>[target.key,target.t])).entries()];
+  const selected=await chooseHuntOption(play,`${card.name}: choose a Location`,
+   sites().map(([key,t])=>({id:key,label:t.name})), 'Cancel Attack');
+  const site=selected&&sites().find(([key])=>key===selected);
+  if(!site)return false;
+  return withHuntAttack(play,card,true,()=>window.ascPlayMastersHuntTarget1061(h,card,null,{k:site[0],t:site[1]}));
+ }
+ const target=await chooseHuntEnemy(play,`${card.name}: choose an Enemy`,ready);
+ if(!target)return false;
+ return withHuntAttack(play,card,true,()=>window.ascPlayMastersHuntTarget1061(h,card,target));
+}
+async function playMastersHunt(h,card){
+ const rule=globalThis.ascMastersHunt1061,chooser=window.ascGameChoice,status=window.ascStatusRules33627;
+ let g=G(),unit=rule?.current(g);
+ const hosted=typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+ const room=mpRoom,mode=mpMode,round=g?.round,turn=window.ascRoomTurn33618?.state();
+ if(mastersHuntPending&&(mastersHuntPending.game!==g||mastersHuntPending.room!==room))mastersHuntPending=null;
+ if(mastersHuntChoice&&(mastersHuntChoice.game!==g||mastersHuntChoice.room!==room)&&!mastersHuntChoice.current()){
+  mastersHuntChoice.controller.abort();
+  mastersHuntChoice=null;
+ }
+ const exactCard=owner=>{
+  const copies=owner?.hand.filter(held=>held.id===rule?.id&&held.uid===card?.uid&&held.speed==='Action');
+  return copies?.length===1?copies[0]:null;
+ };
+ const originalCard=exactCard(unit);
+ if(!chooser||!unit||h!==rule.hero||!originalCard||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit)||
+    globalThis.busy?.()||mastersHuntPending||mastersHuntChoice||hosted&&(!mpConnected()||!mpJoinReady||turn?.turnHero!==h))return false;
+ if(globalThis.ascEnemyHeroAttack1074?.arcaneBallistaExhausted(g,h)){logx(ascEnemyHeroAttack1074.arcaneBallistaError);return false}
+ if(!rule.targets(g,originalCard).length){logx(`${originalCard.name}: no legal Marked Enemy.`);return false}
+ const controller=new AbortController(),world=window.ascEnemyWorld1074,scope=world.scope(g);
+ const beforeChoice={position:world.key(status.position(g,h)),actions:unit.actions,attackOnly:Number(unit.attackOnlyActions||0),cost:rule.cost(unit)};
+ const play={game:g,hosted,room,controller,current(){
+  const game=G(),actor=rule.current(game),live=hosted?window.ascRoomTurn33618?.state():null;
+  if(controller.signal.aborted||!actor||game.round!==round||world.scope(game)!==scope||mpRoom!==room||
+     mpMode!==mode||controlledHero()!==h||hosted&&(!mpConnected()||!mpJoinReady||live?.turnHero!==h||live.activationSeq!==turn.activationSeq))return false;
+  if(play.started||!hosted)return game===g&&actor===unit;
+  // Before payment, a current room snapshot can replace these objects. Keep
+  // the chooser only for the same held card, position and available Actions.
+  if(!exactCard(actor)||world.key(status.position(game,h))!==beforeChoice.position||
+     actor.actions!==beforeChoice.actions||Number(actor.attackOnlyActions||0)!==beforeChoice.attackOnly||
+     rule.cost(actor)!==beforeChoice.cost)return false;
+  play.game=g=game;
+  unit=actor;
+  return true;
+ }};
+ mastersHuntChoice=play;
+ let submitted=false;
  try{
-  mastersHuntFrame=card.uid;
-  const hit=window.ascEnemyRuntime1074?.mastersHuntAttack?.(h,card,target);
-  if(!hit)return false;
-  resolved=true;
-  unit.actions-=rule.cost(unit);
-  if(unit.nextCardDiscount||unit.leylineDiscount32517){unit.nextCardDiscount=0;unit.leylineDiscount32517=false}
-  globalThis.discardExtraCard(h,card);
-  if(hit.enemy===target.en&&Number(target.en.hp)<=0){
-   const follow=choose(rule.eligibleFollowUps(g,target.en),`${card.name}: immediately play one Attack card for 0 Actions`,true);
+  const targets=()=>play.current()?rule.targets(g,exactCard(unit)):[];
+  const target=await chooseHuntEnemy(play,`${originalCard.name}: choose a Marked Enemy within 3 connections`,targets,'Keep Card');
+  if(!target||!play.current())return false;
+  card=exactCard(unit);
+  if(!card||actions(h)-Number(unit.attackOnlyActions||0)<rule.cost(unit))return false;
+  play.started=true;
+  const original=target.en,claim={originalUid:card.uid,selectedEnemyId:original.roomEnemyId3301||target.uid,followUid:null};
+  const before={actions:unit.actions,hand:[...unit.hand],deck:[...unit.deck],discard:[...unit.discard],
+   leylineDiscount32517:unit.leylineDiscount32517,nextCardDiscount:unit.nextCardDiscount};
+  play.buffered=hosted;
+  const hit=withHuntAttack(play,card,false,()=>{
+   const result=window.ascEnemyRuntime1074?.mastersHuntAttack?.(h,card,target);
+   if(!result)return null;
+   unit.actions-=rule.cost(unit);
+   if(unit.nextCardDiscount||unit.leylineDiscount32517){unit.nextCardDiscount=0;unit.leylineDiscount32517=false}
+   globalThis.discardExtraCard(h,card);
+   return result;
+  });
+  if(!hit){play.buffered=false;return false}
+  if(hit.enemy===original&&Number(original.hp)<=0){
+   const available=()=>rule.eligibleFollowUps(g,original);
+   const cards=available();
+   const followed=await chooseHuntOption(play,`${card.name}: play one Attack for 0 Actions`,cards.map((held,index)=>({
+    id:held.uid,label:held.name,description:cards.filter(other=>other.id===held.id).length>1?
+     `Copy ${cards.slice(0,index+1).filter(other=>other.id===held.id).length}`:undefined,
+   })),'End Master’s Hunt');
+   const follow=followed&&available().find(candidate=>candidate.uid===followed);
    if(follow){
-    mastersHuntFrame=mastersHuntFreeUid=follow.uid;
-    if(follow.id==='H005-006')playHuntRicochet(g,h,follow,rule);
-    else globalThis.playExtraCard(follow);
+    await playHuntFollowUp(play,h,follow,rule,original);
     if(!unit.hand.some(held=>held.uid===follow.uid))claim.followUid=follow.uid;
    }
   }
+  if(!play.current())return false;
+  if(!hosted){renderx();return true}
+  Object.assign(unit,before);
+  mastersHuntPending={claim,id:null,game:g,room,buffered:true};
+  g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,mastersHunt1061:claim};
+  submitted=!!window.ascCombat33621?.flush('masters-hunt-1061');
+  return submitted;
  }finally{
-  mastersHuntFrame=mastersHuntFreeUid=null;
-  if(bound&&resolved)Object.assign(unit,before);
-  if(bound)window.ascApplyingRoom33621=prior;
+  if(mastersHuntChoice===play)mastersHuntChoice=null;
+  if(play.buffered&&!submitted&&G()===g&&mpMode===mode&&mpRoom===room){
+   mastersHuntPending={game:g,room,buffered:true,abandoned:true};
+   if(mpConnected())mpSend('REQUEST_STATE',{});
+  }
  }
- if(!bound){renderx();return true}
- mastersHuntPending={claim,id:null};
- g.pendingWeaponAttack33621={...g.pendingWeaponAttack33621,mastersHunt1061:claim};
- if(!window.ascCombat33621?.flush('masters-hunt-1061')){
-  mastersHuntPending=null;
-  delete g.pendingWeaponAttack33621.mastersHunt1061;
-  mpSend('REQUEST_STATE',{});
-  return false;
- }
- return true;
 }
 function logx(s){try{globalThis.log?.(s)}catch(_){}}
 function renderx(){try{globalThis.render?.();globalThis.mpScheduleState?.()}catch(_){}}
@@ -453,7 +552,7 @@ function install(){
 if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=function(message){
  const out=receiveBeforePerfectForm.apply(this,arguments),pending=perfectFormCombatPending;
  if(mastersHuntPending&&message?.room===mpRoom){
-  if(message.type==='ADVENTURE_RESUME')mastersHuntPending=null;
+  if(message.type==='ADVENTURE_RESUME'||mastersHuntPending.abandoned&&message.type==='ROOM_STATE')mastersHuntPending=null;
   else if(mastersHuntPending.id&&message.data?.id===mastersHuntPending.id&&['COMBAT_COMMAND_ACK','COMBAT_COMMAND_REJECTED'].includes(message.type)){
    mastersHuntPending=null;
    if(message.type==='COMBAT_COMMAND_REJECTED'){
@@ -477,7 +576,8 @@ if(typeof receiveBeforePerfectForm==='function')globalThis.mpHandleMessage=funct
 };
 const report=()=>({build:V,patched:[...PATCHED],patchedCount:PATCHED.size,battleRoarBasic:true,bloodrageSharedTrigger:true,
   nextAttackConsumption:true,directDamageRouted:true,dynamicBoneMax:boneMax(),dynamicTotemMax:totemMax()});
- globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat,mastersHuntProof,reserveMastersHuntCombat});
+ globalThis.ascHeroCardParity33611=Object.assign(report,{perfectFormAttackProof,reservePerfectFormCombat,mastersHuntProof,
+  reserveMastersHuntCombat,mastersHuntRoomPending,canSubmitMastersHunt,mastersHuntChoiceOpen,closeStaleMastersHuntChoice});
  function mark(){try{globalThis.ASCENDANCE_BUILD=V;document.documentElement.dataset.ascendanceBuild=V;let e=document.querySelector('.frontVersion32714');if(e)e.textContent='v'+V}catch(_){}}
  mark();setTimeout(mark,250);setTimeout(mark,1800);setTimeout(mark,5200);setTimeout(mark,8200);
  logx('3.36.11 HERO CARD PARITY: full Hero-card trigger/Attack modifier audit layer loaded.');

@@ -30,10 +30,14 @@ function targets(g,card){
  return W.all(g).filter(target=>S.has(target.en,'Marked')&&rangeAt(g,target,3)&&
   (!ballista||Hero.arcaneBallistaPlan(g,hero,{card:source,tileKey:target.key})));
 }
+function followTargets(g,card,ignoredEnemy){
+ if(!current(g)||!followCard(card)||Hero.arcaneBallistaExhausted(g,hero))return [];
+ const ballista=Hero.arcaneBallistaCopy(g,hero);
+ return W.all(g).filter(target=>target.en!==ignoredEnemy&&rangeAt(g,target,followUps[card.id].range)&&
+  (!ballista||Hero.arcaneBallistaPlan(g,hero,{card,tileKey:target.key})));
+}
 function eligibleFollowUps(g,ignoredEnemy){
- if(Hero.arcaneBallistaExhausted(g,hero))return [];
- return S.body(g,hero)?.hand?.filter(card=>followCard(card)&&W.all(g).some(target=>
-  target.en!==ignoredEnemy&&rangeAt(g,target,followUps[card.id].range)))||[];
+ return S.body(g,hero)?.hand?.filter(card=>followTargets(g,card,ignoredEnemy).length)||[];
 }
 function ricochetTargets(g,first){
  return W.all(g).filter(target=>target.en!==first.en&&rangeAt(g,target,Infinity)&&
@@ -120,5 +124,5 @@ function settle(g,plan,draw){
  if(rowan.nextCardDiscount||rowan.leylineDiscount32517){rowan.nextCardDiscount=0;rowan.leylineDiscount32517=false}
  return {originalUid:plan.original.uid,followUid:plan.follow?.uid??null,defeated:plan.defeated,paid:plan.paid};
 }
-return {hero,id,cost,current,targets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
+return {hero,id,cost,current,targets,followTargets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
 });

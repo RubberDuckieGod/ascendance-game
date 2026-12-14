@@ -4657,8 +4657,9 @@ function timeStopUtilityClaim1061(hero,zones){
  return claim&&timeStopOfferFor1061(hero)?.id===claim.offerId&&
   !zones?.hand?.some(card=>card.uid===claim.cardUid)&&zones?.discard?.some(card=>card.uid===claim.cardUid)?claim:null;
 }
-function runicCardCombatPending(){
- return realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
+function runicCardCombatPending({submittingHunt=false}={}){
+ return !submittingHunt&&window.ascHeroCardParity33611?.mastersHuntRoomPending(G())||
+  realityPlay1061?.game===G()||timeStopPlay1061?.game===G()||
   arcaneMissileRoomPending1061()||channelCast1061?.game===G()||twinBladesPlay1061?.game===G()||duelistTempo1061?.game===G()||
   !!meteorShardGame1061&&meteorShardGame1061===G()||
   activeRunicCardPlays.size>0&&G()?.pendingEnemyEvents1074?.some(event=>event.attack?.etchedWeapon1061)===true;
@@ -6606,7 +6607,8 @@ function install(){
  const questAction=window.genericQuestAction;window.genericQuestAction=function(kind){if(G()?.campaign?.currentQuest==='Q030'&&kind==='primary')return chainLock();return questAction.apply(this,arguments)};
  const credit=window.creditKill3259;if(credit)window.creditKill3259=function(h,en){if(en?.noXp1074||en?.noLoot1074){log((en.name||'Summon')+' is Summoned: no XP or loot.');return}return credit.apply(this,arguments)};
  const busy0=window.busy;
- window.busy=function(options){return (!options?.forVaelisSpellEcho1061&&localVaelisEchoPending1061())||
+ window.busy=function(options){return window.ascHeroCardParity33611?.mastersHuntChoiceOpen(G())||
+  (!options?.forVaelisSpellEcho1061&&localVaelisEchoPending1061())||
   busy0.apply(this,arguments)||!!timeShiftHolder1061(G())||
   !!currentSoloFrostNovaMoves1061(G())||!!globalThis.ascDragonLanceSkewerRuntime1061?.busy()||!!W.steelSpearForcedPending1061(G())||!!window.ascCombat33621?.lungingRubblePending?.()};
  const render0=window.render;window.render=function(){if(rendering)return render0.apply(this,arguments);rendering=true;try{patchCatalog();ensure();const r=render0.apply(this,arguments);controls();renderLastCitadelDamage1061();renderDrivingAssault1061();renderHoldLineDeparture();renderMaulChoice();renderArcLightningChoice();renderTidalPull();renderForcedCountermeasure();renderForcedFallen();renderSteelSpearForced1061();renderTimeStop1061();renderArchmageEcho1061();renderRecklessMomentum1061();globalThis.ascDragonLanceSkewerRuntime1061?.render();renderRelentlessFury1061();renderTitanFollowUp1061();renderRampage1061();syncTimeShift1061();if(!soloFrostNovaChoice1061&&currentSoloFrostNovaMoves1061(G()))queueMicrotask(()=>void resumeSoloFrostNova1061());if(!boundObjectiveRoom()){if(G()?.campaign?.currentQuest==='Q054')syncQuestChoices();syncCoordinatedStrike1061();syncHeroicCharge1061()}const release=document.querySelector('.frontVersion32714');if(release)release.textContent='v10.78';return r}finally{rendering=false}};
