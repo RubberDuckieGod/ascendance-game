@@ -12,7 +12,7 @@ const source=path.join(__dirname,'../public/hero-card-parity-33611.js');
 const runtime=fs.readFileSync(source,'utf8');
 const makeTile=(name,enemyCount=1)=>({name,revealed:true,enemies:Array.from({length:enemyCount},(_,i)=>({name:name+' enemy '+(i+1),hp:7}))});
 
-function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=false}={}){
+function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=false,weapon='EQ133'}={}){
  const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8');
  const take=(from,to)=>{
   const start=html.indexOf(from),end=html.indexOf(to,start+from.length);
@@ -23,7 +23,7 @@ function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=f
  const body={x:0,y:0,hp:9,actions:3,conditions:[],hand:[card],discard:[]};
  const tile=(id,name,edges,count)=>({id,...makeTile(name,count),traits:[],edges});
  const g={phase:'Hero Phase',round:1,activeHero:'Lucien',partyHeroes:['Lucien'],campaign:{currentQuest:'Q003',instanceId32537:'lunge'},
-  heroRuntimeStates:{Lucien:body},equipped:{Lucien:{Weapon:'EQ133'}},tiles:{
+  heroRuntimeStates:{Lucien:body},equipped:{Lucien:{Weapon:weapon}},tiles:{
    '0,0':tile('L000','Origin',{E:true,S:true,N:true},0),
    '1,0':tile('L003','East road',{W:true},empty?0:2),
    '0,1':tile('L002','South road',{N:true},empty?0:1),
@@ -321,4 +321,29 @@ test('Perfect Finale commits one paid use after first movement and permits stopp
  assert.equal(p.body.hand.length,1);
  assert.equal(p.body.discard.length,1);
  assert.equal(p.commands.length,2);
+});
+
+test('EQ011 Heavy Swing blocks the single-Action Lunging Strike before choosing its free Move',async()=>{
+ const play=lungingStrikeGame({weapon:'EQ011'});
+ const before=JSON.stringify(play.unit());
+ assert.equal(await play.play(),false);
+ assert.equal(JSON.stringify(play.unit()),before);
+ assert.deepEqual(play.menus,[]);
+ assert.deepEqual(play.trace,[]);
+ assert.deepEqual(play.log,['Greatsword of the Vanguard — Heavy Swing prevents this free Move linked to the Attack.']);
+});
+
+test('EQ011 Heavy Swing checks the weapon and exact attack-linked Move',()=>{
+ const g={heroRuntimeStates:{Lucien:{conditions:[]}},equipped:{Lucien:{Weapon:'EQ011'}}};
+ const quote=source=>finaleWorld.S.vanguardFreeMoveError1061(g,'Lucien',source);
+ assert.match(quote('H001-002'),/Heavy Swing/);
+ assert.match(quote('H015-002'),/Heavy Swing/);
+ assert.equal(quote('H001-005'),null);
+ assert.equal(quote(),null);
+ g.heroRuntimeStates.Lucien.conditions=['Disarmed'];
+ assert.equal(quote('H015-002'),null);
+ g.heroRuntimeStates.Lucien.conditions=[];
+ g.equipped.Lucien.Weapon='EQ003';
+ assert.equal(quote('H001-002'),null);
+ assert.equal(quote('H015-002'),null);
 });

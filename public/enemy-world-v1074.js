@@ -3089,7 +3089,7 @@ function damageEnemy(g,en,amount,attack={},options={}){
   reconcileTethers(g);
   if(before>0&&options.recordQuickStrike!==false&&attack.attackerKind!=='enemy')quickStrikeRules()?.arm(g,hero,en.roomEnemyId3301||q.uid);
   if(before>0&&hero==='Garruk'&&options.recordRecklessMomentum!==false&&attack.attackerKind==='hero')
-   momentumRules()?.noteDefeat(g,hero,en.roomEnemyId3301||q.uid);
+   momentumRules()?.noteDefeat(g,hero,en.roomEnemyId3301||q.uid,{isAttack:attack.isAttack===true});
  }
  const consecrated=damage>0&&attack.isAttack&&hero==='Elara'&&options.consecrationCard33627&&
   healingRules()?.createConsecratedGround(g,hero,key(pos(g,hero)),options.consecrationCard33627,options);

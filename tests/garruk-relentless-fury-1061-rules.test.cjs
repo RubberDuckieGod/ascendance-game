@@ -121,3 +121,26 @@ test('Declining Reckless Momentum once is preserved on rejoin and a new Round re
  restored.round++;
  assert.ok(Momentum.noteDefeat(restored,hero,'different-round'));
 });
+
+test('Greatsword Heavy Swing follows the actual Attack defeat, survives a weapon swap, and preserves non-Attack Momentum',()=>{
+ const {g}=fixture({weapon:'EQ011'});
+ defeat(g);
+ const blocked=Momentum.receipt(g);
+ assert.equal(blocked.heavySwing,true);
+ assert.equal(Momentum.pending(g,hero),null);
+ assert.equal(Momentum.eligible(g,hero),false);
+ const restored=structuredClone(g);
+ delete restored[Momentum.field];Momentum.preserve(g,restored);
+ restored.equipped[hero].Weapon='EQ004';
+ assert.deepEqual(Momentum.moves(restored,hero),[]);
+ const result=Momentum.decide(restored,hero,{offerId:blocked.id,tileKey:'1,0'});
+ assert.match(result.error,/Heavy Swing prevents the free Move/);
+ assert.equal(restored.heroRuntimeStates[hero].x,0);
+ assert.equal(restored.heroRuntimeStates[hero].actions,0);
+
+ const other=fixture({weapon:'EQ011'}).g,target=W.find(other,'original').en;
+ assert.equal(W.damageEnemy(other,target,target.hp,{attackerId:hero,attackerKind:'hero',isAttack:false}).defeated,true);
+ const offer=Momentum.pending(other,hero);
+ assert.equal(offer.enemyId,'original');
+ assert.equal(Momentum.decide(other,hero,{offerId:offer.id,tileKey:'1,0'}).cost,0);
+});

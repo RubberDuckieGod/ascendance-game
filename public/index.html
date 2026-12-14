@@ -5613,13 +5613,16 @@ function aldricFreeAttackMoveDestinations(from){
  });
 }
 function optionalHeroMove(label,buttonChoice){
+ const status=window.ascStatusRules33627;
+ const error=status.vanguardFreeMoveError1061(g,'Aldric','H001-002');
+ if(error){log(error);return}
  const from=key(g.hero.x,g.hero.y),destinations=aldricFreeAttackMoveDestinations(from);
  if(!destinations.length)return;
  const move=destinationKey=>{
   if(!destinationKey||key(g.hero.x,g.hero.y)!==from||
      !aldricFreeAttackMoveDestinations(from).some(edge=>edge.key===destinationKey))return;
   const [x,y]=destinationKey.split(',').map(Number);
-  enterHeroLocation('Aldric',x,y,label,{freeMoveAction:true});
+  enterHeroLocation('Aldric',x,y,label,{freeMoveAction:true,attackLinkedMove1061:'H001-002'});
   render();
  };
  if(buttonChoice)return chooseLegacyFollowUpLocation1061(`${label}: Choose a Location to move to`,
@@ -10649,7 +10652,8 @@ if(typeof addHeroCondition==='function'){
  }
  function lungingStrikeSites(h,card){
   const world=window.ascEnemyWorld1074,rules=window.ascHealingSummonsRules33627,body=st(h),origin=locKey(h);
-  if(rules.moveError(g,h)||body.partyMoveBlocked1058?.round===g.round)return [];
+  if(window.ascStatusRules33627.vanguardFreeMoveError1061(g,h,card.id)||
+     rules.moveError(g,h)||body.partyMoveBlocked1058?.round===g.round)return [];
   const available=body.actions-Number(body.attackOnlyActions||0)-extraCardActionCost32611(h,card,body);
   return world.edges(g,origin).flatMap(({key:k})=>{
    if(!world.openRevealedConnection(g,origin,k))return [];
@@ -10695,6 +10699,8 @@ if(typeof addHeroCondition==='function'){
  async function chooseHandLungingStrike(h,card){
   const chooser=window.ascGameChoice,world=window.ascEnemyWorld1074;
   if(!chooser?.choose||pendingHandAttack||window.ascCombat33621?.lungingRubblePending?.()||!handAttackAvailable(h,card))return false;
+  const error=window.ascStatusRules33627.vanguardFreeMoveError1061(g,h,card.id);
+  if(error){log(error);return false}
   const game=g,mode=mpMode,room=mpRoom,socket=mpSocket,round=g.round,origin=locKey(h);
   const online=mode==='remote'&&room,scope=world.scope(g),actions=heroActionCount(h);
   const activation=window.ascStatusRules33627.activationToken(g,h),weapon=g.equipped?.[h]?.Weapon;
@@ -11156,7 +11162,7 @@ if(typeof addHeroCondition==='function'){
        const target=site?.targets.find(row=>row.en===declared.targets[0].en);
        if(!target)return false;
        const [x,y]=site.k.split(',').map(Number);
-       enterHeroLocation(h,x,y,c.name);
+       enterHeroLocation(h,x,y,c.name,{attackLinkedMove1061:id});
        if(locKey(h)!==site.k)return false;
        recordHandMove(h);
        const remaining=lungingStrikeTargets(g.tiles[site.k],site.k).find(row=>row.en===target.en);

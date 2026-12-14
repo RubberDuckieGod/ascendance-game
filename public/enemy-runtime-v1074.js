@@ -5460,6 +5460,7 @@ function recordMove(h,from,forced,cost,free=false,source={}){
   if(source.oasisTax)event.q071OasisTax=source.oasisTax;
   if(source.caveInDeparture){event.caveInDeparture=source.caveInDeparture;if(free)event.free=true;}
   if(source.freeMoveAction)event.heavySwingFree1061=true;
+  if(source.attackLinkedMove1061)event.attackLinkedMove1061=source.attackLinkedMove1061;
   if(source.moveGrant1061)event.moveGrant1061=source.moveGrant1061;
   if(source.shortcutTerrain)event.shortcutTerrain1061=source.shortcutTerrain;
   if(source.ordinaryPaid)event.ordinaryPaid1061=true;
@@ -6589,6 +6590,8 @@ function install(){
  window.enterHeroLocation=function(h,x,y,label='Move',source={}){
   const from=W.key(heroPos(h)),forced=source.forced??/push|pull|forced|knockback|enemy|crushing command/i.test(label);
   const specialMove1061=/^(Teleport|Blink|Dimension Door)(?: \(Spell Echo\))?$/i.exec(label)?.[1];
+  const vanguardError=!forced&&S.vanguardFreeMoveError1061(G(),h,source.attackLinkedMove1061);
+  if(vanguardError){log(vanguardError);return false}
   if(source.freeMoveAction&&!forced&&window.heroMayMoveFree33621?.(h)===false)return false;
   if(forced&&window.ascAldricLegendaryBastion1061?.active(G(),h)){
    log('Legendary Bastion prevents the forced movement.');return false;

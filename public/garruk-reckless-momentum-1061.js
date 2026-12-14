@@ -26,14 +26,16 @@
   return active(g,h)&&Number(g.xp?.[hero]||0)>=200&&!receipt(g)&&
    g.heroAbilityRuntime3362?.round?.['Garruk::Reckless Momentum']!==g.round;
  }
- function noteDefeat(g,h,enemyId){
+ function noteDefeat(g,h,enemyId,{isAttack=false}={}){
   if(!enemyId||!eligible(g,h))return null;
   const fromKey=pos(g),activation=status().activationToken(g,hero);
-  return g[field]={scope:scope(g),id:`${fromKey}:${enemyId}`,enemyId,fromKey,activation,declined:false,used:false};
+  const heavySwing=isAttack&&status().wearWeapon(g,h,'EQ011');
+  return g[field]={scope:scope(g),id:`${fromKey}:${enemyId}`,enemyId,fromKey,activation,declined:false,used:false,
+   ...(heavySwing?{heavySwing}:{})};
  }
  function pending(g,h=hero){
   const row=receipt(g);
-  return active(g,h)&&row&&!row.used&&!row.declined&&row.activation===status().activationToken(g,hero)?row:null;
+  return active(g,h)&&row&&!row.used&&!row.declined&&!row.heavySwing&&row.activation===status().activationToken(g,hero)?row:null;
  }
  // Rampage's follow-up stays at its paid destination until the card resolves.
  function blockedByRampage(g,h){return !!rampage()?.current(g,h);}
@@ -50,6 +52,9 @@
   });
  }
  function decide(g,h,{offerId,tileKey,choices={}}={},context={}){
+  const defeat=receipt(g);
+  if(active(g,h)&&defeat?.id===offerId&&defeat.heavySwing&&defeat.activation===status().activationToken(g,hero))
+   return {error:'Greatsword of the Vanguard — Heavy Swing prevents the free Move after attacking.'};
   const row=pending(g,h);
   if(!row||offerId!==row.id)return {error:'Reckless Momentum needs the current offer from Garruk’s actual defeat.'};
   if(blockedByRampage(g,h))return {error:'Resolve the current Rampage Attack before Reckless Momentum.'};

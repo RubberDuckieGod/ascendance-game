@@ -116,6 +116,33 @@ test('Fancy Footwork needs actual damage, a free connected departure and no othe
  assert.match(R.continuePerfectFinale(game,hero,{finaleId:'paid-finale',footworkId:offer.id,tileKey:'3,0'}).error,/current Fancy Footwork/);
 });
 
+test('EQ011 blocks only the earned Fancy Footwork move while Perfect Finale is resolving',()=>{
+ const game=setup(),b=R.body(game,hero),first=game.tiles['1,0'];
+ const target={...enemy('E001','target'),hp:2};
+ game.levels={Lucien:2};
+ game.equipped={Lucien:{Weapon:'EQ011'}};
+ first.enemies=[target];
+ assert.equal(use(game).cost,3);
+ assert.deepEqual(b.discard,[card]);
+ const selected=R.perfectFinaleAttack(game,hero,{finaleId:'paid-finale',enemyId:'target'});
+ assert.equal(selected.actual.en,target);
+ const hit=W.damageEnemy(game,target,2,{attackerId:hero,attackerKind:'hero',isAttack:true,melee:true});
+ assert.equal(hit.damage,2);
+ assert.ok(R.recordPerfectFinaleAttack(game,hero,'paid-finale',['target','target'],{damage:hit.damage}));
+ assert.equal(target.hp,0);
+ assert.deepEqual(b.perfectFinale1061.attacked,['target']);
+ assert.equal(b.perfectFinale1061.footwork,undefined);
+ assert.equal(game.heroAbilityRuntime3362?.round?.['Lucien::Fancy Footwork'],undefined);
+ assert.equal(b.x,1);
+ assert.equal(b.actions,0);
+ assert.equal(step(game,'2,0').tileKey,'2,0');
+ assert.equal(b.perfectFinale1061.steps,2);
+ assert.equal(b.x,2);
+ assert.equal(b.actions,0);
+ assert.deepEqual(b.discard,[card]);
+ assert.equal(step(game,null).finished,true);
+});
+
 test('Only an unspent equipped Halberd can claim one damage to a different visible Enemy here',()=>{
  const game=setup(),tile=game.tiles['1,0'];
  const primary=enemy('E001','target'),eligible=enemy('E002','neighbor'),hidden=enemy('E003','hidden');

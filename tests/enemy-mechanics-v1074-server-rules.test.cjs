@@ -1201,6 +1201,40 @@ for(const decline of [false,true])test(`Reckless Momentum owns the last Action c
  assert.deepEqual(rule.receipt((await rejoined.canonical()).data.game),rule.receipt(saved));
 });
 
+test('EQ011 Heavy Swing rejects Reckless Momentum after a paid Attack and allows a subsequent paid Move',async()=>{
+ const rule=require('../public/garruk-reckless-momentum-1061.js'),hero='Garruk';
+ const {a,b}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:1,max:1,armor:0},setup(g){
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{hp:12,maxHp:12,actions:3,x:0,y:0,conditions:[],hand:[],deck:[],discard:[]}};
+  g.xp[hero]=200;g.levels[hero]=2;g.equipped[hero]={Weapon:'EQ011',Armor:null,Shield:null,Accessory:[]};
+  g.inventory[hero]=[];
+ }});
+ const opening=(await a.canonical()).data.game,actions=opening.heroRuntimeStates[hero].actions;
+ assert.ok(actions>=2);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
+ const before=(await a.canonical()).data.game,target=one(before),enemyId=target.roomEnemyId3301;
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,ranged:false,eventId:'heavy-swing-defeat'};
+ const combat=await a.rpc('COMBAT_COMMAND','',{changes:[{enemyId,remove:true}],
+  enemyEvents1074:[{enemyId,attack,incoming:3,afterDamage:1,beforeState:target.enemyState1074}]});
+ assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+ const afterAttack=(await b.canonical()).data.game,defeat=rule.receipt(afterAttack);
+ assert.equal(defeat.enemyId,enemyId);assert.equal(defeat.heavySwing,true);assert.equal(rule.pending(afterAttack,hero),null);
+ assert.equal(afterAttack.heroRuntimeStates[hero].actions,actions-1);
+ assert.equal(afterAttack.heroRuntimeStates[hero].x,0);
+ const choice=await a.rpc('MECHANICS_COMMAND',rule.op,{offerId:defeat.id,tileKey:'1,0'});
+ assert.equal(choice.type,'MECHANICS_COMMAND_REJECTED',choice.data.reason);
+ assert.match(choice.data.reason,/Heavy Swing prevents the free Move/);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'})).type,'TURN_COMMAND_ACK');
+ const move=await a.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}],enemyMoves1074:[{
+  hero,fromKey:'0,0',toKey:'1,0',forced:false,surcharge:0,ordinaryPaid1061:true,entryHpDelta:0,
+ }]});
+ assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);
+ const saved=(await b.canonical()).data.game;
+ assert.equal(saved.heroRuntimeStates[hero].x,1);
+ assert.equal(saved.heroRuntimeStates[hero].actions,actions-2);
+ assert.deepEqual(rule.receipt(saved),defeat);
+});
+
 test('EQ107 Vanguard follows the paid wearer’s entry and first Attack in the canonical room',async()=>{
  const A=require('../public/enemy-hero-attack-v1074.js'),hero='Lyra';
  const {a,b,name}=await room('E001',{owner:hero,peer:'Aldric',enemy:{hp:28,max:28,armor:0},setup(g,enemy){
@@ -3226,6 +3260,48 @@ for(const smoke of [false,true])test(`H015-002 atomic Cave-In card ${smoke?'keep
   if(smoke)assert.equal(starterUsed(game,hero,'EQ143'),undefined);
   else assert.deepEqual(starterUsed(game,hero,'EQ143'),{round:1,eventId});
  }
+});
+
+test('EQ011 Heavy Swing keeps the held Lunging Strike and allows an authenticated paid departure',async()=>{
+ const hero='Lucien',index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const header='const EXTRA_CARDS=',line=index.split('\n').find(row=>row.trimStart().startsWith(header)).trim();
+ const printed=JSON.parse(line.slice(header.length,-1))[hero].find(card=>card.id==='H015-002');
+ const card={...printed,uid:'physical-vanguard-lunge'};
+ const {a,canonical,restored}=await starterAttackRoom('VANGUARD-HEAVY-SWING',(g,enemy)=>{
+  g.equipped[hero]={Weapon:'EQ011',Accessory:[]};
+  Object.assign(g.tiles['0,0'],{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,enemies:[]});
+  g.tiles['1,0'].enemies=[enemy];
+  g.heroRuntimeStates[hero].hand=[card];
+ });
+ const view=g=>{
+  const unit=S.body(g,hero);
+  return {pos:W.key(S.position(g,hero)),actions:unit.actions,weapon:g.equipped[hero].Weapon,
+   hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),rubble:g.tiles['0,0'].rubbleSearch,
+   target:g.tiles['1,0'].enemies[0].hp};
+ };
+ const initial=await canonical(),before=view(initial);
+ assert.deepEqual(before,{pos:'0,0',actions:3,weapon:'EQ011',hand:[card.uid],discard:[],rubble:true,target:35});
+ const target=initial.tiles['1,0'].enemies[0];
+ const request={cardUid:card.uid,tileKey:'1,0',enemyId:target.roomEnemyId3301};
+ const rejected=await a.rpc('COMBAT_COMMAND','',{id:'equipped-vanguard-lunging-strike',hero,changes:[],
+  weaponAttack33621:{lungingStrikeRubble1061:request},enemyEvents1074:[]});
+ assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/Greatsword of the Vanguard — Heavy Swing/);
+ assert.deepEqual(view(await canonical()),before);
+
+ const quote=W.moveCost(initial,hero,'1,0',{free:false,moveAction:true,caveInMove:true});
+ assert.equal(quote.cost,1);
+ const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-2,reason:'cave-in-move-payment',caveInMovePayment1061:{
+  from:'0,0',to:'1,0',quote:quote.caveInDeparture,free:false,
+ }});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const moved=await a.rpc('HERO_COMMAND','',{id:'vanguard-ordinary-paid-move',hero,changes:[{hero,to:{x:1,y:0}}],
+  enemyMoves1074:[{hero,fromKey:'0,0',toKey:'1,0',ordinaryPaid1061:true,forced:false,free:false,
+   caveInDeparture:quote.caveInDeparture,surcharge:1,entryHpDelta:0}]});
+ assert.equal(moved.type,'HERO_COMMAND_ACK',moved.data.reason);
+ for(const settled of [await canonical(),await restored()])
+  assert.deepEqual(view(settled),{...before,pos:'1,0',actions:1,rubble:undefined});
 });
 
 test('H015-002 room moves into the named branch and attacks its selected second Enemy only',async()=>{
@@ -7783,6 +7859,51 @@ test('EQ114 Driving Assault denies a capped paid Move and still offers the secon
   const final=await read();
   assert.equal(W.find(final,ids[1]).key,'2,0');
   assert.equal(final.actions,attacked.actions);
+ }
+});
+
+test('EQ011 Heavy Swing blocks earned Fancy Footwork, saves paid Perfect Finale, and leaves a normal weapon control',async()=>{
+ const hero='Lucien',Finale=require('../public/healing-summons-rules-33627.js');
+ const card={id:'H015-020',uid:'vanguard-finale-card',name:'Perfect Finale',cost:3,speed:'Action',category:'Signature'};
+ for(const weapon of ['EQ011','EQ003']){
+  const {a,canonical,restored}=await starterAttackRoom(`VANGUARD-FINALE-${weapon}`,(g,enemy)=>{
+   g.xp[hero]=200;g.levels[hero]=2;
+   g.equipped[hero].Weapon=weapon;
+   g.equipped[hero].Accessory=[];
+   g.inventory[hero].push({id:weapon,key:`equipment:${weapon}`,kind:'equipment',qty:1});
+   g.heroRuntimeStates[hero].hand=[card];
+   g.tiles['0,0'].enemies=[];
+   g.tiles['1,0'].enemies=[{...enemy,hp:2,max:2,armor:0}];
+  });
+  const finaleId=`vanguard-finale-${weapon}`;
+  const start=await a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{id:finaleId,cardId:card.id,cardUid:card.uid,tileKey:'1,0'});
+  assert.equal(start.type,'MECHANICS_COMMAND_ACK',start.data.reason);
+  const staged=await canonical(),target=staged.tiles['1,0'].enemies[0],enemyId=target.roomEnemyId3301;
+  const eventId=`vanguard-finale-first-${weapon}`;
+  const attack=await a.rpc('COMBAT_COMMAND','',{
+   id:eventId,weaponAttack33621:{enemyId,perfectFinale1061:{enemyId,finaleId}},changes:[{enemyId,hpDelta:-2}],
+   enemyEvents1074:[{enemyId,incoming:2,afterDamage:2,beforeState:target.enemyState1074??{},
+    attack:{attackerId:hero,attackerKind:'hero',equipmentCard1061:card.id,isAttack:true,melee:true,eventId}}],
+  });
+  assert.equal(attack.type,'COMBAT_COMMAND_ACK',attack.data.reason);
+  const settled=await canonical();
+  assert.equal(W.find(settled,enemyId),null);
+  const receipt=Finale.perfectFinaleReceipt(settled,hero);
+  assert.deepEqual(receipt.attacked,[enemyId]);
+  assert.equal(receipt.steps,1);
+  assert.equal(Boolean(receipt.footwork),weapon==='EQ003');
+  const move=await a.rpc('MECHANICS_COMMAND','PERFECT_FINALE_CONTINUE_1061',{
+   finaleId,tileKey:'2,0',...(receipt.footwork?{footworkId:receipt.footwork.id}:{}),
+  });
+  assert.equal(move.type,'MECHANICS_COMMAND_ACK',move.data.reason);
+  for(const game of [await canonical(),await restored()]){
+   const body=S.body(game,hero);
+   assert.equal(body.actions,0);
+   assert.equal(body.x,2);
+   assert.deepEqual(body.discard,[card]);
+   assert.equal(Finale.perfectFinaleReceipt(game,hero).steps,weapon==='EQ011'?2:1);
+   assert.equal(game.heroAbilityRuntime3362?.round?.['Lucien::Fancy Footwork'],weapon==='EQ011'?undefined:game.round);
+  }
  }
 });
 

@@ -2010,6 +2010,8 @@ function lungingStrikeRubblePlan1061(g,h,{cardUid,tileKey,enemyId}={}){
  const card=copies.length===1&&copies[0];
  if(card?.id!=='H015-002'||card.cost!==1||card.speed!=='Action'||card.category!=='Attack')
   return {error:`Choose the actual ${name} card in your hand.`};
+ const vanguardError=W.S.vanguardFreeMoveError1061(g,h,card.id);
+ if(vanguardError)return {error:vanguardError};
  if(W.wargHunterAttackBlocked(g,h))return {error:W.wargHunterSlowReload};
  const from=key(position(g,h)),origin=g.tiles?.[from],moveError1061=moveError(g,h);
  if(moveError1061||unit.partyMoveBlocked1058?.round===g.round)return {error:moveError1061||'Your movement has ended for this turn.'};
@@ -2228,6 +2230,7 @@ function stormBladesAdvance(g,h,tileKey,context={}){
 const fancyFootworkKey='Lucien::Fancy Footwork';
 function perfectFinaleFootworkMoves(g,h,offer=perfectFinaleReceipt(g,h)?.footwork){
  if(!offer||key(position(g,h))!==offer.tileKey||g.heroAbilityRuntime3362?.round?.[fancyFootworkKey]===g.round)return [];
+ if(enemyRules1074().S.wearWeapon(g,h,'EQ011'))return [];
  return perfectFinaleMoves(g,h,0,{damagedEnemyId:offer.enemyId});
 }
 function continuePerfectFinale(g,h,args={},context={}){

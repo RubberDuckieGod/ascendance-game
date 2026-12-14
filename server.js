@@ -1873,6 +1873,8 @@ function claimTowerMove1061(g,h,actor,ev,amount){
  return null;
 }
 function heavySwingMoveError1061(g,h,actor,ev,cost){
+ const vanguardError=!ev.forced&&statusRules33627.vanguardFreeMoveError1061(g,h,ev.attackLinkedMove1061);
+ if(vanguardError)return vanguardError;
  const free=ev.heavySwingFree1061===true,grant=ev.moveGrant1061;
  if(grant!==undefined){
   const available=grant==='LT140'?searchShortcut1061.pathfinderPlan(g,h,ev.toKey):grant==='SD033'&&searchShortcut1061.available(g,h);

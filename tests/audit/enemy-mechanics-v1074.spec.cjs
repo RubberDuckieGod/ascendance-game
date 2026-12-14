@@ -4416,6 +4416,53 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const phase of ['before','after'])test(
+ `EQ011 Heavy Swing ${multi?'hosted':'solo'} blocks the free Move ${phase} the Attack and permits a paid Move`,async({browser},info)=>{
+ const preAttack=phase==='before',hero=preAttack?'Lucien':'Aldric',ally=preAttack?'Aldric':'Lyra';
+ const cardId=preAttack?'H015-002':'H001-002',name=preAttack?'Lunging Strike':'Longsword Strike';
+ const room=await setup(browser,{party:multi?[hero,ally]:[hero],actor:hero,turnActions:{[hero]:3},
+  equipped:{[hero]:{Weapon:'EQ011'}},cards:{[hero]:[cardId]},heroes:{[ally]:{key:'-2,0'}},
+  enemies:[{id:'E001',key:preAttack?'1,0':'0,0',patch:{hp:preAttack?30:1,max:preAttack?30:1,armor:0}}]},multi);
+ const [owner]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(hero=>{
+  const body=ascStatusRules33627.body(g,hero),base=ascStatusRules33627.position(g,hero);
+  const zone=(legacy,extra)=>hero==='Aldric'?g[legacy]:body[extra];
+  return {pos:[base.x,base.y],actions:body.actions,weapon:g.equipped[hero].Weapon,
+   hand:zone('heroHand','hand').map(row=>row.uid),discard:zone('heroDiscard','discard').map(row=>row.uid),
+   foes:ascEnemyWorld1074.all(g).map(({en})=>en.hp)};
+ },hero);
+ const observe=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ const hand=owner.locator(preAttack?'#runtimeHeroHand':'#hand');
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({pos:[0,0],actions:3,weapon:'EQ011',hand:[expect.any(String)],discard:[],foes:[preAttack?30:1]});
+  await hand.getByRole('button',{name:`${name} · 1`,exact:true}).click();
+  await expect(owner.locator('#log')).toContainText('Heavy Swing prevents this free Move linked to the Attack');
+  await expect(owner.getByRole('dialog',{name:preAttack?'Lunging Strike: choose a destination':'Longsword Strike: Choose a Location to move to',exact:true})).toHaveCount(0);
+  const blocked=preAttack?before:{...before,actions:2,hand:[],discard:[uid],foes:[]};
+  await observe(blocked);
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const moved={...blocked,pos:[1,0],actions:blocked.actions-1};
+  await observe(moved);
+  if(preAttack){
+   await owner.locator('#attack').click();
+   await observe({...moved,actions:1,foes:[expect.any(Number)]});
+   await expect.poll(async()=>(await read(owner)).foes[0]).toBeLessThan(30);
+   expect((await read(owner)).hand).toEqual([uid]);
+  }
+  const settled=await read(owner);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await observe(settled);
+  expect(prompts).toEqual([]);
+  await info.attach('greatsword-vanguard-heavy-swing',{body:JSON.stringify({multi,phase,before,blocked,settled}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: H015-002 Lunging Strike chooses a named destination and exactly one Enemy`,async({browser},info)=>{
  const hero='Lucien',tiles={
   '0,0':{edges:{W:true,E:true,N:true}},
