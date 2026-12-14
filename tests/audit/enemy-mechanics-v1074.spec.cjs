@@ -15857,6 +15857,7 @@ for(const hosted of [false,true])test(
 
 for(const hosted of [false,true])test(
  `EN008 ${hosted?'hosted':'solo'} paid Road Search awards one source-matched Fleeing Refugees Loot copy`,async({browser},info)=>{
+ test.setTimeout(65000);
  const uid='native-fleeing-refugees',searchUid='native-road-arrows-in-bark',stock=['LT013','LT052','LT118','LT052'];
  const severity=hosted?2:1;
  const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
@@ -15878,10 +15879,19 @@ for(const hosted of [false,true])test(
   await owner.locator('#search').click();
   await expect.poll(()=>state(owner)).toMatchObject({actions:2,search:{uid:searchUid}});
   await owner.locator('#resolveSearch').click();
-  await expect.poll(()=>state(owner)).toMatchObject({actions:2,searches:1,search:null,
-   encounter:{uid,source:'Search Card',severity},stock,linen:[0,0],discard:[]});
+  const handoff={actions:2,searches:1,search:null,encounter:{uid,source:'Search Card',severity},
+   stock,linen:[0,0],discard:[]};
+  await expect.poll(()=>state(owner)).toMatchObject(handoff);
+  await expect(owner.locator('#searchDraw')).toBeHidden();
+  let reopenedHandoff=null;
+  if(hosted){
+   await expect(room.pages[1].locator('#resolveEnc')).toBeHidden();
+   await reload(room);
+   await expect.poll(()=>state(owner)).toMatchObject(handoff);
+   await expect(owner.locator('#searchDraw')).toBeHidden();
+   reopenedHandoff=await state(owner);
+  }
   await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
-  if(hosted)await expect(room.pages[1].locator('#resolveEnc')).toBeHidden();
   await owner.locator('#resolveEnc').click();
   const recipient=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
   await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
@@ -15893,7 +15903,7 @@ for(const hosted of [false,true])test(
    await reload(room,0,{claimTurn:false});
    await expect.poll(()=>state(room.pages[0])).toMatchObject(after);
   }
-  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,final:await state(room.pages[0])}),
+  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
    contentType:'application/json'});
  }finally{await room.close()}
 });

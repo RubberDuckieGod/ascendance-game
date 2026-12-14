@@ -4980,6 +4980,21 @@ for(const [cardId,title,price] of [['H010-001','Precision Bolt',1],['H010-002','
   assert.deepEqual(saved.arcaneBallistaExhausted1061,{[copyKey]:true});
   assert.equal(actions(saved),actions(initial)-price);
   assert.ok(!H.grandReceipt(saved,hero));
+  if(cardId==='H010-002'){
+   const [choice]=H.passiveChoices(saved,hero);
+   assert.equal(choice?.type,'repeatingShot1061');
+   const paused=await pay(a,{id:'MIRA-PENDING-REPEATING-SHOT',cardId:follow.id,cardUid:follow.uid});
+   assert.equal(paused.type,'MECHANICS_COMMAND_REJECTED');
+   assert.match(paused.data.reason,/Resolve the card movement First Visit/);
+   const kept=await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',
+    {id:'MIRA-REPEATING-KEEP-HAND',choiceId:choice.id,discardUid:null});
+   assert.equal(kept.type,'MECHANICS_COMMAND_ACK',kept.data.reason);
+   const afterChoice=await read();
+   assert.deepEqual(H.passiveChoices(afterChoice,hero),[]);
+   assert.deepEqual(afterChoice.heroRuntimeStates.Mira.hand,saved.heroRuntimeStates.Mira.hand);
+   assert.deepEqual(afterChoice.arcaneBallistaExhausted1061,saved.arcaneBallistaExhausted1061);
+   assert.equal(actions(afterChoice),actions(saved));
+  }
   assert.match((await pay(a,{id:'MIRA-EXHAUSTED-PAYMENT',cardId:follow.id,cardUid:follow.uid})).data.reason,/Exhausted/);
   if(cannon){
    const credential=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
