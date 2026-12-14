@@ -12224,12 +12224,46 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  for(const id of ['banner-1','banner-2','banner-3'])assert.equal((await pay(lyra,id)).type,'TURN_COMMAND_ACK');
  assert.equal((await pay(lyra,'banner-1')).data.duplicate,true);
  assert.equal((await aldric.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await pay(aldric,'banner-4')).data.reason,/Banner destruction could not be saved/);
+  const rollback=(await aldric.canonical()).data.game;
+  assert.equal(rollback.q012BannerAuthority1061.remaining,1);
+  assert.equal(W.state(rollback).pending.some(W.isQ012FinalBannerActivation),false);
+ }finally{fs.rmdirSync(file+'.tmp')}
  const lastPayment=await pay(aldric,'banner-4');
  assert.equal(lastPayment.type,'TURN_COMMAND_ACK',lastPayment.data.reason);
  canonical=(await aldric.canonical()).data;
  assert.equal(canonical.game.q012BannerAuthority1061.remaining,0);
  assert.equal(canonical.game.campaign.genericQuest.counters.banners,0);
  assert.deepEqual(canonical.game.q012BannerAuthority1061.payments.map(row=>row.hero),['Lyra','Lyra','Lyra','Aldric']);
+ const king=one(canonical.game),enemyId=king.roomEnemyId3301;
+ const pending=W.state(canonical.game).pending.filter(W.isQ012FinalBannerActivation);
+ assert.equal(pending.length,1);
+ assert.equal(pending[0].actor,'Aldric');
+ assert.equal(W.find(canonical.game,pending[0].targetUid).en,king);
+ const sourceHash1074=C.source.sha256,request={enemyId:pending[0].targetUid,sourceHash1074};
+ const rejected=await lyra.wait(lyra.send('ENEMY_ACTIVATION_REQUEST1074',request),
+  msg=>msg.type==='ENEMY_ACTIVATION_REJECTED1074');
+ assert.match(rejected.data.reason,/assigned player/);
+ const job=(await aldric.wait(aldric.send('ENEMY_ACTIVATION_REQUEST1074',request),
+  msg=>msg.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.deepEqual(job.effect,pending[0]);
+ const updated=copy(job.state),returned=W.find(updated.game,enemyId).en;
+ W.state(updated.game).pending=W.state(updated.game).pending.filter(effect=>effect.id!==job.effect.id);
+ const submit=()=>aldric.wait(aldric.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,
+  enemyId:job.enemyId,sourceHash1074,state:updated}),msg=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(msg.type));
+ assert.match((await submit()).data.reason,/Finish the Goblin King’s final Banner activation/);
+ returned.statusEnemySerial33627=Number(king.statusEnemySerial33627||0)+1;
+ W.activationStart(updated.game,returned);
+ W.activationEnd(updated.game,returned);
+ assert.equal((await submit()).type,'ENEMY_ACTIVATION_ACK1074');
+ assert.equal((await submit()).data.duplicate,true);
+ assert.equal((await pay(aldric,'banner-4')).data.duplicate,true);
+ canonical=(await aldric.canonical()).data;
+ assert.equal(one(canonical.game).statusEnemySerial33627,returned.statusEnemySerial33627);
+ assert.equal(W.state(canonical.game).pending.some(W.isQ012FinalBannerActivation),false);
  assert.match((await patch(aldric,completion(canonical))).data.reason,/Defeat the Goblin King/);
  assert.equal((await aldric.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true})).type,'TURN_COMMAND_ACK');
  const killed=await hit(aldric,2,{attackerId:'Aldric'});
@@ -12237,7 +12271,7 @@ test('Q012 room awards one Ancient Banner after four paid Banners and an actual 
  assert.equal(killed.event.afterDamage,2);
  canonical=(await aldric.canonical()).data;
  assert.equal(canonical.game.q012GoblinKingDefeat1061.uid,one(initial.game).roomEnemyId3301);
- const claim=completion(canonical),file=path.join(dir,name+'.json');
+ const claim=completion(canonical);
  fs.mkdirSync(file+'.tmp');
  assert.match((await patch(aldric,claim)).data.reason,/victory could not be saved/);
  fs.rmdirSync(file+'.tmp');
