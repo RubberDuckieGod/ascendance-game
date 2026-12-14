@@ -7,6 +7,7 @@ const Starter=require('./starter-counter-1061.js');
 const World=require('../public/enemy-world-v1074.js');
 const Status=require('../public/status-rules-33627.js');
 const HeroAttack=require('../public/enemy-hero-attack-v1074.js');
+const FightingSpear=require('../public/fighting-spear-1061.js');
 const Lighting=require('../public/lighting-loot-rules-1061.js');
 const Bow=require('../public/world-tree-bow-1061.js');
 const Maul=require('../public/maul-of-the-mountain-1061.js');
@@ -58,66 +59,86 @@ function dragonLanceDeclaration(game,enemyId,witness,{immediateEnemyId=null}={})
   ...(route?{route:structuredClone(route)}:{})};
 }
 
+function fightingSpearDeclaration(game,enemyId,witness){
+ const {hitId,heroKey,enemyKey,route}=witness||{},source=World.find(game,enemyId,false);
+ if(!identifier(hitId)||!FightingSpear.weapon(game,hero)||!source||source.en.roomEnemyId3301!==enemyId||
+    !Status.canEnemyTarget(game,hero)||Status.actionError(Status.body(game,hero),{duringTurn:false})||
+    heroKey!==enemyKey||!FightingSpear.regularRaiderEntry(game,source.en,hero,route)||
+    enemyEntryRoute(game,enemyId,route,{planned:true})?.at(-1)!==heroKey||
+    !hitFromActivation(game,{enemy:source.en,printed:World.C.byId.E001},hitId,false))return null;
+ const activationToken=hitId.slice(0,hitId.lastIndexOf('/'));
+ if(hitId!==activationToken+'/1')return null;
+ return {hitId,activationToken,heroKey,enemyKey,route:[...route]};
+}
+
 const conditionNames=rows=>Array.isArray(rows)?rows.map(Status.name).sort():[];
-function settleDragonLance(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061}){
- const declaration=play.dragonLanceUncanny1061;
- const verified=dragonLanceDeclaration(game,play.enemyId,declaration,{immediateEnemyId:immediate?play.enemyId:null});
+function settleNamedReach(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061,onKeepBack1061,keepBackUsed1061}){
+ const spear=play.fightingSpearEntry1061,weapon=spear?'EQ132':lanceId,name=spear?'Fighting Spear':'Dragon Lance';
+ const declaration=spear||play.dragonLanceUncanny1061;
+ const verified=spear?!immediate&&fightingSpearDeclaration(game,play.enemyId,declaration):
+  dragonLanceDeclaration(game,play.enemyId,declaration,{immediateEnemyId:immediate?play.enemyId:null});
  const {payment,attack,heroHp,heroKey,heroConditions,sourceKey,sourceConditions,enemyId,enemyKey,enemyHpBefore,enemyHpAfter,
   enemyConditions,incoming,afterDamage,beforeState}=strike;
  if(!verified||!isDeepStrictEqual(verified,declaration)||beforeState?.activationToken!==verified.activationToken||
     enemyId!==play.enemyId||heroKey!==verified.heroKey||sourceKey!==verified.enemyKey||enemyKey!==verified.enemyKey||
     attack?.attackerId!==hero||attack.attackerKind!=='hero'||attack.isAttack!==true||attack.weaponAttack!==true||
-    attack.weaponId!==lanceId||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
+    attack.weaponId!==weapon||attack.equipmentCard1061!=='BASIC'||attack.ranged!==false||attack.damageType!=='Physical'||
     !identifier(attack.eventId)||attack.equipmentRider1061||attack.grant)
-  return invalid('Dragon Lance Uncanny Reflexes requires the approved original Enemy activation and its paid Basic Weapon Attack.');
+  return invalid(`${name} Uncanny Reflexes requires the approved original Enemy activation and its paid Basic Weapon Attack.`);
  const trial=structuredClone(game),worker=Status.body(trial,hero),entry=World.find(trial,enemyId,false),enemy=entry.en;
  if(!immediate)trial.phase='World Phase';
- if(heroHp>Number(worker.hp)||payment.before>Number(worker.actions)||payment.attackOnly!==Number(worker.attackOnlyActions||0)||
+ if(heroHp>Number(worker.hp)||payment.before>Number(worker.actions)||spear&&payment.before!==play.actionsBefore||
+    payment.attackOnly!==Number(worker.attackOnlyActions||0)||
     enemyHpBefore!==Number(enemy.hp)||!points(enemyHpAfter)||!points(afterDamage)||enemyHpBefore-enemyHpAfter!==afterDamage||
-    !Array.isArray(enemyConditions))return invalid('Dragon Lance Uncanny Reflexes must use the verified Health and Reaction payment.');
+    !Array.isArray(enemyConditions))return invalid(`${name} Uncanny Reflexes must use the verified Health and Reaction payment.`);
  Status.breakConcealment(worker);
  Status.breakConcealment(enemy);
  if(!isDeepStrictEqual(conditionNames(heroConditions),conditionNames(worker.conditions))||
     !isDeepStrictEqual(conditionNames(sourceConditions),conditionNames(enemy.conditions))||
     !isDeepStrictEqual(conditionNames(enemyConditions),conditionNames(enemy.conditions)))
-  return invalid('Dragon Lance Uncanny Reflexes must use the original Hero and Enemy Conditions.');
+  return invalid(`${name} Uncanny Reflexes must use the original Hero and Enemy Conditions.`);
  placeEnemy(trial,entry,enemyKey);
  (enemy.enemyState1074??={}).activationToken=verified.activationToken;
  worker.hp=heroHp;
  worker.actions=payment.after;
  const paid=trial.lyraHand.splice(trial.lyraHand.findIndex(card=>card.uid===play.receipt.cardUid),1)[0];
  (trial.lyraDiscard??=[]).push(paid);
- const eventId=attack.eventId,frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:lanceId,
+ const eventId=attack.eventId,frame={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:weapon,
   equipmentCard1061:'BASIC',ranged:false,melee:true,damageType:'Physical',eventId};
- if(!World.dragonLanceBasicAttack(trial,enemy,frame)||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
+ const inReach=spear?World.equipmentMeleeReachTarget(trial,hero,enemyKey):World.dragonLanceBasicAttack(trial,enemy,frame);
+ if(!inReach||Status.isConcealed(enemy)||World.wargHunterAttackBlocked(trial,hero,eventId)||
     World.A.redirectTarget(World.context(trial,enemy,{attack:frame,preview:true}),frame).redirectUid)
-  return invalid('The original attacker must remain a legal Dragon Lance Reach target.');
+  return invalid(`The original attacker must remain a legal ${name} Reach target.`);
  const result=withRules(trial,()=>{
   const value=HeroAttack.resolve(trial,hero,{key:enemyKey},{primaryWeaponOnly:true,enemy,starterEventId:eventId}).attackValue;
   const exposed=Number(Status.has(enemy,'Exposed'))*(1+Number(!!trial.shadowSignal));
   const expected=Math.max(1,value+exposed-World.enemyAttackPenalty(trial,enemy,frame)-World.effectiveEnemyArmor(trial,enemy,frame));
-  if(incoming!==expected)return invalid('Dragon Lance Uncanny Reflexes must use its canonical Attack value and the original Enemy’s Armor.');
+  if(incoming!==expected)return invalid(`${name} Uncanny Reflexes must use its canonical Attack value and the original Enemy’s Armor.`);
   const etched=HeroAttack.etchedWeaponAttack(trial,hero,{tileKey:enemyKey,basic:true});
   return World.damageEnemy(trial,enemy,expected,etched?{...frame,etchedWeapon1061:etched}:frame,{dragonfireAttack:false});
  });
  if(result.error)return result;
  if(result.damage!==afterDamage||Number(enemy.hp)!==enemyHpAfter)
-  return invalid('The Dragon Lance counterattack must match the original Enemy’s defenses.');
+  return invalid(`The ${name} counterattack must match the original Enemy’s defenses.`);
  const cardUid=play.receipt.cardUid,primaryDamage=Number(result.actual),defeated=result.defeated===true&&primaryDamage>=enemyHpBefore;
  const proof={hero,enemyId,activationToken:verified.activationToken,cardUid,attack:frame,hpBefore:enemyHpBefore,hpAfter:enemyHpAfter,
   primaryDamage,defeated,fromKey:heroKey};
  const ember=allowDragonfire&&withRules(trial,()=>World.resolveDragonfire(trial,enemy,hero,result.damage,eventId));
  const resolve=enemy.hp===0?divineResolve?.(trial,hero,enemy):null;
  if(defeated)trial.tiles[enemyKey].enemies=trial.tiles[enemyKey].enemies.filter(unit=>unit!==enemy);
- onDragonLanceUncanny1061?.(trial,proof);
+ if(spear){
+  FightingSpear.enter(trial,{enemyId:entry.uid,tileKey:heroKey});
+  const offer=!keepBackUsed1061&&FightingSpear.record(trial,hero,enemy,{offerId:eventId,damage:primaryDamage},true);
+  if(offer)onKeepBack1061?.(trial,offer);
+ }else onDragonLanceUncanny1061?.(trial,proof);
  return {strike:{hero,cardUid,eventId,sourceEnemyId:enemyId,targetId:enemyId,beforeHp:enemyHpBefore,afterHp:enemyHpAfter,damage:afterDamage},
-  dragonLanceUncanny1061:proof,...(resolve?{divineResolve:resolve}:{}),
+  [spear?'fightingSpearUncanny1061':'dragonLanceUncanny1061']:proof,...(resolve?{divineResolve:resolve}:{}),
   ...(ember?{dragonfire:{hero,receipt:trial[World.dragonfireField][hero],targetId:enemyId,
    baseHp:enemyHpAfter,afterHp:Number(enemy.hp),damage:ember.damage}}:{})};
 }
 
 function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,allowDragonfire=false,flamingLongswordUses=[],vampiricUses=[],
- priorSteelDamage=[],divineResolve,onDragonLanceUncanny1061}={}){
+ priorSteelDamage=[],divineResolve,onDragonLanceUncanny1061,onKeepBack1061,keepBackUsed1061}={}){
  if(!identifier(play?.id)||play?.receipt?.optionId!=='counter'||!identifier(play.receipt.cardUid)||
     !identifier(strike?.sourceEnemyId)||strike.sourceEnemyId!==play.enemyId){
   return invalid('Uncanny Reflexes requires Lyra’s accepted counterattack against the declaring Enemy.');
@@ -136,8 +157,9 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
     !Array.isArray(heroConditions)||!Array.isArray(sourceConditions)){
   return invalid('Uncanny Reflexes requires Lyra and the original attacking Enemy in revealed Locations.');
  }
- if(attack?.weaponId===lanceId||play.dragonLanceUncanny1061&&attack?.weaponAttack===true)
-  return settleDragonLance(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061});
+ if(play.fightingSpearEntry1061||attack?.weaponId==='EQ132'||attack?.weaponId===lanceId||
+    play.dragonLanceUncanny1061&&attack?.weaponAttack===true)
+  return settleNamedReach(game,play,strike,{withRules,immediate,allowDragonfire,divineResolve,onDragonLanceUncanny1061,onKeepBack1061,keepBackUsed1061});
  const enemy=target.en,printed=World.C.byId[World.enemyId(enemy)];
  const max=Math.max(Number(enemy.hp),Number(enemy.max||0),Number(enemy.maxHp||0),printed?.maxHp||0);
  if(attack?.attackerId!==hero||attack.isAttack!==true||!identifier(attack.eventId)||
@@ -252,4 +274,4 @@ function settle(game,play,strike,{withRules=(_,apply)=>apply(),immediate=false,a
   baseHp:enemyHpAfter,afterHp:Number(actual.hp),damage:ember.damage}}:{})};
 }
 
-module.exports={activeVampiricTurn,dragonLanceDeclaration,settle};
+module.exports={activeVampiricTurn,dragonLanceDeclaration,fightingSpearDeclaration,settle};

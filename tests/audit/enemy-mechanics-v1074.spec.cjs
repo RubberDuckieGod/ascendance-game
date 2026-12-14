@@ -12471,6 +12471,70 @@ for(const hosted of [false,true])test(`EQ033 ${hosted?'hosted':'solo'} Enemy-pha
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(`EQ132 ${hosted?'hosted':'solo'} Keep Back follows a paid Uncanny Reflexes after a regular Raider enters during its activation`,async({browser},info)=>{
+ const hero='Lyra',cardId='H002-010',origin='1,0',heroSite='0,0';
+ const room=await setup(browser,{quest:'Q003',party:hosted?['Aldric',hero]:[hero],actor:hero,
+  cards:{Lyra:[cardId]},deckCards:{Lyra:['H002-001','H002-002','H002-003','H002-004','H002-005','H002-006']},
+  equipped:{Lyra:{Weapon:'EQ132',Armor:'EQ081',Shield:null}},heroes:{Lyra:{key:heroSite,hp:8,maxHp:8},Aldric:{key:'-2,0'}},
+  tiles:{[heroSite]:{name:'Lyra’s Road'},[origin]:{name:'Eastern Approach'},'-1,0':{name:'Western Approach'}},
+  enemies:[{id:'E001',key:origin},{id:'E004',key:'3,0',patch:{conditions:['Stunned']}}]},hosted);
+ const [worker,peer]=room.pages,owner=peer||worker;
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,raider=W.all(g).find(({en})=>W.enemyId(en)==='E001');
+  return {round:g.round,raider:raider&&{id:raider.en.roomEnemyId3301||raider.uid,tile:raider.key,hp:raider.en.hp},
+   held:g.lyraHand.find(card=>card.id==='H002-010')?.uid??null,
+   discard:g.lyraDiscard.filter(card=>card.id==='H002-010').map(card=>card.uid),actions:g.lyra.actions,
+   spear:g.equipped.Lyra.Weapon};
+ });
+ try{
+  const initial=await read(worker);
+  expect(initial).toMatchObject({round:3,spear:'EQ132',held:expect.any(String),discard:[],raider:{tile:origin,hp:6},actions:3});
+  await worker.evaluate(enemyId=>{
+   const W=ascEnemyWorld1074,move=window.extraEnemyEntryReactionWindow,damage=W.damageEnemy;
+   const runtime=window.ascEnemyRuntime1074,counter=runtime.uncannyReflexesStrike;
+   const log=enemyAudit1074.fightingSpearRegular={entries:[],hits:[],errors:[]};
+   runtime.uncannyReflexesStrike=async function(){
+    try{return await counter.apply(this,arguments);}
+    catch(error){log.errors.push(String(error));throw error;}
+   };
+   window.extraEnemyEntryReactionWindow=function(enemy,point,route){
+    if((enemy.roomEnemyId3301||W.uid(g,enemy))===enemyId)log.entries.push({enemyId,round:g.round,phase:g.phase,route,tile:W.key(point)});
+    return move.apply(this,arguments);
+   };
+   W.damageEnemy=function(game,enemy,amount,attack){
+    const hp=enemy.hp,result=damage.apply(this,arguments);
+    if((enemy.roomEnemyId3301||W.uid(game,enemy))===enemyId&&attack.attackerId==='Lyra')log.hits.push({enemyId,from:hp,to:enemy.hp,actions:game.lyra.actions});
+    return result;
+   };
+  },initial.raider.id);
+  const completion=finishRound(room);completion.catch(()=>{});
+  await expect(uncannyReflexesPicker(owner)).toBeVisible({timeout:25000});
+  const entry=await worker.evaluate(()=>enemyAudit1074.fightingSpearRegular.entries);
+  expect(entry).toEqual([expect.objectContaining({enemyId:initial.raider.id,round:3,route:[origin,heroSite],tile:heroSite})]);
+  await answerUncannyReflexes(owner,'counter');
+  await expect.poll(()=>worker.evaluate(()=>{
+   const {hits,errors}=enemyAudit1074.fightingSpearRegular;
+   return hits.length||errors[0]||0;
+  })).toBe(1);
+  const witness=await worker.evaluate(()=>enemyAudit1074.fightingSpearRegular);
+  expect(witness.hits).toEqual([expect.objectContaining({enemyId:initial.raider.id,from:6,actions:2})]);
+  expect(witness.hits[0].to).toBeGreaterThan(0);
+  expect(witness.hits[0].to).toBeLessThan(6);
+  await info.attach('fighting-spear-regular-entry-and-paid-reflexes',{body:JSON.stringify({initial,witness}),contentType:'application/json'});
+  const picker=page=>page.getByRole('dialog',{name:'Fighting Spear — Keep Back',exact:true})
+   .or(page.getByRole('group',{name:'Fighting Spear — Keep Back',exact:true}));
+  await expect(picker(owner)).toBeVisible();
+  if(peer)await expect(picker(worker)).toHaveCount(0);
+  await picker(owner).getByRole('button',{name:'Eastern Approach',exact:true}).click();
+  expect(await completion).toBe(4);
+  const expected={round:4,held:null,discard:[initial.held],raider:{id:initial.raider.id,tile:origin,hp:witness.hits[0].to}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await info.attach('fighting-spear-regular-push-restored',{body:JSON.stringify(await read(owner)),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const [hosted,stealth] of [[false,false],[true,false],[true,true]])test(`EQ033 ${hosted?'hosted':'solo'} Uncanny Reflexes ${stealth?'keeps Stealth without Skewer':'opens named Skewer from a lethal Lance counterattack'}`,async({browser},info)=>{
  const hero='Lyra',cardId='H002-010',weapon='EQ033',destination='1,0';
  const room=await setup(browser,{party:hosted?['Aldric',hero]:[hero],actor:hero,phaseLance1061:true,
@@ -21802,4 +21866,75 @@ for(const hosted of [false,true])for(const scope of ['Attack','Perfect Form','Wi
   }
   await info.attach('inner-focus-physical-consumer',{body:JSON.stringify({hosted,scope,armed,settled,picked}),contentType:'application/json'});
  }finally{await room.close()}
+});
+
+for(const [multi,accept] of [[false,true],[false,false],[true,true]])test(
+ `H010-017 ${multi?'hosted':'solo'} native Energy Shield ${accept?'prevents':'declines'} an actual Goblin Attack on Aldric`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Mira'],actor:'Aldric',turnActions:{Aldric:1,Mira:1},
+  heroes:{Aldric:{hp:9,maxHp:14},Mira:{hp:10,maxHp:10}},cards:{Mira:['H010-017']},
+  equipped:{Aldric:{Armor:'EQ093',Shield:'EQ079'}},enemies:[{id:'E001'}]},multi);
+ const [worker,owner=worker]=room.pages,systemDialogs=[];
+ const read=page=>page.evaluate(()=>{
+  const mira=runtimeHeroState('Mira');
+  return {round:g.round,health:heroCurrentHp('Aldric'),actions:mira.actions,
+   hand:mira.hand.filter(card=>card.id==='H010-017').map(card=>card.uid),
+   discard:mira.discard.filter(card=>card.id==='H010-017').map(card=>card.uid)};
+ });
+ let phase;
+ try{
+  for(const page of room.pages){
+   page.removeAllListeners('dialog');
+   page.on('dialog',dialog=>{systemDialogs.push(dialog.message());return dialog.dismiss()});
+   await page.evaluate(()=>{
+    Math.random=()=>0.5;
+    const rule=ascEnergyShield1061,play=rule.play;
+    enemyAudit1074.energyShieldPlays=[];
+    rule.play=function(game,receipt){
+     const before=heroActionCount('Mira'),health=heroCurrentHp('Aldric'),result=play.apply(this,arguments);
+     if(result)enemyAudit1074.energyShieldPlays.push({before,after:heroActionCount('Mira'),health,result});
+     return result;
+    };
+   });
+  }
+  const before=await read(owner),[cardUid]=before.hand;
+  expect(before).toMatchObject({health:9,actions:1,hand:[expect.any(String)],discard:[]});
+  phase=multi?finishRound(room):worker.evaluate(async()=>{
+   g.phase='Enemy Phase';
+   await ascEnemyRuntime1074.activate(g.tiles['0,0'].enemies[0]);
+  });
+  const aldricChoice=worker.locator('#reactionOverlay');
+  await expect(aldricChoice).toContainText('Goblin Raider is attacking Aldric');
+  await aldricChoice.getByRole('button',{name:'Decline',exact:true}).click();
+  const picker=owner.getByRole('dialog',{name:'Energy Shield',exact:true});
+  await expect(picker).toContainText('Goblin Raider');
+  await expect(picker).toContainText('Aldric');
+  if(multi)await expect(worker.locator('#reactionOverlay')).toBeHidden();
+  await expect.poll(()=>read(owner)).toEqual(before);
+  await picker.getByRole('button',{name:accept?'Play Energy Shield (1 Action)':'Decline Reaction',exact:true}).click();
+  await phase;
+  const after=await read(owner);
+  const played=(await Promise.all(room.pages.map(page=>page.evaluate(()=>enemyAudit1074.energyShieldPlays)))).flat();
+  if(accept){
+   expect(played).toEqual([{before:1,after:0,health:9,result:{target:'Aldric',location:'0,0',cardUid,cost:1,
+    damage:expect.any(Number),remaining:0}}]);
+   expect(played[0].result.damage).toBeGreaterThan(0);
+   expect(played[0].result.damage).toBeLessThanOrEqual(2);
+   expect(after).toMatchObject({health:9,hand:[],discard:[cardUid]});
+  }else{
+   expect(played).toEqual([]);
+   expect(after).toMatchObject({actions:1,hand:[cardUid],discard:[]});
+   expect(after.health).toBeLessThan(before.health);
+  }
+  if(multi){
+   const saved=await canonical(owner);
+   expect(saved.energyShieldProof1061).toBeUndefined();
+   expect(saved.heroRuntimeStates.Mira.discard.filter(card=>card.uid===cardUid)).toHaveLength(1);
+   await reload(room,1,{claimTurn:false});
+   const rejoined=await canonical(owner);
+   expect(rejoined.heroRuntimeStates.Mira.discard.filter(card=>card.uid===cardUid)).toHaveLength(1);
+  }else await reload(room);
+  await expect.poll(()=>read(owner)).toEqual(after);
+  expect(systemDialogs).toEqual([]);
+  await info.attach('h010-017-ordinary-energy-shield',{body:JSON.stringify({multi,accept,before,after,played}),contentType:'application/json'});
+ }finally{await room.close();await phase?.catch(()=>{})}
 });

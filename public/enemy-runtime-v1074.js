@@ -713,7 +713,8 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const lanceActivation=lanceExchange?.lanceActivation;
  const glaiveRiposte=counterHit&&event.weaponId==='EQ035'&&event.weaponAttack===true&&!event.equipmentRider1061?
   postDamageStrike.glaiveRiposte:null;
- const verifiedWeaponCounter=lanceActivation||glaiveRiposte;
+ const spearEntry=event.weaponId==='EQ132'&&event.weaponAttack===true&&counter?.spearEntry;
+ const verifiedWeaponCounter=lanceActivation||spearEntry||glaiveRiposte;
  const counterConditions=verifiedWeaponCounter?copy(S.body(gg,event.attackerId)?.conditions||[]):null;
  if(verifiedWeaponCounter){
   const armor=W.effectiveEnemyArmor(gg,en,event),exposed=Number(S.has(en,'Exposed'))*(1+Number(!!gg.shadowSignal));
@@ -1022,7 +1023,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const phaseEnemyConditions=phaseStrike?copy(en.conditions||[]):null;
  const counterBefore=counter&&{enemyId:en.roomEnemyId3301,enemyKey:W.find(gg,en).key,enemyHpBefore:num(en.hp),
   enemyConditions:copy(en.conditions||[]),heroKey:W.key(S.position(gg,'Lyra')),heroHp:num(S.body(gg,'Lyra').hp),
-  heroConditions:lanceConditions??copy(S.body(gg,'Lyra').conditions||[])};
+  heroConditions:counterConditions??copy(S.body(gg,'Lyra').conditions||[])};
  const deferNightglassEclipse=online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301?wearer=>{
   // Keep prior Hero-ledger visibility until the canonical Eclipse result arrives.
   // Its generic concealment delta otherwise races the server's Fade grant.
@@ -1267,7 +1268,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
   ...(counter.vampiric?{vampiricWeapon1061:counter.vampiric,vampiricTurn1061:counter.vampiricTurn}:{}),
   attack:{attackerId:event.attackerId,eventId:event.eventId,isAttack:event.isAttack,
    weaponAttack:event.weaponAttack===true,ranged:event.ranged,damageType:event.damageType,
-   ...(lanceActivation?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
+   ...(lanceActivation||spearEntry?{attackerKind:event.attackerKind,weaponId:event.weaponId,equipmentCard1061:'BASIC'}:{}),
    ...(event.weaponId==='EQ054'?{weaponId:event.weaponId}:{}),
    ...(event.arcaneBallista1061?{weaponId:event.weaponId,arcaneBallista1061:event.arcaneBallista1061}:{}),
    ...(event.etchedWeapon1061?{etchedWeapon1061:event.etchedWeapon1061}:{}),
@@ -1945,6 +1946,7 @@ async function resolveAttack(en,target,meta={}){
     if(!lr||G()!==gg)return;
     const lanceActivation=lr.counter&&currentLanceCounterActivation1061(gg,en,'Lyra');
     if(lanceActivation)lr.lanceHitId1061=enemyHitId1061(en,lanceActivation);
+    if(lr.counter)lr.spearEntry1061=keepBackEntryWitness1061(gg,en);
     lyraReaction=lr;
     if(lr.ended){log(`${en.name}'s Attack against Lyra ends before damage.`);}
     else{
@@ -2303,6 +2305,31 @@ function blinkAttackApplies1061(game,en,suppliedRange){
  const distanceAfter=distance(...entry.key.split(',').map(Number),position.x,position.y);
  const range=enemyAttack?.en===en?Math.max(num(en.range)+num(window.q003EnemyRange?.(en)),num(enemyAttack.meta.range)):suppliedRange;
  return distanceAfter<=range&&distanceAfter<=B.attackRange(ctx,ctx.enemy,entry.key,to,distanceAfter,range);
+}
+async function energyShieldAttack1061(game,en,target,damage,incoming){
+ const rule=window.ascEnergyShield1061,offer=rule?.offer(game,target,damage);
+ if(!offer||!S.heroDamage(copy(game),target,damage,{...incoming,enemyRules1074:true}))return damage;
+ const message=`${heroDisplayName(target)} would suffer damage from ${en.name} in Mira’s Location.`;
+ let approved,choiceId;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId(),entry=W.find(game,en,false),order=enemyAttack?.meta.riposteOrder1061;
+  const commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(row=>row.enemy===en);
+  const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
+  if(!online()||!phaseTxnId||!entry||!en.roomEnemyId3301||!hitId||turn?.game!==game)return damage;
+  const answer=await roomEquipmentDamage(rule.hero,phaseTxnId,'energyShield1061',{
+   target,location:offer.location,cardUid:offer.cardUid,damage,enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,
+   roll:enemyAttack.lastDie,...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{}),
+  });
+  approved=answer.energyShield1061;choiceId=answer.id;
+  if(!approved||approved.target!==target||approved.damage!==damage||approved.hitId!==hitId)return damage;
+ }else if(!await confirmEnemyReaction1074('Energy Shield',message,'Play Energy Shield (1 Action)'))return damage;
+ if(G()!==game)throw Error('The room changed before Energy Shield could resolve.');
+ const used=rule.play(game,approved||offer);
+ if(!used)throw Error('Energy Shield could not settle the approved damage and physical card.');
+ if(approved)(game[rule.proofField]??={})[choiceId]=approved;
+ log(`Energy Shield: Mira spends 1 saved Action and prevents ${damage-used.remaining} damage to ${heroDisplayName(target)}.`);
+ return used.remaining;
 }
 async function soulShieldAttack1061(game,en,damage){
  const rule=window.ascSoulShield1061,offer=rule?.offer(game,en,damage);
@@ -2824,6 +2851,12 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
  if(enemyAttack?.en===en)
   settleCloseGuardAttack1061(game,en,actualTarget&&enemyAttack.targetId===target.id?target.id:null);
  if(damage>0)damage=await boneProtectionWindow1071(game,en,target.id,damage);
+ if(actualTarget&&damage>0&&enemyAttack?.en===en&&enemyAttack.targetId===target.id){
+  const meleeAttack=enemyAttack.meta.melee===true,rangedAttack=enemyAttack.meta.ranged===true;
+  damage=await energyShieldAttack1061(game,en,target.id,damage,{damageType,isAttack:true,meleeAttack,rangedAttack,
+   weatheredSource1061:W.printedBeast(en),armorSuppressed:suppressed(target.id),
+   minimumHealth:window.ascHealingSummonsRules33627.aegisFloor(game,target.id,enemyAttack.meta.aegis)});
+ }
  const salve=window.ascWargHunterSalve1061;
  const wargSalve=salve&&enemyAttack?.en===en&&enemyAttack.targetId===target.id&&W.enemyId(en)==='E029'
   ?amount=>salve.reduce(game,target.id,en,amount,{log,record:online()&&equipmentPhaseId()?receipt=>{
@@ -3908,6 +3941,15 @@ async function arrowsSidestep1061(enemy){
  (game.sidestepReceipts1061??={})[offered.id]={cardUid:card.uid,optionId:offered.optionId,discardUid:null};
  return !!result.to;
 }
+function keepBackEntryWitness1061(game,enemy){
+ const rules=window.ascFightingSpear1061,hero='Lyra',turn=enemyTurns.findLast(entry=>entry.game===game&&entry.enemy===enemy);
+ if(immediateWorker||!rules.weapon(game,hero)||!openActivations.has(enemy)||turn?.id!==enemy.enemyState1074?.activationToken)return null;
+ const {from,enemyKey,route,hitId}=arrowsReactionWitness1061(enemy,hero,equipmentPhaseId()||W.phaseToken(game))||{};
+ if(from!==enemyKey||!rules.regularRaiderEntry(game,enemy,hero,route)||hitId!==turn.id+'/1')return null;
+ const frame={...reactionDragonLanceAttack1061(hero),weaponId:'EQ132'};
+ if(W.A.redirectTarget(W.context(game,enemy,{attack:frame,preview:true}),frame).redirectUid)return null;
+ return {hitId,heroKey:from,enemyKey,route};
+}
 function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand,evasiveResult,smokeResult,escapeHit,escapeResult,legacySpiderling=false}){
  const phaseTxnId=equipmentPhaseId();
  if(!online()||!phaseTxnId||!enemy.roomEnemyId3301)return {optionId:'decline'};
@@ -3918,12 +3960,14 @@ function chooseLyraTiming({enemy,lyraStage,cardUid,before,after,damage,canDraw,c
  if(ambush&&!witness)return {optionId:'decline'};
  const lance=lyraStage==='declare'&&currentLanceCounterActivation1061(G(),enemy,'Lyra')&&
   arrowsReactionWitness1061(enemy,'Lyra',phaseTxnId,{allowImmediate:true});
+ const spear=lyraStage==='declare'&&keepBackEntryWitness1061(G(),enemy);
 
  const id=crypto.randomUUID(),wait=new Promise((resolve,reject)=>choiceWaiters.set(id,{resolve,reject}));
  mpSend('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId,targetId:'Lyra',sourceUid:enemy.roomEnemyId3301,sourceHash1074:C.source.sha256,
   lyraStage,cardUid,before,after,damage,canDraw,canExpose,priorId,hand:hand?.map(card=>({uid:card.uid})),evasiveResult,smokeResult,escapeResult,
   ...(witness?lyraStage==='evasive'?{evasiveProof:witness}:lyraStage==='smoke'?{smokeProof:witness}:{escapeProof:{...witness,hit:escapeHit}}:{}),
   ...(lance?{dragonLanceUncanny1061:{hitId:lance.hitId,heroKey:lance.from,enemyKey:lance.enemyKey,...(lance.route?{route:lance.route}:{})}}:{}),
+  ...(spear?{fightingSpearEntry1061:spear}:{}),
   ...(vampiricTurn?{vampiricTurn1061:vampiricTurn}:{})});
  return wait;
 }
@@ -3953,6 +3997,33 @@ async function chooseLocalPhaseMaul1061(game,hero){
   if(target.hp>0)await steelSpearBrace1061(target,[offer.from,applied.tileKey]);
  }
 }
+function chooseKeepBack1061(prompt,options,signal){
+ return window.ascGameChoice.choose({title:'Fighting Spear — Keep Back',message:prompt,options,cancelLabel:'Decline Push',signal});
+}
+async function applyPhaseKeepBack1061(game,enemy,exchange,receipt){
+ const rules=window.ascFightingSpear1061,hero='Lyra',strike=exchange.receipt;
+ const copy=rules.weapon(game,hero);
+ if(G()!==game||!copy||!strike||!openActivations.has(enemy)||enemy!==exchange.target)return;
+ rules.enter(game,{enemyId:W.uid(game,enemy),tileKey:exchange.spearEntry.heroKey});
+ const offer=rules.record(game,hero,enemy,{offerId:strike.attack.eventId,damage:strike.afterDamage},true);
+ if(receipt&&(!offer||offer.id!==receipt.offer.id||offer.target!==receipt.offer.target||offer.weapon!==receipt.offer.weapon))
+  throw Error('The approved Fighting Spear Push is no longer current.');
+ if(!offer)return;
+ const destination=receipt?receipt.destination:await chooseKeepBack1061(`Choose a connected Location to Push ${enemy.name}.`,
+  offer.moves.map(move=>({id:move.tileKey,label:move.name})));
+ if(G()!==game||!openActivations.has(enemy))return;
+ const applied=rules.decide(game,hero,{offerId:offer.id,destination:destination||'decline'},options(),true);
+ if(applied.error)throw Error(applied.error);
+ if(receipt){
+  const hp=Number(W.find(game,offer.target,false)?.en.hp||0);
+  if(hp!==receipt.hp)throw Error('The Fighting Spear Push must match the approved Enemy Health.');
+  (game[rules.phaseReceipt]??={})[offer.id]=receipt;
+ }
+ if(applied.moved){
+  log(`Keep Back: ${enemy.name} moves to ${game.tiles[applied.tileKey].name}.`);
+  if(enemy.hp>0)await steelSpearBrace1061(enemy,[offer.from,applied.tileKey],receipt?{forcedEntryId:offer.id}:{});
+ }
+}
 async function uncannyReflexesStrike(enemy,reaction){
  const game=G(),phaseTxnId=equipmentPhaseId(),source=W.find(game,enemy,false),bound=boundObjectiveRoom();
  const heroAttacks=window.ascEnemyHeroAttack1074,heavyCrossbow=heroAttacks?.reloadableCrossbow(game,'Lyra','EQ054');
@@ -3963,20 +4034,22 @@ async function uncannyReflexesStrike(enemy,reaction){
     !heroAttacks.arcaneBallistaPlan(game,'Lyra',{basic:true,tileKey:source?.key})))return;
  const vampiricTurn=enemyTurns.findLast(entry=>entry.enemy===enemy)?.id;
  const lanceActivation=reaction.lanceHitId1061&&currentLanceCounterActivation1061(game,enemy,'Lyra',reaction.lanceHitId1061);
- const exchange={sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
+ const spearEntry=reaction.spearEntry1061;
+ const exchange={spearEntry,sourceEnemyId:enemy.roomEnemyId3301,sourceKey:source?.key,
   sourceConditions:copy(enemy.conditions||[]),payment:reaction.payment,receipt:null,
   card:game.lyraDiscard?.find(card=>card.id==='H002-010'&&card.uid===reaction.payment.cardUid),
   ...(ballistaCopy?{arcaneBallista:{copy:ballistaCopy,cardUid:reaction.payment.cardUid}}:{}),
   lanceActivation,vampiricTurn,vampiric:vampiricTurn?W.vampiricSwordCopy(game,'Lyra'):null};
- if(bound||lanceActivation||ballistaCopy||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
+ if(bound||lanceActivation||spearEntry||ballistaCopy||exchange.vampiric||globalThis.ascMaulOfTheMountain1061?.weapon(game,'Lyra')||
     S.wearWeapon(game,'Lyra','EQ116')||W.starterCounterWeapon(game,'Lyra'))uncannyStrike=exchange;
  try{
-  if(lanceActivation)fireReactionDragonLance1061(game,enemy,'Lyra','Uncanny Reflexes counterattack');
+  if(lanceActivation||spearEntry)fireReactionReach1061(game,enemy,'Lyra','Uncanny Reflexes counterattack',spearEntry?'EQ132':'EQ033');
   else lyraAttackEnemy(enemy,'Uncanny Reflexes counterattack');
  }finally{uncannyStrike=null}
  if(!bound){
   if(lanceActivation&&exchange.lanceHit?.result.defeated)await window.ascDragonLanceSkewerRuntime1061.chooseEnemyActivation(
    game,'Lyra',lanceActivation.id,()=>G()===game&&openActivations.has(enemy)&&enemyTurns.includes(lanceActivation));
+  else if(spearEntry)await applyPhaseKeepBack1061(game,enemy,exchange);
   else await chooseLocalPhaseMaul1061(game,'Lyra');
   return;
  }
@@ -4003,6 +4076,7 @@ async function uncannyReflexesStrike(enemy,reaction){
   if(result.wandCurseHex1061)W.settleWandCurseHex(game,result.wandCurseHex1061,options());
   applyPhaseDragonfire(game,exchange.target,result.dragonfire,exchange.receipt,{vampiricLongsword:!exchange.vampiric});
   rememberPhaseStrikeDamage1061(game,exchange.target,result);
+  if(result.fightingSpearPush1061)await applyPhaseKeepBack1061(game,enemy,exchange,result.fightingSpearPush1061);
   if(exchange.vampiric)applyPhaseVampiricCounter(game,'Lyra',exchange.target,exchange.receipt,result.vampiricUncanny);
   await applyPhaseMaulChoice1061(game,'Lyra',exchange.receipt.enemyId,result);
   applyPhaseDivineResolve1061(game,'Lyra',exchange.target,result.divineResolve);
@@ -4336,16 +4410,17 @@ function reactionDragonLanceAttack1061(hero){
  return {attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:false,melee:true,
   damageType:'Physical',weaponId:'EQ033',equipmentCard1061:'BASIC'};
 }
-function fireReactionDragonLance1061(game,en,hero,label){
- const attack=reactionDragonLanceAttack1061(hero);
+function fireReactionReach1061(game,en,hero,label,weaponId='EQ033'){
+ const attack={...reactionDragonLanceAttack1061(hero),weaponId};
  if(hero==='Lyra')en=redirect(en,attack);
  const target=en&&W.find(game,en,false);
- if(!target||!W.dragonLanceBasicAttack(game,en,attack))return;
+ const spear=weaponId==='EQ132';
+ if(!target||!(spear?W.equipmentMeleeReachTarget(game,hero,target.key):W.dragonLanceBasicAttack(game,en,attack)))return;
  const exposed=S.has(en,'Exposed');
  clearHiddenOnAttack(hero);
  const damage=incoming(en,0,attack);
  if(exposed)consumeExposed(en);
- log(`${label}: ${hero}’s Dragon Lance deals ${damage} damage to ${en.name}.`);
+ log(`${label}: ${hero}’s ${spear?'Fighting Spear':'Dragon Lance'} deals ${damage} damage to ${en.name}.`);
  if(en.hp<=0){
   if(hero==='Lyra')shadowSignalDefeatDraw(hero,exposed,true);
   window.recordKill32521?.(hero,en,label);
@@ -4357,7 +4432,7 @@ function fireReactionDragonLance1061(game,en,hero,label){
 function fireBraceDragonLance1061(game,en,card,activation){
  const exchange={enemy:en,receipt:null,card,lanceActivation:activation};
  braceStrike=exchange;
- try{fireReactionDragonLance1061(game,en,'Aldric','Brace counterattack')}finally{braceStrike=null}
+ try{fireReactionReach1061(game,en,'Aldric','Brace counterattack')}finally{braceStrike=null}
  return exchange;
 }
 async function braceCounter(en,reaction,heroHpBefore,heroHpAfter){
@@ -4594,7 +4669,7 @@ async function postDamageCounter1061(en,hero,hit){
  if(bound||lanceActivation||glaiveRiposte||ballista||maul||strike.vampiric||stormcleaverCounter1061||S.wearWeapon(game,hero,'EQ116')||W.starterCounterWeapon(game,hero))postDamageStrike=strike;
  try{
   if(ballista)firePhaseArcaneBallista1061(game,hero,target,frame,rule.label);
-  else if(lanceActivation)fireReactionDragonLance1061(game,defender,hero,rule.label);
+  else if(lanceActivation)fireReactionReach1061(game,defender,hero,rule.label);
   else if(glaiveRiposte){
    const exposed=S.has(defender,'Exposed');
    const damage=incoming(defender,0,frame);
@@ -6361,6 +6436,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
    if(data.hero!==mpRole||data.fallback)return;
    const optionId=await showPhaseFreshTracks1061(data.options,controller.signal);
    if(optionId)answer={optionId};
+  }else if(data.ability&&data.ability===window.ascFightingSpear1061?.phaseAbility){
+   if(data.hero!==mpRole||data.fallback)return;
+   const picks=data.options.filter(option=>option.id!=='decline');
+   const optionId=await chooseKeepBack1061(data.prompt,picks,controller.signal);
+   answer={optionId:optionId||'decline'};
   }else if(['EQ033.Skewer','EQ035.SweepingArc'].includes(data.ability)){
    if(data.hero!==mpRole||data.fallback)return;
    const choices=data.options.filter(option=>option.id!=='decline'),decline=data.options.find(option=>option.id==='decline');
@@ -6373,6 +6453,11 @@ async function answerRoomEnemyChoice1074(data,room=mpRoom){
   else if(data.ability==='H003-007.DivineShield'){
    if(data.hero!==mpRole||data.fallback)return;
    const accepted=await confirmEnemyReaction1074('Divine Shield',data.prompt,'Play Divine Shield (1 Action)',controller.signal);
+   answer={optionId:accepted?'shield':'decline'};
+  }
+  else if(data.ability&&data.ability===window.ascEnergyShield1061?.ability){
+   if(data.hero!==mpRole||data.fallback)return;
+   const accepted=await confirmEnemyReaction1074('Energy Shield',data.prompt,'Play Energy Shield (1 Action)',controller.signal);
    answer={optionId:accepted?'shield':'decline'};
   }
   else if(data.ability===unyieldingStandAbility1061){
