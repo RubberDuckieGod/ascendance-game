@@ -1695,3 +1695,100 @@ for(const [severity,hosted] of [[2,false],[4,true]]){
   }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
  });
 }
+
+function nativeRotfangView(game=g){
+ const row=Object.values(game.beastEncounterRewards1061||{}).find(item=>item.cardId==='EN062');
+ return {hero:ascEnemyWorld1074.key(game.hero),actions:game.actions,gold:game.gold,
+  highGroup:!!game.campaign.c34Quest?.flags?.highGroupApplied,
+  foes:ascEnemyWorld1074.all(game,false).map(({key,en})=>({key,id:enemyId322(en),hp:en.hp,max:en.max,uid:en.roomEnemyId3301})),
+  stock:game.encDeck.map(card=>card.uid),spent:game.encDiscard.map(card=>card.uid),loot:game.lootDeck,
+  lyra:game.inventory.Lyra?.filter(item=>item.id==='LT001').map(item=>item.qty)||[],
+  outcome:row?{stage:row.stage,copy:row.card?.uid??null,enemyIds:row.enemyIds,defeatedIds:row.defeatedIds,reward:row.reward??null}:null};
+}
+for(const hosted of [false,true])gameTest(`EN062 paid Rotfang Pack ${hosted?'hosted physical Loot after paid victory':'solo high-Blight pack and reload'}`,async({browser,server},info)=>{
+ const contexts=await Promise.all(Array.from({length:hosted?2:1},()=>browser.newContext()));
+ const pages=await Promise.all(contexts.map(context=>context.newPage())),[actor,peer]=pages;
+ const room='NATIVEROTFANG'+Date.now()+Math.floor(Math.random()*100000),errors=[];
+ const file=path.join(server.dir,room+'.json'),name='Rotfang Pack',blight=hosted?8:7;
+ const scenario={id:'EN062',name,quest:hosted?'Q038':'Q043',event:hosted?'WE013':'WE015',
+  origin:hosted?'L132':'L147',site:hosted?'L133':'L148',remaining:['EN061'],earlier:'EN064'};
+ const severity=hosted?2:4,read=page=>page.evaluate(nativeRotfangView);
+ for(const page of pages)page.on('pageerror',error=>errors.push(error.message));
+ const dismiss=async()=>{
+  const dialog=actor.locator('dialog#firstVisitDialog1061[open]');
+  if(!await dialog.isVisible())return false;
+  await dialog.getByRole('button',{name:/^(Decline this feature|No eligible option — continue)$/}).click();
+  await expect(dialog).toBeHidden();return true;
+ };
+ try{
+  await Promise.all(pages.map(page=>open(page,server)));
+  await actor.evaluate(prepareOmenTravel,{row:scenario,severity,hosted});
+  const state=await actor.evaluate(({blight,hosted})=>{
+   g.campaign.c4Blight=blight;
+   delete g.campaign.c34Quest.flags.highGroupApplied;
+   Object.assign(g,{gold:37,lootDeck:['LT117','LT031','LT001','LT001'],heroHand:[],heroDiscard:[]});
+   g.lyraHand=[];
+   if(hosted){
+    g.inventory.Lyra=g.inventory.Lyra.filter(item=>item.id!=='LT001');
+    const stock=Object.values(g.equipmentDecks).find(deck=>deck.includes('EQ008'));
+    if(!stock)throw Error('Missing the physical Dragonsteel Longsword.');
+    stock.splice(stock.indexOf('EQ008'),1);
+    addInventoryItem('Aldric',g.equipped.Aldric.Weapon,'equipment',1);
+    g.equipped.Aldric.Weapon='EQ008';
+   }
+   render();return serializableGameState();
+  },{blight,hosted});
+  if(hosted){
+   fs.writeFileSync(file,JSON.stringify({room,state}));
+   await join(actor,room,'Aldric');await join(peer,room,'Lyra');await claim(actor);
+  }
+  await dismiss();
+  const before=await read(actor);
+  expect(before).toMatchObject({hero:'0,0',actions:3,gold:37,highGroup:false,foes:[],stock:['paid-omen-target','omen-stock-EN061'],spent:['omen-prior-discard']});
+  await actor.locator('.tile[data-key="1,0"] .tname').click();
+  await expect(actor.locator('#encName')).toHaveText(name);
+  await expect(actor.locator('#severity')).toContainText(`${severity} (Fixed`);
+  await expect.poll(()=>read(actor)).toMatchObject({hero:'1,0',actions:2,highGroup:false,stock:['omen-stock-EN061']});
+  await resolve(actor);
+  const expected={hero:'1,0',gold:37,highGroup:true,stock:['omen-stock-EN061'],spent:before.spent,
+   foes:Array.from({length:hosted?1:2},()=>({key:'1,0',id:'E070',hp:12,max:12,uid:expect.any(String)})),
+   outcome:{stage:'combat',copy:'paid-omen-target',defeatedIds:[],reward:null}};
+  for(const page of pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const combat=await read(actor);
+  expect(combat.outcome.enemyIds).toEqual(combat.foes.map(enemy=>enemy.uid));
+  if(!hosted){
+   await dismiss();
+   const saved=await actor.evaluate(()=>buildSaveFile('High-Blight Rotfang Pack'));
+   await open(actor,server);
+   await actor.evaluate(save=>{lobbySetMultiplayerControls('local','LOCAL-ROTFANG','Aldric');applyLoadedSave(save);lobbyClose()},saved);
+   await expect.poll(()=>read(actor)).toEqual(combat);
+   await info.attach('en062-paid-high-blight-reload',{contentType:'application/json',body:JSON.stringify({before,combat,saved:await read(actor)})});
+  }else{
+   const reward=actor.locator('#beastEncounterReward1061');await expect(reward).toBeHidden();
+   const paidAttack=async()=>{
+    const prior=await read(actor);
+    await expect(actor.locator('#attack')).toBeEnabled();await actor.locator('#attack').click();
+    const strike=actor.getByRole('dialog',{name:/Dragonsteel Longsword/});
+    await expect.poll(async()=>await strike.isVisible()||(await read(actor)).actions===prior.actions-1).toBe(true);
+    if(await strike.isVisible())await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+    await expect.poll(async()=>((await read(actor)).foes[0]?.hp||0)<prior.foes[0].hp).toBe(true);
+   };
+   await paidAttack();if((await read(actor)).foes.length)await paidAttack();
+   await expect.poll(async()=>await dismiss()||await reward.isVisible()).toBe(true);
+   await expect(reward).toContainText('Rotfang Pack reward');
+   await expect(peer.locator('#beastEncounterReward1061')).toBeHidden();
+   const victory=await read(actor);
+   expect(victory.outcome).toMatchObject({stage:'ready',copy:'paid-omen-target',defeatedIds:combat.outcome.enemyIds});
+   await reward.getByRole('button',{name:'Draw one source-matched Loot card',exact:true}).click();
+   await encounterPicker(actor,name).getByRole('button',{name:/Lyra Nightshade/}).click();
+   const complete={gold:37,highGroup:true,loot:['LT117','LT031','LT001'],lyra:[1],spent:[...before.spent,'paid-omen-target'],
+    outcome:{stage:'resolved',copy:null,reward:{choice:'loot',gold:0,lootIds:['LT001'],recipient:'Lyra'}}};
+   for(const page of pages)await expect.poll(()=>read(page)).toMatchObject(complete);
+   const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+   expect(await actor.evaluate(nativeRotfangView,saved)).toMatchObject(complete);
+   await open(peer,server);await join(peer,room,'Lyra');await expect.poll(()=>read(peer)).toMatchObject(complete);
+   await info.attach('en062-paid-victory-loot-rejoin',{contentType:'application/json',body:JSON.stringify({before,combat,victory,after:await read(peer)})});
+  }
+  expect(errors).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});

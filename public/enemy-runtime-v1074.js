@@ -5461,6 +5461,10 @@ function wrapAttack(name,identify){
     W.recordStarterAttackBonuses(game,info.hero,['EQ143'],frame.eventId);
     log(W.starterAttackMessages.EQ143);
    }
+  }else if(heroicChargeBasicActor===info.hero&&(name==='lyraAttackEnemy'||name==='seraphineAttackEnemy')){
+   const target=W.find(G(),frame.targetUid,false);
+   const tempo=target&&takeHeroicChargeTempo1061(info.hero,target.en,frame);
+   if(tempo)args[2]=num(args[2])+tempo;
   }
   heroAttack=frame;attackDepth++;
   try{return before.apply(this,args)}finally{
@@ -7030,11 +7034,11 @@ function drivingAssaultContext1061(){
  return {turnHero:online()?window.ascRoomTurn33618?.state()?.turnHero:controlledHero(),
   pending:!!(pLoc||pSearch||pEnc||immediatePending||maulChoice()||window.ascHealingSummonsRules33627?.hasPending(game,h))};
 }
-function takeAldricCardMoveTempo1061(enemy){
- const game=G(),frame=heroAttack;
- if(frame?.attackerId!=='Aldric'||!frame.equipmentMelee1061||frame.targetUid!==W.uid(game,enemy)||
-    !W.starterAttackBonuses(game,'Aldric',enemy,{...frame,melee:true}).includes('EQ143'))return 0;
- W.recordStarterAttackBonuses(game,'Aldric',['EQ143'],frame.eventId);
+function takeCardMoveTempo1061(hero,enemy,frame){
+ const game=G();
+ if(frame?.attackerId!==hero||!frame.equipmentMelee1061||frame.targetUid!==W.uid(game,enemy)||
+    !W.starterAttackBonuses(game,hero,enemy,{...frame,melee:true}).includes('EQ143'))return 0;
+ W.recordStarterAttackBonuses(game,hero,['EQ143'],frame.eventId);
  log(W.starterAttackMessages.EQ143);
  return 1;
 }
@@ -7042,31 +7046,32 @@ function takeDrivingAssaultTempo1061(enemy,cardUid){
  const frame=heroAttack;
  if(frame?.equipmentCard1061!=='H001-005'||frame.drivingAssaultCard1061?.cardUid!==cardUid||
     !drivingAttackReady1061(enemy,cardUid))return 0;
- return takeAldricCardMoveTempo1061(enemy);
+ return takeCardMoveTempo1061('Aldric',enemy,frame);
 }
 function takeShieldChargeTempo1061(enemy,card){
  const game=G(),frame=heroAttack;
  if(card?.id!=='H001-006'||!card.uid||frame?.shieldChargeCardUid1061!==card.uid||
     !cardHand('Aldric').some(held=>held.id===card.id&&held.uid===card.uid)||
     W.find(game,enemy,false)?.key!==W.key(S.position(game,'Aldric')))return 0;
- return takeAldricCardMoveTempo1061(enemy);
+ return takeCardMoveTempo1061('Aldric',enemy,frame);
 }
-function takeOwnHeroicChargeTempo1061(enemy){
- const game=G(),frame=heroAttack,charge=Charge.current(game);
- if(!frame?.equipmentMelee1061||heroicChargeBasicActor!=='Aldric'||charge?.stage!=='attack'||charge.attacker!=='Aldric'||
-    !charge.movers.includes('Aldric')||!game.heroDiscard?.some(card=>card.id===Charge.cardId&&card.uid===charge.cardUid)||
-    W.key(S.position(game,'Aldric'))!==charge.destination||W.find(game,enemy,false)?.key!==charge.destination)return 0;
+function takeHeroicChargeTempo1061(hero,enemy,frame){
+ const game=G(),charge=Charge.current(game);
+ if(!frame?.equipmentMelee1061||heroicChargeBasicActor!==hero||charge?.stage!=='attack'||charge.attacker!==hero||
+    !charge.movers?.includes(hero)||!game.heroDiscard?.some(card=>card.id===Charge.cardId&&card.uid===charge.cardUid)||
+    W.heroicChargeTarget1061(game,charge,hero,frame)?.en!==enemy)return 0;
  if(boundObjectiveRoom()){
-  const grant=frame?.grant;
+  const grant=frame.grant;
   if(!grant?.heroicCharge||grant.cardId!==Charge.cardId||grant.cardUid!==charge.cardUid||
      grant.byHero!=='Aldric'||grant.resolutionId!==charge.id)return 0;
  }
- const selected=W.find(game,charge.enemyId,false);
- if(!selected||selected.key!==charge.destination||redirect(selected.en,frame,false)!==enemy)return 0;
- const weapon=game.equipped?.Aldric?.Weapon;
- const range=weapon&&S.wearWeapon(game,'Aldric',weapon)?globalThis.ascEnemyHeroAttack1074.equipment[weapon]?.range:null;
+ const weapon=game.equipped?.[hero]?.Weapon;
+ const range=weapon&&S.wearWeapon(game,hero,weapon)?globalThis.ascEnemyHeroAttack1074.equipment[weapon]?.range:null;
  if(/ranged|long range/i.test(range||''))return 0;
- return takeAldricCardMoveTempo1061(enemy);
+ return takeCardMoveTempo1061(hero,enemy,frame);
+}
+function takeOwnHeroicChargeTempo1061(enemy){
+ return takeHeroicChargeTempo1061('Aldric',enemy,heroAttack);
 }
 function drivingAttackReady1061(enemy,cardUid){
  const game=G(),rules=globalThis.ascAldricDrivingAssault1061,stage=rules?.current(game);

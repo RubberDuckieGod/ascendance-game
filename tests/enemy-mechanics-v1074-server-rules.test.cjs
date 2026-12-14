@@ -617,6 +617,44 @@ for(const [ability,hero,xp,op,moduleName] of [
  if(garruk)assert.ok(one(final).hp<one(offered).hp);
 });
 
+test('EQ020 paid Worldsplitter Basic Attack does not trigger Fallen Watchtower’s Heavy Attack hazard',async()=>{
+ const hero='Aldric',weaponId='EQ020';
+ const locationHazard=require('../public/party-resource-extras-v1058.js');
+ const attackRules=require('../public/enemy-hero-attack-v1074.js');
+ const {a:owner,b:peer,name}=await room('E001',{owner:hero,peer:'Lyra',enemy:{hp:20,max:20,armor:1},setup(g){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE002',questStatus:{Q003:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L017',name:'Fallen Watchtower',terrain:'Ruins',traits:['Outdoor','Ruins'],revealed:true});
+  g.equipped[hero]={Weapon:weaponId,Accessory:[]};
+  g.equipmentDecks={'Legendary Artifact':[]};
+ }});
+ const read=async(client=peer)=>(await client.canonical()).data.game;
+ const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ assert.equal(locationHazard.pending(before),null);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId,
+  ranged:false,melee:true,damageType:'Physical',equipmentCard1061:'BASIC'};
+ const amount=attackRules.preview(before,hero,{key:'0,0'},{enemy}).attackValue-W.effectiveEnemyArmor(before,enemy,attack);
+ const pay=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'basic-attack-payment',combatPending33621:true});
+ assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+ const {event,changes}=damagePacket(await read(),amount,attack,enemyId);
+ const packet={id:'worldsplitter-ordinary-watchtower-attack',weaponAttack33621:{enemyId},changes,enemyEvents1074:[event]};
+ const strike=await owner.rpc('COMBAT_COMMAND','',packet);
+ assert.equal(strike.type,'COMBAT_COMMAND_ACK',strike.data.reason);
+ const check=game=>{
+  assert.equal(game.equipped[hero].Weapon,weaponId);
+  assert.equal(S.body(game,hero).actions,S.body(before,hero).actions-1);
+  assert.equal(one(game).hp,enemy.hp-amount);
+  assert.equal(locationHazard.pending(game),null);
+ };
+ check(await read());
+ assert.equal((await owner.rpc('COMBAT_COMMAND','',packet)).data.duplicate,true);
+ check(JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game);
+ const credential=(await owner.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.terminate();await closed;
+ const rejoined=await connect(name,hero);
+ await rejoined.wait(rejoined.send('JOIN',{rejoinToken3321:credential}),message=>message.type==='ROOM_STATE');
+ check(await read(rejoined));
+});
+
 test('EQ020 hosted Earthshatter saves fixed local Physical damage and survivor Knocked Down only once',async()=>{
  const ability=W.earthshatter1061,hero='Lyra';
  const {a:wearer,b:peer,name}=await room('E001',{enemy:{hp:9,max:9,armor:12},setup(g,first){
@@ -13694,6 +13732,86 @@ for(const {worn,weapon,label} of [
  }
  t.diagnostic(JSON.stringify({worn,weapon,range:A.equipment[weapon].range,quoted:resolved.attackValue,damage,receipt,
   selected:charge.enemyId,position:charge.destination,after:one(finished).hp,forged:forged.ack.type,replay:replay.type}));
+});
+
+for(const {ally,worn,redirected,ranged} of [
+ {ally:'Lyra',worn:false},{ally:'Lyra',worn:true},{ally:'Seraphine',worn:false},{ally:'Seraphine',worn:true},
+ {ally:'Lyra',worn:true,redirected:true},{ally:'Seraphine',worn:true,redirected:true},
+ {ally:'Lyra',worn:true,ranged:true}
+])test(`EQ143 authenticated Heroic Charge legacy ally ${ally} ${worn?'worn':'carried'}${redirected?' through the actual Bodyguard':ranged?' with Long Range unaffected':''}`,async t=>{
+ const sponsorHero='Aldric',card=grantCard('H001-020','exact-legacy-ally-charge');
+ const starter=require('../public/quest-transition-rules-33626.js');
+ const {a:sponsor,b:wearer,name}=await room(redirected?'E019':'E001',{owner:sponsorHero,peer:ally,
+  enemy:{hp:12,max:12,armor:2},setup(game,enemy){
+   Object.assign(game.campaign,{currentQuest:'Q003',questStatus:{Q003:'Available'}});
+   game.activeHero=sponsorHero;
+   game.partyHeroes=[sponsorHero,ally];
+   game.heroHand=[card];
+   if(ally==='Seraphine')game.seraphine={hp:10,maxHp:10,x:0,y:0,actions:0,conditions:[],hand:[],deck:[],discard:[]};
+   game.equipped[ally]=starter.starting(ally).equipment;
+   if(ranged){
+    game.equipped[ally].Weapon='EQ045';
+    game.equipped[ally].Offhand=null;
+   }
+   if(worn)game.equipped[ally].Accessory.push('EQ143');
+   else game.inventory[ally]=[{key:'equipment:EQ143',kind:'equipment',id:'EQ143',qty:1}];
+   game.equipmentDecks={Common:[]};
+   game.tiles['0,0'].enemies=[];
+   game.tiles['1,0'].enemies=[enemy];
+   if(redirected)game.tiles['1,0'].enemies.push({...copy(C.get('E018')),enemyId:'E018',
+    enemyUid1074:'exact-charge-bodyguard',hp:12,max:12,armor:2,conditions:[],enemyState1074:{}});
+ }});
+ const grant=chargeGrant(card.uid,'exact-charge-legacy-ally');
+ const paid=await payCharge(sponsor,grant,[ally]);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const moving=await readCoordinated(wearer);
+ assert.deepEqual(moving.heroDiscard.map(row=>row.uid),[card.uid]);
+ assert.equal(moving.actions,1);
+ assert.equal(S.body(moving,ally).actions,0);
+ assert.equal(W.key(S.position(moving,ally)),'1,0');
+ await chooseCharge(sponsor,HeroicCharge.selfAttackAbility,'decline');
+ const owner=await rejoinCharge(wearer);
+ const selected=one(await readCoordinated(sponsor));
+ await chooseCharge(owner,HeroicCharge.allyAttackAbility,selected.enemyUid1074);
+ const ready=await readCoordinated(sponsor);
+ const held=HeroicCharge.current(ready);
+ const target=redirected?ready.tiles['1,0'].enemies[1]:one(ready);
+ const attack={attackerId:ally,attackerKind:'hero',isAttack:true,melee:true,ranged:false,grant};
+ assert.equal(W.heroicChargeTarget1061(ready,held,ally,attack).en,target);
+ const A=require('../public/enemy-hero-attack-v1074.js'),noToken=copy(ready),quoted=copy(ready);
+ noToken.equipped[ally].Accessory=noToken.equipped[ally].Accessory.filter(item=>item!=='EQ143');
+ const bare=A.resolve(noToken,ally,{key:'1,0'},{enemy:W.find(noToken,target.roomEnemyId3301,false).en});
+ const dressed=A.resolve(quoted,ally,{key:'1,0'},{enemy:W.find(quoted,target.roomEnemyId3301,false).en});
+ const extra=Number(worn&&!ranged);
+ assert.equal(dressed.attackValue,bare.attackValue+extra);
+ assert.equal(dressed.ranged,!!ranged);
+ if(ranged)assert.equal(A.equipment[ready.equipped[ally].Weapon].range,'Long Range');
+ const armor=W.effectiveEnemyArmor(ready,target);
+ const amount=Math.max(1,dressed.attackValue-armor);
+ assert.equal(amount,Math.max(1,bare.attackValue-armor)+extra);
+ if(redirected){
+  const from=damagePacket(ready,amount,attack,selected.roomEnemyId3301);
+  const wrong=await sponsor.rpc('COMBAT_COMMAND','',{changes:from.changes,enemyEvents1074:[from.event]});
+  assert.equal(wrong.type,'COMBAT_COMMAND_REJECTED');
+  assert.deepEqual(await readCoordinated(owner),ready);
+ }
+ const hit=damagePacket(ready,amount,attack,target.roomEnemyId3301);
+ const sent=await sponsor.rpc('COMBAT_COMMAND','',{changes:hit.changes,enemyEvents1074:[hit.event]});
+ assert.equal(sent.type,'COMBAT_COMMAND_ACK',sent.data.reason);
+ const after=await readCoordinated(owner);
+ const saved=JSON.parse(fs.readFileSync(path.join(dir,name+'.json'),'utf8')).state.game;
+ const receipt=extra?{round:ready.round,eventId:hit.eventId}:undefined;
+ for(const state of [after,saved]){
+  assert.equal(state.actions,1);
+  assert.equal(S.body(state,ally).actions,0);
+  assert.deepEqual(state.heroDiscard.map(row=>row.uid),[card.uid]);
+  assert.equal(HeroicCharge.current(state),null);
+  assert.deepEqual(starterUsed(state,ally,'EQ143'),receipt);
+  assert.equal(W.find(state,target.roomEnemyId3301,false).en.hp,12-amount);
+  if(redirected)assert.equal(one(state).hp,12);
+ }
+ t.diagnostic(JSON.stringify({ally,worn,redirected,ranged,uid:card.uid,selected:held.enemyId,
+  target:target.enemyUid1074,damage:amount,receipt,after:12-amount}));
 });
 
 for(const equippedToken of [true,false])test(`EQ143 authenticated Heroic Charge ${equippedToken?'spends the moved ally’s Tempo':'keeps a carried Token inactive'}`,async t=>{
