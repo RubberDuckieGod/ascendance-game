@@ -2292,7 +2292,7 @@ function moveCardDestinations(g,h,id,cardUid){
  const ignoreEngagement=spec.ignoreEngagement===true;
  const {cost}=moveCardPayment1061(g,h,spec,cardUid);
  const moves=perfectFinaleMoves(g,h,cost,{
-  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:ignoreEngagement,
+  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,
  });
  if(!ignoreEngagement)return moves;
  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;

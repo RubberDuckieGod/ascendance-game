@@ -20818,3 +20818,104 @@ test('Q012 native imported hosted save destroys its remaining Banners in solo',a
   await info.attach('q012-imported-banner-activation',{contentType:'application/json',body:JSON.stringify({before,intermediate,after})});
  }finally{await local.close();await room.close();}
 });
+
+for(const [hero,cardId,name,benefit] of [
+ ['Aldric','H001-015','Tactical Advance','+1 Armor until the start of your next turn'],
+ ['Lyra','H002-015','Shadowstep','Gain Stealth'],
+ ['Mordren','H014-010','Grave March',null],
+ ['Asha','H016-013','Spirit Walk',null],
+])for(const hosted of [false,true])test(`SD058 ${hosted?'hosted':'solo'} ${name} pays and clears shared Cave-In Rubble`,async({browser},info)=>{
+ const party=hosted?[hero,'Mira']:[hero];
+ const room=await setup(browser,{quest:'Q009',party,actor:hero,turnActions:{[hero]:3},cards:{[hero]:[cardId]},
+  heroes:{Mira:{key:'-2,0'}},spentSearchCard:'SD058',boneServants:hero==='Mordren'?['0,0']:[],
+  tiles:{
+   '0,0':{id:'L018',name:'Abandoned Mine',terrain:'Mine',traits:['Underground','Mine','Difficult Terrain'],edges:{E:true},
+    rubbleSearch:true,rubble1058:1,rubbleIntroducedDifficultTerrain1058:true,searchLimit:1,searchCount:1},
+   '1,0':{id:'L026',name:'Crystal Cavern',terrain:'Cave',traits:['Underground','Crystal Cavern'],edges:{W:true}},
+  }},hosted);
+ const [owner,peer]=room.pages;
+ const read=page=>page.evaluate(({hero,cardId})=>{
+  const mine=g.tiles['0,0'],statuses=ascStatusRules33627;
+  const position=statuses.position(g,hero),[hand,discard]=heroHandDiscard32526(hero);
+  return {position:[position.x,position.y],actions:heroActionCount(hero),hand:hand.filter(card=>card.id===cardId).map(card=>card.uid),
+   discard:(discard||[]).filter(card=>card.id===cardId).map(card=>card.uid),
+   rubble:[mine.rubbleSearch??null,mine.rubble1058??null,mine.rubbleIntroducedDifficultTerrain1058??null],
+   traits:mine.traits,caveInCopies:[g.searchDeck,g.partySearchDiscard1058].map(cards=>(cards||[]).filter(card=>card.id==='SD058').length),
+   armor:hero==='Aldric'?statuses.tacticalAdvanceArmor1061(g,hero):0,
+   stealth:statuses.has(statuses.body(g,hero),'Stealth'),servants:ascBattlefieldSupport1071.pieces(g).map(({id,locationKey,hp})=>({id,locationKey,hp}))};
+ },{hero,cardId});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const chooser=page=>page.getByRole('dialog',{name:`${name}: choose a connected revealed Location (Cancel keeps the card)`,exact:true});
+ const handId=hero==='Aldric'?'#hand':hero==='Lyra'?'#lyraHand':'#runtimeHeroHand';
+ const play=()=>owner.locator(handId).getByRole('button',{name:new RegExp('^'+name)}).click();
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({position:[0,0],actions:3,hand:[expect.any(String)],discard:[],
+   rubble:[true,1,true],traits:['Underground','Mine','Difficult Terrain'],caveInCopies:[0,1],armor:0,stealth:false});
+  await play();
+  if(peer)await expect(chooser(peer)).toHaveCount(0);
+  await chooser(owner).getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await play();
+  await chooser(owner).getByRole('button',{name:'Crystal Cavern · 1 extra Action',exact:true}).click();
+  if(hero==='Mordren'){
+   await owner.getByRole('dialog',{name:/^Grave March: choose a Bone Servant/})
+    .getByRole('button',{name:/^Bone Servant · /}).click();
+  }
+  if(benefit){
+   await owner.getByRole('dialog',{name:`${name} — choose one`,exact:true})
+    .getByRole('button',{name:benefit,exact:true}).click();
+  }
+  const after={...before,position:[1,0],actions:1,hand:[],discard:[uid],rubble:[null,null,null],
+   traits:['Underground','Mine'],armor:hero==='Aldric'?1:0,stealth:hero==='Lyra',
+   servants:before.servants.map(servant=>({...servant,locationKey:'1,0'}))};
+  await check(after);
+  await reload(room,0,{claimTurn:false});
+  await check(after);
+  await info.attach('sd058-paid-move-card-rubble',{body:JSON.stringify({hosted,hero,cardId,before,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('LT083 solo Spider Nest resolves the finite Wrapped Remains reward before its named Arrival',async({browser},info)=>{
+ const hero='Lyra',site='1,0',gland='LT083',unrelated='LT031';
+ const room=await setup(browser,{quest:'Q003',party:[hero],actor:hero,cards:{[hero]:[]},lootStock:[unrelated,gland],
+  encounterCard:'EN030',encounterFixedSeverity:2,encounterCopyUid:'nest-quiet-road',
+  tiles:{'0,0':{id:'L002',name:'Dense Woods',terrain:'Forest',traits:['Outdoor','Forest'],edges:{E:true}},
+   [site]:{id:'L008',name:'Spider Nest',terrain:'Forest',type:'Beast Lair',traits:['Outdoor','Beast Lair'],
+    edges:{W:true},enc:true,encounterLevel:2,revealed:true,revealResolved:true,visited:false}}});
+ const [owner]=room.pages;
+ const read=()=>owner.evaluate(({hero,site})=>{
+  const row=g.firstVisitCacheSolo1061?.entries?.L008,arrival=g.firstVisit1061?.entries?.L008;
+  return {round:g.round,actions:heroActionCount(hero),position:heroPos(hero),gold:g.gold,visited:!!g.tiles[site].visited,
+   encounter:pEnc?.source==='First Visit'?{card:pEnc.card.id,hero:pEnc.origin.hero}:null,
+   stock:g.lootDeck,items:g.inventory[hero].map(({id,qty})=>({id,qty})),
+   receipt:row?{stage:row.stage,hero:row.hero,roll:row.roll,reward:row.reward}:null,
+   arrival:arrival?.stage??null,discards:g.encDiscard.map(({id,uid})=>[id,uid])};
+ },{hero,site});
+ const arrival=owner.locator('#firstVisitDialog1061[data-first-visit-feature1061="L008"]');
+ try{
+  const before=await read();
+  expect(before).toMatchObject({actions:3,position:{x:0,y:0},gold:0,visited:false,
+   encounter:null,stock:[unrelated,gland],items:[],receipt:null,arrival:null,discards:[]});
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(read).toMatchObject({actions:2,position:{x:1,y:0},gold:0,
+   encounter:{card:'EN030',hero},stock:[unrelated,gland],items:[],arrival:'waiting'});
+  await expect(arrival).toBeHidden();
+  await owner.evaluate(()=>{Math.random=()=>0.99});
+  await owner.locator('#resolveEnc').click();
+  const reward={name:'Wrapped Remains',roll:6,choice:'loot',itemIds:[gland],gold:25};
+  const resolved={round:before.round,actions:2,position:{x:1,y:0},gold:25,visited:true,
+   encounter:null,stock:[unrelated],items:[{id:gland,qty:1}],arrival:'ready',
+   receipt:{stage:'resolved',hero,roll:6,reward},discards:[['EN030','nest-quiet-road']]};
+  await expect.poll(read).toEqual(resolved);
+  await expect(arrival.getByRole('heading',{name:'A Silk-Wrapped Mask',exact:true})).toBeVisible();
+  await arrival.getByRole('button',{name:/^Lyra — /}).click();
+  await expect.poll(read).toEqual({...resolved,arrival:'used'});
+  expect(await owner.evaluate(()=>ascStatusRules33627.has(g.lyra,'Venomproof'))).toBe(true);
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(read).toEqual({...resolved,arrival:'used'});
+  await info.attach('l008-wrapped-remains-native',{contentType:'application/json',body:JSON.stringify({before,resolved,after:await read()})});
+ }finally{await room.close();}
+});

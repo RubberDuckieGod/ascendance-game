@@ -2069,3 +2069,46 @@ test('H003-021 helps on-board Downed allies using normal recovery and never gran
  assert.deepEqual([g.lyra.hp,g.lyra.actions,g.campaign.heroFates.Lyra.status,g.lyra.conditions],[0,0,'Downed',['Downed','Inspired']]);
  for(const hero of ['Mira','Thorne','Asha','Kael'])assert.deepEqual(g.heroRuntimeStates[hero],before.heroRuntimeStates[hero]);
 });
+
+for(const [hero,id,name] of [
+ ['Aldric','H001-015','Tactical Advance'],['Lyra','H002-015','Shadowstep'],
+ ['Mordren','H014-010','Grave March'],['Asha','H016-013','Spirit Walk'],
+])test(`SD058 ${name} prices Cave-In and independent terrain separately`,()=>{
+ const card={id,name,uid:'held-movement',speed:'Action',cost:1};
+ const fixture=(actions,independent)=>{
+  const g=game(),origin=g.tiles['0,0'];
+  Object.assign(g,{partyHeroes:[hero],activeHero:hero,actions,hp:5});
+  g.campaign.currentQuest='Q009';
+  const unit={x:0,y:0,hp:5,actions,conditions:[],hand:[card],deck:[],discard:[]};
+  if(hero==='Aldric')Object.assign(g,{heroHand:[card],heroDeck:[],heroDiscard:[]});
+  else if(hero==='Lyra')Object.assign(g,{lyra:unit,lyraHand:[card],lyraDeck:[],lyraDiscard:[]});
+  else g.heroRuntimeStates[hero]=unit;
+  Object.assign(origin,{id:'L018',name:'Abandoned Mine',traits:['Mine','Difficult Terrain'],
+   rubbleSearch:true,rubble1058:true,rubbleIntroducedDifficultTerrain1058:!independent});
+  Object.assign(g.tiles['1,0'],{id:'L026',name:'Crystal Cavern',revealed:true,visited:true});
+  return {g,origin};
+ };
+ const args={cardId:id,cardUid:card.uid,tileKey:'1,0'};
+ for(const [actions,independent] of [[1,false],[2,true]]){
+  const {g,origin}=fixture(actions,independent);
+  assert.equal(R.moveCardDestinations(g,hero,id,card.uid).length,0);
+  assert.match(R.playCard(g,hero,args).error,/pay its full movement costs/);
+  assert.equal(R.body(g,hero).actions,actions);
+  assert.equal(R.position(g,hero).x,0);
+  assert.equal(origin.rubbleSearch,true);
+ }
+ for(const [actions,independent] of [[2,false],[3,true]]){
+  const {g,origin}=fixture(actions,independent);
+  const [move]=R.moveCardDestinations(g,hero,id,card.uid);
+  assert.equal(move.cost,actions-1);
+  assert.equal(move.caveInDeparture.cost,1);
+  const settled=R.playCard(g,hero,args,{commandId:'paid-rubble'});
+  assert.equal(settled.error,undefined);
+  assert.equal(settled.cost,actions);
+  assert.equal(R.body(g,hero).actions,0);
+  assert.equal(R.position(g,hero).x,1);
+  assert.equal(origin.rubbleSearch,undefined);
+  assert.equal(origin.rubble1058,undefined);
+  assert.equal(origin.traits.includes('Difficult Terrain'),independent);
+ }
+});

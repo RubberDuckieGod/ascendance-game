@@ -9450,3 +9450,93 @@ test('EN090 authenticated Sea Travel resolves the printed choices, held Lore and
   assert.equal(saved.partyLore1058,1);
  });
 });
+
+test('LT083 hosted Spider Nest settles the real First Visit Scout Patrol before its one Wrapped Remains roll',
+ {timeout:20000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-l008-wrapped-remains-')),port=await freePort(),clients=[];
+ const g=fixture(),room='SPIDER-NEST-WRAPPED-REMAINS',file=path.join(dir,room+'.json');
+ const tileKey='1,0',item='LT083',untouched='LT031',openingGold=g.gold;
+ const printed=regionalEncounterCards.catalog({campaign:{currentQuest:'Q003'}}).find(card=>card.id==='EN003');
+ Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+ Object.assign(g,{activeHero:'Lyra',activeEncounter320:null,lyra:{...g.lyra,x:1,actions:3},
+  encDeck:[{...printed,fixedSeverity:2,uid:'spider-nest-patrol'}],encDiscard:[],lootDeck:[untouched,item]});
+ g.tiles={
+  '0,0':{id:'L002',name:'Dense Woods',terrain:'Forest',visited:true,edges:{E:1},enemies:[]},
+  [tileKey]:{id:'L008',name:'Spider Nest',terrain:'Forest',type:'Beast Lair',traits:['Outdoor','Beast Lair'],
+   revealed:true,revealResolved:true,visited:false,enc:true,encounterLevel:2,edges:{W:1},enemies:[]},
+ };
+ let child;
+ const join=async(hero,token)=>{
+  const socket=await connect(port,room,hero);clients.push(socket);
+  await socket.wait(socket.send('JOIN',token?{rejoinToken3321:token}:{}),event=>event.type==='ROOM_STATE');
+  return socket;
+ };
+ const roomGame=async socket=>(await socket.canonical()).data.game;
+ const saved=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const accepted=reply=>{assert.match(reply.type,/_ACK$/,reply.data.reason);return reply.data;};
+ try{
+  // Resume a legal revealed Nest with a living entrant and unclaimed First Visit.
+  // The production Quest pools do not yet place this optional Location.
+  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+  child=await start(dir,port,{confirmListeningChild:true});
+  let entrant=await join('Lyra');
+  const peer=await join('Aldric');
+  const {token}=(await entrant.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data;
+  accepted(await entrant.rpc('TURN_COMMAND','CLAIM_TURN'));
+  const before=await roomGame(peer);
+  const draw=accepted(await entrant.rpc('EXPLORATION_COMMAND','ENCOUNTER_DRAW',{source:'First Visit',origin:{x:1,y:0}}));
+  const serial=draw.result.pending.encounterSerial33621;
+  assert.equal(draw.result.pending.card.id,'EN003');
+  const settled=accepted(await entrant.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',{encounterSerial33621:serial}));
+  assert.equal(settled.result.firstVisitCache1061?.stage,'waiting');
+  const blocked=await roomGame(peer);
+  const [enemy]=blocked.tiles[tileKey].enemies;
+  assert.equal(enemy.workbookId,'E004');
+  assert.equal(blocked.firstVisitCaches1061.entries.L008.roll,undefined);
+  assert.deepEqual(blocked.lootDeck,[untouched,item]);
+  assert.equal(blocked.gold,openingGold);
+  assert.equal(blocked.lyra.actions,before.lyra.actions);
+  accepted(await entrant.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true}));
+  const defeat={id:'spider-nest-wrapped-remains-defeat',
+   changes:[{enemyId:enemy.roomEnemyId3301,hpDelta:-enemy.hp,remove:true}]};
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failure=await entrant.rpc('COMBAT_COMMAND',null,defeat);
+   assert.equal(failure.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(failure.data.reason,/Encounter combat could not be saved/);
+   const rolledBack=await roomGame(peer);
+   assert.equal(rolledBack.firstVisitCaches1061.entries.L008.stage,'waiting');
+   assert.equal(rolledBack.firstVisitCaches1061.entries.L008.roll,undefined);
+   assert.deepEqual(rolledBack.tiles[tileKey].enemies,[enemy]);
+   assert.deepEqual(rolledBack.lootDeck,blocked.lootDeck);
+   assert.equal(rolledBack.gold,openingGold);
+   assert.equal(rolledBack.lyra.actions,before.lyra.actions-1);
+  }finally{fs.rmdirSync(file+'.tmp');}
+  const win=accepted(await entrant.rpc('COMBAT_COMMAND',null,defeat));
+  const [siteReward]=win.firstVisitCaches1061;
+  const {roll,reward}=siteReward;
+  assert.ok(Number.isSafeInteger(roll)&&roll>=1&&roll<=6);
+  assert.deepEqual(reward,{name:'Wrapped Remains',roll,choice:roll>=3?'loot':'none',itemIds:roll>=3?[item]:[],
+   ...(roll===6?{gold:25}:{})});
+  const verify=actual=>{
+   assert.deepEqual(actual.firstVisitCaches1061.entries.L008,siteReward);
+   assert.equal(siteReward.hero,'Lyra');
+   assert.equal(siteReward.stage,'resolved');
+   assert.deepEqual(actual.lootDeck,roll>=3?[untouched]:[untouched,item]);
+   assert.deepEqual(actual.inventory.Aldric,[]);
+   assert.deepEqual(actual.inventory.Lyra.map(({id,qty})=>[id,qty]),roll>=3?[[item,1]]:[]);
+   assert.equal(actual.gold,openingGold+10+(roll===6?25:0));
+   assert.equal(actual.lyra.actions,before.lyra.actions-1);
+   assert.equal(actual.encDiscard.filter(card=>card.uid==='spider-nest-patrol').length,1);
+  };
+  verify(saved());verify(await roomGame(peer));
+  assert.equal(accepted(await entrant.rpc('COMBAT_COMMAND',null,defeat)).duplicate,true);
+  const disconnected=once(entrant.ws,'close');entrant.close();await disconnected;
+  entrant=await join('Lyra',token);
+  verify(await roomGame(entrant));
+  await stop(child);child=await start(dir,port,{confirmListeningChild:true});
+  entrant=await join('Lyra',token);
+  verify(await roomGame(entrant));
+  t.diagnostic(JSON.stringify({roll,reward,rejoined:true,restarted:true}));
+ }finally{for(const socket of clients)socket.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+});
