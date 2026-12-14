@@ -2425,7 +2425,26 @@ function seraphineArmor(){let guard=heroHasCondition('Seraphine','Guarded')?1:0,
 function seraphineAttackValue(){return seraphineBaseAttackValue()+(heroHasCondition('Seraphine','Inspired')?1:0)}
 function seraphineEngaged(){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)];return t&&livingEnemies(t).length>0}
 function seraphineEnemyHere(label){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=livingEnemies(t);if(!a.length){log(`${label}: no Enemy in Seraphine's Location.`);return null}if(a.length===1)return a[0];let raw=prompt(`${label}: choose Enemy\n`+a.map((e,i)=>`${i+1}. ${e.name} — ${e.hp} HP`).join('\n'));return a[parseInt(raw,10)-1]||null}
-function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){clearHiddenOnAttack('Seraphine');let bless=g.seraphine.blessedAttack||0;g.seraphine.blessedAttack=0;let av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0),arm=ignoreArmor?0:effArmor(e),dmg=Math.max(0,av-arm);if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});else e.hp=Math.max(0,e.hp-dmg);log(`${label}: Seraphine Attack ${av} − ${e.name} Armor ${arm} = ${dmg} damage.`);let dead=e.hp<=0;if(dead){let q=findE(e);if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);log(`${e.name} is Defeated by Seraphine.`);q001AfterEnemyDefeat()}return {dead,dmg}}
+function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){
+ clearHiddenOnAttack('Seraphine');
+ const avenging=label==='Avenging Light'&&window.ascEnemyWorld1074?.avengingLightQualified1061(g,e);
+ const bless=g.seraphine.blessedAttack||0;
+ g.seraphine.blessedAttack=0;
+ const av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0);
+ const arm=ignoreArmor||avenging?0:effArmor(e);
+ let dmg=Math.max(0,av-arm);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});
+ else e.hp=Math.max(0,e.hp-dmg);
+ log(`${label}: Seraphine Attack ${av} − ${e.name} Armor ${arm} = ${dmg} damage.`);
+ const dead=e.hp<=0;
+ if(dead){
+  const q=findE(e);
+  if(q)q.t.enemies=q.t.enemies.filter(x=>x!==e);
+  log(`${e.name} is Defeated by Seraphine.`);
+  q001AfterEnemyDefeat();
+ }
+ return {dead,dmg,avenging};
+}
 function seraphineOathbound(){if(g.seraphine.oathboundRound===g.round)return;g.seraphine.oathboundRound=g.round;addHeroCondition('Seraphine','Guarded');log('OATHBOUND: an allied Hero in Seraphine’s Location was healed or gained Guarded; Seraphine gains Guarded.')}
 function seraphineMoveChoice(label){let ns=neighbors(g.seraphine.x,g.seraphine.y);if(!ns.length)return false;let raw=prompt(`${label}: choose connected Location\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(!n)return false;enterHeroLocation('Seraphine',n.x,n.y,label);return true}
 function removeOneHarmful(hero){let bad=['Burning','Poisoned','Stunned','Rooted','Weakened','Bleeding'];let arr=bad.filter(x=>heroHasCondition(hero,x));if(!arr.length)return false;removeHeroCondition(hero,arr[0]);log(`CLEANSING: ${hero} removes ${arr[0]}.`);return true}
@@ -2441,12 +2460,12 @@ function playSeraphineCard(c,choice){if(c?.id==='H006-020'||window.ascHealingSum
   e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
   g.seraphine.actions-=c.cost;if(cleanseTarget)removeOneHarmful(cleanseTarget);
   let bonus={'Divine Smite':2,'Hammer of Judgment':2,'Holy Retribution':1,'Avenging Light':3}[c.name]||0;if(c.name==='Smite Evil'&&enemyDamagedHeroThisRound(e))bonus=1;
-  let ignore=(c.name==='Divine Smite'&&enemyIsUnholy(e))||(c.name==='Avenging Light'&&enemyDamagedHeroThisRound(e));res=seraphineAttackEnemy(e,c.name,bonus,ignore);
+  const ignore=c.name==='Divine Smite'&&enemyIsUnholy(e);res=seraphineAttackEnemy(e,c.name,bonus,ignore);
   if(c.name==='Shield Bash'&&res.dmg>0&&!res.dead)addCond(e,'Stunned');
   if(c.name==='Hammer of Judgment'&&res.dmg>0&&!res.dead)seraphinePushEnemy(e,'Hammer of Judgment');
   if(c.name==='Holy Retribution'&&g.seraphine.attackedSinceTurn)drawSeraphineCards(1);
   if(c.name==='Blessed Strike'&&res.dead){let allies=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y});let h=chooseHeroFromList(allies,'Blessed Strike: choose another Hero to recover 1 Health');if(h)healHeroBy(h,1,'Blessed Strike')}
-  if(c.name==='Avenging Light'&&enemyDamagedHeroThisRound(e))healHeroBy('Seraphine',1,'Avenging Light');
+  if(res.avenging)healHeroBy('Seraphine',1,'Avenging Light');
  }else if(c.name==='Radiant Judgment'){let t=g.tiles[key(g.seraphine.x,g.seraphine.y)],a=[...livingEnemies(t)];if(!a.length)return;g.seraphine.actions-=c.cost;a.forEach(x=>seraphineAttackEnemy(x,'Radiant Judgment',2));
  }else if(c.name==='Holy Challenge'){e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;g.seraphine.actions-=c.cost;addCond(e,'Taunted');e.tauntedBy='Seraphine';e.tauntedUntilRound=g.round;log(`${e.name} is Taunted by Seraphine until the end of its next activation.`);
  }else if(c.name==='Sanctuary'){g.seraphine.actions-=c.cost;g.seraphine.sanctuaryUntilRound=g.round+1;log('Sanctuary: Heroes in Seraphine’s Location reduce Enemy Attack damage by 1 until her next turn.');
@@ -5992,7 +6011,7 @@ function spendSeraphineReaction(card){if(!card||g.seraphine.actions<card.cost)re
 function findSeraphineCard(n){return (g.seraphineHand||[]).find(c=>c.name===n)}
 function seraphineIntercession(targetId,damage){if(targetId==='Seraphine'||!isPartyHero('Seraphine')||g.seraphine.hp<=0)return damage;let tp=heroPos(targetId);if(tp.x!==g.seraphine.x||tp.y!==g.seraphine.y)return damage;let c=findSeraphineCard('Divine Intercession');if(!c||g.seraphine.actions<c.cost)return damage;if(!confirm(`Divine Intercession: ${targetId} would suffer ${damage} damage. Reduce it by 2?`))return damage;if(!spendSeraphineReaction(c))return damage;let d=Math.max(0,damage-2);log(`Divine Intercession: damage to ${targetId} reduced from ${damage} to ${d}.`);return d}
 function sanctuaryReduce(targetId,damage){if(!isPartyHero('Seraphine')||g.seraphine.sanctuaryUntilRound<=g.round)return damage;let tp=heroPos(targetId);if(tp.x!==g.seraphine.x||tp.y!==g.seraphine.y)return damage;let d=Math.max(0,damage-1);if(d!==damage)log(`Sanctuary: ${targetId} reduces Enemy Attack damage by 1.`);return d}
-function markEnemyHeroDamage(enemy,targetId,damage){if(damage>0){enemy.damagedHeroRound=g.round;enemy.lastDamagedHero=targetId;if(targetId!=='Seraphine'&&isPartyHero('Seraphine')){let p=heroPos(targetId);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)g.seraphine.allyDamagedRound=g.round}}}
+function markEnemyHeroDamage(enemy,targetId,damage){if(damage>0){window.ascEnemyWorld1074?.rememberEnemyHeroDamage1061(g,enemy,targetId,damage);enemy.damagedHeroRound=g.round;enemy.lastDamagedHero=targetId;if(targetId!=='Seraphine'&&isPartyHero('Seraphine')){let p=heroPos(targetId);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)g.seraphine.allyDamagedRound=g.round}}}
 
 const _healHeroBy_3142=healHeroBy;healHeroBy=function(hero,n,label){let before=hero==='Lyra'?g.lyra.hp:hero==='Seraphine'?g.seraphine.hp:g.hp;_healHeroBy_3142(hero,n,label);let after=hero==='Lyra'?g.lyra.hp:hero==='Seraphine'?g.seraphine.hp:g.hp;if(hero!=='Seraphine'&&after>before&&isPartyHero('Seraphine')){let p=heroPos(hero);if(p.x===g.seraphine.x&&p.y===g.seraphine.y)seraphineOathbound()}};
 let questResolutionEpoch3283=0;

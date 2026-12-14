@@ -105,7 +105,7 @@ test('EN013 lower band adds only normal Giant Boars, retains the copy, and requi
   assert.match(E.claimBeastReward(resolved,'Aldric',{receipt:row.id,choice:'gold'}).error,/No Encounter reward/);
  }
  const g=boarSave();
- for(const severity of [3,7])assert.equal(E.supports({card:card(g),severity},g),false);
+ assert.equal(E.supports({card:card(g),severity:3},g),false);
 });
 
 test('EN013 Severity 5–6 uses the first actual solo turn and scales its single ordinary species',()=>{
@@ -140,11 +140,85 @@ test('EN013 Severity 5–6 uses the first actual solo turn and scales its single
  }
 });
 
-for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],['gold',6],[null,5,'Lyra']]){
- const high=severity>=5;
- const label=high?`Severity ${severity} draw through both Giant Boar defeats`:'low-band draw through the Giant Boar defeat';
+test('EN013 Severity 7+ restricts the mixed roster and matches Loot only from the Location or its linked enemies',()=>{
+ const g=boarSave(plains);
+ g.statusHeroes33627={scope:`${g.campaign.instanceId32537}:Q005:1:1`,started:{Lyra:true,Aldric:true}};
+ const pending={card:card(g),hero:'Aldric',origin:{x:0,y:0,hero:'Aldric'},source:'First Visit',
+  firstVisitTileKey:'0,0',encounterSerial33621:19};
+ const encounter=(game,severity)=>E.resolve(game,{...pending,severity},{},{makeEnemy});
+ const resolve=(game,severity)=>{
+  const out=encounter(game,severity);
+  assert.ok(out.game,out.error);
+  return out;
+ };
+ const defeat=(game,enemy)=>{
+  E.recordEncounterDefeats(game,[{enemyId:enemy.roomEnemyId3301,hpBefore:enemy.hp,hpAfter:0}]);
+  enemy.hp=0;
+  E.settleBeastRewards(game);
+ };
+ for(const severity of [7,8]){
+  const outcome=resolve(g,severity),game=outcome.game,row=rewardRow(game);
+  const [boar,second,wolf]=game.tiles['0,0'].enemies;
+  assert.deepEqual(game.tiles['0,0'].enemies.map(world.enemyId),['E024','E024','E020']);
+  assert.deepEqual(row.tags,['Giant Boar','Beast','Wolf']);
+  assert.deepEqual([game.hp,game.lyra.hp],[g.hp,g.lyra.hp-1]);
+  assert.equal(outcome.result.messages[0],'Lyra suffers 1 damage.');
+  assert.match(outcome.result.messages[1],/Giant Boar enters/);
+  assert.equal(row.card.uid,encounterUid);
+  assert.deepEqual(game.encDiscard,[]);
+  defeat(game,boar);
+  defeat(game,second);
+  E.recordEncounterDefeats(game,[{enemyId:'unrelated-wolf',hpBefore:7,hpAfter:0}]);
+  E.settleBeastRewards(game);
+  assert.deepEqual(row.defeatedIds,[boar.roomEnemyId3301,second.roomEnemyId3301]);
+  assert.deepEqual(E.beastRewardOffers(game,'Aldric'),[]);
+  const escaped=structuredClone(game);
+  escaped.tiles['0,0'].enemies.pop();
+  E.settleBeastRewards(escaped);
+  assert.deepEqual(E.beastRewardOffers(escaped,'Aldric'),[]);
+  assert.deepEqual(escaped.encDiscard.map(entry=>entry.uid),[encounterUid]);
+  assert.equal(escaped.gold,g.gold);
+  defeat(game,wolf);
+  assert.equal(row.stage,'ready');
+  assert.deepEqual(row.defeatedIds,row.enemyIds);
+  const ineligible=['LT050','LT073','LT082','LT117'];
+  game.lootDeck=ineligible.slice();
+  assert.deepEqual(E.beastRewardOffers(game,'Aldric'),[{id:row.id,name:'Boar Charge',gold:20,loot:false}]);
+  for(const item of ['LT049','LT079','LT080']){
+   const choice=structuredClone(game);
+   choice.lootDeck.push(item);
+   assert.deepEqual(E.claimBeastReward(choice,'Aldric',{receipt:row.id,choice:'loot'},{random:()=>0}).beastReward.lootIds,[item]);
+   assert.deepEqual(choice.lootDeck,ineligible);
+   assert.deepEqual(choice.inventory.Aldric.filter(entry=>entry.id===item).map(entry=>entry.qty),[1]);
+   assert.deepEqual(choice.encDiscard.map(entry=>entry.uid),[encounterUid]);
+   assert.equal(choice.gold,g.gold);
+  }
+ }
+ const unbound=resolve(g,5).game,medium=rewardRow(unbound);
+ const other={...makeEnemy('E020'),roomEnemyId3301:'other-wolf'};
+ unbound.tiles['1,0']={...plains,enemies:[other]};
+ defeat(unbound,other);
+ for(const enemy of unbound.tiles['0,0'].enemies)defeat(unbound,enemy);
+ unbound.lootDeck=['LT079','LT080'];
+ assert.deepEqual(medium.defeatedIds,medium.enemyIds);
+ assert.deepEqual(E.beastRewardOffers(unbound,'Aldric'),[{id:medium.id,name:'Boar Charge',gold:20,loot:false}]);
+ assert.equal(E.supports({...pending,severity:3},g),false);
+ for(const party of [['Aldric'],['Aldric','Lyra','Vaelis'],['Aldric','Lyra','Vaelis','Elara']]){
+  const otherParty={...g,partyHeroes:party,heroRuntimeStates:Object.fromEntries(party.slice(2).map(hero=>[hero,{hp:8}]))};
+  assert.equal(E.supports({...pending,severity:7},otherParty),false);
+ }
+ assert.equal(E.supports({...pending,severity:7},{...g,lyra:{...g.lyra,hp:0}}),false);
+ assert.match(encounter({...g,tiles:{'0,0':road}},7).error,/Forest or Plains/);
+});
+
+for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],['gold',6],[null,5,'Lyra'],
+ ['loot',7],['gold',7],[null,7,'Lyra']]){
+ const high=severity>=5,withWolf=severity>=7;
+ const roster=withWolf?['E024','E024','E020']:Array(high?2:1).fill('E024');
+ const label=withWolf?'Severity 7 draw through both Giant Boars and the linked Wolf':
+  high?`Severity ${severity} draw through both Giant Boar defeats`:'low-band draw through the Giant Boar defeat';
  const name=choice?`EN013 room holds its physical ${label} and awards ${choice} once`:
-  'EN013 room reload preserves the actual first turn when a different Hero resolves Severity 5';
+  `EN013 room reload preserves the actual first turn when a different Hero resolves Severity ${severity}`;
  test(name,{timeout:25000},async t=>{
  const port=await freePort(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-low-boar-')),room='BOAR-CHARGE-LOW',peers=[];
  const g=boarSave(high||choice==='loot'?forest:plains);
@@ -154,6 +228,9 @@ for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],
   g.equipped.Lyra.Weapon='EQ011';
  }
  g.equipped.Aldric.Weapon='EQ008';
+ const item=withWolf?'LT080':'LT049',stock=withWolf?[item,'LT082','LT073']:[item,'LT073'];
+ g.lootDeck=stock.slice();
+ if(withWolf)g.lyra.conditions=['Hasted'];
  const file=path.join(dir,room+'.json');
  fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
  let child;
@@ -192,7 +269,7 @@ for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],
   assert.equal(opened.type,'EXPLORATION_COMMAND_ACK',opened.data.reason);
   const active=(await peer.canonical()).data.game;
   const held=rewardRow(active),enemies=active.tiles['0,0'].enemies;
-  assert.deepEqual(enemies.map(world.enemyId),Array(high?2:1).fill('E024'));
+  assert.deepEqual(enemies.map(world.enemyId),roster);
   const ids=enemies.map(enemy=>enemy.roomEnemyId3301);
   assert.deepEqual(held.enemyIds,ids);
   if(high){
@@ -209,7 +286,7 @@ for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],
   assert.equal(held.card.uid,encounterUid);
   assert.deepEqual(active.encDiscard,[]);
   assert.equal(active.gold,37);
-  assert.deepEqual(active.lootDeck,['LT049','LT073']);
+  assert.deepEqual(active.lootDeck,stock);
 
   const cmd={id:'boar-reward-exact',receipt:held.id,choice};
   const early=await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,choice:'gold'});
@@ -252,6 +329,15 @@ for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],
    assert.equal((await peer.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
    assert.equal((await strike('lyra-boar-first',ids[1],peer,'Lyra')).defeated,false);
    assert.equal((await strike('lyra-boar-final',ids[1],peer,'Lyra')).defeated,true);
+   if(withWolf){
+    const wolfLeft=(await peer.canonical()).data.game;
+    assert.equal(rewardRow(wolfLeft).stage,'combat');
+    assert.deepEqual(rewardRow(wolfLeft).defeatedIds,ids.slice(0,2));
+    assert.deepEqual(wolfLeft.lootDeck,stock);
+    assert.equal(wolfLeft.gold,37);
+    assert.equal((await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,id:'linked-wolf-still-living'})).type,'MECHANICS_COMMAND_REJECTED');
+    assert.equal((await strike('lyra-linked-wolf',ids[2],peer,'Lyra')).defeated,true);
+   }
   }
   const ready=(await peer.canonical()).data.game;
   assert.equal(rewardRow(ready).stage,'ready');
@@ -279,8 +365,8 @@ for(const [choice,severity,first='Aldric'] of [['loot',1],['gold',2],['loot',5],
   const done=(await peer.canonical()).data.game;
   assert.deepEqual(done.encDiscard.map(c=>c.uid),[encounterUid]);
   assert.equal(done.gold,choice==='gold'?57:37);
-  assert.deepEqual(done.lootDeck,choice==='loot'?['LT073']:['LT049','LT073']);
-  assert.equal(done.inventory.Aldric.filter(item=>item.id==='LT049').reduce((sum,item)=>sum+item.qty,0),choice==='loot'?1:0);
+  assert.deepEqual(done.lootDeck,choice==='loot'?stock.slice(1):stock);
+  assert.equal(done.inventory.Aldric.filter(row=>row.id===item).reduce((sum,row)=>sum+row.qty,0),choice==='loot'?1:0);
   assert.equal(rewardRow(done).stage,'resolved');
   assert.equal((await owner.rpc('MECHANICS_COMMAND',rewardOp,{...cmd,id:'boar-altered-replay',choice:choice==='gold'?'loot':'gold'})).type,
    'MECHANICS_COMMAND_REJECTED');

@@ -18252,6 +18252,104 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test(
+ `EN013 ${hosted?'hosted':'solo'} handheld Severity 7 saves the first Hero damage and the exact linked Wolf and Giant Boars`,async({browser},info)=>{
+ const uid='native-physical-boar-charge-s7',stock=['LT080','LT082','LT073'];
+ const room=await setup(browser,{quest:'Q005',party:['Lyra','Aldric'],actor:'Lyra',round:3,gold:37,
+  questState:{activeEvent:'WE002',questStatus:{Q005:'Available'}},
+  heroes:{Aldric:{hp:12,maxHp:14},Lyra:{hp:8,maxHp:8}},
+  encounterCard:'EN013',encounterFixedSeverity:7,encounterCopyUid:uid,lootStock:stock,
+  tiles:{
+   '0,0':{id:'L001',name:'Forest Path',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:false,E:true}},
+   '1,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',traits:['Forest','Outdoor'],edges:{W:true,E:false},
+    enc:true,encounterLevel:1,visited:false,revealed:true,revealResolved:true,firstVisitUsed:false,firstVisitTriggered:false},
+   '2,0':{edges:{W:false,E:false}},
+  }},hosted);
+ const [lyra,aldric=lyra]=room.pages,nativeDialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{nativeDialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const W=ascEnemyWorld1074,S=ascStatusRules33627,roomTurn=g.roomAuthority3300;
+  const row=Object.values(g.beastEncounterRewards1061||{}).find(entry=>entry.cardId==='EN013');
+  const foes=W.all(g).filter(({en})=>row?.enemyIds.includes(en.roomEnemyId3301));
+  return {round:g.round,first:roomTurn?.firstActivationHero??Object.keys(g.statusHeroes33627?.started||{})[0],
+   health:[g.hp,g.lyra.hp],actions:['Aldric','Lyra'].map(hero=>heroActionCount(hero)),
+   positions:['Aldric','Lyra'].map(hero=>W.key(S.position(g,hero))),gold:g.gold,
+   pending:pEnc?.card?.id==='EN013'?{uid:pEnc.card.uid,source:pEnc.source,hero:pEnc.origin.hero,severity:pEnc.severity??pEnc.roll}:null,
+   held:row?{uid:row.card?.uid??null,stage:row.stage,owner:row.hero,ids:row.enemyIds,defeated:row.defeatedIds}:null,
+   foes:foes.map(({en})=>({id:en.roomEnemyId3301,kind:W.enemyId(en),hp:en.hp})),
+   deck:g.encDeck.map(card=>card.uid),discard:g.encDiscard.map(card=>card.uid),loot:g.lootDeck};
+ });
+ const phoneTurn=async(page,action)=>{
+  await page.locator('[data-phone-command="more"]').click();
+  const button=page.locator(`#phoneMore1074 [data-phone-live-action="${action}"]`);
+  await expect(button).toBeEnabled();
+  await button.click();
+ };
+ try{
+  for(const page of room.pages){
+   await page.setViewportSize({width:390,height:844});
+   await expect(page.locator('#ascPhone1074')).toBeVisible();
+  }
+  if(hosted){
+   // Start a real new round before recording Lyra as the first claimant.
+   await finishRound(room);
+   await phoneTurn(lyra,'startTurn33618');
+   await expect.poll(()=>lyra.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Lyra');
+   await phoneTurn(lyra,'pass32521');
+   await phoneTurn(aldric,'startTurn33618');
+   await expect.poll(()=>aldric.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Aldric');
+  }else await claim(room,'Aldric');
+  await expect.poll(()=>read(aldric)).toMatchObject({first:'Lyra',health:[12,8],positions:['0,0','0,0'],
+   gold:37,deck:[uid],discard:[],loot:stock,actions:[3,3]});
+  const before=await read(aldric);
+  await aldric.locator('[data-phone-command="move"]').click();
+  await aldric.locator('#board .tile[data-key="1,0"] .tname').click();
+  await expect.poll(()=>read(aldric)).toMatchObject({positions:['1,0','0,0'],actions:[2,3],health:before.health,
+   pending:{uid,source:'First Visit',hero:'Aldric',severity:7},deck:[],discard:[]});
+  const queued=await read(aldric);
+  await expect(aldric.locator('#ascMobileEncounterName3369')).toHaveText('Boar Charge');
+  await aldric.locator('#ascMobileEncounterResolve3369').click();
+  const expected={round:before.round,first:'Lyra',health:[12,7],actions:[2,3],positions:['1,0','0,0'],
+   pending:null,gold:37,deck:[],discard:[],loot:stock,held:{uid,stage:'combat',owner:'Aldric',defeated:[]},
+   foes:[{kind:'E024',hp:10},{kind:'E024',hp:10},{kind:'E020',hp:7}]};
+  await expect.poll(()=>read(aldric)).toMatchObject(expected);
+  const opened=await read(aldric);
+  expect(opened.held.ids).toEqual(opened.foes.map(enemy=>enemy.id));
+  expect(new Set(opened.held.ids).size).toBe(3);
+  if(await aldric.locator('#phoneMapBack1074').isVisible())await aldric.locator('#phoneMapBack1074').click();
+  await expect(aldric.locator('#phoneEnemyCount1074')).toHaveText('3 enemies here');
+  await aldric.locator('[data-phone-command="more"]').click();
+  const actions=aldric.locator('#phoneMore1074');
+  await expect(actions.getByRole('button',{name:'Gain 20 Gold',exact:true})).toHaveCount(0);
+  await expect(actions.getByRole('button',{name:'Draw one source-matched Loot card',exact:true})).toHaveCount(0);
+  await aldric.locator('#phoneMoreClose1074').click();
+
+  let persisted;
+  if(hosted){
+   await expect.poll(async()=>{
+    const state=await read(lyra);
+    // The pending panel only appears for its owner.
+    return {...state,pending:null};
+   }).toEqual(opened);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   const held=Object.values(saved.beastEncounterRewards1061).find(row=>row.cardId==='EN013');
+   persisted={first:saved.roomAuthority3300.firstActivationHero,health:[saved.hp,saved.lyra.hp],
+    hp:saved.tiles['1,0'].enemies.map(enemy=>[enemy.roomEnemyId3301,enemy.hp]),ids:held.enemyIds,
+    uid:held.card.uid,discard:saved.encDiscard.map(card=>card.uid),loot:saved.lootDeck};
+   expect(persisted).toEqual({first:'Lyra',health:[12,7],hp:opened.foes.map(enemy=>[enemy.id,enemy.hp]),
+    ids:opened.held.ids,uid,discard:[],loot:stock});
+  }
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await expect.poll(()=>read(aldric)).toEqual(opened);
+  expect(nativeDialogs).toEqual([]);
+  await info.attach('en013-handheld-s7-held-roster',{body:JSON.stringify({hosted,before,queued,opened,
+   persisted,rejoined:await read(aldric)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const hosted of [false,true])for(const severity of [2,4])test(
  `EN017 ${hosted?'hosted':'solo'} Severity ${severity} Saboteur's Cache awards the printed reward and discards one physical card`,async({browser},info)=>{
  const uid='native-physical-saboteurs-cache';
@@ -23309,5 +23407,99 @@ for(const multi of [false,true])test(`EQ133 Flashing Blades ${multi?'hosted':'so
   await expect.poll(()=>read(peer??owner)).toEqual(after);
   await info.attach('eq133-flashing-blades-single-combat',{body:JSON.stringify({before,ordinary,grouped,after}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H006-019 hosted Q012 Avenging Light follows the Goblin King’s real allied hit',async({browser},info)=>{
+ const hero='Seraphine',ally='Lyra',reserve='Aldric',cardId='H006-019',throne='0,0',prison='1,0';
+ const room=await setup(browser,{quest:'Q012',party:[ally,hero,reserve],actor:ally,threeClients:true,keepStartingEquipment:hero,
+  heroes:{[ally]:{key:throne,hp:40,maxHp:40},[hero]:{key:prison,hp:7,maxHp:10},[reserve]:{key:'3,0',hp:12,maxHp:12}},
+  cards:{[ally]:[],[hero]:[cardId],[reserve]:[]},turnActions:{[ally]:3,[hero]:3,[reserve]:3},
+  shieldChargeTempo1061:{hero,worn:true},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:1}}},
+  tiles:{[throne]:{id:'L021',name:'Goblin Throne Room',terrain:'Fortress',revealed:true,revealResolved:true},
+   [prison]:{id:'L023',name:'Prison Pens',terrain:'Fortress',revealed:true,revealResolved:true}},
+  enemies:[{id:'E032',key:throne}]},true);
+ const [bannerOwner,seraphine]=room.pages;
+ const errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,ally,reserve,cardId}){
+  const W=ascEnemyWorld1074,S=W.S,s=S.body(game,hero),l=S.body(game,ally);
+  const row=W.all(game).find(({en})=>W.enemyId(en)==='E032'),king=row?.en;
+  const gear=game.equipped[hero];
+  const selected=cards=>cards.filter(card=>card.id===cardId).map(card=>card.uid);
+  return {round:game.round,phase:game.phase,banners:game.campaign.genericQuest.counters.banners,
+   lyraHp:l.hp,lyraActions:l.actions,health:s.hp,actions:s.actions,position:W.key(S.position(game,hero)),
+   hand:selected(game.seraphineHand),discard:selected(game.seraphineDiscard),
+   reserve:{position:W.key(S.position(game,reserve)),passed:!!game.passedHeroes32521?.[reserve]},
+   weapon:gear.Weapon,token:gear.Accessory.includes('EQ143'),
+   tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143??null,
+   target:king&&{uid:king.roomEnemyId3301||row.uid,health:king.hp,serial:king.statusEnemySerial33627||0,
+    armor:W.effectiveEnemyArmor(game,king),damageRecipients:king.heroDamageRecipients1061??null}};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,ally,reserve,cardId});
+ try{
+  const before=await read(bannerOwner);
+  expect(before).toMatchObject({phase:'Hero Phase',banners:1,lyraHp:40,lyraActions:3,health:7,
+   position:prison,reserve:{position:'3,0',passed:false},token:true,hand:[expect.any(String)],discard:[],tempo:null,
+   target:{uid:expect.any(String),damageRecipients:null}});
+  expect(before.target.armor).toBeGreaterThan(0);
+  await bannerOwner.locator('#questObjectiveStatus').getByRole('button',{name:/^Destroy Banner/}).click();
+  await expect.poll(()=>read(bannerOwner)).toMatchObject({banners:0,lyraActions:2,target:{serial:before.target.serial+1}});
+  const decline=bannerOwner.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await decline.isVisible()||(await read(bannerOwner)).lyraHp<before.lyraHp).toBe(true);
+  if(await decline.isVisible())await decline.click();
+  await bannerOwner.waitForFunction(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'));
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,health:before.health,
+   target:{uid:before.target.uid,damageRecipients:{round:before.round,heroes:[ally]}}});
+  const hit=await read(seraphine);
+  expect(hit.lyraHp).toBeLessThan(before.lyraHp);
+  const enemyActivation=await bannerOwner.evaluate(()=>enemyAudit1074.activations.filter(event=>event.enemy==='E032'));
+  expect(enemyActivation).toEqual([{enemy:'E032',uid:before.target.uid,round:before.round,phase:'Hero Phase'}]);
+  await bannerOwner.evaluate(()=>ascRoomTurn33618.end());
+  await claim(room,hero);
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,actions:3,position:prison});
+  await seraphine.locator(`#board .tile[data-key="${throne}"] .tname`).click();
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,actions:2,position:throne,tempo:null});
+  const moved=await read(seraphine);
+  expect(moved.target).toEqual(hit.target);
+  const base=await seraphine.evaluate(({hero,throne})=>{
+   const bare=structuredClone(g);
+   bare.equipped[hero].Accessory=bare.equipped[hero].Accessory.filter(id=>id!=='EQ143');
+   return ascEnemyHeroAttack1074.preview(bare,hero,{key:throne}).attackValue;
+  },{hero,throne});
+  const damage=base+3+1;
+  expect(moved.target.health-damage).toBeGreaterThan(14);
+  await seraphine.locator('#seraphineHand').getByRole('button',{name:/^Avenging Light\b/}).click();
+  const targetPicker=seraphine.getByRole('dialog',{name:'Avenging Light: Choose an Enemy',exact:true});
+  await expect(targetPicker.getByRole('button',{name:/^Elite Goblin Raider/})).toBeVisible();
+  await chooseAttackTarget(seraphine,'Avenging Light: Choose an Enemy','The Goblin King');
+  const expected={...moved,actions:0,health:moved.health+1,hand:[],discard:before.hand,
+   target:{...moved.target,health:moved.target.health-damage},tempo:{round:before.round,eventId:expect.any(String)}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const after=await read(seraphine);
+  const attack=await seraphine.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
+   .filter(message=>message.type==='COMBAT_COMMAND').flatMap(message=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.equipmentCard1061===cardId),cardId);
+  expect(attack).toMatchObject([{enemyId:before.target.uid,incoming:damage,afterDamage:damage,
+   attack:{attackerId:hero,equipmentCard1061:cardId}}]);
+  const file=path.join(server.dir,room.code+'.json');
+  await expect.poll(async()=>read(seraphine,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(after);
+  await reload(room,1,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  expect(errors).toEqual([]);
+  await info.attach('avenging-light-q012-ally-hit',{body:JSON.stringify({before,enemyActivation,hit,moved,base,damage,attack,after}),contentType:'application/json'});
+ }catch(error){
+  const views=await Promise.all(room.pages.map(async page=>({state:await read(page),surface:await page.evaluate(()=>({
+   dialogs:[...document.querySelectorAll('dialog[open]')].map(dialog=>dialog.innerText),
+   log:(g.log||[]).slice(-14),adventureLog:(g.adventureLog||[]).slice(-12),
+   packets:enemyAudit1074.packets.filter(({type})=>/^(TURN_COMMAND|COMBAT_COMMAND|HERO_COMMAND|HEAL|GAME_PATCH)/.test(type)).slice(-14)
+    .map(({type,data})=>({type,reason:data?.reason,op:data?.op})),
+   commands:enemyAudit1074.commands.slice(-8).map(({message})=>({type:message.type,op:message.data?.op,
+    events:message.data?.enemyEvents1074?.map(event=>({target:event.enemyId,amount:event.incoming,card:event.attack?.equipmentCard1061}))})),
+   logs:[...document.querySelectorAll('#log,#gameLog')].map(node=>node.innerText.slice(-1500)),
+  }))})));
+  await info.attach('avenging-light-room-diagnostics',{body:JSON.stringify({errors,views}),contentType:'application/json'});
+  throw error;
  }finally{await room.close()}
 });
