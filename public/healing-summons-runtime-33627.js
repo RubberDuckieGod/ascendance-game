@@ -302,6 +302,12 @@ async function resolveOwnedPassives(h){
     const held=(heroHand(h)||[]).filter(card=>card.uid);
     const selected=await choose(held,'Repeating Shot: discard one card to draw one',card=>card.name||card.id,true,'Keep hand');
     args.discardUid=selected?.uid??null;
+   }else if(q.type===R.judgmentChoiceType1061){
+    const allies=R.judgmentAllies1061(g,q.tileKey);
+    if(allies.length){
+     args.targetHero=await choose(allies,'Judgment of the Faithful: choose an allied Hero to gain Inspired',heroDisplayName,true,null);
+     if(!args.targetHero)return false;
+    }
    }else if(q.type==='moveCardBenefit'){
     const {benefit,drawAtTotem}=R.CARDS[q.card.id];
     args.mode=drawAtTotem?'draw':await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
@@ -800,6 +806,11 @@ async function playChosenCard(card,h,choices){
   return result;
  }
  if(card.id==='H012-011')return send('PLAY_HEAL_SUMMON',args);
+ if(card.id==='H001-014'){
+  const result=await send('PLAY_HEAL_SUMMON',args);
+  if(!result?.error&&!result?.cancelled)await resolvePassives(h);
+  return result;
+ }
  if(card.id==='H012-016'){
   const blocked=globalThis.ascStatusRules33627.actionError(R.body(g,h));
   if(blocked){log(blocked);return {error:blocked}}
@@ -1136,7 +1147,7 @@ function install(){
   if(!pending&&!pLoc&&!pSearch&&!pEnc&&R.passiveChoices(g,'Mira')[0]?.type==='repeatingShot1061'&&permitted('Mira'))
    setTimeout(()=>resolvePassives('Mira'),0);
   const owner=controlledHero(),choice=R.passiveChoices(g,owner)[0];
-  if(choice?.type==='attackMoveCard1061'&&!pending&&!entry&&permitted(owner))setTimeout(()=>{
+  if(['attackMoveCard1061',R.judgmentChoiceType1061].includes(choice?.type)&&!pending&&!entry&&permitted(owner))setTimeout(()=>{
    if(!pending&&!g.healingEntries33627?.[owner]&&R.passiveChoices(g,owner)[0]?.id===choice.id&&permitted(owner))
     void resolvePassives(owner);
   },0);

@@ -3031,6 +3031,63 @@ test('Room: unetched Apprentice’s Staff discounts Arcane Ward, remembers it on
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])for(const prevented of [false,true])test(
+ `H003-005 ${multi?'hosted':'solo'} native Judgment of the Faithful ${prevented?'draws after a prevented Undead hit':'chooses an allied Hero and draws from a Cursed target'}`,async({browser},info)=>{
+ const hero='Elara',site='0,0',enemyId=prevented?'E097':'E001';
+ const name=prevented?'Morcant Bell-Keeper':'Goblin Raider';
+ const quest=prevented?'Q051':'Q003',beforeHP=prevented?13:20;
+ const room=await setup(browser,{quest,party:[hero,'Aldric','Lyra','Seraphine'],actor:hero,
+  heroes:{Elara:{key:site,hp:8,maxHp:10},Aldric:{key:site},Lyra:{key:site},Seraphine:{key:'2,0'}},
+  equipped:{Elara:{Weapon:'EQ069'}},cards:{Elara:['H003-005']},deckCards:{Elara:['H003-001']},
+  ...(prevented?{tiles:{[site]:{id:'L176',name:'Sunken Bell Tower',revealed:true,revealResolved:true}}}:{}),
+  enemies:[{id:enemyId,key:site,patch:{hp:beforeHP,max:prevented?26:20,conditions:prevented?[]:['Cursed']}},{id:'E002',key:site}],
+  questState:prevented?{activeEvent:'WE017',questStatus:{Q051:'Available'},c56Quest:{id:'Q051',resolved:false,counters:{},
+   flags:{revealed:{L176:true},optional:{}},objectives:Object.fromEntries([0,1,2].map(i=>[`L176#${i}`,{loc:'L176',hp:1,max:2}]))}}:
+   {activeEvent:'WE001',questStatus:{Q003:'Available'}}},multi);
+ const [owner,peer]=room.pages;
+ const read=(page,game)=>page.evaluate(({game,enemyId,site})=>{
+  const state=game??g,W=ascEnemyWorld1074,S=ascStatusRules33627,R=ascHealingSummonsRules33627,unit=S.body(state,'Elara');
+  const row=W.all(state).find(({en})=>W.enemyId(en)===enemyId);
+  const decoy=W.all(state).find(({en})=>W.enemyId(en)==='E002');
+  return {actions:unit.actions,hp:row?.en.hp,decoy:decoy?.en.hp,hand:unit.hand.map(card=>card.uid),
+   deck:unit.deck.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   inspired:state.partyHeroes.filter(hero=>S.has(S.body(state,hero),'Inspired')),
+   quick:state.enemyRules1074?.[ascApprenticeWand1061.field]?.Elara??null,
+   ground:state.tiles[site].consecratedAuthority33627??null,pending:R.passiveChoices(state,'Elara').filter(choice=>choice.type===R.judgmentChoiceType1061).map(choice=>choice.cardUid)};
+ },{game,enemyId,site});
+ try{
+  const before=await read(owner),[cardUid]=before.hand,[drawUid]=before.deck;
+  expect(before).toMatchObject({actions:3,hp:beforeHP,hand:[cardUid],deck:[drawUid],discard:[],inspired:[],quick:null,ground:null,pending:[]});
+  expect(cardUid).toEqual(expect.any(String));expect(drawUid).toEqual(expect.any(String));
+  const ordinary=await owner.evaluate(({site,enemyId})=>{
+   const target=g.tiles[site].enemies.find(en=>ascEnemyWorld1074.enemyId(en)===enemyId);
+   return heroAttackValueFor('Elara')-effArmor(target);
+  },{site,enemyId});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Judgment of the Faithful\b/}).click();
+  const targets=owner.getByRole('dialog',{name:'Judgment of the Faithful: choose an Enemy',exact:true});
+  await targets.getByRole('button',{name:new RegExp(`^${name}\\b`)}).click();
+  const pickerTitle='Judgment of the Faithful: choose an allied Hero to gain Inspired';
+  const picker=owner.getByRole('dialog',{name:pickerTitle,exact:true});
+  const quick={cardId:'H003-005',cardUid,round:3};
+  const paid={...before,actions:1,hp:prevented?before.hp:before.hp-Math.max(1,ordinary+1),hand:[],discard:[cardUid],quick};
+  if(!prevented){
+   await expect(picker.getByRole('button',{name:'Sir Aldric',exact:true})).toBeVisible();
+   await expect(picker.getByRole('button',{name:/^Lyra Nightshade\b/})).toBeVisible();
+   await expect(picker.getByRole('button',{name:/Elara|Seraphine|Decline/})).toHaveCount(0);
+   if(multi)await expect(peer.getByRole('dialog',{name:pickerTitle,exact:true})).toHaveCount(0);
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual({...paid,pending:[cardUid]});
+   await picker.getByRole('button',{name:'Sir Aldric',exact:true}).click();
+  }
+  const after={...paid,inspired:prevented?[]:['Aldric'],hand:[drawUid],deck:[]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await expect(picker).toHaveCount(0);
+  if(multi)expect(await read(owner,await canonical(owner))).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('judgment-named-target-and-ally',{body:JSON.stringify({before,paid,after}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
 test('Room: unetched Apprentice’s Wand grants Quick Cast once per Round and preserves the use on rejoin',async({browser},info)=>{
  test.setTimeout(65000);
  const room=await setup(browser,{party:['Vaelis','Aldric'],turnActions:{Vaelis:3},equipped:{Vaelis:{Weapon:'EQ069'}},
@@ -10939,7 +10996,7 @@ for(const multi of [false,true])for(const {hero,range,cards} of damageStatusAtta
  });
 }
 
-for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield protects ${defender} and credits Elara for the recovery`,async({browser})=>{
+for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield protects ${defender} and credits Elara for the recovery`,async({browser},info)=>{
  const room=await setup(browser,{party:['Elara',defender],actor:'Elara',turnActions:{Elara:1,[defender]:0},
   heroes:{Elara:{hp:10},[defender]:{hp:5,maxHp:12}},equipped:{Elara:{Accessory:['EQ142']},[defender]:{Armor:'EQ083'}},
   cards:{Elara:['H003-007']},deckCards:{Elara:['H003-001','H003-002','H003-003','H003-004']},
@@ -10958,6 +11015,7 @@ for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield
    window.healHeroBy=function(target,amount,label){
     const result=heal.apply(this,arguments);
     if(label==='Divine Shield')enemyAudit1074.shieldHeal.push({target,hp:heroCurrentHp(target),
+     reinforced:ascStatusRules33627.body(g,target).armorDefense1061?.rounds?.EQ083??null,
      use:elara.equipmentLoot33612?.['eq142:round'],armor:ascStatusRules33627.body(g,target).equipmentLoot33612?.steadfastPrayerRound,
      paid:elara.discard.some(card=>card.uid===chosen.uid),actions:elara.actions});
     return result;
@@ -10970,12 +11028,15 @@ for(const defender of ['Mira','Aldric'])test(`H003-007 solo native Divine Shield
   await expect(choice).toContainText(defender);
   await choice.getByRole('button',{name:'Play Divine Shield (1 Action)',exact:true}).click();
   await phase;
-  expect(await owner.evaluate(()=>enemyAudit1074.armorHits)).toContainEqual({incoming:1,dealt:0});
-  expect(await owner.evaluate(()=>enemyAudit1074.shieldHeal)).toEqual([
-   {target:defender,hp:6,use:before.round,armor:before.round,paid:true,actions:0},
+  const measured=await owner.evaluate(()=>({hits:enemyAudit1074.armorHits,recovery:enemyAudit1074.shieldHeal}));
+  expect(measured.hits).toContainEqual({incoming:1,dealt:0});
+  expect(measured.recovery).toEqual([
+   {target:defender,hp:6,reinforced:before.round,use:before.round,armor:before.round,paid:true,actions:0},
   ]);
   await reload(room);
-  expect(await owner.evaluate(hero=>heroCurrentHp(hero),defender)).toBe(6);
+  const reloadedHealth=await owner.evaluate(hero=>heroCurrentHp(hero),defender);
+  expect(reloadedHealth).toBe(6);
+  await info.attach('divine-shield-solo-reinforced',{contentType:'application/json',body:JSON.stringify({before,measured,reloadedHealth})});
  }finally{await room.close()}
 });
 
@@ -20232,4 +20293,183 @@ for(const hosted of [false,true])test(`H003-004 Consecrated Blow ${hosted?'hoste
   await expectAll(other);
   await info.attach('consecrated-blow-first-recovery',{body:JSON.stringify({hosted,before,ground,first,repeated,other}),contentType:'application/json'});
  }finally{await room.close();}
+});
+
+for(const [scenario,multi] of [['heal',true],['damage',true],['decline',true],['adjacent',true],['Armor alone',true],['Armor alone',false]])test(`H003-007 ${multi?'hosted':'solo'} native Divine Shield gives Elara the named ally Reaction (${scenario})`,async({browser},info)=>{
+ const defender='Aldric',hero='Elara',healed=scenario==='heal',protect=healed||scenario==='decline',armorOnly=scenario==='Armor alone';
+ const startingHealth=healed||armorOnly?5:9;
+ // One printed E003, no Attack modifier, and EQ093's printed +5 Armor. A
+ // second engaged Enemy would add Fortress's +1 and spoil the exact control.
+ const enemy=armorOnly?{id:'E003',patch:{move:0}}:{id:'E001',patch:{attack:healed?1:protect?6:4,hp:20,move:0}};
+ const room=await setup(browser,{quest:'Q003',party:[defender,hero],actor:defender,turnActions:{Aldric:1,Elara:1},
+  heroes:{Aldric:{hp:startingHealth,maxHp:12},Elara:{hp:10,key:scenario==='adjacent'?'1,0':'0,0'}},
+  equipped:{Aldric:{Armor:armorOnly?'EQ093':protect?'EQ083':null}},cards:{Elara:['H003-007','H003-007']},
+  deckCards:{Elara:['H003-001','H003-002','H003-003','H003-004','H003-005','H003-006']},enemies:[enemy]},multi);
+ const [worker,owner=worker]=room.pages;
+ const view=page=>page.evaluate(()=>{
+  const elara=ascStatusRules33627.body(g,'Elara');
+  return {hp:heroCurrentHp('Aldric'),round:g.round,hand:elara.hand.filter(card=>card.id==='H003-007').map(card=>card.uid),
+   discard:elara.discard.filter(card=>card.id==='H003-007').map(card=>card.uid)};
+ });
+ try{
+  await trackIncomingArmor(room,defender);
+  for(const page of room.pages)await page.evaluate(()=>{
+   const spend=window.spendExtraReaction,heal=window.healHeroBy;
+   enemyAudit1074.divineShield=[];
+   window.spendExtraReaction=function(hero,card){
+    const actions=heroActionCount(hero),result=spend.apply(this,arguments);
+    if(card.id==='H003-007'&&result)enemyAudit1074.divineShield.push({uid:card.uid,actionsBefore:actions,actionsAfter:heroActionCount(hero)});
+    return result;
+   };
+   window.healHeroBy=function(hero,amount,label){
+    const before=heroCurrentHp(hero),result=heal.apply(this,arguments);
+    if(label==='Divine Shield')enemyAudit1074.divineShield.push({hero,before,after:heroCurrentHp(hero)});
+    return result;
+   };
+  });
+  const before=await view(owner),[selected,spare]=before.hand;
+  expect(before).toMatchObject({hp:startingHealth,discard:[]});
+  expect(before.hand).toHaveLength(2);expect(selected).not.toBe(spare);
+  const defenses=armorOnly?await worker.evaluate(()=>{
+   const body=ascStatusRules33627.body(g,'Aldric');
+   return {armor:heroArmorValue('Aldric'),worn:g.equipped.Aldric.Armor,
+    conditions:body.conditions,used:body.armorDefense1061?.rounds??{},
+    enemies:g.tiles['0,0'].enemies.map(enemy=>enemyId322(enemy))};
+  }):null;
+  if(armorOnly)expect(defenses).toEqual({armor:8,worn:'EQ093',conditions:[],used:{},enemies:['E003']});
+  const phase=finishRound(room),offered=scenario!=='adjacent',paid=offered&&scenario!=='decline';
+  if(offered){
+   const chooser=owner.getByRole('dialog',{name:'Divine Shield',exact:true});
+   await expect(chooser).toContainText('Aldric');
+   if(multi)await expect(worker.getByRole('dialog',{name:'Divine Shield',exact:true})).toHaveCount(0);
+   await chooser.getByRole('button',{name:paid?'Play Divine Shield (1 Action)':'Decline Reaction',exact:true}).click();
+  }
+  await phase;
+  const line=await worker.evaluate(name=>g.adventureLog.find(line=>line.startsWith(`ENEMY ATTACK — ${name} → Sir Aldric:`)),armorOnly?'Goblin Spearman':'Goblin Raider');
+  const timing=line?.match(/d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/);
+  expect(timing).toBeTruthy();
+  const [,die,attack,armor,incoming]=timing.map(Number);
+  expect(die).toBeGreaterThanOrEqual(1);expect(die).toBeLessThanOrEqual(6);
+  expect(armor).toBe((defenses?.armor??(protect?5:3))+(paid?2:0));
+  expect(incoming).toBe(Math.max(1,die+attack-armor));
+  if(armorOnly){
+   expect(attack).toBe(2);
+   expect(die+attack-armor).toBeLessThanOrEqual(0);
+  }
+  if(healed||armorOnly)expect(incoming).toBe(1);
+  const dealt=healed?0:incoming;
+  const settled={hp:healed?startingHealth+1:startingHealth-dealt,round:before.round+1,
+   hand:paid?[spare]:before.hand,discard:paid?[selected]:[]};
+  for(const page of room.pages)await expect.poll(()=>view(page)).toEqual(settled);
+  const raw=(await Promise.all(room.pages.map(page=>page.evaluate(()=>({hits:enemyAudit1074.armorHits,uses:enemyAudit1074.divineShield,
+   shields:enemyAudit1074.packets.filter(message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data?.ability==='H003-007.DivineShield').length})))));
+  expect(raw.map(row=>row.shields)).toEqual(multi?[0,Number(offered)]:[0]);
+  const hits=raw.flatMap(row=>row.hits);
+  expect(hits).toContainEqual({incoming,dealt});
+  if(armorOnly)expect(hits).toEqual([{incoming:1,dealt:1}]);
+  expect(raw.flatMap(row=>row.uses)).toEqual(paid?[{uid:selected,actionsBefore:1,actionsAfter:0},
+   ...(healed?[{hero:defender,before:startingHealth,after:startingHealth+1}]:[])]:[]);
+  const rejoin=multi?1:0;
+  await reload(room,rejoin,{claimTurn:false});
+  await expect.poll(()=>view(room.pages[rejoin])).toEqual(settled);
+  await info.attach(armorOnly?'divine-shield-armor-floor':'divine-shield-hosted-owner-custody',{contentType:'application/json',
+   body:JSON.stringify({before,settled,defenses,attack:{die,attack,armor,incoming},raw})});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const lethal of [false,true])test(`EQ030 ${hosted?'hosted':'solo'} native Arcane Ward ${lethal?'defeat suppresses':'landing damage precedes'} Steel Spear entry Brace`,async({browser},info)=>{
+ const name='Ward entry Raider';
+ const room=await setup(browser,{quest:'Q003',party:['Vaelis','Aldric'],actor:'Vaelis',
+  heroes:{Vaelis:{key:'0,0'},Aldric:{key:'1,0'}},equipped:{Aldric:{Weapon:'EQ030'}},
+  turnActions:{Vaelis:3,Aldric:0},cards:{Vaelis:['H004-019'],Aldric:[]},
+  deckCards:{Vaelis:['H004-001','H004-002','H004-003']},
+  enemies:[
+   {id:'E001',key:'2,0',patch:{name,hp:lethal?2:14,max:14,armor:0,move:1,range:0,attack:0}},
+   {id:'E001',key:'3,0',patch:{name:'Unmoved Raider',hp:20,max:20,armor:0,move:0,range:0,attack:0}},
+  ]},hosted);
+ const [worker,owner=worker]=room.pages;
+ const read=page=>page.evaluate(name=>{
+  const W=ascEnemyWorld1074,rows=W.all(g),core=rows.find(({en})=>en.name===name);
+  const ward=g.arcaneWard3259;
+  return {round:g.round,actions:heroActionCount('Vaelis'),card:runtimeHeroState('Vaelis').hand.find(row=>row.id==='H004-019')?.uid??null,
+   discard:runtimeHeroState('Vaelis').discard.filter(row=>row.id==='H004-019').map(row=>row.uid),
+   enemy:core?{key:core.key,hp:core.en.hp}:null,otherHp:rows.find(({en})=>en.name==='Unmoved Raider')?.en.hp,
+   ward:ward?{owner:ward.owner,triggers:ward.triggers}:null,wardKills:g.heroKills3259?.Vaelis||0,
+   spearKills:g.heroKills3259?.Aldric||0,
+   attack:core?ascEnemyHeroAttack1074.preview(g,'Aldric',{key:core.key},{primaryWeaponOnly:true}).attackValue:null};
+ },name);
+ const dialog=owner.getByRole('dialog',{name:'Steel Spear — Brace',exact:true});
+ const choice=dialog.getByRole('button',{name:`Brace against ${name}`,exact:true});
+ let round;
+ try{
+  const before=await read(worker);
+  expect(before).toMatchObject({actions:3,enemy:{key:'2,0',hp:lethal?2:14},otherHp:20,ward:null,wardKills:0,spearKills:0});
+  await worker.locator('#runtimeHeroHand').getByRole('button',{name:/^Arcane Ward\b/}).click();
+  await selectWardTile(worker,'1,0');
+  await expect.poll(()=>read(worker)).toMatchObject({actions:1,card:null,discard:[before.card],
+   ward:{owner:'Vaelis',triggers:0},enemy:before.enemy});
+  round=finishRound(room);round.catch(()=>{});
+  let arrival=null;
+  if(!lethal){
+   await expect(choice).toBeVisible();
+   if(hosted)await expect(worker.getByRole('dialog',{name:'Steel Spear — Brace',exact:true})).toHaveCount(0);
+   const expectedArrival={enemy:{key:'1,0',hp:12},ward:{owner:'Vaelis',triggers:1},wardKills:0,spearKills:0};
+   await expect.poll(async()=>arrival=await read(worker)).toMatchObject(expectedArrival);
+   await choice.click();
+   const defenses=room.pages.map(page=>page.locator('#reactionOverlay:visible #declineReaction'));
+   await expect.poll(async()=>(await Promise.all(defenses.map(button=>button.isVisible()))).some(Boolean)).toBe(true);
+   for(const defense of defenses)if(await defense.isVisible()){await defense.click();break;}
+  }
+  const settledRound=await round;
+  const expected={round:settledRound,enemy:lethal?null:{key:'1,0',hp:12-arrival.attack},otherHp:20,
+   ward:{owner:'Vaelis',triggers:1},wardKills:lethal?1:0,spearKills:0,discard:[before.card]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  if(lethal)await expect(dialog).toHaveCount(0);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await info.attach('steel-spear-arcane-ward-entry',{body:JSON.stringify({hosted,lethal,before,arrival,after:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close();}
+});
+
+for(const multi of [false,true])test(`H001-014 ${multi?'hosted':'solo'} Hold Fast pays the real card and blocks Dorga’s first Enemy Pull`,async({browser},info)=>{
+ const room=await setup(browser,{party:['Aldric','Lyra'],actor:'Aldric',turnActions:{Aldric:3,Lyra:3},
+  cards:{Aldric:['H001-014']},heroes:{Aldric:{key:'1,0'},Lyra:{key:'0,0'}},
+  tiles:{'0,0':{edges:{E:1}},'1,0':{edges:{W:1}}},enemies:[{id:'E060',key:'1,0',patch:{attack:0,move:0}}]},multi);
+ const [owner,peer=owner]=room.pages;
+ const read=page=>page.evaluate(()=>({
+  actions:heroActionCount('Aldric'),aldricArmor:heroArmorValue('Aldric'),lyraArmor:heroArmorValue('Lyra'),
+  inspired:ascStatusRules33627.has(g.lyra,'Inspired'),position:heroPos('Lyra'),
+  ward:ascStatusRules33627.holdFast1061(g),held:g.heroHand.find(card=>card.id==='H001-014')?.uid,
+  discarded:g.heroDiscard.find(card=>card.id==='H001-014')?.uid,
+  blocked:g.adventureLog.filter(line=>typeof line==='string'&&line.includes('Hold Fast: Lyra ignores movement from Reel In.')),
+ }));
+ try{
+  const original=await read(owner);
+  expect(original.held).toBeTruthy();
+  const card=owner.locator('#hand').getByRole('button',{name:/Hold Fast/});
+  await expect(card).toHaveCount(1);
+  await card.click();
+  const paid={actions:original.actions-2,aldricArmor:original.aldricArmor,lyraArmor:original.lyraArmor+1,
+   inspired:true,position:{x:0,y:0},discarded:original.held,ward:{cardUid:original.held,recipients:{Lyra:null}}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(paid);
+  await Promise.all([finishRound(room),owner.locator('#reactionOverlay #declineReaction').click({timeout:12000})]);
+  const end=await read(owner);
+  expect(end.position).toEqual({x:0,y:0});
+  expect(end.blocked).toHaveLength(1);
+  if(multi){
+   await reload(room,1,{claimTurn:false});
+   const saved=await canonical(peer);
+   expect(saved.holdFast1061.recipients.Lyra).toMatchObject({
+    hero:'Lyra',sourceId:'E060',ability:'E060.ReelIn',fromKey:'0,0',toKey:'1,0'});
+   await claim(room,'Lyra');
+   await expect.poll(()=>read(peer)).toMatchObject({inspired:true,lyraArmor:original.lyraArmor+1});
+   await peer.evaluate(()=>ascRoomTurn33618.end());
+   await peer.waitForFunction(()=>!ascRoomTurn33618.state()?.turnHero);
+   await claim(room,'Aldric');
+   await expect.poll(()=>read(peer)).toMatchObject({inspired:false,lyraArmor:original.lyraArmor,ward:null});
+  }
+  await info.attach('Hold Fast owner, paid card, Enemy effect, and phase receipt',{
+   contentType:'application/json',body:JSON.stringify({original,paid,end},null,2),
+  });
+ }finally{await room.close()}
 });

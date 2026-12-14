@@ -43,6 +43,7 @@ const CARDS={
  'H016-018':{hero:'Asha',name:'Spirit Snare',cost:1},
  'H013-009':{hero:'Veyra',name:'Curse of Frailty',cost:1},
  'H001-012':{hero:'Aldric',name:'Rally',cost:1},
+ 'H001-014':{hero:'Aldric',name:'Hold Fast',cost:2},
  'H001-016':{hero:'Aldric',name:'Shield Escort',cost:1},
  'H001-018':{hero:'Aldric',name:'Veteran’s Resolve',cost:1},
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
@@ -931,6 +932,36 @@ function playRally(g,h,args,context){
  (z.owner[z.discard]??=[]).push(card);
  return {cardId:card.id,cardUid:card.uid,cost,effects,pendingChoices:passiveChoices(g,h).length>0};
 }
+function playHoldFast1061(g,h,args,context){
+ const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
+ const {b,z,cost,index}=payment,hand=z.owner[z.hand],card=hand[index],W=enemyRules1074(),S=W.S;
+ if(card.speed!=='Action'||Number(card.cost)!==CARDS[card.id].cost||
+    hand.filter(held=>held.uid===card.uid).length!==1)
+  return {error:'Choose the exact Hold Fast card in your hand.'};
+ const origin=key(position(g,h)),tile=g.tiles?.[origin];
+ const recipients=tile&&tile.revealed!==false&&!tile.unrevealed&&!tile.faceDown?
+  [...new Set(g.partyHeroes)].filter(hero=>{
+   if(hero===h||!alive(g,hero)||S.offBoard(body(g,hero))||g.awayHeroes32534?.[hero]?.away)return false;
+   const site=key(position(g,hero));
+   return !!site&&(site===origin||W.openRevealedConnection(g,origin,site));
+  }):[];
+ if(!recipients.length)return {error:'Hold Fast needs an allied Hero in Aldric’s Location or a connected Location.'};
+ b.actions-=cost;b.nextCardDiscount=0;
+ (z.owner[z.discard]??=[]).push(...hand.splice(index,1));
+ S.startHoldFast1061(g,card.uid,recipients);
+ const effects=recipients.map(hero=>{
+  const unit=body(g,hero),wasPresent=S.has(unit,'Inspired')||unit.inspired===true;
+  if(!wasPresent)grant(g,hero,'Inspired',{...context,actor:h},h);
+  else if(!S.has(unit,'Inspired'))(unit.conditions??=[]).push('Inspired');
+  const inspired=S.has(unit,'Inspired');
+  if(inspired)S.recordTemporaryApplication(unit,'Inspired',{
+   source:card.id,duration:'Until the start of Aldric’s next turn.',round:g.round,wasPresent
+  });
+  return {hero,inspired,armor:1,moveProtected:true};
+ });
+ log(g,`Hold Fast protects ${recipients.join(', ')} until Aldric’s next turn.`,context);
+ return {cardId:card.id,cardUid:card.uid,cost,effects,pendingChoices:passiveChoices(g,h).length>0};
+}
 function playCreateOpening(g,h,args,context){
  const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
  const target=createOpeningTargets(g).find(row=>row.uid===args.enemyId);
@@ -1560,9 +1591,45 @@ function livingArrowBloom(g,actor,tileKey,eventId,context={}){
  const choice=queueChoice(g,actor,{type:'livingArrowBloom',owner:actor,tileKey,key:'EQ052:Bloom:'+eventId,label:'Living Arrow — Bloom'});
  return choice?{pending:true}:null;
 }
+const judgmentCardId1061='H003-005',judgmentChoiceType1061='judgmentInspired1061';
+function judgmentDrawTarget1061(enemy){
+ const world=enemyRules1074();
+ const traits=world.C.get(world.enemyId(enemy))?.traits??enemy?.traits??'';
+ return String(traits).split(';').some(trait=>trait.trim().toLowerCase()==='undead')||world.S.has(enemy,'Cursed');
+}
+function judgmentAllies1061(g,tileKey){return here(g,tileKey).filter(hero=>hero!=='Elara')}
+function judgmentDraw1061(g,{cardUid,drawEligible},context){
+ if(!drawEligible)return 0;
+ const unit=body(g,'Elara'),discard=unit.discard;
+ // The Attack is still resolving. Its own card is unavailable even if the deck reshuffles.
+ const index=discard.findIndex(card=>card.uid===cardUid&&card.id===judgmentCardId1061);
+ const card=index<0?null:discard.splice(index,1)[0];
+ try{return draw(g,'Elara',1,context)}finally{if(card)unit.discard.splice(index,0,card)}
+}
+function settleJudgment1061(g,{eventId,cardUid,drawEligible,damage},context={}){
+ const hero='Elara',tileKey=key(position(g,hero));
+ if(damage>0&&judgmentAllies1061(g,tileKey).length)return queueChoice(g,hero,{
+  type:judgmentChoiceType1061,key:judgmentCardId1061+':'+eventId,owner:hero,label:'Judgment of the Faithful',
+  cardUid,tileKey,drawEligible,turn:enemyRules1074().S.activationToken(g,hero)
+ });
+ return judgmentDraw1061(g,{cardUid,drawEligible},context);
+}
 function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
+ if(q.type===judgmentChoiceType1061){
+  const world=enemyRules1074();
+  if(actor!=='Elara'||!alive(g,actor)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+     (g.roomAuthority3300?.turnHero??g.activeHero)!==actor||q.turn!==world.S.activationToken(g,actor)||
+     q.tileKey!==key(position(g,actor))||!body(g,actor)?.discard?.some(card=>card.uid===q.cardUid&&card.id===judgmentCardId1061))
+   return {error:'Resolve Judgment of the Faithful after its paid Attack during Elara’s turn.'};
+  const allies=judgmentAllies1061(g,q.tileKey);
+  if(!allies.length)return done({skipped:true,drawn:judgmentDraw1061(g,q,context)});
+  if(!allies.includes(args.targetHero))return {error:'Choose one living allied Hero in Elara’s Location.'};
+  const inspired=grant(g,args.targetHero,'Inspired',{...context,actor},actor);
+  if(inspired)log(g,`Judgment of the Faithful: ${args.targetHero} gains Inspired.`,context);
+  return done({inspired,hero:args.targetHero,drawn:judgmentDraw1061(g,q,context)});
+ }
  if(q.type==='repeatingShot1061'){
   if(actor!=='Mira'||!alive(g,actor)||g.phase!=='Hero Phase'||(g.roomAuthority3300?.turnHero??g.activeHero)!==actor)
    return {error:'Finish Repeating Shot during its owner’s turn.'};
@@ -2472,6 +2539,7 @@ function miraAttackPlan(g,h,receipt,ref){
 function playCard(g,h,args={},context={}){
  if(isSeraphineSupport1061(args?.cardId))return playSeraphineSupport1061(g,h,args,context);
  if(args?.cardId==='H001-012')return playRally(g,h,args,context);
+ if(args?.cardId==='H001-014')return playHoldFast1061(g,h,args,context);
  if(args?.cardId==='H001-016')return playShieldEscort1061(g,h,args,context);
  if(args?.cardId==='H001-018')return playVeteransResolve(g,h,args,context);
  if(args?.cardId==='H002-013')return playCreateOpening(g,h,args,context);
@@ -2856,5 +2924,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
 }
 return {shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
- animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+ animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });
