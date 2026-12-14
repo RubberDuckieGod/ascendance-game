@@ -4889,7 +4889,8 @@ async function playArcaneWard1061(card){
  }finally{inquiry.release();render()}
 }
 function timeStopFreeCard1061(hero,card){
- return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis';
+ return timeStopPlay1061?.game===G()&&timeStopPlay1061?.cardUid===card?.uid&&hero==='Vaelis'||
+  card?.id==='H004-002'&&card.speed==='Action'&&!card._free3360&&!!timeStopOfferFor1061(hero)&&cardHand(hero).includes(card);
 }
 function timeStopUtilityClaim1061(hero,zones){
  const claim=hero==='Vaelis'&&timeStopUtilities1061.get(G());
@@ -4917,15 +4918,11 @@ function canDeferArcaneMissile1061(hero,card){
  if(hero!=='Vaelis'||card?.id!=='H004-002')return false;
  if(!boundObjectiveRoom())return true;
  const game=G(),unit=S.body(game,hero);
- if(!online()||card.speed!=='Action'||!unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid)||
-    timeStopOfferFor1061(hero)||realityEchoCard1061(hero,card))return false;
- if(archmageEchoFreeCard1061(hero,card))return true;
- if(runicVaelisParallel1061(hero,card))return false;
+ if(!online()||card.speed!=='Action'||!unit?.hand?.some(held=>held.id===card.id&&held.uid===card.uid))return false;
+ if(timeStopOfferFor1061(hero))return timeStopFreeCard1061(hero,card);
+ if(realityEchoCard1061(hero,card)||archmageEchoFreeCard1061(hero,card))return true;
  const cost=window.extraCardActionCost32611?.(hero,card,unit);
- if(cost===0)return !!arcaneMissileEquipmentDiscount1061(game,hero,card,unit);
- // These equipment riders still use their existing synchronous carrier.
- const legacyRider=S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115');
- return cost===1&&(W.wearsArcaneLens1061(game,hero)||!legacyRider);
+ return cost===1||cost===0&&!!(runicVaelisParallel1061(hero,card)||arcaneMissileEquipmentDiscount1061(game,hero,card,unit));
 }
 function queueArcaneMissileChoice1061(hero,card,resolve){
  const choice=arcaneMissileChoice1061;
@@ -4946,10 +4943,18 @@ function arcaneMissilePrimary1061(play,enemyId){
 }
 function claimArcaneMissile1061(play,primary,secondary){
  primary.attack.arcaneMissileCardUid1061=play.cardUid;
- (play.game.pendingWeaponAttack33621??={}).arcaneMissile1061={cardUid:play.cardUid,
+ const claims=play.game.pendingWeaponAttack33621??={};
+ if(play.timeStop){
+  primary.attack.timeStopCardUid1061=play.cardUid;
+  claims.runicTimeStop1061=play.timeStop;
+ }else if(play.reality){
+  primary.attack.runicEchoUid1061=play.cardUid;
+  claims.runicRealityEcho1061=play.reality;
+ }
+ claims.arcaneMissile1061={cardUid:play.cardUid,
   ...(play.paid?{paid:true}:{}),
   ...(play.encounter?{encounter:play.encounter}:{}),
-  ...(play.spellEchoId?{spellEchoId:play.spellEchoId}:{}),
+  ...(play.spellEchoId?{spellEchoId:play.spellEchoId}:{}),...(play.parallel?{parallel:play.parallel}:{}),
   primaryEventId:primary.attack.eventId,...(secondary?{secondaryEventId:secondary.attack.eventId}:{})};
 }
 function arcaneMissileDamage1061(hero,card,original,target){
@@ -4995,8 +5000,15 @@ function renderTimeStop1061(){
  panel.append(title);
  for(const card of cardHand('Vaelis').filter(card=>/^H004-\d{3}$/.test(card.id)&&card.id!=='H004-020'&&!card._free3360&&card.speed==='Action')){
   const button=document.createElement('button');button.type='button';button.dataset.timeStopCard=card.id;button.textContent=card.name;
-  button.onclick=()=>card.id==='H004-012'&&window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(G(),card)?
-   window.ascHealingSummons33627.playArcaneIntellect1061(card,window.playExtraCard):window.playExtraCard(card);
+  button.onclick=()=>{
+   if(card.id==='H004-002'){
+    if(timeStopOfferFor1061(controlledHero())?.id!==offer.id)return;
+    const held=cardHand('Vaelis').find(row=>row.id===card.id&&row.uid===card.uid);
+    return held&&window.ascPlayTargetedHandAttack(held);
+   }
+   return card.id==='H004-012'&&window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(G(),card)?
+    window.ascHealingSummons33627.playArcaneIntellect1061(card,window.playExtraCard):window.playExtraCard(card);
+  };
   panel.append(button);
  }
  const decline=document.createElement('button');decline.type='button';decline.dataset.timeStopDecline='true';decline.textContent='Decline';
@@ -6657,8 +6669,9 @@ function install(){
    game.enemyRules1074?.apprenticeWandCasts1061?.[hero]?.round!==game.round?{cardId:card.id,cardUid:card.uid,round:game.round}:undefined;
   const claims=unknown?(quickCast?{quickCast}:null):{wand,staff,quickCast,spellweaver:firstSpell,progression,parallel,vaelis};
   const wearsRune=online()&&globalThis.ascEquipmentInstances1061?.weaponEtchingDamage(game,hero,game?.equipped?.[hero]?.Weapon);
-  const playingMissile=hero==='Vaelis'&&card.id==='H004-002'&&game.phase==='Hero Phase'&&!free&&!realityClaim;
+  const playingMissile=hero==='Vaelis'&&card.id==='H004-002'&&game.phase==='Hero Phase';
   const ownMissile=playingMissile&&online();
+  const waivedMissile=ownMissile&&(timeStopClaim||realityClaim);
   const wearingLens=playingMissile&&W.wearsArcaneLens1061(game,hero);
   const soloMissile=wearingLens&&!boundObjectiveRoom()&&!window.isTimeStopFreeCard32525?.(card)&&
    archmageEchoPlay1061?.game!==game;
@@ -6666,25 +6679,27 @@ function install(){
      arcaneMissileChoice1061?.game===game&&arcaneMissileChoice1061.open)return false;
   const caster=(ownMissile||soloMissile)&&S.body(game,hero);
   const missileCost=caster&&window.extraCardActionCost32611?.(hero,card,caster);
-  const freeHeldMissile=caster&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
+  const freeHeldMissile=caster&&!waivedMissile&&missileCost===0&&caster.hand.some(held=>held.id===card.id&&held.uid===card.uid);
   const echoMissile=freeHeldMissile&&archmageEchoFreeCard1061(hero,card)?archmageEchoPlay1061.offer:null;
   const missileDiscount=freeHeldMissile&&!echoMissile&&arcaneMissileEquipmentDiscount1061(game,hero,card,caster);
   const freeWeaponMissile=ownMissile&&(echoMissile||missileDiscount);
+  const parallelMissile=ownMissile&&freeHeldMissile&&!echoMissile&&
+   !(missileDiscount?.encounter&&S.wearWeapon(game,hero,'EQ074'))&&parallel;
   const heldLensMissile=(ownMissile||soloMissile)&&wearingLens&&card.speed==='Action'&&
-   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)&&!parallel;
+   cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid);
   const paidMissile=ownMissile&&missileCost===1&&canDeferArcaneMissile1061(hero,card);
   const soloLensMissile=soloMissile&&(missileCost===1||missileDiscount);
-  const arcaneMissile=freeWeaponMissile||paidMissile||ownMissile&&missileCost===1&&
-   (S.wearWeapon(game,hero,'EQ007')||W.bloodletterAxe(game,hero)||S.wearWeapon(game,hero,'EQ115'));
+  const arcaneMissile=freeWeaponMissile||paidMissile||waivedMissile||parallelMissile;
   const priorLensMissile=arcaneLensMissile1061;
-  if(heldLensMissile&&(soloLensMissile||paidMissile||freeWeaponMissile))
+  if(heldLensMissile&&(soloLensMissile||arcaneMissile))
    arcaneLensMissile1061={game,card:{id:card.id,uid:card.uid}};
-  const priorMissile=(freeWeaponMissile||paidMissile)&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
+  const priorMissile=arcaneMissile&&{hand:[...caster.hand],discard:[...caster.discard],deck:[...caster.deck],
    archmageStaffRound32612:caster.archmageStaffRound32612,playedSpellRound:caster.playedSpellRound,
    apprenticeStaffUsedEncounter32611:caster.apprenticeStaffUsedEncounter32611,wandTimeEncounter32612:caster.wandTimeEncounter32612,
    ...(paidMissile?{actions:caster.actions,attackOnlyActions:caster.attackOnlyActions,difficultPrepared:caster.difficultPrepared}:{})};
   if(arcaneMissile)arcaneMissilePlay1061={game,room:mpRoom,cardUid:card.uid,firstEvent:game.pendingEnemyEvents1074?.length||0,
-   paid:paidMissile&&!wearingLens,encounter:missileDiscount?.encounter,spellEchoId:echoMissile?.id};
+   paid:paidMissile&&!wearingLens,encounter:missileDiscount?.encounter,spellEchoId:echoMissile?.id,
+   timeStop:timeStopClaim,reality:realityClaim,parallel:parallelMissile};
   if(claims&&(wand||staff||quickCast||firstSpell||vaelis))activeRunicCasts.set(key,{game,hero,claims});
   if(unknown)unverifiedEtchingCardCosts.add(key);
   if(wearsRune)activeRunicCardPlays.add(key);
@@ -6772,7 +6787,7 @@ function install(){
    }
   };
   const hosted=boundObjectiveRoom();
-  const choice=(hosted?paidMissile||freeWeaponMissile&&canDeferArcaneMissile1061(hero,card):
+  const choice=(hosted?arcaneMissile&&canDeferArcaneMissile1061(hero,card):
    canDeferArcaneMissile1061(hero,card))?
    {game,hero,cardUid:card.uid,hosted,room:hosted?mpRoom:null}:null;
   if(choice)arcaneMissileChoice1061=choice;

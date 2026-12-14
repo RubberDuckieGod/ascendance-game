@@ -1763,6 +1763,92 @@ test('H004-012 solo named Spell Echo respects the Arcane waiver and explicit Mae
  }finally{await room.close()}
 });
 
+for(const waiver of ['Time Stop','Master of Reality'])for(const follow of [true,false])test(
+ `H004-002 hosted ${waiver} resolves the extra Missile before ${follow?'choosing':'skipping'} the separate Arcane hit`,async({browser},info)=>{
+ const timeStop=waiver==='Time Stop',hero='Vaelis';
+ const room=await setup(browser,{party:[hero,'Mira'],actor:hero,turnActions:{Vaelis:timeStop?2:3},
+  heroLevels:{Vaelis:timeStop?1:16},heroXp:{Vaelis:timeStop?0:13500},equipped:{Vaelis:{Weapon:'EQ045'}},
+  cards:{Vaelis:timeStop?['H004-020','H004-002']:['H004-002']},
+  deckCards:{Vaelis:timeStop?['H004-001','H004-004','H004-003']:[]},
+  tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:3}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:20,maxHp:20,armor:0}},{id:'E002',key:'-1,0',patch:{hp:20,maxHp:20,armor:0}}]},true);
+ const [owner,peer]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const vaelis=runtimeHeroState('Vaelis');
+  return {round:g.round,actions:vaelis.actions,hand:vaelis.hand.map(({id,uid})=>({id,uid})),
+   discard:vaelis.discard.map(({id,uid})=>({id,uid})),echoes:Object.values(g.runicMasterReality1061?.echoes||{}),
+   offer:g.runicTimeStopOffer1061?.id??null,bonus:g.timeStop32525?.attackBonus?.Vaelis??null,
+   health:['1,0','-1,0'].map(key=>g.tiles[key].enemies[0]?.hp)};
+ });
+ const hand=owner.locator('#runtimeHeroHand');
+ const secondary=owner.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage',exact:true});
+ const primary=(name='Arcane Missile')=>owner.getByRole('dialog',{name:`${name}: choose an Enemy`,exact:true})
+  .getByRole('button',{name:/Goblin Raider/}).click();
+ const commands=()=>owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message.data)
+  .filter(data=>data?.weaponAttack33621?.arcaneMissile1061));
+ try{
+  const before=await read(peer),missile=before.hand.find(row=>row.id==='H004-002');
+  let exactUid=missile.uid;
+  if(timeStop){
+   await hand.getByRole('button',{name:/^Time Stop/}).click();
+   await expect.poll(()=>read(peer)).toMatchObject({actions:0,offer:expect.any(String),bonus:true,health:[20,20]});
+  }else{
+   await owner.locator('#heroAbilities3360 button[data-lv3360="16"]').click();
+   await expect.poll(()=>read(peer)).toMatchObject({actions:2,echoes:[]});
+   await hand.getByRole('button',{name:/^Arcane Missile/}).click();
+   await primary();
+   await secondary.getByRole('button',{name:'Skip secondary damage',exact:true}).click();
+   await expect.poll(()=>read(peer)).toMatchObject({actions:1,hand:[{id:'H004-002',uid:expect.stringMatching(/^RUNICECHO-/)}],
+    discard:[missile],echoes:[{sourceUid:missile.uid,cardId:missile.id,used:false}]});
+   exactUid=(await read(peer)).echoes[0].uid;
+  }
+  const staged=await read(peer),sent=(await commands()).length;
+  await expect.poll(()=>read(owner)).toEqual(staged);
+  let revision,stable=0;
+  await expect.poll(async()=>{
+   const [actorRevision,peerRevision]=await Promise.all(room.pages.map(page=>page.evaluate(()=>mpRoomRevision)));
+   if(actorRevision!==peerRevision){stable=0;return false}
+   stable=revision===actorRevision?stable+1:1;
+   revision=actorRevision;
+   return stable>=4;
+  },{intervals:[250,300,400],timeout:5000}).toBe(true);
+  const attackValue=await owner.evaluate(()=>extraAttack('Vaelis')+1);
+  const activation=timeStop?owner.locator('#runicTimeStopOffer1061').getByRole('button',{name:'Arcane Missile',exact:true}):
+   hand.getByRole('button',{name:/^Echo: Arcane Missile/});
+  await activation.click();await primary(timeStop?'Arcane Missile':'Echo: Arcane Missile');
+  await expect(secondary.getByRole('button',{name:/Goblin Archer/})).toBeVisible();
+  await expect(secondary.getByRole('button',{name:/Goblin Raider/})).toHaveCount(0);
+  const firstDamage=attackValue+Number(timeStop);
+  expect((await read(owner)).health).toEqual([staged.health[0]-firstDamage,20]);
+  expect(await read(peer)).toEqual(staged);
+  expect(await commands()).toHaveLength(sent);
+  await secondary.getByRole('button',{name:follow?/Goblin Archer/:'Skip secondary damage'}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:staged.actions,offer:null,
+   health:[staged.health[0]-firstDamage,20-Number(follow)]});
+  const after=await read(peer);
+  expect(after.hand.some(row=>row.uid===exactUid)).toBe(false);
+  if(timeStop){
+   expect(after.discard).toEqual([...staged.discard,missile]);
+   expect(after.bonus).toBe(false);
+  }else{
+   expect(after.discard).toEqual([missile]);
+   expect(after.echoes).toEqual([{...staged.echoes[0],used:true}]);
+  }
+  await expect.poll(()=>read(owner)).toEqual(after);
+  const [cast]= (await commands()).slice(sent);
+  expect(cast.weaponAttack33621.arcaneMissile1061.cardUid).toBe(exactUid);
+  expect(cast.weaponAttack33621[timeStop?'runicTimeStop1061':'runicRealityEcho1061'].cardUid).toBe(exactUid);
+  expect(cast.enemyEvents1074.map(({afterDamage})=>afterDamage)).toEqual(follow?[firstDamage,1]:[firstDamage]);
+  expect(dialogs).toEqual([]);
+  await info.attach('arcane-missile-exact-waiver',{contentType:'application/json',
+   body:JSON.stringify({waiver,follow,before,staged,after,hitDamage:cast.enemyEvents1074.map(({afterDamage})=>afterDamage)})});
+ }finally{await room.close()}
+});
+
 test('H004-012 hosted native Maestro draws only after Cassian resolves the named Arcane Intellect discard',async({browser},info)=>{
  const room=await setup(browser,{party:['Vaelis','Cassian'],actor:'Vaelis',turnActions:{Vaelis:2},
   cards:{Vaelis:['H004-012'],Cassian:['H008-001']},deckCards:{Cassian:['H008-002','H008-003','H008-004']},
@@ -1867,6 +1953,74 @@ test('H004-012 hosted native Parallel Casting grants one discounted Arcane Intel
   await expect.poll(()=>read(peer)).toMatchObject({actions:0,pending:null,discarded:[first.deck[0],first.deck[3]]});
   expect(native).toEqual([]);
   await info.attach('arcane-intellect-parallel-casting',{body:JSON.stringify({first,discounted,final:await read(peer)}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+test('H004-002 hosted Parallel Casting resolves the 0-Action Missile before the separate Arcane choice',async({browser},info)=>{
+ const hero='Vaelis';
+ const room=await setup(browser,{party:[hero,'Mira'],actor:hero,turnActions:{Vaelis:3},
+  heroLevels:{Vaelis:14},heroXp:{Vaelis:10400},equipped:{Vaelis:{Weapon:'EQ045'}},
+  cards:{Vaelis:['H004-020','H004-002','H004-002']},deckCards:{Vaelis:['H004-001','H004-003','H004-004','H004-006']},
+  tiles:{'0,0':{id:'L068',name:'Scholar’s Row',terrain:'Urban',traits:['Urban','Academic','Arcane'],arcaneUntilRound:3}},
+  enemies:[{id:'E001',key:'1,0',patch:{hp:20,maxHp:20,armor:0}},{id:'E002',key:'-1,0',patch:{hp:20,maxHp:20,armor:0}}]},true);
+ const [owner,peer]=room.pages,dialogs=[];
+ for(const page of room.pages){
+  page.removeAllListeners('dialog');
+  page.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ }
+ const read=page=>page.evaluate(()=>{
+  const vaelis=runtimeHeroState('Vaelis'),rows=cards=>cards.map(({id,uid})=>({id,uid}));
+  return {round:g.round,actions:vaelis.actions,hand:rows(vaelis.hand),discard:rows(vaelis.discard),
+   progress:g.enemyRules1074?.runicVaelisSpells1061??null,offer:g.runicTimeStopOffer1061?.id??null,
+   health:['1,0','-1,0'].map(key=>g.tiles[key].enemies[0]?.hp)};
+ });
+ const hand=owner.locator('#runtimeHeroHand');
+ const primary=owner.getByRole('dialog',{name:'Arcane Missile: choose an Enemy',exact:true});
+ const secondary=owner.getByRole('dialog',{name:'Arcane Missile: choose a different Enemy for 1 damage',exact:true});
+ const commands=()=>owner.evaluate(()=>enemyAudit1074.commands.map(({message})=>message.data)
+  .filter(data=>data?.weaponAttack33621?.arcaneMissile1061));
+ try{
+  const before=await read(peer),[source,first,second]=before.hand;
+  await hand.getByRole('button',{name:/^Time Stop/}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,offer:expect.any(String)});
+  await owner.locator('#runicTimeStopOffer1061 [data-time-stop-decline]').click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,offer:null,progress:{resolved:[{cardId:source.id,cardUid:source.uid}]}});
+  const staged=await read(peer);
+  await expect.poll(()=>read(owner)).toEqual(staged);
+  let revision,stable=0;
+  await expect.poll(async()=>{
+   const [actorRevision,peerRevision]=await Promise.all(room.pages.map(page=>page.evaluate(()=>mpRoomRevision)));
+   if(actorRevision!==peerRevision){stable=0;return false}
+   stable=revision===actorRevision?stable+1:1;
+   revision=actorRevision;
+   return stable>=4;
+  },{intervals:[250,300,400],timeout:5000}).toBe(true);
+  const primaryDamage=await owner.evaluate(()=>extraAttack('Vaelis')+2);
+  await hand.getByRole('button',{name:'Arcane Missile · 0',exact:true}).first().click();
+  await primary.getByRole('button',{name:/Goblin Raider/}).click();
+  await expect(secondary.getByRole('button',{name:/Goblin Archer/})).toBeVisible();
+  expect((await read(owner)).health).toEqual([20-primaryDamage,20]);
+  expect(await read(peer)).toEqual(staged);
+  expect(await commands()).toEqual([]);
+  await secondary.getByRole('button',{name:/Goblin Archer/}).click();
+  const parallel={round:staged.round,firstCardId:source.id,firstCardUid:source.uid,cardId:first.id,cardUid:first.uid};
+  await expect.poll(()=>read(peer)).toMatchObject({actions:1,progress:{parallel},health:[20-primaryDamage,19]});
+  const used=await read(peer);
+  expect(used.discard).toContainEqual(first);
+  await hand.getByRole('button',{name:'Arcane Missile · 1',exact:true}).click();
+  await primary.getByRole('button',{name:/Goblin Raider/}).click();
+  await secondary.getByRole('button',{name:'Skip secondary damage',exact:true}).click();
+  await expect.poll(()=>read(peer)).toMatchObject({actions:0,progress:{parallel},health:[21-2*primaryDamage,19]});
+  const after=await read(peer),queued=await commands();
+  expect(after.discard).toContainEqual(second);
+  expect(queued).toHaveLength(2);
+  expect(queued[0].weaponAttack33621.arcaneMissile1061).toMatchObject({cardUid:first.uid,parallel});
+  expect(queued[1].weaponAttack33621.arcaneMissile1061).toMatchObject({cardUid:second.uid,paid:true});
+  expect(queued.map(cast=>cast.enemyEvents1074.map(({afterDamage})=>afterDamage))).toEqual([[primaryDamage,1],[primaryDamage-1]]);
+  await expect.poll(()=>read(owner)).toEqual(after);
+  expect(dialogs).toEqual([]);
+  await info.attach('arcane-missile-exact-parallel-casting',{contentType:'application/json',
+   body:JSON.stringify({before,staged,used,after,hitDamage:queued.map(cast=>cast.enemyEvents1074.map(({afterDamage})=>afterDamage))})});
  }finally{await room.close()}
 });
 
@@ -21937,4 +22091,123 @@ for(const [multi,accept] of [[false,true],[false,false],[true,true]])test(
   expect(systemDialogs).toEqual([]);
   await info.attach('h010-017-ordinary-energy-shield',{body:JSON.stringify({multi,accept,before,after,played}),contentType:'application/json'});
  }finally{await room.close();await phase?.catch(()=>{})}
+});
+
+for(const hosted of [false,true])
+test(`SD043 ${hosted?'hosted':'solo'} Q063 Solar Breath protects both Heroes from one paid Search`,async({browser},info)=>{
+ const road='0,0',obelisk='0,1',uid='fallen-obelisk-solar-breath-prepared',heroes=['Rowan','Aldric'];
+ // EN100’s Solar Drake has already appeared on the authored Desert road from the neighboring Dunes.
+ const room=await setup(browser,{quest:'Q063',party:heroes,actor:'Rowan',turnActions:{Aldric:3},
+  heroes:{Rowan:{key:obelisk,hp:25,maxHp:25},Aldric:{key:obelisk,hp:25,maxHp:25}},
+  cards:{Rowan:[],Aldric:['H001-006']},equipped:{Aldric:{Weapon:'EQ003'},Rowan:{Armor:'EQ073'}},
+  searchCard:'SD043',searchCardUid:uid,tiles:{
+   '0,-1':{id:'L214',name:'Whispering Dunes',terrain:'Desert',edges:{S:1},revealed:true,visited:true,revealResolved:true},
+   [road]:{id:'L208',name:'Scorched Road',terrain:'Desert',edges:{N:1,S:1},revealed:true,visited:true,revealResolved:true},
+   [obelisk]:{id:'L210',name:'Fallen Obelisk',terrain:'Ruins',type:'Obelisk Ruin',traits:['Sunscar','Obelisk'],
+    edges:{N:1},revealed:true,visited:true,revealResolved:true,searchCount:0,searchLimit:1}},
+  enemies:[{id:'E121',key:road}],questState:{activeEvent:'WE021',c6Sunfall:2,questStatus:{Q063:'Available'},
+   c56Quest:{id:'Q063',resolved:false,counters:{},flags:{revealed:{L208:true,L210:true,L214:true},optional:{}},objectives:{}}}},hosted);
+ const [rowan,aldric=rowan]=room.pages;
+ const read=page=>page.evaluate(({heroes,obelisk})=>{
+  const S=ascStatusRules33627,W=ascEnemyWorld1074;
+  const drake=W.all(g,false).find(({en})=>enemyId322(en)==='E121');
+  return {round:g.round,hp:heroes.map(hero=>S.body(g,hero).hp),actions:heroes.map(heroActionCount),armor:heroes.map(heroArmorValue),
+   positions:heroes.map(hero=>W.key(heroPos(hero))),drake:{id:drake?.en.roomEnemyId3301||drake?.uid,key:drake?.key,hp:drake?.en.hp},
+   receipt:S.preparedPositionReceipt(g,obelisk),stock:g.searchDeck.map(card=>card.uid),
+   discard:(g.partySearchDiscard1058||[]).map(card=>card.uid),searches:g.tiles[obelisk].searchCount,
+   charge:g.heroDiscard.filter(card=>card.id==='H001-006').map(card=>card.uid),
+   attacks:[...g.adventureLog].reverse().filter(line=>line.startsWith('ENEMY ATTACK — Solar Drake'))};
+ },{heroes,obelisk});
+ const dismissObeliskArrival=async page=>{
+  const arrival=page.locator('#firstVisitDialog1061[data-first-visit-feature1061="L210"]');
+  if(await arrival.isVisible())await arrival.getByRole('button',{name:/^(No eligible option — continue|Decline this feature)$/}).click();
+ };
+ const acknowledgeAldricHit=async()=>{
+  const decline=await Promise.any(room.pages.map(async page=>{
+   const overlay=page.locator('#reactionOverlay');
+   const button=overlay.getByRole('button',{name:'Decline',exact:true});
+   await button.waitFor({state:'visible',timeout:14000});
+   await expect(overlay).toContainText('Solar Drake is attacking Aldric');
+   await expect(overlay.getByRole('button',{name:'No Reaction Available',exact:true})).toBeDisabled();
+   return button;
+  }));
+  await decline.click();
+ };
+ try{
+  await dismissObeliskArrival(rowan);
+  const before=await read(rowan);
+  expect(before).toMatchObject({hp:[25,25],actions:[3,3],positions:[obelisk,obelisk],drake:{key:road,id:expect.any(String)},
+   receipt:null,stock:[uid],discard:[],searches:0,charge:[],attacks:[]});
+  await rowan.locator('#search').click();
+  await rowan.waitForFunction(copy=>pSearch?.card?.uid===copy,uid);
+  await rowan.locator('#resolveSearch').click();
+  const armed={...before,actions:[2,3],receipt:expect.objectContaining({round:before.round,used:[]}),stock:[],discard:[uid],searches:1};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  if(hosted){
+   await rowan.locator('#pass32521').click();
+   await expect(aldric.locator('#startTurn33618')).toBeEnabled();
+   await aldric.locator('#startTurn33618').click();
+   await expect.poll(()=>aldric.evaluate(()=>ascRoomTurn33618.state()?.turnHero)).toBe('Aldric');
+  }else await aldric.evaluate(()=>switchHero('Aldric'));
+  await dismissObeliskArrival(aldric);
+  await aldric.locator('#hand').getByRole('button',{name:/^Shield Charge/}).click();
+  await aldric.getByRole('dialog',{name:'Shield Charge: Choose a connected Location',exact:true})
+   .getByRole('button',{name:'Scorched Road',exact:true}).click();
+  await aldric.getByRole('dialog',{name:'Shield Charge: Choose a Location to push the Enemy',exact:true})
+   .getByRole('button',{name:'Fallen Obelisk',exact:true}).click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({actions:[2,1],positions:[obelisk,road],
+   drake:{id:before.drake.id,key:obelisk},charge:[expect.any(String)],attacks:[]});
+  const pushed=await read(aldric);
+  expect(pushed.drake.hp).toBeGreaterThan(0);
+  expect(pushed.drake.hp).toBeLessThan(before.drake.hp);
+  for(const page of room.pages)await page.evaluate(key=>{
+   const S=ascStatusRules33627,take=S.takePreparedPosition;
+   window.preparedSolarBreathUses=[];
+   S.takePreparedPosition=function(game,hero,tile,damage){
+    const before=[...(S.preparedPositionReceipt(game,tile)?.used||[])];
+    const used=take.apply(this,arguments);
+    if(used&&tile===key)preparedSolarBreathUses.push({hero,damage,before,after:[...S.preparedPositionReceipt(game,tile).used]});
+    return used;
+   };
+  },obelisk);
+  await aldric.locator(`#board .tile[data-key="${obelisk}"] .tname`).click();
+  if(!hosted){
+   await expect.poll(()=>read(aldric)).toMatchObject({actions:[2,0],positions:[obelisk,obelisk]});
+   await aldric.evaluate(()=>{Math.random=()=>0.55;});
+   await Promise.all([finishRound(room),acknowledgeAldricHit()]);
+  }else{
+   await expect.poll(()=>read(rowan)).toMatchObject({positions:[obelisk,obelisk]});
+   await aldric.evaluate(round=>{
+    if(g.round===round&&ascRoomTurn33618.state()?.turnHero==='Aldric')return ascRoomTurn33618.end();
+   },before.round);
+   await Promise.all([
+    rowan.waitForFunction(round=>g.round===round+1&&g.phase==='Hero Phase',before.round,{timeout:20000}),
+    acknowledgeAldricHit(),
+   ]);
+  }
+  const settled=await read(rowan),uses=(await Promise.all(room.pages.map(page=>page.evaluate(()=>window.preparedSolarBreathUses)))).flat();
+  expect(settled.attacks).toHaveLength(2);
+  const strikes=settled.attacks.map(line=>{
+   const hit=line.match(/→ (.+): d6 (\d+) · Enemy Attack (\d+) · Effective Armor (\d+) · Pre-Reaction Damage (\d+)/);
+   expect(hit).toBeTruthy();
+   const hero=hit[1].includes('Rowan')?'Rowan':'Aldric';
+   const [die,attack,armor,damage]=hit.slice(2).map(Number);
+   expect(attack).toBe(5);
+   expect(armor).toBe(before.armor[heroes.indexOf(hero)]+1);
+   expect(damage).toBe(Math.max(1,die+attack-armor));
+   return {hero,die,attack,armor,damage};
+  });
+  expect(new Set(strikes.map(strike=>strike.hero))).toEqual(new Set(heroes));
+  const [first,second]=strikes;
+  expect(uses).toEqual([{hero:first.hero,damage:first.damage,before:[],after:[first.hero]},
+   {hero:second.hero,damage:second.damage,before:[first.hero],after:[first.hero,second.hero]}]);
+  const remaining=heroes.map((hero,index)=>before.hp[index]-strikes.find(strike=>strike.hero===hero).damage);
+  const expected={round:before.round+1,hp:remaining,positions:[obelisk,obelisk],drake:pushed.drake,
+   receipt:null,stock:[],discard:[uid],searches:1,attacks:settled.attacks};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  await info.attach('sd043-q063-solar-breath-native',{body:JSON.stringify({hosted,before,pushed,after:await read(rowan),uses,strikes}),
+   contentType:'application/json'});
+ }finally{await room.close()}
 });

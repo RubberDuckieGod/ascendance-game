@@ -2691,7 +2691,7 @@ function arcaneMissileEchoSignature1061(hero,cmd){
  return crypto.createHash('sha256').update(JSON.stringify([hero,Number(cmd.round),
   cmd.weaponAttack33621?.arcaneMissile1061,cmd.enemyEvents1074,cmd.changes])).digest('hex');
 }
-function planArcaneMissile1061(g,cmd,hero,events){
+function planArcaneMissile1061(g,cmd,hero,events,{timeStopCard,realityCard}){
  const claim=cmd.weaponAttack33621?.arcaneMissile1061;
  const tagged=events.filter(event=>event?.attack?.arcaneMissileCardUid1061!==undefined||event?.attack?.arcaneMissileSecond1061!==undefined);
  if(claim===undefined&&!tagged.length)return null;
@@ -2699,41 +2699,47 @@ function planArcaneMissile1061(g,cmd,hero,events){
  const body=statusRules33627.body(g,hero);
  if(hero!=='Vaelis'||!body||g.phase!=='Hero Phase'||g.roomAuthority3300?.turnHero!==hero||!claim)return fail;
  const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid);
- const card=held.length===1&&held[0];
+ const card=held.length===1&&held[0],alternate=timeStopCard||realityCard;
+ const waived=!!alternate&&alternate.uid===card?.uid;
+ if(alternate&&(!waived||timeStopCard&&realityCard||claim.spellEchoId!==undefined||claim.encounter!==undefined))return fail;
  const echo=claim.spellEchoId===undefined?null:archmageEcho1061.choice(g,hero,claim.spellEchoId,card);
  if(claim.spellEchoId!==undefined&&(!echo||claim.encounter!==undefined))return fail;
  const lens=enemyWorld1074.wearsArcaneLens1061(g,hero);
- const archmage=!echo&&statusRules33627.wearWeapon(g,hero,'EQ067')&&
-  ((!lens&&claim.paid!==true)||body.archmageStaffRound32612!==g.round);
  const encounterDiscount=claim.encounter===undefined?null:arcaneMissileEncounterDiscount1061(g,hero,body,claim.encounter);
- const free=!!echo||archmage||!!encounterDiscount;
- const legacyRider=!free&&!lens&&(enemyWorld1074.vampiricLongsword(g,hero)||enemyWorld1074.bloodletterAxe(g,hero)||
+ const parallel=claim.parallel===undefined?null:runicVaelisParallel1061(g,hero,card);
+ if(claim.parallel!==undefined&&(!parallel||waived||echo||encounterDiscount?.field==='runicWandCasts1061'||
+    runicVaelisPrice1061(g,hero,card,{parallel:true})!==0))return fail;
+ const archmage=!waived&&!echo&&statusRules33627.wearWeapon(g,hero,'EQ067')&&
+  ((!lens&&claim.paid!==true&&!parallel)||body.archmageStaffRound32612!==g.round);
+ const free=waived||!!echo||archmage||!!encounterDiscount||!!parallel;
+ // Already-connected older clients can still submit their previous two-hit rider receipt.
+ const plainPaid=claim.paid===true&&!free&&!lens;
+ const legacyRider=!plainPaid&&!free&&!lens&&(enemyWorld1074.vampiricLongsword(g,hero)||enemyWorld1074.bloodletterAxe(g,hero)||
   statusRules33627.wearWeapon(g,hero,'EQ115'));
- const plainPaid=claim.paid===true&&!free&&!lens&&!legacyRider;
  if(!free&&!lens&&!legacyRider&&!plainPaid||
     plainPaid&&arcaneMissileEncounterDiscount1061(g,hero,body,g.activeEncounter320?.token)||
     tagged.length<1||tagged.length>2||legacyRider&&tagged.length!==2||
     !isDeepStrictEqual(claim,{cardUid:claim.cardUid,primaryEventId:claim.primaryEventId,
      ...(plainPaid?{paid:true}:{}),...(echo?{spellEchoId:echo.id}:{}),
-     ...(encounterDiscount?{encounter:encounterDiscount.encounter}:{}),
+     ...(encounterDiscount?{encounter:encounterDiscount.encounter}:{}),...(parallel?{parallel}:{}),
      ...(tagged.length===2?{secondaryEventId:claim.secondaryEventId}:{})}))return fail;
  const [primary,secondary]=tagged,first=primary.attack,second=secondary?.attack;
  if(first.eventId!==claim.primaryEventId||
     first.arcaneMissileCardUid1061!==claim.cardUid||first.arcaneMissileSecond1061!==undefined||
     first.attackerId!==hero||first.attackerKind!=='hero'||first.equipmentCard1061!=='H004-002'||first.isAttack!==true||
     first.grant||first.equipmentRider1061||!legacyRider&&(first.weaponAttack===true||
-     !Number.isSafeInteger(primary.incoming)||primary.incoming<Number(!plainPaid)||
+     !Number.isSafeInteger(primary.incoming)||primary.incoming<Number(!plainPaid&&!waived&&!parallel)||
      events.some(event=>event!==primary&&event?.attack?.isAttack===true&&!event.attack.equipmentRider1061)))return fail;
  if(second&&(second.eventId!==claim.secondaryEventId||second.arcaneMissileSecond1061!==true||second.arcaneMissileCardUid1061!==undefined||
     second.attackerId!==hero||second.attackerKind!=='hero'||second.isAttack!==false||second.weaponAttack!==false||
     second.grant||second.equipmentRider1061||first.eventId===second.eventId||
     primary.enemyId===secondary.enemyId||secondary.incoming!==1||second.damageType!=='Physical'))return fail;
  const cost=free?0:1;
- if(card?.id!=='H004-002'||Number(card.cost)!==1||!runicVaelisSpell1061(card)||
+ if(card?.id!=='H004-002'||Number(card.cost)!==(waived&&realityCard?0:1)||!runicVaelisSpell1061(card)||
     statusRules33627.actionError(body)||getHeroActions3300(g,hero)-Number(body.attackOnlyActions||0)<cost||
     (!free&&runicVaelisParallel1061(g,hero,card))||free&&(!/\bArcane\b/i.test(card.traits||'')||
      (archmage&&body.archmageStaffRound32612===g.round)||g.campaign?.downtime||g.campaign?.campaignEnded))return fail;
- return {card,primary,secondary,claim,archmage,encounterDiscount,cost,echo};
+ return {card,primary,secondary,claim,archmage,encounterDiscount,cost,echo,waived,parallel};
 }
 function settleSacrificialAttack1061(game,hero,attack,incoming){
  const claimed=attack.sacrificialPower1061;
@@ -3184,7 +3190,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(meteorShard?.error)return meteorShard;
  const namedBolt=planNamedArcaneBolt1061(g,hero,events);
  if(namedBolt?.error)return namedBolt;
- const missile=planArcaneMissile1061(g,cmd,hero,events);
+ const realityClaim=cmd.weaponAttack33621?.runicRealityEcho1061;
+ const realityCard=realityClaim&&runicRealityEchoCard1061(g,hero,realityClaim);
+ const timeStopClaim=cmd.weaponAttack33621?.runicTimeStop1061;
+ const timeStopCard=timeStopClaim!==undefined&&resolveRunicTimeStopCard1061(g,hero,timeStopClaim);
+ const missile=planArcaneMissile1061(g,cmd,hero,events,{timeStopCard,realityCard});
  if(missile?.error)return missile;
  const corpseExplosion=planMordrenArea1061(g,cmd,hero,events,changes,true);
  if(corpseExplosion?.error)return corpseExplosion;
@@ -3293,15 +3303,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    return {error:'Zeal needs its current harmful-Condition application receipt.'};
   }
  }
- const realityClaim=cmd.weaponAttack33621?.runicRealityEcho1061;
- const realityCard=realityClaim&&runicRealityEchoCard1061(g,hero,realityClaim);
  if(realityClaim&&(!realityCard||!events.some(ev=>ev.attack?.attackerId===hero&&
     ev.attack.isAttack===true&&ev.attack.equipmentCard1061===realityCard.id)||
     events.some(ev=>ev.attack?.isAttack===true&&!ev.attack.equipmentRider1061&&
      (ev.attack.attackerId!==hero||ev.attack.equipmentCard1061!==realityCard.id||ev.attack.runicEchoUid1061!==realityCard.uid))))
   return {error:'Master of Reality requires one current exact Spell echo.'};
- const timeStopClaim=cmd.weaponAttack33621?.runicTimeStop1061;
- const timeStopCard=timeStopClaim!==undefined&&resolveRunicTimeStopCard1061(g,hero,timeStopClaim);
  if(timeStopClaim!==undefined&&(!timeStopCard||!events.some(ev=>ev.attack?.attackerId===hero&&
     ev.attack.isAttack===true&&ev.attack.equipmentCard1061===timeStopCard.id)||
     events.some(ev=>ev.attack?.isAttack===true&&!ev.attack.equipmentRider1061&&
@@ -4574,7 +4580,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   grantRunicEcho1061(trial,hero,card);
   vaelisCardsPlayed=true;
  }
- if(arcaneMissile1061){
+ // The exact Time Stop or Master of Reality transaction has already settled its card.
+ if(arcaneMissile1061&&!missile.waived){
   const zones=heroCardZones3310(trial,hero),card=zones.hand.find(row=>row.uid===missile.card.uid);
   if(!card)return {error:'Vaelis no longer holds this Arcane Missile.'};
   if(missile.echo){
@@ -4585,7 +4592,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   }
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
   apprenticeWand1061.record(trial,hero,apprenticeWand1061.firstCast(trial,hero,card));
-  recordRunicVaelisSpell1061(trial,hero,card);
+  recordRunicVaelisSpell1061(trial,hero,card,{parallel:missile.parallel});
   const caster=statusRules33627.body(trial,hero);
   if(missile.archmage)caster.archmageStaffRound32612=trial.round;
   if(missile.encounterDiscount){
@@ -15928,6 +15935,9 @@ wss.on('connection',ws=>{
    const rowanAttackClaim=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.rowanQuarry1061);
    const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061!==undefined;
    const arcaneMissileClaim=cmd.weaponAttack33621?.arcaneMissile1061!==undefined;
+   const timeStopMissileUid=arcaneMissileClaim&&cmd.weaponAttack33621.runicTimeStop1061?.cardId==='H004-002'&&
+    resolveRunicTimeStopCard1061(g,hero,cmd.weaponAttack33621.runicTimeStop1061)?.uid;
+   const timeStopMissile=timeStopMissileUid&&timeStopMissileUid===cmd.weaponAttack33621.arcaneMissile1061?.cardUid;
    const namedBoltCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.namedArcaneBolt1061!==undefined);
    const corpseExplosionClaim=cmd.weaponAttack33621?.corpseExplosion1061!==undefined;
    const graveBurstClaim=cmd.weaponAttack33621?.graveBurst1061!==undefined;
@@ -15953,7 +15963,7 @@ wss.on('connection',ws=>{
     rejectPerfectForm('Grave Burst needs Mordren’s current Hero turn without another unresolved action.');return;
    }
    if(arcaneMissileClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.resolving||t.passed?.[hero]||
-      t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
+      t.pendingByHero?.[hero]&&!timeStopMissile||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||resourceRollPending1058(g))){
     rejectPerfectForm('Arcane Missile needs Vaelis’s current Hero turn without another unresolved action.');return;
    }
    if(mastersHuntClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||

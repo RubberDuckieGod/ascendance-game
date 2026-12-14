@@ -37,7 +37,7 @@ function seed(options){
  init('Q003',online?['Vaelis','Aldric']:['Vaelis']);lobbyClose();
  const hero='Vaelis',lens=options?.lens===true,plain=options?.plain===true;
  const quickWand=options?.quickWand===true;
- const weapon=encounterWeapon??(archmage?'EQ067':quickWand?'EQ069':lens||plain?'EQ045':'EQ007'),actions=options?.actions??3;
+ const weapon=options?.riderWeapon??encounterWeapon??(archmage?'EQ067':quickWand?'EQ069':lens||plain?'EQ045':'EQ007'),actions=options?.actions??3;
  const id=options?.frost?'H004-003':'H004-002',cost=options?.frost?2:1;
  if(g.equipped.Vaelis.Weapon!==weapon){
   const stock=g.equipmentDecks[equipmentById(weapon).rarity],index=stock.indexOf(weapon);
@@ -71,9 +71,12 @@ function seed(options){
  if(!!origin.traits.includes('Arcane')!==arcane)throw Error('The source Location must have its authored traits.');
  if(arcane)origin.arcaneUntilRound=g.round;
  if(options?.arcaneTarget)destination.arcaneUntilRound=g.round;
+ if(options?.riderWeapon==='EQ115')origin.consecratedUntilRound=g.round;
+ const secondHp=freeMissile||lens||plain?20:['EQ019','EQ115'].includes(options?.riderWeapon)?3:1;
  destination.enemies=[
   {...encounterEnemy320(freeMissile||lens||plain?'E001':'E031'),name:'Missile protected primary',enemyUid1074:'missile-primary',hp:20,maxHp:20,armor:0},
-  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:freeMissile||lens||plain?20:1,maxHp:freeMissile||lens||plain?20:1,armor:0},
+  {...encounterEnemy320('E002'),name:'Missile second target',enemyUid1074:'missile-secondary',hp:secondHp,maxHp:secondHp,armor:0,
+   ...(options?.riderWeapon==='EQ115'?{conditions:['Guarded']}:{})},
  ];
  const encounter=encounterWeapon?`native-missile-${encounterWeapon}`:null;
  if(encounter){
@@ -228,8 +231,11 @@ for(const [online,arcane,encounterWeapon,follow=true] of [[false,false],[true,fa
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });
 
-test('EQ007 Arcane Missile commits two exact ordered room events and credits the lethal second target to Vaelis',async({browser},info)=>{
+for(const [weapon,follow] of [['EQ007',true],['EQ019',true],['EQ115',true],['EQ115',false]])test(
+ weapon==='EQ007'?'EQ007 Arcane Missile commits two exact ordered room events and credits the lethal second target to Vaelis':
+ `H004-002 hosted ${weapon} waits for the primary before ${follow?'the separate Arcane Missile hit':'Skip'}`,async({browser},info)=>{
  test.setTimeout(45000);
+ const vampiric=weapon==='EQ007',sunhammer=weapon==='EQ115',secondDamage=sunhammer?2:1;
  const contexts=await Promise.all([browser.newContext(),browser.newContext()]);
  const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage())),wire=[];
  try{
@@ -242,19 +248,24 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
    });
   });
   await Promise.all([open(owner),open(peer)]);
-  const {state,uid}=await owner.evaluate(seed,true),room='VAMPIRICMISSILE'+Date.now(),file=path.join(server.dir,room+'.json');
-  expect(state.game.equipmentDecks.Epic).not.toContain('EQ007');
+  const {state,uid}=await owner.evaluate(seed,{online:true,riderWeapon:weapon}),room='VAMPIRICMISSILE'+Date.now(),file=path.join(server.dir,room+'.json');
+  expect(Object.values(state.game.equipmentDecks).flat()).not.toContain(weapon);
   await fs.writeFile(file,JSON.stringify({room,state}));
   await join(owner,room,'Vaelis');await join(peer,room,'Aldric');
   await owner.waitForFunction(()=>ascRoomTurn33618.state()?.turnHero==='Vaelis');
   const before=await local(owner,uid);
-  expect(before).toMatchObject({phase:'Hero Phase',round:1,hp:5,actions:3,weapon:'EQ007',kills:0,blood:[],drain:null,held:true,discard:0});
+  expect(before).toMatchObject({phase:'Hero Phase',round:1,hp:5,actions:3,weapon,kills:0,blood:[],drain:null,held:true,discard:0});
   const targets=await owner.evaluate(()=>Object.fromEntries(g.tiles['1,0'].enemies.map(enemy=>[enemy.enemyUid1074,enemy.roomEnemyId3301])));
   const primaryId=targets['missile-primary'],secondaryId=targets['missile-secondary'];
   expect(await owner.evaluate(()=>ascEnemyWorld1074.wearsArcaneLens1061(g,'Vaelis'))).toBe(false);
   expect(primaryId).toEqual(expect.any(String));expect(secondaryId).toEqual(expect.any(String));
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Arcane Missile/}).click();
-  await selectTargets(owner,true);
+  await selectTargets(owner,true,follow,async()=>{
+   const opening=await owner.evaluate(()=>g.pendingEnemyEvents1074?.find(event=>event.attack?.arcaneMissileCardUid1061));
+   expect(opening).toMatchObject({enemyId:primaryId,afterDamage:0,attack:{isAttack:true,equipmentCard1061:'H004-002'}});
+   expect(await local(peer,uid)).toEqual(before);
+   expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='COMBAT_COMMAND')).toEqual([]);
+  });
   await expect.poll(()=>wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061)).toBeTruthy();
   const command=wire.find(packet=>packet.direction==='framesent'&&packet.data?.weaponAttack33621?.arcaneMissile1061).data;
   await expect.poll(()=>wire.find(packet=>packet.direction==='framereceived'&&packet.data?.id===command.id&&
@@ -263,31 +274,42 @@ test('EQ007 Arcane Missile commits two exact ordered room events and credits the
    /^COMBAT_COMMAND_(ACK|REJECTED)$/.test(packet.type));
   expect(reply.type,reply.data.reason).toBe('COMBAT_COMMAND_ACK');
   expect(wire.filter(packet=>packet.direction==='framesent'&&packet.type==='TURN_COMMAND')).toEqual([]);
-  expect(command.enemyEvents1074).toHaveLength(2);
+  expect(command.enemyEvents1074).toHaveLength(follow?2:1);
   const [primary,secondary]=command.enemyEvents1074;
-  const claim={cardUid:uid,primaryEventId:primary.attack.eventId,secondaryEventId:secondary.attack.eventId};
+  const claim={cardUid:uid,paid:true,primaryEventId:primary.attack.eventId,...(follow?{secondaryEventId:secondary.attack.eventId}:{})};
   expect(command.weaponAttack33621.arcaneMissile1061).toEqual(claim);
   expect(primary).toMatchObject({enemyId:primaryId,afterDamage:0,
    attack:{attackerId:'Vaelis',attackerKind:'hero',equipmentCard1061:'H004-002',isAttack:true}});
-  expect(secondary).toMatchObject({enemyId:secondaryId,incoming:1,afterDamage:1,
-   attack:{attackerId:'Vaelis',attackerKind:'hero',isAttack:false,weaponAttack:false}});
-  expect(reply.data.arcaneMissile1061).toMatchObject({...claim,secondaryEnemyId:secondaryId,damage:1,killed:true});
-  await expect.poll(()=>local(owner,uid)).toMatchObject({hp:6,actions:2,held:false,discard:1,kills:1,drain:expect.any(String),
-   blood:[{sourceId:'EQ007',targetId:'Vaelis',amount:1,duration:'endNextHeroActivation'}]});
+  if(follow){
+   expect(secondary).toMatchObject({enemyId:secondaryId,incoming:1,afterDamage:secondDamage,
+    attack:{attackerId:'Vaelis',attackerKind:'hero',isAttack:false,weaponAttack:false}});
+   expect(reply.data.arcaneMissile1061).toMatchObject({...claim,secondaryEnemyId:secondaryId,damage:secondDamage,killed:vampiric});
+  }else expect(reply.data.arcaneMissile1061).toMatchObject({...claim,primaryEnemyId:primaryId,damage:0,killed:false});
+  const enemies=vampiric?{'missile-primary':20}:{...before.enemies,'missile-secondary':3-(follow?secondDamage:0)};
+  await expect.poll(()=>local(owner,uid)).toMatchObject({hp:vampiric?6:5,actions:2,held:false,discard:1,kills:Number(vampiric),
+   drain:vampiric?expect.any(String):null,blood:vampiric?[{sourceId:'EQ007',targetId:'Vaelis',amount:1,duration:'endNextHeroActivation'}]:[]});
   const first=await local(owner,uid);
-  const expected={...before,hp:6,actions:2,held:false,discard:1,kills:1,drain:first.drain,blood:first.blood,enemies:{'missile-primary':20}};
+  const expected={...before,hp:vampiric?6:5,actions:2,held:false,discard:1,kills:Number(vampiric),drain:first.drain,blood:first.blood,enemies};
   await expect.poll(()=>local(owner,uid)).toEqual(expected);
   await expect.poll(()=>local(peer,uid)).toEqual(expected);
   const saved=JSON.parse(await fs.readFile(file,'utf8')).state.game;
   expect(snapshot(saved,uid)).toEqual(expected);
+  const effect=game=>({conditions:game.tiles['1,0'].enemies.find(enemy=>enemy.enemyUid1074==='missile-secondary')?.conditions||[],
+   radiant:game.enemyRules1074?.receipts?.radiantImpact1061?.Vaelis??null});
+  const proof={conditions:weapon==='EQ019'?['Bleeding']:sunhammer&&!follow?['Guarded']:[],
+   radiant:sunhammer&&follow?{round:1,eventId:secondary.attack.eventId}:null};
+  expect(effect(saved)).toEqual(proof);
   expect(prompts).toEqual([]);
   expect(peerPrompts).toEqual([]);
   await open(owner);await join(owner,room,'Vaelis');
   await expect.poll(()=>local(owner,uid)).toEqual(expected);
+  await expect.poll(()=>owner.evaluate(source=>(0,eval)('('+source+')')(g),effect.toString())).toEqual(proof);
   const past=wire.length;
   await owner.evaluate(command=>mpSend('COMBAT_COMMAND',command),command);
   await expect.poll(()=>wire.slice(past).some(packet=>packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===command.id&&packet.data.duplicate)).toBe(true);
   await expect.poll(()=>local(peer,uid)).toEqual(expected);
+  await info.attach('arcane-missile-paid-equipment-rider',{contentType:'application/json',
+   body:JSON.stringify({weapon,follow,expected,proof,claim,damage:command.enemyEvents1074.map(({incoming,afterDamage})=>({incoming,afterDamage}))})});
  }catch(error){
   await info.attach('vampiric-arcane-missile-wire',{contentType:'application/json',body:JSON.stringify(wire)});
   await info.attach('vampiric-arcane-missile-server',{contentType:'text/plain',body:server.log()});
