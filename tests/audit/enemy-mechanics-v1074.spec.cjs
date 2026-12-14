@@ -13998,6 +13998,61 @@ for(const multi of [false,true])for(const accept of [false,true])test(`H011-015 
  }finally{await room.close()}
 });
 
+for(const multi of [false,true])test(`H011-015 EQ004 Q039 ${multi?'hosted':'solo'} native Matron Riposte settles one Volatile Magic recoil`,async({browser},info)=>{
+ const hero='Malachar',key='0,0',last='L139#2';
+ const room=await setup(browser,{quest:'Q039',party:[hero,'Aldric'],actor:hero,
+  heroes:{Malachar:{key,hp:7,maxHp:7,conditions:['Guarded',{name:'Barrier',remaining:1}]},Aldric:{key:'2,0'}},
+  equipped:{Malachar:{Weapon:'EQ004',Armor:'EQ093',Shield:'EQ079'}},stockedBellRiposteEquipment:hero,
+  cards:{Malachar:['H011-015']},deckCards:{Malachar:['H011-001','H011-002','H011-003']},
+  tiles:{[key]:{id:'L139',name:'Blightheart Den',terrain:'Cave',revealed:true,revealResolved:true}},
+  enemies:[{id:'E074',key,patch:{conditions:['Weakened','Staggered']}},{id:'E072',key},{id:'E069',key}],
+  questState:{activeEvent:'WE013',questStatus:{Q039:'Available'},c34Quest:{id:'Q039',resolved:false,counters:{},
+   flags:{revealed:{L139:true},q039Den:key,q039MatronUid:'fixture-E074-0',optional:{}},
+   objectives:{'L139#0':{loc:'L139',hp:0,max:2},'L139#1':{loc:'L139',hp:0,max:2},[last]:{loc:'L139',hp:1,max:2}}}}},multi);
+ const [owner]=room.pages;
+ const read=(page,game)=>page.evaluate(({game,last})=>{
+  const state=game??g,W=ascEnemyWorld1074,S=ascStatusRules33627,unit=S.body(state,'Malachar');
+  const matron=W.all(state).find(({en})=>W.enemyId(en)==='E074');
+  return {health:unit.hp,actions:unit.actions,barrier:S.conditions(unit).find(condition=>S.name(condition)==='Barrier')?.remaining??0,
+   bonus:unit.nextAttackBonus||0,armed:unit.volatileMagic1061?.bonus??0,serverCard:state.reinforcedVolatile1061?.cardUid??null,
+   hand:unit.hand.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   discard:unit.discard.filter(card=>card.id==='H011-015').map(card=>card.uid),
+   vein:state.campaign.c34Quest.objectives[last].hp,hp:matron?.en.hp,armor:matron?.en.armor,matron:matron?.uid,
+   roomEnemyId:matron?.en.roomEnemyId3301??null,
+   pending:W.state(state).pending.filter(effect=>effect.sourceUid==='Q039:RootVein:3').length,
+   riposte:state[W.steelLongswordRiposteField]??null};
+ },{game,last});
+ try{
+  if(!multi)await owner.evaluate(()=>{Math.random=()=>0.99});
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toMatchObject({health:7,actions:3,barrier:1,bonus:0,armed:0,hand:[uid],discard:[],
+   vein:1,hp:24,armor:3,matron:'fixture-E074-0',pending:0,riposte:null});
+  expect(uid).toEqual(expect.any(String));
+  const ordinary=await owner.evaluate(()=>ascEnemyHeroAttack1074.preview(g,'Malachar',{key:'0,0'}).attackValue);
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Volatile Magic\b/}).click();
+  const armed={...before,actions:2,bonus:3,armed:3,serverCard:multi?uid:null,hand:[],discard:[uid]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+  await owner.getByRole('button',{name:/^Damage Root Vein 3/}).click();
+  const damage=Math.max(1,ordinary+3-before.armor),hp=before.hp-damage;
+  const expected={...armed,health:6,actions:1,barrier:0,bonus:0,armed:0,serverCard:null,vein:0,hp,
+   riposte:expect.objectContaining({hero,weapon:expect.objectContaining({id:'EQ004'}),hitId:expect.stringMatching(/\/1$/),
+    hpBefore:before.hp,hpAfter:hp,damage,volatileRecoil1061:{before:7,after:6}})};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const after=await read(owner);
+  const witness=await owner.evaluate(()=>({attacks:enemyAudit1074.attacks.filter(hit=>hit.enemy==='E074'),
+   approved:enemyAudit1074.packets.filter(packet=>packet.type==='ENEMY_CHOICE_RESULT1074'&&packet.data?.riposte).map(packet=>packet.data.riposte)}));
+  const attacker=multi?before.roomEnemyId:before.matron;
+  expect(attacker).toEqual(expect.any(String));
+  expect(after.riposte.enemyId).toBe(attacker);
+  expect(witness.attacks).toEqual([expect.objectContaining({hero,key,uid:attacker,rawDamage:1})]);
+  expect(witness.approved).toEqual(multi?[after.riposte]:[]);
+  if(multi)expect(await read(owner,await canonical(owner))).toEqual(after);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('q039-volatile-steel-riposte-native',{body:JSON.stringify({before,armed,after,witness}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 for(const multi of [false,true])for(const accept of [false,true])test(`H011-015 EQ030 Q039 ${multi?'hosted':'solo'} native Matron entry Brace ${accept?'settles recoil before the Attack':'decline keeps the armed card'}`,async({browser},info)=>{
  const hero='Malachar',den='0,0',approach='1,0',last='L139#2';
  // The Matron was Pushed into the eastern approach by a previous Shield Charge.

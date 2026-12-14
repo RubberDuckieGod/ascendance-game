@@ -6188,7 +6188,8 @@ function steelLongswordRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
   reject('Steel Longsword’s Riposte has already settled this round.');return;
  }
  const result=steelLongswordRiposte1061.verify(g,cmd.targetId,hit,{withRules:withEnemyRules1074,immediateEnemyId,
-  finalBellEffect:immediate&&job.effect,allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
+  finalBellEffect:immediate&&job.effect,matronVeinEffect:immediate&&job.effect,
+  allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
  if(result.error){reject(result.error);return}
  job.steelLongswordRiposte1061={...result,hit:clone3301(hit)};
  if(result.credited)rememberPhaseTrophyHunterDefeat1061(g,job,result.receipt);
@@ -6299,8 +6300,10 @@ function validatePhaseSteelLongswordRiposte1061(job,before,next,braceRewards){
  if(!isDeepStrictEqual(next[field]??null,expected))return 'The Enemy phase must include exactly the approved Steel Longsword Riposte.';
  if(play?.receipt?.volatileRecoil1061){
   const attacker=enemyMap3301(next).get(expected.enemyId)?.enemy;
-  if(!settledVolatileRiposte1061(next,expected)||Number(attacker?.hp||0)>expected.hpAfter)
-   return 'Settle the approved final Bell Lock Riposte and Volatile Magic recoil.';
+  if(!settledVolatileRiposte1061(next,expected)||Number(attacker?.hp||0)>expected.hpAfter){
+   const source=job.effect?.sourceId==='Q039'?'Matron':'final Bell Lock';
+   return `Settle the approved ${source} Riposte and Volatile Magic recoil.`;
+  }
  }
  const guided=phaseGuidedSteelRiposte1061(job);
  if(guided){

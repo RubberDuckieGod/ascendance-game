@@ -3079,7 +3079,8 @@ async function steelLongswordRiposte1061(game,en,hero,before,after){
   expectation=reply.riposte;
   if(!expectation||G()!==game)return;
  }
- settleSteelLongswordRiposte1061(game,hero,en,hit,target,{immediate:turn.immediate,finalBellEffect:turn.finalBellEffect},expectation);
+ settleSteelLongswordRiposte1061(game,hero,en,hit,target,{immediate:turn.immediate,
+  finalBellEffect:turn.finalBellEffect,matronVeinEffect:turn.matronVeinEffect},expectation);
 }
 function settleSteelLongswordRiposte1061(game,hero,en,hit,target,context,expectation){
  let result;

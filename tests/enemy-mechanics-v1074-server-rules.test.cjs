@@ -12525,6 +12525,81 @@ for(const accept of [false,true])test(`H011-015 EQ010 Q039 Riposte Master ${acce
  }
 });
 
+test('H011-015 EQ004 Q039 pays the Matron melee Riposte and saves its Volatile Magic recoil',async()=>{
+ const hero='Malachar',key='1,0',rootId='L139#2';
+ const card={id:'H011-015',uid:'matron-steel-longsword-volatile',name:'Volatile Magic',cost:1,speed:'Action',category:'Support'};
+ const {a,b,file,canonical,restored}=await starterAttackRoom('Q039-STEEL-LONGSWORD-VOLATILE',g=>{
+  Object.assign(g.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q039:'Available'},
+   c34Quest:{id:'Q039',flags:{},objectives:{}}});
+  g.equipped[hero]={Weapon:'EQ004',Armor:'EQ093',Shield:'EQ079',Accessory:[]};
+  Object.assign(S.body(g,hero),{hp:7,maxHp:7,x:1,conditions:['Guarded',{name:'Barrier',remaining:1}],hand:[card]});
+  Object.assign(g.tiles['0,0'],{id:'L137',name:'Fungal Hollow',terrain:'Forest',enemies:[]});
+  Object.assign(g.tiles[key],{id:'L139',name:'Blightheart Den',terrain:'Forest',enemies:[]});
+  assert.equal(W.q039RevealDen(g,key).changed,true);
+  const matron=W.all(g).find(row=>W.enemyId(row.en)==='E074').en;
+  matron.conditions=['Weakened','Staggered'];
+  const roots=g.campaign.c34Quest.objectives;
+  roots['L139#0'].hp=0;roots['L139#1'].hp=0;roots[rootId].hp=1;
+ },hero);
+ assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'})).type,'TURN_COMMAND_ACK');
+ await resources(a,after=>{const cards=after.cards[hero];cards.discard.push(cards.hand.pop());});
+ const paid=await a.rpc('MECHANICS_COMMAND','Q039_ROOT_VEIN_1074',{rootId});
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ const job=(await a.wait(a.send('ENEMY_ACTIVATION_REQUEST1074',{sourceHash1074:C.source.sha256}),m=>m.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ assert.equal(job.effect.sourceUid,'Q039:RootVein:3');
+ const state=copy(job.state),game=state.game,unit=S.body(game,hero),matron=W.find(game,job.enemyId).en;
+ assert.equal(W.enemyId(matron),'E074');
+ assert.equal(W.B.attackKind(W.C.byId.E074,0),'melee');
+ assert.equal(W.B.chooseTarget(W.context(game,matron)).id,hero);
+ assert.deepEqual([unit.hp,unit.actions,unit.nextAttackBonus,unit.discard[0]?.uid],[7,1,3,card.uid]);
+ W.state(game).pending=W.state(game).pending.filter(effect=>effect.id!==job.effect.id);
+ W.activationStart(game,matron);
+ // Guarded with the equipped +8 Armor leaves the normal one-point melee minimum.
+ assert.equal(S.heroDamage(game,hero,1,{isAttack:true,meleeAttack:true}),0);
+ assert.equal(S.has(unit,'Barrier'),false);
+ const enemyId=matron.roomEnemyId3301,field=W.steelLongswordRiposteField;
+ const hit={hitId:matron.enemyState1074.activationToken+'/1',enemyId,enemyKey:key,melee:true,
+  heroHpBefore:7,heroHpAfter:7,enemyHpBefore:matron.hp,beforeState:copy(matron.enemyState1074),
+  heroConditions:copy(unit.conditions),enemyConditions:copy(matron.conditions)};
+ const choose=(client,id,proof=hit)=>client.wait(client.send('ENEMY_CHOICE_REQUEST1074',{
+  id,phaseTxnId:job.token,targetId:hero,sourceUid:enemyId,sourceHash1074:C.source.sha256,[field]:proof,
+ }),m=>m.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(m.type));
+ assert.equal((await choose(b,'matron-riposte-wrong-worker')).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await choose(a,'matron-riposte-positive-damage',{...hit,heroHpAfter:6})).type,'ENEMY_CHOICE_REJECTED1074');
+ const approved=await choose(a,'matron-volatility-riposte');
+ assert.equal(approved.type,'ENEMY_CHOICE_RESULT1074',approved.data.reason);
+ const receipt=approved.data.riposte;
+ const ordinary=copy(game);S.expireVolatileMagic1061(ordinary,hero);
+ const comparison=W.steelLongswordRiposte(ordinary,hero,W.find(ordinary,enemyId).en,hit,{immediate:true,matronVeinEffect:job.effect});
+ assert.deepEqual([receipt.enemyId,receipt.damage],[enemyId,comparison.receipt.damage+3]);
+ assert.deepEqual(receipt.volatileRecoil1061,{before:7,after:6});
+ const applied=W.steelLongswordRiposte(game,hero,matron,hit,{immediate:true,matronVeinEffect:job.effect});
+ assert.deepEqual(applied.receipt,receipt);
+ W.activationEnd(game,matron);
+ const finish=()=>a.wait(a.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,
+  sourceHash1074:C.source.sha256,state}),m=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(m.type));
+ unit.hp=7;
+ assert.match((await finish()).data.reason,/approved Matron Riposte and Volatile Magic recoil/);
+ unit.hp=6;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await finish()).data.reason,/could not be saved/);}finally{fs.rmdirSync(file+'.tmp');}
+ const prior=await canonical();
+ assert.deepEqual([S.body(prior,hero).hp,S.body(prior,hero).actions,prior.reinforcedVolatile1061?.cardUid],[7,1,card.uid]);
+ assert.equal(W.find(prior,enemyId).en.hp,hit.enemyHpBefore);
+ const committed=await finish();
+ assert.equal(committed.type,'ENEMY_ACTIVATION_ACK1074',committed.data.reason);
+ assert.equal((await finish()).data.duplicate,true);
+ const saved=JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ for(const board of [saved,await canonical(),await restored()]){
+  const body=S.body(board,hero);
+  assert.deepEqual([body.hp,body.actions,body.nextAttackBonus,body.volatileMagic1061,board.reinforcedVolatile1061],
+   [6,1,0,undefined,undefined]);
+  assert.deepEqual(body.discard.map(held=>held.uid),[card.uid]);
+  assert.equal(W.find(board,enemyId).en.hp,receipt.hpAfter);
+  assert.deepEqual(board[field],receipt);
+ }
+});
+
 for(const ember of [false,true])test(ember?'LT147 Rapier Riposte Master applies the separate Ember hit during the authenticated Matron job':
  'EQ143 Q039 settles Tempo on the moved Hero’s approved Riposte Master during Matron’s immediate job',async()=>{
  const hero='Lucien',O=await starterAttackRoom(ember?'Q039-TEMPO-EMBER':'Q039-TEMPO',(g)=>{

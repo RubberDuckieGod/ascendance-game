@@ -2884,9 +2884,9 @@ function steelLongswordRiposte(g,hero,en,hit,options={}){
   hit.heroHpAfter===num(body(g,hero)?.hp)&&steelLongswordRiposteReady(g,hero,en,options);
  if(!plan)return null;
  const {weapon,target,scope,round}=plan,enemyId=en.roomEnemyId3301||target.uid,eventId=hit.hitId;
- const finalBell=options.immediate&&(paidQ051FinalBellAttack(g,en,options.finalBellEffect)||
-  soloQ051FinalBellAttack(g,en,options.soloBellLockId));
- const volatile=finalBell&&S.takeVolatileMagic1061(g,hero);
+ const paidQuestAttack=options.immediate&&(paidQ051FinalBellAttack(g,en,options.finalBellEffect)||
+  soloQ051FinalBellAttack(g,en,options.soloBellLockId)||paidQ039MatronActivation(g,en,options.matronVeinEffect));
+ const volatile=paidQuestAttack&&S.takeVolatileMagic1061(g,hero);
  const {hpBefore,damage,defeated,etched,tempo,dragonfire,guidingLight1061}=meleeRiposteBasic(g,hero,en,weapon,target,eventId,options);
  const receipt={scope,round,hero,enemyId,weapon,hitId:eventId,hpBefore,hpAfter:num(en.hp),damage,etched,
   ...(volatile?{volatileRecoil1061:riposteVolatileRecoil1061(g,hero,body(g,hero),{log:options.log})}:{}),
