@@ -247,6 +247,11 @@
     const masterCraft=window.ascFirstForgeMasterCraft1061;
     if(el.matches?.('button[data-first-forge-craft-mode]')&&el.closest?.('#firstForgeMasterCraftChoice1061')&&
        serverCompatible()&&masterCraft?.offer(g,me())&&masterCraft.options.some(option=>option.id===el.dataset.firstForgeCraftMode))return true;
+    if(id==='restorationanswer1061'||id==='restorationcancel1061'){
+      const rules=window.ascHealingSummonsRules33627,current=rules?.currentRestoration1061(g);
+      if(current&&(rules.restorationOffer1061(g,me())||
+         id==='restorationcancel1061'&&rules.restorationActor1061(current.cardId)===me()))return true;
+    }
     if(el.closest?.('.enemy,.enemy32920'))return true; // inspection only
     if(id==='startturn33618'||id==='pass32521')return true;
     if(/sound|log|debug|inventory|merchant|crafting|profile|close|mute|volume|tab|help|save|leave|kick/.test(id+' '+txt))return true;

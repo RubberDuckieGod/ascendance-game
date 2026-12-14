@@ -60,7 +60,8 @@ function markers(){
  const h=controlledHero(),turret=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='turret'&&p.owner===h),wolf=(g?.heroCreatedPieces3294||[]).find(p=>p.type==='wolf'&&p.owner===h),choice=R.passiveChoices(g,h)[0],rocket=R.body(g,h)?.rocketBootsMove1068,grand=R.grandReceipt(g,h);
  const finale=R.perfectFinaleReceipt(g,h),crown=g?.equipped?.[h]?.Accessory?.includes('EQ109');
  const restoration=remote()&&R.currentRestoration1061(g),restorationOffer=restoration&&R.restorationOffer1061(g,h);
- const restorationControls=restoration&&(restorationOffer||h==='Elara');
+ const restorationActor=R.restorationActor1061(restoration?.cardId);
+ const restorationControls=restoration&&(restorationOffer||h===restorationActor);
  const engineer=R.currentMasterEngineer1061(g),engineerRecipients=engineer?.remaining.filter(hero=>!remote()||hero===h)||[];
  const engineerControls=engineer&&(h==='Mira'||engineerRecipients.length>0);
  const verse=R.currentRousingVerse1061(g),verseAnswer=canAnswerRousingVerse(h,verse);
@@ -83,7 +84,7 @@ function markers(){
   panel.hidden=!hasActions;panel.style.display=hasActions?'flex':'none';
  }
  if(panel&&restorationControls){
-  if(h==='Elara')for(const id of ['pass32521','end','attack']){
+  if(h===restorationActor)for(const id of ['pass32521','end','attack']){
    const control=document.getElementById(id);if(control)control.disabled=true;
   }
   const name=R.CARDS[restoration.cardId].name,recipient=restoration.recipients[restoration.selections.length];
@@ -375,7 +376,7 @@ async function answerRestoration1061(h,offer){
   const out=await choices.send('ANSWER_RESTORATION_1061',{
    draftId:offer.id,options:choice.options,condition:choice.condition,
   });
-  if(!out?.error&&out?.cost&&h==='Elara')await resolvePassives(h);
+  if(!out?.error&&out?.cost&&h===R.restorationActor1061(offer.cardId))await resolvePassives(h);
  }finally{choices.close();pending=false;render()}
 }
 async function cancelRestoration1061(h,draftId){
@@ -1023,13 +1024,13 @@ async function playChosenCard(card,h,choices){
     heroDisplayName,true,'Keep Card');
    if(!args.graceHero)return {cancelled:true};
   }
- }else if(card.id==='H003-021'){
-  const recipients=R.lightOfAscendanceTargets1061(g);
-  if(!recipients.length){const error='Light of Ascendance needs an allied Hero in Elara’s Location.';log(error);return {error}}
+ }else if(R.isFixedRestoration1061(card.id)){
+  const recipients=R.fixedRestorationTargets1061(g,card.id);
+  if(!recipients.length){const error=`${card.name} needs eligible Heroes in this Location.`;log(error);return {error}}
   if(remote())return send('BEGIN_RESTORATION_1061',args);
   args.selections=[];
   for(const hero of recipients){
-   const conditions=R.lightOfAscendanceConditions1061(g,hero);
+   const conditions=R.fixedRestorationConditions1061(g,hero,card.id);
    const condition=conditions.length>1?await conditionChoice(choices,hero,card.name+` — ${heroDisplayName(hero)}: choose Condition`,conditions):conditions[0];
    if(condition===null)return {cancelled:true};
    args.selections.push({hero,condition});

@@ -644,3 +644,72 @@ test('The stocked Ancient Oak Bark and earned Mountain Heart Crystal fund the Ar
   await expect.poll(()=>peer.evaluate(inspectStaffRoute)).toEqual(crafted);
  }finally{await mountain.close()}
 });
+test('LT065 solo Fey Crossing settles the Encounter and Arrival before awarding both stocked Arcane Resin',async({page},info)=>{
+ await open(page);
+ const location=await page.evaluate(()=>{
+  closeInventory();init('Q003',['Aldric']);
+  g.campaign.activeEvent='WE001';
+  const grove=LOCS.find(tile=>tile.id==='L022'),fey=LOCS.find(tile=>tile.id==='L046');
+  g.tiles={'0,0':{...grove,revealed:true,revealResolved:true,visited:true,enemies:[]}};
+  g.hero={x:0,y:0};g.activeHero='Aldric';g.actions=3;
+  const route=legal(fey,g.hero)[0];
+  if(!route||fey.encounterLevel!==2)throw Error('Expected the authored Fey Crossing and a legal route from Hidden Grove.');
+  const site=key(route.x,route.y);
+  // Prepare the printed Locations and an open route; L046 has no assigned Quest pool.
+  g.tiles[site]={...fey,edges:route.edges,revealed:true,revealResolved:true,visited:false,enemies:[]};
+  const scoutPatrol=g.encDeck.find(card=>card.id==='EN003');
+  if(!scoutPatrol||g.lootDeck.filter(id=>id==='LT065').length!==2)throw Error('Expected Scout Patrol and both issued Arcane Resin cards.');
+  g.encDeck=[scoutPatrol];g.encDiscard=[];
+  const weapons=g.equipmentDecks.Uncommon,index=weapons.indexOf('EQ004');
+  if(index<0)throw Error('Expected the stocked Steel Longsword.');
+  weapons.splice(index,1);g.equipped.Aldric.Weapon='EQ004';
+  g.lootDeck=['LT083',...g.lootDeck.filter(id=>id==='LT065'),{id:'LT067',qty:1,sealed:true}];
+  g.lootDiscard=[];g.inventory.Aldric=[];
+  lobbyClose();render();
+  Math.random=()=>0.01;
+  return site;
+ });
+ const read=()=>page.evaluate(location=>{
+  const tile=g.tiles[location],count=g.inventory.Aldric.filter(row=>row.id==='LT065').reduce((n,row)=>n+row.qty,0);
+  const arrival=Object.values(g.firstVisit1061?.entries??{}).find(record=>record.id==='L046');
+  return {location:{id:tile.id,key:location,level:tile.encounterLevel},actions:g.actions,position:g.hero,stock:g.lootDeck,held:count,
+   encounter:pEnc&&{id:pEnc.card.id,baseRoll:pEnc.baseRoll,severity:pEnc.severity,mode:pEnc.severityMode},
+   scouts:tile.enemies.filter(enemy=>enemy.hp>0&&ascEnemyWorld1074.enemyId(enemy)==='E004').length,
+   arrival:arrival?{stage:arrival.stage,declined:!!arrival.declined}:null,gift:g.firstVisitCacheSolo1061?.entries?.L046??null,
+   discard:g.encDiscard.map(card=>card.id)};
+ },location);
+ const before=await read(),panel=page.locator('#feyCrossingFairFolksGift1061');
+ expect(before).toMatchObject({location:{id:'L046',key:location,level:2},actions:3,held:0,encounter:null,gift:null});
+ await page.locator(`.tile[data-key="${location}"] .tname`).click();
+ await expect.poll(read).toMatchObject({actions:2,held:0,stock:before.stock,
+  encounter:{id:'EN003',baseRoll:1,severity:2,mode:'rolled'}});
+ await expect(panel).toContainText('Finish the First Visit Encounter');
+ await expect(panel.getByRole('button')).toHaveCount(0);
+ const encounter=await read();
+ await activate(page.locator('#resolveEnc'));
+ const arrival=page.locator('#firstVisitDialog1061');
+ await expect(arrival.getByRole('heading',{name:'The Silver-Leaf Bargain'})).toBeVisible();
+ const loot=panel.getByRole('button',{name:'Draw 2 source-matched Loot cards',exact:true});
+ await expect(loot).toHaveCount(0);
+ const duringArrival=await read();
+ expect(duringArrival).toMatchObject({encounter:null,scouts:1,held:0,stock:before.stock,discard:[],arrival:{stage:'ready',declined:false},gift:{stage:expect.stringMatching(/^(draw|combat)$/)}});
+ await activate(arrival.getByRole('button',{name:'Decline this feature',exact:true}));
+ await expect(arrival).toHaveCount(0);
+ await expect(loot).toHaveCount(0);
+ await expect.poll(read).toMatchObject({scouts:1,arrival:{stage:'used',declined:true},gift:{stage:expect.stringMatching(/^(draw|combat)$/)}});
+ await activate(page.locator('#attack'));
+ await expect.poll(read).toMatchObject({actions:1,scouts:0,held:0,stock:before.stock,discard:['EN003'],gift:{stage:'ready'}});
+ await expect(loot).toBeEnabled();
+ await loot.click();
+ const expected={held:2,actions:1,stock:['LT083',{id:'LT067',qty:1,sealed:true}],discard:['EN003'],
+  gift:{stage:'resolved',reward:{name:'Fair Folk’s Gift',choice:'loot',itemIds:['LT065','LT065']}}};
+ await expect.poll(read).toMatchObject(expected);
+ await expect(panel).toContainText('Reward claimed.');
+ await expect(panel.getByRole('button')).toHaveCount(0);
+ const after=await read(),save=await page.evaluate(()=>buildSaveFile('Fey Crossing Gift'));
+ await page.evaluate(file=>applyLoadedSave(file),save);
+ await expect.poll(read).toMatchObject(expected);
+ await expect(panel).toContainText('Reward claimed.');
+ await info.attach('fey-crossing-arcane-resin-custody',{body:JSON.stringify({before,encounter,duringArrival,after,reloaded:await read()}),
+  contentType:'application/json'});
+});
