@@ -887,6 +887,24 @@ function rockyPassFallback(g,reward){
  g.gold=Number(g.gold||0)+10;
  return `${rockyPassSearchSource}: no eligible Search card. The party gains 10 Gold.`;
 }
+const wrappedRemainsName='Wrapped Remains';
+function wrappedRemainsRoll(g,tile,hero,{random=Math.random,lootRandom=Math.random}={}){
+ if(g.phase==='Defeat'||g.campaign?.downtime||g.campaign?.campaignEnded)return null;
+ const roll=1+pickRewardIndex(6,random);
+ if(!roll)return null;
+ const loot=roll>=3&&live(g,hero)&&drawRewardLoot(g,tile,hero,1,null,lootRandom,'No source-matched Loot card remains.');
+ const reward={name:wrappedRemainsName,roll,choice:roll>=3?'loot':'none',itemIds:loot?.itemIds||[]};
+ if(roll===6){
+  reward.gold=25;
+  g.gold=Number(g.gold||0)+reward.gold;
+ }
+ return {roll,reward};
+}
+function wrappedRemainsLog(reward){
+ const entries=reward.itemIds.map(id=>merchant().definition(id,'loot')?.name||id);
+ if(reward.gold)entries.push(reward.gold+' Gold');
+ return `${wrappedRemainsName} — rolled ${reward.roll} and gained ${entries.length?entries.join(' and '):'nothing'}.`;
+}
 const lostTravelerName='Lost Traveler';
 function lostTravelerRoll(g,tile,hero,{random=Math.random,lootRandom=Math.random}={}){
  const roll=1+pickRewardIndex(6,random);
@@ -927,6 +945,8 @@ function settleEncounterReward(g,tile,record,options){
  return true;
 }
 const afterEncounterRewards={
+ L008:{action:'wrapped-remains',name:wrappedRemainsName,label:wrappedRemainsName,automatic:true,
+  prepare:wrappedRemainsRoll,log:wrappedRemainsLog},
  L009:{action:'loose-stones-search',name:rockyPassSearchSource,label:'Loose Stones',automatic:true,
   award:(_game,tile,_hero,option)=>rockyPassReward(tile,option),log:()=>null},
  L011:{action:'ancient-offering',name:ancientOfferingName,label:ancientOfferingName,panel:'forgottenShrineOffering1061',button:'forgottenShrineReward',

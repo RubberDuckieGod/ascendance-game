@@ -580,3 +580,51 @@ test('L043 keeps the Lost Traveler roll and the owner’s optional Arrival separ
  assert.equal(F.entry(blocked,'0,0','Lyra',{waiting:true}),false);
  assert.equal(F.rows(blocked).L043,undefined);
 });
+
+test('L008 Wrapped Remains rolls once after its First Visit Encounter and transfers finite matching Loot',()=>{
+ const cache=require('../server/first-visit-cache-1061.js');
+ const pending={kind:'encounter',source:'First Visit',hero:'Lyra',firstVisitTileKey:'0,0',encounterSerial33621:8,card:{id:'EN003'}};
+ const physical='LT083',unrelated='LT031';
+ for(const roll of [1,2,3,4,5,6]){
+  for(const available of [false,true]){
+   const g=fresh('L008'),tile=g.tiles['0,0'];
+   Object.assign(tile,{name:'Spider Nest',terrain:'Forest',type:'Beast Lair',traits:['Outdoor','Beast Lair'],revealed:true,enc:true});
+   g.inventory={Aldric:[],Lyra:[]};
+   g.lootDeck=available?[unrelated,physical]:[unrelated];
+   let rolls=0,draws=0;
+   const options={random:()=>{rolls++;return (roll-0.5)/6;},lootRandom:()=>{draws++;return 0;}};
+   assert.equal(F.entry(g,'0,0','Lyra',{waiting:true}),true);
+   assert.equal(F.offers(g,'Lyra',{turnHero:'Lyra'}).length,0);
+   const enemy={hp:1,roomEnemyId3301:'nest-scout'};
+   tile.enemies=[enemy];
+   const opening=cache.bind(g,pending,[{roomEnemyId:'nest-scout'}],options,{heldCard:{id:'EN003'}});
+   assert.equal(opening?.stage,'waiting');
+   assert.deepEqual(cache.settle(g,options),[]);
+   assert.equal(rolls,0);
+   assert.equal(g.gold,25);
+   tile.enemies=[];
+   const [settled]=cache.settle(g,options);
+   const winsLoot=roll>=3&&available;
+   const gold=roll===6?25:0;
+   const reward={name:'Wrapped Remains',roll,choice:roll>=3?'loot':'none',
+    itemIds:winsLoot?[physical]:[],...(gold?{gold}:{})};
+   assert.deepEqual(settled.reward,reward);
+   assert.equal(settled.stage,'resolved');
+   assert.equal(settled.roll,roll);
+   assert.equal(settled.hero,'Lyra');
+   assert.equal(g.gold,25+gold);
+   assert.deepEqual(g.lootDeck,winsLoot?[unrelated]:available?[unrelated,physical]:[unrelated]);
+   assert.deepEqual(g.inventory.Aldric,[]);
+   assert.deepEqual(g.inventory.Lyra.map(({id,qty})=>[id,qty]),winsLoot?[[physical,1]]:[]);
+   assert.deepEqual(g.encDiscard,[{id:'EN003'}]);
+   assert.equal(g.lyra.actions,3);
+   assert.equal(g.adventureLog.filter(row=>row.startsWith('Wrapped Remains')).length,1);
+   assert.deepEqual(cache.settle(structuredClone(g),options),[]);
+   assert.equal(rolls,1);
+   assert.equal(draws,Number(winsLoot));
+   tile.visited=true;
+   assert.equal(F.finish(g,'0,0'),true);
+   assert.equal(F.offers(g,'Lyra',{turnHero:'Lyra'})[0].title,'A Silk-Wrapped Mask');
+  }
+ }
+});
