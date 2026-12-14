@@ -52,8 +52,12 @@ function roomPerfectFormAttack(h,s,card,dispatch){
  if(!mpConnected()||!mpJoinReady||window.ascRoomTurn33618?.state()?.turnHero!==h||perfectFormCombatPending){
   logx('Wait for Kael’s current room turn before playing the Attack card.');return false;
  }
- const claim={turn:s.statusActivation33627.start,cardId:card.id,cardUid:card.uid};
- const before={actions:s.actions,hand:[...s.hand],deck:[...s.deck],discard:[...s.discard]};
+ const credit=globalThis.ascStatusRules33627.innerFocus1061(G(),h);
+ const claim={turn:s.statusActivation33627.start,cardId:card.id,cardUid:card.uid,...(credit?{innerFocusUid:credit.cardUid}:{})};
+ const before={actions:s.actions,hand:[...s.hand],deck:[...s.deck],discard:[...s.discard],
+  statusActivation33627:{...s.statusActivation33627},cardsPlayedTurnActivation1061:s.cardsPlayedTurnActivation1061,
+  cardsPlayedTurnRound:s.cardsPlayedTurnRound,cardsPlayedTurn:s.cardsPlayedTurn,attackCardsPlayedTurn:s.attackCardsPlayedTurn,
+  connectedAttackThisTurn:s.connectedAttackThisTurn,nextAttackBonus:s.nextAttackBonus,nextCardDiscount:s.nextCardDiscount};
  const prior=window.ascApplyingRoom33621;
  perfectFormAttackFrame=claim;window.ascApplyingRoom33621=true;
  let out,resolved;
@@ -452,7 +456,7 @@ function install(){
  // Action-cost flags that previously had writers but no readers.
  if(typeof globalThis.extraCardActionCost32611==='function'){
   const old=globalThis.extraCardActionCost32611;
-  globalThis.extraCardActionCost32611=function(h,c,s){if(h==='Rowan'&&mastersHuntFreeUid&&c?.uid===mastersHuntFreeUid)return 0;let cost=Number(old.apply(this,arguments));if(globalThis.ascStatusRules33627?.perfectForm(G(),h)&&String(c?.category)==='Attack')cost=Math.max(1,cost-1);let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
+  globalThis.extraCardActionCost32611=function(h,c,s){if(h==='Rowan'&&mastersHuntFreeUid&&c?.uid===mastersHuntFreeUid)return 0;let cost=Number(old.apply(this,arguments));let equipmentRelated=/Equipment/i.test([c?.category,c?.traits,c?.keywords,c?.rules].filter(Boolean).join(' '));if(s?.equipmentDiscount32526&&equipmentRelated&&c?.id!=='H010-012'){cost=Math.max(0,cost-1);c._equipmentDiscount33611=true}return cost};
  }
  // Hero-card action lifecycle + dedicated fixes for cards whose old state could never resolve correctly.
  if(typeof globalThis.playExtraCard==='function'){
@@ -472,7 +476,9 @@ function install(){
    const drawFromPerfectForm=String(c.category)==='Attack'&&globalThis.ascStatusRules33627?.perfectForm(G(),h);
    let wasIn=s.hand?.includes(c),beforeA=actions(h),savedRange=c.range,crane=h==='Kael'&&!!s.connectedAttackThisTurn&&String(c.category)==='Attack';if(crane){let rr=Number((String(c.range||'').match(/(\d+)/)||[])[1]||0);if(rr<1)c.range='Within 1 Connections'}
    let out;
-   const perfectFormRoom=drawFromPerfectForm&&c.speed==='Action'&&typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
+   const paidKaelAttack=globalThis.ascHealingSummonsRules33627?.isKaelAttackCard1061(h,c)&&
+    (drawFromPerfectForm||globalThis.ascStatusRules33627.innerFocus1061(G(),h));
+   const perfectFormRoom=paidKaelAttack&&typeof mpMode!=='undefined'&&mpMode==='remote'&&!!mpRoom;
    try{out=perfectFormRoom?roomPerfectFormAttack(h,s,c,()=>old.apply(this,arguments)):old.apply(this,arguments)}
    finally{if(crane)c.range=savedRange}
    let resolved=wasIn&&!s.hand?.includes(c);

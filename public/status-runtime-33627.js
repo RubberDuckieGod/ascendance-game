@@ -292,7 +292,7 @@ function syncSolo(){
   const b=R.body(gg,h);
   if(R.has(b,'Stunned')&&!state.ended[h]){b.actions=0;(gg.passedHeroes32521??={})[h]=true;heroEnd(h)}
   else if(window.ascTwinfangFlurry1061?.pending(gg,h)||typeof pSearch!=='undefined'&&pSearch?.hero===h&&pSearch.card?.id==='SD059')return;
-  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.legacyAttackFollowUpHeld1061?.(h)&&!window.ascLevel3360?.localNoWitnessesPending?.(gg,h)&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukRecklessMomentum1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
+  else if(Number(b?.actions)<=0&&!state.ended[h]&&!window.ascHealingSummonsRules33627?.innerFocusKeepsTurn1061(gg,h)&&!window.legacyAttackFollowUpHeld1061?.(h)&&!window.ascLevel3360?.localNoWitnessesPending?.(gg,h)&&!window.ascEnemyRuntime1074?.soloDeathPatienceAttackPending?.(h)&&!window.ascTridentOfTheTides1061?.pending(gg).length&&!window.ascHealingSummonsRules33627?.hasPending(gg,h)&&!window.ascQuickStrike1061?.moves(gg,h).length&&!window.ascWorldTreeBow1061?.pending(gg,h)&&!window.ascGarrukRecklessMomentum1061?.pending(gg,h)&&!window.ascGarrukTitan1061?.pending(gg,h)&&!window.ascGarrukRampage1061?.current(gg,h)&&!window.ascAldricDrivingAssault1061?.current(gg,h))heroEnd(h);
  }}finally{syncing=false}
 }
 function beforeRoundEnd(){

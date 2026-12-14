@@ -30613,3 +30613,95 @@ test('SD058 authentic Storm of Blades settles one paid departure after actual Se
  for(const key of ['rubbleSearch','rubble1058','rubbleIntroducedDifficultTerrain1058'])assert.equal(after.tiles[from][key],undefined);
  assert.deepEqual(after.partySearchDiscard1058.map(card=>card.uid),[search.uid]);
 });
+
+for(const reaction of ['Deflect','Counter Strike'])test(`H009-013 hosted ${reaction} consumes Inner Focus during Kael’s paid objective Attack`,{timeout:20000},async()=>{
+ const hero='Kael',deflect=reaction==='Deflect',quest=deflect?'Q066':'Q012';
+ const focus={id:'H009-013',uid:'actual-inner-focus',name:'Inner Focus',speed:'Action',category:'Support',cost:1};
+ const card={id:deflect?'H009-017':'H009-018',uid:'actual-kael-reaction',name:reaction,speed:'Reaction',cost:deflect?1:0};
+ const sourceKey='0,0',heroKey=deflect?'1,0':sourceKey;
+ const name='KAEL-REACTION-'+quest,file=path.join(dir,name+'.json');
+ const seed=fixture(deflect?'E120':'E032',{setup(game){
+  game.activeHero=hero;game.partyHeroes=[hero,'Aldric'];game.hero={x:2,y:0};
+  game.heroRuntimeStates={[hero]:{x:Number(deflect),y:0,hp:9,maxHp:9,actions:0,conditions:[],hand:[focus,card],deck:[],discard:[]}};
+  game.equipped[hero]={Accessory:[]};game.inventory[hero]=[];
+  Object.assign(game.campaign,{currentQuest:quest,activeEvent:deflect?'WE022':'WE004',questStatus:{[quest]:'Available'}});
+  if(deflect){
+   game.tiles[sourceKey].id='L223';game.tiles[heroKey].id='L224';
+   game.campaign.c56Quest={id:quest,resolved:false,flags:{revealed:{L223:true,L224:true}},objectives:{
+    'L223#0':{loc:'L223',hp:0,max:2},'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2},
+   }};
+  }else{
+   game.tiles[sourceKey].id='L021';
+   game.campaign.genericQuest={id:quest,resolved:false,flags:{q012Setup:true},counters:{banners:1}};
+  }
+ }});
+ fs.writeFileSync(file,JSON.stringify({state:{game:seed,adventureStarted32723:true}}));
+ const kael=await connect(name,hero),peer=await connect(name,'Aldric');
+ for(const player of [kael,peer])await player.wait(player.send('JOIN',{}),message=>message.type==='ROOM_STATE');
+ assert.equal((await kael.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ const read=async client=>(await client.canonical()).data.game;
+ const before=await read(kael);
+ const budget=await kael.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:2-S.body(before,hero).actions,reason:'test-prior-action'});
+ assert.equal(budget.type,'TURN_COMMAND_ACK',budget.data.reason);
+ const armed=await kael.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',{cardId:focus.id,cardUid:focus.uid});
+ assert.equal(armed.type,'MECHANICS_COMMAND_ACK',armed.data.reason);
+ assert.equal(armed.data.result.cost,1);
+ const paid=deflect?await kael.rpc('MECHANICS_COMMAND','Q066_FINAL_MIRROR_WARD_1074',{tileKey:heroKey,wardId:'L224#0'}):
+  await kael.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'q012-banner-payment'});
+ assert.match(paid.type,/_ACK$/,paid.data.reason);
+ const prior=await read(peer),priorKael=S.body(prior,hero),credit=S.innerFocus1061(prior,hero),enemy=one(prior),enemyId=enemy.roomEnemyId3301;
+ assert.equal(priorKael.actions,0);assert.equal(credit.cardUid,focus.uid);
+ const job=(await kael.wait(kael.send('ENEMY_ACTIVATION_REQUEST1074',{enemyId,sourceHash1074:C.source.sha256}),
+  message=>message.type==='ENEMY_ACTIVATION_RESOLVE1074')).data;
+ const state=copy(job.state),next=state.game,unit=S.body(next,hero),source=one(next);
+ const hitId=`${W.phaseToken(prior)}:${W.uid(prior,enemy)}:${Number(enemy.enemyState1074?.activationSerial||0)+1}/1`;
+ const hit={heroHpBefore:9,heroHpAfter:9,heroKey,enemyKey:sourceKey,attackResolved:true};
+ const field=deflect?'kaelDeflect1061':'postDamageCounter1061';
+ const request=(id,proof,client=kael)=>client.send('ENEMY_CHOICE_REQUEST1074',{id,phaseTxnId:job.token,sourceUid:enemyId,targetId:hero,
+  sourceHash1074:C.source.sha256,[field]:{hitId,cardUid:card.uid,...proof}});
+ const reply=id=>message=>message.data?.id===id&&['ENEMY_CHOICE_RESULT1074','ENEMY_CHOICE_REJECTED1074'].includes(message.type);
+ const proof=deflect?{enemyId,enemyKey:sourceKey}:{stage:'offer',hit};
+ assert.equal((await peer.wait(request('other-worker',proof,peer),reply('other-worker'))).type,'ENEMY_CHOICE_REJECTED1074');
+ assert.equal((await kael.wait(request('wrong-copy',{...proof,cardUid:'some-other-copy'}),reply('wrong-copy'))).data.optionId,'decline');
+ const id='actual-kael-reaction',start=request(id,proof);
+ const offer=await kael.wait(start,message=>message.type==='ENEMY_CHOICE_OFFER1074'&&message.data.id===id);
+ assert.equal(offer.data.responderRole,hero);
+ assert.equal(offer.data.options[0].label,deflect?'Play Deflect (0 Actions)':'Use Counter Strike (0 Actions)');
+ const response={id,optionId:deflect?'deflect':'counter'};
+ assert.equal((await peer.wait(peer.send('ENEMY_CHOICE_RESPONSE1074',response),reply(id))).type,'ENEMY_CHOICE_REJECTED1074');
+ const answer=await kael.wait(kael.send('ENEMY_CHOICE_RESPONSE1074',response),reply(id));
+ assert.equal(answer.type,'ENEMY_CHOICE_RESULT1074',answer.data.reason);
+ if(deflect)assert.deepEqual(answer.data.kaelDeflect1061,{enemyId,hitId,cardUid:card.uid,cost:0,focus:credit});
+ else{
+  source.statusEnemySerial33627=Number(enemy.statusEnemySerial33627||0)+1;
+  W.activationStart(next,source);
+  const weaponless={attackerId:hero,isAttack:true,ranged:false,weaponAttack:false,damageType:'Physical',eventId:'counter-actual-attack'};
+  const strike={enemyId,enemyHpBefore:source.hp,enemyHpAfter:source.hp-1,incoming:1,afterDamage:1,
+   beforeState:source.enemyState1074,heroConditions:[],enemyConditions:source.conditions,attack:weaponless};
+  const result=await kael.wait(request('counter-settle',{stage:'settle',strike}),reply('counter-settle'));
+  assert.equal(result.type,'ENEMY_CHOICE_RESULT1074',result.data.reason);
+  assert.equal(result.data.reason,undefined);
+  source.hp=strike.enemyHpAfter;
+  W.activationEnd(next,source);
+ }
+ W.state(next).pending=W.state(next).pending.filter(effect=>effect.id!==job.effect.id);
+ const finish=()=>kael.wait(kael.send('ENEMY_ACTIVATION_RESULT1074',{token:job.token,beforeDigest:job.beforeDigest,enemyId,
+  sourceHash1074:C.source.sha256,state}),message=>['ENEMY_ACTIVATION_ACK1074','ENEMY_ACTIVATION_REJECTED1074'].includes(message.type));
+ assert.match((await finish()).data.reason,/discard the approved/);
+ unit.discard.push(unit.hand.shift());
+ const activation=unit.statusActivation33627.start;
+ unit.statusActivation33627.start='forged-new-turn';
+ assert.match((await finish()).data.reason,/current activation/);
+ unit.statusActivation33627.start=activation;
+ fs.mkdirSync(file+'.tmp');
+ try{assert.match((await finish()).data.reason,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+ assert.deepEqual(S.innerFocus1061(await read(peer),hero),credit);
+ assert.deepEqual(S.body(await read(peer),hero).hand,[card]);
+ const completed=await finish();assert.equal(completed.type,'ENEMY_ACTIVATION_ACK1074',completed.data.reason);
+ assert.equal((await finish()).data.duplicate,true);
+ const saved=await read(peer);
+ assert.equal(S.innerFocus1061(saved,hero),null);
+ assert.equal(S.body(saved,hero).actions,0);
+ assert.deepEqual(S.body(saved,hero).discard,[focus,card]);
+ assert.equal(S.innerFocus1061(JSON.parse(fs.readFileSync(file,'utf8')).state.game,hero),null);
+});
