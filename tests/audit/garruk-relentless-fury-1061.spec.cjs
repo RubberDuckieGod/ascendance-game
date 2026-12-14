@@ -32,7 +32,7 @@ async function join(page,room,hero){
  await page.evaluate(({room,hero})=>{lobbySetMultiplayerControls('remote',room,hero);mpFreshNewGame32529=false;mpConnect()},{room,hero});
  await page.waitForFunction(()=>mpJoinReady&&mpConnected()&&document.body.dataset.ascAdventureActive==='1');
 }
-function setup({local,useCard,maul=false}){
+function setup({local,useCard,maul=false,greatsword=false}){
  init('Q003',['Garruk','Aldric']);lobbyClose();
  if(local)lobbySetMultiplayerControls('local','LOCAL-RELENTLESS-FURY','Garruk');
  Object.assign(g.campaign,{instanceId32537:'native-relentless-fury',downtime:false});
@@ -57,7 +57,8 @@ function setup({local,useCard,maul=false}){
   }
   hero.deck.push(...otherCopies);
  }
- const weapon=maul?'EQ023':'EQ004',deck=g.equipmentDecks[maul?'Rare':'Uncommon'],index=deck.indexOf(weapon);
+ const weapon=greatsword?'EQ011':maul?'EQ023':'EQ004';
+ const deck=g.equipmentDecks[greatsword?'Epic':maul?'Rare':'Uncommon'],index=deck.indexOf(weapon);
  if(index<0)throw Error('The fixture needs the stock Weapon.');
  deck.splice(index,1);
  if(maul){
@@ -242,5 +243,42 @@ for(const online of [false,true])test(`Reckless Momentum offers a legal zero-Act
   await expect.poll(()=>read(owner)).toEqual(settled);
   if(peer)await expect.poll(()=>read(peer)).toEqual(settled);
   expect(dialogs).toEqual([]);
+ }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
+});
+
+for(const online of [false,true])test(`EQ011 Heavy Swing blocks post-Attack Reckless Momentum and preserves a paid Move in ${online?'a room':'solo'}`,async({browser})=>{
+ const contexts=await Promise.all(Array.from({length:online?2:1},()=>browser.newContext()));
+ const [owner,peer]=await Promise.all(contexts.map(context=>context.newPage()));
+ const read=page=>page.evaluate(()=>{
+  const unit=runtimeHeroState('Garruk'),row=ascGarrukRecklessMomentum1061.receipt(g);
+  return {actions:unit.actions,position:key(unit.x,unit.y),heavySwing:row?.heavySwing??false,
+   defeated:g.tiles['0,0'].enemies.length===0,weapon:g.equipped.Garruk.Weapon};
+ });
+ try{
+  await visit(owner);
+  const seed=await owner.evaluate(({setupSource,local})=>{
+   (0,eval)('('+setupSource+')')({local,useCard:false,greatsword:true});
+   g.xp.Garruk=200;g.levels.Garruk=2;
+   g.tiles['0,0'].enemies=g.tiles['0,0'].enemies.filter(enemy=>enemy.name==='Primary Raider');
+   g.tiles['1,0'].enemies=[];g.tiles['1,0'].name='Connected paid Move';
+   runtimeHeroState('Garruk').actions=3;g.roomAuthority3300.actions.Garruk=3;
+   render();const state=serializableGameState();state.adventureStarted32723=true;return state;
+  },{setupSource:setup.toString(),local:!online});
+  if(peer){
+   await visit(peer);
+   const code='VANGUARDHEAVYSWING'+Date.now();
+   await fs.writeFile(path.join(server.dir,code+'.json'),JSON.stringify({room:code,state:seed}));
+   await join(owner,code,'Garruk');await join(peer,code,'Aldric');
+  }
+  await expect.poll(()=>read(owner)).toEqual({actions:3,position:'0,0',heavySwing:false,defeated:false,weapon:'EQ011'});
+  await owner.locator('#attack').click();
+  const hit={actions:2,position:'0,0',heavySwing:true,defeated:true,weapon:'EQ011'};
+  for(const page of [owner,peer].filter(Boolean)){
+   await expect.poll(()=>read(page)).toEqual(hit);
+   await expect(page.getByRole('dialog',{name:'Reckless Momentum',exact:true})).toHaveCount(0);
+  }
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  for(const page of [owner,peer].filter(Boolean))
+   await expect.poll(()=>read(page)).toEqual({...hit,actions:1,position:'1,0'});
  }finally{await Promise.allSettled(contexts.map(context=>context.close()))}
 });

@@ -273,6 +273,7 @@ function fixture(options={}){
  for(const effect of options.priorEnemyDamage||[]){const enemy=Object.values(g.tiles).flatMap(t=>t.enemies).find(e=>enemyId322(e)===effect.id);ascEnemyWorld1074.run(g,enemy,'afterDamage',[ascEnemyWorld1074.normalHero(g,effect.hero),effect.amount]);if(effect.sourceDefeated)for(const t of Object.values(g.tiles))t.enemies=t.enemies.filter(e=>e!==enemy)}
  for(const piece of options.enemyPieces||[])ascEnemyWorld1074.apply(g,{type:'piece',...piece});
  g.gold=options.gold??0;g.heroKills3259={};
+ if(options.reputation!==undefined)g.reputation=options.reputation;
  if(options.kaelSequenceActions)(g.equippedInstances1061??={}).Kael={Weapon:{id:'EQ054',instanceId:'native-kael-crossbow'}};
  if(options.aldricLeylineDiscount)Object.assign(g,{leylineDiscount32517:true,nextCardDiscount:1});
  lobbyClose();render();
@@ -4413,6 +4414,53 @@ for(const multi of [false,true])for(const variant of ['repeat','fallback','chain
   }
   await reload(room);
   for(const page of room.pages)expect(await read(page)).toEqual(after);
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])for(const phase of ['before','after'])test(
+ `EQ011 Heavy Swing ${multi?'hosted':'solo'} blocks the free Move ${phase} the Attack and permits a paid Move`,async({browser},info)=>{
+ const preAttack=phase==='before',hero=preAttack?'Lucien':'Aldric',ally=preAttack?'Aldric':'Lyra';
+ const cardId=preAttack?'H015-002':'H001-002',name=preAttack?'Lunging Strike':'Longsword Strike';
+ const room=await setup(browser,{party:multi?[hero,ally]:[hero],actor:hero,turnActions:{[hero]:3},
+  equipped:{[hero]:{Weapon:'EQ011'}},cards:{[hero]:[cardId]},heroes:{[ally]:{key:'-2,0'}},
+  enemies:[{id:'E001',key:preAttack?'1,0':'0,0',patch:{hp:preAttack?30:1,max:preAttack?30:1,armor:0}}]},multi);
+ const [owner]=room.pages,prompts=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{prompts.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(hero=>{
+  const body=ascStatusRules33627.body(g,hero),base=ascStatusRules33627.position(g,hero);
+  const zone=(legacy,extra)=>hero==='Aldric'?g[legacy]:body[extra];
+  return {pos:[base.x,base.y],actions:body.actions,weapon:g.equipped[hero].Weapon,
+   hand:zone('heroHand','hand').map(row=>row.uid),discard:zone('heroDiscard','discard').map(row=>row.uid),
+   foes:ascEnemyWorld1074.all(g).map(({en})=>en.hp)};
+ },hero);
+ const observe=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+ };
+ const hand=owner.locator(preAttack?'#runtimeHeroHand':'#hand');
+ try{
+  const before=await read(owner),[uid]=before.hand;
+  expect(before).toEqual({pos:[0,0],actions:3,weapon:'EQ011',hand:[expect.any(String)],discard:[],foes:[preAttack?30:1]});
+  await hand.getByRole('button',{name:`${name} · 1`,exact:true}).click();
+  await expect(owner.locator('#log')).toContainText('Heavy Swing prevents this free Move linked to the Attack');
+  await expect(owner.getByRole('dialog',{name:preAttack?'Lunging Strike: choose a destination':'Longsword Strike: Choose a Location to move to',exact:true})).toHaveCount(0);
+  const blocked=preAttack?before:{...before,actions:2,hand:[],discard:[uid],foes:[]};
+  await observe(blocked);
+  await owner.locator('#board .tile[data-key="1,0"] .tname').click();
+  const moved={...blocked,pos:[1,0],actions:blocked.actions-1};
+  await observe(moved);
+  if(preAttack){
+   await owner.locator('#attack').click();
+   await observe({...moved,actions:1,foes:[expect.any(Number)]});
+   await expect.poll(async()=>(await read(owner)).foes[0]).toBeLessThan(30);
+   expect((await read(owner)).hand).toEqual([uid]);
+  }
+  const settled=await read(owner);
+  await reload(room,multi?1:0,{claimTurn:false});
+  await observe(settled);
+  expect(prompts).toEqual([]);
+  await info.attach('greatsword-vanguard-heavy-swing',{body:JSON.stringify({multi,phase,before,blocked,settled}),
+   contentType:'application/json'});
  }finally{await room.close()}
 });
 
@@ -15855,12 +15903,12 @@ for(const hosted of [false,true])test(
  }finally{await room.close()}
 });
 
-for(const hosted of [false,true])test(
- `EN008 ${hosted?'hosted':'solo'} paid Road Search awards one source-matched Fleeing Refugees Loot copy`,async({browser},info)=>{
+for(const [hosted,capped] of [[false,false],[true,false],[false,true],[true,true]])test(
+ `EN008 ${hosted?'hosted':'solo'} paid Road Search ${capped?'caps the Fleeing Refugees donation at +6':'awards one source-matched Fleeing Refugees Loot copy'}`,async({browser},info)=>{
  test.setTimeout(65000);
  const uid='native-fleeing-refugees',searchUid='native-road-arrows-in-bark',stock=['LT013','LT052','LT118','LT052'];
- const severity=hosted?2:1;
- const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,
+ const severity=capped?(hosted?4:3):(hosted?2:1);
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,...(capped?{reputation:6}:{}),
   questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},searchLocation:'L047',
   searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,
   encounterCopyUid:uid,lootStock:stock},hosted);
@@ -15891,19 +15939,25 @@ for(const hosted of [false,true])test(
    await expect(owner.locator('#searchDraw')).toBeHidden();
    reopenedHandoff=await state(owner);
   }
-  await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
+  if(!capped)await expect(owner.locator('#encEffect')).toHaveText('Draw 1 source-matched Loot card.');
   await owner.locator('#resolveEnc').click();
   const recipient=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
-  await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
-  await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
-  const after={gold:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
-   stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:[0,1],enemies:0};
+  if(capped){
+   expect(before.reputation).toBe(6);
+   await expect(recipient).toContainText('Choose whether to help the refugees.');
+   await recipient.getByRole('button',{name:'Give 10 Gold (Reputation is already at +6)',exact:true}).click();
+  }else{
+   await expect(recipient).toContainText('Choose which Hero takes Linen Cloth.');
+   await recipient.getByRole('button',{name:'Lyra',exact:true}).click();
+  }
+  const after={gold:capped?27:37,reputation:before.reputation,actions:2,searches:1,search:null,encounter:null,discard:[uid],
+   stock:capped?stock:['LT013','LT118','LT052'],searchStock:[searchUid],linen:capped?[0,0]:[0,1],enemies:0};
   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(after);
   if(hosted){
    await reload(room,0,{claimTurn:false});
    await expect.poll(()=>state(room.pages[0])).toMatchObject(after);
   }
-  await info.attach('en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
+  await info.attach(capped?'en008-native-paid-road-reputation-cap':'en008-native-paid-road-refugee-loot',{body:JSON.stringify({hosted,capped,before,handoff,reopenedHandoff,final:await state(room.pages[0])}),
    contentType:'application/json'});
  }finally{await room.close()}
 });
@@ -18657,5 +18711,173 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
   expect(dialogs).toEqual([]);
   await info.attach('storm-bow-chain-shot-native',{contentType:'application/json',
    body:JSON.stringify({before,during,paid,after:await read(owner),roomReceipt},null,2)});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(
+ `EN008 ${hosted?'hosted pays for the upper escort victory':'solo Retreat charges the accepted upper escort once'}`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const severity=hosted?7:5,uid='native-refugee-escort',searchUid='native-road-escort-trigger';
+ const campaign='native-en008-escort-'+(hosted?'room':'solo');
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,reputation:5,
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'},day:1,history:[],instanceId32537:campaign,
+   masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaign},searchLocation:'L047',
+  searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,encounterCopyUid:uid,
+  equipped:{Aldric:{Weapon:'EQ008'},Lyra:{Weapon:'EQ009'}}},hosted);
+ const [owner,peer]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const row=Object.values(g.beastEncounterRewards1061||{}).find(entry=>entry.cardId==='EN008');
+  return {gold:g.gold,reputation:g.reputation,actions:heroActionCount('Aldric'),
+   pending:pEnc?.card?.id==='EN008'?{uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll}:null,
+   enemies:g.tiles['0,0'].enemies.filter(e=>e.hp>0).map(e=>({id:enemyId322(e),hp:e.hp})),
+   held:row?{uid:row.card?.uid??null,stage:row.stage,defeated:row.defeatedIds.length,reward:row.reward??null}:null,
+   discard:g.encDiscard.map(card=>card.uid),outcome:g.campaign.lastQuestOutcome?.outcome??null};
+ });
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,reputation:5,actions:3,held:null,discard:[]});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(id=>pSearch?.card?.uid===id,searchUid);
+  await owner.locator('#resolveSearch').click();
+  await expect.poll(()=>state(owner)).toMatchObject({actions:2,pending:{uid,source:'Search Card',severity}});
+  await owner.locator('#resolveEnc').click();
+  const offer=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
+  await expect(offer).toContainText('Retreating after accepting costs 1 Reputation.');
+  await expect(offer.getByRole('button',{name:'Continue without escorting',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Fleeing Refugees',exact:true})).toHaveCount(0);
+  await offer.getByRole('button',{name:'Accept the escort',exact:true}).click();
+  const active={gold:37,reputation:5,pending:null,held:{uid,stage:'combat',defeated:0,reward:null},discard:[]};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(active);
+  const opened=await state(owner);
+  expect(opened.enemies.map(e=>e.id)).toEqual(hosted?['E006','E001','E001']:['E001','E004']);
+  if(hosted){
+   for(let i=0;i<4;i++){
+    const attacker=i<2?owner:peer;
+    if(i===2)await claim(room,'Lyra');
+    const last=await state(attacker);
+    const preDamage=last.enemies.reduce((sum,e)=>sum+e.hp,0);
+    await attacker.locator('#attack').click();
+    const target=attacker.getByRole('dialog',{name:'Choose attack target',exact:true});
+    if(last.enemies.length>1||await target.isVisible())
+     await target.getByRole('button',{name:i<2?/^Goblin Captain\b/:/^Goblin Raider\b/}).first().click();
+    if(i<2){
+     const strike=attacker.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+     await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+    }
+    await expect.poll(async()=>(await state(attacker)).enemies.reduce((sum,e)=>sum+e.hp,0)).toBeLessThan(preDamage);
+    if(i<3)await expect.poll(()=>state(attacker)).toMatchObject({gold:37,reputation:5,discard:[]});
+   }
+   const completed={gold:52,reputation:6,enemies:[],held:{uid:null,stage:'resolved',defeated:3,
+    reward:{choice:'escort',gold:15,reputation:1}},discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(completed);
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(completed);
+  }else{
+   await owner.locator('#campaignRetreatTop').click();
+   await owner.getByRole('dialog',{name:'Retreat from Q007?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
+   const retreated={gold:37,reputation:4,outcome:'Retreated',held:{uid:null,stage:'resolved',defeated:0,
+    reward:{choice:'retreated',gold:0,reputation:-1}},discard:[uid]};
+   await expect.poll(()=>state(owner)).toMatchObject(retreated);
+   await owner.evaluate(()=>{applyLoadedSave(buildSaveFile('After Fleeing Refugees Retreat'));lobbyClose()});
+   await expect.poll(()=>state(owner)).toMatchObject(retreated);
+  }
+  await info.attach('en008-native-upper-escort',{body:JSON.stringify({hosted,severity,before,opened,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penalty and names Chain Shot ${multi?'before a Move in room':'after a Move solo'}`,async({browser},info)=>{
+ const hero='Rowan',weapon='EQ049',card='H005-002',moveFirst=!multi;
+ const x=moveFirst?4:3,edge=x+1;
+ const primary='Quick Shot opening Enemy',secondary='Quick Shot local Enemy',distant='Quick Shot connected Enemy',outside='Beyond Quick Shot range';
+ const decoy='Quick Shot near Enemy';
+ const names=[primary,secondary,distant,outside,decoy],traffic={sent:[],received:[]};
+ const captureSocket=multi?page=>page.on('websocket',socket=>{
+  if(new URL(socket.url()).pathname!=='/ws')return;
+  const collect=(frame,destination,types)=>{
+   const payload=String(frame.payload);
+   if(!payload.startsWith('{'))return;
+   const packet=JSON.parse(payload);
+   if(types.includes(packet.type))destination.push(packet);
+  };
+  socket.on('framesent',frame=>collect(frame,traffic.sent,['COMBAT_COMMAND','TURN_COMMAND']));
+  socket.on('framereceived',frame=>collect(frame,traffic.received,['COMBAT_COMMAND_ACK']));
+ }):undefined;
+ const tiles=Object.fromEntries(Array.from({length:edge+1},(_,i)=>[`${i},0`,{
+  id:'L004',name:`Road ${i+1}`,edges:{W:i>0,E:i<edge},
+ }]));
+ const enemies=names.map((name,index)=>({id:'E001',key:`${[x,x,x-1,edge,x-2][index]},0`,patch:{name,hp:25,max:25,armor:0}}));
+ const room=await setup(browser,{quest:'Q003',party:multi?[hero,'Aldric']:[hero],actor:hero,
+  turnActions:{[hero]:3},equipped:{[hero]:{Weapon:weapon}},cards:{[hero]:[card]},tiles,enemies,
+ },multi,captureSocket);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss()});
+ const read=page=>page.evaluate(({hero,names})=>{
+  const unit=runtimeHeroState(hero),pieces=ascEnemyWorld1074.all(g,true);
+  const targets=names.map(name=>pieces.find(({en})=>en.name===name)?.en);
+  const bow=g.enemyRules1074?.receipts;
+  return {x:heroPos(hero).x,actions:unit.actions,hand:unit.hand.map(({uid})=>uid),discard:unit.discard.map(({uid})=>uid),
+   hp:targets.map(enemy=>enemy?.hp??0),identities:targets.map(enemy=>enemy&&ascEnemyWorld1074.arcLightningTargetId(g,enemy)),
+   chain:bow?.stormBowChain1061?.[hero]?.turn??null,static:bow?.stormBowStatic1061?.[hero]??null};
+ },{hero,names});
+ const move=()=>owner.locator('#board .tile[data-key="1,0"] .tname').click();
+ const play=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ const choose=owner.getByRole('dialog',{name:'Quick Shot: choose an Enemy',exact:true});
+ const chain=owner.getByRole('dialog',{name:'Storm Bow — Chain Shot',exact:true});
+ try{
+  const initial=await read(owner),[uid]=initial.hand;
+  expect(initial).toMatchObject({x:0,actions:3,hand:[expect.stringMatching(/^H005-002-/)],discard:[],
+   hp:[25,25,25,25,25],chain:null,static:null});
+  if(moveFirst){
+   await play.click();
+   await expect(choose.getByRole('button',{name:distant,exact:true})).toBeVisible();
+   await expect(choose.getByRole('button',{name:decoy,exact:true})).toBeVisible();
+   await expect(choose.getByRole('button',{name:primary,exact:true})).toHaveCount(0);
+   await choose.getByRole('button',{name:'Cancel',exact:true}).click();
+   expect(await read(owner)).toEqual(initial);
+   await move();
+   await expect.poll(()=>read(owner)).toMatchObject({x:1,actions:2});
+  }
+  const before=await read(owner),damage=await owner.evaluate(()=>heroAttackValueFor('Rowan')-1);
+  expect(damage).toBeGreaterThan(0);
+  const start={sent:traffic.sent.length,received:traffic.received.length};
+  await play.click();
+  await expect(choose.getByRole('button',{name:outside,exact:true})).toHaveCount(0);
+  await choose.getByRole('button',{name:primary,exact:true}).click();
+  await expect(chain.getByRole('button')).toHaveCount(1);
+  await expect(chain.getByRole('button',{name:secondary,exact:true})).toBeVisible();
+  const choice=await read(owner);
+  expect(choice.hp).toEqual([25-damage,25,25,25,25]);
+  if(peer)expect(await read(peer)).toEqual(before);
+  await chain.getByRole('button',{name:secondary,exact:true}).click();
+  const settled={x:before.x,actions:before.actions-1,hand:[],discard:[uid],hp:[25-damage,24,25,25,25],
+   chain:expect.any(String),static:{hits:[{copyId:weapon,enemyId:before.identities[0]}],previous:[]}};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(settled);
+  let wire=[];
+  if(peer){
+   const receipts=()=>{
+    const sent=traffic.sent.slice(start.sent),received=traffic.received.slice(start.received);
+    return sent.filter(packet=>packet.type==='COMBAT_COMMAND').flatMap(({data})=>(data.enemyEvents1074||[])
+     .filter(event=>event.attack?.stormBowCard1061?.cardUid===uid)
+     .map(event=>({proof:event.attack.stormBowCard1061,card:event.attack.quickShotCard1061,damage:event.incoming,
+      enemy:event.enemyId,secondary:event.attack.arcLightningTarget1061,
+      acks:received.filter(packet=>packet.data?.id===data.id).length,
+      separateSpends:sent.filter(packet=>packet.type==='TURN_COMMAND'&&Number(packet.data?.delta)<0).length})));
+   };
+   await expect.poll(receipts).toEqual([{proof:{cardUid:uid,copyId:weapon},
+    card:{cardUid:uid,selectedEnemyId:before.identities[0]},damage,enemy:before.identities[0],
+    secondary:before.identities[1],acks:1,separateSpends:0}]);
+   wire=receipts();
+  }
+  if(!moveFirst){
+   await move();
+   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject({...settled,x:1,actions:1});
+  }
+  const saved=await read(owner);
+  await reload(room,multi?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(saved);
+  expect(dialogs).toEqual([]);
+  await info.attach('eq049-quick-shot-native',{contentType:'application/json',body:JSON.stringify({moveFirst,initial,before,choice,saved,wire})});
  }finally{await room.close()}
 });

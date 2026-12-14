@@ -1798,3 +1798,92 @@ test('H010-020 Grand Invention pays three to place a Turret even at an empty Loc
   assert.equal(g.tiles['3,0'].enemies[0].hp,12);
  }
 });
+
+function mechanicalTrapGame(){
+ const g=game(),W=require('../public/enemy-world-v1074.js');
+ const cards=['kept-trap','chosen-trap'].map(uid=>({id:'H010-010',name:'Mechanical Trap',uid,cost:1,speed:'Action'}));
+ g.activeHero='Mira';g.partyHeroes=['Mira','Aldric'];
+ g.heroRuntimeStates.Mira={x:0,y:0,hp:7,actions:2,hand:cards.slice(),discard:[],conditions:[]};
+ g.tiles['0,0'].edges.W={open:true,blocked:true};
+ g.tiles['0,0'].edges.N=true;
+ g.tiles['-1,0']={id:'L001',name:'Blocked Forest',edges:{E:true},enemies:[]};
+ g.tiles['0,-1']={id:'L003',name:'Unrevealed Forest',unrevealed:true,edges:{S:true},enemies:[]};
+ Object.assign(g.tiles['1,0'],{id:'L004',name:'River Crossing',edges:{W:true,E:true}});
+ g.tiles['2,0']={id:'L009',name:'Rocky Pass',edges:{W:true},enemies:[]};
+ const enemy=(uid,hp=5)=>({id:'E001',name:'Goblin Raider',enemyUid1074:uid,hp,maxHp:5,armor:50,conditions:[]});
+ return {g,W,cards,enemy,args:{cardId:cards[1].id,cardUid:cards[1].uid,tileKey:'1,0'}};
+}
+
+test('H010-010 Mechanical Trap pays the exact card at a connected site and its first actual Enemy entry deals two and roots until removed',()=>{
+ const {g,W,cards,enemy,args}=mechanicalTrapGame(),mira=g.heroRuntimeStates.Mira;
+ const standing=enemy('standing'),entrant=enemy('first-entrant'),next=enemy('next-entrant');
+ g.tiles['1,0'].enemies.push(standing);
+ g.tiles['2,0'].enemies.push(entrant,next);
+ const before=structuredClone(g);
+ assert.deepEqual(R.mechanicalTrapSites1061(g,'Mira').map(row=>row.key),['1,0']);
+ for(const tileKey of ['0,0','0,-1','2,0','-1,0'])assert.match(R.playCard(g,'Mira',{...args,tileKey}).error,/connected revealed/);
+ assert.match(R.playCard(g,'Mira',{...args,cardUid:null}).error,/exact Mechanical Trap/);
+ assert.match(R.playCard(g,'Mira',{...args,cardUid:'someone-else'}).error,/acting Hero’s hand/);
+ assert.match(R.playCard(g,'Aldric',args).error,/living owner/);
+ assert.deepEqual(g,before);
+ g.roomAuthority3300={turnHero:'Aldric'};
+ assert.match(R.playCard(g,'Mira',args).error,/own turn/);
+ delete g.roomAuthority3300;
+
+ const result=R.playCard(g,'Mira',args);
+ assert.deepEqual(result.mechanicalTrap,{tileKey:'1,0',count:1});
+ assert.equal(result.cost,1);
+ assert.deepEqual([mira.actions,mira.x,mira.y],[1,0,0]);
+ assert.deepEqual(mira.hand,[cards[0]]);assert.deepEqual(mira.discard,[cards[1]]);
+ assert.equal(standing.hp,5);assert.equal(W.S.has(standing,'Rooted'),false);
+ assert.match(R.playCard(g,'Mira',args).error,/acting Hero’s hand/);
+
+ const loaded=structuredClone(g),move=(id,toKey,forced=false)=>W.moveUnit(loaded,{type:'moveEnemy',targetUid:id,toKey,forced});
+ assert.equal(move('first-entrant','0,0'),false);
+ assert.equal(loaded.tiles['1,0'].miraTrap,1);
+ const first=loaded.tiles['2,0'].enemies[0];
+ W.S.start(first,{token:'first-entrant-turn',round:1,maxHp:5});
+ assert.equal(move('first-entrant','1,0'),true);
+ assert.equal(loaded.tiles['1,0'].miraTrap,0);
+ assert.equal(first.hp,3);
+ assert.equal(first.statusDurations33628.Rooted.duration,'Until removed.');
+ assert.equal(first.statusDurations33628.Rooted.source,'H010-010');
+ assert.equal(move('first-entrant','0,0'),false);
+ W.S.end(first,{token:'first-entrant-turn',round:1,maxHp:5});
+ W.S.start(first,{token:'next-entrant-turn',round:2,maxHp:5});
+ W.S.end(first,{token:'next-entrant-turn',round:2,maxHp:5});
+ assert.equal(W.S.has(first,'Rooted'),true);
+ assert.equal(move('next-entrant','1,0'),true);
+ assert.equal(loaded.tiles['1,0'].enemies.find(e=>e.enemyUid1074==='next-entrant').hp,5);
+ assert.equal(W.S.remove(first,'Rooted'),true);
+ assert.equal(move('first-entrant','0,0'),true);
+});
+
+test('H010-010 Mechanical Trap triggers on forced entry and applies ordinary direct-damage and Rooted protection',()=>{
+ const {g,W,enemy}=mechanicalTrapGame();
+ const destination=g.tiles['1,0'],origin=g.tiles['2,0'];
+ destination.miraTrap={quantity:1};
+ const protectedEnemy=enemy('warded');
+ protectedEnemy.conditions=['Ward','Protected'];
+ origin.enemies.push(protectedEnemy);
+ let entry;
+ const force=uid=>W.moveUnit(g,{type:'moveEnemy',targetUid:uid,toKey:'1,0',forced:true},{
+  forcedMove:{byHero:true},entryLoot:resolved=>{entry=resolved},
+ });
+ assert.equal(force('warded'),true);
+ assert.equal(destination.miraTrap,0);
+ assert.equal(protectedEnemy.hp,4);
+ assert.equal(W.S.has(protectedEnemy,'Rooted'),false);
+ assert.equal(W.S.has(protectedEnemy,'Ward'),false);
+ assert.equal(entry.mechanicalTrap[0].rooted.protectionConsumed,'Ward');
+ assert.equal(entry.stopMovement,false);
+
+ destination.miraTrap=1;
+ const defeated=enemy('last-health',2);origin.enemies.push(defeated);
+ assert.equal(force('last-health'),true);
+ assert.equal(destination.miraTrap,0);
+ assert.equal(defeated.hp,0);
+ assert.equal(entry.defeated,true);
+ assert.equal(entry.mechanicalTrap[0].rooted,null);
+ assert.equal(destination.enemies.includes(defeated),false);
+});

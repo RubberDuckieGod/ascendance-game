@@ -794,6 +794,13 @@ async function playChosenCard(card,h,choices){
   if(!result?.error&&!result?.cancelled)await resolvePassives(h);
   return result;
  }
+ if(card.id==='H010-010'){
+  const sites=R.mechanicalTrapSites1061(g,h);
+  if(!sites.length){const error='Mechanical Trap needs a legal connected revealed Location.';log(error);return {error}}
+  const site=await choose(sites,'Mechanical Trap: choose a connected revealed Location',row=>row.t.name||row.key,true);
+  if(!site)return {cancelled:true};
+  return send('PLAY_HEAL_SUMMON',{...args,tileKey:site.key});
+ }
  const moveCard=R.CARDS[card.id];
  if(R.isMoveCard(card.id)){
   const destinations=R.moveCardDestinations(g,h,card.id,card.uid);
