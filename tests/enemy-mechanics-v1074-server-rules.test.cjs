@@ -32628,7 +32628,7 @@ for(const {armor=null,highEnemyArmor=false} of [{},{armor:'EQ083'},{armor:'EQ140
   const [ordinary,selected,outside]=locations.map(key=>at.tiles[key].enemies[0].roomEnemyId3301);
   const targets=W.infernoTargets1061(at,hero).map(({en})=>en.roomEnemyId3301);
   assert.deepEqual(targets,[ordinary,selected]);
-  const minimum=W.malacharFireAttackMinimum1061(cardId);
+  const minimum=W.malacharAttackMinimum1061(cardId);
   assert.equal(minimum,1);
   const hits=targets.map((enemyId,index)=>{
    const armor=W.effectiveEnemyArmor(at,W.find(at,enemyId).en),base=4-armor;
@@ -32725,7 +32725,7 @@ for(const protectedTarget of [false,true])test(`H011-015 authenticated Fire Bolt
  await retire(support);
  await pay(true);
  const ready=await canonical(),target=one(ready),enemyId=target.roomEnemyId3301,unit=S.body(ready,hero);
- const armor=W.effectiveEnemyArmor(ready,target),minimum=W.malacharFireAttackMinimum1061(spell.id);
+ const armor=W.effectiveEnemyArmor(ready,target),minimum=W.malacharAttackMinimum1061(spell.id);
  assert.equal(armor,99);assert.equal(minimum,1);assert.equal(unit.nextAttackBonus,3);
  const basis={armor,minimum,withoutBonus:2+unit.nextAttackBonus-armor};
  const packet=damagePacket(ready,Math.max(minimum,basis.withoutBonus),{
@@ -32762,4 +32762,69 @@ for(const protectedTarget of [false,true])test(`H011-015 authenticated Fire Bolt
  }
  t.diagnostic(JSON.stringify({basis,protectedTarget,incoming:packet.event.incoming,defended:packet.event.afterDamage,
   hpBefore:startHp,hpAfter:startHp-1,actions:1,discard:[support.uid,spell.uid],duplicateRecoil:true}));
+});
+
+for(const {id,name,type,second} of [
+ {id:'H011-002',name:'Lightning Lance',type:'Lightning'},
+ {id:'H011-007',name:'Arc Lightning',type:'Lightning',second:'Protected'},
+ {id:'H011-005',name:'Fireball',type:'Fire',second:'E061'},
+])test(`Malachar printed Attack floor authenticates ${name} against Armor 99`,async()=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const staffEncounter=id==='H011-005'?'fireball-staff-encounter':null;
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const printed=JSON.parse(index.split('\n').find(line=>line.trimStart().startsWith(header)).trim().slice(header.length,-1)).Malachar;
+ const card={...printed.find(row=>row.id===id),uid:id+'-physical'};
+ assert.equal(card.name,name);
+ const spawn=(enemyId,label,conditions=[])=>({...C.get(enemyId),enemyId,enemyUid1074:label,name:label,
+  hp:20,max:20,armor:99,enemyState1074:{},conditions});
+ const {a,b,canonical,restored,file}=await starterAttackRoom('MALACHAR-FLOOR-'+id,game=>{
+  game.tiles['0,0'].enemies=[spawn('E001','Armored Raider')];
+  if(second)game.tiles['0,0'].enemies.push(second==='E061'?spawn('E061','Immune Whelp'):spawn('E001','Protected Raider',['Protected']));
+  S.body(game,hero).hand=[card];
+  game.equipped[hero]={Weapon:staffEncounter?'EQ061':null,Armor:null,Accessory:[]};
+  if(staffEncounter){
+   game.activeEncounter320={token:staffEncounter,id:'EN001',name:'Goblin Ambush',severity:3,origin:{x:0,y:0,hero}};
+   for(const enemy of game.tiles['0,0'].enemies)enemy.encounterToken=staffEncounter;
+  }
+ },hero);
+ const opening=await canonical(),Apprentice=require('../public/apprentice-staff-1061.js');
+ const discount=Apprentice.discount(opening,hero)??null;
+ assert.equal(discount,staffEncounter);
+ const cost=Number(card.cost)-Number(!!discount);
+ const payment=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-cost,reason:'card-action-payment',combatPending33621:true});
+ assert.equal(payment.type,'TURN_COMMAND_ACK',payment.data.reason);
+ const ready=await canonical(),targets=ready.tiles['0,0'].enemies;
+ const packets=targets.map(target=>damagePacket(ready,1,{
+  attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:false,damageType:type,
+  equipmentCard1061:id,equipmentCardUid1061:card.uid,
+ },target.roomEnemyId3301));
+ assert.deepEqual(packets.map(packet=>packet.event.afterDamage),second?[1,0]:[1]);
+ const submit=(commandId,events)=>a.rpc('COMBAT_COMMAND','',{id:commandId,enemyEvents1074:events,
+  changes:packets.flatMap(packet=>packet.changes)});
+ const events=packets.map(packet=>packet.event);
+ const rejected=await submit(id+'-below-floor',[{...events[0],incoming:0},...events.slice(1)]);
+ assert.equal(rejected.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(rejected.data.reason,/after Armor and before prevention/);
+ assert.deepEqual(await canonical(),ready);
+ const commandId=id+'-valid-floor';
+ const paid=await submit(commandId,events);
+ assert.equal(paid.type,'COMBAT_COMMAND_ACK',paid.data.reason);
+ assert.equal((await submit(commandId,events)).data.duplicate,true);
+ const at=a.send('REQUEST_RESOURCE_STATE',{});
+ const stored=(await a.wait(at,m=>m.type==='RESOURCE_STATE')).data;
+ const next=copy(stored.resources),zones=next.cards[hero];
+ const indexInHand=zones.hand.findIndex(row=>row.uid===card.uid);
+ assert.notEqual(indexInHand,-1);
+ zones.discard.push(zones.hand.splice(indexInHand,1)[0]);
+ const claim=discount?{runicApprenticeCast1061:{cardId:id,cardUid:card.uid,encounter:discount}}:{};
+ const filed=await a.rpc('RESOURCE_COMMAND','',{baseSeq:stored.seq,resources:next,...claim});
+ assert.equal(filed.type,'RESOURCE_COMMAND_ACK',filed.data.reason);
+ for(const game of [await canonical(b),JSON.parse(fs.readFileSync(file,'utf8')).state.game,await restored()]){
+  const caster=S.body(game,hero);
+  assert.equal(caster.hp,S.body(opening,hero).hp);
+  assert.equal(caster.actions,S.body(opening,hero).actions-cost);
+  assert.deepEqual(caster.discard.map(row=>row.uid),[card.uid]);
+  if(discount)assert.deepEqual(game.enemyRules1074.runicApprenticeCasts1061[hero],{...claim.runicApprenticeCast1061,attack:false});
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),second?[[19,[]],[20,[]]]:[[19,[]]]);
+ }
 });

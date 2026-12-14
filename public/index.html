@@ -9475,7 +9475,7 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(q.en.hp<=0)return false;
    const mechanics=globalThis.ascMechanicsRules33621,sacrifice=mechanics?.sacrificialPower?.(g,h);
    const rowanMinimum=globalThis.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(c?.id)?.minimum??0;
-   const malacharMinimum=globalThis.ascEnemyWorld1074?.malacharFireAttackMinimum1061(c?.id)??0;
+   const malacharMinimum=h==='Malachar'?(globalThis.ascEnemyWorld1074?.malacharAttackMinimum1061(c?.id)??0):0;
    const minimum=['H005-004','H005-008','H005-020','H014-004','H014-007'].includes(c?.id)||mechanics?.mordrenSpell1061(c?.id)?
     1:Math.max(rowanMinimum,malacharMinimum);
    const timeStopBonus=window.takeTimeStopAttackBonus32525?.(h)||0;
@@ -10712,7 +10712,7 @@ if(typeof addHeroCondition==='function'){
  function chooseHeroSame(h,label){let a=heroesAt(h,true);if(!a.length)return null;if(a.length===1)return a[0];let r=prompt(label+'\\n'+a.map((x,i)=>`${i+1}. ${heroDisplayName(x)}`).join('\\n'));return a[parseInt(r,10)-1]||null}
  function locationsWithin(h,r,includeSelf=true){let p=heroPos(h),a=[];for(const [k,t] of Object.entries(g.tiles)){let [x,y]=k.split(',').map(Number),d=graphDistance(p.x,p.y,x,y);if(d<=r&&(includeSelf||d>0))a.push({k,t,x,y,d})}return a}
  const clickableSingleTargetAttacks=new Set([
-  'H011-001',
+  'H011-001','H011-002',
   'H012-001','H012-002','H012-003','H012-005','H012-006','H012-010',
   'H013-001','H013-002','H013-003','H013-004','H013-005','H013-007',
   'H014-001','H014-002','H014-003','H014-008',
@@ -11128,18 +11128,18 @@ if(typeof addHeroCondition==='function'){
   if(!chooser?.choose)return false;
   const turn=window.ascStatusRules33627.activationToken(game,h),room=mpRoom,round=game.round,actions=heroActionCount(h);
   const hostedEcho=missile&&mpMode==='remote'&&mpRoom&&window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,card);
-  const hostedQuickShot=card.id==='H005-002'&&mpMode==='remote'&&room;
-  const shotOrigin=hostedQuickShot&&locKey(h),shotScope=hostedQuickShot&&ascEnemyWorld1074.scope(game);
-  // Hosted Echo and Quick Shot keep the exact held copy across room snapshots.
+  const hostedSingleTarget=mpMode==='remote'&&room&&(card.id==='H005-002'||card.id==='H011-002');
+  const targetOrigin=hostedSingleTarget&&locKey(h),targetScope=hostedSingleTarget&&ascEnemyWorld1074.scope(game);
+  // Rebind the exact held copy after a hosted room snapshot.
   const currentCard=()=>{
-   if(!hostedEcho&&!hostedQuickShot)return g===game?card:null;
+   if(!hostedEcho&&!hostedSingleTarget)return g===game?card:null;
    return st(h)?.hand.find(held=>held.id===card.id&&held.uid===card.uid&&
     (!hostedEcho||window.ascEnemyRuntime1074?.archmageEchoFreeCard1061(h,held)));
   };
   const controller=new AbortController();
   const stillMine=()=>g.round===round&&mpRoom===room&&heroActionCount(h)===actions&&
    window.ascStatusRules33627.activationToken(g,h)===turn&&
-   (!hostedQuickShot||locKey(h)===shotOrigin&&ascEnemyWorld1074.scope(g)===shotScope)&&handAttackAvailable(h,currentCard());
+   (!hostedSingleTarget||locKey(h)===targetOrigin&&ascEnemyWorld1074.scope(g)===targetScope)&&handAttackAvailable(h,currentCard());
   const pending={controller,isCurrent:stillMine};
   pendingHandAttack=pending;
   try{
@@ -11153,7 +11153,7 @@ if(typeof addHeroCondition==='function'){
    }
    const first=await chooseHandAttackTarget(chooser,`${card.name}: choose ${twoTargets?'the first':'an'} Enemy`,targets,'Cancel',controller.signal);
    if(!first||!stillMine())return false;
-   if(hostedQuickShot){
+   if(hostedSingleTarget){
     const held=currentCard(),enemyId=first.en.roomEnemyId3301;
     const target=handAttackTargets(h,held).find(candidate=>sameHandAttackTarget(candidate,first)||
      (enemyId&&candidate.key===first.key&&candidate.en.roomEnemyId3301===enemyId));

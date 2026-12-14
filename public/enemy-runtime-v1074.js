@@ -1327,7 +1327,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  if(Object.keys(stormBowStaticRolls).length)event.stormBowStaticRolls1061=stormBowStaticRolls;
  if(online()&&gg.phase==='Hero Phase'&&en.roomEnemyId3301&&!counter&&!phaseStrike&&!opts.authoritativePhaseArc1061){
   const incoming=event.infernoOverload1061?
-   Math.max(W.malacharFireAttackMinimum1061(event.equipmentCard1061),event.infernoOverloadBasis1061):num(rawAmount);
+   Math.max(W.malacharAttackMinimum1061(event.equipmentCard1061),event.infernoOverloadBasis1061):num(rawAmount);
   (gg.pendingEnemyEvents1074??=[]).push({enemyId:en.roomEnemyId3301,incoming,attack:event,
    beforeState:before,afterDamage:result.damage,sourceHash1074:C.source.sha256});
   for(const [h,hp] of Object.entries(heroHpBefore)){
@@ -2668,14 +2668,17 @@ async function finishArcaneBarrier1061(game,en,proof,resolved){
 function afterDamage(en,p,target,damage){if(!handles(en))return;const ctx=context(en),h=ctx.heroes.find(x=>x.id===target.id);sourceEffects(en,'afterDamage',[h,damage],{attack:{...(enemyAttack?.meta||{}),preArmorDamage:num(enemyAttack?.lastDie)+num(enemyAttack?.attack),damage}});if(h?.hp<=0)for(const q of W.all(G()))sourceEffects(q.en,'heroDefeat',[h]);}
 function temporalStasisWindow1061(game,en,target,effect){
  const rule=window.ascTemporalStasis1061,triggerEncounter=effect&&effect.ability===rule?.rotCloud?rule.rotCloudEncounter(game,en):undefined;
- const plan=rule?.option(game,target,undefined,triggerEncounter),entry=W.find(game,en);
- if(!plan||!entry||!handles(en))return null;
- const phaseTxnId=equipmentPhaseId();
- if(boundObjectiveRoom()&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return null;
- return {game,en,target,plan,entry,phaseTxnId,triggerEncounter};
+ const hosted=boundObjectiveRoom(),entry=en&&W.find(game,en);
+ const detachedFire=!en&&!hosted?rule?.detachedFireTrigger(game,target,effect):null;
+ if(!detachedFire&&(!entry||!handles(en)))return null;
+ const plan=rule?.option(game,target,undefined,triggerEncounter),phaseTxnId=equipmentPhaseId();
+ if(!plan||hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return null;
+ return {game,en,target,plan,entry,phaseTxnId,triggerEncounter,detachedFire};
 }
 async function approveTemporalStasis1061(current,loss,effect){
- const rule=window.ascTemporalStasis1061,{game,en,target,plan,entry,phaseTxnId,triggerEncounter}=current;
+ const rule=window.ascTemporalStasis1061,{game,en,target,plan,entry,phaseTxnId,triggerEncounter,detachedFire}=current;
+ const fireChanged=()=>detachedFire&&(boundObjectiveRoom()||rule.detachedFireTrigger(game,target,effect)!==detachedFire);
+ if(fireChanged())return null;
  let approved;
  if(boundObjectiveRoom()){
   const route=enemyEntryRoutes1074.get(en),turn=enemyTurns.findLast(entry=>entry.enemy===en);
@@ -2690,6 +2693,7 @@ async function approveTemporalStasis1061(current,loss,effect){
  }else if(!await confirmEnemyReaction1074('Temporal Stasis',`${heroDisplayName(target)} would be defeated.`,
   `Play Temporal Stasis (${plan.cost} Action${plan.cost===1?'':'s'})`))return null;
  if(G()!==game)throw Error('The room changed before Temporal Stasis could resolve.');
+ if(fireChanged())return null;
  return hit=>{
   const caster=S.body(game,rule.hero),card=caster.hand.find(card=>card.uid===plan.cardUid);
   const play=rule.play(game,target,plan.cardUid,hit,triggerEncounter);
@@ -2704,7 +2708,7 @@ async function approveTemporalStasis1061(current,loss,effect){
 }
 function abilityHeroDamage1061(hero,amount,label,opts={}){
  const game=G(),effect=opts.enemyEffect1061,en=effect&&W.find(game,effect.sourceUid)?.en;
- const current=!opts.unavoidable&&en&&temporalStasisWindow1061(game,en,hero,effect);
+ const current=!opts.unavoidable&&effect&&temporalStasisWindow1061(game,en,hero,effect);
  const deferDefeat=current?(loss,settle)=>{
   pending.push({type:'temporalStasisDefeat1061',game,current,loss,settle,effect});
   return true;
@@ -2719,7 +2723,7 @@ async function settleAbilityStasis1061({current,loss,settle,effect}){
  const decide=available?await approveTemporalStasis1061(current,loss,effect):null;
  settle(decide);
  const after=heroCurrentHp(target);
- if(after<loss.before){
+ if(en&&after<loss.before){
   W.rememberSourcedEnemyHeroDamage1061(game,W.find(game,effect.sourceUid)?.en,effect,loss.before-after);
   queueStormwoven(game,en,target,loss.before,after);
  }

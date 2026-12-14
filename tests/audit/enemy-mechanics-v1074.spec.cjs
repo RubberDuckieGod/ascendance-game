@@ -12919,7 +12919,7 @@ for(const [choose,absorbed] of [[true,false],[true,true],[false,false]])test(`EQ
   party:['Lyra','Malachar'],actor:'Malachar',turnActions:{Lyra:3,Malachar:3},
   heroes:{Malachar:{hp:5,key:'0,0'},Lyra:{key:'3,0'}},equipped:{Malachar:{Armor:'EQ083'}},
   cards:{Malachar:['H011-002']},deckCards:{Malachar:['H011-001','H011-003','H011-004']},
-  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:absorbed?99:0}}],
+  enemies:[{id:'E001',key:'1,0',patch:{hp:30,move:0,armor:absorbed?99:0,conditions:absorbed?['Protected']:[]}}],
  },true);
  const [host,owner]=room.pages;
  try{
@@ -12944,10 +12944,92 @@ for(const [choose,absorbed] of [[true,false],[true,true],[false,false]])test(`EQ
   expect(prompts).toHaveLength(1);
   const hit=local.combat.flatMap(command=>command.events||[]).find(event=>event.attack?.equipmentCard1061==='H011-002');
   expect(hit?.afterDamage).toBeDefined();
-  if(absorbed)expect(hit.afterDamage).toBe(0);else expect(hit.afterDamage).toBeGreaterThan(0);
+  if(absorbed){
+   expect(hit).toMatchObject({incoming:1,afterDamage:0});
+   expect(game.tiles['1,0'].enemies[0].conditions).toEqual([]);
+  }else expect(hit.afterDamage).toBeGreaterThan(0);
   expect(game.tiles['1,0'].enemies[0].hp).toBe(30-hit.afterDamage);
   expect(game.heroRuntimeStates.Malachar.hp).toBe(5);
   expect(game.heroRuntimeStates.Malachar.armorDefense1061?.rounds.EQ083).toBe(choose?3:undefined);
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(`H011-002 ${hosted?'hosted':'solo'} Lightning Lance names legal targets and spends only the chosen copy`,async({browser},info)=>{
+ test.setTimeout(90000);
+ const hero='Malachar',spell='H011-002',title='Lightning Lance: choose an Enemy';
+ const sites=[
+  {key:'0,0',name:'Local Raider',legal:true,distance:0},
+  {key:'3,0',name:'Far Raider',legal:true,distance:3},
+  {key:'4,0',name:'Too Far Raider',legal:false,distance:4},
+  {key:'0,1',name:'Closed Trail Raider',legal:false,distance:null},
+  {key:'2,0',name:'Hidden Raider',legal:false,distance:2,hidden:true},
+ ];
+ const chosen=sites[1].name;
+ // Overload was used earlier this Round. This case proves the paid target choice.
+ const room=await setup(browser,{party:[hero,'Lyra'],actor:hero,turnActions:{[hero]:3,Lyra:3},
+  heroes:{[hero]:{hp:5,overloadRound:3},Lyra:{key:'-2,0'}},cards:{[hero]:[spell,spell]},deckCards:{[hero]:['H011-001']},
+  tiles:{'3,0':{edges:{W:true,E:true}},'4,0':{name:'Distant ridge',edges:{W:true}},'0,1':{name:'Closed trail',edges:{N:true}}},
+  enemies:sites.map(({key,name,hidden})=>({id:'E001',key,
+   patch:{name,hp:40,max:40,armor:0,conditions:hidden?['Hidden']:[]}}))},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(sites=>{
+  const unit=runtimeHeroState('Malachar'),cards=zone=>zone.map(({id,uid})=>({id,uid}));
+  const targets=Object.fromEntries(sites.map(({key,name})=>{
+   const enemy=g.tiles[key].enemies.find(row=>row.name===name);
+   return [name,{health:enemy.hp,uid:enemy.roomEnemyId3301||enemy.enemyUid1074}];
+  }));
+  return {actions:unit.actions,health:unit.hp,overloadRound:unit.overloadRound,
+   hand:cards(unit.hand),discard:cards(unit.discard),deck:cards(unit.deck),targets};
+ },sites);
+ const picker=owner.getByRole('dialog',{name:title,exact:true});
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Lightning Lance · 2',exact:true}).nth(1);
+ try{
+  const before=await read(owner),[kept,spent]=before.hand;
+  expect(before).toMatchObject({actions:3,health:5,overloadRound:3,hand:[
+   {id:spell,uid:expect.any(String)},{id:spell,uid:expect.any(String)}],discard:[]});
+  expect(kept.uid).not.toBe(spent.uid);
+  const addresses=await owner.evaluate(sites=>sites.map(({key})=>{
+   const [x,y]=key.split(',').map(Number),distance=graphDistance(0,0,x,y);
+   return Number.isFinite(distance)?distance:null;
+  }),sites);
+  expect(addresses).toEqual(sites.map(entry=>entry.distance));
+  await card.click();
+  await expect(picker).toBeVisible();
+  for(const site of sites)await expect(picker.getByRole('button',{name:site.name,exact:true})).toHaveCount(Number(site.legal));
+  const offered=await picker.getByRole('button').allTextContents();
+  if(peer)await expect(peer.getByRole('dialog',{name:title,exact:true})).toHaveCount(0);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await picker.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(picker).toBeHidden();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  await card.click();
+  await expect(picker.getByRole('button',{name:chosen,exact:true})).toBeVisible();
+  if(hosted){
+   await owner.evaluate(()=>{window.lightningLanceBeforeRefresh1074=g});
+   await canonical(owner);
+   await expect.poll(()=>owner.evaluate(()=>g!==window.lightningLanceBeforeRefresh1074)).toBe(true);
+   await expect(picker).toBeVisible();
+  }
+  const attack=await owner.evaluate(()=>extraAttack('Malachar')+4);
+  await picker.getByRole('button',{name:chosen,exact:true}).click();
+  const expected={...before,actions:1,hand:[kept],discard:[spent],targets:structuredClone(before.targets)};
+  expected.targets[chosen].health-=attack;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  let wire=null;
+  if(peer){
+   wire=await owner.evaluate(spell=>enemyAudit1074.commands.flatMap(({message})=>message.type==='COMBAT_COMMAND'
+    ?(message.data.enemyEvents1074??[]).filter(event=>event.attack?.equipmentCard1061===spell):[]),spell);
+   expect(wire).toHaveLength(1);
+   expect(wire[0]).toMatchObject({enemyId:before.targets[chosen].uid,afterDamage:attack,
+    attack:{equipmentCard1061:spell,attackerId:hero,damageType:'Lightning'}});
+  }
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('h011-002-named-lightning-lance-target',{contentType:'application/json',
+   body:JSON.stringify({hosted,sites,offered,before,chosen,attack,wire,restored:await read(owner),dialogs})});
  }finally{await room.close()}
 });
 
@@ -23946,6 +24028,61 @@ for(const accept of [true,false])test(`H004-011 hosted Q007 Hero start Fire offe
  }finally{await room.close()}
 });
 
+test('H004-011 solo Q007 Temporal Stasis protects against Fire after the exact Firestarter is defeated',async({browser},info)=>{
+ const caster='Vaelis',victim='Lyra',fighter='Seraphine',fight='0,0',fireSite='1,0',cardId='H004-011',smiteId='H006-005';
+ const room=await setup(browser,{quest:'Q007',round:2,party:[caster,victim,fighter],actor:caster,keepStartingEquipment:fighter,
+  heroes:{[caster]:{key:'2,0'},[victim]:{key:fireSite,hp:2,maxHp:8},[fighter]:{key:fight,conditions:['Hidden']}},
+  cards:{[caster]:[cardId],[victim]:[],[fighter]:[smiteId]},turnActions:{[caster]:3,[victim]:3,[fighter]:3},
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'}},
+  tiles:{[fight]:{id:'L047',name:'Merchant Caravan',terrain:'Road',edges:{E:true},revealed:true,revealResolved:true},
+   [fireSite]:{id:'L001',name:'Forest Path',terrain:'Forest',edges:{W:true,E:true},revealed:true,revealResolved:true},
+   '2,0':{id:'L003',name:'Woodland Clearing',terrain:'Forest',edges:{W:true},revealed:true,revealResolved:true}},
+  // EN007 Severity 7+ after clearing its setup Fire Tokens. The surviving
+  // Archer enters this checkpoint Stunned by a preceding Hero effect.
+  enemies:[{id:'E014',key:fight},{id:'E002',key:fight,patch:{conditions:['Stunned']}}]},false);
+ const [page]=room.pages,errors=[];
+ page.on('pageerror',error=>errors.push(error.message));
+ const read=()=>page.evaluate(({victim,caster,fighter,cardId,smiteId})=>{
+  const W=ascEnemyWorld1074,S=W.S,protectedHero=S.body(g,victim),mage=S.body(g,caster);
+  const cards=(zone,id)=>zone.filter(card=>card.id===id).map(card=>card.uid);
+  return {round:g.round,phase:g.phase,actor:controlledHero(),
+   lyra:{hp:protectedHero.hp,key:W.key(S.position(g,victim)),stasis:protectedHero[ascTemporalStasis1061.field]??null},
+   vaelis:{actions:mage.actions,hand:cards(mage.hand,cardId),discard:cards(mage.discard,cardId)},
+   seraphine:{actions:S.body(g,fighter).actions,hand:cards(g.seraphineHand,smiteId),discard:cards(g.seraphineDiscard,smiteId)},
+   foes:W.all(g,true).map(({en,uid})=>({id:W.enemyId(en),uid,hp:en.hp,receipt:en.heroDamageRecipients1061??null})),
+   fire:W.state(g).pieces.filter(piece=>piece.sourceId==='E014').map(({id,key,sourceUid,createdRound})=>({id,key,sourceUid,createdRound}))};
+ },{victim,caster,fighter,cardId,smiteId});
+ try{
+  const before=await read(),source=before.foes.find(enemy=>enemy.id==='E014');
+  expect(before).toMatchObject({round:2,actor:caster,lyra:{hp:2,key:fireSite,stasis:null},fire:[],
+   vaelis:{hand:[expect.any(String)],discard:[]},seraphine:{hand:[expect.any(String)],discard:[]}});
+  await finishRound(room);
+  const fire={id:expect.any(String),key:fireSite,sourceUid:source.uid,createdRound:before.round};
+  await expect.poll(read).toMatchObject({round:3,phase:'Hero Phase',lyra:before.lyra,fire:[fire]});
+  const lit=await read();
+  await page.evaluate(hero=>switchHero(hero),fighter);
+  await expect.poll(read).toMatchObject({actor:fighter,seraphine:{actions:3}});
+  await page.locator('#seraphineHand').getByRole('button',{name:/^Divine Smite\b/}).click();
+  await chooseAttackTarget(page,'Divine Smite: Choose an Enemy','Goblin Firestarter');
+  await expect.poll(read).toMatchObject({round:3,lyra:before.lyra,fire:lit.fire,
+   foes:lit.foes.filter(enemy=>enemy.id==='E002'),seraphine:{actions:1,hand:[],discard:before.seraphine.hand}});
+  const detached=await read();
+  expect(detached.vaelis.actions).toBeGreaterThanOrEqual(2);
+  await page.evaluate(hero=>switchHero(hero),victim);
+  const chooser=page.getByRole('dialog',{name:'Temporal Stasis',exact:true});
+  await expect(chooser).toContainText('Lyra Nightshade would be defeated.');
+  expect((await read()).lyra).toEqual(before.lyra);
+  await chooser.getByRole('button',{name:'Play Temporal Stasis (2 Actions)',exact:true}).click();
+  await expect.poll(read).toMatchObject({round:3,lyra:{hp:1,key:'9999,9999',stasis:{from:fireSite,cardUid:before.vaelis.hand[0]}},
+   fire:lit.fire,foes:detached.foes,vaelis:{actions:detached.vaelis.actions-2,hand:[],discard:before.vaelis.hand}});
+  const saved=await read();
+  await reload(room,0,{claimTurn:false});
+  await expect.poll(read).toEqual(saved);
+  expect(errors).toEqual([]);
+  await info.attach('temporal-stasis-detached-fire',{body:JSON.stringify({before,lit,detached,saved}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Seraphine fresh lobby and old solo save preserve the printed deck and pending Search',async({browser},info)=>{
  const missing=['H006-005-1','H006-013-1'];
  const zones=['seraphineDeck','seraphineHand','seraphineDiscard'];
@@ -24257,3 +24394,81 @@ for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
    body:JSON.stringify({hosted,base,links,before,chosenName,hits,wire,ack,disk,restored:await read(peer??owner),dialogs})});
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true]){
+ const mode=hosted?'hosted':'solo',protectedTarget=hosted;
+ test(`H011-015 ${mode} Lightning Lance spends Volatile Magic once at the high-Armor floor`,async({browser},info)=>{
+  test.setTimeout(90000);
+  const hero='Malachar',spell='H011-002',site='1,0';
+  // Start after the printed Hasted grant. Arcane Overload was already used
+  // in this Round, so Lightning Lance can test Volatile Magic on its own.
+  const room=await setup(browser,{party:[hero,'Lyra'],actor:hero,turnActions:{[hero]:hosted?4:3,Lyra:3},
+   heroes:{[hero]:{hp:5,maxHp:6,key:'0,0',overloadRound:3,conditions:['Hasted']},Lyra:{key:'3,0'}},
+   cards:{[hero]:['H011-015',spell]},deckCards:{[hero]:['H011-001','H011-003']},
+   enemies:[{id:'E001',key:site,patch:{hp:30,max:30,move:0,armor:99,conditions:protectedTarget?['Protected']:[]}}]},
+   hosted);
+  const [owner,peer]=room.pages,dialogs=[];
+  owner.removeAllListeners('dialog');
+  owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+  const project=(game=g)=>{
+   const caster=game.heroRuntimeStates.Malachar,enemy=game.tiles['1,0'].enemies[0];
+   const copies=zone=>zone.map(({id,uid})=>({id,uid}));
+   return {round:game.round,actions:caster.actions,health:caster.hp,overloadRound:caster.overloadRound,
+    hand:copies(caster.hand),discard:copies(caster.discard),deck:copies(caster.deck),
+    bonus:Number(caster.nextAttackBonus||0),volatile:caster.volatileMagic1061?.bonus??0,
+    target:{id:enemy.roomEnemyId3301||enemy.enemyUid1074,health:enemy.hp,armor:enemy.armor,conditions:enemy.conditions||[]}};
+  };
+  const read=page=>page.evaluate(project),play=name=>owner.locator('#runtimeHeroHand')
+   .getByRole('button',{name:new RegExp('^'+name+' · ') }).click();
+  const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+  try{
+   const before=await read(owner),[volatile,lance]=before.hand;
+   expect(before).toMatchObject({round:3,overloadRound:3,actions:4,health:5,bonus:0,volatile:0,
+    hand:[{id:'H011-015',uid:expect.any(String)},{id:spell,uid:expect.any(String)}],discard:[],
+    target:{id:expect.any(String),health:30,armor:99,conditions:protectedTarget?['Protected']:[]}});
+   expect(volatile.uid).not.toBe(lance.uid);
+   await play('Volatile Magic');
+   const armed={...before,actions:3,hand:[lance],discard:[volatile],bonus:3,volatile:3};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(armed);
+   if(hosted)await expect.poll(()=>Boolean(disk().reinforcedVolatile1061)).toBe(true);
+   await owner.evaluate(({hero,spell})=>{
+    const world=ascEnemyWorld1074,damage=world.damageEnemy;
+    enemyAudit1074.lightningLanceFloor=[];
+    world.damageEnemy=function(game,enemy,incoming,attack){
+     const result=damage.apply(this,arguments);
+     if(attack?.attackerId===hero&&attack.equipmentCard1061===spell)
+      enemyAudit1074.lightningLanceFloor.push({enemyId:enemy.roomEnemyId3301||enemy.enemyUid1074,
+       incoming,damage:result.damage,damageType:attack.damageType});
+     return result;
+    };
+   },{hero,spell});
+   await play('Lightning Lance');
+   const expectedDamage=Number(!protectedTarget);
+   const after={...armed,actions:1,health:4,hand:[],discard:[volatile,lance],bonus:0,volatile:0,
+    target:{...armed.target,health:armed.target.health-expectedDamage,conditions:[]}};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   const hits=await owner.evaluate(()=>enemyAudit1074.lightningLanceFloor);
+   expect(hits).toEqual([{enemyId:before.target.id,incoming:1,damage:expectedDamage,damageType:'Lightning'}]);
+   let wire=null,saved;
+   if(hosted){
+    wire=await owner.evaluate(spell=>enemyAudit1074.commands.flatMap(({message})=>message.type==='COMBAT_COMMAND'
+     ?(message.data.enemyEvents1074??[]).filter(event=>event.attack?.equipmentCard1061===spell):[]),spell);
+    expect(wire).toHaveLength(1);
+    expect(wire[0]).toMatchObject({enemyId:before.target.id,incoming:1,afterDamage:expectedDamage,
+     attack:{attackerId:hero,equipmentCard1061:spell,damageType:'Lightning'}});
+    await expect.poll(()=>project(disk())).toEqual(after);
+    expect(disk().reinforcedVolatile1061).toBeUndefined();
+    saved=project(disk());
+   }else{
+    const serialized=await owner.evaluate(()=>serializableGameState().game);
+    saved=project(serialized);
+    expect(saved).toEqual(after);
+   }
+   await reload(room,0,{claimTurn:false});
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+   expect(dialogs).toEqual([]);
+   await info.attach('h011-015-high-armor-lightning-lance',{contentType:'application/json',
+    body:JSON.stringify({hosted,protectedTarget,before,armed,hits,wire,saved,restored:await read(owner),peer:peer?await read(peer):null})});
+  }finally{await room.close()}
+ });
+}

@@ -2949,7 +2949,7 @@ function planInfernoOverload1061(g,cmd,hero,events,changes){
     !targets.includes(claim.overloadEnemyId)||!isDeepStrictEqual(targets,claim.targets)||
     events.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&!hits.includes(event)))return fail;
  const ordinals=new Map(targets.map((id,index)=>[id,index]));
- const minimum=enemyWorld1074.malacharFireAttackMinimum1061(card.id);
+ const minimum=enemyWorld1074.malacharAttackMinimum1061(card.id);
  const witnessed=new Set();
  let previous=-1;
  for(const {attack,incoming,kind} of hits){
@@ -3746,14 +3746,14 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    if(!selected||mastersHunt1061.areaRecipient1061(trial,selected.en,attack)!==q.enemy)
     return {error:infernoOverloadError1061};
    if(attack.infernoOverload1061===true)
-    incoming=Math.max(enemyWorld1074.malacharFireAttackMinimum1061(infernoCardId1061),attack.infernoOverloadBasis1061+2);
+    incoming=Math.max(enemyWorld1074.malacharAttackMinimum1061(infernoCardId1061),attack.infernoOverloadBasis1061+2);
   }
-  const fireMinimum=enemyWorld1074.malacharFireAttackMinimum1061(attack.equipmentCard1061);
-  if(fireMinimum&&hero==='Malachar'&&attack.attackerId===hero&&attack.isAttack===true&&!attack.equipmentRider1061){
+  const malacharMinimum=enemyWorld1074.malacharAttackMinimum1061(attack.equipmentCard1061);
+  if(malacharMinimum&&hero==='Malachar'&&attack.attackerId===hero&&attack.isAttack===true&&!attack.equipmentRider1061){
    const basis=attack.deepQuiverDamage1061;
-   if(incoming<fireMinimum||basis!==undefined&&(!Number.isSafeInteger(basis?.withoutBonus)||
-      basis.minimum!==fireMinimum||incoming!==Math.max(fireMinimum,basis.withoutBonus)))
-    return {error:'Fire Bolt and Inferno need at least 1 Attack damage after Armor and before prevention.'};
+   if(incoming<malacharMinimum||basis!==undefined&&(!Number.isSafeInteger(basis?.withoutBonus)||
+      basis.minimum!==malacharMinimum||incoming!==Math.max(malacharMinimum,basis.withoutBonus)))
+    return {error:'Malachar’s Attack cards need at least 1 damage after Armor and before prevention.'};
   }
   if(precisionSecond)incoming=twinfangFlurry1061.cardAttackAmount(trial,hero,{key:q.tileKey,en:q.enemy},attack,precisionTwin.pending);
   const glaiveBackstab=ev===glaiveSweepingHit&&glaiveCard?.cardId==='H002-002';
@@ -13145,6 +13145,7 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
   const healingOffer=p.healingSpring1061,healingKey=encounterEffects1070.healingSpringPrivateKey;
   if(wardenOffer&&!wardenReply)return {error:'Wait for the chosen Hero to finish Warden Patrol.'};
   const privateHandEncounterName=p.card.id==='EN105'?'Crown Whispers':p.card.name;
+  const discardKey=owner=>encounterEffects1070.omenDiscardKey(p,owner);
   if(crownOffer&&!crownReply)return {error:'Wait for each Hero to finish their own '+privateHandEncounterName+' choice.'};
   if(floodedOffer&&!floodedReply)return {error:'Wait for each Hero to finish their own Flooded Passage choice.'};
   if(healingOffer&&!healingReply)return {error:'Wait for each Poisoned Hero to finish their own Healing Spring choice.'};
@@ -13158,9 +13159,9 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
     return {changed:true,crownWhispersWaiting1061:true};
    }
    crownWhispersReplies=Object.fromEntries(recipients.map(row=>[row.hero,row[crownKey].discard]));
-   choices={...crownOffer[crownKey].choices,...Object.fromEntries(recipients.map(row=>['omen-'+row.hero,row[crownKey].discard]))};
+   choices={...crownOffer[crownKey].choices,...Object.fromEntries(recipients.map(row=>[discardKey(row.hero),row[crownKey].discard]))};
   }else if(encounterEffects1070.omenDiscardAlternative(p)&&Object.keys(choices).some(key=>
-     key.startsWith('omen-')&&key!=='omen-'+hero)){
+     key.startsWith(discardKey(''))&&key!==discardKey(hero))){
    return {error:'Each Hero must make their own '+privateHandEncounterName+' choice.'};
   }
   let floodedPassageReplies=null;
@@ -13207,8 +13208,9 @@ function finishEncounter3305(r,hero,cmd={},{wardenReply,crownReply,floodedReply,
    return {changed:true,wardenPatrolWaiting1061:true};
   }
   if(out.crownWhispers){
-   const actorChoice=choices['omen-'+hero];
-   p.crownWhispers1061={[crownKey]:{hero,choices:actorChoice===undefined?{}:{['omen-'+hero]:actorChoice}},
+   const actorChoice=choices[discardKey(hero)];
+   p.crownWhispers1061={[crownKey]:{hero,choices:{...out.crownWhispers.resumeChoices,
+     ...(actorChoice===undefined?{}:{[discardKey(hero)]:actorChoice})}},
     recipients:out.crownWhispers.recipients.map(({hero,options})=>({hero,done:false,[crownKey]:{hero,token:crypto.randomUUID(),options}}))};
    p.roomWaiting3305=true;
    return {changed:true,crownWhispersWaiting1061:true};
@@ -17554,7 +17556,7 @@ wss.on('connection',ws=>{
    const refugeeResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN008'&&encounterEffects1070.supports(pending,g);
    const sewerStalkerResolve=op==='ENCOUNTER_RESOLVE'&&pending?.card?.id==='EN036'&&encounterEffects1070.supports(pending,g);
    const explicitEncounterResolve=sewerStalkerResolve||refugeeResolve||arrowsResolve||roadblockResolve||treesAmbushResolve||trapperSnareResolve||boarChargeResolve||saboteursCacheResolve||op==='ENCOUNTER_RESOLVE'&&
-    (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||pending?.card?.id==='EN101'&&Number(pending.severity)>=7||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||
+    (['EN009','EN020','EN023','EN027','EN032','EN037','EN056','EN094','EN105'].includes(pending?.card?.id)||pending?.card?.id==='EN101'&&Number(pending.severity)>=5||pending?.card?.id==='EN019'&&encounterEffects1070.supports(pending)||
      encounterEffects1070.protectedHazard(pending?.card?.id)||merchantTerrain33627.regionalTerrainEncounter(pending?.card?.id));
    const tracksEncounter=card=>encounterEffects1070.goblinRoadblockTravel({card,source:cmd.source})||
     ['EN002','EN003','EN006','EN008','EN009','EN013','EN015','EN017','EN019','EN020','EN022','EN023','EN027','EN032','EN036','EN037','EN056','EN094','EN101','EN105'].includes(card?.id)||encounterEffects1070.regionalHazardCard(card?.id)||

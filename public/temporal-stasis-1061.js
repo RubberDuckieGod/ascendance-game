@@ -44,6 +44,21 @@
   Object.assign(S.position(game,target),{x:offBoardCoordinate,y:offBoardCoordinate});
   return {...plan,stasis:use};
  }
+ function detachedFireTrigger(game,target,effect){
+  const W=world(),S=W.S,store=game?.enemyRules1074;
+  const ability='E014.FireBomb',scope=W.scope(game),round=Number(game?.round);
+  if(game?.phase!=='Hero Phase'||store?.scope!==scope||effect?.type!=='damage'||effect.ability!==ability||
+     effect.sourceId!=='E014'||typeof effect.sourceUid!=='string'||!effect.sourceUid||effect.targetId!==target||
+     effect.round!==round||effect.phaseToken!==W.phaseToken(game)||effect.amount!==2||effect.damageType!=='Fire'||
+     effect.unavoidable||effect.hazard||W.find(game,effect.sourceUid))return null;
+  const key=W.key(S.position(game,target));
+  const fires=store.pieces?.filter(piece=>piece.active!==false&&piece.kind==='Fire'&&piece.key===key&&
+   piece.sourceId==='E014'&&piece.sourceUid===effect.sourceUid&&piece.ability===ability&&piece.duration==='encounter');
+  const marker=fires?.length===1&&fires[0];
+  if(typeof marker?.id!=='string'||!marker.id)return null;
+  const activation=S.body(game,target)?.statusActivation33627?.start??S.activationToken(game,target);
+  return JSON.stringify([scope,round,target,activation,key,marker.id,marker.sourceUid]);
+ }
  function rotCloudEncounter(game,enemy){
   const W=world(),active=game.activeEncounter320?.token,quest=game.campaign?.currentQuest||game.scenario;
   if(W.enemyId(enemy)!=='E069')return null;
@@ -92,5 +107,5 @@
   return actor!==hero||game.statusHeroes33627?.started?.[actor]===true;
  }
  return {hero,cardId,cost,ability,field,proofField,offBoardCoordinate,option,record,play,due,returnAtStart,preserve,
-  soloTurnDone,rotCloud,rotCloudEncounter};
+  soloTurnDone,rotCloud,rotCloudEncounter,detachedFireTrigger};
 });
