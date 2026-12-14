@@ -32828,3 +32828,82 @@ for(const {id,name,type,second} of [
   assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>[enemy.hp,enemy.conditions]),second?[[19,[]],[20,[]]]:[[19,[]]]);
  }
 });
+
+for(const mode of ['ordinary','overloaded','volatile'])test(`H011-006 paid ${mode} Inferno includes exact Hidden Area targets`,async t=>{
+ const overloaded=mode==='overloaded',volatile=mode==='volatile';
+ const hero='Malachar',cardId='H011-006',header='const EXTRA_CARDS=';
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const printed=JSON.parse(index.split('\n').find(line=>line.trimStart().startsWith(header)).trim().slice(header.length,-1))[hero];
+ const card={...printed.find(row=>row.id===cardId),uid:'inferno-hidden-physical-copy'};
+ const foe=(name,conditions=[])=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,conditions,enemyState1074:{}});
+ const {a,b,canonical,restored,file}=await starterAttackRoom(`INFERNO-HIDDEN-${mode.toUpperCase()}`,g=>{
+  const unit=S.body(g,hero);
+  unit.hand=[card];unit.actions=5;g.roomAuthority3300.actions[hero]=5;
+  g.equipped[hero]={Weapon:overloaded?null:'EQ121',Accessory:[]};
+  if(volatile)assert.equal(S.armVolatileMagic1061(g,hero),true);
+  g.tiles['0,0'].enemies=[foe('local-visible')];
+  g.tiles['1,0'].enemies=[foe('connected-hidden',['Hidden']),foe('connected-stealthed',['Stealth'])];
+  g.tiles['2,0'].enemies=[foe('distant-hidden',['Hidden'])];
+ },hero);
+ const before=await canonical(),round=before.round,preview=copy(before);
+ const targets=['0,0','1,0'].flatMap(key=>before.tiles[key].enemies.map(row=>row.roomEnemyId3301));
+ const [visible,hidden,stealthed]=targets,commandId='INFERNO-EXACT-HIDDEN-AREA',castId='one-inferno-cast';
+ const claim={cardUid:card.uid,overloadEnemyId:overloaded?visible:null,targets};
+ const hits=targets.map((id,i)=>{
+  const enemy=W.find(preview,id,false).en,armor=W.effectiveEnemyArmor(preview,enemy);
+  const base=(overloaded?4:6)+Number(volatile&&i===0)*3-armor;
+  const named=overloaded&&i===0,incoming=Math.max(1,base+(named?2:0));
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,ranged:i>0,melee:i===0,damageType:'Fire',
+   equipmentCard1061:cardId,equipmentCardUid1061:card.uid,infernoTarget1061:id,
+   ...(!overloaded?{kindledFocus1061:{cardUid:card.uid,castId}}:{}),
+   ...(named?{infernoOverload1061:true,infernoOverloadBasis1061:base,deepQuiverDamage1061:{minimum:1,armor,withoutBonus:base+2}}:{})};
+  const hit=damagePacket(before,incoming,attack,id);
+  hit.event.incoming=Math.max(1,base);
+  hit.event.afterDamage=W.damageEnemy(preview,enemy,incoming,hit.event.attack).damage;
+  hit.changes=[{enemyId:id,hpDelta:-hit.event.afterDamage}];
+  return hit;
+ });
+ const cast=(proof,packets=hits,attempt=commandId)=>a.rpc('COMBAT_COMMAND','',{id:attempt,
+  changes:packets.flatMap(hit=>hit.changes),enemyEvents1074:packets.map(hit=>hit.event),
+  ...(proof?{weaponAttack33621:{infernoOverload1061:proof}}:{})});
+ const view=game=>{
+  const unit=S.body(game,hero);
+  return {enemies:Object.fromEntries(W.all(game).map(({en})=>[en.name,en.hp])),
+   health:unit.hp,actions:unit.actions,hand:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),
+   overloadRound:unit.overloadRound,overload:game.enemyRules1074?.receipts?.infernoOverload1061,
+   volatile:unit.volatileMagic1061,nextAttackBonus:unit.nextAttackBonus,kindled:W.kindledFocusReceipt(game,hero)};
+ };
+ const untouched=view(before),unpaid=copy([hits[1]]);
+ delete unpaid[0].event.attack.infernoTarget1061;
+ const unbound=await cast(null,unpaid,'UNBOUND-HIDDEN');
+ assert.equal(unbound.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(unbound.data.reason,/Hidden or Stealthed/);
+ assert.deepEqual(view(await canonical()),untouched);
+ const illegal=await cast({...claim,overloadEnemyId:hidden},hits,'NAMING-HIDDEN');
+ assert.equal(illegal.type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(view(await canonical()),untouched);
+
+ if(volatile){
+  assert.equal(untouched.volatile?.bonus,3);
+  fs.mkdirSync(file+'.tmp');
+  try{
+   const failed=await cast(claim);
+   assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+   assert.match(failed.data.reason,/could not be saved/);
+   assert.deepEqual(view(await canonical()),untouched);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const result=await cast(claim);
+ assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+ const receipt=overloaded?{cardUid:card.uid,overloadEnemyId:visible,commandId,round,actions:3,backlash:1}:undefined;
+ assert.deepEqual(result.data.infernoOverload1061,receipt);
+ const expected={...untouched,enemies:{'local-visible':overloaded?15:volatile?11:14,'connected-hidden':overloaded?17:14,
+  'connected-stealthed':overloaded?17:14,'distant-hidden':20},health:untouched.health-Number(overloaded||volatile),actions:2,
+  hand:[],discard:[card.uid],overloadRound:overloaded?round:undefined,overload:receipt,
+  volatile:undefined,nextAttackBonus:0,
+  kindled:overloaded?null:{cardUid:card.uid,castId:`${commandId}:${castId}`,round}};
+ assert.equal((await cast(claim)).data.duplicate,true);
+ for(const game of [await canonical(b),await restored(),JSON.parse(fs.readFileSync(file,'utf8')).state.game])
+  assert.deepEqual(view(game),expected);
+ t.diagnostic(JSON.stringify({targets,visible,hidden,stealthed,before:untouched,expected,paid:true}));
+});

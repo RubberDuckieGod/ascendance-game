@@ -11043,7 +11043,12 @@ if(typeof addHeroCondition==='function'){
   const game=g,body=st(hero),scope=world.scope(game),turn=status.activationToken(game,hero);
   const room=mpRoom,mode=mpMode,socket=mpSocket,hosted=mode==='remote'&&!!room,actions=body.actions;
   const cost=extraCardActionCost32611(hero,card,body),origin=locKey(hero),overloadRound=body.overloadRound;
-  if(card.cost<2||overloadRound===game.round)return playAgainstHandTargets(hero,card,targets);
+  const play=(affected,overload=null)=>{
+   const dispatch=()=>playAgainstHandTargets(hero,card,affected,null,overload?.en??null);
+   return hosted&&(overload||affected.some(({en})=>status.isConcealed(en)))?
+    window.ascEnemyRuntime1074.playRoomInfernoOverload1061(hero,card,affected,overload,dispatch):dispatch();
+  };
+  if(card.cost<2||overloadRound===game.round)return play(targets);
   const isCurrent=()=>g===game&&st(hero)===body&&mpMode===mode&&mpRoom===room&&mpSocket===socket&&
    world.scope(g)===scope&&status.activationToken(g,hero)===turn&&locKey(hero)===origin&&body.actions===actions&&
    body.overloadRound===overloadRound&&extraCardActionCost32611(hero,card,body)===cost&&handAttackAvailable(hero,card)&&
@@ -11052,19 +11057,19 @@ if(typeof addHeroCondition==='function'){
   const controller=new AbortController(),pending={controller,isCurrent};
   pendingHandAttack=pending;
   try{
+   const selectable=targets.filter(({en})=>!status.isConcealed(en));
    const options=[{id:'normal',label:'Cast without Overload'},
-    ...targets.map(({en,t},index)=>({id:`overload-${index}`,label:`Overload against ${en.name}`,description:t.name}))];
+    ...selectable.map(({en,t},index)=>({id:`overload-${index}`,label:`Overload against ${en.name}`,description:t.name}))];
    const answer=await chooser.choose({title:'Inferno: Arcane Overload',
     message:'Give one Inferno Attack +2 Attack. Malachar then suffers 1 damage.',
     options,cancelLabel:'Keep Card',signal:controller.signal});
    if(answer===null||!isCurrent())return false;
    const current=infernoTargets(hero);
    if(!current.length)return false;
-   const selected=targets[options.findIndex(option=>option.id===answer)-1];
-   const overload=selected&&current.find(target=>sameHandAttackTarget(target,selected));
+   const selected=selectable[options.findIndex(option=>option.id===answer)-1];
+   const overload=selected&&current.find(target=>sameHandAttackTarget(target,selected)&&!status.isConcealed(target.en));
    if(answer!=='normal'&&!overload)return false;
-   const play=()=>playAgainstHandTargets(hero,card,current,null,overload?.en??null);
-   return hosted&&overload?window.ascEnemyRuntime1074.playRoomInfernoOverload1061(hero,card,current,overload,play):play();
+   return play(current,overload);
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  }
  async function chooseHandCataclysm(hero,card){
@@ -11210,7 +11215,7 @@ if(typeof addHeroCondition==='function'){
    x.overloaded=false;
    if(!window.ascEnemyRuntime1074?.holdingInfernoOverload1061(c))ownEffectDamage(h,1,'Arcane Overload');
   }
-  if(volatileMagic)ownEffectDamage(h,1,'Volatile Magic');
+  if(volatileMagic&&!window.ascEnemyRuntime1074?.holdingInferno1061?.(c))ownEffectDamage(h,1,'Volatile Magic');
   if(h==='Lucien'&&x.openingDraw){if(x.movedTurn)drawCardsForHero(h,1);x.openingDraw=false}
   return {dead,damage};
  }
@@ -11303,8 +11308,11 @@ if(typeof addHeroCondition==='function'){
      if(id==='H011-006'){
       const plan=takeHandAttackPlan(h,c),targets=plan?.targets??infernoTargets(h);
       if(!targets.length){log(`${c.name}: no Enemy in your Location or a connected Location.`);return false}
-      for(const target of targets)if(target.en.hp>0)atk(h,c,target,2,0,target.en===plan?.overloadAttack);
-      return true;
+      const resolve=()=>{
+       for(const target of targets)if(target.en.hp>0)atk(h,c,target,2,0,target.en===plan?.overloadAttack);
+       return true;
+      };
+      return window.ascEnemyRuntime1074?.withInfernoArea1061?.(g,c,targets,resolve)??resolve();
      }
      if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
       const location=tileAtHero(h),targets=livingEnemies(location);

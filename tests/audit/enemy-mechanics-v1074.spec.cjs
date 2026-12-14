@@ -6135,12 +6135,13 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: Combustion pays on
 });
 
 for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno keeps one Kindled Focus across an immune hit and a defeat`,async({browser},info)=>{
- const hero='Malachar',immune='Inferno-resistant Whelp',lethal='Inferno’s first Raider',adjacent='Connected Raider',distant='Distant Raider';
+ const hero='Malachar',immune='Inferno-resistant Whelp',lethal='Inferno’s first Raider',adjacent='Connected Raider',hidden='Hidden connected Raider',distant='Distant Raider';
  const room=await setup(browser,{party:multi?[hero,'Aldric']:[hero],startingWeapon:hero,turnActions:{Malachar:5},
   cards:{Malachar:['H011-006','H011-001']},enemies:[
    {id:'E061',key:'0,0',patch:{name:immune,hp:9,max:9}},
    {id:'E001',key:'0,0',patch:{name:lethal,hp:6,max:6,armor:1}},
    {id:'E001',key:'1,0',patch:{name:adjacent,hp:20,max:20,armor:1}},
+   {id:'E001',key:'1,0',patch:{name:hidden,hp:20,max:20,armor:1,conditions:['Hidden']}},
    {id:'E001',key:'2,0',patch:{name:distant,hp:20,max:20,armor:1}},
   ]},multi);
  const [owner,peer]=room.pages;
@@ -6159,7 +6160,7 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
  try{
   const opening=await read(owner);
   expect(opening).toMatchObject({weapon:'EQ121',actions:5,ready:true,receipt:null,discard:[],
-   hp:{[immune]:9,[lethal]:6,[adjacent]:20,[distant]:20}});
+   hp:{[immune]:9,[lethal]:6,[adjacent]:20,[hidden]:20,[distant]:20}});
   await owner.evaluate(()=>{
    const world=ascEnemyWorld1074,damage=world.damageEnemy;
    enemyAudit1074.infernoHits=[];
@@ -6172,10 +6173,11 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
    };
   });
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Inferno/}).click();
-  await owner.getByRole('dialog',{name:'Inferno: Arcane Overload',exact:true})
-   .getByRole('button',{name:'Cast without Overload',exact:true}).click();
+  const picker=owner.getByRole('dialog',{name:'Inferno: Arcane Overload',exact:true});
+  await expect(picker.getByRole('button',{name:`Overload against ${hidden}`,exact:false})).toHaveCount(0);
+  await picker.getByRole('button',{name:'Cast without Overload',exact:true}).click();
   const cast={actions:2,round:opening.round,ready:false,discard:[opening.hand[0]],
-   hp:{[immune]:9,[adjacent]:14,[distant]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
+   hp:{[immune]:9,[adjacent]:14,[hidden]:14,[distant]:20},receipt:{cardUid:opening.hand[0],round:opening.round}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(cast);
   expect((await read(owner)).hp[lethal]).toBeUndefined();
   if(peer){
@@ -6191,24 +6193,24 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ121 paid Inferno
   }
   await owner.locator('#runtimeHeroHand').getByRole('button',{name:/Fire Bolt/}).click();
   await chooseAttackTarget(owner,'Fire Bolt: choose an Enemy',adjacent);
-  const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[distant]:20}};
+  const final={...cast,actions:1,discard:opening.hand,hp:{[immune]:9,[adjacent]:9,[hidden]:14,[distant]:20}};
   for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(final);
   const hits=await owner.evaluate(()=>enemyAudit1074.infernoHits);
   expect(hits.map(({name,card,amount,damage,readyAfter})=>[name,card,amount,damage,readyAfter])).toEqual([
    [immune,'H011-006',6,0,true],[lethal,'H011-006',5,6,false],[adjacent,'H011-006',5,6,false],
-   [adjacent,'H011-001',5,5,false],
+   [hidden,'H011-006',5,6,false],[adjacent,'H011-001',5,5,false],
   ]);
-  expect(hits.slice(0,3).map(hit=>hit.claim)).toEqual(Array(3).fill({cardUid:opening.hand[0],castId:expect.any(String)}));
-  expect(new Set(hits.slice(0,3).map(hit=>hit.claim.castId)).size).toBe(1);
-  expect(hits[3].claim).toBeUndefined();
+  expect(hits.slice(0,4).map(hit=>hit.claim)).toEqual(Array(4).fill({cardUid:opening.hand[0],castId:expect.any(String)}));
+  expect(new Set(hits.slice(0,4).map(hit=>hit.claim.castId)).size).toBe(1);
+  expect(hits[4].claim).toBeUndefined();
   if(peer){
    const commands=await owner.evaluate(()=>enemyAudit1074.commands.filter(({message})=>message.type==='COMBAT_COMMAND'&&
     message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061==='H011-006')));
    expect(commands).toHaveLength(1);
-   expect(commands[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H011-006')).toHaveLength(3);
+   expect(commands[0].message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061==='H011-006')).toHaveLength(4);
    const saved=await canonical(peer);
    expect(saved.heroRuntimeStates.Malachar.discard.map(card=>card.uid)).toEqual(opening.hand);
-   expect(saved.tiles['1,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[adjacent,9]]);
+   expect(saved.tiles['1,0'].enemies.map(en=>[en.name,en.hp])).toEqual([[adjacent,9],[hidden,14]]);
   }
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(final);
@@ -24275,7 +24277,7 @@ function infernoBaseView(game=g){
   weapon:game.equipped[hero].Weapon,kindled:W.kindledFocusReceipt(game,hero),hand:copies(body.hand),discard:copies(body.discard),
   overloadReceipt:game.enemyRules1074?.receipts?.infernoOverload1061??null,targets};
 }
-for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
+for(const [hosted,overloaded] of [[false,false],[false,true],[true,false],[true,true]])test(
  `H011-006 Inferno ${hosted?'hosted':'solo'} ${overloaded?'overloads exactly one named Enemy':'pays one copy across every connected Enemy'} without Ember Wand`,
  async({browser},info)=>{
  const hero='Malachar',cardId='H011-006',origin='0,0';
@@ -24284,14 +24286,15 @@ for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
   {key:origin,name:'Inferno base: local second Raider',armor:1,affected:true},
   {key:'-1,0',name:'Inferno base: west Raider',armor:99,affected:true},
   {key:'1,0',name:'Inferno base: east Raider',armor:2,affected:true},
-  {key:'1,0',name:'Inferno base: hidden Raider',armor:0,affected:false,hidden:true},
+  {key:'1,0',name:'Inferno base: hidden Raider',armor:0,affected:true,concealed:'Hidden'},
+  {key:'-1,0',name:'Inferno base: stealthed Raider',armor:1,affected:true,concealed:'Stealth'},
   {key:'0,1',name:'Inferno base: no reciprocal connection',armor:0,affected:false},
   {key:'2,0',name:'Inferno base: two connections away',armor:0,affected:false},
  ];
  // Keep another Hero ready so a solo reload can inspect the paid checkpoint in the same Round.
  const room=await setup(browser,{party:[hero,'Aldric'],cards:{[hero]:[cardId]},turnActions:{[hero]:3,Aldric:3},
   tiles:{[origin]:{edges:{W:true,E:true,S:false}},'0,1':{id:'L003',name:'Unconnected clearing',edges:{N:true}}},
-  enemies:sites.map(({key,name,armor,hidden})=>({id:'E001',key,patch:{name,armor,hp:20,max:20,conditions:hidden?['Hidden']:[]}}))},hosted);
+  enemies:sites.map(({key,name,armor,concealed})=>({id:'E001',key,patch:{name,armor,hp:20,max:20,conditions:concealed?[concealed]:[]}}))},hosted);
  const [owner,peer]=room.pages,dialogs=[];
  const read=page=>page.evaluate(infernoBaseView);
  owner.removeAllListeners('dialog');
@@ -24322,7 +24325,7 @@ for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
   await expect(overload.getByRole('button',{name:'Cast without Overload',exact:true})).toBeVisible();
   for(const site of sites){
    const option=overload.getByRole('button',{name:`Overload against ${site.name}`,exact:false});
-   await expect(option).toHaveCount(Number(site.affected));
+   await expect(option).toHaveCount(Number(site.affected&&!site.concealed));
   }
   expect(await read(owner)).toEqual(before);
   if(overloaded){
@@ -24361,17 +24364,17 @@ for(const [hosted,overloaded] of [[false,false],[true,false],[true,true]])test(
      deepQuiverDamage1061:{minimum:1,armor,withoutBonus:baseAfterArmor+2}});
     else expect(event.attack.deepQuiverDamage1061).toBeUndefined();
     expect(event.attack.kindledFocus1061).toBeUndefined();
-    if(overloaded)expect(event.attack).toMatchObject({equipmentCardUid1061:before.hand[0],infernoTarget1061:hit.uid});
+    expect(event.attack).toMatchObject({equipmentCardUid1061:before.hand[0],infernoTarget1061:hit.uid});
     expect(event.attack.infernoOverload1061).toBe(selectedHit||undefined);
    }
    await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>
     packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),wire.id);
    ack=await owner.evaluate(id=>enemyAudit1074.packets.find(packet=>
     packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id).data,wire.id);
+   const overloadEnemyId=chosenName?before.targets[chosenName].uid:null;
+   expect(wire.weaponAttack33621?.infernoOverload1061).toEqual({
+    cardUid:before.hand[0],overloadEnemyId,targets:wire.enemyEvents1074.map(event=>event.attack.infernoTarget1061)});
    if(overloaded){
-    const overloadEnemyId=before.targets[chosenName].uid;
-    expect(wire.weaponAttack33621?.infernoOverload1061).toEqual({
-     cardUid:before.hand[0],overloadEnemyId,targets:wire.enemyEvents1074.map(event=>event.attack.infernoTarget1061)});
     expected.overloadReceipt={cardUid:before.hand[0],overloadEnemyId,commandId:wire.id,round:before.round,actions:3,backlash:1};
     expect(ack.infernoOverload1061).toEqual(expected.overloadReceipt);
     const duplicatePayment=await owner.evaluate(hero=>enemyAudit1074.commands.map(entry=>entry.message).filter(message=>

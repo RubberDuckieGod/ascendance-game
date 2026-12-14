@@ -2938,15 +2938,18 @@ function planInfernoOverload1061(g,cmd,hero,events,changes){
  const fail={error:infernoOverloadError1061};
  if(hero!=='Malachar'||!body||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
     statusRules33627.actionError(body)||Number(body.hp)<=0||!claim||typeof claim.cardUid!=='string'||
-    typeof claim.overloadEnemyId!=='string'||!Array.isArray(claim.targets))return fail;
- if(body.overloadRound===g.round||prior?.round===g.round)
+    claim.overloadEnemyId!==null&&typeof claim.overloadEnemyId!=='string'||!Array.isArray(claim.targets))return fail;
+ const overloaded=claim.overloadEnemyId!==null;
+ if(overloaded&&(body.overloadRound===g.round||prior?.round===g.round))
   return {error:'Malachar has already used Arcane Overload this Round.'};
  const held=heroCardZones3310(g,hero).hand.filter(row=>row.uid===claim.cardUid),card=held[0];
  if(held.length!==1||card.id!==infernoCardId1061||card.speed!=='Action'||card.category!=='Attack'||Number(card.cost)!==3)
   return fail;
- const targets=enemyWorld1074.infernoTargets1061(g,hero).map(({en})=>en.roomEnemyId3301);
- if(targets.some(id=>typeof id!=='string'||!id)||new Set(targets).size!==targets.length||
-    !targets.includes(claim.overloadEnemyId)||!isDeepStrictEqual(targets,claim.targets)||
+ const affected=enemyWorld1074.infernoTargets1061(g,hero);
+ const targets=affected.map(({en})=>en.roomEnemyId3301);
+ if(!targets.length||targets.some(id=>typeof id!=='string'||!id)||new Set(targets).size!==targets.length||
+    overloaded&&!affected.some(({en})=>en.roomEnemyId3301===claim.overloadEnemyId&&!statusRules33627.isConcealed(en))||
+    !isDeepStrictEqual(targets,claim.targets)||
     events.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&!hits.includes(event)))return fail;
  const ordinals=new Map(targets.map((id,index)=>[id,index]));
  const minimum=enemyWorld1074.malacharAttackMinimum1061(card.id);
@@ -2966,7 +2969,7 @@ function planInfernoOverload1061(g,cmd,hero,events,changes){
   witnessed.add(target);
  }
  const receipts=new Set(events.map(event=>event?.enemyId));
- if(!witnessed.has(claim.overloadEnemyId)||changes.some(change=>!receipts.has(change?.enemyId)))return fail;
+ if(overloaded&&!witnessed.has(claim.overloadEnemyId)||changes.some(change=>!receipts.has(change?.enemyId)))return fail;
  const encounter=g.activeEncounter320?.token;
  const staff=encounter&&statusRules33627.wearWeapon(g,hero,'EQ061')&&body.apprenticeStaffUsedEncounter32611!==encounter&&
   g.enemyRules1074?.runicApprenticeCasts1061?.[hero]?.encounter!==encounter;
@@ -2995,6 +2998,10 @@ function finishInfernoOverload1061(game,hero,plan,commandId,log){
  if(plan.wand){
   body.wandTimeEncounter32612=plan.wand;
   (store.runicWandCasts1061??={})[hero]={...card,encounter:plan.wand};
+ }
+ if(plan.overloadEnemyId===null){
+  log(`Inferno resolves for ${plan.cost} Actions.`);
+  return {cardUid:plan.cardUid,commandId,round,actions:plan.cost};
  }
  const beforeHp=Number(body.hp);
  const recoil=statusRules33627.heatSinkReduction1061(game,hero,1,hero);
@@ -3601,6 +3608,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   recordEnemyActionSpend1074(trial,hero,inferno.cost,{combatPending33621:true});
   const body=statusRules33627.body(trial,hero);
   body.difficultPrepared=false;
+  inferno.volatileMagic=statusRules33627.takeVolatileMagic1061(trial,hero);
   body.nextAttackBonus=0;
   statusRules33627.breakConcealment(body);
  }
@@ -3743,7 +3751,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   const paidInferno=inferno?.hits.includes(ev);
   if(paidInferno){
    const selected=enemyWorld1074.infernoTargets1061(trial,hero).find(({en})=>en.roomEnemyId3301===attack.infernoTarget1061);
-   if(!selected||mastersHunt1061.areaRecipient1061(trial,selected.en,attack)!==q.enemy)
+   if(!selected||attack.infernoOverload1061===true&&statusRules33627.isConcealed(selected.en)||
+      mastersHunt1061.areaRecipient1061(trial,selected.en,attack)!==q.enemy)
     return {error:infernoOverloadError1061};
    if(attack.infernoOverload1061===true)
     incoming=Math.max(enemyWorld1074.malacharAttackMinimum1061(infernoCardId1061),attack.infernoOverloadBasis1061+2);
@@ -4681,7 +4690,12 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    paid.titanBasicPaid1061--;
    titanOffer=garrukTitan1061.offer(trial,hero,{eventId,enemyId:id},{turnHero:hero});
   }
-  if(hero==='Malachar'&&attack.attackerId===hero&&attack.isAttack===true&&!attack.equipmentRider1061){
+  if(paidInferno&&!inferno.attacked){
+   inferno.attacked=true;
+   const caster=statusRules33627.body(trial,hero);
+   if(inferno.volatileMagic)withEnemyRules1074(trial,()=>enemyWorld1074.settleVolatileMagicRecoil1061(trial,hero,caster,{log}));
+  }
+  if(!paidInferno&&hero==='Malachar'&&attack.attackerId===hero&&attack.isAttack===true&&!attack.equipmentRider1061){
    resolvedVolatileAttack1061||=volatileReinforcedActive1061(trial,hero);
    if(!inferno&&statusRules33627.armorDefenseReady1061(trial,hero,'EQ083')&&
       heroCardZones3310(trial,hero).hand.some(card=>card.id===attack.equipmentCard1061&&statusRules33627.arcaneOverloadEligible1061(card)))
@@ -16862,7 +16876,7 @@ wss.on('connection',ws=>{
     broadcastResources3310(r,rn,{reason,by:hero,...(enemyProof1074.rowanHeldArea?.leyline?{rowanLeylineSpent1061:true}:{})});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
-   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(enemyProof1074.infernoOverload?{infernoOverload1061:enemyProof1074.infernoOverload}:{}),...(enemyProof1074.arcaneMissile1061?{arcaneMissile1061:enemyProof1074.arcaneMissile1061}:{}),...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{}),...(enemyProof1074.mastersHuntResult?{mastersHunt1061:enemyProof1074.mastersHuntResult}:{}),...(enemyProof1074.shieldChargePlayed?{shieldCharge1061:enemyProof1074.shieldChargePlayed}:{})}});
+   send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(enemyProof1074.infernoOverload?.overloadEnemyId?{infernoOverload1061:enemyProof1074.infernoOverload}:{}),...(enemyProof1074.arcaneMissile1061?{arcaneMissile1061:enemyProof1074.arcaneMissile1061}:{}),...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{}),...(enemyProof1074.mastersHuntResult?{mastersHunt1061:enemyProof1074.mastersHuntResult}:{}),...(enemyProof1074.shieldChargePlayed?{shieldCharge1061:enemyProof1074.shieldChargePlayed}:{})}});
    if(result.changed)broadcastCombat3301(r,rn,{reason:'combat-command',by:hero,locationQuest33627:locationQuest33627.metadata(g)});
    if(guardedMerchantOpened){
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
