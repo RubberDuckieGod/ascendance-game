@@ -1255,6 +1255,30 @@ async function scoutAheadRoomCommand1061(op,details){
  if(ack.exploration)window.ascExplorationApply33615?.(ack.exploration,'scout-ahead');
  return true;
 }
+function playRowanScoutAhead1061(card){
+ const hero='Rowan',unit=runtimeHeroState(hero),turn=window.ascRoomTurn33618?.state(),hosted=mpMode==='remote'&&!!mpRoom;
+ const held=card?.uid&&unit?.hand.find(entry=>entry.id==='H005-013'&&entry.uid===card.uid&&entry.speed==='Action'&&Number(entry.cost)===1);
+ if(!held||controlledHero()!==hero||!mpCanControl(hero)||g.phase!=='Hero Phase'||heroDefeated(hero)||
+    g.campaign?.downtime||g.campaign?.campaignEnded||g.passedHeroes32521?.[hero]||busy()||window.ascStatusRules33627?.actionError(unit))return false;
+ const origin=heroPos(hero),cost=Number(unit.nextCardDiscount)>=1?0:1;
+ if(Number(unit.actions)-Number(unit.attackOnlyActions||0)<cost)return false;
+ if(!(g.pool||[]).some(tile=>legal(tile,origin).length)){
+  log('Scout Ahead: no connected Location can be revealed.');return false;
+ }
+ if(hosted){
+  if(!mpJoinReady||!mpConnected()||turn?.turnHero!==hero||turn.passed?.[hero]||turn.resolving)return false;
+  return scoutAheadRoomCommand1061('SCOUT_AHEAD_REVEAL_1061',{cardUid:held.uid});
+ }
+ const will=prepareLocalAscendantWill1061(hero,held);
+ unit.hand.splice(unit.hand.indexOf(held),1);
+ unit.actions-=cost;unit.nextCardDiscount=0;unit.difficultPrepared=false;
+ if(unit.leylineDiscount32517)unit.leylineDiscount32517=false;
+ window.ascQuickStrike1061?.forfeit(g,hero);
+ g.scoutAheadReveal1061={hero,card:held,origin};
+ heroCardRevealLocation(hero,'Scout Ahead');
+ finishLocalAscendantWill1061(will,cost);
+ render();mpScheduleState();return true;
+}
 function finishLocalScoutAheadDraw1061(card,revealOrigin){
  if(revealOrigin&&g.lyra.x===revealOrigin.x&&g.lyra.y===revealOrigin.y){
   g.scoutAheadReveal1061={card,origin:revealOrigin};
@@ -2123,14 +2147,15 @@ async function resolveAttackFollowUp1061(hero,resolve,card,target){
       if(!window.ascCombat33621?.flush('recurve-bow-card-attack'))followUp.abandoned=true;
      }else if(!window.ascCombat33621?.flush(kind+'-attack'))window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
     }else{
-     window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment');
+     const id=followUp.stormBowBasic1061?.attackId;
+     window.ascRoomTurn33618?.commitSpent(hero,kind+'-attack-payment'+(id?':'+id:''));
      window.ascCombat33621?.flush(kind+'-attack');
     }
     window.ascHeroLedger33621?.flush(kind+'-attack');
    }
   }finally{
    // Keep speculative room Health and the Combat packet sealed until a fresh snapshot replaces them.
-   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
+   const restoreOnAbandon=!!weaponKind||['wand-of-sparks','stormcleaver','storm-bow-chain-shot','wand-of-curses-card','shock-cartridge-lightning'].includes(kind);
    if(followUp.abandoned&&restoreOnAbandon&&hosted&&g===game&&mpMode===mode&&mpRoom===room){
     followUp.awaitingRoomState=true;
     followUp.waiting=true;
@@ -4948,7 +4973,7 @@ async function chooseForgottenRemains1061(tile,x,y,hero){
   if(scope()===opening&&Number(g?.round)===round)render();
  }
 }
-function resolveLocationReveal(t,x,y,hero,forgottenRemainsAnswered=false,locationChoiceAnswered=false,oldRanger=false){
+function resolveLocationReveal(t,x,y,hero,forgottenRemainsAnswered=false,locationChoiceAnswered=false,oldRanger=false,rowanScoutAhead=false){
  if(!t||t.revealResolved)return;
  if(window.ascLocationQuestRules33627?.revealChoiceTitle(t.id)&&!locationChoiceAnswered)return chooseLocationReveal1061(t,x,y,hero);
  if(t.id==='L005'&&!forgottenRemainsAnswered)return chooseForgottenRemains1061(t,x,y,hero);
@@ -4964,7 +4989,7 @@ function resolveLocationReveal(t,x,y,hero,forgottenRemainsAnswered=false,locatio
  else if(t.id==='L007'){let c=drawLootForHero(hero,{tags:['Forest','Campsite','Supplies','Exploration']});if(c)log(`Left-Behind Supplies: ${c.name} was added to ${hero}'s Inventory.`)}
  else if(t.id==='L047'){let c=drawRevealConsumable3232(hero);if(c)log(`Friendly Merchants: ${c.name} was added to ${hero}'s Inventory for free.`)}
  else if(t.id==='L043'){
-  if(!oldRanger)revealHeroArmor(hero,1);
+  if(!oldRanger&&!rowanScoutAhead)revealHeroArmor(hero,1);
   else if(!scoutKitRoomMode1061())window.ascLocationQuestRules33627?.grantRevealArmor(g,hero,t.id);
   log(`Blanketing Fog: ${hero} gains +1 Armor until the start of their next turn.`);
  }
@@ -5204,7 +5229,7 @@ async function chooseSecondCaseAreaReveal1061(){
  }finally{if(localCaseAreaChoice1061===request)localCaseAreaChoice1061=null;}
 }
 function place(o){
- let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal||(pLoc.scoutAheadRevealRoom1061?{hero:'Lyra',label:'Scout Ahead'}:pLoc.battlefieldAssessmentRoom1061?{hero:'Aldric',label:'Battlefield Assessment'}:null),placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
+ let wasCase=!!g.caseAreaRevealPending,roomCase=!!pLoc.caseAreaRoom1061,specialReveal=g.specialLocationReveal||(pLoc.scoutAheadRevealRoom1061?{hero:g.pendingExploreHero3257,label:'Scout Ahead'}:pLoc.battlefieldAssessmentRoom1061?{hero:'Aldric',label:'Battlefield Assessment'}:null),placedName=pLoc.name,revealedTile=pLoc,revealingHero=(specialReveal?.hero&&isPartyHero(specialReveal.hero))?specialReveal.hero:(isPartyHero(g.pendingExploreHero3257)?g.pendingExploreHero3257:(isPartyHero(controlledHero())?controlledHero():partyHeroes()[0]));
  const hiddenPrisonRoute=!!pLoc.hiddenPrisonRoute1061,roomPlacement=scoutKitRoomMode1061();
  const trailMarker=!!pLoc.trailMarkerDirection1061,weatheredMap=!!pLoc.weatheredMapDirection1061;
  const rangerSignal=!!pLoc.oldRangerSignalDirection1061,oldRanger=!!(pLoc.oldRangerSearch1061||pLoc.oldRangerRoom1061);
@@ -5213,7 +5238,8 @@ function place(o){
  const localScoutAhead=!roomPlacement&&g.scoutAheadReveal1061;
  if(localScoutAhead){
   const origin=localScoutAhead.origin;
-  const verified=g.lyra.x===origin.x&&g.lyra.y===origin.y&&
+  const current=heroPos(localScoutAhead.hero||'Lyra');
+  const verified=current.x===origin.x&&current.y===origin.y&&
    legal(pLoc,origin).find(option=>option.x===o.x&&option.y===o.y&&option.r===o.r);
   if(!verified)return false;
   o=verified;
@@ -5241,7 +5267,8 @@ function place(o){
   window.ascLocationQuestRules33627?.revealQ027RelayApproach(g,key(o.x-dx,o.y-dy),key(o.x,o.y));
  }
  log(`${specialReveal?.label||(hiddenPrisonRoute?'Hidden Prison Route':trailMarker?'Forgotten Trail Marker':weatheredMap?'Weathered Map':rangerSignal?'Old Ranger Signal':oldRanger?'Old Ranger':treasureSeeker?'Treasure Seeker':wasCase||roomCase?'CASE THE AREA':'EXPLORE')}: ${placedName} revealed. Heroes stay put.`);
- if(!weatheredMap)resolveLocationReveal(revealedTile,o.x,o.y,revealingHero,false,false,oldRanger);
+ const rowanScoutAhead=specialReveal?.label==='Scout Ahead'&&revealingHero==='Rowan';
+ if(!weatheredMap)resolveLocationReveal(revealedTile,o.x,o.y,revealingHero,false,false,oldRanger,rowanScoutAhead);
  if(revealedTile.id==='L017')setupQ003Watchtower(revealedTile,o.x,o.y);
  if(revealedTile.id==='L006')setupQ001Lookout(revealedTile,o.x,o.y,true);
  if(revealedTile.id==='L047')q002SetupCaravan(revealedTile,o.x,o.y);genericQuestReveal(revealedTile,o.x,o.y);
@@ -5273,7 +5300,8 @@ function place(o){
   if(relics?.gold)window.ascHotfix1067?.ledger(g,oldGold,{source:'Location reveal',hero:revealingHero,cardId:'LT138',detail:'Cartographer’s Journal'});
  }
  if(localScoutAhead){
-  g.lyraDiscard.push(localScoutAhead.card);
+  const discard=localScoutAhead.hero==='Rowan'?runtimeHeroState('Rowan').discard:g.lyraDiscard;
+  discard.push(localScoutAhead.card);
   delete g.scoutAheadReveal1061;
  }
  if(g.battlefieldAssessment1061?.kind==='reveal'){
@@ -6291,6 +6319,7 @@ function finishLocalAscendantWill1061(claim,cost){
   log('Relic of Ascendance — Ascendant Will: recover 1 Action.');
 }
 function playExtraCard(c){
+ if(c?.id==='H005-013')return playRowanScoutAhead1061(c);
  if(c?.id==='H010-019'){
   if(window.ascHealingSummons33627)return window.ascHealingSummons33627.play(c);
   log('Master Engineer rules are still loading.');return;
@@ -9107,7 +9136,6 @@ resolveExtraNonAttack=function(h,c){let st=runtimeHeroState(h),id=c.id,t=extraTi
    if(mpMode==='remote'&&mpRoom){topDeckOrder32526(g.searchDeck,3,c.name);return true}
    return !window.ascHealingSummonsRules33627.startEagleEye1061(g,h,c.uid).error;
   }
-  if(id==='H005-013'){log('Scout Ahead: use Explore placement now; this reveal does not spend an Explore Action.');st.freeExplore32526=true;return true}
   if(id==='H005-014'){who=choosePartyHero(trailblazerHeroes1061(h),c.name+': choose Hero');if(who)freeMoveHero32526(who,c.name);return true}
   if(id==='H005-016'){moveExtraByCard(h,c,1,true);if(!livingEnemies(extraTileForHero(h)).length)drawCardsForHero(h,1);return true}
   if(id==='H007-006'){q=chooseExtraEnemy(h,{...c,range:'Your Location'});if(q){extraDealDirect(q,2,c.name);st.spiritWolf32526={x:st.x,y:st.y,hp:2,damage:2}}return true}
@@ -10895,6 +10923,7 @@ if(typeof addHeroCondition==='function'){
       window.ascHealingSummonsRules33627?.timeStopArcaneIntellect1061(g,card)||window.ascEnemyRuntime1074?.realityEchoCard1061(h,card)))
    return window.ascHealingSummons33627?.playArcaneIntellect1061(card,playExtraCard);
   if(h==='Thorne'&&card.id==='H007-011'&&card.speed==='Action')return window.ascHealingSummons33627?.playAnimalSpeech1061(card);
+  if(card.id==='H005-013')return playRowanScoutAhead1061(card);
   if(h==='Rowan'&&card.id==='H005-012'&&card.speed==='Action'&&
      (!(mpMode==='remote'&&mpRoom)||!window.ascHealingSummonsRules33627?.eagleEyeHasLegacyFollowUp1061(g)))
    return window.ascHealingSummons33627?.playEagleEye1061(card,playExtraCard);
@@ -12322,24 +12351,6 @@ body[data-asc-adventure-active="1"] #partyLobby32716{display:none!important}
  window.partyStart32716=function(){lockPartyScaling();return oldPartyStart.apply(this,arguments)};
  const oldMp=mpHandleMessage;
  mpHandleMessage=function(m){if(m?.room===mpRoom&&m.type==='ADVENTURE_START')lockPartyScaling();return oldMp.apply(this,arguments)};
-
- function startScoutAhead(h,c){
-   const st=runtimeHeroState(h),origin=heroPos(h);
-   if(!st||!origin)return false;
-   const hasLegal=(g.pool||[]).some(t=>legal(t,origin).length);
-   if(!hasLegal){log('Scout Ahead: no connected unrevealed Location can be legally revealed.');diag('SCOUT_AHEAD_REJECTED',{hero:h,reason:'NO_LEGAL_LOCATION'});return false}
-   g.pendingExploreHero3257=h;g.specialLocationReveal={hero:h,label:'SCOUT AHEAD'};skipLoc=[];
-   $('#locDraw').classList.remove('hidden');
-   while(g.pool.length){
-     const t=g.pool.shift();$('#locName').textContent=`${t.id} — ${t.name}`;$('#placements').innerHTML='';$('#placeInfo').innerHTML=`Terrain: <b>${t.terrain}</b><br>Can Connect To: <b>${(t.can||[]).join('; ')}</b><br>Required Connection: <b>${displayedRequiredConnection(t)}</b>`;
-     const placements=legal(t,origin);
-     if(placements.length){pLoc=t;$('#placeInfo').innerHTML+=`<br><span class="good">Scout Ahead — choose where/how to reveal this Location. No Explore Action is spent.</span>`;placements.forEach(o=>{const b=document.createElement('button');b.textContent=`Place ${o.dir} · rotate ${o.r*90}°`;b.onclick=()=>place(o);$('#placements').appendChild(b)});log(`Scout Ahead: ${t.name} drawn for free reveal placement.`);diag('SCOUT_AHEAD_READY',{hero:h,tile:t.id,placements:placements.length});render();return true}
-     skipLoc.push(t);log(`Scout Ahead: ${t.name} has no legal placement; temporarily set aside.`);
-   }
-   if(skipLoc.length){g.pool.push(...skipLoc);g.pool=shuffle(g.pool)}skipLoc=[];g.pendingExploreHero3257=null;g.specialLocationReveal=null;$('#locDraw').classList.add('hidden');return false;
- }
- const oldNon=resolveExtraNonAttack;
- resolveExtraNonAttack=function(h,c){if(c?.id==='H005-013')return startScoutAhead(h,c);return oldNon.apply(this,arguments)};
 
  const oldAtk=auditedExtraAttack;
  auditedExtraAttack=function(h,c){

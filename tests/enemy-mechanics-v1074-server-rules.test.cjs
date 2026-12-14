@@ -28052,3 +28052,76 @@ for(const accept of [true,false])test(`EQ035 room Lucien Riposte ${accept?'appli
  await restored.wait(restored.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
  check((await restored.canonical()).data.game);
 });
+
+test('EQ049 Chain Shot requires its own paid physical Bow hit, saves the named target and survives rejoin',async()=>{
+ const hero='Lyra',tile='0,0',copyId='hosted-physical-storm-bow';
+ const {a,b,name}=await room('E001',{enemy:{hp:25,max:25},setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q003',activeEvent:'WE001',questStatus:{Q003:'Available'}});
+  g.equipped[hero]={Weapon:'EQ049',Accessory:[]};
+  g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
+  g.equipmentDecks={Epic:[]};
+  g.inventory[hero]=[{id:'LT150',key:'loot:LT150',kind:'loot',qty:1}];
+  g.tiles[tile].enemies=[en,{...copy(en),name:'Second Raider',enemyUid1074:'storm-bow-second'}];
+  g.tiles['1,0'].enemies=[{...copy(en),name:'Distant Raider',enemyUid1074:'storm-bow-distant'}];
+ }});
+ const canonical=async client=>(await client.canonical()).data.game;
+ const health=state=>[...state.tiles[tile].enemies,...state.tiles['1,0'].enemies].map(enemy=>enemy.hp);
+ const receipt=state=>state.enemyRules1074.receipts.stormBowChain1061?.[hero]?.turn;
+ const actionId=serial=>'eda5c83a-df2a-4340-9d7a-00000000000'+serial;
+ const pay=async(client,serial)=>{
+  const action=await client.rpc('TURN_COMMAND','ADJUST_ACTIONS',
+   {delta:-1,reason:'storm-bow-chain-shot-attack-payment:'+actionId(serial)});
+  assert.equal(action.type,'TURN_COMMAND_ACK',action.data.reason);
+ };
+ const hit=(client,state,id,serial,secondary)=> {
+  const struck=damagePacket(state,3,{attackerKind:'hero',weaponAttack:true,weaponId:'EQ049',equipmentCard1061:'BASIC',
+   damageType:'Piercing',stormBowBasic1061:{attackId:actionId(serial),copyId},
+   ...(secondary?{arcLightningTarget1061:secondary}:{})});
+  return client.rpc('COMBAT_COMMAND','',{id,changes:struck.changes,enemyEvents1074:[struck.event]});
+ };
+ const before=await canonical(a);
+ assert.equal(W.stormBowBasicCopy1061(before,hero),copyId);
+ const secondary=before.tiles[tile].enemies[1].roomEnemyId3301,distant=before.tiles['1,0'].enemies[0].roomEnemyId3301;
+ assert.match((await hit(a,before,'BOW-UNPAID',1,secondary)).data.reason,/current paid Basic Attack/);
+ await pay(a,1);
+ assert.match((await hit(a,before,'BOW-WRONG-PAYMENT',2,secondary)).data.reason,/current paid Basic Attack/);
+ assert.match((await hit(a,before,'BOW-WRONG-LOCATION',1,distant)).data.reason,/different living Enemy/);
+ assert.match((await hit(a,before,'BOW-MISSING-SELECTION',1)).data.reason,/different living Enemy/);
+ const file=path.join(dir,name+'.json');
+ fs.mkdirSync(file+'.tmp');
+ try{
+  assert.match((await hit(a,before,'BOW-FIXED-RIDER',1,secondary)).data.reason,/Chain Shot could not be saved/);
+  const unchanged=await canonical(b);
+  assert.deepEqual(health(unchanged),[25,25,25]);
+  assert.equal(receipt(unchanged),undefined);
+ }finally{fs.rmdirSync(file+'.tmp')}
+ const first=await hit(a,before,'BOW-FIXED-RIDER',1,secondary);
+ assert.equal(first.type,'COMBAT_COMMAND_ACK',first.data.reason);
+ const spent=await canonical(b);
+ assert.deepEqual(health(spent),[22,24,25]);
+ assert.ok(receipt(spent));
+ const token=(await a.wait(0,message=>message.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(a.ws,'close');a.ws.close();await closed;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),message=>message.type==='ROOM_STATE');
+ const claim=await owner.rpc('TURN_COMMAND','CLAIM_TURN');
+ assert.equal(claim.type,'TURN_COMMAND_ACK',claim.data.reason);
+ const loaded=await canonical(owner);
+ assert.equal(receipt(loaded),receipt(spent));
+ assert.match((await hit(owner,loaded,'BOW-REUSED-PAYMENT',1,secondary)).data.reason,/current paid Basic Attack/);
+ await pay(owner,2);
+ assert.match((await hit(owner,loaded,'BOW-TURN-ALREADY-SPENT',2,secondary)).data.reason,/different living Enemy/);
+ const ordinary=await hit(owner,loaded,'BOW-SECOND-BASIC',2);
+ assert.equal(ordinary.type,'COMBAT_COMMAND_ACK',ordinary.data.reason);
+ assert.deepEqual(health(await canonical(b)),[19,24,25]);
+ const extra=await owner.rpc('MECHANICS_COMMAND','EXTRA_TURN');
+ assert.equal(extra.type,'MECHANICS_COMMAND_ACK',extra.data.reason);
+ await pay(owner,3);
+ const extraTurn=await canonical(owner);
+ assert.equal(extraTurn.round,spent.round);
+ const last=await hit(owner,extraTurn,'BOW-NEXT-TURN',3,secondary);
+ assert.equal(last.type,'COMBAT_COMMAND_ACK',last.data.reason);
+ const settled=await canonical(b);
+ assert.deepEqual(health(settled),[16,23,25]);
+ assert.notEqual(receipt(settled),receipt(spent));
+});

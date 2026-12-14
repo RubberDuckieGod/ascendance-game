@@ -1454,3 +1454,41 @@ test('EQ031 Phalanx grants exactly one Armor to each living colocated member of 
  assert.deepEqual(armor(g),[3,2],'Only the Warblade wearer receives its independent Hold Formation Armor.');
  assert.equal(enemy.hp,C.get('E011').hp);
 });
+
+test('EQ049 Chain Shot sends one separate Lightning damage to a different visible Enemy, once per activation',()=>{
+ const hero='Aldric',tile='0,0',copyId='physical-storm-bow';
+ const {g,enemy}=fixture('E001','Q003');
+ g.equipped={[hero]:{Weapon:'EQ049'}};
+ g.equippedInstances1061={[hero]:{Weapon:{id:'EQ049',instanceId:copyId}}};
+ const second={...structuredClone(enemy),roomEnemyId3301:'other',hp:9,armor:12};
+ const hidden={...structuredClone(second),roomEnemyId3301:'hidden',conditions:['Hidden']};
+ const distant={...structuredClone(second),roomEnemyId3301:'distant'};
+ g.tiles[tile].enemies.push(second,hidden);
+ g.tiles['1,0'].enemies.push(distant);
+ const form={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ049',
+  equipmentCard1061:'BASIC',stormBowBasic1061:{attackId:'actual-paid-basic',copyId},eventId:'primary',damageType:'Piercing'};
+ const hit=(damage,target='other',attack=form)=>W.resolveArcLightning(g,tile,enemy,attack,damage,target);
+ W.S.heroStart(g,hero,{token:'first-storm-bow-turn',baseActions:3});
+ assert.deepEqual(W.arcLightningTargets(g,tile,enemy,form,4),[second]);
+ g.equipmentLoot33612={'eq049chain:round':1};
+ assert.deepEqual(W.arcLightningTargets(g,tile,enemy,form,4),[]);
+ delete g.equipmentLoot33612;
+ assert.equal(W.resolveArcLightning(g,tile,enemy,form,0),null);
+ assert.match(hit(4,'distant').error,/different living Enemy/);
+ assert.match(hit(4,'hidden').error,/different living Enemy/);
+ assert.match(hit(4,undefined,{...form,grant:{byHero:'Lyra'}}).error,/different living Enemy/);
+ assert.equal(g.enemyRules1074.receipts.stormBowChain1061,undefined);
+ const logs=[],actual=W.damageEnemy(g,enemy,3,form);
+ const chained=W.resolveArcLightning(g,tile,enemy,form,actual.primaryDamage??actual.damage,'other',{log:entry=>logs.push(entry)});
+ assert.deepEqual(chained,{enemyId:'other',tileKey:tile,hpBefore:9,hpAfter:8,damage:1,defeated:false});
+ assert.match(logs.join('\n'),/Storm Bow — Chain Shot: .* suffers 1 Lightning Damage\./);
+ assert.equal(distant.hp,9);
+ const use=g.enemyRules1074.receipts.stormBowChain1061[hero].turn;
+ assert.equal(g.equipmentLoot33612['eq049chain:round'],1);
+ assert.match(hit(3).error,/different living Enemy/);
+ assert.equal(second.hp,8);
+ W.S.heroStart(g,hero,{token:'second-storm-bow-turn',baseActions:3,extraTurn:true});
+ assert.equal(g.round,1);
+ assert.equal(hit(3).damage,1);
+ assert.notEqual(g.enemyRules1074.receipts.stormBowChain1061[hero].turn,use);
+});
