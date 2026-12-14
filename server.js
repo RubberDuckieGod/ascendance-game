@@ -2733,33 +2733,37 @@ function settleSacrificialAttack1061(game,hero,attack,incoming){
  (game.adventureLog??=[]).unshift('Sacrificial Power: +4 Attack on Mordren’s current Attack.');
  return verified;
 }
-function planRainOfArrows1061(g,cmd,hero,events,changes){
- const claim=cmd.weaponAttack33621?.rainOfArrows1061,hunt=cmd.weaponAttack33621?.mastersHunt1061;
- const hits=events.filter(event=>event?.attack?.rainOfArrowsTarget1061!==undefined||
-  event?.attack?.equipmentCard1061==='H005-008'&&event.attack.isAttack===true&&!event.attack.equipmentRider1061);
- if(claim===undefined&&(!hits.length||hunt?.followUid&&hits.every(({attack})=>attack.mastersHunt1061===hunt.followUid)))return null;
- const error={error:'Rain of Arrows needs Rowan’s held card and each Enemy at one revealed Location within 3 open connections.'};
- const sites=enemyWorld1074.rainOfArrowsSites1061(g,hero),site=sites.find(({k})=>k===claim?.locationKey);
+function planRowanHeldArea1061(g,cmd,hero,events,changes,cardId){
+ const volley=cardId==='H005-004',storm=cardId==='H005-020',printedCost=volley?2:3;
+ const name=volley?'Longbow Volley':storm?'Arrow Storm':'Rain of Arrows';
+ const field=volley?'longbowVolley1061':storm?'arrowStorm1061':'rainOfArrows1061';
+ const targetField=mastersHunt1061.areaTargetField1061(cardId);
+ const claim=cmd.weaponAttack33621?.[field],hunt=cmd.weaponAttack33621?.mastersHunt1061;
+ const hits=events.filter(event=>event?.attack?.[targetField]!==undefined||
+  event?.attack?.equipmentCard1061===cardId&&event.attack.isAttack===true&&!event.attack.equipmentRider1061);
+ if(claim===undefined&&(!hits.length||!storm&&hunt?.followUid&&hits.every(({attack})=>attack.mastersHunt1061===hunt.followUid)))return null;
+ const error={error:`${name} needs Rowan’s held card and each Enemy ${volley?'in Rowan’s Location':'at one revealed Location within 3 open connections'}.`};
+ const site=hero==='Rowan'&&mastersHunt1061.areaSites1061(g,cardId).find(({k})=>k===claim?.locationKey);
  const body=statusRules33627.body(g,hero);
  if(!site||!body||hunt||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
     statusRules33627.actionError(body)||typeof claim.cardUid!=='string'||!Array.isArray(claim.targets))return error;
  const held=heroCardZones3310(g,hero).hand.filter(card=>card.uid===claim.cardUid),[card]=held;
- if(held.length!==1||card.id!=='H005-008'||card.speed!=='Action'||card.category!=='Attack'||Number(card.cost)!==3)return error;
+ if(held.length!==1||card.id!==cardId||card.speed!=='Action'||card.category!==(storm?'Signature':'Attack')||Number(card.cost)!==printedCost)return error;
  const targets=(site.t.enemies||[]).filter(enemy=>Number(enemy.hp)>0).map(enemy=>enemy.roomEnemyId3301);
- if(targets.some(id=>typeof id!=='string'||!id)||!isDeepStrictEqual(targets,[...claim.targets])||
+ if(volley&&!targets.length||targets.some(id=>typeof id!=='string'||!id)||!isDeepStrictEqual(targets,[...claim.targets])||
     events.some(event=>event?.attack?.isAttack===true&&!event.attack.equipmentRider1061&&!hits.includes(event)))return error;
  const selected=new Set(),receipts=new Set(events.map(event=>event?.enemyId));
  for(const event of hits){
-  const attack=event.attack,selectedId=attack.rainOfArrowsTarget1061;
+  const attack=event.attack,selectedId=attack[targetField];
   if(event.kind&&event.kind!=='damage'||attack.attackerId!==hero||attack.attackerKind!=='hero'||
      attack.isAttack!==true||attack.equipmentCard1061!==card.id||attack.equipmentCardUid1061!==card.uid||
      attack.grant||attack.equipmentRider1061||!targets.includes(selectedId)||selected.has(selectedId)||Number(event.incoming)<1)return error;
   selected.add(selectedId);
  }
  if(changes.some(change=>!receipts.has(change?.enemyId)))return error;
- const leyline=!!body.leylineDiscount32517,cost=3-Number(leyline);
- if(getHeroActions3300(g,hero)<cost)return {error:`Rain of Arrows needs ${cost} Actions.`};
- return {cardUid:card.uid,locationKey:site.k,hits,cost,leyline,missing:targets.filter(id=>!selected.has(id))};
+ const leyline=!!body.leylineDiscount32517,cost=printedCost-Number(leyline);
+ if(getHeroActions3300(g,hero)<cost)return {error:`${name} needs ${cost} Action${cost===1?'':'s'}.`};
+ return {cardUid:card.uid,cardId,name,targetField,locationKey:site.k,hits,cost,leyline,targets,missing:targets.filter(id=>!selected.has(id))};
 }
 function planMordrenArea1061(g,cmd,hero,events,changes,corpse){
  const cardId=corpse?'H014-007':'H014-004',name=corpse?'Corpse Explosion':'Grave Burst';
@@ -3175,8 +3179,11 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  if(mordrenSpell?.error)return mordrenSpell;
  if([mordrenSpell,corpseExplosion,graveBurst].filter(Boolean).length>1)return {error:'Resolve one Mordren Spell at a time.'};
  const mordrenArea=corpseExplosion||graveBurst;
- const rainOfArrows=planRainOfArrows1061(g,cmd,hero,events,changes);
- if(rainOfArrows?.error)return rainOfArrows;
+ const rowanAreas=['H005-004','H005-008','H005-020'].map(id=>planRowanHeldArea1061(g,cmd,hero,events,changes,id)).filter(Boolean);
+ const rowanAreaError=rowanAreas.find(area=>area.error);
+ if(rowanAreaError)return rowanAreaError;
+ if(rowanAreas.length>1)return {error:'Resolve one Rowan Area card at a time.'};
+ const [rowanHeldArea]=rowanAreas;
  const shockCartridge=planShockCartridge1061(g,cmd,hero,events,changes);
  if(shockCartridge?.error)return shockCartridge;
  const arcCannonError=verifySunhammerArcCannon1061(g,cmd,hero,events,changes);
@@ -3287,7 +3294,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   return {error:'Time Stop requires one Attack with the exact additional card.'};
  if(runicTimeStopOffer1061(g,hero)&&!timeStopCard)return {error:'Choose or decline the additional Time Stop card first.'};
  const mastersHuntClaim=cmd.weaponAttack33621?.mastersHunt1061;
- if(!events.length&&!whetstoneClaim&&!mastersHuntClaim&&!mordrenArea&&!rainOfArrows&&!localStrike?.lungingRubble){
+ if(!events.length&&!whetstoneClaim&&!mastersHuntClaim&&!mordrenArea&&!rowanHeldArea&&!localStrike?.lungingRubble){
   if(overloadedReactor&&nextOverloadedReactorTarget1061(g,overloadedReactor))return {error:overloadedReactorError1061};
   return {changed:false,changes};
  }
@@ -3327,13 +3334,13 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    }
   }
  }
- if(rainOfArrows){
-  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-rainOfArrows.cost);
-  recordEnemyActionSpend1074(trial,hero,rainOfArrows.cost,{combatPending33621:true});
+ if(rowanHeldArea){
+  setHeroActions3300(trial,hero,getHeroActions3300(trial,hero)-rowanHeldArea.cost);
+  recordEnemyActionSpend1074(trial,hero,rowanHeldArea.cost,{combatPending33621:true});
   const body=statusRules33627.body(trial,hero);
   body.difficultPrepared=false;
-  if(rainOfArrows.leyline){body.leylineDiscount32517=false;body.nextCardDiscount=0}
-  if(rainOfArrows.hits.length){
+  if(rowanHeldArea.leyline){body.leylineDiscount32517=false;body.nextCardDiscount=0}
+  if(rowanHeldArea.hits.length){
    body.nextAttackBonus=0;
    statusRules33627.breakConcealment(body);
   }
@@ -3554,15 +3561,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
    attack.corpseExplosionTarget1061===id&&q.tileKey===corpseExplosion.locationKey;
   const graveAreaHit=graveBurst?.hits.includes(ev)&&attack.graveBurstArea1061===true&&
    attack.graveBurstTarget1061===id&&q.tileKey===graveBurst.locationKey;
-  const waivedRain=mastersHuntPlan?.follow?.id==='H005-008'&&mastersHuntPlan.followIndices.includes(eventIndex);
-  const paidRain=rainOfArrows?.hits.includes(ev);
-  if(paidRain){
-   const selected=enemyWorld1074.find(trial,attack.rainOfArrowsTarget1061);
-   if(selected?.key!==rainOfArrows.locationKey||q.tileKey!==rainOfArrows.locationKey||
-      mastersHunt1061.rainRecipient1061(trial,selected.en,attack)!==q.enemy)
-    return {error:'Rain of Arrows must resolve each Attack at its chosen Location.'};
+  const waivedRowanArea=['H005-004','H005-008'].includes(mastersHuntPlan?.follow?.id)&&mastersHuntPlan.followIndices.includes(eventIndex);
+  const paidRowanArea=rowanHeldArea?.hits.includes(ev);
+  if(paidRowanArea){
+   const selected=enemyWorld1074.find(trial,attack[rowanHeldArea.targetField]);
+   if(selected?.key!==rowanHeldArea.locationKey||q.tileKey!==rowanHeldArea.locationKey||
+      mastersHunt1061.areaRecipient1061(trial,selected.en,attack)!==q.enemy)
+    return {error:`${rowanHeldArea.name} must resolve each Attack at its chosen Location.`};
   }
-  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit&&!graveAreaHit&&!paidRain&&!waivedRain)
+  if(attack.isAttack&&statusRules33627.isConcealed(q.enemy)&&!corpseAreaHit&&!graveAreaHit&&!paidRowanArea&&!waivedRowanArea)
    return {error:'Hidden or Stealthed Enemies cannot be targeted.'};
   if(attack.isAttack&&attack.equipmentCard1061==='H005-002'&&
      !enemyWorld1074.quickShotTargets1061(trial,hero).some(row=>row.en===q.enemy))
@@ -4572,15 +4579,19 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
   vaelisCardsPlayed=true;
  }
  const after=enemyMap3301(trial);
- if(rainOfArrows){
-  if(rainOfArrows.missing.some(id=>{
+ if(rowanHeldArea){
+  if(rowanHeldArea.missing.some(id=>{
    const target=after.get(id);
-   return target?.tileKey===rainOfArrows.locationKey&&Number(target.enemy.hp)>0;
-  }))return {error:'Rain of Arrows needs a separate Attack for each Enemy still in its chosen Location.'};
-  const zones=heroCardZones3310(trial,hero),card=zones.hand.find(row=>row.uid===rainOfArrows.cardUid);
-  if(!card)return {error:'Rowan no longer holds this Rain of Arrows.'};
+   return target?.tileKey===rowanHeldArea.locationKey&&Number(target.enemy.hp)>0;
+  }))return {error:`${rowanHeldArea.name} needs a separate Attack for each Enemy still in its Location.`};
+  const zones=heroCardZones3310(trial,hero),card=zones.hand.find(row=>row.uid===rowanHeldArea.cardUid);
+  if(!card)return {error:`Rowan no longer holds this ${rowanHeldArea.name}.`};
+  if(card.id==='H005-020')for(const id of rowanHeldArea.targets){
+   const enemy=after.get(id)?.enemy;
+   withEnemyRules1074(trial,()=>enemyWorld1074.arrowStormMark1061(trial,enemy,{log}));
+  }
   writeHeroCardZones3310(trial,hero,{...zones,hand:zones.hand.filter(row=>row!==card),discard:[...zones.discard,card]});
-  (trial.adventureLog??=[]).unshift(`Rain of Arrows resolves for ${rainOfArrows.cost} Actions.`);
+  (trial.adventureLog??=[]).unshift(`${rowanHeldArea.name} resolves for ${rowanHeldArea.cost} Action${rowanHeldArea.cost===1?'':'s'}.`);
  }
  if(mordrenArea){
   // Earlier effects may defeat or move a selected Enemy before its Attack.
@@ -4603,7 +4614,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
  });
  for(const id of covered)if(!clean.some(c=>String(c?.enemyId||'')===id))clean.push({enemyId:id,hpDelta:0,remove:Number(after.get(id)?.enemy.hp)<=0});
  return {changed:true,trial,changes:clean,applied,covered,verifiedAttackers,verifiedAttackDamage,lavaAttacks,precisionPrimaryHit,arcLightningChanged1061,entryLootChanged1061,whetstoneChanged1061,fletchingSpent1061,
-  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,corpseExplosion,graveBurst,mordrenSpell,rainOfArrows,sacrificialAttack1061,
+  livingArrowUsed1061,goblinbaneOilSpent1061,divineResolve,rowanArrow1061,mastersHuntResult,titanOffer,furyResult,arcaneMissile1061,corpseExplosion,graveBurst,mordrenSpell,rowanHeldArea,sacrificialAttack1061,
   militiaSpearChanged:!isDeepStrictEqual(g[enemyWorld1074.militiaSpearField],trial[enemyWorld1074.militiaSpearField]),
   closeGuardChanged:!isDeepStrictEqual(g[enemyWorld1074.closeGuardField],trial[enemyWorld1074.closeGuardField]),
   encounterPiercingChanged:!isDeepStrictEqual(g.enemyRules1074?.receipts?.encounterPiercing1061,store.receipts?.encounterPiercing1061),
@@ -6146,7 +6157,7 @@ function duelistRapierRiposteChoice1061(r,rn,ws,id,cmd,g,reject){
  const hitKey=JSON.stringify([hero,hit.hitId]);
  if(plays.has(hero)||attempted.has(hitKey)){decline();return}
  const result=steelLongswordRiposte1061.verify(g,hero,hit,{withRules:withEnemyRules1074,immediateEnemyId,duelist:true,
-  allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
+  matronVeinEffect:immediate&&job.effect,allowDragonfire:phaseDragonfireReceipts1061(job).length===0});
  if(result.error){decline(result.error);return}
  attempted.add(hitKey);
  const name=enemyWorld1074.C.byId[enemyWorld1074.enemyId(enemyWorld1074.find(g,hit.enemyId,false).en)].name;
@@ -6166,6 +6177,7 @@ function validatePhaseDuelistRapierRiposte1061(job,before,next,braceRewards,{imm
    return 'The Enemy phase did not apply the approved Basic Attack against the original attacker.';
   if(immediate&&getHeroActions3300(next,receipt.hero)>receipt.heroActionsAfter)
    return 'Riposte Master must spend its approved saved Action.';
+  if(!settledVolatileRiposte1061(next,receipt))return 'Settle the approved Riposte Master and Volatile Magic recoil.';
  }
  return equipmentReactionResultError1061(before,next,plays.filter(play=>play.credited).map(({receipt})=>({
   hero:receipt.hero,enemyId:receipt.enemyId,reaction:'Riposte Master',reward:{used:false},
@@ -6200,7 +6212,7 @@ function steelSpearBraceChoice1061(r,rn,ws,id,cmd,g,reject){
  unit.conditions=clone3301(heroConditions);
  if(W.steelSpearBraceEntry1061(trial,hero,target.en,route)?.copy!==evidence.copy){decline();return}
  const receipt=withEnemyRules1074(trial,()=>W.steelSpearBraceAttack1061(trial,hero,target.en,route,id,{
-  allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
+  matronVeinEffect:immediate&&!forced&&job.effect,allowDragonfire:phaseDragonfireReceipts1061(job).length===0,
  }));
  if(!receipt){decline();return}
  attempts.add(entryKey);
@@ -6219,18 +6231,25 @@ function validatePhaseSteelSpearBrace1061(job,next){
   const hp=Number(enemies.get(receipt.enemyId)?.enemy?.hp||0);
   const ceiling=dragonfireRecovery1061.healthLimit(next,{receipt,targetId:receipt.enemyId,afterHp:receipt.hpAfter},recoveries);
   if(hp>ceiling||receipt.defeated&&hp>0)return 'The Enemy phase must include its approved Steel Spear Brace damage.';
+  // The Matron’s attack and its Reactions can still change the Hero’s Health after the entry Brace.
+  if(!settledVolatileRiposte1061(next,receipt,{checkHealth:false}))return 'Settle the approved Steel Spear Brace and Volatile Magic recoil.';
  }
  return null;
+}
+function settledVolatileRiposte1061(game,receipt,{checkHealth=true}={}){
+ const recoil=receipt?.volatileRecoil1061;
+ if(!recoil)return true;
+ const unit=statusRules33627.body(game,receipt.hero);
+ return !!unit&&(!checkHealth||Number(unit.hp)===recoil.after)&&!unit.volatileAfter&&!unit.volatileMagic1061&&Number(unit.nextAttackBonus||0)===0;
 }
 function validatePhaseSteelLongswordRiposte1061(job,before,next,braceRewards){
  const field=enemyWorld1074.steelLongswordRiposteField,play=job?.steelLongswordRiposte1061;
  const expected=play?.receipt??before[field]??null;
  if(!isDeepStrictEqual(next[field]??null,expected))return 'The Enemy phase must include exactly the approved Steel Longsword Riposte.';
- const recoil=play?.receipt?.volatileRecoil1061;
- if(recoil){
-  const unit=statusRules33627.body(next,expected.hero),attacker=enemyMap3301(next).get(expected.enemyId)?.enemy;
-  if(Number(unit?.hp)!==recoil.after||unit?.volatileAfter||unit?.volatileMagic1061||Number(unit?.nextAttackBonus||0)!==0||
-     Number(attacker?.hp||0)>expected.hpAfter)return 'Settle the approved final Bell Lock Riposte and Volatile Magic recoil.';
+ if(play?.receipt?.volatileRecoil1061){
+  const attacker=enemyMap3301(next).get(expected.enemyId)?.enemy;
+  if(!settledVolatileRiposte1061(next,expected)||Number(attacker?.hp||0)>expected.hpAfter)
+   return 'Settle the approved final Bell Lock Riposte and Volatile Magic recoil.';
  }
  const guided=phaseGuidedSteelRiposte1061(job);
  if(guided){
@@ -7288,7 +7307,8 @@ function commitPhaseReactions1061(game,job){
  if(job.arcaneWardEntry1061)arcaneWard1061.sync(game,job.arcaneWardEntry1061.result.ward);
  const steelRiposte=job.steelLongswordRiposte1061,rapierRipostes=duelistRapierRipostes1061(job);
  if(steelRiposte)game[enemyWorld1074.steelLongswordRiposteField]=clone3301(steelRiposte.receipt);
- if(steelRiposte?.receipt.volatileRecoil1061)delete game.reinforcedVolatile1061;
+ if(steelRiposte?.receipt.volatileRecoil1061||[...rapierRipostes,...steelSpearBraces1061(job)].some(play=>play.receipt.volatileRecoil1061))
+  delete game.reinforcedVolatile1061;
  for(const {receipt} of rapierRipostes)
   (game[enemyWorld1074.duelistRapierRiposteField]??={})[receipt.hero]=clone3301(receipt);
  for(const play of [steelRiposte,...rapierRipostes]){
@@ -15616,11 +15636,11 @@ wss.on('connection',ws=>{
    const namedBoltCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.namedArcaneBolt1061!==undefined);
    const corpseExplosionClaim=cmd.weaponAttack33621?.corpseExplosion1061!==undefined;
    const graveBurstClaim=cmd.weaponAttack33621?.graveBurst1061!==undefined;
-   const rainOfArrowsClaim=cmd.weaponAttack33621?.rainOfArrows1061!==undefined;
-   if(rainOfArrowsClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||t.passed?.[hero]||
+   const rowanHeldAreaClaim=['rainOfArrows1061','longbowVolley1061','arrowStorm1061'].some(field=>cmd.weaponAttack33621?.[field]!==undefined);
+   if(rowanHeldAreaClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||t.passed?.[hero]||
       t.pendingByHero?.[hero]||r.explorePending3305?.[hero]||firstVisit1061.blocking(g,hero)||
       resourceRollPending1058(g)||r.enemyActivation1074||pendingEnemyActivation1074(g))){
-    rejectPerfectForm('Rain of Arrows needs Rowan’s current Hero turn without another unresolved action.');return;
+    rejectPerfectForm('This Rowan Area card needs his current Hero turn without another unresolved action.');return;
    }
    const mordrenSpellClaim=cmd.weaponAttack33621?.mordrenSpell1061!==undefined;
    if(mordrenSpellClaim&&(!t||t.turnHero!==hero||t.phase!=='Hero Phase'||t.round!==round||t.resolving||
@@ -15733,7 +15753,7 @@ wss.on('connection',ws=>{
    const spiritMarkCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event.attack&&
     (event.attack.spiritMark1061||enemyWorld1074.spiritMarkTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)||
      enemyWorld1074.maleficHexTarget(g,enemyMap3301(g).get(event.enemyId)?.enemy,event.attack)));
-   const perfectFormBaseline=repeatingShotCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rainOfArrowsClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const perfectFormBaseline=repeatingShotCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rowanHeldAreaClaim||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||battleRoarCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -15948,7 +15968,7 @@ wss.on('connection',ws=>{
     r.resourceSeq3310++;r.latestState.resourceAuthority3310={version:ROOM_RESOURCE_VERSION_3310,seq:r.resourceSeq3310};
     g.resourceAuthority3310={...r.latestState.resourceAuthority3310};r.revision=Number(r.revision||0)+1;
    }
-   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed||mordrenAttack||enemyProof1074.rainOfArrows){
+   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed||mordrenAttack||enemyProof1074.rowanHeldArea){
     if(lyraCardTwinOffer||(localStrike?.followUp||localStrike?.lungingRubble)&&healingSummons33627.hasPending(g,hero))t.pendingByHero[hero]=true;
     if(enemyProof1074.timeStopSpent)t.pendingByHero[hero]=divineChoice||bloomChoice||rowanChoice||!!r.explorePending3305?.[hero];
     result.changed=true;t.actions[hero]=getHeroActions3300(g,hero);t.seq++;applyTurnAuthorityToGame3300(r);
@@ -16143,7 +16163,7 @@ wss.on('connection',ws=>{
      if(namedBoltCombat){rejectPerfectForm('Arcane Bolt and its Hex could not be saved. Try the same card.');return}
      if(enemyProof1074.corpseExplosion){rejectPerfectForm('Corpse Explosion could not be saved. Try the same card.');return}
      if(enemyProof1074.graveBurst){rejectPerfectForm('Grave Burst could not be saved. Try the same card.');return}
-     if(enemyProof1074.rainOfArrows){rejectPerfectForm('Rain of Arrows could not be saved. Try the same card.');return}
+     if(enemyProof1074.rowanHeldArea){rejectPerfectForm(`${enemyProof1074.rowanHeldArea.name} could not be saved. Try the same card.`);return}
      if(enemyProof1074.mordrenSpell){rejectPerfectForm(`${enemyProof1074.mordrenSpell.name} could not be saved. Try the same card.`);return}
      if(enemyProof1074.sacrificialAttack1061){rejectPerfectForm('The Sacrificial Power Attack could not be saved. Try it again.');return}
      if(deathPatienceArmed){rejectPerfectForm('The defeat and Death’s Patience could not be saved. Try the same action.');return}
@@ -16178,10 +16198,10 @@ wss.on('connection',ws=>{
    }
    if((deathPatience||enemyProof1074.sacrificialAttack1061)&&!mordrenAttack)
     for(const peer of r.clients)send(peer,{type:'STATE',room:rn,from:'SERVER',revision:r.revision,data:r.latestState});
-   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed||enemyProof1074.rainOfArrows){
-    const reason=enemyProof1074.rainOfArrows?'rain-of-arrows':localStrike?localStrike.cardName.toLowerCase().replaceAll(' ','-'):enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack';
+   if(localStrike||perfectFormResult||enemyProof1074.mastersHuntResult||enemyProof1074.timeStopSpent||enemyProof1074.vaelisCardsPlayed||enemyProof1074.rowanHeldArea){
+    const reason=enemyProof1074.rowanHeldArea?.name.toLowerCase().replaceAll(' ','-')||(localStrike?localStrike.cardName.toLowerCase().replaceAll(' ','-'):enemyProof1074.timeStopSpent?'time-stop-card':enemyProof1074.vaelisCardsPlayed?'vaelis-spell':enemyProof1074.mastersHuntResult?'masters-hunt-1061':'perfect-form-attack');
     broadcastTurn3300(r,rn,{reason});
-    broadcastResources3310(r,rn,{reason,by:hero,...(enemyProof1074.rainOfArrows?.leyline?{rowanLeylineSpent1061:true}:{})});
+    broadcastResources3310(r,rn,{reason,by:hero,...(enemyProof1074.rowanHeldArea?.leyline?{rowanLeylineSpent1061:true}:{})});
    }
    debugEvent('ROOM_COMBAT_COMMAND_3301',{room:rn,hero,id,round,combatSeq:r.combatSeq3301,changes:Array.isArray(cmd.changes)?cmd.changes.length:0,applied:result.applied});
    send(ws,{type:'COMBAT_COMMAND_ACK',room:rn,from:'SERVER',data:{id,combatSeq:r.combatSeq3301,combat:combatPublic3301(r),applied:result.applied,...(enemyProof1074.arcaneMissile1061?{arcaneMissile1061:enemyProof1074.arcaneMissile1061}:{}),...(perfectFormResult?{perfectFormAttack1061:perfectFormResult}:{}),...(cacheAwards.length?{firstVisitCaches1061:cacheAwards}:{}),...(divineResolve.length?{divineResolve}:{}),...(rowanArrow?{rowanArrow1061:rowanArrow}:{}),...(enemyProof1074.mastersHuntResult?{mastersHunt1061:enemyProof1074.mastersHuntResult}:{}),...(enemyProof1074.shieldChargePlayed?{shieldCharge1061:enemyProof1074.shieldChargePlayed}:{})}});

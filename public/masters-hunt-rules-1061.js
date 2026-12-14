@@ -30,13 +30,21 @@ function targets(g,card){
  return W.all(g).filter(target=>S.has(target.en,'Marked')&&rangeAt(g,target,3)&&
   (!ballista||Hero.arcaneBallistaPlan(g,hero,{card:source,tileKey:target.key})));
 }
+function areaSites1061(g,cardId){
+ if(cardId==='H005-008'||cardId==='H005-020')return W.rowanRangedAreaSites1061(g,hero);
+ const k=W.key(S.position(g,hero)),t=g.tiles?.[k];
+ return cardId==='H005-004'&&t&&t.revealed!==false&&!t.unrevealed&&!t.faceDown?[{k,t}]:[];
+}
+function areaTargetField1061(cardId){
+ return {'H005-004':'longbowVolleyTarget1061','H005-008':'rainOfArrowsTarget1061','H005-020':'arrowStormTarget1061'}[cardId];
+}
 function followTargets(g,card,ignoredEnemy){
  if(!current(g)||!followCard(card)||Hero.arcaneBallistaExhausted(g,hero))return [];
  const ballista=Hero.arcaneBallistaCopy(g,hero);
  const quickShot=card.id==='H005-002'?new Set(W.quickShotTargets1061(g,hero).map(({en})=>en)):null;
- const rainSites=card.id==='H005-008'?new Set(W.rainOfArrowsSites1061(g,hero).map(({k})=>k)):null;
+ const rule=followUps[card.id],areas=rule.area?new Set(areaSites1061(g,card.id).map(({k})=>k)):null;
  return W.all(g).filter(target=>target.en!==ignoredEnemy&&
-  (quickShot?quickShot.has(target.en):rainSites?rainSites.has(target.key):rangeAt(g,target,followUps[card.id].range))&&
+  (quickShot?quickShot.has(target.en):areas?areas.has(target.key):rangeAt(g,target,rule.range))&&
   (!ballista||Hero.arcaneBallistaPlan(g,hero,{card,tileKey:target.key})));
 }
 function eligibleFollowUps(g,ignoredEnemy){
@@ -53,7 +61,7 @@ function damage(g,enemy,{consume=false}={}){
  const target=W.find(g,enemy);
  if(!target)return null;
  const attack=(consume?Hero.resolve:Hero.preview)(g,hero,{key:target.key});
- const marked=Number(S.has(enemy,'Marked')&&Number(enemy.markedUntilRound||0)>=Number(g.round||0));
+ const marked=S.markedAttackBonus1061(g,hero,enemy);
  const beastLore=Number(Number(enemy.beastLoreUntilRound??-1)>=Number(g.round||0));
  return Math.max(0,attack.attackValue+3+marked+beastLore-W.enemyAttackPenalty(g,enemy,{attackerId:hero,isAttack:true}));
 }
@@ -94,16 +102,16 @@ function hit(g,plan,index,q,attack,incoming){
  if(!plan.followIndices.includes(index))return {};
  if(Hero.arcaneBallistaExhausted(g,hero))return fail(Hero.arcaneBallistaError);
  if(!plan.defeated)return fail('Master’s Hunt cannot waive an Attack before its selected Enemy is Defeated.');
+ if(plan.follow.id==='H005-004'&&incoming<1)return fail('Longbow Volley needs at least 1 damage after Armor and before prevention.');
  const rule=followUps[plan.follow.id],target=W.find(g,q.enemy),first=plan.targets[0];
  const ricochet=rule.ricochet&&first;
- const rain=plan.follow.id==='H005-008';
- const rainTarget=rain&&W.find(g,attack.rainOfArrowsTarget1061);
+ const areaTarget=rule.area&&W.find(g,attack[areaTargetField1061(plan.follow.id)]);
  const legal=target&&(plan.follow.id==='H005-002'?W.quickShotTargets1061(g,hero).some(({en})=>en===target.en):
-  rain?rainTarget?.key===target.key&&attack.equipmentCardUid1061===plan.follow.uid&&
-   W.rainOfArrowsSites1061(g,hero).some(({k})=>k===target.key)&&
-   rainRecipient1061(g,rainTarget.en,attack)===target.en:
+  rule.area?areaTarget?.key===target.key&&attack.equipmentCardUid1061===plan.follow.uid&&
+   areaSites1061(g,plan.follow.id).some(({k})=>k===target.key)&&
+   areaRecipient1061(g,areaTarget.en,attack)===target.en:
   rangeAt(g,target,ricochet?Infinity:rule.range));
- const selected=rain?rainTarget?.en.roomEnemyId3301:q.enemy.roomEnemyId3301;
+ const selected=rule.area?areaTarget?.en.roomEnemyId3301:q.enemy.roomEnemyId3301;
  if(!legal||(!ricochet&&attack.equipmentCard1061!==plan.follow.id)||
     (ricochet&&(plan.targets.length!==1||attack.equipmentCard1061!=='BASIC'||Number(first.damage)<=0||first.enemyId===q.enemy.roomEnemyId3301||
       W.B.distance(W.context(g,q.enemy),first.key,q.tileKey)>1))||
@@ -111,20 +119,20 @@ function hit(g,plan,index,q,attack,incoming){
     plan.targets.some(previous=>previous.enemyId===selected))
   return fail('The waived Attack must use the printed targets of the selected held card.');
  if(!first&&rule.area){
-  const roster=W.all(g).filter(entry=>entry.key===target.key&&(rain||rangeAt(g,entry,rule.range)));
+  const roster=W.all(g).filter(entry=>entry.key===target.key);
   if(roster.length!==plan.followIndices.length)return fail('The waived Attack must resolve exactly the Enemies in its selected Location.');
  }
  if(!first&&plan.follow.id==='H005-001')plan.draw=S.has(q.enemy,'Marked');
  return {};
 }
-function rainRecipient1061(g,enemy,attack){
+function areaRecipient1061(g,enemy,attack){
  const guard=W.A.redirectTarget(W.context(g,enemy),attack).redirectUid;
  return guard?W.find(g,guard)?.en:enemy;
 }
 function witness(plan,index,q,result,attack){
  if(index===plan.primary)plan.defeated=result.defeated&&q.enemy.roomEnemyId3301===plan.selectedEnemyId;
  else if(plan.followIndices.includes(index))plan.targets.push({
-  enemyId:plan.follow.id==='H005-008'?attack.rainOfArrowsTarget1061:q.enemy.roomEnemyId3301,key:q.tileKey,damage:result.damage});
+  enemyId:followUps[plan.follow.id].area?attack[areaTargetField1061(plan.follow.id)]:q.enemy.roomEnemyId3301,key:q.tileKey,damage:result.damage});
 }
 function discard(unit,card){
  const index=unit.hand.indexOf(card);
@@ -140,5 +148,5 @@ function settle(g,plan,draw){
  if(rowan.nextCardDiscount||rowan.leylineDiscount32517){rowan.nextCardDiscount=0;rowan.leylineDiscount32517=false}
  return {originalUid:plan.original.uid,followUid:plan.follow?.uid??null,defeated:plan.defeated,paid:plan.paid};
 }
-return {hero,id,cost,rainRecipient1061,current,targets,followTargets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
+return {hero,id,cost,areaRecipient1061,areaSites1061,areaTargetField1061,current,targets,followTargets,eligibleFollowUps,ricochetTargets,damage,begin,hit,witness,settle};
 });

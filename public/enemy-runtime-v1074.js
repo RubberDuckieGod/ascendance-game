@@ -194,7 +194,7 @@ function arcaneMissileRoomPending1061(game=G()){
  return [arcaneMissileChoice1061,arcaneMissilePlay1061,arcaneMissileSettlement1061].some(play=>
   play?.game===game&&play.room===mpRoom);
 }
-const heldAreaCards1061={'H014-004':'graveBurst1061','H014-007':'corpseExplosion1061','H005-008':'rainOfArrows1061'};
+const heldAreaCards1061={'H014-004':'graveBurst1061','H014-007':'corpseExplosion1061','H005-008':'rainOfArrows1061','H005-004':'longbowVolley1061','H005-020':'arrowStorm1061'};
 let heldAreaPlay1061=null,heldAreaPending1061=null,heldArea1061=null;
 function withCorpseExplosionArea1061(game,card,servant,resolve){
  return withHeldArea1061(game,card,servant.locationKey,resolve,{servantId:servant.id});
@@ -232,7 +232,7 @@ function playRoomHeldArea1061(hero,card,dispatch){
  const field=heldAreaCards1061[card.id];
  (game.pendingWeaponAttack33621??={})[field]=play.claim;
  heldAreaPending1061={game,id:null};
- const reason=card.id==='H014-007'?'corpse-explosion':card.id==='H014-004'?'grave-burst':'rain-of-arrows';
+ const reason={'H014-007':'corpse-explosion','H014-004':'grave-burst','H005-008':'rain-of-arrows','H005-004':'longbow-volley','H005-020':'arrow-storm'}[card.id];
  if(window.ascCombat33621?.flush(reason))return true;
  heldAreaPending1061=null;
  delete game.pendingWeaponAttack33621[field];
@@ -1483,7 +1483,7 @@ function finishAegisGroups(game,groups,ability){
   H.finishAegis(game,active.aegis,{log});delete active.aegis;
  }
 }
-async function begin(en,{immediate=false}={}){
+async function begin(en,{immediate=false,matronVeinEffect}={}){
  if(!handles(en)||openActivations.has(en))return;
  ensure();openActivations.add(en);
  const game=G();let groups=new Map(),bloodForBlood;
@@ -1524,7 +1524,7 @@ async function begin(en,{immediate=false}={}){
   }
   return W.applyPlan(game,en,{...plan,effects},{...opts,filterEffects:undefined});
  }}));
- const turn={game,enemy:en,id:en.enemyState1074.activationToken,immediate,shieldWearers:new Set()};
+ const turn={game,enemy:en,id:en.enemyState1074.activationToken,immediate,matronVeinEffect,shieldWearers:new Set()};
  enemyTurns.push(turn);
  enemyTurnHistory1061.set(en,turn);
  if(bloodForBlood&&G()===game&&en.hp>0)await postDamageCounter1061(en,'Garruk',bloodForBlood);
@@ -1544,7 +1544,7 @@ function entryLoot(en){
 function confirmSteelSpearBrace1061(message,acceptLabel,signal){
  return window.ascGameChoice.confirm({title:'Steel Spear — Brace',message,acceptLabel,declineLabel:'Decline Brace',signal});
 }
-async function steelSpearBrace1061(en,route,{forcedEntryId}={}){
+async function steelSpearBrace1061(en,route,{forcedEntryId,matronVeinEffect}={}){
  const game=G(),hosted=boundObjectiveRoom(),phaseTxnId=equipmentPhaseId();
  if(hosted&&(!online()||!phaseTxnId||!en.roomEnemyId3301))return;
  for(const hero of W.party(game)){
@@ -1567,7 +1567,7 @@ async function steelSpearBrace1061(en,route,{forcedEntryId}={}){
   damageDepth++;
   let result;
   try{result=W.steelSpearBraceAttack1061(game,hero,en,route,approved?.eventId||crypto.randomUUID(),options({
-   ...(hosted?{allowDragonfire:!!approved.dragonfire}:{}),
+   matronVeinEffect,...(hosted?{allowDragonfire:!!approved.dragonfire}:{}),
   }));}finally{damageDepth--}
   if(approved&&(!result||JSON.stringify(result)!==JSON.stringify(approved)))throw Error('Steel Spear Brace no longer matches the approved Enemy entry.');
   if(!result)continue;
@@ -1642,12 +1642,12 @@ async function travel(en,target){
   const intercepted=window.ascBattlefieldSupport1071.target(gg,...to.split(',').map(Number));
   const route=enemyEntryRoutes1074.get(en)?.keys;
   const vanished=!intercepted&&await lyraEnemyEntryReactionWindow(en);
-  if(en.hp>0)await steelSpearBrace1061(en,route);
+  if(en.hp>0)await steelSpearBrace1061(en,route,{matronVeinEffect:enemyTurns.findLast(turn=>turn.enemy===en)?.matronVeinEffect});
   if(intercepted||vanished||en.hp<=0)break;
  }
  delete en.enemyMovementEnded1074;await drain();return choose(en,true);
 }
-async function activate(en,{started=false,extra=false,statusAlreadyStarted=false,immediate=false}={}){
+async function activate(en,{started=false,extra=false,statusAlreadyStarted=false,immediate=false,matronVeinEffect}={}){
  const gg=G();if(!handles(en)||num(en.hp)<=0)return;let ownStatus=false;
  if(!started){
   if(!statusAlreadyStarted){
@@ -1664,7 +1664,7 @@ async function activate(en,{started=false,extra=false,statusAlreadyStarted=false
     ascStatus33627.enemyEnd(en,findE(en));return;
    }
   }
-  await begin(en,{immediate});
+  await begin(en,{immediate,matronVeinEffect});
  }
  try{
   if(num(en.hp)<=0)return;
@@ -2837,7 +2837,7 @@ async function resolvedHeroDamage(en,p,target,damage,{mark=true,actualTarget=tru
   const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(turn=>turn.enemy===en);
   if(turn?.game===game&&(!commander||turn.id===order.activationToken)){
    const hitId=enemyHitId1061(en,turn);
-   if(hitId)enemyAttack.duelistRiposte={hero:target.id,immediate:turn.immediate,hitId,
+   if(hitId)enemyAttack.duelistRiposte={hero:target.id,immediate:turn.immediate,matronVeinEffect:turn.matronVeinEffect,hitId,
     melee:true,attackResolved:true,heroHpBefore:before,heroHpAfter:after,...(commander?{command:order.proof}:{})};
   }
  }
@@ -2994,7 +2994,7 @@ async function resolveRageBeyondDeath1061(game,en,phaseTxnId,{loss,settle}){
 }
 function equipmentPhaseId(){return immediateJobId||window.ascRoomPhaseWorker33625?.id?.()}
 async function offerDuelistRapierRiposte1061(game,en,attack){
- const {hero,immediate,...hit}=attack;
+ const {hero,immediate,matronVeinEffect,...hit}=attack;
  const plan=W.duelistRapierRiposteReady(game,hero,en,{immediate});
  if(G()!==game||!plan||num(plan.unit.hp)!==hit.heroHpAfter)return;
  const spend={...hit,heroActionsBefore:Number(plan.unit.actions),attackOnlyActions:Number(plan.unit.attackOnlyActions||0)};
@@ -3014,7 +3014,7 @@ async function offerDuelistRapierRiposte1061(game,en,attack){
  if(G()!==game)return;
  let result;
  damageDepth++;
- try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate}))}finally{damageDepth--}
+ try{result=W.duelistRapierRiposte(game,hero,en,spend,options({immediate,matronVeinEffect}))}finally{damageDepth--}
  if(expected&&(!result||JSON.stringify(result.receipt)!==JSON.stringify(expected)))
   throw Error('Riposte Master no longer matches its authenticated Enemy Attack.');
  recordRiposteDragonfire1061(en,result?.receipt);
@@ -3604,7 +3604,7 @@ async function drainPendingEnemyEffects1061(elaraGroups){
    const en=W.find(gg,e.targetUid)?.en;
    const sweep=e.sourceId==='EN023';
    const durable=sweep||['Q039','Q057','Q060','Q072'].includes(e.sourceId);
-   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:!sweep,immediate:true})}
+   if(en&&(!durable||en.hp>0)){log(en.name+' immediately activates ('+e.ability+').');await activate(en,{extra:!sweep,immediate:true,matronVeinEffect:e.sourceId==='Q039'?e:undefined})}
    if(sweep&&G()===gg)window.ascEncounterEffects1070?.recordWolfRiderActivation?.(gg,e);
    else if(durable)W.state(gg).pending=W.state(gg).pending.filter(x=>x.id!==e.id);
   }
@@ -4652,7 +4652,7 @@ function captureBasicAttackEffects1061(resolve,followUp){
 }
 function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
- if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061){
+ if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061&&!frame.longbowVolleyTarget1061&&!frame.arrowStormTarget1061){
   if(announce)log(en.name+' is Hidden and cannot be targeted.');
   return null;
  }
@@ -5161,8 +5161,9 @@ function wrapAttack(name,identify){
     frame.paidLyraLocalCard1061={cardId:info.card.id,cardUid:info.card.uid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
    const area=heldArea1061;
    if(area?.game===G()&&area.cardId===printedId&&area.cardUid===cardUid&&W.find(G(),selectedEnemy)?.key===area.locationKey){
-    if(printedId==='H005-008'&&info.hero==='Rowan'){
-     frame.rainOfArrowsTarget1061=selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy);
+    if(['H005-004','H005-008','H005-020'].includes(printedId)&&info.hero==='Rowan'){
+     const targetField=printedId==='H005-004'?'longbowVolleyTarget1061':printedId==='H005-008'?'rainOfArrowsTarget1061':'arrowStormTarget1061';
+     frame[targetField]=selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy);
      frame.equipmentCardUid1061=cardUid;
     }else if(printedId==='H014-007'&&info.hero==='Mordren'){
      frame.corpseExplosionArea1061=true;
@@ -6286,7 +6287,7 @@ function installRoom(){
      const sweep=data.effect?.sourceId==='EN023';
      if(sweep)log(en.name+' immediately activates (Wolf Rider Sweep).');
      if(W.isFinalObjectiveAttack(data.effect))await resolveFinalObjectiveAttack(en,data.effect);
-     else await activate(en,{extra:!sweep,immediate:true});
+     else await activate(en,{extra:!sweep,immediate:true,matronVeinEffect:data.effect?.sourceId==='Q039'?data.effect:undefined});
      await drain();
      if(sweep)window.ascEncounterEffects1070?.recordWolfRiderActivation?.(G(),data.effect);
      delete G().enemyImmediateWorker1074;delete G().pendingEnemyEvents1074;delete G().pendingEnemyMoves1074;delete G().pendingEnemyHeroEffects1074;
@@ -6581,7 +6582,7 @@ function install(){
   if(echo?.offer(game,hero)&&!archmageEchoFreeCard1061(hero,card)){
    log('Choose or decline Spell Echo first.');return false;
   }
-  if(boundObjectiveRoom()&&hero==='Rowan'&&card?.id==='H005-008'&&!globalThis.ascHeroCardParity33611?.mastersHuntProof(hero))
+  if(boundObjectiveRoom()&&hero==='Rowan'&&['H005-004','H005-008','H005-020'].includes(card?.id)&&!globalThis.ascHeroCardParity33611?.mastersHuntProof(hero))
    return playRoomHeldArea1061(hero,card,()=>playWithAttackReceipts.apply(this,arguments));
   if(boundObjectiveRoom()&&hero==='Mordren'){
    if(Object.hasOwn(heldAreaCards1061,card?.id))return playRoomHeldArea1061(hero,card,()=>playWithAttackReceipts.apply(this,arguments));

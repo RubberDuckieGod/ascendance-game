@@ -59,7 +59,7 @@ function commandedAttackerCheckpoint(game,target,state,immediate){
   hitFromActivation(game,target,state.activationToken+'/1',false);
 }
 
-function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null,duelist=false,allowDragonfire=true,finalBellEffect=null}={}){
+function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=null,duelist=false,allowDragonfire=true,finalBellEffect=null,matronVeinEffect=null}={}){
  const immediate=immediateEnemyId!==null;
  const {enemyId,enemyKey,enemyHpBefore,hitId,heroHpBefore,heroHpAfter,route,beforeState,heroConditions,enemyConditions,command,heroActionsBefore,attackOnlyActions}=hit||{};
  const source=actor(game,enemyId);
@@ -110,7 +110,7 @@ function verify(game,hero,hit,{withRules=(_,apply)=>apply(),immediateEnemyId=nul
  if(duelist)defender.actions=heroActionsBefore;
  Object.assign(enemy,{hp:enemyHpBefore,conditions:structuredClone(enemyConditions),enemyState1074:structuredClone(beforeState)});
  const resolve=duelist?World.duelistRapierRiposte:World.steelLongswordRiposte;
- const result=withRules(trial,()=>resolve(trial,hero,enemy,hit,{immediate,finalBellEffect,dragonfireAttack:allowDragonfire}));
+ const result=withRules(trial,()=>resolve(trial,hero,enemy,hit,{immediate,finalBellEffect,matronVeinEffect,dragonfireAttack:allowDragonfire}));
  if(!result)return {error:duelist?'Riposte Master requires the equipped Duelist’s Rapier and an unused Reaction this Round.':
   'Riposte requires an eligible Hero wearing Steel Longsword with an unused Riposte this round.'};
  return {...result,credited:result.defeated&&!source.enemy.noXp1074&&!source.enemy.noLoot1074&&!source.enemy._killOwner32521};

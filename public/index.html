@@ -5539,7 +5539,7 @@ function attack(){
  if(ranged&&locationGrantsCover(t)&&!window.ascLightingLoot1061?.celestialAim(g,hero))log(`COVER: ${en.name} has Cover at ${t.name}. No numeric modifier is invented because the current source does not define one here.`);
  let totalIgnore=Math.max(Number(hc.ignore||0),Number(eqm.ignore||0));
  const remainingArmor=Math.max(0,effArmor(en)-totalIgnore);
- const markedBonus=hasCond(en,'Marked')&&Number(en.markedUntilRound||0)>=Number(g.round||0)?1:0;
+ const markedBonus=ascStatusRules33627.markedAttackBonus1061(g,hero,en);
  const withoutDeepQuiver=av+markedBonus-remainingArmor;
  let dmg=Math.max(1,withoutDeepQuiver);
  if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(en,dmg,{deepQuiverDamage1061:{withoutBonus:withoutDeepQuiver,minimum:1,armor:remainingArmor}});
@@ -5547,7 +5547,7 @@ function attack(){
  {
    const armorNow=Math.max(0,effArmor(en)-totalIgnore);
    const parts=[`Base/Equipment Attack ${activeAttackValue()}`];
-   if(markedBonus)parts.push(`Predator’s Mark +1`);
+   if(markedBonus)parts.push('Marked +1');
    if(hc.bonus)parts.push(`Hero Card ${hc.bonus>0?'+':''}${hc.bonus}`);if(eqm.bonus)parts.push(`Equipment ${eqm.bonus>0?'+':''}${eqm.bonus}`);if(totalIgnore)parts.push(totalIgnore===Infinity?'Ignore all Armor':`Ignore ${totalIgnore} Armor`);
    if(loc.mod)parts.push(`Location ${loc.mod>0?'+':''}${loc.mod}`);
    if(timeStop)parts.push(`Time Stop +${timeStop}`);
@@ -6353,7 +6353,7 @@ function playExtraCard(c){
  log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()
 }
 function rowanAreaActionCost1061(card,state,cost){
- return card.id==='H005-008'&&state.leylineDiscount32517?Math.max(1,cost-1):cost;
+ return ['H005-004','H005-008','H005-020'].includes(card.id)&&state.leylineDiscount32517?Math.max(1,cost-1):cost;
 }
 function renderExtraHand(){let p=$('#extraDeckPanel'),h=controlledHero();if(!p)return;if(!isRuntimeHero(h)||!isPartyHero(h)){p.style.display='none';return}p.style.display='block';let s=runtimeHeroState(h),d=HERO_RUNTIME_DATA[h];$('#extraDeckTitle').textContent=`${d.name} — Hero Deck`;$('#extraDeckSummary').textContent=`Deck ${s.deck.length} · Hand ${s.hand.length} · Discard ${s.discard.length}`;let b=$('#runtimeHeroHand');b.innerHTML='';s.hand.forEach(c=>{let x=document.createElement('button');let cost=rowanAreaActionCost1061(c,s,extraCardActionCost32611(h,c,s));x.textContent=`${c.name} · ${cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';x.disabled=!(mpCanControl(h)&&g.phase==='Hero Phase'&&s.actions>=cost&&!busy()&&c.speed==='Action');x.onmouseenter=ev=>{let tip=$('#cardTip'),flavor=String(c?.flavor||'').trim();tip.innerHTML=`<div class="ctName">${c.name}</div><div class="ctMeta">${d.name} · ${c.category} · ${c.speed} · Cost ${cost}</div><div class="ctRules">${c.rules}</div>${flavor?`<div class="ctFlavor">${flavor}</div>`:''}`;tip.style.display='block';moveCardTip(ev)};x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(!x.disabled)x.onclick=()=>(window.ascPlayTargetedHandAttack||playExtraCard)(c);b.appendChild(x)})}
 
@@ -6607,12 +6607,21 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
   q=extraChooseFrom(targets,c.name+': choose one Enemy');
   if(!q){if(!targets.length)log(c.name+': no legal Enemy target.');return false}
   rs=[q];
- }else if(c.id==='H005-008'){
-  const sites=ascEnemyWorld1074.rainOfArrowsSites1061(g,h),declared=window.ascTakeHandLocationAttack?.(h,c)?.site;
+ }else if(c.id==='H005-004'){
+  if(!local.length){log(`${c.name}: no Enemy in Rowan’s Location.`);return false}
+  const origin=ascEnemyWorld1074.key(heroPos(h));
+  return window.ascEnemyRuntime1074.withHeldArea1061(g,c,origin,()=>{
+   for(const target of local)if(target.en.hp>0)extraAttackOnce(h,c,target);
+   return true;
+  });
+ }else if(c.id==='H005-008'||c.id==='H005-020'){
+  const sites=ascEnemyWorld1074.rowanRangedAreaSites1061(g,h),declared=window.ascTakeHandLocationAttack?.(h,c)?.site;
   const site=declared?sites.find(({k,t})=>k===declared.k&&t===declared.t):sites.length===1?sites[0]:null;
   if(!site)return false;
   return window.ascEnemyRuntime1074.withHeldArea1061(g,c,site.k,()=>{
-   for(const en of livingEnemies(site.t))extraAttackOnce(h,c,{en,t:site.t,dist:site.dist},1);
+   const targets=livingEnemies(site.t),storm=c.id==='H005-020';
+   for(const en of targets)if(en.hp>0)extraAttackOnce(h,c,{en,t:site.t,dist:site.dist},storm?2:1);
+   if(storm&&!(mpMode==='remote'&&mpRoom))for(const en of targets)ascEnemyWorld1074.arrowStormMark1061(g,en,{log});
    return true;
   });
  }else if(cap)rs=frostNova??chooseMany(pool,Number(cap[1]));
@@ -6678,7 +6687,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  return true
 }
 const _playExtraCard317=playExtraCard;
-playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;const will=prepareLocalAscendantWill1061(h,c);if(!auditedExtraAttack(h,c))return;if(h==='Vaelis'&&c.id==='H004-002'&&g.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===c.uid)return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack'&&c.id!=='H005-020')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;const will=prepareLocalAscendantWill1061(h,c);if(!auditedExtraAttack(h,c))return;if(h==='Vaelis'&&c.id==='H004-002'&&g.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===c.uid)return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
@@ -9188,7 +9197,6 @@ auditedExtraAttack=function(h,c){let id=c.id,st=runtimeHeroState(h),before=[];fo
    else attack();
   }
  }
- if(id==='H005-020')for(const x of damaged)if(x.en.hp>0){addCond(x.en,'Marked');x.en.markedUntilRound=g.round}
  if(id==='H007-001'&&damaged.length){let x=damaged[0],hp=heroPos(h),ep=tileXY(x.t);if(graphDistance(hp.x,hp.y,ep[0],ep[1])===1&&x.en.hp>0&&ascEnemyRuntime1074.forceEnemy(x.en,key(hp.x,hp.y),h))log(`Thorn Whip pulls ${x.en.name} into ${extraTileForHero(h).name}.`)}
  if(id==='H007-020'){st.avatarArmor32526=2;st.avatarUntilRound32526=g.round+1;removeHeroCondition(h,'Rooted');removeHeroCondition(h,'Slowed')}
  if(id==='H008-006'&&killed.length){let opts=extraLegalEnemyTargets(h,{...c,range:'Within 2 Connections'});let z=extraChooseFrom(opts,'Echoing Strike: choose another Enemy',true);if(z){const attack=()=>extraBasicAttackAgainst(h,z,'Echoing Strike');if(window.ascEnemyRuntime1074?.withEtchedCardContinuation)ascEnemyRuntime1074.withEtchedCardContinuation(h,c,z.en,killed[0].en,attack);else attack()}}
@@ -9377,9 +9385,9 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
 // ===== 3.25.32 ELARA / ROWAN Q001 PLAYTEST FIXES =====
 (function(){
  const V='3.25.32';
- function markedBonus32532(en){return en&&hasCond(en,'Marked')&&Number(en.markedUntilRound||0)>=Number(g.round||0)?1:0}
+ function markedBonus32532(en,hero){return ascStatusRules33627.markedAttackBonus1061(g,hero,en)}
  function bonusText32532(parts){parts=parts.filter(Boolean);return parts.length?` [Bonuses: ${parts.join('; ')}]`:''}
- function extraAttackParts32532(h,cardBonus,en){let parts=[];if(heroHasCondition(h,'Inspired'))parts.push('Inspired +1');if(heroHasCondition(h,'Weakened'))parts.push('Weakened -1');if(cardBonus)parts.push(`Card/ability ${cardBonus>0?'+':''}${cardBonus}`);if(markedBonus32532(en))parts.push(`Predator's Mark +1`);let st=(typeof heroRuntimeState32526==='function')?heroRuntimeState32526(h):null;if(st?.nextAttackBonus)parts.push(`Next Attack +${st.nextAttackBonus}`);if(st?.cassianAttackBuffUntilRound>=g.round)parts.push('Cassian buff +1');return parts}
+ function extraAttackParts32532(h,cardBonus,en){let parts=[];if(heroHasCondition(h,'Inspired'))parts.push('Inspired +1');if(heroHasCondition(h,'Weakened'))parts.push('Weakened -1');if(cardBonus)parts.push(`Card/ability ${cardBonus>0?'+':''}${cardBonus}`);if(markedBonus32532(en,h))parts.push('Marked +1');let st=(typeof heroRuntimeState32526==='function')?heroRuntimeState32526(h):null;if(st?.nextAttackBonus)parts.push(`Next Attack +${st.nextAttackBonus}`);if(st?.cassianAttackBuffUntilRound>=g.round)parts.push('Cassian buff +1');return parts}
 
  // Workbook Predator's Mark: attacks against the Marked Enemy gain +1 Attack until end of round.
  const _runtimeHeroAttackEnemy32532=runtimeHeroAttackEnemy;
@@ -9387,8 +9395,8 @@ extraEnemyEntryReactionWindow=async function(en,p,route){let t=p?.t||g.tiles[key
    if(!q?.en)return _runtimeHeroAttackEnemy32532(h,c,q,bonus,ignoreArmor);
    const mechanics=globalThis.ascMechanicsRules33621,sacrifice=mechanics?.sacrificialPower?.(g,h);
    const rowanMinimum=globalThis.ascEnemyHeroAttack1074?.paidRecurveBowCard1061(c?.id)?.minimum??0;
-   const minimum=['H005-008','H014-004','H014-007'].includes(c?.id)||mechanics?.mordrenSpell1061(c?.id)?1:rowanMinimum;
-   let mark=markedBonus32532(q.en),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(minimum,av-arm);
+   const minimum=['H005-004','H005-008','H005-020','H014-004','H014-007'].includes(c?.id)||mechanics?.mordrenSpell1061(c?.id)?1:rowanMinimum;
+   let mark=markedBonus32532(q.en,h),av=extraAttack(h)+bonus+mark,arm=Math.max(0,effArmor(q.en)-ignoreArmor),dmg=Math.max(minimum,av-arm);
    clearHiddenOnAttack(h);
    if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(q.en,dmg,{deepQuiverDamage1061:{withoutBonus:av-arm,minimum,armor:arm}});else q.en.hp=Math.max(0,q.en.hp-dmg);
    const appliedSacrifice=sacrifice&&!mechanics.sacrificialPower(g,h)?4:0;
@@ -10829,7 +10837,7 @@ if(typeof addHeroCondition==='function'){
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
  function handAttackLocations(hero,card){
-  if(card.id==='H005-008')return ascEnemyWorld1074.rainOfArrowsSites1061(g,hero);
+  if(card.id==='H005-008'||card.id==='H005-020')return ascEnemyWorld1074.rowanRangedAreaSites1061(g,hero);
   if(card.id==='H014-004')return [...ascEnemyWorld1074.graveBurstSites1061(g,hero)]
    .map(([k,dist])=>({k,dist,t:g.tiles[k]}));
   if(card.id==='H014-007'){
@@ -12409,20 +12417,6 @@ body[data-asc-adventure-active="1"] #partyLobby32716{display:none!important}
  const oldMp=mpHandleMessage;
  mpHandleMessage=function(m){if(m?.room===mpRoom&&m.type==='ADVENTURE_START')lockPartyScaling();return oldMp.apply(this,arguments)};
 
- const oldAtk=auditedExtraAttack;
- auditedExtraAttack=function(h,c){
-   if(c?.id!=='H005-020')return oldAtk.apply(this,arguments);
-   const loc=window.ascTakeHandLocationAttack?.(h,c)?.site||chooseExtraLocation(h,c,true);if(!loc)return false;
-   const targets=livingEnemies(loc.t).map(en=>({en,t:loc.t,dist:loc.dist}));
-   if(!targets.length){log('Arrow Storm: chosen Location has no living Enemies.');return false}
-   const before=targets.map(q=>({name:q.en.name,hp:q.en.hp,armor:effArmor(q.en)}));
-   for(const q of [...targets])runtimeHeroAttackEnemy(h,c,q,2,0);
-   const survivors=[];
-   for(const q of targets)if(q.en.hp>0){addCond(q.en,'Marked');q.en.markedUntilRound=g.round;survivors.push(q.en.name)}
-   log(`Arrow Storm: ${heroDisplayName(h)} attacks every Enemy in ${loc.t.name} with +2 Attack${survivors.length?`; survivors Marked: ${survivors.join(', ')}`:''}.`);
-   diag('ARROW_STORM_RESOLVED',{hero:h,location:loc.t.name,before,after:targets.map(q=>({name:q.en.name,hp:q.en.hp})),survivors});
-   return true;
- };
  window.ascendance32760=()=>({build:V,party:finalParty(),lockedParty:g?.initialPartyRoster32760||null,q001Scale:g?.campaign?.q001?{setupDone:g.campaign.q001.setupDone,extras:g.campaign.q001.setupScaleExtras32760,locked:g.campaign.q001.setupScaleLocked32760}:null});
  window.ASCENDANCE_BUILD=V;
 })();
@@ -13330,7 +13324,7 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        window.ascHeroCardParity33611?.reservePerfectFormCombat?.(data.id,weaponAttack33621.perfectFormAttack1061);
      if(weaponAttack33621?.mastersHunt1061)window.ascHeroCardParity33611?.reserveMastersHuntCombat?.(data.id,weaponAttack33621.mastersHunt1061);
      if(weaponAttack33621?.arcaneMissile1061)window.ascEnemyRuntime1074?.reserveArcaneMissile1061(data.id);
-     if(weaponAttack33621?.corpseExplosion1061||weaponAttack33621?.graveBurst1061||weaponAttack33621?.rainOfArrows1061)
+     if(weaponAttack33621?.corpseExplosion1061||weaponAttack33621?.graveBurst1061||weaponAttack33621?.rainOfArrows1061||weaponAttack33621?.longbowVolley1061||weaponAttack33621?.arrowStorm1061)
        window.ascEnemyRuntime1074?.reserveHeldAreaCombat1061(data.id);
      if(weaponAttack33621?.mordrenSpell1061)window.ascEnemyRuntime1074?.reserveMordrenSpell1061(data.id);
      if(data.enemyEvents1074.some(event=>event.attack?.sacrificialPower1061))window.ascEnemyRuntime1074?.reserveSacrificialAttack1061(data.id);
