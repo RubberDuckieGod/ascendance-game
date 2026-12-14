@@ -1239,6 +1239,9 @@ function resolve(current,p,choices={},env={}){
  if(id===boarCharge&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
     merchantRules().eligibleEncounterIndex([p.card],t)!==0))
   return {error:'Resolve Boar Charge at the acting Hero’s revealed Forest or Plains Location.'};
+ // New draws enforce printed terrain. A previously held copy can still settle at its revealed origin.
+ if(id==='EN017'&&(t.revealed===false||t.unrevealed||t.faceDown))
+  return {error:"Resolve Saboteur's Cache at its revealed Encounter Location."};
  if(protectedHazard(id)&&(t.revealed===false||t.unrevealed||t.faceDown||
     id!=='EN091'&&at(pos(g,actor))!==k))return {error:p.card.name+' requires the acting Hero’s revealed Encounter Location.'};
  if(id==='EN016'&&(t.revealed===false||t.unrevealed||t.faceDown||at(pos(g,actor))!==k||
@@ -1539,7 +1542,22 @@ function resolve(current,p,choices={},env={}){
     patrol.start(g,{...p,hero:actor,encounterSerial33621:serial},receipt,spawned,{toll:price});
     break;
    }
-   case 'EN017':if(n===0)item(actor);else gold(20);break;
+   case 'EN017':
+    if(n===1)gold(20);
+    else{
+     const firstVisit=firstVisitRules(),draw=firstVisit.partyLootDraw(g,t,all,ctx.random);
+     const prefix='saboteurs-cache-loot:';
+     const key=draw&&prefix+draw.id;
+     if(Object.keys(choices).some(k=>k.startsWith(prefix)&&(k!==key||!draw.heroes.includes(choices[k]))))
+      throw {error:"Saboteur's Cache recipient or available Loot changed. Review the Encounter again."};
+     if(!draw){log('No source-matched Loot remains.');break;}
+     const name=LOOT[draw.id].name;
+     const recipient=hero(key,'Choose which Hero takes '+name+'.',draw.heroes);
+     const reward=firstVisit.drawRewardLoot(g,t,recipient,1,draw.id,ctx.random,'No source-matched Loot remains.');
+     if(reward.error)throw reward;
+     log(recipient+' draws '+name+'.');
+    }
+    break;
    case 'EN020':
     if(n===1){
      const eligible=all.filter(h=>S.conditions(body(g,h)).some(condition=>S.name(condition)));

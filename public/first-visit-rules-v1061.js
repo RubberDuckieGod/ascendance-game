@@ -465,6 +465,20 @@ function workshopReward(g,tile,hero,choice,{random=Math.random}={}){
  return result.error?result:{name,choice,...result};
 }
 const canDrawRewardLoot=(stock,count)=>stock.reduce((n,row)=>n+Math.min(row.stock,row.room),0)>=count;
+function partyLootDraw(g,tile,heroes,random){
+ const stock=new Map();
+ for(const hero of heroes){
+  for(const {id,stock:copies} of siteRewardLoot(g,tile,hero,null)){
+   if(!stock.has(id))stock.set(id,{id,copies,heroes:[]});
+   stock.get(id).heroes.push(hero);
+  }
+ }
+ const available=[...stock.values()];
+ const total=available.reduce((sum,row)=>sum+row.copies,0);
+ if(!total)return null;
+ let index=pickRewardIndex(total,random);
+ return index<0?null:available.find(row=>(index-=row.copies)<0);
+}
 function drawRewardLoot(g,tile,hero,count,exactId,random,unavailable){
  const stock=siteRewardLoot(g,tile,hero,exactId);
  if(!canDrawRewardLoot(stock,count))return {error:unavailable};
@@ -1274,5 +1288,5 @@ function arrivalPending(g,hero,key){
   (rec.stage==='waiting'||rec.stage==='ready'&&ready(g,rec)));
 }
 function audit(){return {catalog:Object.keys(catalog).length,named:Object.values(catalog).filter(x=>x.title).length,automated:Object.keys(plans).length,referenceOnly:Object.values(catalog).filter(x=>x.title&&!plans[x.id]).map(x=>x.id)}}
-return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,settleEncounterReward,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
+return {ordinaryRewardEquipment,drawRewardEquipment,drawRewardLoot,partyLootDraw,ritualCircle,ritualTokens,ritualSearchBlocked,ritualRoundSites,ritualRoundEnd,ritualReveal,ritualRevealChoice,ritualDisruptError,preserveRitualCircle,portalStabilizer,isRevealedPortal,portalCraftOffer,q035PortalActivation,portalTargets,preservePortalStabilizer,catalog,plans,scope,rows,store,entry,finish,seed,setupDeferred,campaignState,campaignUsed,sacredForgeDiscovered,rememberSacredForge,serviceChoices,serviceAvailable,serviceSiteOpen,ordinaryChoices,gateOptions,gateNeeded,reconcile,expireReserved,expireLocation,preserve,offers,execute,audit,clear,here,blocking,arrivalPending,cacheName,cacheLootFits,cacheReward,cacheRewardLog,headstoneEntry,headstoneCanBegin,headstoneSearchIds,afterEncounterReward,afterEncounterRewardName,settleEncounterReward,rockyPassSearchSource,rockyPassFallback,workshopName,workshopOptions,workshopReward,workshopRewardLog,depositName,depositOptions,depositReward,depositRewardLog,oakReveal,oakEntry,oakOffers,chooseOak,wisdomAvailable,rerollOakWisdom,preserveOak};
 });
