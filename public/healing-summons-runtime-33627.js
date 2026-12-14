@@ -202,7 +202,7 @@ function markers(){
   for(const id of ['pass32521','end']){const control=document.getElementById(id);if(control)control.disabled=true}
   const targets=finale.footwork?[]:R.perfectFinaleTargets(g,h)
    .filter(target=>R.perfectFinaleAttack(g,h,{finaleId:finale.id,enemyId:target.id}));
-  const moves=finale.footwork?R.perfectFinaleFootworkMoves(g,h):finale.steps<2?R.perfectFinaleMoves(g,h):[];
+  const moves=finale.footwork?R.perfectFinaleFootworkMoves(g,h):finale.steps<2?R.perfectFinaleMoves(g,h,0,{caveInMove:true}):[];
   const snapshot=JSON.stringify([finale.id,finale.steps,finale.attacked.length,finale.footwork?.id,blocked,
    targets.map(target=>[target.id,target.en.name]),moves.map(move=>[move.key,move.t.name,move.cost])]);
   if(!finaleControls){
@@ -943,7 +943,7 @@ async function playChosenCard(card,h,choices){
  if(card.id==='H015-020'){
   if(R.perfectFinaleUsed(g)){log('Perfect Finale has already been used this Quest.');return {error:'Perfect Finale has already been used this Quest.'}}
   const cost=Math.max(0,3-Math.max(0,Number(R.body(g,h)?.nextCardDiscount)||0));
-  const destinations=R.perfectFinaleMoves(g,h,cost);
+  const destinations=R.perfectFinaleMoves(g,h,cost,{caveInMove:true});
   if(!destinations.length){log('Perfect Finale needs a legal connected revealed Location and enough Actions to enter it.');return {error:'No eligible Perfect Finale Move.'}}
   const first=await choose(destinations,'Perfect Finale: choose the first connected revealed Location (Cancel keeps the card)',entry=>entry.t.name+(entry.cost?' · '+entry.cost+' extra Action'+(entry.cost===1?'':'s'):''),true);
   if(!first)return {cancelled:true};

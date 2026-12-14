@@ -2092,6 +2092,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   const campaign=fs.readFileSync(path.join(root,'campaign56-3350.js'),'utf8');
   Object.assign(box,{
    chooseEnemyTarget:()=>box.heroTarget(target),heroPos:hero=>S.position(game,hero),campaignBoundRoom:()=>false,
+   ascStatusRules33627:S,ascEnemyWorld1074:W,
    enemyAttackValue322:enemy=>enemy.attack,log56:line=>log.push(line),render(){},mpScheduleState(){},
    damageHeroBy:(hero,damage)=>S.heroDamage(game,hero,damage),
    ascEnemyRuntime1074:{unyieldingStandRedirect1061:box.unyieldingStandRedirect1061,
@@ -30392,4 +30393,32 @@ test('H001-014 Hold Fast pays once, blocks Dorga in authenticated Enemy Phase, a
  const expired=(await rejoined.canonical()).data.game;
  assert.equal(S.holdFast1061(expired),null);
  assert.equal(S.has(expired.lyra,'Inspired'),false);
+});
+
+test('SD043 scripted Q066 Vizier Attack spends Prepared Position after actual damage and keeps it through prevention',async()=>{
+ for(const scenario of [
+  {prepared:false,armorBuff:0,barrier:false,expected:8},
+  {prepared:true,armorBuff:0,barrier:false,expected:7},
+  {prepared:true,armorBuff:7,barrier:false,expected:1},
+  {prepared:true,armorBuff:7,barrier:true,expected:0},
+ ]){
+  const game=fixture('E120',{setup(g){
+   rowanDodgeFixture(g);
+   Object.assign(g.campaign,{currentQuest:'Q066',activeEvent:'WE022',questStatus:{Q066:'Available'}});
+   Object.assign(g.tiles['0,0'],{id:'L223',name:'Palace of Noon',terrain:'Ruins',revealed:true});
+   Object.assign(g.tiles['1,0'],{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',revealed:true});
+   g.heroHand=[];
+   const rowan=S.body(g,'Rowan');
+   Object.assign(rowan,{x:1,hp:25,maxHp:25,hand:[],conditions:scenario.barrier?[{name:'Barrier',remaining:2}]:[],
+    locationArmorBuff:scenario.armorBuff,locationArmorBuffExpiresRound:g.round});
+  }});
+  if(scenario.prepared)assert.ok(S.grantPreparedPosition(game,'1,0'));
+  const observed=await resolvePrintedDodgeAttack(game,{target:'Rowan',scriptedLabel:'Q066 final Mirror Ward'});
+  const rowan=S.body(game,'Rowan');
+  assert.equal(rowan.hp,25-scenario.expected,observed.log.join('\n'));
+  assert.equal(S.preparedPositionArmor(game,'Rowan'),Number(scenario.prepared&&scenario.expected===0));
+  if(scenario.prepared)assert.deepEqual(S.preparedPositionReceipt(game,'1,0').used,scenario.expected?['Rowan']:[]);
+  if(scenario.barrier)assert.deepEqual(rowan.conditions,[{name:'Barrier',remaining:1}]);
+  assert.match(observed.log.find(line=>line.startsWith('Q066 final Mirror Ward'))||'',new RegExp(`= ${scenario.expected} damage`));
+ }
 });

@@ -408,7 +408,7 @@ function previewBase(g,h,args={}){
   const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
   if(turnHero!==h||g.passedHeroes32521?.[h])return {error:'Play Perfect Finale during Lucien’s turn.'};
   if(perfectFinaleUsed(g))return {error:'Perfect Finale has already been used this Quest.'};
-  const move=perfectFinaleMoves(g,h,cost).find(row=>row.key===args.tileKey);
+  const move=perfectFinaleMoves(g,h,cost,{caveInMove:true}).find(row=>row.key===args.tileKey);
   if(!move)return {error:'Choose a legal connected revealed Location and have enough Actions for its entry cost.'};
   return {card:hand[index],index,cost,move};
  }
@@ -2491,7 +2491,7 @@ const fancyFootworkKey='Lucien::Fancy Footwork';
 function perfectFinaleFootworkMoves(g,h,offer=perfectFinaleReceipt(g,h)?.footwork){
  if(!offer||key(position(g,h))!==offer.tileKey||g.heroAbilityRuntime3362?.round?.[fancyFootworkKey]===g.round)return [];
  if(enemyRules1074().S.wearWeapon(g,h,'EQ011'))return [];
- return perfectFinaleMoves(g,h,0,{damagedEnemyId:offer.enemyId});
+ return perfectFinaleMoves(g,h,0,{damagedEnemyId:offer.enemyId,caveInMove:true});
 }
 function continuePerfectFinale(g,h,args={},context={}){
  const b=body(g,h),receipt=perfectFinaleReceipt(g,h);
@@ -2507,7 +2507,7 @@ function continuePerfectFinale(g,h,args={},context={}){
   return perfectFinaleHop(g,h,receipt,move,args,context,{footwork:true});
  }
  if(args.tileKey===null){delete b.perfectFinale1061;return {finished:true}}
- const move=receipt.steps<2&&perfectFinaleMoves(g,h).find(row=>row.key===args.tileKey);
+ const move=receipt.steps<2&&perfectFinaleMoves(g,h,0,{caveInMove:true}).find(row=>row.key===args.tileKey);
  if(!move)return {error:'Choose an affordable connected revealed Location for the second Move.'};
  return perfectFinaleHop(g,h,receipt,move,args,context);
 }
