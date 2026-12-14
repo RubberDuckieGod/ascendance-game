@@ -281,13 +281,22 @@ function moveError(g,h,ignoreEngaged=false){const b=body(g,h),c=conditions(g,h),
 function miraTargets(g,h,id){
  const spec=MIRA_ATTACKS[id],origin=key(position(g,h));if(!spec||!g.tiles?.[origin])return [];
  const attack=heroAttackRules(),card=attack?.arcaneBallistaMiraCard(id)&&attack.arcaneBallistaCopy(g,h)&&body(g,h)?.hand?.find(row=>row.id===id);
+ const W=id==='H010-002'?enemyRules1074():null;
  const visited=new Map([[origin,0]]),queue=[origin];
  for(const k of queue){const d=visited.get(k);if(d>=spec.range)continue;const [x,y]=k.split(',').map(Number),t=g.tiles[k];
+  if(W){
+   for(const edge of W.edges(g,k)){
+    const tile=g.tiles[edge.key];
+    if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown||edge.blocked||edge.fractured||visited.has(edge.key))continue;
+    visited.set(edge.key,d+1);queue.push(edge.key);
+   }
+   continue;
+  }
   for(const [dx,dy,edge,opp]of [[1,0,'E','W'],[-1,0,'W','E'],[0,1,'S','N'],[0,-1,'N','S']]){const next=(x+dx)+','+(y+dy),n=g.tiles[next];if(n&&n.revealed!==false&&!n.unrevealed&&t.edges?.[edge]&&n.edges?.[opp]&&!visited.has(next)){visited.set(next,d+1);queue.push(next)}}}
  return [...visited].flatMap(([tileKey,d])=>{
   const tile=g.tiles[tileKey];
   if(card&&!attack.arcaneBallistaPlan(g,h,{card,tileKey})||spec.ranged&&d>lighting().attackRange(g,h,spec.range,g.tiles[origin],tile))return [];
-  return (tile.enemies||[]).flatMap((en,index)=>Number(en.hp)>0&&(!(card||id==='H010-008')||!enemyRules1074().S.isConcealed(en))?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]);
+  return (tile.enemies||[]).flatMap((en,index)=>Number(en.hp)>0&&(!(card||id==='H010-008'||id==='H010-002')||!enemyRules1074().S.isConcealed(en))?[{tileKey,index,id:String(en.roomEnemyId3301||en.uid||en.id||en.type||''),name:en.name||en.id||en.type,d}]:[]);
  });
 }
 function miraTarget(g,ref){
@@ -377,10 +386,13 @@ function previewBase(g,h,args={}){
   const primary=spec.area?null:pool.find(q=>matches(q,args.target));const targets=spec.area?pool:primary?[primary]:[];
   if(!targets.length)return {error:'Choose an eligible living Enemy within the printed connected range.'};
   let secondary=null;if(args.cardId==='H010-007'){const others=pool.filter(q=>q.tileKey===primary.tileKey&&!matches(q,primary));if(others.length){secondary=others.find(q=>matches(q,args.secondary));if(!secondary)return {error:'Choose a different Enemy in the primary target’s Location.'}}}
-  let discardUid=null;if(args.cardId==='H010-002'&&args.discardUid!=null){if(typeof args.discardUid!=='string'||!hand.some((c,i)=>i!==index&&String(c.uid||'')===args.discardUid))return {error:'Choose a different card actually in Mira’s hand.'};discardUid=args.discardUid}
+  if(args.cardId==='H010-002'){
+   if(!args.cardUid||hand.filter(card=>card.uid===args.cardUid).length!==1)return {error:'Choose the exact Repeating Shot card from Mira’s hand.'};
+   if(args.discardUid!=null)return {error:'Choose the Repeating Shot discard only after its Attack resolves.'};
+  }
   const ballista=usesBallista&&attack.arcaneBallistaPlan(g,h,{card:hand[index],tileKey:primary?.tileKey});
   if(usesBallista&&(!ballista||args.cardUid!==ballista.cardUid))return {error:'Choose the exact held Attack card and an Enemy within its connected range.'};
-  return {card:hand[index],index,cost,originKey,targets,secondary,discardUid,ballista};
+  return {card:hand[index],index,cost,originKey,targets,secondary,ballista};
  }
  if(args.cardId==='H010-015'){const tileKey=args.tileKey;if(!options.locations.some(q=>q.key===tileKey))return {error:'Choose a connected revealed Location.'};const error=moveError(g,h,true);if(error)return {error};return {card:hand[index],index,cost,originKey,tileKey};}
  if(args.cardId==='H010-016'){
@@ -1465,6 +1477,17 @@ function livingArrowBloom(g,actor,tileKey,eventId,context={}){
 function resolveChoice(g,actor,args={},context={}){
  const queue=passiveChoices(g,actor),q=queue[0];if(!q||q.id!==args.choiceId||q.actor!==actor||q.round!==g.round)return {error:'Choose the current healing passive owned by this acting Hero.'};
  const done=result=>{queue.shift();return {...result,pendingChoices:queue.length>0,entryPending:!!g.healingEntries33627?.[actor]}};
+ if(q.type==='repeatingShot1061'){
+  if(actor!=='Mira'||!alive(g,actor)||g.phase!=='Hero Phase'||(g.roomAuthority3300?.turnHero??g.activeHero)!==actor)
+   return {error:'Finish Repeating Shot during its owner’s turn.'};
+  if(args.discardUid===null)return done({declined:true});
+  const hand=body(g,actor).hand;
+  const candidates=typeof args.discardUid==='string'&&args.discardUid?hand.filter(card=>card.uid===args.discardUid):[];
+  if(candidates.length!==1)return {error:'Choose one physical card from Mira’s current hand, or keep your hand.'};
+  (body(g,actor).discard??=[]).push(hand.splice(hand.indexOf(candidates[0]),1)[0]);
+  draw(g,actor,1);
+  return done({discarded:true,cardUid:args.discardUid});
+ }
  if(q.type==='moveCardBenefit')return resolveMoveCardBenefit(g,actor,q,args,context,done);
  if(isLyraStrikeMove1061(q)){
   const name=lyraStrikeFollowUp1061(q.cardId||'H002-016')?.name;
@@ -2309,7 +2332,11 @@ function creditSummonDefeat(g,h,enemy,label,context){
 function grandReceipt(g,h){return h==='Mira'?(body(g,h)?.grandInvention1068||body(g,h)?.miraAttack1069):null}
 function completeGrand(g,h,id){
  const receipt=grandReceipt(g,h);if(!receipt||receipt.id!==id)return false;const b=body(g,h);
- if(receipt.discardUid){const index=b.hand.findIndex(c=>String(c.uid||'')===receipt.discardUid);if(index>=0){(b.discard??=[]).push(b.hand.splice(index,1)[0]);draw(g,h,1)}}
+ if(Object.hasOwn(receipt,'discardUid')){
+  const index=receipt.discardUid?b.hand.findIndex(c=>String(c.uid||'')===receipt.discardUid):-1;
+  if(index>=0){(b.discard??=[]).push(b.hand.splice(index,1)[0]);draw(g,h,1)}
+ }else if(receipt.card?.id==='H010-002'&&b.hand.some(card=>card.uid))
+  queueChoice(g,h,{type:'repeatingShot1061',key:'H010-002:'+id,label:'Repeating Shot'});
  delete b.grandInvention1068;delete b.miraAttack1069;return true;
 }
 function miraAttackPlan(g,h,receipt,ref){
@@ -2443,7 +2470,7 @@ function playCard(g,h,args={},context={}){
  }
  if(MIRA_ATTACKS[args.cardId]){
   b.attackOnlyActions=Math.max(0,Number(b.attackOnlyActions||0)-plan.cost);
-  b.miraAttack1069={id:context.commandId||'MIRA-'+g.round+'-'+String(card.uid||card.id),card:{...card},tileKey:plan.originKey,targets:plan.targets,secondary:plan.secondary,discardUid:plan.discardUid,round:g.round,attack1069:true,
+  b.miraAttack1069={id:context.commandId||'MIRA-'+g.round+'-'+String(card.uid||card.id),card:{...card},tileKey:plan.originKey,targets:plan.targets,secondary:plan.secondary,round:g.round,attack1069:true,
    ...(plan.ballista?{ballista:plan.ballista}:{})};
   return finish({cardId:args.cardId,cost:plan.cost,grandAttack:true});
  }

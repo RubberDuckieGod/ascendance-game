@@ -1738,3 +1738,63 @@ for(const [level,worn] of [[1,true],[1,false],[4,true]])test(`EQ141 Veyra’s pa
  S.end(target,{token:'before-next-activation'});
  assert.equal(S.has(target,'Weakened'),false);
 });
+
+function miraPhysicalCardGame(id){
+ const g=game();g.partyHeroes=['Mira','Aldric'];g.activeHero='Mira';
+ const card={id,uid:'physical-mira-card',name:R.CARDS[id].name,cost:R.CARDS[id].cost,speed:'Action'};
+ g.heroRuntimeStates.Mira={x:0,y:0,hp:8,actions:3,hand:[card,{id:'H010-009',uid:'physical-turret-card'}],
+  deck:[{id:'H010-001',uid:'drawn-first'},{id:'H010-003',uid:'drawn-second'}],discard:[],conditions:[]};
+ for(let x=0;x<5;x++){
+  g.tiles[x+',0']={name:'Site '+x,revealed:true,edges:{W:x>0,E:x<4},enemies:x<3?[]:[
+   {id:'E001',roomEnemyId3301:'range-'+x,hp:12,conditions:[]}]};
+ }
+ return {g,card,actor:g.heroRuntimeStates.Mira};
+}
+test('H010-002 Repeating Shot rejects sealed routes and resolves a physical choice only after completion',()=>{
+ const {g,card,actor}=miraPhysicalCardGame('H010-002');
+ const targets=()=>R.miraTargets(g,'Mira',card.id);
+ assert.deepEqual(targets().map(row=>row.d),[3]);
+ const [target]=targets();
+ g.tiles['1,0'].edges.E={open:true,blocked:true};assert.deepEqual(targets(),[]);
+ g.tiles['1,0'].edges.E=true;g.tiles['2,0'].faceDown=true;assert.deepEqual(targets(),[]);
+ delete g.tiles['2,0'].faceDown;
+ g.tiles['3,0'].enemies[0].conditions=['Hidden'];assert.deepEqual(targets(),[]);
+ g.tiles['3,0'].enemies[0].conditions=[];
+ assert.match(R.preview(g,'Mira',{cardId:card.id,target}).error,/exact Repeating Shot/);
+ const args={cardId:card.id,cardUid:card.uid,target};
+ const result=R.playCard(g,'Mira',args,{commandId:'paid-shot'});
+ assert.equal(result.cost,1);assert.equal(actor.actions,2);assert.deepEqual(actor.discard,[card]);
+ assert.equal(R.passiveChoices(g,'Mira').length,0);
+ assert.equal(R.completeGrand(g,'Mira','paid-shot'),true);assert.equal(R.completeGrand(g,'Mira','paid-shot'),false);
+ const held=JSON.parse(JSON.stringify(g)),[choice]=R.passiveChoices(held,'Mira');
+ const current=held.heroRuntimeStates.Mira;
+ assert.match(R.resolveChoice(held,'Mira',{choiceId:choice.id,discardUid:card.uid}).error,/one physical card/);
+ assert.equal(R.resolveChoice(held,'Mira',{choiceId:choice.id,discardUid:'physical-turret-card'}).discarded,true);
+ assert.deepEqual(current.discard.map(card=>card.uid),['physical-mira-card','physical-turret-card']);
+ assert.deepEqual(current.hand.map(card=>card.uid),['drawn-first']);
+ assert.deepEqual(current.deck.map(card=>card.uid),['drawn-second']);
+ assert.equal(current.actions,2);
+});
+test('H010-002 Repeating Shot preserves already chosen, declined, and empty saved hands',()=>{
+ for(const discardUid of ['physical-turret-card',null,undefined]){
+  const {g,card,actor}=miraPhysicalCardGame('H010-002'),[target]=R.miraTargets(g,'Mira',card.id);
+  if(discardUid===undefined)actor.hand.splice(1,1);
+  assert.equal(R.playCard(g,'Mira',{cardId:card.id,cardUid:card.uid,target},{commandId:'old-mira-shot'}).cost,1);
+  if(discardUid!==undefined)R.grandReceipt(g,'Mira').discardUid=discardUid;
+  assert.equal(R.completeGrand(g,'Mira','old-mira-shot'),true);assert.equal(R.passiveChoices(g,'Mira').length,0);
+  assert.deepEqual(actor.hand.map(card=>card.uid),discardUid?['drawn-first']:discardUid===null?['physical-turret-card']:[]);
+ }
+});
+test('H010-020 Grand Invention pays three to place a Turret even at an empty Location and preserves a living prior one',()=>{
+ for(const existing of [false,true]){
+  const {g,card,actor}=miraPhysicalCardGame('H010-020');
+  if(existing){
+   const piece={id:'previous-turret',type:'turret',name:'Turret',owner:'Mira',locationKey:'1,0',hp:3,maxHp:4,armor:1};
+   g.heroCreatedPieces3294=[piece];actor.turret={x:1,y:0,hp:3,maxHp:4,armor:1,pieceId33628:piece.id};
+  }
+  const out=R.playCard(g,'Mira',{cardId:card.id,cardUid:card.uid},{commandId:'empty-grand'});
+  assert.equal(out.cost,3);assert.equal(out.grandAttack,false);assert.equal(actor.actions,0);
+  assert.deepEqual(actor.discard,[card]);assert.deepEqual(g.heroCreatedPieces3294.map(p=>[p.locationKey,p.hp]),existing?[['1,0',3]]:[['0,0',4]]);
+  assert.equal(g.tiles['3,0'].enemies[0].hp,12);
+ }
+});

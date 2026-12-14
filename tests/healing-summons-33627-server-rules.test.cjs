@@ -271,7 +271,7 @@ async function port(){return new Promise((resolve,reject)=>{const s=net.createSe
 async function server(dir,p){const child=spawn(process.execPath,['server.js'],{cwd:path.resolve(__dirname,'..'),env:{...process.env,PORT:String(p),ASCENDANCE_DATA_DIR:dir},stdio:['ignore','pipe','pipe']});let log='';for(const s of[child.stdout,child.stderr])s.on('data',d=>log=(log+d).slice(-9000));for(let n=0;n<150;n++){if(child.exitCode!==null)throw Error(log);try{if((await fetch(`http://127.0.0.1:${p}/health`)).ok)return {child,log:()=>log}}catch(_){}await new Promise(r=>setTimeout(r,40))}child.kill();throw Error(log||'Isolated server did not start')}
 async function stop(host){if(host?.child.exitCode===null&&host.child.signalCode===null){const ended=once(host.child,'exit');host.child.kill('SIGTERM');await ended}}
 async function client(p,room,hero){const ws=new WebSocket(`ws://127.0.0.1:${p}/ws`),messages=[];ws.on('message',raw=>messages.push(JSON.parse(String(raw))));await once(ws,'open');return {ws,messages,send(type,data){const at=messages.length;ws.send(JSON.stringify({type,room,from:hero,data}));return at},async wait(at,predicate){for(let n=0;n<350;n++){const found=messages.slice(at).find(predicate);if(found)return found;await new Promise(r=>setTimeout(r,10))}throw Error('Missing reply; got '+messages.slice(at).map(m=>m.type+':'+(m.data?.reason||'')).join(','))},async rpc(type,op,args={}){const id=args.id||`HEAL-WS-${Date.now()}-${Math.random()}`,at=this.send(type,{hero,round:1,op,...args,id});return this.wait(at,m=>m.data?.id===id&&/_(ACK|REJECTED)$/.test(m.type))},async canonical(){const at=this.send('REQUEST_STATE',{});return this.wait(at,m=>m.type==='ROOM_STATE')},async turn(){const at=this.send('REQUEST_TURN_STATE',{});return (await this.wait(at,m=>m.type==='TURN_STATE')).data},close(){ws.close()}}}
-async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
+async function room(options={}){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-heal-server-33627-')),p=await port(),name='HEALING-LOCAL',clients=[];let host;try{host=await server(dir,p);const game=fixture(options);if(options.miraShot)miraShotFixture(game);if(options.engagementCard)engagementCardFixture1061(game,options.engagementCard);if(options.seraphineSupport)seraphineSupportFixture1061(game,options.seraphineSupport==='downed');if(options.rousingVerse)rousingVerseFixture(game,options.rousingVerse);if(options.eagleEye)eagleEyeFixture(game,options.eagleEye);if(options.scoutAhead)scoutAheadFixture(game,options.scoutAhead);if(options.rowanScoutAhead)rowanScoutAheadFixture(game,options.rowanScoutAhead);if(options.spiritMark)spiritMarkFixture(game);if(options.veyraTotem)veyraTotemFixture(game);if(options.purification)purificationFixture(game,options.purification==='enemy-hazards');if(options.arcaneIntellect)arcaneIntellectFixture(game,options.arcaneIntellect);const a=await client(p,name,game.activeHero);clients.push(a);let at=a.send('NEW_GAME_JOIN',{game});await a.wait(at,m=>m.type==='PARTY_LOBBY');const b=await client(p,name,game.partyHeroes[1]);clients.push(b);at=b.send('JOIN',{});await b.wait(at,m=>m.type==='PARTY_LOBBY');a.send('LOBBY_READY',{ready:true});b.send('LOBBY_READY',{ready:true});await a.wait(0,m=>m.type==='PARTY_LOBBY'&&m.data.players.length===2&&m.data.players.every(p=>p.ready));at=a.send('START_ADVENTURE',{});await a.wait(at,m=>m.type==='ADVENTURE_START');const claimed=await a.rpc('TURN_COMMAND','CLAIM_TURN');assert.equal(claimed.type,'TURN_COMMAND_ACK');return {a,b,dir,name,p,host,close:async()=>{for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true})}}}catch(e){for(const c of clients)c.close();await stop(host);fs.rmSync(dir,{recursive:true,force:true});throw e}}
 const shepherd={cardId:'H003-016',cardUid:'shepherd',allyHero:'Aldric',healHero:'Aldric',tileKey:'1,0'};
 const uids=rows=>(rows||[]).map(c=>c.uid);
 
@@ -2914,4 +2914,116 @@ test('EQ141 Veyra authenticated Curse and paid Hexwood Attack stack Malefic Hex,
   for(const saved of [stored(),await read(b),await read(rejoined)])assert.deepEqual(view(saved),settled);
   t.diagnostic(JSON.stringify({started,armed,retained,prepaid,settled}));
  }finally{rejoined?.close();await r.close()}
+});
+
+const miraShotCard={id:'H010-002',uid:'authored-repeating-shot',name:'Repeating Shot',cost:1,speed:'Action',category:'Attack'};
+function miraShotFixture(game){
+ game.activeHero='Mira';
+ game.partyHeroes=['Mira','Aldric'];
+ game.equipped.Mira={Accessory:[]};
+ game.inventory.Mira=[];
+ game.levels.Mira=1;
+ game.campaign.currentQuest='Q003';
+ game.campaign.questStatus={Q003:'Available'};
+ game.heroRuntimeStates.Mira={x:0,y:0,hp:7,maxHp:9,actions:3,conditions:[],discard:[],
+  hand:[clone(miraShotCard),{id:'H010-009',uid:'retained-deploy-turret'}],
+  deck:['H010-001','H010-003','H010-004','H010-010','H010-011'].map(id=>({id,uid:'mira-deck-'+id}))};
+ const origin=game.tiles['0,0'];
+ origin.edges={E:true};
+ const tiles=[['L004','River Crossing'],['L009','Rocky Pass'],['L001','Forest Path'],['L006','Goblin Lookout']];
+ for(const [[id,name],i] of tiles.map((row,index)=>[row,index+1])){
+  const enemies=i>=3?[{id:'E001',enemyUid1074:'shot-range-'+i,name:'Raider range '+i,hp:18,maxHp:18,armor:1,conditions:[]}]:[];
+  game.tiles[i+',0']={...clone(origin),id,name,edges:{W:true,E:i<4},enemies};
+ }
+}
+function miraShotView(game){
+ const mira=game.heroRuntimeStates.Mira;
+ return {actions:mira.actions,hand:mira.hand.map(card=>card.uid),deck:mira.deck.map(card=>card.uid),
+  discard:mira.discard.map(card=>card.uid),hp:[3,4].map(x=>game.tiles[x+',0'].enemies[0].hp),
+  attack:mira.miraAttack1069?.id??null,offer:game.healingPassiveChoices33627?.Mira?.[0]?.id??null};
+}
+for(const cycle of [false,true])test('H010-002 Repeating Shot actual room resolves three-connection Attack before optional '+(cycle?'saved physical cycle':'keep hand'),{timeout:25000},async()=>{
+ const r=await room({miraShot:true}),{a,b}=r;
+ const R=require('../public/healing-summons-rules-33627.js'),W=require('../public/enemy-world-v1074.js');
+ const A=require('../public/enemy-hero-attack-v1074.js');
+ const state=async(channel=b)=>(await channel.canonical()).data.game;
+ const file=path.join(r.dir,r.name+'.json');
+ const disk=()=>miraShotView(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ const viewed=async()=>miraShotView(await state());
+ let resumed;
+ try{
+  const opening=await state(),before=miraShotView(opening);
+  const [target]=R.miraTargets(opening,'Mira',miraShotCard.id);
+  assert.equal(target.tileKey,'3,0');assert.equal(target.d,3);
+  const pay=(extra={})=>a.rpc('MECHANICS_COMMAND','PLAY_HEAL_SUMMON',
+   {cardId:miraShotCard.id,cardUid:miraShotCard.uid,target,...extra});
+  assert.match((await pay({target:{tileKey:'4,0',index:0,id:opening.tiles['4,0'].enemies[0].roomEnemyId3301}})).data.reason,/eligible living Enemy/);
+  assert.match((await pay({discardUid:'retained-deploy-turret'})).data.reason,/only after/);
+  assert.deepEqual(await viewed(),before);
+  const played=await pay({id:'mira-paid-shot'});
+  assert.equal(played.type,'MECHANICS_COMMAND_ACK',played.data.reason);
+  const expectedPaid={...before,actions:before.actions-1,hand:before.hand.filter(uid=>uid!==miraShotCard.uid),
+   discard:[...before.discard,miraShotCard.uid],attack:'mira-paid-shot'};
+  assert.deepEqual(await viewed(),expectedPaid);
+  const early=await a.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',{choiceId:'HEAL-CHOICE-1',discardUid:'retained-deploy-turret'});
+  assert.equal(early.type,'MECHANICS_COMMAND_REJECTED');
+  const trial=await state(),enemy=trial.tiles['3,0'].enemies[0],other=trial.tiles['4,0'].enemies[0];
+  const plan=R.miraAttackPlan(trial,'Mira',R.grandReceipt(trial,'Mira'),target);
+  const incoming=A.preview(trial,'Mira',{key:target.tileKey}).attackValue+plan.bonus;
+  const attack={eventId:'mira-physical-shot',attackerId:'Mira',attackerKind:'hero',isAttack:true,
+   ranged:true,melee:false,damageType:'Physical',equipmentCard1061:miraShotCard.id,equipmentCardUid1061:miraShotCard.uid};
+  const beforeState=clone(enemy.enemyState1074||{}),damage=W.damageEnemy(trial,enemy,incoming,attack).damage;
+  assert.ok(damage>0);
+  const event={enemyId:enemy.roomEnemyId3301,incoming,afterDamage:damage,beforeState,attack};
+  const submit=(id,events)=>a.rpc('COMBAT_COMMAND','',{id,weaponAttack33621:{grandInventionId:'mira-paid-shot'},
+   changes:[],sourceHash1074:W.C.source.sha256,enemyEvents1074:events});
+  assert.match((await submit('missing-mira-hit',[])).data.reason,/actual Attack/);
+  assert.match((await submit('wrong-mira-hit',[{...event,enemyId:other.roomEnemyId3301}])).data.reason,/actual Attack/);
+  assert.deepEqual(await viewed(),expectedPaid);
+  if(cycle){
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await submit('mira-combat-shot',[event])).data.reason,/could not be saved/)}
+   finally{fs.rmdirSync(file+'.tmp')}
+   assert.deepEqual(await viewed(),expectedPaid);assert.deepEqual(disk(),expectedPaid);
+  }
+  const hit=await submit('mira-combat-shot',[event]);
+  assert.equal(hit.type,'COMBAT_COMMAND_ACK',hit.data.reason);
+  const repeated=await submit('mira-combat-shot',[event]);assert.equal(repeated.data.duplicate,true);
+  const held=await viewed(),expectedHeld={...expectedPaid,hp:[before.hp[0]-damage,before.hp[1]],attack:null,offer:held.offer};
+  assert.ok(held.offer);assert.deepEqual(held,expectedHeld);assert.deepEqual(disk(),held);
+  assert.equal((await b.turn()).pendingByHero.Mira,true);
+  if(cycle){
+   const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+   const closed=once(a.ws,'close');
+   a.close();await closed;
+   resumed=await client(r.p,r.name,'Mira');
+   const at=resumed.send('JOIN',{rejoinToken3321:token});
+   await resumed.wait(at,m=>m.type==='ROOM_STATE');
+   if((await resumed.turn()).turnHero!=='Mira'){
+    const reclaimed=await resumed.rpc('TURN_COMMAND','CLAIM_TURN');
+    assert.equal(reclaimed.type,'TURN_COMMAND_ACK',reclaimed.data.reason);
+   }
+   assert.deepEqual(miraShotView(await state(resumed)),held);
+  }
+  const respond=(channel,discardUid,id)=>channel.rpc('MECHANICS_COMMAND','RESOLVE_HEAL_PASSIVE',
+   {id,choiceId:held.offer,discardUid});
+  const owner=resumed||a;
+  assert.equal((await respond(b,null,'other-cannot-answer-shot')).type,'MECHANICS_COMMAND_REJECTED');
+  assert.match((await respond(owner,'not-in-the-hand','wrong-shot-card')).data.reason,/one physical card/);
+  const discarded=cycle?'retained-deploy-turret':null;
+  if(cycle){
+   fs.mkdirSync(file+'.tmp');
+   try{assert.match((await respond(owner,discarded,'mira-cycle-shot')).data.reason,/could not be saved/)}
+   finally{fs.rmdirSync(file+'.tmp')}
+   assert.deepEqual(await viewed(),held);assert.deepEqual(disk(),held);
+  }
+  const settled=await respond(owner,discarded,'mira-cycle-shot');
+  assert.equal(settled.type,'MECHANICS_COMMAND_ACK',settled.data.reason);
+  const replay=await respond(owner,discarded,'mira-cycle-shot');assert.equal(replay.data.duplicate,true);
+  const expected=cycle?{...held,offer:null,hand:[...held.hand.filter(uid=>uid!==discarded),held.deck[0]],
+   deck:held.deck.slice(1),discard:[...held.discard,discarded]}:{...held,offer:null};
+  assert.deepEqual(await viewed(),expected);assert.deepEqual(disk(),expected);
+  assert.equal((await b.turn()).pendingByHero.Mira,false);
+  process.stdout.write('MIRA_SHOT_AUTH '+JSON.stringify({cycle,before,held,after:expected})+'\n');
+ }finally{resumed?.close();await r.close()}
 });

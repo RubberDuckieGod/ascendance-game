@@ -287,7 +287,7 @@ async function resolveOwnedPassives(h){
   const {id,type}=q;
   const movementChoice=q.type==='moveCardBenefit'||R.isLyraStrikeMove1061(q);
   const movementReady=()=>!g.healingEntries33627?.[h]&&permitted(h);
-  if(movementChoice&&!movementReady())return false;
+  if((movementChoice||q.type==='repeatingShot1061')&&!movementReady())return false;
   const choices=actionChoices(h,()=>{
    const step=R.passiveChoices(g,h)[0];
    return step?.id===id&&step.type===type&&(!movementChoice||movementReady());
@@ -295,7 +295,11 @@ async function resolveOwnedPassives(h){
   let out;
   try{
    const {choose,confirm}=choices;
-   if(q.type==='moveCardBenefit'){
+   if(q.type==='repeatingShot1061'){
+    const held=(heroHand(h)||[]).filter(card=>card.uid);
+    const selected=await choose(held,'Repeating Shot: discard one card to draw one',card=>card.name||card.id,true,'Keep hand');
+    args.discardUid=selected?.uid??null;
+   }else if(q.type==='moveCardBenefit'){
     const {benefit,drawAtTotem}=R.CARDS[q.card.id];
     args.mode=drawAtTotem?'draw':await choose([benefit,'draw'],`${q.label} — choose one`,mode=>mode==='armor'?'+1 Armor until the start of your next turn':mode==='stealth'?'Gain Stealth':'Draw 1 card',true);
     if(!args.mode)return false;
@@ -901,7 +905,6 @@ async function playChosenCard(card,h,choices){
  if(!targets.length)return {error:'No eligible Enemy within range.'};
  if(!spec.area){args.target=await choose(targets,card.name+': choose an Enemy',q=>q.name+' — '+g.tiles[q.tileKey].name,true);if(!args.target)return {cancelled:true}}
  if(card.id==='H010-007'){const others=targets.filter(q=>q.tileKey===args.target.tileKey&&q.index!==args.target.index);if(others.length){args.secondary=await choose(others,'Arc Cannon: choose the second Enemy to suffer 2 direct damage',q=>q.name,true);if(!args.secondary)return {cancelled:true}}}
- if(card.id==='H010-002'){const others=(R.body(g,h).hand||[]).filter(c=>c.uid!==card.uid);if(others.length&&await confirm('Repeating Shot','Discard one card and draw one after the Attack','Keep your cards')){const chosen=await choose(others,'Repeating Shot: choose card to discard',c=>c.name,true);if(!chosen)return {cancelled:true};args.discardUid=String(chosen.uid)}}
  }else if(card.id==='H010-015'){
  const destination=await choose(options.locations,'Grapple Launcher: choose connected revealed Location',q=>q.t.name,true);if(!destination)return {cancelled:true};args.tileKey=destination.key;
  }else if(card.id==='H010-016'){
@@ -1069,6 +1072,7 @@ function install(){
   if(controlledHero()==='Cassian'&&R.currentRousingVerse1061(g)){log('Finish Rousing Verse before ending Cassian’s turn.');return}
   if(R.perfectFinaleReceipt(g,controlledHero())){log('Finish Perfect Finale before ending this Hero’s turn.');return}
   if(moveCardChoicePending(controlledHero())){log('Resolve the current movement card before ending this Hero’s turn.');return}
+  if(R.passiveChoices(g,controlledHero())[0]?.type==='repeatingShot1061'){log('Finish the Repeating Shot choice before ending Mira’s turn.');return}
   return passBefore.apply(this,arguments);
  };
  const receiveBefore=window.mpHandleMessage;window.mpHandleMessage=function(message){
@@ -1092,7 +1096,10 @@ function install(){
   const entries=g?.healingEntries33627;
   const entry=entries?.[controlledHero()]||(undertow?.actor===controlledHero()&&entries?.[undertow.entry?.hero])||
    (!remote()&&Object.values(entries||{}).find(receipt=>receipt.magmaVanishActor1061===controlledHero()));
-  if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);return out};
+  if(entry&&!pending&&!pLoc&&!pSearch&&!pEnc)setTimeout(()=>processEntry(entry),0);
+  if(!pending&&!pLoc&&!pSearch&&!pEnc&&R.passiveChoices(g,'Mira')[0]?.type==='repeatingShot1061'&&permitted('Mira'))
+   setTimeout(()=>resolvePassives('Mira'),0);
+  return out};
  globalThis.ascHealingSummons33627={playingPerfectFinaleAttack:()=>finaleAttackActive,play,playArcaneIntellect1061,drawSelectedArcaneIntellect1061,defersArcaneIntellectMaestro1061,playEagleEye1061,playAnimalSpeech1061,
   defeat,fireTurret,continueRocketBoots,resolveGrand,processEntry,resolvePassives,render:markers,pending:()=>pending};if(g)render();
 }
