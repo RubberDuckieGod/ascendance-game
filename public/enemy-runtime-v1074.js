@@ -1712,7 +1712,7 @@ async function moveEnemy(en,to,opts={}){
   const engaged=breakwater?B.engagedAt(ctx,q.key):ctx.heroes.some(h=>h.hp>0&&h.key===q.key)||ctx.blockers.some(p=>p.key===q.key);
   if(engaged)return false;
  }
- if(S.movementError(en)&&!opts.forced)return false;
+ if(!opts.forced&&(S.movementError(en)||W.cripplingShotActive(gg,en)))return false;
  if(W.deferHoldLineDeparture(gg,en,{type:'moveEnemy',targetUid:q.uid,fromKey:q.key,toKey:to,
   forced:!!opts.forced,ignoreEngagement:!!opts.ignoreEngagement,noReactions:!!opts.noReactions,
   ...(opts.ability?{ability:opts.ability}:{}),...(opts.specialStep?{specialStep:true}:{})}))return false;
@@ -1759,7 +1759,9 @@ function legacyHoldTheLineEntry1061(en,from,to){
  if(token&&window.ascKnightsLongsword1061?.legacyEnemy(en))enemyEntryRoutes1074.set(en,{token,keys:[from,to]});
 }
 async function travel(en,target){
- const gg=G();let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')+W.goblinRaidsMovement(gg,en)-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
+ const gg=G();
+ if(W.cripplingShotActive(gg,en))return choose(en,true);
+ let ctx=context(en),mods=A.movement(ctx);W.applyPlan(gg,en,mods,options());const budget=Math.max(0,num(en.move)+num(mods.movementBonus)+W.buffs(gg,W.uid(gg,en),'movement')+W.goblinRaidsMovement(gg,en)-num(window.q003EnemyMovePenalty?.(en))-(en.locationMovePenaltyRound===gg.round?num(en.locationMovePenalty):0)-(S.has(en,'Slowed')?1:0));
  ctx=context(en,{movement:{...mods,budget,ignoreFirstTerrain:mods.ignoreFirstDifficult,ignoreDifficult:mods.ignoreTerrain}});const plan=B.movePlan(ctx,target);
  for(const step of plan.path||[]){const to=typeof step==='string'?step:step.key;if(!to||to===W.find(gg,en)?.key)continue;if(en.hp<=0||en.enemyMovementEnded1074)break;const from=W.find(gg,en)?.key,stepUse=(plan.stepUses||[]).find(s=>s.fromKey===from&&s.toKey===to)||{};if(!await moveEnemy(en,to,{ignoreEngagement:!!(mods.ignoreEngagement||plan.ignoreEngagement),passBlocked:!!stepUse.crossedBlockedConnection,moveInfo:stepUse,specialStep:!!stepUse.specialStep,breakwaterSection:target?.kind==='Breakwater Section',deferSteelSpearBrace:true}))break;
   if(en.hp<=0)break;
@@ -5462,6 +5464,7 @@ function wrapAttack(name,identify){
    cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:frostLens;
   const fightingSpearBasic=info.equipmentBasic==='EQ132'&&name==='attack'&&!activeGrant;
   const sniperBasic=info.owlbearBasic1061===true&&name==='attack'&&!activeGrant&&S.wearWeapon(G(),info.hero,'EQ056');
+  const dragonkiller=info.equipmentBasic==='EQ059';
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(stormBowBasic1061?{stormBowBasic1061}:{}),
@@ -5495,6 +5498,7 @@ function wrapAttack(name,identify){
    const boltLens=paidArcaneBoltLens1061(info.card,info.enemy);
    if(boltLens)frame.arcaneLensCard1061=boltLens;
   }
+  if(dragonkiller)Object.assign(frame,{weaponId:'EQ059',weaponAttack:true,equipmentCard1061:'BASIC',ranged:true,melee:false,damageType:'Piercing'});
   if(info.label==='Brace counterattack'&&W.steelBattleAxe(G(),info.hero))frame.weaponAttack=true;
   if(ballista){
    const paidCardUid=twin?.cardUid||ballista.cardUid;
@@ -5591,8 +5595,8 @@ function wrapAttack(name,identify){
    info.replace?.(en);frame.targetUid=W.uid(G(),en);
    const craneMelee=craneStanceMelee1061(info.hero,basicAttack?null:printed??info.card);
    frame.ranged=!craneMelee&&W.key(S.position(G(),info.hero))!==W.find(G(),en)?.key;frame.melee=!frame.ranged;
-   if(bowClaim&&frame[bowClaim]){frame.ranged=true;frame.melee=false}
-   frame.equipmentMelee1061=!!frame.equipmentBasic1061||!!craneMelee||S.meleeAttackSource(printed??info.card,frame.ranged);
+   if(dragonkiller||bowClaim&&frame[bowClaim]){frame.ranged=true;frame.melee=false}
+   frame.equipmentMelee1061=!!frame.equipmentBasic1061&&!dragonkiller||!!craneMelee||S.meleeAttackSource(printed??info.card,frame.ranged);
   }
   const source={basic:info.owlbearBasic1061===true||['BASIC','BASIC-EQ'].includes(info.card?.id),card:info.card,overwatchUid:info.card?.overwatchUid1061};
   deepQuiverFrames.set(frame,source);
@@ -6848,7 +6852,18 @@ function install(){
 
  for(const name of ['enemiesInWeaponRange','extraLegalEnemyTargets','itemEnemyTargets']){const old=window[name];if(old)window[name]=function(){return (old.apply(this,arguments)||[]).filter(q=>!S.isConcealed(q.en||q.enemy||q))}};
  for(const name of ['chooseEnemyAtTile','chooseEnemyForCard','chooseExtraEnemy']){const old=window[name];if(old)window[name]=function(){const living=window.livingEnemies;window.livingEnemies=function(){return (living.apply(this,arguments)||[]).filter(en=>!S.isConcealed(en))};try{return old.apply(this,arguments)}finally{window.livingEnemies=living}}};
- const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){let q=chooseWeapon.apply(this,arguments);if(q&&heroAttack){const en=redirect(q.en,heroAttack);if(!en)return null;q={...q,en,t:findE(en)?.t};heroAttack.targetUid=W.uid(G(),en);heroAttack.ranged=heroAttack.equipmentBasic1061||q.equipmentReach1061?false:W.key(heroPos(h))!==W.find(G(),en)?.key;heroAttack.melee=!heroAttack.ranged;heroAttack.equipmentMelee1061=heroAttack.melee}return q};
+ const chooseWeapon=window.chooseWeaponTarget;window.chooseWeaponTarget=function(h){
+  const target=chooseWeapon.apply(this,arguments);
+  if(!target||!heroAttack)return target;
+  const en=redirect(target.en,heroAttack);
+  if(!en)return null;
+  heroAttack.targetUid=W.uid(G(),en);
+  heroAttack.ranged=heroAttack.equipmentBasic1061==='EQ059'||!heroAttack.equipmentBasic1061&&
+   !target.equipmentReach1061&&W.key(heroPos(h))!==W.find(G(),en)?.key;
+  heroAttack.melee=!heroAttack.ranged;
+  heroAttack.equipmentMelee1061=heroAttack.melee;
+  return {...target,en,t:findE(en)?.t};
+ };
 
  const target0=window.chooseEnemyTarget;window.chooseEnemyTarget=function(en){return handles(en)?choose(en):target0.apply(this,arguments)};
  S.setDamageInterceptor1074((unit,n,opts)=>incoming(unit,n,opts));S.setRecoveryInterceptor1074((unit,n)=>{const h=G()&&W.party(G()).find(h=>S.body(G(),h)===unit);return h?W.recover(G(),h,n,options()):n});
@@ -7090,8 +7105,8 @@ function install(){
  }
  wrapAttack('attack',()=>{
   const hero=controlledHero();
-  const reach=W.equipmentMeleeReachWeapon(G(),hero);
-  return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:reach==='EQ033'?undefined:reach||undefined};
+  const weapon=S.wearWeapon(G(),hero,'EQ059')?'EQ059':W.equipmentMeleeReachWeapon(G(),hero);
+  return {hero,weaponAttack:true,owlbearBasic1061:true,equipmentBasic:weapon==='EQ033'?undefined:weapon||undefined};
  });
  for(const [name,hero] of [['lyraAttackEnemy','Lyra'],['aldricCardAttack','Aldric'],['seraphineAttackEnemy','Seraphine']])wrapAttack(name,a=>({
   hero,label:a[1],enemy:a[0],card:hero==='Aldric'?a[2]?.card:hero==='Lyra'?a[3]?.card:undefined,source:hero==='Lyra'?a[3]:undefined,

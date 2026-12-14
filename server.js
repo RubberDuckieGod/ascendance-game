@@ -2080,7 +2080,8 @@ function recordEnemyActionSpend1074(g,h,amount,command={}){
  if(command.arrowsMovePayment1061)row.arrowsMovePayment1061={...clone3301(command.arrowsMovePayment1061),amount};
  if(command.oasisMovePayment1061)row.oasisMovePayment1061={...clone3301(command.oasisMovePayment1061),amount};
  if(command.caveInMovePayment1061)row.caveInMovePayment1061={...clone3301(command.caveInMovePayment1061),amount};
- if(command.reason==='equipment-basic-attack-payment'&&amount===1&&enemyWorld1074.equipmentMeleeReachWeapon(g,h))row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
+ if(command.reason==='equipment-basic-attack-payment'&&amount===1&&(enemyWorld1074.equipmentMeleeReachWeapon(g,h)||
+    statusRules33627.wearWeapon(g,h,'EQ059')))row.equipmentBasicPaid1061=Number(row.equipmentBasicPaid1061||0)+amount;
  const selectedFletching=owlbearFletching1061.selection(g,h);
  if(amount===1&&statusRules33627.wearWeapon(g,h,'EQ056')&&
     (command.combatPending33621===true||/attack-payment$/.test(command.reason||'')||
@@ -4344,9 +4345,15 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
      !statusRules33627.wearWeapon(trial,attack.attackerId,shadowBasicWeapon)))
    return {error:shadowBasicWeapon==='EQ042'?'A Shadowfang Basic Attack needs the equipped Shadowfang and Shadow damage.':
     'A Hexwood Wand Basic Attack needs the equipped Wand and Shadow damage.'};
+  if(paidWeapon==='EQ059'&&(trial.roomAuthority3300?.turnHero!==hero||statusRules33627.isConcealed(q.enemy)||
+     statusRules33627.actionError(statusRules33627.body(trial,hero))))
+   return {error:'Dragonkiller Crossbow needs the current paid Basic Attack against a visible Enemy in range.'};
   if(paidWeapon!==undefined){
    const currentHero=attack.attackerId,spend=store.heroActionSpends?.[currentHero];
-   const validTarget=paidWeapon===enemyWorld1074.equipmentMeleeReachWeapon(trial,currentHero)&&attack.melee===true&&enemyWorld1074.equipmentMeleeReachTarget(trial,currentHero,q.tileKey);
+   const validTarget=paidWeapon==='EQ059'?attack.weaponId===paidWeapon&&attack.attackerKind==='hero'&&attack.weaponAttack===true&&
+    attack.ranged===true&&!attack.equipmentRider1061&&attack.damageType==='Piercing'&&attack.equipmentCard1061==='BASIC'&&
+    owlbearFletching1061.rangedAttack(trial,currentHero,{basic:true,tileKey:q.tileKey})?.weaponId===paidWeapon:
+    paidWeapon===enemyWorld1074.equipmentMeleeReachWeapon(trial,currentHero)&&attack.melee===true&&enemyWorld1074.equipmentMeleeReachTarget(trial,currentHero,q.tileKey);
    if(!validTarget||attack.isAttack!==true||currentHero!==hero||attack.grant||spend?.activation!==enemyGrantActivation1074(trial,currentHero)||!spend.equipmentBasicPaid1061)return {error:'This weapon Attack needs one committed Action and a legal target.'};
    spend.equipmentBasicPaid1061--;
   }
@@ -4802,6 +4809,7 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     ...(executionerBasic?{executionerBasic1061:executionerBasic,equipmentCard1061:'BASIC'}:{}),
     ...(lanceBasic?{dragonLanceBasic1061:lanceBasic,equipmentCard1061:'BASIC',weaponId:'EQ033'}:{}),
     ...(sniperBasic?{weaponId:'EQ056',owlbearBasic1061:true}:{}),
+    ...(paidWeapon==='EQ059'?{weaponId:paidWeapon,equipmentCard1061:'BASIC'}:{}),
     ...(lanceCard||lanceGrant?{weaponId:'EQ033',equipmentCard1061:attack.equipmentCard1061,grant:attack.grant}:{}),
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
     ...(heroAttackValue1074.paidRecurveBowCard1061(attack.equipmentCard1061)?.minimum?
@@ -16980,7 +16988,9 @@ wss.on('connection',ws=>{
    }
    const sniperBasicCombat=Array.isArray(cmd.enemyEvents1074)&&cmd.enemyEvents1074.some(event=>event?.attack?.weaponId==='EQ056');
    const shamanCombat=g.campaign?.currentQuest==='Q011'&&enemyWorld1074.all(g).some(({en})=>enemyWorld1074.q011HighShaman(g,en));
-   const perfectFormBaseline=shamanCombat||sniperBasicCombat||wardbladeBasic||fightingSpearCombat||repeatingShotCombat||rapidFireCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rowanHeldAreaClaim||infernoOverloadClaim||lightningLanceClaim||cmd.weaponAttack33621?.flameWave1061!==undefined||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||warpathCombat||wallRunCombat||battleRoarCombat||tauntingSaluteCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||mirageCityCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
+   const dragonkillerCombat=Array.isArray(cmd.enemyEvents1074)&&
+    cmd.enemyEvents1074.some(event=>event?.attack?.equipmentBasic1061==='EQ059');
+   const perfectFormBaseline=dragonkillerCombat||shamanCombat||sniperBasicCombat||wardbladeBasic||fightingSpearCombat||repeatingShotCombat||rapidFireCombat||glaiveSweepingCombat||guidingLightCombat||spiritMarkCombat||executionerCombat||dragonLanceCombat||deathPatienceArmed||mechanics33621.sacrificialPower(g,hero)||namedBoltCombat||arcaneMissileClaim||corpseExplosionClaim||graveBurstClaim||rowanHeldAreaClaim||infernoOverloadClaim||lightningLanceClaim||cmd.weaponAttack33621?.flameWave1061!==undefined||mordrenSpellClaim||talismanCombat||finaleTempoCombat||cmd.weaponAttack33621?.duelistTempoAttack1061!==undefined||cmd.weaponAttack33621?.twinBlades1061!==undefined||noWitnessesSource||reactorCombat||aldricGrantCombat||hexFocus||skirmishShot||vanguardCombat||warpathCombat||wallRunCombat||battleRoarCombat||tauntingSaluteCombat||twinfangCombat||twinfangPrecision||precisionTwin||shadowfangCombat||shadowleatherCombat||wargHunterCombat||arcLightningCombat||kindledCombat||meteorCombat||channelCombat||holdLineCombat||shieldChargeCombat||sunhammerCombat||rotCloudCombat||militiaSpearCombat||closeGuardCombat||encounterPiercingCombat||boundSpiritCombat||mirageCityCombat||searchEncounterCombat||drivingAttack||localStrike||journalAttack||chiefAttack||captainsOrders1061.record(g)?.stage==='alive'||firstDamageEquipment||preciseStrike||dragonStrike||recklessCombat||vampiricCombat||bloodletterCombat||furyCombat||momentumCombat||maulCombat||tidalCombat||titanClaim||explosiveBoltClaim||heavyCrossbowCombat||arcaneBallistaCombat||dragonfireClaim||consecratingAttack||volatileReinforcedActive1061(g,hero)||cmd.weaponAttack33621?.runicRealityEcho1061!==undefined||cmd.weaponAttack33621?.runicTimeStop1061!==undefined||etchingClaim||mastersHuntClaim||rowanAttackClaim||lavaCombat||mayPauseNightstalker||livingArrowClaim||deepQuiverClaim||rapidShotCombat||perfectFormPlan||activeHunt||activeBeastEncounter||encounterEffects1070.hazardCombatActive(g)||cmd.weaponAttack33621?.owlbearFletching1061||cmd.weaponAttack33621?.goblinbaneOil1061?{...scoutRoomBaseline1061(r),processedCombat3301:new Map(r.processedCombat3301),
     enemyTombstones3301:new Set(r.enemyTombstones3301),combatResourceRebase1075:r.combatResourceRebase1075}:null;
    ensureResourceStore3310(r);const combatResourceBefore1075={baseSeq:Number(r.resourceSeq3310||0),hero,scope:enemyWorld1074.scope(g),round:Number(g.round||1),resources:resourceSnapshot3310(g)};r.combatResourceRebase1075=null;
    const battleBefore1058=C1058.battleBefore(g),beforeEvidence1058=partyResources1058.balances(g).evidence;
@@ -17357,6 +17367,7 @@ wss.on('connection',ws=>{
      Object.assign(r,perfectFormBaseline);
      if(wardbladeBasic){rejectPerfectForm('The Ashen Wardblade Attack could not be saved. Retry the same Attack.');return}
      if(sniperBasicCombat){rejectPerfectForm('The Sniper Crossbow Attack could not be saved. Retry the same Attack.');return}
+     if(dragonkillerCombat){rejectPerfectForm('The Dragonkiller Crossbow Attack could not be saved. Try the same Attack.');return}
      if(encounterPiercingCombat){rejectPerfectForm('The encounter Attack could not be saved. Try the same Attack.');return}
      if(guidingLightCombat){rejectPerfectForm('Guiding Light could not be saved. Try the same Attack.');return}
      if(repeatingShotCombat){rejectPerfectForm('Repeating Shot’s Attack could not be saved. Try the same Attack.');return}

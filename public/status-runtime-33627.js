@@ -335,7 +335,7 @@ function enemyEnd(en,p){
  if(!en.statusEnemyToken33627)return;
  const hpBefore=Number(en.hp);
  const out=R.end(en,{token:en.statusEnemyToken33627,removeStatus:status=>removeCond(en,status)});logEvents(en.name,out);
- window.ascEnemyWorld1074?.expireWandCurseHex(G(),en);
+ window.ascEnemyWorld1074?.expireNextEnemyActivationEffects(G(),en);
  if(hasCond(en,'Slowed')&&en.slowedUntilActivation){removeCond(en,'Slowed');delete en.slowedUntilActivation}
  // Rooted persists unless its source explicitly limits it to this activation.
  if(R.has(en,'Rooted')&&en.rootedUntilActivation33627){removeCond(en,'Rooted');delete en.rootedUntilActivation33627}

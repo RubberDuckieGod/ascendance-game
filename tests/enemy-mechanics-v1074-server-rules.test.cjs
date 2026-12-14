@@ -2003,7 +2003,7 @@ function rowanDodgeFixture(g){
  g.equipped.Rowan=start.equipment;g.inventory.Rowan=[];
 }
 
-async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction,energyShield=false,paidSoloWard=false}){
+async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=false,scriptedLabel,objectiveEffect,target='Rowan',redirect,attackerId,legacyRoute,closeGuard=false,cloak=false,applyStatusDamage=false,lyraReaction,energyShield=false,paidSoloWard=false,hostedLegacyVanish=false}){
  const vm=require('node:vm'),root=path.resolve(__dirname,'../public');
  const index=fs.readFileSync(path.join(root,'index.html'),'utf8');
  const runtime=fs.readFileSync(path.join(root,'enemy-runtime-v1074.js'),'utf8');
@@ -2032,7 +2032,7 @@ async function resolvePrintedDodgeAttack(game,{accept,requestChoice,ballistas=fa
   ascKnightsLongsword1061:require('../public/knights-longsword-1061.js'),
   crypto:require('node:crypto'),
   boundObjectiveRoom:()=>!!requestChoice,online:()=>!!requestChoice,mpConnected:()=>!!requestChoice,
-  mpMode:requestChoice?'remote':'local',mpRoom:requestChoice?'active-test-room':null,
+  mpMode:requestChoice||hostedLegacyVanish?'remote':'local',mpRoom:requestChoice||hostedLegacyVanish?'active-test-room':null,
   roomEquipmentDamage:requestChoice,equipmentPhaseId:()=>'active-test-job',
   ascRoomPhaseWorker33625:{id:()=>requestChoice?'active-test-job':null},immediateWorker:false,immediateJobEnemy:null,
   AbortController,setInterval,clearInterval,
@@ -15557,7 +15557,7 @@ for(const canceled of [true,false])test(`EQ138 in-place Encounter entry ${cancel
  const attacker=W.find(g,armedReceipt.enemy).en;
  const before={aldric:g.hp,lyra:g.lyra.hp,lyraActions:g.lyra.actions};
  const observed=await resolvePrintedDodgeAttack(g,{target:canceled?'Lyra':'Aldric',attackerId:armedReceipt.enemy,
-  closeGuard:true,accept:canceled});
+  closeGuard:true,accept:canceled,hostedLegacyVanish:true});
  if(canceled){
   assert.match(observed.log.join('\n'),/Attack against Lyra ends before damage/);
   assert.equal(g.lyra.hp,before.lyra);
@@ -15582,6 +15582,26 @@ for(const canceled of [true,false])test(`EQ138 in-place Encounter entry ${cancel
  assert.deepEqual(receipt(saved),[expected]);
  assert.equal(W.closeGuardArmor(saved,'Lyra',W.find(saved,armedReceipt.enemy).en),0);
  assert.deepEqual(receipt(JSON.parse(fs.readFileSync(file,'utf8')).state.game),[expected]);
+ if(canceled){
+  const credential=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+  const closed=once(a.ws,'close');a.ws.terminate();await closed;
+  const resumed=await connect(name,'Lyra');
+  await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+  const read=async client=>(await client.canonical()).data.game;
+  const retained=await read(resumed);
+  assert.equal(retained.round,2);
+  assert.equal(retained.lyra.vanishUntargetable,true);
+  assert.equal(S.canEnemyTarget(retained,'Lyra'),false);
+  assert.equal(retained.lyraDiscard.filter(card=>card.uid===vanish.uid).length,1);
+  assert.equal((await b.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+  const duringAlly=await read(resumed);
+  assert.equal(duringAlly.lyra.vanishUntargetable,true);
+  assert.equal((await b.rpc('TURN_COMMAND','PASS',{round:2})).type,'TURN_COMMAND_ACK');
+  assert.equal((await resumed.rpc('TURN_COMMAND','CLAIM_TURN',{round:2})).type,'TURN_COMMAND_ACK');
+  const started=await read(b);
+  assert.equal(started.lyra.vanishUntargetable,false);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).state.game.lyra.vanishUntargetable,false);
+ }
 });
 
 test('room Caltrops reject foreign use, commit one physical copy, and resolve lethal forced entry once',{timeout:20000},async()=>{
@@ -33753,4 +33773,70 @@ for(const marked of [false,true])test(`H015-009 hosted Q010 Dashing Assault ${ma
  }
  assert.deepEqual(view(await read(b)),struck);
  t.diagnostic(JSON.stringify({marked,base,printedDashing:3,printedArmor:foe.armor,damage,greeted,left,entered,struck,rejoined:true,rollback:true,replay:replay.data.duplicate===true?'duplicate':replay.data.reason}));
+});
+
+for(const specimen of [
+ {id:'E070',label:'ordinary Rotfang Wolf',tier:'Standard',slayer:0,location:'L136',name:'Rootway Crossing'},
+ {id:'E072',label:'Elite Spore Witch',tier:'Elite',slayer:3,location:'L139',name:'Blightheart Den'},
+ {id:'E074',label:'Boss Blightheart Matron',tier:'Boss',slayer:3,location:'L139',name:'Blightheart Den'},
+])test(`EQ059 paid Q039 Dragonkiller Basic Attack against ${specimen.label}`,async t=>{
+ const hero='Lyra',weapon='EQ059',targetKey='2,0';
+ const equipment=require('../public/equipment-instances-1061.js'),gear=require('../public/enemy-hero-attack-v1074.js');
+ const source=require('../public/owlbear-fletching-1061.js');
+ const {a:owner,b:peer,name}=await room(specimen.id,{setup(game,enemy){
+  Object.assign(game.campaign,{currentQuest:'Q039',activeEvent:'WE013',questStatus:{Q036:'Completed',Q039:'Available'}});
+  Object.assign(game.tiles['0,0'],{id:'L133',name:'Moss Road',terrain:'Road',enemies:[]});
+  Object.assign(game.tiles['1,0'],{id:'L134',name:'Sickened Grove',terrain:'Forest'});
+  Object.assign(game.tiles[targetKey],{id:specimen.location,name:specimen.name,terrain:'Forest',enemies:[enemy]});
+  game.equipped[hero].Weapon=weapon;
+  game.equipmentDecks={Legendary:[]};
+  game.activeEncounter320={token:'Q039-dragonkiller-'+specimen.id,id:'Q039'};
+ }});
+ const read=async(socket=peer)=>(await socket.canonical()).data.game;
+ const before=await read(),enemy=one(before),enemyId=enemy.roomEnemyId3301;
+ assert.equal(C.get(specimen.id).difficulty,specimen.tier);
+ assert.equal(equipment.equipmentCount(before,hero,weapon),1);
+ assert.deepEqual(source.rangedAttack(before,hero,{tileKey:targetKey,basic:true}),{weaponId:weapon});
+ const basis={attackerKind:'hero',weaponId:weapon,weaponAttack:true,equipmentCard1061:'BASIC',equipmentBasic1061:weapon,
+  isAttack:true,ranged:true,melee:false,damageType:'Piercing'};
+ const armor=W.effectiveEnemyArmor(before,enemy,{...basis,attackerId:hero});
+ const base=Math.max(1,gear.preview(before,hero,{key:targetKey}).attackValue-armor);
+ assert.ok(enemy.hp>base+specimen.slayer);
+ const paid=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'});
+ assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const funded=await read(),{event,changes}=damagePacket(funded,base,basis,enemyId);
+ assert.equal(S.body(funded,hero).actions,S.body(before,hero).actions-1);
+ const command={id:`EQ059-${specimen.id}`,changes,enemyEvents1074:[event]};
+ const commit=()=>owner.rpc('COMBAT_COMMAND','',command);
+ const view=game=>{
+  const foe=W.find(game,enemyId,false).en;
+  return {hp:foe.hp,printed:foe.move,movement:W.context(game,foe).enemy.move,
+   conditions:foe.conditions,actions:S.body(game,hero).actions};
+ };
+ const file=path.join(dir,name+'.json');
+ const onDisk=()=>view(JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+ fs.mkdirSync(file+'.tmp');
+ try{
+  const failed=await commit();
+  assert.equal(failed.type,'COMBAT_COMMAND_REJECTED',failed.data.reason);
+  assert.match(failed.data.reason,/Dragonkiller Crossbow Attack could not be saved/i);
+  assert.deepEqual(onDisk(),view(funded));
+  assert.deepEqual(view(await read()),view(funded));
+ }finally{fs.rmdirSync(file+'.tmp');}
+ const settled=await commit();
+ assert.equal(settled.type,'COMBAT_COMMAND_ACK',settled.data.reason);
+ const result=view(await read());
+ t.diagnostic(JSON.stringify({base,armor,beforeHp:enemy.hp,expectedSlayer:specimen.slayer,resolved:result,
+  source:specimen.id,physicalCopy:equipment.equipmentCount(funded,hero,weapon)}));
+ assert.equal(enemy.hp-result.hp,base+specimen.slayer);
+ assert.equal(result.movement,0);
+ assert.equal(result.printed,enemy.move);
+ assert.equal(S.has(W.find(await read(),enemyId,false).en,'Rooted'),false);
+ assert.equal((await commit()).data.duplicate,true);
+ assert.deepEqual(onDisk(),result);
+ const credential=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const done=once(owner.ws,'close');owner.ws.terminate();await done;
+ const resumed=await connect(name,hero);
+ await resumed.wait(resumed.send('JOIN',{rejoinToken3321:credential}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view(await read(resumed)),result);
 });

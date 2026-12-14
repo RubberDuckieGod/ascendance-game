@@ -1422,6 +1422,7 @@ function heroStart(g,h,options={}){
   }
  }
  if(!out.duplicate&&b){
+  if(h==='Lyra'&&b.vanishUntargetable)b.vanishUntargetable=false;
   migrateLastEmber1061(g,h);
   if(h==='Aldric'){
    for(const who of g.partyHeroes||[])expire(body(g,who),'source',{source:'H001-020'});

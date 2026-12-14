@@ -1984,3 +1984,57 @@ test('Q037 Sickened Grove and EN062 honor the same first high-Blight group in bo
  hidden.tiles['1,0'].revealed=false;
  assert.equal(W.q037RevealGrove(hidden,'1,0').changed,false);
 });
+
+function dragonkillerFixture(){
+ const {g,enemy}=fixture('E070','Q039');
+ const other={...structuredClone(C.get('E072')),enemyId:'E072',roomEnemyId3301:'other',conditions:[]};
+ g.tiles['2,0']={id:'L136',name:'Rootway Crossing',edges:{W:true},enemies:[enemy,other]};
+ g.tiles['0,0'].enemies=[];g.tiles['1,0'].edges.E=true;g.lyra.x=0;
+ g.equipped={Aldric:{Weapon:'EQ059'}};
+ g.activeEncounter320={token:'Q039-crossbow-test'};
+ const attack={attackerId:'Aldric',attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:'EQ059',
+  equipmentCard1061:'BASIC',ranged:true,melee:false,damageType:'Piercing'};
+ return {g,enemy,other,attack};
+}
+test('EQ059 Crippling Shot expires at the target’s upcoming activation end, and a distinct Encounter renews it',()=>{
+ const {g,enemy,other,attack}=dragonkillerFixture();
+ const hit=W.damageEnemy(g,enemy,2,attack);
+ assert.equal(hit.damage,2);
+ const tile=game=>W.find(game,'source',false).en;
+ const saved=structuredClone(g),target=tile(saved),bystander=W.find(saved,'other',false).en;
+ assert.equal(target.move,3);assert.equal(W.context(saved,target).enemy.move,0);
+ assert.equal(W.S.has(target,'Rooted'),false);
+ const move={type:'moveEnemy',targetUid:'source',toKey:'1,0'};
+ assert.equal(W.moveUnit(saved,move),false);
+ assert.equal(W.moveUnit(saved,{...move,forced:true}),true);
+ assert.equal(W.context(saved,target).enemy.move,0);
+ saved.phase='Enemy Phase';
+ W.activationStart(saved,bystander);W.activationEnd(saved,bystander);
+ assert.equal(W.context(saved,target).enemy.move,0);
+ W.activationStart(saved,target);
+ assert.equal(W.context(saved,target).enemy.move,0);
+ W.activationEnd(saved,target);
+ assert.equal(W.context(saved,target).enemy.move,3);
+ assert.equal(W.moveUnit(saved,{...move,toKey:'2,0'}),true);
+ saved.phase='Hero Phase';
+ assert.equal(W.damageEnemy(saved,bystander,2,attack).damage,5);
+ assert.equal(W.context(saved,bystander).enemy.move,other.move);
+ saved.activeEncounter320={token:'Q039-different-crossbow-encounter'};
+ assert.equal(W.damageEnemy(saved,bystander,2,attack).damage,5);
+ assert.equal(W.context(saved,bystander).enemy.move,0);
+});
+
+test('EQ059 blocked, separate ability and Disarmed hits cannot spend or add the Crossbow effects',()=>{
+ const {g,enemy,other,attack}=dragonkillerFixture();
+ enemy.conditions=['Protected'];
+ assert.equal(W.damageEnemy(g,enemy,1,attack).damage,0);
+ assert.equal(W.context(g,enemy).enemy.move,3);
+ assert.equal(W.damageEnemy(g,other,2,{...attack,isAttack:false,equipmentRider1061:true}).damage,2);
+ assert.equal(W.context(g,other).enemy.move,1);
+ g.conditions=['Disarmed'];
+ assert.equal(W.damageEnemy(g,other,2,attack).damage,2);
+ assert.equal(W.context(g,other).enemy.move,1);
+ W.S.remove(g,'Disarmed');
+ assert.equal(W.damageEnemy(g,other,2,attack).damage,5);
+ assert.equal(W.context(g,other).enemy.move,0);
+});
