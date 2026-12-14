@@ -2277,9 +2277,13 @@ function shieldEscortCoordinatedTempo1061(g,hero,enemy,attack){
  const range=weapon&&S.wearWeapon(g,hero,weapon)?heroAttacks()?.equipment[weapon]?.range:null;
  return !/ranged|long range/i.test(range||'');
 }
-const ordinaryLocalTempoCards1061=Object.freeze({Aldric:'H001-003',Lyra:'H002-003',Seraphine:'H006-003'});
+const ordinaryLocalTempoCards1061=Object.freeze({
+ Aldric:['H001-001','H001-002','H001-003','H001-004'],
+ Lyra:['H002-001','H002-002','H002-003','H002-005','H002-016','H002-020'],
+ Seraphine:['H006-001','H006-002','H006-003','H006-004','H006-005','H006-006','H006-007'],
+});
 function ordinaryLocalTempoCard1061(hero,id){
- return typeof id==='string'&&ordinaryLocalTempoCards1061[hero]===id;
+ return Object.hasOwn(ordinaryLocalTempoCards1061,hero)&&ordinaryLocalTempoCards1061[hero].includes(id);
 }
 function starterAttackBonuses(g,hero,enemy,attack){
  const unit=body(g,hero),round=Number(g.round),store=g.enemyRules1074;

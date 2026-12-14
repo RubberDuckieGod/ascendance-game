@@ -9376,15 +9376,19 @@ const ordinaryLocalTempoCases1061=[
  {hero:'Aldric',card:'H001-003',name:'Defensive Slash',hand:'#hand'},
  {hero:'Lyra',card:'H002-003',name:'Expose Weakness',hand:'#lyraHand'},
  {hero:'Seraphine',card:'H006-003',name:'Smite Evil',hand:'#seraphineHand'},
+ {hero:'Aldric',card:'H001-004',name:'Pommel Strike',hand:'#hand',stuns:true},
+ {hero:'Lyra',card:'H002-001',name:'Quick Strike',hand:'#lyraHand'},
+ {hero:'Seraphine',card:'H006-005',name:'Divine Smite',hand:'#seraphineHand',enemyId:'E040',cost:2},
 ];
 async function ordinaryLocalTempo1061(browser,multi,spec,worn){
- const {hero,card,name,hand}=spec,partner=hero==='Aldric'?'Lyra':'Aldric';
+ const {hero,card,name,hand,enemyId='E001',cost=1,stuns=false}=spec,partner=hero==='Aldric'?'Lyra':'Aldric';
  const room=await setup(browser,{party:[hero,partner],cards:{[hero]:[card]},turnActions:{[hero]:3,[partner]:3},
   keepStartingEquipment:hero,shieldChargeTempo1061:{hero,worn},
-  enemies:[{id:'E001',key:'1,0',patch:{name:'Legacy melee target',hp:15,max:15,armor:1,activatedRound:3,
-   ...(hero==='Seraphine'?{damagedHeroRound:3,lastDamagedHero:partner}:{})}}]},multi);
- const [owner,peer]=room.pages;
- function view({game=g,hero}){
+  enemies:[{id:enemyId,key:'1,0',patch:{name:'Legacy melee target',hp:15,max:15,armor:enemyId==='E040'?2:1,activatedRound:3,
+   ...(card==='H006-003'?{damagedHeroRound:3,lastDamagedHero:partner}:{})}}]},multi);
+ const [owner,peer]=room.pages,errors=[];
+ owner.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,spec}){
   const W=ascEnemyWorld1074,S=W.S,body=S.body(game,hero);
   const [hand,discard]=hero==='Aldric'?[game.heroHand,game.heroDiscard]:hero==='Lyra'?[game.lyraHand,game.lyraDiscard]:
    [game.seraphineHand,game.seraphineDiscard];
@@ -9394,26 +9398,31 @@ async function ordinaryLocalTempo1061(browser,multi,spec,worn){
    worn:game.equipped[hero].Accessory.includes('EQ143'),
    carried:game.inventory[hero].filter(item=>item.id==='EQ143').reduce((sum,item)=>sum+item.qty,0),
    weapon:game.equipped[hero].Weapon,armor:S.defensiveSlashArmor1061(game,hero),
-   target:{id:W.uid(game,target),hp:target.hp,exposed:S.has(target,'Exposed'),hitHero:target.damagedHeroRound??null},
+   target:{id:W.uid(game,target),hp:target.hp,exposed:S.has(target,'Exposed'),hitHero:target.damagedHeroRound??null,
+    ...(spec.stuns?{stunned:S.has(target,'Stunned')}:{}),
+    ...(spec.enemyId?{type:enemyId322(target),armor:target.armor}:{})},
    tempo:game.enemyRules1074?.receipts?.starterAttackBonuses1061?.[hero]?.EQ143??null};
  }
- const read=(page,game)=>page.evaluate(view,{game,hero});
+ const read=(page,game)=>page.evaluate(view,{game,hero,spec});
  try{
   const before=await read(owner);
   expect(before).toMatchObject({actions:3,position:'0,0',hand:[{id:card,uid:expect.any(String)}],spent:[],
-   worn,carried:Number(!worn),armor:0,tempo:null,target:{id:expect.any(String),hp:15,exposed:false}});
+   worn,carried:Number(!worn),armor:0,tempo:null,target:{id:expect.any(String),hp:15,exposed:false,
+    ...(stuns?{stunned:false}:{}),...(enemyId==='E040'?{type:'E040',armor:2}:{})}});
   await owner.locator('#board .tile[data-key="1,0"] .tname').click();
   const moved={...before,actions:2,position:'1,0'};
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(moved);
   await owner.locator(hand).getByRole('button',{name:new RegExp('^'+name)}).click();
-  await expect.poll(async()=>(await read(owner)).spent).toEqual(before.hand);
+  await expect.poll(async()=>errors.length>0||(await read(owner)).spent.length>0).toBe(true);
+  expect(errors).toEqual([]);
+  expect((await read(owner)).spent).toEqual(before.hand);
   const paid=await read(owner);
   const damage=before.target.hp-paid.target.hp;
   expect(damage).toBeGreaterThan(0);
   const {tempo,...outcome}=paid;
   const {tempo:initialTempo,...origin}=moved;
-  expect(outcome).toMatchObject({...origin,actions:1,hand:[],spent:before.hand,armor:Number(hero==='Aldric'),
-   target:{...before.target,hp:15-damage,exposed:hero==='Lyra'}});
+  expect(outcome).toMatchObject({...origin,actions:2-cost,hand:[],spent:before.hand,armor:Number(card==='H001-003'),
+   target:{...before.target,hp:15-damage,exposed:card==='H002-003',...(stuns?{stunned:true}:{})}});
   let attacks=[];
   if(peer){
    await expect.poll(()=>read(peer)).toEqual(paid);
@@ -9422,8 +9431,8 @@ async function ordinaryLocalTempo1061(browser,multi,spec,worn){
     .flatMap(message=>message.data.enemyEvents1074||[])
     .filter(event=>event.attack?.equipmentCard1061===cardId),card);
    expect(attacks).toMatchObject([{incoming:damage,afterDamage:damage,attack:{attackerId:hero,equipmentCard1061:card}}]);
-   if(hero==='Aldric')expect(attacks[0].attack.defensiveSlash1061.cardUid).toBe(before.hand[0].uid);
-   if(hero==='Lyra')expect(attacks[0].attack.exposeWeaknessCard1061.cardUid).toBe(before.hand[0].uid);
+   if(card==='H001-003')expect(attacks[0].attack.defensiveSlash1061.cardUid).toBe(before.hand[0].uid);
+   if(card==='H002-003')expect(attacks[0].attack.exposeWeaknessCard1061.cardUid).toBe(before.hand[0].uid);
    const disk=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
    expect(await read(peer,disk)).toEqual(paid);
    await reload(room,0,{claimTurn:false});

@@ -5469,7 +5469,9 @@ function wrapAttack(name,identify){
     const tempo=target&&(heroicCharge?takeHeroicChargeTempo1061(info.hero,target.en,frame):
      takeCardMoveTempo1061(info.hero,target.en,frame));
     if(tempo)args[2]=num(args[2])+tempo;
-   }else if(W.ordinaryLocalTempoCard1061(info.hero,printedId)){
+   }else if(W.ordinaryLocalTempoCard1061(info.hero,printedId)&&
+      !info.source?.glaiveBackstab&&info.source?.twinfangRoute?.cardId!=='H002-002'){
+    // Those Backstab routes use their shared primary quote to apply Tempo.
     const target=W.find(G(),frame.targetUid,false);
     const tempo=target&&takeOrdinaryLocalCardTempo1061(info.hero,target.en,equippedCard,frame);
     if(tempo)args[2]=num(args[2])+tempo;
