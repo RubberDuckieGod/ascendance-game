@@ -90,3 +90,106 @@ test('A final Blightling’s Rot Cloud uses its triggering Encounter for Arcane 
  g.conditions=[];caster.apprenticeStaffUsedEncounter32611=token;
  assert.equal(rotCloudOffer(g,effect,trigger,card.uid),null);
 });
+
+const heroClaim=require('../server/temporal-stasis-hero-claim-1061.js');
+function fireClaim({health=2,conditions=[],staff=false,arcane=false}={}){
+ const {g,caster,card}=setup({weapon:staff?'EQ061':'EQ069',arcane});
+ const source={...W.C.get('E014'),enemyId:'E014',enemyUid1074:'real-firestarter',
+  roomEnemyId3301:'room-firestarter',hp:6,encounterToken:g.activeEncounter320.token};
+ g.tiles['0,0'].id='L001';
+ g.tiles['0,0'].enemies=[];
+ g.tiles['1,0'].enemies=[source];
+ g.tiles['2,0'].id='L003';
+ g.campaign.currentQuest='Q007';
+ g.hp=health;
+ g.conditions=conditions;
+ const plan=W.A.actionPlan(W.context(g,source),{id:'Aldric',key:'0,0',hp:health});
+ assert.ok(plan.effects.some(effect=>effect.ability==='E014.FireBomb'&&effect.key==='0,0'));
+ W.applyPlan(g,source,plan);
+ const [fire]=W.state(g).pieces;
+ g.round=2;
+ g.phase='Hero Phase';
+ if(arcane)g.tiles['1,0'].arcaneUntilRound=g.round;
+ const start={target:'Aldric',token:'q007-aldric-t2',requestId:'issued-room-nonce',commandId:'auth-claim'};
+ S.heroStart(g,start.target,{token:start.token});
+ return {g,source,fire,caster,card,start};
+}
+
+for(const health of [1,2])test(`Temporal Stasis held Hero Claim saves the exact Fire Bomb at ${health} Health`,()=>{
+ const {g,source,fire,caster,card,start}=fireClaim({health,arcane:true});
+ const opening=structuredClone(g),held=heroClaim.hold(g,start);
+ assert.deepEqual(g,opening);
+ assert.deepEqual(held.plan.fire,{id:fire.id,key:'0,0',sourceUid:source.enemyUid1074,roomEnemyId:source.roomEnemyId3301});
+ assert.deepEqual([held.plan.beforeHealth,held.plan.lethalDamage,held.plan.cardUid,held.plan.cost,held.plan.draw],
+  [health,2,card.uid,2,true]);
+ const answer={requestId:start.requestId,commandId:start.commandId,accept:true};
+ assert.equal(heroClaim.settle(g,held,'Aldric',answer),null);
+ assert.equal(heroClaim.settle(g,held,'Vaelis',{...answer,commandId:'another-claim'}),null);
+ assert.equal(heroClaim.settle(g,{...held,plan:{...held.plan,cardUid:'another-card'}},'Vaelis',answer),null);
+ const result=heroClaim.settle(g,JSON.parse(JSON.stringify(held)),'Vaelis',answer);
+ assert.deepEqual(g,opening);
+ const saved=result.game,affected=W.S.body(saved,'Aldric');
+ assert.equal(affected.hp,1);
+ assert.equal(affected.actions,0);
+ assert.deepEqual(W.S.position(saved,'Aldric'),{x:9999,y:9999});
+ assert.deepEqual(affected[Stasis.field],result.play.stasis);
+ assert.deepEqual(W.S.body(saved,'Vaelis').discard,[card]);
+ assert.deepEqual(W.S.body(saved,'Vaelis').hand,[]);
+ assert.equal(W.S.body(saved,'Vaelis').actions,caster.actions-2);
+ assert.deepEqual(W.find(saved,source.roomEnemyId3301).en.heroDamageRecipients1061,health===2?{round:2,heroes:['Aldric']}:undefined);
+ assert.equal(heroClaim.settle(saved,held,'Vaelis',answer),null);
+ const returned=Stasis.returnAtStart(saved,'Vaelis','following-turn',{draw:target=>saved.heroHand.push(saved.heroDeck.shift())});
+ assert.deepEqual(returned,[{target:'Aldric',from:'0,0',draw:true}]);
+ assert.deepEqual([saved.hp,saved.hero.x,saved.hero.y,saved.heroHand.length],[1,0,0,1]);
+});
+
+test('Temporal Stasis held Hero Claim decline settles lethal Fire and preserves the held card and Actions',()=>{
+ const {g,source,caster,card,start}=fireClaim({staff:true});
+ const held=heroClaim.hold(g,start);
+ assert.equal(held.plan.cost,1);
+ const answer={requestId:held.requestId,commandId:held.commandId,accept:false};
+ const result=heroClaim.settle(g,held,'Vaelis',answer);
+ assert.equal(result.game.hp,0);
+ assert.deepEqual(W.find(result.game,source.roomEnemyId3301).en.heroDamageRecipients1061,{round:2,heroes:['Aldric']});
+ assert.deepEqual(W.S.body(result.game,'Vaelis').hand,[card]);
+ assert.equal(W.S.body(result.game,'Vaelis').actions,caster.actions);
+ assert.equal(result.play,null);
+ assert.equal(g.hp,2);
+});
+
+test('Temporal Stasis held Hero Claim ignores nonlethal, prevented, blocked and stale Fire',()=>{
+ const healthy=fireClaim({health:3});
+ assert.equal(heroClaim.hold(healthy.g,healthy.start),null);
+ const defended=fireClaim({conditions:['Protected']});
+ assert.equal(heroClaim.hold(defended.g,defended.start),null);
+ const {g,source,caster,start}=fireClaim();
+ const held=heroClaim.hold(g,start),answer={requestId:start.requestId,commandId:start.commandId,accept:true};
+ g.blockedConnections={'0,0>1,0':true};
+ assert.equal(heroClaim.hold(g,start),null);
+ delete g.blockedConnections;
+ assert.equal(heroClaim.hold(g,{...start,token:'another-activation'}),null);
+ caster.actions=1;
+ assert.equal(heroClaim.settle(g,held,'Vaelis',answer),null);
+ caster.actions=2;
+ source.roomEnemyId3301='replacement-room-id';
+ assert.equal(heroClaim.settle(g,held,'Vaelis',answer),null);
+ source.roomEnemyId3301=held.plan.fire.roomEnemyId;
+ W.state(g).pieces=[];
+ assert.equal(heroClaim.settle(g,held,'Vaelis',answer),null);
+ assert.equal(g.hp,2);
+});
+
+test('Temporal Stasis held Hero Claim honors a surviving Fire marker without crediting a different Firestarter',()=>{
+ const {g,source,fire,start}=fireClaim();
+ const other={...structuredClone(source),enemyUid1074:'other-firestarter',roomEnemyId3301:'other-room-enemy'};
+ // The Encounter remains active but the Fire Token outlives its specific creator.
+ g.tiles['1,0'].enemies=[other];
+ assert.equal(W.find(g,source.roomEnemyId3301),null);
+ const held=heroClaim.hold(g,start);
+ assert.deepEqual(held.plan.fire,{id:fire.id,key:'0,0',sourceUid:source.enemyUid1074,roomEnemyId:null});
+ const answer={requestId:start.requestId,commandId:start.commandId,accept:true};
+ const result=heroClaim.settle(g,held,'Vaelis',answer);
+ assert.equal(result.game.hp,1);
+ assert.deepEqual(W.S.position(result.game,'Aldric'),{x:9999,y:9999});
+ assert.equal(W.find(result.game,other.roomEnemyId3301).en.heroDamageRecipients1061,undefined);
+});

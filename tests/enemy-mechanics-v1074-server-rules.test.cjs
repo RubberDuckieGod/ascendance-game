@@ -7353,8 +7353,10 @@ test('EQ121 paid Inferno keeps Kindled Focus through an immune hit and a lethal 
  const dispatch=[take(' function st(h)',' function S()'),take(' function locationsWithin',' function chooseLocation'),
   take(' function bonusState',' function resolveAction('),take(' function resolveAction',' // Persistent attack bonuses')];
  const play=require('node:vm').runInNewContext(dispatch.join('\n')+'\nplayExtraCard(inferno)',{
-  g:local,inferno,window:{},playExtraCard:()=>false,controlledHero:()=>hero,mine:card=>card.id===inferno.id,
+  g:local,inferno,window:{ascEnemyWorld1074:W},ascStatusRules33627:S,playExtraCard:()=>false,
+  controlledHero:()=>hero,mine:card=>card.id===inferno.id,
   runtimeHeroState:actor=>S.body(local,actor),heroPos:actor=>S.position(local,actor),
+  locKey:actor=>W.key(S.position(local,actor)),
   graphDistance:(x,y,tx,ty)=>W.B.distance(W.context(local,null),`${x},${y}`,`${tx},${ty}`),
   livingEnemies:tile=>tile.enemies.filter(en=>en.hp>0),busy:()=>false,heroDefeated:()=>false,
   extraCardActionCost32611:(_actor,card)=>card.cost,heroDisplayName:actor=>actor,
@@ -32603,4 +32605,161 @@ test('H006-003 hosted Fire Bomb on Claim Turn projects only the exact current-Ro
   assert.deepEqual(one(game).heroDamageRecipients1061,receipt);
  }
  t.diagnostic(JSON.stringify({enemyId,receipt,hpBefore:before.lyra.hp,hpAfter:committed.lyra.hp,statusRevision:status.revision}));
+});
+
+for(const {armor=null,highEnemyArmor=false} of [{},{armor:'EQ083'},{armor:'EQ140'},{highEnemyArmor:true}]){
+ test(`H011-006 authenticated named Overload verifies its paid target, recoil and rejoin (${armor||(highEnemyArmor?'high Enemy Armor':'unarmed')})`,async t=>{
+  const hero='Malachar',cardId='H011-006',header='const EXTRA_CARDS=';
+  const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+  const source=index.split('\n').find(line=>line.trimStart().startsWith(header)).trim();
+  const printed=JSON.parse(source.slice(header.length,-1))[hero];
+  const card={...printed.find(row=>row.id===cardId),uid:'inferno-overload-physical-copy'};
+  const foe=name=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:name,name,hp:20,max:20,conditions:[],enemyState1074:{}});
+  const {a,b,canonical,restored,file}=await starterAttackRoom(`INFERNO-OVERLOAD-${armor||(highEnemyArmor?'HIGH':'PLAIN')}`,g=>{
+   const unit=S.body(g,hero);
+   unit.hand=[card];unit.actions=5;g.roomAuthority3300.actions[hero]=5;
+   g.equipped[hero]={Weapon:null,Armor:armor==='EQ083'?armor:null,Accessory:armor==='EQ140'?[armor]:[]};
+   g.tiles['0,0'].enemies=[foe('ordinary-inferno-target')];
+   g.tiles['1,0'].enemies=[{...foe('named-overload-target'),...(highEnemyArmor?{armor:99}:{})}];
+   g.tiles['2,0'].enemies=[foe('off-route-inferno-control')];
+  },hero);
+  const at=await canonical(),round=at.round,hp=S.body(at,hero).hp;
+  const locations=['0,0','1,0','2,0'];
+  const [ordinary,selected,outside]=locations.map(key=>at.tiles[key].enemies[0].roomEnemyId3301);
+  const targets=W.infernoTargets1061(at,hero).map(({en})=>en.roomEnemyId3301);
+  assert.deepEqual(targets,[ordinary,selected]);
+  const minimum=W.malacharFireAttackMinimum1061(cardId);
+  assert.equal(minimum,1);
+  const hits=targets.map((enemyId,index)=>{
+   const armor=W.effectiveEnemyArmor(at,W.find(at,enemyId).en),base=4-armor;
+   const withoutBonus=base+2*index,boosted=Math.max(minimum,withoutBonus);
+   const hit=damagePacket(at,boosted,{
+    attackerId:hero,attackerKind:'hero',isAttack:true,ranged:index===1,melee:index===0,
+    damageType:'Fire',equipmentCard1061:cardId,equipmentCardUid1061:card.uid,infernoTarget1061:enemyId,
+    deepQuiverDamage1061:{armor,minimum,withoutBonus},
+    ...(index===1?{infernoOverload1061:true,infernoOverloadBasis1061:base}:{})},enemyId);
+   hit.event.incoming=Math.max(minimum,base);
+   return hit;
+  });
+  assert.deepEqual(hits.map(({event})=>[event.incoming,event.afterDamage]),[[3,3],highEnemyArmor?[1,1]:[3,5]]);
+  const id='INFERNO-OVERLOAD-CAST';
+  const claim={cardUid:card.uid,overloadEnemyId:selected,targets};
+  const resolve=(proof=claim,packets=hits,commandId=id)=>a.rpc('COMBAT_COMMAND','',{id:commandId,
+   changes:packets.flatMap(hit=>hit.changes),enemyEvents1074:packets.map(hit=>hit.event),
+   weaponAttack33621:{infernoOverload1061:proof}});
+  const view=game=>{
+   const unit=S.body(game,hero);
+   return {enemies:locations.map(key=>game.tiles[key].enemies[0].hp),hp:unit.hp,actions:unit.actions,
+    held:unit.hand.map(row=>row.uid),discard:unit.discard.map(row=>row.uid),overloadRound:unit.overloadRound,
+    receipt:game.enemyRules1074?.receipts?.infernoOverload1061,
+    heatSink:unit.equipmentLoot33612?.['eq140:round'],reinforced:unit.armorDefense1061?.rounds?.EQ083};
+  };
+  const opening=view(at);
+  const offRoute=await resolve({...claim,overloadEnemyId:outside});
+  assert.equal(offRoute.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(offRoute.data.reason,/held Inferno/);
+  assert.deepEqual(view(await canonical()),opening);
+  const incompleteBasis=copy(hits);
+  delete incompleteBasis[1].event.attack.deepQuiverDamage1061;
+  const invalidDamage=await resolve(claim,incompleteBasis);
+  assert.equal(invalidDamage.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(invalidDamage.data.reason,/held Inferno/);
+  assert.deepEqual(view(await canonical()),opening);
+  const missing=await resolve(claim,[hits[1]]);
+  assert.equal(missing.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(missing.data.reason,/separate Attack/);
+  assert.deepEqual(view(await canonical()),opening);
+  if(!armor){
+   fs.mkdirSync(file+'.tmp');
+   try{
+    const failed=await resolve();
+    assert.equal(failed.type,'COMBAT_COMMAND_REJECTED');
+    assert.match(failed.data.reason,/could not be saved/);
+    assert.deepEqual(view(await canonical()),opening);
+   }finally{fs.rmdirSync(file+'.tmp')}
+  }
+  const combat=await resolve();
+  assert.equal(combat.type,'COMBAT_COMMAND_ACK',combat.data.reason);
+  const receipt={cardUid:card.uid,overloadEnemyId:selected,commandId:id,round,actions:3,backlash:armor?0:1};
+  assert.deepEqual(combat.data.infernoOverload1061,receipt);
+  assert.equal((await resolve()).data.duplicate,true);
+  const repeat=await resolve(claim,hits,id+'-REPEATED');
+  assert.equal(repeat.type,'COMBAT_COMMAND_REJECTED');
+  assert.match(repeat.data.reason,/already used/);
+  const stale=(await a.canonical()).data;
+  delete S.body(stale.game,hero).overloadRound;
+  delete stale.game.enemyRules1074.receipts.infernoOverload1061;
+  if(armor==='EQ140')delete S.body(stale.game,hero).equipmentLoot33612['eq140:round'];
+  if(armor==='EQ083')delete S.body(stale.game,hero).armorDefense1061;
+  const preserved=await patch(a,stale);
+  assert.equal(preserved.type,'STATE',preserved.data.reason);
+  const expected={enemies:[17,highEnemyArmor?19:15,20],hp:hp-(armor?0:1),actions:2,held:[],discard:[card.uid],overloadRound:round,receipt,
+   heatSink:armor==='EQ140'?round:undefined,reinforced:armor==='EQ083'?round:undefined};
+  for(const game of [await canonical(b),JSON.parse(fs.readFileSync(file,'utf8')).state.game,await restored()])
+   assert.deepEqual(view(game),expected);
+  t.diagnostic(JSON.stringify({opening,expected,ordinary,selected,outside,hitBasis:hits.map(({event})=>event.attack.deepQuiverDamage1061),duplicate:true,restored:true,saveRetry:!armor}));
+ });
+}
+
+for(const protectedTarget of [false,true])test(`H011-015 authenticated Fire Bolt floors at 1 after high Armor${protectedTarget?' before Protected prevents it':''} and recoils once`,async t=>{
+ const hero='Malachar',header='const EXTRA_CARDS=';
+ const index=fs.readFileSync(path.resolve(__dirname,'../public/index.html'),'utf8');
+ const printed=JSON.parse(index.split('\n').find(line=>line.trimStart().startsWith(header)).trim().slice(header.length,-1))[hero];
+ const [support,spell]=['H011-015','H011-001'].map(id=>({...printed.find(card=>card.id===id),uid:'physical-'+id}));
+ const {a,b,canonical,restored,file}=await starterAttackRoom(`FIRE-BOLT-FLOOR-${protectedTarget?'PROTECTED':'BARE'}`,(game,foe)=>{
+  Object.assign(foe,{armor:99,hp:20,max:20,conditions:protectedTarget?['Protected']:[]});
+  S.body(game,hero).hand=[support,spell];
+  game.equipped[hero]={Weapon:null,Armor:null,Accessory:[]};
+ },hero);
+ const opening=await canonical(),startHp=S.body(opening,hero).hp;
+ const pay=async combatPending33621=>{
+  const paid=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment',combatPending33621});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ };
+ const retire=card=>resources(a,game=>{
+  const zones=game.cards[hero],held=zones.hand.findIndex(row=>row.uid===card.uid);
+  assert.notEqual(held,-1);
+  zones.discard.push(zones.hand.splice(held,1)[0]);
+ });
+ await pay(false);
+ await retire(support);
+ await pay(true);
+ const ready=await canonical(),target=one(ready),enemyId=target.roomEnemyId3301,unit=S.body(ready,hero);
+ const armor=W.effectiveEnemyArmor(ready,target),minimum=W.malacharFireAttackMinimum1061(spell.id);
+ assert.equal(armor,99);assert.equal(minimum,1);assert.equal(unit.nextAttackBonus,3);
+ const basis={armor,minimum,withoutBonus:2+unit.nextAttackBonus-armor};
+ const packet=damagePacket(ready,Math.max(minimum,basis.withoutBonus),{
+  attackerId:hero,attackerKind:'hero',isAttack:true,damageType:'Fire',equipmentCard1061:spell.id,
+  equipmentCardUid1061:spell.uid,deepQuiverDamage1061:basis,
+ },enemyId);
+ assert.equal(packet.event.incoming,1);
+ assert.equal(packet.event.afterDamage,protectedTarget?0:1);
+ const resolve=(id,event)=>a.rpc('COMBAT_COMMAND','',{id,changes:packet.changes,enemyEvents1074:[event]});
+ const zero=await resolve('fire-bolt-zero-before-prevention',{...packet.event,incoming:0});
+ assert.equal(zero.type,'COMBAT_COMMAND_REJECTED');
+ assert.match(zero.data.reason,/after Armor and before prevention/);
+ assert.deepEqual(await canonical(),ready);
+ const id='physical-fire-bolt-minimum';
+ const accepted=await resolve(id,packet.event);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await resolve(id,packet.event)).data.duplicate,true);
+ const struck=await canonical();
+ assert.equal(one(struck).hp,protectedTarget?20:19);
+ assert.equal(S.has(one(struck),'Protected'),false);
+ assert.equal(S.body(struck,hero).hp,startHp);
+ assert.ok(struck.reinforcedVolatile1061.attackId);
+ const recoil=()=>a.rpc('HERO_COMMAND','',{id:'fire-bolt-volatile-recoil',reinforcedVolatile1061:false,changes:[{hero,hpDelta:-1}]});
+ const loss=await recoil();
+ assert.equal(loss.type,'HERO_COMMAND_ACK',loss.data.reason);
+ assert.equal((await recoil()).data.duplicate,true);
+ await retire(spell);
+ for(const game of [await canonical(b),JSON.parse(fs.readFileSync(file,'utf8')).state.game,await restored()]){
+  const caster=S.body(game,hero);
+  assert.deepEqual({hp:caster.hp,actions:caster.actions,discard:caster.discard.map(row=>row.uid),enemyHp:one(game).hp,
+   protected:S.has(one(game),'Protected'),effect:caster.volatileMagic1061,recoil:game.reinforcedVolatile1061},
+   {hp:startHp-1,actions:1,discard:[support.uid,spell.uid],enemyHp:protectedTarget?20:19,
+    protected:false,effect:undefined,recoil:undefined});
+ }
+ t.diagnostic(JSON.stringify({basis,protectedTarget,incoming:packet.event.incoming,defended:packet.event.afterDamage,
+  hpBefore:startHp,hpAfter:startHp-1,actions:1,discard:[support.uid,spell.uid],duplicateRecoil:true}));
 });

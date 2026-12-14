@@ -398,6 +398,23 @@ function install(){
   abortStaleChoice();
   if(message?.from==='SERVER'&&message.room===mpRoom){
    const active=pendingStatusChoice;
+   if(message.type==='TEMPORAL_STASIS_HERO_CLAIM_OFFER1061'&&controlledHero()==='Vaelis'){
+    const {requestId,commandId,target,cost}=message.data||{};
+    if(!requestId||!commandId||!target||!Number.isSafeInteger(cost))return;
+    offerStatusChoice(requestId,null,(picker,signal)=>picker.confirm({title:'Temporal Stasis',
+     message:`Fire Bomb would defeat ${heroDisplayName(target)}.`,
+     acceptLabel:`Play Temporal Stasis (${cost} Action${cost===1?'':'s'})`,declineLabel:'Decline Reaction',signal}),
+    accept=>mpSend('TEMPORAL_STASIS_HERO_CLAIM_ANSWER1061',{requestId,commandId,accept}));
+    return;
+   }
+   if(message.type==='TEMPORAL_STASIS_HERO_CLAIM_REJECTED1061'){
+    if(message.data?.retry){
+     answeredOffers.delete(JSON.stringify([choiceScope(),message.data.id]));
+     if(active?.id===message.data.id){active.controller.abort();pendingStatusChoice=null;}
+    }
+    log(message.data?.reason||'The Temporal Stasis Reaction was rejected.');
+    return;
+   }
    if(active&&(active.commandId?message.data?.id===active.commandId&&/^(TURN|MECHANICS)_COMMAND_(ACK|REJECTED)$/.test(message.type):
       message.data?.id===active.id&&/^BONE_END_STATUS_CHOICE_(ACK|REJECTED)1071$/.test(message.type)))active.controller.abort();
    if(message.type==='BONE_END_STATUS_OFFER1071'&&controlledHero()==='Mordren'){
