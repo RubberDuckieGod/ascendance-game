@@ -18713,3 +18713,75 @@ for(const multi of [false,true])test(`${multi?'Room':'Solo'}: EQ049 Chain Shot n
    body:JSON.stringify({before,during,paid,after:await read(owner),roomReceipt},null,2)});
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true])test(
+ `EN008 ${hosted?'hosted pays for the upper escort victory':'solo Retreat charges the accepted upper escort once'}`,async({browser},info)=>{
+ test.setTimeout(65000);
+ const severity=hosted?7:5,uid='native-refugee-escort',searchUid='native-road-escort-trigger';
+ const campaign='native-en008-escort-'+(hosted?'room':'solo');
+ const room=await setup(browser,{quest:'Q007',party:['Aldric','Lyra'],actor:'Aldric',round:3,gold:37,reputation:5,
+  questState:{activeEvent:'WE003',questStatus:{Q007:'Available'},day:1,history:[],instanceId32537:campaign,
+   masterworksDowntime1061:true,masterworksDowntimeAuthority1061:campaign},searchLocation:'L047',
+  searchCard:'SD062',searchCardUid:searchUid,encounterCard:'EN008',encounterFixedSeverity:severity,encounterCopyUid:uid,
+  equipped:{Aldric:{Weapon:'EQ008'},Lyra:{Weapon:'EQ009'}}},hosted);
+ const [owner,peer]=room.pages;
+ const state=page=>page.evaluate(()=>{
+  const row=Object.values(g.beastEncounterRewards1061||{}).find(entry=>entry.cardId==='EN008');
+  return {gold:g.gold,reputation:g.reputation,actions:heroActionCount('Aldric'),
+   pending:pEnc?.card?.id==='EN008'?{uid:pEnc.card.uid,source:pEnc.source,severity:pEnc.severity??pEnc.roll}:null,
+   enemies:g.tiles['0,0'].enemies.filter(e=>e.hp>0).map(e=>({id:enemyId322(e),hp:e.hp})),
+   held:row?{uid:row.card?.uid??null,stage:row.stage,defeated:row.defeatedIds.length,reward:row.reward??null}:null,
+   discard:g.encDiscard.map(card=>card.uid),outcome:g.campaign.lastQuestOutcome?.outcome??null};
+ });
+ try{
+  const before=await state(owner);
+  expect(before).toMatchObject({gold:37,reputation:5,actions:3,held:null,discard:[]});
+  await owner.locator('#search').click();
+  await owner.waitForFunction(id=>pSearch?.card?.uid===id,searchUid);
+  await owner.locator('#resolveSearch').click();
+  await expect.poll(()=>state(owner)).toMatchObject({actions:2,pending:{uid,source:'Search Card',severity}});
+  await owner.locator('#resolveEnc').click();
+  const offer=owner.getByRole('dialog',{name:'Fleeing Refugees',exact:true});
+  await expect(offer).toContainText('Retreating after accepting costs 1 Reputation.');
+  await expect(offer.getByRole('button',{name:'Continue without escorting',exact:true})).toBeVisible();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Fleeing Refugees',exact:true})).toHaveCount(0);
+  await offer.getByRole('button',{name:'Accept the escort',exact:true}).click();
+  const active={gold:37,reputation:5,pending:null,held:{uid,stage:'combat',defeated:0,reward:null},discard:[]};
+  for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(active);
+  const opened=await state(owner);
+  expect(opened.enemies.map(e=>e.id)).toEqual(hosted?['E006','E001','E001']:['E001','E004']);
+  if(hosted){
+   for(let i=0;i<4;i++){
+    const attacker=i<2?owner:peer;
+    if(i===2)await claim(room,'Lyra');
+    const last=await state(attacker);
+    const preDamage=last.enemies.reduce((sum,e)=>sum+e.hp,0);
+    await attacker.locator('#attack').click();
+    const target=attacker.getByRole('dialog',{name:'Choose attack target',exact:true});
+    if(last.enemies.length>1||await target.isVisible())
+     await target.getByRole('button',{name:i<2?/^Goblin Captain\b/:/^Goblin Raider\b/}).first().click();
+    if(i<2){
+     const strike=attacker.getByRole('dialog',{name:'Dragonsteel Longsword — Dragon Strike',exact:true});
+     await strike.getByRole('button',{name:'Keep normal Attack',exact:true}).click();
+    }
+    await expect.poll(async()=>(await state(attacker)).enemies.reduce((sum,e)=>sum+e.hp,0)).toBeLessThan(preDamage);
+    if(i<3)await expect.poll(()=>state(attacker)).toMatchObject({gold:37,reputation:5,discard:[]});
+   }
+   const completed={gold:52,reputation:6,enemies:[],held:{uid:null,stage:'resolved',defeated:3,
+    reward:{choice:'escort',gold:15,reputation:1}},discard:[uid]};
+   for(const page of room.pages)await expect.poll(()=>state(page)).toMatchObject(completed);
+   await reload(room,0,{claimTurn:false});
+   await expect.poll(()=>state(room.pages[0])).toMatchObject(completed);
+  }else{
+   await owner.locator('#campaignRetreatTop').click();
+   await owner.getByRole('dialog',{name:'Retreat from Q007?',exact:true}).getByRole('button',{name:'Retreat Quest',exact:true}).click();
+   const retreated={gold:37,reputation:4,outcome:'Retreated',held:{uid:null,stage:'resolved',defeated:0,
+    reward:{choice:'retreated',gold:0,reputation:-1}},discard:[uid]};
+   await expect.poll(()=>state(owner)).toMatchObject(retreated);
+   await owner.evaluate(()=>{applyLoadedSave(buildSaveFile('After Fleeing Refugees Retreat'));lobbyClose()});
+   await expect.poll(()=>state(owner)).toMatchObject(retreated);
+  }
+  await info.attach('en008-native-upper-escort',{body:JSON.stringify({hosted,severity,before,opened,final:await state(room.pages[0])}),
+   contentType:'application/json'});
+ }finally{await room.close()}
+});

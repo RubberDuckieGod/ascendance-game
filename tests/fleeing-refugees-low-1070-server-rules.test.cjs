@@ -62,7 +62,7 @@ test('EN008 printed low text migrates older physical cards and selects Road or S
  assert.deepEqual(g.encDeck,[card]);
  assert.deepEqual(saved.card,card);
  assert.equal(saved.text,sourceText);
- for(const band of [5,6,7,8])assert.equal(effects.supports(pending(g,band),g),false);
+ for(const band of [5,6,7,8])assert.equal(effects.supports(pending(g,band),g),true);
 });
 
 test('EN008 Severity 1–2 assigns one source-matched physical card to the eligible Hero selected by the party',()=>{
@@ -293,5 +293,178 @@ test('EN008 paid Q007 Road Search donation at +6 saves the capped score once thr
   }
   t.diagnostic(JSON.stringify({quest:'Q007',location:'L047',source:'paid SD062',severity:held.severity,
    paidGold:before.gold-projected.gold,reputation:[before.reputation,projected.reputation],physical:uid,rollback:true,rejoin:true}));
+ }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
+});
+
+const refugeeWorld=require('../public/enemy-world-v1074.js');
+const refugeeEscortChoice=value=>({'refugee-escort':value});
+const refugeeBattle=g=>Object.values(g.beastEncounterRewards1061||{}).find(row=>row.cardId==='EN008');
+const refugeeEnemy=id=>{
+ const row=refugeeWorld.C.get(id);
+ return {name:row.name,type:id,workbookId:id,hp:row.hp,max:row.hp,armor:row.armor,traits:row.traits,conditions:[]};
+};
+
+test('EN008 accepted roster holds the original card until every actual defeat, with no reward for a missing Enemy',()=>{
+ for(const [severity,expected,increase] of [[5,['E001','E004'],1],[6,['E001','E004'],1],[7,['E006','E001','E001'],2],[8,['E006','E001','E001'],2]]){
+  const g=refugeeSave();g.reputation=4;
+  const current=pending(g,severity),env={makeEnemy:refugeeEnemy};
+  const preview=effects.resolve(g,current,{},env);
+  assert.deepEqual(preview.choice.options,[{value:'accept',label:'Accept the escort'},{value:'continue',label:'Continue without escorting'}]);
+  assert.match(preview.choice.label,/Retreating after accepting costs 1 Reputation/);
+  const refused=effects.resolve(g,current,refugeeEscortChoice('continue'),env).game;
+  assert.deepEqual(refused.encDiscard.map(c=>c.uid),[uid]);
+  assert.deepEqual(refused.tiles['0,0'].enemies,[]);
+  effects.retreatRefugeeEscort(refused);
+  assert.equal(refused.reputation,4);
+  assert.equal(refused.gold,37);
+  const out=effects.resolve(g,current,refugeeEscortChoice('accept'),env);
+  assert.ok(out.game,out.error);
+  const opened=out.game,roster=opened.tiles['0,0'].enemies;
+  assert.deepEqual(roster.map(refugeeWorld.enemyId),expected);
+  assert.deepEqual(opened.encDiscard,[]);
+  assert.equal(refugeeBattle(opened).card.uid,uid);
+  assert.equal(refugeeBattle(opened).scope,require('../public/party-resources-v1058.js').scope(opened));
+  for(const enemy of roster.slice(0,-1))assert.equal(refugeeWorld.damageEnemy(opened,enemy,enemy.hp).defeated,true);
+  assert.deepEqual(effects.settleBeastRewards(opened),[]);
+  const missing=structuredClone(opened);missing.tiles['0,0'].enemies.pop();
+  assert.deepEqual(effects.settleBeastRewards(missing),[]);
+  assert.equal(refugeeBattle(missing).stage,'combat');
+  assert.equal(missing.gold,37);
+  const retreated=structuredClone(opened);retreated.reputation=-5;
+  effects.retreatRefugeeEscort(retreated);effects.retreatRefugeeEscort(retreated);
+  assert.equal(retreated.reputation,-5);
+  assert.deepEqual(retreated.encDiscard.map(c=>c.uid),[uid]);
+  assert.deepEqual(refugeeBattle(retreated).reward,{choice:'retreated',gold:0,reputation:0});
+  assert.equal(refugeeWorld.damageEnemy(opened,roster.at(-1),roster.at(-1).hp).defeated,true);
+  const [award]=effects.settleBeastRewards(opened);
+  assert.deepEqual([award.gold,award.reputation],[15,increase]);
+  assert.equal(opened.reputation,4+increase);
+  assert.equal(opened.gold,52);
+  assert.deepEqual(opened.encDiscard.map(c=>c.uid),[uid]);
+  effects.retreatRefugeeEscort(opened);
+  assert.deepEqual(effects.settleBeastRewards(opened),[]);
+  assert.equal(opened.reputation,4+increase);
+  assert.equal(opened.gold,52);
+ }
+ const legacy=fixture();legacy.reputation=3;
+ effects.retreatRefugeeEscort(legacy);
+ assert.equal(legacy.reputation,3);
+ assert.deepEqual(legacy.encDiscard??[],[]);
+ assert.equal(legacy.activeEncounter320.token,'COMPLETION-FINAL-ACTION');
+});
+
+for(const [severity,outcome] of [[5,'retreat'],[7,'victory'],[6,'decline']])test(
+ `EN008 upper paid Q007 Road Search records ${outcome} with one physical card`,{timeout:25000},async t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'asc-escort-en008-')),port=await freePort(),room='REFUGEE-ESCORT',players=[];
+ const g=refugeeSave(),file=path.join(dir,room+'.json');
+ Object.assign(g.campaign,{masterworksDowntime1061:true,masterworksDowntimeAuthority1061:g.campaign.instanceId32537});
+ g.reputation=5;
+ g.searchDeck=[{...printedSearch.find(card=>card.id==='SD062'),uid:searchUid}];
+ g.partySearchDiscard1058=[];
+ g.encDeck=[{...refugee(g),fixedSeverity:severity}];
+ g.equipped.Aldric={Weapon:'EQ008',Accessory:[]};
+ g.equipped.Lyra={Weapon:'EQ009',Accessory:[]};
+ fs.writeFileSync(file,JSON.stringify({state:{game:g,adventureStarted32723:true}}));
+ const disk=()=>JSON.parse(fs.readFileSync(file,'utf8')).state.game;
+ const read=async player=>(await player.canonical()).data.game;
+ const ok=(packet,op)=>assert.equal(packet.type,op+'_ACK',packet.data.reason);
+ const join=async(hero,token)=>{
+  const client=await connect(port,room,hero);players.push(client);
+  const at=client.send('JOIN',token?{rejoinToken3321:token}:{});
+  await client.wait(at,row=>row.type==='ROOM_STATE');
+  return {client,token:(await client.wait(at,row=>row.type==='REJOIN_CREDENTIAL')).data.token};
+ };
+ const attemptRetreat=async (player,id)=>{
+  const current=await player.canonical(),game=current.data.game,c=game.campaign;
+  const at=player.send('QUEST_RETREAT_1061',{id,baseRevision:current.revision,campaignId:c.instanceId32537,
+   event:c.activeEvent,quest:c.currentQuest,day:c.day,questEpoch33626:game.questTransitionAuthority33626?.epoch??0});
+  return player.wait(at,result=>/^QUEST_RETREAT_1061_(ACK|REJECTED)$/.test(result.type));
+ };
+ const paidAttack=async (player,hero,enemyId,index)=>{
+  ok(await player.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,combatPending33621:true,reason:'basic-attack-payment'}),'TURN_COMMAND');
+  const game=await read(player),enemy=refugeeWorld.find(game,enemyId).en;
+  const eventId=`refugee-paid-${index}`;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,melee:true,damageType:'Physical',eventId};
+  const armor=Math.max(0,enemy.armor-(hero==='Aldric'?2:0));
+  const incoming=(hero==='Aldric'?1+6:4+4+1)-armor;
+  const beforeState=structuredClone(enemy.enemyState1074||{}),damage=refugeeWorld.damageEnemy(game,enemy,incoming,attack);
+  return {id:eventId,sourceHash1074:refugeeWorld.C.source.sha256,
+   changes:[{enemyId,hpDelta:-damage.damage,remove:damage.defeated===true}],
+   enemyEvents1074:[{enemyId,incoming,afterDamage:damage.damage,beforeState,attack}]};
+ };
+ let child;
+ try{
+  child=await start(dir,port,{confirmListeningChild:true});
+  const {client:actor,token}=await join('Aldric'),{client:peer}=await join('Lyra');
+  ok(await actor.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+  ok(await actor.rpc('EXPLORATION_COMMAND','SEARCH_DRAW',{tileKey:'0,0',eligibleCardIds:['SD062']}),'EXPLORATION_COMMAND');
+  const handoff=await actor.rpc('EXPLORATION_COMMAND','SEARCH_RESOLVE',{});
+  ok(handoff,'EXPLORATION_COMMAND');
+  const held=handoff.data.result.pending||handoff.data.exploration.pendingByHero.Aldric;
+  assert.deepEqual([held.card.uid,held.source,held.severity],[uid,'Search Card',severity]);
+  const command={id:'choose-escort',encounterSerial33621:held.encounterSerial33621,
+   encounterChoices1070:refugeeEscortChoice(outcome==='decline'?'continue':'accept')};
+  assert.equal((await peer.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command)).type,'EXPLORATION_COMMAND_REJECTED');
+  ok(await actor.rpc('EXPLORATION_COMMAND','ENCOUNTER_RESOLVE',command),'EXPLORATION_COMMAND');
+  const opened=await read(peer),battle=refugeeBattle(opened);
+  assert.equal(opened.actions,2);
+  assert.equal(opened.gold,37);
+  assert.equal(opened.reputation,5);
+  if(outcome==='decline'){
+   assert.equal(battle,undefined);
+   assert.deepEqual(opened.tiles['0,0'].enemies,[]);
+   ok(await attemptRetreat(actor,'leave-after-decline'),'QUEST_RETREAT_1061');
+  }else{
+   assert.deepEqual(opened.encDiscard,[]);
+   const roster=opened.tiles['0,0'].enemies;
+   assert.deepEqual(roster.map(refugeeWorld.enemyId),severity===5?['E001','E004']:['E006','E001','E001']);
+   assert.equal(battle.card.uid,uid);
+   assert.deepEqual(battle.enemyIds,roster.map(e=>e.roomEnemyId3301));
+   if(outcome==='retreat'){
+    const before=disk();fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await attemptRetreat(actor,'retreat-save-failed');
+     assert.match(failed.data.reason,/could not be saved/);
+     assert.deepEqual(disk(),before);
+     assert.equal((await read(peer)).reputation,5);
+    }finally{fs.rmdirSync(file+'.tmp')}
+    ok(await attemptRetreat(actor,'retreat-after-accept'),'QUEST_RETREAT_1061');
+    assert.equal((await attemptRetreat(actor,'retreat-replay')).type,'QUEST_RETREAT_1061_REJECTED');
+   }else{
+    for(const [index,enemy] of [roster[0],roster[0],roster[1]].entries()){
+     const hero=index<2?'Aldric':'Lyra',attacker=index<2?actor:peer;
+     if(index===2)ok(await peer.rpc('TURN_COMMAND','CLAIM_TURN'),'TURN_COMMAND');
+     ok(await attacker.rpc('COMBAT_COMMAND',null,await paidAttack(attacker,hero,enemy.roomEnemyId3301,index)), 'COMBAT_COMMAND');
+     const waiting=await read(peer);
+     assert.equal(waiting.gold,37);
+     assert.equal(waiting.reputation,5);
+     assert.deepEqual(waiting.encDiscard,[]);
+    }
+    const last=await paidAttack(peer,'Lyra',roster[2].roomEnemyId3301,3);
+    const before=disk();fs.mkdirSync(file+'.tmp');
+    try{
+     const failed=await peer.rpc('COMBAT_COMMAND',null,last);
+     assert.match(failed.data.reason,/Encounter combat could not be saved/);
+     assert.deepEqual(disk(),before);
+     assert.equal((await read(actor)).reputation,5);
+    }finally{fs.rmdirSync(file+'.tmp')}
+    ok(await peer.rpc('COMBAT_COMMAND',null,last),'COMBAT_COMMAND');
+    assert.equal((await peer.rpc('COMBAT_COMMAND',null,last)).data.duplicate,true);
+    ok(await attemptRetreat(peer,'leave-after-victory'),'QUEST_RETREAT_1061');
+   }
+  }
+  const visible=await read(peer);
+  for(const player of players)player.close();
+  await stop(child);child=await start(dir,port,{confirmListeningChild:true});
+  const {client:rejoined}=await join('Aldric',token);
+  for(const saved of [visible,disk(),await read(rejoined)]){
+   assert.equal(saved.reputation,outcome==='victory'?6:outcome==='retreat'?4:5);
+   assert.equal(saved.gold,outcome==='victory'?52:37);
+   assert.deepEqual(saved.encDiscard.map(c=>c.uid),[uid]);
+   assert.deepEqual(saved.lootDeck,stock);
+   assert.equal(saved.campaign.lastQuestOutcome.outcome,'Retreated');
+  }
+  t.diagnostic(JSON.stringify({mode:outcome,quest:'Q007',site:'L047',source:'paid SD062',severity,
+   reputation:visible.reputation,gold:visible.gold,reward:refugeeBattle(visible)?.reward,authenticatedRejoin:true}));
  }finally{for(const player of players)player.close();await stop(child);fs.rmSync(dir,{recursive:true,force:true})}
 });

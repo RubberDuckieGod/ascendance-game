@@ -10296,6 +10296,7 @@ function commitQuestRetreat1061(r,rn,ws,cmd){
   nc.q003={watchtowerRevealed:false,spawned:false,beaconLit:false,emptyRounds:0,resolved:false};
  }
  const deaths=questTransition33626.settlePermanentDeaths(next);if(deaths.error)return deaths;
+ encounterEffects1070.retreatRefugeeEscort(next);
  (next.adventureLog??=[]).unshift(`CAMPAIGN DAY ${day}: ${quest} attempt ended — Retreated.`);
  const baseline={latestState:r.latestState,revision:r.revision,resourceSeq3310:r.resourceSeq3310,heroSeq3303:r.heroSeq3303,goldLedger1067:r.goldLedger1067};
  ensureResourceStore3310(r);r.resourceSeq3310++;
@@ -11315,7 +11316,8 @@ function bindFirstVisitCache1061(r,pending,result){
  if(!tile||result.wagonFollowUpSuppressed1061)return result;
  // Keep cards out of the redraw deck until their linked combat/follow-up ends.
  const boundReward=(scoutPatrol1061.handles(pending.card.id)||
-  encounterEffects1070.goblinRoadblockTravel(pending)&&encounterEffects1070.supports(pending,game))&&result.spawned?.length>0;
+  (encounterEffects1070.goblinRoadblockTravel(pending)||encounterEffects1070.refugeeEscort(pending))&&
+   encounterEffects1070.supports(pending,game))&&result.spawned?.length>0;
  const last=game.encDiscard?.at(-1),heldCard=!boundReward&&
   !merchantTerrain33627.guardedMerchant(game,pending.encounterSerial33621)&&last?.id===pending.card.id?game.encDiscard.pop():null;
  let followUpSerial;
@@ -16686,7 +16688,10 @@ wss.on('connection',ws=>{
     reject(Number(pending.severity)<5?"Saboteur's Cache does not place an Enemy at this Severity.":
      "Reload the latest rules to place the printed Saboteur's Cache Enemies.");return;
    }
-   if(refugeeResolve&&cmd.spawnedEnemies?.length){reject('Fleeing Refugees does not place an Enemy at this Severity.');return;}
+   if(refugeeResolve&&cmd.spawnedEnemies?.length){
+    reject(encounterEffects1070.refugeeEscort(pending)?'Resolve the current Fleeing Refugees escort and its printed opponents.':
+     'Fleeing Refugees does not place an Enemy at this Severity.');return;
+   }
    if(trapperSnareResolve&&cmd.spawnedEnemies?.length){reject("Trapper's Snare does not place an Enemy at this Severity.");return;}
    if(roadblockResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Goblin Roadblock Enemies.');return;}
    if(treesAmbushResolve&&cmd.spawnedEnemies?.length){reject('Reload the latest rules to resolve the printed Arrows from the Trees Enemies.');return;}
