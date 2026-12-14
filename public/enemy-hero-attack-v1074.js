@@ -344,6 +344,7 @@
   const status=S.attackEffects(b,{round:R,token,alliedHere:allyHere,targetTraits:''});
   values.conditions+=num(status.bonus)-Number(wasStaggered);if(wasStaggered)S.remove(b,'Staggered');
   // Generic next-Attack bonuses are consumed exactly once, before a later stat read.
+  if(h==='Malachar')S.normalizeVolatileMagic1061(b);
   values.pending+=num(b.nextAttackBonus);b.nextAttackBonus=0;
   const sacrifice=M.sacrificialPower?.(g,h);
   if(sacrifice&&M.consumeSacrificialPower(g,h,sacrifice.cardUid))values.pending+=4;

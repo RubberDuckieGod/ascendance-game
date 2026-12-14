@@ -28979,6 +28979,46 @@ for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassi
   }
  });
 
+for(const [hero,id,name,weapon,damage] of [
+ ['Lucien','H015-006','Passing Strike','EQ003',5],['Cassian','H008-002','Rapier Flourish','EQ045',3],
+])test(`${id} authenticated ${name} rejects a connected decoy and settles one paid surviving hit`,async()=>{
+ const H=require('../public/healing-summons-rules-33627.js');
+ const held={id,uid:'physical-local-strike',name,cost:1,speed:'Action',category:'Attack'};
+ const {a,b,canonical,restored}=await starterAttackRoom('LOCAL-'+id,(game,enemy)=>{
+  const raider=(uid,name)=>({...copy(C.get('E001')),enemyId:'E001',enemyUid1074:uid,name,hp:12,max:12,armor:1,conditions:[]});
+  Object.assign(enemy,raider('selected-raider','Selected Raider'));
+  game.tiles['0,0'].enemies.push(raider('other-local-raider','Other local Raider'));
+  game.tiles['1,0'].enemies=[raider('remote-raider','Connected decoy')];
+  game.heroRuntimeStates[hero].hand=[held];
+  game.equipped[hero]={Weapon:weapon,Accessory:[]};
+  game.inventory[hero]=[{id:weapon,kind:'equipment',key:`equipment:${weapon}`,qty:1}];
+ },hero);
+ const before=await canonical(),target=before.tiles['0,0'].enemies[0],decoy=before.tiles['1,0'].enemies[0];
+ const packet=(id,to=target)=>({id,changes:[{enemyId:to.roomEnemyId3301,hpDelta:-damage}],enemyEvents1074:[{
+  enemyId:to.roomEnemyId3301,incoming:damage,afterDamage:damage,beforeState:to.enemyState1074??{},
+  attack:{attackerId:hero,attackerKind:'hero',equipmentCard1061:held.id,isAttack:true,melee:true,eventId:id,
+   attackMoveCard1061:{cardUid:held.uid,selectedEnemyId:to.roomEnemyId3301}},
+ }]});
+ const play=(player,request)=>player.rpc('COMBAT_COMMAND','',request);
+ const offsite=await play(a,packet('connected-decoy',decoy));
+ assert.equal(offsite.type,'COMBAT_COMMAND_REJECTED');assert.match(offsite.data.reason,/Enemy in your Location/);
+ assert.equal((await play(b,packet('peer-hero'))).type,'COMBAT_COMMAND_REJECTED');
+ assert.deepEqual(await canonical(),before);
+ const request=packet('surviving-local-hit');
+ const accepted=await play(a,request);
+ assert.equal(accepted.type,'COMBAT_COMMAND_ACK',accepted.data.reason);
+ assert.equal((await play(a,request)).data.duplicate,true);
+ assert.equal((await play(a,packet('spent-copy-again'))).type,'COMBAT_COMMAND_REJECTED');
+ for(const game of [await canonical(),await restored()]){
+  const unit=S.body(game,hero);
+  assert.deepEqual([unit.actions,unit.x],[2,0]);
+  assert.deepEqual(unit.hand,[]);assert.deepEqual(unit.discard,[held]);
+  assert.deepEqual(game.tiles['0,0'].enemies.map(enemy=>enemy.hp),[12-damage,12]);
+  assert.equal(game.tiles['1,0'].enemies[0].hp,12);
+  assert.equal(H.passiveChoices(game,hero).length,0);
+ }
+});
+
 for(const attack of [false,true])test(`H011-015 a paid Volatile Magic stays armed through rejoin and ${attack?'settles one authenticated Attack and recoil':'expires unused at Pass'}`,async()=>{
  const hero='Malachar',card={id:'H011-015',uid:'paid-volatile-magic',name:'Volatile Magic',speed:'Action',category:'Support',cost:1};
  const {a,b,name}=await room('E001',{owner:hero,setup(g){
@@ -29154,6 +29194,72 @@ for(const weapon of ['EQ045','EQ048','EQ049'])test(`H005-002 Quick Shot rejects 
  assert.equal(S.body(after,hero).actions,S.body(start,hero).actions-1);
  assert.deepEqual([hidden,visible,closed].map(en=>W.find(after,en.roomEnemyId3301,false).en.hp),[16,16-power,16]);
  if(!starter)assert.deepEqual(S.body(after,hero).discard.map(row=>row.uid),[uid]);
+});
+
+for(const count of [1,2])test(`H011-015 accepted Tribal Totem Attack with ${count} paid physical ${count===1?'copy':'copies'} saves one recoil`,async()=>{
+ const hero='Malachar';
+ const cards=Array.from({length:count},(_,i)=>({id:'H011-015',uid:`tribal-volatile-${i+1}`,
+  name:'Volatile Magic',cost:1,speed:'Action',category:'Support'}));
+ const {a,b,name}=await room('E019',{owner:hero,setup(g,shaman){
+  Object.assign(g.campaign,{currentQuest:'Q012',questStatus:{Q012:'Available'},genericQuest:{
+   id:'Q012',flags:{q012Setup:true},counters:{banners:4}}});
+  Object.assign(g.tiles['0,0'],{id:'L021',name:'Goblin Throne Room',revealed:true});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;g.levels[hero]=1;g.inventory[hero]=[];
+  g.equipped[hero]={Weapon:'EQ121',Accessory:[]};
+  g.heroRuntimeStates={[hero]:{hp:7,maxHp:7,actions:3,x:0,y:0,conditions:[],hand:cards,deck:[],discard:[]}};
+  W.activationStart(g,shaman);W.activationEnd(g,shaman);
+ }});
+ const read=async(client)=>(await client.canonical()).data.game;
+ const view=game=>{
+  const unit=S.body(game,hero),[piece]=W.state(game).pieces;
+  return {health:unit.hp,actions:unit.actions,bonus:unit.nextAttackBonus||0,armed:unit.volatileMagic1061?.bonus,
+   serverCard:game.reinforcedVolatile1061?.cardUid,piece:piece?.hp,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ };
+ const game=await read(a),before=view(game),[piece]=W.state(game).pieces;
+ assert.deepEqual([piece.kind,piece.hp,piece.armor],['TribalTotem',5,0]);
+ for(const card of cards){
+  assert.equal((await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment'})).type,'TURN_COMMAND_ACK');
+  await resources(a,after=>{
+   const held=after.cards[hero];
+   held.discard.push(held.hand.splice(held.hand.findIndex(row=>row.uid===card.uid),1)[0]);
+  });
+ }
+ const ready={...before,actions:3-count,bonus:3,armed:3,serverCard:cards.at(-1).uid,hand:[],discard:cards.map(card=>card.uid)};
+ assert.deepEqual(view(await read(b)),ready);
+ const op='ENEMY_INTERACT_1074',interaction={id:piece.id,kind:'attackPiece'},id=`totem-attack-after-${count}-volatile`;
+ const attack=(client,request={})=>client.rpc('MECHANICS_COMMAND',op,{interaction,id,...request});
+ const bad=await attack(a,{id:'wrong-volatile-object',interaction:{...interaction,id:'missing'}});
+ assert.equal(bad.type,'MECHANICS_COMMAND_REJECTED');
+ assert.deepEqual(view(await read(b)),ready);
+ const roomFile=path.join(dir,name+'.json'),blocked=roomFile+'.tmp';
+ fs.mkdirSync(blocked);
+ try{
+  const failed=await attack(a);
+  assert.equal(failed.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(failed.data.reason,/Volatile Magic object Attack could not be saved/);
+ }finally{fs.rmdirSync(blocked);}
+ const saved=()=>view(JSON.parse(fs.readFileSync(roomFile,'utf8')).state.game);
+ assert.deepEqual(view(await read(b)),ready);
+ assert.deepEqual(saved(),ready);
+ const paid=await attack(a);
+ assert.equal(paid.type,'MECHANICS_COMMAND_ACK',paid.data.reason);
+ assert.deepEqual([paid.data.result.cost,paid.data.result.damage,paid.data.result.defeated],[1,7,true]);
+ const expected={...ready,health:6,actions:2-count,bonus:0,armed:undefined,serverCard:undefined,piece:undefined};
+ assert.deepEqual(view(await read(b)),expected);
+ assert.deepEqual(saved(),expected);
+ const replay=await attack(a);
+ if(count===1)assert.equal(replay.data.duplicate,true);
+ else{
+  assert.equal(replay.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(replay.data.reason,/current Hero.*during their turn/);
+ }
+ assert.deepEqual(view(await read(b)),expected);
+ const token=(await a.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const disconnected=once(a.ws,'close');a.ws.terminate();await disconnected;
+ const owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.deepEqual(view(await read(owner)),expected);
 });
 
 test('H005-002 hosted Quick Shot cannot pay on an authored Hidden Enemy sharing Rowan’s Low Ward',async()=>{

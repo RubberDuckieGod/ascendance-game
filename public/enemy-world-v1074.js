@@ -586,6 +586,21 @@ function q010FortressTargets(g){
  targets.push({id:'gate',name:'Fortress Gate',hp:gateHp,armor:ballistas.every(hp=>!hp)||gateDefense===2?2:4});
  return targets.filter(target=>target.hp>0);
 }
+function settleObjectVolatileMagic1061(g,hero,unit,options){
+ delete g.reinforcedVolatile1061;
+ const damageOptions={ownEffectHero1061:hero,damageSource1061:'Volatile Magic',log:options.log};
+ if(options.damageHero)options.damageHero(hero,1,'Volatile Magic',damageOptions);
+ else{
+  const pending=S.heatSinkReduction1061(g,hero,1,hero);
+  if(!pending)log(options,'Ember Charm — Heat Sink: self-damage reduced by 1.');
+  const recoil=S.heroDamage(g,hero,pending,damageOptions);
+  if(recoil)log(options,`Volatile Magic: ${hero} suffers ${recoil} damage.`);
+ }
+ if(num(unit.hp)<=0){
+  unit.actions=0;
+  S.markHeroDefeated(g,hero);
+ }
+}
 function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
  const {turnHero=g?.activeHero,pending=false,commandId}=options,unit=body(g,hero);
  if(g?.phase!=='Hero Phase'||hero!==turnHero||!party(g).includes(hero)||num(unit?.hp)<=0||g.passedHeroes32521?.[hero])
@@ -649,21 +664,7 @@ function q010AttackFortress(g,hero,{tileKey,targetId}={},options={}){
   }
   if(afterHp===0)log(options,'Q010: the Fortress Gate is destroyed. Gate Reinforcements stop.');
  }
- if(volatileMagic){
-  delete g.reinforcedVolatile1061;
-  const damageOptions={ownEffectHero1061:hero,damageSource1061:'Volatile Magic',log:options.log};
-  if(options.damageHero)options.damageHero(hero,1,'Volatile Magic',damageOptions);
-  else{
-   const pending=S.heatSinkReduction1061(g,hero,1,hero);
-   if(!pending)log(options,'Ember Charm — Heat Sink: self-damage reduced by 1.');
-   const recoil=S.heroDamage(g,hero,pending,damageOptions);
-   if(recoil)log(options,`Volatile Magic: ${hero} suffers ${recoil} damage.`);
-  }
-  if(num(unit.hp)<=0){
-   unit.actions=0;
-   S.markHeroDefeated(g,hero);
-  }
- }
+ if(volatileMagic)settleObjectVolatileMagic1061(g,hero,unit,options);
  return {cost:1,targetId,tileKey,attack:attackAfterTotem,armor,bannerBonus:breakdown.relic,
   beforeHp:target.hp,afterHp,damage,enemyChanged1074};
 }
@@ -5758,9 +5759,18 @@ function interact(g,h,args={},options={}){
   if(arcaneBallista&&gear.arcaneBallistaExhausted(g,h))return {error:gear.arcaneBallistaError};
   const bow=typeof module==='object'&&module.exports?require('./world-tree-bow-1061.js'):globalThis.ascWorldTreeBow1061;
   if(bow?.pending(g,h))return {error:'Choose a Living Arrow mode before taking an Action.'};
-  const p=state(g).pieces.find(p=>p.id===args.id),value=options.attackValue?.(h,p);
-  if(!Number.isFinite(value))return {error:'The current Hero Attack value is unavailable.'};
-  if(!recordWargHunterAttack(g,attack,options.commandId))return {error:wargHunterSlowReload};
+  const p=state(g).pieces.find(p=>p.id===args.id);
+  const armed=h==='Malachar'&&b.volatileAfter===true?{
+   volatileAfter:true,nextAttackBonus:b.nextAttackBonus,
+   ...(b.volatileMagic1061?{volatileMagic1061:b.volatileMagic1061}:{}),
+  }:null;
+  const volatileMagic=S.takeVolatileMagic1061(g,h),value=options.attackValue?.(h,p);
+  const rejected=!Number.isFinite(value)?'The current Hero Attack value is unavailable.':
+   !recordWargHunterAttack(g,attack,options.commandId)?wargHunterSlowReload:null;
+  if(rejected){
+   if(armed)Object.assign(b,armed);
+   return {error:rejected};
+  }
   gear?.fireHeavyCrossbow(g,h,attack);
   if(arcaneBallista)gear.exhaustArcaneBallista(g,h);
   const arrow=bow?.attack(g,h,{tileKey:p.key,basic:true});
@@ -5785,6 +5795,7 @@ function interact(g,h,args={},options={}){
   }
   if(!p.hp)state(g).pieces=state(g).pieces.filter(x=>x!==p);
   if(arrow)bow.settle(g,h,arrow,{tileKey:p.key,eventId:options.commandId||globalThis.crypto?.randomUUID?.(),log:options.log});
+  if(volatileMagic)settleObjectVolatileMagic1061(g,h,b,options);
   return {cost,damage,defeated:!p.hp,pieceId:p.id,...(arrow?{livingArrow:arrow.mode}:{})};
  }
  b.actions-=cost;if(args.kind==='removePiece'||args.kind==='removeTerrain')removePieces(g,p=>p.id===args.id);else if(args.kind==='removeStatus')retire(g,e);else if(args.kind==='releaseTether'){state(g).effects=state(g).effects.filter(x=>x!==e);releaseTether(g,e)}return {cost,removed:args.id};
