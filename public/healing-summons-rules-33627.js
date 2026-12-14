@@ -13,6 +13,8 @@ const MOVE_CARDS={
  'H015-011':{hero:'Lucien',name:'Fancy Footwork',cost:1,ordinaryMove:true,ignoreEngagement:true},
  'H014-010':{hero:'Mordren',name:'Grave March',cost:1,servant:true},
  'H016-013':{hero:'Asha',name:'Spirit Walk',cost:1,ordinaryMove:true,drawAtTotem:true},
+ 'H009-015':{hero:'Kael',name:'Wind Step',cost:1,ignoreEngagement:true,secondStep:true},
+ 'H009-016':{hero:'Kael',name:'Wall Run',cost:1,ignoreDifficulty:true,nextAttackBonus:1},
 };
 const isMoveCard=id=>typeof id==='string'&&Object.hasOwn(MOVE_CARDS,id);
 const caveInMovementCard=id=>id==='H003-015'||id==='H003-017'||id==='H010-015'||id==='H010-016';
@@ -51,11 +53,16 @@ const CARDS={
  'H002-013':{hero:'Lyra',name:'Create Opening',cost:1},
  'H005-007':{hero:'Rowan',name:'Predator’s Mark',cost:1},
  'H005-010':{hero:'Rowan',name:'Camouflage',cost:1},
+ 'H009-009':{hero:'Kael',name:'Centered Mind',cost:1},
  'H009-010':{hero:'Kael',name:'Crane Stance',cost:1},
+ 'H009-011':{hero:'Kael',name:'Tiger Stance',cost:1},
  'H009-012':{hero:'Kael',name:'Meditate',cost:1},
+ 'H009-013':{hero:'Kael',name:'Inner Focus',cost:1},
+ 'H009-014':{hero:'Kael',name:'Perfect Rhythm',cost:1},
  'H009-020':{hero:'Kael',name:'Perfect Form',cost:3},
  'H015-020':{hero:'Lucien',name:'Perfect Finale',cost:3}
 };
+const isKaelSupport1061=id=>['H009-009','H009-010','H009-011','H009-012','H009-013','H009-014'].includes(id);
 const record=value=>!!value&&typeof value==='object'&&!Array.isArray(value)&&(Object.getPrototypeOf(value)===Object.prototype||Object.getPrototypeOf(value)===null);
 const body=(g,h)=>h==='Aldric'?g:h==='Lyra'?g.lyra:h==='Seraphine'?g.seraphine:g?.heroRuntimeStates?.[h]||g?.extraHeroes?.[h];
 const position=(g,h)=>h==='Aldric'?g?.hero:body(g,h);
@@ -389,7 +396,7 @@ function previewBase(g,h,args={}){
  if(['H003-012','H005-007','H016-012','H015-020','H009-020'].includes(args.cardId)&&(!args.cardUid||args.cardUid.length>200))return {error:'Choose the exact '+authored.name+' card in your hand.'};
  const hand=Array.isArray(b.hand)?b.hand:[],index=hand.findIndex(c=>c?.id===args.cardId&&(!args.cardUid||String(c.uid||'')===String(args.cardUid)));
  if(index<0)return {error:'The card must be in the acting Hero’s hand.'};
- const cost=Math.max(0,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
+ const cost=enemyRules1074().S.innerFocusActionCost1061(g,h,authored.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-(args.cardId==='H010-020'||MIRA_ATTACKS[args.cardId]?0:Number(b.attackOnlyActions||0))<cost)return {error:`${authored.name} requires ${cost} general Action${cost===1?'':'s'}.`};
  if(args.cardId==='H005-007'){
   const turnHero=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
@@ -558,12 +565,14 @@ function preview(g,h,args={}){
   if(!breakFreeConditions(g).includes(condition))return {error:'Choose one current Status that Break Free can remove.'};
   return {card,index,cost,condition};
  }
- if(args?.cardId==='H009-010'){
+ if(isKaelSupport1061(args?.cardId)&&args.cardId!=='H009-012'){
   const payment=supportCardPayment(g,h,args);if(payment.error)return payment;
-  const {b,cost,index}=payment,card=b.hand[index];
+  const {b,index,cost}=payment,card=b.hand[index],{name}=CARDS[args.cardId];
   if(b.hand.filter(held=>held.uid===card.uid).length!==1||card.speed!=='Action'||Number(card.cost)!==1)
-   return {error:'Choose the exact Crane Stance card in Kael’s hand.'};
-  if(args.targetHero!=null&&args.targetHero!==h)return {error:'Crane Stance only affects Kael.'};
+   return {error:`Choose the exact ${name} card in Kael’s hand.`};
+  if(args.targetHero!=null&&args.targetHero!==h)return {error:`${name} only affects Kael.`};
+  const S=enemyRules1074().S;
+  if(args.cardId==='H009-013'&&!S.canArmInnerFocus1061(g,h))return {error:'Begin Kael’s current turn before playing Inner Focus.'};
   return {card,index,cost};
  }
  if(args?.cardId==='H009-012'){
@@ -675,8 +684,8 @@ function supportCardPayment(g,h,args){
  if(spec.hero!==h||!alive(g,h)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
     (turn?turn.resolving||turn.turnHero!==h||turn.passed?.[h]:g.activeHero!==h)||g.passedHeroes32521?.[h]||hasPending(g,h))
   return {error:`Play ${spec.name} during its owner’s turn without an unresolved action.`};
- const blocked=enemyRules1074().S.actionError(b);if(blocked)return {error:blocked};
- const cost=Math.max(0,spec.cost-Math.max(0,Number(b.nextCardDiscount)||0));
+ const S=enemyRules1074().S,blocked=S.actionError(b);if(blocked)return {error:blocked};
+ const cost=S.innerFocusActionCost1061(g,h,spec.cost-Math.max(0,Number(b.nextCardDiscount)||0));
  if(Number(b.actions||0)-Number(b.attackOnlyActions||0)<cost)return {error:`${spec.name} needs ${cost} general Action.`};
  const index=typeof args.cardUid==='string'&&args.cardUid.length<=200?
   (z.owner[z.hand]||[]).findIndex(card=>card.id===args.cardId&&card.uid===args.cardUid):-1;
@@ -1093,23 +1102,46 @@ function settleRowanAttack(g,quote,{eventId,defeated=false}={},context={}){
  return {changed:true,lastArrow:true,drawn,pendingChoices:passiveChoices(g,'Rowan').length>0};
 }
 function zones(g,h){if(h==='Aldric')return {owner:g,deck:'heroDeck',hand:'heroHand',discard:'heroDiscard'};if(h==='Lyra')return {owner:g,deck:'lyraDeck',hand:'lyraHand',discard:'lyraDiscard'};if(h==='Seraphine')return {owner:g,deck:'seraphineDeck',hand:'seraphineHand',discard:'seraphineDiscard'};return {owner:body(g,h),deck:'deck',hand:'hand',discard:'discard'}}
-const perfectFormAttackCosts=Object.freeze({
+const kaelAttackCardCosts1061=Object.freeze({
  'H009-001':1,'H009-002':1,'H009-003':1,'H009-004':2,
- 'H009-005':2,'H009-006':2,'H009-007':2,'H009-008':3
+ 'H009-005':2,'H009-006':2,'H009-007':2,'H009-008':3,'H009-019':2
 });
+function isKaelAttackCard1061(h,card){
+ return h==='Kael'&&card?.speed==='Action'&&Object.hasOwn(kaelAttackCardCosts1061,card.id);
+}
+function kaelAttackCardCost1061(g,h,card){
+ const S=enemyRules1074().S,form=card.id!=='H009-019'&&S.perfectForm(g,h);
+ const ordinary=Math.max(Number(form),kaelAttackCardCosts1061[card.id]-Number(form)-Math.max(0,Number(body(g,h)?.nextCardDiscount)||0));
+ return S.innerFocusActionCost1061(g,h,ordinary);
+}
+function innerFocusKeepsTurn1061(g,h){
+ const S=enemyRules1074().S,b=body(g,h);
+ if(!S.innerFocus1061(g,h)||!alive(g,h)||g.campaign?.downtime||g.campaign?.campaignEnded||S.actionError(b))return false;
+ return (b.hand||[]).some(card=>{
+  if(isKaelAttackCard1061(h,card))return kaelAttackCardCost1061(g,h,card)===0;
+  const spec=CARDS[card.id];
+  if(spec?.hero===h&&card.speed==='Action')return S.innerFocusActionCost1061(g,h,spec.cost-Math.max(0,Number(b.nextCardDiscount)||0))===0;
+  return card.speed==='Reaction'&&['H009-017','H009-018'].includes(card.id);
+ });
+}
 function perfectFormAttackPlan(g,h,claim,events){
- const S=typeof module==='object'&&module.exports?require('./status-rules-33627.js'):globalThis.ascStatusRules33627;
- if(h!=='Kael'||!S.perfectForm(g,h)||!alive(g,h)||g.campaign?.downtime||g.campaign?.campaignEnded)
-  return {error:'Perfect Form requires Kael’s current Hero turn.'};
- const b=body(g,h);
- if(claim?.turn!==b.statusActivation33627?.start||!Object.hasOwn(perfectFormAttackCosts,claim?.cardId)||
+ const W=enemyRules1074(),S=W.S,innerFocus=S.innerFocus1061(g,h);
+ const form=claim?.cardId!=='H009-019'&&S.perfectForm(g,h);
+ if(h!=='Kael'||!form&&!innerFocus||!alive(g,h)||g.campaign?.downtime||g.campaign?.campaignEnded)
+  return {error:'This discounted Attack requires Kael’s current Hero turn.'};
+ const b=body(g,h),blocked=S.actionError(b);
+ if(blocked)return {error:blocked};
+ if(claim?.turn!==b.statusActivation33627?.start||!Object.hasOwn(kaelAttackCardCosts1061,claim?.cardId)||
     typeof claim.cardUid!=='string'||!claim.cardUid||claim.cardUid.length>200)
-  return {error:'Perfect Form requires the current activation and an exact Attack-card UID.'};
- const card=b.hand?.find(card=>card.uid===claim.cardUid&&card.id===claim.cardId&&card.category==='Attack'&&card.speed==='Action');
- if(!card)return {error:'The paid Attack card must still be physically in Kael’s hand.'};
- const cost=Math.max(1,perfectFormAttackCosts[card.id]-1-Math.max(0,Number(b.nextCardDiscount)||0));
+  return {error:'The discount requires the current activation and an exact Attack-card UID.'};
+ if((claim.innerFocusUid??null)!==(innerFocus?.cardUid??null))return {error:'Kael’s Inner Focus receipt changed. Choose the card again.'};
+ const copies=b.hand?.filter(card=>card.uid===claim.cardUid)||[],card=copies.length===1&&copies[0];
+ const printedCategory=claim.cardId==='H009-019'?'Signature':'Attack';
+ if(card?.id!==claim.cardId||card.category!==printedCategory||!isKaelAttackCard1061(h,card))
+  return {error:'The paid Attack card must still be physically in Kael’s hand.'};
+ const cost=kaelAttackCardCost1061(g,h,card);
  if(Number(b.actions||0)<cost)return {error:'Kael cannot afford the discounted Attack card.'};
- const W=enemyRules1074(),origin=key(position(g,h)),area=card.id==='H009-007',twin=card.id==='H009-004';
+ const origin=key(position(g,h)),area=['H009-007','H009-019'].includes(card.id),twin=card.id==='H009-004';
  const reachable=new Set([origin]);
  if(b.connectedAttackThisTurn&&!area&&g.tiles[origin])
   for(const edge of W.edges(g,origin))if(!edge.blocked&&!edge.fractured)reachable.add(edge.key);
@@ -1117,7 +1149,7 @@ function perfectFormAttackPlan(g,h,claim,events){
  for(const tileKey of reachable){
   const tile=g.tiles?.[tileKey];
   if(!tile||tile.revealed===false||tile.unrevealed||tile.faceDown)continue;
-  for(const en of tile.enemies||[])if(Number(en.hp)>0&&!S.isConcealed(en)&&en.roomEnemyId3301)
+  for(const en of tile.enemies||[])if(Number(en.hp)>0&&!S.isConcealed(en)&&!S.offBoard(en)&&en.roomEnemyId3301)
    targets.set(en.roomEnemyId3301,{tileKey,en});
  }
  const primary=(Array.isArray(events)?events:[]).filter(row=>row?.attack?.perfectFormCard1061);
@@ -1129,19 +1161,22 @@ function perfectFormAttackPlan(g,h,claim,events){
     ids.length!==(Number(first.afterDamage)>=Number(targets.get(first.enemyId).en.hp)?1:2)||new Set(ids).size!==1:
     ids.length!==1)
   return {error:'The Attack receipts do not match the printed card’s targets.'};
- return {cardId:card.id,cardUid:card.uid,cost,turn:claim.turn};
+ return {cardId:card.id,cardUid:card.uid,cost,turn:claim.turn,form,innerFocusUid:innerFocus?.cardUid??null};
 }
 function settlePerfectFormAttack(g,h,plan,context={}){
- const b=body(g,h),index=b.hand.findIndex(card=>card.uid===plan.cardUid&&card.id===plan.cardId);
- if(index<0||Number(b.actions||0)<plan.cost)return null;
+ const b=body(g,h),S=enemyRules1074().S,credit=S.innerFocus1061(g,h);
+ const index=b.hand.findIndex(card=>card.uid===plan.cardUid&&card.id===plan.cardId);
+ if(index<0||Number(b.actions||0)<plan.cost||b.statusActivation33627?.start!==plan.turn||
+    (credit?.cardUid??null)!==plan.innerFocusUid)return null;
  b.actions-=plan.cost;
  b.nextCardDiscount=0;
  b.nextAttackBonus=0;
  b.connectedAttackThisTurn=false;
- if(b.cardsPlayedTurnRound!==g.round){b.cardsPlayedTurnRound=g.round;b.cardsPlayedTurn=0;b.attackCardsPlayedTurn=0}
- b.cardsPlayedTurn=Number(b.cardsPlayedTurn||0)+1;b.attackCardsPlayedTurn=Number(b.attackCardsPlayedTurn||0)+1;
+ S.takeInnerFocus1061(g,h);
+ S.recordKaelCard1061(g,h,plan.cardId!=='H009-019');
  (b.discard??=[]).push(b.hand.splice(index,1)[0]);
- return {cardId:plan.cardId,cardUid:plan.cardUid,turn:plan.turn,cost:plan.cost,drawn:draw(g,h,1,context)};
+ return {cardId:plan.cardId,cardUid:plan.cardUid,turn:plan.turn,cost:plan.cost,drawn:plan.form?draw(g,h,1,context):0,
+  ...(credit?{innerFocusUid:credit.cardUid}:{})};
 }
 function draw(g,h,n=1,context={}){
  const z=zones(g,h),o=z.owner;if(!o)return 0;o[z.deck]??=[];o[z.hand]??=[];o[z.discard]??=[];let drawn=0;
@@ -1714,6 +1749,7 @@ function resolveChoice(g,actor,args={},context={}){
   return done({discarded:true,cardUid:args.discardUid});
  }
  if(q.type==='moveCardBenefit')return resolveMoveCardBenefit(g,actor,q,args,context,done);
+ if(q.type===windStepChoice1061)return resolveWindStep1061(g,actor,q,args,context,done);
  if(q.type==='attackMoveCard1061'){
   const world=enemyRules1074(),card=attackMoveCard1061(q.cardId);
   if(card?.hero!==actor||!alive(g,actor)||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
@@ -2137,7 +2173,7 @@ function perfectFinaleReceipt(g,h){
  return receipt&&receipt.scope===perfectFinaleScope(g)&&receipt.round===g.round&&receipt.token===rocketToken(g,h)?receipt:null;
 }
 function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false,ordinaryMove=false,arrowsMove=true,
- caveInMove=false,partnerClearsRubble=false,ignoreEngagement=false}={}){
+ caveInMove=false,partnerClearsRubble=false,ignoreEngagement=false,ignoreDifficulty=false}={}){
  const footwork=typeof damagedEnemyId==='string';
  if(!alive(g,h)||moveError(g,h,footwork||ignoreEngagement))return [];
  const W=enemyRules1074(),b=body(g,h),from=key(position(g,h)),origin=g.tiles?.[from];
@@ -2150,7 +2186,7 @@ function perfectFinaleMoves(g,h,cardCost=0,{damagedEnemyId,freeAbilityMove=false
  const M=typeof module==='object'&&module.exports?require('./merchant-terrain-rules-33627.js'):globalThis.ascMerchantTerrainRules33627;
  const E=typeof module==='object'&&module.exports?require('./encounter-effects-v1070.js'):globalThis.ascEncounterEffects1070;
  const edges=new Set(W.edges(g,from).filter(edge=>!edge.blocked&&!edge.fractured).map(edge=>edge.key));
- const difficult=(caveInMove||partnerClearsRubble?M.separateDifficultDeparture(origin):
+ const difficult=!ignoreDifficulty&&(caveInMove||partnerClearsRubble?M.separateDifficultDeparture(origin):
   origin.id==='L038'||(origin.traits||[]).includes('Difficult Terrain'))&&!b.difficultPrepared;
  const sureFooting=difficult&&M.terrainFree(g,h,origin,false);
  const available=Number(b.actions||0)-Number(b.attackOnlyActions||0)-cardCost;
@@ -2229,7 +2265,7 @@ function graveMarchServants(g){
  return battlefieldSupport1071().pieces(g).filter(piece=>piece.locationKey===origin&&Number(piece.hp)>0);
 }
 function moveCardPayment1061(g,h,spec,cardUid){
- const unit=body(g,h),base=Math.max(0,spec.cost-Math.max(0,Number(unit?.nextCardDiscount)||0));
+ const unit=body(g,h),base=enemyRules1074().S.innerFocusActionCost1061(g,h,spec.cost-Math.max(0,Number(unit?.nextCardDiscount)||0));
  if(!spec.arcane)return {cost:base};
  const W=enemyRules1074(),weapon=g.equipped?.[h]?.Weapon;
  const apprentice=typeof module==='object'&&module.exports?require('./apprentice-staff-1061.js'):globalThis.ascApprenticeStaff1061;
@@ -2312,13 +2348,14 @@ function enterLungingStrikeRubble1061(g,h,plan,{fog,log:write,commandId}={}){
 function moveCardDestinations(g,h,id,cardUid){
  const spec=isMoveCard(id)&&MOVE_CARDS[id];
  if(!spec||spec.hero!==h)return [];
- const ordinaryMove=!!(spec.servant||spec.ordinaryMove);
- const ignoreEngagement=spec.ignoreEngagement===true;
- const {cost}=moveCardPayment1061(g,h,spec,cardUid);
+ return moveCardRoute1061(g,h,spec,moveCardPayment1061(g,h,spec,cardUid).cost);
+}
+function moveCardRoute1061(g,h,spec,cost){
+ const ordinaryMove=!!(spec.servant||spec.ordinaryMove),ignoreEngagement=spec.ignoreEngagement===true;
  const moves=perfectFinaleMoves(g,h,cost,{
-  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,
+  freeAbilityMove:!ordinaryMove,ordinaryMove,ignoreEngagement,caveInMove:true,ignoreDifficulty:spec.ignoreDifficulty===true,
  });
- if(!ignoreEngagement)return moves;
+ if(!ignoreEngagement&&h!=='Kael')return moves;
  const locations=typeof module==='object'&&module.exports?require('./location-quest-rules-33627.js'):globalThis.ascLocationQuestRules33627;
  const from=key(position(g,h));
  return moves.filter(move=>!locations.q027RelayConnectionBlocked(g,from,move.key));
@@ -2332,12 +2369,12 @@ function moveCardBenefitPlan(g,h,args){
   hand.filter(card=>card.uid===args.cardUid):[];
  const card=owned.length===1&&owned[0];
  const index=card?.id===args.cardId?hand.indexOf(card):-1;
- if(index<0||(spec.servant||spec.ordinaryMove)&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
+ if(index<0||(spec.servant||spec.ordinaryMove||h==='Kael')&&(card.speed!=='Action'||Number(card.cost)!==spec.cost))
   return {error:`Choose the actual ${spec.name} card in your hand.`};
  const payment=moveCardPayment1061(g,h,spec,card.uid);
  const move=moveCardDestinations(g,h,args.cardId,card.uid).find(row=>row.key===args.tileKey);
  if(!move)return {error:'Choose a legal connected revealed Location and pay its full movement costs.'};
- if(spec.ignoreEngagement){
+ if(spec.ignoreEngagement||h==='Kael'){
   const fog=args.entryChoices?.[h]?.fog;
   if(cardMoveFogChoice1061(g,h,move.t)?!['Hidden','Armor'].includes(fog):fog!==undefined)
    return {error:'Choose the current Foggy Meadow entry benefit before moving.'};
@@ -2355,6 +2392,8 @@ function playMoveCardBenefit(g,h,args,context){
  const movedServant=follower&&battlefieldSupport1071().move(g,from,move.key,follower.id);
  if(follower&&!movedServant)return {error:'The chosen Bone Servant is no longer in Mordren’s Location.'};
  b.actions-=cardCost;b.nextCardDiscount=0;z.owner[z.hand].splice(index,1);
+ const S=enemyRules1074().S;
+ S.takeInnerFocus1061(g,h);S.recordKaelCard1061(g,h);
  if(staff)b.apprenticeStaffUsedEncounter32611=staff;
  if(archmage)b.archmageStaffRound32612=g.round;
  if(wand)b.wandTimeEncounter32612=wand;
@@ -2362,7 +2401,10 @@ function playMoveCardBenefit(g,h,args,context){
  if(!spec.benefit&&!spec.drawAtTotem)(z.owner[z.discard]??=[]).push(card);
  const moved=perfectFinaleHop(g,h,null,move,args,{...context,actor:h},{ability:spec.name});
  if(spec.ignoreEngagement)b.movedRound=g.round;
- if((spec.servant||spec.drawAtTotem||spec.ignoreEngagement)&&moved.entryReceipt){
+ if(spec.nextAttackBonus&&alive(g,h))b.nextAttackBonus=(Number(b.nextAttackBonus)||0)+spec.nextAttackBonus;
+ if(spec.secondStep&&alive(g,h)&&moveCardRoute1061(g,h,spec,0).length)queueChoice(g,h,{type:windStepChoice1061,
+  owner:h,label:spec.name,key:`${card.id}:${card.uid}`,cardUid:card.uid,tileKey:move.key,turn:S.activationToken(g,h)});
+ if((spec.servant||spec.drawAtTotem||spec.ignoreEngagement||h==='Kael')&&moved.entryReceipt){
   // Keep the paid entry across a reconnect at zero Actions.
   g.healingEntries33627[h].firstVisit1063=true;
   moved.entryReceipt.firstVisit1063=true;
@@ -2379,6 +2421,29 @@ function playMoveCardBenefit(g,h,args,context){
  return {...moved,cardId:card.id,cardUid:card.uid,cost:cardCost+move.cost,pendingChoices:passiveChoices(g,h).length>0,
   ...(spec.drawAtTotem?{drawn}:{}),
   ...(movedServant?{servant:{id:movedServant.id,from,to:move.key,hp:movedServant.hp}}:{})};
+}
+const windStepChoice1061='windStepSecond1061';
+function windStepDestinations1061(g,h,q){
+ const S=enemyRules1074().S;
+ if(h!=='Kael'||g.phase!=='Hero Phase'||g.campaign?.downtime||g.campaign?.campaignEnded||
+    (g.roomAuthority3300?.turnHero??g.activeHero)!==h||g.healingEntries33627?.[h]||
+    q?.turn!==S.activationToken(g,h)||q?.tileKey!==key(position(g,h))||
+    !body(g,h)?.discard?.some(card=>card.uid===q.cardUid&&card.id==='H009-015'))return [];
+ return moveCardRoute1061(g,h,MOVE_CARDS['H009-015'],0);
+}
+function resolveWindStep1061(g,h,q,args,context,done){
+ if(g.healingEntries33627?.[h])return {error:'Resolve the current Location before continuing Wind Step.'};
+ if(args.tileKey===null)return done({declined:true,cost:0});
+ const move=windStepDestinations1061(g,h,q).find(row=>row.key===args.tileKey);
+ if(!move)return {error:'Choose a legal connected revealed Location for Wind Step.'};
+ const result=advanceAbilityMove(g,h,move.key,args,context,q.label,move);
+ if(result.error)return result;
+ if(result.entryReceipt){
+  result.entryReceipt.firstVisit1063=true;
+  g.healingEntries33627[h].firstVisit1063=true;
+ }
+ body(g,h).movedRound=g.round;
+ return done(result);
 }
 function resolveMoveCardBenefit(g,h,q,args,context,done){
  const spec=MOVE_CARDS[q.card?.id],turn=g.roomAuthority3300;
@@ -2622,6 +2687,9 @@ function playCard(g,h,args={},context={}){
  const b=body(g,h),card=plan.card,statuses=enemyRules1074().S,z=zones(g,h);
  const will=CARDS[card.id]?.cost===2&&statuses.ascendantWillPrepare1061(g,h,card);
  b.actions-=plan.cost;b.nextCardDiscount=0;z.owner[z.hand].splice(plan.index,1);
+ statuses.takeInnerFocus1061(g,h);
+ const earlierKaelCards=statuses.kaelCardsPlayed1061(g,h);
+ statuses.recordKaelCard1061(g,h);
  const finish=result=>{
   (z.owner[z.discard]??=[]).push(card);
   const ascendantWill=statuses.ascendantWillSettle1061(g,will,plan.cost);
@@ -2655,11 +2723,31 @@ function playCard(g,h,args={},context={}){
   }
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,hidden,pendingChoices:passiveChoices(g,h).length>0});
  }
+ if(args.cardId==='H009-009'){
+  const drawn=draw(g,h,2,context);
+  if(b.hand.length)queueChoice(g,h,{type:'discard',owner:h,hero:h,key:'H009-009:'+card.uid,label:card.name});
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,drawn,pendingChoices:passiveChoices(g,h).length>0});
+ }
+ if(args.cardId==='H009-011'){
+  b.nextAttackBonus=(Number(b.nextAttackBonus)||0)+2;
+  log(g,'Tiger Stance: Kael’s next Attack this turn gains +2 Attack.',context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost});
+ }
+ if(args.cardId==='H009-014'){
+  const drawn=earlierKaelCards>=2?draw(g,h,2,context):0;
+  if(earlierKaelCards<2)log(g,'Perfect Rhythm: Kael has not played two earlier cards this turn.',context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,drawn});
+ }
  if(args.cardId==='H009-010'){
   grant(g,h,'Guarded',context);
   b.connectedAttackThisTurn=true;
   log(g,'Crane Stance: Kael’s next Attack this turn can target an Enemy in a connected Location.',context);
   return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,pendingChoices:passiveChoices(g,h).length>0});
+ }
+ if(args.cardId==='H009-013'){
+  const innerFocus1061=statuses.armInnerFocus1061(g,h,card.uid);
+  log(g,'Inner Focus: Kael’s next Hero Deck card this turn costs 1 fewer Action, minimum 0.',context);
+  return finish({cardId:card.id,cardUid:card.uid,cost:plan.cost,innerFocus1061});
  }
  if(args.cardId==='H009-012'){
   const healed=heal(g,h,2,context,h);
@@ -3020,5 +3108,5 @@ function preserveConsumed(current,incoming,{phaseResult=false}={}){
 }
 return {isFixedRestoration1061,fixedRestorationTargets1061,fixedRestorationConditions1061,restorationActor1061,shieldEscortOptions1061,masterEngineerChoiceOp1061,masterEngineerReceipts1061,currentMasterEngineer1061,masterEngineerOffer1061,answerMasterEngineer1061,arcaneIntellectMaestroOp1061,currentArcaneIntellectMaestro1061,arcaneIntellectMaestroReady1061,armArcaneIntellectMaestro1061,answerArcaneIntellectMaestro1061,
  advanceArcaneIntellect1061,scopedArcaneIntellectStaffEcho1061,
- animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
+ animalSpeechStart1061,animalSpeechReply1061,animalSpeechMaestro1061,animalSpeechPrivate1061,animalSpeechReceipts1061,currentAnimalSpeech1061,preserveAnimalSpeech1061,startAnimalSpeech1061,answerAnimalSpeech1061,answerAnimalSpeechMaestro1061,lungingStrikeRubblePlan1061,enterLungingStrikeRubble1061,ordinaryFreeMoves1061,cardMoveFogChoice1061,eagleEyeMaestroOp1061,answerEagleEyeMaestro1061,preserveEagleEye1061,eagleEyeStart1061,eagleEyeOrder1061,eagleEyePrivateKey1061,eagleEyeReceipts1061,eagleEyeBenefits1061,currentEagleEye1061,startEagleEye1061,orderEagleEye1061,arcaneIntellectCastOp1061,arcaneIntellectDiscardOp1061,arcaneIntellectReceipts1061,ordinaryHostedArcaneIntellect1061,timeStopArcaneIntellect1061,arcaneIntellectTargets1061,currentArcaneIntellect1061,arcaneIntellectChoices1061,drawArcaneIntellect1061,discardArcaneIntellect1061,placeWorldrootAwakening,preserveWorldrootAwakening,worldrootAwakeningOp,worldrootAwakeningReceipt,rowanQuarryField,rowanQuarry,rowanMarkTargets,preserveRowanQuarry,rowanAttackQuote,settleRowanAttack,createOpeningTargets,distractingTuneTargets1061,rallyTargets,spiritSnareTargets,curseOfFrailtyTyped1061,CARDS,isKaelSupport1061,isSeraphineSupport1061,seraphineSupportRecipients1061,isMoveCard,caveInMovementCard,moveCardDestinations,windStepChoice1061,windStepDestinations1061,graveMarchServants,HARMFUL,body,position,alive,chaliceRestBonus,neighbors,constructs,choices,mechanicalTrapSites1061,harmful,removable,removableHarmfulStatuses,veteransResolveConditions,cleansingSmokeConditions,cleansingSmokeTargets,breakFreeConditions,breakFreeStartCards,settleBreakFreeStart,consecrated,isConsecratingAttack,prayerOfShelter,preservePrayerOfShelter,createConsecratedGround,sanctuaryCard,sanctuaryGroups,sanctuaryPlay,sanctuaryArmor,divineShield1061,divineShieldOffer1061,elaraDefenses,elaraDefenseCard,elaraDefenseGroups,elaraDefensePlay,aegisFloor,finishAegis,preview,playCard,moveError,continueRocketBoots,takeRocketBootsBonus,perfectFinaleUsed,perfectFinaleMoves,stormBladesMoves,stormBladesAdvance,abilityMoves,attackMoveCard1061,attackMoveCardDestinations1061,offerAttackMoveCard1061,judgmentCardId1061,judgmentChoiceType1061,judgmentDrawTarget1061,judgmentAllies1061,settleJudgment1061,lyraStrikeMoves1061,lyraStrikeFollowUp1061,isLyraStrikeMove1061,offerLyraStrikeMove1061,advanceAbilityMove,perfectFinaleTargets,perfectFinaleFootworkMoves,perfectFinaleReceipt,perfectFinaleAttackFrame,perfectFinaleAttack,recordPerfectFinaleAttack,continuePerfectFinale,perfectFinaleSweepAvailable,permitPerfectFinaleSweep,markPerfectFinaleSweep,preservePerfectFinale,grandReceipt,completeGrand,MIRA_ATTACKS,miraTargets,miraTarget,miraAttackPlan,stormgateTempestEntry,q060TempestEntry,entryPassives,makeEntryReceipt,completeEntry,expireOnHeroStart,passiveChoices,livingArrowAllies,livingArrowBloom,hasPending,holyInsightContext1061,preserveHolyInsight1061,purificationOptions1061,battleRoarReceipt1061,battleRoarBonus1061,expireBattleRoar1061,preserveBattleRoar1061,rousingVerseTargets1061,currentRousingVerse1061,replyRousingVerse1061,preserveRousingVerse1061,rousingVerseReceipts1061,rousingVerseReplyOp1061,restorationField1061,restorationReceipts1061,isRestorationCard1061,currentRestoration1061,restorationOffer1061,beginRestoration1061,replyRestoration1061,resolveChoice,heal,grantSteadfastPrayer1061,draw,isKaelAttackCard1061,kaelAttackCardCost1061,innerFocusKeepsTurn1061,perfectFormAttackPlan,settlePerfectFormAttack,grant,removeCondition,reconcile,fireTurret,defeat,preserveCanonical,preserveConsumed,rallyingPresenceUses,rallyingEncounter,rallyingPresenceState,rallyingPresence,preserveRallyingPresence,morningstarTarget,divineResolve,divineResolveEncounter,preserveDivineResolve};
 });

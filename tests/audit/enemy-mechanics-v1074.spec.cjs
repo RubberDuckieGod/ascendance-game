@@ -20958,6 +20958,64 @@ for(const hosted of [false,true])test(`Q012 ${hosted?'hosted':'solo'} native fou
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])for(const reaction of ['Deflect','Counter Strike'])
+test(`H009-013 ${hosted?'hosted':'solo'} native Inner Focus ${reaction} during the paid objective Attack`,async({browser},info)=>{
+ const hero='Kael',deflect=reaction==='Deflect',quest=deflect?'Q066':'Q012',site=deflect?'0,2':'0,0';
+ const cardId=deflect?'H009-017':'H009-018',bossId=deflect?'E120':'E032';
+ const room=await setup(browser,{quest,party:['Kael','Aldric'],actor:hero,turnActions:{[hero]:deflect?2:3},
+  heroes:{[hero]:{key:site,hp:30,maxHp:30,...(deflect?{}:{locationArmorBuff:10,locationArmorBuffExpiresRound:4,
+   conditions:['Protected',{name:'Barrier',remaining:2}]})},Aldric:{key:'-2,0'}},
+  cards:{[hero]:['H009-013',cardId],Aldric:[]},
+  equipped:deflect?{}:{[hero]:{Weapon:'EQ023'}},
+  tiles:deflect?{'0,0':{id:'L219',name:'Sunken Ziggurat',edges:{S:1},revealed:true},
+   '0,1':{id:'L223',name:'Palace of Noon',terrain:'Ruins',edges:{N:1,S:1},revealed:true},
+   [site]:{id:'L224',name:'Hall of Mirrors',terrain:'Ruins',edges:{N:1},revealed:true,visited:true,revealResolved:true}}:
+   {[site]:{id:'L021',name:'Goblin Throne Room',revealed:true,revealResolved:true}},
+  enemies:[{id:bossId,key:deflect?'0,1':site}],
+  questState:deflect?{activeEvent:'WE022',questStatus:{Q066:'Available'},c56Quest:{id:quest,resolved:false,counters:{},
+   flags:{revealed:{L223:true,L224:true},optional:{}},objectives:{'L223#0':{loc:'L223',hp:0,max:2},
+    'L223#1':{loc:'L223',hp:0,max:2},'L224#0':{loc:'L224',hp:1,max:2}}}}:
+   {activeEvent:'WE004',genericQuest:{id:quest,resolved:false,flags:{q012Setup:true},counters:{banners:1}}},
+ },hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(({hero,deflect,bossId})=>{
+  const S=ascStatusRules33627,unit=S.body(g,hero),boss=ascEnemyWorld1074.all(g).find(row=>enemyId322(row.en)===bossId)?.en;
+  return {actions:heroActionCount(hero),round:g.round,health:unit.hp,enemyHp:boss?.hp,credit:S.innerFocus1061(g,hero),
+   objective:deflect?g.campaign.c56Quest.objectives['L224#0'].hp:g.campaign.genericQuest.counters.banners,
+   activation:unit.statusActivation33627?.start,held:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ },{hero,deflect,bossId});
+ try{
+  const before=await read(owner),[focus,physicalReaction]=before.held;
+  expect(before).toMatchObject({objective:1,health:30,credit:null,discard:[],held:[expect.any(String),expect.any(String)]});
+  await owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Inner Focus\b/}).click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:before.actions-1,credit:{cardUid:focus},discard:[focus]});
+  const expectedActions=before.actions-2;
+  await owner.locator('#questObjectiveStatus').getByRole('button',{name:deflect?/Quest Interaction/:/^Destroy Banner/}).click();
+  const label=deflect?'Play Deflect (0 Actions)':'Use Counter Strike (0 Actions)';
+  const button=owner.getByRole('button',{name:label,exact:true});
+  await expect(button).toBeVisible();
+  await expect.poll(()=>read(owner)).toMatchObject({objective:0,actions:expectedActions,credit:{cardUid:focus},discard:[focus]});
+  await button.click();
+  if(hosted&&!deflect){
+   await expect(owner.locator('#reactionText')).toHaveText('Earthbreaker — Push The Goblin King?');
+   await owner.locator('#declineReaction').click();
+  }
+  if(hosted)await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='ENEMY_ACTIVATION_ACK1074'));
+  const expected={objective:0,round:before.round,activation:before.activation,actions:expectedActions,
+   credit:null,held:[],discard:[focus,physicalReaction]};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toMatchObject(expected);
+  const after=await read(owner);
+  if(deflect)expect(after.health).toBeLessThan(before.health);
+  else{
+   expect(after.health).toBe(before.health);
+   expect(after.enemyHp).toBeLessThan(before.enemyHp);
+  }
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(after);
+  await info.attach('inner-focus-reaction-witness',{body:JSON.stringify({hosted,reaction,before,after}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
 test('Q012 native imported hosted save destroys its remaining Banners in solo',async({browser},info)=>{
  const room=await setup(browser,{quest:'Q012',party:['Lyra','Mira'],actor:'Lyra',
   heroes:{Lyra:{hp:40,maxHp:40},Mira:{key:'-2,0'}},cards:{Lyra:[],Mira:[]},
@@ -21586,5 +21644,162 @@ test(`SD043 ${hosted?'hosted':'solo'} Q057 Chain Anchor Admiral Attack ${prepare
   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
   await info.attach('sd043-q057-admiral-native',{body:JSON.stringify({hosted,prepared,before,pushed,after:await read(lyra),die,attack,armor,damage}),
    contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const boundary of ['next typed Support','same-Round extra turn'])test(
+ `H009-013 ${hosted?'hosted':'solo'} native Inner Focus ${boundary}`,async({browser},info)=>{
+ const hero='Kael',focus='H009-013',meditate='H009-012',tiger='H009-011',extra=boundary==='same-Round extra turn';
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,orbOwner:extra?hero:null,
+  heroes:{Kael:{hp:4,maxHp:10,conditions:['Rooted']},Aldric:{key:'2,0'}},
+  cards:{[hero]:[focus,meditate,meditate,tiger]},deckCards:{[hero]:['H009-001','H009-002','H009-004']},
+  enemies:[{id:'E001',key:'0,0',patch:{name:'Inner Focus Raider',hp:24,max:24,armor:0}}]},hosted);
+ const [owner]=room.pages;
+ const read=(page,game)=>page.evaluate(({hero,focus,meditate,tiger,game})=>{
+  const state=game??g,S=ascStatusRules33627,W=ascEnemyWorld1074,unit=S.body(state,hero);
+  const cards=rows=>rows.filter(card=>[focus,meditate,tiger].includes(card.id)).map(({id,uid})=>({id,uid}));
+  return {round:state.round,health:unit.hp,actions:unit.actions,rooted:S.has(unit,'Rooted'),
+   attackBonus:unit.nextAttackBonus??0,receipt:S.innerFocus1061(state,hero),
+   stored:unit.statusActivation33627?.innerFocus1061??null,
+   enemyHp:W.all(state).find(({en})=>en.name==='Inner Focus Raider')?.en.hp,
+   hand:cards(unit.hand),discard:cards(unit.discard),extra:state.extraTurns33621?.active?.[hero]??null};
+ },{hero,focus,meditate,tiger,game});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const card=(name)=>owner.locator('#runtimeHeroHand').getByRole('button',{name,exact:true});
+ try{
+  const before=await read(owner),[played,spare,chosen,stance]=before.hand;
+  expect(before).toMatchObject({health:4,actions:3,rooted:true,receipt:null,stored:null,enemyHp:24,discard:[]});
+  expect([played.id,spare.id,chosen.id,stance.id]).toEqual([focus,meditate,meditate,tiger]);
+  expect(spare.uid).not.toBe(chosen.uid);
+  const basic=await owner.evaluate(()=>activeAttackValue());
+  await card('Inner Focus · 1').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:2,receipt:{cardUid:played.uid,token:expect.any(String)}});
+  const receipt=(await read(owner)).receipt;
+  const armed={...before,actions:2,receipt,stored:receipt,hand:[spare,chosen,stance],discard:[played]};
+  await check(armed);
+  if(hosted)expect(await read(owner,await canonical(owner))).toEqual(armed);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(armed);
+  let ready;
+  if(extra){
+   await owner.getByRole('button',{name:'End turn / Orb of Ages',exact:true}).click();
+   ready={...armed,actions:3,receipt:null,stored:null,extra:'LT150'};
+  }else{
+   await owner.locator('#attack').click();
+   ready={...armed,actions:1,enemyHp:before.enemyHp-basic};
+  }
+  await check(ready);
+  const cost=extra?1:0;
+  const meditateButton=card(`Meditate · ${cost}`).nth(1);
+  await expect(meditateButton).toBeEnabled();
+  await meditateButton.click();
+  const pick=owner.getByRole('dialog',{name:'Meditate: choose one harmful Status to remove',exact:true});
+  await pick.getByRole('button',{name:'Keep Card',exact:true}).click();
+  await check(ready);
+  await meditateButton.click();
+  await pick.getByRole('button',{name:'Rooted',exact:true}).click();
+  const settled={...ready,health:6,rooted:false,actions:ready.actions-cost,receipt:null,stored:null,
+   hand:[spare,stance],discard:[played,chosen]};
+  await check(settled);
+  await expect(card('Meditate · 1')).toBeEnabled();
+  if(hosted)expect(await read(owner,await canonical(owner))).toEqual(settled);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  await check(settled);
+  await info.attach('inner-focus-typed-support-witness',{body:JSON.stringify({hosted,boundary,before,armed,ready,settled,basic,cost}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])for(const scope of ['Attack','Perfect Form','Wind Step','Wall Run','Centered Mind','Tiger Stance','Whirlwind Master'])test(
+ `H009-013 ${hosted?'hosted':'solo'} native Inner Focus ${scope}`,async({browser},info)=>{
+ const hero='Kael',stacked=scope==='Perfect Form',whirlwind=scope==='Whirlwind Master';
+ const attack=stacked||scope==='Attack'||whirlwind;
+ const focus='H009-013',form='H009-020',dragon='H009-006',spare='H009-012';
+ const consumers={'Wind Step':'H009-015','Wall Run':'H009-016','Centered Mind':'H009-009','Tiger Stance':'H009-011'};
+ const used=whirlwind?'H009-019':attack?dragon:consumers[scope];
+ const ids=[...(stacked?[form]:[]),focus,used,spare,...(scope==='Tiger Stance'?['H009-014']:[])];
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,
+  turnActions:{[hero]:stacked?4:attack||scope==='Tiger Stance'?2:1},
+  heroes:{Aldric:{key:'3,0'}},cards:{[hero]:ids},
+  deckCards:{[hero]:['H009-001','H009-002','H009-003']},
+  tiles:scope==='Wall Run'?{'0,0':{traits:['Difficult Terrain'],edges:{E:true,W:false}}}:{},
+  enemies:(attack||scope==='Wind Step')?[{id:'E001',key:'0,0',patch:{name:'Focus Raider',hp:40,max:40,armor:0}},
+   ...(attack?[{id:'E002',key:'0,0',patch:{name:'Other Raider',hp:40,max:40,armor:0}}]:[])]:[]},hosted);
+ const [owner]=room.pages;
+ const read=(page,game)=>page.evaluate(state=>{
+  state??=g;const S=ascStatusRules33627,W=ascEnemyWorld1074,hero='Kael',unit=S.body(state,hero);
+  const zone=rows=>rows.map(({id,uid})=>({id,uid}));
+  return {actions:unit.actions,key:W.key(S.position(state,hero)),form:S.perfectForm(state,hero),
+   receipt:S.innerFocus1061(state,hero),count:unit.cardsPlayedTurn??0,bonus:unit.nextAttackBonus??0,
+   hand:zone(unit.hand),deck:zone(unit.deck),discard:zone(unit.discard),
+   hp:W.all(state).find(({en})=>en.name==='Focus Raider')?.en.hp??null,
+   otherHp:W.all(state).find(({en})=>en.name==='Other Raider')?.en.hp??null,
+   pending:ascHealingSummonsRules33627.passiveChoices(state,hero).map(x=>x.type)};
+ },game??null);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const card=name=>owner.locator('#runtimeHeroHand').getByRole('button',{name,exact:true});
+ try{
+  const before=await read(owner),find=id=>before.hand.find(card=>card.id===id);
+  const played=find(focus),consumer=find(used),kept=find(spare),perfectForm=find(form);
+  if(stacked){
+   await card('Perfect Form · 3').click();
+   await expect.poll(()=>read(owner)).toMatchObject({form:true,actions:1,discard:[perfectForm]});
+   await expect(card('Dragon Fist · 1')).toBeEnabled();
+  }
+  await card('Inner Focus · 1').click();
+  await expect.poll(()=>read(owner)).toMatchObject({actions:before.actions-(stacked?4:1),receipt:{cardUid:played.uid}});
+  const armed=await read(owner),baseAttack=attack?await owner.evaluate(()=>activeAttackValue()):0;
+  const quote=whirlwind?'Whirlwind Master · 1':attack?(stacked?'Dragon Fist · 0':'Dragon Fist · 1'):scope+' · 0';
+  await expect(card(quote)).toBeEnabled();
+  await card(quote).click();
+  let picked;
+  if(attack&&!whirlwind){
+   const dialog=owner.getByRole('dialog',{name:'Dragon Fist: choose an Enemy',exact:true});
+   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   await check(armed);
+   await card(quote).click();
+   await dialog.getByRole('button',{name:'Focus Raider',exact:true}).click();
+  }else if(scope==='Centered Mind'){
+   const dialog=owner.getByRole('dialog',{name:/Centered Mind: choose a card in .* hand to discard/});
+   await dialog.getByRole('button',{name:'Meditate',exact:true}).click();
+   picked=kept;
+  }else if(scope==='Wind Step'||scope==='Wall Run'){
+   const dialog=owner.getByRole('dialog',{name:scope+': choose a connected revealed Location (Cancel keeps the card)',exact:true});
+   await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+   await check(armed);
+   await card(quote).click();
+   await dialog.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+   if(scope==='Wind Step'){
+    const following=owner.getByRole('dialog',{name:'Wind Step: choose a connected revealed Location',exact:true});
+    await following.getByRole('button',{name:'Enemy rules road 2',exact:true}).click();
+   }
+  }
+  await expect.poll(()=>read(owner)).toMatchObject({receipt:null,pending:[],...(stacked?{form:false}:{})});
+  const settled=await read(owner);
+  expect(settled.actions).toBe(armed.actions-Number(scope==='Attack'||whirlwind));
+  expect(settled.discard).toEqual([...armed.discard,consumer,...(picked?[picked]:[])]);
+  expect(settled.count).toBe(armed.count+1);
+  expect(armed.form).toBe(stacked);
+  if(attack){
+   const expectedDamage=baseAttack+(whirlwind?3:2+Number(stacked));
+   expect(settled.hp).toBe(armed.hp-expectedDamage);
+   expect(settled.otherHp).toBe(armed.otherHp-(whirlwind?expectedDamage:0));
+   expect(settled.deck).toHaveLength(armed.deck.length-Number(stacked));
+  }
+  if(scope==='Wind Step'||scope==='Wall Run')expect(settled.key).toBe(scope==='Wind Step'?'2,0':'1,0');
+  if(scope==='Wall Run'||scope==='Tiger Stance')expect(settled.bonus).toBe(scope==='Wall Run'?1:2);
+  if(scope==='Centered Mind')expect(settled.hand).toEqual(armed.deck.slice(0,2));
+  await check(settled);
+  if(hosted)expect(await read(owner,await canonical(owner))).toEqual(settled);
+  if(scope==='Tiger Stance'){
+   await card('Perfect Rhythm · 1').click();
+   const rhythm=find('H009-014');
+   await check({...settled,actions:0,count:settled.count+1,hand:[kept,...settled.deck.slice(0,2)],
+    deck:settled.deck.slice(2),discard:[...settled.discard,rhythm]});
+  }
+  await info.attach('inner-focus-physical-consumer',{body:JSON.stringify({hosted,scope,armed,settled,picked}),contentType:'application/json'});
  }finally{await room.close()}
 });

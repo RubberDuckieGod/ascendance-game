@@ -6314,6 +6314,10 @@ function extraCardActionCost32611(h,c,s){
  if(!c?.[apprenticeStaffCostApplied3279]&&apprenticeStaffDiscountAvailable32611(h,c))cost=Math.max(0,cost-1);
  if(typeof window.equipmentSpellCost32612==='function')cost=window.equipmentSpellCost32612(h,c,s,cost);
  if(typeof window.arcaneConduitCost32612==='function')cost=window.arcaneConduitCost32612(h,c,cost);
+ const sharedCardRules=window.ascHealingSummonsRules33627,sharedStatuses=window.ascStatusRules33627;
+ if(sharedCardRules?.isKaelAttackCard1061(h,c))return sharedCardRules.kaelAttackCardCost1061(g,h,c);
+ if(h==='Kael'&&sharedCardRules?.CARDS[c?.id]?.hero===h)
+  cost=sharedStatuses.innerFocusActionCost1061(g,h,cost-Math.max(0,Number(s?.nextCardDiscount)||0));
  return cost;
 }
 function consumeApprenticeStaff32611(h,c){
@@ -6448,11 +6452,16 @@ function apprenticeStaffReactionDiscount32611(h,c){
 }
 function spendExtraReaction(h,c,payment){
  const st=runtimeHeroState(h),staffEncounter=payment?payment.staffEncounter:apprenticeStaffReactionDiscount32611(h,c);
- const cost=payment?payment.cost:staffEncounter?0:c?.cost;
- if(!st||!c||st.actions<cost)return false;
+ const statuses=window.ascStatusRules33627;
+ const kaelReaction=h==='Kael'&&c?.speed==='Reaction';
+ const focus=kaelReaction&&statuses.innerFocus1061(g,h);
+ const cost=Math.max(0,(payment?payment.cost:staffEncounter?0:c?.cost)-Number(!!focus));
+ const available=st?.actions-(kaelReaction?Number(st?.attackOnlyActions||0):0);
+ if(!st||!c||available<cost||kaelReaction&&!st.hand.some(card=>card.uid===c.uid&&card.id===c.id))return false;
  st.actions-=cost;
  if(staffEncounter)st[window.ascApprenticeStaff1061.field]=staffEncounter;
  discardExtraCard(h,c);
+ if(focus)statuses.takeInnerFocus1061(g,h);
  if(!mpConnected()||mpMode!=='remote'){
   const wand=window.ascApprenticeWand1061;
   wand.record(g,h,wand.firstCast(g,h,c));
@@ -6483,7 +6492,7 @@ async function runtimeHeroReactionWindow(en,target,die,atk,raw,enemyRange,{typed
  if(h==='Thorne'){
   c=extraReactionOffer(h,'H007-017',`${en.name} targets Thorne.`);if(c&&spendExtraReaction(h,c)){out.armor+=2;out.name=c.name}
  }
- if(h==='Kael'&&enemyRange>0){c=extraReactionOffer(h,'H009-017',`${en.name} targets Kael with a Ranged Attack.`);if(c&&spendExtraReaction(h,c)){out.reduce+=2;out.name=c.name}}
+ if(h==='Kael'&&await window.ascEnemyRuntime1074?.deflectReaction1061(en,target)){out.reduce+=2;out.name='Deflect'}
  // Ally protection reactions from Elara/Mira if they share or are connected as printed.
  for(const ally of partyHeroes()){
   if(ally==='Elara'&&!heroDefeated('Elara')&&h!=='Elara'){
@@ -6515,9 +6524,8 @@ function discardOneHeroRuntime(h,resolvingCard=null,showInLog=false){
 }
 function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  // Card draw / self recovery / simple statuses.
- if(id==='H009-009'||id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h,c);return true}
+ if(id==='H010-014'){drawHeroRuntimeCards(h,2);discardOneHeroRuntime(h,c);return true}
  if(id==='H009-011'){st.nextAttackBonus=(st.nextAttackBonus||0)+2;return true}
- if(id==='H009-013'){st.nextCardDiscount=1;return true}
  if(id==='H009-014'){if((st.cardsPlayedTurn||0)>=2)drawHeroRuntimeCards(h,2);else log('Perfect Rhythm: Kael has not played two earlier cards this turn.');return true}
  if(id==='H010-013'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):g;q.nextAttackBonus=(q.nextAttackBonus||0)+2}return true}
  if(id==='H010-011'){let who=chooseHeroHere(h,true,c.name+': choose Hero to recover 2 Health');if(who)healHeroBy(who,2,c.name);return true}
@@ -6536,10 +6544,10 @@ function resolveExtraNonAttack(h,c){let st=runtimeHeroState(h),id=c.id;
  if(id==='H004-012'){let who=chooseHeroHere(h,true,c.name+': choose Hero');if(who){drawCardsForHero(who,2);if(who===h)discardOneHeroRuntime(h)}return true}
  if(id==='H004-013'){let who=chooseHeroHere(h,false,c.name+': choose allied Hero');if(who){let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextAttackBonus=(q.nextAttackBonus||0)+1}return true}
  if(id==='H004-014'){heroesAt(h,true).forEach(who=>{let q=isRuntimeHero(who)?runtimeHeroState(who):(who==='Lyra'?g.lyra:who==='Seraphine'?g.seraphine:g);q.nextCardDiscount=1});st.arcaneUntilRound=g.round+1;return true}
- if(['H003-015','H004-015','H005-015','H007-015','H008-016','H009-015','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016'||id==='H009-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
+ if(['H003-015','H004-015','H005-015','H007-015','H008-016','H010-015','H010-016'].includes(id)){moveExtraByCard(h,c,/up to 2/i.test(c.rules)?2:1,true);if(id==='H010-016')st.nextAttackBonus=(st.nextAttackBonus||0)+1;return true}
  if(id==='H004-016'||id==='H003-016'){let ally=chooseHeroHere(h,false,c.name+': choose ally');let before=heroPos(h);moveExtraByCard(h,c,1,true);if(ally){let p=heroPos(h);if(p.x!==before.x||p.y!==before.y)enterHeroLocation(ally,p.x,p.y,c.name)}return true}
  return false}
-const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}const will=prepareLocalAscendantWill1061(h,c);if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+const _playExtraCard318=playExtraCard;playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction is available automatically during its printed trigger window.`);return}if(c.category==='Attack'||c.id==='H009-019')return _playExtraCard318(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;if(c.id==='H005-014'&&!trailblazerHeroes1061(h).length){log('Trailblazer: no Hero here can take the free Move.');return}const will=prepareLocalAscendantWill1061(h,c);if(!resolveExtraNonAttack(h,c))return _playExtraCard318(c);st.actions-=cost;if(st.nextCardDiscount)st.nextCardDiscount=0;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);if(h==='Elara'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,true,'Divine Grace: choose Hero to recover 1 Health');if(who)healHeroBy(who,1,'Divine Grace')}if(h==='Cassian'&&c.category==='Support'&&st.supportInnateRound!==g.round){st.supportInnateRound=g.round;let who=chooseHeroHere(h,false,'Rousing Verse: choose another Hero');if(who)addHeroCondition(who,'Inspired')}log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 // 3.17.0 — Hero Mechanics Audit, Pass 1: H003-H010 Attack cards
 function extraTileForHero(h){let p=heroPos(h);return g.tiles[key(p.x,p.y)]}
@@ -6649,10 +6657,10 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  if(id==='H004-001'&&extraArcaneHere(h))bonus=1;
  if(id==='H007-005'&&hasCond(rs[0].en,'Rooted'))bonus+=2;
  if(id==='H008-005'&&extraHarmful(rs[0].en)){};
- if(id==='H009-001'){let st=runtimeHeroState(h);if(st.cardsPlayedTurnRound===g.round&&(st.cardsPlayedTurn||0)>0)bonus=1}
- if(id==='H009-005'){let st=runtimeHeroState(h);bonus=Math.min(3,st.attackCardsPlayedTurn||0)}
- if(id==='H009-008'){let st=runtimeHeroState(h);if((st.attackCardsPlayedTurn||0)>=2)ignore=99}
- if(id==='H009-019'){let st=runtimeHeroState(h);bonus+=Math.min(3,st.attackCardsPlayedTurn||0)}
+ if(id==='H009-001'&&ascStatusRules33627.kaelCardsPlayed1061(g,h)>0)bonus=1;
+ if(id==='H009-005')bonus=Math.min(3,ascStatusRules33627.kaelCardsPlayed1061(g,h,true));
+ if(id==='H009-008'&&ascStatusRules33627.kaelCardsPlayed1061(g,h,true)>=2)ignore=99;
+ if(id==='H009-019')bonus+=Math.min(3,ascStatusRules33627.kaelCardsPlayed1061(g,h,true));
  if(id==='H010-001'&&extraHarmful(rs[0].en))bonus+=1;
  if(id==='H010-006')ignore=2;if(id==='H009-006')ignore=2;
  // Cards making multiple attacks against same target.
@@ -6685,7 +6693,7 @@ function auditedExtraAttack(h,c){let pool=extraLegalEnemyTargets(h,c), here=extr
  return true
 }
 const _playExtraCard317=playExtraCard;
-playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack'&&c.id!=='H005-020')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(h==='Kael'&&st.nextCardDiscount)cost=Math.max(0,cost-st.nextCardDiscount);if(st.actions<cost)return;const will=prepareLocalAscendantWill1061(h,c);if(!auditedExtraAttack(h,c))return;if(h==='Vaelis'&&c.id==='H004-002'&&g.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===c.uid)return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){if(st.cardsPlayedTurnRound!==g.round){st.cardsPlayedTurnRound=g.round;st.cardsPlayedTurn=0;st.attackCardsPlayedTurn=0}st.cardsPlayedTurn=(st.cardsPlayedTurn||0)+1;st.attackCardsPlayedTurn=(st.attackCardsPlayedTurn||0)+1;if(st.nextAttackBonus){st.nextAttackBonus=0}if(st.nextCardDiscount)st.nextCardDiscount=0}discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
+playExtraCard=function(c){let h=controlledHero(),st=runtimeHeroState(h);if(!st)return;if(c.speed==='Reaction'){log(`${c.name}: Reaction timing is handled during its trigger window, not as a Hero Phase Action.`);return}if(c.category!=='Attack'&&!window.ascHealingSummonsRules33627?.isKaelAttackCard1061(h,c)&&c.id!=='H005-020')return _playExtraCard317(c);if(g.phase!=='Hero Phase'||busy())return;let cost=c.cost;if(!c[vaelisArcaneConduitApplied3279]&&h==='Vaelis'&&/Spell/i.test(c.traits||'')&&st.playedSpellRound!==g.round&&!window.ascEnemyRuntime1074?.spellweaverCastUsed?.(h,g.round))cost=Math.max(1,cost-1);if(window.ascHealingSummonsRules33627?.isKaelAttackCard1061(h,c))cost=window.ascHealingSummonsRules33627.kaelAttackCardCost1061(g,h,c);if(st.actions<cost)return;const will=prepareLocalAscendantWill1061(h,c);if(!auditedExtraAttack(h,c))return;if(h==='Vaelis'&&c.id==='H004-002'&&g.pendingWeaponAttack33621?.arcaneMissile1061?.cardUid===c.uid)return;st.actions-=cost;if(h==='Vaelis'&&/Spell/i.test(c.traits||''))st.playedSpellRound=g.round;if(h==='Kael'){window.ascStatusRules33627.takeInnerFocus1061(g,h);window.ascStatusRules33627.recordKaelCard1061(g,h,c.id!=='H009-019');st.nextAttackBonus=0;st.nextCardDiscount=0}discardExtraCard(h,c);finishLocalAscendantWill1061(will,cost);log(`${c.name} resolves and enters ${h}'s discard pile.`);render();mpScheduleState()}
 
 
 // 3.19.0 — Search Deck Mechanics Audit (SD001–SD100)
@@ -9015,7 +9023,7 @@ mpEnsureLocalHero3256=function(){
   function ensurePass32521(){g.passedHeroes32521=g.passedHeroes32521||{}}
   function passHero32521(){let h=controlledHero();if(!isPartyHero(h)||heroDefeated(h)||g.phase!=='Hero Phase'||scoutKitLocalOffer1061()||window.ascScoutTrackingMapRuntime1061?.pending()||(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h)))return;ensurePass32521();g.passedHeroes32521[h]=true;log(`${heroDisplayName(h)} passes with ${heroActionCount(h)} Action${heroActionCount(h)===1?'':'s'} held for Reactions.`);render();mpScheduleState();checkPassedRound32521()}
   function authoritative32521(){return !(mpConnected()&&mpMode==='remote')}
-  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h)))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
+  function checkPassedRound32521(){if(!g||g.phase!=='Hero Phase'||g.autoRoundResolving3259||busy()||!authoritative32521())return;ensurePass32521();let live=partyHeroes().filter(h=>!heroDefeated(h));if(live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??(!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&(g.passedHeroes32521[h]||(heroActionCount(h)<=0&&!window.ascHealingSummonsRules33627?.innerFocusKeepsTurn1061(g,h)&&!window.ascSearchShortcut1061?.canMove(g,h)&&!window.ascSearchShortcut1061?.pathfinderCanMove(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h)))))){g.autoRoundResolving3259=true;log('HERO PHASE: every active Hero has spent all Actions or Passed. Advancing while held Actions remain available for Reactions.');Promise.resolve(endTurn()).finally(()=>{if(g)g.autoRoundResolving3259=false;mpScheduleState()})}}
   window.passHero32521=passHero32521;
   const _end32521=endTurn;
   endTurn=async function(){let r=await _end32521();if(g?.phase==='Hero Phase'){clearVaelisTempArcane32521();g.passedHeroes32521={};render();mpScheduleState()}return r};
@@ -10340,7 +10348,7 @@ if(typeof addHeroCondition==='function'){
    const live=partyHeroes().filter(h=>!heroDefeated(h));
    return !!live.length&&live.every(h=>window.ascTemporalStasis1061?.soloTurnDone(g,h)??
     (!(window.ascDragonLanceSkewer1061?.pending(g,h)||window.ascGarrukRecklessMomentum1061?.pending(g,h)||window.ascGarrukTitan1061?.pending(g,h)||window.ascGarrukRampage1061?.current(g,h))&&
-     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascQuickStrike1061?.moves(g,h).length&&
+     (g.passedHeroes32521[h]===true||heroActionCount(h)<=0&&!window.ascHealingSummonsRules33627?.innerFocusKeepsTurn1061(g,h)&&!window.ascQuickStrike1061?.moves(g,h).length&&
       !window.ascTwinfangFlurry1061?.pending(g,h)&&!window.ascFirstForgeMasterCraft1061?.moves(g,h).length&&
       !window.ascKaelPerfectSequence1061?.pendingSoloAttack(g,h)&&!window.ascPartyResourceSources1058?.boundSpiritFreePacify(g,h))));
  }

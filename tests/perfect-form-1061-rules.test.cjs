@@ -92,3 +92,25 @@ test('Perfect Form recognizes the current Crane Stance for a single Attack and e
  assert.equal(b.actions,3);
  assert.equal(b.nextCardDiscount,0);
 });
+
+test('Inner Focus lowers an Attack’s Perfect Form price below the form’s own minimum',()=>{
+ const {g,b,claim,attack}=equippedForm('H009-002');
+ b.actions=0;
+ assert.equal(H.kaelAttackCardCost1061(g,hero,b.hand[0]),1);
+ assert.equal(H.innerFocusKeepsTurn1061(g,hero),false);
+ S.armInnerFocus1061(g,hero,'physical-focus');
+ assert.equal(H.kaelAttackCardCost1061(g,hero,b.hand[0]),0);
+ assert.equal(H.innerFocusKeepsTurn1061(g,hero),true);
+ assert.match(H.perfectFormAttackPlan(g,hero,claim,[attack('a')]).error,/Inner Focus receipt changed/);
+ const bound={...claim,innerFocusUid:'physical-focus'};
+ const plan=H.perfectFormAttackPlan(g,hero,bound,[attack('a')]);
+ assert.equal(plan.cost,0);
+ assert.deepEqual(H.settlePerfectFormAttack(g,hero,plan),{
+  cardId:claim.cardId,cardUid:claim.cardUid,turn:claim.turn,cost:0,drawn:1,innerFocusUid:'physical-focus',
+ });
+ assert.deepEqual(b.discard.map(c=>c.uid),[claim.cardUid]);
+ assert.deepEqual(b.hand.map(c=>c.uid),['drawn']);
+ assert.equal(S.innerFocus1061(g,hero),null);
+ assert.equal(H.innerFocusKeepsTurn1061(g,hero),false);
+ assert.equal(H.settlePerfectFormAttack(g,hero,plan),null);
+});

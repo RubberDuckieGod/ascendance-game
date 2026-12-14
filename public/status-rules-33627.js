@@ -1026,6 +1026,51 @@ function activeHeroActivation(g,h){
  const owner=g.roomAuthority3300?g.roomAuthority3300.turnHero:g.activeHero;
  return g.phase==='Hero Phase'&&owner===h&&!g.passedHeroes32521?.[h]&&activation?.start&&activation.start!==activation.end?activation:null;
 }
+function canArmInnerFocus1061(g,h){
+ return h==='Kael'&&!!activeHeroActivation(g,h);
+}
+function innerFocus1061(g,h){
+ const activation=h==='Kael'&&activeHeroActivation(g,h),credit=activation?.innerFocus1061;
+ return credit&&credit.token===activation.start?credit:null;
+}
+function armInnerFocus1061(g,h,cardUid){
+ const activation=h==='Kael'&&activeHeroActivation(g,h);
+ if(!activation)return null;
+ return activation.innerFocus1061={token:activation.start,cardUid};
+}
+function takeInnerFocus1061(g,h){
+ const credit=innerFocus1061(g,h);
+ if(credit)delete body(g,h).statusActivation33627.innerFocus1061;
+ return credit;
+}
+function innerFocusActionCost1061(g,h,cost){
+ return Math.max(0,cost-Number(!!innerFocus1061(g,h)));
+}
+function recordKaelCard1061(g,h,attack=false){
+ const activation=h==='Kael'&&activeHeroActivation(g,h);
+ if(!activation)return;
+ const unit=body(g,h);
+ if(unit.cardsPlayedTurnActivation1061!==activation.start){
+  unit.cardsPlayedTurnActivation1061=activation.start;
+  unit.cardsPlayedTurnRound=g.round;
+  unit.cardsPlayedTurn=0;
+  unit.attackCardsPlayedTurn=0;
+ }
+ unit.cardsPlayedTurn++;
+ if(attack)unit.attackCardsPlayedTurn++;
+}
+function kaelCardsPlayed1061(g,h,attack=false){
+ const activation=h==='Kael'&&activeHeroActivation(g,h),unit=body(g,h);
+ return activation&&unit.cardsPlayedTurnActivation1061===activation.start?
+  Number(attack?unit.attackCardsPlayedTurn:unit.cardsPlayedTurn)||0:0;
+}
+function preserveInnerFocus1061(current,incoming){
+ const from=body(current,'Kael')?.statusActivation33627,to=body(incoming,'Kael')?.statusActivation33627;
+ if(!to)return;
+ delete to.innerFocus1061;
+ if(from?.start&&from.start===to.start&&to.start!==to.end&&from.innerFocus1061?.token===to.start)
+  to.innerFocus1061={...from.innerFocus1061};
+}
 function canArmPerfectForm(g,h){
  return h==='Kael'&&!!activeHeroActivation(g,h);
 }
@@ -1239,7 +1284,7 @@ function heroStart(g,h,options={}){
    for(const who of recipients)for(const source of sources)expire(body(g,who),'source',{source});
   }
   expireVolatileMagic1061(g,h);
-  if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
+  if(h==='Kael'){delete b.statusActivation33627.innerFocus1061;delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}
   b.statusActivation33627.voluntaryMove1061=false;
   b.statusActivation33627.equipmentLocationsMoved1061=0;
   delete b.statusActivation33627.alliedLocationsMoved1061;
@@ -1262,7 +1307,7 @@ function heroStart(g,h,options={}){
 function heroEnd(g,h,options={}){
  const b=body(g,h),opts=heroOptions(g,h,options);
  if(offBoard(b))return {...result(b,opts,[],true),actions:0};
- const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
+ const out=end(b,opts),temp=b?.wildGrowthRegenerating33627;if(b&&!out.duplicate){delete b.firstVisitWhetstone1063;delete b.rocketBootsBonus1068;delete b.rocketBootsMove1068;if(h==='Kael'){delete b.statusActivation33627.innerFocus1061;delete b.statusActivation33627.perfectForm1061;delete b.perfectFormRound33611}}
  if(!out.duplicate){
   expireVolatileMagic1061(g,h);
   if(h==='Kael')delete b.connectedAttackThisTurn;
@@ -1407,5 +1452,5 @@ function canGainArmorRelic(game,hero,id){
 function armorValue(unit,base,options={}){let value=Number(base||0)-Number(has(unit,'Vulnerable'))-Number(has(unit,'Cracked Armor'))-Number(has(unit,'Berserk'));if(has(unit,'Corroded'))value=Math.min(value-1,Number(options.printedArmor??unit?.armor??base));return Math.max(0,value)}
 function movementError(unit){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Frozen')||has(unit,'Restrained'))return 'Frozen or Restrained figures cannot Move.';if(has(unit,'Stunned'))return 'Stunned figures cannot Move.';if(has(unit,'Rooted')||has(unit,'Knocked Down'))return 'Rooted or Knocked Down figures cannot voluntarily Move.';return null}
 function actionError(unit,options={}){if(offBoard(unit))return 'This Hero is off the battlefield in Temporal Stasis.';if(has(unit,'Stunned'))return 'Stunned figures cannot perform Actions or Reactions.';if(options.duringTurn!==false&&has(unit,'Knocked Down'))return 'Your first Action must be Stand while Knocked Down.';return null}
-return {TEXT,definitions,holdFastField1061,holdFast1061,startHoldFast1061,holdFastArmor1061,preserveHoldFast1061,markedAttackBonus1061,ascendantWillPrepare1061,ascendantWillSettle1061,preserveAscendantWill1061,ancientScalesReady1061,migrateAncientScales1061,migrateBladeResolve1061,bladeResolveReady1061,bladeResolveHealth1061,blessedLinksRestOptions1061,hasRestExpiry,heatSinkReduction1061,weatheredDamage1061,steadfastPrayerDamage1061,magicalArmorUsed1061,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,shamanicMarkingsReceipt,grantShamanicMarkings,preserveShamanicMarkings,preparedPositionReceipt,grantPreparedPosition,preparedPositionArmor,takePreparedPosition,preservePreparedPosition,isHarmful,removableNegativeConditions,equipmentImmunity,application,recordApplication,recordTemporaryApplication,rallyInspiration,rolloverInspiration1061,printedAttackStatus,recordPrintedAttackStatus,expire,expireRound,withRecovery,withHealingOwner,currentHealingOwner,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,tacticalAdvanceArmor1061,shieldEscortArmor1061,preserveShieldEscort1061,recordTacticalAdvance1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,stingingSwarm1061,currentHeroDamageOptions,deferredHeroFate,afterHeroDamage,wolfPackRecoveryBlocked,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,armVolatileMagic1061,normalizeVolatileMagic1061,takeVolatileMagic1061,expireVolatileMagic1061,preserveVolatileMagic1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,equipmentLocationsMoved1061,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,vanguardFreeMoveError1061,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
+return {TEXT,definitions,holdFastField1061,holdFast1061,startHoldFast1061,holdFastArmor1061,preserveHoldFast1061,markedAttackBonus1061,ascendantWillPrepare1061,ascendantWillSettle1061,preserveAscendantWill1061,ancientScalesReady1061,migrateAncientScales1061,migrateBladeResolve1061,bladeResolveReady1061,bladeResolveHealth1061,blessedLinksRestOptions1061,hasRestExpiry,heatSinkReduction1061,weatheredDamage1061,steadfastPrayerDamage1061,magicalArmorUsed1061,woundActive,woundPending,woundSetup,woundReconcile,woundPreserve,hollowPressureField,hollowPressureAvailable,pendingHollowPressure,beneficialStatuses,hollowPressure,settleHollowPressure,preserveHollowPressure,pendingEclipseTile,eclipseCheck,name,conditions,has,remove,body,position,isConcealed,ignoresEngagement,offBoard,canEnemyTarget,breakConcealment,maxHp,activationToken,smokeTurn,smokeAllowsMove,placeSmoke,expireSmoke,preserveSmoke,shamanicMarkingsReceipt,grantShamanicMarkings,preserveShamanicMarkings,preparedPositionReceipt,grantPreparedPosition,preparedPositionArmor,takePreparedPosition,preservePreparedPosition,isHarmful,removableNegativeConditions,equipmentImmunity,application,recordApplication,recordTemporaryApplication,rallyInspiration,rolloverInspiration1061,printedAttackStatus,recordPrintedAttackStatus,expire,expireRound,withRecovery,withHealingOwner,currentHealingOwner,recoveryAmount,preserveEclipseRecovery,setRecoveryInterceptor1074,additionalActions,attackModifier,armorValue,carriedRelicArmor,canGainArmorRelic,defensiveSlashField1061,defensiveSlashArmor1061,tacticalAdvanceArmor1061,shieldEscortArmor1061,preserveShieldEscort1061,recordTacticalAdvance1061,recordDefensiveSlash1061,preserveDefensiveSlash1061,attackEffects,killEffects,damage,heroDamage,stingingSwarm1061,currentHeroDamageOptions,deferredHeroFate,afterHeroDamage,wolfPackRecoveryBlocked,lastCitadelHealthLoss1061,armorDefenseReady1061,damageArmor1061,directHeroDamage1061,knightPlateProtectorReady1061,reinforcedDamageCard1061,reinforcedUsed1061,shortDeckOverchargedCard1061,volatileMagicCard1061,armVolatileMagic1061,normalizeVolatileMagic1061,takeVolatileMagic1061,expireVolatileMagic1061,preserveVolatileMagic1061,arcaneOverloadEligible1061,arcaneOverloadCard1061,ironLongswordParry1061,woodenBuckler1061,newEquipmentDefenseUse1061,shieldWallArmor1061,preserveArmorDefense1061,preserveScaleMail1061:preserveArmorDefense1061,trailwiseReady,trailwiseDamage,setDamageInterceptor1074,start,end,heroStart,heroEnd,nightglassEquipped,takeOpeningCut,moveActionsUsed,recordMoveActions,heavyMoveError,recordEquipmentMove,equipmentLocationsMoved1061,deadlyAim,takeFirstAttackWeaponBonus,wearWeapon,vanguardFreeMoveError1061,deadeye,meleeAttackSource,takeRootedStance,takeIronDaggerQuickDraw,takeWornEdge,armCleavingEdge,takeCleavingEdge,markHeroDefeated,movementError,actionError,canArmInnerFocus1061,innerFocus1061,armInnerFocus1061,takeInnerFocus1061,innerFocusActionCost1061,recordKaelCard1061,kaelCardsPlayed1061,preserveInnerFocus1061,canArmPerfectForm,armPerfectForm,perfectForm,preservePerfectForm};
 });

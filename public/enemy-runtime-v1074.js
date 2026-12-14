@@ -2412,6 +2412,35 @@ function recordDodgeRollPriorCasualty1061(game,en,hero,ballistaIndex){
 function q010DodgeRollPriorCasualty1061(game,index,hero,before,after){
  if(before===1&&after===0)return recordDodgeRollPriorCasualty1061(game,null,hero,index);
 }
+async function deflectReaction1061(en,target){
+ const game=G(),hero='Kael',unit=S.body(game,hero),entry=W.find(game,en,false);
+ const held=()=>unit?.hand?.find(card=>card.id==='H009-017'&&card.speed==='Reaction'&&card.cost===1&&card.uid);
+ const cost=()=>S.innerFocus1061(game,hero)?0:1;
+ const card=held();
+ if(target.id!==hero||!card||!entry||!unit.hp||S.actionError(unit,{duringTurn:false})||
+    num(unit.actions)-num(unit.attackOnlyActions)<cost())return false;
+ const context=W.context(game,en),distance=B.distance(context,entry.key,W.key(S.position(game,hero)));
+ if(B.attackKind(context.enemy,distance)!=='ranged')return false;
+ const price=cost(),label=`Play Deflect (${price} Action${price===1?'':'s'})`;
+ if(boundObjectiveRoom()){
+  const phaseTxnId=equipmentPhaseId(),order=enemyAttack?.meta.riposteOrder1061;
+  const commander=order?.game===game?order.source:null;
+  const turn=commander?enemyTurnHistory1061.get(commander):enemyTurns.findLast(item=>item.enemy===en);
+  if(!online()||!phaseTxnId||!en.roomEnemyId3301||turn?.game!==game)return false;
+  const hitId=enemyHitId1061(en,turn),route=enemyEntryRoutes1074.get(en);
+  const answer=await roomEquipmentDamage(hero,phaseTxnId,'kaelDeflect1061',{
+   cardUid:card.uid,enemyId:en.roomEnemyId3301,enemyKey:entry.key,hitId,
+   ...(commander?{command:order.proof}:route?.token===phaseTxnId?{route:route.keys}:{}),
+  });
+  const receipt=answer.kaelDeflect1061;
+  if(!receipt)return false;
+  if(receipt.cardUid!==card.uid||receipt.enemyId!==en.roomEnemyId3301||receipt.hitId!==hitId||receipt.cost!==price)
+   throw Error('The approved Deflect belongs to another Attack or payment.');
+ }else if(!await confirmEnemyReaction1074('Deflect',`${en.name} targets Kael with a Ranged Attack.`,label))return false;
+ if(G()!==game||held()?.uid!==card.uid||cost()!==price||!spendExtraReaction(hero,card))
+  throw Error('The approved Deflect could not spend its physical card.');
+ return true;
+}
 async function dodgeRollReaction1061(en,target){
  const rule=window.ascDodgeRoll1061,game=G();
  if(target.id!==rule?.hero||suppressed(rule.hero))return null;
@@ -7266,7 +7295,7 @@ async function kaelBeyondMotion1061(request){
  render();mpScheduleState();
  return result;
 }
-window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepingArcPrimary1061,settleGlaiveSweepingArc1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,soloFinalBellRiposte1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
+window.ascEnemyRuntime1074={earlyForgeHeat1061,steelSpearBrace1061,glaiveSweepingArcPrimary1061,settleGlaiveSweepingArc1061,recordImmediatePatienceDefeat,soloDeathPatienceAttackPending,deflectReaction1061,dodgeRollReaction1061,q010DodgeRoll1061,q010DodgeRollPriorCasualty1061,finishDodgeRoll1061,playCoordinatedStrike1061,playHeroicCharge1061,arrowsPhaseReactionWindow1061,arrowsSidestep1061,kaelBeyondMotion1061,localPerfectSequence1061,localRowanOneShot1061,localLucienStorm1061,dragonsteelWindow,selectDragonStrike,equipmentAttackId:()=>heroAttack?.eventId,equipmentAttackSource:()=>heroAttack,ready:()=>installed,mastersHuntAttack:(...args)=>window.mastersHuntAttack1061?.(...args),handles,context,begin,finish,activate,resolveAttack,blinkReaction1061,legacyHoldTheLine1061,legacyHoldTheLineEntry1061,scriptedHoldTheLine1061,scriptedAldricDefense1061,soloFinalBellRiposte1061,aldricProtectionChoice1061,q010BallistaRedirect1061,q010BallistaInterpose1061,q010BallistaBrace1061,chooseLyraTiming,uncannyReflexesStrike,fireExplosiveBolt,explosiveBoltTargetAllowed,dragonfireOverwatch,offerMaleficEcho,phaseStart:async()=>{ensure();W.phaseStart(G(),options());await drain()},phaseEnd:async()=>{W.phaseEnd(G(),options());await drain()},
  closeGuardAttackArmor1061,settleCloseGuardAttack1061,
  ownsStormcleaverCounter1061,
  lavaVentReveal:(tileKey,hero)=>W.lavaVentReveal(G(),tileKey,hero,options()),

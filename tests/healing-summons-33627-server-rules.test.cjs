@@ -140,6 +140,9 @@ function fixture({beaconOfHope=false,lightAscendance=false,meditate=false,craneS
   const card={id:'H009-012',name:'Meditate',cost:1,category:'Support',speed:'Action'};
   g.heroRuntimeStates.Kael={hp:4,maxHp:10,x:0,y:0,actions:0,conditions:['Rooted','Hexed','Guarded'],
    hand:[{...card,uid:'meditate-first'},{...card,uid:'meditate-second'}],deck:[],discard:[]};
+  if(meditate==='inner-focus')g.heroRuntimeStates.Kael.hand.unshift({
+   id:'H009-013',name:'Inner Focus',uid:'inner-focus-print',cost:1,category:'Support',speed:'Action'
+  });
  }
  if(craneStance){
   g.activeHero='Kael';g.partyHeroes=['Kael','Aldric'];g.levels.Kael=1;
@@ -3472,4 +3475,53 @@ test('H009-010 hosted Crane Stance saves its owner’s exact card and one connec
   assert.equal((await a.rpc(packet,op,play)).data.duplicate,true);
   assert.deepEqual(view((await read(b)).game),expected);
  }finally{await roomState.close()}
+});
+
+test('H009-013 hosted Inner Focus spends an exact copy and discounts one paid Meditate', {timeout:20000},async()=>{
+ const r=await room({meditate:'inner-focus'}),file=path.join(r.dir,r.name+'.json');
+ const S=require('../public/status-rules-33627.js'),packet='MECHANICS_COMMAND',op='PLAY_HEAL_SUMMON';
+ const focus={id:'inner-focus-paid',cardId:'H009-013',cardUid:'inner-focus-print'};
+ const med={id:'inner-focus-meditate-used',cardId:'H009-012',cardUid:'meditate-second',condition:'Hexed'};
+ const read=async player=>(await player.canonical()).data.game;
+ const view=game=>{
+  const unit=S.body(game,'Kael');
+  return {actions:unit.actions,hp:unit.hp,conditions:unit.conditions,receipt:S.innerFocus1061(game,'Kael'),
+   hand:uids(unit.hand),discard:uids(unit.discard)};
+ };
+ const denied=async (actor,request,reason)=>{
+  const result=await actor.rpc(packet,op,request);
+  assert.equal(result.type,'MECHANICS_COMMAND_REJECTED');
+  assert.match(result.data.reason,reason);
+ };
+ try{
+  const before=view(await read(r.a));
+  assert.deepEqual(before.hand,['inner-focus-print','meditate-first','meditate-second']);
+  assert.equal(before.receipt,null);
+  await denied(r.b,{...focus,hero:'Kael'},/your own Hero|your Hero|own Hero|control/i);
+  await denied(r.a,{...focus,cardUid:'wrong'},/actual Inner Focus/);
+  fs.mkdirSync(file+'.tmp');
+  try{await denied(r.a,focus,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(view(await read(r.b)),before);
+  const first=await r.a.rpc(packet,op,focus);
+  assert.equal(first.type,'MECHANICS_COMMAND_ACK',first.data.reason);
+  assert.equal(first.data.result.cost,1);
+  const receipt=first.data.result.innerFocus1061;
+  assert.equal(receipt.cardUid,focus.cardUid);
+  assert.equal(typeof receipt.token,'string');
+  const armed={...before,actions:before.actions-1,receipt,hand:['meditate-first','meditate-second'],discard:[focus.cardUid]};
+  assert.deepEqual(view(await read(r.b)),armed);
+  await denied(r.a,{...med,condition:'Guarded'},/current harmful Status/);
+  fs.mkdirSync(file+'.tmp');
+  try{await denied(r.a,med,/could not be saved/)}finally{fs.rmdirSync(file+'.tmp')}
+  assert.deepEqual(view(await read(r.b)),armed);
+  const used=await r.a.rpc(packet,op,med);
+  assert.equal(used.type,'MECHANICS_COMMAND_ACK',used.data.reason);
+  assert.equal(used.data.result.cost,0);
+  const expected={...armed,hp:before.hp+2,conditions:before.conditions.filter(status=>status!=='Hexed'),
+   receipt:null,hand:['meditate-first'],discard:[focus.cardUid,med.cardUid]};
+  assert.deepEqual(view(await read(r.b)),expected);
+  assert.deepEqual(view(JSON.parse(fs.readFileSync(file,'utf8')).state.game),expected);
+  assert.equal((await r.a.rpc(packet,op,med)).data.duplicate,true);
+  assert.deepEqual(view(await read(r.b)),expected);
+ }finally{await r.close()}
 });
