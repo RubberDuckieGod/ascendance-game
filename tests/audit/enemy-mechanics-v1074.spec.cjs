@@ -8800,18 +8800,49 @@ for(const multi of [false,true])for(const play of [true,false])test(
 });
 
 for(const multi of [false,true])for(const id of ['E001','E084'])test(`${multi?'Two clients':'Solo'}: Hammer of Judgment ${id==='E084'?'damages E084 but respects Immovable':'damages and pushes a movable E001'} through the normal card consumer`,async({browser},info)=>{
- // Extra fixture Health keeps both targets alive so the post-hit Move is tested.
- const room=await setup(browser,{party:['Seraphine','Mira'],cards:{Seraphine:['Hammer of Judgment']},enemies:[{id,patch:{hp:40,max:40,maxHp:40}}]},multi);
+ const room=await setup(browser,{party:['Seraphine','Mira'],cards:{Seraphine:['H006-006']},
+  tiles:{'-1,0':{gateLocked:true}},enemies:[{id,patch:{hp:40,max:40,maxHp:40}}]},multi);
+ const [actor]=room.pages,dialogs=[];
+ actor.removeAllListeners('dialog');
+ actor.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
  try{
-  const actor=room.pages[0],before=await actor.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,cost:g.seraphineHand.find(card=>card.name==='Hammer of Judgment').cost}));
-  actor.removeAllListeners('dialog');actor.on('dialog',dialog=>{if(dialog.type()!=='prompt')return dialog.dismiss();const line=dialog.message().split('\n').find(line=>line.includes('Enemy rules road 1')),index=line?.match(/^\s*(\d+)[.)]/)?.[1]||'1';return dialog.accept(index)});
-  await actor.evaluate(()=>playSeraphineCard(g.seraphineHand.find(card=>card.name==='Hammer of Judgment')));
-  const read=page=>page.evaluate(id=>{const [key,tile]=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemyId322(enemy)===id));return {key,hp:tile.enemies.find(enemy=>enemyId322(enemy)===id).hp,actions:heroActionCount('Seraphine'),discarded:g.seraphineDiscard.some(card=>card.name==='Hammer of Judgment')}},id);
-  const expectedKey=id==='E084'?'0,0':'1,0';
-  for(const page of room.pages){await expect.poll(()=>read(page)).toMatchObject({key:expectedKey,actions:3-before.cost,discarded:true});expect((await read(page)).hp).toBeGreaterThan(0);expect((await read(page)).hp).toBeLessThan(before.hp)}
+  const before=await actor.evaluate(()=>({hp:g.tiles['0,0'].enemies[0].hp,
+   uid:g.tiles['0,0'].enemies[0].roomEnemyId3301||g.tiles['0,0'].enemies[0].enemyUid1074,
+   card:g.seraphineHand.find(card=>card.id==='H006-006').uid}));
+  const picker=actor.getByRole('dialog',{name:'Hammer of Judgment: Choose a Location to push the Enemy',exact:true});
+  await actor.locator('#seraphineHand').getByRole('button',{name:'Hammer of Judgment · 2',exact:true}).click();
+  let options=[];
+  if(id==='E001'){
+   await expect(picker).toBeVisible();
+   await expect(picker.getByRole('button',{name:'Enemy rules road -1',exact:true})).toHaveCount(0);
+   options=await picker.getByRole('button').allTextContents();
+   await picker.getByRole('button',{name:'Enemy rules road 1',exact:true}).click();
+  }
+  const read=page=>page.evaluate(({id,copy})=>{
+   const [key,tile]=Object.entries(g.tiles).find(([,tile])=>tile.enemies.some(enemy=>enemyId322(enemy)===id));
+   const target=tile.enemies.find(enemy=>enemyId322(enemy)===id);
+   return {key,hp:target.hp,uid:target.roomEnemyId3301||target.enemyUid1074,actions:heroActionCount('Seraphine'),
+    inHand:g.seraphineHand.filter(card=>card.uid===copy).length,
+    discarded:g.seraphineDiscard.filter(card=>card.uid===copy).length};
+  },{id,copy:before.card});
+  for(const page of room.pages){
+   await expect.poll(()=>read(page)).toMatchObject({key:id==='E084'?'0,0':'1,0',actions:1,uid:before.uid,inHand:0,discarded:1});
+   expect((await read(page)).hp).toBeGreaterThan(0);expect((await read(page)).hp).toBeLessThan(before.hp);
+  }
+  await expect(picker).toBeHidden();expect(dialogs).toEqual([]);
+  let wire=[];
+  if(multi){
+   wire=await actor.evaluate(uid=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND').map(message=>message.data)
+    .filter(command=>command.enemyEvents1074?.some(event=>event.enemyId===uid&&event.attack?.equipmentCard1061==='H006-006')),before.uid);
+   expect(wire).toHaveLength(1);
+   expect(wire[0].enemyEvents1074.map(event=>event.kind||'damage')).toEqual(id==='E001'?['damage','forcedMove']:['damage']);
+   if(id==='E001')expect(wire[0].enemyEvents1074[1]).toMatchObject({enemyId:before.uid,attackerId:'Seraphine',fromKey:'0,0',toKey:'1,0',allowed:true});
+  }
   const committed=await read(actor);await reload(room,multi?1:0);
   for(const page of room.pages)expect(await read(page)).toEqual(committed);
-  await evidence(info,room,[{enemy:id,clauses:['actual Hammer of Judgment resolves damage and spends/discards its printed card',id==='E084'?'Immovable prevents the forced Move while retaining Attack damage':'a permitted forced Move reaches the selected connected Location','damage and movement agree on all clients and survive save/rejoin']}]);
+  await info.attach('h006-006-hammer-named-push',{contentType:'application/json',
+   body:JSON.stringify({mode:multi?'hosted':'solo',target:id,before,options,wire,committed,dialogs})});
  }finally{await room.close()}
 });
 
@@ -9450,6 +9481,76 @@ for(const multi of [false,true])for(const spec of ordinaryLocalTempoCases1061)te
  expect(worn.damage).toBe(carried.damage+1);
  expect(carried.tempo).toBeNull();
  expect(worn.tempo).toMatchObject({round:worn.before.round,eventId:expect.any(String)});
+});
+
+for(const hosted of [false,true])test(
+ `H006-005 ${hosted?'hosted':'solo'} Divine Smite ignores the Rot Spirit’s printed Corrupted Type Armor`,async({browser},info)=>{
+ const hero='Seraphine',cardId='H006-005';
+ const room=await setup(browser,{quest:'Q044',party:[hero,'Aldric'],actor:hero,round:5,
+  questState:{activeEvent:'WE015',questStatus:{Q044:'Available'}},keepStartingEquipment:hero,
+  cards:{[hero]:[cardId]},deckCards:{[hero]:[cardId]},
+  tiles:{
+   '0,0':{id:'L154',name:'Rootbound Sanctuary',terrain:'Spirit',traits:['Verdant Reach','Sanctuary'],edges:{W:true}},
+   '-1,0':{id:'L153',name:'Heartseed Hollow',terrain:'Grove',traits:['Verdant Reach','Heartseed'],edges:{E:true}},
+  },
+  enemies:[{id:'E083',key:'0,0'},{id:'E081',key:'0,0'},{id:'E080',key:'-1,0'}]},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ function view(game=g){
+  const W=ascEnemyWorld1074;
+  const targets=Object.fromEntries(W.all(game).map(({en,key})=>[W.enemyId(en),{
+   id:en.roomEnemyId3301||W.uid(game,en),hp:en.hp,armor:en.armor,key,
+  }]));
+  const copies=zone=>game[zone].filter(card=>card.id==='H006-005').map(({id,uid})=>({id,uid}));
+  return {round:game.round,actions:game.seraphine.actions,
+   hand:copies('seraphineHand'),deck:copies('seraphineDeck'),discard:copies('seraphineDiscard'),targets};
+ }
+ const read=(page,game)=>page.evaluate(view,game);
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const hand=owner.locator('#seraphineHand').getByRole('button',{name:/^Divine Smite/});
+ const choice=owner.getByRole('dialog',{name:'Divine Smite: Choose an Enemy',exact:true});
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({round:5,actions:3,hand:[{id:cardId,uid:expect.any(String)}],
+   deck:[{id:cardId,uid:expect.any(String)}],discard:[],
+   targets:{E083:{hp:13,armor:1,key:'0,0'},E081:{hp:14,armor:2,key:'0,0'},E080:{hp:19,armor:3,key:'-1,0'}}});
+  expect(before.hand[0].uid).not.toBe(before.deck[0].uid);
+  const source=await owner.evaluate(()=>{
+   const W=ascEnemyWorld1074,enemy=W.all(g).find(({en})=>W.enemyId(en)==='E083').en;
+   const printed=W.C.get('E083');
+   return {attack:seraphineAttackValue(),armor:effArmor(enemy),type:printed.type,traits:printed.traits};
+  });
+  expect(source).toMatchObject({armor:1,type:'Corrupted Spirit',traits:'Spirit; Blighted; Elite'});
+  await hand.click();
+  await expect(choice.getByRole('button',{name:/^Rot Spirit\b/})).toBeEnabled();
+  await expect(choice.getByRole('button',{name:/^Bound Dryad\b/})).toBeEnabled();
+  await expect(choice.getByRole('button',{name:/^Hollow Warden\b/})).toHaveCount(0);
+  await choice.getByRole('button',{name:'Keep Card',exact:true}).click();
+  await check(before);
+  await hand.click();
+  await choice.getByRole('button',{name:/^Rot Spirit\b/}).click();
+  const damage=source.attack+2;
+  const expected={...before,actions:1,hand:[],discard:before.hand,
+   targets:{...before.targets,E083:{...before.targets.E083,hp:13-damage}}};
+  await check(expected);
+  const attacks=hosted?await owner.evaluate(()=>enemyAudit1074.commands.map(entry=>entry.message)
+   .filter(message=>message.type==='COMBAT_COMMAND').flatMap(message=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.equipmentCard1061==='H006-005')):[];
+  if(hosted){
+   expect(attacks).toMatchObject([{enemyId:before.targets.E083.id,incoming:damage,afterDamage:damage,
+    attack:{attackerId:hero,equipmentCard1061:cardId}}]);
+   const saved=JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   expect(await read(peer,saved)).toEqual(expected);
+  }
+  await reload(room,0,{claimTurn:false});
+  await check(expected);
+  expect(dialogs).toEqual([]);
+  await info.attach('divine-smite-corrupted-enemy-type',{body:JSON.stringify({hosted,before,source,
+   damage,attacks,reloaded:await read(owner)}),contentType:'application/json'});
+ }finally{await room.close()}
 });
 
 async function playGuardianChargeWithTempo1061(browser,multi,worn){
@@ -23501,5 +23602,155 @@ test('H006-019 hosted Q012 Avenging Light follows the Goblin King’s real allie
   }))})));
   await info.attach('avenging-light-room-diagnostics',{body:JSON.stringify({errors,views}),contentType:'application/json'});
   throw error;
+ }finally{await room.close()}
+});
+
+for(const self of [false,true])test(`H006-003 hosted Q012 Smite Evil uses the actual ${self?'self':'allied'} hit from its named Enemy`,async({browser},info)=>{
+ const hero='Seraphine',ally='Lyra',reserve='Aldric',victim=self?hero:ally;
+ const cardId='H006-003',throne='0,0',prison='1,0';
+ const party=self?[hero,ally,reserve]:[ally,hero,reserve];
+ const room=await setup(browser,{quest:'Q012',party,actor:victim,threeClients:true,
+  keepStartingEquipment:self?undefined:hero,startingWeapon:self?hero:undefined,
+  heroes:{[hero]:{key:self?throne:prison,hp:12,maxHp:12},[ally]:{key:self?'2,0':throne,hp:40,maxHp:40},
+   [reserve]:{key:'3,0',hp:12,maxHp:12}},cards:{[hero]:[cardId,cardId],[ally]:[],[reserve]:[]},
+  turnActions:{[hero]:3,[ally]:3,[reserve]:3},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:1}}},
+  tiles:{[throne]:{id:'L021',name:'Goblin Throne Room',terrain:'Fortress',edges:{E:true},revealed:true,revealResolved:true},
+   [prison]:{id:'L023',name:'Prison Pens',terrain:'Fortress',edges:{W:true,E:true},revealed:true,revealResolved:true}},
+  enemies:[{id:'E032',key:throne}]},true);
+ const bannerOwner=room.pages[0],seraphine=room.pages[party.indexOf(hero)],errors=[];
+ for(const page of room.pages)page.on('pageerror',error=>errors.push(error.message));
+ function view({game=g,hero,victim,reserve,cardId,throne}){
+  const W=ascEnemyWorld1074,S=W.S,s=S.body(game,hero),target=S.body(game,victim);
+  const copies=cards=>cards.filter(card=>card.id===cardId).map(card=>card.uid);
+  const enemies=(game.tiles[throne].enemies||[]).map(en=>({id:W.enemyId(en),name:en.name,uid:en.roomEnemyId3301||W.uid(game,en),hp:en.hp,
+   armor:W.effectiveEnemyArmor(game,en),serial:en.statusEnemySerial33627||0,
+   hitRound:en.damagedHeroRound??null,recipient:en.lastDamagedHero??null}));
+  return {round:game.round,phase:game.phase,banners:game.campaign.genericQuest.counters.banners,
+   actions:s.actions,position:W.key(S.position(game,hero)),heroHp:s.hp,victimHp:target.hp,
+   reservePassed:!!game.passedHeroes32521?.[reserve],enemies,
+   hand:copies(game.seraphineHand),discard:copies(game.seraphineDiscard)};
+ }
+ const read=(page,game)=>page.evaluate(view,{game,hero,victim,reserve,cardId,throne});
+ try{
+  const before=await read(bannerOwner);
+  expect(before).toMatchObject({phase:'Hero Phase',banners:1,actions:3,reservePassed:false,hand:[expect.any(String),expect.any(String)],
+   discard:[],enemies:[{id:'E032',serial:0,hitRound:null,recipient:null}]});
+  expect(new Set(before.hand).size).toBe(2);
+  await bannerOwner.locator('#questObjectiveStatus').getByRole('button',{name:/^Destroy Banner/}).click();
+  const decline=bannerOwner.locator('#reactionOverlay:visible #declineReaction');
+  await expect.poll(async()=>await decline.isVisible()||(await read(bannerOwner)).victimHp<before.victimHp).toBe(true);
+  if(await decline.isVisible())await decline.click();
+  await bannerOwner.waitForFunction(()=>enemyAudit1074.packets.some(m=>m.type==='ENEMY_ACTIVATION_ACK1074'));
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,banners:0,position:prison,
+   enemies:[{id:'E032',uid:before.enemies[0].uid,serial:1,hitRound:before.round,recipient:victim},
+    {id:'E001',name:'Elite Goblin Raider',hitRound:null,recipient:null}]});
+  const hit=await read(seraphine);
+  expect(hit.victimHp).toBeLessThan(before.victimHp);
+  if(!self){
+   expect(hit.heroHp).toBe(before.heroHp);
+   await bannerOwner.evaluate(()=>ascRoomTurn33618.end());
+   await claim(room,hero);
+  }
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,actions:self?2:3,position:prison});
+  await seraphine.locator(`#board .tile[data-key="${throne}"] .tname`).click();
+  await expect.poll(()=>read(seraphine)).toMatchObject({round:before.round,actions:self?1:2,position:throne});
+  const moved=await read(seraphine),armor=moved.enemies[0].armor;
+  expect(armor).toBeGreaterThan(0);
+  const selected=self?[0]:[1,0],outcomes=[];
+  let current=moved;
+  for(const index of selected){
+   const target=current.enemies[index],copyUid=current.hand[0];
+   const base=await seraphine.evaluate(({hero,throne})=>ascEnemyHeroAttack1074.preview(g,hero,{key:throne}).attackValue,{hero,throne});
+   const bonus=Number(index===0),damage=base+bonus-target.armor;
+   expect(damage).toBeGreaterThan(0);
+   expect(target.hp).toBeGreaterThan(damage);
+   await seraphine.locator('#seraphineHand').getByRole('button',{name:/^Smite Evil\b/}).first().click();
+   await chooseAttackTarget(seraphine,'Smite Evil: Choose an Enemy',target.name);
+   const expected={...current,actions:current.actions-1,hand:current.hand.slice(1),discard:[...current.discard,copyUid],
+    enemies:current.enemies.map((en,i)=>i===index?{...en,hp:en.hp-damage}:en)};
+   for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+   outcomes.push({target,copyUid,base,bonus,damage});
+   current=await read(seraphine);
+  }
+  const attacks=await seraphine.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
+   .filter(message=>message.type==='COMBAT_COMMAND').flatMap(message=>message.data.enemyEvents1074||[])
+   .filter(event=>event.attack?.equipmentCard1061===cardId),cardId);
+  expect(attacks).toMatchObject(outcomes.map(result=>({enemyId:result.target.uid,incoming:result.damage,afterDamage:result.damage,
+   attack:{attackerId:hero,equipmentCard1061:cardId}})));
+  const file=path.join(server.dir,room.code+'.json');
+  await expect.poll(async()=>read(seraphine,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(current);
+  await reload(room,party.indexOf(hero),{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(current);
+  expect(errors).toEqual([]);
+  await info.attach('smite-evil-q012-physical-retaliation',{body:JSON.stringify({self,before,hit,moved,attacks,outcomes,after:current}),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+function hammerOfJudgmentView({game=g}={}){
+ const W=ascEnemyWorld1074,hero='Seraphine',cardId='H006-006',site=W.key(W.S.position(game,hero));
+ const copies=cards=>cards.filter(card=>card.id===cardId).map(card=>card.uid);
+ const enemies=W.all(game).filter(({en})=>['E001','E002','E003'].includes(W.enemyId(en)))
+  .map(({key,en})=>({id:W.enemyId(en),key,uid:en.roomEnemyId3301||en.enemyUid1074,hp:en.hp,armor:W.effectiveEnemyArmor(game,en),protected:W.S.has(en,'Protected')}));
+ return {site,actions:W.S.body(game,hero).actions,hand:copies(game.seraphineHand),discard:copies(game.seraphineDiscard),
+  base:ascEnemyHeroAttack1074.preview(game,hero,{key:site}).attackValue,
+  exits:W.edges(game,site).filter(edge=>W.openRevealedConnection(game,site,edge.key)).map(edge=>edge.key),enemies};
+}
+for(const scenario of [
+ {name:'Protected prevention',hosted:true,armor:30,hp:40,protected:true},
+ {name:'terminal defeat',hosted:true,armor:1,hp:1},
+ {name:'closed exits',hosted:false,armor:1,hp:40},
+])test(`H006-006 ${scenario.hosted?'hosted':'solo'} Hammer of Judgment resolves ${scenario.name} without a Push`,async({browser},info)=>{
+ const cardId='H006-006',hero='Seraphine',site='0,0',dialogs=[];
+ const room=await setup(browser,{party:scenario.hosted?[hero,'Mira']:[hero],cards:{[hero]:[cardId]},
+  tiles:scenario.name==='closed exits'?{[site]:{edges:{W:false,E:false}}}:undefined,
+  enemies:[{id:'E001',key:site,patch:{hp:scenario.hp,max:40,maxHp:40,armor:scenario.armor,conditions:scenario.protected?['Protected']:[]}},
+   {id:'E002',key:site},{id:'E003',key:'2,0'}]},scenario.hosted);
+ const [owner,peer]=room.pages;
+ const read=(page,game)=>page.evaluate(hammerOfJudgmentView,{game});
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push({type:dialog.type(),message:dialog.message()});return dialog.dismiss()});
+ try{
+  const before=await read(owner),target=before.enemies.find(enemy=>enemy.id==='E001');
+  expect(before).toMatchObject({site,actions:3,hand:[expect.any(String)],discard:[]});
+  expect(target).toMatchObject({key:site,hp:scenario.hp,armor:scenario.armor,uid:expect.any(String),protected:!!scenario.protected});
+  expect(before.exits.length>0).toBe(scenario.name!=='closed exits');
+  const incoming=Math.max(1,before.base+2-target.armor);
+  const damage=incoming-Number(target.protected),dead=damage>=target.hp;
+  if(scenario.protected){expect(incoming).toBe(1);expect(damage).toBe(0)}
+  expect(dead).toBe(scenario.name==='terminal defeat');
+  await owner.locator('#seraphineHand').getByRole('button',{name:'Hammer of Judgment · 2',exact:true}).click();
+  const picker=owner.getByRole('dialog',{name:'Hammer of Judgment: Choose an Enemy',exact:true});
+  await expect(picker.getByRole('button',{name:/^Goblin Archer/})).toBeVisible();
+  await expect(picker.getByRole('button',{name:/^Goblin Spearman/})).toHaveCount(0);
+  await chooseAttackTarget(owner,'Hammer of Judgment: Choose an Enemy','Goblin Raider');
+  const expected={...before,actions:1,hand:[],discard:before.hand,
+   enemies:before.enemies.flatMap(enemy=>enemy.uid!==target.uid?[enemy]:dead?[]:[{...enemy,hp:enemy.hp-damage,protected:false}])};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await expect(picker).toBeHidden();
+  expect(dialogs).toEqual([]);
+  let attack=null,disk=null;
+  if(scenario.hosted){
+   const selected=await owner.evaluate(({cardId,targetId})=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&(message.data.enemyEvents1074||[]).some(event=>
+     event.enemyId===targetId&&event.attack?.equipmentCard1061===cardId)).map(message=>({
+      id:message.data.id,events:message.data.enemyEvents1074,changes:message.data.changes,
+    })),{cardId,targetId:target.uid});
+   expect(selected).toHaveLength(1);
+   [attack]=selected;
+   expect(attack.events).toMatchObject([{enemyId:target.uid,incoming,
+    attack:{attackerId:hero,equipmentCard1061:cardId}}]);
+   expect(attack.events[0].afterDamage).toBe(Math.min(damage,target.hp));
+   expect(attack.events.some(event=>event.kind==='forcedMove')).toBe(false);
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),attack.id);
+   const file=path.join(server.dir,room.code+'.json');
+   await expect.poll(async()=>read(owner,JSON.parse(fs.readFileSync(file,'utf8')).state.game)).toEqual(expected);
+   disk=await read(owner,JSON.parse(fs.readFileSync(file,'utf8')).state.game);
+  }
+  await reload(room,peer?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('h006-006-hammer-guard-and-terminal',{contentType:'application/json',
+   body:JSON.stringify({scenario,before,incoming,damage,attack,disk,after:await read(peer??owner),dialogs})});
  }finally{await room.close()}
 });

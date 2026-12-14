@@ -1567,7 +1567,8 @@ function legacyHandTargetRows1061(hero,card,destinationKey){
  if(card.id==='H002-006')return window.ascEnemyWorld1074.throwingKnifeTargets1061(g);
  const p=heroPos(hero),tileKey=destinationKey??key(p.x,p.y),t=g.tiles[tileKey];
  if(!t)return [];
- return livingEnemies(t).filter(en=>hero==='Seraphine'||!window.ascStatusRules33627?.isConcealed(en))
+ return livingEnemies(t).filter(en=>hero==='Seraphine'&&card.id!=='H006-006'||
+   !window.ascStatusRules33627?.isConcealed(en))
   .map(en=>({en,t,key:tileKey}));
 }
 function legacyHandTargetId1061(en){
@@ -1587,6 +1588,7 @@ async function chooseLegacyHandTarget1061(card,rows,{optional=false,alwaysChoose
 }
 async function playLegacyHandButton1061(hero,card,play){
  const shieldCharge=hero==='Aldric'&&card.id==='H001-006';
+ const hammer=hero==='Seraphine'&&card.id==='H006-006';
  if(!shieldCharge&&!legacyHandAttacks1061[hero].has(card.name))return play(card);
  if(legacyHandChoicePending1061)return;
  const round=g.round,scope=window.ascPartyResources1058.scope(g),room=mpRoom,mode=mpMode;
@@ -1661,9 +1663,10 @@ async function playLegacyHandButton1061(hero,card,play){
   const weaponFollowUp=window.ascBasicWeaponFollowUp1061?.kind(hero,held);
   if(weaponFollowUp==='glaive-sweeping-arc'||knife&&weaponFollowUp==='recurve-bow')
    return await resolveAttackFollowUp1061(hero,()=>play(held,choice),held,targets[0]);
-  if(hero!=='Aldric'||!['H001-001','H001-002','H001-006'].includes(held.id))return play(held,choice);
+  if(!hammer&&(hero!=='Aldric'||!['H001-001','H001-002','H001-006'].includes(held.id)))return play(held,choice);
   const game=g;
   legacyAttackFollowUp1061={hero,game,actionsBefore:heroActionCount(hero),deferredPayment:!shieldCharge,
+   ...(hammer&&mode!=='remote'?{saveBefore:JSON.parse(JSON.stringify(game))}:{}),
    controller:new AbortController(),isCurrent:()=>g===game&&
    g.phase==='Hero Phase'&&g.round===round&&mpMode===mode&&mpRoom===room&&controlledHero()===role&&
    window.ascPartyResources1058.scope(g)===scope&&window.ascStatusRules33627?.activationToken(g,hero)===activation&&
@@ -1674,6 +1677,7 @@ async function playLegacyHandButton1061(hero,card,play){
     if(g===game){
      const reason=shieldCharge?'shield-charge-complete':`${held.name} choice complete`;
      legacyAttackFollowUp1061.releasing=true;
+     if(hammer&&mode==='remote'&&room)window.ascRoomTurn33618?.commitSpent(hero,reason);
      window.ascCombat33621?.flush(reason);
      window.ascHeroLedger33621?.flush(reason);
     }
@@ -2415,7 +2419,7 @@ function lyraArmor(){return Math.max(0,lyraBaseArmorValue()+lyraCondArmorMod()+(
 
 
 const SERAPHINE_CARDS=[
-['H006-001','Blessed Strike',2,1,'Action'],['H006-002','Shield Bash',2,1,'Action'],['H006-003','Smite Evil',2,1,'Action'],['H006-004','Cleansing Blow',1,2,'Action'],['H006-005','Divine Smite',1,2,'Action'],['H006-006','Hammer of Judgment',1,2,'Action'],['H006-007','Holy Retribution',1,1,'Action'],['H006-008','Radiant Judgment',1,3,'Action'],['H006-009','Lay on Hands',2,1,'Action'],['H006-010','Holy Challenge',2,1,'Action'],['H006-011',"Oathkeeper's Resolve",2,1,'Action'],['H006-012','Aura of Courage',1,1,'Action'],['H006-013','Sanctuary',1,2,'Action'],['H006-014','Divine Blessing',1,1,'Action'],['H006-015','Faithful Advance',2,1,'Action'],['H006-016',"Guardian's Charge",1,2,'Action'],['H006-017','Divine Intercession',1,1,'Reaction'],['H006-018','Stand Firm',2,0,'Reaction'],['H006-019','Avenging Light',1,2,'Action'],['H006-020','Beacon of Hope',1,3,'Action']
+['H006-001','Blessed Strike',2,1,'Action'],['H006-002','Shield Bash',2,1,'Action'],['H006-003','Smite Evil',2,1,'Action'],['H006-004','Cleansing Blow',1,2,'Action'],['H006-005','Divine Smite',2,2,'Action'],['H006-006','Hammer of Judgment',1,2,'Action'],['H006-007','Holy Retribution',1,1,'Action'],['H006-008','Radiant Judgment',1,3,'Action'],['H006-009','Lay on Hands',2,1,'Action'],['H006-010','Holy Challenge',2,1,'Action'],['H006-011',"Oathkeeper's Resolve",2,1,'Action'],['H006-012','Aura of Courage',1,1,'Action'],['H006-013','Sanctuary',1,2,'Action'],['H006-014','Divine Blessing',1,1,'Action'],['H006-015','Faithful Advance',2,1,'Action'],['H006-016',"Guardian's Charge",1,2,'Action'],['H006-017','Divine Intercession',1,1,'Reaction'],['H006-018','Stand Firm',2,0,'Reaction'],['H006-019','Avenging Light',1,2,'Action'],['H006-020','Beacon of Hope',1,3,'Action']
 ].map(x=>({id:x[0],name:x[1],copies:x[2],cost:x[3],speed:x[4],impl:x[4]==='Action'}));
 function buildSeraphineDeck(){let d=[];SERAPHINE_CARDS.forEach(c=>{for(let i=0;i<c.copies;i++)d.push({...c,uid:c.id+'-'+i})});return shuffle(d)}
 function drawSeraphineCards(n){for(let i=0;i<n;i++){if(!g.seraphineDeck.length){if(!g.seraphineDiscard.length)break;g.seraphineDeck=shuffle(g.seraphineDiscard.splice(0));log('SERAPHINE DECK: discard pile reshuffled.')}let c=g.seraphineDeck.shift();if(c)g.seraphineHand.push(c)}}
@@ -2432,8 +2436,8 @@ function seraphineAttackEnemy(e,label,bonus=0,ignoreArmor=false){
  g.seraphine.blessedAttack=0;
  const av=seraphineBaseAttackValue()+legacyEquipmentAttackBonus('Seraphine')+(heroHasCondition('Seraphine','Inspired')?1:0)+bonus+bless+(window.ascEnemyWorld1074?.bloodFrenzy(g,'Seraphine',e)||0);
  const arm=ignoreArmor||avenging?0:effArmor(e);
- let dmg=Math.max(0,av-arm);
- if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:0,armor:arm}});
+ let dmg=Math.max(1,av-arm);
+ if(globalThis.ascStatusRules33627)dmg=ascStatusRules33627.damage(e,dmg,{weaponAttackDamage1061:{withoutBonus:av-arm,minimum:1,armor:arm}});
  else e.hp=Math.max(0,e.hp-dmg);
  log(`${label}: Seraphine Attack ${av} − ${e.name} Armor ${arm} = ${dmg} damage.`);
  const dead=e.hp<=0;
@@ -2449,20 +2453,43 @@ function seraphineOathbound(){if(g.seraphine.oathboundRound===g.round)return;g.s
 function seraphineMoveChoice(label){let ns=neighbors(g.seraphine.x,g.seraphine.y);if(!ns.length)return false;let raw=prompt(`${label}: choose connected Location\n`+ns.map((x,i)=>`${i+1}. ${g.tiles[key(x.x,x.y)].name}`).join('\n'));let n=ns[parseInt(raw,10)-1];if(!n)return false;enterHeroLocation('Seraphine',n.x,n.y,label);return true}
 function removeOneHarmful(hero){let bad=['Burning','Poisoned','Stunned','Rooted','Weakened','Bleeding'];let arr=bad.filter(x=>heroHasCondition(hero,x));if(!arr.length)return false;removeHeroCondition(hero,arr[0]);log(`CLEANSING: ${hero} removes ${arr[0]}.`);return true}
 function enemyDamagedHeroThisRound(e){return e&&e.damagedHeroRound===g.round}
-function enemyIsUnholy(e){
- const traits=Array.isArray(e?.traits)?e.traits.join(' '):e?.traits;
- return /undead|demon|corrupted/i.test([e?.type,e?.name,traits].join(' '));
-}
 function chooseHarmfulHeroAtSeraphine(label){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y&&negativeHeroConditions().some(c=>heroHasCondition(h,c))});return chooseHeroFromList(choices,label)}
-function seraphinePushEnemy(e,label){let q=findE(e);if(!q)return false;let ns=neighbors(q.x,q.y).filter(n=>g.tiles[key(n.x,n.y)]);if(!ns.length)return false;let raw=prompt(`${label}: move ${e.name} to which connected Location?\n`+ns.map((n,i)=>`${i+1}. ${g.tiles[key(n.x,n.y)].name}`).join('\n'));if(raw===null)return false;let n=ns[parseInt(raw,10)-1];if(!n)return false;if(preventLocationForcedMove(q.t,label))return false;if(window.ascEnemyRuntime1074?.ready()){if(!ascEnemyRuntime1074.forceEnemy(e,key(n.x,n.y),'Seraphine'))return false}else{q.t.enemies=q.t.enemies.filter(x=>x!==e);let dest=g.tiles[key(n.x,n.y)];(dest.enemies??=[]).push(e)}let nt=g.tiles[key(n.x,n.y)];log(`${label}: ${e.name} moved to ${nt.name}.`);return true}
-function playSeraphineCard(c,choice){if(c?.id==='H006-020'||window.ascHealingSummonsRules33627?.isSeraphineSupport1061(c?.id))return window.ascHealingSummons33627?.play(c);if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
+function hammerOfJudgmentPushDestinations1061(enemy){
+ const world=window.ascEnemyWorld1074,current=world?.find(g,enemy,false);
+ if(!current||ascStatusRules33627.isConcealed(current.en))return [];
+ const context=world.context(g,current.en,{forcedMove:{byHero:true,attackerId:'Seraphine'}});
+ return world.A.forcedMoveAllowed(context).allowed?world.shieldChargePushDestinations1061(g,current.key):[];
+}
+async function chooseHammerOfJudgmentPush1061(enemy,card){
+ const world=window.ascEnemyWorld1074,followUp=legacyAttackFollowUp1061,origin=world.find(g,enemy,false);
+ const destinations=hammerOfJudgmentPushDestinations1061(enemy);
+ if(!destinations.length||!followUp?.isCurrent()||preventLocationForcedMove(g.tiles[origin.key],card.name))return;
+ const chosen=await chooseLegacyFollowUpLocation1061('Hammer of Judgment: Choose a Location to push the Enemy',
+  `${enemy.name} survived the Attack.`,destinations,null);
+ if(chosen===null||!followUp.isCurrent())return;
+ const current=world.find(g,origin.uid,false);
+ if(current?.key!==origin.key||!hammerOfJudgmentPushDestinations1061(current.en).includes(chosen))return;
+ if(window.ascEnemyRuntime1074.forceEnemy(current.en,chosen,'Seraphine'))
+  log(`${card.name}: ${current.en.name} moved to ${g.tiles[chosen].name}.`);
+}
+function finishSeraphineCard1061(card){
+ discardSeraphineCard(card);
+ log(`${card.name} resolves and enters Seraphine's discard pile.`);
+ render();
+ mpScheduleState();
+}
+function playSeraphineCard(c,choice){if(c?.id==='H006-006'&&!choice)return playLegacyHandButton1061('Seraphine',c,playSeraphineCard);if(c?.id==='H006-020'||window.ascHealingSummonsRules33627?.isSeraphineSupport1061(c?.id))return window.ascHealingSummons33627?.play(c);if(heroDefeated('Seraphine')){log('Seraphine is Downed and cannot play Hero cards.');return}if(controlledHero()!=='Seraphine'||g.phase!=='Hero Phase'||g.seraphine.actions<c.cost||busy()||c.speed!=='Action')return;let e,res;
  if(legacyHandAttacks1061.Seraphine.has(c.name)&&c.name!=='Holy Challenge'){
   e=choice?choice.targets[0]:seraphineEnemyHere(c.name);if(!e)return;let cleanseTarget=null;if(c.name==='Cleansing Blow'){cleanseTarget=chooseHarmfulHeroAtSeraphine('Cleansing Blow: choose yourself or another Hero to remove one harmful Status');}
   g.seraphine.actions-=c.cost;if(cleanseTarget)removeOneHarmful(cleanseTarget);
   let bonus={'Divine Smite':2,'Hammer of Judgment':2,'Holy Retribution':1,'Avenging Light':3}[c.name]||0;if(c.name==='Smite Evil'&&enemyDamagedHeroThisRound(e))bonus=1;
-  const ignore=c.name==='Divine Smite'&&enemyIsUnholy(e);res=seraphineAttackEnemy(e,c.name,bonus,ignore);
+  const ignore=c.name==='Divine Smite'&&window.ascEnemyWorld1074?.divineSmiteIgnoresArmor1061?.(e);
+  res=seraphineAttackEnemy(e,c.name,bonus,ignore);
   if(c.name==='Shield Bash'&&res.dmg>0&&!res.dead)addCond(e,'Stunned');
-  if(c.name==='Hammer of Judgment'&&res.dmg>0&&!res.dead)seraphinePushEnemy(e,'Hammer of Judgment');
+  if(c.id==='H006-006'&&res.dmg>0&&!res.dead){
+   const game=g;
+   return chooseHammerOfJudgmentPush1061(e,c).then(()=>{if(g===game)finishSeraphineCard1061(c)});
+  }
   if(c.name==='Holy Retribution'&&g.seraphine.attackedSinceTurn)drawSeraphineCards(1);
   if(c.name==='Blessed Strike'&&res.dead){let allies=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y});let h=chooseHeroFromList(allies,'Blessed Strike: choose another Hero to recover 1 Health');if(h)healHeroBy(h,1,'Blessed Strike')}
   if(res.avenging)healHeroBy('Seraphine',1,'Avenging Light');
@@ -2472,7 +2499,7 @@ function playSeraphineCard(c,choice){if(c?.id==='H006-020'||window.ascHealingSum
  }else if(c.name==='Divine Blessing'){let choices=partyHeroes().filter(h=>!heroDefeated(h)).filter(h=>{let p=heroPos(h);return p.x===g.seraphine.x&&p.y===g.seraphine.y}),h=chooseHeroFromList(choices,'Divine Blessing: choose Hero');if(!h)return;g.seraphine.actions-=c.cost;if(h==='Seraphine')g.seraphine.blessedAttack=2;else g[`divineBlessing_${h}`]=2;log(`Divine Blessing: ${h}'s next Attack this turn gains +2 Attack.`);
  }else if(c.name==='Faithful Advance'||c.name==="Guardian's Charge"){let ally=null,start={x:g.seraphine.x,y:g.seraphine.y};if(c.name==='Faithful Advance'){let eligible=livingPartyAlliesOf('Seraphine').filter(h=>{let p=heroPos(h);return p.x===start.x&&p.y===start.y});if(eligible.length&&confirm('Faithful Advance: move one allied Hero with Seraphine?'))ally=chooseHeroFromList(eligible,'Faithful Advance: choose allied Hero')}g.seraphine.actions-=c.cost;if(!seraphineMoveChoice(c.name)){g.seraphine.actions+=c.cost;return}if(ally)enterHeroLocation(ally,g.seraphine.x,g.seraphine.y,'Faithful Advance');if(c.name==="Guardian's Charge"){e=seraphineEnemyHere(c.name);if(e)seraphineAttackEnemy(e,"Guardian's Charge")}
 
- }else return;discardSeraphineCard(c);log(`${c.name} resolves and enters Seraphine's discard pile.`);render();mpScheduleState()}
+ }else return;finishSeraphineCard1061(c)}
 function renderSeraphineHand(){let b=$('#seraphineHand');if(!b)return;b.innerHTML='';(g.seraphineHand||[]).forEach(c=>{let x=document.createElement('button');x.textContent=`${c.name} · ${c.cost}${c.speed==='Reaction'?' R':''}`;x.style='padding:7px 9px;font-size:12px';x.disabled=!(mpCanControl('Seraphine')&&controlledHero()==='Seraphine'&&g.phase==='Hero Phase'&&g.seraphine.actions>=c.cost&&!busy()&&c.speed==='Action');x.title='';x.onmouseenter=ev=>showCardTip(ev,c,'Seraphine');x.onmousemove=moveCardTip;x.onmouseleave=hideCardTip;if(!x.disabled)x.onclick=()=>playLegacyHandButton1061('Seraphine',c,playSeraphineCard);b.appendChild(x)});$('#seraphineDeckSummary').textContent=`Deck ${g.seraphineDeck?.length||0} · Hand ${g.seraphineHand?.length||0} · Discard ${g.seraphineDiscard?.length||0}`}
 const STATUS_RULES={
 'Sanctuary':"Heroes in Seraphine's Location reduce damage from Enemy Attacks by 1 until the start of Seraphine's next turn.",

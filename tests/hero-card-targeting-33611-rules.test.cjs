@@ -63,7 +63,8 @@ function lungingStrikeGame({answers=[],online=false,beforeChoice,onEntry,empty=f
  });
  context.window=context;
  vm.runInContext([
-  'let pendingHandAttack=null;',take(' function handAttackAvailable(', ' function sameHandAttackTarget('),
+  'let pendingHandAttack=null;',take('function rowanAreaActionCost1061(', 'function renderExtraHand('),
+  take(' function handAttackAvailable(', ' function sameHandAttackTarget('),
   take(' async function chooseHandAttackTarget(', ' async function chooseCappedHandTargets('),
   take(' function recordHandMove(', ' function moveOne('),take(' function finish(h,c,cost)', ' function resolveAction('),
   'function lunge(h,c){const id=c.id;',take("     if(id==='H015-002'){", "     if(['H012-007','H012-009','H015-009'].includes(id))"),'}',

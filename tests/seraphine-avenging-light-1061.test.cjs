@@ -7,7 +7,12 @@ const vm = require('node:vm');
 const W = require('../public/enemy-world-v1074.js');
 const S = require('../public/status-rules-33627.js');
 const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
-const source = (name, next) => html.slice(html.indexOf(`function ${name}(`), html.indexOf(`function ${next}(`));
+function source(name, next) {
+ const start = html.indexOf(`function ${name}(`);
+ const end = html.indexOf(`function ${next}(`, start + 1);
+ assert.ok(start >= 0 && end > start, `Missing Seraphine runtime section: ${name}`);
+ return html.slice(start, end);
+}
 
 function fixture() {
  const enemy = { name: 'Enemy', hp: 15, armor: 3, conditions: [] };
@@ -31,8 +36,8 @@ function fixture() {
  vm.createContext(browser);
  vm.runInContext([
   source('seraphineAttackEnemy', 'seraphineOathbound'),
-  source('enemyDamagedHeroThisRound', 'enemyIsUnholy'),
-  source('playSeraphineCard', 'renderSeraphineHand'),
+  source('enemyDamagedHeroThisRound', 'chooseHarmfulHeroAtSeraphine'),
+  source('finishSeraphineCard1061', 'renderSeraphineHand'),
   html.match(/^function markEnemyHeroDamage\([^\n]+/m)[0],
  ].join('\n'), browser);
  const noteHit = (hero, damage, target = enemy) => browser.markEnemyHeroDamage(target, hero, damage);
