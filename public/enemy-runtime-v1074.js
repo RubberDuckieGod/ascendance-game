@@ -752,7 +752,7 @@ function incoming(en,amount,opts={},phaseBloodletterRolls,deferSecondaryLightnin
  const whetstone=heroAttack&&whetstoneFrames.get(heroAttack);
  if(event.isAttack&&whetstone?.en===en&&event.attackerId===heroAttack.attackerId){event.whetstoneWeaponId=whetstone.weaponId;whetstoneFrames.delete(heroAttack)}
  const fletching=heroAttack&&fletchingFrames.get(heroAttack);
- delete event.owlbearBasic1061;
+ if(event.weaponId!=='EQ056')delete event.owlbearBasic1061;
  if(event.isAttack&&event.attackerId===heroAttack?.attackerId&&fletching?.en===en){
   fletchingFrames.delete(heroAttack);
   const plan=fletching.plan;
@@ -5461,13 +5461,14 @@ function wrapAttack(name,identify){
    printedId==='H002-006'&&name==='lyraAttackEnemy'&&info.card?.uid&&
    cardHand(info.hero).some(held=>held.id===printedId&&held.uid===info.card.uid)?{id:printedId,uid:info.card.uid}:frostLens;
   const fightingSpearBasic=info.equipmentBasic==='EQ132'&&name==='attack'&&!activeGrant;
+  const sniperBasic=info.owlbearBasic1061===true&&name==='attack'&&!activeGrant&&S.wearWeapon(G(),info.hero,'EQ056');
   const frame={...(prior||{}),attackerId:info.hero,isAttack:true,
    ...(lensSource?{arcaneLensCard1061:lensSource}:{}),
    ...(stormBowBasic1061?{stormBowBasic1061}:{}),
    ...(stormBowCard1061?printedId==='H005-001'?{stormBowHunterShot1061:stormBowCard1061}:{stormBowCard1061}:{}),
    ...(name==='attack'&&window.ascTwinfangFlurry1061?.copyId(G(),info.hero)&&!activeGrant?{twinfangBasic1061:true}:{}),
    ...(glaiveCard?{glaiveSweepingCard1061:glaiveCard}:{}),
-   ...((wandBasic||stormBowBasic1061||stormBowCard1061||shadowBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||fightingSpearBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
+   ...((wandBasic||stormBowBasic1061||stormBowCard1061||shadowBasic||bladeBasic||glaiveBasic||glaiveCard||stormcleaverCounter||lanceAttack||fightingSpearBasic||sniperBasic||piercingWeapon&&S.wearWeapon(G(),info.hero,primaryWeapon))?{weaponId:primaryWeapon}:{}),
    equipmentBasic1061:info.equipmentBasic,owlbearBasic1061:info.owlbearBasic1061===true,
    explosiveBoltIntent1061:name==='attack'&&explosiveBoltAttempt?.game===G()&&explosiveBoltAttempt.hero===info.hero,
    equipmentCard1061:printedId??(wandBasic||stormBowBasic1061||shadowBasic||bladeBasic||glaiveBasic||executionerBasic||lanceAttack||fightingSpearBasic?'BASIC':undefined),
@@ -5481,7 +5482,7 @@ function wrapAttack(name,identify){
    consecrationClaim33627:info.hero==='Elara'&&globalThis.ascHealingSummonsRules33627?.isConsecratingAttack(printedId)&&info.card?.uid?{id:printedId,uid:info.card.uid}:undefined,
    ...(info.hero==='Garruk'&&printedId?.startsWith('H012-')&&cardUid?{relentlessFuryCard1061:cardUid}:{}),
    beganHidden:prior?.attackerId===info.hero?prior.beganHidden:S.has(S.body(G(),info.hero),'Hidden'),
-   weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||fightingSpearBasic||
+   weaponAttack:glaiveBasic||!!glaiveCard||!!stormcleaverCounter||!!executionerBasic||!!lanceAttack||fightingSpearBasic||sniperBasic||
     !!prior?.executionerBasic1061&&(!printedId||printedId==='BASIC')||
     wandBasic||!!stormBowBasic1061||!!stormBowCard1061||shadowBasic||bladeBasic||(['Brace counterattack','Uncanny Reflexes counterattack'].includes(info.label)&&
     !!W.starterCounterWeapon(G(),info.hero))||(['EQ006','EQ008','EQ009','EQ010','EQ024'].includes(G()?.equipped?.[info.hero]?.Weapon)||W.steelDaggerEquipped(G(),info.hero)||

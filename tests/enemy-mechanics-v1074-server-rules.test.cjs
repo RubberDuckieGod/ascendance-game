@@ -4816,6 +4816,103 @@ function damagePacket(g,amount,options={},enemyId){
  const result=W.damageEnemy(trial,en,amount,attack,{maulAttack:!!options.maulAttack1061}),event={enemyId:en.roomEnemyId3301,incoming:amount,attack,beforeState:before,afterDamage:result.damage};
  return {trial,event,eventId,heroDelta:trial.lyra.hp-heroHp,changes:result.damage?[{enemyId:en.roomEnemyId3301,hpDelta:en.hp-hp,...(en.hp<=0?{remove:true}:{})}]:[]};
 }
+
+for(const firstMove of [false,true])test(`EQ056 paid Q031 Heartseeker ${firstMove?'does not apply after a Move':'pierces once and renews on the Orb extra turn'}`,async t=>{
+ const hero='Lyra',weapon='EQ056',gear=require('../public/enemy-hero-attack-v1074.js');
+ const {a,b,name}=await room('E059',{setup(g,en){
+  Object.assign(g.campaign,{currentQuest:'Q031',activeEvent:'WE011',questStatus:{Q027:'Completed',Q030:'Completed',Q031:'Available'}});
+  Object.assign(g.tiles['0,0'],{id:'L109',name:'Chain Relay',terrain:'Ancient',enemies:[]});
+  Object.assign(g.tiles['1,0'],{id:'L110',name:'Molten Works',terrain:'Forge'});
+  Object.assign(g.tiles['2,0'],{id:'L111',name:'Smelter Walk',terrain:'Forge',enemies:[en]});
+  if(!firstMove)g.tiles['1,0'].enemies.push({...copy(en),enemyUid1074:'second-actual-shieldbearer'});
+  g.tiles['0,-1']={id:'L115',name:'Worldforge Antechamber',terrain:'Forge',enemies:[],visited:true,
+   revealed:true,edges:{S:1}};g.tiles['0,0'].edges.N=1;g.hero.y=-1;
+  if(!firstMove)g.tiles['0,-1'].enemies.push({...copy(en),enemyUid1074:'third-actual-shieldbearer'});
+  g.equipped[hero].Weapon=weapon;g.inventory[hero]=[{key:'loot:LT150',id:'LT150',kind:'loot',qty:1}];
+  g.equipmentDecks={Rare:[]};
+ }});
+ const file=path.join(dir,name+'.json'),canonical=async peer=>(await peer.canonical()).data.game;
+ let owner=a;
+ const read=()=>canonical(owner),copyCount=g=>require('../public/equipment-instances-1061.js').equipmentCount(g,hero,weapon);
+ const ready=await read();assert.equal(copyCount(ready),1);assert.equal(S.body(ready,hero).actions,3);
+ const targetAt=(game,tile)=>game.tiles[tile].enemies[0]?.roomEnemyId3301;
+ const target=targetAt(ready,'2,0');assert.ok(target);
+ const pay=()=>owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'equipment-basic-attack-payment'});
+ const packet=async(id,tile='2,0')=>{
+  const state=await read(),target=targetAt(state,tile),enemy=W.find(state,target,false).en;
+  const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,weaponId:weapon,
+   owlbearBasic1061:true,equipmentCard1061:'BASIC',ranged:true,melee:false,damageType:'Piercing'};
+  const armor=W.effectiveEnemyArmor(state,enemy,attack),withoutBonus=gear.preview(state,hero,{key:tile}).attackValue-armor;
+  const minimum=1,base=Math.max(minimum,withoutBonus);
+  const plan=W.encounterPiercingMath(W.encounterPiercingPlan(state,hero,enemy,attack),base,{armor,withoutBonus,minimum});
+  const incoming=Math.max(minimum,withoutBonus+(plan?.ignored||0));
+  const {event,changes}=damagePacket(state,incoming,{...attack,...(plan?{encounterPiercing1061:plan}:{})},target);
+  event.incoming=base;
+  return {state,target,armor,withoutBonus,plan,command:{id,changes,enemyEvents1074:[event]}};
+ };
+ const commit=proposal=>owner.rpc('COMBAT_COMMAND','',proposal.command);
+ const doHit=async(id,tile='2,0')=>{
+  const paid=await pay();assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const proposal=await packet(id,tile),result=await commit(proposal);
+  assert.equal(result.type,'COMBAT_COMMAND_ACK',result.data.reason);
+  return {armor:proposal.armor,withoutBonus:proposal.withoutBonus,ignored:proposal.plan?.ignored??0,
+   hpBefore:W.find(proposal.state,proposal.target,false)?.en.hp,hpAfter:W.find(await canonical(b),proposal.target,true)?.en.hp??0,
+   actions:S.body(await canonical(b),hero).actions,activation:S.activationToken(proposal.state,hero)};
+ };
+ if(firstMove){
+  const paid=await owner.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'move'});
+  assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+  const move=await owner.rpc('HERO_COMMAND','',{changes:[{hero,to:{x:1,y:0}}]});
+  assert.equal(move.type,'HERO_COMMAND_ACK',move.data.reason);assert.equal(S.body(await read(),hero).statusActivation33627.voluntaryMove1061,true);
+  const moved=await doHit('EQ056-MOVED');
+  t.diagnostic(JSON.stringify(moved));
+  assert.deepEqual({armor:moved.armor,ignored:moved.ignored,damage:moved.hpBefore-moved.hpAfter,actions:moved.actions},
+   {armor:3,ignored:0,damage:moved.withoutBonus,actions:1});
+  return;
+ }
+ const paid=await pay();assert.equal(paid.type,'TURN_COMMAND_ACK',paid.data.reason);
+ const first=await packet('EQ056-FIRST');
+ // Bind the first saved shot to the paid activation before testing its same-Round renewal.
+ if(first.plan){
+  const wrong=copy(first.command);wrong.id='EQ056-WRONG-IGNORE';wrong.enemyEvents1074[0].attack.encounterPiercing1061.ignored=4;
+  assert.equal((await owner.rpc('COMBAT_COMMAND','',wrong)).type,'COMBAT_COMMAND_REJECTED');
+  fs.mkdirSync(file+'.tmp');
+  try{
+   assert.match((await commit(first)).data.reason,/could not be saved/);
+   assert.equal(W.find(await canonical(b),target,false).en.hp,17);
+   assert.equal(S.body(await canonical(b),hero).actions,2);
+  }finally{fs.rmdirSync(file+'.tmp')}
+ }
+ const confirmed=await commit(first);
+ assert.equal(confirmed.type,'COMBAT_COMMAND_ACK',confirmed.data.reason);
+ const before=17,afterFirst=W.find(await canonical(b),target,false)?.en.hp??0;
+ t.diagnostic(JSON.stringify({first:{armor:first.armor,withoutBonus:first.withoutBonus,before,after:afterFirst,plan:first.plan}}));
+ assert.equal(before-afterFirst,Math.max(1,first.withoutBonus+2));
+ assert.equal(first.plan?.ignored,2);
+ assert.equal((await commit(first)).data.duplicate,true);
+ const packetBeforePatch=await b.canonical(),stale=copy(packetBeforePatch.data);
+ delete stale.game.lyra.statusActivation33627.heartseekerUsed1061;
+ await b.wait(b.send('GAME_PATCH_3322',{baseRevision:packetBeforePatch.revision,state:stale}),m=>
+  m.type==='STATE'||m.type==='GAME_PATCH_REJECTED_3322');
+ assert.equal(S.body(await canonical(b),hero).statusActivation33627.heartseekerUsed1061,true);
+ const token=(await owner.wait(0,m=>m.type==='REJOIN_CREDENTIAL')).data.token;
+ const closed=once(owner.ws,'close');owner.ws.close();await closed;
+ owner=await connect(name,hero);
+ await owner.wait(owner.send('JOIN',{rejoinToken3321:token}),m=>m.type==='ROOM_STATE');
+ assert.equal((await owner.rpc('TURN_COMMAND','CLAIM_TURN')).type,'TURN_COMMAND_ACK');
+ assert.equal(W.find(await read(),target,false).en.hp,afterFirst);
+ const second=await doHit('EQ056-SECOND','1,0');
+ assert.equal(second.ignored,0);
+ assert.equal(second.hpBefore-second.hpAfter,Math.max(1,second.withoutBonus));
+ const extra=await owner.rpc('MECHANICS_COMMAND','EXTRA_TURN');
+ assert.equal(extra.type,'MECHANICS_COMMAND_ACK',extra.data.reason);
+ const next=await read();assert.equal(next.round,ready.round);assert.notEqual(S.activationToken(next,hero),second.activation);
+ const third=await doHit('EQ056-ORB-RENEWED','0,-1');
+ assert.equal(third.ignored,2);
+ assert.equal(third.hpBefore-third.hpAfter,Math.min(third.hpBefore,Math.max(1,third.withoutBonus+2)));
+ assert.equal(copyCount(JSON.parse(fs.readFileSync(file,'utf8')).state.game),1);
+ t.diagnostic(JSON.stringify({round:next.round,afterFirst,second,third,rejoined:true,rollback:true}));
+});
 async function hit(a,amount,options={}){const packet=damagePacket((await a.canonical()).data.game,amount,options);const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});return {...packet,ack}}
 async function patch(c,state){const now=await c.canonical(),at=c.send('GAME_PATCH_3322',{baseRevision:now.revision,state});return c.wait(at,m=>m.type==='STATE'||m.type==='STATE_REJECTED'||m.type==='GAME_PATCH_REJECTED_3322')}
 
