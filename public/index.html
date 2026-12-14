@@ -10752,7 +10752,9 @@ if(typeof addHeroCondition==='function'){
     ({en:enemy,t:g.tiles[locationKey],dist:distance,key:locationKey}));
   const range=Number((String(card.range||'').match(/(\d+)/)||[])[1]||0);
   const status=window.ascStatusRules33627;
-  return locationsWithin(h,range).filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown)
+  const locations=card.id==='H011-003'?Array.from(window.ascEnemyWorld1074.combustionDistances1061(g,h,range),
+   ([k,d])=>({k,d,t:g.tiles[k]})):locationsWithin(h,range);
+  return locations.filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown)
    .flatMap(({t,d,k})=>livingEnemies(t)
    .filter(enemy=>!status?.isConcealed(enemy)&&(card.id!=='H012-010'||hasHarmful(enemy)))
    .map(en=>({en,t,dist:d,key:k})));
@@ -10926,6 +10928,14 @@ if(typeof addHeroCondition==='function'){
   }finally{if(pendingHandAttack===pending)pendingHandAttack=null}
  };
  function handAttackLocations(hero,card){
+  if(card.id==='H011-007'){
+   return [...ascEnemyWorld1074.combustionDistances1061(g,hero)].flatMap(([k,dist])=>{
+    const t=g.tiles[k];
+    if(t.revealed===false||t.unrevealed||t.faceDown)return [];
+    const eligibleEnemies=livingEnemies(t).filter(enemy=>!ascStatusRules33627.isConcealed(enemy));
+    return eligibleEnemies.length?[{k,dist,t,eligibleEnemies}]:[];
+   });
+  }
   if(card.id==='H005-008'||card.id==='H005-020')return ascEnemyWorld1074.rowanRangedAreaSites1061(g,hero);
   if(card.id==='H014-004')return [...ascEnemyWorld1074.graveBurstSites1061(g,hero)]
    .map(([k,dist])=>({k,dist,t:g.tiles[k]}));
@@ -10938,13 +10948,14 @@ if(typeof addHeroCondition==='function'){
   return extraLocationTargets(hero,card,true).filter(({t})=>t.revealed!==false&&!t.unrevealed&&!t.faceDown);
  }
  function areaEnemyTargets(site){
-  return livingEnemies(site.t).map(en=>({en,t:site.t,dist:site.dist,key:site.k}));
+  const enemies=site.eligibleEnemies??livingEnemies(site.t);
+  return enemies.map(en=>({en,t:site.t,dist:site.dist,key:site.k}));
  }
  async function chooseHandAttackTarget(chooser,title,targets,cancelLabel,signal){
   const options=targets.map((target,index)=>({id:`target-${index}`,label:target.en?.name||target.t.name,
    description:target.en?`${target.t.name} · ${target.en.hp} Health · ${effArmor(target.en)} Armor`:
     target.piece?`${target.piece.hp} / ${target.piece.maxHp} Health · ${livingEnemies(target.t).length} living Enemies`:
-     `${livingEnemies(target.t).length} living Enemies`}));
+     `${(target.eligibleEnemies??livingEnemies(target.t)).length} living Enemies`}));
   const choice=await chooser.choose({title,options,cancelLabel,signal});
   return targets[options.findIndex(row=>row.id===choice)];
  }
@@ -10969,8 +10980,9 @@ if(typeof addHeroCondition==='function'){
   if(!site||!stillMine())return false;
   const currentSite=()=>handAttackLocations(hero,card).find(location=>location.k===site.k&&location.t===site.t&&
    location.piece?.id===site.piece?.id);
-  if(!currentSite())return false;
-  const enemies=areaEnemyTargets(site),cap=locationAttackCaps[card.id];
+  const selectedSite=currentSite();
+  if(!selectedSite)return false;
+  const enemies=areaEnemyTargets(selectedSite),cap=locationAttackCaps[card.id];
   let picked=null;
   if(cap){
    picked=await chooseCappedHandTargets(chooser,card,enemies,cap,stillMine,signal);
@@ -11314,10 +11326,19 @@ if(typeof addHeroCondition==='function'){
       };
       return window.ascEnemyRuntime1074?.withInfernoArea1061?.(g,c,targets,resolve)??resolve();
      }
-     if(['H011-008','H012-008','H012-019','H016-006'].includes(id)){
+     if(id==='H011-008'){
+      const targets=window.ascEnemyWorld1074.flameWaveTargets1061(g).map(({en,t})=>({en,t,dist:0}));
+      if(!targets.length){log(`${c.name}: no Enemies are in ${heroDisplayName(h)}'s Location.`);return false}
+      return window.ascEnemyRuntime1074.withFlameWaveArea1061(c,()=>{
+       for(const target of targets)if(target.en.hp>0)
+        atk(h,c,target,2,0,ascStatusRules33627.isConcealed(target.en)?false:null);
+       return true;
+      });
+     }
+     if(['H012-008','H012-019','H016-006'].includes(id)){
       const location=tileAtHero(h),targets=livingEnemies(location);
       if(!targets.length){log(`${c.name}: no Enemies are in ${heroDisplayName(h)}'s Location.`);return false}
-      const attackBonus={'H011-008':2,'H012-008':1,'H012-019':2,'H016-006':1}[id];
+      const attackBonus={'H012-008':1,'H012-019':2,'H016-006':1}[id];
       area(h,c,targets.map(en=>({en,t:location,dist:0})),attackBonus);
       if(id==='H012-019')ownEffectDamage(h,1,'Berserker Frenzy');
       return true;
@@ -13166,7 +13187,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
        try{log(`STATE INVARIANT FAILED: ${h} Action total changed outside an authorized Action transaction. Room restored ${auth} Actions.`)}catch(_){}
      }else{
        const defeatResolution=h==='Aldric'&&delta<0&&window.ascEnemyRuntime1074?.takeAldricDefeatPayment1061();
-       const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:reason;
+       const flameWave=delta<0&&g.pendingWeaponAttack33621?.flameWave1061;
+       const paymentReason=defeatResolution?'aldric-defeat-payment:'+defeatResolution:
+        flameWave?'flame-wave-card:'+flameWave.cardUid:reason;
        const ascendantStrike=g.pendingEnemyEvents1074?.find(event=>event.attack?.attackerId===h&&event.attack.ascendantStrike1061)?.attack;
        const ascendantStrikePayment1061=ascendantStrike&&{...ascendantStrike.ascendantStrike1061,eventId:ascendantStrike.eventId};
        const recklessAssault1061=g.pendingEnemyEvents1074?.some(event=>event.attack?.recklessAssault1061===true&&!event.attack.grant&&event.attack.attackerId===h);
@@ -13372,7 +13395,8 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
       (!shieldCharge||shieldCharge!==shieldChargeAttack3301))return false;
    const submittingHunt=reason==='masters-hunt-1061'&&
     window.ascHeroCardParity33611?.canSubmitMastersHunt(g,g?.pendingWeaponAttack33621?.mastersHunt1061);
-   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.({submittingHunt}))return false;
+   if(window.ascEnemyRuntime1074?.runicCardCombatPending?.({submittingHunt})||
+      window.ascEnemyRuntime1074?.flameWaveAreaResolving1061())return false;
    if(window.ascApplyingRoom33621||window.ascEnemyImmediateWorker1074||window.ascEnemyMoveTransaction1074||window.ascMechanics33621?.commandPending?.()||flushLock3301||!remote3301()||!g)return false;
    const changes=diff3301(),weaponAttack33621=g.pendingWeaponAttack33621||null,enemyEvents1074=g.pendingEnemyEvents1074||[];if(!changes.length&&!weaponAttack33621&&!enemyEvents1074.length)return false;
    if(shieldCharge&&!enemyEvents1074.some(event=>shieldCharge.push?
@@ -13384,7 +13408,9 @@ body.roomResolving3300 #roomAuthorityBadge3300{display:block}
      const maulAttack=enemyEvents1074.some(event=>event.attack?.maulAttack1061&&event.attack.attackerId===mpRole&&!event.attack.grant);
      const quickStrike=window.ascStatusRules33627?.wearWeapon(g,mpRole,'EQ002')&&enemyEvents1074.some(event=>event.attack?.attackerId===mpRole);
      const executionerBasic=enemyEvents1074.find(event=>event.attack?.attackerId===mpRole&&event.attack.executionerBasic1061)?.attack.executionerBasic1061;
-     if(executionerBasic)
+     if(weaponAttack33621?.flameWave1061)
+       window.ascRoomTurn33618?.commitSpent(mpRole,'flame-wave-card:'+weaponAttack33621.flameWave1061.cardUid);
+     else if(executionerBasic)
        window.ascRoomTurn33618?.commitSpent(mpRole,'executioner-basic-attack-payment:'+executionerBasic);
      else if(weaponAttack33621?.duelistTempoAttack1061)
        window.ascRoomTurn33618?.commitSpent(mpRole,'duelist-tempo-card:'+weaponAttack33621.duelistTempoAttack1061.cardUid);

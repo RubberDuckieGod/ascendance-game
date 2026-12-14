@@ -224,6 +224,29 @@ function withInfernoArea1061(game,card,targets,resolve){
 function holdingInferno1061(card){
  return card?.id==='H011-006'&&heldAreaPlay1061?.game===G()&&heldAreaPlay1061.cardUid===card.uid&&!!heldAreaPlay1061.claim;
 }
+const flameWaveAreaFrames1061=new WeakSet();
+let flameWaveArea1061=null;
+function flameWaveAreaResolving1061(){return flameWaveArea1061?.game===G()}
+function withFlameWaveArea1061(card,resolve){
+ const game=G(),hero='Malachar',targets=W.flameWaveTargets1061(game);
+ if(controlledHero()!==hero||card?.id!=='H011-008'||!cardHand(hero).some(held=>held.id===card.id&&held.uid===card.uid)||!targets.length)
+  return false;
+ const locationKey=targets[0].key,ids=targets.map(({en})=>en.roomEnemyId3301);
+ if(online()&&(!mpJoinReady||ids.some(id=>!id)))return false;
+ const prior=flameWaveArea1061,claim={cardUid:card.uid,locationKey,targets:ids};
+ const overloadRound=S.body(game,hero).overloadRound;
+ flameWaveArea1061={game,cardUid:card.uid,targets:targets.map(({en})=>en)};
+ try{
+  const result=resolve();
+  if(online()&&result){
+   if(overloadRound!==game.round&&typeof overloadReinforcedClaims1061!=='undefined'&&
+      overloadReinforcedClaims1061.get(game)===Number(game.round))claim.reinforcedOverload=true;
+   // The underlying Attack resolver refreshes its weapon metadata on each hit.
+   (game.pendingWeaponAttack33621??={}).flameWave1061=claim;
+  }
+  return result;
+ }finally{flameWaveArea1061=prior}
+}
 function holdingInfernoOverload1061(card){
  return holdingInferno1061(card)&&typeof heldAreaPlay1061.claim.overloadEnemyId==='string';
 }
@@ -4875,7 +4898,7 @@ function captureBasicAttackEffects1061(resolve,followUp){
 }
 function redirect(en,frame,announce=true){
  if(!en||!handles(en)||!frame.isAttack)return en;
- if(S.isConcealed(en)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061&&
+ if(S.isConcealed(en)&&!flameWaveAreaFrames1061.has(frame)&&!frame.corpseExplosionArea1061&&!frame.graveBurstArea1061&&!frame.rainOfArrowsTarget1061&&
     !frame.longbowVolleyTarget1061&&!frame.arrowStormTarget1061&&!infernoAreaFrames1061.has(frame)){
   if(announce)log(en.name+' is Hidden and cannot be targeted.');
   return null;
@@ -5419,6 +5442,13 @@ function wrapAttack(name,identify){
    }
    if(name==='lyraAttackEnemy'&&info.source?.roomStrike&&paidLocalStrikeClaims1061[info.card?.id]&&selectedEnemy.roomEnemyId3301)
     frame.paidLyraLocalCard1061={cardId:info.card.id,cardUid:info.card.uid,selectedEnemyId:selectedEnemy.roomEnemyId3301};
+   if(flameWaveAreaResolving1061()&&info.hero==='Malachar'&&printedId==='H011-008'&&
+      flameWaveArea1061.cardUid===cardUid&&flameWaveArea1061.targets.includes(selectedEnemy)){
+    flameWaveAreaFrames1061.add(frame);
+    frame.flameWaveTarget1061=selectedEnemy.roomEnemyId3301||W.uid(G(),selectedEnemy);
+    frame.equipmentCardUid1061=cardUid;
+    if(S.body(G(),'Malachar')?.overloaded===true)frame.flameWaveOverload1061=true;
+   }
    const area=heldArea1061;
    if(printedId==='H011-006'&&info.hero==='Malachar'&&area?.game===G()&&area.cardId===printedId&&area.cardUid===cardUid&&
       area.targets?.has(selectedEnemy)){
@@ -7560,7 +7590,7 @@ Object.assign(window.ascEnemyRuntime1074,{namedBasicWandFollowUpType1061,namedBa
   capture=>capture?.game===G()&&capture.hero===hero&&!!(capture.followUp.stormBowBasic1061||capture.followUp.stormBowCard1061)),
  finishNamedLightning1061,hasNamedLightningDefeat1061,withCorpseExplosionArea1061,withHeldArea1061,reserveHeldAreaCombat1061,withMordrenSpell1061,reserveMordrenSpell1061,reserveSacrificialAttack1061,archmageEchoFreeCard1061});
 Object.assign(window.ascEnemyRuntime1074,{canPlaySoloFrostNova1061,playSoloFrostNova1061,
- playRoomInfernoOverload1061,holdingInferno1061,holdingInfernoOverload1061,withInfernoArea1061});
+ playRoomInfernoOverload1061,holdingInferno1061,holdingInfernoOverload1061,withInfernoArea1061,withFlameWaveArea1061,flameWaveAreaResolving1061});
 window.ascEnemyRuntime1074.localFreeMoveQuote1061=localFreeMoveQuote1061;
 window.ascEnemyRuntime1074.unyieldingStandRedirect1061=unyieldingStandRedirect1061;
 window.ascEnemyRuntime1074.soloWolfPackDefeat1061=soloWolfPackDefeat1061;

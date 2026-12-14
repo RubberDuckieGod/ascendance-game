@@ -4728,6 +4728,96 @@ for(const [hero,cardId,title,multi,twoTargets] of [
  }finally{await room.close()}
 });
 
+for(const hosted of [false,true])test('H011-007 '+(hosted?'hosted':'solo')+
+ ' Arc Lightning names up to three visible Enemies at one legal Location',async({browser},info)=>{
+ test.setTimeout(90000);
+ const hero='Malachar',spell='H011-007',site='Third-crossing camp',near='Nearby camp';
+ const selected=['Camp Raider','Camp Archer','Camp Sentry'];
+ const controls=[
+  {name:'Camp Bystander',key:'3,0'},{name:'Hidden Camp Raider',key:'3,0',hidden:true},
+  {name:'Nearby Raider',key:'1,0'},{name:'Only Hidden Raider',key:'-1,0',hidden:true},
+  {name:'Fourth-crossing Raider',key:'4,0'},{name:'Blocked Trail Raider',key:'0,1'},
+  {name:'Beyond the Face Down Crossing',key:'0,-2'},
+ ];
+ const foes=[...selected.map(name=>({name,key:'3,0'})),...controls];
+ const room=await setup(browser,{party:[hero,'Lyra'],actor:hero,turnActions:{[hero]:3,Lyra:3},
+  heroes:{[hero]:{hp:5},Lyra:{key:'-2,0'}},cards:{[hero]:[spell]},deckCards:{[hero]:['H011-001']},
+  tiles:{'0,0':{edges:{E:true,W:true,N:true,S:{open:true,blocked:true}}},
+   '3,0':{name:site,edges:{W:true,E:true}},'1,0':{name:near},'-1,0':{name:'Hidden-only camp'},
+   '4,0':{name:'Fourth-crossing camp',edges:{W:true}},'0,1':{name:'Blocked trail',edges:{N:true}},
+   '0,-1':{name:'Face down crossing',faceDown:true,edges:{S:true,N:true}},
+   '0,-2':{name:'Camp beyond the face down crossing',edges:{S:true}}},
+  enemies:foes.map(({key,name,hidden})=>({id:'E001',key,patch:{name,hp:24,max:24,armor:0,
+   conditions:hidden?['Hidden']:[]}}))},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ const read=page=>page.evaluate(foes=>{
+  const unit=runtimeHeroState('Malachar'),copy=({id,uid})=>({id,uid});
+  const targets=Object.fromEntries(foes.map(({name,key})=>{
+   const enemy=g.tiles[key].enemies.find(enemy=>enemy.name===name);
+   return [name,{hp:enemy.hp,id:enemy.roomEnemyId3301||enemy.enemyUid1074}];
+  }));
+  return {actions:unit.actions,health:unit.hp,hand:unit.hand.map(copy),deck:unit.deck.map(copy),
+   discard:unit.discard.map(copy),targets};
+ },foes);
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Arc Lightning · 2',exact:true});
+ const sites=owner.getByRole('dialog',{name:'Arc Lightning: choose a Location',exact:true});
+ const first=owner.getByRole('dialog',{name:'Arc Lightning: choose an Enemy',exact:true});
+ const further=owner.getByRole('dialog',{name:'Arc Lightning: choose another Enemy',exact:true});
+ const chooseSite=async()=>{
+  await card.click();
+  await expect(sites.getByRole('button',{name:site,exact:true})).toBeVisible();
+  await sites.getByRole('button',{name:site,exact:true}).click();
+ };
+ const names=async(picker,expected)=>{
+  for(const {name} of foes)
+   await expect(picker.getByRole('button',{name,exact:true})).toHaveCount(Number(expected.includes(name)));
+ };
+ try{
+  const before=await read(owner),[copy]=before.hand;
+  expect(before).toMatchObject({actions:3,health:5,hand:[{id:spell,uid:expect.any(String)}],discard:[]});
+  await card.click();
+  for(const name of [site,near])await expect(sites.getByRole('button',{name,exact:true})).toBeVisible();
+  for(const name of ['Hidden-only camp','Fourth-crossing camp','Blocked trail','Camp beyond the face down crossing'])
+   await expect(sites.getByRole('button',{name,exact:true})).toHaveCount(0);
+  const offeredSites=await sites.getByRole('button').allTextContents();
+  if(peer)await expect(peer.getByRole('dialog',{name:'Arc Lightning: choose a Location'})).toHaveCount(0);
+  await sites.getByRole('button',{name:site,exact:true}).click();
+  await names(first,[...selected,'Camp Bystander']);
+  await first.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(first).toBeHidden();
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+
+  const damage=await owner.evaluate(()=>extraAttack('Malachar')+1);
+  await chooseSite();
+  await first.getByRole('button',{name:selected[0],exact:true}).click();
+  await names(further,[...selected.slice(1),'Camp Bystander']);
+  await further.getByRole('button',{name:selected[1],exact:true}).click();
+  await names(further,[selected[2],'Camp Bystander']);
+  for(const page of room.pages)expect(await read(page)).toEqual(before);
+  const picked=hosted?selected.slice(0,2):selected;
+  if(hosted)await further.getByRole('button',{name:'Resolve Attack',exact:true}).click();
+  else await further.getByRole('button',{name:selected[2],exact:true}).click();
+  await expect(further).toBeHidden();
+  const paid={...before,actions:1,hand:[],discard:[copy],targets:structuredClone(before.targets)};
+  for(const name of picked)paid.targets[name].hp-=damage;
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  let wire=null;
+  if(peer){
+   wire=await owner.evaluate(spell=>enemyAudit1074.commands.flatMap(({message})=>message.type==='COMBAT_COMMAND'
+    ?(message.data.enemyEvents1074??[]).filter(event=>event.attack?.equipmentCard1061===spell):[]),spell);
+   expect(wire.map(event=>({id:event.enemyId,damage:event.afterDamage,type:event.attack.damageType}))).toEqual(
+    picked.map(name=>({id:before.targets[name].id,damage,type:'Lightning'})));
+  }
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(paid);
+  expect(dialogs).toEqual([]);
+  await info.attach('h011-007-named-arc-lightning-targets',{contentType:'application/json',
+   body:JSON.stringify({hosted,site,offeredSites,before,picked,damage,wire,restored:await read(owner),dialogs})});
+ }finally{await room.close()}
+});
+
 for(const [hero,id,title,multi,grouped] of [
  ['Malachar','H011-007','Arc Lightning',true,true],
  ['Lucien','H015-004','Flashing Blades',false,true],
@@ -4806,6 +4896,90 @@ for(const [hero,id,title,multi,grouped] of [
   await reload(room);
   await expect.poll(()=>read(owner)).toMatchObject(result);
   await info.attach('channel-card-attack-native',{body:JSON.stringify({initial,result,hits,clicks},null,2),contentType:'application/json'});
+ }finally{await room.close()}
+});
+
+for(const hosted of [false,true])test(
+ `H011-003 ${hosted?'hosted':'solo'} native Scorching Ray counts open revealed routes through three connections`,async({browser},info)=>{
+ const hero='Malachar',cardId='H011-003',near='First Connection Raider',third='Third Connection Raider';
+ const fourth='Fourth Connection Raider',blocked='Blocked Route Raider',unrevealed='Beyond the Face-down Road';
+ const room=await setup(browser,{quest:'Q003',party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:3},
+  heroes:{Aldric:{key:'-2,0'}},cards:{[hero]:[cardId,cardId]},tiles:{
+   '-1,0':{edges:{E:{blocked:true}}},
+   '1,0':{edges:{W:true,E:true,N:true}},
+   '1,-1':{edges:{S:true,N:true},revealed:false,faceDown:true},
+   '1,-2':{edges:{S:true},revealed:true},
+   '3,0':{edges:{W:true,E:true}},
+   '4,0':{edges:{W:true},revealed:true},
+  },enemies:[['1,0',near],['3,0',third],['4,0',fourth],['-1,0',blocked],['1,-2',unrevealed]]
+   .map(([key,name])=>({id:'E001',key,patch:{name,hp:35,max:35,armor:0}}))},hosted);
+ const [owner,peer]=room.pages;
+ const read=(page,state)=>page.evaluate(({hero,state})=>{
+  const game=state??g,unit=ascStatusRules33627.body(game,hero);
+  return {actions:unit.actions,hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid),
+   enemies:Object.fromEntries(ascEnemyWorld1074.all(game).map(({en})=>[en.name,en.hp]))};
+ },{hero,state:state??null});
+ const check=async expected=>{
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+ };
+ const first=page=>page.getByRole('dialog',{name:'Scorching Ray: choose the first Enemy',exact:true});
+ const second=page=>page.getByRole('dialog',{name:'Scorching Ray: choose the second Enemy',exact:true});
+ const target=(dialog,name)=>dialog.getByRole('button',{name:new RegExp(`^${name}\\b`)});
+ const legal=async dialog=>{
+  for(const name of [near,third])await expect(target(dialog,name)).toBeVisible();
+  for(const name of [blocked,unrevealed,fourth])await expect(target(dialog,name)).toHaveCount(0);
+ };
+ const card=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Scorching Ray · 2',exact:true});
+ try{
+  const before=await read(owner),[kept,played]=before.hand;
+  expect(before).toMatchObject({actions:3,hand:[expect.any(String),expect.any(String)],discard:[],
+   enemies:{[near]:35,[third]:35,[fourth]:35,[blocked]:35,[unrevealed]:35}});
+  expect(kept).not.toBe(played);
+  const routes=await owner.evaluate(hero=>{
+   const W=ascEnemyWorld1074,distances=W.combustionDistances1061(g,hero,3);
+   return {near:distances.get('1,0'),third:distances.get('3,0'),fourth:distances.get('4,0')??null,
+    blocked:distances.get('-1,0')??null,unrevealed:distances.get('1,-2')??null,
+    reciprocal:g.tiles['-1,0'].edges.E,intermediateFaceDown:g.tiles['1,-1'].faceDown,
+    rawFourth:graphDistance(0,0,4,0)};
+  },hero);
+  expect(routes).toEqual({near:1,third:3,fourth:null,blocked:null,unrevealed:null,
+   reciprocal:{blocked:true},intermediateFaceDown:true,rawFourth:4});
+  const value=await owner.evaluate(hero=>extraAttack(hero),hero);
+  await card.nth(1).click();
+  await legal(first(owner));
+  if(peer)await expect(first(peer)).toHaveCount(0);
+  await first(owner).getByRole('button',{name:'Cancel',exact:true}).click();
+  await check(before);
+  await card.nth(1).click();
+  await target(first(owner),near).click();
+  await legal(second(owner));
+  if(peer)await expect(second(peer)).toHaveCount(0);
+  await target(second(owner),third).click();
+  await check(before);
+  await owner.getByRole('dialog',{name:'Arcane Overload',exact:true})
+   .getByRole('button',{name:'Cast without Overload',exact:true}).click();
+  const damage=value+1,after={...before,actions:1,hand:[kept],discard:[played],
+   enemies:{...before.enemies,[near]:35-damage,[third]:35-damage}};
+  await check(after);
+  let hits=[];
+  if(peer){
+   const casts=await owner.evaluate(cardId=>enemyAudit1074.commands
+    .filter(({message})=>message.type==='COMBAT_COMMAND'&&
+     message.data.enemyEvents1074?.some(event=>event.attack?.equipmentCard1061===cardId))
+    .map(({message})=>message.data.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===cardId)),cardId);
+   expect(casts).toHaveLength(1);
+   hits=casts[0];
+   expect(hits).toHaveLength(2);
+   const saved=await canonical(peer);
+   expect(await read(owner,saved)).toEqual(after);
+   expect(hits.map(({enemyId})=>enemyId)).toEqual(['1,0','3,0'].map(key=>saved.tiles[key].enemies[0].roomEnemyId3301));
+   for(const hit of hits)expect(hit).toMatchObject({afterDamage:damage,
+    attack:{attackerId:hero,equipmentCard1061:cardId,isAttack:true,damageType:'Fire'}});
+  }
+  await reload(room,0,{claimTurn:false});
+  await check(after);
+  await info.attach('scorching-ray-open-revealed-ordered-attacks',{contentType:'application/json',
+   body:JSON.stringify({hosted,before,routes,value,damage,after,hits})});
  }finally{await room.close()}
 });
 
@@ -12840,6 +13014,116 @@ for(const {title,armor='EQ083',heatSink=false,highArmor=false,protectedTarget=fa
    await owner.waitForFunction(()=>enemyAudit1074.packets.some(message=>message.type==='TURN_COMMAND_ACK'&&message.data.op==='PASS'));
    expect((await canonical(host)).heroRuntimeStates.Malachar).toMatchObject({hp:5,armorDefense1061:{rounds:{EQ083:3}}});
   }
+ }finally{await room.close()}
+});
+
+function flameWaveView(game=g){
+ const world=ascEnemyWorld1074,body=game.heroRuntimeStates.Malachar;
+ const cards=zone=>zone.map(({id,uid})=>({id,uid}));
+ const enemies=world.all(game).filter(({en})=>en.name.startsWith('Flame Wave:'));
+ const targets=Object.fromEntries(enemies.map(({en,key})=>[en.name,{
+  key,id:en.roomEnemyId3301||en.enemyUid1074,hp:en.hp,armor:world.effectiveEnemyArmor(game,en),
+  protected:world.S.has(en,'Protected'),hidden:world.S.has(en,'Hidden'),
+ }]));
+ return {round:game.round,actions:body.actions,health:body.hp,weapon:game.equipped.Malachar.Weapon,
+  overloadRound:body.overloadRound??null,hand:cards(body.hand),discard:cards(body.discard),deck:cards(body.deck),targets};
+}
+
+for(const hosted of [false,true])test(
+ `H011-008 Flame Wave ${hosted?'hosted':'solo'} pays one card for every local Enemy and leaves connected Enemies untouched`,
+ async({browser},info)=>{
+ const hero='Malachar',cardId='H011-008',here='0,0',startingActions=hosted?2:3;
+ const sites=[
+  {key:here,name:'Flame Wave: unarmored Raider',armor:0},
+  {key:here,name:'Flame Wave: armored Raider',armor:99},
+  {key:here,name:'Flame Wave: protected Raider',armor:99,protected:true},
+  {key:here,name:'Flame Wave: Hidden Raider',armor:0,hidden:true},
+  {key:'1,0',name:'Flame Wave: east control',armor:0},
+  {key:'-1,0',name:'Flame Wave: west control',armor:0},
+ ];
+ // A same-Round Overload was spent before the fixture to isolate the printed spell.
+ const room=await setup(browser,{party:[hero,'Aldric'],actor:hero,turnActions:{[hero]:startingActions,Aldric:3},
+  heroes:{[hero]:{key:here,overloadRound:3}},equipped:{[hero]:{Weapon:null,Accessory:[]}},
+  cards:{[hero]:[cardId]},deckCards:{[hero]:['H011-001','H011-003']},
+  tiles:{[here]:{edges:{W:true,E:true}}},
+  enemies:sites.map(site=>({id:'E001',key:site.key,patch:{
+   name:site.name,hp:30,max:30,armor:site.armor,move:0,conditions:site.protected?['Protected']:site.hidden?['Hidden']:[],
+  }}))},hosted);
+ const [owner,peer]=room.pages,dialogs=[];
+ const read=page=>page.evaluate(flameWaveView);
+ owner.removeAllListeners('dialog');
+ owner.on('dialog',dialog=>{dialogs.push(dialog.message());return dialog.dismiss()});
+ try{
+  const before=await read(owner),[held]=before.hand;
+  expect(before).toMatchObject({round:3,actions:startingActions,weapon:null,overloadRound:3,
+   hand:[{id:cardId,uid:expect.any(String)}],discard:[]});
+  expect(Object.keys(before.targets)).toHaveLength(sites.length);
+  for(const site of sites)expect(before.targets[site.name]).toMatchObject({
+   key:site.key,id:expect.any(String),hp:30,armor:site.armor,protected:!!site.protected,hidden:!!site.hidden,
+  });
+  const base=await owner.evaluate(hero=>extraAttack(hero),hero);
+  const connections=await owner.evaluate(here=>ascEnemyWorld1074.edges(g,here).filter(edge=>
+   ascEnemyWorld1074.openRevealedConnection(g,here,edge.key)).map(edge=>edge.key).sort(),here);
+  expect(connections).toEqual(['-1,0','1,0']);
+  const expected={...before,actions:startingActions-2,hand:[],discard:[held],targets:structuredClone(before.targets)};
+  const localHits=sites.filter(site=>site.key===here).map(site=>{
+   const target=expected.targets[site.name],incoming=Math.max(1,base+2-target.armor);
+   const damage=target.protected?0:incoming;
+   target.hp-=damage;
+   target.protected=false;
+   return {enemyId:target.id,incoming,damage,damageType:'Fire'};
+  });
+  expect(localHits.map(({incoming,damage})=>[incoming,damage])).toEqual([[base+2,base+2],[1,1],[1,0],[base+2,base+2]]);
+  await owner.evaluate(({hero,cardId})=>{
+   const world=ascEnemyWorld1074,damage=world.damageEnemy;
+   enemyAudit1074.flameWave=[];
+   world.damageEnemy=function(game,enemy,incoming,attack){
+    const result=damage.apply(this,arguments);
+    if(attack?.attackerId===hero&&attack.equipmentCard1061===cardId&&attack.isAttack===true)
+     enemyAudit1074.flameWave.push({enemyId:enemy.roomEnemyId3301||enemy.enemyUid1074,
+      incoming,damage:result.damage,damageType:attack.damageType});
+    return result;
+   };
+  },{hero,cardId});
+  const cast=owner.locator('#runtimeHeroHand').getByRole('button',{name:'Flame Wave · 2',exact:true});
+  await expect(cast).toBeEnabled();
+  await cast.click();
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  const hits=await owner.evaluate(()=>enemyAudit1074.flameWave);
+  expect(hits).toEqual(localHits);
+  expect(dialogs).toEqual([]);
+
+  let wire=null,ack=null,saved;
+  if(hosted){
+   const submitted=()=>owner.evaluate(cardId=>enemyAudit1074.commands.map(entry=>entry.message)
+    .filter(message=>message.type==='COMBAT_COMMAND'&&message.data.enemyEvents1074?.some(
+     event=>event.attack?.equipmentCard1061===cardId)).map(message=>message.data),cardId);
+   await expect.poll(submitted).toHaveLength(1);
+   [wire]=await submitted();
+   expect(wire.weaponAttack33621?.flameWave1061).toEqual({
+    cardUid:held.uid,locationKey:here,targets:localHits.map(hit=>hit.enemyId),
+   });
+   expect(wire.enemyEvents1074.filter(event=>event.attack?.equipmentCard1061===cardId).map(event=>({
+    enemyId:event.enemyId,incoming:event.incoming,damage:event.afterDamage,damageType:event.attack.damageType,
+   }))).toEqual(localHits);
+   await owner.waitForFunction(id=>enemyAudit1074.packets.some(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id),wire.id);
+   ack=await owner.evaluate(id=>enemyAudit1074.packets.find(packet=>
+    packet.type==='COMBAT_COMMAND_ACK'&&packet.data.id===id).data,wire.id);
+   expect(ack.flameWave1061).toEqual({cardUid:held.uid,locationKey:here,cost:2});
+   expect(await peer.evaluate(flameWaveView,await canonical(peer))).toEqual(expected);
+   const disk=()=>JSON.parse(fs.readFileSync(path.join(server.dir,room.code+'.json'),'utf8')).state.game;
+   await expect.poll(()=>owner.evaluate(flameWaveView,disk())).toEqual(expected);
+   saved=await owner.evaluate(flameWaveView,disk());
+  }else{
+   const serialized=await owner.evaluate(()=>serializableGameState().game);
+   saved=await owner.evaluate(flameWaveView,serialized);
+   expect(saved).toEqual(expected);
+  }
+  await reload(room,0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(expected);
+  await info.attach('h011-008-flame-wave-local-area',{contentType:'application/json',
+   body:JSON.stringify({hosted,base,connections,before,hits,wire,ack,saved,restored:await read(owner),dialogs})});
  }finally{await room.close()}
 });
 
