@@ -1664,3 +1664,32 @@ test('EQ049 Chain Shot sends one separate Lightning damage to a different visibl
  assert.equal(hit(3).damage,1);
  assert.notEqual(g.enemyRules1074.receipts.stormBowChain1061[hero].turn,use);
 });
+
+test('H005-002 Quick Shot applies the normal Armor minimum before prevention',()=>{
+ const {g,enemy}=fixture('E018','Q012');
+ const hero='Rowan';
+ g.partyHeroes=[hero];
+ g.activeHero=hero;
+ g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,conditions:[]}};
+ g.equipped={[hero]:{Weapon:'EQ045'}};
+ const site=g.tiles['1,0'];
+ site.id='L021';
+ g.tiles['0,0'].enemies=[];
+ const king=C.get('E032');
+ site.enemies=[enemy,{...king,enemyId:king.id,conditions:[]}];
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,ranged:true,weaponAttack:true,
+  equipmentCard1061:'H005-002',damageType:'Piercing'};
+ const stats=require('../public/hero-reference-33628.js');
+ const gear=require('../public/enemy-hero-attack-v1074.js');
+ const value=stats.get(hero).attack+gear.equipment.EQ045.attack-1;
+ const armor=W.effectiveEnemyArmor(g,enemy,attack);
+ assert.equal(value,4);
+ assert.equal(armor,4);
+ const incoming=value-armor;
+ assert.equal(W.damageEnemy(g,enemy,incoming,{...attack,isAttack:false}).damage,0);
+ assert.equal(W.damageEnemy(g,enemy,incoming,attack).damage,1);
+ assert.equal(enemy.hp,C.get('E018').hp-1);
+ enemy.conditions=['Barrier'];
+ assert.equal(W.damageEnemy(g,enemy,incoming,attack).damage,0);
+ assert.equal(enemy.hp,C.get('E018').hp-1);
+});

@@ -19130,3 +19130,42 @@ for(const multi of [false,true])test(`EQ049 Quick Shot applies its printed penal
   await info.attach('eq049-quick-shot-native',{contentType:'application/json',body:JSON.stringify({moveFirst,initial,before,choice,saved,wire})});
  }finally{await room.close()}
 });
+
+for(const hosted of [false,true])test(`H005-002 ${hosted?'hosted':'solo'} Quick Shot honors the Armor minimum before explicit prevention`,async({browser},info)=>{
+ const hero='Rowan',guard='Throne Room Bodyguard',protectedGuard='Barrier Bodyguard';
+ const room=await setup(browser,{quest:'Q012',party:hosted?[hero,'Aldric']:[hero],actor:hero,startingWeapon:hero,
+  cards:{[hero]:['H005-002','H005-002']},
+  questState:{activeEvent:'WE004',genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:4}}},
+  tiles:{'2,0':{id:'L021',name:'Goblin Throne Room'}},enemies:[
+   {id:'E018',key:'2,0',patch:{name:guard}},
+   {id:'E018',key:'2,0',patch:{name:protectedGuard,conditions:['Barrier']}},
+   {id:'E032',key:'2,0'},
+  ]},hosted);
+ const [owner]=room.pages;
+ const read=page=>page.evaluate(({guard,protectedGuard})=>{
+  const unit=ascStatusRules33627.body(g,'Rowan');
+  const targets=[guard,protectedGuard].map(name=>g.tiles['2,0'].enemies.find(enemy=>enemy.name===name));
+  const king=g.tiles['2,0'].enemies.find(enemy=>enemyId322(enemy)==='E032');
+  return {actions:heroActionCount('Rowan'),weapon:g.equipped.Rowan.Weapon,attack:heroAttackValueFor('Rowan')-1,
+   armor:targets.map(enemy=>effArmor(enemy)),hp:targets.map(enemy=>enemy.hp),king:king.hp,
+   hand:unit.hand.map(card=>card.uid),discard:unit.discard.map(card=>card.uid)};
+ },{guard,protectedGuard});
+ const quickShot=owner.locator('#runtimeHeroHand').getByRole('button',{name:/^Quick Shot\b/});
+ const select=target=>chooseAttackTarget(owner,'Quick Shot: choose an Enemy',target);
+ try{
+  const before=await read(owner);
+  expect(before).toMatchObject({weapon:'EQ045',attack:4,armor:[4,4],hp:[16,16],king:26,actions:3,discard:[]});
+  expect(before.hand).toHaveLength(2);
+  await quickShot.first().click();
+  await select(guard);
+  const hit={...before,actions:2,hp:[15,16],hand:before.hand.slice(1),discard:before.hand.slice(0,1)};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(hit);
+  await quickShot.click();
+  await select(protectedGuard);
+  const stopped={...hit,actions:1,hand:[],discard:before.hand};
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(stopped);
+  await reload(room,hosted?1:0,{claimTurn:false});
+  for(const page of room.pages)await expect.poll(()=>read(page)).toEqual(stopped);
+  await info.attach('quick-shot-armor-floor',{contentType:'application/json',body:JSON.stringify({before,hit,stopped})});
+ }finally{await room.close()}
+});

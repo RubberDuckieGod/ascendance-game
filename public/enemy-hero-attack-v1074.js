@@ -55,7 +55,7 @@
  const ballistaCardShots=new Set(['H005-001','H005-002','H005-003','H005-005','H005-006',...ballistaMiraCards]);
  const paidRecurveBowCards1061=Object.freeze({
   'H005-001':Object.freeze({hero:'Rowan',name:"Hunter's Shot",claim:'huntersShotCard1061',recurveBow:true}),
-  'H005-002':Object.freeze({hero:'Rowan',name:'Quick Shot',claim:'quickShotCard1061',recurveBow:true}),
+  'H005-002':Object.freeze({hero:'Rowan',name:'Quick Shot',claim:'quickShotCard1061',recurveBow:true,minimum:1}),
   'H005-003':Object.freeze({hero:'Rowan',name:'Pinning Arrow',claim:'pinningArrowCard1061',recurveBow:true}),
  });
  const paidRecurveBowCard1061=id=>Object.hasOwn(paidRecurveBowCards1061,id)?paidRecurveBowCards1061[id]:null;

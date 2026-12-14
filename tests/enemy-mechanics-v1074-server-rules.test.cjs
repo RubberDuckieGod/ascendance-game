@@ -28547,6 +28547,50 @@ for(const prevented of [false,true])test(`EQ049 paid Quick Shot keeps the exact 
  assert.deepEqual(saved.enemyRules1074.receipts.stormBowStatic1061,receipts.stormBowStatic1061);
 });
 
+test('H005-002 hosted Armor-only minimum and Barrier settle on the ordinary Hunting Bow path',async()=>{
+ const hero='Rowan',tileKey='2,0';
+ const cards=['armor-minimum','barrier'].map(uid=>({id:'H005-002',uid,name:'Quick Shot',category:'Attack',
+  speed:'Action',cost:1,range:'Within 3 Connections',traits:'Martial; Bow; Ranger',keywords:'Ranged; Quick'}));
+ const {a,b}=await room('E018',{owner:hero,peer:'Aldric',setup(g,enemy){
+  Object.assign(g.campaign,{currentQuest:'Q012',activeEvent:'WE004',questStatus:{Q012:'Available'},
+   genericQuest:{id:'Q012',resolved:false,flags:{q012Setup:true},counters:{banners:4}}});
+  g.partyHeroes=[hero,'Aldric'];g.activeHero=hero;
+  g.heroRuntimeStates={[hero]:{x:0,y:0,hp:9,maxHp:9,actions:3,hand:cards,discard:[],deck:[],conditions:[]}};
+  g.equipped[hero]={Weapon:'EQ045',Accessory:[]};g.inventory[hero]=[];
+  g.tiles['0,0'].enemies=[];
+  const king=C.get('E032');
+  const protectedGuard={...copy(enemy),enemyUid1074:'quick-shot-guard-barrier',conditions:['Barrier']};
+  Object.assign(g.tiles[tileKey],{id:'L021',name:'Goblin Throne Room',
+   enemies:[enemy,protectedGuard,{...copy(king),enemyId:king.id,enemyUid1074:'quick-shot-goblin-king',hp:king.hp,conditions:[]}]});
+ }});
+ const read=async()=>(await b.canonical()).data.game;
+ const initial=await read();
+ const before=S.body(initial,hero).actions;
+ const guards=initial.tiles[tileKey].enemies.filter(enemy=>W.enemyId(enemy)==='E018');
+ assert.equal(guards.length,2);
+ const attack={attackerId:hero,attackerKind:'hero',isAttack:true,weaponAttack:true,ranged:true,melee:false,
+  equipmentCard1061:'H005-002',damageType:'Piercing'};
+ const value=require('../public/hero-reference-33628.js').get(hero).attack+
+  require('../public/enemy-hero-attack-v1074.js').equipment.EQ045.attack-1;
+ assert.equal(value,4);
+ for(const [index,guard] of guards.entries()){
+  const state=await read(),current=W.find(state,guard.roomEnemyId3301,false).en;
+  const armor=W.effectiveEnemyArmor(state,current,attack);
+  assert.equal(armor,4);
+  const damage=Math.max(1,value-armor);
+  const pay=await a.rpc('TURN_COMMAND','ADJUST_ACTIONS',{delta:-1,reason:'card-action-payment',combatPending33621:true});
+  assert.equal(pay.type,'TURN_COMMAND_ACK',pay.data.reason);
+  const packet=damagePacket(await read(),damage,{...attack,equipmentCardUid1061:cards[index].uid},guard.roomEnemyId3301);
+  assert.equal(packet.event.afterDamage,index===0?1:0);
+  const ack=await a.rpc('COMBAT_COMMAND','',{changes:packet.changes,enemyEvents1074:[packet.event]});
+  assert.equal(ack.type,'COMBAT_COMMAND_ACK',ack.data.reason);
+ }
+ const after=await read();
+ assert.equal(S.body(after,hero).actions,before-2);
+ assert.deepEqual(guards.map(guard=>W.find(after,guard.roomEnemyId3301,false).en.hp),[guards[0].hp-1,guards[1].hp]);
+ assert.equal(after.tiles[tileKey].enemies.find(enemy=>W.enemyId(enemy)==='E032').hp,C.get('E032').hp);
+});
+
 for(const [hero,cardId,title] of [['Lucien','H015-006','Passing Strike'],['Cassian','H008-002','Rapier Flourish']])
  test(`EQ011 ${title} settles the paid Attack before its authenticated Move choice`,async()=>{
   const R=require('../public/healing-summons-rules-33627.js');

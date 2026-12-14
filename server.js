@@ -2059,7 +2059,9 @@ function prepareRowanQuarryAttack1061(g,q,attack,actor,incoming,mastersHuntPaid=
  }else{
   const z=heroCardZones3310(g,hero);
   const card=[...z.hand,...z.discard].find(row=>row.uid===claim.cardUid&&row.id===attack.equipmentCard1061);
-  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'&&!(mastersHuntPaid&&card.id==='H005-019')||card.speed!=='Action'||expected.minimum!==0)return fail;
+  const minimum=heroAttackValue1074.paidRecurveBowCard1061(card?.id)?.minimum??0;
+  if(!card?.id?.startsWith('H005-')||card.category!=='Attack'&&!(mastersHuntPaid&&card.id==='H005-019')||
+     card.speed!=='Action'||expected.minimum!==minimum)return fail;
   const range=String(card.range||''),ranged=/\bRanged\b/i.test([card.traits,card.keywords].join(';'));
   const printedRange=Number(range.match(/\d+/)?.[0]??Number(/connected/i.test(range)));
   if(distance>(ranged?lightingLoot1061.attackRange(g,hero,printedRange,origin,q.tile):printedRange))return fail;
@@ -4040,6 +4042,8 @@ function prepareEnemyCombat1074(g,cmd,hero,{finale,rotCloudChoice,shieldChargeEn
     ...(lanceBasic?{dragonLanceBasic1061:lanceBasic,equipmentCard1061:'BASIC',weaponId:'EQ033'}:{}),
     ...(lanceCard||lanceGrant?{weaponId:'EQ033',equipmentCard1061:attack.equipmentCard1061,grant:attack.grant}:{}),
     ...(ev===mordrenSpell?.hit?{equipmentCard1061:mordrenSpell.cardId}:{}),
+    ...(heroAttackValue1074.paidRecurveBowCard1061(attack.equipmentCard1061)?.minimum?
+     {equipmentCard1061:attack.equipmentCard1061}:{}),
     ...(overloadedReactor?{equipmentCard1061:'H010-008'}:{}),
     ...(ballista?{weaponId:'EQ058'}:heavyCrossbowAttack?{weaponId:'EQ054'}:hexwoodBasic?{weaponId:'EQ123'}:
      ascendant?{weaponId:'EQ012',equipmentCard1061:'BASIC',ascendantStrike1061:ascendant}:{}),
